@@ -372,6 +372,29 @@
       "needs": "RTDB.System.Compose.CapSettlement.needsCap"
     }
   },
+  "erase_review": {
+    "rust/crates/erasure/src/passes/erasure/frame_bound.rs": {
+      "reflected": "RTDB.Erase.FrameBound.reflectedAt",
+      "bounds_covered": "RTDB.Erase.FrameBound.Root.Bounds"
+    },
+    "rust/crates/erasure/src/passes/erasure/retained.rs": {
+      "retired_after": "RTDB.Erase.Images.Accepts"
+    },
+    "rust/crates/erasure/src/passes/erasure/joins.rs": {
+      "starts_clean": "RTDB.Erase.ForkScope.startsClean"
+    },
+    "rust/crates/erasure/src/passes/erasure/deadline.rs": {
+      "pages": "RTDB.Erase.Deadline.pages"
+    },
+    "rust/crates/erasure/src/receipt/window.rs": {
+      "dischargeable": "RTDB.Erase.Review.Entry.Discharged"
+    },
+    "types": {
+      "rust/crates/erasure/src/receipt/window.rs": [
+        "Member"
+      ]
+    }
+  },
   "root_cover": {
     "rust/crates/fold-persisted/src/live/coverage.rs": {
       "lives": "RTDB.System.Compose.CutCoverage.liveThrough",

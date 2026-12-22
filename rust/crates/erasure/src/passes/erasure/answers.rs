@@ -5,17 +5,18 @@
 //! takes its positions from the published mark, so it records nothing the erase closes
 //! (Lean `RTDB.Erase.Answers.late_answer_is_clean`). The walk retires every earlier one the erase reaches.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_reclaim_ledger::{collection::CollectionRecords, held_answers::HeldAnswers};
 use rtdb_typed::recorded_answer::RecordedAnswer;
 use rtdb_value::{error::Result, timestamp::Timestamp};
 use uuid::Uuid;
 
-use super::plan::{ErasePlan, Erased, Member, SourceCuts};
-use crate::{passes::collector::Collector, progress::EraseProgress};
+use super::{plan::{Erased, Member, SourceCuts}, walks::Joins};
+use crate::{passes::collector::Collector, progress::{EraseProgress, EraseProgressRecords, Walk}};
 
-/// The finished walk of every held-answer home in an erase's scope, with the scope unchanged since the pass read it.
+/// The finished walk of every held-answer home in an erase's scope, with every database that joined the scope since the
+/// pass read it proved clean.
 /// Only [`Collector::close_scope`] forms one, and only it can form the record that settles the erase's store surfaces.
 pub(super) struct ScopeClosed(());
 
@@ -27,17 +28,20 @@ impl ScopeClosed {
 
 impl Collector {
     /// Retires every recorded answer of `scope` that `erased` reaches, then reads the scope again. `None` where a
-    /// database joined it after the pass read it: the pass has not walked that database, so the next one must.
+    /// database joined it whose birth root `walks` does not prove: the pass has not walked it, so the next one must.
+    /// A joined database that is proven is recorded so, and holds up no pass.
     ///
     /// The last read comes after every retained root was walked. A fork born later starts from a root its parent has
     /// held since that walk, which the walk patched, or from a root published after it under the mark
-    /// (Lean `RTDB.Erase.ForkScope.late_birth_is_patched`).
+    /// (Lean `RTDB.Erase.ForkScope.late_birth_is_patched`). A joined database recorded no answer that needs retiring:
+    /// it was born under the mark, so each of its answers opened a mask that held the erase.
     ///
     /// The scope is wider than `members`: a lost predecessor whose roots are released has no image, yet its answers
     /// stay until its disposal settles. No image orders such a home's versions against the erase, so all of its answers
     /// go. Losing one only ends a read lease.
     pub(super) async fn close_scope(
-        &self, scope: &[Uuid], members: &[Member], source_cuts: &SourceCuts, erased: &Erased<'_>,
+        &self, progress: &EraseProgressRecords<'_>, scope: &[Uuid], members: &[Member], source_cuts: &SourceCuts, erased: &Erased<'_>,
+        walks: &mut BTreeMap<Uuid, Walk>,
     ) -> Result<Option<ScopeClosed>> {
         let store = self.storage.store();
         let imaged: BTreeSet<Uuid> = members.iter().map(|member| member.database).collect();
@@ -65,7 +69,8 @@ impl Collector {
                     ))
                 }).await?;
         }
-        let unchanged = ErasePlan::over(&self.storage).scope(erased.issuer).await? == scope;
-        Ok(unchanged.then_some(ScopeClosed(())))
+        let joins = Joins::since(&self.storage, erased.issuer, scope, walks).await?;
+        self.record_joins(progress, erased, &joins, walks).await?;
+        Ok(joins.unproven.is_empty().then_some(ScopeClosed(())))
     }
 }

@@ -2360,7 +2360,6 @@ Written, not run (no cargo, no terraform under the owner rule):
 - fix(erasure): settle an erase only over the whole scope, read again after the walk.
   Nothing was compiled, proved or run. Owes `cargo test --locked -p rtdb-erasure`, `cargo test --locked -p rtdb-writer --test erasure_suite`, `lake build RTDB.Erase.Answers RTDB.Erase.ForkScope`,
   and the `answer-guard` and `page-successors` shell gates with their mutants (patterns matched by eye only).
-  No test drives either race: an answer held for a lost predecessor with no image, and a fork born between a pass's two scope reads.
 - verify(history): a frame header names exactly the recorded decision, by one verified rule for the writer and every opening.
   Nothing was compiled, proved or run. Owes `cargo test --locked -p rtdb-history -p rtdb-log -p rtdb-tx`, `run_area.py header_commitment` with its 3 controls,
   `lake build RTDB.System.Compose.SignedLog`, and the shell gate `frame-commitment` with its mutants in `shell_tests/history.py`.
@@ -2669,3 +2668,10 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes `cargo test --locked -p rtdb-log -p rtdb-reclaim-ledger -p rtdb-writer -p rtdb-cell -p rtdb-host -p rtdb-erasure` (new: `an_entry_names_its_own_pool_and_goes_only_by_name`, `one_segment_never_changes_its_members`, `a_journal_settles_a_log_only_without_a_segment_outside_it`), Verus `reclaim_kernel` with its controls, `lake build RTDB` for `RTDB.Reclaim.SegmentCustody`, and the `shard-disposal`, `restorable-floor`, `floor-evidence` and `terminal-successor` shell gates with their mutants.
   A database born before this change has no `installed-keepers` object, and its next wake or roll is refused as unprovisioned. Installations are reset, so none is migrated.
   No test ends a log whose keepers are all unreachable while an older segment is still live. The added write on each wake and roll is not measured.
+
+- fix(erasure, keys): a late fork delays settlement a bounded number of passes, every visit that leaves an erase owed near its deadline pages, and a destroyed key series mints nothing.
+  Nothing was compiled, proved or run. Owes `cargo test --locked -p rtdb-erasure -p rtdb-keys -p rtdb-unit-store -p rtdb-cell`,
+  `cargo test --locked -p rtdb-writer --test erasure_suite a_fork_born_during_a_pass`, `-p rtdb-writer released_lost_predecessor`,
+  `lake build RTDB.Erase`, Verus `erase_joins`, `erase_deadline`, `frame_bound` and `retained_images` with their controls, link `--area erase_review` with its controls, a regenerated `census.tsv`,
+  and the shell gates `answer-guard`, `captured-erasure`, `custody-destroy`, `erase-retirement`, `keyring-lease`, `owner-mask-fence`, `page-successors`, `predicate-erasure`, `purge-receipt`, `reclaim-wiring` and `shared-reach` with their mutants.
+  No test drives a disposal whose root object stays while its files could go, a review that fails near the deadline, or a mint that overlaps a destruction. That each pass collects its walk whole is an argument from the source.

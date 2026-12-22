@@ -1306,6 +1306,16 @@ async fn certified_leaf_birth_release_withholds_until_disposed_and_leaf_is_clear
     assert!(collection.has_registered_root(CHILD).await.unwrap());
 }
 
+#[test]
+fn a_disposal_deletes_its_root_objects_before_the_files_they_name() {
+    let page = ObjectKey::new(format!("catalog/{}/page", CHILD.simple())).unwrap();
+    let foreign = rtdb_fold_persisted::durable_roots::root_key(DATABASE, logkeeper_contract::Lsn(2), 1, [2; 32], b"foreign").unwrap();
+    let root = |at: u64| rtdb_fold_persisted::durable_roots::root_key(CHILD, logkeeper_contract::Lsn(at), 1, [1; 32], b"root").unwrap();
+    let mut keys = vec![page.clone(), root(1), foreign.clone(), root(2)];
+    super::roots_first(CHILD, &mut keys);
+    assert_eq!(keys, [root(1), root(2), page, foreign]);
+}
+
 #[tokio::test]
 async fn disposal_preserves_the_root_register_while_fork_staging_is_unsettled() {
     use logkeeper_contract::{Ending, Next};

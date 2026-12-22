@@ -212,7 +212,7 @@
         "rust/crates/erasure/src/passes/erasure.rs"
       ],
       "require": {
-        "the purge keeps a due while a prepared suffix awaits publication": "let \\(positions, prepared\\) = self\\.storage\\.purge_positions\\(issuer\\)\\.await\\?;[\\s\\S]*?self\\.erase_positions\\(issuer, &mut pass\\)\\.await[\\s\\S]*?Ok\\(_\\) if prepared => return Err"
+        "the purge keeps a due while a prepared suffix awaits publication": "let \\(positions, prepared\\) = self\\.storage\\.purge_positions\\(issuer\\)\\.await(?:\\.inspect_err\\(\\|error\\| \\{[^{}]*\\{[^{}]*\\}[^{}]*\\}\\))?\\?;[\\s\\S]*?self\\.erase_positions\\(issuer, &mut pass\\)\\.await[\\s\\S]*?Ok\\(_\\) if prepared => return Err"
       }
     },
     {

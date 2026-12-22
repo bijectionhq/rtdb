@@ -7,6 +7,7 @@
   ],
   "required_functions": {
     "proof::production::reflected": "rust/crates/erasure/src/passes/erasure/frame_bound.rs",
+    "proof::production::bounds_covered": "rust/crates/erasure/src/passes/erasure/frame_bound.rs",
     "proof::production::BoundingRoot::judge": "rust/crates/erasure/src/passes/erasure/frame_bound.rs",
     "proof::production::bound": "rust/crates/erasure/src/passes/erasure/frame_bound.rs",
     "proof::a_reflecting_root_bounds_every_covered_frame": "verification/verus/frame_bound/proof.rs",
@@ -16,24 +17,24 @@
     "bound_by_time_alone": {
       "mutate": [{
         "file": "rust/crates/erasure/src/passes/erasure/frame_bound.rs",
-        "find": "        if erased <= time && reflected(version, ordered).is_some() {",
-        "replace": "        if erased <= time {"
+        "find": "    erased <= time && reflected(version, ordered).is_some()",
+        "replace": "    erased <= time"
       }],
       "expect": [{
         "file": "rust/crates/erasure/src/passes/erasure/frame_bound.rs",
-        "function": "judge",
+        "function": "bounds_covered",
         "category": "postcondition not satisfied"
       }]
     },
     "bound_by_reflection_alone": {
       "mutate": [{
         "file": "rust/crates/erasure/src/passes/erasure/frame_bound.rs",
-        "find": "        if erased <= time && reflected(version, ordered).is_some() {",
-        "replace": "        if reflected(version, ordered).is_some() {"
+        "find": "    erased <= time && reflected(version, ordered).is_some()",
+        "replace": "    reflected(version, ordered).is_some()"
       }],
       "expect": [{
         "file": "rust/crates/erasure/src/passes/erasure/frame_bound.rs",
-        "function": "judge",
+        "function": "bounds_covered",
         "category": "postcondition not satisfied"
       }]
     },

@@ -1,0 +1,49 @@
+{
+  "summary": "When an owed erase pages and when it is reviewed next. A visit at or past the start of paging pages, and so does one that could not read the clock or the deadline. No review is armed past the start of paging.",
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "caller_sources": [
+    "rust/crates/erasure/src/passes/erasure.rs",
+    "rust/crates/erasure/src/passes/erasure/frames.rs"
+  ],
+  "required_functions": {
+    "proof::production::pages": "rust/crates/erasure/src/passes/erasure/deadline.rs",
+    "proof::production::next_review": "rust/crates/erasure/src/passes/erasure/deadline.rs",
+    "proof::a_review_served_in_the_margin_pages": "verification/verus/erase_deadline/proof.rs"
+  },
+  "controls": {
+    "stay_silent_without_a_witness": {
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/deadline.rs",
+          "find": "            Some(upper) => from <= upper,\n            None => true,\n        },\n        None => true,\n    }\n}",
+          "replace": "            Some(upper) => from <= upper,\n            None => false,\n        },\n        None => true,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/deadline.rs",
+          "function": "pages",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "review_past_the_margin": {
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/deadline.rs",
+          "find": "        Some(next) => if next <= from { next } else { from },",
+          "replace": "        Some(next) => next,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/deadline.rs",
+          "function": "next_review",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -4,13 +4,19 @@ import Std
 # A fork born while an erase is purged
 
 An erase pass reads its scope, then walks the roots each member retains and patches what they reach. A fork can be born
-at any time. `Collector::close_scope` reads the scope again after the walk and settles nothing where it changed.
+at any time. `Collector::close_scope` reads the scope again after the walk, and settles only where every database that
+joined it was born on a root the pass proved.
 
 `every_fork_is_walked_or_born_clean` splits every fork on that second read. One recorded by then was in the scope the
 pass walked. One recorded later starts from a root its parent still held, so either the walk saw that root and patched
 it, or the root was published after the walk by a writer under the mark. No deadline or duration enters.
 
 `one_scope_read_misses_a_fork` is the history without the second read.
+
+A family can fork without pause, so the pass does not wait for a scope that holds still. `starts_clean_is_sound` proves
+that a join `joins::starts_clean` accepts holds nothing the erase covers, and `late_fork_starts_clean` that it accepts
+every fork recorded after its parent's walk. `repeats_need_a_deeper_fork` bounds the passes that end on a join they
+cannot accept: each further one needs a chain of forks one longer.
 -/
 
 namespace RTDB.Erase.ForkScope
@@ -66,6 +72,73 @@ theorem late_descendant_is_clean {clean : Nat → Prop} {birth : Birth} {publish
   rcases own next.root source with same | later
   · rw [same]; exact born
   · exact masked next.root later
+
+/-- `joins::starts_clean`: whether the root's owner was walked, the position of its newest root then, whether this root
+was among those the walk proved, and the root's position. -/
+def startsClean (walked : Bool) (newest : Option Nat) (held : Bool) (at_ : Nat) : Bool :=
+  walked && (held || match newest with | none => true | some newest => decide (newest < at_))
+
+/-- What a recorded walk of one database proves (`EraseProgress::Walked`), `position` giving each root's place in its
+history: the roots it names, and every root its database published past the newest one the walk opened. -/
+structure Walk (owned : Nat → Prop) (position : Nat → Nat) (clean : Nat → Prop) where
+  newest : Option Nat
+  held : List Nat
+  proven : ∀ root ∈ held, clean root
+  later : ∀ root, owned root → (∀ at_, newest = some at_ → at_ < position root) → clean root
+
+/-- **A join that starts clean holds nothing the erase covers.** -/
+theorem starts_clean_is_sound {owned : Nat → Prop} {position : Nat → Nat} {clean : Nat → Prop}
+    (walk : Walk owned position clean) {root : Nat} (source : owned root)
+    (accepted : startsClean true walk.newest (decide (root ∈ walk.held)) (position root) = true) : clean root := by
+  by_cases held : root ∈ walk.held
+  · exact walk.proven root held
+  · refine walk.later root source fun at_ same => ?_
+    simpa [startsClean, held, same] using accepted
+
+/-- **A fork recorded after its parent's walk starts clean.** The parent still held the root, so the walk listed it or it
+was published later, at a higher position than the newest root then. -/
+theorem late_fork_starts_clean {retained : Nat → Nat → List Nat} {published position : Nat → Nat} {held : List Nat}
+    {newest : Option Nat} {walked : Nat} {b : Birth}
+    (continuous : Continuous retained published)
+    (listed : ∀ root ∈ retained b.parent walked, root ∈ held)
+    (ascending : ∀ root ∈ retained b.parent b.born, walked < published root → ∀ at_, newest = some at_ → at_ < position root)
+    (late : walked ≤ b.born) (source : b.root ∈ retained b.parent b.born) :
+    startsClean true newest (decide (b.root ∈ held)) (position b.root) = true := by
+  by_cases before : published b.root ≤ walked
+  · have found := listed b.root (continuous b.parent b.root b.born walked source before late)
+    simp [startsClean, found]
+  · have above := ascending b.root source (Nat.lt_of_not_le before)
+    cases same : newest with
+    | none => simp [startsClean]
+    | some at_ => simp [startsClean, above at_ same]
+
+/-- **Each further repeat needs a deeper fork.** `unproven k db` says that `db` joined and no proof reached it by the end
+of pass `k`. By `late_fork_starts_clean` the owner of its birth root had no walk when pass `k` began, so it was itself
+unproven a pass earlier. The number of repeats is then at most the depth of the family's lineage, which
+`MAX_CLOSURE_MEMBERS` bounds. -/
+theorem repeats_need_a_deeper_fork {unproven : Nat → Nat → Prop} {depth : Nat → Nat}
+    (inherited : ∀ k db, unproven (k + 1) db → ∃ owner, unproven k owner ∧ depth owner < depth db) :
+    ∀ k db, unproven k db → k ≤ depth db := by
+  intro k
+  induction k with
+  | zero => intro db _; exact Nat.zero_le _
+  | succ k ih =>
+    intro db waits
+    obtain ⟨owner, earlier, above⟩ := inherited k db waits
+    have := ih owner earlier
+    omega
+
+/-- So past the family's greatest depth no pass ends on an unproven join. -/
+theorem repeats_are_bounded {unproven : Nat → Nat → Prop} {depth : Nat → Nat} {bound : Nat}
+    (inherited : ∀ k db, unproven (k + 1) db → ∃ owner, unproven k owner ∧ depth owner < depth db)
+    (shallow : ∀ db, depth db < bound) : ∀ db, ¬ unproven bound db := by
+  intro db waits
+  have := repeats_need_a_deeper_fork inherited bound db waits
+  have := shallow db
+  omega
+
+/-- **A root at the newest position is not proven by position.** It can be another root than the one the walk opened. -/
+theorem the_newest_position_alone_proves_nothing : startsClean true (some 7) false 7 = false := by decide
 
 /-- **One read of the scope misses a fork.** The pass reads the scope at 1. At 2 database 5 forks from root 9, which the
 erase reaches. By the walk at 3 the parent has released root 9, so the walk is clean, and the fork is in no scope it

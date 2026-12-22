@@ -21,6 +21,14 @@ pub(super) fn reflected(version: u64, ordered: Option<u64>) -> Option<u64> {
     }
 }
 
+/// Whether a root published at `time` over an image at `version` bounds the frames an erase at `erased` covers.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (erased <= time && match ordered { Some(at) => at <= version, None => false }),
+))]
+fn bounds_covered(time: i64, erased: i64, version: u64, ordered: Option<u64>) -> bool {
+    erased <= time && reflected(version, ordered).is_some()
+}
+
 /// A published root past which no frame is covered. Only [`BoundingRoot::judge`] forms it.
 pub(super) struct BoundingRoot {
     through: u64,
@@ -61,7 +69,7 @@ impl BoundingRoot {
             out matches Some(root) ==> root.position() == through,
     ))]
     pub(super) fn judge(through: u64, time: i64, erased: i64, version: u64, ordered: Option<u64>) -> Option<Self> {
-        if erased <= time && reflected(version, ordered).is_some() {
+        if bounds_covered(time, erased, version, ordered) {
             Some(Self { through })
         } else {
             None

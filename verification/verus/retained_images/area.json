@@ -8,6 +8,7 @@
   ],
   "required_functions": {
     "proof::production::Retained::of": "rust/crates/erasure/src/passes/erasure/retained.rs",
+    "proof::production::retired_after": "rust/crates/erasure/src/passes/erasure/retained.rs",
     "proof::production::Retained::follows": "rust/crates/erasure/src/passes/erasure/retained.rs",
     "proof::production::Retained::bound": "rust/crates/erasure/src/passes/erasure/retained.rs",
     "proof::an_accepted_upload_follows_every_reflection": "verification/verus/retained_images/proof.rs",
@@ -51,14 +52,14 @@
       "mutate": [
         {
           "file": "rust/crates/erasure/src/passes/erasure/retained.rs",
-          "find": "-> bool { self.bound() < at }",
-          "replace": "-> bool { self.bound() <= at }"
+          "find": "match oldest { Some(first) => first < at, None => false }\n}",
+          "replace": "match oldest { Some(first) => first <= at, None => false }\n}"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/erasure/src/passes/erasure/retained.rs",
-          "function": "follows",
+          "function": "retired_after",
           "category": "postcondition not satisfied"
         }
       ]

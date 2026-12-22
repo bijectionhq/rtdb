@@ -300,7 +300,7 @@ class HistoryShellTests(ShellCase):
             ("only a settled receipt is archived after durable review registration",
              "archive.publish(self.issuer, position, committed.entry()).await?;", ""),
             ("an early invitation completes publication before review",
-             "marks.purge_archive(store).publish(issuer, position, &entry).await?;", ""),
+             "let receipt = self.paging(issuer, position, marks.purge_archive(store).publish(issuer, position, &entry).await).await?;", ""),
             ("only a new archive claim advances the turn in the generation replacement",
              "*turn = turn.wrapping_add(1);", ""),
             ("a moved claim payload or stalled review keeps the item pending",
@@ -2842,8 +2842,8 @@ class HistoryShellTests(ShellCase):
     def test_disposal_paging_uses_the_keeper_interval_upper_bound(self):
         law = "the disposal incident uses the keeper interval upper bound or pages unwitnessed"
         self.check_rejected_replacements(
-            "predicate-erasure", law, "!rtdb_value::lapse::before(paging_from(erase_by), now.upper())",
-            ("!rtdb_value::lapse::before(paging_from(erase_by), now.lower())", "rtdb_value::lapse::before(paging_from(erase_by), now.upper())",),
+            "predicate-erasure", law, "time.witness_scope().await.ok().map(|now| now.upper().0)",
+            ("time.witness_scope().await.ok().map(|now| now.lower().0)", "Some(erase_by.0)",),
         )
 
     def test_inflight_deadline_controls(self):

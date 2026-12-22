@@ -19,6 +19,14 @@ pub(super) struct Root {
     pub(super) clean_from: Option<u64>,
 }
 
+/// Whether a retirement at `at` lies past `oldest`, the oldest root the member published itself and still keeps.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match oldest { Some(first) => first < at, None => false }),
+))]
+fn retired_after(oldest: Option<u64>, at: u64) -> bool {
+    match oldest { Some(first) => first < at, None => false }
+}
+
 /// The bounds a member's retained roots give. Only [`Retained::of`] forms them.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -100,7 +108,7 @@ impl Retained {
 
     /// Whether the retirement recorded at `at` took its objects from a root the bounds cover.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.limit() < at)))]
-    pub(super) fn follows(&self, at: u64) -> bool { self.bound() < at }
+    pub(super) fn follows(&self, at: u64) -> bool { retired_after(self.oldest, at) }
 }
 
 #[cfg(test)]

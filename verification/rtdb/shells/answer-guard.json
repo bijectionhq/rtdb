@@ -299,7 +299,16 @@
         "rust/crates/erasure/src/passes/erasure/answers.rs"
       ],
       "require": {
-        "the family purge retires held ranges before recording settlement": "(?s)for database in scope\\.iter\\(\\)\\.copied\\(\\)\\.collect::<BTreeSet<_>>\\(\\) \\{.*?if !imaged && [^\\n]*disposal_settled\\(database\\)\\.await\\?\\.is_some\\(\\) \\{ continue; \\}\\s*HeldAnswers::new\\(self\\.storage\\.store\\(\\)\\.ephemeral_custody\\(\\), database\\)\\s*\\.purge_matching\\(self\\.storage\\.store\\(\\), self\\.storage\\.object_retirement\\(\\), \\|address, body\\| \\{\\s*[^\\n]*\\n\\s*if !RecordedAnswer::is_recorded_body\\(body\\) \\{ return Ok\\(true\\); \\}\\s*if !imaged \\{ return Ok\\(true\\); \\}\\s*let Some\\(\\(cut, erasure\\)\\) = RecordedAnswer::recorded_erasure_for_purge\\(body\\)\\? else \\{ return Ok\\(true\\); \\};\\s*if cut\\.basis\\.position\\(\\) != address\\.position \\{\\s*use rtdb_index::read_token::\\{AnswerReadToken, TokenPayload\\};\\s*return Err\\(AnswerReadToken::invalid\\(\\)\\);\\s*\\}\\s*let source = source_cuts\\.bind\\(rtdb_value::coord::SpaceId::catalog\\(cut\\.basis\\.database\\)\\)\\?;\\s*let subjects = source\\.subjects\\(erased\\.subjects\\);\\s*Ok\\(erasure\\.intersects\\(\\s*\\|unit\\| erased\\.closed_units\\.contains\\(&unit\\.0\\),\\s*\\|table, version\\| subjects\\.slot\\(.*?\\}\\)\\.await\\?;\\s*\\}\\s*let unchanged = ErasePlan::over\\(&self\\.storage\\)\\.scope\\(erased\\.issuer\\)\\.await\\? == scope;\\s*Ok\\(unchanged\\.then_some\\(ScopeClosed\\(\\(\\)\\)\\)\\)"
+        "the family purge retires held ranges before recording settlement": "(?s)for database in scope\\.iter\\(\\)\\.copied\\(\\)\\.collect::<BTreeSet<_>>\\(\\) \\{.*?if !imaged && [^\\n]*disposal_settled\\(database\\)\\.await\\?\\.is_some\\(\\) \\{ continue; \\}\\s*HeldAnswers::new\\(self\\.storage\\.store\\(\\)\\.ephemeral_custody\\(\\), database\\)\\s*\\.purge_matching\\(self\\.storage\\.store\\(\\), self\\.storage\\.object_retirement\\(\\), \\|address, body\\| \\{\\s*[^\\n]*\\n\\s*if !RecordedAnswer::is_recorded_body\\(body\\) \\{ return Ok\\(true\\); \\}\\s*if !imaged \\{ return Ok\\(true\\); \\}\\s*let Some\\(\\(cut, erasure\\)\\) = RecordedAnswer::recorded_erasure_for_purge\\(body\\)\\? else \\{ return Ok\\(true\\); \\};\\s*if cut\\.basis\\.position\\(\\) != address\\.position \\{\\s*use rtdb_index::read_token::\\{AnswerReadToken, TokenPayload\\};\\s*return Err\\(AnswerReadToken::invalid\\(\\)\\);\\s*\\}\\s*let source = source_cuts\\.bind\\(rtdb_value::coord::SpaceId::catalog\\(cut\\.basis\\.database\\)\\)\\?;\\s*let subjects = source\\.subjects\\(erased\\.subjects\\);\\s*Ok\\(erasure\\.intersects\\(\\s*\\|unit\\| erased\\.closed_units\\.contains\\(&unit\\.0\\),\\s*\\|table, version\\| subjects\\.slot\\(.*?\\}\\)\\.await\\?;\\s*\\}\\s*let joins = Joins::since\\(&self\\.storage, erased\\.issuer, scope, walks\\)\\.await\\?;\\s*self\\.record_joins\\(progress, erased, &joins, walks\\)\\.await\\?;\\s*Ok\\(joins\\.unproven\\.is_empty\\(\\)\\.then_some\\(ScopeClosed\\(\\(\\)\\)\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/erasure/src/passes/erasure/walks.rs"
+      ],
+      "require": {
+        "a joined database is clean only by its birth root's owner": "(?s)Some\\(ColdRoot::Fork\\(fork\\)\\) if fork\\.filtered\\.is_some\\(\\) => \\{\\s*Some\\(Self \\{ owner: fork\\.parent, at: fork\\.at, digest: Some\\(fork\\.root\\) \\}\\)\\s*\\}\\s*Some\\(ColdRoot::Fork\\(fork\\)\\) => \\{\\s*Some\\(Self \\{ owner: fork\\.catalog_owner\\(\\), at: fork\\.at, digest: Some\\(fork\\.catalog_root\\(\\)\\.digest\\) \\}\\).*?let walk = walks\\.get\\(&self\\.owner\\);.*?starts_clean\\(walk\\.is_some\\(\\), walk\\.and_then\\(\\|walk\\| walk\\.newest\\), held, self\\.at\\)",
+        "a walk proves only roots whose image resolved the erase": "(?s)if member\\.owing \\|\\| !self\\.resolves\\(&member\\.catalog, erased, &closed\\)\\.await\\? \\{ return Ok\\(None\\); \\}.*?if self\\.resolves\\(&catalog, erased, &closed\\)\\.await\\? \\{ walk\\.held\\.insert\\(\\(at, digest\\)\\); \\}.*?if images::resolved\\(&image, erased\\.issuer, erased\\.position, closed\\)\\?\\.is_none\\(\\) \\{ return Ok\\(false\\); \\}"
       }
     },
     {
@@ -307,7 +316,7 @@
         "rust/crates/erasure/src/passes/erasure.rs"
       ],
       "require": {
-        "settlement spends the finished walk of the whole scope": "(?s)let scope = plan\\.scope\\(issuer\\)\\.await\\?;.*?if let Some\\(closed\\) = self\\.close_scope\\(&scope, &members, &source_cuts, &erased\\)\\.await\\? \\{.*?\\.write\\(issuer, position, &closed\\.settled\\("
+        "settlement spends the finished walk of the whole scope": "(?s)let scope = plan\\.scope\\(issuer\\)\\.await\\?;.*?EraseAudit::passed\\) \\{[^{}]*self\\.record_walks\\(&facts, &erased, &members, &outcome\\.reached, &mut walks\\)\\.await\\?;.*?if let Some\\(closed\\) = self\\.close_scope\\(&facts, &scope, &members, &source_cuts, &erased, &mut walks\\)\\.await\\? \\{.*?\\.write\\(issuer, position, &closed\\.settled\\("
       }
     },
     {

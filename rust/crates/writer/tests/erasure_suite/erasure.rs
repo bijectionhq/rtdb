@@ -1425,6 +1425,121 @@ async fn crashing_cell() -> (Cell, Arc<std::sync::Mutex<Crash>>, Arc<std::sync::
     (Cell::with_keyrings(Arc::new(UnitKeyrings::new(lineages))), crash, crashed)
 }
 
+/// A key-home bucket that holds its next write once armed, so that a test acts in the middle of a pass.
+struct HeldBucket {
+    inner: keyhome::MemoryKeyBucket,
+    hold: Arc<Hold>,
+}
+
+#[derive(Default)]
+struct Hold {
+    armed: std::sync::atomic::AtomicBool,
+    reached: tokio::sync::Notify,
+    resume: tokio::sync::Notify,
+}
+
+impl Objects for HeldBucket {
+    fn get<'a>(&'a self, path: &'a str) -> futures::future::BoxFuture<'a, std::result::Result<Option<(bytes::Bytes, Tag)>, RegisterError>> {
+        self.inner.get(path)
+    }
+
+    fn put_if<'a>(
+        &'a self, path: &'a str, bytes: bytes::Bytes, condition: Condition,
+    ) -> futures::future::BoxFuture<'a, std::result::Result<Tag, RegisterError>> {
+        Box::pin(async move {
+            if self.hold.armed.swap(false, Ordering::SeqCst) {
+                self.hold.reached.notify_one();
+                self.hold.resume.notified().await;
+            }
+            self.inner.put_if(path, bytes, condition).await
+        })
+    }
+}
+
+impl Bucket for HeldBucket {
+    fn name(&self) -> &str { Bucket::name(&self.inner) }
+
+    fn versioning(&self) -> futures::future::BoxFuture<'_, std::result::Result<Versioning, RegisterError>> { self.inner.versioning() }
+
+    fn list<'a>(&'a self, prefix: &'a str) -> futures::future::BoxFuture<'a, std::result::Result<Vec<String>, RegisterError>> {
+        self.inner.list(prefix)
+    }
+
+    fn delete<'a>(&'a self, path: &'a str) -> futures::future::BoxFuture<'a, std::result::Result<(), RegisterError>> {
+        self.inner.delete(path)
+    }
+}
+
+/// `CHILD` is born on `DATABASE`'s root from before the erase, or else on its newest, while the pass holds its claim: after
+/// the pass read its scope and before it walks. Answers what the pass did, with the erase's position.
+async fn fork_in_the_middle_of_a_pass(
+    before_the_erase: bool,
+) -> (Cell, u64, Result<BTreeMap<u64, rtdb_erasure::EraseOutcome>>) {
+    let hold = Arc::new(Hold::default());
+    let bucket = |name: &str| -> Arc<dyn Bucket> {
+        Arc::new(HeldBucket { inner: keyhome::MemoryKeyBucket::new(name), hold: Arc::clone(&hold) })
+    };
+    let home = rtdb_keys::keyrings::PublicationKeyHome::open("test", bucket("primary"), bucket("secondary"), keyhome::KeyRuntime::host()).await.unwrap();
+    let kms = Arc::new(keyhome::MemoryKms::new(keyhome::Key32::random().unwrap(), rtdb_effects::system::entropy()));
+    let cell = Cell::with_keyrings(Arc::new(UnitKeyrings::new(Arc::new(rtdb_keys::keyrings::LineageSecrets::new(Arc::new(home), kms)))));
+    cell.at(1_000);
+    cell.create(DATABASE).await;
+    let parent = cell.writer(DATABASE, 1).await;
+    parent.transact(put(1, 1, "erased")).await.unwrap();
+    parent.transact(put(2, 2, "kept")).await.unwrap();
+    let old = parent.retained_root(None).await.unwrap();
+    // A member besides the issuer makes the pass record its claim before it walks.
+    parent.fork_at(rtdb_value::coord::DatabaseId::from(SIBLING), old.0).await.unwrap();
+    cell.child_for(SIBLING, DATABASE, old.0, old.1).await;
+    if before_the_erase {
+        parent.fork_at(rtdb_value::coord::DatabaseId::from(CHILD), old.0).await.unwrap();
+    }
+    cell.at(2_000);
+    parent.transact(erase(3, 1)).await.unwrap();
+    let new = parent.retained_root(None).await.unwrap();
+    if !before_the_erase {
+        parent.fork_at(rtdb_value::coord::DatabaseId::from(CHILD), new.0).await.unwrap();
+    }
+    let (at, root) = if before_the_erase { old } else { new };
+
+    let storage = cell.erasure();
+    let collector = Collector::over(&storage, cell.keeper_time(DATABASE));
+    hold.armed.store(true, Ordering::SeqCst);
+    let (outcomes, ()) = tokio::join!(collector.run_erasures(DATABASE), async {
+        hold.reached.notified().await;
+        cell.child(DATABASE, at, root).await;
+        hold.resume.notify_one();
+    });
+    let position = rtdb_erase_ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
+    (cell, position, outcomes)
+}
+
+#[tokio::test]
+async fn a_fork_born_during_a_pass_on_a_root_from_before_the_erase_leaves_it_to_the_next_pass() {
+    let (cell, position, outcomes) = fork_in_the_middle_of_a_pass(true).await;
+    assert_eq!(outcomes.unwrap_err().code, rtdb_erasure::errors::ERASE_AUDIT_UNFINISHED);
+    let progress = rtdb_erasure::progress::EraseProgressRecords::new(cell.units().as_ref(), "test");
+    let evidence = progress.evidence(DATABASE, position).await.unwrap();
+    assert!(evidence.settled.is_none() && evidence.covered.is_empty(), "no settlement while a member was never walked");
+    assert!(evidence.walks.contains_key(&DATABASE) && !evidence.walks.contains_key(&CHILD));
+
+    let outcome = Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap().remove(&position).unwrap();
+    assert!(outcome.reached.contains(&CHILD), "{outcome:?}");
+    assert!(progress.evidence(DATABASE, position).await.unwrap().covered.contains_key(&CHILD));
+    assert_eq!(visible_docs(&cell.reader(CHILD).await).await, 1);
+}
+
+#[tokio::test]
+async fn a_fork_born_during_a_pass_on_a_root_past_the_erase_does_not_delay_it() {
+    let (cell, position, outcomes) = fork_in_the_middle_of_a_pass(false).await;
+    let outcome = outcomes.unwrap().remove(&position).unwrap();
+    assert!(!outcome.reached.contains(&CHILD), "the pass read its scope before the birth: {outcome:?}");
+    let evidence = rtdb_erasure::progress::EraseProgressRecords::new(cell.units().as_ref(), "test").evidence(DATABASE, position).await.unwrap();
+    assert!(evidence.covered.contains_key(&DATABASE), "the pass settled");
+    assert_eq!(evidence.walks.get(&CHILD), Some(&rtdb_erasure::progress::Walk::default()), "the fork's own forks need no walk either");
+    assert_eq!(visible_docs(&cell.reader(CHILD).await).await, 1);
+}
+
 /// Three rows flushed into one file and the first erased: the cell's reader, and that file's data object.
 async fn erased_from_a_small_file(cell: &Cell) -> (WriterHandle, Stored) {
     cell.at(1_000);

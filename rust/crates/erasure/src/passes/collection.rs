@@ -2803,12 +2803,17 @@ impl Reclamation<'_> {
             }
             if !ledger_kept { listed.extend(inventory.progress); }
         }
+        // A root object goes before the files it names, here as in every other deletion: a crash leaves no listed root
+        // whose files are missing. One that stays without a proof that a live database reads it keeps every file.
+        roots_first(db_id, &mut listed);
+        let mut root_remains = false;
         let seals: BTreeMap<ObjectKey, UnitSeal> = self.seals_of(&listed).await?.into_iter().collect();
         let (mut count, mut kept) = (0, ledger_kept);
         let mut batch = RetirementBatch::new(db_id);
         let mut reached = Vec::new();
         let no_claims = Claims::default();
         for key in listed {
+            let is_root = durable_roots::root_key_position(db_id, &key).is_some();
             let probe = if rtdb_unit_store::unit_name::KeyFamily::of(&key)?.requires_close() {
                 Some(RetirementProbe::begin(store, &key).await?)
             } else {
@@ -2821,18 +2826,20 @@ impl Reclamation<'_> {
                     tracing::warn!(database = %db_id, object = %key, code = %error.code.name,
                         "Keeping disposed object because reachability could not be proved");
                     kept = true;
+                    root_remains |= is_root;
                     continue;
                 }
             };
             match decision {
-                RemovalDecision::Delete => {}
+                RemovalDecision::Delete if is_root || !root_remains => {}
                 RemovalDecision::Keep(KeepReason::ReachableBy(_)) => {
                     kept = true;
                     reached.push(key);
                     continue;
                 }
-                RemovalDecision::Keep(_) => {
+                RemovalDecision::Delete | RemovalDecision::Keep(_) => {
                     kept = true;
+                    root_remains |= is_root;
                     continue;
                 }
             }
@@ -2843,6 +2850,7 @@ impl Reclamation<'_> {
                 && (!probe.close(store).await? || self.seal_of(&key).await? != seals.get(&key).copied())
             {
                 kept = true;
+                root_remains |= is_root;
                 continue;
             }
             self.puncture_then_delete(family, &mut batch, &key, seals.get(&key).copied(), &[LeaseScope::Unbounded]).await?;
@@ -3148,6 +3156,11 @@ async fn retained_candidate_bytes<'a>(store: &UnitStore, keys: impl Iterator<Ite
         }
     }
     Some(total)
+}
+
+/// Orders a disposed `db`'s objects for deletion: its root objects, then what they name.
+fn roots_first(db: Uuid, keys: &mut [ObjectKey]) {
+    keys.sort_by_key(|key| durable_roots::root_key_position(db, key).is_none());
 }
 
 fn leased_swap_claim(claim: &Claim) -> bool {

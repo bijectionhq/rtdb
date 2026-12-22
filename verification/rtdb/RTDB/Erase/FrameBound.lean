@@ -38,6 +38,12 @@ structure Root where
 def Root.Bounds (erased : Int) (r : Root) : Prop :=
   erased ≤ r.time ∧ ∃ resolved, r.ordered = some resolved ∧ resolved ≤ r.version
 
+/-- `frame_bound::reflected`: the version from which an image holds nothing the erase covers. -/
+def reflectedAt (version : Nat) (ordered : Option Nat) : Option Nat :=
+  match ordered with
+  | some at_ => if at_ ≤ version then some at_ else none
+  | none => none
+
 /-- Log order: a frame past the root commits at a later version and time than the root covers. -/
 def Root.Precedes (r : Root) (log : List Frame) : Prop :=
   ∀ f ∈ log, r.through < f.position → r.version < f.version ∧ r.time < f.time

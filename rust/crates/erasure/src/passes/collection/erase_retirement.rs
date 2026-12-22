@@ -105,7 +105,9 @@ impl Reclamation<'_> {
                     }
                 }
             }
-            if crate::passes::erasure::erase_scope(self.storage, issuer).await? != scope {
+            // A fork that joined meanwhile is covered where it was born on a root the erase's passes proved.
+            let walks = crate::progress::EraseProgressRecords::new(store, domain).evidence(issuer, position).await?.walks;
+            if !crate::passes::erasure::walks::Joins::since(self.storage, issuer, &scope, &walks).await?.unproven.is_empty() {
                 result.pending += 1;
                 break;
             }

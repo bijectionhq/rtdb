@@ -13,13 +13,16 @@
 mod answers;
 pub(crate) mod audit;
 mod content;
+mod deadline;
 mod frame_bound;
 pub(crate) mod frames;
 pub(crate) mod images;
+mod joins;
 pub(crate) mod patch;
 pub(crate) mod plan;
 mod retained;
 mod swap;
+pub(in crate::passes) mod walks;
 
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
@@ -561,8 +564,9 @@ pub enum ErasureIncident {
     PassContended { issuer: Uuid, position: u64, erase_by: Option<Timestamp>, rebuilds: usize },
     /// A pass that still owed the erase at `position` of `issuer` failed with `code` within [`DEADLINE_MARGIN`] of
     /// `erase_by`, for any reason but a lost swap or another incident; `erase_by` is `None` as for
-    /// [`Self::PassContended`].
-    PassFailedNearDeadline { issuer: Uuid, position: u64, erase_by: Option<Timestamp>, code: String },
+    /// [`Self::PassContended`]. A review of the erase's evidence that failed is such a pass. `position` is `None` where
+    /// the issuer's erases themselves could not be listed.
+    PassFailedNearDeadline { issuer: Uuid, position: Option<u64>, erase_by: Option<Timestamp>, code: String },
     /// The disposal of the dropped `database` is still unfinished within [`DEADLINE_MARGIN`] of `unreadable_by`, its
     /// drop's legal deadline, or with that deadline unread (`None`).
     DropUnreadableLate { database: Uuid, unreadable_by: Option<Timestamp> },
@@ -635,7 +639,7 @@ impl ErasureIncident {
                 (IncidentKind::PassContended, Some(*issuer))
             }
             Self::PassFailedNearDeadline { issuer, position, erase_by, code } => {
-                tracing::error!(metric = IncidentKind::PassFailedNearDeadline.metric(), %issuer, position, erase_by = ?erase_by.map(|at| at.0), %code,
+                tracing::error!(metric = IncidentKind::PassFailedNearDeadline.metric(), %issuer, position = ?position, erase_by = ?erase_by.map(|at| at.0), %code,
                     "An erase pass within the margin of its deadline failed before completing the erase");
                 (IncidentKind::PassFailedNearDeadline, Some(*issuer))
             }
@@ -740,7 +744,7 @@ fn an_interruption_keeps_each_blocked_current_and_unread_position_once() {
 /// Whether a fresh keeper upper bound puts `erase_by` within [`DEADLINE_MARGIN`].
 /// An unavailable round pages because the deadline may be near.
 pub(super) async fn within_margin(time: &KeeperTime, erase_by: Timestamp) -> bool {
-    time.witness_scope().await.map_or(true, |now| !rtdb_value::lapse::before(paging_from(erase_by), now.upper()))
+    deadline::pages(Some(paging_from(erase_by).0), time.witness_scope().await.ok().map(|now| now.upper().0))
 }
 
 /// When work still owed to an erase due at `erase_by` starts to raise incidents.
@@ -786,7 +790,11 @@ impl Collector {
     /// interrupted rewrites and later positions without a successful archive review. An unread deadline pages. A
     /// failure that already carries an incident raises nothing more.
     pub async fn run_erasures(&self, issuer: Uuid) -> Result<BTreeMap<u64, EraseOutcome>> {
-        let (positions, prepared) = self.storage.purge_positions(issuer).await?;
+        // With no list no deadline can be read, so any of the erases may be near its own.
+        let (positions, prepared) = self.storage.purge_positions(issuer).await.inspect_err(|error| {
+            ErasureIncident::PassFailedNearDeadline { issuer, position: None, erase_by: None, code: error.code.name.to_owned() }
+                .raise(self.storage.incidents());
+        })?;
         let mut pass: BTreeMap<_, _> = positions.into_iter().map(|at| (at, PassState::Unread)).collect();
         let result = if pass.is_empty() {
             Ok(BTreeMap::new())
@@ -820,12 +828,38 @@ impl Collector {
                 let incident = if error.is(&Kind::Conflict(ConflictKind::SuccessorMoved)) {
                     ErasureIncident::PassContended { issuer, position, erase_by, rebuilds: swap::MOVED_REBUILDS }
                 } else {
-                    ErasureIncident::PassFailedNearDeadline { issuer, position, erase_by, code: error.code.name.to_owned() }
+                    ErasureIncident::PassFailedNearDeadline { issuer, position: Some(position), erase_by, code: error.code.name.to_owned() }
                 };
                 incident.raise(self.storage.incidents());
             }
         }
         Err(error)
+    }
+
+    /// Raises [`ErasureIncident::PassFailedNearDeadline`] for the erase at `position`, still owed after a review that
+    /// answered `code`, within [`DEADLINE_MARGIN`] of its deadline or where that deadline cannot be read. A retired erase
+    /// owes nothing.
+    pub async fn page_outstanding(&self, issuer: Uuid, position: u64, code: &str) -> bool {
+        let erase_by = match erase_ledger::written_entry(self.storage.store().as_ref(), self.storage.domain_name(), issuer, position).await {
+            Ok(Some(entry)) => Some(entry.erase_by),
+            Err(error) if error.code == rtdb_erase_ledger::errors::ERASE_RETIRED => return false,
+            Ok(None) | Err(_) => None,
+        };
+        let paged = match erase_by {
+            Some(erase_by) => within_margin(&self.time, erase_by).await,
+            None => true,
+        };
+        if paged {
+            ErasureIncident::PassFailedNearDeadline { issuer, position: Some(position), erase_by, code: code.to_owned() }
+                .raise(self.storage.incidents());
+        }
+        paged
+    }
+
+    /// Passes `result` on, and [`Self::page_outstanding`] where it is a refusal.
+    pub async fn paging<T>(&self, issuer: Uuid, position: u64, result: Result<T>) -> Result<T> {
+        if let Err(error) = &result { self.page_outstanding(issuer, position, error.code.name).await; }
+        result
     }
 
     /// Preserve the first failure. A successful regional walk alone never finishes an
@@ -911,6 +945,11 @@ impl Collector {
             let record = AuditRecord { store: Arc::clone(&marking), keys: marks.as_ref(), domain: &domain, issuer, position };
             let mut content = auditor.content_audit(&subjects, closed_units, clean, Some(record));
             let erased = Erased { issuer, position, subjects: &subjects, closed_units };
+            let facts = crate::progress::EraseProgressRecords::new(marking.as_ref(), &domain);
+            // A fork that joined between two passes is judged before this one walks it, so its own forks need no walk.
+            let mut walks = std::mem::take(&mut prior.walks);
+            let joins = walks::Joins::unwalked(self.storage.store().as_ref(), &scope, &walks).await?;
+            self.record_joins(&facts, &erased, &joins, &mut walks).await?;
             let pass = rtdb_effects::entropy::random_uuid_bytes();
             let intent = swap::PunctureIntent { pass, marking: marking.as_ref(), marks: marks.as_ref(), domain: &domain, issuer, position };
             let mut window_retired = BTreeSet::new();
@@ -1024,8 +1063,10 @@ impl Collector {
             if !outcome.lost.is_empty() {
                 *state = PassState::Blocked(entry.erase_by);
             } else if outcome.audit.as_ref().is_none_or(EraseAudit::passed) {
+                // Proved for every later root of each database, so it is kept even where this pass settles nothing.
+                self.record_walks(&facts, &erased, &members, &outcome.reached, &mut walks).await?;
                 if let Some(retired) = self.settled_family_disposals(&window_retired).await? {
-                    if let Some(closed) = self.close_scope(&scope, &members, &source_cuts, &erased).await? {
+                    if let Some(closed) = self.close_scope(&facts, &scope, &members, &source_cuts, &erased, &mut walks).await? {
                         // The purge receipt dates each settled surface from this record.
                         let at_micros = self.time.witness_scope().await.ok().map(|now| now.upper().0);
                         let attested = audited_mask || outcome.audit.as_ref().is_some_and(EraseAudit::passed);
@@ -1073,7 +1114,7 @@ impl Collector {
         }
         if !joined_pending.is_empty() {
             return Err(Anomaly::from_code(crate::errors::ERASE_AUDIT_UNFINISHED,
-                format!("A database joined {issuer}'s family during the pass for the erases at {joined_pending:?}, which has not walked it")));
+                format!("A database joined {issuer}'s family during the pass for the erases at {joined_pending:?} on a root no pass has walked")));
         }
         Ok(outcomes)
     }
@@ -1206,12 +1247,16 @@ impl Collector {
         })?;
         let entry = match marks.committed_entry(store, issuer, position).await {
             Err(error) if error.code == rtdb_erase_ledger::errors::ERASE_RETIRED => return Ok(ArchiveVisit::Done),
-            Err(error) => return Err(error),
+            Err(error) => return self.paging(issuer, position, Err(error)).await,
             Ok(None) => return Ok(ArchiveVisit::Pending),
             Ok(Some(entry)) => entry,
         };
-        if entry.recovery_bucket.as_deref() != store.recovery_bucket() { return Ok(ArchiveVisit::Pending); }
-        let receipt = marks.purge_archive(store).publish(issuer, position, &entry).await?;
+        // Until the receipt is published the erase is not purged, so a visit that cannot publish it is a failed pass.
+        if entry.recovery_bucket.as_deref() != store.recovery_bucket() {
+            self.page_outstanding(issuer, position, crate::errors::ERASE_RECOVERY_BEHIND.name).await;
+            return Ok(ArchiveVisit::Pending);
+        }
+        let receipt = self.paging(issuer, position, marks.purge_archive(store).publish(issuer, position, &entry).await).await?;
         Ok(if self.settle_archived(&receipt, turn).await? { ArchiveVisit::Reviewed } else { ArchiveVisit::Pending })
     }
 

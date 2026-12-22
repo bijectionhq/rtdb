@@ -438,11 +438,15 @@ impl PoolDueWork for NodePoolDueWork {
         let storage = self.databases.collection().erasure(opener);
         let log = self.log.database(member.0);
         let collector = rtdb_erasure::Collector::over(&storage, KeeperTime::new(&log));
-        let (frames, images) = futures::join!(
-            collector.review_frames(&log, issuer.0, position),
-            collector.review_images(&log, issuer.0, position),
-        );
-        let (frames, images) = (frames?, images?);
+        // A review that cannot answer leaves the erase owed, so near the deadline it pages like one that finds something.
+        let review = async || {
+            let (frames, images) = futures::join!(
+                collector.review_frames(&log, issuer.0, position),
+                collector.review_images(&log, issuer.0, position),
+            );
+            collector.paging(issuer.0, position, frames.and_then(|frames| Ok((frames, images?)))).await
+        };
+        let (frames, images) = review().await?;
         let reviews = [
             match frames { Standing::Settled => None, Standing::Owed { review, late, .. } => Some((review, late)) },
             match images { Standing::Settled => None, Standing::Owed { review, late, .. } => Some((review, late)) },
@@ -458,10 +462,11 @@ impl PoolDueWork for NodePoolDueWork {
         let driven = self.drive_frame_drops(member).await;
         let code = driven.err().map(|error| error.code.name.to_owned());
         let mut held_late = Vec::new();
-        if let Standing::Owed { held, erase_by, .. } = collector.review_frames(&log, issuer.0, position).await? {
+        let (frames, images) = review().await?;
+        if let Standing::Owed { held, erase_by, .. } = frames {
             held_late.push(collector.raise_frames_held(issuer.0, position, member.0, erase_by, held, code.clone()));
         }
-        if let Standing::Owed { held, erase_by, .. } = collector.review_images(&log, issuer.0, position).await? {
+        if let Standing::Owed { held, erase_by, .. } = images {
             held_late.push(collector.raise_images_held(issuer.0, position, member.0, erase_by, held, code));
         }
         if held_late.is_empty() {

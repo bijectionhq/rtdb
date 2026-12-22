@@ -4450,6 +4450,38 @@ async fn a_released_lost_database_loses_the_files_only_it_reached_and_its_succes
         reached.difference(&left).collect::<Vec<_>>());
 }
 
+/// A released predecessor has no image for a pass to open, but its recorded answers stay until its disposal settles.
+#[tokio::test]
+async fn an_erase_settles_only_after_the_answers_of_a_released_lost_predecessor_are_retired() {
+    use rtdb_index::read_token::AnswerHandle;
+    use rtdb_reclaim_ledger::{collection::CollectionRecords, held_answers::HeldAnswers};
+
+    let (cell, _lost, at) = a_lost_database_and_its_successor().await;
+    let witness = cell.logs.declare_loss(DATABASE, CHILD, at).await.unwrap();
+    root_the_successor(&cell).await;
+    Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).release_lost(witness).await.unwrap();
+    let records = CollectionRecords::new(cell.store.as_ref());
+    assert!(!records.has_registered_root(DATABASE).await.unwrap(), "no root of the lost database is left to open");
+    assert!(records.disposal_settled(DATABASE).await.unwrap().is_none(), "and its disposal still waits");
+
+    let held = HeldAnswers::new(cell.store.ephemeral_custody(), DATABASE);
+    let body = b"an answer over the erased row".to_vec();
+    let handle = AnswerHandle::from_body(at, &body);
+    let mut batch = held.reserve(held.admit().await.unwrap(), [handle].into()).await.unwrap();
+    held.hold(&mut batch, handle, body).await.unwrap();
+    assert!(held.get(handle).await.is_ok());
+
+    let mut successor = cell.writer(CHILD, 1).await;
+    successor.writes().transact(&erase(4, 1)).await.unwrap();
+    successor.forks().retained_root(None).await.unwrap();
+    let outcomes = Collector::over(&cell.passes, cell.keeper_time(CHILD)).run_erasures(CHILD).await.unwrap();
+    let (position, outcome) = outcomes.into_iter().next().unwrap();
+    assert!(!outcome.reached.contains(&DATABASE), "the pass opened no image of the lost database: {outcome:?}");
+    let evidence = rtdb_erasure::progress::EraseProgressRecords::new(cell.store.as_ref(), "test").evidence(CHILD, position).await.unwrap();
+    assert!(evidence.covered.contains_key(&CHILD), "the pass settled");
+    assert!(held.get(handle).await.is_err(), "so no answer of the lost database is left");
+}
+
 #[tokio::test]
 async fn a_released_loss_is_collected_when_its_last_child_leaves_the_lineage() {
     use rtdb_history::lineage::restore::RestoreScopeChange;

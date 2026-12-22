@@ -38,9 +38,17 @@ pub(super) struct Member {
     pub(super) catalog: Arc<BoundedCatalog>,
     /// The through of the root `catalog` installs, which coverage is recorded against.
     pub(super) through: Lsn,
+    /// Whether the database published that root itself, rather than being born on it.
+    pub(super) published: bool,
+    /// Whether that root still owes erases its family resolved before it was born.
+    pub(super) owing: bool,
     /// Every database whose erase reaches this one: the fold's ancestors, each preceded by the lost database ids whose
     /// declared successor it, or this database, is.
     pub(super) chain: Vec<Uuid>,
+}
+
+impl Member {
+    pub(super) fn root_digest(&self) -> [u8; 32] { self.root.digest }
 }
 
 /// One erase of the job: its issuer, its position in the issuer's log, and its subjects.
@@ -511,6 +519,8 @@ impl<'a> ErasePlan<'a> {
         } else {
             collection::covered_image(store, database, &collection::read_cut(store, database).await?).await?
         };
+        let published = matches!(image, Some(ColdRoot::Root(_)));
+        let owing = image.as_ref().is_some_and(|root| !root.owed().is_empty());
         let (root, through, born_of) = match image {
             Some(ColdRoot::Root(root)) => (root_ref(database, root.root_publish.through, root.root_publish.root), root.root_publish.through, None),
             Some(ColdRoot::Fork(fork)) => (fork.catalog_root(), Lsn(fork.at), (fork.catalog_owner() == fork.parent).then_some(fork.parent)),
@@ -529,7 +539,7 @@ impl<'a> ErasePlan<'a> {
         let chain = lineage::through_losses(database, ancestors, &lost);
         let successors = PrimarySuccessors::resolved(Arc::clone(store), self.storage.units().clone(), database, &chain);
         let catalog = catalog.with_successors(Arc::new(successors));
-        Ok(Some(Member { database, root, catalog: Arc::new(catalog), through, chain }))
+        Ok(Some(Member { database, root, catalog: Arc::new(catalog), through, published, owing, chain }))
     }
 
     /// Disposal releases the issuer's private catalog even while its Cold receipt remains.

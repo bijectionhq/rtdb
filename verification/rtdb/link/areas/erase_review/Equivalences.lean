@@ -1,0 +1,50 @@
+import RTDB.Link.Generated
+import RTDB.Erase.Deadline
+import RTDB.Erase.ForkScope
+import RTDB.Erase.Review
+
+/-! The pure decisions of an erase's review, tied to the models `RTDB.Erase.Review` and `RTDB.Erase.ForkScope` are
+stated over. -/
+
+namespace RTDB.Link.erase_review
+
+open RTDB.Erase
+
+theorem link_reflected (version : Nat) (ordered : Option Nat) :
+    reflected version ordered = FrameBound.reflectedAt version ordered := by
+  cases ordered <;> simp [reflected, FrameBound.reflectedAt]
+
+theorem link_bounds_covered (time erased : Int) (version : Nat) (ordered : Option Nat) (through : Nat) :
+    bounds_covered time erased version ordered ↔ FrameBound.Root.Bounds erased ⟨through, time, version, ordered⟩ := by
+  cases ordered <;> simp [bounds_covered, FrameBound.Root.Bounds]
+
+theorem link_retired_after (oldest : Option Nat) (at_ : Nat) (roots : List Images.Root) (reflectedAt : Option Nat)
+    (dropped : Images.Root) :
+    retired_after oldest at_ ↔ Images.Accepts roots ⟨reflectedAt, oldest⟩ (.retired at_ dropped) := by
+  cases oldest <;> simp [retired_after, Images.Accepts]
+
+theorem link_starts_clean (walked : Bool) (newest : Option Nat) (held : Bool) (at_ : Nat) :
+    starts_clean walked newest held at_ ↔ ForkScope.startsClean walked newest held at_ = true := by
+  cases walked <;> cases newest <;> cases held <;> simp [starts_clean, ForkScope.startsClean]
+
+theorem link_pages (start upper : Option Int) :
+    pages start upper ↔ Deadline.pages start upper = true := by
+  cases start <;> cases upper <;> simp [pages, Deadline.pages]
+
+/-- The model's entry has no staging flag: it only names what an undischarged database owes. -/
+def modelEntry (member : Member) : Review.Entry := ⟨member.retired, member.claimed, member.disposed⟩
+
+theorem link_dischargeable (member : Member) :
+    dischargeable member ↔ Review.Entry.Discharged (modelEntry member) := by
+  obtain ⟨retired, claimed, disposed, staged⟩ := member
+  cases retired <;> cases claimed <;> cases disposed <;>
+    simp [dischargeable, modelEntry, Review.Entry.Discharged]
+
+#print axioms link_reflected
+#print axioms link_bounds_covered
+#print axioms link_retired_after
+#print axioms link_starts_clean
+#print axioms link_pages
+#print axioms link_dischargeable
+
+end RTDB.Link.erase_review

@@ -1,0 +1,48 @@
+{
+  "summary": "Whether a database that joined an erase's scope was born clean: only on a root its owner's walk proved, or on one past the newest root of that walk.",
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "caller_sources": [
+    "rust/crates/erasure/src/passes/erasure/walks.rs"
+  ],
+  "required_functions": {
+    "proof::production::starts_clean": "rust/crates/erasure/src/passes/erasure/joins.rs",
+    "proof::an_accepted_birth_is_clean": "verification/verus/erase_joins/proof.rs",
+    "proof::an_unwalked_owner_proves_nothing": "verification/verus/erase_joins/proof.rs"
+  },
+  "controls": {
+    "accept_the_newest_position": {
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/joins.rs",
+          "find": "        Some(newest) => newest < at,\n    }\n}",
+          "replace": "        Some(newest) => newest <= at,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/joins.rs",
+          "function": "starts_clean",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "accept_an_unwalked_owner": {
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/joins.rs",
+          "find": "    if !walked { return false; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/joins.rs",
+          "function": "starts_clean",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

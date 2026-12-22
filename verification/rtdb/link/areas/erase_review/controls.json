@@ -1,0 +1,44 @@
+[
+  {
+    "name": "reflects_before_the_erase",
+    "file": "rust/crates/erasure/src/passes/erasure/frame_bound.rs",
+    "find": "Some(at) => if at <= version { Some(at) } else { None }, None => None }),",
+    "replace": "Some(at) => Some(at), None => None }),",
+    "theorem": "link_reflected"
+  },
+  {
+    "name": "bounds_by_time_alone",
+    "file": "rust/crates/erasure/src/passes/erasure/frame_bound.rs",
+    "find": "ensures out == (erased <= time && match ordered",
+    "replace": "ensures out == (erased <= time || match ordered",
+    "theorem": "link_bounds_covered"
+  },
+  {
+    "name": "retires_at_the_bound",
+    "file": "rust/crates/erasure/src/passes/erasure/retained.rs",
+    "find": "ensures out == (match oldest { Some(first) => first < at,",
+    "replace": "ensures out == (match oldest { Some(first) => first <= at,",
+    "theorem": "link_retired_after"
+  },
+  {
+    "name": "starts_at_the_newest",
+    "file": "rust/crates/erasure/src/passes/erasure/joins.rs",
+    "find": "Some(newest) => newest < at })),",
+    "replace": "Some(newest) => newest <= at })),",
+    "theorem": "link_starts_clean"
+  },
+  {
+    "name": "silent_without_a_witness",
+    "file": "rust/crates/erasure/src/passes/erasure/deadline.rs",
+    "find": "Some(upper) => from <= upper, None => true },\n        None => true,\n    }),",
+    "replace": "Some(upper) => from <= upper, None => false },\n        None => true,\n    }),",
+    "theorem": "link_pages"
+  },
+  {
+    "name": "claims_a_retired_database",
+    "file": "rust/crates/erasure/src/receipt/window.rs",
+    "find": "        member.disposed || (member.claimed && !member.retired)",
+    "replace": "        member.disposed || member.claimed",
+    "theorem": "link_dischargeable"
+  }
+]

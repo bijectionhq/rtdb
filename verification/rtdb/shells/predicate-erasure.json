@@ -131,7 +131,7 @@
         "rust/crates/erasure/src/passes/erasure.rs"
       ],
       "require": {
-        "the disposal incident uses the keeper interval upper bound or pages unwitnessed": "fn\\s+within_margin\\(time:\\s+&KeeperTime,\\s+erase_by:\\s+Timestamp\\)\\s+->\\s+bool\\s+\\{\\s+time\\.witness_scope\\(\\)\\.await\\.map_or\\(true,\\s+\\|now\\|\\s*!rtdb_value::lapse::before\\(paging_from\\(erase_by\\),\\s*now\\.upper\\(\\)\\)\\)\\s+\\}[\\s\\S]*?Timestamp\\(erase_by\\.0\\.saturating_sub\\(i64::try_from\\(DEADLINE_MARGIN\\.as_micros\\(\\)\\)\\.unwrap_or\\(i64::MAX\\)\\)\\)"
+        "the disposal incident uses the keeper interval upper bound or pages unwitnessed": "fn\\s+within_margin\\(time:\\s+&KeeperTime,\\s+erase_by:\\s+Timestamp\\)\\s+->\\s+bool\\s+\\{\\s+deadline::pages\\(Some\\(paging_from\\(erase_by\\)\\.0\\),\\s*time\\.witness_scope\\(\\)\\.await\\.ok\\(\\)\\.map\\(\\|now\\|\\s*now\\.upper\\(\\)\\.0\\)\\)\\s+\\}[\\s\\S]*?Timestamp\\(erase_by\\.0\\.saturating_sub\\(i64::try_from\\(DEADLINE_MARGIN\\.as_micros\\(\\)\\)\\.unwrap_or\\(i64::MAX\\)\\)\\)"
       }
     },
     {

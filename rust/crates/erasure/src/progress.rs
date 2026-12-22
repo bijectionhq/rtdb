@@ -84,6 +84,16 @@ pub enum EraseProgress {
     /// keeps, the oldest at `through`, reflects the erase, and collection finished with everything older.
     /// `lower` and `at_micros` are the lower and upper bounds of the keeper witness that judged it.
     ImagesRetired { db: [u8; 16], through: u64, inventory: [u8; 32], keyrings: [u8; 32], lower: i64, at_micros: i64 },
+    /// Everything `db` publishes from now on, and every root it published in `held`, holds nothing the erase covers: a pass
+    /// walked its roots with a clean audit once its history had resolved the erase, or it was born on such a root.
+    /// `newest` is the position of its newest root at that walk, absent where it had published none. A fork of `db` that
+    /// a pass did not walk is judged by this alone.
+    Walked {
+        db: [u8; 16],
+        newest: Option<u64>,
+        #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+        held: BTreeSet<(u64, [u8; 32])>,
+    },
     /// An audit found a row of the erase still reachable after a pass. It is recorded before the pass goes on and never
     /// withdrawn: an upload of that pass, or of a later erase planned after it, can hold the row.
     AuditFailed { family_mask_digest: [u8; 32] },
@@ -145,10 +155,27 @@ pub struct EraseEvidence {
     pub retired_images: BTreeMap<([u8; 16], [u8; 32]), i64>,
     /// When each of those retirements was judged, by the upper bound of the witness that recorded its `lower`.
     pub retired_images_at: BTreeMap<([u8; 16], [u8; 32]), i64>,
+    /// What a pass proved of the roots each database had published and will publish.
+    pub walks: BTreeMap<Uuid, Walk>,
     /// Whether any audit of the erase failed, whatever a later one found.
     pub audit_failed: bool,
     /// The work each pass recorded, by the pass: patched, punctured, sketch pages and index sections.
     pub swept_by_pass: BTreeMap<[u8; 16], RewriteWork>,
+}
+
+/// The roots of one database proved to hold nothing an erase covers ([`EraseProgress::Walked`]).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Walk {
+    pub newest: Option<u64>,
+    pub held: BTreeSet<(u64, [u8; 32])>,
+}
+
+impl Walk {
+    /// Joins two proofs about one database. Each stands alone, so the join proves what either does.
+    fn join(&mut self, other: Self) {
+        self.newest = self.newest.zip(other.newest).map(|(left, right)| left.min(right));
+        self.held.extend(other.held);
+    }
 }
 
 /// The entire set is published as one sealed value. A rebuild never extends an earlier attempt.
@@ -592,6 +619,13 @@ impl<'a> EraseProgressRecords<'a> {
                     out.retired_images.entry((db, keyrings)).and_modify(|old| *old = (*old).max(lower)).or_insert(lower);
                     out.retired_images_at.entry((db, keyrings)).and_modify(|old| *old = (*old).max(at_micros)).or_insert(at_micros);
                 }
+                EraseProgress::Walked { db, newest, held } => {
+                    let walk = Walk { newest, held };
+                    match out.walks.entry(Uuid::from_bytes(db)) {
+                        std::collections::btree_map::Entry::Vacant(entry) => { entry.insert(walk); }
+                        std::collections::btree_map::Entry::Occupied(mut entry) => entry.get_mut().join(walk),
+                    }
+                }
                 EraseProgress::AuditFailed { .. } => out.audit_failed = true,
             }
         }
@@ -632,6 +666,7 @@ impl<'a> EraseProgressRecords<'a> {
                 | EraseProgress::FramesDestroyed { .. }
                 | EraseProgress::FramesHeld { .. }
                 | EraseProgress::ImagesRetired { .. }
+                | EraseProgress::Walked { .. }
                 | EraseProgress::AuditFailed { .. }
                 | EraseProgress::Disposed { .. } => {}
             }
@@ -993,6 +1028,24 @@ mod tests {
         completed.swept_by_pass.insert([7; 16], RewriteWork { punctured: 1, ..Default::default() });
         assert!(!completed.recovery_settled());
         assert!(!completed.reader_leases_expired(i64::MAX));
+    }
+
+    #[tokio::test]
+    async fn two_walks_of_one_database_prove_what_either_does() {
+        let (_raw, units) = sealed_store().await;
+        let (issuer, child) = (Uuid::from_u128(1), Uuid::from_u128(2));
+        let (keys, sealing) = sealing_handle(&units, issuer).await;
+        let writer = EraseProgressRecords::new(sealing.as_ref(), "test");
+        for (newest, held) in [(Some(9), (5, [5; 32])), (Some(7), (6, [6; 32]))] {
+            writer.write(issuer, 7, &EraseProgress::Walked { db: *issuer.as_bytes(), newest, held: BTreeSet::from([held]) }).await.unwrap();
+        }
+        writer.write(issuer, 7, &EraseProgress::Walked { db: *child.as_bytes(), newest: Some(4), held: BTreeSet::new() }).await.unwrap();
+        writer.write(issuer, 7, &EraseProgress::Walked { db: *child.as_bytes(), newest: None, held: BTreeSet::new() }).await.unwrap();
+        keys.publish().await.unwrap();
+
+        let walks = EraseProgressRecords::new(units.as_ref(), "test").evidence(issuer, 7).await.unwrap().walks;
+        assert_eq!(walks[&issuer], Walk { newest: Some(7), held: BTreeSet::from([(5, [5; 32]), (6, [6; 32])]) });
+        assert_eq!(walks[&child], Walk::default(), "a database that had published nothing has no bound");
     }
 
     #[tokio::test]

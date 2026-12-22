@@ -47,6 +47,17 @@ fn reflected(image: &DbHead, issuer: Uuid, position: u64) -> Option<u64> {
     super::frame_bound::reflected(image.head().basis.version().0, ordered)
 }
 
+/// [`reflected`], refused while the image still carries an inline row of a unit in `closed`: a reflected position alone
+/// cannot attest to a completed inline rewrite.
+pub(super) fn resolved(
+    image: &DbHead, issuer: Uuid, position: u64, closed: &BTreeSet<rtdb_value::unit_digest::UnitDigest>,
+) -> Result<Option<u64>> {
+    let clean_from = reflected(image, issuer, position);
+    let series = image.instant_series();
+    if clean_from.is_some() && !closed.is_empty() && series.rewrite_excluding(closed)? != *series { return Ok(None); }
+    Ok(clean_from)
+}
+
 /// Whether an object's `claims` prove that it holds nothing the erase covers.
 /// A writer's claim names the version its content was taken from. A log record's position proves nothing: a fenced writer
 /// can have stored an object for a position another record took, and the next root past that position settles it. The job
@@ -181,12 +192,7 @@ impl Collector {
         let closed: BTreeSet<_> = units.iter().copied().map(rtdb_value::unit_digest::UnitDigest).collect();
         for &(owner, at, digest) in roots {
             let Some(image) = self.root_image(owner, at, digest, &cache).await? else { return Ok(Err(ImagesHeld::Root)) };
-            let mut clean_from = reflected(&image, issuer, position);
-            // A reflected position alone cannot attest to a completed inline rewrite.
-            let series = image.instant_series();
-            if clean_from.is_some() && !closed.is_empty() && series.rewrite_excluding(&closed)? != *series {
-                clean_from = None;
-            }
+            let clean_from = resolved(&image, issuer, position, &closed)?;
             kept.push(Root { own: owner == member, through: at, clean_from });
             if clean_from.is_none() { break; }
         }
