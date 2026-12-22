@@ -32,6 +32,8 @@ which is a `Logkeeper.Fold` read at a cut, and the check reads the register afte
   (`Work::batchable`) is a premise. A row that lapses a receipt is outside it: a lapse turns an answer into a refusal.
 - `serving_answer`: with rows that may also lapse it, the whole log gives the same answer or an unknown. Every row can
   raise the retry floor, so this is what production has. `lapses` is a burst after which the two differ.
+- `never_absent`: a key the log holds is never answered absent. The evidence is the same for a miss as for a receipt, and
+  the serving writer's burst holds no row of the key (it is pending). `unseen` is the stale writer that would say absent.
 - `owes_settled`: the seat's own counts (`log/src/seat/owed.rs`) give the premise that the writer applied its rows. That
   the counts track the rows is Verus area `receipt_evidence`.
 - `stale_lease`: a head lease that outlives the claim passes the check. `leased` is therefore a premise (clocks).
@@ -556,6 +558,19 @@ theorem evidence_answer (step : M → E → M) (init : M) (look : M → A) (unkn
     · exact .inl (checked_answer _ _ whole run leased checked
         (owes_settled (run.sound (seated_sound whole)) tracks covered)).symm
 
+/-- **A recorded key is never answered absent.** `held` is what the whole log tells of it: some answer that is neither
+`absent` nor an unknown. `burst` holds no row of the key, which a serving writer reports as pending instead. -/
+theorem never_absent (step : M → E → M) (init : M) (look : M → A) (unknown : A → Prop) {burst : E → Prop}
+    (tolerant : ∀ e, burst e → ∀ state, look (step state e) = look state ∨ unknown (look (step state e)))
+    (evidence : Evidence me s burst) {absent held : A}
+    (holds : current (Logkeeper.Fold.Fold.machine step) (fun f => look (f init)) s = some held)
+    (told : held ≠ absent) (known : ¬ unknown held) :
+    answer (Logkeeper.Fold.Fold.machine step) (fun f => look (f init)) s ≠ some absent := by
+  intro missed
+  rcases evidence_answer step init look unknown tolerant evidence with same | ⟨lapsed, all, gone⟩
+  · exact told (Option.some.inj (holds.symm.trans (same.trans missed)))
+  · exact known (Option.some.inj (holds.symm.trans all) ▸ gone)
+
 end Laws
 
 /-! ## Separating histories -/
@@ -638,6 +653,15 @@ theorem lapses :
         (⟨1, [.record 7, .witness], 2, 1⟩ : Seat Timed) = some (.ok (some 7)) ∧
       current (Logkeeper.Fold.Fold.machine stamp) (fun f => shown (f (none, false)))
         (⟨1, [.record 7, .witness], 2, 1⟩ : Seat Timed) = some (.error ()) :=
+  ⟨rfl, rfl⟩
+
+/-- **Why a miss needs the evidence too.** Epoch 2 owns the head and recorded receipt 7. The writer of epoch 1 applied
+nothing of it, so its lookup says absent. -/
+theorem unseen :
+    answer (Logkeeper.Fold.Fold.machine stamp) (fun f => shown (f (none, false)))
+        (⟨2, [.record 7], 0, 0⟩ : Seat Timed) = some (.ok none) ∧
+      current (Logkeeper.Fold.Fold.machine stamp) (fun f => shown (f (none, false)))
+        (⟨2, [.record 7], 0, 0⟩ : Seat Timed) = some (.ok (some 7)) :=
   ⟨rfl, rfl⟩
 
 /-- A lease still held after the claim passes the check on the excluded history. -/

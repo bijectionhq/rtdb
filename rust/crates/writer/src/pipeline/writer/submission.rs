@@ -1600,6 +1600,7 @@ async fn stage(
     work: Work,
     decision: Result<Planned>,
 ) {
+    let decision = database.answer_decided(&work.request, decision).await;
     if let Some((key, origin, timing, receipt)) = stage_sync(database, staged, joined, work, decision) {
         joined.answer_parts(database, key, origin, timing, Ok(receipt)).await;
     }

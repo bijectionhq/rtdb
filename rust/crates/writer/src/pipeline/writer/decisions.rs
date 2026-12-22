@@ -710,7 +710,7 @@ impl Writes<'_> {
                 request.uses_erasure(), decision.as_ref().map(Option::is_some), lower,
             );
             match decision.transpose() {
-                Some(result) => decisions.push(GroupDecision::Decided(result)),
+                Some(result) => decisions.push(GroupDecision::Decided(self.database.answer_decided(request, result).await)),
                 None => {
                     // A provisional ordered sample must not mask a later request's own witness.
                     clock.invalidate();
@@ -1309,6 +1309,25 @@ impl WriterCore {
         }
     }
 
+    /// What a decision that followed a missed lookup tells the caller. An append is settled by the log, and a replayed
+    /// receipt was opened when [`Self::retry_transaction`] found it. A refusal says that the write was not applied, which
+    /// is true of an earlier send only when the prefix holds every record of the key. Without that evidence it keeps its
+    /// reason and leaves the key unknown. The caller applies nothing between the decision and this check.
+    ///
+    /// Under a held head lease the evidence costs no round. A guard-only request records nothing, so no earlier send of it
+    /// can have been applied.
+    pub(super) async fn answer_decided(&self, request: &GuardedWrite, decided: Result<Planned>) -> Result<Planned> {
+        if request.validates_only() { return decided; }
+        match decided {
+            Ok(Planned::Answer(receipt)) if !receipt.replayed => self.answer_judged(receipt).await.map(Planned::Answer),
+            Err(refused) if !refused.prior_use_unknown() => Err(match self.current_receipts().await {
+                Ok(_) => refused,
+                Err(_) => refused.with_prior_use_unknown(),
+            }),
+            decided => decided,
+        }
+    }
+
     /// A key a definite refusal fenced is never applied while the placements it freed would hold (`PinRefusalFence`),
     /// and a key a pin is armed on is ordered only within the arm's fence (`PinFenceSettlement`).
     fn require_unfenced(&self, request: &GuardedWrite) -> Result<()> {
@@ -1411,26 +1430,27 @@ impl WriterCore {
             scope.and_then(|authority| authority.labels),
         )
         .await;
-        let planned = match self.writes().decide_fresh_gated(request, order, &claims, None, premises, firing).await {
+        let decided = match self.writes().decide_fresh_gated(request, order, &claims, None, premises, firing).await {
             Err(error) if error.is(&rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::KeyLost)) => {
                 self.erasure_work().follow_successors().await?;
                 // A key an ancestor's erase or revocation removed while this writer's read of its mark was leased.
                 self.erasure_work().refresh_ledgers_now().await?;
                 // The re-decision is a new attempt: it dedupes and gates again, and never reuses a verdict.
                 match self.retry_transaction(request, order, premises, None).await? {
-                    Some(receipt) => Planned::Answer(receipt),
+                    Some(receipt) => Ok(Planned::Answer(receipt)),
                     None => {
                         let regated = self.gate_firing(request).await?;
                         let firing = match &regated {
                             super::firing_sources::Gated::Refuse(firing) => Some(firing),
                             super::firing_sources::Gated::Judge => None,
                         };
-                        self.writes().decide_fresh_gated(request, order, &claims, None, premises, firing).await?
+                        self.writes().decide_fresh_gated(request, order, &claims, None, premises, firing).await
                     }
                 }
             }
-            planned => planned?,
+            decided => decided,
         };
+        let planned = self.answer_decided(request, decided).await?;
         let planned = match planned {
             Planned::Answer(receipt) if receipt.replayed => return self.finish_transaction_replay(receipt).await,
             planned => planned,
@@ -1726,6 +1746,30 @@ pub(super) mod tests {
         let replayed = successor.apply_transaction(&request).await.unwrap();
         assert!(replayed.replayed);
         assert_eq!(replayed.basis, original.basis);
+    }
+
+    /// The successor applied the write and the deposed writer has not seen it. Its lookup misses, and a refusal decided
+    /// over that miss used to say that the write was not applied.
+    #[tokio::test]
+    async fn a_deposed_writer_refuses_no_retry_as_not_applied() {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut displaced = cell.writer(DATABASE, 1).await;
+        displaced.apply_transaction(&put(1, 1, "original")).await.unwrap();
+        let request = put(2, 2, "applied by the successor");
+        let refusal = || Err(rtdb_tx::transact::reservation_refused(rtdb_typed::reservation::Refusal::Expired));
+        let Err(owned) = displaced.answer_decided(&request, refusal()).await else { panic!("a refusal stays one") };
+        assert!(!owned.prior_use_unknown(), "the owner of the head holds every record of the key");
+
+        let mut successor = cell.writer(DATABASE, 2).await;
+        successor.apply_transaction(&request).await.unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+        assert!(!displaced.db_log.seat().unwrap().has_head_lease());
+        assert!(displaced.seat.phase.serving().is_some());
+        assert!(displaced.write_view().retry_receipt(&request, None, None).await.unwrap().is_none());
+        let Err(deposed) = displaced.answer_decided(&request, refusal()).await else { panic!("a refusal stays one") };
+        assert_eq!(deposed.code, owned.code, "the reason is kept");
+        assert!(deposed.prior_use_unknown());
     }
 
     /// The erase is stored and its reply is rejected. The register names this writer throughout, so only the row it owes

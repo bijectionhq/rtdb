@@ -2136,3 +2136,6 @@ Written, not run (no cargo, no terraform under the owner rule):
 - perf(writer): prove a fresh reply from the records its writer just acknowledged.
   Owes `cargo test --locked -p rtdb-writer` and the `append-witness`, `native-decisions` and `seal-evidence` shell gates. Nothing was compiled or run.
   Owes measurements: the encoded size of a production segment genesis, which every Exact reply inlines, and the commit latency before and after.
+- fix(writer): a miss answers only with the evidence of a stored receipt, and a refusal decided after a miss says not applied only with it.
+  Nothing was compiled or run. Owes `cargo test --locked -p rtdb-writer -p rtdb-cell -p rtdb-adapter-server`, including `a_deposed_writer_refuses_no_retry_as_not_applied`,
+  the Lean build of `RTDB.System.Multi.SuccessionTokens` (`never_absent`, `unseen`), and the `group-commit`, `multi-replay` and `seal-evidence` shell gates with their mutants.

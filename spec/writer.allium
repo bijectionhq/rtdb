@@ -748,6 +748,10 @@ rule GroupCommitQueuedWrites {
     -- A seated writer replays a receipt, alone or in a group, only under its head lease or after the register confirms it still owns the head.
     -- A retry that joined a deciding write, a reopened adapter frame, an anchored status, a publication retry, an original-birth lookup and a receipt found while deciding a resolution or a router request need the same evidence.
     -- A refresh that read the log to its end is that evidence for the prefix it left. The evidence opens only a receipt read at the same applied position.
+    -- A miss needs the same evidence before it answers. A status or an original-birth lookup reports a key unrecorded only from evidence of the prefix it read.
+    -- A write whose lookup missed is settled by its append, which the log takes only right after the applied prefix. A decision that appends nothing is a refusal, and it says not applied only with the evidence. Without it the refusal keeps its reason and reports prior use unknown (RTDB.System.Multi.SuccessionTokens.never_absent, unseen).
+    -- A guard-only request records nothing, so its refusal needs no evidence.
+    -- A failed append, an overload or a route refusal decided nothing under the key and speaks only of its own send.
     -- A key whose horizon the retry floor reached is refused as expired before its row is read, so it is never reported absent. The write the retry joined needs none for its own answer.
     -- That answer is the current one once the writer has applied every row of its own that could redact or undo the receipt (RTDB.System.Multi.SuccessionTokens.checked_answer, burst_answer, replaced, unsettled).
     -- A serving writer owes only the rows of its open burst, which admits no erase and no restore.

@@ -191,8 +191,8 @@ impl WriteView<'_> {
     /// can select a frame, including after a checkpoint replaced the writer.
     pub(super) async fn reopen_adapter_frame(&self, receipt: &Receipt) -> Result<Option<SealedFrame>> {
         if !opens_frame(receipt) { return Ok(None); }
-        let stored = self.current_tx_status(&receipt.key, None).await.map_err(Anomaly::with_prior_use_unknown)?
-            .answer(&self.database.current_receipts().await?)?;
+        let stored = self.current_tx_status(&receipt.key, None).await
+            .answer(&self.database.current_receipts().await?)?.map_err(Anomaly::with_prior_use_unknown)?;
         if !stored.same_recorded_decision(receipt) {
             return Err(super::missing_receipt());
         }

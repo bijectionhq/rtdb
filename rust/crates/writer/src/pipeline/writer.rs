@@ -2789,6 +2789,9 @@ impl WriteView<'_> {
         read_until(state.head(), &self.database.buffers, &mut admission, first, |set| query(&state, set)).await
     }
 
+    /// `None` is a miss in the applied prefix, not an answer: the request goes on to its decision. An append then settles
+    /// it, since the log takes it only right after the prefix. A decision that appends nothing answers only through
+    /// [`WriterCore::answer_decided`].
     async fn retry_receipt(
         &self, request: &GuardedWrite, scope: Option<WriteAuthority<'_>>, prepared: Option<&Prefetched>,
     ) -> Result<Option<Recorded<rtdb_tx::transact::RetryVerdict>>> {
@@ -3084,9 +3087,10 @@ impl Writes<'_> {
         let current = self.database.refresh_receipts().await?;
         // Only a live key needs the point read. A failed refresh cannot certify even expiry.
         let applied = self.database.state().head.0;
-        self.database.write_view()
+        let found = self.database.write_view()
             .durable_lookup(BTreeSet::new(), |state, set| state.anchored_tx_status(set, key, namespace, anchor, wanted)).await
-            .and_then(|(receipt, _)| Recorded::at(applied, receipt).answer(&current))
+            .map(|(receipt, _)| receipt);
+        Recorded::at(applied, found).answer(&current)?
     }
 
     pub async fn tx_status_scoped(
@@ -3103,7 +3107,7 @@ impl Writes<'_> {
         scope: Option<WriteAuthority<'_>>,
     ) -> Result<Receipt> {
         let current = self.database.refresh_receipts().await?;
-        let receipt = self.database.write_view().current_tx_status(key, scope).await?.answer(&current)?;
+        let receipt = self.database.write_view().current_tx_status(key, scope).await.answer(&current)??;
         self.database.write_view().project_receipt(receipt, scope).await.map(rtdb_tx::ledger::ProjectedReceipt::into_receipt)
     }
 
@@ -3473,17 +3477,18 @@ impl WriteView<'_> {
     }
 
     /// `TxStatus` from the durable summary under the principal's receipt namespace ([`inquiry::answer`]). A serving
-    /// writer reports a key it is still deciding as pending.
-    pub(super) async fn current_tx_status(&self, key: &rtdb_value::retry_identity::RetryIdentity, scope: Option<WriteAuthority<'_>>) -> Result<Recorded<Receipt>> {
+    /// writer reports a key it is still deciding as pending. What the lookup found, a miss included, waits for its evidence.
+    pub(super) async fn current_tx_status(&self, key: &rtdb_value::retry_identity::RetryIdentity, scope: Option<WriteAuthority<'_>>) -> Recorded<Result<Receipt>> {
         let namespace = scope.map(|scope| scope.receipt_namespace);
         let applied = self.database.state().head.0;
         let deciding = self.database.seat.phase.serving()
             .is_some_and(|writer| writer.pipeline.is_deciding(&TxKey { namespace, key: key.clone() }));
-        self.durable_lookup(BTreeSet::new(), |state, set| inquiry::answer(
+        let found = self.durable_lookup(BTreeSet::new(), |state, set| inquiry::answer(
             deciding, state, &namespace, (set, key),
             |state, namespace, (set, key)| state.tx_status(set, key, *namespace),
             || Err(crate::speculation::pending_error()),
-        )).await.map(|(receipt, _)| Recorded::at(applied, receipt))
+        )).await.map(|(receipt, _)| receipt);
+        Recorded::at(applied, found)
     }
 
     pub(super) async fn project_receipt(

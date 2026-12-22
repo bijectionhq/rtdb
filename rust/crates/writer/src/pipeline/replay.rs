@@ -126,13 +126,14 @@ impl WriterCore {
         }.await.map_err(Anomaly::with_prior_use_unknown)
     }
 
-    /// Opens a receipt the writer's judge found at its decision head. A receipt it has just decided is no stored one. A
-    /// stored one answers only from a row the prefix has applied: a row of the open burst is not acknowledged yet.
+    /// Opens what the writer's judge answered at its decision head without an append. A stored receipt answers only from a
+    /// row the prefix has applied: a row of the open burst is not acknowledged yet. A refusal it records nowhere rests on
+    /// the key's absence from the prefix, so it needs the same evidence: a writer behind the log would otherwise tell a
+    /// retry of an applied write that nothing was applied. A key the burst holds is pending before it is judged.
     pub(super) async fn answer_judged(&self, receipt: rtdb_tx::transact::Receipt) -> Result<rtdb_tx::transact::Receipt> {
-        if !receipt.replayed { return Ok(receipt); }
         let current = self.current_receipts().await?;
         let state = self.require_prefix()?;
-        if receipt.basis.position() > state.stream.version(state.head)?.0 {
+        if receipt.replayed && receipt.basis.position() > state.stream.version(state.head)?.0 {
             return Err(rtdb_log::no_writer().with_prior_use_unknown());
         }
         Recorded::at(state.head.0, receipt).answer(&current)
