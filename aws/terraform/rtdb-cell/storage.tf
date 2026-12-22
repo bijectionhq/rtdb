@@ -181,33 +181,188 @@ locals {
       })
     } if var.cell_accounts != null
   ])
-  member_due_key_read = {
-    Sid      = "ReadPoolDueSigningKeys"
-    Effect   = "Allow"
-    Action   = ["s3:GetObject"]
-    Resource = [for home in local.key_homes : "${home}/due-signing/v1/${var.cell}/${local.pool_tag}/*"]
-  }
-  member_session_key_read = {
-    Sid      = "ReadPoolSessionStateKey"
-    Effect   = "Allow"
-    Action   = ["s3:GetObject"]
-    Resource = [for home in local.key_homes : "${home}/session-state/v1/${var.cell}/${local.pool_tag}/*"]
-  }
-  member_storage_grants = {
-    node = concat(local.grants.node, local.grants.node_disposal, [
-      local.member_due_key_read, local.member_session_key_read,
-      merge(local.member_session_key_read, {
-        Sid       = "StagePoolSessionStateKey"
-        Action    = ["s3:PutObject"]
-        Condition = local.key_create_only
-      }),
+
+  # Who may write a key object, by role name. The wildcards name no pool, so a new pool or a new role of a pool changes no
+  # policy. A member pattern names no principal tag: a role without that tag must still meet the denials below.
+  key_writer_roles = merge({
+    for role in ["node", "worker"] : role => compact([
+      "arn:${local.partition}:iam::${local.account}:role/rtdb.${var.cell}.*.${role}",
+      var.cell_accounts == null ? null : "arn:${local.partition}:iam::*:role/rtdb.${var.cell}.m-*.${role}",
     ])
-    worker   = local.grants.worker
-    follower = concat(local.grants.follower, [local.member_due_key_read, local.member_session_key_read])
+    }, {
+    control = ["arn:${local.partition}:iam::${local.account}:role/rtdb.${var.cell}.control"]
+  })
+  # Each explicit denial holds over every IAM grant in the account. Of the bucket's own settings they refuse lifecycle rules
+  # alone, so the role that applies this module can still remove the policy. The denials allow nothing: a writer keeps the
+  # limits of its own grants.
+  key_write_boundary = {
+    for name, arn in local.key_bucket_arns : name => concat([
+      {
+        # RTDB retires a key by a conditional put and never deletes one. `PutObject?*` is every action that rewrites what an
+        # object carries beside its bytes: tags, access list, annotations, retention and legal hold.
+        Sid       = "DenyKeyObjectRemoval"
+        Effect    = "Deny"
+        Principal = "*"
+        Action = [
+          "s3:DeleteObject*", "s3:PutObject?*", "s3:UpdateObject*", "s3:RestoreObject", "s3:Replicate*",
+          "s3:BypassGovernanceRetention",
+        ]
+        Resource = ["${arn}/*"]
+      },
+      {
+        # S3 applies a lifecycle rule without asking this policy, and an expiry rule deletes keys. Whoever needs a rule
+        # must remove this policy first.
+        Sid       = "DenyKeyLifecycleRules"
+        Effect    = "Deny"
+        Principal = "*"
+        Action    = ["s3:PutLifecycleConfiguration"]
+        Resource  = [arn]
+      },
+      {
+        # A create, or a replacement of the version just read.
+        Sid       = "DenyUnconditionalKeyPut"
+        Effect    = "Deny"
+        Principal = "*"
+        Action    = ["s3:PutObject"]
+        Resource  = ["${arn}/*"]
+        Condition = { Null = { "s3:if-match" = "true", "s3:if-none-match" = "true" } }
+      },
+      {
+        Sid       = "DenyKeyPutOutsideWriterRoles"
+        Effect    = "Deny"
+        Principal = "*"
+        Action    = ["s3:PutObject"]
+        Resource  = ["${arn}/*"]
+        Condition = { ArnNotLike = { "aws:PrincipalArn" = flatten(values(local.key_writer_roles)) } }
+      },
+      {
+        # A worker's jobs publish keyrings and record erasures in them.
+        Sid         = "DenyWorkerPutOutsideKeyrings"
+        Effect      = "Deny"
+        Principal   = "*"
+        Action      = ["s3:PutObject"]
+        NotResource = ["${arn}/keys/${local.domain}/keyrings/*"]
+        Condition   = { ArnLike = { "aws:PrincipalArn" = local.key_writer_roles.worker } }
+      },
+      {
+        # The control process creates the pools' due signing keys.
+        Sid         = "DenyControlPutOutsideDueSigning"
+        Effect      = "Deny"
+        Principal   = "*"
+        Action      = ["s3:PutObject"]
+        NotResource = ["${arn}/keys/${local.domain}/due-signing/v1/${var.cell}/*"]
+        Condition   = { ArnLike = { "aws:PrincipalArn" = local.key_writer_roles.control } }
+      },
+      {
+        Sid       = "DenyControlReplacingKeys"
+        Effect    = "Deny"
+        Principal = "*"
+        Action    = ["s3:PutObject"]
+        Resource  = ["${arn}/*"]
+        Condition = {
+          ArnLike = { "aws:PrincipalArn" = local.key_writer_roles.control }
+          Null    = { "s3:if-none-match" = "true" }
+        }
+      },
+      ], [
+      for sid, boundary in local.member_node_boundaries : {
+        Sid       = "DenyKeyPutMember${sid}"
+        Effect    = "Deny"
+        Principal = "*"
+        Action    = ["s3:PutObject"]
+        Resource  = ["${arn}/*"]
+        Condition = merge(boundary, {
+          ArnNotLike = { "aws:PrincipalArn" = [
+            for writer in flatten(values(local.key_writer_roles)) : writer if startswith(writer, "arn:${local.partition}:iam::${local.account}:")
+          ] }
+        })
+      } if var.cell_accounts != null
+    ])
   }
-  member_storage_policy = {
+  # What a member account's roles may do in a key bucket: the grants of the home roles, with each role's own pool keys.
+  # `key_write_boundary` already holds the roles' own denials of writes and deletes.
+  member_session_keys = [for home in local.key_homes : "${home}/session-state/v1/${var.cell}/${local.pool_tag}/*"]
+  member_key_posture  = merge(local.key_posture, { Action = flatten([local.key_posture.Action, local.key_list.Action]) })
+  member_pool_key_read = {
+    Sid    = "ReadPoolKeys"
+    Effect = "Allow"
+    Action = ["s3:GetObject"]
+    Resource = concat(
+      [for home in local.key_homes : "${home}/due-signing/v1/${var.cell}/${local.pool_tag}/*"], local.member_session_keys,
+    )
+  }
+  member_key_grants = {
+    node = concat([local.member_key_posture], local.key_object_grants.node, local.key_retirement, [
+      local.member_pool_key_read,
+      {
+        Sid       = "StagePoolSessionStateKey"
+        Effect    = "Allow"
+        Action    = ["s3:PutObject"]
+        Resource  = local.member_session_keys
+        Condition = local.key_create_only
+      },
+    ])
+    worker   = concat([local.member_key_posture], local.key_object_grants.worker)
+    follower = concat([local.member_key_posture], local.key_object_grants.follower, [local.member_pool_key_read])
+  }
+  # S3 refuses a bucket policy over 20 KiB, and each statement repeats the member conditions. So a role's grants of one
+  # action under one condition become one statement, under the first one's name, and roles with the same statement share it.
+  member_key_policy = { for name, arn in local.key_bucket_arns : name => [
+    for body, roles in {
+      for entry in flatten([
+        for role, statements in local.member_key_grants : [
+          for rule, same in {
+            for statement in statements :
+            jsonencode([statement.Effect, sort(flatten([statement.Action])), try(statement.Condition, {})]) => statement...
+            } : {
+            role = role
+            body = jsonencode({
+              Sid       = same[0].Sid
+              Effect    = same[0].Effect
+              Action    = flatten([same[0].Action])
+              Resource  = sort(distinct([for target in flatten([for statement in same : statement.Resource]) : target if target == arn || startswith(target, "${arn}/")]))
+              Condition = try(same[0].Condition, {})
+            })
+          }
+        ] if var.cell_accounts != null
+      ]) : entry.body => entry.role...
+      } : {
+      Sid       = "Member${join("", [for role in roles : title(role)])}${jsondecode(body).Sid}"
+      Effect    = jsondecode(body).Effect
+      Principal = "*"
+      Action    = jsondecode(body).Action
+      Resource  = jsondecode(body).Resource
+      # The members' conditions differ only in the role name.
+      Condition = merge(
+        {
+          for op in setunion(keys(local.member_conditions[roles[0]]), keys(jsondecode(body).Condition)) :
+          op => merge(try(jsondecode(body).Condition[op], {}), try(local.member_conditions[roles[0]][op], {}))
+        },
+        { ArnLike = { "aws:PrincipalArn" = [for role in roles : local.member_conditions[role].ArnLike["aws:PrincipalArn"]] } },
+      )
+    }
+  ] }
+  # The bytes of each key bucket policy. The part that names the domain key is unknown until the key exists, so its room is
+  # reserved: those statements vary only with the bucket's name and stay below the reserve for every name.
+  key_policy_limit = 20480
+  key_policy_bytes = {
+    for name, statements in {
+      primary = [local.member_key_policy.primary, local.key_write_boundary.primary]
+      replica = [local.member_key_policy.replica, local.key_write_boundary.replica, local.recovery_partner_key_read]
+    } : name => 2560 + length(jsonencode(statements))
+  }
+  key_policy_too_long = <<-EOT
+    A key bucket policy would be longer than the 20480 bytes that S3 accepts.
+    It grows with name, cell, storage.domain, the length of cell_accounts.organization_path and each recovery partner.
+    Shorten a name or commission fewer recovery partners.
+  EOT
+  member_storage_policy = merge({
     for name, bucket in local.buckets : name => flatten([
-      for role, statements in local.member_storage_grants : [
+      for role, statements in {
+        node     = concat(local.grants.node, local.grants.node_disposal)
+        worker   = local.grants.worker
+        follower = local.grants.follower
+        } : [
         for statement in statements : {
           Sid       = "Member${title(role)}${statement.Sid}"
           Effect    = statement.Effect
@@ -226,8 +381,11 @@ locals {
           arn == bucket.bucket.arn || startswith(arn, "${bucket.bucket.arn}/")
         ])
       ] if var.cell_accounts != null
-    ])
-  }
+    ]) if !endswith(name, "_keys")
+    }, {
+    primary_keys = local.member_key_policy.primary
+    replica_keys = local.member_key_policy.replica
+  })
 }
 
 data "aws_iam_policy_document" "bucket" {
@@ -423,8 +581,15 @@ resource "aws_s3_bucket_policy" "primary" {
     Statement = concat(
       jsondecode(data.aws_iam_policy_document.bucket["primary_${each.key}"].json).Statement,
       local.member_storage_policy["primary_${each.key}"],
+      [for statement in local.key_write_boundary.primary : statement if each.key == "keys"],
     )
   })
+  lifecycle {
+    precondition {
+      condition     = each.key != "keys" || local.key_policy_bytes.primary <= local.key_policy_limit
+      error_message = local.key_policy_too_long
+    }
+  }
   depends_on = [aws_s3_bucket_public_access_block.primary, aws_s3_bucket_server_side_encryption_configuration.primary]
 }
 
@@ -440,7 +605,14 @@ resource "aws_s3_bucket_policy" "replica" {
       [for statement in local.history_access_boundary : statement if each.key == "history"],
       [for statement in local.history_reader_policy : statement if each.key == "history"],
       [for statement in local.recovery_partner_key_read : statement if each.key == "keys"],
+      [for statement in local.key_write_boundary.replica : statement if each.key == "keys"],
     )
   })
+  lifecycle {
+    precondition {
+      condition     = each.key != "keys" || local.key_policy_bytes.replica <= local.key_policy_limit
+      error_message = local.key_policy_too_long
+    }
+  }
   depends_on = [aws_s3_bucket_public_access_block.replica, aws_s3_bucket_server_side_encryption_configuration.replica]
 }

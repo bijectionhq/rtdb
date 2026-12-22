@@ -108,6 +108,17 @@ mock_provider "aws" {
   }
 }
 
+# The grants name a key bucket by its bucket name, so its mock ARN carries the same name.
+override_resource {
+  target = aws_s3_bucket.primary_keys
+  values = { arn = "arn:aws:s3:::rtdb-test-keys-123456789012-eu-north-1" }
+}
+
+override_resource {
+  target = aws_s3_bucket.replica_keys
+  values = { arn = "arn:aws:s3:::rtdb-test-keys-123456789012-eu-west-1" }
+}
+
 override_resource {
   target = aws_s3_bucket.recovery_history
   values = { arn = "arn:aws:s3:::rtdb-test-history-123456789012-eu-west-1" }
@@ -214,12 +225,121 @@ run "member_accounts_share_one_domain_but_cannot_administer_its_keys" {
     error_message = "Home data, both key buckets and registers admit the named role of any enrolled pool."
   }
   assert {
+    condition = alltrue([
+      for policy in [aws_s3_bucket_policy.primary["keys"].policy, aws_s3_bucket_policy.replica["keys"].policy] : (
+        toset([
+          for statement in jsondecode(policy).Statement : statement.Sid
+          if startswith(statement.Sid, "DenyKeyPutMember") && statement.Effect == "Deny"
+        ]) == toset(["DenyKeyPutMemberWrongOrg", "DenyKeyPutMemberWrongOu", "DenyKeyPutMemberWrongPool"]) &&
+        toset(one([
+          for statement in jsondecode(policy).Statement : statement.Condition.ArnNotLike["aws:PrincipalArn"]
+          if statement.Sid == "DenyKeyPutOutsideWriterRoles"
+          ])) == toset([
+          "arn:aws:iam::123456789012:role/rtdb.${var.cell}.*.node", "arn:aws:iam::*:role/rtdb.${var.cell}.m-*.node",
+          "arn:aws:iam::123456789012:role/rtdb.${var.cell}.*.worker", "arn:aws:iam::*:role/rtdb.${var.cell}.m-*.worker",
+          "arn:aws:iam::123456789012:role/rtdb.${var.cell}.control",
+        ]) &&
+        length(one([
+          for statement in jsondecode(policy).Statement : statement.Condition.ArnLike["aws:PrincipalArn"]
+          if statement.Sid == "MemberFollowerNodeWorkerKeyBucketPosture"
+        ])) == 3
+      )
+    ])
+    error_message = "A member node or worker writes key objects only from the cell's organization, OU and its own account's pools."
+  }
+  # Roles share a statement only where their grants are the same: no worker reads a segment key, and no follower writes.
+  assert {
+    condition = alltrue([
+      for policy in [aws_s3_bucket_policy.primary["keys"].policy, aws_s3_bucket_policy.replica["keys"].policy] : {
+        for statement in jsondecode(policy).Statement : statement.Sid => length(statement.Condition.ArnLike["aws:PrincipalArn"])
+        if startswith(statement.Sid, "Member")
+        } == {
+        MemberFollowerNodeWorkerKeyBucketPosture  = 3
+        MemberFollowerNodeKeyObjectsRead          = 2
+        MemberNodeKeyObjectsCreateOnly            = 1
+        MemberNodeKeyringCompareAndSwap           = 1
+        MemberWorkerKeyObjectsRead                = 1
+        MemberWorkerWorkersReadNoLogOrCustodyKeys = 1
+        MemberWorkerKeyringCreateOnly             = 1
+        MemberWorkerKeyringCompareAndSwap         = 1
+      }
+    ])
+    error_message = "Each member role keeps its own grants in the key buckets."
+  }
+  assert {
     condition = toset([
       for statement in jsondecode(aws_s3_bucket_policy.replica["history"].policy).Statement : statement.Sid
       if startswith(statement.Sid, "DenyHistoryMember") && statement.Effect == "Deny"
     ]) == toset(["DenyHistoryMemberWrongOrg", "DenyHistoryMemberWrongOu", "DenyHistoryMemberWrongPool"])
     error_message = "A foreign node role must match the cell's organization, OU, and account-scoped pool tag."
   }
+}
+
+# The longest names that the module takes and AWS can create: a control role's name leaves 51 characters to the cell.
+run "the_longest_names_leave_room_in_the_key_bucket_policies" {
+  command = plan
+  variables {
+    name    = join("", [for _ in range(26) : "n"])
+    cell    = join("", [for _ in range(51) : "c"])
+    storage = { domain = join("", [for _ in range(63) : "d"]), legal_erasure_bound = "P30D" }
+    recovery_partners = [for partner in ["1", "2", "3"] : {
+      cell = "${join("", [for _ in range(50) : "p"])}${partner}", account = "111122223333", pool = "recovery"
+    }]
+    serving_network = {
+      vpc_id               = "vpc-22222222"
+      subnet_ids           = ["subnet-33333333", "subnet-44444444"]
+      nlb_subnet_ids       = ["subnet-55555555", "subnet-66666666"]
+      member_attachment_id = "tgw-attach-22222222"
+    }
+    cell_accounts = {
+      organization_path                  = "o-abcdefghij/r-abcd/ou-abcd-efghijkl/"
+      organization_management_account_id = "456789012345"
+    }
+    member_transit = {
+      home_gateway       = "home"
+      home_attachment_id = "tgw-attach-11111111"
+      gateways = {
+        home = {
+          gateway_id     = "tgw-11111111"
+          route_table_id = "tgw-rtb-11111111"
+          peer_cidrs     = ["fd00:1::/40"]
+        }
+      }
+      peerings = {}
+    }
+  }
+  override_data {
+    target = data.aws_ec2_transit_gateway_vpc_attachment.serving[0]
+    values = {
+      vpc_id             = "vpc-22222222"
+      vpc_owner_id       = "234567890123"
+      transit_gateway_id = "tgw-11111111"
+      ipv6_support       = "enable"
+    }
+  }
+  override_data {
+    target = data.aws_subnet.serving
+    values = {
+      vpc_id                          = "vpc-22222222"
+      owner_id                        = "234567890123"
+      cidr_block                      = "10.64.1.0/24"
+      ipv6_cidr_block                 = "fd00:1:1::/64"
+      map_public_ip_on_launch         = false
+      assign_ipv6_address_on_creation = true
+    }
+  }
+  assert {
+    condition     = alltrue([for bytes in values(local.key_policy_bytes) : bytes > 10000 && bytes <= local.key_policy_limit])
+    error_message = "Members, three recovery partners and the longest names fit in the 20 KiB that S3 accepts."
+  }
+}
+
+run "a_key_bucket_policy_over_20_kib_fails_the_plan" {
+  command = plan
+  variables {
+    recovery_partners = [for index in range(80) : { cell = "partner-${index}", account = "111122223333", pool = "recovery" }]
+  }
+  expect_failures = [aws_s3_bucket_policy.replica]
 }
 
 run "a_trusted_prefix_list_rejects_an_unrouted_ipv6_range" {
@@ -902,6 +1022,106 @@ run "the_recovery_history_bucket_refuses_other_principals" {
       if statement.Effect == "Deny" && contains(["DenyRemovingHistoryNames", "DenyUnconditionalHistoryPut"], statement.Sid)
     ]) == toset(["DenyRemovingHistoryNames", "DenyUnconditionalHistoryPut"])
     error_message = "The bucket retains history tombstones and requires a precondition for every put."
+  }
+}
+
+run "only_rtdb_servers_write_the_key_buckets" {
+  command = apply
+  assert {
+    condition = alltrue([
+      for bucket in [
+        { arn = aws_s3_bucket.primary_keys.arn, policy = aws_s3_bucket_policy.primary["keys"].policy },
+        { arn = aws_s3_bucket.replica_keys.arn, policy = aws_s3_bucket_policy.replica["keys"].policy },
+        ] : length([
+          for statement in jsondecode(bucket.policy).Statement : statement.Sid if try(
+            statement.Sid == "DenyKeyPutOutsideWriterRoles" && statement.Effect == "Deny" && statement.Principal == "*" &&
+            toset(statement.Action) == toset(["s3:PutObject"]) && toset(statement.Resource) == toset(["${bucket.arn}/*"]) &&
+            toset(statement.Condition.ArnNotLike["aws:PrincipalArn"]) == toset([
+              "arn:aws:iam::123456789012:role/rtdb.cell-a.*.node",
+              "arn:aws:iam::123456789012:role/rtdb.cell-a.*.worker",
+              "arn:aws:iam::123456789012:role/rtdb.cell-a.control",
+            ]),
+            false,
+          )
+      ]) == 1
+    ])
+    error_message = "Both key buckets refuse a put from every principal but this cell's nodes, workers and control process."
+  }
+  assert {
+    condition = alltrue([
+      for bucket in [
+        { arn = aws_s3_bucket.primary_keys.arn, policy = aws_s3_bucket_policy.primary["keys"].policy },
+        { arn = aws_s3_bucket.replica_keys.arn, policy = aws_s3_bucket_policy.replica["keys"].policy },
+        ] : length([
+          for statement in jsondecode(bucket.policy).Statement : statement.Sid if try(
+            statement.Sid == "DenyKeyObjectRemoval" && statement.Effect == "Deny" && statement.Principal == "*" &&
+            !can(statement.Condition) && toset(statement.Resource) == toset(["${bucket.arn}/*"]) &&
+            toset(statement.Action) == toset([
+              "s3:DeleteObject*", "s3:PutObject?*", "s3:UpdateObject*", "s3:RestoreObject", "s3:Replicate*",
+              "s3:BypassGovernanceRetention",
+            ]),
+            false,
+          )
+          ]) == 1 && length([
+          for statement in jsondecode(bucket.policy).Statement : statement.Sid if try(
+            statement.Sid == "DenyUnconditionalKeyPut" && statement.Effect == "Deny" && statement.Principal == "*" &&
+            statement.Condition == { Null = { "s3:if-match" = "true", "s3:if-none-match" = "true" } },
+            false,
+          )
+      ]) == 1
+    ])
+    error_message = "No principal deletes a key object or rewrites what it carries, and every put is a create or a replacement of the version read."
+  }
+  assert {
+    condition = alltrue([
+      for bucket in [
+        { arn = aws_s3_bucket.primary_keys.arn, policy = aws_s3_bucket_policy.primary["keys"].policy },
+        { arn = aws_s3_bucket.replica_keys.arn, policy = aws_s3_bucket_policy.replica["keys"].policy },
+        ] : {
+        for statement in jsondecode(bucket.policy).Statement : statement.Sid => {
+          roles  = statement.Condition.ArnLike["aws:PrincipalArn"]
+          except = statement.NotResource
+        } if contains(["DenyWorkerPutOutsideKeyrings", "DenyControlPutOutsideDueSigning"], statement.Sid)
+        } == {
+        DenyWorkerPutOutsideKeyrings = {
+          roles  = ["arn:aws:iam::123456789012:role/rtdb.cell-a.*.worker"]
+          except = ["${bucket.arn}/keys/main/keyrings/*"]
+        }
+        DenyControlPutOutsideDueSigning = {
+          roles  = ["arn:aws:iam::123456789012:role/rtdb.cell-a.control"]
+          except = ["${bucket.arn}/keys/main/due-signing/v1/cell-a/*"]
+        }
+      }
+    ])
+    error_message = "A worker writes keyrings alone and the control process due signing keys alone."
+  }
+  assert {
+    condition = alltrue([
+      for bucket in [
+        { arn = aws_s3_bucket.primary_keys.arn, policy = aws_s3_bucket_policy.primary["keys"].policy },
+        { arn = aws_s3_bucket.replica_keys.arn, policy = aws_s3_bucket_policy.replica["keys"].policy },
+        ] : length([
+          for statement in jsondecode(bucket.policy).Statement : statement.Sid if try(
+            statement.Sid == "DenyKeyLifecycleRules" && statement.Effect == "Deny" && statement.Principal == "*" &&
+            !can(statement.Condition) && statement.Resource == [bucket.arn] &&
+            statement.Action == ["s3:PutLifecycleConfiguration"],
+            false,
+          )
+      ]) == 1
+      ]) && !strcontains(aws_s3_bucket_policy.primary["data"].policy, "s3:PutLifecycleConfiguration") && !strcontains(
+      aws_s3_bucket_policy.replica["history"].policy, "s3:PutLifecycleConfiguration",
+    )
+    error_message = "Nobody sets a lifecycle rule, which could expire keys, on a key bucket."
+  }
+  # The boundary restates no grant, and the role that applies the module can still change or remove the policy.
+  assert {
+    condition = alltrue(flatten([
+      for statement in concat(local.key_write_boundary.primary, local.key_write_boundary.replica) : [
+        statement.Effect == "Deny",
+        [for action in statement.Action : !strcontains(action, "Bucket") && action != "s3:*"],
+      ]
+    ]))
+    error_message = "The key write boundary only denies, and never the bucket policy itself."
   }
 }
 

@@ -71,7 +71,13 @@
 locals {
   data_objects  = "${aws_s3_bucket.data.arn}/${local.data_root}/*"
   data_prefixes = [local.data_root, "${local.data_root}/*"]
-  key_buckets   = [aws_s3_bucket.primary_keys.arn, aws_s3_bucket.replica_keys.arn]
+  # An S3 ARN follows from the bucket's name, which a plan knows before the bucket exists. A plan can then measure the key
+  # bucket policies (`key_policy_bytes`).
+  key_bucket_arns = {
+    for name, bucket in { primary = aws_s3_bucket.primary_keys, replica = aws_s3_bucket.replica_keys } :
+    name => "arn:${local.partition}:s3:::${bucket.bucket}"
+  }
+  key_buckets   = [local.key_bucket_arns.primary, local.key_bucket_arns.replica]
   key_homes     = [for bucket in local.key_buckets : "${bucket}/keys/${local.domain}"]
   domain_keys   = [aws_kms_key.domain.arn, aws_kms_replica_key.domain.arn]
   # Every pool's due signing keys, `due-signing/v1/<cell>/<pool>/<version>`, in both key buckets.
@@ -176,6 +182,68 @@ locals {
     Action = ["kms:GenerateDataKey", "kms:Decrypt"]
   })]
 
+  # What each role may do to the objects of the key buckets. `grants` gives it to the pools' roles, and storage.tf to the
+  # member accounts' roles.
+  key_object_grants = {
+    node = [
+      {
+        Sid      = "KeyObjectsRead"
+        Effect   = "Allow"
+        Action   = "s3:GetObject"
+        Resource = concat(local.key_paths.lineage, local.key_paths.keyrings, local.key_paths.segments, local.key_paths.kek, local.key_paths.lineage_kek, local.key_paths.tokens)
+      },
+      # Create a name: a lineage key at database birth, a custody group key, a publication's keyring, a segment's key
+      # at genesis, its pool's KEK (the first node of the pool wins), a token-key generation.
+      {
+        Sid       = "KeyObjectsCreateOnly"
+        Effect    = "Allow"
+        Action    = "s3:PutObject"
+        Resource  = concat(local.key_paths.lineage, local.key_paths.keyrings, local.key_paths.segments, local.key_paths.kek, local.key_paths.lineage_kek, local.key_paths.tokens)
+        Condition = local.key_create_only
+      },
+      # Replace a keyring read: name its objects at publish, puncture an object, record an erase; and retire it by
+      # tombstone once collection deleted every object it covers.
+      { Sid = "KeyringCompareAndSwap", Effect = "Allow", Action = "s3:PutObject", Resource = local.key_paths.keyrings, Condition = local.key_if_match },
+      # Revoke a custody group: its key is overwritten by a tombstone, If-Match over the key read.
+      { Sid = "CustodyTombstone", Effect = "Allow", Action = "s3:PutObject", Resource = local.key_paths.custody, Condition = local.key_if_match },
+    ]
+    worker = [
+      # GetObject: what its jobs read (rtdb-maintenance jobs/domain.rs): the lineage keys of its jobs' inputs and
+      # outputs, lineage KEKs, keyrings and token keys.
+      {
+        Sid      = "KeyObjectsRead"
+        Effect   = "Allow"
+        Action   = "s3:GetObject"
+        Resource = concat(local.key_paths.lineage, local.key_paths.lineage_kek, local.key_paths.keyrings, local.key_paths.tokens)
+      },
+      # Workers read no Logkeeper log and open no custody group: no segment key, log KEK or custody key, whatever else
+      # grants it (`lineage/*` above spans the custody keys below a lineage).
+      {
+        Sid      = "WorkersReadNoLogOrCustodyKeys"
+        Effect   = "Deny"
+        Action   = ["s3:GetObject", "s3:GetObjectVersion"]
+        Resource = concat(local.key_paths.segments, local.key_paths.kek, local.key_paths.custody)
+      },
+      # Create a compaction output's keyring; then name its objects, or record an erase's successors and punctures,
+      # If-Match over the keyring read.
+      { Sid = "KeyringCreateOnly", Effect = "Allow", Action = "s3:PutObject", Resource = local.key_paths.keyrings, Condition = local.key_create_only },
+      { Sid = "KeyringCompareAndSwap", Effect = "Allow", Action = "s3:PutObject", Resource = local.key_paths.keyrings, Condition = local.key_if_match },
+    ]
+    follower = [
+      {
+        Sid      = "KeyObjectsRead"
+        Effect   = "Allow"
+        Action   = "s3:GetObject"
+        Resource = concat(local.key_paths.lineage, local.key_paths.keyrings, local.key_paths.segments, local.key_paths.kek, local.key_paths.lineage_kek, local.key_paths.tokens)
+      },
+    ]
+  }
+  # Disposal retires a key by a replacement of the version read.
+  key_retirement = [
+    { Sid = "LineageTombstone", Effect = "Allow", Action = "s3:PutObject", Resource = local.key_paths.lineage, Condition = local.key_if_match },
+    { Sid = "SegmentKeyTombstone", Effect = "Allow", Action = "s3:PutObject", Resource = local.key_paths.segments, Condition = local.key_if_match },
+  ]
+
   grants = {
     # Node: reads and writes its domain's objects, the key home and the domain key. Its deletes are in
     # `node_disposal`, its registers the pool root's. No Logkeeper archive access: draft 4 deletes the archive as a
@@ -202,30 +270,10 @@ locals {
       local.witness_access,
       local.key_posture,
       local.key_list,
-      {
-        Sid      = "KeyObjectsRead"
-        Effect   = "Allow"
-        Action   = "s3:GetObject"
-        Resource = concat(local.key_paths.lineage, local.key_paths.keyrings, local.key_paths.segments, local.key_paths.kek, local.key_paths.lineage_kek, local.key_paths.tokens)
-      },
-      # Create a name: a lineage key at database birth, a custody group key, a publication's keyring, a segment's key
-      # at genesis, its pool's KEK (the first node of the pool wins), a token-key generation.
-      {
-        Sid       = "KeyObjectsCreateOnly"
-        Effect    = "Allow"
-        Action    = "s3:PutObject"
-        Resource  = concat(local.key_paths.lineage, local.key_paths.keyrings, local.key_paths.segments, local.key_paths.kek, local.key_paths.lineage_kek, local.key_paths.tokens)
-        Condition = local.key_create_only
-      },
-      # Replace a keyring read: name its objects at publish, puncture an object, record an erase; and retire it by
-      # tombstone once collection deleted every object it covers.
-      { Sid = "KeyringCompareAndSwap", Effect = "Allow", Action = "s3:PutObject", Resource = local.key_paths.keyrings, Condition = local.key_if_match },
-      # Revoke a custody group: its key is overwritten by a tombstone, If-Match over the key read.
-      { Sid = "CustodyTombstone", Effect = "Allow", Action = "s3:PutObject", Resource = local.key_paths.custody, Condition = local.key_if_match },
       local.key_describe,
       # Wrap and unwrap the pool KEKs and token-key generations.
       { Sid = "DomainKeyUse", Effect = "Allow", Action = ["kms:Encrypt", "kms:Decrypt"], Resource = local.domain_keys, Condition = local.key_context },
-    ], local.bucket_encryption_write, local.recovery_serving_grants)
+    ], local.key_object_grants.node, local.bucket_encryption_write, local.recovery_serving_grants)
 
     # Worker: reads and creates its domain's objects; reads the key home, publishes its jobs' keyrings and records
     # erasures in them, and unwraps lineage keys but wraps none. It may NOT delete (OD-SP14) and does not collect or
@@ -244,30 +292,10 @@ locals {
       },
       local.key_posture,
       local.key_list,
-      # GetObject: what its jobs read (rtdb-maintenance jobs/domain.rs): the lineage keys of its jobs' inputs and
-      # outputs, lineage KEKs, keyrings and token keys.
-      {
-        Sid      = "KeyObjectsRead"
-        Effect   = "Allow"
-        Action   = "s3:GetObject"
-        Resource = concat(local.key_paths.lineage, local.key_paths.lineage_kek, local.key_paths.keyrings, local.key_paths.tokens)
-      },
-      # Workers read no Logkeeper log and open no custody group: no segment key, log KEK or custody key, whatever else
-      # grants it (`lineage/*` above spans the custody keys below a lineage).
-      {
-        Sid      = "WorkersReadNoLogOrCustodyKeys"
-        Effect   = "Deny"
-        Action   = ["s3:GetObject", "s3:GetObjectVersion"]
-        Resource = concat(local.key_paths.segments, local.key_paths.kek, local.key_paths.custody)
-      },
-      # Create a compaction output's keyring; then name its objects, or record an erase's successors and punctures,
-      # If-Match over the keyring read.
-      { Sid = "KeyringCreateOnly", Effect = "Allow", Action = "s3:PutObject", Resource = local.key_paths.keyrings, Condition = local.key_create_only },
-      { Sid = "KeyringCompareAndSwap", Effect = "Allow", Action = "s3:PutObject", Resource = local.key_paths.keyrings, Condition = local.key_if_match },
       local.key_describe,
       # Unwrap the birth pool's lineage KEK for the keyrings the worker opens or writes.
       { Sid = "LineageKekUnwrap", Effect = "Allow", Action = "kms:Decrypt", Resource = local.domain_keys, Condition = local.key_context },
-    ], local.bucket_encryption_write)
+    ], local.key_object_grants.worker, local.bucket_encryption_write)
 
     # Read follower: the node's reads and nothing else. Every write and delete in the data and key buckets is denied,
     # whatever else grants it; it unwraps keys but wraps none.
@@ -284,33 +312,25 @@ locals {
       },
       local.key_posture,
       local.key_list,
-      {
-        Sid      = "KeyObjectsRead"
-        Effect   = "Allow"
-        Action   = "s3:GetObject"
-        Resource = concat(local.key_paths.lineage, local.key_paths.keyrings, local.key_paths.segments, local.key_paths.kek, local.key_paths.lineage_kek, local.key_paths.tokens)
-      },
       local.key_describe,
       { Sid = "DomainKeyUnwrap", Effect = "Allow", Action = "kms:Decrypt", Resource = local.domain_keys, Condition = local.key_context },
-    ], local.bucket_encryption_read)
+    ], local.key_object_grants.follower, local.bucket_encryption_read)
 
     # Disposal deletes data objects and retires keys with conditional puts.
     # The key buckets are unversioned, so a settled tombstone leaves no readable key object.
-    node_disposal = [
+    node_disposal = concat(local.key_retirement, [
       {
         Sid      = "DisposalAndDestroy"
         Effect   = "Allow"
         Action   = ["s3:DeleteObject", "s3:DeleteObjectVersion"]
         Resource = local.data_objects
       },
-      { Sid = "LineageTombstone", Effect = "Allow", Action = "s3:PutObject", Resource = local.key_paths.lineage, Condition = local.key_if_match },
-      { Sid = "SegmentKeyTombstone", Effect = "Allow", Action = "s3:PutObject", Resource = local.key_paths.segments, Condition = local.key_if_match },
       {
         Sid      = "KeyHomesNeverDelete"
         Effect   = "Deny"
         Action   = ["s3:DeleteObject", "s3:DeleteObjectVersion"]
         Resource = [for home in local.key_homes : "${home}/*"]
       },
-    ]
+    ])
   }
 }

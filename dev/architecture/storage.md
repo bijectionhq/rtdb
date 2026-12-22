@@ -199,6 +199,14 @@ During a primary outage those passes refuse `rtdb.storage/key-home-busy`, delete
 An absence at the secondary is confirmed at the primary before it is reported as a missing keyring.
 Both key buckets are unversioned, and their policies deny versioning, Object Lock and replication, so a tombstone or a puncture leaves no readable copy behind it.
 
+**Premise: only RTDB's own server roles write the key buckets, each on its own paths.**
+An erase mark and a retired key hold only while nobody else replaces or deletes the object that carries them.
+The owner approved on 2026-12-22 that everyone except RTDB's own servers is refused.
+A pool's node writes the key home, a pool's worker writes keyrings alone, and the control process creates due signing keys alone.
+The key bucket policies enforce it (`rtdb-cell` `storage.tf`, `key_write_boundary`): they refuse every put from another role or on another role's paths, every put without a precondition, every delete or rewrite from anyone, and every lifecycle configuration, since an expiry rule deletes keys.
+A node that somebody takes over can still write what a node may write. That is the accepted limit.
+The role that applies the module can remove the policies, so the premise also covers that role.
+
 No caller's KMS root is replicated.
 A Bijection assignment, receipt or archive key stays in its own region: verifying durable evidence needs only public keys, which the caller's ledger keeps, and grant chains live five minutes at most.
 

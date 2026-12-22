@@ -56,8 +56,8 @@ locals {
     ]
   ])
   recovery_partner_key_objects = [
-    "${aws_s3_bucket.replica_keys.arn}/keys/${local.domain}/lineage/*",
-    "${aws_s3_bucket.replica_keys.arn}/keys/${local.domain}/${join("", [for _ in range(64) : "?"])}/*",
+    "${local.key_bucket_arns.replica}/keys/${local.domain}/lineage/*",
+    "${local.key_bucket_arns.replica}/keys/${local.domain}/${join("", [for _ in range(64) : "?"])}/*",
   ]
 
   # The recovery-region key bucket: lineage keys and bucket generations, read only.
@@ -83,7 +83,7 @@ locals {
       Effect    = "Deny"
       Principal = "*"
       NotAction = ["s3:GetObject"]
-      Resource  = [aws_s3_bucket.replica_keys.arn, "${aws_s3_bucket.replica_keys.arn}/*"]
+      Resource  = [local.key_bucket_arns.replica, "${local.key_bucket_arns.replica}/*"]
       Condition = { ArnLike = { "aws:PrincipalArn" = local.recovery_partner_roles } }
     },
   ] : statement if length(var.recovery_partners) > 0]

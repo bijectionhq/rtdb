@@ -351,6 +351,18 @@ Every pool shares the cell's one storage domain, `storage.domain` (`storage.tf`)
 Each bucket encrypts by default with SSE-KMS under the domain key of its own region, blocks all public access, enforces bucket ownership, and has a policy that denies requests without TLS and uploads that ask for any other encryption or key.
 Every bucket's policy denies enabling S3 replication: replication requires versioning and does not carry a permanent version delete to the replica, so a purged or punctured copy would stay readable in a region no erase reaches.
 The key buckets are never versioned, and their policies also deny enabling versioning or Object Lock: a key overwritten by a tombstone must leave no readable copy.
+Only RTDB's own server roles write a key object, each on its own paths. Both policies refuse a put from every principal except three roles of this cell, whatever IAM grants it:
+
+* `rtdb.<cell>.<pool>.node` writes the key home. A member account's role must also meet the organization, OU and pool-tag tests.
+* `rtdb.<cell>.<pool>.worker` writes keyrings only: a compaction publishes one, and an erase job records its marks in one.
+* `rtdb.<cell>.control` creates due signing keys only.
+
+Every put must create the object or replace the version just read. No principal, a node included, may delete a key object, restore one, or change its tags, access list, annotations, encryption, retention or legal hold.
+Each role keeps the narrower limits of its own grants, because the policies only refuse.
+The policies name roles by pattern, so they need no role to exist. In one apply, Terraform creates the buckets, then their encryption and public access blocks, then the policies. `pool_contract` waits for the policies, so a pool's roles and tasks come last. A new pool or a new node role of the cell matches the same pattern and changes no policy. A role with another name form needs the policy that admits it before its first task starts.
+Both policies also refuse lifecycle configuration, from every principal, because an expiry rule deletes keys. They do not remove a rule that already exists: look for one before you first apply this version. If a key bucket ever needs a lifecycle rule, the role that applies this module must remove the bucket's policy first.
+That role can still change or remove the policies, so whoever holds it, or takes over a node, can still destroy keys. To retire a cell for good, remove the policies before you empty the buckets.
+S3 accepts a bucket policy of at most 20 KiB. With member accounts, the longest names and three recovery partners the key bucket policies fit; each further partner adds up to 600 bytes to the replica's. A plan above the limit fails and says which inputs to shorten.
 Never copy a key bucket or its objects to any other place either, by a backup job, a sync, a batch copy or an export.
 A key object holds a wrapped key, and anyone who holds a copy and may use the domain key in KMS can open it for as long as that key lives. Such a copy undoes every erase that destroyed the original.
 The policies do not stop a principal who may read the objects and use the domain key, so this is a rule for the operators of the account.
