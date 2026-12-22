@@ -336,10 +336,7 @@ theorem Reads.view_eq {E M I : Type} {F : Fold E M} {digest : Nat → I → D} {
   induction held with
   | birth empty => rw [empty, List.take_zero, F.run_nil]
   | @applied cut later before image _ le folds ih =>
-    have split : log.take cut ++ (log.take later).drop cut = log.take later := by
-      have parts := List.take_append_drop cut (log.take later)
-      rwa [List.take_take, Nat.min_eq_left le] at parts
-    rw [folds, ih, ← F.run_append, split]
+    rw [folds, ih, ← F.run_append, cut_parts log le]
   | @opened cut before image _ same ih =>
     rw [← reads cut image, same, reads cut before, ih]
 
@@ -402,10 +399,7 @@ theorem Reads.of_steps {E M I : Type} {F : Fold E M} {digest : Nat → I → D} 
     Reads F digest view log later image := by
   have started := held.view_eq reads
   refine .applied held steps.le ?_
-  have split : log.take cut ++ (log.take later).drop cut = log.take later := by
-    have parts := List.take_append_drop cut (log.take later)
-    rwa [List.take_take, Nat.min_eq_left steps.le] at parts
-  rw [steps.run started, started, ← F.run_append, split]
+  rw [steps.run started, started, ← F.run_append, cut_parts log steps.le]
 
 /-- How the log grows. A publication enters it only from an engine whose prefix holds the image it names:
 `append_root_record` takes the record from the `AdmittedRoot` that `Committed::admit_publication` made of the applied
@@ -578,6 +572,27 @@ theorem selected_replay {E M R : Type} [DecidableEq D] (F : Fold E M) (answer : 
     refine ⟨applied, sound, result, ?_⟩
     exact (by simpa only [Nat.add_sub_add_right] using
       Tail.receipts_preserved answer log epoch target _ suffix out auth scanned)
+
+/-- **Selected replay, for an image that stores less than the state.** `selected_replay` asks that a publication's
+digest read as the fold of its prefix. A merged image has lost the rows its floor expired, so it only stands for that
+prefix, and so does the state that the accepted tail makes of it for the prefix through the target. -/
+theorem selected_covers {E S : Type} [DecidableEq D] (machine : Resumable E S) (decode : E → Option (Published D))
+    (interpret : D → S) (log : List E) (rows suffix : List (Tail.Read E)) {p target anchor : Nat} {future : Bool}
+    {e : Edges (Published D) Unit} {basis : Option (Edges (Published D) Unit)} (image : Installed D)
+    (published : ∀ row ∈ rows, ∀ q, decode row.entry = some q →
+      machine.Covers (interpret q.fold) (log.take q.through))
+    (found : (native p target (announcements decode rows)).answer = .image anchor future e basis)
+    (accepted : accepts image e.imageRoot = true) (out : List (Nat × E)) (auth : Tail.Authentic log suffix)
+    (scanned : Tail.scan target (e.imageRoot.through + 1) suffix = .ok out) :
+    machine.Covers ((out.map Prod.snd).foldl machine.step (interpret image.fold)) (log.take target) := by
+  obtain ⟨⟨a, member, object, _, _⟩, _, _, _, _, _, folded, _⟩ := opened image found accepted
+  obtain ⟨row, mem, named⟩ := List.mem_filterMap.mp member
+  obtain ⟨q, read, rfl⟩ := Option.map_eq_some_iff.mp named
+  have held := published row mem q read
+  change e.imageRoot = q at object
+  refine Tail.resumed machine log target e.imageRoot.through suffix out _ ?_ auth scanned
+  rw [folded, object]
+  exact held
 
 /-- Recovery from a fresh checkpoint answers as if uninterrupted. The production status
 inquiry (`inquiry::answer`, Verus `segment_boundary` `laws::recovered_inquiry`) answers from the

@@ -1,5 +1,6 @@
 import RTDB.Core.Resolve
-import RTDB.Recovery.FoldableLog
+import RTDB.Recovery.Install
+import RTDB.Recovery.Tail
 
 /-!
 # Recovery from an image whose merges reclaimed receipts
@@ -11,7 +12,8 @@ So the image holds the folded state without some rows that its own floor expired
 
 `reclaim` is that image and `receiptLog` its two local equations.
 Every answer and every admission after any suffix is then the one of the whole log (`reclaimed_recovery`,
-`reclaimed_admission`), also through the frame replay that may refuse (`reclaimed_frames`).
+`reclaimed_admission`), also through the frame replay that may refuse (`reclaimed_frames`), from the image's bytes
+(`reclaimed_install`) and over the retained pages (`reclaimed_tail`).
 That the encoded image decodes to `reclaim` of the folded state is the boundary this stands on.
 `Directory.tombstone_not_reclaimable` is the control: a row dropped before its horizon changes an answer.
 -/
@@ -125,6 +127,35 @@ theorem reclaimed_again (first second : Slot → Bool) (xs ys zs : List (Event A
     (reclaim_same_live second _).trans (reclaimed_same_live first xs ys)
   rw [checkpoint (xs ++ ys) zs]
   exact (receiptLog second).replay_agrees zs _ _ again
+
+/-- From the bytes of such an image and the retained records after it: the installed state agrees with the whole log. -/
+theorem reclaimed_install {Encoded Digest : Type} {hashed : Encoded → Prop} (dropped : Slot → Bool)
+    (codec : RTDB.Recovery.Image.Codec (State A) Encoded Digest) (version : Nat) (image : Encoded)
+    (source : List (Event A)) (through target : Nat) (ordered : through ≤ target) (available : target ≤ source.length)
+    (allowed : RTDB.Recovery.Image.supported codec.current version = true)
+    (rootMatches : codec.root image =
+      codec.root (codec.checkpoint version (reclaim dropped (project (source.take through)))))
+    (bindsImage : ∀ left right, hashed left → hashed right → codec.root left = codec.root right → left = right)
+    (read : hashed image)
+    (built : hashed (codec.checkpoint version (reclaim dropped (project (source.take through))))) :
+    ∃ base, codec.restore image = .ok base ∧
+      SameLive (((source.take target).drop through).foldl step base) (project (source.take target)) := by
+  obtain ⟨cut, opened, _, suffix, covers⟩ :=
+    RTDB.Recovery.Install.certified_image_installs (log := (receiptLog dropped).toResumable) codec version
+      (reclaim dropped (project (source.take through))) image source through target ordered available
+      ((receiptLog dropped).covers_checkpoint (source.take through)) allowed rootMatches bindsImage read built
+  rw [RTDB.Recovery.Install.install, suffix] at covers
+  exact ⟨cut.readableBase, opened, covers⟩
+
+/-- The same over the pages of the retained log, as the native scan accepts them. -/
+theorem reclaimed_tail (dropped : Slot → Bool) (source : List (Event A)) (target through : Nat)
+    (reads : List (RTDB.Recovery.Tail.Read (Event A))) (out : List (Nat × Event A))
+    (auth : RTDB.Recovery.Tail.Authentic source reads)
+    (scanned : RTDB.Recovery.Tail.scan target (through + 1) reads = .ok out) :
+    SameLive ((out.map Prod.snd).foldl step (reclaim dropped (project (source.take through))))
+      (project (source.take target)) :=
+  RTDB.Recovery.Tail.resumed (receiptLog dropped).toResumable source target through reads out _
+    ((receiptLog dropped).covers_checkpoint (source.take through)) auth scanned
 
 /-- The frame replay over such an image: when every frame opens it succeeds, and agrees with the whole log. -/
 theorem reclaimed_frames {V : Type} (dropped : Slot → Bool) (xs : List (Event A))

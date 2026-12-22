@@ -1,5 +1,5 @@
+import RTDB.Recovery.FoldableLog
 import RTDB.Recovery.Image
-import Logkeeper.Fold
 
 namespace RTDB.Recovery.Install
 
@@ -109,7 +109,9 @@ theorem admit_requires_supported_codec (summary : CandidateSummary) (plan : CutP
         · split at accepted <;> contradiction
     · rfl
 
-structure VerifiedCut (applyEntry : S → E → S) (init : S) where
+/-- A base that stands for the log through its cut, and the exact records after it. The base need not be the folded state:
+an image whose merges dropped expired rows only covers it. -/
+structure VerifiedCut (log : Resumable E S) where
   source : List E
   through : Nat
   target : Nat
@@ -117,19 +119,50 @@ structure VerifiedCut (applyEntry : S → E → S) (init : S) where
   suffix : List E
   ordered : through ≤ target
   withinSource : target ≤ source.length
-  certifiedBase : readableBase = (source.take through).foldl applyEntry init
+  certifiedBase : log.Covers readableBase (source.take through)
   exactSuffix : suffix = (source.take target).drop through
 
-def install {applyEntry : S → E → S} {init : S} (cut : VerifiedCut applyEntry init) : S :=
-  cut.suffix.foldl applyEntry cut.readableBase
+def install {log : Resumable E S} (cut : VerifiedCut log) : S :=
+  cut.suffix.foldl log.step cut.readableBase
+
+/-- The installed state stands for the log through the target. -/
+theorem install_covers {log : Resumable E S} (cut : VerifiedCut log) :
+    log.Covers (install cut) (cut.source.take cut.target) := by
+  rw [install, cut.exactSuffix]
+  exact cut.certifiedBase.to_cut cut.ordered
+
+/-- From the bytes of an image: its root binds the state it was encoded from, which covers the log through the cut. -/
+theorem certified_image_installs {log : Resumable E S} {hashed : Encoded → Prop} (codec : Image.Codec S Encoded Digest)
+    (version : Nat) (kept : S) (image : Encoded) (source : List E) (through target : Nat)
+    (ordered : through ≤ target) (available : target ≤ source.length)
+    (covers : log.Covers kept (source.take through))
+    (allowed : supported codec.current version = true)
+    (rootMatches : codec.root image = codec.root (codec.checkpoint version kept))
+    (bindsImage : ∀ left right, hashed left → hashed right → codec.root left = codec.root right → left = right)
+    (read : hashed image) (built : hashed (codec.checkpoint version kept)) :
+    ∃ cut : VerifiedCut log, codec.restore image = .ok cut.readableBase ∧ cut.through = through ∧
+      cut.suffix = (source.take target).drop through ∧ log.Covers (install cut) (source.take target) := by
+  let cut : VerifiedCut log := {
+    source := source
+    through := through
+    target := target
+    readableBase := kept
+    suffix := (source.take target).drop through
+    ordered := ordered
+    withinSource := available
+    certifiedBase := covers
+    exactSuffix := rfl
+  }
+  exact ⟨cut, Image.certified_restore codec version kept image allowed rootMatches bindsImage read built, rfl, rfl,
+    install_covers cut⟩
 
 theorem replay_suffix_from_checkpoint (applyEntry : S → E → S) (init : S)
     (source : List E) (through target : Nat) (ordered : through ≤ target) :
     ((source.take target).drop through).foldl applyEntry ((source.take through).foldl applyEntry init) =
       (source.take target).foldl applyEntry init := by
-  have atBase : (source.take target).take through = source.take through := by
-    rw [List.take_take, Nat.min_eq_left ordered]
-  rw [← atBase, ← Logkeeper.Fold.machine_checkpoint, List.take_append_drop]
+  have held : (Resumable.plain init applyEntry).Covers ((source.take through).foldl applyEntry init)
+      (source.take through) := rfl
+  exact held.to_cut ordered
 
 inductive CursorReplay (source : List E) : Nat → Nat → List E → Prop where
   | stop (cut : Nat) : CursorReplay source cut cut []
@@ -176,13 +209,17 @@ theorem snapshot_reply_is_at_the_requested_basis
   unfold snapshotAt at reply
   split at reply <;> simp_all
 
-theorem install_exact {applyEntry : S → E → S} {init : S} (cut : VerifiedCut applyEntry init) :
-    install cut = (cut.source.take cut.target).foldl applyEntry init := by
-  rw [install, cut.exactSuffix, cut.certifiedBase]
-  exact replay_suffix_from_checkpoint applyEntry init cut.source cut.through cut.target cut.ordered
+theorem VerifiedCut.base_exact {applyEntry : S → E → S} {init : S}
+    (cut : VerifiedCut (Resumable.plain init applyEntry)) :
+    cut.readableBase = (cut.source.take cut.through).foldl applyEntry init :=
+  cut.certifiedBase
+
+theorem install_exact {applyEntry : S → E → S} {init : S} (cut : VerifiedCut (Resumable.plain init applyEntry)) :
+    install cut = (cut.source.take cut.target).foldl applyEntry init :=
+  install_covers cut
 
 theorem any_base_same_state {applyEntry : S → E → S} {init : S}
-    (left right : VerifiedCut applyEntry init)
+    (left right : VerifiedCut (Resumable.plain init applyEntry))
     (source : left.source = right.source) (target : left.target = right.target) :
     install left = install right := by
   rw [install_exact left, install_exact right, source, target]
@@ -192,9 +229,10 @@ theorem install_complete {applyEntry : S → E → S} {init : S}
     (ordered : through ≤ target) (covered : target ≤ source.length)
     (certified : image = (source.take through).foldl applyEntry init)
     (exact : suffix = (source.take target).drop through) :
-    ∃ cut : VerifiedCut applyEntry init, cut.source = source ∧ cut.target = target ∧
+    ∃ cut : VerifiedCut (Resumable.plain init applyEntry), cut.source = source ∧ cut.target = target ∧
       install cut = (source.take target).foldl applyEntry init := by
-  let cut : VerifiedCut applyEntry init := ⟨source, through, target, image, suffix, ordered, covered, certified, exact⟩
+  let cut : VerifiedCut (Resumable.plain init applyEntry) :=
+    ⟨source, through, target, image, suffix, ordered, covered, certified, exact⟩
   exact ⟨cut, rfl, rfl, install_exact cut⟩
 
 end RTDB.Recovery.Install

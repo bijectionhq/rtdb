@@ -1,6 +1,7 @@
 import Logkeeper.Fold
 import RTDB.Log.Port
 import RTDB.Recovery.Cover
+import RTDB.Recovery.FoldableLog
 
 set_option autoImplicit false
 
@@ -17,7 +18,8 @@ through `replay_order::deliver`.
 The tail it accepts is exactly the authenticated entries at the consecutive
 ordinals `through + 1 ..= target` (`scan_positions`, `scan_inOrder`).
 Folding it onto the checkpoint is the fold of the requested prefix
-(`restored`), so every positional answer, including a customer receipt, is
+(`restored`), and a checkpoint that stores less than that fold still stands
+for it (`resumed`), so every positional answer, including a customer receipt, is
 the original one at its original ordinal (`receipts_preserved`).
 The checkpoint admission of the first page's floor is derived from a
 successful scan (`admitted`), and an empty tail is never accepted
@@ -556,6 +558,46 @@ theorem restored {M : Type} (F : Fold E M) (log : List E) (r : Reader M) (epoch 
     exact held
   refine ⟨reach, holdsTail, ?_⟩
   rw [holdsTail.2, reach]
+
+/-- An accepted tail carries exactly the log's entries after the checkpoint, through the target. -/
+theorem scan_entries (log : List E) (target : Nat) :
+    ∀ (reads : List (Read E)) (through : Nat) (out : List (Nat × E)),
+      Authentic log reads → scan target (through + 1) reads = .ok out →
+      out.map Prod.snd = (log.take target).drop through := by
+  intro reads
+  induction reads with
+  | nil => intro through out _ h; simp [scan] at h
+  | cons r rest ih =>
+    intro through out auth h
+    obtain ⟨adm, accepted⟩ := (scan_cons ..).mp h
+    obtain ⟨_, _, _, upper, same⟩ := admits_iff.mp adm
+    have found : log[through]? = some r.entry := by
+      simpa only [same, Nat.add_sub_cancel] using auth r (by simp)
+    obtain ⟨present, entry⟩ := List.getElem?_eq_some_iff.mp found
+    have within : through < (log.take target).length := by
+      rw [List.length_take]
+      omega
+    have head := List.drop_eq_getElem_cons within
+    rw [List.getElem_take, entry] at head
+    split at accepted
+    · have past : (log.take target).length ≤ through + 1 := by
+        rw [List.length_take]
+        omega
+      rw [accepted, head, List.drop_eq_nil_of_le past] <;> rfl
+    · obtain ⟨more, tail, rfl⟩ := accepted
+      have later := ih (through + 1) more (fun r' m => auth r' (List.mem_cons_of_mem _ m)) tail
+      rw [head, List.map_cons, later] <;> rfl
+
+/-- **Checkpoint and tail, for a checkpoint that stores less than the state.** `restored` asks that the reader hold the
+fold itself. A checkpoint that only stands for it, such as one without the rows its floor expired, stands for the log
+through the target after the same tail. An empty tail is `held` itself, because a scan never accepts one. -/
+theorem resumed {S : Type} (machine : Resumable E S) (log : List E) (target through : Nat) (reads : List (Read E))
+    (out : List (Nat × E)) (state : S) (held : machine.Covers state (log.take through))
+    (auth : Authentic log reads) (scanned : scan target (through + 1) reads = .ok out) :
+    machine.Covers ((out.map Prod.snd).foldl machine.step state) (log.take target) := by
+  obtain ⟨_, below, _⟩ := scan_positions target reads (through + 1) out scanned
+  rw [scan_entries log target reads through out auth scanned]
+  exact held.to_cut (Nat.le_of_succ_le below)
 
 /-- The answers a positional decision gives over a tail: a customer receipt
 is a function of the ordinal and the entry at it. -/

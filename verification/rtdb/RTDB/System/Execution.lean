@@ -182,11 +182,11 @@ private theorem fold_slots {Value Output : Type} (fold : Core.Machine Output (Ba
 theorem install_from_retained_page {Value Output : Type} {view : Log.View (Option (Framed Value))}
     (page : Log.Page view) (fold : Core.Machine Output (Batch Value)) (image : Output)
     (certified : image = Core.fold fold ((view.history.take page.after).filterMap frameEntry)) :
-    ∃ cut : Recovery.Install.VerifiedCut (applySlot fold) fold.init,
+    ∃ cut : Recovery.Install.VerifiedCut (Recovery.Resumable.plain fold.init (applySlot fold)),
       cut.source = view.history ∧ cut.through = page.after ∧ cut.target = page.through ∧
       cut.suffix = page.records ∧
       Recovery.Install.install cut = Core.fold fold ((view.history.take page.through).filterMap frameEntry) := by
-  let cut : Recovery.Install.VerifiedCut (applySlot fold) fold.init := {
+  let cut : Recovery.Install.VerifiedCut (Recovery.Resumable.plain fold.init (applySlot fold)) := {
     source := view.history
     through := page.after
     target := page.through
@@ -194,7 +194,7 @@ theorem install_from_retained_page {Value Output : Type} {view : Log.View (Optio
     suffix := page.records
     ordered := page.ordered
     withinSource := page.available
-    certifiedBase := certified.trans (fold_slots fold _).symm
+    certifiedBase := certified.trans (fold_slots fold (view.history.take page.after)).symm
     exactSuffix := by simp only [Log.Page.records, List.take_drop, Nat.add_sub_of_le page.ordered]
   }
   exact ⟨cut, rfl, rfl, rfl, rfl, (Recovery.Install.install_exact cut).trans (fold_slots fold _)⟩
@@ -229,7 +229,7 @@ theorem install_from_announced_cover {Value Output Encoded : Type} {view : Log.V
     (imageHashed : hashed image)
     (certifiedHashed : hashed (codec.checkpoint announced.codec
       (Core.fold fold ((view.history.take announced.through).filterMap frameEntry)))) :
-    ∃ cut : Recovery.Install.VerifiedCut (applySlot fold) fold.init,
+    ∃ cut : Recovery.Install.VerifiedCut (Recovery.Resumable.plain fold.init (applySlot fold)),
       view.floor < base.position ∧
       (recoveryPage retained).records[base.position - announced.through - 1]? = some (some frame) ∧
       frame.stored.entry = .announce announced ∧ announced.keys = base.edges.keys ∧
@@ -258,7 +258,7 @@ theorem install_from_announced_cover {Value Output Encoded : Type} {view : Log.V
     rw [show base.edges.through + (base.position - base.edges.through - 1) = base.position - 1 by omega]
     exact slot
   have readable : cut.readableBase = initial := by
-    rw [cut.certifiedBase, source, certifiedAt, fold_slots]
+    rw [cut.base_exact, source, certifiedAt, fold_slots]
   refine ⟨cut, ?_, present, commit, keys, certifiedAt.trans cutMatches.symm, target, suffix, ?_, ?_⟩
   · have := retained.1
     have := retained.2.1
