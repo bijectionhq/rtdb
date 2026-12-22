@@ -2908,7 +2908,10 @@ behind the decision encoding; the four unrecorded answers (`UnrecordedAnswer`), 
 the publication step's whole admission (`roots::refused`, `roots::lease_within`, linked to `PublicationStep`); the
 append-witness time window (`WitnessTime::of`, linked to `AppendWitness.time`); the recovery store read off the
 deployment's object store (`Compose.RecoveryStore`); NO-OTHER-HAND for keeper releases (`Maintenance::release`); the
-`RootBasis` half of the codec row (Logkeeper `basis_codec`, `put` total and exact).
+`RootBasis` half of the codec row (Logkeeper `basis_codec`, `put` total and exact). Round 19 (unchecked):
+`KeeperRun.served_framed` with no keeper premise (inductive `Clean`); the read-only signed absence (row 7, third item, fa72c0d81e);
+`continuation_of`'s carried end (`carried_end`, row 4); `ack_step` linked beside `seat_step`; `advance_cut`'s typed
+`CutStep` (row 8).
 
 **Still dischargeable by RTDB work** (rows below, in flagship order):
 1. Call sites bound by source patterns (`opening`, `bind_settled`, `install_committed`, `acknowledge`) and the
@@ -2917,12 +2920,16 @@ deployment's object store (`Compose.RecoveryStore`); NO-OTHER-HAND for keeper re
 2. Done: `Final` is linked (`ack_move` = `ackMove`, link area `acknowledged_end`).
 3. The run to the cut: `with_checkpoint_image` leaving the head's material equal, and the catalog match inside
    `for_publication` as an `Admission` field.
-4. The walked segment's end is the fenced one (`check_predecessor` returning `continuation_of`'s end).
+4. Done, unchecked: the walked segment's end is the fenced one. `check_predecessor` returns `continuation_of`'s end,
+   whose pure part is `segment_continuity/carried.rs` `carried_end` (Verus area `packet_cover`, law
+   `carried_end_is_carried`); the held-seal and quorum checks around it stay call-site reading.
 5. The released floor implies `CheckpointCovers` (`TrimBasis`), and the transaction codec's round trip (`entry.rs`).
 6. The fold encoder number derived from the fold; the seat taking the opened base as evidence.
 7. `space` = `catalog::database_id` as a linked injection; the recovery store's decoders and page key from
-   `NativeOpening.Codecs`; the `members_not_empty` `Drop` question replaced by a read-only signed absence.
-8. Writer carves: the `CutLifecycle` phase machine is verified (`cut_next`, `IdleSlot`, Lean `checkpoint_follows_files`); `advance_cut`'s result shape stays call-site reading.
+   `NativeOpening.Codecs`. Done, unchecked: the `members_not_empty` `Drop` question is the read-only signed absence
+   (Logkeeper `SegRequest::Absence`, `law::absence_answer`).
+8. Writer carves: the `CutLifecycle` phase machine is verified (`cut_next`, `IdleSlot`, Lean `checkpoint_follows_files`);
+   `advance_cut` names its step (`CutStep`) and `finish_cut` runs only a step `CutPhase::next` admits.
 
 **Owed by Logkeeper** (`#logkeeper-trusted-base`): seal obligations (`SealObligations`), `cp.Verified`, the ideal-step
 refinement of the keeper code (`Execution.born/next`), the head register plus quorum read. The pin 72415d05 has contracts
