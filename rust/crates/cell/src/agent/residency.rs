@@ -1074,6 +1074,11 @@ const SEAT_UNREAD_FOR: Duration = Duration::from_secs(600);
 
 /// How often the node looks for such a writer.
 pub(super) const UNREAD_SEATS_EVERY: Duration = Duration::from_secs(5);
+// Between two looks, and behind one act that has the seat's turn.
+const _: () = assert!(rtdb_effects::plaintext_hold::fits(
+    SEAT_UNREAD_FOR.saturating_add(UNREAD_SEATS_EVERY).saturating_add(rtdb_cell_records::timing::ACT_TIMEOUT),
+    rtdb_effects::plaintext_hold::PlaintextPlace::WriterRows,
+));
 
 /// High-water open-slot utilization above which `idle_park` tightens adaptively.
 const IDLE_PARK_HIGH_WATER: f64 = 0.75;

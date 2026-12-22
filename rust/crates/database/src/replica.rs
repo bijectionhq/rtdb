@@ -355,6 +355,9 @@ const RETRY_AFTER: Duration = Duration::from_millis(100);
 /// A replica that could not read its log for this long follows no further. It cannot learn of an erasure any more, so
 /// its holder drops what it decoded and follows the database afresh.
 const UNREAD_FOR: Duration = Duration::from_secs(600);
+const _: () = assert!(rtdb_effects::plaintext_hold::fits(
+    UNREAD_FOR.saturating_add(LOG_POLL), rtdb_effects::plaintext_hold::PlaintextPlace::Follower,
+));
 /// A claim a pool node keeps is asked again once this much of its lease has passed.
 const CLAIM_RENEW_AFTER: Duration = Duration::from_secs(10);
 // Every turn publishes, and a turn waits on the log for at most `LOG_POLL`: one more turn renews in time.

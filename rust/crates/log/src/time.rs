@@ -139,6 +139,12 @@ pub use deadline::WitnessedDeadline;
 /// suspended host keeps the bytes for as long as it sleeps, which no wait covers, and uses none of them when it wakes.
 /// Lean `Erase.SegmentKeyCopies.{a_copy_ends_within_the_watch, no_wait_covers_a_suspended_host}`.
 pub(crate) const KEY_COPY_HOLD: Duration = logkeeper_contract::L_KEY.saturating_add(logkeeper_contract::KEY_WATCH);
+// The rate margin of a cached lease is below one second (`key_lease_wait`).
+const _: () = {
+    use rtdb_effects::plaintext_hold::{PlaintextPlace, fits};
+    let margined = KEY_COPY_HOLD.saturating_add(Duration::from_secs(1));
+    assert!(fits(margined, PlaintextPlace::SegmentKey) && fits(margined, PlaintextPlace::LeasedUnit));
+};
 
 impl WitnessedDeadline {
     /// Bounds leases started before this round, on any reader's clock ([`Witnessed::key_lease_wait`]). Sample after the

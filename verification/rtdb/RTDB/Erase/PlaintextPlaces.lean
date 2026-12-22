@@ -22,7 +22,10 @@ the `plaintextDrained` premise of `RTDB.Erase.Physical` for the places whose rul
 
 `window` is how long after the erase a copy may still make another one: the in-flight deadline (`require_within`), which
 is an hour by default and at most a day. `seconds` is the longest hold of each place. Shell `plaintext-egress` keeps the
-constants of the writer, the page cache and the zeroed bytes. No link area ties `Step` to Rust.
+constants of the writer, the page cache and the zeroed bytes. `seconds` is the shipped table
+`rtdb_effects::plaintext_hold::longest_hold_seconds` (link area `plaintext_hold`), and each owner asserts at compile time
+that its period fits its row. `Step` is not derived from Rust: that an owner drops its copies when its period ends is
+checked by its tests and by the shell.
 
 ## The one number, and what the host has to do
 
@@ -59,17 +62,17 @@ def today : Place → Discipline
 
 /-- The longest that a copy at each place lasts once it is made, or, for the writer and the follower, once an erase could
 stop reaching it.
-- `leaseCache`: `L_KEY + KEY_WATCH`.
+- `leaseCache`: `L_KEY + KEY_WATCH` (35 s) and the clock-rate margin.
 - `query`: 30 s for an answer that nobody pulls and 15 s for its connection to go, on a clock that runs half as fast.
-- `catalogCache`: `PAGE_AGE`.
-- `follower`: `UNREAD_FOR` (600 s).
+- `catalogCache`: `PAGE_AGE` (600 s), and 60 s for the clock rate and one turn of the timer.
+- `follower`: `UNREAD_FOR` (600 s), one wait on the log (`LOG_POLL`, 5 s) and the clock rate.
 - `writerLive`: `SEAT_UNREAD_FOR` (600 s), the 5 s between two looks and one act that has the turn (`ACT_TIMEOUT`, 120 s).
 - `segmentKey`: `KEY_COPY_HOLD` (35 s) and the clock-rate margin. -/
 def seconds : Place → Nat
   | .telemetry | .coreDump | .deadFile | .freedMemory => 0
-  | .leaseCache => 35
+  | .leaseCache => 36
   | .query => 90
-  | .catalogCache | .follower => 600
+  | .catalogCache | .follower => 660
   | .writerLive => 900
   | .segmentKey => 36
 

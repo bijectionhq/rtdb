@@ -28,6 +28,11 @@ pub const UNPULLED: Duration = Duration::from_secs(30);
 const WATCHED_EVERY: Duration = Duration::from_secs(5);
 /// How long the frames HTTP/2 took from a dropped body may wait for the client before its connection ends.
 pub const UNSENT: Duration = Duration::from_secs(10);
+// On the slowest clock X-5 admits, which runs half as fast.
+const _: () = assert!(rtdb_effects::plaintext_hold::fits(
+    UNPULLED.saturating_add(UNSENT).saturating_add(WATCHED_EVERY).saturating_mul(2),
+    rtdb_effects::plaintext_hold::PlaintextPlace::HeldRead,
+));
 
 /// The end of one HTTP/2 connection, which takes every frame still queued on it. Every request of the connection carries
 /// it.

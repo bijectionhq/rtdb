@@ -173,6 +173,7 @@ const HELD_TABLES: usize = 4096;
 /// The longest a page stays in a [`PageCache::ageing`] cache after it was read. A page carries row bounds and sketches,
 /// so it is a copy of the rows it was made from: no erase waits for it, and this is what removes it.
 pub const PAGE_AGE: std::time::Duration = std::time::Duration::from_secs(600);
+const _: () = assert!(rtdb_effects::plaintext_hold::fits(PAGE_AGE, rtdb_effects::plaintext_hold::PlaintextPlace::CatalogPage));
 
 #[derive(Debug)]
 struct CacheInner {

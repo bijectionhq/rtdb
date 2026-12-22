@@ -664,5 +664,15 @@
       "power": "RTDB.Query.Precedence.power",
       "binds": "RTDB.Query.Precedence.binds"
     }
+  },
+  "plaintext_hold": {
+    "rust/crates/effects/src/plaintext_hold.rs": {
+      "hold_seconds": "RTDB.Erase.PlaintextPlaces.seconds"
+    },
+    "types": {
+      "rust/crates/effects/src/plaintext_hold.rs": [
+        "PlaintextPlace"
+      ]
+    }
   }
 }

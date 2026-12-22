@@ -1,0 +1,70 @@
+{
+  "summary": "How long a place in a running process keeps a copy of an erased value: the shipped table is what Lean RTDB.Erase.PlaintextPlaces seconds states (link area plaintext_hold), and no row is above the published 900 seconds.",
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent",
+    "--verify-module",
+    "plaintext_hold",
+    "--verify-module",
+    "laws"
+  ],
+  "required_functions": {
+    "proof::plaintext_hold::longest_hold_seconds": "rust/crates/effects/src/plaintext_hold.rs",
+    "proof::laws::a_copy_is_gone_after_the_window_and_its_hold": "verification/verus/plaintext_hold/laws.rs",
+    "proof::laws::no_place_holds_past_the_published_number": "verification/verus/plaintext_hold/laws.rs"
+  },
+  "controls": {
+    "a_writer_keeps_its_rows_for_a_day": {
+      "defect": "The shipped table gives a writer a day.",
+      "mutate": [
+        {
+          "file": "rust/crates/effects/src/plaintext_hold.rs",
+          "find": "        PlaintextPlace::WriterRows => 900,\n    }\n}\n\n/// After",
+          "replace": "        PlaintextPlace::WriterRows => 86400,\n    }\n}\n\n/// After"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/effects/src/plaintext_hold.rs",
+          "function": "longest_hold_seconds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_segment_key_outlives_its_row": {
+      "defect": "The shipped table gives a segment key more than its specification.",
+      "mutate": [
+        {
+          "file": "rust/crates/effects/src/plaintext_hold.rs",
+          "find": "PlaintextPlace::LeasedUnit | PlaintextPlace::SegmentKey => 36,",
+          "replace": "PlaintextPlace::LeasedUnit | PlaintextPlace::SegmentKey => 90,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/effects/src/plaintext_hold.rs",
+          "function": "longest_hold_seconds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_copy_made_after_the_window": {
+      "defect": "The law forgets that no copy is made after the window.",
+      "mutate": [
+        {
+          "file": "verification/verus/plaintext_hold/laws.rs",
+          "find": "        made <= erased + window,\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/plaintext_hold/laws.rs",
+          "function": "a_copy_is_gone_after_the_window_and_its_hold",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
