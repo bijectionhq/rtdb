@@ -1529,6 +1529,17 @@ The [retirement program](RTDB/Reclaim/AdmissionPayment.lean) starts at one decod
 These counts include the read and stop at each provider boundary.
 The model assumes that a reported effect occurs at its named provider and that a successful comparison installs the marker.
 
+For fresh reads in effect order, `first_payment` locates the first actual installation even if its reply was lost.
+`paid_run` derives the entire suffix from the settled record alone.
+A concurrent operation that already sampled the unpaid close can still attempt another erase.
+`replies_iff` restricts observations to success or failure on a future sequence of retirement requests.
+One explicit request can distinguish any pair of remaining obligations when the mount and provider outcomes can vary.
+The observer sees neither the record nor the error kind.
+`exact_codes` constructs and counts the quotient of histories reaching a closed name with n possible bucket identifiers.
+A positive revision budget requires exactly n + 2 codewords for the n possible remote obligations, a local obligation and the settled marker.
+At zero budget no transfer is reachable, leaving exactly two classes.
+These bounds concern the modeled continuation language and exclude provider tags, pending concurrent operations and storage metadata.
+
 The [physical admission proof](../verus/physical_admission/proof.rs) follows the [register transition](../../rust/crates/unit-store/src/retirement/admission.rs) before creating or retiring one name.
 `changed` admits a send exactly when two positions fit beyond the revision and its existing debt.
 Each successful change strictly advances the revision.
