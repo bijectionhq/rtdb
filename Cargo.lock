@@ -4613,6 +4613,7 @@ dependencies = [
  "logkeeper-contract",
  "parking_lot",
  "rcgen",
+ "rtdb-budget",
  "rtdb-crypto",
  "rtdb-domain",
  "rtdb-effects",

@@ -7,6 +7,7 @@ use rtdb_net::{
     listen::{AcceptConfig, AcceptMetrics, ListenerMode, Listening},
 };
 use rtdb_value::{error::{Anomaly, Result}};
+use rtdb_budget::shares::Shares;
 use rtdb_domain::{names::NodeId};
 use rustls::{ClientConfig, ServerConfig, pki_types::ServerName};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
@@ -161,9 +162,11 @@ impl<P: MemberProtocol> MemberAcceptor<P> {
         Fut: Future<Output = ()> + Send + 'static,
     {
         let Self { peer, tls, .. } = self;
+        let trust = peer.identity.trust().clone();
         MemberRoute {
             alpn: P::ALPN,
             tls,
+            named: Arc::new(move |stream| trust.named(stream.peer_chain()?).ok().map(|peer| peer.node)),
             serve: Arc::new(move |stream| match peer.admit::<P>(stream, Usage::Client, None) {
                 Ok(channel) => Box::pin(serve(channel)),
                 Err(error) => {
@@ -183,6 +186,8 @@ type Served = Pin<Box<dyn Future<Output = ()> + Send>>;
 pub struct MemberRoute {
     alpn: &'static [u8],
     tls: Arc<ServerConfig>,
+    /// The node a handshaken stream's certificate names.
+    named: Arc<dyn Fn(&NetStream) -> Option<NodeId> + Send + Sync>,
     serve: Arc<dyn Fn(NetStream) -> Served + Send + Sync>,
 }
 
@@ -208,7 +213,8 @@ impl MemberRoute {
     }
 }
 
-/// Serves `routes` as a process's whole peer listener, for a process that speaks only pool-member protocols.
+/// Serves `routes` as a process's whole peer listener, for a process that speaks only pool-member protocols. One member
+/// that keeps its connections leaves a quarter of them for the others, whichever protocols it speaks.
 pub async fn serve_member_routes(
     listener: Box<dyn BoundListener>, routes: Vec<MemberRoute>, clock: Arc<dyn Monotonic>, cancel: CancellationToken,
 ) -> Result<()> {
@@ -216,16 +222,25 @@ pub async fn serve_member_routes(
     let chosen = Arc::clone(&routes);
     let choose = move |hello: &Hello<'_>| MemberRoute::chosen(&chosen, hello)
         .ok_or_else(|| invalid("The member listener serves no protocol the client offered"));
+    let config = AcceptConfig::default();
+    let members = Shares::of(config.max_connections);
     let listening = Listening::new(
         listener,
         ListenerMode::Tls { acceptance: Acceptance::ByHello(Arc::new(choose)), alpn_protocols: Vec::new() },
-        AcceptConfig::default(),
+        config,
         Arc::new(AcceptMetrics::default()),
         clock,
         cancel,
     );
     listening.run(move |stream| {
-        let served = MemberRoute::negotiated(&routes, &stream).map(|route| route.serve(stream));
+        let served = MemberRoute::negotiated(&routes, &stream).and_then(|route| {
+            let node = (route.named)(&stream)?;
+            let Some(share) = members.take(node) else {
+                tracing::warn!(%node, "Member connection refused: the member's share of the connections is in use");
+                return None;
+            };
+            Some(route.serve(stream.with_guard(share)))
+        });
         async move {
             if let Some(served) = served { served.await; }
         }
@@ -319,6 +334,50 @@ mod tests {
     use crate::{NodeSubject, UrnSubjectCodec, local::LocalAuthority, network_caps::bind};
     use rtdb_net::MemoryNetwork;
     use tokio::io::AsyncWriteExt;
+
+    #[tokio::test]
+    async fn one_member_that_keeps_its_connections_leaves_some_for_another() {
+        let wall = rtdb_effects::system::wall();
+        let authority = LocalAuthority::new(Arc::clone(&wall), Duration::from_secs(60), UrnSubjectCodec::logkeeper()).unwrap();
+        let now = wall.now().to_system_time().unwrap();
+        let scope = PoolAddress::new("cell", "pool").unwrap();
+        let id = |n| NodeId::new(uuid::Uuid::from_u128(n)).unwrap();
+        let mut identities = Vec::new();
+        for node in 1..=3 {
+            let caller = authority.caller(NodeSubject::member(id(node), scope.clone()));
+            identities.push(NodeIdentity::obtain(&caller, authority.trust(), now).await.unwrap());
+        }
+        let network: Arc<dyn Network> = Arc::new(MemoryNetwork::new(rtdb_effects::system::monotonic()));
+        let listener = network.bind(NetAddress::memory("members")).await.unwrap();
+        let within = Duration::from_secs(5);
+        let context = |n: usize| MemberContext { identity: identities[n].clone(), wall: Arc::clone(&wall) };
+        let key = identities[1].key_digest();
+        let route = bind(CachePeer(within), &network, &context(1)).unwrap().acceptor.route(|mut channel| async move {
+            use tokio::io::AsyncReadExt as _;
+            let _ = channel.write_all(b"!").await;
+            let _ = channel.read_u8().await;
+        });
+        let cancel = CancellationToken::new();
+        let task = tokio::spawn(serve_member_routes(listener, vec![route], network.monotonic().clone(), cancel.clone()));
+        let target = || NamedMember { scope: &scope, node: id(2), key: Some(key), address: "mem://members" };
+        let answers = |channel: MemberChannel<Cache>| async move {
+            use tokio::io::AsyncReadExt as _;
+            let mut channel = channel;
+            channel.read_u8().await.ok().map(|_| channel)
+        };
+        let greedy = bind(CachePeer(within), &network, &context(0)).unwrap().dialer;
+        let mut kept = Vec::new();
+        for _ in 0..192 {
+            kept.push(answers(greedy.open(target()).await.unwrap()).await.expect("a place in the member's share"));
+        }
+        if let Ok(channel) = greedy.open(target()).await {
+            assert!(answers(channel).await.is_none(), "one member took more than its share");
+        }
+        let other = bind(CachePeer(within), &network, &context(2)).unwrap().dialer;
+        assert!(answers(other.open(target()).await.unwrap()).await.is_some());
+        cancel.cancel();
+        task.await.unwrap().unwrap();
+    }
 
     #[tokio::test]
     async fn cache_dial_refuses_a_replaced_process_and_a_mismatched_writer_key() {

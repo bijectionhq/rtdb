@@ -89,6 +89,9 @@ pub struct FlightTransport {
     pub sweep_interval: Duration,
     pub maximum_message_bytes: usize,
     pub maximum_concurrent_calls: usize,
+    /// The sessions, open transactions and prepared statements the service leases at once, all callers together. One
+    /// caller has at most three quarters of them.
+    pub maximum_leases: usize,
     /// Execution mode of this Flight SQL service (`ReadWrite` or `StatelessReader`).
     pub analytical_mode: AnalyticalMode,
     /// Advertised stateless analytical reader endpoints returned in parallel `GetFlightInfo` responses.
@@ -109,6 +112,7 @@ impl Default for FlightTransport {
             sweep_interval: Duration::from_secs(10),
             maximum_message_bytes: 64 * 1024 * 1024,
             maximum_concurrent_calls: 256,
+            maximum_leases: 8192,
             analytical_mode: AnalyticalMode::ReadWrite,
             analytical_endpoints: Vec::new(),
             parallel_slices: 1,
@@ -147,6 +151,7 @@ impl FlightTransport {
         .any(Duration::is_zero)
             || self.maximum_message_bytes == 0
             || self.maximum_concurrent_calls == 0
+            || self.maximum_leases == 0
             || self.parallel_slices == 0
             || matches!(self.analytical_mode, AnalyticalMode::StatelessReader { analytical_memory_bytes: 0 })
             || self.analytical_endpoints.iter().any(|uri| uri.trim().is_empty())

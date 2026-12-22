@@ -53,10 +53,15 @@ pub(crate) struct Inner {
     pub(crate) auth: Authentication,
     permits: Arc<Semaphore>,
     shares: Arc<ActorShares>,
+    leases: Arc<Semaphore>,
+    lease_shares: Arc<ActorShares>,
     analytical_memory: Option<Arc<MemoryBudget>>,
     analytical_router: Arc<dyn AnalyticalEndpointRouter>,
     pub status: watch::Sender<ServerStatus>,
 }
+
+/// One leased handle's place among the service's leases and in its caller's share of them.
+pub(crate) struct LeasePlace { _share: ActorShare, _permit: OwnedSemaphorePermit }
 
 /// Whether a call closes its session, which a closed session still admits.
 #[derive(Clone, Copy)]
@@ -177,11 +182,20 @@ impl Service {
         });
         let analytical_memory = transport.analytical_memory_bytes().map(MemoryBudget::new);
         Ok(Self(Arc::new(Inner {
-            sessions: Registry::new(clock.clone(), memory.clone(), Arc::clone(&monotonic)), transactions: Registry::new(clock.clone(), memory.clone(), Arc::clone(&monotonic)), prepared: Registry::new(clock, memory, monotonic), auth: Authentication::new(auth, keyring), permits: Arc::new(Semaphore::new(transport.maximum_concurrent_calls)), shares: ActorShares::of(transport.maximum_concurrent_calls), analytical_memory, analytical_router, node, transport, forwarded_peer, chains, cancellation, status })))
+            sessions: Registry::new(clock.clone(), memory.clone(), Arc::clone(&monotonic)), transactions: Registry::new(clock.clone(), memory.clone(), Arc::clone(&monotonic)), prepared: Registry::new(clock, memory, monotonic), auth: Authentication::new(auth, keyring), permits: Arc::new(Semaphore::new(transport.maximum_concurrent_calls)), shares: ActorShares::of(transport.maximum_concurrent_calls), leases: Arc::new(Semaphore::new(transport.maximum_leases)), lease_shares: ActorShares::of(transport.maximum_leases), analytical_memory, analytical_router, node, transport, forwarded_peer, chains, cancellation, status })))
     }
     pub(crate) fn check_attachment(&self, call: &Call, database: &Arc<rtdb_session::node_runtime::Database>) -> Result<(), Status> {
         rtdb_session::check_attachment(&call.session.caller.principal, database, &self.0.node, &call.cancellation)
             .map_err(rtdb_wire::grpc::anomaly)
+    }
+    /// A place for one more session, transaction or prepared statement of `principal`, held until the handle is dropped.
+    /// The memory budget alone would let one caller that never closes its handles take the node's whole memory.
+    pub(crate) fn lease_place(&self, principal: &rtdb_auth::Principal) -> Result<LeasePlace, Status> {
+        let share = self.0.lease_shares.take(principal.receipt_namespace().into_bytes())
+            .ok_or_else(|| Status::resource_exhausted("The caller's share of the Flight sessions, transactions and prepared statements is in use"))?;
+        let permit = Arc::clone(&self.0.leases).try_acquire_owned()
+            .map_err(|_| Status::resource_exhausted("The Flight session, transaction and prepared statement limit is reached"))?;
+        Ok(LeasePlace { _share: share, _permit: permit })
     }
     pub fn memory(&self) -> &Arc<MemoryBudget> { self.0.node.memory() }
     pub(crate) fn is_stateless_analytical(&self) -> bool {
@@ -373,7 +387,7 @@ impl Service {
             let capacity = 1024 + placement.as_ref().map_or(0, |placement| placement.name().len());
             let session_id = Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes()).to_string();
             let session = Arc::new(FlightClientSession::new(session_id, Arc::clone(&caller),
-                placement,
+                placement, self.lease_place(&caller.principal)?,
                 memory.reserve(capacity).map_err(status)?));
             sessions.insert(session.id.clone(), Arc::clone(&session), self.0.transport.session_idle_timeout,
                 self.0.transport.session_unclaimed_timeout, true, session.id.len()).map_err(status)?;

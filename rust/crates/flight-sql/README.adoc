@@ -69,6 +69,10 @@ A chain beside a session cookie, a bearer token or a forwarded peer proof is ref
 A capability is authorized against the database its session's name resolves to.
 A relayed connection is refused: the peer relay serves only gRPC writer calls.
 
+The service leases at most `maximum_leases` sessions, open transactions and prepared statements together, and one caller at most three quarters of them.
+A caller at its share is refused as resource exhausted until it closes a handle or one expires.
+A client that presents no cookie leases a new session with each call.
+
 New sessions return the `arrow_flight_session_id` cookie.
 Authenticated sessions also return an `authorization: Bearer` header.
 Unknown or expired bearer sessions fail as unauthenticated; cookie sessions fail as not found.

@@ -18,6 +18,7 @@ impl Service {
                 "BeginTransaction" => {
                     self.require_writable()?;
                     let _: ActionBeginTransactionRequest = unpack(&action.body)?;
+                    let place = self.lease_place(&call.session.caller.principal)?;
                     let shared = rtdb_budget::future::boxed(|| self.connection(&call, &call.database)).await?;
                     let shared = shared.borrow().await?;
                     let mut native = call.session.open_native(&call.database, &self.0.node)?;
@@ -25,7 +26,7 @@ impl Service {
                     native.state_mut().set_timezone(shared.state().effective_timezone()).map_err(status)?;
                     native.state_mut().set_auto_commit(false).await.map_err(status)?;
                     let handle = Bytes::copy_from_slice(&rtdb_effects::entropy::random_uuid_bytes());
-                    let tx = Arc::new(Transaction::new(call.session.owner(), ConnectionResource::new(native), self.memory().reserve(512).map_err(status)?));
+                    let tx = Arc::new(Transaction::new(call.session.owner(), ConnectionResource::new(native), place, self.memory().reserve(512).map_err(status)?));
                     self.0.transactions.insert(handle.clone(), tx, self.0.transport.transaction_idle_timeout, self.0.transport.transaction_idle_timeout, false, 16).map_err(status)?;
                     Ok(vec![Ok(packed(&ActionBeginTransactionResult { transaction_id: handle }, self)?)])
                 }
@@ -63,7 +64,7 @@ impl Service {
                     };
                     let scope = request.transaction_id.map_or_else(|| PreparedScope::Session(call.database.clone()), PreparedScope::Transaction);
                     let charge = self.memory().reserve(wire::add(request.query.capacity(), wire::add(call.database.len(), 1024)?)?).map_err(status)?;
-                    let prepared = Arc::new(Prepared::new(call.session.owner(), request.query, shape.plan, scope, charge));
+                    let prepared = Arc::new(Prepared::new(call.session.owner(), request.query, shape.plan, scope, self.lease_place(&call.session.caller.principal)?, charge));
                     let handle = Bytes::copy_from_slice(&rtdb_effects::entropy::random_uuid_bytes());
                     let _parameters = self.memory().reserve(wire::add(wire::mul(shape.parameters, 1024)?, 4096)?).map_err(status)?;
                     let parameters = Schema::new((0..shape.parameters).map(|_| Field::new("", DataType::Null, true)).collect::<Vec<_>>());

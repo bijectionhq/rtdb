@@ -8,6 +8,7 @@ use rtdb_session::PreparedSql;
 use tokio_util::sync::CancellationToken;
 use tonic::Status;
 use rtdb_grpc::arrow::BoundParameters;
+use crate::service::LeasePlace;
 
 pub(crate) struct ConnectionResource {
     native: tokio::sync::Mutex<Option<Session>>,
@@ -98,6 +99,7 @@ impl<D> ResourceOwner<D> {
 pub(crate) struct Transaction {
     pub owner: ResourceOwner<Database>,
     pub connection: Arc<ConnectionResource>,
+    _place: LeasePlace,
     _reservation: Arc<MemoryReservation>,
 }
 
@@ -105,9 +107,10 @@ impl Transaction {
     pub fn new(
         owner: ResourceOwner<Database>,
         connection: Arc<ConnectionResource>,
+        place: LeasePlace,
         reservation: Arc<MemoryReservation>,
     ) -> Self {
-        Self { owner, connection, _reservation: reservation }
+        Self { owner, connection, _place: place, _reservation: reservation }
     }
 }
 
@@ -128,6 +131,7 @@ pub(crate) struct Prepared {
     pub plan: Option<PreparedSql>,
     pub scope: PreparedScope,
     pub params: Mutex<Option<Arc<BoundParameters>>>,
+    _place: LeasePlace,
     _reservation: Arc<MemoryReservation>,
 }
 
@@ -137,9 +141,10 @@ impl Prepared {
         sql: String,
         plan: Option<PreparedSql>,
         scope: PreparedScope,
+        place: LeasePlace,
         reservation: Arc<MemoryReservation>,
     ) -> Self {
-        Self { owner, sql, plan, scope, params: Mutex::new(None), _reservation: reservation }
+        Self { owner, sql, plan, scope, params: Mutex::new(None), _place: place, _reservation: reservation }
     }
 }
 

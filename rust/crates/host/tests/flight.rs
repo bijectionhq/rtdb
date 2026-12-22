@@ -365,6 +365,21 @@ async fn query_tickets_are_unbounded_by_concurrent_calls_and_redeem_repeatedly_a
 }
 
 #[tokio::test]
+async fn one_caller_leases_at_most_its_share_and_a_closed_handle_returns_its_place() {
+    let running = Running::start(None, FlightTransport { maximum_leases: 4, ..Default::default() }).await;
+    // The session is one lease of the caller's three.
+    let mut client = Client::connect(&running.server, None).await;
+    let first = client.begin().await;
+    let _second = client.begin().await;
+    let begin = || ActionBeginTransactionRequest {}.as_any().encode_to_vec().into();
+    let refused = client.action("BeginTransaction", begin()).await.unwrap_err();
+    assert_eq!(refused.code(), tonic::Code::ResourceExhausted);
+    client.end(first, false).await.unwrap();
+    client.begin().await;
+    running.stop().await;
+}
+
+#[tokio::test]
 async fn prepared_parameters_are_positional_all_batches_update_and_old_ticket_keeps_old_bind() {
     let running = Running::start(None, FlightTransport::default()).await; let mut client = Client::connect(&running.server, None).await;
     let update = client.prepare("INSERT INTO docs (_id) VALUES (?)", None).await;

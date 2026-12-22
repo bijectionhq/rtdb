@@ -22,6 +22,7 @@ use tonic::Status;
 use uuid::Uuid;
 
 use rtdb_wire::grpc::anomaly as status;
+use crate::service::LeasePlace;
 use crate::state::{ConnectionResource, PlacementOwner, ResourceOwner, placement_changed};
 
 /// The node's pool-scoped session-state keyring (its `SessionHost`'s), which seals Flight SQL tickets, and the key
@@ -243,6 +244,7 @@ pub(crate) struct FlightClientSession {
     pub caller: Arc<Caller<Principal>>,
     placement: Option<SessionPlacement<Database>>,
     state: Mutex<FlightSessionState>,
+    _place: LeasePlace,
     _reservation: Arc<MemoryReservation>,
 }
 
@@ -251,6 +253,7 @@ impl FlightClientSession {
         id: String,
         caller: Arc<Caller<Principal>>,
         placement: Option<SessionPlacement<Database>>,
+        place: LeasePlace,
         reservation: Arc<MemoryReservation>,
     ) -> Self {
         Self {
@@ -261,6 +264,7 @@ impl FlightClientSession {
                 connections: BTreeMap::new(),
                 catalog: None,
             }),
+            _place: place,
             _reservation: reservation,
         }
     }
