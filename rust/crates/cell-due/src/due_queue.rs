@@ -666,7 +666,7 @@ pub(crate) const REPAIR_PAGE: usize = 128;
 
 enum MoveInvitations<'a> {
     StageIn(&'a Pool),
-    RetireFromSource,
+    RetireFromSource(&'a Pool),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -1344,10 +1344,18 @@ impl DueRegisters<'_> {
         self.move_invitations(guard, db, MoveInvitations::StageIn(guard.destination())).await
     }
 
-    /// Retires source invitations after the destination is authoritative. Each goes by the generation that was read before
-    /// the move was checked, and no later arm uses a generation again.
+    /// Retires source invitations after the route names the destination. Each is armed there before it goes, because the
+    /// source accepts dues until then, and one accepted after [`Self::stage_database_move`] read this queue is in no other
+    /// place (`RTDB.Erase.MovedCopies.Handover.every_accepted_due_is_kept`). A due that the destination already ran is
+    /// armed there once more, and that fire finds nothing to do. The earlier of the two times stands.
+    ///
+    /// An arm that reads the route again after its write and still finds the source has its due listed here. A later arm
+    /// finds another route, and its caller arms again.
+    ///
+    /// Each source invitation goes by the generation that was read before the move was checked, and no later arm uses a
+    /// generation again.
     pub async fn retire_database_move(&self, guard: &SelectedMove<'_>, db: Db) -> Result<()> {
-        self.move_invitations(guard, db, MoveInvitations::RetireFromSource).await
+        self.move_invitations(guard, db, MoveInvitations::RetireFromSource(guard.destination())).await
     }
 
     async fn move_invitations(&self, guard: &SelectedMove<'_>, db: Db, operation: MoveInvitations<'_>) -> Result<()> {
@@ -1385,7 +1393,11 @@ impl DueRegisters<'_> {
                         let destination = marker.moved_to(to, entry.body.deadline);
                         self.arm_indexed(&destination, entry.body, ArmSchedule::Keep, Some(guard)).await?;
                     }
-                    MoveInvitations::RetireFromSource => {
+                    MoveInvitations::RetireFromSource(to) => {
+                        let destination = marker.moved_to(to, entry.body.deadline);
+                        // A claim is a source node's, and its fire ends nothing in the destination.
+                        let body = MarkerBody { claim: None, ..entry.body };
+                        self.arm_indexed(&destination, body, ArmSchedule::Advance, Some(guard)).await?;
                         guard.check().await?;
                         if let Cleared::Removed(shard) = self.clear_generation(&marker, entry.generation, Clearing::Dispose).await? {
                             self.refresh_summary(from, &shard, marker.at.max(0)).await?;
@@ -2130,11 +2142,19 @@ mod tests {
         assert!(timers.retire_database_move(&guard, home).await.is_err());
         assert!(timers.armed(&retimed.work.marker).await.unwrap());
         head.0.store(true, std::sync::atomic::Ordering::SeqCst);
+        // The source accepted this one after the destination read its queue. The first retirement carries it over.
+        let late = DueMarker::of_db(from.clone(), 30, DueKind::Sweep, home);
+        let carried = DueMarker::of_db(to.clone(), 30, DueKind::Sweep, home);
+        timers.arm(&late, "another pool").await.unwrap();
+        assert!(!timers.armed(&carried).await.unwrap());
         for _ in 0..2 {
             timers.retire_database_move(&guard, home).await.unwrap();
             timers.retire_database_move(&guard, shard).await.unwrap();
         }
         assert!(!timers.armed(&retimed.work.marker).await.unwrap());
+        assert!(!timers.armed(&late).await.unwrap());
+        assert!(timers.armed(&carried).await.unwrap(), "no due is in neither pool");
+        assert_eq!(timers.markers_of(&to, collect.subject()).await.unwrap().len(), 2, "a staged due stays one item");
         assert!(!timers.armed(&family).await.unwrap());
         assert!(timers.armed(&awake).await.unwrap());
         assert!(timers.armed(&elsewhere).await.unwrap());

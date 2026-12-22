@@ -19,7 +19,8 @@ A stager can stop at any point before the database leaves its pool. The premise 
 suspended until its pool was left, writes, and then stops before it looks again, leaves its last copy. Such a timer
 clears itself when it fires, and a reader forgets such a fired entry.
 
-The call that ends a move first empties the source, and takes the move off the head after that (`Generations`). A listing
+The call that ends a move first empties the source, and takes the move off the head after that (`Generations`). It arms in
+the destination what it takes from the source, so a due that the source accepted late is kept (`Handover`). A listing
 that is the last one waits for the last write of the writer that was fenced (`Settled`).
 -/
 
@@ -276,6 +277,62 @@ theorem a_removal_after_a_source_that_was_not_emptied_takes_a_later_timer :
     ∃ (i : Index) (generation : Nat), generation < i.next ∧ i.arm.stored = some generation ∧
       (i.arm.remove generation).stored = none :=
   Exists.intro { stored := some 0, next := 1 } (Exists.intro 0 (And.intro (by decide) (And.intro rfl (by decide))))
+
+/-! ## Handover: a due that the source accepts after the destination read its queue -/
+
+/-- One due of the database that moves. `accepted` holds while the due is owed. A run ends it. -/
+structure Handover where
+  published : Bool
+  source : Bool
+  destination : Bool
+  accepted : Bool
+
+/-- `carries` says whether the retirement arms in the destination what it removes. -/
+inductive Handover.Step (carries : Bool) : Handover → Handover → Prop where
+  /-- An arm writes and then reads the route again. It is accepted only while the route still names the source
+  (`arm_after_erase`). -/
+  | arm {h : Handover} (before : h.published = false) : Handover.Step carries h { h with source := true, accepted := true }
+  | stageIn {h : Handover} : Handover.Step carries h { h with destination := h.destination || h.source }
+  | publish {h : Handover} : Handover.Step carries h { h with published := true }
+  /-- Only the pool that the route names runs the due. -/
+  | run {h : Handover} (after : h.published = true) (held : h.destination = true) :
+      Handover.Step carries h { h with destination := false, accepted := false }
+  /-- The retirement follows the publication. -/
+  | retire {h : Handover} (after : h.published = true) :
+      Handover.Step carries h { h with destination := h.destination || (carries && h.source), source := false }
+
+inductive Handover.Moves (carries : Bool) : Handover → Prop where
+  | start : Handover.Moves carries { published := false, source := false, destination := false, accepted := false }
+  | next {before after : Handover} (rest : Handover.Moves carries before) (step : Handover.Step carries before after) :
+      Handover.Moves carries after
+
+/-- No due that the source accepted is absent from both pools. -/
+theorem Handover.every_accepted_due_is_kept {h : Handover} (moves : Handover.Moves true h) (owed : h.accepted = true) :
+    h.source = true ∨ h.destination = true := by
+  induction moves with
+  | start => exact absurd owed (by simp)
+  | next _ step ih =>
+      cases step with
+      | arm _ => exact Or.inl rfl
+      | stageIn =>
+          rcases ih owed with source | destination
+          · exact Or.inl source
+          · exact Or.inr (by simp [destination])
+      | publish => exact ih owed
+      | run _ _ => exact absurd owed (by simp)
+      | retire _ =>
+          rcases ih owed with source | destination
+          · exact Or.inr (by simp [source])
+          · exact Or.inr (by simp [destination])
+
+/-- Control 8. The destination reads the queue, the source accepts a due, the route is published, and a retirement that
+only removes takes the one copy. -/
+theorem Handover.a_retirement_that_only_removes_loses_a_due :
+    ∃ h, Handover.Moves false h ∧ h.accepted = true ∧ h.source = false ∧ h.destination = false :=
+  Exists.intro _ (And.intro
+    (Handover.Moves.next (Handover.Moves.next (Handover.Moves.next (Handover.Moves.next Handover.Moves.start
+      Handover.Step.stageIn) (Handover.Step.arm rfl)) Handover.Step.publish) (Handover.Step.retire rfl))
+    (And.intro rfl (And.intro rfl rfl)))
 
 /-! ## Settled: the last write of a writer that was fenced -/
 
