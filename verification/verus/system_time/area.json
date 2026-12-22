@@ -1,5 +1,5 @@
 {
-  "summary": "Typed grant assignment, half-open windows and exact batch reservations after writer recovery on the aligned stream.",
+  "summary": "Typed grant assignment, half-open windows and constant-space reservation preflight after recovery, repeated traversal and signed transaction keys through staging and replay.",
   "caller_sources": [
     "rust/crates/writer/src/pipeline.rs",
     "rust/crates/writer/src/pipeline/writer.rs",
@@ -13,6 +13,17 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::coord::Version::tx_id": "rust/crates/value/src/position/key.rs",
+    "proof::coord::Version::transaction_key": "rust/crates/value/src/position/key.rs",
+    "proof::position::TransactionKey::version": "rust/crates/value/src/position/key.rs",
+    "proof::position::TransactionKey::advances": "rust/crates/value/src/position/key.rs",
+    "proof::boundary::stage": "rust/crates/fold-persisted/src/live/boundary.rs",
+    "proof::boundary::opened": "rust/crates/fold-persisted/src/live/boundary.rs",
+    "proof::boundary::BatchClock::advance": "rust/crates/fold-persisted/src/live/boundary.rs",
+    "proof::boundary::BatchClock::select": "rust/crates/fold-persisted/src/live/boundary.rs",
+    "proof::boundary::Boundary::replay": "rust/crates/fold-persisted/src/live/boundary.rs",
+    "proof::sequencer::Batch::next": "rust/crates/writer/src/pipeline/sequencer.rs",
+    "proof::laws::paired": "verification/verus/system_time/laws.rs",
     "proof::cursor::after": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
     "proof::version_line::version": "rust/crates/history/src/frame_header/version_line.rs",
     "proof::version_line::position": "rust/crates/history/src/frame_header/version_line.rs",
@@ -41,6 +52,96 @@
     "proof::laws::a_write_admitted_at_its_window_is_never_before_not_before": "verification/verus/system_time/laws.rs"
   },
   "controls": {
+    "clock_end_closed": {
+      "defect": "The last member of the batch uses the open time endpoint.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/sequencer.rs",
+          "find": "more as i128 >= i64::MAX as i128",
+          "replace": "more as i128 > i64::MAX as i128"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/sequencer.rs",
+          "function": "batch",
+          "category": "constructed value may fail to meet its declared type invariant"
+        }
+      ]
+    },
+    "clock_end_early": {
+      "defect": "A batch ending on the last assignable tick is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/sequencer.rs",
+          "find": "at.0 as i128 + more as i128",
+          "replace": "at.0 as i128 + count as i128"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/sequencer.rs",
+          "function": "batch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cursor_first_only": {
+      "defect": "The first call drains the remaining grants.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/sequencer.rs",
+          "find": "count: self.count - 1,",
+          "replace": "count: 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/sequencer.rs",
+          "function": "next",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "skip_preparation": {
+      "defect": "Preparation skips a member while staging does not.",
+      "mutate": [
+        {
+          "file": "verification/verus/system_time/laws.rs",
+          "find": "let mut prepare = batch;",
+          "replace": "let mut prepare = batch;\n    let _ = prepare.next();"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/system_time/laws.rs",
+          "function": "paired",
+          "category": "invariant not satisfied before loop"
+        }
+      ]
+    },
+    "repeat_stage_clock": {
+      "defect": "Stage a key against itself instead of its actual predecessor.",
+      "mutate": [
+        {
+          "file": "verification/verus/system_time/laws.rs",
+          "find": "crate::boundary::stage(Some(prior), key)",
+          "replace": "crate::boundary::stage(Some(key), key)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/system_time/laws.rs",
+          "function": "mapped_batch",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/system_time/laws.rs",
+          "function": "mapped_batch",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
     "overlap": {
       "defect": "A retry of an already staged version is admitted.",
       "mutate": [
@@ -80,7 +181,7 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/sequencer.rs",
-          "find": " || next.checked_add(more).is_none()",
+          "find": "next.checked_add(more).is_none() || ",
           "replace": ""
         }
       ],
@@ -93,11 +194,11 @@
       ]
     },
     "version_limit": {
-      "defect": "The logical end is ignored when the physical end fits.",
+      "defect": "A batch whose last version has no signed key is accepted.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/sequencer.rs",
-          "find": "first.0.checked_add(more).is_none() || ",
+          "find": " || Version(end).tx_id().is_none()",
           "replace": ""
         }
       ],
@@ -105,7 +206,7 @@
         {
           "file": "rust/crates/writer/src/pipeline/sequencer.rs",
           "function": "batch",
-          "category": "invariant not satisfied before loop"
+          "category": "constructed value may fail to meet its declared type invariant"
         }
       ]
     },
@@ -114,7 +215,7 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/sequencer.rs",
-          "find": "self.check(first)?;\n        let more =",
+          "find": "self.check(first)?;\n            let more =",
           "replace": "let more ="
         }
       ],
@@ -148,8 +249,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/sequencer.rs",
-          "find": "if count == 0 { return Ok(Vec::new()); }\n        self.check(first)?;",
-          "replace": "self.check(first)?;\n        if count == 0 { return Ok(Vec::new()); }"
+          "find": "if count > 0 {\n            self.check(first)?;",
+          "replace": "self.check(first)?;\n        if count > 0 {"
         }
       ],
       "expect": [
@@ -161,19 +262,19 @@
       ]
     },
     "grant_breaks_chain": {
-      "defect": "Every member observes the original time instead of the previous assignment.",
+      "defect": "The next member reuses the initial clock.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/sequencer.rs",
-          "find": "prior = following;",
-          "replace": "prior = previous;"
+          "find": "previous: Some(key.system_time),",
+          "replace": "previous: self.previous,"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/writer/src/pipeline/sequencer.rs",
-          "function": "batch",
-          "category": "invariant not satisfied at end of loop body"
+          "function": "next",
+          "category": "assertion failed"
         }
       ]
     },
@@ -182,25 +283,25 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/sequencer.rs",
-          "find": "let version = Version(first.0 + grants.len() as u64);",
-          "replace": "let version = first;"
+          "find": "first: Version(self.first.0 + 1),",
+          "replace": "first: self.first,"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/writer/src/pipeline/sequencer.rs",
-          "function": "batch",
-          "category": "invariant not satisfied at end of loop body"
+          "function": "next",
+          "category": "assertion failed"
         }
       ]
     },
     "grant_loses_predecessor": {
-      "defect": "On time exhaustion the next member loses the last successful time.",
+      "defect": "A failed clock assignment returns the predecessor as a fresh timestamp.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/sequencer.rs",
-          "find": "Err(_) => (WindowFit::Inside, previous)",
-          "replace": "Err(_) => (WindowFit::Inside, None)"
+          "find": "Err(_) => (WindowFit::Inside, None)",
+          "replace": "Err(_) => (WindowFit::Inside, previous)"
         }
       ],
       "expect": [

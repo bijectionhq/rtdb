@@ -8,9 +8,10 @@ sequencer's aligned grant at N = 1 is today's reservation.
 Source, bound step by step in `shells/funded-clock-range.json`:
 - `writer/src/pipeline/sequencer.rs`: `Sequencer::{grant, batch, took, resume}`, `home` and `issue`.
   Production uses the aligned line, the owner gate and one observed floor per batch.
-  `witnessed_batch` and `witnessed_iff` prove this specialization of the general model.
+  `witnessed_batch` and `witnessed_iff` derive the grants before checking the parallel path's
+  signed id and time limits. A single decision may still receive a grant whose clock refuses.
   Framed, heterogeneous and gated requests below are reference cases only.
-  `verification/verus/system_time` also checks the typed loop and its inclusive endpoints.
+  `verification/verus/system_time` checks the parallel cursor, both traversals and its endpoint checks.
 - `writer/src/pipeline.rs`: `Speculation::{grant_at_floor, grant_batch_at_floor, after_grant, take_grant}`.
   `decide_group` in `pipeline/writer/decisions.rs` attempts `try_parallel_adapter_wave` with single-slot requests.
   Advancing inside the returned batch does not take a grant.

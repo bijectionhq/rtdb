@@ -273,7 +273,10 @@ rust/crates/tx/src/system_time.rs	system_time	verus	keep	r-w4-temporal	RTDB.Core
 rust/crates/tx/src/model/granted.rs	system_time	verus	keep	r-w4-temporal	RTDB.Core.History.Time typed predecessor and assignment preservation (GrantedTime::assigned)	design	active
 rust/crates/tx/src/time_window/fit.rs	system_time	verus	keep	r-w4-temporal	RTDB.Writer.Sequencer half-open time window with late verdict priority (TimeWindow::fit)	design	active
 rust/crates/value/src/timestamp.rs	system_time	verus	keep	r-w4-temporal	Typed timestamps consumed by GrantedTime::assigned and TimeWindow::fit	design	active
-rust/crates/writer/src/pipeline/sequencer.rs	system_time	verus	keep	r-w6-tenure	RTDB.Writer.Sequencer.witnessed_iff and SeatRecovery.batch_grant_iff (issue, grant, batch, took, resume)	design	active
+rust/crates/writer/src/pipeline/sequencer.rs	system_time	verus	keep	r-w6-tenure	Constant-space reservations with exact signed, physical and clock endpoints (issue, grant, batch, next, paired, took, resume)	design	active
+rust/crates/value/src/position/key.rs	system_time	verus	keep	r-w6-tenure	Both directions of the signed key used by the parallel decision and restored tail (mapped_batch, resumed_batch)	design	active
+rust/crates/fold-persisted/src/live/boundary.rs	system_time	verus	keep	r-w6-tenure	Staging, exact predecessor and replay through the local batch clock for arbitrary adjacent parallel decisions (mapped_batch)	design	active
+rust/crates/fold-persisted/src/sections/catalog/cut.rs	system_time	verus	keep	r-w6-tenure	Flush cut representation imported by the production boundary	design	active
 rust/crates/value/src/coord/line.rs	system_time	verus	keep	r-w6-tenure	The typed logical version of each witnessed grant in mapped_batch	design	active
 rust/crates/history/src/frame_header/version_line.rs	system_time	verus	keep	r-w6-tenure	Every member of a witnessed batch maps to its own physical position (mapped_batch)	design	active
 rust/crates/writer/src/pipeline/writer/recovery/cursor.rs	system_time	verus	keep	r-w6-tenure	Exact batch capacity after resuming past outstanding decisions (resumed_batch)	design	active

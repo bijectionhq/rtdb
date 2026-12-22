@@ -9,10 +9,10 @@ use rtdb_tx::{
     time_window::{TimeWindow, WindowFit},
     transact::GrantedTime,
 };
-use rtdb_value::{coord::Version, timestamp::Timestamp};
+use rtdb_value::{coord::Version, position::TransactionKey, timestamp::Timestamp};
 
 #[cfg(verus_keep_ghost)]
-use vstd::prelude::*;
+use vstd::{prelude::*, std_specs::iter::IteratorSpec};
 
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
@@ -45,34 +45,98 @@ verus! {
         }
     }
 
-    /// The open upper time endpoint is never issued. A refused member
-    /// leaves the most recent successful assignment in place.
-    pub(super) open spec fn predecessor(previous: Option<Timestamp>, floor: Timestamp, i: int)
-        -> Option<Timestamp>
-    {
-        let first = start(previous, floor);
-        if i == 0 || first >= i64::MAX { previous }
-        else if first + i >= i64::MAX { Some(Timestamp((i64::MAX - 1) as i64)) }
-        else { Some(Timestamp((first + i - 1) as i64)) }
-    }
-
     pub(super) open spec fn judged(window: TimeWindow, time: int) -> WindowFit {
         if time >= i64::MAX { WindowFit::Inside }
         else if window.before matches Some(b) && b.0 <= time { WindowFit::Late }
         else if window.not_before matches Some(b) && time < b.0 { WindowFit::Early }
         else { WindowFit::Inside }
     }
+}
 
-    pub(super) open spec fn exact(grants: Seq<Grant>, first: Version,
-        previous: Option<Timestamp>, floor: Timestamp) -> bool
-    {
-        forall |i: int| 0 <= i < grants.len() ==> {
-            &&& (#[trigger] grants[i]).version.0 == first.0 + i
-            &&& grants[i].time.predecessor == predecessor(previous, floor, i)
-            &&& grants[i].time.request == TimeReq::Observed(floor.0)
-            &&& grants[i].time.lead is None
-            &&& grants[i].fit == WindowFit::Inside
+/// A replayable cursor over an entire prevalidated parallel batch.
+/// The next grant needs only these four fields, independent of batch size.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(super) struct Batch {
+    first: Version,
+    previous: Option<Timestamp>,
+    floor: Timestamp,
+    count: usize,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+    impl Batch {
+        pub(super) closed spec fn state(self) -> (Version, Option<Timestamp>, Timestamp, usize) {
+            (self.first, self.previous, self.floor, self.count)
         }
+
+        #[verifier::type_invariant]
+        closed spec fn fits(&self) -> bool {
+            self.count == 0 || (self.first.0 + self.count <= i64::MAX + 1
+                && start(self.previous, self.floor) + self.count <= i64::MAX)
+        }
+
+        pub(super) open spec fn member(&self, i: int) -> (Grant, TransactionKey) {
+            let (first, previous, floor, _) = self.state();
+            let at = start(previous, floor) + i;
+            let prior = if i == 0 { previous } else { Some(Timestamp((at - 1) as i64)) };
+            let v = first.0 + i;
+            (
+                Grant {
+                    version: Version(v as u64),
+                    time: GrantedTime { predecessor: prior, request: TimeReq::Observed(floor.0), lead: None },
+                    fit: WindowFit::Inside,
+                },
+                TransactionKey { tx_id: rtdb_value::position::TxId(v as i64), system_time: Timestamp(at as i64) },
+            )
+        }
+
+        pub(super) open spec fn items(&self) -> Seq<(Grant, TransactionKey)> {
+            Seq::new(self.state().3 as nat, |i: int| self.member(i))
+        }
+
+        closed spec fn flags(&self) -> Seq<bool> {
+            Seq::new(self.state().3 as nat, |_: int| true)
+        }
+    }
+
+    impl vstd::std_specs::iter::IteratorSpecImpl for Batch {
+        open spec fn obeys_prophetic_iter_laws(&self) -> bool { true }
+
+        closed spec fn remaining(&self) -> Seq<Self::Item> { self.items() }
+
+        closed spec fn produces(&self) -> Seq<bool> { self.flags() }
+
+        closed spec fn decrease(&self) -> Option<nat> { Some(self.state().3 as nat) }
+
+        closed spec fn peek(&self, i: int) -> Option<Self::Item> {
+            if 0 <= i < self.state().3 { Some(self.member(i)) } else { None }
+        }
+    }
+}
+
+impl Iterator for Batch {
+    type Item = (Grant, TransactionKey);
+
+    fn next(&mut self) -> Option<Self::Item> {
+        #[cfg(verus_keep_ghost)]
+        proof! { use_type_invariant(&*self); }
+        if self.count == 0 { return None; }
+        let (grant, at) = issue(self.first, self.previous, self.floor, TimeWindow::OPEN);
+        let key = self.first.transaction_key(at?)?;
+        *self = Self {
+            first: Version(self.first.0 + 1),
+            previous: Some(key.system_time),
+            floor: self.floor,
+            count: self.count - 1,
+        };
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(self.items() =~= old(self).items().drop_first());
+            assert(self.flags() =~= old(self).flags().drop_first());
+        }
+        Some((grant, key))
     }
 }
 
@@ -83,17 +147,17 @@ verus! {
         out.0.fit == judged(window, start(previous, floor)),
         out.1 == if start(previous, floor) < i64::MAX {
             Some(Timestamp(start(previous, floor) as i64))
-        } else { previous },
+        } else { None },
 ))]
 fn issue(version: Version, previous: Option<Timestamp>, floor: Timestamp, window: TimeWindow)
     -> (Grant, Option<Timestamp>)
 {
     let time = GrantedTime { predecessor: previous, request: TimeReq::Observed(floor.0), lead: None };
-    let (fit, following) = match time.assigned() {
+    let (fit, assigned) = match time.assigned() {
         Ok(at) => (window.fit(at), Some(at)),
-        Err(_) => (WindowFit::Inside, previous),
+        Err(_) => (WindowFit::Inside, None),
     };
-    (Grant { version, time, fit }, following)
+    (Grant { version, time, fit }, assigned)
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.taken() == last))]
@@ -131,41 +195,34 @@ impl Sequencer {
         Ok(issue(first, previous, floor, window).0)
     }
 
-    /// Both inclusive endpoints must fit. In particular a signed stream
-    /// may run out of log positions before it runs out of versions.
+    /// Validate the complete parallel batch before consuming a single
+    /// resolved input. Versions and log positions have inclusive maxima,
+    /// while the maximum timestamp is the open endpoint.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
             (out == Err(Fault::Order)) == (count > 0 && first.0 <= self.taken().0),
             (out is Ok) == (count == 0 || (self.taken().0 < first.0
-                && first.0 + count <= u64::MAX + 1 && next + count <= u64::MAX + 1)),
-            out matches Ok(items) ==> items@.len() == count && exact(items@, first, previous, floor),
+                && next + count <= u64::MAX + 1 && first.0 + count <= i64::MAX + 1
+                && start(previous, floor) + count <= i64::MAX)),
+            out matches Ok(batch) ==> {
+                &&& batch.state() == (first, previous, floor, count)
+                &&& batch.remaining() == batch.items()
+            },
     ))]
     pub(super) fn batch(&self, next: u64, first: Version, previous: Option<Timestamp>, floor: Timestamp, count: usize)
-        -> Result<Vec<Grant>, Fault>
+        -> Result<Batch, Fault>
     {
-        if count == 0 { return Ok(Vec::new()); }
-        self.check(first)?;
-        let more = (count - 1) as u64;
-        if first.0.checked_add(more).is_none() || next.checked_add(more).is_none() {
-            return Err(Fault::Exhausted);
+        if count > 0 {
+            self.check(first)?;
+            let more = (count - 1) as u64;
+            let Some(end) = first.0.checked_add(more) else { return Err(Fault::Exhausted); };
+            if next.checked_add(more).is_none() || Version(end).tx_id().is_none() {
+                return Err(Fault::Exhausted);
+            }
+            let Some(at) = issue(first, previous, floor, TimeWindow::OPEN).1 else { return Err(Fault::Exhausted); };
+            if at.0 as i128 + more as i128 >= i64::MAX as i128 { return Err(Fault::Exhausted); }
         }
-        let mut grants = Vec::with_capacity(count);
-        let mut prior = previous;
-        #[cfg_attr(verus_keep_ghost, verus_spec(
-            invariant
-                grants@.len() <= count,
-                first.0 + count <= u64::MAX + 1,
-                exact(grants@, first, previous, floor),
-                prior == predecessor(previous, floor, grants@.len() as int),
-            decreases count - grants@.len(),
-        ))]
-        while grants.len() < count {
-            let version = Version(first.0 + grants.len() as u64);
-            let (grant, following) = issue(version, prior, floor, TimeWindow::OPEN);
-            grants.push(grant);
-            prior = following;
-        }
-        Ok(grants)
+        Ok(Batch { first, previous, floor, count })
     }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(

@@ -19,6 +19,15 @@ mod time_window;
 #[path = "../../../rust/crates/value/src/coord/line.rs"]
 mod coord;
 
+#[path = "../../../rust/crates/value/src/position/key.rs"]
+mod position;
+
+#[path = "../../../rust/crates/fold-persisted/src/sections/catalog/cut.rs"]
+mod sections;
+
+#[path = "../../../rust/crates/fold-persisted/src/live/boundary.rs"]
+mod boundary;
+
 #[path = "../../../rust/crates/history/src/frame_header/version_line.rs"]
 mod version_line;
 

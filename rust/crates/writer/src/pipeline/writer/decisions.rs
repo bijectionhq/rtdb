@@ -878,36 +878,25 @@ impl Writes<'_> {
             tx_basis: Option<rtdb_value::position::TransactionKey>,
         }
 
-        let mut job_plans = Vec::with_capacity(candidates.len());
-        for (cand, grant) in candidates.iter().zip(grants.iter().copied()) {
-            let Ok(assigned) = grant.time.assigned() else { return 0; };
-            let frame = grant.frame().with_witnessed_lower(now).with_census_moment(census_moment);
-            let cut = rtdb_value::coord::TimedCut {
-                basis: Basis::new(db_id, grant.version.0),
-                system_time: assigned,
-            };
-            let Ok(tx_id) = i64::try_from(grant.version.0) else { return 0; };
-            let next_tx_basis = Some(rtdb_value::position::TransactionKey {
-                tx_id: rtdb_value::position::TxId(tx_id),
-                system_time: assigned,
-            });
-            job_plans.push((cand.index, frame, pred, tx_basis));
-            pred = cut;
-            tx_basis = next_tx_basis;
-        }
-
-        let mut jobs: Vec<ParallelJob> = Vec::with_capacity(job_plans.len());
-        for (index, frame, predecessor, tx_basis) in job_plans {
-            let resolved = requests[index].prefetched.as_mut()
+        // The entire span fits before we take the first resolved input.
+        // Staging below traverses a second copy of this same cursor.
+        let mut jobs = Vec::with_capacity(candidates.len());
+        for (cand, (grant, key)) in candidates.iter().zip(grants) {
+            let resolved = requests[cand.index].prefetched.as_mut()
                 .expect("validated prefetched")
                 .resolved.take()
                 .expect("validated resolved");
             jobs.push(ParallelJob {
                 append: resolved.into_append(),
-                frame,
-                predecessor,
+                frame: grant.frame().with_witnessed_lower(now).with_census_moment(census_moment),
+                predecessor: pred,
                 tx_basis,
             });
+            pred = rtdb_value::coord::TimedCut {
+                basis: Basis::new(db_id, grant.version.0),
+                system_time: key.system_time,
+            };
+            tx_basis = Some(key);
         }
 
         let runtime = self.database.options.monotonic.as_ref();
@@ -928,7 +917,7 @@ impl Writes<'_> {
 
         // Sequentially fold census + advance DbHead + stage in exact commit order.
         let mut installed = 0usize;
-        for ((cand, grant), outcome) in candidates.into_iter().zip(grants.into_iter()).zip(results) {
+        for ((cand, (grant, _)), outcome) in candidates.into_iter().zip(grants).zip(results) {
             let payload = match outcome {
                 Ok(Some(payload)) if payload.retained_batch_bytes() <= cand.admission.staging_room() => payload,
                 _ => break,

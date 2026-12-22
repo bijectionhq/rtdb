@@ -261,7 +261,7 @@ impl sequencer::Fault {
     fn anomaly(self) -> Anomaly {
         let message = match self {
             Self::Order => "A witnessed decision must follow earlier reservations",
-            Self::Exhausted => "The log position space is exhausted",
+            Self::Exhausted => "The batch exceeds the log, transaction id or system time range",
         };
         Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, message)
     }
@@ -294,8 +294,7 @@ impl Speculation {
 
     fn grant_batch_at_floor(
         &self, stream: FrameCoordinates, floor: Timestamp, count: usize,
-    ) -> Result<Vec<Grant>> {
-        if count == 0 { return Ok(Vec::new()); }
+    ) -> Result<sequencer::Batch> {
         let first = stream.version(self.next)?;
         self.sequencer.batch(self.next.0, first, self.pipeline.grant_predecessor_time(), floor, count)
             .map_err(sequencer::Fault::anomaly)

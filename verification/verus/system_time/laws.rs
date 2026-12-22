@@ -3,7 +3,8 @@ use crate::{coord::Version, cursor, sequencer::{self, Fault}, version_line};
 use crate::time_window::{TimeWindow, WindowFit};
 use crate::timestamp::Timestamp;
 use crate::transact::GrantedTime;
-use vstd::prelude::*;
+use crate::position::TransactionKey;
+use vstd::{prelude::*, std_specs::iter::IteratorSpec};
 
 verus! {
 
@@ -157,85 +158,128 @@ pub fn a_write_admitted_at_its_window_is_never_before_not_before(
     }
 }
 
-// A single mapping suffices for the complete batch, including negative
-// offsets. A terminal physical or logical slot can be the last grant.
+// The writer prepares and stages by traversing two copies of the same
+// reservation. Both iterators yield exactly the same grant and key at
+// any ordinal, and neither can emit a spurious final item.
+fn paired(batch: sequencer::Batch, i: usize) -> (out: Option<(sequencer::Grant, TransactionKey)>)
+    requires batch.remaining() == batch.items(),
+    ensures
+        out == if i < batch.items().len() { Some(batch.items()[i as int]) } else { None },
+{
+    let mut prepare = batch;
+    let mut publish = batch;
+    let mut j = 0usize;
+    while j < i
+        invariant
+            j <= i,
+            j <= batch.items().len(),
+            prepare.remaining() == batch.items().skip(j as int),
+            publish.remaining() == prepare.remaining(),
+        decreases i - j,
+    {
+        let a = prepare.next();
+        let b = publish.next();
+        assert(a == b);
+        if a.is_none() { return None; }
+        j += 1;
+        assert(prepare.remaining() =~= batch.items().skip(j as int));
+    }
+    let a = prepare.next();
+    let b = publish.next();
+    assert(a == b);
+    a
+}
+
+// Preflight is both necessary and sufficient on an arbitrary signed
+// stream. Both inclusive position bounds and the open time end matter.
 pub fn mapped_batch(last: u64, next: u64, offset: i64, previous: Option<Timestamp>,
     floor: Timestamp, count: usize, i: usize,
 ) {
     let Some(v) = version_line::version(next, offset) else { return };
     let seq = sequencer::home(Version(last));
     let out = seq.batch(next, Version(v), previous, floor, count);
+    let ghost first = match previous {
+        Some(t) if floor.0 <= t.0 => t.0 + 1,
+        _ => floor.0 as int,
+    };
     assert((out == Err(Fault::Order)) == (count > 0 && v <= last));
     assert((out is Ok) == (count == 0 || (v > last && next + count <= u64::MAX + 1
-        && next + offset + count <= u64::MAX + 1)));
-    let Ok(items) = out else { return };
-    assert(items@.len() == count);
-    if i < count {
-        let p = next + i as u64;
-        let at = version_line::version(p, offset);
-        let grant = items[i];
-        assert(at == Some(grant.version.0));
-        let position = version_line::position(grant.version.0, offset);
-        assert(position == Some(p));
-        assert(grant.fit == WindowFit::Inside);
-        let ghost first = match previous {
-            Some(t) if floor.0 <= t.0 => t.0 + 1,
-            _ => floor.0 as int,
-        };
-        match grant.time.assigned() {
-            Ok(t) => {
-                assert(t.0 as int == first + i);
-                assert(t.0 < i64::MAX);
-            }
-            Err(fault) => {
-                assert(fault == TimeRefusal::Exhausted);
-                assert(i64::MAX <= first + i);
-            }
-        }
-        let single = seq.grant(grant.version, grant.time.predecessor, floor, TimeWindow::OPEN);
-        assert(single == Ok(grant));
+        && next + offset + count <= i64::MAX + 1 && first + count <= i64::MAX)));
+    let Ok(batch) = out else { return };
+    let item = paired(batch, i);
+    assert((item is Some) == (i < count));
+    let Some((grant, key)) = item else { return };
+    let p = next + i as u64;
+    let at = version_line::version(p, offset);
+    assert(at == Some(grant.version.0));
+    let position = version_line::position(grant.version.0, offset);
+    assert(position == Some(p));
+    assert(grant.fit == WindowFit::Inside);
+    let time = grant.time.assigned().ok().unwrap();
+    assert(time.0 as int == first + i && time.0 < i64::MAX);
+    assert(key.tx_id.0 == v + i && key.system_time == time);
+    let single = seq.grant(grant.version, grant.time.predecessor, floor, TimeWindow::OPEN);
+    assert(single == Ok(grant));
+    if i > 0 {
+        let (_, prior) = paired(batch, i - 1).unwrap();
+        assert(key.tx_id.0 == prior.tx_id.0 + 1 && key.system_time.0 == prior.system_time.0 + 1);
+        assert(grant.time.predecessor == Some(prior.system_time));
+        let ordered = crate::boundary::stage(Some(prior), key);
+        let installed = crate::boundary::opened(Some(prior));
+        let (applied, address) = installed.advance(ordered.unwrap()).ok().unwrap();
+        assert(address == grant.version);
+        let recovered = applied.select().replay(Some(address));
+        assert(recovered == Some(Some(key)));
+    } else {
+        assert(grant.time.predecessor == previous);
     }
 }
 
 // Start at the physical head and any previous decided frontier. The
-// nonnegative Home stream is the one reconstructed by the recovered cut.
+// nonnegative Home stream is reconstructed by the recovered cut.
 pub fn resumed_batch(head: u64, through: u64, offset: i64, previous: Option<Timestamp>,
     floor: Timestamp, count: usize, i: usize,
 )
     requires offset >= 0, count > 0,
 {
     let ghost end = if head + offset >= through { head + offset } else { through as int };
+    let ghost first = match previous {
+        Some(t) if floor.0 <= t.0 => t.0 + 1,
+        _ => floor.0 as int,
+    };
     let Some(current) = version_line::version(head, offset) else {
-        assert(end + count > u64::MAX);
+        assert(end + count > i64::MAX);
         return;
     };
     let Some((last, next)) = cursor::after(head, current, through) else {
-        assert(end + count > u64::MAX);
+        assert(end + count > i64::MAX);
         return;
     };
     let Some(v) = version_line::version(next, offset) else {
-        assert(end + count > u64::MAX);
+        assert(end + count > i64::MAX);
         return;
     };
     let mut seq = sequencer::home(Version(current));
     seq.resume(Version(last));
     let out = seq.batch(next, Version(v), previous, floor, count);
-    assert((out is Ok) == (end + count <= u64::MAX));
+    assert((out is Ok) == (end + count <= i64::MAX && first + count <= i64::MAX));
     assert(out != Err(Fault::Order));
-    let Ok(items) = out else { return };
-    assert(items@.len() == count);
+    let Ok(batch) = out else { return };
     assert(seq.taken().0 == end);
-    if i < count {
-        let grant = items[i];
-        assert(grant.version.0 == end + 1 + i);
-        let position = version_line::position(grant.version.0, offset);
-        assert(position == Some((next + i) as u64));
-        seq.took(grant.version);
-        let last = seq.last();
-        assert(last == grant.version);
-        let replay = seq.grant(grant.version, previous, floor, TimeWindow::OPEN);
-        assert(replay == Err(Fault::Order));
-    }
+    let item = paired(batch, i);
+    assert((item is Some) == (i < count));
+    let Some((grant, key)) = item else { return };
+    assert(grant.version.0 == end + 1 + i);
+    assert(key.tx_id.0 == end + 1 + i && key.system_time.0 == first + i);
+    let position = version_line::position(grant.version.0, offset);
+    assert(position == Some((next + i) as u64));
+    let logical = key.version();
+    assert(logical == Some(grant.version));
+    seq.took(grant.version);
+    let last = seq.last();
+    assert(last == grant.version);
+    let replay = seq.grant(grant.version, previous, floor, TimeWindow::OPEN);
+    assert(replay == Err(Fault::Order));
 }
 
 // GroupClock tries an append bound only for a grant with an upper

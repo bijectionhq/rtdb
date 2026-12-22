@@ -1357,3 +1357,6 @@ Written, not run (no cargo, no terraform under the owner rule):
 - refactor(value): shared signed transaction keys. Run `signed_keys_round_trip_only_on_the_shared_range`
   and the native checkpoint, fork, write, SQL basis and session receipt regressions when authorized.
   The segment boundary proof covers conversion and one staged tail. Native caller execution remains unrun.
+- refactor(writer): run the sequencer tests, parallel adapter wave regressions and `funded-clock-range`
+  shell controls when authorized. Verus establishes the iterator and adjacent staged key laws.
+  The native caller still needs execution with prefetched inputs and its worker scheduler.

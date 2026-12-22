@@ -4,45 +4,59 @@ use rtdb_history::frame_header::FrameCoordinates;
 use rtdb_tx::system_time::TimeRefusal;
 
 #[test]
-fn one_batch_matches_separate_reservations_including_controls_and_time_exhaustion() {
+fn both_batch_passes_match_separate_reservations_including_controls() {
     for offset in [-7, 0, 7] {
         let stream = FrameCoordinates::aligned(offset);
         let mut writer = home(stream.version(Lsn(9)).unwrap());
         let mut next = 10;
         let mut previous = None;
-        for (floor, count) in [(0, 1), (-5, 3), (100, 8), (i64::MAX - 2, 4), (0, 2)] {
+        for (floor, count) in [(0, 1), (-5, 3), (100, 8), (i64::MAX - 2, 2)] {
             next += 1;
             let first = stream.version(Lsn(next)).unwrap();
             let floor = Timestamp(floor);
             let before = writer.last();
             let grants = writer.batch(next, first, previous, floor, count).unwrap();
-            assert_eq!(grants.len(), count);
-            assert_eq!(writer.batch(next, first, previous, floor, count).unwrap(), grants);
+            let prepared: Vec<_> = grants.collect();
+            assert_eq!(prepared.len(), count);
             assert_eq!(writer.last(), before);
-            for grant in grants {
+            let mut staged = grants;
+            for (grant, key) in prepared {
                 let position = stream.version(Lsn(next)).unwrap();
                 let single = writer.grant(position, previous, floor, TimeWindow::OPEN).unwrap();
+                assert_eq!(staged.next(), Some((grant, key)));
                 assert_eq!(grant, single);
                 assert_eq!(grant.frame().position, position);
                 assert_eq!(grant.frame().time, Some(grant.time));
-                if let Ok(assigned) = grant.time.assigned() {
-                    previous = Some(assigned);
-                }
+                assert_eq!(key.version(), Some(position));
+                assert_eq!(grant.time.assigned(), Ok(key.system_time));
+                previous = Some(key.system_time);
                 writer.took(position);
                 next += 1;
             }
+            assert_eq!(staged.next(), None);
+            assert_eq!(staged.next(), None);
         }
         assert_eq!(previous, Some(Timestamp(i64::MAX - 1)));
+        let first = stream.version(Lsn(next)).unwrap();
+        assert_eq!(writer.batch(next, first, previous, Timestamp(0), 1), Err(Fault::Exhausted));
     }
 }
 
 #[test]
-fn the_last_record_needs_no_spare_successor_on_either_line() {
+fn plan_checks_both_inclusive_position_limits_and_the_excluded_time_end() {
     let seq = home(Version(0));
-    for (next, first) in [(u64::MAX - 1, 42), (42, u64::MAX - 1), (u64::MAX - 1, u64::MAX - 1)] {
-        let batch = |count| seq.batch(next, Version(first), None, Timestamp(1), count);
-        let pair = batch(2).unwrap();
-        assert_eq!(pair[1].version, Version(first + 1));
+    let last_id = i64::MAX as u64;
+    for (next, first, floor) in [
+        (u64::MAX - 1, 42, 0),
+        (42, last_id - 1, 0),
+        (42, 42, i64::MAX - 2),
+        (u64::MAX - 1, last_id - 1, i64::MAX - 2),
+    ] {
+        let batch = |count| seq.batch(next, Version(first), None, Timestamp(floor), count);
+        let (grant, key) = batch(2).unwrap().nth(1).unwrap();
+        assert_eq!(grant.version, Version(first + 1));
+        assert_eq!(key.version(), Some(grant.version));
+        assert_eq!(key.system_time, Timestamp(floor + 1));
         assert_eq!(batch(3), Err(Fault::Exhausted));
         assert_eq!(seq.last(), Version(0));
     }
@@ -52,11 +66,12 @@ fn the_last_record_needs_no_spare_successor_on_either_line() {
 fn an_empty_batch_skips_the_order_guard_and_an_overlap_precedes_exhaustion() {
     let mut seq = home(Version(u64::MAX));
     let first = Version(u64::MAX);
-    assert_eq!(seq.batch(u64::MAX, first, None, Timestamp(1), 0).unwrap(), vec![]);
+    assert_eq!(seq.batch(u64::MAX, first, None, Timestamp(i64::MAX), 0).unwrap().next(), None);
     assert_eq!(seq.batch(u64::MAX, first, None, Timestamp(1), 2), Err(Fault::Order));
     assert_eq!(seq.grant(first, None, Timestamp(1), TimeWindow::OPEN), Err(Fault::Order));
     seq.resume(Version(u64::MAX - 1));
-    assert_eq!(seq.batch(u64::MAX, first, None, Timestamp(1), 1).unwrap()[0].version, first);
+    assert_eq!(seq.batch(u64::MAX, first, None, Timestamp(1), 1), Err(Fault::Exhausted));
+    assert_eq!(seq.grant(first, None, Timestamp(1), TimeWindow::OPEN).unwrap().version, first);
 }
 
 #[test]
