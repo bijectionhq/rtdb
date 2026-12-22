@@ -256,9 +256,12 @@ message PoolWatchPage {
   // page advanced its fired index, read from the pool's fired index by
   // database and verified against the database's head as FiredDeadlines
   // verifies them; a due the capability may not read is left out. At most 128
-  // per page: a database with more is listed in full by FiredDeadlines or
-  // PendingRowDues.
+  // per page: a database with more is named in clipped_row_due_databases and
+  // listed in full by FiredDeadlines or PendingRowDues.
   repeated rtdb.data.v1.RowDueEvent row_dues = 8;
+  // The databases whose fired index this page did not read to its end. The
+  // feed does not deliver the rest: the reader lists them.
+  repeated bytes clipped_row_due_databases = 14;
   repeated PoolFeedShardHorizon shard_horizons = 9;
   OwnerCounterWakes owner_counters = 10;
   // The feed position this page starts after: position.feed_position of the

@@ -523,8 +523,8 @@ fn a_pool_move_preserves_pending_dues_and_only_the_destination_fires_the_armed_e
     assert_eq!(retry.unwrap(), first);
     assert_eq!(to_db.observe_head().await.unwrap().last_seal.0, head.version.0 + 2);
     let heads = HeadAccess::new(registers.clone(), logs, None, Cell::new("cell"));
-    assert!(heads.fired_row_deadlines_of(from.as_str(), db, 8).await.unwrap().is_empty());
-    assert!(heads.fired_row_deadlines_of(to.as_str(), db, 8).await.unwrap().is_empty());
+    assert!(heads.fired_row_deadlines_of(from.as_str(), db, 8).await.unwrap().dues.is_empty());
+    assert!(heads.fired_row_deadlines_of(to.as_str(), db, 8).await.unwrap().dues.is_empty());
     assert_eq!(registers.fired_dues().of_database(&from, db, 8).await.unwrap().len(), 1);
     assert_eq!(registers.fired_dues().of_database(&to, db, 8).await.unwrap().len(), 1);
     assert!(records.publish_route_move(&cell_name, &from, db, &relocation).await.unwrap().is_some());
@@ -544,8 +544,8 @@ fn a_pool_move_preserves_pending_dues_and_only_the_destination_fires_the_armed_e
     assert!(!pending_before.terminal);
     assert!(pending_before.seal.is_some());
     assert_eq!(pending_before.rows.into_iter().map(|due| due.row).collect::<Vec<_>>(), earlier);
-    assert_eq!(heads.fired_row_deadlines_of(to.as_str(), db, 8).await.unwrap().iter().map(|due| due.row.clone()).collect::<Vec<_>>(), earlier);
-    assert!(heads.fired_row_deadlines_of(from.as_str(), db, 8).await.unwrap().is_empty(), "the pool it left can no longer claim it");
+    assert_eq!(heads.fired_row_deadlines_of(to.as_str(), db, 8).await.unwrap().dues.iter().map(|due| due.row.clone()).collect::<Vec<_>>(), earlier);
+    assert!(heads.fired_row_deadlines_of(from.as_str(), db, 8).await.unwrap().dues.is_empty(), "the pool it left can no longer claim it");
     assert!(registers.fired_dues().of_database(&from, db, 8).await.unwrap().is_empty(), "and forgets it");
 
     let (old_fire, new_fire) = futures::join!(fire(&registers, &from_log, &original), fire(&registers, &to_log, &staged));
@@ -1223,10 +1223,14 @@ async fn the_pool_lists_fired_unclaimed_deadlines_by_table_purpose_and_prefix_un
     assert!(!registers.fired_dues().of_database(&pool, db, 16).await.unwrap().contains(&indexed(claimed)),
         "the claimed entry a reader verified is forgotten");
     assert_eq!(
-        heads.fired_row_deadlines_of(pool.as_str(), db, 16).await.unwrap().iter().map(|due| due.row.slot.armed.event_id).collect::<Vec<_>>(),
+        heads.fired_row_deadlines_of(pool.as_str(), db, 16).await.unwrap().dues.iter().map(|due| due.row.slot.armed.event_id).collect::<Vec<_>>(),
         vec![fired[2].event_id, fired[3].event_id, fired[4].event_id],
         "the pool watch reads the same index by database",
     );
+    let clipped = heads.fired_row_deadlines_of(pool.as_str(), db, 1).await.unwrap();
+    assert!(clipped.dues.len() <= 1 && clipped.clipped, "a reader is told that the database holds more");
+    assert!(!heads.fired_row_deadlines_of(pool.as_str(), db, 16).await.unwrap().clipped);
+    assert!(heads.fired_row_deadlines_of(pool.as_str(), db, 0).await.unwrap().clipped, "a full page still names the database");
 }
 
 async fn fire(registers: &DueStore, logs: &PoolLog, marker: &DueMarker) -> Result<bool> {

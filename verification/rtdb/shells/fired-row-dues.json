@@ -72,7 +72,7 @@
       ],
       "require": {
         "pool watch polls admit deadline disclosure before reading feed evidence": "let capability = self\\.admit\\(node, principal, request\\.pool\\.as_str\\(\\), target\\)\\?;\\s*if database\\.is_none\\(\\) \\{\\s*row_deadlines::admit_deadline_disclosure\\(&capability\\)\\?;\\s*\\}\\s*let feed",
-        "per-database subscriptions never open or sign row dues": "let row_dues = if database\\.is_none\\(\\) \\{\\s*self\\.row_dues\\(node, principal, &changes\\)\\.await\\?\\s*\\} else \\{\\s*Vec::new\\(\\)"
+        "per-database subscriptions never open or sign row dues": "let row_dues = if database\\.is_none\\(\\) \\{\\s*self\\.row_dues\\(node, principal, &changes\\)\\.await\\?\\s*\\} else \\{\\s*RowDues::default\\(\\)"
       }
     },
     {

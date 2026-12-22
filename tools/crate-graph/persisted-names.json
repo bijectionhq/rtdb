@@ -2843,6 +2843,7 @@
    "rtdb.cell.v1.PoolWatchLifecycle.resumption=5",
    "rtdb.cell.v1.PoolWatchLifecycle.suspension=4",
    "rtdb.cell.v1.PoolWatchPage.changes=2",
+   "rtdb.cell.v1.PoolWatchPage.clipped_row_due_databases=14",
    "rtdb.cell.v1.PoolWatchPage.owner_counters=10",
    "rtdb.cell.v1.PoolWatchPage.pool_lifecycle=4",
    "rtdb.cell.v1.PoolWatchPage.position=3",

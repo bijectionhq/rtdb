@@ -2439,3 +2439,5 @@ Written, not run (no cargo, no terraform under the owner rule):
 - refactor(cell): every seat seal needs a `SealOver`, which only a verified check of the writer evidence constructs, and a fork refuses a quarantined parent. Nothing was compiled, proved or run.
   Owes Verus `seat_ownership` (now 14 controls), `cargo test --locked -p rtdb-cell`, and the `membership`, `inherited-restore`, `suspension`, `standing`, `tenure-fences` and `terminal-successor` shell gates with their mutants.
   `RTDB.System.Multi.SeatOwnership` does not state `SealOver::admit`. No test forks a quarantined parent.
+- fix(feed): a pool watch page names the databases whose fired row deadlines it does not list in full.
+  Nothing was compiled or run. Owes the `rtdb-cell` row deadline tests, `rtdb-adapter-server`, the shell gate `fired-row-dues` and the persisted-name snapshot check, whose one new line was written by hand.

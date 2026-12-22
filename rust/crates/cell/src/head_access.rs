@@ -37,7 +37,7 @@ pub use floors::{Incarnation, IncarnationFloor, IncarnationFloors, MAX_INCARNATI
 pub use footprint::{FootprintBound, FootprintInventory, FootprintUnknown, RetainedFootprint};
 pub use logical_census::{Census, CensusAt, CensusContents, CensusHead};
 pub use row_deadlines::{
-    ARMED_DEADLINE_SCAN, FIRED_DEADLINE_SCAN, FiredDueGate, FiredDuePage, FiredRowDue, PendingDuesRead, PendingResume, PendingRowDues, PendingRowDuesError, PendingRowPosition, PendingScope, PendingWatermark, ReactionDebtRead,
+    ARMED_DEADLINE_SCAN, DatabaseFiredDues, FIRED_DEADLINE_SCAN, FiredDueGate, FiredDuePage, FiredRowDue, PendingDuesRead, PendingResume, PendingRowDues, PendingRowDuesError, PendingRowPosition, PendingScope, PendingWatermark, ReactionDebtRead,
 };
 pub use rtdb_cell_due::fired_dues::{FiredDue, FiredDuePosition, FiredSelection, FiredTables};
 pub use rtdb_cell_due::due_queue::{ArmedDeadlinePage, ArmedDeadlinePosition, ArmedRowDeadline};

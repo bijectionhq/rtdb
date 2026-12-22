@@ -38,6 +38,13 @@ enum Applied {
     PageFull,
 }
 
+/// The row dues one page lists, and the databases on it that hold more.
+#[derive(Default)]
+struct RowDues {
+    events: Vec<proto::RowDueEvent>,
+    clipped: Vec<Bytes>,
+}
+
 #[derive(Default)]
 struct PageChanges {
     bytes: usize,
@@ -455,7 +462,7 @@ impl PoolWatch {
             let row_dues = if database.is_none() {
                 self.row_dues(node, principal, &changes).await?
             } else {
-                Vec::new()
+                RowDues::default()
             };
             let owner_counters_asked = owner_counters;
             let owner_counters = if owner_counters {
@@ -469,7 +476,8 @@ impl PoolWatch {
                 changes: wire_changes,
                 position: Some(position),
                 pool_lifecycle: Vec::new(),
-                row_dues,
+                row_dues: row_dues.events,
+                clipped_row_due_databases: row_dues.clipped,
                 owner_counters,
                 shard_horizons: wire_horizons(&applied.horizons),
                 from_feed_position: position_bytes(applied.from.as_ref())?,
@@ -669,20 +677,21 @@ impl PoolWatch {
     /// The row dues of a page: the fired, unclaimed row deadlines of each database whose change on it advanced its fired
     /// index, read from the pool's fired index by database and verified against the database's head, at most
     /// [`ROW_DUES_PER_PAGE`]. The page admitted each of those changes under the capability's read of that database's feed.
-    async fn row_dues(&self, node: &NodeHeads, principal: &Principal, changes: &PageChanges) -> Reply<Vec<proto::RowDueEvent>> {
-        let mut dues = Vec::new();
+    /// The feed position passes the change either way, so the page names each database whose dues it does not list in full.
+    async fn row_dues(&self, node: &NodeHeads, principal: &Principal, changes: &PageChanges) -> Reply<RowDues> {
+        let mut page = RowDues::default();
         for &db in &changes.row_due {
-            let left = ROW_DUES_PER_PAGE - dues.len();
-            if left == 0 { break; }
+            let left = ROW_DUES_PER_PAGE - page.events.len();
             let fired = node.access.fired_row_deadlines_of(&self.pool, rtdb_cell::head_access::Db(db), left)
                 .await.map_err(|error| refusal(&error))?;
-            if fired.is_empty() { continue; }
+            if fired.clipped { page.clipped.push(Bytes::copy_from_slice(db.as_bytes())); }
+            if fired.dues.is_empty() { continue; }
             let lineage = node.fired_due_lineage(rtdb_cell::head_access::Db(db)).await?;
-            for due in fired {
-                dues.push(self.wire_row_due(node, principal, due, lineage)?);
+            for due in fired.dues {
+                page.events.push(self.wire_row_due(node, principal, due, lineage)?);
             }
         }
-        Ok(dues)
+        Ok(page)
     }
 }
 

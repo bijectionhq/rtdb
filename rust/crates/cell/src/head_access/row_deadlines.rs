@@ -184,6 +184,14 @@ pub struct FiredRowDue {
     pub row: FiredRow,
 }
 
+/// One database's fired, unclaimed row deadlines, read up to a bound.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DatabaseFiredDues {
+    pub dues: Vec<FiredRowDue>,
+    /// The fired index holds entries of the database past the bound.
+    pub clipped: bool,
+}
+
 /// One page of fired, unclaimed row deadlines, and where the next page resumes when this one stopped early.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FiredDuePage {
@@ -264,15 +272,20 @@ impl HeadAccess {
 
     /// `db`'s fired, unclaimed row deadlines in `pool`, at most `limit`, read from the pool's fired index by database and
     /// verified as [`Self::fired_row_deadlines`] verifies them. The pool watch's row dues are read here.
-    pub async fn fired_row_deadlines_of(&self, pool: &str, db: Db, limit: usize) -> Result<Vec<FiredRowDue>> {
+    pub async fn fired_row_deadlines_of(&self, pool: &str, db: Db, limit: usize) -> Result<DatabaseFiredDues> {
         let pool = Pool::new(pool);
+        // The index is counted before its entries are verified: a spurious one takes a place, so fewer than `limit`
+        // dues do not mean that the index ended.
+        let mut listed = self.registers.fired_dues().of_database(&pool, db, limit.saturating_add(1)).await?;
+        let clipped = listed.len() > limit;
+        listed.truncate(limit);
         let mut dues = Vec::new();
-        for due in self.registers.fired_dues().of_database(&pool, db, limit).await? {
+        for due in listed {
             if let Some(due) = self.verified_fired(&pool, due).await? {
                 dues.push(due);
             }
         }
-        Ok(dues)
+        Ok(DatabaseFiredDues { dues, clipped })
     }
 
     /// The listed form of `due` when its database's head holds it fired and pending; forgets it when the head shows it
