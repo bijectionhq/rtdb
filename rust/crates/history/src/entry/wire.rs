@@ -178,15 +178,6 @@ pub(super) enum Refusal {
 
 #[cfg(verus_keep_ghost)]
 verus! {
-    /// The one operation supplied by the string library at the typed boundary.
-    pub(super) open spec fn utf8<F: Fn(&[u8]) -> Option<String>>(decode: F) -> bool {
-        &&& forall|name: &[u8]| #[trigger] decode.requires((name,))
-        &&& forall|name: &[u8], text: Option<String>| #[trigger] decode.ensures((name,), text) ==> {
-            &&& text.is_some() == vstd::utf8::valid_utf8(name@)
-            &&& text matches Some(s) ==> s@ == vstd::utf8::decode_utf8(name@)
-        }
-    }
-
     pub(super) open spec fn refusal(bytes: Seq<u8>) -> Option<Refusal> {
         match parse(bytes) {
             None => Some(Refusal::Section),
@@ -220,7 +211,7 @@ verus! {
 /// Decode the first malformed section as a refusal. A malformed outer
 /// envelope fails before any name is interpreted.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires utf8(text),
+    requires submessage::utf8(text),
     ensures decoded(input@, out),
 ))]
 pub(super) fn decode<F: Fn(&[u8]) -> Option<String>>(
@@ -235,7 +226,7 @@ pub(super) fn decode<F: Fn(&[u8]) -> Option<String>>(
     }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
-            utf8(text),
+            submessage::utf8(text),
             i <= raw.len(),
             frames.len() == i,
             submessage::scan(10, input@, Seq::empty()) == Some((submessage::borrowed(raw@), Seq::empty())),

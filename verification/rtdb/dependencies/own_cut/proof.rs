@@ -180,7 +180,7 @@ fn installed_head<F: Fn(&[u8]) -> Option<String> + Copy>(
     layout: checkpoint::Layout, text: F,
     punctures: &[Vec<u8>], pending: Option<FlushCut>, root: Option<&[u8]>,
 ) -> (out: Option<FlushCut>)
-    requires layout.can_place(), wire::utf8(text), obeys_cmp::<&str>(),
+    requires layout.can_place(), crate::submessage::utf8(text), obeys_cmp::<&str>(),
     ensures out == pending,
 {
     let wire = head_wire::encode(punctures, pending, root);
@@ -266,7 +266,7 @@ fn boundary_wire<F: Fn(&[u8]) -> Option<String> + Copy>(
     base: Lsn, end: Lsn, writer: boundary::BatchClock, reader: boundary::BatchClock,
     frame: Version, root: Option<Version>, opened: bool,
 )
-    requires layout.can_place(), wire::utf8(text), obeys_cmp::<&str>(),
+    requires layout.can_place(), crate::submessage::utf8(text), obeys_cmp::<&str>(),
 {
     let segment = cut::segment_start(base, true);
     let selected = writer.select();
@@ -300,7 +300,7 @@ fn roundtrip<F: Fn(&[u8]) -> Option<String> + Copy>(
     signed: &BatchSeal, reader: TransactionKey, frame: Version,
 )
     requires writer.tx_id.0 >= 0, reader.tx_id.0 == writer.tx_id.0,
-        layout.can_place(), wire::utf8(text), obeys_cmp::<&str>(),
+        layout.can_place(), crate::submessage::utf8(text), obeys_cmp::<&str>(),
 {
     let segment = cut::segment_start(base, continues);
     let version = writer.version().unwrap();

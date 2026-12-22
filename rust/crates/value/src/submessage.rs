@@ -9,6 +9,16 @@ use vstd::prelude::*;
 
 #[cfg(verus_keep_ghost)]
 verus! {
+    /// A text field is accepted exactly when the supplied decoder recognizes UTF-8.
+    /// Both history entries and physical admissions use this interface.
+    pub open spec fn utf8<F: Fn(&[u8]) -> Option<String>>(decode: F) -> bool {
+        &&& forall|name: &[u8]| #[trigger] decode.requires((name,))
+        &&& forall|name: &[u8], text: Option<String>| #[trigger] decode.ensures((name,), text) ==> {
+            &&& text.is_some() == vstd::utf8::valid_utf8(name@)
+            &&& text matches Some(s) ==> s@ == vstd::utf8::decode_utf8(name@)
+        }
+    }
+
     pub open spec fn bytes(tag: u8, value: Seq<u8>) -> Seq<u8> {
         seq![tag] + varint::bytes(value.len() as u64) + value
     }

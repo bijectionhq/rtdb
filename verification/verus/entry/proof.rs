@@ -138,7 +138,7 @@ fn accepted(input: &[u8], index: usize, decoded_name: String) {
 // For every compliant UTF-8 conversion, restoring all frames and
 // encoding the result reproduces every accepted byte.
 fn reencode<F: Fn(&[u8]) -> Option<String>>(input: &[u8], text: F)
-    requires wire::utf8(text),
+    requires crate::submessage::utf8(text),
 {
     let Ok(frames) = wire::decode(input, text) else { return; };
     let again = wire::encode(frames.as_slice());
@@ -148,7 +148,7 @@ fn reencode<F: Fn(&[u8]) -> Option<String>>(input: &[u8], text: F)
 // Arbitrary sequence and arbitrary index. Name, exact descriptor
 // and released bytes all survive the round trip in the same slot.
 fn reopen<F: Fn(&[u8]) -> Option<String>>(frames: &[Framed], text: F, index: usize)
-    requires wire::utf8(text),
+    requires crate::submessage::utf8(text),
 {
     let restored = checkpoint::readback(frames, text, true);
     if index >= frames.len() { return; }
