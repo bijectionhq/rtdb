@@ -596,7 +596,7 @@ entity ReceiptOfAnErase {
 -- Backups and uncatalogued copies outside the store: no component owns them; their destruction is Premise ledger X-14.
 
 -- Frame review checks pending segment identities and unbounded lease deadlines after every successful extent determination, including terminal sweeps and declared losses.
--- The Log surface line reports Punctured once every log database of the family has logged a masking Punctured section for the erase and every log's frames at or before the erase are destroyed.
+-- The Log surface line reports Punctured once every log database of the family has logged a masking Punctured section for the erase and every frame of those logs that the erase covers is destroyed, the ones a member committed before it resolved the erase included.
 -- A logged section is logical evidence, which readers and recovery honour; destruction is the settled and lapsed drop of each segment holding such a frame (reclamation.allium EraseFrameDestruction).
 -- Until then the line stays Pending, the receipt is not archived, and near the legal deadline an incident names the hold (P5-10-log-frame-destruction).
 

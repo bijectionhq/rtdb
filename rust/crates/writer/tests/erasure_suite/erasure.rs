@@ -1740,6 +1740,82 @@ async fn an_erase_reports_its_log_frames_destroyed_only_after_their_segment_is_d
     assert_eq!(collector().review_frames(&log, DATABASE, position).await.unwrap(), FrameStanding::Settled);
 }
 
+/// Erases every version that carries `unit` from `database`, through the writer that serves it.
+async fn erase_unit(cell: &Cell, writer: &mut WriterHandle, database: Uuid, unit: &[u8]) {
+    let epoch = cell.logs.observer(database).observe_head().await.unwrap().writer_epoch;
+    writer.adapter_submit(
+        epoch,
+        [4; 32],
+        rtdb_typed::submit::Submit {
+            database_id: rtdb_fold_persisted::catalog::database_id(database).0,
+            retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([9; 16]).unwrap(),
+            guards: vec![],
+            ops: vec![rtdb_typed::submit::Mutation::Erase(rtdb_typed::submit::EraseUnits {
+                units: BTreeSet::from([unit.to_vec()]),
+                permit: [7; 32],
+                hold: None,
+            })],
+            alternative: None,
+            within: None,
+            fence_lineage: None,
+        },
+        rtdb_typed::submit::SubmitSeal::ReceiptOnly,
+        None,
+        rtdb_value::labels::DecisionVisibility::unrestricted(),
+    ).await.unwrap();
+}
+
+/// A member's clock can lead the issuer's, so it can publish a root past the erase's time, roll, and commit frames that
+/// carry the closed unit before it learns of the erase. The drop of the segment below that root is no evidence for them.
+#[tokio::test]
+async fn a_member_that_wrote_before_it_resolved_a_unit_erase_keeps_its_log_line_owed() {
+    use rtdb_erasure::{FrameStanding, FramesHeld, progress::EraseProgressRecords};
+
+    let cell = Cell::new();
+    cell.at(1_000);
+    cell.create(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, 1).await;
+    parent.transact(put(1, 1, "kept")).await.unwrap();
+    let (at, root) = parent.retained_root(None).await.unwrap();
+    parent.fork_at(rtdb_value::coord::DatabaseId::from(CHILD), at).await.unwrap();
+    cell.child(DATABASE, at, root).await;
+
+    // The child's clock leads: its first segment ends at a root past the erase's time and its second one is open.
+    cell.at(5_000);
+    let mut child = cell.writer(CHILD, 1).await;
+    child.transact(put(2, 2, "first segment")).await.unwrap();
+    let parked = child.park_cold().await.unwrap();
+    child.seal_parked(parked).await.unwrap();
+    drop(child);
+    let mut child = cell.writer(CHILD, 1).await;
+    child.transact(put(3, 3, "second segment")).await.unwrap();
+
+    cell.at(2_000);
+    erase_unit(&cell, &mut parent, DATABASE, &[0x11; 16]).await;
+    parent.retained_root(None).await.unwrap();
+    let collector = || Collector::over(&cell.erasure(), cell.keeper_time(DATABASE));
+    let (position, outcome) = collector().run_erasures(DATABASE).await.unwrap().into_iter().next().unwrap();
+    assert!(outcome.reached.contains(&CHILD));
+    let entry = rtdb_erase_ledger::erase_ledger::entry(cell.store.as_ref(), "test", DATABASE, position).await.unwrap();
+    assert!(entry.t_e.0 < 5_000, "the child's first root is past the erase");
+
+    let log = cell.logs.observer(CHILD);
+    cell.advance_by(60_000_000);
+    let FrameStanding::Owed { held, .. } = collector().review_frames(&log, DATABASE, position).await.unwrap() else {
+        panic!("the open segment was written before the child resolved the erase");
+    };
+    assert_eq!(held, FramesHeld::Unpublished);
+    let evidence = EraseProgressRecords::new(cell.store.as_ref(), "test").evidence(DATABASE, position).await.unwrap();
+    assert!(!evidence.frames_destroyed(CHILD));
+
+    child.refresh().await.unwrap();
+    child.transact(put(4, 4, "after the erase resolved")).await.unwrap();
+    let parked = child.park_cold().await.unwrap();
+    child.seal_parked(parked).await.unwrap();
+    cell.advance_by(60_000_000);
+    assert_eq!(collector().review_frames(&log, DATABASE, position).await.unwrap(), FrameStanding::Settled);
+}
+
 /// C10-1: at the deadline margin a held frame raises an incident that names what holds it, and records no destruction.
 #[tokio::test]
 async fn frames_still_held_at_the_deadline_margin_raise_an_incident_and_stay_owed() {
@@ -3438,28 +3514,8 @@ async fn declared_loss_retires_unheld_hot_epoch_staged_payloads_and_unblocks_era
 
     // Successor issues an erase of raw_unit: blocked by ERASE_STAGING_HELD while the lost DB holds the payload key.
     let mut successor = cell.writer(CHILD, 1).await;
-    let epoch = cell.logs.observer(CHILD).observe_head().await.unwrap().writer_epoch;
     cell.at(2_000);
-    successor.adapter_submit(
-        epoch,
-        [4; 32],
-        rtdb_typed::submit::Submit {
-            database_id: rtdb_fold_persisted::catalog::database_id(CHILD).0,
-            retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([9; 16]).unwrap(),
-            guards: vec![],
-            ops: vec![rtdb_typed::submit::Mutation::Erase(rtdb_typed::submit::EraseUnits {
-                units: BTreeSet::from([raw_unit.to_vec()]),
-                permit: [7; 32],
-                hold: None,
-            })],
-            alternative: None,
-            within: None,
-            fence_lineage: None,
-        },
-        rtdb_typed::submit::SubmitSeal::ReceiptOnly,
-        None,
-        rtdb_value::labels::DecisionVisibility::unrestricted(),
-    ).await.unwrap();
+    erase_unit(&cell, &mut successor, CHILD, &raw_unit).await;
     successor.retained_root(None).await.unwrap();
     let blocked = Collector::over(&cell.erasure(), cell.keeper_time(CHILD)).run_erasures(CHILD).await.unwrap_err();
     assert_eq!(blocked.code, rtdb_erasure::errors::ERASE_STAGING_HELD);

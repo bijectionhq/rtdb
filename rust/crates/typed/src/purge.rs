@@ -173,7 +173,7 @@ pub enum FramesHeld {
     Unreviewed,
     /// No pass has recorded the rewrite of the database's files, whose publications can repeat what the erase reached.
     Unrewritten,
-    /// No published root covers the erase's time yet, so nothing bounds the frames it covers.
+    /// No published root both covers the erase's time and reflects the erase, so nothing bounds the frames it covers.
     Unpublished,
     /// The segment the writer appends to holds a covered frame. It can be dropped only after it rolls.
     OpenSegment,

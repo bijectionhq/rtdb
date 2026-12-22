@@ -10,7 +10,7 @@ use rtdb_fold_persisted::durable_roots::{self, ColdRoot};
 use rtdb_log::{DatabaseLog, Witnessed, database_scope::HeldSegment};
 use rtdb_reclaim_ledger::collection::{LostLog, SegmentRetirement, SegmentRetirementState, segment_collection_frontier};
 
-use super::*;
+use super::{frame_bound::{BoundingRoot, Unbounded, bound}, *};
 use crate::progress::{EraseEvidence, EraseProgress, EraseProgressRecords};
 
 /// How often what is still held is reviewed before the erase's deadline margin. A review wakes no database.
@@ -108,7 +108,7 @@ impl Collector {
             Err(error) => return Err(rtdb_log::log_error(error)),
         };
         let covered = evidence.covered_from.get(&member).copied();
-        let held = match self.frames_through(log, head.as_ref(), entry.t_e, covered, now).await? {
+        let held = match self.frames_through(log, head.as_ref(), (issuer, position, entry.t_e), covered, now).await? {
             Ok(through) => {
                 self.record(issuer, position, &EraseProgress::FramesDestroyed {
                     db: *member.as_bytes(), through, at_micros: now.upper().0,
@@ -128,11 +128,11 @@ impl Collector {
         Ok(Standing::owed(held, entry.erase_by, now))
     }
 
-    /// The position that bounds the member's frames at or before `t_e`, once every one of them is destroyed.
+    /// The position that bounds the member's frames the erase covers, once every one of them is destroyed.
     async fn frames_through(
-        &self, log: &DatabaseLog, head: Option<&Versioned<Head>>, t_e: Timestamp, covered: Option<u64>, now: Witnessed,
+        &self, log: &DatabaseLog, head: Option<&Versioned<Head>>, erase: (Uuid, u64, Timestamp), covered: Option<u64>, now: Witnessed,
     ) -> Result<std::result::Result<u64, FramesHeld>> {
-        let through = self.destroyed_extent(log, head, t_e, covered, now).await?;
+        let through = self.destroyed_extent(log, head, erase, covered, now).await?;
         // Apply the same lease gate to terminal, declared-loss and journal
         // evidence, including a clean listing that omitted a pending identity.
         if through.is_ok() && CollectionRecords::new(self.storage.store().as_ref())
@@ -143,8 +143,29 @@ impl Collector {
         Ok(through)
     }
 
+    /// The lowest published root that bounds the frames of `member` the erase covers.
+    async fn bounding_root(&self, member: Uuid, (issuer, position, t_e): (Uuid, u64, Timestamp)) -> Result<Option<BoundingRoot>> {
+        let store = self.storage.store().as_ref();
+        let published = super::super::collection::read_cut(store, member).await?.published;
+        let mut roots: Vec<_> = durable_roots::root_objects(store, member).await?.into_iter().filter_map(|(_, root)| match root {
+            ColdRoot::Root(root) if root.root_publish.t_through >= t_e
+                && published.contains(&(root.root_publish.through.0, root.root_publish.root)) =>
+                Some((root.root_publish.through.0, root.root_publish.t_through, root.root_publish.root)),
+            _ => None,
+        }).collect();
+        roots.sort_unstable_by_key(|&(through, ..)| through);
+        let cache = crate::storage::page_cache(self.storage.options().cache_bytes, &self.storage.options().memory);
+        for (through, time, digest) in roots {
+            let Some(image) = self.root_image(member, through, digest, &cache).await? else { continue };
+            let ordered = image.erase_on_history(*issuer.as_bytes(), position).map(|at| at.0);
+            let judged = BoundingRoot::judge(through, time.0, t_e.0, image.head().basis.version().0, ordered);
+            if judged.is_some() { return Ok(judged); }
+        }
+        Ok(None)
+    }
+
     async fn destroyed_extent(
-        &self, log: &DatabaseLog, head: Option<&Versioned<Head>>, t_e: Timestamp, covered: Option<u64>, now: Witnessed,
+        &self, log: &DatabaseLog, head: Option<&Versioned<Head>>, erase: (Uuid, u64, Timestamp), covered: Option<u64>, now: Witnessed,
     ) -> Result<std::result::Result<u64, FramesHeld>> {
         let (store, member) = (self.storage.store().as_ref(), log.database());
         let records = CollectionRecords::new(store);
@@ -175,7 +196,7 @@ impl Collector {
             });
         }
         let retirements: Vec<_> = records.segment_retirements(member).await?;
-        let closed = head.map(|head| &head.value).filter(|head| now.lower() > t_e && matches!(head, Head::Cold(..) | Head::End { .. }));
+        let closed = head.map(|head| &head.value).filter(|head| now.lower() > erase.2 && matches!(head, Head::Cold(..) | Head::End { .. }));
         let empty_ended = closed.is_some_and(|head| {
             matches!(
                 head,
@@ -194,21 +215,14 @@ impl Collector {
             // A database still parked at its birth, or dropped without writing a frame of its own, holds no frame.
             return Ok(Ok(0));
         }
-        // Commit times increase along a log, so a published root at or past the erase's time bounds every frame it covers.
-        let published = super::super::collection::read_cut(store, member).await?.published;
-        let rooted = durable_roots::root_objects(store, member).await?.into_iter().filter_map(|(_, root)| match root {
-            ColdRoot::Root(root) if root.root_publish.t_through >= t_e
-                && published.contains(&(root.root_publish.through.0, root.root_publish.root)) => Some(root.root_publish.through.0),
-            _ => None,
-        }).min();
-        let Some(through) = rooted.into_iter().chain(closed.map(|head| head.recorded().0)).min() else {
-            return Ok(Err(FramesHeld::Unpublished));
+        // A control record carries no commit time. One above the bound was appended after the member resolved the erase, and
+        // a catalog publication planned before the rewrite can still repeat the row bounds and unit filter of a file the
+        // erase reached. The first covered root holds no such file, so nothing after it repeats them.
+        let through = match bound(self.bounding_root(member, erase).await?, closed.map(|head| head.recorded().0), covered) {
+            Ok(through) => through,
+            Err(Unbounded::Unpublished) => return Ok(Err(FramesHeld::Unpublished)),
+            Err(Unbounded::Unrewritten) => return Ok(Err(FramesHeld::Unrewritten)),
         };
-        // A control record carries no commit time. One above that bound was appended after the erase's time, and a catalog
-        // publication planned before the rewrite can still repeat the row bounds and unit filter of a file the erase
-        // reached. The first covered root holds no such file, so nothing after it repeats them.
-        let Some(covered) = covered else { return Ok(Err(FramesHeld::Unrewritten)) };
-        let through = through.max(covered);
         Ok(match frames_destroyed(through, now, &retirements) {
             Ok(()) => Ok(through),
             Err((FramesHeld::Undropped, undestroyed)) => Err(match head {

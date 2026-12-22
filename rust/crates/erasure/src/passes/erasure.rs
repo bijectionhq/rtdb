@@ -12,6 +12,7 @@
 
 pub(crate) mod audit;
 mod content;
+mod frame_bound;
 pub(crate) mod frames;
 pub(crate) mod images;
 pub(crate) mod patch;

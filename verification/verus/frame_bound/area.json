@@ -1,0 +1,53 @@
+{
+  "summary": "The bound under which a member's log frames are judged destroyed. A published root bounds them only when its time reaches the erase's and its image has reached the version its history orders the erase at. Under the log's own order and the member's refusal of closed units, every frame the erase covers then lies at or below the bound, which is never below the first covered root.",
+  "flags": ["--no-external-by-default"],
+  "caller_sources": [
+    "rust/crates/erasure/src/passes/erasure/frames.rs",
+    "rust/crates/erasure/src/passes/erasure/images.rs"
+  ],
+  "required_functions": {
+    "proof::production::reflected": "rust/crates/erasure/src/passes/erasure/frame_bound.rs",
+    "proof::production::BoundingRoot::judge": "rust/crates/erasure/src/passes/erasure/frame_bound.rs",
+    "proof::production::bound": "rust/crates/erasure/src/passes/erasure/frame_bound.rs",
+    "proof::a_reflecting_root_bounds_every_covered_frame": "verification/verus/frame_bound/proof.rs",
+    "proof::an_unresolved_member_has_no_bounding_root": "verification/verus/frame_bound/proof.rs"
+  },
+  "controls": {
+    "bound_by_time_alone": {
+      "mutate": [{
+        "file": "rust/crates/erasure/src/passes/erasure/frame_bound.rs",
+        "find": "        if erased <= time && reflected(version, ordered).is_some() {",
+        "replace": "        if erased <= time {"
+      }],
+      "expect": [{
+        "file": "rust/crates/erasure/src/passes/erasure/frame_bound.rs",
+        "function": "judge",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "bound_by_reflection_alone": {
+      "mutate": [{
+        "file": "rust/crates/erasure/src/passes/erasure/frame_bound.rs",
+        "find": "        if erased <= time && reflected(version, ordered).is_some() {",
+        "replace": "        if reflected(version, ordered).is_some() {"
+      }],
+      "expect": [{
+        "file": "rust/crates/erasure/src/passes/erasure/frame_bound.rs",
+        "function": "judge",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "forget_the_first_covered_root": {
+      "mutate": [{
+        "file": "rust/crates/erasure/src/passes/erasure/frame_bound.rs",
+        "find": "        Some(first) => Ok(if low <= first { first } else { low }),",
+        "replace": "        Some(_) => Ok(low),"
+      }],
+      "expect": [{
+        "file": "rust/crates/erasure/src/passes/erasure/frame_bound.rs",
+        "function": "bound",
+        "category": "postcondition not satisfied"
+      }]
+    }
+  }
+}

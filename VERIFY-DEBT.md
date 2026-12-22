@@ -2228,3 +2228,6 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes `cargo test --locked -p rtdb-value order -p rtdb-lang -p rtdb-query-operators batch_join`. Nothing was compiled or run.
 - verify(lean): KeeperRun, every framed run of the keepers is a log trace of LogkeeperJournal.backend; Quiet now admits a write to a segment the head no longer names. Nothing was compiled or run.
   Owes Lean `RTDB.System.Compose.KeeperRun` (risks: constructor field counts in `step_shape`, unfolding `path` at `n + 1` in `realizes`), `LogkeeperJournal`, `LogkeeperWitness.quiet_genesis`, Bijection's `LostAckDeployment` against the new `Quiet`, and `check_inventory.py`.
+- fix(erasure): bound a member's covered log frames only by a root that reflects the erase.
+  Nothing was compiled, proved or run. Owes Verus `frame_bound` with its three controls, `lake build RTDB.Erase.FrameBound`, `cargo test --locked -p rtdb-erasure frame_bound`,
+  and `cargo test --locked -p rtdb-writer --test erasure_suite`, first `a_member_that_wrote_before_it_resolved_a_unit_erase_keeps_its_log_line_owed`, which moves the fixture's keeper clock back once to stand for a leading member.

@@ -9,7 +9,7 @@
 
 use rtdb_log::{DatabaseLog, Witnessed};
 use sha2::{Digest, Sha256};
-use rtdb_fold_persisted::{catalog::{BoundedCatalog, database_id, page_directory, root_ref}, history::DbHead};
+use rtdb_fold_persisted::{catalog::{BoundedCatalog, PageCache, database_id, page_directory, root_ref}, history::DbHead};
 use rtdb_reclaim_ledger::collection::Claim;
 use rtdb_unit_store::{publication::claims::Claimant, unit_name::KeyFamily};
 use rtdb_value::coord::Lsn;
@@ -43,8 +43,8 @@ pub type ImageStanding = Standing<ImagesHeld>;
 
 /// The version from which `image` holds nothing the erase at `position` of `issuer` covers, where it is at or past it.
 fn reflected(image: &DbHead, issuer: Uuid, position: u64) -> Option<u64> {
-    let at = image.erase_on_history(*issuer.as_bytes(), position)?;
-    (image.head().basis.version() >= at).then_some(at.0)
+    let ordered = image.erase_on_history(*issuer.as_bytes(), position).map(|at| at.0);
+    super::frame_bound::reflected(image.head().basis.version().0, ordered)
 }
 
 /// Whether an object's `claims` prove that it holds nothing the erase covers.
@@ -124,6 +124,17 @@ impl Collector {
         }
     }
 
+    /// The database state of `owner`'s root published through `at`.
+    pub(super) async fn root_image(
+        &self, owner: Uuid, at: u64, digest: [u8; 32], cache: &Arc<PageCache>,
+    ) -> Result<Option<DbHead>> {
+        let names = self.storage.object_names(owner).await?;
+        let catalog = BoundedCatalog::install(
+            root_ref(owner, Lsn(at), digest), self.storage.store().clone(), names, Arc::clone(cache), self.storage.head_codec(),
+        ).await?;
+        self.storage.open_head(&catalog)
+    }
+
     /// The oldest root `member` keeps, once everything it stores reflects the erase; zero where it keeps none.
     pub(in crate::passes) async fn images_through(
         &self, member: Uuid, issuer: Uuid, position: u64, now: Witnessed, units: &[[u8; 32]],
@@ -169,11 +180,7 @@ impl Collector {
         let cache = crate::storage::page_cache(self.storage.options().cache_bytes, &self.storage.options().memory);
         let closed: BTreeSet<_> = units.iter().copied().map(rtdb_value::unit_digest::UnitDigest).collect();
         for &(owner, at, digest) in roots {
-            let names = self.storage.object_names(owner).await?;
-            let catalog = BoundedCatalog::install(
-                root_ref(owner, Lsn(at), digest), store.clone(), names, Arc::clone(&cache), self.storage.head_codec(),
-            ).await?;
-            let Some(image) = self.storage.open_head(&catalog)? else { return Ok(Err(ImagesHeld::Root)) };
+            let Some(image) = self.root_image(owner, at, digest, &cache).await? else { return Ok(Err(ImagesHeld::Root)) };
             let Some(from) = reflected(&image, issuer, position) else { return Ok(Err(ImagesHeld::Root)) };
             // A reflected position alone cannot attest to a completed inline rewrite.
             let series = image.instant_series();
