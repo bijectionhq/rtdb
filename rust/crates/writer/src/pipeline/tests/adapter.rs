@@ -6015,6 +6015,80 @@ async fn a_fork_resolves_a_family_erase_before_a_rewrite_that_leaves_out_its_own
     assert_eq!(newest_erase(&fork, CHILD).await, resolved, "one family erase refuses a job once");
 }
 
+/// The parent commits an erase and waits for the fork's hold. Until then the fork ends the inherited version, flushes that
+/// alone, and builds an index section beside it. No version in that file is as old as the erase, and the section still
+/// names the erased value. The purge punctures it.
+#[tokio::test(start_paused = true)]
+async fn a_section_beside_a_version_that_a_fork_ended_before_its_mask_is_punctured() {
+    use rtdb_erasure::footprint::{may_end, may_hold};
+    use rtdb_fold_persisted::persisted::history::ForkFrom;
+    use rtdb_maintenance::jobs::{JobBuilder, JobReply};
+    use rtdb_typed::model::{IndexDef, IndexKind};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut parent, parent_epoch) = writer_with_history(&cell).await;
+    let inherited = submission(&cell, &parent, 1, vec![], vec![put_unit(b"subject", b"erased", UNIT)]);
+    submit(&mut parent, parent_epoch, inherited).await;
+    let (mut fork, epoch) = forked_writer(&cell, &mut parent, CHILD, ForkFrom::Head).await;
+    // Its hold opens with its first write.
+    let own = submission(&cell, &fork, 1, vec![], vec![put_value(b"own", b"kept")]);
+    submit(&mut fork, epoch, own).await;
+    fork.forks().retained_root(None).await.unwrap();
+
+    let erase = submission(&cell, &parent, 2, vec![], vec![erase_unit(UNIT)]);
+    let mut erasing = Box::pin(submit(&mut parent, parent_epoch, erase));
+    assert!(tokio::time::timeout(Duration::from_millis(1), &mut erasing).await.is_err(), "the erase waits for the fork's hold");
+    cell.at(cell.time.load(std::sync::atomic::Ordering::SeqCst) + 1_000);
+    let ended = submission(&cell, &fork, 2, vec![], vec![delete(b"subject")]);
+    let ended = submit(&mut fork, epoch, ended).await;
+    assert!(matches!(ended.adapter, Some(Evidence::Applied { .. })), "{ended:?}");
+    fork.forks().retained_root(None).await.unwrap();
+
+    let table = adapter_table().table_ref();
+    let mut indexed = adapter_definition();
+    indexed.indexes.push(IndexDef { name: "by_value".into(), kind: IndexKind::Ordered { columns: vec!["value".into()] } });
+    let define = submission(&cell, &fork, 3, vec![], vec![adapter::Mutation::Define(indexed)]);
+    submit(&mut fork, epoch, define).await;
+    fork.forks().retained_root(None).await.unwrap();
+    let requests = cell.jobs.section_requests(CHILD, fork.flush_read().job_root().unwrap()).await.unwrap().complete().unwrap();
+    for request in requests {
+        let Some(built) = cell.jobs.build(&request, &tokio_util::sync::CancellationToken::new()).await.unwrap() else { continue };
+        fork.flush_writer().accept_job(&request, JobReply::Built(built)).await.unwrap();
+    }
+    let head = fork.head();
+    let files: Vec<_> = head.catalog().tries(&table).await.unwrap().files().iter().map(|file| Arc::clone(&file.descriptor)).collect();
+
+    end_idle_hold(&fork).await;
+    let erased = erasing.await;
+    let position = erased.basis.position();
+    assert!(ended.system_time > erased.system_time, "the fork ended the version after the erase took its time");
+    assert_eq!(resolution_of(&fork, CHILD, DATABASE, position).await, None);
+    let (_, subjects) = rtdb_erase_ledger::erase_ledger::subjects(cell.store.as_ref(), &fork.options.domain, DATABASE, position).await.unwrap();
+    let late: Vec<_> = files.iter()
+        .filter(|file| !may_hold(&table, file, &subjects).unwrap() && may_end(&table, file, &subjects).unwrap())
+        .flat_map(|file| file.index_backfills.iter().flat_map(|backfill| backfill.objects()))
+        .map(|object| {
+            let name: rtdb_value::object::ObjectName = object.name.clone().unwrap().try_into().unwrap();
+            rtdb_blob::key::ObjectKey::new(rtdb_value::object::published_object_key(name).unwrap()).unwrap()
+        })
+        .collect();
+    assert!(!late.is_empty(), "a section stands beside the file that only ends the version");
+    for object in &late {
+        cell.store.read_object(object, rtdb_store::ObjectRead::Range(0..1)).await.unwrap();
+    }
+
+    assert!(fork.apply_lineage_masks().await.unwrap());
+    fork.forks().retained_root(None).await.unwrap();
+    parent.forks().retained_root(None).await.unwrap();
+    let outcomes = rtdb_erasure::Collector::over(&cell.passes, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap();
+    assert!(outcomes[&position].audit.as_ref().is_some_and(|audit| !audit.failed()), "{:?}", outcomes[&position]);
+    for object in &late {
+        let read = cell.store.read_object(object, rtdb_store::ObjectRead::Range(0..1)).await;
+        assert!(matches!(read, Err(rtdb_blob::error::Error::KeyPunctured { .. })), "{object:?} still opens: {read:?}");
+    }
+}
+
 /// A fork's row carries the unit its parent erases, and the fork's writer stops before it resolves the erase. A root is
 /// then recovered with no writer. Its readers hide the row, and its files keep it, so the resolution names it: by the
 /// fork's next writer when the loss is refused, and by the successor's when it is declared. A redacted row would leave

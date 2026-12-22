@@ -672,6 +672,99 @@ async fn the_copies_of_an_ended_deadline_are_cleared_and_a_live_one_keeps_its_ow
     assert_eq!(index.slots(ended, &address(&live)).await.unwrap(), slots(&live));
 }
 
+/// A reaction's wake names the place of the row that an erase ended, and its handler never consumes it. The erase stays
+/// pending and names the enrollment, however often the images are reviewed. It settles once the enrollment is withdrawn.
+#[tokio::test]
+async fn a_wake_that_is_never_consumed_keeps_an_erase_pending_until_its_enrollment_is_withdrawn() {
+    use std::sync::atomic::AtomicI64;
+
+    use crate::test_support::hosted_cell::HostedCell;
+    use rtdb_cell_due::due_runner::CellDueReporter;
+    use rtdb_erasure::{Collector, ImageStanding, ImagesHeld, Reclamation};
+    use rtdb_typed::{
+        model::{ColumnDef, ColumnType, TableDef, TableName, Value as TypedValue},
+        submit::{EraseUnits, Evidence, Mutation, PutRow, Submit, Term, reaction::{ReactionInterest, ReactionMutation}},
+    };
+    use rtdb_value::timestamp::Timestamp;
+
+    const DATABASE: Uuid = Uuid::from_u128(23);
+    let now = Arc::new(AtomicI64::new(1_000_000));
+    let clock = {
+        let now = Arc::clone(&now);
+        Arc::new(move || Timestamp(now.load(Ordering::SeqCst)))
+    };
+    let cell = HostedCell::new(clock).with_scoped_heads();
+    let advance = |micros: i64| {
+        let at = now.fetch_add(micros, Ordering::SeqCst) + micros;
+        cell.set_keeper_interval(at, at);
+    };
+    let registers = DueStore::in_memory();
+    let pool = Pool::new(cell.logs().observer_pool().scope.pool.name.as_str());
+    let storage = cell.storage().reattached(|ports| {
+        ports.due_reporter = Some(CellDueReporter::new(registers.clone(), pool.clone(), "test"));
+        ports.row_deadline_store = Some(registers.directory().shared().objects().clone());
+        ports.census_fence_reader = Some(Arc::new(registers.control_records()));
+    });
+    let passes = cell.collection().erasure(&storage);
+    let logs = cell.logs().with_storage(storage);
+    logs.create(DATABASE).await.unwrap();
+    let writer = logs.writer(DATABASE, 1).await.unwrap();
+    let epoch = writer.adapter_writer().await.unwrap().epoch;
+    let submit = async |retry: u8, ops: Vec<Mutation>| {
+        advance(1_000);
+        let (receipt, _) = writer.adapter_submit(epoch, [4; 32], Submit {
+            fence_lineage: None, blinding: None,
+            database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(*DATABASE.as_bytes())).bytes(),
+            within: None, retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([retry; 16]).unwrap(), guards: vec![],
+            alternative: None, ops,
+        }, None, rtdb_value::labels::DecisionVisibility::unrestricted()).await.unwrap();
+        assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })), "submit {retry}: {receipt:?}");
+    };
+
+    let table = TableName::new("app", "seats").unwrap();
+    let enrollment = Uuid::from_u128(73);
+    submit(1, vec![Mutation::Define(TableDef {
+        table: table.clone(),
+        columns: vec![ColumnDef { name: "value".into(), ty: ColumnType::Binary, nullable: true, backfill: None }],
+        indexes: Vec::new(), valid_mode: false.into(), expires: false, place_by: None, domain: None,
+    })]).await;
+    let interest = ReactionInterest::new(enrollment, table.clone(), None, None).unwrap();
+    submit(2, vec![Mutation::Reaction(ReactionMutation::Enroll(interest))]).await;
+    submit(3, vec![Mutation::Put { table, row: PutRow {
+        bound_debits: Default::default(), id: b"seat".to_vec(), place: b"person".to_vec(), units: [b"unit/person".to_vec()].into(),
+        valid_from: None, valid_to: None, expires: None,
+        columns: [("value".into(), Term::Value(TypedValue::Binary(b"personal".to_vec())))].into(),
+    } }]).await;
+    submit(4, vec![Mutation::Erase(EraseUnits { units: [b"unit/person".to_vec()].into(), permit: [7; 32], hold: None })]).await;
+    writer.retained_root(None).await.unwrap();
+
+    let log = logs.observer(DATABASE);
+    let outcomes = Collector::over(&passes, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap();
+    let (position, _) = outcomes.into_iter().next().expect("the erase has a ledger entry");
+    let reviewed = async |ends: fn(&ImageStanding) -> bool| {
+        let mut standing = None;
+        for _ in 0..6 {
+            // Past the collection grace and every key lease, and far before the deadline of the erase.
+            advance(400_000_000);
+            Reclamation::over(&passes, cell.keeper_time(DATABASE)).collect_db(&log).await.unwrap();
+            let next = Collector::over(&passes, cell.keeper_time(DATABASE)).review_images(&log, DATABASE, position).await.unwrap();
+            let ended = ends(&next);
+            standing = Some(next);
+            if ended { break; }
+        }
+        standing.unwrap()
+    };
+    let woken = |standing: &ImageStanding| matches!(standing, ImageStanding::Owed { held: ImagesHeld::Wake { .. }, .. });
+    for _ in 0..2 {
+        let ImageStanding::Owed { held, .. } = reviewed(woken).await else { panic!("the wake still names the erased row's place") };
+        assert_eq!(held, ImagesHeld::Wake { enrollment });
+    }
+
+    submit(5, vec![Mutation::Reaction(ReactionMutation::Withdraw(enrollment))]).await;
+    writer.retained_root(None).await.unwrap();
+    assert_eq!(reviewed(|standing| *standing == ImageStanding::Settled).await, ImageStanding::Settled);
+}
+
 #[test]
 fn a_due_row_deadline_is_deferred_while_suspended_reported_by_pending_row_dues_and_fires_once_after_resume() {
     let det = rtdb_effects::deterministic::DeterministicEffects::new(

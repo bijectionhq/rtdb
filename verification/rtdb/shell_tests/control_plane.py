@@ -1439,6 +1439,11 @@ class ControlPlaneShellTests(ShellCase):
             "            if holds { held = Some(ImagesHeld::Turns { current }); }\n", ("",),
         )
         self.check_rejected_replacements(
+            "deadline-copies", "a section built beside later rows is judged by the events it follows",
+            "reached.extend(derived(self.kind(), site, erased, may_end, |file| {",
+            ("reached.extend(derived(self.kind(), site, erased, may_hold, |file| {",),
+        )
+        self.check_rejected_replacements(
             "deadline-copies", "a turn from before an erase is one whose sequence is at or below it",
             "self.reservations.range(..=through).next().is_some()", ("self.reservations.range(..through).next().is_some()",),
         )
