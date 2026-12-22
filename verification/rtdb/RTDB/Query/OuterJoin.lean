@@ -172,8 +172,12 @@ link area `join_sides`); otherwise it reads every build row. A key value's famil
 (`inFamily`: Rust `order.rs` `family_rank`, integers and doubles both rank 2, text 10 and binary 11; a NULL key holds
 none, as it equals nothing). Values equal under the ranked order share a rank (`ranked_eq_rank`), so families that
 can hold equal values share buckets (`equal_keys_share_buckets`): the direct probe misses no match. Every sound rule
-must let integers and doubles share (`Controls.sound_rule_shares_numbers`). That the key hash is canonical across
-integers and doubles (`KeyHash`) is a trusted reading. -/
+must let integers and doubles share (`Controls.sound_rule_shares_numbers`). Rust discharges the two premises the
+direct probe reads. A column's family is verified `join_sides::reader_family` of its reader, whose contract is
+`ranks` for every key the reader yields (`reader_rank`; that `ScalarColumn::visit` yields those keys is the reading
+`scalar_key.rs` states beside `ScalarColumn::reader`). The key hash puts an integer and a double it equals together:
+`KeyHash::scalar` hashes a double that is an integer as that integer, through verified `scalar_order::integral`,
+which is `Some n` whenever `int_float` (Lean `Binary64.intFloat`, link area `scalar_order`) ties `n` with it. -/
 
 inductive KeyFamily where
   | null

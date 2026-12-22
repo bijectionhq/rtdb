@@ -38,7 +38,10 @@
     "proof::production::scale_adds": "rust/crates/value/src/scalar_order.rs",
     "proof::production::scale_grows": "rust/crates/value/src/scalar_order.rs",
     "proof::production::order_scaled": "rust/crates/value/src/scalar_order.rs",
-    "proof::production::order_negated": "rust/crates/value/src/scalar_order.rs"
+    "proof::production::order_negated": "rust/crates/value/src/scalar_order.rs",
+    "proof::production::integral": "rust/crates/value/src/scalar_order.rs",
+    "proof::production::equal_integer": "rust/crates/value/src/scalar_order.rs",
+    "proof::production::cancelled": "rust/crates/value/src/scalar_order.rs"
   },
   "controls": {
     "signed_key_keeps_the_unsigned_word": {
@@ -223,6 +226,45 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "integral_sign_dropped": {
+      "defect": "A negative double that is an integer is read as its magnitude.",
+      "mutate": [{
+        "file": "rust/crates/value/src/scalar_order.rs",
+        "find": "    let n: i64 = if negative { (0 - size as i128) as i64 } else { size as i64 };",
+        "replace": "    let n: i64 = size as i64;"
+      }],
+      "expect": [{
+        "file": "rust/crates/value/src/scalar_order.rs",
+        "function": "integral",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "integral_remainder_ignored": {
+      "defect": "A double with a fraction is read as its integer part.",
+      "mutate": [{
+        "file": "rust/crates/value/src/scalar_order.rs",
+        "find": "        if rest != 0 {",
+        "replace": "        if false {"
+      }],
+      "expect": [{
+        "file": "rust/crates/value/src/scalar_order.rs",
+        "function": "integral",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "integral_zero_refused": {
+      "defect": "Zero is not read as the integer zero, so 0 and 0.0 hash apart.",
+      "mutate": [{
+        "file": "rust/crates/value/src/scalar_order.rs",
+        "find": "        return Some(0);",
+        "replace": "        return None;"
+      }],
+      "expect": [{
+        "file": "rust/crates/value/src/scalar_order.rs",
+        "function": "integral",
+        "category": "postcondition not satisfied"
+      }]
     }
   }
 }

@@ -68,6 +68,25 @@ impl<'a> ScalarColumn<'a> {
         })
     }
 
+    /// Which reader this is. Trusted reading of `visit`: the NULL column yields only `ScalarKey::Null`, and every other
+    /// reader NULL or one key kind of `join_sides::reader_rank`'s rank: `Bool` booleans, the integer readers
+    /// `Signed`, the float readers `Float`, `Text` text and `Bytes` binary values.
+    pub fn reader(self) -> crate::join_sides::KeyReader {
+        use crate::join_sides::KeyReader;
+        match self {
+            Self::Null => KeyReader::Null,
+            Self::Bool(_) => KeyReader::Bool,
+            Self::I8(_) => KeyReader::I8,
+            Self::I16(_) => KeyReader::I16,
+            Self::I32(_) => KeyReader::I32,
+            Self::I64(_) => KeyReader::I64,
+            Self::F32(_) => KeyReader::F32,
+            Self::F64(_) => KeyReader::F64,
+            Self::Text(_) => KeyReader::Text,
+            Self::Bytes(_) => KeyReader::Bytes,
+        }
+    }
+
     pub fn read(self, row: usize) -> ScalarKey<'a> {
         let mut value = ScalarKey::Null;
         self.visit(std::iter::once(Some(row)), |key| {

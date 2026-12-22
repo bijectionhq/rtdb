@@ -36,7 +36,7 @@ use crate::truth::Order;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]
-use vstd::arithmetic::div_mod::{lemma_fundamental_div_mod, lemma_mod_pos_bound};
+use vstd::arithmetic::div_mod::{lemma_fundamental_div_mod, lemma_mod_multiples_basic, lemma_mod_pos_bound};
 #[cfg(verus_keep_ghost)]
 use vstd::arithmetic::power2::pow2;
 #[cfg(verus_keep_ghost)]
@@ -535,6 +535,257 @@ fn magnitudes(size: u128, significand: u64, place: u64) -> Order {
     }
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// Every integer that a finite value equals is the value's size (`significand * 2^place`) over `2^1074`, negated for a
+/// sign-set value.
+pub proof fn equal_integer(n: int, bits: u64)
+    requires
+        !not_number(bits),
+        magnitude_of(bits) != 9218868437227405312,
+        int_float_order(n, bits) == Order::Equal,
+    ensures
+        (if bits < 9223372036854775808 { n } else { -n }) * scale(1074)
+            == float_bits::significand_of(bits) * scale(float_bits::place_of(bits)),
+{
+    let exact = float_bits::significand_of(bits) * scale(float_bits::place_of(bits));
+    let whole = scale(1074);
+    assert(n * whole == scaled_of(bits));
+    if bits >= 9223372036854775808 {
+        assert(scaled_of(bits) == -exact);
+        assert((-n) * whole == -(n * whole)) by (nonlinear_arith);
+    }
+}
+
+/// Two multiples of one positive factor are equal only with equal cofactors.
+pub proof fn cancelled(a: int, b: int, c: int)
+    requires
+        c > 0,
+        a * c == b * c,
+    ensures
+        a == b,
+{
+    order_scaled(a, b, c);
+}
+
+}
+
+/// The integer a binary64 value is, when it is one that `i64` holds: a finite value whose exact value
+/// (`float_bits::scaled_of`) is `n * 2^1074`, either zero being `0`. A double that is an integer hashes as that integer
+/// (`KeyHash::scalar`), so `=` across integers and doubles, which `int_float` decides, never splits a hash bucket:
+/// whenever `int_float(n, bits)` is `Equal`, `integral(bits)` is `Some(n)`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        match out {
+            Some(n) => int_float_order(n as int, bits) == Order::Equal,
+            None => forall|n: i64| #[trigger] int_float_order(n as int, bits) != Order::Equal,
+        },
+))]
+pub fn integral(bits: u64) -> Option<i64> {
+    #[cfg(verus_keep_ghost)]
+    proof! { float_bits::arithmetic(bits); };
+    if float_bits::is_nan(bits) {
+        return None;
+    }
+    let negative = bits >= 0x8000_0000_0000_0000;
+    let magnitude = if negative { bits - 0x8000_0000_0000_0000 } else { bits };
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(magnitude as nat == float_bits::magnitude_of(bits)); };
+    if magnitude == 0x7ff0_0000_0000_0000 {
+        return None;
+    }
+    let field = magnitude / 0x0010_0000_0000_0000;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        lemma_fundamental_div_mod(magnitude as int, 0x0010_0000_0000_0000);
+        lemma_mod_pos_bound(magnitude as int, 0x0010_0000_0000_0000);
+        assert(field * 0x0010_0000_0000_0000 <= magnitude < field * 0x0010_0000_0000_0000 + 0x0010_0000_0000_0000);
+        assert(magnitude < 0x7ff0_0000_0000_0000);
+        assert(field <= 2046);
+    };
+    let fraction = magnitude - field * 0x0010_0000_0000_0000;
+    let significand = if field == 0 { fraction } else { fraction + 0x0010_0000_0000_0000 };
+    let place = if field == 0 { 0 } else { field - 1 };
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(field as nat == float_bits::field_of(bits));
+        assert(fraction as nat == float_bits::fraction_of(bits));
+        assert(significand as nat == float_bits::significand_of(bits));
+        assert(place as nat == float_bits::place_of(bits));
+        scale_positive(1074);
+        scale_positive(place as nat);
+    };
+    if significand == 0 {
+        // A zero of either sign is the integer zero.
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(significand as int * scale(place as nat) == 0);
+            assert(scaled_of(bits) == 0);
+            assert(0int * scale(1074) == 0);
+        };
+        return Some(0);
+    }
+    let size: u128 = if place >= 1074 {
+        // The value is the integer `significand * 2^shift`.
+        let shift = place - 1074;
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            scale_adds(1074, shift as nat);
+            assert(1074 + (shift as nat) == place as nat);
+            scale_positive(shift as nat);
+        };
+        if shift > 11 {
+            // A normal significand is at least 2^52, so the value is at least 2^64: beyond every `i64`.
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                let (whole, factor) = (scale(1074) as int, scale(shift as nat) as int);
+                let value = significand as int * factor;
+                assert(significand as int * scale(place as nat) == value * whole) by (nonlinear_arith)
+                    requires scale(place as nat) == whole * factor, value == significand as int * factor;
+                scale_grows(12, shift as nat);
+                assert(scale(12) == 4096) by (compute_only);
+                assert(value >= 18446744073709551616) by (nonlinear_arith)
+                    requires significand >= 4503599627370496, factor >= 4096, value == significand as int * factor;
+                assert forall|n: i64| #[trigger] int_float_order(n as int, bits) != Order::Equal by {
+                    if int_float_order(n as int, bits) == Order::Equal {
+                        equal_integer(n as int, bits);
+                        let m = if bits < 9223372036854775808 { n as int } else { -(n as int) };
+                        cancelled(m, value, whole);
+                    }
+                }
+            };
+            return None;
+        }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            float_bits::scale_pow2(shift as nat);
+            scale_grows(shift as nat, 11);
+            assert(scale(11) == 2048) by (compute_only);
+            lemma_u128_shl_is_mul(1, shift as u128);
+        };
+        let factor: u128 = 1u128 << (shift as u128);
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            let (whole, power) = (scale(1074) as int, scale(shift as nat) as int);
+            assert(factor as int == power);
+            assert(significand as int * power <= 18446744073709551616) by (nonlinear_arith)
+                requires significand < 9007199254740992, power <= 2048;
+            assert(significand as int * scale(place as nat) == (significand as int * power) * whole) by (nonlinear_arith)
+                requires scale(place as nat) == whole * power;
+        };
+        significand as u128 * factor
+    } else {
+        // The value is `significand / 2^shift`.
+        let shift = 1074 - place;
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            scale_adds(place as nat, shift as nat);
+            assert((place as nat) + (shift as nat) == 1074);
+            scale_positive(shift as nat);
+        };
+        if shift >= 53 {
+            // significand < 2^53 <= 2^shift: the value lies strictly between zero and one.
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                let (part, power) = (scale(place as nat) as int, scale(shift as nat) as int);
+                scale_grows(53, shift as nat);
+                assert(scale(53) == 9007199254740992) by (compute_only);
+                assert forall|n: i64| #[trigger] int_float_order(n as int, bits) != Order::Equal by {
+                    if int_float_order(n as int, bits) == Order::Equal {
+                        equal_integer(n as int, bits);
+                        let m = if bits < 9223372036854775808 { n as int } else { -(n as int) };
+                        assert((m * power) * part == significand as int * part) by (nonlinear_arith)
+                            requires m * scale(1074) == significand as int * part, scale(1074) == part * power;
+                        cancelled(m * power, significand as int, part);
+                        assert(false) by (nonlinear_arith)
+                            requires m * power == significand as int, 0 < significand < power;
+                    }
+                }
+            };
+            return None;
+        }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            float_bits::scale_pow2(shift as nat);
+            scale_grows(shift as nat, 52);
+            assert(scale(52) == 4503599627370496) by (compute_only);
+            lemma_u64_shl_is_mul(1, shift);
+        };
+        let factor: u64 = 1u64 << shift;
+        let whole = significand / factor;
+        let rest = significand % factor;
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            let (part, power) = (scale(place as nat) as int, scale(shift as nat) as int);
+            assert(factor as int == power);
+            lemma_fundamental_div_mod(significand as int, factor as int);
+            lemma_mod_pos_bound(significand as int, factor as int);
+        };
+        if rest != 0 {
+            // The value is not an integer: every integer times 2^shift leaves no remainder.
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                let (part, power) = (scale(place as nat) as int, scale(shift as nat) as int);
+                assert forall|n: i64| #[trigger] int_float_order(n as int, bits) != Order::Equal by {
+                    if int_float_order(n as int, bits) == Order::Equal {
+                        equal_integer(n as int, bits);
+                        let m = if bits < 9223372036854775808 { n as int } else { -(n as int) };
+                        assert((m * power) * part == significand as int * part) by (nonlinear_arith)
+                            requires m * scale(1074) == significand as int * part, scale(1074) == part * power;
+                        cancelled(m * power, significand as int, part);
+                        lemma_mod_multiples_basic(m, power);
+                    }
+                }
+            };
+            return None;
+        }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            let (whole_scale, part, power) = (scale(1074) as int, scale(place as nat) as int, scale(shift as nat) as int);
+            assert(significand as int == power * (whole as int));
+            assert(significand as int * part == (whole as int) * whole_scale) by (nonlinear_arith)
+                requires significand as int == power * (whole as int), whole_scale == part * power;
+        };
+        whole as u128
+    };
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        // From here on, `size * 2^1074` is the value's size.
+        assert(size as int * scale(1074) == significand as int * scale(place as nat));
+    };
+    if size > 0x8000_0000_0000_0000 || (size == 0x8000_0000_0000_0000 && !negative) {
+        // Beyond `i64`: only -2^63 has the size 2^63.
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|n: i64| #[trigger] int_float_order(n as int, bits) != Order::Equal by {
+                if int_float_order(n as int, bits) == Order::Equal {
+                    equal_integer(n as int, bits);
+                    let m = if bits < 9223372036854775808 { n as int } else { -(n as int) };
+                    cancelled(m, size as int, scale(1074) as int);
+                }
+            }
+        };
+        return None;
+    }
+    let n: i64 = if negative { (0 - size as i128) as i64 } else { size as i64 };
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        let whole = scale(1074) as int;
+        let exact = significand as int * scale(place as nat);
+        if negative {
+            assert(n as int == -(size as int));
+            assert(n as int * whole == -(size as int * whole)) by (nonlinear_arith)
+                requires n as int == -(size as int);
+            assert(scaled_of(bits) == -exact);
+        } else {
+            assert(n as int == size as int);
+            assert(scaled_of(bits) == exact);
+        }
+    };
+    Some(n)
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
@@ -553,6 +804,23 @@ mod tests {
         assert_eq!(int_float(i128::from(i64::MAX), (i64::MAX as f64).to_bits()), Order::Less);
         assert_eq!(int_float(i128::MIN, (-(2.0_f64.powi(127))).to_bits()), Order::Equal);
         assert_eq!(int_float(i128::MAX, 2.0_f64.powi(127).to_bits()), Order::Less);
+    }
+
+    #[test]
+    fn integral_is_the_integer_a_double_equals() {
+        for double in [0.0, -0.0, 1.0, -1.0, 3.0, -2.5, 0.5, 5e-324, 1e300, f64::NAN, f64::INFINITY, 9007199254740992.0,
+            9223372036854775807.0, -9223372036854775808.0, 4503599627370497.0, 1e18, -1e18] {
+            let bits = f64::to_bits(double);
+            match integral(bits) {
+                Some(n) => assert_eq!(int_float(i128::from(n), bits), Order::Equal, "{double}"),
+                None => assert!(double.is_nan() || double.is_infinite() || double.fract() != 0.0
+                    || double >= 9223372036854775808.0 || double < -9223372036854775808.0, "{double}"),
+            }
+        }
+        assert_eq!(integral(f64::to_bits(-9223372036854775808.0)), Some(i64::MIN));
+        assert_eq!(integral(f64::to_bits(9223372036854775807.0)), None);
+        assert_eq!(integral(f64::to_bits(-0.0)), Some(0));
+        assert_eq!(integral(f64::to_bits(4503599627370497.0)), Some(4503599627370497));
     }
 
     #[test]

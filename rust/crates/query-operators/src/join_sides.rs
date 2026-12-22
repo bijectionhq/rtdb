@@ -5,7 +5,7 @@
 //! build row by tracking whether any probe row matched it (`tracks_build`). Which of the two a kept side is depends on
 //! which side was built (`keeps_probe`). A semi or anti join keeps a probe row by whether anything matched it
 //! (`keeps_member`), and an anti join probes the build table's hash buckets only for key families that share them
-//! (`shares_buckets`).
+//! (`shares_buckets`), each column's family being the one its reader's keys lie in (`reader_family`).
 //!
 //! Lean `RTDB.Query.OuterJoin` states these (`keepsProbe`, `tracksBuild`, `extendsProbe`) and proves that one probe
 //! row's output is `matchFor` (`probe_output_is_match`), so a left join probed from the left is `leftJoin`
@@ -40,8 +40,49 @@ pub enum KeyFamily {
     Bytes,
 }
 
+/// The reader a typed key column binds (`ScalarColumn`'s variants): which keys it yields is `reader_rank`.
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[derive(Clone, Copy)]
+pub enum KeyReader {
+    Null,
+    Bool,
+    I8,
+    I16,
+    I32,
+    I64,
+    F32,
+    F64,
+    Text,
+    Bytes,
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
+
+/// The order rank of every present key a reader yields (`order.rs` `family_rank`: booleans 1, integers and doubles 2,
+/// text 10, binary values 11), or `None` for the NULL column, which yields only NULL. That `ScalarColumn::visit` yields,
+/// for each reader, NULL or a key of this rank is the reading `scalar_key.rs` states beside `ScalarColumn::reader`.
+pub open spec fn reader_rank(reader: KeyReader) -> Option<int> {
+    match reader {
+        KeyReader::Null => None,
+        KeyReader::Bool => Some(1),
+        KeyReader::I8 | KeyReader::I16 | KeyReader::I32 | KeyReader::I64 => Some(2),
+        KeyReader::F32 | KeyReader::F64 => Some(2),
+        KeyReader::Text => Some(10),
+        KeyReader::Bytes => Some(11),
+    }
+}
+
+/// Whether a value of the family can have order rank `rank`. Lean `RTDB.Query.OuterJoin.inFamily`.
+pub open spec fn in_family(family: KeyFamily, rank: int) -> bool {
+    match family {
+        KeyFamily::Null => false,
+        KeyFamily::Bool => rank == 1,
+        KeyFamily::Signed => rank == 2,
+        KeyFamily::Float => rank == 2,
+        KeyFamily::Bytes => rank == 10 || rank == 11,
+    }
+}
 
 /// The order rank of a family's values (`order.rs` `family_rank`: integers and doubles share rank 2); text and
 /// binary values (10 and 11) are one family here, and a NULL key, which equals nothing, has rank 0.
@@ -121,6 +162,25 @@ pub fn extends_probe(keeps: bool, matched: bool) -> bool {
 ))]
 pub fn keeps_member(semi: bool, matched: bool) -> bool {
     matched == semi
+}
+
+/// The family of the keys a reader yields: every present key it reads lies in the family (Lean
+/// `OuterJoin.equal_keys_share_buckets`'s premise `ranks`), and the NULL column's family is `Null`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        match reader_rank(reader) {
+            Some(rank) => in_family(out, rank),
+            None => out is Null,
+        },
+))]
+pub fn reader_family(reader: KeyReader) -> KeyFamily {
+    match reader {
+        KeyReader::Null => KeyFamily::Null,
+        KeyReader::Bool => KeyFamily::Bool,
+        KeyReader::I8 | KeyReader::I16 | KeyReader::I32 | KeyReader::I64 => KeyFamily::Signed,
+        KeyReader::F32 | KeyReader::F64 => KeyFamily::Float,
+        KeyReader::Text | KeyReader::Bytes => KeyFamily::Bytes,
+    }
 }
 
 /// Whether an anti join may probe the build table's hash buckets for a key whose build column is of family `build` and

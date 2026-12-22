@@ -274,7 +274,8 @@ enum ProbeCandidates<'a> {
     AntiHashBuckets,
 }
 
-/// The key family of a join key column, when it has one scalar reader.
+/// The key family of a join key column, when it has one scalar reader: the family its reader's keys lie in (verified
+/// `join_sides::reader_family`).
 fn key_family(column: &Column) -> Option<KeyFamily> {
     let reader = match column {
         Column::Arrow { array, field, logical } => ScalarColumn::bind(array.as_ref(), field, logical.as_ref())?,
@@ -285,13 +286,7 @@ fn key_family(column: &Column) -> Option<KeyFamily> {
             ScalarColumn::bind(array, field, logical)?
         }
     };
-    Some(match reader {
-        ScalarColumn::Null => KeyFamily::Null,
-        ScalarColumn::Bool(_) => KeyFamily::Bool,
-        ScalarColumn::I8(_) | ScalarColumn::I16(_) | ScalarColumn::I32(_) | ScalarColumn::I64(_) => KeyFamily::Signed,
-        ScalarColumn::F32(_) | ScalarColumn::F64(_) => KeyFamily::Float,
-        ScalarColumn::Text(_) | ScalarColumn::Bytes(_) => KeyFamily::Bytes,
-    })
+    Some(join_sides::reader_family(reader.reader()))
 }
 
 impl Table {

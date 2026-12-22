@@ -13,7 +13,8 @@
     "proof::production::tracks_build": "rust/crates/query-operators/src/join_sides.rs",
     "proof::production::extends_probe": "rust/crates/query-operators/src/join_sides.rs",
     "proof::production::keeps_member": "rust/crates/query-operators/src/join_sides.rs",
-    "proof::production::shares_buckets": "rust/crates/query-operators/src/join_sides.rs"
+    "proof::production::shares_buckets": "rust/crates/query-operators/src/join_sides.rs",
+    "proof::production::reader_family": "rust/crates/query-operators/src/join_sides.rs"
   },
   "controls": {
     "left_kept_on_the_build_side": {
@@ -91,6 +92,19 @@
       "expect": [{
         "file": "rust/crates/query-operators/src/join_sides.rs",
         "function": "keeps_member",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "doubles_read_as_bytes": {
+      "defect": "A float column's family is Bytes, so its keys' rank 2 lies outside it.",
+      "mutate": [{
+        "file": "rust/crates/query-operators/src/join_sides.rs",
+        "find": "        KeyReader::F32 | KeyReader::F64 => KeyFamily::Float,",
+        "replace": "        KeyReader::F32 | KeyReader::F64 => KeyFamily::Bytes,"
+      }],
+      "expect": [{
+        "file": "rust/crates/query-operators/src/join_sides.rs",
+        "function": "reader_family",
         "category": "postcondition not satisfied"
       }]
     }
