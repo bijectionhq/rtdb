@@ -30,7 +30,26 @@ theorem link_numbers (lower index number : Nat) (positive : 1 ≤ number) :
   · intro h
     omega
 
+/-- `window_target::lead_refused`, the decision of `lead_refuses`, is `Aggregates.leadRefused`. -/
+theorem link_lead_refused (index offset : Nat) :
+    RTDB.Link.window_target.lead_refused index offset
+      ↔ RTDB.Query.Aggregates.leadRefused index offset = true := by
+  unfold RTDB.Link.window_target.lead_refused RTDB.Query.Aggregates.leadRefused
+  rw [decide_eq_true_eq]
+  constructor <;> intro h <;> omega
+
+/-- `window_target::run_reads`, the decision of `run_span`, is `Aggregates.runReads`, which `runReads_iff` shows
+decides every row of the run. -/
+theorem link_run_reads (lead : Bool) (lower upper start len offset : Nat) :
+    RTDB.Link.window_target.run_reads lead lower upper start len offset
+      ↔ RTDB.Query.Aggregates.runReads lead lower upper start len offset = true := by
+  unfold RTDB.Link.window_target.run_reads RTDB.Query.Aggregates.runReads RTDB.Query.Aggregates.leadReads
+    RTDB.Query.Aggregates.lagReads RTDB.Query.Aggregates.leadRefused
+  cases lead <;> simp <;> omega
+
 #print axioms link_lead_reads
 #print axioms link_lag_reads
+#print axioms link_lead_refused
+#print axioms link_run_reads
 
 end RTDB.Link.window_target

@@ -38,7 +38,8 @@ executes over a sorted partition (spec `sql.allium`, Aggregates, Window function
 * `ROW_NUMBER`, `LEAD` and `LAG` read a partition `[lower, upper)` of the sorted input (`rowNumber`, `leadTarget`,
   `lagTarget`, decided by `leadReads`/`lagReads`, Rust `window_target::lead`/`lag`, link area `window_target`, called
   by `window.rs` per row and for whole spans). A target stays within its partition (`leadTarget_within`,
-  `lagTarget_within`) and `LAG` undoes `LEAD` (`lag_undoes_lead`).
+  `lagTarget_within`) and `LAG` undoes `LEAD` (`lag_undoes_lead`). A `LEAD` past the signed 64-bit range is refused
+  (`leadRefused`, `leadRefused_mono`), and a run of rows reads as one span exactly when its ends do (`runReads_iff`).
 * `PERCENTILE_DISC` and `PERCENTILE_CONT` read rows of the sorted group fixed by the exact fraction
   (`discreteRanks`, `continuousRanks`, Rust `percentile::discrete`/`continuous`, link area `percentile`): the rank
   exists (`discreteRank_ranks`, `continuous_ranks`), is unique (`discreteRanks_unique`, `continuousRanks_unique`)
@@ -877,6 +878,50 @@ theorem lag_undoes_lead (lower upper index offset t : Nat) (start : lower ≤ in
   rw [ite_eq_left c]
   congr 1
   omega
+
+/-- A `LEAD` whose target position passes the signed 64-bit range is refused, not read as NULL. Rust
+`window_target::lead_refused`, the decision of `window_target::lead_refuses`. -/
+def leadRefused (index offset : Nat) : Bool := decide (9223372036854775808 ≤ index + offset)
+
+/-- Refusal grows with the row: a row after a refused one is refused too. -/
+theorem leadRefused_mono (index later offset : Nat) (h : index ≤ later)
+    (refused : leadRefused index offset = true) : leadRefused later offset = true := by
+  unfold leadRefused at *
+  rw [decide_eq_true_eq] at *
+  omega
+
+/-- A run of `len` rows from `start` of the partition `[lower, upper)` reads as one span: decided at its ends, by its
+last row for `LEAD` (which reads and is not refused) and by its first row for `LAG`. Rust
+`window_target::run_reads`, the decision of `window_target::run_span`. -/
+def runReads (lead : Bool) (lower upper start len offset : Nat) : Bool :=
+  decide (1 ≤ len ∧ lower ≤ start ∧ start + len ≤ upper) &&
+    (if lead then leadReads upper (start + len - 1) offset && !leadRefused (start + len - 1) offset
+     else lagReads lower start offset)
+
+/-- The ends decide the whole run: a nonempty run inside its partition reads as one span exactly when every row of it
+reads, and no `LEAD` row is refused. Its targets are then consecutive (`index ± offset`), so `window.rs` reads them as
+one slice. -/
+theorem runReads_iff (lead : Bool) (lower upper start len offset : Nat) (nonempty : 1 ≤ len)
+    (inside : lower ≤ start) (within : start + len ≤ upper) :
+    runReads lead lower upper start len offset = true ↔
+      ∀ k, k < len → if lead then leadReads upper (start + k) offset = true ∧ leadRefused (start + k) offset = false
+        else lagReads lower (start + k) offset = true := by
+  cases lead
+  · simp only [runReads, lagReads, Bool.false_eq_true, ite_false, Bool.and_eq_true, decide_eq_true_eq]
+    constructor
+    · intro h k _
+      omega
+    · intro h
+      have first := h 0 nonempty
+      omega
+  · simp only [runReads, leadReads, leadRefused, eq_self_iff_true, ite_true, Bool.and_eq_true, Bool.not_eq_true',
+      decide_eq_true_eq, decide_eq_false_iff_not]
+    constructor
+    · intro h k _
+      omega
+    · intro h
+      have last := h (len - 1) (by omega)
+      omega
 
 
 /-! ### Percentiles over `count` sorted rows

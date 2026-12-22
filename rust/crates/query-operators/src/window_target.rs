@@ -9,7 +9,10 @@
 //! a target stays within its partition (`leadTarget_within`, `lagTarget_within`) and `LAG` undoes `LEAD`
 //! (`lag_undoes_lead`). Verus area `window_target` checks the code against the specs, and link area `window_target`
 //! proves the specs equal to the Lean decisions. The refusal of a `LEAD` offset past the signed 64-bit range is
-//! separate (`window::refuse_offset`). `lead_run_end` and `lag_run_start` give a run of rows the same decision at
+//! `lead_refuses` (`lead_refused`, Lean `Aggregates.leadRefused`, monotone in the row: `leadRefused_mono`).
+//! `run_span` decides a run of rows inside one partition at its ends (`run_reads`, Lean `Aggregates.runReads`, whose
+//! `runReads_iff` shows the ends decide every row): when the run reads as one span, its targets are consecutive, the
+//! slice `window::shifted_span` reads. `lead_run_end` and `lag_run_start` give a run of rows the same decision at
 //! once: the rows that read are exactly those before (`LEAD`) or from (`LAG`) the bound, which `window::shifted_runs`
 //! uses to split a run into its NULLs and its targets. `row_number` numbers a row of its partition from 1 (`numbers`,
 //! Lean `Aggregates.rowNumber`).
@@ -35,6 +38,24 @@ pub open spec fn lag_reads(lower: u64, index: u64, offset: u64) -> bool {
 /// `ROW_NUMBER` numbers the row at `index` of a partition starting at `lower` by its 1-based position, `number`.
 pub open spec fn numbers(lower: u64, index: u64, number: u64) -> bool {
     lower + number == index + 1
+}
+
+/// A `LEAD` whose target position passes the signed 64-bit range is refused, not read as NULL. Lean
+/// `RTDB.Query.Aggregates.leadRefused` (link area `window_target`).
+pub open spec fn lead_refused(index: u64, offset: u64) -> bool {
+    index + offset > 9223372036854775807
+}
+
+/// A run of `len` rows from `start` of the partition `[lower, upper)` reads as one span, decided at its ends: by its
+/// last row for `LEAD` (it reads and is not refused) and by its first row for `LAG`. Lean
+/// `RTDB.Query.Aggregates.runReads`, where `runReads_iff` shows the ends decide every row of the run.
+pub open spec fn run_reads(lead: bool, lower: u64, upper: u64, start: u64, len: u64, offset: u64) -> bool {
+    1 <= len && lower <= start && start + len <= upper
+        && (if lead {
+            start + len - 1 + offset < upper && start + len - 1 + offset <= 9223372036854775807
+        } else {
+            lower + offset <= start
+        })
 }
 
 }
@@ -111,6 +132,67 @@ pub fn lag_run_start(lower: u64, start: u64, end: u64, offset: u64) -> u64 {
     }
 }
 
+/// Whether `LEAD(x, offset)` at the row `index` is refused: its target position passes the signed 64-bit range.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == lead_refused(index, offset),
+))]
+pub fn lead_refuses(index: u64, offset: u64) -> bool {
+    match index.checked_add(offset) {
+        Some(target) => target > 9223372036854775807,
+        None => true,
+    }
+}
+
+/// The targets of a run of `len` rows from `start` within one partition `[lower, upper)`, as one span `[first, end)`
+/// whose row `first + k` is the target of the run's row `start + k`, when every row of the run reads and no `LEAD` row
+/// is refused (`run_reads`); `None` otherwise.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        match out {
+            Some((first, end)) => run_reads(lead, lower, upper, start, len, offset) && end == first + len
+                && forall|index: u64| #![trigger lead_reads(upper, index, offset)]
+                    #![trigger lag_reads(lower, index, offset)]
+                    start <= index < start + len ==> if lead {
+                        lead_reads(upper, index, offset) && !lead_refused(index, offset)
+                            && index + offset == first + (index - start)
+                    } else {
+                        lag_reads(lower, index, offset) && index - offset == first + (index - start)
+                    },
+            None => !run_reads(lead, lower, upper, start, len, offset),
+        },
+))]
+pub fn run_span(lead: bool, lower: u64, upper: u64, start: u64, len: u64, offset: u64) -> Option<(u64, u64)> {
+    if len == 0 || start < lower || upper < len || upper - len < start {
+        return None;
+    }
+    let last = start + len - 1;
+    if lead {
+        match last.checked_add(offset) {
+            Some(target) => if target < upper && target <= 9223372036854775807 {
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    assert forall|index: u64| start <= index < start + len implies
+                        lead_reads(upper, index, offset) && !lead_refused(index, offset)
+                            && index + offset == (start + offset) + (index - start) by {}
+                }
+                Some((start + offset, target + 1))
+            } else {
+                None
+            },
+            None => None,
+        }
+    } else if offset <= start && lower <= start - offset {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|index: u64| start <= index < start + len implies
+                lag_reads(lower, index, offset) && index - offset == (start - offset) + (index - start) by {}
+        }
+        Some((start - offset, last - offset + 1))
+    } else {
+        None
+    }
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
@@ -137,6 +219,19 @@ mod tests {
         assert_eq!(row_number(4, 4), 1);
         assert_eq!(row_number(4, 9), 6);
         assert_eq!(row_number(0, 0), 1);
+    }
+
+    #[test]
+    fn a_run_reads_as_one_span_exactly_when_every_row_reads() {
+        assert_eq!(run_span(true, 0, 10, 2, 3, 4), Some((6, 9)));
+        assert_eq!(run_span(true, 0, 10, 2, 3, 5), None);
+        assert_eq!(run_span(false, 4, 10, 6, 3, 2), Some((4, 7)));
+        assert_eq!(run_span(false, 4, 10, 6, 3, 3), None);
+        assert_eq!(run_span(true, 0, 10, 8, 3, 0), None);
+        assert_eq!(run_span(true, 0, 10, 2, 0, 0), None);
+        assert!(lead_refuses(1 << 62, 1 << 62));
+        assert!(!lead_refuses(1 << 62, (1 << 62) - 1));
+        assert!(lead_refuses(u64::MAX, 1));
     }
 
     /// Control for the span path: a run's bound splits its rows exactly where the per-row decision changes.

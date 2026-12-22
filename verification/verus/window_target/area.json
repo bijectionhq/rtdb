@@ -1,5 +1,5 @@
 {
-  "summary": "Which row LEAD and LAG read: the row offset places after (LEAD) or before (LAG) the current one, NULL when it lies outside the partition (lead and lag against the specs lead_reads and lag_reads, linked to Lean Aggregates.leadReads/lagReads; lead_run_end and lag_run_start decide a whole run of rows by the same specs, so window.rs shifted_runs splits spans by the per-row decision).",
+  "summary": "Which row LEAD and LAG read: the row offset places after (LEAD) or before (LAG) the current one, NULL when it lies outside the partition (lead and lag against the specs lead_reads and lag_reads, linked to Lean Aggregates.leadReads/lagReads; lead_run_end and lag_run_start decide a whole run of rows by the same specs, so window.rs shifted_runs splits spans by the per-row decision). lead_refuses decides the refusal of a LEAD target past the signed 64-bit range (lead_refused, Lean Aggregates.leadRefused), and run_span decides a run of rows of one partition at its ends (run_reads, Lean Aggregates.runReads), answering the consecutive targets that window.rs shifted_span reads as one slice.",
   "caller_sources": [
     "rust/crates/query-operators/src/window.rs"
   ],
@@ -13,7 +13,9 @@
     "proof::production::lag": "rust/crates/query-operators/src/window_target.rs",
     "proof::production::lead_run_end": "rust/crates/query-operators/src/window_target.rs",
     "proof::production::lag_run_start": "rust/crates/query-operators/src/window_target.rs",
-    "proof::production::row_number": "rust/crates/query-operators/src/window_target.rs"
+    "proof::production::row_number": "rust/crates/query-operators/src/window_target.rs",
+    "proof::production::lead_refuses": "rust/crates/query-operators/src/window_target.rs",
+    "proof::production::run_span": "rust/crates/query-operators/src/window_target.rs"
   },
   "controls": {
     "row_number_from_zero": {
@@ -114,6 +116,57 @@
         {
           "file": "rust/crates/query-operators/src/window_target.rs",
           "function": "lag_run_start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "refusal_inclusive": {
+      "defect": "A LEAD target at exactly the largest signed 64-bit position is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/window_target.rs",
+          "find": "        Some(target) => target > 9223372036854775807,",
+          "replace": "        Some(target) => target >= 9223372036854775807,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/window_target.rs",
+          "function": "lead_refuses",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "run_checks_first_lead_row": {
+      "defect": "A LEAD run is judged by its first row, so its last rows may read past the partition.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/window_target.rs",
+          "find": "        match last.checked_add(offset) {",
+          "replace": "        match start.checked_add(offset) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/window_target.rs",
+          "function": "run_span",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "lag_span_shifted": {
+      "defect": "A LAG span starts one row late, so every row reads its neighbour's target.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/window_target.rs",
+          "find": "        Some((start - offset, last - offset + 1))",
+          "replace": "        Some((start - offset + 1, last - offset + 2))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/window_target.rs",
+          "function": "run_span",
           "category": "postcondition not satisfied"
         }
       ]

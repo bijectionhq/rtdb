@@ -344,18 +344,17 @@ impl BatchCursor for WindowInput {
 
 fn window_size() -> rtdb_value::error::Anomaly { invalid(crate::errors::WINDOW_SIZE, "Window batch inventory exceeds addressable memory") }
 
+/// The rows a run of `len` rows from `start` reads, as one span, when the run lies in one partition, every row reads
+/// and no `LEAD` row is refused: verified `window_target::run_span` (Lean `Aggregates.runReads_iff`). Otherwise `None`,
+/// and the run takes the run-by-run or the row-wise path, which reports a refused offset in cancellation order.
 fn shifted_span(function: WindowFunction, start: usize, len: usize, offset: u64,
     group: impl Fn(usize) -> (usize, usize),
 ) -> Option<Range<usize>> {
-    if offset == 0 { return Some(start..start + len); }
-    let last = start + len - 1;
     let (lower, upper) = group(start);
-    if last >= upper { return None; }
-    // The row-wise path reports offset overflow in cancellation order.
-    refuse_offset(function, last as u64, offset).ok()?;
-    let first_target = target(function, lower, upper, start, offset)?;
-    let last_target = target(function, lower, upper, last, offset)?;
-    Some(first_target..last_target + 1)
+    let lead = matches!(function, WindowFunction::Lead { .. });
+    let (first, end) = window_target::run_span(lead, lower as u64, upper as u64, start as u64, len as u64, offset)?;
+    // The span lies below `upper`, a `usize`.
+    Some(first as usize..end as usize)
 }
 
 fn shifted_runs<'a>(
@@ -413,11 +412,10 @@ fn target(function: WindowFunction, lower: usize, upper: usize, index: usize, of
     target.map(|target| target as usize)
 }
 
-/// A LEAD offset that takes a row position past the signed 64-bit range is refused, not read as NULL.
+/// A LEAD offset that takes a row position past the signed 64-bit range is refused, not read as NULL: verified
+/// `window_target::lead_refuses` (Lean `Aggregates.leadRefused`).
 fn refuse_offset(function: WindowFunction, index: u64, offset: u64) -> Result<()> {
-    if matches!(function, WindowFunction::Lead { .. })
-        && index.checked_add(offset).filter(|&target| target <= i64::MAX as u64).is_none()
-    {
+    if matches!(function, WindowFunction::Lead { .. }) && window_target::lead_refuses(index, offset) {
         return Err(invalid(crate::errors::WINDOW_OFFSET, "Window row offset overflow"));
     }
     Ok(())

@@ -19,5 +19,19 @@
     "find": "    lower + number == index + 1\n",
     "replace": "    lower + number == index\n",
     "theorem": "link_numbers"
+  },
+  {
+    "name": "refusal_inclusive",
+    "file": "rust/crates/query-operators/src/window_target.rs",
+    "find": "    index + offset > 9223372036854775807\n",
+    "replace": "    index + offset >= 9223372036854775807\n",
+    "theorem": "link_lead_refused"
+  },
+  {
+    "name": "lag_run_ignores_lower",
+    "file": "rust/crates/query-operators/src/window_target.rs",
+    "find": "            lower + offset <= start\n",
+    "replace": "            offset <= start\n",
+    "theorem": "link_run_reads"
   }
 ]
