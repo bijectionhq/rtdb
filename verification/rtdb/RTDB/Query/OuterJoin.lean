@@ -1,26 +1,20 @@
-import Std
+import RTDB.Query.Relational
 
 namespace RTDB.Query.OuterJoin
 
-inductive Truth where
-  | yes
-  | no
-  | unknown
+/-! Truth, admission and conjunction are those of `RTDB.Query.Relational`. -/
 
-def accepts : Truth → Bool
-  | .yes => true
-  | _ => false
+abbrev Truth := RTDB.Query.Relational.Truth
 
-def conjunction : Truth → Truth → Truth
-  | .no, _ | _, .no => .no
-  | .yes, truth | truth, .yes => truth
-  | .unknown, .unknown => .unknown
+abbrev accepts : Truth → Bool := RTDB.Query.Relational.admits
+
+abbrev conjunction : Truth → Truth → Truth := RTDB.Query.Relational.conj
 
 theorem accepts_conjunction (left right : Truth) :
-    accepts (conjunction left right) = (accepts left && accepts right) := by
-  cases left <;> cases right <;> rfl
+    accepts (conjunction left right) = (accepts left && accepts right) :=
+  RTDB.Query.Relational.admits_conj left right
 
-theorem an_unknown_predicate_does_not_accept : accepts .unknown = false := by
+theorem an_unknown_predicate_does_not_accept : accepts none = false := by
   rfl
 
 def matchFor (on : Left → Right → Truth) (left : Left) (right : List Right) : List (Option Right) :=
@@ -63,11 +57,11 @@ theorem unpreserved_side_on_filters_before_left_join (on : Left → Right → Tr
   simp [leftJoin, sameMatches]
 
 def isNull : Option Unit → Truth
-  | none => .yes
-  | some _ => .no
+  | none => some true
+  | some _ => some false
 
 theorem moving_nullable_side_where_can_create_a_row :
-    let on : Unit → Unit → Truth := fun _ _ => .yes
+    let on : Unit → Unit → Truth := fun _ _ => some true
     let left : List Unit := [()]
     let right : List Unit := [()]
     (leftJoin on left right).filter (fun pair => accepts (isNull pair.2)) ≠

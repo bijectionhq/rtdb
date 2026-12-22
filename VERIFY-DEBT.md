@@ -2238,3 +2238,5 @@ Written, not run (no cargo, no terraform under the owner rule):
   `an_open_from_a_root_released_since_the_walk_is_refused_and_the_next_recovery_skips_it` and `an_open_cannot_hold_again_a_root_the_register_released`,
   Verus `segment_collection` (baseline + replay_released, replay_below_covered, replay_drops_pending, edit_holds_released) and the `seal-evidence`, `retained-trust-predecessor` and
   `registered-retained-roots` shell gates with their mutants. Regenerate `tools/crate-graph/persisted-names.json` for `rtdb/root-released`. Nothing was compiled or run.
+- verify(query): one SQL truth in Lean; OuterJoin and ScalarTrace use RTDB.Query.Relational's.
+  Owes `lake build RTDB.Query.All` (OuterJoin, ScalarTrace, SearchVisibility; risks: `decide` in `moving_nullable_side_where_can_create_a_row`, simp over `some (above ..)` in `word_exact` and the stock selection). Nothing was built.

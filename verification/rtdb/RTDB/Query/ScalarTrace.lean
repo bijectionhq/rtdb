@@ -1,5 +1,6 @@
 import Std
 import RTDB.Recovery.OrderedIndex
+import RTDB.Query.Relational
 
 namespace RTDB.Query.ScalarTrace
 
@@ -85,34 +86,28 @@ theorem column_major_projection_changes_the_first_failure_and_trace :
     observe (firstRoot ++ overflow ++ division) ≠ observe (firstRoot ++ division ++ overflow) := by
   decide
 
-inductive Truth where
-  | yes
-  | no
-  | unknown
-  deriving DecidableEq
+/-- SQL truth and negation are those of `RTDB.Query.Relational`; `none` is unknown. -/
+abbrev Truth := RTDB.Query.Relational.Truth
 
-def negate : Truth → Truth
-  | .yes => .no
-  | .no => .yes
-  | .unknown => .unknown
+abbrev negate : Truth → Truth := RTDB.Query.Relational.neg
 
 def membership (next : Nat) (miss : Truth) : List (Except Failure Truth) → List Nat × Except Failure Truth
   | [] => ([], .ok miss)
-  | .ok .yes :: _ => ([next], .ok .yes)
+  | .ok (some true) :: _ => ([next], .ok (some true))
   | .error failure :: _ => ([next], .error failure)
-  | .ok .unknown :: rest =>
-    let (reached, outcome) := membership (next + 1) .unknown rest
+  | .ok none :: rest =>
+    let (reached, outcome) := membership (next + 1) none rest
     (next :: reached, outcome)
-  | .ok .no :: rest =>
+  | .ok (some false) :: rest =>
     let (reached, outcome) := membership (next + 1) miss rest
     (next :: reached, outcome)
 
 theorem membership_stops_before_a_later_failure :
-    membership 0 .no [.ok .unknown, .ok .yes, .error .overflow] = ([0, 1], .ok .yes) := by
+    membership 0 (some false) [.ok none, .ok (some true), .error .overflow] = ([0, 1], .ok (some true)) := by
   rfl
 
 theorem membership_keeps_unknown_through_an_unmatched_negation :
-    (membership 0 .no [.ok .unknown, .ok .no]).2.map negate = .ok .unknown := by
+    (membership 0 (some false) [.ok none, .ok (some false)]).2.map negate = .ok none := by
   rfl
 
 #print axioms projection_finishes_the_first_row_before_later_effects
@@ -138,11 +133,11 @@ def StockColumn.read (column : StockColumn R) (row : R) : Option Int64 :=
 
 def stockTruth (floor : Int64) (cell : Option Int64) : Truth :=
   match cell with
-  | none => .unknown
-  | some value => if above floor.toInt value.toInt then .yes else .no
+  | none => none
+  | some value => some (above floor.toInt value.toInt)
 
 def stockReference (floor : Int64) (column : StockColumn R) (rows : List R) : List R :=
-  rows.filter fun row => decide (stockTruth floor (column.read row) = .yes)
+  rows.filter fun row => decide (stockTruth floor (column.read row) = some true)
 
 /-- Bit zero belongs to the first occurrence. Unused high bits are zero. -/
 private def pack (bit : R → Bool) : List R → Nat
