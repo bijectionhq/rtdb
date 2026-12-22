@@ -1003,11 +1003,12 @@ rule UnknownSealSettledByTheHead {
 rule HeadLeaseExcludesASuccessorFence {
     -- A serving writer may confirm a linearizable read at its applied head with no Logkeeper round only while it holds the head lease (log/src/seat.rs has_head_lease).
     -- The lease runs from the local send of the latest quorum-acknowledged append on the current segment, never from the acknowledgement's receipt, on a lease clock that counts host suspension.
-    -- HeadLeaseClock serializes all sends and checks on this seat, including concurrent append groups.
+    -- Logkeeper's LeaseClock serializes all sends and checks on this seat, including concurrent append groups.
     -- A missing or decreasing suspend reading disables local service until a new seat opens, even if a pending acknowledgement arrives.
     -- Equal readings cost zero and a positive fractional microsecond rounds up after subtraction.
-    -- Logkeeper owns the rule (logkeeper_contract::head_lease_holds over law::head_lease_holds, CONTRACT §5 "Writer authority and the head lease"); RTDB keeps no copy of the margin.
-    -- The keepers' rate is per answer: signed_rate_ppm is the largest max_rate_ppm the members that acknowledged the append the lease runs from signed on that acknowledgement (VerifiedAppend::acknowledged_clock_bounds, kept with the send in log/src/seat.rs LeaseSend), never the pool's envelope of observed bounds; holder_rate_ppm is this host's lease-clock rate, the pool's policy floor (log/src/segment_log.rs SeatedLog::has_head_lease).
+    -- Logkeeper owns the rule (logkeeper_contract::LeaseClock::holds over law::head_lease_holds, CONTRACT §5 "Writer authority and the head lease"); RTDB keeps no copy of the margin.
+    -- A lease has one constructor: a LeaseStart read for one append before that append is handed to the writer, then that append's own verified acknowledgement (LeaseStart::acknowledged); the acknowledgement of an earlier append yields none.
+    -- The keepers' rate is per answer: signed_rate_ppm is the largest max_rate_ppm the members that acknowledged the append the lease runs from signed on that acknowledgement (VerifiedAppend::acknowledged_clock_bounds, kept with the send in HeadLease), never the pool's envelope of observed bounds; holder_rate_ppm is this host's lease-clock rate, the pool's policy floor (log/src/segment_log.rs SeatedLog::has_head_lease).
     -- A later send keeps its own acknowledgement's bounds, since a successor's fence quorum meets the members that acknowledged it; two acknowledgements of one send instant join.
     -- Premises: rtdb.allium Provider contract LK-12 (L-quiet with the holder clause), LK-13 (each clock within its own rate over one quiet window, on a suspend-counting lease clock) and LK-14 (send instant); external X-5, X-6. The shared keeper's silence is at most elapsed / (1 - holder - signed); worst_us is that bound rounded up (Logkeeper Lean Logkeeper.ProtocolBasis.headLeaseHoldsUs_excludes_silent_fence).
     -- A fence seen, an unknown append or a pending reseal ends the lease at once.

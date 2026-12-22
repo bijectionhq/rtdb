@@ -767,7 +767,7 @@ pub struct LeaseProbe {
 
 /// The head lease's holder rule over the contract's parts (`logkeeper_law::head_lease_holds`: the count inflated by the
 /// rate, `rate_max_elapsed_us` = `Lease.inflate`, plus the timer precision, judged `lease_holds_us` against the quiet
-/// window). The contract's `head_lease_holds` itself takes the bounds a `VerifiedAppend` signed, which no probe has;
+/// window). The contract's `LeaseClock::holds` itself takes the bounds a `VerifiedAppend` signed, which no probe has;
 /// this copy goes once the scalar rule is re-exported (08-to-05).
 pub fn head_lease_rule(count_us: u64, quiet_us: u64, rate_ppm: u32) -> bool {
     const LEASE_PRECISION_US: u64 = 1_000;

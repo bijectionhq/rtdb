@@ -1863,7 +1863,7 @@ Written, not run (no cargo, no terraform under the owner rule):
 
 - verify(lean): the Logkeeper-backed backend authenticates the keeper coordinates of claim and head replies.
   Owes: Lean `RTDB.System.Compose.LogkeeperJournal` (`ClaimHeld`, `HeadSampled`, `journalOf` match, `claimHeld`, `headSampled`) and the Bijection instantiations that build `others` (claim/head observations now also need the keeper facts).
-- refactor(log): take every row from Logkeeper's `AcceptedPage`; the pin is f57f7a708, the first commit after 52c2eeee that builds.
+- refactor(log): take every row from Logkeeper's `AcceptedPage`; the pin was f57f7a708 and is now daaf3721 (entry below).
   The pin moved in `Cargo.toml`, `Cargo.lock`, `bench/Cargo.lock`, the RTDB Lean lakefile and manifest, the keeper fleet `UPSTREAM` and
   `tools/crate-graph/logkeeper-persisted.json`; none was resolved by cargo or lake, and nothing here was compiled.
   Owes `cargo check --workspace --all-targets --locked`, `cargo test --locked -p rtdb-log -p rtdb-writer -p rtdb-pool-feed -p rtdb-host`,
@@ -1962,3 +1962,13 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes `cargo test --locked -p rtdb-log -p rtdb-reclaim-ledger -p rtdb-cell -p rtdb-erasure -p rtdb-writer` and the `restorable-floor` and `lost-roots` shell gates with their controls. Nothing was built or run.
 - refactor(writer, cell): the withdrawn writer reports its held seal only within its acknowledged bound; carve the quarantine bound into Verus and link it.
   Owes `cargo test --locked -p rtdb-writer -p rtdb-cell`, Verus `quarantine_bound` (baseline + 7 controls), link `--area quarantine_bound` (3 controls), Lean `RTDB.System.SuccessorCut`.
+
+
+- fix(log): pin Logkeeper daaf372177e79a7946dad690ebf81ac7c3b2e928 for Rust, and hold the head lease in Logkeeper's own types.
+  Lean stays at 2edb7c2, which contains it. No Logkeeper manifest changed between f57f7a708 and daaf3721,
+  so `Cargo.lock` and `bench/Cargo.lock` were edited by hand to the revision only; `cargo metadata --locked` and lake resolution are unrun.
+  `seat.rs` keeps `LeaseClock`, `LeaseStart` and `HeadLease`; its own clock history and send record are deleted. Unbuilt.
+  Owes `cargo check --workspace --all-targets --locked`, `cargo test --locked -p rtdb-log -p rtdb-writer -p rtdb-host`, the shell gate with `--logkeeper-root`
+  (seven moved Logkeeper rules, two new election rules, the lease start rule and their mutants were matched by text search only),
+  the Verus area `packet_cover`, and the RTDB Lean build at the new pin.
+  Keepers need empty media as above: log format 30, store version 18 and wire 0xD2 are unchanged from f57f7a708.

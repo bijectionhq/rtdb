@@ -15,8 +15,8 @@
       ],
       "require": {
         "the hot seal prepares its fresh segment and key before the register CAS": "(?s)let \\(current, tag\\) = self\\.heads\\.read_head_for\\(db, Some\\(envelope\\)\\)\\.await\\?\\.ok_or\\(Refusal::NotFound\\)\\?;\\s*let basis = self\\.heads\\.scope\\(\\)\\.predecessor\\(&current, envelope\\)\\?;\\s*if let Some\\(sealed\\) = self\\.seal_attempt\\(&current, tag, basis, envelope, sent\\)\\.await\\?.*?async fn seal_attempt\\b.*?Planned::Install \\{ base, last_allowed, predecessor, masking \\} => \\{(?:(?!\\.(?:put_head|cas_head)).)*?self\\s*\\.prepare\\(&target, &current\\.feed_key, current\\.version, base, last_allowed, \\*predecessor, masking\\)\\s*\\.await\\?;(?:(?!\\.(?:put_head|cas_head)).)*?self\\.heads\\.put_head\\(&record, Condition::Matches\\(tag\\), Some\\(envelope\\)\\)\\.await",
-        "a successful writer install follows the won CAS": "(?s)let won = after\\.install;\\s*if !won \\{.*?if let Some\\(\\(segment, signer, data_key\\)\\) = prepared\\s*&& law::installs\\(true, won\\)\\s*\\{.*?let writer = self\\.install\\(segment, signer, data_key, predecessors, head\\.clone\\(\\)\\);",
-        "the losing CAS keeps the prepared key and returns head moved": "(?s)let basis = self\\.heads\\.scope\\(\\)\\.predecessor\\(&current, envelope\\)\\?;\\s*if let Some\\(sealed\\) = self\\.seal_attempt\\(&current, tag, basis, envelope, sent\\)\\.await\\? \\{\\s*return Ok\\(sealed\\);\\s*\\}.*?match self\\.heads\\.read_head_for\\(db, Some\\(envelope\\)\\)\\.await \\{\\s*Ok\\(Some\\(\\(now, _\\)\\)\\) => Err\\(lost_to\\(envelope\\.expected\\(\\), envelope\\.next\\(\\), now\\)\\.into\\(\\)\\),\\s*Ok\\(None\\) \\| Err\\(Refusal::Unreachable\\) => Err\\(WriteError::unknown\\(UnknownCause::Register\\)\\),.*?let \\(after, cas_error\\) =\\s*super::settlement::after_put\\(reply, WriteError::unknown\\(UnknownCause::Register\\)\\);\\s*if let Some\\(\\(segment, signer, _\\)\\) = &prepared\\s*&& after\\.fence_unused\\s*\\{\\s*self\\.fence_unused\\(segment, signer\\)\\.await;\\s*\\}.*?let won = after\\.install;\\s*if !won \\{\\s*return Ok\\(None\\);\\s*\\}",
+        "a successful writer install follows the won CAS": "(?s)let Some\\(elected\\) = settled\\.elected else \\{ return Ok\\(None\\) \\};.*?if let Some\\(\\(segment, signer, data_key\\)\\) = prepared \\{.*?let \\(writer, head\\) = self\\.install\\(segment, signer, data_key, predecessors, elected\\);",
+        "the losing CAS keeps the prepared key and returns head moved": "(?s)let basis = self\\.heads\\.scope\\(\\)\\.predecessor\\(&current, envelope\\)\\?;\\s*if let Some\\(sealed\\) = self\\.seal_attempt\\(&current, tag, basis, envelope, sent\\)\\.await\\? \\{\\s*return Ok\\(sealed\\);\\s*\\}.*?match self\\.heads\\.read_head_for\\(db, Some\\(envelope\\)\\)\\.await \\{\\s*Ok\\(Some\\(\\(now, _\\)\\)\\) => Err\\(lost_to\\(envelope\\.expected\\(\\), envelope\\.next\\(\\), now\\)\\.into\\(\\)\\),\\s*Ok\\(None\\) \\| Err\\(Refusal::Unreachable\\) => Err\\(WriteError::unknown\\(UnknownCause::Register\\)\\),.*?let settled = settle\\(reply, record\\);\\s*if let Some\\(\\(segment, signer, _\\)\\) = &prepared\\s*&& settled\\.fence_unused\\s*\\{\\s*self\\.fence_unused\\(segment, signer\\)\\.await;\\s*\\}.*?if let Some\\(error\\) = settled\\.error \\{\\s*return Err\\(error\\);\\s*\\}\\s*let Some\\(elected\\) = settled\\.elected else \\{ return Ok\\(None\\) \\};",
         "seal checks scope before reading and validates the recorded pool again on retry": "(?s)let db = envelope\\.db\\(\\);.*?self\\.heads\\.scope\\(\\)\\.before_read\\(envelope\\)\\?;\\s*let view = self\\.heads\\.view_of\\(db\\);\\s*if !law::seal_register_input_admits\\(view\\.is_some\\(\\), envelope\\.register_input\\(\\) == view\\) \\{\\s*return Err\\(Refusal::InvalidBasis\\.into\\(\\)\\);\\s*\\}\\s*(?://[^\\n]*\\n\\s*)*let \\(current, tag\\) = self\\.heads\\.read_head_for\\(db, Some\\(envelope\\)\\)\\.await\\?\\.ok_or\\(Refusal::NotFound\\)\\?;\\s*let basis = self\\.heads\\.scope\\(\\)\\.predecessor\\(&current, envelope\\)\\?;"
       }
     },
@@ -217,6 +217,22 @@
       ],
       "require": {
         "a recovered tip is the signed seal at exactly the certified end and chain": "fn\\s+recovered_tip<[\\s\\S]*?if\\s+end\\.0\\s+==\\s+before\\.0\\s+\\{\\s+return\\s+Ok\\(None\\);\\s+\\}[\\s\\S]*?if\\s+tip\\.last\\.0\\s+==\\s+end\\.0\\s+\\&\\&\\s+digest_eq\\(\\&tip\\.chain,\\s+chain\\)\\s+\\&\\&\\s+verifies\\(tip\\)\\s+\\{\\s+Ok\\(Some\\(\\*tip\\)\\)\\s+\\}\\s+else\\s+\\{\\s+Err\\(\\(\\)\\)\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "src/log/heads/elected.rs"
+      ],
+      "require": {
+        "only the head this process's own CAS installed is an election": "(?s)pub\\(in crate::log\\) struct Elected\\(HeadRecord\\);.*?elected: logkeeper_law::installs\\(true, after\\.install\\)\\.then_some\\(Elected\\(record\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "src/log/genesis.rs"
+      ],
+      "require": {
+        "a writer sends only when its election names its segment": "(?s)let named = writer_epoch\\(elected\\.head\\(\\)\\) == Some\\(id\\);\\s*if !named \\|\\| !self\\.segments\\.local\\.lock\\(\\)\\.install\\(id, &writer\\) \\{\\s*writer\\.mark\\(Refusal::Fenced\\);\\s*writer\\.halt\\(\\);\\s*\\}"
       }
     }
   ]
