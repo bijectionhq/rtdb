@@ -81,8 +81,8 @@ theorem routed {W R X : Type} [DecidableEq W] {state : _root_.Logkeeper.Ideal.Sy
       ∃ r, read db id.node = some ⟨id.boot, pool db, epoch, .serving r⟩ ∧ r < epoch) := by
   obtain ⟨earlier, rfl, rfl, rfl⟩ := won.append_origin run send
   refine ⟨earlier, rfl, rfl, ?_, exact_scope pool read ready.running⟩
-  have first := (HeadAnnex.annex_writes_preserve_installation won.observed.first).2
-  have second := (HeadAnnex.annex_writes_preserve_installation won.observed.second).2
+  have first := won.observed.first.fields.2.2.2.1
+  have second := won.observed.second.fields.2.2.2.1
   exact second.trans (first.trans (congrArg some won.version))
 
 /-- The same transport and installed ledger can coexist with a stale seat,

@@ -25,7 +25,7 @@ theorem Writes.admitted (r : Record Nat) (tag : Nat) (bytes : Bytes)
     ∃ p, setAnnex (fun _ => true) (sample r tag) r.version bytes = some p ∧
       comparePut (sample r tag) p = some (annexCandidate r bytes) := by
   refine ⟨⟨annexCandidate r bytes, tag, [], []⟩, ?_, ?_⟩
-  · simp [setAnnex, sample, room, fits]
+  · exact proposal_exact.mpr ⟨rfl, rfl, fits, room, rfl⟩
   · simp [comparePut, sample]
 
 theorem Writes.transport (h : Writes a b) :
@@ -40,7 +40,7 @@ theorem Writes.transport (h : Writes a b) :
 
 theorem Writes.installation (h : Writes a b) :
     b.nonce = a.nonce ∧ b.writerEpoch = a.writerEpoch :=
-  annex_writes_preserve_installation h.transport.1
+  ⟨h.transport.1.fields.2.2.1, h.transport.1.fields.2.2.2.1⟩
 
 /-- Earlier seal nonces in reverse order, excluding the current one.
 The initial prefix is supplied once for the register in scope. -/
