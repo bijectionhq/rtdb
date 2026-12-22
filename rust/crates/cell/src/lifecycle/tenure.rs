@@ -1,6 +1,9 @@
 //! The ownership decisions of a writer seat: which sealed epoch may open one, when an opened writer may be installed, and
 //! when the head still names it.
 //!
+//! [`SealOver`] is the only permission a seat seals with. Its fields are private, so a seal over another node's writer
+//! needs the evidence that [`SealOver::admit`] checks at the head it replaces.
+//!
 //! [`Tenure`] is the only epoch a residency holds a seat under. Its field is private, so a seat enters residency only
 //! through [`SealedTenure::confirm`] (a wake, takeover, handoff or resume) or [`Tenure::reseated`] (a fenced roll).
 //! `verification/verus/seat_ownership` mounts this file and `RTDB.System.Multi.SeatOwnership` composes its decisions
@@ -63,6 +66,80 @@ pub fn succeeds(predecessor: u64, current: u64, names: bool) -> bool {
     predecessor < current && names
 }
 
+/// Why a seat may replace the head of one version, as its caller established it. Every variant that reaches another
+/// node's writer names the exact head version it was read at, and all but the last name that writer.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum Permit {
+    /// Nothing more: a parked head, or this node's own `Hot` head.
+    Own,
+    /// A settled absence of the writer that the head at `version` names.
+    Absent { version: u64, writer: [u8; 32] },
+    /// The predecessor its own writer fenced and handed off, or whose fence a keeper quorum certified.
+    Handed { version: u64, writer: [u8; 32] },
+    /// The fork child whose head at `version` carries no signed birth yet. No route publishes it before its birth is
+    /// signed, so no client reaches the writer an earlier preparation left.
+    Unborn { version: u64 },
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// Whether `permit` lets the node `me` replace the head at `version`, which names the writer `hot` (`None` if parked).
+pub open spec fn may_replace(me: [u8; 32], version: u64, hot: Option<[u8; 32]>, permit: Permit) -> bool {
+    match hot {
+        None => !(permit is Handed),
+        Some(writer) => permit.covers(version, writer) || (writer@ == me@ && !(permit is Handed)),
+    }
+}
+
+impl Permit {
+    pub open spec fn covers(self, version: u64, hot: [u8; 32]) -> bool {
+        match self {
+            Permit::Own => false,
+            Permit::Absent { version: at, writer } => at == version && hot@ == writer@,
+            Permit::Handed { version: at, writer } => at == version && hot@ == writer@,
+            Permit::Unborn { version: at } => at == version,
+        }
+    }
+}
+
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (a@ == b@),
+))]
+fn same_key(a: &[u8; 32], b: &[u8; 32]) -> bool {
+    let mut i: usize = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(invariant
+        i <= 32,
+        forall|j: int| 0 <= j < i ==> a@[j] == b@[j],
+        decreases 32 - i,
+    ))]
+    while i < 32 {
+        if a[i] != b[i] {
+            return false;
+        }
+        i += 1;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(a@ =~= b@); }
+    true
+}
+
+/// Permission to seal a seat over the head at one version. Only [`SealOver::admit`] constructs it, so no seat seals over
+/// another node's writer without evidence for that writer at that version.
+///
+/// It does not say that the old writer is silent. A keeper refuses to fence a segment whose writer it heard within its
+/// quiet window (`NotSilent`), and a `Hot` head is replaced only over a quorum of those fences. Every permit relies on
+/// that check, and [`Permit::Unborn`] has no other evidence about the writer.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub struct SealOver {
+    version: u64,
+    pinned: bool,
+}
+
 /// The epoch of an admitted seal, before its writer opened. It installs nothing.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
@@ -79,6 +156,11 @@ pub struct Tenure {
 
 #[cfg(verus_keep_ghost)]
 verus! {
+impl SealOver {
+    pub closed spec fn at(self) -> u64 { self.version }
+    pub closed spec fn is_pinned(self) -> bool { self.pinned }
+}
+
 impl SealedTenure {
     pub closed spec fn at(self) -> u64 { self.epoch }
 }
@@ -86,6 +168,57 @@ impl SealedTenure {
 impl Tenure {
     pub closed spec fn at(self) -> u64 { self.epoch }
 }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Permit {
+    /// Whether this permit covers the head at `version` of the writer `hot`, if that is another node.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out == self.covers(version, *hot),
+    ))]
+    pub fn reaches(self, version: u64, hot: &[u8; 32]) -> bool {
+        match &self {
+            Permit::Own => false,
+            Permit::Absent { version: at, writer } | Permit::Handed { version: at, writer } => *at == version && same_key(hot, writer),
+            Permit::Unborn { version: at } => *at == version,
+        }
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl SealOver {
+    /// Admits a seal by the node `me` over the observed head at `version`, which names the writer `hot`.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures match out {
+            Some(over) => over.at() == version && over.is_pinned() == (permit is Handed)
+                && may_replace(*me, version, hot, permit),
+            None => !may_replace(*me, version, hot, permit),
+        },
+    ))]
+    pub fn admit(me: &[u8; 32], version: u64, hot: Option<[u8; 32]>, permit: Permit) -> Option<Self> {
+        let pinned = matches!(permit, Permit::Handed { .. });
+        let admitted = match &hot {
+            None => !pinned,
+            Some(writer) => permit.reaches(version, writer) || (!pinned && same_key(writer, me)),
+        };
+        if admitted { Some(Self { version, pinned }) } else { None }
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out == self.at(),
+    ))]
+    pub fn version(self) -> u64 {
+        self.version
+    }
+
+    /// Whether the seal must land on exactly this version. An unpinned one may prepare again over annex writes that
+    /// changed no seal.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out == self.is_pinned(),
+    ))]
+    pub fn pinned(self) -> bool {
+        self.pinned
+    }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
@@ -171,6 +304,35 @@ mod tests {
         assert_eq!(SealedTenure::select(8, 7, true), None);
         assert_eq!(SealedTenure::select(8, 7, false).map(SealedTenure::epoch), Some(8));
         assert_eq!(SealedTenure::select(7, 7, true).map(SealedTenure::epoch), Some(7));
+    }
+
+    const ME: [u8; 32] = [1; 32];
+    const OTHER: [u8; 32] = [2; 32];
+
+    #[test]
+    fn a_seat_replaces_a_parked_head_or_its_own_without_more_evidence() {
+        for hot in [None, Some(ME)] {
+            assert_eq!(SealOver::admit(&ME, 4, hot, Permit::Own), Some(SealOver { version: 4, pinned: false }));
+        }
+        assert_eq!(SealOver::admit(&ME, 4, Some(OTHER), Permit::Own), None);
+    }
+
+    #[test]
+    fn another_nodes_writer_is_replaced_only_at_the_version_and_key_the_evidence_names() {
+        let absent = |version, writer| SealOver::admit(&ME, 4, Some(OTHER), Permit::Absent { version, writer });
+        assert_eq!(absent(4, OTHER).map(SealOver::version), Some(4));
+        assert_eq!((absent(3, OTHER), absent(4, [3; 32])), (None, None));
+        let unborn = |version| SealOver::admit(&ME, 4, Some(OTHER), Permit::Unborn { version });
+        assert_eq!((unborn(4).map(SealOver::version), unborn(3)), (Some(4), None));
+    }
+
+    #[test]
+    fn a_handoff_replaces_only_the_hot_head_it_pinned() {
+        let handed = |hot, version| SealOver::admit(&ME, 4, hot, Permit::Handed { version, writer: OTHER });
+        assert_eq!(handed(Some(OTHER), 4), Some(SealOver { version: 4, pinned: true }));
+        assert_eq!(handed(Some(OTHER), 3), None);
+        assert_eq!(handed(Some(ME), 4), None);
+        assert_eq!(handed(None, 4), None, "a parked head was not handed off");
     }
 
     #[test]

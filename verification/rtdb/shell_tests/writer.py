@@ -684,8 +684,8 @@ class WriterShellTests(ShellCase):
              "let successor_epoch = began.checked_add(1).ok_or_else(exhausted)?;",
              "let successor_epoch = began;"),
             ("a resume checks the requested cut and observed head, retires the suspension epoch, and seats the successor before completing",
-             "SealOp::Seat {\n                expected_version: predecessor, writer_epoch: successor_epoch, next_standing: resuming.clone(),",
-             "SealOp::Seat {\n                expected_version: view.version, writer_epoch: successor_epoch, next_standing: resuming.clone(),"),
+             "SealOp::Seat {\n                expected_version: predecessor, permit: Permit::Own, writer_epoch: successor_epoch, next_standing: resuming.clone(),",
+             "SealOp::Seat {\n                expected_version: view.version, permit: Permit::Own, writer_epoch: successor_epoch, next_standing: resuming.clone(),"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
         forbid_check = next(

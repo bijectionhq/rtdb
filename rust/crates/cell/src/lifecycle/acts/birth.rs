@@ -274,7 +274,7 @@ impl LifecycleActs {
         }
         let (writer_epoch, birth_bytes) = if born.birth_bytes.is_empty() {
             let _permit = self.residency.admit_wake(child)?;
-            if !matches!(self.wake_locked(child, tenancy, &super::WakeBasis::UnpublishedChild, SeatKind::Serving, None).await?, Outcome::Writing { .. }) {
+            if !matches!(self.wake_locked(child, tenancy, &super::WakeBasis::UnpublishedChild { version: born.version }, SeatKind::Serving, None).await?, Outcome::Writing { .. }) {
                 return Err(Anomaly::from_code(rtdb_cell_records::errors::ACT_OUTCOME, "The prepared fork is waiting for its birth writer"));
             }
             let birth_bytes = self.heads.fork_birth(child).await?.ok_or_else(|| {

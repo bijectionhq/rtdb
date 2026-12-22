@@ -20,6 +20,7 @@ use rtdb_cell_membership::membership::WriterAbsence;
 use rtdb_cell_due::due::{Disposition, ReportPosition};
 use rtdb_cell_membership::dispatch::DispatchBudget;
 use crate::lifecycle::dispatch_unavailable;
+use crate::lifecycle::tenure::Permit;
 use crate::lifecycle::seats::{Reopening, Rolled, Seats, seat_grant, seat_kind, standing_floor};
 use crate::seat::SeatKind;
 use crate::residency::Tenancy;
@@ -43,9 +44,9 @@ pub enum WakeBasis {
     /// The awake timer's reevaluation: this node's writer that storage withdrew (a handoff whose successor never
     /// sealed) is dropped and its `Hot` head sealed onward. Another node's `Hot` writer answers a redirect.
     Reevaluate,
-    /// The prepared fork child's birth seat. No route publishes the child yet, so no client reaches an earlier
-    /// preparation's writer, and the seat seals onward over it.
-    UnpublishedChild,
+    /// The prepared fork child's birth seat, over the head at `version` that carried no signed birth when the
+    /// preparation read it. Nothing says that an earlier preparation's writer is gone: see [`Permit::Unborn`].
+    UnpublishedChild { version: u64 },
     /// A settled exact-key absence of the writer the checked `Hot` predecessor names. It seals over that exact
     /// predecessor only: a changed head version or writer discards it, and the keeper compares the same version.
     Absent(WriterAbsence),
@@ -54,12 +55,11 @@ pub enum WakeBasis {
 impl WakeBasis {
     fn drops_withdrawn(&self) -> bool { !matches!(self, Self::Ordinary) }
 
-    /// Whether this basis seals over the head at `version`, which `place` leaves to another node's writer.
-    fn takes_over(&self, version: u64, place: &Place) -> bool {
-        match (self, place) {
-            (Self::UnpublishedChild, _) => true,
-            (Self::Absent(absence), Place::Writer(writer)) => absence.names(version, *writer),
-            _ => false,
+    fn permit(&self) -> Permit {
+        match self {
+            Self::Ordinary | Self::Reevaluate => Permit::Own,
+            Self::UnpublishedChild { version } => Permit::Unborn { version: *version },
+            Self::Absent(absence) => Permit::Absent { version: absence.subject().version(), writer: absence.subject().writer() },
         }
     }
 }
@@ -88,7 +88,9 @@ impl LifecycleActs {
         standing.require_not_resuming()?;
         let kind = seat_kind(&standing);
         seat_grant(&standing, kind)?;
-        let op = SealOp::Seat { expected_version, writer_epoch: standing_floor(&standing), next_standing: standing };
+        let op = SealOp::Seat {
+            expected_version, permit: Permit::Own, writer_epoch: standing_floor(&standing), next_standing: standing,
+        };
         match self.heads.apply_seal(db, op).await? {
             SealOutcome::Sealed { lsn, writer_epoch, .. } => self.report_seat(db, &tenancy, kind, writer_epoch, lsn).await?,
             SealOutcome::Equivocated(report) => {
@@ -212,13 +214,11 @@ impl LifecycleActs {
             // An attempt whose writer opened, equivocated and then lost its seat left its report here.
             self.settle_incident(db, tenancy).await?;
             let Some((version, place)) = self.heads.locate(db).await? else { return Ok(Outcome::Gone) };
-            if let Some(handed) = handed {
-                let hot = matches!(place, Place::Here)
-                    || matches!(place, Place::Writer(writer) if writer == handed.last_writer);
-                if handed.version != version || !hot {
-                    return Err(Anomaly::from_code(HEAD_MOVED, "The handed-off Hot predecessor changed"));
-                }
-            } else if let Wake::Answer(outcome) = decide::wake(&place, basis.takes_over(version, &place)) {
+            let permit = handed.map_or_else(|| basis.permit(), |handed| {
+                Permit::Handed { version: handed.version, writer: handed.last_writer }
+            });
+            // The seat judges a handed predecessor alone, against the head it seals over.
+            if handed.is_none() && let Wake::Answer(outcome) = decide::wake(&place, version, permit) {
                 return Ok(outcome);
             }
             let (_, _, standing) = self.heads.read_standing(db).await?;
@@ -226,17 +226,16 @@ impl LifecycleActs {
             seat_grant(&standing, kind)?;
             // The seat opens what the standing admits: an erasure wake of a serving database seats a serving writer.
             let seated = seat_kind(&standing);
-            let seat = match handed {
-                Some(handed) => SealOp::SeatHandoff { handed, next_standing: standing },
-                None => SealOp::Seat {
-                    expected_version: version,
-                    writer_epoch: standing_floor(&standing),
-                    next_standing: standing,
-                },
+            let seat = SealOp::Seat {
+                expected_version: handed.map_or(version, |handed| handed.version),
+                permit,
+                writer_epoch: standing_floor(&standing),
+                next_standing: standing,
             };
             let outcome = match self.heads.apply_seal(db, seat).await {
                 Ok(outcome) => outcome,
-                Err(error) if handed.is_none() && error.is(&Kind::Conflict(ConflictKind::HeadMoved)) => {
+                Err(error) if error.is(&Kind::Conflict(ConflictKind::HeadMoved)) => {
+                    if handed.is_some() { return Err(error); }
                     moved += 1;
                     continue;
                 }

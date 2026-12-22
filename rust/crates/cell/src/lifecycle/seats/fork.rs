@@ -62,7 +62,9 @@ impl Seats {
             fence.standing.writer_admission().require_unsuspended(&log.db)?;
             return Ok(true);
         }
-        Standing::read_live(log, &observed.head).await?.writer_admission().require_unsuspended(&log.db)?;
+        let standing = Standing::read_live(log, &observed.head).await?;
+        standing.require_unquarantined(Db(log.database()))?;
+        standing.writer_admission().require_unsuspended(&log.db)?;
         Ok(false)
     }
 

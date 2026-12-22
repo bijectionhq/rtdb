@@ -99,11 +99,8 @@ impl HeadAuthority for NodeHeads {
             SealOp::CommitStanding { expected_version, next_standing } => {
                 self.heads.commit_standing(db, expected_version, &next_standing).await
             }
-            SealOp::Seat { expected_version, writer_epoch, next_standing } => {
-                self.seats.seat(db, expected_version, writer_epoch, &next_standing).await
-            }
-            SealOp::SeatHandoff { handed, next_standing } => {
-                self.seats.seat_handoff(db, handed, &next_standing).await
+            SealOp::Seat { expected_version, permit, writer_epoch, next_standing } => {
+                self.seats.seat(db, expected_version, permit, writer_epoch, &next_standing).await
             }
             SealOp::Park { expected_version, standing } => {
                 let parked = self.seats.park_selected(db, logkeeper_contract::HeadVersion(expected_version), &standing).await?;

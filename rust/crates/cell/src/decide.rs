@@ -21,6 +21,8 @@ use rtdb_value::error::{Anomaly, BusyKind, Kind, Result, UnavailableKind};
 
 use rtdb_cell_membership::outcome::Outcome;
 
+use crate::lifecycle::tenure::Permit;
+
 pub(crate) fn pool_of(id: &PoolId) -> Pool { Pool::new(id.name.as_str()) }
 
 /// Non-zero declared-loss quiet window derived from required keeper limits (Pass C §3.2, I05-06).
@@ -169,13 +171,14 @@ pub enum Wake {
     Seal,
 }
 
-/// `takes_over` is whether the wake's basis admits sealing over this exact head of another node's writer.
-pub fn wake(place: &Place, takes_over: bool) -> Wake {
+/// `permit` is what the wake's basis establishes about the writer of the head at `version`. The seat judges it again
+/// (`tenure::SealOver::admit`) against the head it replaces.
+pub fn wake(place: &Place, version: u64, permit: Permit) -> Wake {
     match place {
         Place::Ended { moved: Some(pool) } => Wake::Answer(Outcome::Elsewhere { pool: pool.clone() }),
         // Dropped, or a declared loss, whose successor is a new database of this pool that the name binds.
         Place::Ended { moved: None } => Wake::Answer(Outcome::Gone),
-        Place::Writer(writer) if !takes_over => Wake::Answer(Outcome::Redirect { writer: *writer }),
+        Place::Writer(writer) if !permit.reaches(version, writer) => Wake::Answer(Outcome::Redirect { writer: *writer }),
         _ => Wake::Seal,
     }
 }
@@ -221,11 +224,6 @@ pub fn wake_refused(error: &Anomaly, place: &Place, silence_waits: usize) -> Wak
         },
         Place::Here | Place::Ended { .. } | Place::Parked { .. } => WakeRefused::Again,
     }
-}
-
-/// Whether `current` is still the Hot predecessor pinned by the source writer.
-pub fn handed_off(current: &Versioned<Head>, handed: HeadVersion, last_writer: KeyDigest) -> bool {
-    current.version == handed && matches!(&current.value, Head::Hot { writer, .. } if *writer == last_writer)
 }
 
 /// The code a declared-loss successor answers until its parent's `End` names it as a lost successor.

@@ -46,8 +46,9 @@ impl Seats {
                     return Err(registers_unavailable());
                 };
                 absence.trace_nomination();
-                let predecessor = HeadVersion(absence.subject().version());
-                let sealed = self.seal_hot(db, super::SeatPredecessor::Wake(predecessor), &observed.head, None).await?.map_err(log_error)?.into_head();
+                let absent = Permit::Absent { version: absence.subject().version(), writer: absence.subject().writer() };
+                let over = self.seal_over(db, &observed.head, absent)?;
+                let sealed = self.seal_hot(db, over, &observed.head, None).await?.map_err(log_error)?.into_head();
                 Ok(FenceRecoveryAnswer::Through(sealed.value.recorded()))
             }
             Ledger { database, namespace, through, after } => {

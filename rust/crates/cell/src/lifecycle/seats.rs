@@ -61,7 +61,7 @@ use rtdb_cell_records::restore_points::{ReadableFloor, RestorableRange, RestoreP
 use crate::seat::{Seat, SeatKind};
 use crate::databases::WriterDatabases;
 use crate::decide::{self, Continued, Loss, Place, Reseal};
-use super::tenure::{self, SealedTenure};
+use super::tenure::{self, Permit, SealOver, SealedTenure};
 use rtdb_cell_due::due::{Disposition, DuePurpose, DueReporter, DueSet, EndDisposition, ReportPosition};
 use rtdb_cell_due::due_queue::{DueKind, DueMarker};
 use crate::fresh::FreshProbes;
@@ -89,21 +89,6 @@ enum ParkPurpose {
     Erase { writer_epoch: u64, standing: Standing },
     Suspend { identity: SuspensionId, standing: Standing },
     Move { destination: Pool, authority: MoveAuthority, writer_epoch: u64, standing: Standing },
-}
-
-#[derive(Clone, Copy)]
-enum SeatPredecessor {
-    Wake(HeadVersion),
-    Handoff(Handed),
-}
-
-impl SeatPredecessor {
-    fn version(self) -> HeadVersion {
-        match self {
-            Self::Wake(version) => version,
-            Self::Handoff(handed) => HeadVersion(handed.version),
-        }
-    }
 }
 
 /// The kind of seat a seal under `standing` opens: a suspended database admits only a transient erase-only seat.

@@ -187,7 +187,11 @@ impl HeadAuthority for Trace {
                 state.2 = state.2.suspend_at(identity, cut)?;
                 self.events.lock().push(format!("seal:v{}", state.0));
             }
-            SealOp::Seat { expected_version, writer_epoch, next_standing } => {
+            SealOp::Seat { expected_version, permit, writer_epoch, next_standing } => {
+                let hot = match self.place.lock().as_ref() { Some(Place::Writer(writer)) => Some(*writer), _ => None };
+                if crate::lifecycle::tenure::SealOver::admit(&[0xff; 32], state.0, hot, permit).is_none() {
+                    return Err(Anomaly::from_code(rtdb_log::errors::HEAD_MOVED, "the permit covers another head"));
+                }
                 let not_silent = { let mut refusals = self.not_silent_seats.lock(); (!refusals.is_empty()).then(|| refusals.remove(0)) };
                 if let Some(remaining_ms) = not_silent {
                     self.events.lock().push(format!("not-silent:{remaining_ms}"));
@@ -208,15 +212,6 @@ impl HeadAuthority for Trace {
                     *self.place.lock() = Some(Place::Here);
                     return Err(resume_unsettled());
                 }
-            }
-            SealOp::SeatHandoff { handed, next_standing } => {
-                assert_eq!(state.0, handed.version);
-                assert_eq!(*self.place.lock(), Some(Place::Writer(handed.last_writer)));
-                let writer_epoch = crate::lifecycle::seats::standing_floor(&next_standing);
-                state.0 += 1;
-                state.2 = next_standing;
-                *self.epoch.lock() = state.0;
-                self.events.lock().push(format!("seat:v{}:e{writer_epoch}", state.0));
             }
             SealOp::Drop { expected_version, evidence, .. } => {
                 assert_eq!(state.0, expected_version);

@@ -34,6 +34,7 @@ use crate::peer::node::HostLifecycleRead;
 use rtdb_value::coord::{Lsn, TerminalCut, Version, WriterEpoch};
 use rtdb_cell_records::restore_points::RestorePoints;
 use crate::lifecycle::seats::{Reopening, Rolled};
+use crate::lifecycle::tenure::Permit;
 use crate::residency::{Residency, Tenancy, TenancyState};
 use rtdb_cell_records::standing::{
     CompletedResume, ExpectedHead, Quarantine, ResumeOrder, ResumeSelection, Service, Standing, StandingEvent, SuspensionCut, SuspensionId,
@@ -105,8 +106,7 @@ pub enum SealOp {
     CommitStanding { expected_version: u64, next_standing: Standing },
     /// Seat a successor writer at `writer_epoch` under `next_standing` (e.g. `Resuming` during
     /// Amendment 8 resume, before `CompleteResume` transitions to `Serving`).
-    Seat { expected_version: u64, writer_epoch: u64, next_standing: Standing },
-    SeatHandoff { handed: Handed, next_standing: Standing },
+    Seat { expected_version: u64, permit: Permit, writer_epoch: u64, next_standing: Standing },
     /// Park a seated database into `Cold` carrying `next_standing`.
     Park { expected_version: u64, standing: Standing },
     /// Ends the specified serving epoch and publishes its suspension at the Park seal.

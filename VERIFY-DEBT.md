@@ -2436,3 +2436,6 @@ Written, not run (no cargo, no terraform under the owner rule):
   Nothing was compiled or run.
 - fix(terraform): the key buckets admit a put without encryption headers, as the data buckets do; before, their policy denied every key-home put.
   Nothing was planned, applied or run. Owes `terraform -chdir=aws/terraform/rtdb-cell init -backend=false`, `validate` and `test` (new run `every_storage_bucket_admits_a_put_that_takes_its_default_encryption`), `terraform fmt -check`, and one header-less conditional put against real S3 under the applied policy.
+- refactor(cell): every seat seal needs a `SealOver`, which only a verified check of the writer evidence constructs, and a fork refuses a quarantined parent. Nothing was compiled, proved or run.
+  Owes Verus `seat_ownership` (now 14 controls), `cargo test --locked -p rtdb-cell`, and the `membership`, `inherited-restore`, `suspension`, `standing`, `tenure-fences` and `terminal-successor` shell gates with their mutants.
+  `RTDB.System.Multi.SeatOwnership` does not state `SealOver::admit`. No test forks a quarantined parent.

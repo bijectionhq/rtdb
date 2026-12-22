@@ -60,12 +60,12 @@ fn only_a_head_in_another_pool_redirects_the_old_pool() {
 
 #[test]
 fn a_wake_answers_without_sealing_when_another_node_writes_unless_it_fails_over() {
-    assert_eq!(wake(&Place::Writer(key(2)), false), Wake::Answer(Outcome::Redirect { writer: key(2) }));
-    assert_eq!(wake(&Place::Writer(key(2)), true), Wake::Seal);
-    assert_eq!(wake(&Place::Here, false), Wake::Seal);
-    assert_eq!(wake(&Place::Parked { version: HeadVersion(1), root: root() }, false), Wake::Seal);
-    assert_eq!(wake(&Place::Ended { moved: Some(Pool::new("b")) }, true), Wake::Answer(Outcome::Elsewhere { pool: Pool::new("b") }));
-    assert_eq!(wake(&Place::Ended { moved: None }, true), Wake::Answer(Outcome::Gone));
+    assert_eq!(wake(&Place::Writer(key(2)), 1, Permit::Own), Wake::Answer(Outcome::Redirect { writer: key(2) }));
+    assert_eq!(wake(&Place::Writer(key(2)), 1, Permit::Absent { version: 1, writer: key(2) }), Wake::Seal);
+    assert_eq!(wake(&Place::Here, 1, Permit::Own), Wake::Seal);
+    assert_eq!(wake(&Place::Parked { version: HeadVersion(1), root: root() }, 1, Permit::Own), Wake::Seal);
+    assert_eq!(wake(&Place::Ended { moved: Some(Pool::new("b")) }, 1, Permit::Unborn { version: 1 }), Wake::Answer(Outcome::Elsewhere { pool: Pool::new("b") }));
+    assert_eq!(wake(&Place::Ended { moved: None }, 1, Permit::Unborn { version: 1 }), Wake::Answer(Outcome::Gone));
 }
 
 #[test]
@@ -105,11 +105,6 @@ fn only_a_failover_gives_up_a_withdrawn_writer() {
     assert!(keeps_writer(false, true));
     assert!(keeps_writer(true, false));
     assert!(!keeps_writer(true, true));
-}
-
-#[test]
-fn a_handoff_seals_only_the_head_it_was_handed() {
-    assert!(!handed_off(&cold(4), HeadVersion(4), key(1)), "a parked head was not handed off");
 }
 
 #[test]

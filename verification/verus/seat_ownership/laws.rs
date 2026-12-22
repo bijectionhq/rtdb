@@ -3,7 +3,7 @@
 // (`rust/crates/cell-membership/src/membership/absence_step.rs`). `RTDB.System.Multi.SeatOwnership` composes the same
 // decisions with the register's tenures.
 use crate::absence::{Advertised, ExactNegative, covers, exact_negative};
-use crate::tenure::{SealedTenure, Tenure, authorizes, floor, succeeds};
+use crate::tenure::{Permit, SealOver, SealedTenure, Tenure, authorizes, floor, succeeds};
 use vstd::prelude::*;
 
 verus! {
@@ -30,6 +30,28 @@ pub fn a_resume_is_installed_only_at_its_selected_epoch(
         if let Some(tenure) = selected.confirm(opened, revision, serves) {
             assert(tenure.at() == selected_epoch);
         }
+    }
+}
+
+// No seat seals over another node's writer on evidence for another version or writer, or on none.
+pub fn another_nodes_writer_needs_evidence_at_the_sealed_version(me: [u8; 32], version: u64, hot: [u8; 32], permit: Permit)
+    requires
+        hot@ != me@,
+        match permit {
+            Permit::Own => true,
+            Permit::Absent { version: at, writer } | Permit::Handed { version: at, writer } => at != version || writer@ != hot@,
+            Permit::Unborn { version: at } => at != version,
+        },
+{
+    let over = SealOver::admit(&me, version, Some(hot), permit);
+    assert(over is None);
+}
+
+// A handoff seal is pinned to the version its predecessor was fenced at.
+pub fn a_handoff_seals_exactly_its_own_version(me: [u8; 32], version: u64, hot: Option<[u8; 32]>, at: u64, writer: [u8; 32]) {
+    if let Some(over) = SealOver::admit(&me, version, hot, Permit::Handed { version: at, writer }) {
+        assert(over.at() == at && over.is_pinned());
+        assert(hot is Some && hot->Some_0@ == writer@);
     }
 }
 

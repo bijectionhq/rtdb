@@ -158,7 +158,6 @@ impl HeadAuthority for FakeHeads {
                 self.hot_dbs.lock().insert(db);
                 self.wakes.lock().push(db);
             }
-            SealOp::SeatHandoff { .. } => unreachable!("fixture exercises lifecycle desk transitions"),
             SealOp::Drop { evidence, .. } => {
                 self.drop_evidence.lock().insert(db, evidence);
                 entry.0 += 1;

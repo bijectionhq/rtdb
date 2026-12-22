@@ -8,18 +8,13 @@ impl Seats {
     /// never writes one, and the seal refuses a head whose standing changed since. A writer already held here answers the committed head while that head names its tenure: a wake keeps it. One whose
     /// tenure ended is released, and the seat seals onward from the head. The seat refuses an epoch below
     /// `writer_epoch`, the successor of every retired epoch: such a writer would serve nothing.
-    pub async fn seat(&self, db: Db, expected_version: u64, writer_epoch: u64, next_standing: &Standing) -> Result<SealOutcome> {
-        self.seat_from(db, SeatPredecessor::Wake(HeadVersion(expected_version)), writer_epoch, next_standing).await
-    }
-
-    pub(in crate::lifecycle) async fn seat_handoff(&self, db: Db, handed: Handed, next_standing: &Standing) -> Result<SealOutcome> {
-        self.seat_from(db, SeatPredecessor::Handoff(handed), standing_floor(next_standing), next_standing).await
-    }
-
-    async fn seat_from(
-        &self, db: Db, predecessor: SeatPredecessor, writer_epoch: u64, next_standing: &Standing,
+    ///
+    /// `permit` is what its caller established about the writer it replaces. [`SealOver::admit`] judges it here, against
+    /// the head the seal compares.
+    pub async fn seat(
+        &self, db: Db, expected_version: u64, permit: Permit, writer_epoch: u64, next_standing: &Standing,
     ) -> Result<SealOutcome> {
-        let expected = predecessor.version();
+        let expected = HeadVersion(expected_version);
         let kind = seat_kind(next_standing);
         let grant = seat_grant(next_standing, kind)?;
         if let Some(held) = self.residency.get(db).and_then(|tenancy| tenancy.held()) {
@@ -54,14 +49,10 @@ impl Seats {
         if current.head.version != expected {
             return Err(head_moved(db, format!("expected version {}, found {}", expected.0, current.head.version.0)));
         }
-        if let SeatPredecessor::Handoff(handed) = predecessor
-            && !decide::handed_off(&current.head, expected, handed.last_writer)
-        {
-            return Err(head_moved(db, "the handed-off writer changed"));
-        }
         if let Place::Ended { .. } = decide::place(&current.head, self.me, &self.pool) {
             return Err(ended(db));
         }
+        let over = self.seal_over(db, &current.head, permit)?;
         let log = self.log(db);
         // The log checks a `Cold` head's checkpoint against the root bytes it names before it seals `Hot` over
         // it, and the parking node, which alone cached them, may be gone.
@@ -84,7 +75,7 @@ impl Seats {
                 ResumeSeat::Replayed(_) => return Err(head_moved(db, "the recorded Resume epoch differs from its selection")),
             }
         } else {
-            match self.seal_hot(db, predecessor, &current.head, loss_predecessor).await? {
+            match self.seal_hot(db, over, &current.head, loss_predecessor).await? {
                 Ok(sealed) => sealed,
                 Err(refusal) => return Err(super::seat_refused_with_rate(db, refusal, log.clock_bounds().max_rate_ppm)),
             }
@@ -126,7 +117,17 @@ impl Seats {
         Ok(SealOutcome::Sealed { version: sealed_at.0, lsn: recorded.0, writer_epoch: tenure.epoch() })
     }
 
-    /// The `Hot` seal of `db` from `predecessor`, over the head `decided` its caller judged. A seal Logkeeper could not settle is never answered as a refusal
+    /// The permission to seal over `head`, which must be the head `permit` covers.
+    pub(super) fn seal_over(&self, db: Db, head: &Versioned<Head>, permit: Permit) -> Result<SealOver> {
+        let hot = match &head.value {
+            Head::Hot { writer, .. } => Some(*writer),
+            _ => None,
+        };
+        SealOver::admit(&self.me, head.version.0, hot, permit)
+            .ok_or_else(|| head_moved(db, "the evidence covers another head version or writer"))
+    }
+
+    /// The `Hot` seal of `db` with the permission `over`, over the head `decided` its caller judged. A seal Logkeeper could not settle is never answered as a refusal
     /// (API-v1 §5.3): the head is read again and settled by Logkeeper's one judgment (`Next::settle_unknown`, SPEC
     /// §9.4). A head still at `expected`, or a read below it (`Stale`, which decides nothing), is sealed again, and so
     /// is one only annex writes moved when the sender is a wake, whose seal re-prepares over them unless they changed the
@@ -139,15 +140,16 @@ impl Seats {
     /// after an unknown send is the caller's answer as it is (Logkeeper `SealSends` is not needed here): a delayed
     /// original that lands later is an orphan the next seal fences, never a writer this node believes it holds.
     pub(super) async fn seal_hot(
-        &self, db: Db, predecessor: SeatPredecessor, decided: &Versioned<Head>, loss_predecessor: Option<DatabaseId>,
+        &self, db: Db, over: SealOver, decided: &Versioned<Head>, loss_predecessor: Option<DatabaseId>,
     ) -> Result<std::result::Result<Sealed, Refusal>> {
         let log = self.log(db);
-        let expected = predecessor.version();
+        let expected = HeadVersion(over.version());
         let next = Next::Hot { checkpoint: None, last_allowed: None };
         for _ in 0..SEAL_ATTEMPTS {
-            let result = match predecessor {
-                SeatPredecessor::Wake(_) => rtdb_log::seat::Seat::seal_hot(&log, decided, loss_predecessor).await?,
-                SeatPredecessor::Handoff(_) => log.seal_hot_at(expected).await,
+            let result = if over.pinned() {
+                log.seal_hot_at(expected).await
+            } else {
+                rtdb_log::seat::Seat::seal_hot(&log, decided, loss_predecessor).await?
             };
             match result {
                 Ok(sealed) => return Ok(Ok(sealed)),
@@ -157,9 +159,9 @@ impl Seats {
                     rtdb_log::checked_head(&log, &observed.head.value)?;
                     // No selection identifies a lost `Hot`: its segment is unknown, and a landed one holds no writer
                     // here, so `Landed` and `Moved` answer alike.
-                    match (next.settle_unknown(expected, &observed.head, observed.last_seal), predecessor) {
+                    match (next.settle_unknown(expected, &observed.head, observed.last_seal), over.pinned()) {
                         (SealSettlement::Resend | SealSettlement::Stale, _)
-                        | (SealSettlement::Reprepare, SeatPredecessor::Wake(_)) => {
+                        | (SealSettlement::Reprepare, false) => {
                             tracing::debug!(target: "rtdb_multi::cell", %db, cause = ?unknown.cause,
                                 "A hot seal's outcome was unknown and no seal moved the head; sealing again");
                         }

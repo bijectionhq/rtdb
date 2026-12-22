@@ -734,6 +734,11 @@ rule PlannedHandoffTurnUsesCallerDeadline {
 
 rule HandoffConsumesExactPredecessor {
     -- The private handoff opening is admitted from the authenticated source writer in the same pool.
+    -- One check admits every seat seal, at the head the seal replaces.
+    -- A parked head and this node's own Hot head need no further evidence.
+    -- Another node's writer is replaced only on a settled absence of that writer at that version, on a handoff pinned to them, or for a fork child whose head at that version carries no signed birth.
+    -- No route publishes such a child, so nothing but its preparation knows an earlier writer of it, and nothing says that writer is gone.
+    -- The permission never proves silence: each keeper refuses to fence a segment whose writer it heard within its quiet window, and the seal needs a quorum of those fences.
     -- The keeper selection compares the handed revision, including annex edits.
     when: HandoffSeat(source, frame, current, seal)
     requires: source.pool == current.pool

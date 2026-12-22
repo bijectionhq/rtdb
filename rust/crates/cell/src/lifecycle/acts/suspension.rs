@@ -107,7 +107,7 @@ impl LifecycleActs {
         let predecessor = selected.cut.head_version.checked_add(1).ok_or_else(exhausted)?;
         let seated_version = if pending_version == predecessor {
             match self.heads.apply_seal(db, SealOp::Seat {
-                expected_version: predecessor, writer_epoch: successor_epoch, next_standing: resuming.clone(),
+                expected_version: predecessor, permit: Permit::Own, writer_epoch: successor_epoch, next_standing: resuming.clone(),
             }).await? {
                 SealOutcome::Sealed { version, writer_epoch, .. } if writer_epoch == successor_epoch && version == successor_epoch => version,
                 SealOutcome::Sealed { .. } => return Err(resume_unsettled()),
