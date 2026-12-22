@@ -2482,3 +2482,5 @@ Written, not run (no cargo, no terraform under the owner rule):
   A birth root object has no digest of its own. A changed empty birth that still decodes is not detected.
 - fix(typed-memory): an embedded member's purge refunds the bounds of its own erased rows.
   Nothing was compiled or run. Owes the `rtdb-typed-memory` suite with `vopr_tree`.
+- fix(tx)!: a log that starts at its first position with no published root opens only from its stored birth root; an absent one is refused, and an empty birth's window, census and lost predecessor are kept on that path.
+  Owes Verus `codec` (+controls `birth_foreign`, `birth_lost`), `cargo test --locked -p rtdb-tx -p rtdb-writer -p rtdb-database -p rtdb-cell` (new: `a_log_whose_birth_root_is_lost_is_refused_rather_than_opened_as_new`; a fixture that opens a log without a birth object now fails). Nothing was compiled or run.

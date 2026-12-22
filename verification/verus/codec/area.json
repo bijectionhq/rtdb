@@ -1,5 +1,5 @@
 {
-  "summary": "Prove writer receipt selection, stored and opened frame envelopes, retained charges, journal entry framing, witness order, size and decoding, imported image selection and the checkpoint image version model. A catalog page decoder accepts stored bytes only when they are exactly the encoding of the page they decode to.",
+  "summary": "Prove writer receipt selection, stored and opened frame envelopes, retained charges, journal entry framing, witness order, size and decoding, imported image selection and the checkpoint image version model. A catalog page decoder accepts stored bytes only when they are exactly the encoding of the page they decode to. A log that names no root opens only from its stored birth root, and an absent one is refused.",
   "caller_sources": [
     "rust/crates/history/src/writer_evidence.rs",
     "rust/crates/history/src/certificate.rs",
@@ -69,7 +69,9 @@
     "proof::laws::envelope_pair": "verification/verus/codec/laws.rs",
     "proof::charge::reopen": "rust/crates/log/src/segment_log/charge.rs",
     "proof::record_frame::select_frame": "rust/crates/log/src/segment_log/record_frame.rs",
-    "proof::canonical::is_encoding": "rust/crates/fold-persisted/src/catalog/pages/canonical.rs"
+    "proof::canonical::is_encoding": "rust/crates/fold-persisted/src/catalog/pages/canonical.rs",
+    "proof::birth::opening": "rust/crates/tx/src/replay/birth.rs",
+    "proof::birth::Opening::root": "rust/crates/tx/src/replay/birth.rs"
   },
   "controls": {
     "receipt_foreign": {
@@ -1224,6 +1226,40 @@
           "file": "rust/crates/fold-persisted/src/catalog/pages/canonical.rs",
           "function": "is_encoding",
           "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "birth_foreign": {
+      "defect": "A root that begins no log of its own opens one.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/birth.rs",
+          "find": "if begins(&root) { Ok(Opening(root)) } else { Err(Unopened::Foreign) }",
+          "replace": "if begins(&root) { Ok(Opening(root)) } else { Ok(Opening(root)) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/birth.rs",
+          "function": "opening",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "birth_lost": {
+      "defect": "A lost birth root passes for one of another kind, hiding the lost object.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/birth.rs",
+          "find": "None => Err(Unopened::Missing),",
+          "replace": "None => Err(Unopened::Foreign),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/birth.rs",
+          "function": "opening",
+          "category": "postcondition not satisfied"
         }
       ]
     }

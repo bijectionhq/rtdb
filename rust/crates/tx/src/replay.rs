@@ -633,17 +633,16 @@ fn invalid_import(reason: birth::Refusal) -> Anomaly {
     })
 }
 
-/// The imported birth root of a database whose retained log starts at its first position with no root of its own.
-async fn imported_birth(
-    database: Uuid, catalogs: &Catalogs, floor: Lsn,
-) -> Result<Option<rtdb_fold_persisted::durable_roots::ColdRoot>> {
-    if floor != Lsn(1) {
-        return Ok(None);
-    }
-    let Some(birth) = rtdb_fold_persisted::durable_roots::birth_object(catalogs.store.as_ref(), database).await? else {
-        return Ok(None);
-    };
-    Ok(Some(birth.decode()?).filter(|cold| cold.imported().is_some()))
+/// The birth root of a log that starts at its first position and names no other root. Its creator wrote that object before
+/// the log, so an absent one is a lost object and not a new database.
+async fn birth_root(database: Uuid, catalogs: &Catalogs) -> Result<birth::Opening<rtdb_fold_persisted::durable_roots::ColdRoot>> {
+    use rtdb_fold_persisted::durable_roots::{ColdRoot, birth_object};
+    let stored = birth_object(catalogs.store.as_ref(), database).await?.map(|image| image.decode()).transpose()?;
+    birth::opening(stored, |root: &ColdRoot| matches!(root, ColdRoot::Empty { .. } | ColdRoot::Imported(_)))
+        .map_err(|refused| invalid(match refused {
+            birth::Unopened::Missing => "The birth root of a log with no published root is missing",
+            birth::Unopened::Foreign => "The birth root of a log with no published root begins another log",
+        }))
 }
 
 /// A single-owner publication records its history readers, including the durable lane hold, at this root.
@@ -1174,10 +1173,11 @@ impl Committed {
         }
         // A regional replacement with no root of its own opens from its imported birth root at position zero, which
         // fixes its stream at the certified cut's version.
-        let imported = match (&root, forked) {
-            (None, None) => imported_birth(db_log.database, catalogs, floor).await.map_err(|error| ReplayError::failed(error, None))?,
+        let born = match (&root, forked) {
+            (None, None) => Some(birth_root(db_log.database, catalogs).await.map_err(|error| ReplayError::failed(error, None))?),
             _ => None,
         };
+        let imported = born.as_ref().map(birth::Opening::root).filter(|cold| cold.imported().is_some());
         let (head, pending_fork) = match (&root, forked) {
             (Some(root), _) => (rtdb_fold_persisted::catalog::roots::open(root.root, &root.root_publish, catalogs).await
                 .map_err(|error| ReplayError::failed(error, None))?, None),
@@ -1194,13 +1194,16 @@ impl Committed {
                     .map_err(|error| ReplayError::failed(error, None))?;
                 (birth.transactions.head().clone(), birth.pending_fork)
             }
-            (None, None) => match imported.as_ref().and_then(|cold| cold.imported()) {
-                Some(imported) => (rtdb_fold_persisted::catalog::roots::open_imported_birth(db_log.database, imported, catalogs).await
-                    .map_err(|error| ReplayError::failed(error, None))?, None),
-                None => (rtdb_fold_persisted::catalog::roots::empty(db_log.database, catalogs), None),
-            },
+            (None, None) => {
+                let Some(born) = &born else {
+                    return Err(ReplayError::failed(invalid("The retained log names no published catalog root"), None));
+                };
+                let state = Self::from_cold(db_log.database, catalogs, receipt_retention, born.root()).await
+                    .map_err(|error| ReplayError::failed(error, None))?;
+                (state.transactions.head().clone(), None)
+            }
         };
-        let opened_root = imported.as_ref().and_then(|cold| cold.imported()).map(imported_root);
+        let opened_root = imported.and_then(|cold| cold.imported()).map(imported_root);
         let exact_basis = earlier.as_ref().or_else(|| root.as_ref().map(|image| &image.root_publish)
             .filter(|publish| publish.through.0 == predecessor.0));
         let mut covered = match (&root, exact_basis) {
@@ -1225,7 +1228,7 @@ impl Committed {
         let mut state = Self::over(head, catalogs, receipt_retention, floor, root.or(opened_root)).await
             .map_err(|error| ReplayError::failed(error, None))?;
         state.opened_before_publish = before_publish;
-        if let Some(cold) = &imported && let Some(birth) = cold.imported() {
+        if let Some(cold) = imported && let Some(birth) = cold.imported() {
             state.imported_digest = Some(logkeeper_contract::root_digest(&cold.encode().map_err(|error| ReplayError::failed(error, None))?));
             state.inherit_roots(rtdb_reclaim_ledger::root_history::RootHistory::imported_birth(birth.root_publish.root));
         }

@@ -164,6 +164,22 @@ async fn replaying_to_any_prefix_then_the_rest_ends_where_one_whole_replay_ends(
 }
 
 #[tokio::test]
+async fn a_log_whose_birth_root_is_lost_is_refused_rather_than_opened_as_new() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let writer = cell.writer(DATABASE, 1).await;
+    let retention = writer.options.adapter_receipt_retention;
+    let mut lost = writer.catalogs().clone();
+    lost.store = rtdb_unit_store::memory::writer();
+    let end = writer.state().head;
+    assert!(Committed::read_through(&writer.db_log, writer.catalogs(), retention, end, None).await.is_ok());
+    assert!(matches!(
+        Committed::read_through(&writer.db_log, &lost, retention, end, None).await,
+        Err(rtdb_tx::replay::ReplayError::Failed { .. }),
+    ));
+}
+
+#[tokio::test]
 async fn a_substituted_batch_leaves_the_entire_prefix_and_frames_available_for_replay() {
     let cell = Cell::new();
     cell.create(DATABASE).await;

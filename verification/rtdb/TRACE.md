@@ -2568,8 +2568,7 @@ Bijection's lost-reply theorem assumes `Faithful`: every signed header names the
 | Trusted | Where | What would discharge it |
 | --- | --- | --- |
 | A change of the fold or of its bytes advances `FOLD_ENCODER` | `rust/crates/fold-persisted/src/sections/catalog/encoder.rs` | A number derived from the fold. Until then replay's top and fold digests catch a forgotten advance at the next `RootPublish`. |
-| A writer appends only to a log whose base its build opened, and names its own encoder in each base | `rust/crates/fold-persisted/src/durable_roots.rs` (`ColdRoot::decode`), `rust/crates/tx/src/replay.rs` (`Committed::open`) | RTDB: make the seat take the opened base as evidence. The Verus area `fold_encoder` proves the rest of X-12 from the check. |
-| The birth root object of a log that still starts at its first position exists | `rust/crates/tx/src/replay.rs` (`imported_birth`) | RTDB: refuse an absent birth root there. Several fixtures open such a log without one. |
+| A writer appends only to a log whose base its build opened, and names its own encoder in each base | `rust/crates/fold-persisted/src/durable_roots.rs` (`ColdRoot::decode`), `rust/crates/tx/src/replay.rs` (`Committed::open`) | RTDB: make the seat take the opened base as evidence. A log that names no root opens only from its stored birth root, whose encoder is checked (Verus `codec`, `birth::opening`). The Verus area `fold_encoder` proves the rest of X-12 from the check. |
 
 ### Feeds and reads
 

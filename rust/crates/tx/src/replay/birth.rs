@@ -60,3 +60,42 @@ pub(super) fn check<F: Fn() -> Option<Image>>(at: u64, origin: Option<&Imported>
     }
     Err(Refusal::Mismatch)
 }
+
+/// The birth root a log opens from. Only [`opening`] makes one, so a log is never opened as new for want of an object.
+pub(super) struct Opening<T>(T);
+
+pub(super) enum Unopened {
+    Missing,
+    Foreign,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+impl<T> Opening<T> {
+    pub(super) closed spec fn stored(&self) -> T { self.0 }
+}
+
+} // verus!
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl<T> Opening<T> {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures *out == self.stored()))]
+    pub(super) fn root(&self) -> &T { &self.0 }
+}
+
+/// `stored` as the root its log opens from, where `begins` says that it begins a log of its own at the first position.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires stored matches Some(root) ==> begins.requires((&root,)),
+    ensures match out {
+        Ok(opened) => stored == Some(opened.stored()) && begins.ensures((&opened.stored(),), true),
+        Err(Unopened::Missing) => stored is None,
+        Err(Unopened::Foreign) => stored matches Some(root) && begins.ensures((&root,), false),
+    },
+))]
+pub(super) fn opening<T, F: FnOnce(&T) -> bool>(stored: Option<T>, begins: F) -> Result<Opening<T>, Unopened> {
+    match stored {
+        None => Err(Unopened::Missing),
+        Some(root) => if begins(&root) { Ok(Opening(root)) } else { Err(Unopened::Foreign) },
+    }
+}
