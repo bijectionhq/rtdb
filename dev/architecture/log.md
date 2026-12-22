@@ -261,8 +261,12 @@ If the write has an unknown outcome, Logkeeper can settle it from the exact succ
 An open successor with the original nonce and the proposed bytes witnesses a win.
 Another successor at that version proves a loss.
 Matching bytes after intervening changes leave the outcome unknown.
-The [joint proof](../../verification/rtdb/dependencies/segment_collection/proof.rs) uses the pinned transition and settlement laws on the decoded fields.
-It assumes faithful identity and byte comparisons, seal nonce freshness and the single-register compare-and-set contract.
+The [joint proof](../../verification/rtdb/dependencies/segment_collection/proof.rs) runs the pinned Logkeeper record mutation, the scoped receive checks and the record's ambiguous readback on one proposal.
+The caller's expected version, the sender's source read, the receiver's current head and the eventual readback are independent inputs.
+The proof derives the new version and preserved fields, including the nonce, from the mutation.
+It compares the actual byte sequences and checks each annex preparation refusal before the write.
+The model uses owned byte vectors and assumes faithful native projections of identities, head shapes, bytes and collection sections.
+The async callers, seal nonce freshness and the single-register compare-and-set contract remain separate obligations.
 An indistinguishable write of the very same annex witnesses the proposed result without identifying a network delivery.
 
 An empty head annex is encoded as zero bytes.

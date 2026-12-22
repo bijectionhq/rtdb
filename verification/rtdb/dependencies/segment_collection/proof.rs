@@ -10,6 +10,10 @@ mod segment;
 mod settlement;
 mod acceptance;
 mod head;
+mod head_record;
+pub use head::{HeadShape, Refusal, prepare_annex, settle_annex, settled_write, settle_unknown_seal, annex_status};
+pub use segment::CasDecision;
+use head_record::{HeadRecord, HeadVersion};
 mod lease;
 mod witnessed_time;
 pub use witnessed_time::*;
@@ -227,47 +231,120 @@ fn control_basis(
     Some(next)
 }
 
-/// A delayed direct write names the exact next version of the
-/// snapshot it was prepared from. At the receiver this is admissible
-/// only over that snapshot's version and nonce on the same open head.
-fn annex_delivery(
-    shape: head::HeadShape, current: (u64, u128), source: (u64, u128),
-    offered: (u64, u128), same_owner: bool, same_feed: bool, same_head: bool,
-) -> (accepted: bool)
-    requires offered.0 == source.0 + 1, offered.1 == source.1,
-    ensures accepted == (
-        deliveries::matches_source(shape, current, source) && same_owner && same_feed && same_head
-    ),
-{
-    let keep = head::transition(shape, head::NextShape::SetAnnex, head::Recovered::NotRun);
-    let admitted = annex_step::accepts(
-        current, offered, matches!(shape, head::HeadShape::End { .. }), same_owner, same_feed, same_head,
-    );
-    proof {
-        assert((keep == Ok(head::Transition::KeepHead)) == !(shape is End));
-        assert(admitted == (keep == Ok(head::Transition::KeepHead) && current == source
-            && same_owner && same_feed && same_head));
-    }
-    admitted
+spec fn reflects_shape<H, S: Fn(&H) -> HeadShape>(shape: S, view: spec_fn(H) -> HeadShape) -> bool {
+    &&& forall|h: &H| #[trigger] call_requires(shape, (h,))
+    &&& forall|h: &H, s: HeadShape| #[trigger] call_ensures(shape, (h,), s) ==> s == view(*h)
 }
 
-/// Apply the pinned head settlement law exactly as an ambiguous
-/// set_annex does. An equal annex at a still later version cannot
-/// identify this write. A seal with identical content has a new nonce.
-fn annex_reply(
-    expected: (u64, u128), observed: (u64, u128), shape: head::HeadShape, same_bytes: bool,
-) -> (reply: Verdict<segment::CasDecision>)
-    ensures
-        ((reply is Decided) == (observed.0 == expected.0 + 1)),
-        (reply == Verdict::Decided(segment::CasDecision::Won)) == (
-            observed.0 == expected.0 + 1 && observed.1 == expected.1 && !(shape is End) && same_bytes
-        ),
-        observed.0 != expected.0 + 1 ==> reply == Verdict::Pending,
+fn annex_len(data: &Vec<u8>) -> (length: usize)
+    ensures length == data@.len(),
 {
-    let same_seal = observed.1 == expected.1;
-    let recorded = same_seal && !matches!(shape, head::HeadShape::End { .. }) && same_bytes;
-    let settlement = head::settle_unknown_seal(expected.0, observed.0, observed.0, false, recorded);
-    head::settled_write(settlement)
+    data.len()
+}
+
+fn annex_view(data: &Vec<u8>) -> (view: &[u8])
+    ensures view@ == data@,
+{
+    data.as_slice()
+}
+
+spec fn answers<D, K, H>(
+    version: u64, nonce: u128, requested: Seq<u8>, observed: HeadRecord<D, K, H, Vec<u8>>,
+    view: spec_fn(H) -> HeadShape, reply: Verdict<CasDecision>,
+) -> bool {
+    let next = observed.version.0 == version;
+    let matched = observed.nonce == nonce && !(view(observed.head) is End) && requested == observed.annex@;
+    &&& (reply == Verdict::Decided(CasDecision::Won)) == (next && matched)
+    &&& (reply == Verdict::Decided(CasDecision::Lost)) == (next && !matched)
+    &&& (reply == Verdict::<CasDecision>::Pending) == !next
+}
+
+/// Settle against the original staged record before dropping its nonce.
+fn annex_reply<D, K, H, S: Fn(&H) -> HeadShape>(
+    sent: &HeadRecord<D, K, H, Vec<u8>>, observed: HeadRecord<D, K, H, Vec<u8>>,
+    shape: S, Ghost(view): Ghost<spec_fn(H) -> HeadShape>,
+) -> (reply: Verdict<CasDecision>)
+    requires sent.version.0 > 0, reflects_shape(shape, view),
+    ensures answers(sent.version.0, sent.nonce, sent.annex@, observed, view, reply),
+{
+    sent.judge(&observed, shape, annex_view)
+}
+
+/// One Logkeeper proposal supplies both the RTDB receiver's input and
+/// the record used to judge any ambiguous reply. Delivery and readback
+/// may observe different heads. The two collection sections are the
+/// decoded projections checked independently by RTDB.
+fn annex_delivery<D: PartialEq, K: PartialEq, H: PartialEq, S: Fn(&H) -> HeadShape + Copy>(
+    original: HeadRecord<D, K, H, Vec<u8>>, expected: HeadVersion, requested: Vec<u8>,
+    current: &HeadRecord<D, K, H, Vec<u8>>, observed: HeadRecord<D, K, H, Vec<u8>>,
+    shape: S, Ghost(view): Ghost<spec_fn(H) -> HeadShape>, prior: History, new: History,
+) -> (out: Result<(bool, Verdict<CasDecision>), Refusal>)
+    requires
+        head_record::exact::<D>(), head_record::exact::<K>(), head_record::exact::<H>(),
+        reflects_shape(shape, view),
+    ensures
+        head::annex_status(view(original.head), original.version.0, expected.0,
+            requested@.len() as usize, match out { Ok(_) => Ok(()), Err(r) => Err(r) }),
+        out.is_ok() == (!(view(original.head) is End) && original.version == expected
+            && requested@.len() <= head::MAX_HEAD_ANNEX && expected.0 < u64::MAX),
+        out matches Ok((accepted, reply)) ==> {
+            &&& accepted == (
+                deliveries::matches_source(view(current.head), (current.version.0, current.nonce),
+                    (original.version.0, original.nonce))
+                && current.db == original.db && current.feed_key == original.feed_key
+                && current.head == original.head && annex_step::permitted(prior, new)
+            )
+            &&& answers((expected.0 + 1) as u64, original.nonce, requested@, observed, view, reply)
+        },
+{
+    let mut sent = original;
+    sent.stage(expected, requested, shape, annex_len)?;
+    let now = shape(&current.head);
+    let admitted = annex_step::accepts(
+        (current.version.0, current.nonce), (sent.version.0, sent.nonce),
+        matches!(now, HeadShape::End { .. }),
+        current.db == sent.db, current.feed_key == sent.feed_key, current.head == sent.head,
+    );
+    proof {
+        assert(admitted == (!(now is End) && current.version.0 == expected.0
+            && current.nonce == sent.nonce && current.db == sent.db && current.feed_key == sent.feed_key
+            && current.head == sent.head));
+    }
+    let accepted = admitted && annex_step::direct(prior, new);
+    let reply = annex_reply(&sent, observed, shape, Ghost(view));
+    Ok((accepted, reply))
+}
+
+fn cold_shape(through: &u64) -> (s: HeadShape)
+    ensures s == (HeadShape::Cold { through: *through }),
+{
+    HeadShape::Cold { through: *through }
+}
+
+/// The exact same empty annex at version two admits both a win and a
+/// loss. A sender forgetting its predecessor's seal cannot decide.
+fn seal_probe(source: u128, observed: u128) -> (reply: Verdict<CasDecision>)
+    ensures reply == Verdict::Decided(
+        if observed == source { CasDecision::Won } else { CasDecision::Lost }
+    ),
+{
+    let ghost cold = |through: u64| HeadShape::Cold { through };
+    let original = HeadRecord {
+        db: 3u64, feed_key: 5u64, version: HeadVersion(1), nonce: source, head: 0u64, annex: Vec::new(),
+    };
+    let current = HeadRecord {
+        db: 3u64, feed_key: 5u64, version: HeadVersion(1), nonce: source, head: 0u64, annex: Vec::new(),
+    };
+    let after = HeadRecord {
+        db: 3u64, feed_key: 5u64, version: HeadVersion(2), nonce: observed, head: 0u64, annex: Vec::new(),
+    };
+    let none = History { floor: 0, collected: 0, held: None };
+    let result = annex_delivery(
+        original, HeadVersion(1), Vec::new(), &current, after, cold_shape, Ghost(cold), none, none,
+    );
+    let Ok((accepted, reply)) = result else { return Verdict::Pending; };
+    assert(accepted);
+    reply
 }
 
 /// This is the journal admission check, before a fresh head witness.

@@ -373,7 +373,9 @@
 -- An inline annex whose control section or namespace count exceeds its 16-bit length field refuses TooLarge and is never written.
 -- Every annex change opens the current annex, neutral record included, and writes it back through the one annex update.
 -- That update refuses a moving head, encodes through the scoped register, and compare-and-sets at the observed head version.
--- A direct conditional update keeps the same open head, owner, feed key and seal nonce and advances the register version by exactly one.
+-- Logkeeper stages a direct update only on an open head at the caller's expected version, with at most MAX_HEAD_ANNEX bytes and a representable successor.
+-- The staged record keeps the same head, owner, feed key and seal nonce and advances the register version by exactly one.
+-- The receiver checks the staged fields against its own current read. Ambiguous readback compares the staged bytes and nonce to the observed record.
 -- The old tag, writer epoch, cut, birth evidence and last seal survive as the comparison basis and carried metadata.
 -- Invalid direct updates cannot become seals. Every seal presents its own envelope.
 -- A direct update can carry ordinary standing data only. It cannot select a move, a terminal decision or a resume.
@@ -899,7 +901,8 @@ rule UnknownSealSettledByTheHead {
     -- For an End the selected envelope names the act, not its ending: a retried declared loss may recompute the durable point its ending names. An End at exactly the expected version plus one that selects this act's envelope is this act's, whatever ending it records, so the sender reads the selection for Moved there too (13 F13-11).
     -- A Hot seal holds no selection and is never settled as landed with a capability: its writer was lost with the reply, Landed, Moved and Superseded answer alike, and the next wake seals Hot again from the observed version, which fences the orphan segment (cell/src/lifecycle/seats/wake.rs seal_hot). The orphan never had a writer, so it holds no acknowledged append. A refused Hot resend is answered as it is: a delayed original that lands later is such an orphan.
     -- Inside Logkeeper, an ambiguous head put is settled by its nonce: lost only to the exact successor or for an End (the same law::settle_unknown_seal, read through law::settled_write), so a definite refusal from Logkeeper is never a superseded landing.
-    -- Annex writes have no nonce and no selection: their bytes identify them (Logkeeper settle_unknown_annex, for set_annex and for log/src/scoped_head.rs commit_exact_control). Another annex at exactly the next version is HeadMoved; another annex further on leaves the outcome unknown.
+    -- An annex edit preserves the predecessor nonce. Logkeeper set_annex compares that nonce before projecting the observed record to a public version.
+    -- The scoped control path checks the last seal revision before settling the public bytes. Only the exact open successor with the proposed bytes and unchanged seal can confirm the result.
     -- An annex change that its sender prepares again over each head (mark_lineage_stamp, raise_version_ceiling, install_restorable_floor, all through log/src/database_scope.rs resend_annex) keeps one SealSends. It stops when the head holds the change. Once a send was unknown, every other end answers unknown (SealSends::conclude), an ended head included.
     -- A register Lost is proof only because the store client sends a conditional write once. A client that resends by itself reads its own landed write as a lost condition (Logkeeper net S3Objects; s3/src/blob_store.rs single_send for control registers).
     -- Cert and NextOk are not premises of the settlement: it reads only register versions and what the head records. No linearizable head read is assumed.

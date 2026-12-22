@@ -13,7 +13,8 @@
     "law/src/acceptance.rs",
     "law/src/head.rs",
     "law/src/lease.rs",
-    "law/src/witnessed_time.rs"
+    "law/src/witnessed_time.rs",
+    "contract/src/head_record.rs"
   ],
   "required_functions": {
     "proof::witnessed_candidate": "verification/rtdb/dependencies/segment_collection/proof.rs",
@@ -149,7 +150,16 @@
     "proof::restore::unstarted": "rust/crates/log/src/scoped_head/restore.rs",
     "proof::rollback::delayed_release": "verification/rtdb/dependencies/segment_collection/rollback.rs",
     "proof::rollback::untouched": "verification/rtdb/dependencies/segment_collection/rollback.rs",
-    "proof::rollback::claim_round": "verification/rtdb/dependencies/segment_collection/rollback.rs"
+    "proof::rollback::claim_round": "verification/rtdb/dependencies/segment_collection/rollback.rs",
+    "proof::head::prepare_annex": "verification/rtdb/dependencies/segment_collection/head.rs",
+    "proof::head::settle_annex": "verification/rtdb/dependencies/segment_collection/head.rs",
+    "proof::acceptance::bytes_eq": "verification/rtdb/dependencies/segment_collection/acceptance.rs",
+    "proof::head_record::HeadRecord::stage": "verification/rtdb/dependencies/segment_collection/head_record.rs",
+    "proof::head_record::HeadRecord::judge": "verification/rtdb/dependencies/segment_collection/head_record.rs",
+    "proof::annex_len": "verification/rtdb/dependencies/segment_collection/proof.rs",
+    "proof::annex_view": "verification/rtdb/dependencies/segment_collection/proof.rs",
+    "proof::cold_shape": "verification/rtdb/dependencies/segment_collection/proof.rs",
+    "proof::seal_probe": "verification/rtdb/dependencies/segment_collection/proof.rs"
   },
   "controls": {
     "strict": {
@@ -605,8 +615,8 @@
       "mutate": [
         {
           "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
-          "find": "let recorded = same_seal && !matches!",
-          "replace": "let recorded = !matches!"
+          "find": "sent.judge(&observed, shape, annex_view)",
+          "replace": "let mut observed = observed;\n    observed.nonce = sent.nonce;\n    sent.judge(&observed, shape, annex_view)"
         }
       ],
       "expect": [
@@ -622,8 +632,8 @@
       "mutate": [
         {
           "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
-          "find": "head::settle_unknown_seal(expected.0, observed.0, observed.0, false, recorded)",
-          "replace": "head::settle_unknown_seal(expected.0, observed.0, expected.0.saturating_add(1), false, recorded)"
+          "find": "sent.judge(&observed, shape, annex_view)",
+          "replace": "let mut observed = observed;\n    observed.version = sent.version;\n    sent.judge(&observed, shape, annex_view)"
         }
       ],
       "expect": [
@@ -1667,6 +1677,79 @@
           "file": "verification/rtdb/dependencies/segment_collection/rollback.rs",
           "function": "delayed_release",
           "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "ignore_held_bytes": {
+      "defect": "Decide readback against the proposal's bytes in place of the held annex.",
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "function": "annex_reply",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "find": "sent.judge(&observed, shape, annex_view)",
+          "replace": "let mut observed = observed;\n    observed.annex = sent.annex.clone();\n    sent.judge(&observed, shape, annex_view)"
+        }
+      ]
+    },
+    "ignore_length": {
+      "defect": "Prepare an oversize payload using an empty length.",
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "function": "annex_delivery",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "find": "sent.stage(expected, requested, shape, annex_len)",
+          "replace": "sent.stage(expected, requested, shape, |_: &Vec<u8>| 0usize)"
+        }
+      ]
+    },
+    "ignore_expected": {
+      "defect": "Substitute the source read for the caller's expected version.",
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "function": "annex_delivery",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "function": "annex_delivery",
+          "category": "assertion failed"
+        }
+      ],
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "find": "sent.stage(expected, requested, shape, annex_len)",
+          "replace": "sent.stage(sent.version, requested, shape, annex_len)"
+        }
+      ]
+    },
+    "ignore_feed": {
+      "defect": "Accept the right predecessor through a different feed.",
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "function": "annex_delivery",
+          "category": "assertion failed"
+        }
+      ],
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "find": "current.feed_key == sent.feed_key, current.head == sent.head,",
+          "replace": "true, current.head == sent.head,"
         }
       ]
     }
