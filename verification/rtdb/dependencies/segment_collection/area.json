@@ -1472,8 +1472,8 @@
       "mutate": [
         {
           "file": "rust/crates/log/src/scoped_head/restore.rs",
-          "find": "    yes\n}\n\n#[cfg_attr(verus_keep_ghost, verus_spec(out =>\n    ensures\n        out is Some <==> bytes@.len() >= 4,",
-          "replace": "    yes && bytes.len() >= FIXED\n}\n\n#[cfg_attr(verus_keep_ghost, verus_spec(out =>\n    ensures\n        out is Some <==> bytes@.len() >= 4,"
+          "find": "super::evidence::starts(bytes, RESTORE_TAG)",
+          "replace": "super::evidence::starts(bytes, RESTORE_TAG) && bytes.len() >= FIXED"
         }
       ],
       "expect": [
