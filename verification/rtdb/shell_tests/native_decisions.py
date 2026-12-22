@@ -95,6 +95,8 @@ class NativeDecisions(ShellCase):
         self.check_rejected_replacements(
             "multi-replay", admission, "self.seat.phase.recovering()) else {", ("false) else {",))
         self.check_rejected_replacements(
+            "multi-replay", admission, "if matches!(purpose, Refresh::Current) { self.require_opened_root_current().await?; }", ("",))
+        self.check_rejected_replacements(
             "staged-publication", "a settled epoch checks the live serving opening and the entire reservation frontier",
             "writer.next == next(state.head)?", ("writer.next >= next(state.head)?",))
 

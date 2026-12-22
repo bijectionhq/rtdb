@@ -24,7 +24,8 @@ impl WriterCore {
         self.refresh_current().await.map_err(Anomaly::with_prior_use_unknown)
     }
 
-    /// Neither a receipt lookup nor held delivery can use a prefix left behind by a fence.
+    /// Neither a receipt lookup nor held delivery can use a prefix left behind by a fence, or a settled root the
+    /// register has moved past.
     pub(super) async fn refresh_current(&mut self) -> Result<()> {
         self.refresh_as(Refresh::Current).await
     }
@@ -41,6 +42,7 @@ impl WriterCore {
         };
         // Opened from a Cold head with no seat: its root is its whole state, and there is no tail to ask the log for.
         if self.db_log.seat().is_none() && self.seat.phase.ready().is_some() {
+            if matches!(purpose, Refresh::Current) { self.require_opened_root_current().await?; }
             return self.erasure_work().refresh_ledgers().await;
         }
         if let Err(error) = self.replay(None).await {
@@ -78,12 +80,26 @@ impl WriterCore {
     /// Once the register names another segment, a successor can have undone, redacted or lapsed that receipt unseen.
     pub(super) async fn require_unsucceeded_prefix(&self) -> Result<()> {
         if self.seat.phase.writer().is_some() { return Ok(()); }
-        let Some(seat) = self.db_log.seat() else { return Ok(()) };
+        let Some(seat) = self.db_log.seat() else { return self.require_opened_root_current().await };
         let head = seat.log.head().await.map_err(rtdb_log::log_anomaly)?;
         match head.value {
             Head::Hot { segment, .. } if segment == seat.stand().segment.id => Ok(()),
             _ => Err(rtdb_log::no_writer()),
         }
+    }
+
+    /// A prefix opened from a settled head with no seat has no log to follow. It is current only while the register still
+    /// settles the database at that prefix's position: a wake, or a park past it, can hold decisions it never applied.
+    async fn require_opened_root_current(&self) -> Result<()> {
+        let (Some(register), Some(state)) = (&self.seat.register, self.seat.phase.prefix()) else {
+            return Err(rtdb_log::no_writer());
+        };
+        let through = match register.head().await.map_err(rtdb_log::log_anomaly)?.value {
+            Head::Cold(image) => image.cut.through,
+            Head::End { end, .. } => end,
+            Head::Hot { .. } => return Err(rtdb_log::no_writer()),
+        };
+        if through == state.head { Ok(()) } else { Err(rtdb_log::no_writer()) }
     }
 
     pub(super) async fn catch_up(&mut self, end: Lsn) -> Result<()> {

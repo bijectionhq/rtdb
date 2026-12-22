@@ -1695,6 +1695,41 @@ pub(super) mod tests {
     }
 
     #[tokio::test]
+    async fn a_reader_of_a_parked_root_answers_receipts_only_until_the_database_moves_past_it() {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut writer = cell.writer(DATABASE, 1).await;
+        let request = put(1, 1, "original");
+        let absent = put(2, 2, "later");
+        let original = writer.apply_transaction(&request).await.unwrap();
+        let parked = writer.seat_lifecycle().park_cold().await.unwrap();
+        writer.seat_lifecycle().seal_parked(parked).await.unwrap();
+
+        let mut reader = cell.reader(DATABASE).await;
+        assert!(reader.db_log.seat().is_none());
+        assert_eq!(reader.writes().tx_status(&request.key).await.unwrap().basis, original.basis);
+        assert_eq!(reader.apply_transaction(&request).await.unwrap().basis, original.basis);
+        assert_eq!(reader.writes().tx_status(&absent.key).await.unwrap_err().code, rtdb_tx::errors::UNKNOWN_TRANSACTION);
+
+        let mut successor = cell.writer(DATABASE, 2).await;
+        successor.apply_transaction(&absent).await.unwrap();
+        for reparked in [false, true] {
+            if reparked {
+                let parked = successor.seat_lifecycle().park_cold().await.unwrap();
+                successor.seat_lifecycle().seal_parked(parked).await.unwrap();
+            }
+            for key in [&request.key, &absent.key] {
+                let refused = reader.writes().tx_status(key).await.unwrap_err();
+                assert_eq!(refused.code.name, "rtdb/no-writer");
+                assert!(refused.prior_use_unknown());
+            }
+            let refused = reader.apply_transaction(&request).await.unwrap_err();
+            assert_eq!(refused.code.name, "rtdb/no-writer");
+            assert!(refused.prior_use_unknown());
+        }
+    }
+
+    #[tokio::test]
     async fn a_non_adapter_row_cannot_settle_a_prepared_or_cold_adapter_inquiry() {
         let cell = Cell::new();
         cell.create(DATABASE).await;
