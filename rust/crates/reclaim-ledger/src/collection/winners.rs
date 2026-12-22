@@ -858,6 +858,52 @@ pub(super) proof fn repeat(
 
 #[cfg(verus_keep_ghost)]
 verus! {
+// Two takeovers of one register with different epochs and demands. The
+// histories already hold its installed seals. Whether the later writer
+// starts from the original register or from the earlier writer's result
+// changes no winner.
+pub(super) proof fn superseded(
+    prior: Seq<RegisteredEntry>, left: Seq<CoveredRoot>, right: Seq<CoveredRoot>,
+    early: Set<u64>, late: Set<u64>,
+    first: Seq<RegisteredEntry>, second: Seq<RegisteredEntry>, direct: Seq<RegisteredEntry>,
+)
+    requires
+        forall|p: u64| #[trigger] observed(lookup(left, p)) == #[trigger] observed(lookup(right, p)),
+        forall|p: u64| #[trigger] offered(prior, false, p) is Some ==>
+            observed(lookup(right, p)) == offered(prior, false, p),
+        selects(prior, false, left, early, first),
+        selects(first, false, right, late, second),
+        selects(prior, false, right, late, direct),
+    ensures forall|p: u64| #[trigger] lookup(second, p) == #[trigger] lookup(direct, p),
+{
+    assert forall|p: u64| #[trigger] winner(first, false, right, p) == #[trigger] winner(prior, false, right, p) by {
+        assert(observed(lookup(left, p)) == observed(lookup(right, p)));
+        assert(winner(prior, false, left, p) == winner(prior, false, right, p)) by {
+            assert(offered(prior, false, p) is Some ==> observed(lookup(right, p)) == offered(prior, false, p));
+        }
+        assert(lookup(first, p) == if early.contains(p) || greatest(prior, false, left, p) {
+            winner(prior, false, left, p)
+        } else { None });
+        assert(offered(prior, false, p) is Some ==> observed(lookup(right, p)) == offered(prior, false, p));
+    }
+    assert forall|p: u64| #[trigger] greatest(first, false, right, p) == #[trigger] greatest(prior, false, right, p) by {
+        if greatest(first, false, right, p) {
+            assert forall|q: u64| q > p implies #[trigger] winner(prior, false, right, q).is_none() by {
+                assert(winner(first, false, right, q) == winner(prior, false, right, q));
+            }
+        }
+        if greatest(prior, false, right, p) {
+            assert forall|q: u64| q > p implies #[trigger] winner(first, false, right, q).is_none() by {
+                assert(winner(first, false, right, q) == winner(prior, false, right, q));
+            }
+        }
+    }
+    assert forall|p: u64| #[trigger] lookup(second, p) == #[trigger] lookup(direct, p) by {
+        assert(greatest(first, false, right, p) == greatest(prior, false, right, p));
+        assert(winner(first, false, right, p) == winner(prior, false, right, p));
+    }
+}
+
 pub(super) open spec fn demands(
     required: Set<u64>, newest: Option<RegisteredRoot>, staging: Option<RegisteredRoot>,
 ) -> Set<u64> {

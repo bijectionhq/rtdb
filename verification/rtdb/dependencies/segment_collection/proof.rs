@@ -458,6 +458,62 @@ fn losing_writer(
     (held, next, reply, answer)
 }
 
+/// Two successors of one register always hold different epochs, and each
+/// brings its own uploads and required positions. Both resume the
+/// installed seals first. If the later one lands first, the earlier one
+/// is fenced. If the earlier one lands first, the later one overwrites
+/// it with the winners, holds, scan and reply it would have stored alone.
+fn rival_takeovers(
+    prior: &register::RootRegister, left: &mut coverage::RootHistory, right: &mut coverage::RootHistory,
+    lower: u64, epoch: u64,
+    early: (Option<RegisteredRoot>, Option<RegisteredRoot>), before: &std::collections::BTreeSet<u64>,
+    newest: Option<RegisteredRoot>, staging: Option<RegisteredRoot>, required: &std::collections::BTreeSet<u64>,
+) -> (out: (register::RootRegister, register::RootRegister, Option<RegisteredRoot>, Option<RegisteredRoot>))
+    requires
+        prior.consistent(), prior.epoch < lower, lower < epoch,
+        vstd::std_specs::btree::btree_set_inv(before), vstd::std_specs::btree::btree_set_inv(required),
+        coverage::ordered(old(left).covered@), coverage::ordered(old(right).covered@),
+        catalog_queries(old(left).covered@, old(right).covered@),
+    ensures
+        out.0.epoch == epoch, out.1.epoch == epoch, out.1.epoch > lower,
+        out.0.first_split_scan == out.1.first_split_scan, out.0.pending@ == out.1.pending@,
+        forall|at: u64| #[trigger] coverage::lookup(out.0.covered@, at) == #[trigger] coverage::lookup(out.1.covered@, at),
+        out.2 == out.3,
+{
+    let ghost (opened_left, opened_right) = (*left, *right);
+    proof { prior.resume_input(left); prior.resume_input(right); }
+    prior.resume_seals(left);
+    prior.resume_seals(right);
+    proof {
+        prior.resume_result(&opened_left, left);
+        prior.resume_result(&opened_right, right);
+        writer_residual(opened_left.covered@, opened_right.covered@);
+        assert forall|p: u64| #[trigger] register::observed(coverage::lookup(left.covered@, p)) ==
+            #[trigger] register::observed(coverage::lookup(right.covered@, p)) by {
+            assert(register::observed(coverage::lookup(opened_left.covered@, p)) ==
+                register::observed(coverage::lookup(opened_right.covered@, p)));
+        }
+        assert forall|p: u64| #[trigger] winners::offered(prior.covered@, false, p) is Some implies
+            register::observed(coverage::lookup(right.covered@, p)) == winners::offered(prior.covered@, false, p) by {
+            prior.seal_at(p);
+        }
+    }
+    let (first, _) = prior.for_writer(lower, left, early.0, early.1, before);
+    let (second, reply) = first.for_writer(epoch, right, newest, staging, required);
+    let (direct, alone) = prior.for_writer(epoch, right, newest, staging, required);
+    proof {
+        winners::superseded(prior.covered@, left.covered@, right.covered@,
+            winners::demands(before@, early.0, early.1), winners::demands(required@, newest, staging),
+            first.covered@, second.covered@, direct.covered@);
+        first.takeover_holds(prior, epoch, second.covered@, direct.covered@, required@, newest, staging);
+        if let Some(root) = newest {
+            second.winner_record(root.0);
+            direct.winner_record(root.0);
+        }
+    }
+    (second, direct, reply, alone)
+}
+
 /// A lost writer reply followed by reopening the checkpoint and applying
 /// the just-published seals must preserve the reply and all register fields.
 fn writer_retry(

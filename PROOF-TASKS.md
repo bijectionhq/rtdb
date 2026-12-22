@@ -3177,7 +3177,13 @@ Model reseal as replacement by an injective generation unit and prove that closi
   `writer_equivalence` proves that histories agreeing on all probes preserve every ordered field and the reply on retry, even if the historical visibility times differ.
   `independent_writers` runs the production edit twice from one register over two such histories, with neither writer seeing the other's result.
   The epoch, replies, scan hold, ordered winners and ordered pending holds are equal. Prior winners keep their stored order and replayed winners follow in position order.
-  Both writers receive the same epoch, uploads and required positions. Deriving those inputs from each writer's own state remains open.
+  Both writers receive the same epoch, uploads and required positions. Within one tenure `edit_roots` borrows these inputs once and reuses them on every retry.
+  Two successors never share an epoch, because each holds the head version its own seal installed. `rival_takeovers` therefore gives them different epochs, uploads and required positions.
+  Both resume the installed seals of the shared register. The later epoch then stores the same winner at every position, the same ordered holds and scan, and returns the same reply, whether or not the earlier one landed first. If the later one landed first, the earlier one is fenced.
+  The storage order of the winners can still depend on whether the earlier one landed, since a takeover consumes sealed winners of the register before replay.
+  The theorem takes equal image observations and an epoch above the shared register. Deriving both from the head, the recovered log prefix and the installed checkpoint remains open.
+  The newest upload comes from the applied log prefix. The staged upload is local and absent on every path except `register_pending`.
+  Required positions come from the retained log floor and the segment chain of the seat, so writers that observe different trims can ask for different positions.
   Native object selection, I/O, publication ordering and retirement calls still require refinement.
 - [Register codec](rust/crates/reclaim-ledger/src/collection/codec.rs) writes format 5, the write identity and the register fields in one fixed binary layout.
   `RootRegister::injective` shows that two stored forms are equal exactly when their write identities, epochs, ordered winners, ordered holds and scan are equal.

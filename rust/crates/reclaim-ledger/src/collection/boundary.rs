@@ -253,6 +253,22 @@ impl RootRegister {
         Self::append_hold(covered, Self::append_hold(covered, before, newest), staging)
     }
 
+    // A takeover starts without holds, so only its own uploads and the
+    // winners at their positions decide what it withholds.
+    pub(super) proof fn takeover_holds(
+        &self, other: &Self, epoch: u64, a: Seq<RegisteredEntry>, b: Seq<RegisteredEntry>, required: Set<u64>,
+        newest: Option<RegisteredRoot>, staging: Option<RegisteredRoot>,
+    )
+        requires
+            self.epoch != epoch, other.epoch != epoch,
+            forall|p: u64| #[trigger] coverage::lookup(a, p) == #[trigger] coverage::lookup(b, p),
+        ensures self.holds_in_order(epoch, a, required, newest, staging)
+            == other.holds_in_order(epoch, b, required, newest, staging),
+    {
+        if let Some(root) = newest { assert(coverage::lookup(a, root.0) == coverage::lookup(b, root.0)); }
+        if let Some(root) = staging { assert(coverage::lookup(a, root.0) == coverage::lookup(b, root.0)); }
+    }
+
     pub(super) closed spec fn settled_holds(
         self, required: Set<u64>, newest: Option<RegisteredRoot>, staging: Option<RegisteredRoot>,
     ) -> bool {
@@ -329,6 +345,21 @@ impl RootRegister {
                 _ => None,
             },
             None => None,
+        }
+    }
+
+    pub(super) proof fn seal_at(&self, at: u64)
+        requires self.consistent(),
+        ensures self.installed(at) == match coverage::lookup(self.covered@, at) {
+            Some(record) => record.installed(),
+            None => None,
+        },
+    {
+        self.winner_record(at);
+        if coverage::lookup(self.covered@, at).is_some() {
+            let i = choose|i: int| coverage::holds(self.covered@, at, i);
+            self.position_of(i);
+            self.publication_at(i);
         }
     }
 
