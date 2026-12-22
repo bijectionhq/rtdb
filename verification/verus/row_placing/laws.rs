@@ -1,5 +1,5 @@
 // How a write keys a row of a placed table (Lean `RTDB.Writer.PlacedKeys`).
-use crate::placing::{keyed, locality, Keyed, Locality, PlacedBy};
+use crate::placing::{addressed, keyed, locality, Addressed, Keyed, Locality, PlacedBy};
 use vstd::prelude::*;
 
 verus! {
@@ -27,6 +27,12 @@ pub fn an_id_alone_does_not_place_a_row(id: u64) {
 pub fn an_id_placed_row_ignores_other_values(id: u64, held: Option<u64>) {
     let at = locality(PlacedBy::Id, id, held);
     assert(at == Locality::At(id));
+}
+
+/// The place that a delete names is where it goes, whatever an earlier write keyed.
+pub fn a_named_place_wins(named: u64, noted: Option<u64>) {
+    let at = addressed(PlacedBy::Column, Some(named), noted);
+    assert(at == Addressed::At(named));
 }
 
 }

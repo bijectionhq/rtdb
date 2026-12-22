@@ -3,7 +3,7 @@
 use rtdb_value::{coord::TimedCut as Cut, labels::DecisionVisibility};
 use super::db_writer::{DbHead, Reads, Version, visible};
 use super::keyed_row::PlacedWrite;
-use rtdb_value::id::Keyed;
+use rtdb_value::id::{Addressed, Keyed, PlacedBy};
 use crate::record_effect::{Effect, KeptCount};
 use super::decide::author::{Author, ClearedArm};
 use super::state::{Rows, View, current_generation};
@@ -221,24 +221,31 @@ impl<'a> Candidate<'a> {
         self.view.reads.note_keyed(table, id, iid, write)
     }
 
+    /// Where a delete or an erase of `id`'s row of `table` addresses it.
+    fn addressed(&self, table: &TableRef, id: &EntityId, locality: Option<&EntityId>) -> Addressed<rtdb_value::id::Iid> {
+        let class = self.placement(table);
+        let by = class.placed_by();
+        if by != PlacedBy::Column { return rtdb_value::id::addressed(by, None, None); }
+        let iids = rtdb_value::id::RowIids::new(self.view.head.snapshot().lineage_keys().table(table), class);
+        let named = locality.and_then(|locality| iids.of(id, Some(locality)));
+        rtdb_value::id::addressed(by, named, self.view.reads.placed_iid(table, id))
+    }
+
     /// Keys the delete of `id`'s row of `table` (SHARD-v1 §7), and returns the iid its effect deletes a row of a table
     /// placed by another column at: the place of `locality`, the locality value its [`RowEffect::DeletePlaced`] names; without
     /// one, the iid an earlier write of this decision keyed the row at, and otherwise refused
     /// [`rtdb_value::id::PLACEMENT_LOCALITY`]. A home table's row, and one of a table placed by id, are keyed as
     /// [`Self::key_placed`] keys them, and deleted by `_id`.
     fn key_placed_delete(&mut self, table: &TableRef, id: &EntityId, locality: Option<&EntityId>) -> Result<Option<rtdb_value::id::Iid>> {
-        let class = self.placement(table);
-        if class.column().is_none_or(|column| column == "_id") {
-            return self.key_placed(table, id, None).map(|()| None);
+        match self.addressed(table, id, locality) {
+            Addressed::ById => self.key_placed(table, id, None).map(|()| None),
+            Addressed::At(iid) => {
+                self.view.reads.note_keyed(table, id, iid, PlacedWrite::Delete)?;
+                Ok(Some(iid))
+            }
+            Addressed::Refused => Err(Anomaly::from_code(rtdb_fold_persisted::errors::PLACEMENT_LOCALITY,
+                format!("A delete or erase of {table} by _id alone names no locality value"))),
         }
-        let keys = self.view.head.snapshot().lineage_keys();
-        let iid = match locality.and_then(|locality| rtdb_value::id::RowIids::new(keys.table(table), class).of(id, Some(locality))) {
-            Some(iid) => iid,
-            None => self.view.reads.placed_iid(table, id).ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::PLACEMENT_LOCALITY,
-                format!("A delete or erase of {table} by _id alone names no locality value")))?,
-        };
-        self.view.reads.note_keyed(table, id, iid, PlacedWrite::Delete)?;
-        Ok(Some(iid))
     }
 
     /// Keys the erase of `id`'s row of `table` (SHARD-v1 §7). A row of a table placed by another column is keyed at the
@@ -246,13 +253,10 @@ impl<'a> Candidate<'a> {
     /// earlier write of this decision keyed it, and otherwise refused [`rtdb_value::id::PLACEMENT_LOCALITY`]. A home
     /// table's row, and one of a table placed by id, are keyed as [`Self::key_placed`] keys them.
     fn key_placed_erase(&mut self, table: &TableRef, id: &EntityId, locality: Option<&EntityId>) -> Result<()> {
-        let class = self.placement(table);
-        if class.column().is_none_or(|column| column == "_id") { return self.key_placed(table, id, None); }
-        let keys = self.view.head.snapshot().lineage_keys();
-        match locality.and_then(|locality| rtdb_value::id::RowIids::new(keys.table(table), class).of(id, Some(locality))) {
-            Some(iid) => self.view.reads.note_placed(table, id, iid),
-            None if self.view.reads.placed_iid(table, id).is_some() => Ok(()),
-            None => Err(Anomaly::from_code(rtdb_fold_persisted::errors::PLACEMENT_LOCALITY,
+        match self.addressed(table, id, locality) {
+            Addressed::ById => self.key_placed(table, id, None),
+            Addressed::At(iid) => self.view.reads.note_placed(table, id, iid),
+            Addressed::Refused => Err(Anomaly::from_code(rtdb_fold_persisted::errors::PLACEMENT_LOCALITY,
                 format!("An erase of {table} by _id alone names no locality value"))),
         }
     }

@@ -3,7 +3,7 @@
 //! The decision and staging take a row's iid through [`locality`], so they key it alike.
 //!
 //! `verification/verus/row_placing` mounts this file; the link area `row_placing` proves `placing` and `keying` equal to
-//! Lean `RTDB.Writer.PlacedKeys.rowIid` and `keyPlaced`.
+//! Lean `RTDB.Writer.PlacedKeys.rowIid` and `keyPlaced`, and `addressing` to the choice in `PlacedDelete.keyPlacedDelete`.
 
 #![allow(unexpected_cfgs)]
 
@@ -46,6 +46,17 @@ pub enum Keyed {
     Row,
 }
 
+/// Where a delete or an erase addresses its row.
+#[cfg_attr(not(verus_keep_ghost), derive(Clone, Copy, Debug, PartialEq, Eq))]
+// lean-link: row_placing
+pub enum Addressed<I> {
+    /// By its `_id`, from which its iid follows.
+    ById,
+    At(I),
+    /// Neither the write nor an earlier one of the decision says where the row is.
+    Refused,
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
 
@@ -69,6 +80,23 @@ pub open spec fn keying(by: PlacedBy, cells: bool) -> Keyed {
         PlacedBy::Home => Keyed::Nothing,
         PlacedBy::Id => Keyed::Row,
         PlacedBy::Column => if cells { Keyed::Row } else { Keyed::Refused },
+    }
+}
+
+/// `named` is the iid at the locality value that the write names, and `noted` the one that an earlier write of the
+/// decision keyed the row at.
+// lean-link: row_placing = RTDB.Writer.PlacedDelete.keyPlacedDelete
+pub open spec fn addressing<I>(by: PlacedBy, named: Option<I>, noted: Option<I>) -> Addressed<I> {
+    match by {
+        PlacedBy::Home => Addressed::ById,
+        PlacedBy::Id => Addressed::ById,
+        PlacedBy::Column => match named {
+            Some(iid) => Addressed::At(iid),
+            None => match noted {
+                Some(iid) => Addressed::At(iid),
+                None => Addressed::Refused,
+            },
+        },
     }
 }
 
@@ -98,5 +126,20 @@ pub fn keyed(by: PlacedBy, cells: bool) -> Keyed {
         PlacedBy::Home => Keyed::Nothing,
         PlacedBy::Id => Keyed::Row,
         PlacedBy::Column => if cells { Keyed::Row } else { Keyed::Refused },
+    }
+}
+
+/// Where a delete or an erase addresses its row: at the place it names, else where the decision keyed the row.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == addressing(by, named, noted),
+))]
+pub fn addressed<I>(by: PlacedBy, named: Option<I>, noted: Option<I>) -> Addressed<I> {
+    match by {
+        PlacedBy::Home | PlacedBy::Id => Addressed::ById,
+        PlacedBy::Column => match (named, noted) {
+            (Some(iid), _) => Addressed::At(iid),
+            (None, Some(iid)) => Addressed::At(iid),
+            (None, None) => Addressed::Refused,
+        },
     }
 }

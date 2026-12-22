@@ -35,7 +35,7 @@ mod place;
 pub use place::Place;
 mod placed;
 mod placing;
-pub use placing::{Keyed, Locality, PlacedBy, keyed, locality};
+pub use placing::{Addressed, Keyed, Locality, PlacedBy, addressed, keyed, locality};
 
 /// The refusal of a placement declaration that changes a table's class: a class, `Home` included, never changes once
 /// the table holds a declaration or a row.

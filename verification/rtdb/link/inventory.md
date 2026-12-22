@@ -26,7 +26,7 @@ Area owners can register additional links as the source definitions and projecti
 | `log_relief` | `Writer.LogRelief.relief` over `writer/src/pipeline/log_pressure/relief_step.rs` `next_step` | The ten facts map one to one (`loadOf`), and the step enum too (`stepOf`); production's further step `Measure` is never answered. | That `LogLoad::facts` makes the three byte comparisons as the Lean text states them, and that the writer's run does the step it was told, is reading. |
 | `root_chain` | `Multi.RootChain.linkN` over `verification/verus/fold/journal_checkpoint.rs` `counted` | A chain value, the link and the digest of each frame are parameters. | Verus `fold` proves `counted` equal to `linked`, the chain that `FrameChain` of `tx/src/replay/chain.rs` is held to. The translator cannot read `linked` itself, whose measure is a difference. |
 | `carried_marks` | `Writer.FoldedCount.covers` over `log/src/signed_time/carried_marks.rs` `covering` | A pending witness is the list of positions that carry it. | Verus `carried_marks` holds `covers` to it. `carry`, `uncarry` and `discard_carried_above` are one push or `retain` each in `signed_time.rs`, and tests cover them. |
-| `row_placing` | `Writer.PlacedKeys.rowIid` and `keyPlaced` over `value/src/id/placing.rs` `placing` and `keying` | A class is what it places by; ids, places and iids are opaque, and a table's two iid derivations are parameters. | Verus `row_placing` holds `locality` and `keyed` to them. Shell `placed-row-keys` binds what `row_iid`, `RowIids::of` and `key_placed` do with the answers. |
+| `row_placing` | `Writer.PlacedKeys.rowIid` and `keyPlaced`, and `Writer.PlacedDelete.keyPlacedDelete`, over `value/src/id/placing.rs` `placing`, `keying` and `addressing` | A class is what it places by; ids, places and iids are opaque, and a table's two iid derivations are parameters. | Verus `row_placing` holds `locality`, `keyed` and `addressed` to them. Shell `placed-row-keys` binds what `row_iid`, `RowIids::of` and `key_placed` do with the answers. |
 | `ledger_reach` | `System.ReceiptFinish.covers` over `fold-core/src/erasure/mask_step.rs` `reaching` | An issuer without an entry in the mark is one whose ledger had none. | Verus `compaction_step` holds `reaches` to it. `LedgerMark::covers` asks it of each issuer that the receipt names, and one it does not name asks nothing. |
 | `witnessed_floor` | `System.OpenedHead.raise` and `Core.DecidedOnce.Covers` over `fold-persisted/src/history/witness.rs` `combine` and `covering` | A bound is the signed microseconds of its `Timestamp`. | Verus `decided_once` and `retry_identity` hold `HeadWitness::witness` and `covers` to them. |
 | `due_report` | `Due.Report.step` over `writer/src/due/report_step.rs` `applied` | A stage is the log position of its seal, `None` for a cover; versions and positions are naturals. | Verus `due_report` holds `report_step` to it. The per-key join of the two sets is `DueSet::join`, which shell `due-report` binds. |
@@ -162,7 +162,7 @@ These names come from the current area manifests and their matching equivalence 
 | `log_relief` | `link_next_step` |
 | `root_chain` | `link_counted` |
 | `carried_marks` | `link_covering` |
-| `row_placing` | `link_placing`, `link_keying` |
+| `row_placing` | `link_placing`, `link_keying`, `link_addressing` |
 | `ledger_reach` | `link_reaching` |
 | `witnessed_floor` | `link_combine`, `link_covering` |
 | `due_report` | `link_applied` |

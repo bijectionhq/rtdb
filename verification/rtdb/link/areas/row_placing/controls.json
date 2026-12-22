@@ -9,8 +9,15 @@
   {
     "name": "a_delete_by_id_alone_is_keyed",
     "file": "rust/crates/value/src/id/placing.rs",
-    "find": "-> Keyed {\n    match by {\n        PlacedBy::Home => Keyed::Nothing,\n        PlacedBy::Id => Keyed::Row,\n        PlacedBy::Column => if cells { Keyed::Row } else { Keyed::Refused },\n    }\n}\n\n} // verus!",
-    "replace": "-> Keyed {\n    match by {\n        PlacedBy::Home => Keyed::Nothing,\n        PlacedBy::Id => Keyed::Row,\n        PlacedBy::Column => Keyed::Row,\n    }\n}\n\n} // verus!",
+    "find": "-> Keyed {\n    match by {\n        PlacedBy::Home => Keyed::Nothing,\n        PlacedBy::Id => Keyed::Row,\n        PlacedBy::Column => if cells { Keyed::Row } else { Keyed::Refused },\n    }\n}\n\n/// `named` is",
+    "replace": "-> Keyed {\n    match by {\n        PlacedBy::Home => Keyed::Nothing,\n        PlacedBy::Id => Keyed::Row,\n        PlacedBy::Column => Keyed::Row,\n    }\n}\n\n/// `named` is",
     "theorem": "link_keying"
+  },
+  {
+    "name": "an_unkeyed_delete_goes_by_id",
+    "file": "rust/crates/value/src/id/placing.rs",
+    "find": "                Some(iid) => Addressed::At(iid),\n                None => Addressed::Refused,",
+    "replace": "                Some(iid) => Addressed::At(iid),\n                None => Addressed::ById,",
+    "theorem": "link_addressing"
   }
 ]
