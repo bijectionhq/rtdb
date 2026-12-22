@@ -1045,6 +1045,8 @@ rule TwoPhaseLeafBirthRelease {
 
 rule DestroyDisposedGenerationSeries {
     -- Physical erasure destroys the condemned generation series only after observing the database's disposal tombstone.
+    -- The first generation's tombstone fences the series and is written first, even where that generation was never minted.
+    -- A mint returns its key only while the first generation is live after the creation, so no returned key outlives its series.
     -- Empty inventory without admission never bypasses retirement.
     -- A recorded retirement without a tombstone waits for staging writers and lineage holds to clear.
     -- The retry requires stored coverage or the checked exemption and names the parent without retiring roots again.

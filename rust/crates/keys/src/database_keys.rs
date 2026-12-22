@@ -10,6 +10,10 @@ use uuid::Uuid;
 /// Generation numbers are minted densely starting at 1 (`1, 2, 3, ...`) with no gaps so
 /// [`Self::destroy_series`] can enumerate and destroy every generation of a disposed database by
 /// point `state` reads alone, terminating at the first `GenerationState::Absent`.
+///
+/// Generation 1 ends the series. Its tombstone comes before the walk, and a mint succeeds only while generation 1 is
+/// live after the new key exists, so the walk meets every generation a mint ever returned
+/// (Lean `RTDB.Erase.Keys.no_returned_generation_outlives_its_series`).
 #[derive(Clone)]
 pub struct DatabaseKeys {
     service: Arc<dyn KeyService>,
@@ -40,6 +44,9 @@ impl DatabaseKeys {
 
     /// Mints generation `generation` densely: generation 1 is always first, and any `generation > 1`
     /// requires its immediate predecessor `generation - 1` not to be [`GenerationState::Absent`].
+    ///
+    /// Refuses once the series is destroyed. A mint that overlaps the destruction can leave its slot behind, but it
+    /// refuses, so that key never wrapped anything.
     pub async fn create(&self, generation: u64) -> Result<()> {
         if generation == 0 {
             return Err(Anomaly::from_code(
@@ -47,18 +54,26 @@ impl DatabaseKeys {
                 "Database key generations start at 1",
             ));
         }
-        if generation > 1
-            && self.service.state(self.name(generation - 1)).await? == GenerationState::Absent
-        {
-            return Err(Anomaly::from_code(
-                crate::errors::GENERATION_GAP,
-                format!(
-                    "Cannot create generation {generation} while predecessor {} is absent",
-                    generation - 1
-                ),
-            ));
+        if generation > 1 {
+            match self.service.state(self.name(generation - 1)).await? {
+                GenerationState::Live => {}
+                GenerationState::Absent => return Err(Anomaly::from_code(
+                    crate::errors::GENERATION_GAP,
+                    format!(
+                        "Cannot create generation {generation} while predecessor {} is absent",
+                        generation - 1
+                    ),
+                )),
+                // Only the end of the series destroys a generation.
+                GenerationState::Destroying | GenerationState::Destroyed => return Err(crate::KeyFailure::Destroyed.into()),
+            }
         }
-        self.service.create(self.name(generation)).await
+        self.service.create(self.name(generation)).await?;
+        // The slot of generation 1 refuses its own creation once destroyed. A later slot is new and refuses nothing.
+        if generation > 1 && self.service.state(self.name(1)).await? != GenerationState::Live {
+            return Err(crate::KeyFailure::Destroyed.into());
+        }
+        Ok(())
     }
 
     /// Walks the dense series `1, 2, ...` to the first absent generation and mints it.
@@ -78,7 +93,7 @@ impl DatabaseKeys {
                     if rtdb_effects::buggify!("keys::race_generation_mint") {
                         rtdb_effects::yield_now().await;
                     }
-                    self.service.create(self.name(generation)).await?;
+                    self.create(generation).await?;
                     return Ok(generation);
                 }
             }
@@ -95,6 +110,8 @@ impl DatabaseKeys {
     ///
     /// - Refuses unless `retirement` belongs to this `DatabaseKeys`'s key service and
     ///   `grant.space() == self.domain`.
+    /// - Destroys generation 1 first, minted or not. A writer that lost the database but still opens can then mint
+    ///   nothing.
     /// - Walks `generation = 1, 2, ...` via point `state` reads: destroys each `Live` generation
     ///   idempotently through `retirement`'s private undecorated destroy handle, skips
     ///   `Destroyed` generations, and stops at the first `Absent` generation.
@@ -121,6 +138,9 @@ impl DatabaseKeys {
                 crate::errors::KEY_GRANT,
                 "The destruction grant condemns another database's generation series",
             ));
+        }
+        if self.service.state(self.name(1)).await? != GenerationState::Destroyed {
+            retirement.destroy_generation(self.name(1)).await?;
         }
         let mut generation = 1u64;
         loop {
@@ -212,6 +232,22 @@ mod tests {
 
         // Idempotent second call succeeds.
         keys_a.destroy_series_in(&retirement, SpaceId::catalog(db21.into())).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_destroyed_series_mints_nothing_even_where_it_never_had_a_generation() {
+        let (service, retirement) = LocalKeyService::new(rtdb_effects::system::entropy()).with_retirement();
+        for minted in 0..3u8 {
+            let db = Uuid::from_bytes([41 + minted; 16]);
+            let keys = DatabaseKeys::new(Arc::clone(&service) as Arc<dyn KeyService>, db, SpaceId::catalog(db.into()));
+            for _ in 0..minted { keys.create_next().await.unwrap(); }
+            keys.destroy_series_in(&retirement, SpaceId::catalog(db.into())).await.unwrap();
+            for generation in 1..=u64::from(minted).max(1) {
+                assert_eq!(keys.state(generation).await.unwrap(), GenerationState::Destroyed);
+            }
+            assert_eq!(keys.create(1).await.unwrap_err().code.name, "rtdb.crypt/generation-destroyed");
+            assert_eq!(keys.create_next().await.unwrap_err().code.name, "rtdb.crypt/generation-destroyed");
+        }
     }
 
     #[test]

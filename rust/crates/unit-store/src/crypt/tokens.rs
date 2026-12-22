@@ -31,6 +31,11 @@ impl TokenKey {
     /// and keeps it only wrapped under that generation.
     pub async fn create(keys: &dyn KeyService, generation: ServiceGeneration) -> Result<Self> {
         keys.create(generation).await?;
+        Self::wrapped(keys, generation).await
+    }
+
+    /// Generates a token key and keeps it only wrapped under `generation`, which exists.
+    pub(crate) async fn wrapped(keys: &dyn KeyService, generation: ServiceGeneration) -> Result<Self> {
         let key = random_key(keys.entropy())?;
         let wrapped = keys
             .wrap(generation, &key, &wrapping_context(generation))

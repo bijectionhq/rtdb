@@ -100,4 +100,52 @@ theorem reported_destruction_is_final {serving : KeyState} {recovery : Option Ke
   obtain ⟨rfl, rfl⟩ := reported
   exact ⟨key_never_recreated servingWrites, .destroyed, rfl, key_never_recreated recoveryWrites⟩
 
+/-! ## A database's dense series
+
+`DatabaseKeys::destroy_series` tombstones generation 1, then destroys 1, 2, ... up to the first generation it reads as
+absent. `DatabaseKeys::create` makes generation `g` after reading its predecessor present, and returns only where
+generation 1 is live afterwards. -/
+
+/-- The slots of one series over time, numbered from 1. -/
+structure Series where
+  slot : Nat → Nat → KeyState
+  /-- A tombstone is never replaced (`key_never_recreated`). -/
+  ended : ∀ g t u, slot g t = .destroyed → t ≤ u → slot g u = .destroyed
+  /-- A slot never becomes empty again. -/
+  kept : ∀ g t u, slot g t ≠ .absent → t ≤ u → slot g u ≠ .absent
+  /-- `create` reads the predecessor before it makes a generation. -/
+  dense : ∀ g t, 1 ≤ g → slot (g + 1) t ≠ .absent → slot g t ≠ .absent
+
+theorem Series.dense_below (s : Series) {g h t : Nat} (first : 1 ≤ g) (le : g ≤ h) (present : s.slot h t ≠ .absent) :
+    s.slot g t ≠ .absent := by
+  induction h with
+  | zero => omega
+  | succ h ih =>
+    rcases Nat.eq_or_lt_of_le le with rfl | lt
+    · exact present
+    · exact ih (by omega) (s.dense h t (by omega) present)
+
+/-- **No generation a mint returned outlives its series.** Generation 1 is destroyed at `fenced`. The walk then reads
+`stop` as absent at `read`, and every generation below it is destroyed at `finished`. A mint that made `g` at `made` and
+saw generation 1 live at `checked` made it before the fence, so the walk met it. -/
+theorem no_returned_generation_outlives_its_series (s : Series) {fenced read finished stop g made checked : Nat}
+    (fence : s.slot 1 fenced = .destroyed) (after : fenced ≤ read) (absent : s.slot stop read = .absent)
+    (positive : 1 ≤ stop) (walked : ∀ h, 1 ≤ h → h < stop → s.slot h finished = .destroyed)
+    (first : 1 ≤ g) (minted : s.slot g made ≠ .absent) (order : made ≤ checked) (live : s.slot 1 checked = .live) :
+    s.slot g finished = .destroyed := by
+  have early : checked < fenced := by
+    refine Nat.lt_of_not_le fun late => ?_
+    rw [s.ended 1 fenced checked fence late] at live
+    exact KeyState.noConfusion live
+  refine walked g first (Nat.lt_of_not_le fun past => ?_)
+  exact s.dense_below positive past (s.kept g made read minted (by omega)) absent
+
+/-- **Without the fence a late mint survives.** The walk reads generation 1 as absent at 1 and stops. A writer that is
+still opening mints it at 2. -/
+theorem a_walk_without_the_fence_misses_a_late_mint :
+    let slot : Nat → Nat → KeyState := fun g t => if g = 1 ∧ 2 ≤ t then .live else .absent
+    slot 1 1 = .absent ∧ slot 1 2 = .live ∧ ∀ t, slot 1 t ≠ .destroyed := by
+  refine ⟨by simp, by simp, fun t => ?_⟩
+  by_cases late : 2 ≤ t <;> simp [late]
+
 end RTDB.Erase.Keys

@@ -54,7 +54,8 @@ impl StoredTokenKeys {
         if keys.domain() != self.domain {
             return Err(invalid_metadata());
         }
-        let proposed = TokenKey::create(keys.service().as_ref(), keys.name(number)).await?;
+        keys.create(number).await?;
+        let proposed = TokenKey::wrapped(keys.service().as_ref(), keys.name(number)).await?;
         let written = self.write(number)?.write(self.store.as_ref(), proposed.encode().into()).await;
         if let Some(installed) = self.get(number).await? {
             return Ok(installed);
