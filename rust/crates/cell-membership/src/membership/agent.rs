@@ -7,7 +7,7 @@
 //!   change is an in-place rewrite.
 //! - A foreign tag ends advertisement terminally in [`PresenceState::Displaced`] with an incident,
 //!   stops admitting acts/wakes, leaves placement, parks every held database within a required
-//!   non-zero bounded deadline, and returns [`MembershipExit::Displaced`] so the process exits fatally.
+//!   non-zero bounded deadline, and [`MembershipAgent::run`] refuses `rtdb.multi/member-displaced`, so its process ends.
 //! - Persistent renewal failure enters [`PresenceState::Lapsed`] with an incident; renewal
 //!   continues and nothing drains.
 //! - Control settles its record as ended when an operator states that the process ended. That record counts as foreign
@@ -49,15 +49,6 @@ pub struct StatelessDrain;
 #[async_trait]
 impl DisplacedDrain for StatelessDrain {
     async fn stop_admitting_and_park_all(&self, _deadline: Duration) {}
-}
-
-/// Terminal exit reason of [`MembershipAgent::run`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum MembershipExit {
-    /// Clean shutdown via cancellation (member record withdrawn by own tag).
-    Stopped,
-    /// Foreign tag observed on our own member key: process parked all held databases and must exit fatally.
-    Displaced,
 }
 
 /// Current advertisement state of this process's [`MembershipAgent`].
@@ -415,8 +406,10 @@ impl MembershipAgent {
         }
     }
 
-    /// Runs the per-process membership Active Object until cancelled or [`MembershipExit::Displaced`].
-    pub async fn run(self: Arc<Self>, cancellation: CancellationToken) -> MembershipExit {
+    /// Runs the per-process membership Active Object until it is cancelled, which withdraws the record.
+    /// It refuses `rtdb.multi/member-displaced` once the record is another's or states that this process ended, after
+    /// the drain hook ran. A displaced process ends: it may serve nothing more under a name it no longer holds.
+    pub async fn run(self: Arc<Self>, cancellation: CancellationToken) -> Result<()> {
         let interval = self.config.heartbeat_interval();
         loop {
             if matches!(self.renew_once().await, PresenceState::Displaced) {
@@ -425,13 +418,16 @@ impl MembershipAgent {
                     self.drain.stop_admitting_and_park_all(self.config.displaced_park_deadline),
                 )
                 .await;
-                return MembershipExit::Displaced;
+                return Err(Anomaly::from_code(
+                    rtdb_cell_records::errors::MEMBER_DISPLACED,
+                    "This process's member record is another's, or states that this process ended",
+                ));
             }
             tokio::select! {
                 biased;
                 _ = cancellation.cancelled() => {
                     self.withdraw().await;
-                    return MembershipExit::Stopped;
+                    return Ok(());
                 }
                 _ = tokio::time::sleep(interval) => {}
             }
@@ -497,8 +493,8 @@ mod tests {
         records.members().cas(&key, Some(&current.tag), &hijacked).await.unwrap();
 
         // Next run step sees foreign tag, triggers bounded drain, and exits Displaced.
-        let exit = agent.run(CancellationToken::new()).await;
-        assert_eq!(exit, MembershipExit::Displaced);
+        let displaced = agent.run(CancellationToken::new()).await.unwrap_err();
+        assert_eq!(displaced.code, rtdb_cell_records::errors::MEMBER_DISPLACED);
         assert!(drain.0.load(Ordering::SeqCst));
     }
 
@@ -524,7 +520,8 @@ mod tests {
             .settle_ended(agent.instance(), evidence, wall.as_ref()).await.unwrap();
 
         // Its clock still shows a current lease and it holds the tag of its last renewal.
-        assert_eq!(Arc::clone(&agent).run(CancellationToken::new()).await, MembershipExit::Displaced);
+        let displaced = Arc::clone(&agent).run(CancellationToken::new()).await.unwrap_err();
+        assert_eq!(displaced.code, rtdb_cell_records::errors::MEMBER_DISPLACED);
         assert!(paused.0.load(Ordering::SeqCst));
         agent.withdraw().await;
         // The name is not free for another process either, so nothing can withdraw the record later.

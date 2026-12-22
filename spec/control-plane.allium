@@ -916,6 +916,9 @@ entity ReadFollowerPlacement {
     relayed_twice: Boolean
     follower_wrote: Boolean
     relay_from_non_member: Boolean
+    -- A process whose member record is another's, or states that the process ended, stops: a follower, an analytical reader, a worker and a control process like a node.
+    -- So a process that returns from a long pause does not go on serving under a name that others count as ended.
+    served_after_displacement: Boolean
     uncertified_head_read_placed: Boolean
     certified_read_outside_rendezvous_prefix: Boolean
 
@@ -933,6 +936,10 @@ entity ReadFollowerPlacement {
 
     invariant FollowersOnlyRead {
         not follower_wrote and not relay_from_non_member
+    }
+
+    invariant DisplacedProcessStops {
+        not served_after_displacement
     }
 }
 

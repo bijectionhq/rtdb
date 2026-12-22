@@ -25,7 +25,7 @@ use tokio_util::sync::CancellationToken;
 use crate::{databases::{MemberWorkers, WriterDatabases}, node_dues::{ControlRegisterDisposal, NodeDueExecutor, NodeDueParts, NodePoolDueWork}, peer::NodeRef};
 use crate::lifecycle::{Timing, acts::LifecycleActs, node_heads::NodeHeads, pool_heads::PoolHeads, seats::{Seats, SeatsParts}};
 use rtdb_cell_due::{due_runner::{DueRunner, DueRunnerConfig, DueRunnerParts}, due_store::DueStore};
-use rtdb_cell_membership::{dispatch::DispatchBudget, membership::{self, HomeWriter, HotWriter, Membership, MembershipClient, NamedWriter, WriterPeer, agent::{DisplacedDrain, MembershipAgent, MembershipConfig, MembershipExit, PresenceState}}, rank::MemberKey};
+use rtdb_cell_membership::{dispatch::DispatchBudget, membership::{self, HomeWriter, HotWriter, Membership, MembershipClient, NamedWriter, WriterPeer, agent::{DisplacedDrain, MembershipAgent, MembershipConfig, PresenceState}}, rank::MemberKey};
 use rtdb_cell_records::{records::MemberRole, registers::ring_position};
 use rtdb_maintenance::jobs::JobDispatcher;
 
@@ -246,8 +246,8 @@ impl NodePresence {
                 _ = tokio::time::sleep(refresh) => {}
             }
         };
-        if matches!(outcome, MembershipExit::Displaced) {
-            tracing::error!("Node member advertisement displaced by foreign tag; exiting");
+        if let Err(error) = outcome {
+            tracing::error!(code = %error.code.name, "The node lost its member record; exiting");
             exit.cancel();
         }
     }

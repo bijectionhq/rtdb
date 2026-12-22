@@ -110,3 +110,29 @@ async fn a_component_that_finishes_does_not_stop_the_process() {
     commands.send(Command::Kill).unwrap();
     run.await.unwrap().unwrap();
 }
+
+/// A paused reader whose name another process took must not go on serving when it returns.
+#[tokio::test]
+async fn a_process_whose_member_record_is_anothers_stops_serving() {
+    use rtdb_cell_membership::membership::agent::{MembershipAgent, MembershipConfig, PresenceState, StatelessDrain};
+    use rtdb_cell_records::records::{ControlRecords, MemberRole};
+    use rtdb_store::register::{NodeId, Pool, RegisterStore};
+
+    let records = ControlRecords::on(RegisterStore::in_memory());
+    let member = || Arc::new(MembershipAgent::new(
+        rtdb_effects::system::entropy().as_ref(), rtdb_effects::system::wall(), Pool::new("app"), NodeId::new("follower-1"),
+        "z1".into(),
+        MemberRole::Follower { addr: "[fd00::7]:3001".into(), cache: None, schemas: Default::default(), draining: false },
+        rtdb_identity::PoolRole::Follower,
+        MembershipConfig::new(Duration::from_secs(15), Duration::from_secs(5)).unwrap(),
+        records.clone(), Arc::new(StatelessDrain),
+    ).unwrap());
+    assert!(matches!(member().renew_once().await, PresenceState::Active { .. }));
+
+    let Supervision { mut driver, commands: _commands, mut lifecycle } = ready_driver();
+    driver.spawn(pending_component(&driver));
+    driver.spawn(member().run(driver.cancellation()));
+    let error = tokio::spawn(driver.run()).await.unwrap().unwrap_err();
+    assert_eq!(error.code, rtdb_cell_records::errors::MEMBER_DISPLACED);
+    assert!(matches!(lifecycle.stopped().await, HostExit::Failed(_)));
+}

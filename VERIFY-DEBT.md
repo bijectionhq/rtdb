@@ -2981,3 +2981,5 @@ Written, not run (no cargo, no terraform under the owner rule):
   Not shown by a passing build: Logkeeper's admission of covered keys reaches each segment's end (`Rested.reach`), a deletion after a final `End` has no event in Logkeeper's model, and no event stands for a puncture.
 - proof(system): a replaced writer is refused from the two register reads, without `Installed.observed`. Nothing was elaborated.
   Owes `lake build RTDB.System.WriterReplacement`. That each observation shows the register's own state (`Reads`) stays a premise.
+- fix(host): a follower, analytical reader, worker or control process that lost its member record ends; `MembershipAgent::run` returns the loss as an error. Nothing was compiled, proved or run.
+  Owes the build and tests of `rtdb-cell-membership`, `rtdb-cell` and `rtdb-host` (new: `a_process_whose_member_record_is_anothers_stops_serving`) and the shell gate `membership` with its mutants.

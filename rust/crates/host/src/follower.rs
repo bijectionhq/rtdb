@@ -275,10 +275,7 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
     }
     {
         let cancellation = cancellation.clone();
-        driver.spawn(async move {
-            let _ = member.run(cancellation).await;
-            Ok(())
-        });
+        driver.spawn(member.run(cancellation));
     }
     let roots_rotated = {
         let heads = Arc::clone(&heads);

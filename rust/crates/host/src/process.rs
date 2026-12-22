@@ -1579,10 +1579,7 @@ async fn stateless_analytical_node(
     }
     {
         let cancellation = cancellation.clone();
-        driver.spawn(async move {
-            let _ = member.run(cancellation).await;
-            Ok(())
-        });
+        driver.spawn(member.run(cancellation));
     }
     driver.spawn(rtdb_cell::peer::serve(
         peer, effects.monotonic().clone(), settings.identity, Arc::clone(effects.wall()),

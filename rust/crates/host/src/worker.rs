@@ -172,10 +172,7 @@ pub(crate) async fn start_worker(sections: WorkerSections, providers: WorkerProv
     )?);
     {
         let cancellation = cancellation.clone();
-        driver.spawn(async move {
-            let _ = agent.run(cancellation).await;
-            Ok(())
-        });
+        driver.spawn(agent.run(cancellation));
     }
     driver.spawn(network_caps::serve_member_routes(listener, routes, Arc::clone(effects.monotonic()), cancellation));
     if let Some(disk) = disk {
