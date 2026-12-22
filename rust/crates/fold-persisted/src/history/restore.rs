@@ -98,7 +98,7 @@ impl<K> Restore<K> {
         RestoreMark { position: self.position, cap, at: self.at }
     }
 
-    fn link(&self) -> RestoreLink {
+    pub fn link(&self) -> RestoreLink {
         self.mark().link(self.marker_commit)
     }
 }

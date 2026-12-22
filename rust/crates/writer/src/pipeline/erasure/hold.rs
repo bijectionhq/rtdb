@@ -379,36 +379,31 @@ impl FamilyCapture {
         let masks = head.snapshot().lineage_erasures();
         // The floor of this head: the store retires a root only below a floor its head has folded.
         let floor = head.catalog().fold().read_floor();
-        let kept = head.meta.restores();
-        // The fold keeps no root for an older restore. Its interval is retained nowhere once the floor reaches its marker, and
-        // until then nothing can show what it held.
-        let mut previous = None;
-        for link in head.meta.restore_links().skip(kept.len()) {
-            if !link.below_floor(floor) {
-                return Err(hold_fence::fenced());
+        // The fold keeps the newest restores whole, and the root each one went back over keeps the restores before it whole. So each
+        // page of restores, oldest last, names the root that holds the next page.
+        let mut page = head.meta.restores().to_vec();
+        let mut older = Vec::new();
+        for link in head.meta.restore_links() {
+            if page.is_empty() {
+                page = std::mem::take(&mut older);
             }
-            previous = previous.or(Some(link.marker.0));
-        }
-        for restore in kept {
-            if restore.previous_marker != previous {
-                return Err(hold_fence::fenced());
-            }
-            previous = Some(restore.at);
-            match self.capture_undone_cut(member, restore, masks, units, admission).await {
-                Ok(undone) => captured.extend(undone),
-                Err(error) if error.is(&Kind::NotFound(NotFoundKind::MissingObject)) => {
-                    // Collection deletes the restored root and its files only below the floor.
-                    if !restore.mark().link(restore.marker_commit).below_floor(floor) {
-                        return Err(hold_fence::fenced());
-                    }
+            let restore = page.pop().filter(|restore| restore.link() == link).ok_or_else(hold_fence::fenced)?;
+            match self.capture_undone_cut(member, &restore, masks, units, admission).await {
+                Ok((undone, before)) => {
+                    captured.extend(undone);
+                    older = before;
                 }
+                // Collection deletes the restored root and its files only below the floor, and every older marker lies lower still.
+                Err(error) if error.is(&Kind::NotFound(NotFoundKind::MissingObject)) && link.below_floor(floor) => break,
+                Err(error) if error.is(&Kind::NotFound(NotFoundKind::MissingObject)) => return Err(hold_fence::fenced()),
                 Err(error) => return Err(error),
             }
         }
         Ok(())
     }
 
-    /// The held versions of the one interval `restore` undid, read from the root it went back over.
+    /// The held versions of the one interval `restore` undid, read from the root it went back over, and the restores before it that root
+    /// keeps whole, oldest first.
     async fn capture_undone_cut(
         &self,
         member: Uuid,
@@ -416,7 +411,7 @@ impl FamilyCapture {
         masks: &rtdb_fold_core::erasure::LineageErasures,
         units: &BTreeSet<Vec<u8>>,
         admission: &mut Admission,
-    ) -> Result<Vec<FamilyHoldVersion>> {
+    ) -> Result<(Vec<FamilyHoldVersion>, Vec<rtdb_fold_persisted::history::Restore>)> {
         let image = object_at(self.store.as_ref(), member, Lsn(restore.through), rtdb_fold_persisted::durable_roots::RootNamed::Catalog(restore.root)).await?;
         let ColdRoot::Root(root) = image.decode()? else {
             return Err(hold_fence::fenced());
@@ -450,7 +445,7 @@ impl FamilyCapture {
             restore.position < version.source.version.version
                 && version.source.version.version < restore.at
         });
-        Ok(undone)
+        Ok((undone, before.meta.restores().to_vec()))
     }
 
     async fn capture_hold_head(

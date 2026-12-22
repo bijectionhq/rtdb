@@ -2907,7 +2907,7 @@ Written, not run (no cargo, no terraform under the owner rule):
 - fix(erasure): a refused publication never closes the masking mark of a whole log. Nothing was compiled, proved or run.
   Owes the Lean build of `RTDB.Reclaim.UnreadDisposal` (`Owed.World` has one more field, and `Owed.a_closed_mark_hides_no_owed_erase` one more conclusion), Verus `reclaim_kernel_step` (a renamed law and control), the shell gate `disposal-tombstone` with its two mutants, and `cargo test --locked -p rtdb-erasure -p rtdb-reclaim -p rtdb-keys`.
 
-- Unrun: `RestoreLink::below_floor` in the `restore_spans` area with its control `collected_early`, and the writer test `a_legal_hold_passes_an_evicted_restore_only_once_the_floor_reaches_its_marker`. That collection deletes a restored root only below the floor its database's head folded is a premise of `capture_undone_cuts`, discharged by root retirement and not by this contract.
+- Unrun: `RestoreLink::below_floor` in the `restore_spans` area with its control `collected_early`, the contract of `RestoreLink::follows` that a floor above a marker stands above every older one, and the writer test `a_legal_hold_reads_what_every_restore_of_the_window_undid_whatever_their_number`. That collection deletes a restored root only below the floor its database's head folded is a premise of `capture_undone_cuts`, discharged by root retirement and not by this contract.
 
 - feat(cell)!: a drop's hold decision names the database it allows to drop. Nothing was compiled, proved or run.
   Owes `cargo test --locked -p rtdb-wire -p rtdb-cell-records -p rtdb-cell -p rtdb-adapter-server -p rtdb-host`, the Lean build of `RTDB.Reclaim.UnreadDisposal` (`Orders.clears`) and the shell gates `disposal-tombstone` and `drop-deadline` with their mutants.

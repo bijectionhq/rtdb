@@ -63,6 +63,10 @@ pub open spec fn projects<'a, E: 'a, Project: Fn(&'a E) -> UndoneSpan>(
 }
 
 impl RestoreLink {
+    pub open spec fn collectable(self, floor: Timestamp) -> bool {
+        self.marker_commit matches Some(t) && t.0 <= floor.0
+    }
+
     pub open spec fn canonical(self) -> bool {
         self.cap_time matches Some(cap) ==> self.cap.0 > 0 && cap.0 != i64::MIN
     }
@@ -250,7 +254,7 @@ impl RestoreLink {
     /// is here no read reaches the root that held them either, so the store may already have collected both. A boundary without a
     /// commit instant is never below the floor.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        ensures out == (self.marker_commit matches Some(t) && t.0 <= floor.0),
+        ensures out == self.collectable(floor),
     ))]
     pub fn below_floor(self, floor: Timestamp) -> bool {
         match self.marker_commit { Some(time) => time.0 <= floor.0, None => false }
@@ -278,9 +282,13 @@ impl RestoreLink {
         Some(time)
     }
 
-    /// Both online installation and checkpoint reopening check this edge.
+    /// Both online installation and checkpoint reopening check this edge. A floor at or above this marker stands above the one
+    /// before it too, so a reader going back over the chain may stop at the first marker below the floor.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        ensures out == Self::successor(prior, named, self),
+        ensures
+            out == Self::successor(prior, named, self),
+            out ==> forall|p: Self, floor: Timestamp| prior == Some(p) && self.collectable(floor)
+                ==> #[trigger] p.collectable(floor),
     ))]
     pub fn follows(self, prior: Option<Self>, named: Option<u64>) -> bool {
         let Some(time) = self.checked_time(named) else { return false };
