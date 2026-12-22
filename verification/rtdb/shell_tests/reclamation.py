@@ -389,6 +389,14 @@ class ReclamationShellTests(ShellCase):
             "complete-listing", "the evidence of a deletion is not copied",
             "derive(Debug, PartialEq, Eq))]\npub struct Unneeded", ("derive(Clone, Debug, PartialEq, Eq))]\npub struct Unneeded",),
         )
+        damaged = ("a root object that does not open is ranked at the bound of a later root that opens, and among a copy "
+                   "of the listing")
+        for original, mutant in (
+            ("info.through.0 >= through && info.coord()", "info.coord()"),
+            (".is_some_and(|root| input.roots.published.contains(&root)))\n            .min_by_key", ".is_some())\n            .min_by_key"),
+            ("digest: named.map(|(_, digest)| digest),", "digest: None,"),
+        ):
+            self.check_rejected_replacements("reverse-birth", damaged, original, (mutant,))
         superseded = ("only a root that the kernel ranking gives up is superseded, and its deletion asks the claims, "
                       "the register and the lineage again")
         for original, mutant in (
@@ -1188,7 +1196,7 @@ class ReclamationShellTests(ShellCase):
             ("root objects are kept while a stored generation is uncertified and retire only on the kernel ranking",
              ".stored() != Coverage::Known {\n        return Ok(0);\n    }", ".stored() != Coverage::Known {}"),
             ("root objects are kept while a stored generation is uncertified and retire only on the kernel ranking",
-             "for superseded in superseded_roots(&ranking) {", "for superseded in every_root(&ranking) {"),
+             "for superseded in superseded_roots(&ranking).into_iter().chain(damaged) {", "for superseded in every_root(&ranking).into_iter().chain(damaged) {"),
             ("coverage is CertifiedGenerations::project over the stored roots and sealed packs",
              "if first <= certified.certified_prefix.saturating_add(1) {", "if true {"),
             ("coverage is CertifiedGenerations::project over the stored roots and sealed packs",
@@ -1250,7 +1258,7 @@ class ReclamationShellTests(ShellCase):
         for original, replacement in (
             ("roots: cut,", "roots: RootSet::default(),"),
             ("        fork_edge_roots,\n        birth_roots,\n", "        fork_edge_roots: BTreeSet::new(),\n        birth_roots: BTreeSet::new(),\n"),
-            ("for superseded in superseded_roots(&ranking) {", "for superseded in every_root(&ranking) {"),
+            ("for superseded in superseded_roots(&ranking).into_iter().chain(damaged) {", "for superseded in every_root(&ranking).into_iter().chain(damaged) {"),
         ):
             self.check_rejected_replacements("reverse-birth", root_law, original, (replacement,))
 
@@ -1296,7 +1304,7 @@ class ReclamationShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "reverse-birth",
-            "current root object read aborts on unreadable storage or decode errors",
+            "current root object read aborts on unreadable storage, and one that does not open is held",
             current_root_match,
             (current_root_match.replace("Err(error) => return Err(error.into()),", "Err(_) => return Ok(false),"),),
         )

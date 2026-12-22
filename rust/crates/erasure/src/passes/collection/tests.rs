@@ -1045,7 +1045,8 @@ async fn no_file_goes_before_the_object_of_a_released_root() {
 }
 
 /// The name of a root object says which root it holds, so damage to the object of a released root stops neither the pass
-/// nor its own deletion. A registered root's object must still open.
+/// nor its own deletion. One of a root that the register still holds is set apart: it is neither read as a root nor taken as
+/// absent.
 #[tokio::test]
 async fn a_damaged_object_of_a_released_root_stops_no_pass() {
     use rtdb_unit_store::publication::claims::Claimant;
@@ -1074,7 +1075,18 @@ async fn a_damaged_object_of_a_released_root_stops_no_pass() {
     store.put(&held, Bytes::from_static(b"damaged")).await.unwrap();
     records.write_root_register(CHILD, 1, [], Some((9, [7; 32]))).await.unwrap();
     let register = records.read_root_register(CHILD).await.unwrap().unwrap();
-    assert!(super::RootInventory::read(&store, CHILD, &register).await.is_err(), "a root the register holds is refused, not passed over");
+    let inventory = super::RootInventory::read(&store, CHILD, &register).await.unwrap();
+    assert!(inventory.damaged.iter().any(|(key, _)| key == &held) && !inventory.missing.contains(&held));
+    assert!(inventory.selected().is_none() && inventory.objects.iter().all(|(key, _)| key != &held));
+    assert!(inventory.unopened(CHILD, Some((9, [7; 32]))).is_some());
+
+    records.claim(CHILD, Claimant::WriterEpoch { epoch: 1, projected: 0, expires: 5 }, None, held.clone()).await.unwrap();
+    let pass = Reclamation::over(&cell.erasure, cell.keeper_time(CHILD));
+    pass.collect_after_head(CHILD, false, None, None).await.unwrap();
+    assert!(cell.raw.holds(&held).await, "the register still holds the root");
+    records.write_root_register(CHILD, 1, [], None).await.unwrap();
+    pass.collect_after_head(CHILD, false, None, None).await.unwrap();
+    assert!(!cell.raw.holds(&held).await, "it goes by its name once the register released the root");
 }
 
 #[tokio::test]

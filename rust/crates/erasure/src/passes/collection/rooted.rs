@@ -74,8 +74,16 @@ impl Reclamation<'_> {
             Err(rtdb_blob::error::Error::MissingObject(_)) => return Ok(RootCustody::Unheld),
             Err(error) => return Err(error.into()),
         };
-        let image = durable_roots::RootObject::stored(db, key, &bytes)?;
-        Ok(match image.decode()? {
+        let opened = durable_roots::RootObject::stored(db, key, &bytes).and_then(|image| Ok((image.decode()?, image)));
+        let (decoded, image) = match opened {
+            Ok(opened) => opened,
+            // A root that is still held keeps its object and the claim on it, and the pass goes on without them.
+            Err(error) => {
+                tracing::warn!(database = %db, object = %key, code = %error.code.name, "A held root object does not open");
+                return Ok(RootCustody::Held);
+            }
+        };
+        Ok(match decoded {
             rtdb_fold_persisted::durable_roots::ColdRoot::Root(root) => {
                 let identity = history_floor::root_identity(&root);
                 if family.root_set.published.contains(&identity) {

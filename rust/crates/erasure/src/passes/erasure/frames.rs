@@ -295,10 +295,11 @@ impl Collector {
     }
 
     /// Raises the incident of frames still held within the deadline margin, and answers the error the review fails with.
-    pub fn raise_frames_held(
+    pub async fn raise_frames_held(
         &self, issuer: Uuid, position: u64, database: Uuid, erase_by: Timestamp, held: FramesHeld, code: Option<String>,
     ) -> Anomaly {
-        let incident = ErasureIncident::FramesHeldLate { issuer, position, database, erase_by, held, code };
+        let damaged = self.damaged_roots(database).await;
+        let incident = ErasureIncident::FramesHeldLate { issuer, position, database, erase_by, held, damaged, code };
         incident.raise(self.storage.incidents());
         ErasureIncident::failure(&[incident])
     }

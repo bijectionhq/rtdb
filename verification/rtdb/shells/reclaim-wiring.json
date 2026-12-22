@@ -53,7 +53,7 @@
         "rust/crates/erasure/src/passes/collection/root_objects.rs"
       ],
       "require": {
-        "root objects are kept while a stored generation is uncertified and retire only on the kernel ranking": "if\\s+super::coverage::StoredGenerations::read\\(store\\.as_ref\\(\\),\\s+domain,\\s+db\\)\\.await\\?\\.stored\\(\\)\\s+!=\\s+Coverage::Known\\s+\\{\\s+return\\s+Ok\\(0\\);\\s+\\}[\\s\\S]*?for\\s+superseded\\s+in\\s+superseded_roots\\(\\&ranking\\)\\s+\\{"
+        "root objects are kept while a stored generation is uncertified and retire only on the kernel ranking": "if\\s+super::coverage::StoredGenerations::read\\(store\\.as_ref\\(\\),\\s+domain,\\s+db\\)\\.await\\?\\.stored\\(\\)\\s+!=\\s+Coverage::Known\\s+\\{\\s+return\\s+Ok\\(0\\);\\s+\\}[\\s\\S]*?for\\s+superseded\\s+in\\s+superseded_roots\\(\\&ranking\\)\\.into_iter\\(\\)\\.chain\\(damaged\\)\\s+\\{"
       }
     },
     {

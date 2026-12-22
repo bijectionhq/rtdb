@@ -642,13 +642,18 @@ pub enum ErasureIncident {
     SuspendedSegmentUnread { database: Uuid, end: u64, erase_by: Timestamp },
     /// Within [`DEADLINE_MARGIN`] of `erase_by`, frames of `database` at or before the erase at `position` of `issuer` are
     /// not destroyed. `held` names what holds them, and `code` the refusal of the attempt to destroy them, if it had one.
-    FramesHeldLate { issuer: Uuid, position: u64, database: Uuid, erase_by: Timestamp, held: frames::FramesHeld, code: Option<String> },
+    /// `damaged` names each root object of `database` that does not open: such a root bounds no frame and proves nothing, so
+    /// the erase can wait for a later root.
+    FramesHeldLate {
+        issuer: Uuid, position: u64, database: Uuid, erase_by: Timestamp, held: frames::FramesHeld,
+        damaged: BTreeSet<ObjectKey>, code: Option<String>,
+    },
     /// Within [`DEADLINE_MARGIN`] of `erase_by`, `database` still stores a catalog image, a census page or an upload that
-    /// the erase at `position` of `issuer` covers. `held` and `code` are as for [`Self::FramesHeldLate`]. Where `held` is a
+    /// the erase at `position` of `issuer` covers. `held`, `damaged` and `code` are as for [`Self::FramesHeldLate`]. Where `held` is a
     /// root, `holders` names each pin, hold, fork or restore window that keeps it, which is what an operator can release.
     ImagesHeldLate {
         issuer: Uuid, position: u64, database: Uuid, erase_by: Timestamp, held: images::ImagesHeld,
-        holders: BTreeSet<holders::RootHolder>, code: Option<String>,
+        holders: BTreeSet<holders::RootHolder>, damaged: BTreeSet<ObjectKey>, code: Option<String>,
     },
     /// The entry `entry` of a census declaration of `database` names the key or the place of a row the erase at `position` of
     /// `issuer` erased, and no live row has it. The erase stays pending until an operator replaces the declaration.
@@ -753,14 +758,14 @@ impl ErasureIncident {
                     "A suspended database's segment is still unread, so undropped, within the margin of an open erase's deadline");
                 (IncidentKind::SuspendedSegmentUnread, Some(*database))
             }
-            Self::FramesHeldLate { issuer, position, database, erase_by, held, code } => {
+            Self::FramesHeldLate { issuer, position, database, erase_by, held, damaged, code } => {
                 tracing::error!(metric = IncidentKind::FramesHeldLate.metric(), %issuer, position, %database, erase_by = erase_by.0,
-                    ?held, ?code, "Log frames an erase covers are not destroyed within the margin of its deadline");
+                    ?held, ?damaged, ?code, "Log frames an erase covers are not destroyed within the margin of its deadline");
                 (IncidentKind::FramesHeldLate, Some(*database))
             }
-            Self::ImagesHeldLate { issuer, position, database, erase_by, held, holders, code } => {
+            Self::ImagesHeldLate { issuer, position, database, erase_by, held, holders, damaged, code } => {
                 tracing::error!(metric = IncidentKind::ImagesHeldLate.metric(), %issuer, position, %database, erase_by = erase_by.0,
-                    ?held, ?holders, ?code, "Stored state an erase covers is not destroyed within the margin of its deadline");
+                    ?held, ?holders, ?damaged, ?code, "Stored state an erase covers is not destroyed within the margin of its deadline");
                 (IncidentKind::ImagesHeldLate, Some(*database))
             }
             Self::CensusKeyErased { issuer, position, database, entry } => {

@@ -15,7 +15,7 @@ use rtdb_reclaim_ledger::collection::Claim;
 use rtdb_unit_store::{publication::claims::Claimant, unit_name::KeyFamily};
 use rtdb_value::coord::{Basis, Lsn};
 
-use super::super::collection::{covered_image, current_roots_unbounded, db_root, reach_catalogs_in};
+use super::super::collection::{Covered, covered_root, current_roots_unbounded, db_root, reach_catalogs_in};
 use super::{frames::Standing, holders::RootHolder, retained::{Retained, Root}, *};
 use crate::progress::{EraseProgress, EraseProgressRecords};
 
@@ -325,8 +325,10 @@ impl Collector {
             return Ok(Err(ImagesHeld::Root));
         }
         // A root born owing family erases hides their units and records no resolution, so its version proves none of them.
-        if ended.is_none() && !disposed && covered_image(store.as_ref(), member, &cut).await?.is_some_and(|root| !root.owed().is_empty()) {
-            return Ok(Err(ImagesHeld::Root));
+        // One that does not open cannot say what it owes, so it holds the erase too until another root replaces it.
+        if ended.is_none() && !disposed {
+            let Covered::Image(root) = covered_root(store.as_ref(), member, &cut).await? else { return Ok(Err(ImagesHeld::Root)) };
+            if root.is_some_and(|root| !root.owed().is_empty()) { return Ok(Err(ImagesHeld::Root)); }
         }
 
         // A database whose end released its roots keeps nothing, so every object it still stores is held.
@@ -460,6 +462,20 @@ impl Collector {
         }
     }
 
+    /// The stored root objects of `database` that do not open, for an alert: an erase waits for a root that replaces each one.
+    pub(super) async fn damaged_roots(&self, database: Uuid) -> BTreeSet<ObjectKey> {
+        match durable_roots::root_images(self.storage.store().as_ref(), database).await {
+            Ok(images) => images.into_iter()
+                .filter_map(|(key, image)| image.is_err_and(|error| error.code != rtdb_blob::error::MISSING_OBJECT).then_some(key))
+                .collect(),
+            // The alert goes out either way.
+            Err(error) => {
+                tracing::warn!(%database, code = %error.code.name, "The root objects of a database an erase waits for could not be read");
+                BTreeSet::new()
+            }
+        }
+    }
+
     /// Raises the incident of state still held within the deadline margin, and answers the error the review fails with.
     /// Where a root is what holds it, the incident names who keeps that root ([`RootHolder`]).
     pub async fn raise_images_held(
@@ -473,7 +489,8 @@ impl Collector {
             },
             _ => BTreeSet::new(),
         };
-        let incident = ErasureIncident::ImagesHeldLate { issuer, position, database, erase_by, held, holders, code };
+        let damaged = self.damaged_roots(database).await;
+        let incident = ErasureIncident::ImagesHeldLate { issuer, position, database, erase_by, held, holders, damaged, code };
         incident.raise(self.storage.incidents());
         ErasureIncident::failure(&[incident])
     }

@@ -40,6 +40,6 @@ pub use reach::{BirthReleaseCheck, MissingEvidence, ReachEvidence, ReachReaders,
 pub use removal::{
     KeepReason, RemovalDecision, RetainedRootReplacement, RootRankingInput, Superseded, claim_collectable,
     decide_object_removal, decide_object_removal_from_reach, decide_retired_erase, decide_swap_discard, rank_root_objects,
-    superseded_roots,
+    superseded_damaged, superseded_roots,
 };
 pub use unneeded::Unneeded;

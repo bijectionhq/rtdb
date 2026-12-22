@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_blob::{Dated, Listing, ReadSince, key::ObjectKey};
-use rtdb_value::coord::Version;
+use rtdb_value::coord::{Lsn, Version};
 use rtdb_value::timestamp::Timestamp;
 use uuid::Uuid;
 
@@ -265,6 +265,34 @@ pub fn superseded_roots(input: &RootRankingInput) -> Vec<Superseded> {
         .collect()
 }
 
+/// Whether the root object at `key`, which does not open, is given up. `named` is the root its name records, `None` for a
+/// birth root. The object says nothing of itself. A later root holds everything an earlier one did, so the version and time
+/// of the first published root at or past it that opens bound its own. It is ranked at that bound, under every
+/// protection of the others: it goes only where that later root is at or below the restore floor. It is kept while no later
+/// root opens. `input` lists the objects that open, and their ranking never sees this one, so it takes no place of a root
+/// that can be read.
+pub fn superseded_damaged(input: &RootRankingInput, key: ObjectKey, named: Option<(u64, [u8; 32])>) -> Option<Superseded> {
+    let (through, later) = match named {
+        None => (0, None),
+        Some((through, _)) => (through, Some(input.listed.iter()
+            .filter(|info| info.through.0 >= through && info.coord().is_some_and(|root| input.roots.published.contains(&root)))
+            .min_by_key(|info| info.through)?)),
+    };
+    let info = RootObjectInfo {
+        key: key.clone(),
+        through: Lsn(through),
+        published_through: None,
+        version_frontier: later.and_then(|later| later.version_frontier),
+        epoch: 0,
+        digest: named.map(|(_, digest)| digest),
+        system_time_through: later.and_then(|later| later.system_time_through),
+        is_birth_or_empty: named.is_none(),
+    };
+    let mut ranked = input.clone();
+    ranked.listed.push(info);
+    superseded_roots(&ranked).into_iter().find(|superseded| superseded.object() == &key)
+}
+
 impl Superseded {
     pub fn object(&self) -> &ObjectKey { &self.object }
 
@@ -285,8 +313,6 @@ impl Superseded {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_value::coord::Lsn;
-
     use super::*;
     use crate::fixtures::{dated, listed, member};
 
@@ -323,6 +349,42 @@ mod tests {
             .into_iter()
             .filter_map(kernel_step::root_deletion_key)
             .collect()
+    }
+
+    /// A damaged object at 8 goes once a readable published root past it is under the floor, and takes no place of the others.
+    #[test]
+    fn a_damaged_root_object_goes_only_under_a_later_root_that_opens() {
+        let input = |floor| RootRankingInput {
+            database: DB,
+            listed: vec![root(7, 0, 7, 70), root(9, 0, 2, 90), root(10, 0, 3, 100), root(11, 0, 4, 110)],
+            roots: RootSet { published: BTreeSet::from([(8, [1; 32]), (9, [2; 32]), (10, [3; 32]), (11, [4; 32])]), ..RootSet::default() },
+            restorable_version: Version(floor),
+            ..RootRankingInput::default()
+        };
+        let key = root(8, 0, 1, 80).key;
+        let named = Some((8, [1; 32]));
+        let given_up = |input: &RootRankingInput| superseded_damaged(input, key.clone(), named).is_some();
+        assert!(given_up(&input(9)));
+        assert!(!given_up(&input(8)), "the root past it is above the floor, so nothing says that this one is not the base");
+        assert!(!retired_keys(&input(8)).contains(&root(7, 0, 7, 70).key), "the base that opens stays");
+
+        let mut held = input(9);
+        held.roots.live.insert((DB, 8, [1; 32]));
+        assert!(!given_up(&held));
+        let pin = BTreeSet::from([(8, [1; 32])]);
+        assert!(!given_up(&RootRankingInput { fork_edge_roots: pin.clone(), ..input(9) }));
+        assert!(!given_up(&RootRankingInput { birth_roots: pin, ..input(9) }));
+        let mut claimed = input(9);
+        claimed.claimed_keys.insert(key.clone());
+        assert!(!given_up(&claimed));
+
+        let mut newest = input(11);
+        newest.listed.retain(|info| info.through.0 < 8);
+        assert!(!given_up(&newest), "no later root opens");
+        assert!(superseded_damaged(&input(9), birth_root().key, None).is_some());
+        let mut only = input(0);
+        only.listed.retain(|info| info.through.0 > 8);
+        assert!(superseded_damaged(&only, birth_root().key, None).is_none(), "nothing else serves the floor");
     }
 
     #[test]

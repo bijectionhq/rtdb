@@ -492,7 +492,7 @@ impl PoolDueWork for NodePoolDueWork {
             held_late.push(collector.raise_lost_regions(issuer.0, position, erase_by, held));
         }
         if let Standing::Owed { held, erase_by, .. } = frames {
-            held_late.push(collector.raise_frames_held(issuer.0, position, member.0, erase_by, held, code.clone()));
+            held_late.push(collector.raise_frames_held(issuer.0, position, member.0, erase_by, held, code.clone()).await);
         }
         if let Standing::Owed { held, erase_by, .. } = images {
             held_late.push(collector.raise_images_held(issuer.0, position, member.0, erase_by, held, code).await);

@@ -1197,6 +1197,9 @@ struct RootInventory {
     objects: Vec<(ObjectKey, durable_roots::ColdRoot)>,
     selected: Option<usize>,
     missing: Vec<ObjectKey>,
+    /// The objects that do not open, of birth roots and of roots the register still supplies. Nothing is known of what one
+    /// held. Its name says which root it is, and that decides alone when it goes ([`rtdb_reclaim::superseded_damaged`]).
+    damaged: Vec<(ObjectKey, Anomaly)>,
 }
 
 impl RootInventory {
@@ -1204,6 +1207,12 @@ impl RootInventory {
         let (key, root) = &self.objects[self.selected?];
         let durable_roots::ColdRoot::Root(root) = root else { unreachable!("selected a publication") };
         Some((key, root))
+    }
+
+    /// The damaged object of `root`, where no whole copy of it was selected.
+    fn unopened(&self, member: Uuid, root: Option<RegisteredRoot>) -> Option<&(ObjectKey, Anomaly)> {
+        if self.selected.is_some() { return None; }
+        self.damaged.iter().find(|(key, _)| root.is_some() && durable_roots::root_key_identity(member, key) == root)
     }
 
     async fn read(store: &UnitStore, member: Uuid, register: &RootRegister) -> Result<Self> {
@@ -1226,7 +1235,7 @@ impl RootInventory {
         store: &UnitStore, member: Uuid, register: &RootRegister, target: Option<RegisteredRoot>,
         admitted: Vec<ObjectKey>, listed: BTreeSet<ObjectKey>,
     ) -> Result<Self> {
-        let mut inventory = Self { objects: Vec::new(), selected: None, missing: Vec::new() };
+        let mut inventory = Self { objects: Vec::new(), selected: None, missing: Vec::new(), damaged: Vec::new() };
         let admitted: BTreeSet<_> = admitted.into_iter().collect();
         // A duplicated name could be both the adjacent fallback and an earlier
         // deletion candidate. Reconcile once per key before ranking by position.
@@ -1255,7 +1264,12 @@ impl RootInventory {
                     inventory.missing.push(key);
                     continue;
                 }
-                Err(error) => return Err(error),
+                Err(error) => {
+                    tracing::warn!(database = %member, object = %key, code = %error.code.name,
+                        "A root object does not open. It proves nothing and is kept until a later root replaces it");
+                    inventory.damaged.push((key, error));
+                    continue;
+                }
             };
             if let durable_roots::ColdRoot::Root(root) = &decoded
                 && Some(history_floor::root_identity(root)) == target
@@ -1284,17 +1298,33 @@ fn registered_image<'a>(
     Some(entry)
 }
 
+/// What the newest published root of a database reads as.
+pub(super) enum Covered {
+    Image(Option<durable_roots::ColdRoot>),
+    /// Every stored object of that root that was found is damaged. A later root replaces it, or the wake of a parked
+    /// database, whose head holds the root ([`durable_roots::publication::put_cold_if_missing`]).
+    Damaged(Anomaly),
+}
+
 pub(super) async fn covered_image(store: &UnitStore, member: Uuid, cut: &RootSet) -> Result<Option<durable_roots::ColdRoot>> {
+    match covered_root(store, member, cut).await? {
+        Covered::Image(image) => Ok(image),
+        Covered::Damaged(error) => Err(error),
+    }
+}
+
+pub(super) async fn covered_root(store: &UnitStore, member: Uuid, cut: &RootSet) -> Result<Covered> {
     let Some(&target) = cut.published.last() else {
-        return durable_roots::birth_object(store, member).await?.map(|image| image.decode()).transpose();
+        return Ok(Covered::Image(durable_roots::birth_object(store, member).await?.map(|image| image.decode()).transpose()?));
     };
     if let Some(register) = CollectionRecords::new(store).read_root_register(member).await?
         && register.epoch == cut.registered_epoch && register.root_published().max() == Some(target)
     {
         let inventory = RootInventory::read(store, member, &register).await?;
         if let Some((_, root)) = inventory.selected() {
-            return Ok(Some(durable_roots::ColdRoot::Root(root.clone())));
+            return Ok(Covered::Image(Some(durable_roots::ColdRoot::Root(root.clone()))));
         }
+        if let Some((_, error)) = inventory.unopened(member, Some(target)) { return Ok(Covered::Damaged(error.clone())); }
     }
     Err(StorageError::MissingObject(durable_roots::roots_prefix_key(member)?.to_string()).into())
 }
@@ -1478,8 +1508,9 @@ impl Reclamation<'_> {
                 Err(error) => Err(error.into_anomaly(log.database())),
             };
         }
-        if matches!(head.value, Head::Hot { .. } | Head::Cold(_)) {
-            self.ship_recovery_checkpoint(log).await?;
+        if matches!(head.value, Head::Hot { .. } | Head::Cold(_)) && !self.ship_recovery_checkpoint(log).await? {
+            // The pass stays owed, and `history_writer_needed` asks the writer for the root that replaces the damaged one.
+            return Ok(Collected { deleted: 0, pending: pending_keys + 1, revisit: None });
         }
         let lost = rtdb_log::lost_end::LostEnd::is_lost(&head.value);
         let mut collected = self.collect_after_head(log.database(), lost, Some(head), Some(log)).await?;
@@ -1501,15 +1532,17 @@ impl Reclamation<'_> {
         Ok(collected)
     }
 
-    /// Publishes a checked registered checkpoint after all the pages and files its catalog reaches.
-    async fn ship_recovery_checkpoint(&self, log: &DatabaseLog) -> Result<()> {
+    /// Publishes a checked registered checkpoint after all the pages and files its catalog reaches. `false` when the object
+    /// of the newest published root is damaged: nothing may be collected against a root that does not open.
+    async fn ship_recovery_checkpoint(&self, log: &DatabaseLog) -> Result<bool> {
         let store = self.storage.store();
-        if !store.has_recovery_history() { return Ok(()) }
         let db = log.database();
         let records = CollectionRecords::new(store);
-        let Some(register) = records.read_root_register(db).await? else { return Ok(()) };
-        if register.root_published().next().is_none() { return Ok(()) }
+        let Some(register) = records.read_root_register(db).await? else { return Ok(true) };
+        let Some(newest) = register.root_published().max() else { return Ok(true) };
         let inventory = RootInventory::read(store, db, &register).await?;
+        if inventory.unopened(db, Some(newest)).is_some() { return Ok(false); }
+        if !store.has_recovery_history() { return Ok(true) }
         let Some((key, root)) = inventory.selected() else {
             return Err(StorageError::MissingObject(durable_roots::roots_prefix_key(db)?.to_string()).into());
         };
@@ -1535,7 +1568,7 @@ impl Reclamation<'_> {
         if records.read_root_register(db).await?.as_ref() == Some(&register) {
             store.ship_recovery_object(key).await?;
         }
-        Ok(())
+        Ok(true)
     }
 
     pub(crate) async fn collect_after_head(

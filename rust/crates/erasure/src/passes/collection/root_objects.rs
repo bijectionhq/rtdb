@@ -14,13 +14,16 @@
 //!   is never retired here, and leaves through that tag once its writer epoch has ended.
 //! - It reads the database's root objects, mirrored admissions, registry, tags and lineage manifest, and its fork children's root
 //!   reverse birth-root references.
+//! - A root object that does not open is judged by its name and never by its content, which nothing here claims to know. It
+//!   takes no part in the ranking of the others, and goes once a later published root that opens is at or below the restore floor
+//!   ([`rtdb_reclaim::superseded_damaged`]), under the same protections.
 //! - The protections are read again just before the deletions, and a read whose root object has gone restarts on the
 //!   newest, which is never retired.
 
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_fold_persisted::catalog::{BoundedCatalog, PageCache};
 use rtdb_keys::lineage::ObjectNameKey;
-use rtdb_reclaim::{RetainedRootReplacement, RootObjectInfo, RootRankingInput, superseded_roots};
+use rtdb_reclaim::{RetainedRootReplacement, RootObjectInfo, RootRankingInput, superseded_damaged, superseded_roots};
 use rtdb_value::coord::{Lsn, Version};
 
 use super::*;
@@ -135,7 +138,9 @@ pub(super) async fn retire_root_objects(
         birth_roots,
     };
     let mut deleted = 0;
-    for superseded in superseded_roots(&ranking) {
+    let damaged = inventory.damaged.iter()
+        .filter_map(|(key, _)| superseded_damaged(&ranking, key.clone(), durable_roots::root_key_identity(db, key)));
+    for superseded in superseded_roots(&ranking).into_iter().chain(damaged) {
         let key = superseded.object().clone();
         // An intervening observation can change the ranking and the restore basis,
         // even if the candidate itself was never retained.

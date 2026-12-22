@@ -13,15 +13,17 @@ fn certified_collection_version(
 }
 
 impl ByReachability {
-    /// A due wakes a cold database only when an explicit raise needs writer work.
+    /// A due wakes a cold database only when an explicit raise needs writer work, or when the object of its newest root is
+    /// damaged: the wake stores that root again from the head, and the park after it cuts the next one.
     pub async fn history_writer_needed(&self, storage: &ErasureStorage, log: &DatabaseLog, head: &Versioned<Head>) -> Result<bool> {
-        let history = RetainedHistory::from_head(head).map_err(rtdb_log::log_error)?;
-        if matches!(head.value, Head::End { .. }) || history.in_force.position == history.collected_before {
-            return Ok(false);
-        }
+        if matches!(head.value, Head::End { .. }) { return Ok(false); }
         let store = storage.store().as_ref();
         let db = log.database();
-        let Some(ColdRoot::Root(root)) = covered_image(store, db, &read_cut(store, db).await?).await? else { return Ok(false) };
+        let covered = covered_root(store, db, &read_cut(store, db).await?).await?;
+        let Covered::Image(covered) = covered else { return Ok(true) };
+        let history = RetainedHistory::from_head(head).map_err(rtdb_log::log_error)?;
+        if history.in_force.position == history.collected_before { return Ok(false); }
+        let Some(ColdRoot::Root(root)) = covered else { return Ok(false) };
         let reader = Reclamation::over(storage, KeeperTime::new(log));
         let catalog = reader.collection_catalog(db, &root).await?;
         let Some(meta) = storage.open_head(&catalog)? else { return Ok(false) };
@@ -81,7 +83,7 @@ impl Reclamation<'_> {
         let records = CollectionRecords::new(store);
         let Some(register) = records.read_root_register(db).await? else { return Ok(true) };
         let inventory = RootInventory::read(store, db, &register).await?;
-        if !inventory.missing.is_empty() { return Ok(true); }
+        if !inventory.missing.is_empty() || !inventory.damaged.is_empty() { return Ok(true); }
         let Some((_, newest)) = inventory.selected() else { return Ok(true) };
         let catalog = self.collection_catalog(db, newest).await?;
         let Some(meta) = self.storage.open_head(&catalog)? else { return Ok(false) };

@@ -2088,7 +2088,7 @@ async fn frames_still_held_at_the_deadline_margin_raise_an_incident_and_stay_owe
     };
     let metric = rtdb_erasure::incidents::FRAMES_HELD_LATE_TOTAL;
     let raised = cell.incidents.count(metric);
-    collector.raise_frames_held(DATABASE, position, DATABASE, erase_by, FramesHeld::OpenSegment, None);
+    collector.raise_frames_held(DATABASE, position, DATABASE, erase_by, FramesHeld::OpenSegment, None).await;
     assert_eq!(cell.incidents.count(metric), raised + 1);
     let evidence = EraseProgressRecords::new(cell.store.as_ref(), "test").evidence(DATABASE, position).await.unwrap();
     assert!(!evidence.frames_destroyed(DATABASE));
@@ -3779,6 +3779,154 @@ async fn a_lone_dropped_database_with_a_gap_goes_only_on_a_hold_decision_and_lea
     );
 }
 
+/// An archive manifest that seals the inclusive generation ranges `packs`.
+fn sealing(packs: &[(u64, u64)]) -> bytes::Bytes {
+    let mut bytes = b"RTDB-SEAL-INDEX\x02".to_vec();
+    bytes.extend_from_slice(&0_u64.to_be_bytes());
+    for (segment, &(first, last)) in packs.iter().enumerate() {
+        bytes.extend_from_slice(&first.to_be_bytes());
+        bytes.extend_from_slice(&last.to_be_bytes());
+        bytes.extend_from_slice(&(segment as u128 + 1).to_be_bytes());
+        bytes.push(0);
+        bytes.extend_from_slice(&1_u64.to_be_bytes());
+    }
+    bytes::Bytes::from(bytes)
+}
+
+/// A dropped database's root object is damaged: the newest one, or every one. A damaged object certifies nothing, so the
+/// disposal waits and deletes nothing. It is not absent either: once the archive certifies the range, the disposal ends with
+/// each damaged object retired by its name.
+#[tokio::test]
+async fn a_disposal_over_damaged_root_objects_waits_for_certification_and_then_retires_them() {
+    use rtdb_fold_persisted::durable_roots;
+    use rtdb_reclaim_ledger::collection::CollectionRecords;
+
+    for every in [false, true] {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut writer = cell.writer(DATABASE, 1).await;
+        writer.transact(put(1, 1, "kept")).await.unwrap();
+        writer.retained_root(None).await.unwrap();
+        writer.transact(put(2, 2, "kept too")).await.unwrap();
+        let parked = writer.park_cold().await.unwrap();
+        writer.seal_parked(parked).await.unwrap();
+        let ended = cell.end(DATABASE).await;
+        let end = ended.end().0;
+        let storage = cell.erasure();
+        let store = cell.store.as_ref();
+        let keys = durable_roots::root_keys(store, DATABASE).await.unwrap();
+        let damaged: Vec<_> = keys.into_iter()
+            .filter(|key| every || durable_roots::root_key_position(DATABASE, key).is_some_and(|at| at.0 == end)).collect();
+        assert!(!damaged.is_empty());
+        for key in &damaged { cell.plant(key, bytes::Bytes::from_static(b"damaged")).await; }
+        let rooted = match durable_roots::newest_readable(store, DATABASE).await.unwrap() {
+            Some(Ok(durable_roots::ColdRoot::Root(root))) => root.through.0,
+            Some(Ok(_)) => 0,
+            Some(Err(_)) => { assert!(every); 0 }
+            None => panic!("a damaged object is not absent"),
+        };
+        assert!(rooted < end);
+        let manifest = rtdb_blob::key::ObjectKey::new(format!(
+            "{}/manifest", rtdb_reclaim_ledger::receipt_seals::prefix(storage.domain_name(), DATABASE),
+        )).unwrap();
+        cell.plant(&manifest, sealing(&[])).await;
+
+        let collector = Collector::over(&storage, cell.keeper_time(DATABASE));
+        let log = cell.logs.observer(DATABASE);
+        assert_eq!(collector.dispose(&log, ended).await.unwrap_err().code.name, "rtdb.reclaim/uncertified-coverage");
+        assert!(!cell.storage.disposed(DATABASE).await.unwrap());
+        for key in &damaged { assert!(cell.stored(key).await, "a damaged object certifies nothing and stays: {key}"); }
+
+        cell.plant(&manifest, sealing(&[(rooted + 1, end)])).await;
+        collector.dispose(&log, ended).await.unwrap();
+        let record = CollectionRecords::new(store).final_retirement(DATABASE).await.unwrap();
+        for key in &damaged {
+            let named = record.as_ref().is_some_and(|record| record.retired_keys().contains(key));
+            assert!(named || !cell.stored(key).await, "the disposal owes or has done the deletion of {key}");
+        }
+    }
+}
+
+/// The object of an older root is damaged before an erase is purged. It stops no collection pass, and the erase settles
+/// from the roots past it.
+#[tokio::test]
+async fn an_erase_does_not_wait_for_a_damaged_root_object_that_a_later_root_replaced() {
+    use rtdb_erasure::ImageStanding;
+    use rtdb_fold_persisted::durable_roots;
+
+    let cell = Cell::new();
+    cell.at(1_000);
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.transact(put_many(1, 1..=2)).await.unwrap();
+    let (older, _) = writer.retained_root(None).await.unwrap();
+    writer.transact(erase(3, 1)).await.unwrap();
+    writer.retained_root(None).await.unwrap();
+    let collector = || Collector::over(&cell.erasure(), cell.keeper_time(DATABASE));
+    let (position, _) = collector().run_erasures(DATABASE).await.unwrap().into_iter().next().unwrap();
+    let mut damaged = 0;
+    for key in durable_roots::root_keys(cell.store.as_ref(), DATABASE).await.unwrap() {
+        if durable_roots::root_key_identity(DATABASE, &key).is_some_and(|(at, _)| at == older) {
+            cell.plant(&key, bytes::Bytes::from_static(b"damaged")).await;
+            damaged += 1;
+        }
+    }
+    assert!(damaged > 0);
+
+    let parked = writer.park_cold().await.unwrap();
+    writer.seal_parked(parked).await.unwrap();
+    let log = cell.logs.observer(DATABASE);
+    for _ in 0..3 {
+        cell.advance_by(60_000_000);
+        Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE)).collect_db(&log).await.unwrap();
+    }
+    assert_eq!(collector().review_images(&log, DATABASE, position).await.unwrap(), ImageStanding::Settled);
+}
+
+/// Every root object of a parked database with an open erase is damaged. The erase waits, the alert names each object, and the
+/// collection pass stays owed instead of failing. The wake that this asks for stores the root of the head again, the park after
+/// it cuts the next one, and the erase settles with the live row intact.
+#[tokio::test]
+async fn an_erase_over_a_parked_database_with_every_root_object_damaged_ends_with_a_wake() {
+    use rtdb_erasure::{ImageStanding, ImagesHeld};
+    use rtdb_fold_persisted::durable_roots;
+
+    let cell = Cell::new();
+    cell.at(1_000);
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.transact(put_many(1, 1..=2)).await.unwrap();
+    writer.transact(erase(3, 1)).await.unwrap();
+    writer.retained_root(None).await.unwrap();
+    let collector = || Collector::over(&cell.erasure(), cell.keeper_time(DATABASE));
+    let (position, _) = collector().run_erasures(DATABASE).await.unwrap().into_iter().next().unwrap();
+    let parked = writer.park_cold().await.unwrap();
+    writer.seal_parked(parked).await.unwrap();
+    let keys = durable_roots::root_keys(cell.store.as_ref(), DATABASE).await.unwrap();
+    for key in &keys { cell.plant(key, bytes::Bytes::from_static(b"damaged")).await; }
+
+    let log = cell.logs.observer(DATABASE);
+    cell.advance_by(60_000_000);
+    let collected = Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE)).collect_db(&log).await.unwrap();
+    assert_eq!(collected.deleted, 0);
+    assert!(collected.pending > 0, "the pass stays owed");
+    let ImageStanding::Owed { held: held @ ImagesHeld::Root, erase_by, .. } = collector().review_images(&log, DATABASE, position).await.unwrap() else {
+        panic!("a root that does not open proves nothing for the erase");
+    };
+    let alert = collector().raise_images_held(DATABASE, position, DATABASE, erase_by, held, None).await.to_string();
+    for key in &keys { assert!(alert.contains(key.as_str()), "the alert names {key}: {alert}"); }
+
+    let mut woken = cell.writer(DATABASE, 2).await;
+    let parked = woken.park_cold().await.unwrap();
+    woken.seal_parked(parked).await.unwrap();
+    for _ in 0..3 {
+        cell.advance_by(60_000_000);
+        Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE)).collect_db(&log).await.unwrap();
+    }
+    assert_eq!(collector().review_images(&log, DATABASE, position).await.unwrap(), ImageStanding::Settled);
+    assert_eq!(visible_docs(&cell.reader(DATABASE).await).await, 1);
+}
+
 /// Pass D law 5, end to end: a dropped database whose range through its checked end has a generation that is neither
 /// folded into a stored root nor sealed in its archive is kept whole, with no final retirement, tombstone or deletion,
 /// until that generation is certified.
@@ -3816,18 +3964,6 @@ async fn a_dropped_databases_uncertified_generation_gap_is_kept_until_it_is_cert
     let manifest = rtdb_blob::key::ObjectKey::new(format!(
         "{}/manifest", rtdb_reclaim_ledger::receipt_seals::prefix(storage.domain_name(), DATABASE),
     )).unwrap();
-    let sealing = |packs: &[(u64, u64)]| {
-        let mut bytes = b"RTDB-SEAL-INDEX\x02".to_vec();
-        bytes.extend_from_slice(&0_u64.to_be_bytes());
-        for (segment, &(first, last)) in packs.iter().enumerate() {
-            bytes.extend_from_slice(&first.to_be_bytes());
-            bytes.extend_from_slice(&last.to_be_bytes());
-            bytes.extend_from_slice(&(segment as u128 + 1).to_be_bytes());
-            bytes.push(0);
-            bytes.extend_from_slice(&1_u64.to_be_bytes());
-        }
-        bytes::Bytes::from(bytes)
-    };
     cell.plant(&manifest, sealing(&[])).await;
     async fn stored(store: &UnitStore) -> BTreeSet<rtdb_blob::key::ObjectKey> {
         store.list(None).await.unwrap().into_iter().map(|object| object.key).collect()

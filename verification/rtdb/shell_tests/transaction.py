@@ -110,6 +110,8 @@ class TransactionShellTests(ShellCase):
              "if entry.object().is_some() && root.through.0 != identity.0 { return None; }", ""),
             ("erasure requires a covered image at the physical catalog position",
              "register.published_image(identity, &image.basis.checkpoint()?.root)", "register.publication(identity)"),
+            ("erasure requires a covered image at the physical catalog position",
+             "inventory.damaged.push((key, error));", ""),
             ("a root object takes custody only as the covered image that its register selects",
              "if entry.object().is_none() {", "if false {"),
             ("selection filters both sealed and fallback images before return, and a damaged object is no absence",

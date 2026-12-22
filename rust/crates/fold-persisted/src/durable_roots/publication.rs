@@ -19,7 +19,7 @@ use logkeeper_contract::{Checkpoint, Lsn, RootBasis, SegmentId, root_digest};
 use rtdb_catalog::publish::RootPublish;
 use rtdb_reclaim_ledger::collection::{CollectionRecords, ParkedObject, PublishedRoot, RegisteredRoot, RootRegister, TrimEvidence};
 use rtdb_reclaim_ledger::errors::ROOT_RELEASED;
-use super::{ColdImage, ColdRoot, RootNamed, RootRef, carried_checkpoint, malformed, object_at, object_keys_at, select_image};
+use super::{ColdImage, ColdRoot, RootNamed, RootRef, carried_checkpoint, malformed, object_keys_at, select_image};
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
@@ -137,15 +137,17 @@ pub async fn put_cold(store: &UnitStore, db: Uuid, epoch: u64, image: &ColdImage
     CollectionRecords::new(store).store_parked(db, epoch, checkpoint, &object, bytes).await
 }
 
-/// [`put_cold`] when `db` holds no root object at `image`'s position: a wake's repair of a park whose seal
-/// landed and whose object did not. An object it finds can lie under an ended claim, so it is no [`ParkedObject`]. A wake
-/// registers through [`super::register_woken_root`], which opens the object first.
+/// [`put_cold`] when `db` holds no whole root object of `image`: a wake's repair of a park whose seal landed and whose
+/// object did not, or whose object is damaged since. The head gives the root and its checkpoint, so nothing is taken from
+/// the damaged object. It stays beside the new one, whose name carries this epoch, until collection retires it. An object
+/// it finds can lie under an ended claim, so it is no [`ParkedObject`]. A wake registers through
+/// [`super::register_woken_root`], which opens the object first.
 pub async fn put_cold_if_missing(store: &UnitStore, db: Uuid, epoch: u64, image: &ColdImage) -> Result<()> {
     let checkpoint = image.basis.checkpoint().ok_or_else(|| malformed("a parked root needs its checkpoint"))?;
-    match object_at(store, db, image.through, RootNamed::Checkpoint(&checkpoint.reference())).await {
-        Ok(_) => Ok(()),
-        Err(error) if error.is(&rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::MissingObject)) => put_cold(store, db, epoch, image).await.map(drop),
-        Err(error) => Err(error),
+    let keys = super::object_keys_at(store, db, image.through).await?;
+    match super::select_listed(store, db, keys, Some(RootNamed::Checkpoint(&checkpoint.reference())), None).await?.image {
+        Some(_) => Ok(()),
+        None => put_cold(store, db, epoch, image).await.map(drop),
     }
 }
 

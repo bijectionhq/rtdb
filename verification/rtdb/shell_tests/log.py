@@ -544,8 +544,8 @@ class LogShellTests(ShellCase):
              "return match self.release_lost(lost).await {",
              "return match Ok(Collected::default()) {"),
             ("a fresh lost head waits on the release marker",
-             "if matches!(head.value, Head::Hot { .. } | Head::Cold(_)) {",
-             "if true {"),
+             "if matches!(head.value, Head::Hot { .. } | Head::Cold(_)) && !self.ship_recovery_checkpoint(log).await? {",
+             "if !self.ship_recovery_checkpoint(log).await? {"),
             ("a fresh lost head waits on the release marker",
              ")) => Ok(Collected { deleted: 0, pending: 1, revisit: None }),\n                Err(error) => Err(error.into_anomaly(log.database())),",
              ")) => self.collect_after_head(log.database(), false, Some(head), Some(log)).await,\n"
@@ -1487,6 +1487,11 @@ class LogShellTests(ShellCase):
 
     def test_a_call_takes_only_a_checkpoint_that_was_made(self):
         shell = "checkpoint-made"
+        self.check_rejected_replacements(
+            shell, "a wake stores the root of its head again unless a whole copy of it is stored",
+            "Some(RootNamed::Checkpoint(&checkpoint.reference())), None).await?.image {",
+            ("None, None).await?.image {",),
+        )
         for law, original, mutants in (
             ("a roll sends the checkpoint that its caller gave", "        let result = match writer.reseal(checkpoint).await {",
              ("        let checkpoint = writer.checkpoint(stand.segment.base, root, floor).ok();\n"
