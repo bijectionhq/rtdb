@@ -828,6 +828,11 @@
           "file": "verification/verus/fold/journal_checkpoint.rs",
           "function": "independent_admission_basis",
           "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/fold/journal_checkpoint.rs",
+          "function": "installed_opening",
+          "category": "assertion failed"
         }
       ]
     },
