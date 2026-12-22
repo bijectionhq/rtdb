@@ -35,6 +35,12 @@ pub proof fn a_shown_version_is_read(
 {
 }
 
+/// A page that shows a version but may hold no match is read when the scan is stale or when its newest version is as
+/// new as the oldest of a matching page, which it may supersede.
+pub open spec fn supersedes(newest: int, oldest_match: int, stale: bool) -> bool {
+    stale || oldest_match <= newest
+}
+
 }
 
 /// Whether a page may hold a version that a read shows. `valid` is the least start and the greatest end of its versions'
@@ -51,7 +57,7 @@ pub fn may_show(valid: (i64, i64), system_from: i64, until: i64, read_valid: (i6
 /// Whether a page that may hold a shown version, but no match, must be read. It must where it holds a version as new as
 /// the oldest of a matching page, which it may supersede. It also must where the scan reads a page that shows nothing
 /// (`stale`): that page's matches are all superseded, by versions of any age.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (stale || oldest_match <= newest)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == supersedes(newest as int, oldest_match as int, stale)))]
 pub fn may_supersede(newest: i64, oldest_match: i64, stale: bool) -> bool {
     stale || oldest_match <= newest
 }

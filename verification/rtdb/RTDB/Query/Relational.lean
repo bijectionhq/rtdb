@@ -1,5 +1,3 @@
-import RTDB.Core.Temporal.Span
-
 set_option autoImplicit false
 
 /-!
@@ -22,8 +20,8 @@ Every family has that one comparison semantics (`key_equality_is_order`): a norm
 (`via_eq`), and an equality of its own would break `=` as `<=` and `>=` (`own_equality_breaks_eq_le_ge`).
 IEEE equality is the equality of no reflexive order (`ieee_equality_is_no_order`).
 An index range answers a comparison exactly when it holds the values that compare as asked and no absent value (`index_scan_exact`).
-The as-of read keeps the rows whose valid and system intervals meet the window (`RTDB.Core.Temporal.project`).
-A predicate on identity and value commutes with it (`select_as_of`).
+The as-of read is not stated here: a scan resolves versions first and filters after, and the law it needs is page
+pruning's, `RTDB.Read.FileReach.select_pages_reads_the_row` (a pruned page holds no match and supersedes none).
 
 Rust refinement: `rtdb_value::truth` (Verus area `three_valued`, link area `three_valued`).
 -/
@@ -808,44 +806,5 @@ theorem select_pushes_into_join (p : L → Truth) (on : L × R → Truth) (left 
   rfl
 
 end Join
-
-/-! ## The as-of read -/
-
-section AsOf
-
-open RTDB.Core.Temporal (Row Window project)
-
-variable {K V : Type}
-
-/-- The rows visible through a bitemporal window. -/
-def asOf (w : Window) (rows : List (Row K V)) : List (Row K V) := rows.filterMap (project w)
-
-theorem project_keeps_identity {w : Window} {r out : Row K V} (h : project w r = some out) :
-    out.iid = r.iid ∧ out.value = r.value := by
-  dsimp only [project] at h
-  split at h
-  · split at h <;> cases h <;> exact ⟨rfl, rfl⟩
-  · contradiction
-
-theorem filter_filterMap {α β : Type} {f : α → Option β} {q : β → Bool} {q' : α → Bool}
-    (keeps : ∀ a b, f a = some b → q b = q' a) (l : List α) :
-    (l.filterMap f).filter q = (l.filter q').filterMap f := by
-  induction l with
-  | nil => rfl
-  | cons a rest ih =>
-    cases h : f a with
-    | none => cases hq : q' a <;> simp [List.filterMap, List.filter, h, hq, ih]
-    | some b =>
-      have kept := keeps a b h
-      cases hq : q' a <;> simp [List.filterMap, List.filter, h, hq, kept, ih]
-
-/-- A predicate on identity and value selects the same rows before or after the as-of read. -/
-theorem select_as_of (p : K → V → Truth) (w : Window) (rows : List (Row K V)) :
-    select (fun r => p r.iid r.value) (asOf w rows) = asOf w (select (fun r => p r.iid r.value) rows) :=
-  filter_filterMap (fun _ _ h => by
-    obtain ⟨iid, value⟩ := project_keeps_identity h
-    simp only [iid, value]) rows
-
-end AsOf
 
 end RTDB.Query.Relational

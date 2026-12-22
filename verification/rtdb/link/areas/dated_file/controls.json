@@ -5,5 +5,12 @@
     "find": "system_from < till && (lo < until || since < until)",
     "replace": "system_from < till && (lo < until && since < until)",
     "theorem": "link_meets"
+  },
+  {
+    "name": "a_stale_scan_drops_superseding_pages",
+    "file": "rust/crates/format/src/trie/reach_step.rs",
+    "find": "    stale || oldest_match <= newest\n}\n\n}",
+    "replace": "    oldest_match <= newest\n}\n\n}",
+    "theorem": "link_supersedes"
   }
 ]

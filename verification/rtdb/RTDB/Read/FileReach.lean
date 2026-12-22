@@ -292,6 +292,46 @@ theorem scan_reads_the_row {files opened : List File} {top lo hi since till vali
     exact ⟨mem_rowsOf.mpr ⟨f, opens f fm shown (Or.inl (sound f fm e held want)), held⟩, now.2.1,
       fun o om => now.2.2 o (smaller o om)⟩
 
+/-- The decision `reach_step::may_supersede` takes for a page that shows a version but may hold no match: read it when
+the scan is stale or when its newest version (`newest`) is as new as the oldest matching page (`oldest`). The Rust
+spec `supersedes` of `reach_step.rs` has the same body (link `link_supersedes`). -/
+def Supersedes (newest oldest : Int) (stale : Bool) : Prop :=
+  stale = true ∨ oldest ≤ newest
+
+/-- **Page pruning.** `select_pages` reads a page that shows something when it may hold a match (`content`) and
+otherwise as `Supersedes` decides, against `oldest`, the least start of the matching pages it read
+(`least`). Every page `scan_reads_the_row` needs is then read: a pruned page holds no match and supersedes none. -/
+theorem pruned_page_holds_no_match_and_supersedes_none {files opened : List File} {lo hi since till oldest : Int}
+    {content : File → Prop} {stale : Bool}
+    (least : ∀ m ∈ files, Shows m lo hi since till → content m → oldest ≤ m.startFrom)
+    (decides : ∀ f ∈ files, Shows f lo hi since till → (content f ∨ Supersedes f.startTo oldest stale) → f ∈ opened) :
+    ∀ f ∈ files, Shows f lo hi since till →
+      (content f ∨ stale = true ∨ ∃ m ∈ files, Shows m lo hi since till ∧ content m ∧ m.startFrom ≤ f.startTo) →
+        f ∈ opened := by
+  intro f fm shown need
+  apply decides f fm shown
+  rcases need with matching | old | ⟨m, mm, showing, matched, reaches⟩
+  · exact Or.inl matching
+  · exact Or.inr (Or.inl old)
+  · exact Or.inr (Or.inr (Int.le_trans (least m mm showing matched) reaches))
+
+/-- **Scans through `select_pages`.** A scan that reads pages by `select_pages`' decisions shows each wanted event
+exactly when the table does. -/
+theorem select_pages_reads_the_row {files opened : List File} {top lo hi since till valid cut oldest : Int}
+    {content : File → Prop} {wanted : Event → Prop} {stale : Bool}
+    (described : ∀ f ∈ files, Described (rowsOf files) top f)
+    (sub : ∀ f ∈ opened, f ∈ files)
+    (sound : ∀ f ∈ files, ∀ e ∈ f.rows, wanted e → content f)
+    (least : ∀ m ∈ files, Shows m lo hi since till → content m → oldest ≤ m.startFrom)
+    (decides : ∀ f ∈ files, Shows f lo hi since till → (content f ∨ Supersedes f.startTo oldest stale) → f ∈ opened)
+    (fresh : ¬ stale = true → ∀ f ∈ opened, Shows f lo hi since till ∨ till ≤ f.startFrom)
+    (ordered : ∀ a ∈ rowsOf files, ∀ b ∈ rowsOf files, a.iid = b.iid → a.start < b.start → a.order < b.order)
+    (before : cut < top) (valids : lo ≤ valid ∧ valid < hi) (cuts : since ≤ cut ∧ cut < till)
+    {e : Event} (want : wanted e) :
+    Current (rowsOf opened) e valid cut ↔ Current (rowsOf files) e valid cut :=
+  scan_reads_the_row described sub sound (pruned_page_holds_no_match_and_supersedes_none least decides) fresh ordered
+    before valids cuts want
+
 /-- **Index reads.** Every file holding a match nominates its entity, through its section or by its rows. Each nominated
 entity is then resolved as a point read resolves it, so the index read shows the matches the table shows. -/
 theorem index_reads_the_row {files : List File} {opened : Nat → List File} {nominated : Nat → Prop}

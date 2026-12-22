@@ -212,7 +212,8 @@
   },
   "dated_file": {
     "rust/crates/format/src/trie/reach_step.rs": {
-      "meets": "RTDB.Read.FileReach.meets"
+      "meets": "RTDB.Read.FileReach.meets",
+      "supersedes": "RTDB.Read.FileReach.Supersedes"
     }
   },
   "page_summary": {
