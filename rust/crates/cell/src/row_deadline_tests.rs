@@ -550,7 +550,7 @@ fn a_pool_move_preserves_pending_dues_and_only_the_destination_fires_the_armed_e
     }
     let pending_before = pending().await.expect("expected the adopted database's Exact pending page");
     assert!(!pending_before.terminal);
-    assert!(pending_before.seal.is_some());
+    assert_eq!(opened_version(&pending_before), pending_before.cut);
     assert_eq!(pending_before.rows.into_iter().map(|due| due.row).collect::<Vec<_>>(), earlier);
     assert_eq!(heads.fired_row_deadlines_of(to.as_str(), db, 8).await.unwrap().dues.iter().map(|due| due.row.clone()).collect::<Vec<_>>(), earlier);
     assert!(heads.fired_row_deadlines_of(from.as_str(), db, 8).await.unwrap().dues.is_empty(), "the pool it left can no longer claim it");
@@ -930,7 +930,7 @@ fn a_due_row_deadline_is_deferred_while_suspended_reported_by_pending_row_dues_a
     let while_suspended = heads.pending_row_dues(&reader, pool.as_str(), db.0, crate::head_access::PendingScope::of_rows(selection), None, 4)
         .await.ok().expect("pending_row_dues succeeds while suspended");
     assert!(!while_suspended.terminal);
-    assert!(while_suspended.seal.is_some());
+    assert_eq!(opened_version(&while_suspended), while_suspended.cut);
     assert_eq!(
         while_suspended.rows.iter().map(|due| (due.row.slot.armed.event_id, due.row.slot.armed.at_micros)).collect::<Vec<_>>(),
         vec![(earlier_fired.event_id, 0), (due_during.event_id, 20_000)],
@@ -1449,6 +1449,12 @@ async fn the_pool_lists_fired_unclaimed_deadlines_by_table_purpose_and_prefix_un
     assert!(clipped.dues.len() <= 1 && clipped.clipped, "a reader is told that the database holds more");
     assert!(!heads.fired_row_deadlines_of(pool.as_str(), db, 16).await.unwrap().clipped);
     assert!(heads.fired_row_deadlines_of(pool.as_str(), db, 0).await.unwrap().clipped, "a full page still names the database");
+}
+
+/// The version that the page's own evidence states, read from the header and never from the seal.
+fn opened_version(page: &crate::head_access::PendingRowDues) -> u64 {
+    let Some(rtdb_writer::cut_evidence::CutOpening::Frame(exact)) = &page.opening else { panic!("the page opens no frame") };
+    exact.frame.opening.header.coordinates().unwrap().version(exact.position().unwrap()).unwrap().0
 }
 
 async fn fire(registers: &DueStore, logs: &PoolLog, marker: &DueMarker) -> Result<bool> {

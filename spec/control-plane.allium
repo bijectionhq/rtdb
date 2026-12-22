@@ -3107,7 +3107,9 @@ rule PendingRowDuesReadOnlyTheSelectedRows {
     -- A resume whose read cut v lies inside an in-place restore's undone interval (cap < v < marker, the newest such link of the captured head's whole lineage, evicted links and a declared-loss first mark included) is refused Restored, for every scope, before any expiry check; it never restarts silently.
     -- A restricted reader's Restored carries no cap, marker or time, only the discontinuity.
     -- A page's last_restore reads the captured head's lineage at its applied position, never the lineage at its row cut.
-    -- Restricted pages omit raw through, seal, restore and terminal progress.
+    -- Restricted pages omit raw through, its evidence, restore and terminal progress.
+    -- `through` is a version. The frame at it states the version, and the seal of its batch names only positions of the log.
+    -- A database restored from another region counts them apart. In the history a database began with, the birth record opens the cut instead.
     -- A definite terminal refusal for a restricted reader is Gone(Ended) without coordinates.
     -- R83: the size bounds admit every continuation and watermark the encoder issues, including the longest escaped fired key.
     -- R82: each due names the owner whose index supplied the slot and the logical database's fork-family lineage.

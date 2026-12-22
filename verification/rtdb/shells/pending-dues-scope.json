@@ -7,6 +7,7 @@
       "require": {
         "only a continuation is bound to its cut and roots; a watermark resumes at any cut (R78)": "if\\ raw_progress\\ \\&\\&\\ let\\ Some\\(PendingResume::Cursor\\(position\\)\\)\\ =\\ \\&resume",
         "a restore folded above a watermark's cut is reported, not resumed over (R78)": "if let Some\\(resumed_cut\\) = resumed_cut && let Some\\(undone\\) = head\\.state\\(\\)\\.meta\\.undone_restore\\(resumed_cut\\) \\{[\\s\\S]*?return Err\\(PendingRowDuesError::Restored\\(raw_progress\\.then_some\\(mark\\)\\)\\);",
+        "a page's cut is opened by its own frame or the birth record, never by a bare seal": "let opening = read\\.view\\.handle\\(\\)\\.read_parked_cut_opening\\(cut, \\&read\\.log\\)\\.await\\?;",
         "a watermark advances only to the last disclosed row": "let watermark = rows\\.last\\(\\)\\.map\\(\\|last\\| PendingWatermark \\{ cut: progress, after: last\\.row\\.key\\(\\) \\}\\);",
         "paging context binds scope and masks independently of raw progress": "digest\\.update\\(self\\.scope\\.reader\\.read_fingerprint\\(\\)\\);\\s*digest\\.update\\(self\\.head\\.erasure_fingerprint\\(\\)\\);"
       }

@@ -8,7 +8,7 @@ use rtdb_value::{id::TableRef, labels::ReaderScope, timestamp::Timestamp};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-use crate::protocol::pages::{cursor_expired, sealed_exactly};
+use crate::protocol::pages::{OpenedEnd, cursor_expired};
 use crate::cell::row_due::RowDueStatement;
 use crate::protocol::{PendingRowDuesResponse, decode::cell::{DecodedFiredSelection, FiredDeadlineTable}};
 
@@ -137,7 +137,13 @@ impl BoundHeads {
             Err(error) => return Err(capture_error(error)),
         };
         let through = raw_progress.then_some(proto::Cut { database_id, position: page.cut, time_micros: page.time_micros });
-        let sealed = through.as_ref().filter(|cut| cut.position > 0).map(|cut| sealed_exactly(page.seal, cut)).transpose()?;
+        let (sealed, frame, inherited) = match through.as_ref().filter(|cut| cut.position > 0) {
+            None => (None, None, None),
+            Some(cut) => match OpenedEnd::of(page.opening, cut)? {
+                OpenedEnd::Frame { sealed, frame } => (Some(sealed), Some(frame), None),
+                OpenedEnd::Inherited(birth) => (None, None, Some(birth)),
+            },
+        };
         let mut dues = Vec::with_capacity(page.rows.len());
         for due in page.rows {
             dues.push(watch.wire_row_due(&self.heads, &self.principal, due, page.lineage)?);
@@ -170,6 +176,7 @@ impl BoundHeads {
         let page = PendingRowDuesResponse::Page(proto::PendingRowDuesPage {
             through, sealed, terminal: page.terminal, dues, remainder: Some(remainder), last_restore, watermark,
             inherited_restore: page.inherited_restore.map(|span| proto::InheritedRestore { cap: Some(span.cap), at: Some(span.marker) }),
+            frame, inherited,
         });
         let page = capture.clear(page).await.map_err(capture_error)?;
         if self.sealed_read_scope(database).await? != (pool, reader_scope) { return Err(Reason::Unavailable(Empty {})); }

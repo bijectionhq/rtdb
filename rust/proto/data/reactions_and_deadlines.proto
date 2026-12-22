@@ -198,7 +198,9 @@ message ReactionDebtObservation {
 }
 
 message PendingRowDuesPage {
+  // A version of this database. An unrestricted reader above the empty prefix gets either sealed with frame, or inherited.
   Cut through = 1;
+  // The Exact seal of the batch that holds the frame at through.
   SealEvidence sealed = 2;
   bool terminal = 3;
   repeated RowDueEvent dues = 4;
@@ -217,6 +219,11 @@ message PendingRowDuesPage {
   // and a declared-loss successor all carry it. Absent with last_restore absent: no row that this database lacks was undone
   // by a restore. Both are also absent for a restricted reader, who learns nothing from that.
   InheritedRestore inherited_restore = 9;
+  // The frame at through under sealed. Its header states the version: a seal names only positions of its own log.
+  FrameEvidence frame = 10;
+  // The birth anchor, when through lies in the history this database began with. sealed and frame are then absent, as on
+  // RowChangePage.inherited.
+  ReadCutEvidence inherited = 11;
 }
 
 message InheritedRestore {

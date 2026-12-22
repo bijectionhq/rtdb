@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 use rtdb_fold_persisted::history::RestoreCoverage;
-use rtdb_writer::cut_evidence::HOME_OWNER;
+use rtdb_writer::cut_evidence::{CutOpening, HOME_OWNER};
 use rtdb_row_deadlines::{RowDeadlineIndex};
 use rtdb_history::row_deadline::{FiredKey, FiredRow, RowAddress, RowRange};
 use rtdb_budget::memory::MemoryBudget;
@@ -88,7 +88,8 @@ pub struct PendingRowDues {
     pub cut: u64,
     pub time_micros: Option<i64>,
     pub terminal: bool,
-    pub seal: Option<WriterSeal>,
+    /// What opens `cut`, for a reader of raw progress above the empty prefix.
+    pub opening: Option<CutOpening>,
     pub last_restore: Option<RestoreMark>,
     /// The newest restore of an ancestor before this database was born, in the ancestor's positions.
     pub inherited_restore: Option<rtdb_history::basis::UndoneSpan>,
@@ -582,15 +583,15 @@ impl PendingDuesRead<'_> {
             })
         } else { None };
         let watermark = rows.last().map(|last| PendingWatermark { cut: progress, after: last.row.key() });
-        let seal = if !raw_progress || cut == 0 { None } else {
-            let exact = read.view.handle().adapter_exact_seal(cut).await?;
-            Some(exact.ok_or_else(|| Anomaly::from_code(rtdb_writer::errors::FRAME_UNAVAILABLE, "The pending due cut has no Exact seal"))?)
+        let opening = if !raw_progress || cut == 0 { None } else {
+            let opening = read.view.handle().read_parked_cut_opening(cut, &read.log).await?;
+            Some(opening.ok_or_else(|| Anomaly::from_code(rtdb_writer::errors::FRAME_UNAVAILABLE, "The pending due cut has no Exact frame"))?)
         };
         self.clear(()).await.map(drop)?;
         let sealed_position = if raw_progress { cut } else { 0 };
         Ok(PendingRowDues {
             writer_epoch, lineage, cut: sealed_position, time_micros: (sealed_position > 0).then_some(head.cut().system_time.0),
-            terminal, seal, last_restore: last_restore.filter(|_| raw_progress),
+            terminal, opening, last_restore: last_restore.filter(|_| raw_progress),
             inherited_restore: head.state().meta.inherited_restore().filter(|_| raw_progress), rows, resume, watermark,
         })
     }

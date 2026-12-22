@@ -126,6 +126,7 @@ mod tests {
             dues: Vec::new(),
             remainder: Some(proto::pending_row_dues_page::Remainder::Complete(proto::Empty {})),
             last_restore: Some(marker.clone()), watermark: None, inherited_restore: None,
+            frame: None, inherited: None,
         };
         let reply = pending_row_dues_reply(request.database_id, Ok(PendingRowDuesResponse::Page(page)));
         let Some(proto::pending_row_dues_reply::Outcome::Page(returned)) = reply.outcome else {
