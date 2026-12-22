@@ -8,7 +8,6 @@ use crate::keyrings::{LineageSecrets, PublicationKeyHome, leases::Leases};
 use zeroize::Zeroizing;
 
 const LINEAGE_KEY_FORMAT: &[u8] = b"RLP1";
-const SEALED_KEY_BYTES: usize = 12 + 32 + 16;
 
 /// Locally wraps a family's independently destroyable key under its birth pool's KEK.
 /// Each KEK is leased for at most L_KEY by this node. The key home's lineage leases still bound use of the family key.
@@ -123,7 +122,7 @@ fn decode(wrapped: &[u8]) -> Result<(&str, &[u8], &[u8])> {
     let (pool, sealed) = body.split_at_checked(usize::from(length)).ok_or_else(invalid_lineage_key)?;
     let header = &wrapped[..wrapped.len() - sealed.len()];
     let pool = std::str::from_utf8(pool).map_err(|_| invalid_lineage_key())?;
-    if !valid_pool(pool) || sealed.len() != SEALED_KEY_BYTES { return Err(invalid_lineage_key()); }
+    if !valid_pool(pool) { return Err(invalid_lineage_key()); }
     Ok((pool, header, sealed))
 }
 

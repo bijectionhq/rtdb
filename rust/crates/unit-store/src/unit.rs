@@ -175,7 +175,8 @@ fn hash_seekable<R: Read + Seek>(reader: &mut R) -> std::io::Result<[u8; 32]> {
 }
 
 /// Plaintext reader for [`seal_stream`] that provides its SHA-256 digest without consuming its stream,
-/// enabling deterministic unit-salt derivation (Pass L §3.4).
+/// enabling deterministic unit-salt derivation (Pass L §3.4). The digest chooses the keys, so [`seal_stream`] refuses
+/// to complete a unit whose second read gave other bytes.
 pub trait SealSource: Read {
     fn plaintext_digest(&mut self) -> std::io::Result<[u8; 32]>;
 }
@@ -294,10 +295,17 @@ fn check_layout(object: &ObjectKey, layout: &PageLayout) -> Result<()> {
     Ok(())
 }
 
+/// A sealed unit and the plaintext digest its keys were derived for. The keys may encrypt no other plaintext: chunk
+/// nonces are ordinals, so two plaintexts under one digest would share every key and nonce.
+struct Keyed {
+    sealed_length: u64,
+    digest: [u8; 32],
+}
+
 fn seal_to(
     keyring: &impl SealingKeyring, seal: UnitSeal, object: &ObjectKey, layout: &PageLayout, source: &mut impl SealSource,
     sink: &mut impl Write,
-) -> Result<std::result::Result<u64, LeaseStopped>> {
+) -> Result<std::result::Result<Keyed, LeaseStopped>> {
     let Some(initial) = keyring.current() else { return Ok(Err(LeaseStopped)) };
     check_layout(object, layout)?;
     let io = |error| Error::io("unit", error);
@@ -313,7 +321,7 @@ fn seal_to(
             FrameError::Key(error) => error,
         })?;
     match frame {
-        Ok(length) => Ok(Ok(with_locator_length(object, length)?)),
+        Ok(length) => Ok(Ok(Keyed { sealed_length: with_locator_length(object, length)?, digest })),
         Err(stopped) => Ok(Err(stopped)),
     }
 }
@@ -335,18 +343,23 @@ pub struct StreamSeal {
     pub plaintext_digest: [u8; 32],
 }
 
-/// Seals `source` into `sink` and returns the stored bytes' SHA-256 digest, length, and plaintext digest.
+/// Seals `source` into `sink` and returns the stored bytes' SHA-256 digest, length, and plaintext digest. Refuses a
+/// source that changed after its digest was taken. The caller must then discard what `sink` holds.
 pub fn seal_stream(
     keyring: &impl SealingKeyring, seal: UnitSeal, object: &ObjectKey, layout: &PageLayout, source: &mut impl SealSource,
     sink: &mut impl Write,
 ) -> Result<std::result::Result<StreamSeal, LeaseStopped>> {
     let mut source = DigestReader { reader: source, digest: Sha256::new() };
     let mut sink = DigestWriter { writer: sink, digest: Sha256::new() };
-    Ok(seal_to(keyring, seal, object, layout, &mut source, &mut sink)?.map(|sealed_length| StreamSeal {
-        sealed_digest: sink.digest.finalize().into(),
-        sealed_length,
-        plaintext_digest: source.digest.finalize().into(),
-    }))
+    let keyed = match seal_to(keyring, seal, object, layout, &mut source, &mut sink)? {
+        Ok(keyed) => keyed,
+        Err(stopped) => return Ok(Err(stopped)),
+    };
+    let plaintext_digest = source.digest.finalize().into();
+    if plaintext_digest != keyed.digest {
+        return Err(Error::Task(format!("The plaintext of unit {object} changed while it was sealed")));
+    }
+    Ok(Ok(StreamSeal { sealed_digest: sink.digest.finalize().into(), sealed_length: keyed.sealed_length, plaintext_digest }))
 }
 
 struct DigestReader<'a, R> {
@@ -471,6 +484,24 @@ mod tests {
             Chunk { length: 1200, of: ChunkOf::Column(1) },
         ];
         PageLayout::new(std::iter::once(page(200)).chain(std::iter::repeat_n(batch, batches)).chain([page(100)]).collect()).unwrap()
+    }
+
+    /// A file that another process rewrites between the digest and the read.
+    struct Rewritten<'a>(&'a [u8], &'a [u8]);
+    impl Read for Rewritten<'_> {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> { self.1.read(buf) }
+    }
+    impl SealSource for Rewritten<'_> {
+        fn plaintext_digest(&mut self) -> std::io::Result<[u8; 32]> { Ok(digest(self.0)) }
+    }
+
+    #[test]
+    fn a_source_that_changes_after_its_digest_seals_no_unit() {
+        let (keys, name) = (keyring(), object("~objects/a/8"));
+        let layout = PageLayout::fixed(6);
+        let seal = |first, second| seal_stream(&BareKeyring(&keys), SEAL, &name, &layout, &mut Rewritten(first, second), &mut Vec::new());
+        assert_eq!(seal(b"before", b"before").unwrap().unwrap().plaintext_digest, digest(b"before"));
+        assert!(matches!(seal(b"before", b"after!"), Err(Error::Task(_))));
     }
 
     fn read(keys: &Keyring, name: &ObjectKey, sealed: &[u8], range: Range<u64>) -> rtdb_blob::error::Result<Bytes> {
