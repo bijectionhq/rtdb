@@ -3,8 +3,9 @@
 //! A parser alone may read a value from a prefix of its input, take map keys in any order or accept a longer form of a
 //! number, so without it several byte strings would decode to one value. With it, the decoder accepts exactly the
 //! encodings (`RTDB.Recovery.CanonicalPages.checked_iff`, given only that the codec decodes what it encodes), whatever
-//! the parser tolerates. Catalog pages, root objects, cold manifests, unit sets, unit segment indexes and publication
-//! file descriptors end here; `verification/verus/codec` mounts this file.
+//! the parser tolerates. Catalog pages, root objects, cold manifests, unit sets, unit segment indexes, publication
+//! file descriptors, transaction and time basis tokens and dedicated turn edits end here; `verification/verus/codec`
+//! mounts this file.
 
 #![allow(unexpected_cfgs)]
 

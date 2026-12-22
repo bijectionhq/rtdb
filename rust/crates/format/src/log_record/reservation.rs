@@ -41,7 +41,7 @@ impl Schema for ReservationRecord {
 
     fn try_decode(bytes: &[u8]) -> Result<Self> {
         let wire = wire::Reservation::decode(bytes).map_err(|error| invalid(error.to_string()))?;
-        if wire.encode_to_vec() != bytes {
+        if !rtdb_value::canonical::is_encoding(bytes, &wire.encode_to_vec()) {
             return Err(invalid("Noncanonical dedicated turn edit"));
         }
         wire::decode(wire)

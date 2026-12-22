@@ -16,7 +16,7 @@ fn decode<M: Message + Default>(prefix: &str, token: &str) -> Result<M> {
     let payload = token.strip_prefix(prefix).ok_or_else(|| invalid("Wrong token identity"))?;
     let bytes = URL_SAFE_NO_PAD.decode(payload).map_err(invalid)?;
     let wire = M::decode(bytes.as_slice()).map_err(invalid)?;
-    if wire.encode_to_vec() != bytes { return Err(invalid("Noncanonical token payload")); }
+    if !rtdb_value::canonical::is_encoding(&bytes, &wire.encode_to_vec()) { return Err(invalid("Noncanonical token payload")); }
     Ok(wire)
 }
 
