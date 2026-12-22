@@ -1501,12 +1501,12 @@ class LogShellTests(ShellCase):
     def test_a_terminal_seal_checks_its_predecessor_and_keeps_the_held_bound(self):
         for law, original, mutants in (
             ("a successor or split End never rebases the exact evidence predecessor",
-             ("let observed = registers.read(&self.db, ending).await?;\n"
+             ("let observed = registers.read(&self.db, ending_turn).await?;\n"
               "        check_seal_predecessor(&observed.head, version)?;"),
-             ("let observed = registers.read(&self.db, ending).await?;",)),
+             ("let observed = registers.read(&self.db, ending_turn).await?;",)),
             ("a successor or split End never rebases the exact evidence predecessor",
-             "let ending = self.restore.as_ref().filter(|turn| turn.ends());",
-             ("let ending = self.restore.as_ref();",)),
+             "let ending_turn = self.restore.as_ref().filter(|turn| turn.ends());",
+             ("let ending_turn = self.restore.as_ref();",)),
             ("a successor or split End never rebases the exact evidence predecessor",
              "self.heads.replace(Route::EndHeld(held), envelope).await",
              ("self.heads.replace(Route::End, envelope).await",)),

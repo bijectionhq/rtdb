@@ -306,9 +306,6 @@ pub(super) fn owns(
     }
 }
 
-/// A private append is either an ordinary dependency stamp or a
-/// masking restore. Both add exactly one physical position. The
-/// parked image determines which evidence is required.
 /// The input of a turn that ends the database at the parked base. It is the revision of the marked object that the turn was
 /// read from, which no later object repeats. A [`TURN`] has another length, so neither passes for the other.
 pub(super) const ENDING: usize = HEADER_SIZE;
@@ -340,6 +337,9 @@ pub(super) fn ends(bytes: &[u8], input: &[u8]) -> bool {
     equal
 }
 
+/// A private append is either an ordinary dependency stamp or a
+/// masking restore. Both add exactly one physical position. The
+/// parked image determines which evidence is required.
 #[derive(Clone, Copy)]
 pub(super) struct Parked {
     pub version: u64,

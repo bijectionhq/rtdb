@@ -2128,8 +2128,8 @@ impl DatabaseLog {
         let registers = self.scoped_heads.as_ref().ok_or(Refusal::InvalidBasis)?;
         let Next::End(ending) = &next else { return Err(Refusal::InvalidBasis.into()); };
         // A restore's own turn ends nothing, so an ordinary End waits for it.
-        let ending = self.restore.as_ref().filter(|turn| turn.ends());
-        let observed = registers.read(&self.db, ending).await?;
+        let ending_turn = self.restore.as_ref().filter(|turn| turn.ends());
+        let observed = registers.read(&self.db, ending_turn).await?;
         check_seal_predecessor(&observed.head, version)?;
         self.require_open_seal(&observed.head).await?;
         let mut annex = self.read_annex(&observed.head).await?;
