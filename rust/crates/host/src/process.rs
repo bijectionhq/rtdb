@@ -1284,7 +1284,7 @@ impl rtdb_session::StatelessAnalyticalPort for PoolStatelessAnalyticalPort {
         if let Some(requested) = member_scope {
             grant.reader_scope = grant.reader_scope.narrow_to_read_labels(requested)?;
         }
-        let (reader, read, view) = cancellation
+        let rtdb_cell::cut_views::BasisRead { reader, read, source, inflight, permit } = cancellation
             .run_until_cancelled(self.views.open_at_basis(
                 grant.database_id,
                 cut,
@@ -1297,7 +1297,10 @@ impl rtdb_session::StatelessAnalyticalPort for PoolStatelessAnalyticalPort {
                     "Operation was cancelled",
                 )
             })??;
-        Ok(rtdb_session::OpenedStatelessRead { grant, reader, read, view: Box::new(view) })
+        Ok(rtdb_session::OpenedStatelessRead {
+            grant, reader, read, view: Box::new(permit),
+            delivery: Arc::new(rtdb_session::serving::ViewedQueryDelivery::new(source, inflight)),
+        })
     }
 }
 

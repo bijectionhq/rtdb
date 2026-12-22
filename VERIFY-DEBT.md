@@ -2449,7 +2449,7 @@ Written, not run (no cargo, no terraform under the owner rule):
 - fix(session): each frame of a label scoped `rtdb.v1` change page is judged against the erases that followed its read.
   Owes a build of `rtdb-database`, `rtdb-session` and `rtdb-host`, the host tests `held_query_delivery` (one new test, which fails without the fix by reading) and `session_serving`,
   and the shell gates `change-feed` and `queries-filter` with their mutants.
-  Open: a Flight statement on an analytical reader node is judged only when its view opens. No Bijection deployment selects that node role. Nothing was compiled or run.
+  Nothing was compiled or run.
 - refactor(adapter): every unary answer leaves only as `Cleared`: checked, exempt by a named reason (`NoErasable`), or listed as an open gap (`Unjudged`).
   Owes a build of `rtdb-database`, `rtdb-cell` and `rtdb-adapter-server` with their unit tests, the host tests `sealed_changes`, `flight` and `noninterference`,
   the shell gates `authz-read-release`, `fence-actor`, `pending-dues-scope`, `reaction-debt` and `route-journal` with their mutants, and the release-path export of `verification/authz`.
@@ -2458,6 +2458,10 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes a build of `rtdb-database`, `rtdb-cell` and `rtdb-adapter-server` with their unit tests (new: `head_access::listed_deadlines::tests`, whose fork test fails without the fix by reading),
   the host test `sealed_changes`, and the shell gates `authz-read-release` and `fired-row-dues` with their mutants.
   Unmeasured: the replay a page pays for each distinct fork it lists. Nothing was compiled or run.
+- fix(session): each frame of a Flight statement on an analytical reader node is judged against the erases that followed its capture.
+  Owes a build of `rtdb-cell`, `rtdb-session`, `rtdb-flight-sql` and `rtdb-host`, the unit test `cut_views::tests::cut_views_open_without_a_writer_seat_or_replica_and_refuse_writes`
+  (extended with an erase after the capture), the Flight SQL suites and the shell gate `authz-read-release`. No test streams a whole Flight statement across an erase on such a node.
+  Whether that node role stays is the owner's decision. Nothing was compiled or run.
 - fix(writer)!: a writer that opens a woken segment takes only the image its genesis names, on a basis that verifies.
   Nothing was compiled, tested, proved or run through a gate.
   Owes `cargo test --locked -p rtdb-writer pipeline::tests::seated` (new: `a_wake_opens_only_from_the_image_its_genesis_names`), `cargo test --locked -p rtdb-cell -p rtdb-adapter-server -p rtdb-host`,

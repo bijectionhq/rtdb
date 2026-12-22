@@ -14,6 +14,7 @@ use logkeeper_contract::{Head, Versioned};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_database::{
     DatabaseHandle, ReadAdmission, ReaderScope as ViewScope,
+    read_progress::InflightBasis,
     read_capture::StatelessAnalyticalReader,
     serving::HostedDatabase,
 };
@@ -74,6 +75,18 @@ impl CutView {
     pub fn into_hosted(self, memory: Arc<MemoryBudget>) -> (HostedDatabase, ViewPermit) {
         (HostedDatabase::new(self.handle, memory), self.permit)
     }
+}
+
+/// A read pinned at one cut of a view ([`CutViews::open_at_basis`]).
+pub struct BasisRead {
+    pub reader: StatelessAnalyticalReader,
+    pub read: rtdb_database::held_read::HeldRead,
+    /// The view the read was captured from and the position and family masks it was captured under. The reader is fixed,
+    /// so an erase that follows the capture is judged here before each delivery
+    /// ([`DatabaseHandle::check_erased_since`]).
+    pub source: Arc<DatabaseHandle>,
+    pub inflight: InflightBasis,
+    pub permit: ViewPermit,
 }
 
 /// Passive Object opening every one-off read of a pool database at a cut as a cut view: a read-only seat opened at
@@ -160,8 +173,8 @@ impl CutViews {
     /// Opens a cut view of `db_id` at its latest head and captures from it a cut-pinned [`StatelessAnalyticalReader`]
     /// and its admitted [`rtdb_database::held_read::HeldRead`] under this opener's isolated analytical
     /// [`MemoryBudget`] and `cache_bytes`, enforcing the floor in force (CV1), live family erasure masks (CV5) and the
-    /// caller's explicit IFC [`ReaderScope`]. The view's seat is dropped once the reader holds its captured head; its
-    /// permit is returned to the caller, who holds it until the statement's last batch (CV4).
+    /// caller's explicit IFC [`ReaderScope`]. The caller holds the view and its permit until the statement's last batch
+    /// (CV4), and judges each delivery against the erases that followed the capture.
     ///
     /// When `basis` is `Some(cut)`, reads exactly that cut, which must be at or below the view's head (CV3: refused
     /// `rtdb/basis-ahead` at once otherwise); when `basis` is `None`, reads at the view's head.
@@ -170,7 +183,7 @@ impl CutViews {
         db_id: DatabaseId,
         basis: Option<rtdb_value::coord::Cut>,
         reader_scope: ReaderScope,
-    ) -> Result<(StatelessAnalyticalReader, rtdb_database::held_read::HeldRead, ViewPermit)> {
+    ) -> Result<BasisRead> {
         if let Some(cut) = basis
             && cut.database_id() != db_id.0
         {
@@ -194,6 +207,7 @@ impl CutViews {
             None => (handle.current_head().await?, rtdb_database::read_selector::ReadSelector::latest()),
         };
         let masked = view.admission().mask(&head);
+        let inflight = InflightBasis::of(&masked);
         let isolated = handle.files().isolated_for_analytics(self.cache_bytes);
         let admitted = rtdb_database::read_capture::admit(&masked, &isolated, selector).await?;
         view.admission().require_cut(admitted.cut().basis.position())?;
@@ -220,8 +234,8 @@ impl CutViews {
                 reader_scope,
             ),
         };
-        let CutView { permit, .. } = view;
-        Ok((reader, rtdb_database::held_read::HeldRead::from(admitted), permit))
+        let CutView { handle: source, permit, .. } = view;
+        Ok(BasisRead { reader, read: rtdb_database::held_read::HeldRead::from(admitted), source, inflight, permit })
     }
 }
 
@@ -307,7 +321,7 @@ mod tests {
         assert_eq!(ahead.code, rtdb_fold_persisted::errors::BASIS_AHEAD);
         drop((hosted, view));
 
-        let (reader, _, permit) = views
+        let BasisRead { reader, permit, .. } = views
             .open_at_basis(db_id, Some(cut.basis), ReaderScope::Unrestricted)
             .await
             .unwrap();
@@ -319,7 +333,7 @@ mod tests {
         assert_eq!(reader.cut().basis, cut.basis);
         assert!(reader.applied_head().unwrap().contains_table(&TableRef::new("public", "analytics_t")));
 
-        let (basis_reader, basis_read, _) = views
+        let BasisRead { reader: basis_reader, read: basis_read, .. } = views
             .open_at_basis(db_id, Some(committed.basis), ReaderScope::PublicOnly)
             .await
             .unwrap();
@@ -327,12 +341,26 @@ mod tests {
         assert_eq!(basis_read.cut().basis, committed.basis);
         assert_eq!(basis_reader.reader_scope(), &ReaderScope::PublicOnly);
 
-        let (latest_reader, latest_read, _) = views
+        let BasisRead { reader: latest_reader, read: latest_read, source, inflight, .. } = views
             .open_at_basis(db_id, None, ReaderScope::Unrestricted)
             .await
             .unwrap();
         assert_eq!(latest_reader.database_id(), db_id.0);
         assert_eq!(latest_read.cut().basis, later.basis);
+        source.check_erased_since(&inflight).await.expect("nothing was erased after the capture");
+        let erased = writer.transact(GuardedWrite {
+            key: rtdb_value::retry_identity::RetryIdentity::perpetual([9; 16]).unwrap(),
+            then: RowEffect::Erase {
+                table: TableRef::new("public", "analytics_t"), ids: vec![EntityId::Integer(1)], permit_digest: None,
+            }.into(),
+            ..write.clone()
+        }).await.unwrap();
+        cell.past_lease();
+        let past_deadline = erased.system_time.0 + 86_400_000_000;
+        cell.set_keeper_interval(past_deadline, past_deadline);
+        let refused = source.check_erased_since(&inflight).await.expect_err("a fixed view judges an erase its head never folded");
+        assert_eq!(refused.code, rtdb_fold_core::errors::ERASED_SINCE_BASIS);
+        assert!(erased.basis.position() > latest_read.cut().basis.position());
 
         let foreign_cut = rtdb_value::coord::Cut::new([0xff; 16], committed.basis.position());
         let foreign_err = views

@@ -266,10 +266,11 @@ impl Service {
         let admission = self
             .0
             .node
-            .admit_analytical_statement_with(
+            .admit_analytical_statement(
                 database,
                 &opened.reader,
                 opened.read.clone(),
+                Arc::clone(&opened.delivery),
                 settings,
                 None,
                 cancellation,

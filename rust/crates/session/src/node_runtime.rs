@@ -302,41 +302,17 @@ impl Node {
         ).map(StatementAdmission::over)
     }
 
-    /// Admits a cut-pinned read-only analytical statement directly over a [`rtdb_database::read_capture::StatelessAnalyticalReader`],
-    /// binding its isolated analytical `MemoryBudget`, isolated `DatabaseFiles`, and explicit IFC `ReaderScope`.
+    /// Admits a cut-pinned read-only analytical statement over a [`rtdb_database::read_capture::StatelessAnalyticalReader`]
+    /// with full statement settings (timezone, `SNAPSHOT_TIME`, `default_valid_time`, `scan_iid_range`), binding its
+    /// isolated analytical `MemoryBudget`, isolated `DatabaseFiles`, and explicit IFC `ReaderScope`. `delivery` judges
+    /// every batch before it leaves.
+    #[allow(clippy::too_many_arguments)]
     pub fn admit_analytical_statement(
         &self,
         database: &str,
         reader: &rtdb_database::read_capture::StatelessAnalyticalReader,
         read: HeldRead,
-        clock: Timestamp,
-        cpu: Option<&ReadCpuAllowance>,
-        cancellation: &CancellationToken,
-    ) -> Result<StatementAdmission> {
-        self.admit_analytical_statement_with(
-            database,
-            reader,
-            read,
-            crate::AnalyticalStatementSettings {
-                current_time: clock.into(),
-                timezone: "UTC".into(),
-                snapshot_time: None,
-                default_valid_time: None,
-                default_valid_time_range: None,
-                scan_iid_range: None,
-            },
-            cpu,
-            cancellation,
-        )
-    }
-
-    /// Admits a cut-pinned read-only analytical statement over a [`rtdb_database::read_capture::StatelessAnalyticalReader`]
-    /// with full statement settings (timezone, `SNAPSHOT_TIME`, `default_valid_time`, `scan_iid_range`).
-    pub fn admit_analytical_statement_with(
-        &self,
-        database: &str,
-        reader: &rtdb_database::read_capture::StatelessAnalyticalReader,
-        read: HeldRead,
+        delivery: Arc<crate::serving::ViewedQueryDelivery>,
         settings: crate::AnalyticalStatementSettings,
         cpu: Option<&ReadCpuAllowance>,
         cancellation: &CancellationToken,
@@ -347,6 +323,7 @@ impl Node {
             settings.timezone,
             reader.reader_scope().clone(),
         );
+        read_settings.delivery_guard = Some(delivery);
         read_settings.system_time_cap = settings.snapshot_time;
         read_settings.default_valid_time = settings.default_valid_time;
         read_settings.default_valid_time_range = settings.default_valid_time_range;

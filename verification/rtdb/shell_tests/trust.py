@@ -1108,6 +1108,17 @@ class TrustShellTests(ShellCase):
         ):
             self.check_rejected_replacements("authz-read-release", law, original, (mutant,))
 
+    def test_viewed_query_delivery_mutants(self):
+        for law, original, mutant in (
+            ('a statement over a cut view keeps the view and the basis it was captured under',
+             'InflightBasis::of(&masked)', 'InflightBasis::of(&head)'),
+            ('a statement over a cut view judges every delivery against the erases that followed its capture',
+             'self.source.check_erased_since(&self.inflight).await', 'Ok(())'),
+            ('an analytical statement is opened with its delivery guard',
+             'read_settings.delivery_guard = Some(delivery);', ''),
+        ):
+            self.check_rejected_replacements("authz-read-release", law, original, (mutant,))
+
     def test_exact_read_release_mutants(self):
         for law, original, mutant in (
             ("an answer release keeps its windows private and Trust alone bounds one",

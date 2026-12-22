@@ -535,6 +535,30 @@
       "require": {
         "a gRPC channel takes its one authenticated stream once and never redials": "let\\s+stream\\s+=\\s+Mutex::new\\(Some\\(stream\\)\\.filter\\(\\|_\\|\\s+!rtdb_effects::buggify!\\(\"grpc::closed_channel_on_connect\"\\)\\)\\);\\s+endpoint\\s+\\.connect_with_connector\\(tower::service_fn\\(move\\s+\\|_:\\s+http::Uri\\|\\s+\\{\\s+let\\s+stream\\s+=\\s+stream\\.lock\\(\\)\\.unwrap_or_else\\(PoisonError::into_inner\\)\\.take\\(\\);\\s+std::future::ready\\(stream\\.map\\(TokioIo::new\\)\\.ok_or_else\\(\\|\\|\\s+\\{"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/cut_views.rs"
+      ],
+      "require": {
+        "a statement over a cut view keeps the view and the basis it was captured under": "let masked = view\\.admission\\(\\)\\.mask\\(&head\\);\\s*let inflight = InflightBasis::of\\(&masked\\);[\\s\\S]+?let CutView \\{ handle: source, permit, \\.\\. \\} = view;\\s*Ok\\(BasisRead \\{ reader, read: [^,]+, source, inflight, permit \\}\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/session/src/serving/viewed_query_delivery.rs"
+      ],
+      "require": {
+        "a statement over a cut view judges every delivery against the erases that followed its capture": "async fn check\\(&self, _: &CancellationToken\\) -> Result<\\(\\)> \\{\\s*self\\.source\\.check_erased_since\\(&self\\.inflight\\)\\.await\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/session/src/node_runtime.rs"
+      ],
+      "require": {
+        "an analytical statement is opened with its delivery guard": "delivery: Arc<crate::serving::ViewedQueryDelivery>,[\\s\\S]+?read_settings\\.delivery_guard = Some\\(delivery\\);"
+      }
     }
   ]
 }
