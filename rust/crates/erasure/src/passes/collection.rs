@@ -41,7 +41,7 @@ use rtdb_catalog::Successors;
 use rtdb_blob::{Dated, Gathering, Listing, ReadSince, Walked, key::ObjectKey};
 use rtdb_blob::error::Error as StorageError;
 use rtdb_unit_store::keyrings::KeyringRegions;
-use rtdb_unit_store::{retirement::{RetirementProbe, RetirementState}, unit_store::UnitStore};
+use rtdb_unit_store::{retirement::{RetirementProbe, RetirementState, Retired}, unit_store::UnitStore};
 use {rtdb_value::{error::{Anomaly, BusyKind, FaultKind, IncorrectKind, Kind, Result}, timestamp::Timestamp}, rtdb_value::object::ObjectRef, rtdb_keys::names::KeyringId, rtdb_keys::names::UnitSeal};
 use rtdb_log::{DatabaseLog, KeeperTime, restorable_floor::RestorableFloor};
 use uuid::Uuid;
@@ -59,6 +59,7 @@ pub(crate) mod coverage;
 pub(crate) mod loss;
 mod retirement_seals;
 mod root_objects;
+mod rooted;
 mod catalog_candidates;
 mod history_floor;
 mod erase_retirement;
@@ -68,18 +69,12 @@ pub(super) mod disposal_evidence;
 
 pub use loss::LossReleaseRefusal;
 use disposal_evidence::Ending;
+use rooted::{RootCustody, Rooted};
 
 use rtdb_fold_persisted::catalog::root_ref;
 
 
 const OBJECTS: &str = "~objects";
-
-#[derive(Clone, Copy)]
-enum RootCustody {
-    Covered,
-    Held,
-    Unheld,
-}
 
 #[derive(Clone, Copy)]
 enum KeyringCollection {
@@ -133,8 +128,18 @@ struct RingWork {
 }
 
 enum Release<'a> {
-    Deleted(&'a [Claim]),
+    Deleted(Retired, &'a [Claim]),
+    /// The object was not stored once its name was closed. [`Reclamation::puncture_retired`] deletes it again before it
+    /// releases the claims.
     Missing(&'a [Claim]),
+}
+
+/// Refuses claims on another object than the one whose end or holder was shown.
+fn require_claims_of(object: &ObjectKey, claims: &[Claim]) -> Result<()> {
+    match claims.iter().find(|claim| claim.object != *object) {
+        Some(other) => Err(StorageError::ConflictingObject(other.object.to_string()).into()),
+        None => Ok(()),
+    }
 }
 
 struct RetirementBatch<'a> {
@@ -155,7 +160,7 @@ impl<'a> RetirementBatch<'a> {
     }
 
     fn orphan(&mut self, release: Release<'a>, scopes: &[LeaseScope]) {
-        let claims = match release { Release::Deleted(c) | Release::Missing(c) => c };
+        let claims = match &release { Release::Deleted(_, c) | Release::Missing(c) => *c };
         for ring in claims.iter().filter_map(|claim| claim.ring) {
             self.ring(ring, scopes);
         }
@@ -909,23 +914,6 @@ impl<'a> Reachability<'a> {
                 },
             }
         }
-    }
-
-    /// A provisional reader vetoes deletion but cannot take custody of an upload.
-    /// Re-open the reader after the walk so a vanished hold leaves a retryable claim.
-    async fn takes_custody(&self, reader: Uuid, key: &ObjectKey) -> Result<bool> {
-        let store = self.reclamation.storage.store().as_ref();
-        let disposed = CollectionRecords::new(store).is_disposed(reader).await?;
-        let roots = current_roots_unbounded(store, reader, disposed).await?;
-        for root in roots.cut.live {
-            if (roots.birth == Some(root) || roots.fork_pins.contains(&root)
-                || (root.0 == reader && roots.cut.published.contains(&(root.1, root.2))))
-                && self.probes.catalog_contains(root, key).await?
-            {
-                return Ok(true);
-            }
-        }
-        Ok(false)
     }
 
     /// A member that reads `key`, which an erase job of `issuer` uploaded. The job patches files its descendants wrote
@@ -1762,36 +1750,32 @@ impl Reclamation<'_> {
         // A delta can already have drained before coverage lands. Start from outstanding
         // writer claims, then authenticate membership against this cut alone.
         let mut candidates = BTreeSet::new();
-        let mut rooted = BTreeSet::new();
+        let mut rooted = Vec::new();
         for (key, owners) in &claims {
             if !owners.iter().any(|claim| matches!(claim.claimant, Claimant::WriterEpoch { .. })) { continue; }
             if durable_roots::root_key_position(db, key).is_some() {
-                if matches!(self.root_custody(family, db, key).await?, RootCustody::Covered) {
-                    rooted.insert(key.clone());
+                if let RootCustody::Covered(held) = self.root_custody(family, db, key).await? {
+                    rooted.push(held);
                 }
             } else {
                 candidates.insert(key.clone());
             }
         }
-        for &(at, digest) in family.root_set.published.iter().rev() {
-            if candidates.is_empty() { break; }
-            visit_catalog_objects(self.storage, &[db_root(db, at, digest)], false, &family.probes.cache, |key| {
-                if candidates.remove(&key) { rooted.insert(key); }
-                ready(Ok(!candidates.is_empty()))
-            }).await?.whole()?;
-        }
-        let rooted: Vec<_> = rooted.into_iter().collect();
-        let seals: BTreeMap<ObjectKey, UnitSeal> = self.seals_of(&rooted).await?.into_iter().collect();
-        let writer_claims: Vec<(ObjectKey, Option<UnitSeal>, Vec<Claim>)> = rooted.iter()
-            .map(|key| {
+        rooted.extend(self.in_published_roots(family, db, candidates).await?);
+        let keys: Vec<_> = rooted.iter().map(|held| held.object().clone()).collect();
+        let seals: BTreeMap<ObjectKey, UnitSeal> = self.seals_of(&keys).await?.into_iter().collect();
+        let writer_claims: Vec<(Rooted, Option<UnitSeal>, Vec<Claim>)> = rooted.into_iter()
+            .map(|held| {
+                let key = held.object();
                 let writer: Vec<Claim> = claims[key].iter()
                     .filter(|claim| matches!(claim.claimant, Claimant::WriterEpoch { .. }))
                     .cloned().collect();
-                (key.clone(), seals.get(key).copied(), writer)
+                let seal = seals.get(key).copied();
+                (held, seal, writer)
             })
             .collect();
-        let batch: Vec<(ObjectKey, Option<UnitSeal>, &[Claim])> = writer_claims.iter()
-            .map(|(key, seal, writer)| (key.clone(), *seal, writer.as_slice()))
+        let batch: Vec<(&Rooted, Option<UnitSeal>, &[Claim])> = writer_claims.iter()
+            .map(|(held, seal, writer)| (held, *seal, writer.as_slice()))
             .collect();
         self.release_rooted(&collection, &batch).await?;
         let mut collected = Collected::default();
@@ -1958,9 +1942,9 @@ impl Reclamation<'_> {
                             {
                                 return Err(StorageError::ConflictingObject(key.to_string()).into());
                             }
-                            self.storage.object_retirement().retire(store, &key).await?;
+                            let gone = self.storage.object_retirement().retire(store, &key).await?;
                             if let Some(claims_of_key) = claims.get(&key) {
-                                batch.releases.push(Release::Deleted(claims_of_key));
+                                batch.releases.push(Release::Deleted(gone, claims_of_key));
                             }
                             deleted.insert(key);
                         }
@@ -1980,9 +1964,9 @@ impl Reclamation<'_> {
                         left = true;
                         continue;
                     }
-                    self.puncture_then_delete(family, &mut batch, &key, self.seal_of(&key).await?, &[lease_scope], None).await?;
+                    let gone = self.puncture_then_delete(family, &mut batch, &key, self.seal_of(&key).await?, &[lease_scope], None).await?;
                     if let Some(claims_of_key) = claims.get(&key) {
-                        batch.releases.push(Release::Deleted(claims_of_key));
+                        batch.releases.push(Release::Deleted(gone, claims_of_key));
                     }
                     deleted.insert(key);
                 }
@@ -2064,16 +2048,17 @@ impl Reclamation<'_> {
     /// Reassert the stored seal's ownership before releasing any rooted claim.
     /// This also covers original uploads whose publisher died before naming them.
     async fn release_rooted(
-        &self, collection: &CollectionRecords<'_>, rooted: &[(ObjectKey, Option<UnitSeal>, &[Claim])],
+        &self, collection: &CollectionRecords<'_>, rooted: &[(&Rooted, Option<UnitSeal>, &[Claim])],
     ) -> Result<()> {
-        if let Some((key, _, _)) = rooted.iter().find(|(key, seal, claims)| {
-            seal.is_none() && rtdb_unit_store::unit_name::is_unit(key) && claims.iter().any(|claim| claim.ring.is_some())
+        for (held, _, claims) in rooted { require_claims_of(held.object(), claims)?; }
+        if let Some((held, _, _)) = rooted.iter().find(|(held, seal, claims)| {
+            seal.is_none() && rtdb_unit_store::unit_name::is_unit(held.object()) && claims.iter().any(|claim| claim.ring.is_some())
         }) {
-            return Err(StorageError::MissingObject(key.to_string()).into());
+            return Err(StorageError::MissingObject(held.object().to_string()).into());
         }
         let sealed: Vec<(ObjectKey, UnitSeal)> = rooted.iter()
             .filter(|(_, _, claims)| !claims.is_empty())
-            .filter_map(|(key, seal, _)| seal.map(|seal| (key.clone(), seal)))
+            .filter_map(|(held, seal, _)| seal.map(|seal| (held.object().clone(), seal)))
             .collect();
         if !sealed.is_empty() {
             self.storage.units().keys().cover(&sealed).await?;
@@ -2124,7 +2109,7 @@ impl Reclamation<'_> {
         let db = leases.db;
         let keys = self.storage.units().keys();
         let releasing_claims: BTreeSet<_> = releases.iter().flat_map(|release| match release {
-            Release::Deleted(c) | Release::Missing(c) => c.iter().map(|claim| claim.key.clone()),
+            Release::Deleted(_, c) | Release::Missing(c) => c.iter().map(|claim| claim.key.clone()),
         }).collect();
         let mut retired = BTreeSet::new();
         let store = self.storage.store().as_ref();
@@ -2185,8 +2170,8 @@ impl Reclamation<'_> {
         }
         leases.finish(self).await?;
         for release in releases {
-            let claims = match release {
-                Release::Deleted(claims) => claims,
+            let (gone, claims) = match release {
+                Release::Deleted(gone, claims) => (gone, claims),
                 Release::Missing(claims) => {
                     // X08-3: without positive evidence for every ring a late upload may still land.
                     {
@@ -2195,12 +2180,11 @@ impl Reclamation<'_> {
                             continue;
                         }
                     }
-                    if let Some(first) = claims.first() {
-                        self.storage.object_retirement().retire(store, &first.object).await?;
-                    }
-                    claims
+                    let Some(first) = claims.first() else { continue };
+                    (self.storage.object_retirement().retire(store, &first.object).await?, claims)
                 }
             };
+            require_claims_of(gone.object(), claims)?;
             collection.release_claims(claims).await?;
         }
         Ok(retired)
@@ -2322,8 +2306,8 @@ impl Reclamation<'_> {
             };
             let mut unneeded = match decision {
                 RemovalDecision::Keep(KeepReason::ReachableBy(reader)) => {
-                    if family.takes_custody(reader, key).await? {
-                        self.release_rooted(&collection, &[(key.clone(), seal, claims_of_key)]).await?;
+                    if let Some(held) = family.takes_custody(reader, key).await? {
+                        self.release_rooted(&collection, &[(&held, seal, claims_of_key)]).await?;
                     }
                     continue;
                 }
@@ -2331,8 +2315,8 @@ impl Reclamation<'_> {
                 RemovalDecision::Delete(unneeded) => unneeded,
             };
             match self.root_custody(family, db, key).await? {
-                RootCustody::Covered => {
-                    self.release_rooted(&collection, &[(key.clone(), seal, claims_of_key)]).await?;
+                RootCustody::Covered(held) => {
+                    self.release_rooted(&collection, &[(&held, seal, claims_of_key)]).await?;
                     continue;
                 }
                 RootCustody::Held => continue,
@@ -2354,8 +2338,8 @@ impl Reclamation<'_> {
                 }
             }
             if let Some(reader) = erase_reader {
-                if family.takes_custody(reader, key).await? {
-                    self.release_rooted(&collection, &[(key.clone(), seal, claims_of_key)]).await?;
+                if let Some(held) = family.takes_custody(reader, key).await? {
+                    self.release_rooted(&collection, &[(&held, seal, claims_of_key)]).await?;
                 }
                 continue;
             }
@@ -2389,8 +2373,8 @@ impl Reclamation<'_> {
                 batch.orphan(Release::Missing(claims_of_key), &scopes);
                 continue;
             }
-            self.puncture_then_delete(family, &mut batch, key, seal, &scopes, ungated).await?;
-            batch.orphan(Release::Deleted(claims_of_key), &scopes);
+            let gone = self.puncture_then_delete(family, &mut batch, key, seal, &scopes, ungated).await?;
+            batch.orphan(Release::Deleted(gone, claims_of_key), &scopes);
             deleted.push(key.clone());
         }
         let count = deleted.len();
@@ -2589,7 +2573,7 @@ impl Reclamation<'_> {
     async fn puncture_then_delete(
         &self, family: &mut Reachability<'_>, batch: &mut RetirementBatch<'_>, key: &ObjectKey,
         seal: Option<UnitSeal>, scopes: &[LeaseScope], ungated: Option<Unneeded>,
-    ) -> Result<()> {
+    ) -> Result<Retired> {
         let db = batch.leases.db;
         let punctured = match seal {
             Some(seal) => self.unshared(family, db, vec![(key.clone(), Some(seal))]).await?.into_iter().next().and(Some(seal)),
@@ -2615,46 +2599,6 @@ impl Reclamation<'_> {
             Some(unneeded) => retirement.retire_ungated(store, unneeded).await,
             None => retirement.retire(store, key).await,
         }
-    }
-
-    /// Keep the tag on a provisional object so fencing its writer leaves an orphan candidate.
-    async fn root_custody(&self, family: &Reachability<'_>, db: Uuid, key: &ObjectKey) -> Result<RootCustody> {
-        if !key.as_str().starts_with(&format!("db/{db}/roots/")) {
-            return Ok(RootCustody::Unheld);
-        }
-        // The name says which root this is. An object of a root that nothing holds goes even when it cannot be read.
-        if let Some((at, catalog)) = durable_roots::root_key_identity(db, key)
-            && !family.root_set.published.contains(&(at, catalog)) && !family.root_set.live.contains(&(db, at, catalog))
-        {
-            return Ok(RootCustody::Unheld);
-        }
-        let bytes = match self.storage.store().read_object(key, ObjectRead::Fresh).await {
-            Ok(bytes) => bytes,
-            Err(rtdb_blob::error::Error::MissingObject(_)) => return Ok(RootCustody::Unheld),
-            Err(error) => return Err(error.into()),
-        };
-        let image = durable_roots::RootObject::stored(db, key, &bytes)?;
-        Ok(match image.decode()? {
-            rtdb_fold_persisted::durable_roots::ColdRoot::Root(root) => {
-                let identity = history_floor::root_identity(&root);
-                if family.root_set.published.contains(&identity) {
-                    let store = self.storage.store().as_ref();
-                    let Some(register) = CollectionRecords::new(store).read_root_register(db).await? else {
-                        return Ok(RootCustody::Held);
-                    };
-                    if register.epoch != family.root_set.registered_epoch { return Ok(RootCustody::Held); }
-                    let Some(entry) = registered_image(&register, &root, &image) else { return Ok(RootCustody::Held); };
-                    if entry.object().is_none() {
-                        let inventory = RootInventory::at(store, db, &register, Some(identity)).await?;
-                        if inventory.selected().map(|(_, held)| held) != Some(&root) { return Ok(RootCustody::Held); }
-                    }
-                    RootCustody::Covered
-                } else if family.root_set.live.contains(&(db, identity.0, identity.1)) { RootCustody::Held }
-                else { RootCustody::Unheld }
-            }
-            rtdb_fold_persisted::durable_roots::ColdRoot::Fork(_) | rtdb_fold_persisted::durable_roots::ColdRoot::Empty { .. }
-            | rtdb_fold_persisted::durable_roots::ColdRoot::Imported(_) => RootCustody::Covered,
-        })
     }
 
     /// Collects the disposed `db_id`, for the node its `dispose` item fires on: carries out its retirement records, the

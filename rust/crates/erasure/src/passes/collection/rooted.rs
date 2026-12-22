@@ -1,0 +1,100 @@
+//! The evidence that a current root holds an object, on which collection releases the object's upload claims.
+//!
+//! From the release on nothing but the root keeps the object, and the retirement record of the root that drops it lets it go.
+
+use super::*;
+
+/// A published root, a birth or a pinned fork root of a current reader names the object. The three readings of this file
+/// form one, each from the roots it read itself or that the pass refreshed after it listed the claims.
+#[derive(Debug)]
+pub(super) struct Rooted(ObjectKey);
+
+impl Rooted {
+    pub(super) fn object(&self) -> &ObjectKey { &self.0 }
+
+    /// A test's stand-in for an object that no root of its fixture names. Production has no such call.
+    #[cfg(test)]
+    pub(super) fn assumed(object: ObjectKey) -> Self { Self(object) }
+}
+
+pub(super) enum RootCustody {
+    Covered(Rooted),
+    Held,
+    Unheld,
+}
+
+impl Reachability<'_> {
+    /// A provisional reader vetoes deletion but cannot take custody of an upload.
+    /// Re-open the reader after the walk so a vanished hold leaves a retryable claim.
+    pub(super) async fn takes_custody(&self, reader: Uuid, key: &ObjectKey) -> Result<Option<Rooted>> {
+        let store = self.reclamation.storage.store().as_ref();
+        let disposed = CollectionRecords::new(store).is_disposed(reader).await?;
+        let roots = current_roots_unbounded(store, reader, disposed).await?;
+        for root in roots.cut.live {
+            if (roots.birth == Some(root) || roots.fork_pins.contains(&root)
+                || (root.0 == reader && roots.cut.published.contains(&(root.1, root.2))))
+                && self.probes.catalog_contains(root, key).await?
+            {
+                return Ok(Some(Rooted(key.clone())));
+            }
+        }
+        Ok(None)
+    }
+}
+
+impl Reclamation<'_> {
+    /// Those of `candidates` that a published root of `db` names, by the roots that `family` holds.
+    pub(super) async fn in_published_roots(
+        &self, family: &Reachability<'_>, db: Uuid, mut candidates: BTreeSet<ObjectKey>,
+    ) -> Result<Vec<Rooted>> {
+        let mut rooted = Vec::new();
+        for &(at, digest) in family.root_set.published.iter().rev() {
+            if candidates.is_empty() { break; }
+            visit_catalog_objects(self.storage, &[db_root(db, at, digest)], false, &family.probes.cache, |key| {
+                if candidates.remove(&key) { rooted.push(Rooted(key)); }
+                ready(Ok(!candidates.is_empty()))
+            }).await?.whole()?;
+        }
+        Ok(rooted)
+    }
+
+    /// Keep the tag on a provisional object so fencing its writer leaves an orphan candidate.
+    pub(super) async fn root_custody(&self, family: &Reachability<'_>, db: Uuid, key: &ObjectKey) -> Result<RootCustody> {
+        if !key.as_str().starts_with(&format!("db/{db}/roots/")) {
+            return Ok(RootCustody::Unheld);
+        }
+        // The name says which root this is. An object of a root that nothing holds goes even when it cannot be read.
+        if let Some((at, catalog)) = durable_roots::root_key_identity(db, key)
+            && !family.root_set.published.contains(&(at, catalog)) && !family.root_set.live.contains(&(db, at, catalog))
+        {
+            return Ok(RootCustody::Unheld);
+        }
+        let bytes = match self.storage.store().read_object(key, ObjectRead::Fresh).await {
+            Ok(bytes) => bytes,
+            Err(rtdb_blob::error::Error::MissingObject(_)) => return Ok(RootCustody::Unheld),
+            Err(error) => return Err(error.into()),
+        };
+        let image = durable_roots::RootObject::stored(db, key, &bytes)?;
+        Ok(match image.decode()? {
+            rtdb_fold_persisted::durable_roots::ColdRoot::Root(root) => {
+                let identity = history_floor::root_identity(&root);
+                if family.root_set.published.contains(&identity) {
+                    let store = self.storage.store().as_ref();
+                    let Some(register) = CollectionRecords::new(store).read_root_register(db).await? else {
+                        return Ok(RootCustody::Held);
+                    };
+                    if register.epoch != family.root_set.registered_epoch { return Ok(RootCustody::Held); }
+                    let Some(entry) = registered_image(&register, &root, &image) else { return Ok(RootCustody::Held); };
+                    if entry.object().is_none() {
+                        let inventory = RootInventory::at(store, db, &register, Some(identity)).await?;
+                        if inventory.selected().map(|(_, held)| held) != Some(&root) { return Ok(RootCustody::Held); }
+                    }
+                    RootCustody::Covered(Rooted(key.clone()))
+                } else if family.root_set.live.contains(&(db, identity.0, identity.1)) { RootCustody::Held }
+                else { RootCustody::Unheld }
+            }
+            rtdb_fold_persisted::durable_roots::ColdRoot::Fork(_) | rtdb_fold_persisted::durable_roots::ColdRoot::Empty { .. }
+            | rtdb_fold_persisted::durable_roots::ColdRoot::Imported(_) => RootCustody::Covered(Rooted(key.clone())),
+        })
+    }
+}

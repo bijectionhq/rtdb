@@ -344,7 +344,7 @@ async fn an_orphan_stays_stored_until_keyring_retirement_reaches_recovery() {
     let mut family = super::Reachability::of(&reclamation, DATABASE).await.unwrap();
     let scopes = [super::LeaseScope::Unbounded];
     let mut interrupted = super::RetirementBatch::new(DATABASE);
-    assert!(reclamation.puncture_then_delete(&mut family, &mut interrupted, &object, Some(seal), &scopes).await.is_err());
+    assert!(reclamation.puncture_then_delete(&mut family, &mut interrupted, &object, Some(seal), &scopes, None).await.is_err());
     let records = CollectionRecords::new(cell.store.as_ref());
     let before = records.retired_key_leases(DATABASE).await.unwrap();
     assert_eq!(before.entries.len(), 1);
@@ -354,7 +354,7 @@ async fn an_orphan_stays_stored_until_keyring_retirement_reaches_recovery() {
     recovery.refuse_writes.store(false, Ordering::SeqCst);
     let mut restarted = super::Reachability::of(&reclamation, DATABASE).await.unwrap();
     let mut retry = super::RetirementBatch::new(DATABASE);
-    reclamation.puncture_then_delete(&mut restarted, &mut retry, &object, Some(seal), &scopes).await.unwrap();
+    reclamation.puncture_then_delete(&mut restarted, &mut retry, &object, Some(seal), &scopes, None).await.unwrap();
     cell.world.lock().unwrap().set_time(1_000_000);
     reclamation.puncture_retired(retry).await.unwrap();
     let after = records.retired_key_leases(DATABASE).await.unwrap();
@@ -462,7 +462,9 @@ async fn failed_refresh_cannot_release_a_pending_claim_or_mark_a_failed_prepare_
     let mut batch = RetirementBatch::new(DATABASE);
     let scope = LeaseScope::Unbounded;
     batch.leases.prepare(&owner, &[scope, scope]).await.unwrap();
-    batch.releases.push(Release::Deleted(&claims));
+    assert!(rtdb_unit_store::retirement::RetirementProbe::begin(&store, &key).await.unwrap().close(&store).await.unwrap());
+    let gone = cell.erasure.object_retirement().retire(store.as_ref(), &key).await.unwrap();
+    batch.releases.push(Release::Deleted(gone, &claims));
     let row = CollectionKey::RetiredKeyLeases { database: DATABASE }.encode().unwrap();
     let (_, tag) = store.get_tagged(&row).await.unwrap().unwrap();
     let _ = store.replace(&row, &tag, Bytes::from_static(b"unreadable")).await.unwrap();
@@ -500,7 +502,7 @@ async fn releasing_a_rooted_claim_covers_an_adopted_unit_on_its_sealing_keyring_
     let claims = collection.claims(DATABASE).await.unwrap().remove(&unit).expect("both uploads claimed the unit");
     assert_eq!(claims.len(), 2);
     let reclamation = Reclamation::over(&cell.erasure, cell.keeper_time(DATABASE));
-    reclamation.release_rooted(&collection, &[(unit.clone(), Some(seal), claims.as_slice())]).await.unwrap();
+    reclamation.release_rooted(&collection, &[(&super::Rooted::assumed(unit.clone()), Some(seal), claims.as_slice())]).await.unwrap();
     assert_eq!(keyrings.recorded_objects(seal.ring()).await.unwrap(), Some(vec![unit.to_string()]));
     assert!(!collection.claims(DATABASE).await.unwrap().contains_key(&unit));
 
@@ -715,7 +717,7 @@ async fn a_listed_root_the_register_does_not_publish_discharges_no_log_tail() {
     assert_eq!(super::read_cut(&store, CHILD).await.unwrap().published.last().map(|root| root.0), Some(4));
     assert_eq!(records.cover_boundary(CHILD, AppendAuthority::fixture(1), (7, [1; 32]), &cp).await.unwrap(), Some((7, [1; 32])));
     family.refresh(CHILD).await.unwrap();
-    assert!(matches!(pass.root_custody(&family, CHILD, &key).await.unwrap(), super::RootCustody::Covered));
+    assert!(matches!(pass.root_custody(&family, CHILD, &key).await.unwrap(), super::RootCustody::Covered(_)));
     let competing = writer.checkpoint(Lsn(7), root_digest(&twin.encode().unwrap()), Lsn(0)).unwrap();
     let bytes = ColdImage::of(&twin, RootBasis::Checkpoint(Box::new(competing))).unwrap().object().encode().unwrap();
     let other = root_object(CHILD, Lsn(7), 2, [1; 32], &bytes).unwrap();
@@ -2579,9 +2581,9 @@ mod erase_retirement {
         let seal = cell.store.seal_of(&object).await.unwrap();
         let probe = rtdb_unit_store::retirement::RetirementProbe::begin(&cell.store, &object).await.unwrap();
         assert!(probe.close(&cell.store).await.unwrap());
-        owner.puncture_then_delete(&mut family, &mut batch, &object, Some(seal), &scopes).await.unwrap();
+        let gone = owner.puncture_then_delete(&mut family, &mut batch, &object, Some(seal), &scopes, None).await.unwrap();
         assert_eq!(restart().retire_erases(DATABASE).await.unwrap().pending, 1);
-        batch.orphan(Release::Deleted(&claims), &scopes);
+        batch.orphan(Release::Deleted(gone, &claims), &scopes);
         owner.puncture_retired(batch).await.unwrap();
         assert!(!collection.claims(CHILD).await.unwrap().contains_key(&object));
         assert_eq!(restart().retire_erases(DATABASE).await.unwrap().pending, 1);

@@ -106,7 +106,7 @@ class TransactionShellTests(ShellCase):
              "if entry.object().is_some() && root.through.0 != identity.0 { return None; }", ""),
             ("erasure requires a covered image at the physical catalog position",
              "register.published_image(identity, &image.basis.checkpoint()?.root)", "register.publication(identity)"),
-            ("erasure requires a covered image at the physical catalog position",
+            ("a root object takes custody only as the covered image that its register selects",
              "if entry.object().is_none() {", "if false {"),
             ("loss selection uses the installed object's catalog even after the publication lookup",
              "r.publication((through, digest))", "r.publication((0, digest))"),

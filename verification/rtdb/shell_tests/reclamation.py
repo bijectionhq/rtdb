@@ -336,7 +336,8 @@ class ReclamationShellTests(ShellCase):
             ("let decision = match family.decide(db, key, None, evidence, ended, ReachReaders::Any).await {", "let decision = RemovalDecision::Keep(KeepReason::LiveClaim);"),
             ("RemovalDecision::Keep(_) => continue,", "RemovalDecision::Keep(_) => {}"),
             ("match self.root_custody(family, db, key).await? {", "match RootCustody::Unheld {"),
-            ("                    if family.takes_custody(reader, key).await? {", "                    if true {"),
+            ("                    if let Some(held) = family.takes_custody(reader, key).await? {",
+             "                    if let Some(held) = Some(Rooted::assumed(key.clone())) {"),
             ("RootCustody::Held => continue,", "RootCustody::Held => {}"),
         ):
             self.check_rejected_replacements("reclaim-wiring", law, original, (replacement,))
@@ -397,6 +398,7 @@ class ReclamationShellTests(ShellCase):
 
     def test_retained_custody_and_republication(self):
         custody = "the retained cut alone admits a catalog transfer before claim release"
+        rooted = "a claimed object is rooted by the published roots alone"
         revision = "republication preserves captured seals and invalidates stale completion"
         for law, original, mutant in (
             ("checkout refuses the wrong claim mount before tagging", "if !tag.covers(self) {", "if false {"),
@@ -432,8 +434,11 @@ class ReclamationShellTests(ShellCase):
              "Admission::edit(sample, change).ok_or_else(conflict)?", "Admission::edit(None, change).ok_or_else(conflict)?"),
             ("only a quiescent observed revision can close",
              "Closing::Pending => Ok(false)", "Closing::Pending => Ok(true)"),
-            (custody, "for &(at, digest) in family.root_set.published.iter().rev() {", "for &(at, digest) in candidates.iter() {"),
-            (custody, "if candidates.remove(&key) { rooted.insert(key); }", "rooted.insert(key);"),
+            (rooted, "for &(at, digest) in family.root_set.published.iter().rev() {", "for &(_, at, digest) in family.root_set.live.iter().rev() {"),
+            (rooted, "if candidates.remove(&key) { rooted.push(Rooted(key)); }", "rooted.push(Rooted(key));"),
+            (custody, "for (held, _, claims) in rooted { require_claims_of(held.object(), claims)?; }", ""),
+            ("a reader takes custody through a birth, a pinned fork root or its own published root",
+             "(root.0 == reader && roots.cut.published.contains(&(root.1, root.2)))", "root.0 == reader"),
             (custody, "self.storage.units().keys().cover(&sealed).await?;", ""),
             ("an exact object the same record adds stays out of collection", "if !revision.reserve_objects(&keys).await? {", "if false {"),
             (revision, "if merged.added.iter().any(|object| merged.reserved.contains(object.key())) {", "if false {"),
@@ -995,6 +1000,8 @@ class ReclamationShellTests(ShellCase):
              "leases.finish(self).await?;\n        for release in releases", "for release in releases"),
             ("claim release follows refresh and requires all missing upload rings",
              "tagged.peek().is_none() || !tagged.all", "!tagged.any"),
+            ("claim release follows refresh and requires all missing upload rings",
+             "            require_claims_of(gone.object(), claims)?;\n", ""),
             ("retirement settlement prepares before deleting a sealed object",
              "batch.leases.prepare(self, &[lease_scope]).await?;", ""),
             ("orphan collection hands every claim to the retirement batch",
