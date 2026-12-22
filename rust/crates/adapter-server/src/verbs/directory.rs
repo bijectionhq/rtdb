@@ -7,6 +7,7 @@ use crate::cell::heads::route::BoundHeads;
 use crate::protocol::{Verb, release::UnaryAnswer, status::RefusalVerbExt};
 
 use logkeeper_contract::Lsn;
+use rtdb_database::delivery::cleared::{Cleared, NoErasable};
 use rtdb_history::frame_facts::FrameFacts;
 use tonic::Status;
 
@@ -54,7 +55,7 @@ pub(super) async fn release_scope(
         Outcome::Scope(scope) => {
             let database = rtdb_value::coord::DatabaseId::from_slice(&reply.database_id).ok_or_else(invalid)?;
             match backend.release_scope(database, scope).await {
-                Ok(release) => Ok(UnaryAnswer::released(reply, release)),
+                Ok(release) => Ok(UnaryAnswer::cleared(Cleared::unerasable(reply, NoErasable::Directory), release)),
                 Err(reason) => Ok(UnaryAnswer::refused(refused_scope(reply.database_id, verb, reason))),
             }
         }

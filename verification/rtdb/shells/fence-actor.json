@@ -125,7 +125,7 @@
         "rust/crates/adapter-server/src/data/service/fences.rs"
       ],
       "require": {
-        "swap and enrollment replies report the authenticated actor that keys their lineage": "let actor = heads\\.fence_actor\\(\\)\\.map_err\\([^;]*;\\s*let namespace = heads\\.fence_namespace\\(&lineage\\)[\\s\\S]*?fences::reply\\(actor, namespace, swap\\)[\\s\\S]*?let actor = heads\\.fence_actor\\(\\)\\.map_err\\(pre\\)\\?;[\\s\\S]*?Ok\\(UnaryAnswer::released\\(enrollment_page\\(entries, limit, actor\\), release\\)\\)",
+        "swap and enrollment replies report the authenticated actor that keys their lineage": "let actor = heads\\.fence_actor\\(\\)\\.map_err\\([^;]*;\\s*let namespace = heads\\.fence_namespace\\(&lineage\\)[\\s\\S]*?fences::reply\\(actor, namespace, swap\\)[\\s\\S]*?let actor = heads\\.fence_actor\\(\\)\\.map_err\\(pre\\)\\?;[\\s\\S]*?Ok\\(UnaryAnswer::cleared\\(Cleared::unerasable\\(enrollment_page\\(entries, limit, actor\\), NoErasable::FenceEnrollments\\), release\\)\\)",
         "the caller's fence actor read reports its own authenticated actor": "async fn read_fence_actor\\([\\s\\S]*?let actor = self\\.heads\\(&admitted, None\\)\\?\\.fence_actor\\(\\)\\s*\\.map_err\\([^;]*;\\s*Ok\\(Response::new\\(proto::ReadFenceActorReply \\{ fence_actor: crate::protocol::fences::actor_to_wire\\(actor\\) \\}\\)\\)"
       },
       "forbid": {

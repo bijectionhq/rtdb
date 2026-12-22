@@ -21,6 +21,7 @@ use rtdb_adapter_api::requirement::{REQUIRE_HEADER, Requirement, SERVED_REVISION
 use rtdb_adapter_api::evidence::recovery_certificate::CellCoverageRead;
 use rtdb_auth::{Principal, Right};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
+use rtdb_database::delivery::cleared::{Cleared, NoErasable, Unjudged};
 use logkeeper_contract::effects::{Monotonic, WallClock};
 use rtdb_auth::chain::ChainAdmission;
 use rtdb_grpc::{
@@ -280,7 +281,7 @@ impl CellService {
         let (page, release) = run(&admitted, backend.pending_owner_counter_wakes(body), RefusalEffect::NotApplied).await?
             .map_err(|reason| status_from_refusal(proto::Refusal::new(reason, RefusalEffect::NotApplied),
                 "Owner counter wake recovery refused"))?;
-        self.released(UnaryAnswer::released(page, release))
+        self.released(UnaryAnswer::cleared(Cleared::unerasable(page, NoErasable::OwnerCounters), release))
     }
 
     /// One page of the pool's fired, unclaimed row deadlines.
@@ -498,10 +499,13 @@ pub(crate) fn watch_reply(
         WatchFrame::Unsubscribed => return Ok(wire(Outcome::Unsubscribed(proto::Empty {}))),
         WatchFrame::Refusal(reason) => return Ok(wire(Outcome::Refusal(reason))),
         WatchFrame::PoolRefusal(reason) => return Ok(wire(Outcome::PoolFeed(verbs::pool_watch_reply(Err(reason))))),
-        WatchFrame::Event(event, release) => (Outcome::Event(event), release),
-        WatchFrame::Page(page, release) => (Outcome::PoolFeed(verbs::pool_watch_reply(Ok(page))), release),
+        WatchFrame::Event(event, release) => (Cleared::unerasable(Outcome::Event(event), NoErasable::Directory), release),
+        WatchFrame::Page(page, release) => {
+            (Cleared::unjudged(Outcome::PoolFeed(verbs::pool_watch_reply(Ok(page))), Unjudged::PoolFeedRowDues), release)
+        }
     };
-    released_reply(UnaryAnswer::released(wire(outcome), release), monotonic, wall)
+    let (outcome, closure) = outcome.split();
+    released_reply(UnaryAnswer::cleared(closure.over(wire(outcome)), release), monotonic, wall)
 }
 
 /// Refuses a call that requires a served revision. Control or another node can apply a lifecycle action, so the commit

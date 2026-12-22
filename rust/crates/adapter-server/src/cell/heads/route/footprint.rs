@@ -1,4 +1,5 @@
 use crate::protocol::release::UnaryAnswer;
+use rtdb_database::delivery::cleared::Unjudged;
 use rtdb_auth::{AnswerRelease, ConfiguredFootprint};
 use rtdb_trust::trust_roots::AdmittedCapability;
 use rtdb_cell::{head_access::{
@@ -51,7 +52,7 @@ impl BoundHeads {
             };
             let entry = |outcome| proto::RetainedFootprintEntry { database_id, outcome: Some(outcome) };
             match answer {
-                Ok((footprint, release)) => UnaryAnswer::released(entry(Outcome::Footprint(footprint)), release),
+                Ok((footprint, release)) => UnaryAnswer::cleared(Cleared::unerasable(entry(Outcome::Footprint(footprint)), NoErasable::Footprint), release),
                 Err(reason) => UnaryAnswer::refused(entry(Outcome::Refusal(proto::Refusal::new(
                     reason, crate::protocol::RefusalEffect::NotApplied,
                 )))),
@@ -200,7 +201,7 @@ impl BoundHeads {
             let answer = self.census(query, &database_id, grant).await;
             let entry = |outcome| proto::LogicalCensusEntry { database_id, outcome: Some(outcome) };
             match answer {
-                Ok((outcome, release)) => UnaryAnswer::released(entry(outcome), release),
+                Ok((outcome, release)) => UnaryAnswer::cleared(Cleared::unjudged(entry(outcome), Unjudged::LogicalCensus), release),
                 Err(reason) => UnaryAnswer::refused(entry(Outcome::Refusal(proto::Refusal::new(
                     reason, crate::protocol::RefusalEffect::NotApplied,
                 )))),

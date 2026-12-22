@@ -62,7 +62,7 @@
       ],
       "require": {
         "hosted admits unrestricted visibility before reading and rechecks the database's scope before delivering": "(?s)async fn reaction_debt\\(.*?self\\.sealed_read_scope\\(database\\)\\.await\\?;\\s*rtdb_typed::submit::reaction::require_read_scope\\(Some\\(&scope\\)\\)\\.map_err\\(\\|_\\| Reason::Forbidden\\(Empty \\{\\}\\)\\)\\?;.*?self\\.heads\\.access\\.reaction_debt\\(reader, &pool, database, &request\\.place\\)\\.await.*?if self\\.sealed_read_scope\\(database\\)\\.await\\? != \\(pool, scope\\)",
-        "the wire cut uses the database identity and cut of the selected holder": "let cut = read\\.through;\\s*let release = self\\.sealed_read_release\\(database\\)\\.await\\?;\\s*Ok\\(\\(proto::ReactionDebtObservation \\{\\s*through: Some\\(proto::Cut \\{\\s*database_id: Bytes::copy_from_slice\\(read\\.holder\\.0\\.as_bytes\\(\\)\\), position: cut\\.basis\\.position\\(\\)"
+        "the wire cut uses the database identity and cut of the selected holder": "let \\(read, closure\\) = read\\.split\\(\\);\\s*let cut = read\\.through;\\s*let release = self\\.sealed_read_release\\(database\\)\\.await\\?;\\s*Ok\\(\\(closure\\.over\\(proto::ReactionDebtObservation \\{\\s*through: Some\\(proto::Cut \\{\\s*database_id: Bytes::copy_from_slice\\(read\\.holder\\.0\\.as_bytes\\(\\)\\), position: cut\\.basis\\.position\\(\\)"
       }
     },
     {
@@ -70,7 +70,7 @@
         "rust/crates/cell/src/head_access/row_deadlines.rs"
       ],
       "require": {
-        "hosted checks live custody and returns the same slot root and cut that supplied both states": "let roots = read\\.roots;[\\s\\S]*?let debt = index\\.reaction_debt\\(roots, place\\)\\.await\\?;\\s*read\\.confirm\\(\\)\\.await\\?;\\s*read\\.view\\.handle\\(\\)\\.require_current_family\\(&InflightBasis::of\\(&head\\)\\)\\.await\\?;\\s*Ok\\(ReactionDebtRead \\{ holder, through: head\\.cut\\(\\), slots_root: roots\\.slots, debt \\}\\)"
+        "hosted checks live custody and returns the same slot root and cut that supplied both states": "let roots = read\\.roots;[\\s\\S]*?let debt = index\\.reaction_debt\\(roots, place\\)\\.await\\?;\\s*read\\.confirm\\(\\)\\.await\\?;\\s*let debt = ReactionDebtRead \\{ holder, through: head\\.cut\\(\\), slots_root: roots\\.slots, debt \\};\\s*Ok\\(read\\.view\\.handle\\(\\)\\.clear_family\\(&InflightBasis::of\\(&head\\), None, debt\\)\\.await\\?\\)"
       }
     }
   ]

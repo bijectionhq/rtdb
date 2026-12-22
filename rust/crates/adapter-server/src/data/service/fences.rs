@@ -69,7 +69,7 @@ impl DataService {
             let (entries, release) = heads.fence_enrollments(
                 &lineage, after, limit + 1, self.0.monotonic.as_ref(), self.0.wall.as_ref(),
             ).await.map_err(pre)?;
-            Ok(UnaryAnswer::released(enrollment_page(entries, limit, actor), release))
+            Ok(UnaryAnswer::cleared(Cleared::unerasable(enrollment_page(entries, limit, actor), NoErasable::FenceEnrollments), release))
         }).await
     }
 

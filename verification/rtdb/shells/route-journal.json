@@ -139,7 +139,7 @@
       "require": {
         "route and scope directory calls pass decoded database identities": "let DecodedDirectoryDatabase\\(database\\) = DecodedDirectoryDatabase::try_from\\(request\\)\\?;[\\s\\S]*?backend\\.opened_scope\\(database\\)\\.await[\\s\\S]*?let DecodedDirectoryDatabase\\(database\\) = DecodedDirectoryDatabase::try_from\\(request\\)\\?;[\\s\\S]*?backend\\.database_route\\(database\\)\\.await",
         "confirm scopes uses decoded identities and preserves batch order": "let DecodedConfirmScopes\\(databases\\) = DecodedConfirmScopes::try_from\\(request\\)\\?;\\s*let mut scopes = futures::stream::iter\\(databases\\)[\\s\\S]*?backend\\.classed_scope\\(database\\)\\.await[\\s\\S]*?\\.buffered\\(32\\)\\s*\\.collect::<Vec<Result<_, Status>>>\\(\\)[\\s\\S]*?directory::release_scope\\(backend, scope, Verb::ConfirmScopes\\)\\)\\s*\\.buffered\\(32\\)",
-        "route journal calls dispatch decoded requests": "let decoded = DecodedRouteChanges::try_from\\(request\\)\\?;\\s*Ok\\(UnaryAnswer::from_read\\(backend\\.route_changes\\(decoded\\)\\.await[\\s\\S]*?let decoded = DecodedRouteSnapshot::try_from\\(request\\)\\?;\\s*Ok\\(UnaryAnswer::from_read\\(backend\\.route_snapshot\\(decoded\\)\\.await"
+        "route journal calls dispatch decoded requests": "let decoded = DecodedRouteChanges::try_from\\(request\\)\\?;\\s*Ok\\(UnaryAnswer::from_unerasable\\(backend\\.route_changes\\(decoded\\)\\.await[\\s\\S]*?let decoded = DecodedRouteSnapshot::try_from\\(request\\)\\?;\\s*Ok\\(UnaryAnswer::from_unerasable\\(backend\\.route_snapshot\\(decoded\\)\\.await"
       }
     },
     {

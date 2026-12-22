@@ -22,7 +22,7 @@ use rtdb_value::error::{Anomaly, Result};
 use crate::protocol::lifecycle::refusal;
 use crate::protocol::release::UnaryAnswer;
 use rtdb_auth::AnswerRelease;
-use rtdb_database::delivery::cleared::Cleared;
+use rtdb_database::delivery::cleared::{Cleared, NoErasable};
 use rtdb_trust::authorization::DirectoryRead;
 
 use super::basis_bytes;
@@ -123,7 +123,7 @@ impl NodeHeads {
             .map(|query| async move {
                 let database_id = Bytes::copy_from_slice(&query.database.0);
                 match self.answer_one(principal, query, database_id.clone(), writer_epoch).await {
-                    Ok((evidence, release)) => UnaryAnswer::released(evidence, release),
+                    Ok((evidence, release)) => UnaryAnswer::cleared(Cleared::unerasable(evidence, NoErasable::Directory), release),
                     Err(reason) => UnaryAnswer::refused(proto::HeadEvidence { database_id, head: Some(refused(reason)), ..Default::default() }),
                 }
             })
@@ -319,7 +319,7 @@ impl BoundHeads {
         self.restore_chain_page(request).await
     }
 
-    pub async fn pending_row_dues(&self, request: DecodedPendingRowDues) -> Reply<(crate::protocol::PendingRowDuesResponse, AnswerRelease)> {
+    pub async fn pending_row_dues(&self, request: DecodedPendingRowDues) -> Reply<(Cleared<crate::protocol::PendingRowDuesResponse>, AnswerRelease)> {
         self.read_pending_row_dues(request).await
     }
 

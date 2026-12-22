@@ -3,14 +3,14 @@
 use std::sync::Arc;
 
 use rtdb_auth::AnswerRelease;
-use rtdb_database::delivery::{DeliveryGrant, cleared::Cleared, egress::stream::ReleasedFrames};
+use rtdb_database::delivery::{DeliveryGrant, cleared::{Cleared, NoErasable, Unjudged}, egress::stream::ReleasedFrames};
 use logkeeper_contract::effects::{Monotonic, WallClock};
 use tonic::Status;
 
 use super::{RefusalEffect, status::{internal_status, status_from_anomaly}};
 
-/// A unary reply as its handler answers it: an answer with the release its read minted after re-checking the caller's
-/// authority, or a reply that carries no answer.
+/// A unary reply as its handler answers it: an answer with its closure check and the release its read minted after
+/// re-checking the caller's authority, or a reply that carries no answer.
 /// Only the serving transport takes the reply by value, and only by spending its release.
 pub struct UnaryAnswer<T> {
     reply: T,
@@ -19,10 +19,6 @@ pub struct UnaryAnswer<T> {
 }
 
 impl<T> UnaryAnswer<T> {
-    pub(crate) fn released(reply: T, release: AnswerRelease) -> Self {
-        Self { reply, release: Some(release), grants: Vec::new() }
-    }
-
     /// An answer whose erasure closure was rechecked after its read, or that no erase can reach. The transport checks
     /// the custody the check left when it takes the reply.
     pub(crate) fn cleared(answer: Cleared<T>, release: AnswerRelease) -> Self {
@@ -35,14 +31,31 @@ impl<T> UnaryAnswer<T> {
         Self { reply, release: None, grants: Vec::new() }
     }
 
-    /// Render a port outcome without separating the successful reply from its release.
+    /// Render a port outcome without separating the successful reply from its release and its closure check.
     pub(crate) fn from_read<R>(
-        result: super::Outcome<(R, AnswerRelease)>, render: impl FnOnce(super::Outcome<R>) -> T,
+        result: super::Outcome<(Cleared<R>, AnswerRelease)>, render: impl FnOnce(super::Outcome<R>) -> T,
     ) -> Self {
         match result {
-            Ok((page, release)) => Self::released(render(Ok(page)), release),
+            Ok((page, release)) => {
+                let (page, closure) = page.split();
+                Self::cleared(closure.over(render(Ok(page))), release)
+            }
             Err(reason) => Self::refused(render(Err(reason))),
         }
+    }
+
+    /// [`Self::from_read`] for a read no erase can reach.
+    pub(crate) fn from_unerasable<R>(
+        result: super::Outcome<(R, AnswerRelease)>, why: NoErasable, render: impl FnOnce(super::Outcome<R>) -> T,
+    ) -> Self {
+        Self::from_read(result.map(|(page, release)| (Cleared::unerasable(page, why), release)), render)
+    }
+
+    /// [`Self::from_read`] for a read that owes a closure check nobody makes yet.
+    pub(crate) fn from_unjudged<R>(
+        result: super::Outcome<(R, AnswerRelease)>, gap: Unjudged, render: impl FnOnce(super::Outcome<R>) -> T,
+    ) -> Self {
+        Self::from_read(result.map(|(page, release)| (Cleared::unjudged(page, gap), release)), render)
     }
 
     pub(crate) fn map<U>(self, encode: impl FnOnce(T) -> U) -> UnaryAnswer<U> {

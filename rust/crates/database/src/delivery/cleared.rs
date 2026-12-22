@@ -54,6 +54,33 @@ pub enum NoErasable {
     IndexCoverage,
     /// The positions and times below which a database no longer restores or retains history, and who holds them.
     HistoryFloors,
+    /// Where databases are served and how far their signed logs reach: routes, scopes, head versions, positions, seals,
+    /// frame digests and restore markers.
+    Directory,
+    /// The selection a fork was born with, as the forking caller stated it: tables, places and id ranges, never read
+    /// from a row.
+    ForkFilter,
+    /// The bytes a database retains.
+    Footprint,
+    /// The fence lineages an actor enrolled, by the names it gave them.
+    FenceEnrollments,
+}
+
+/// A reply that can say something about an erased row and that no closure check covers. Each case is an open gap in the
+/// erasure guarantee, named here so that the list of unchecked replies is complete.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Unjudged {
+    /// The row keys of a pool's armed deadlines, listed from the due queue without reading any database's head: an
+    /// erased row stays listed until its timer is retired.
+    ArmedDeadlines,
+    /// The row keys of a pool's fired deadlines, each verified against its database's own slots: a fork still lists a
+    /// row an ancestor erased.
+    FiredDeadlines,
+    /// The row dues of a pool feed page, read as [`Self::FiredDeadlines`] reads them.
+    PoolFeedRowDues,
+    /// The group and counter names and totals of a parked head's census: a fork still counts a row an ancestor erased
+    /// until its own census is rewritten.
+    LogicalCensus,
 }
 
 /// A value whose closure check has passed, with the custody that check left, or a value no erase can reach.
@@ -66,6 +93,11 @@ pub struct Cleared<T> {
 impl<T> Cleared<T> {
     /// A reply no erase can reach, for the reason `_why` states.
     pub fn unerasable(value: T, _why: NoErasable) -> Self {
+        Self { value, grants: Vec::new() }
+    }
+
+    /// A reply that owes a closure check nobody makes yet, for the gap `_gap` names.
+    pub fn unjudged(value: T, _gap: Unjudged) -> Self {
         Self { value, grants: Vec::new() }
     }
 

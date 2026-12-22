@@ -53,7 +53,7 @@ impl pool_watch::PoolWatch {
 }
 
 impl BoundHeads {
-    pub async fn reaction_debt(&self, request: DecodedReactionDebt) -> Reply<(proto::ReactionDebtObservation, AnswerRelease)> {
+    pub async fn reaction_debt(&self, request: DecodedReactionDebt) -> Reply<(Cleared<proto::ReactionDebtObservation>, AnswerRelease)> {
         let database = request.database.uuid();
         let (pool, scope) = self.sealed_read_scope(database).await?;
         rtdb_typed::submit::reaction::require_read_scope(Some(&scope)).map_err(|_| Reason::Forbidden(Empty {}))?;
@@ -61,9 +61,10 @@ impl BoundHeads {
         let read = self.heads.access.reaction_debt(reader, &pool, database, &request.place).await
             .map_err(sealed_changes::sealed_error())?;
         if self.sealed_read_scope(database).await? != (pool, scope) { return Err(Reason::Unavailable(Empty {})); }
+        let (read, closure) = read.split();
         let cut = read.through;
         let release = self.sealed_read_release(database).await?;
-        Ok((proto::ReactionDebtObservation {
+        Ok((closure.over(proto::ReactionDebtObservation {
             through: Some(proto::Cut {
                 database_id: Bytes::copy_from_slice(read.holder.0.as_bytes()), position: cut.basis.position(),
                 time_micros: (cut.basis.position() > 0).then_some(cut.system_time.0),
@@ -72,10 +73,10 @@ impl BoundHeads {
             armed: read.debt.armed(),
             fired: read.debt.fired(),
             earliest_armed_at_micros: read.debt.earliest_armed_at_micros(),
-        }, release))
+        }), release))
     }
 
-    pub(super) async fn read_pending_row_dues(&self, request: DecodedPendingRowDues) -> Reply<(PendingRowDuesResponse, AnswerRelease)> {
+    pub(super) async fn read_pending_row_dues(&self, request: DecodedPendingRowDues) -> Reply<(Cleared<PendingRowDuesResponse>, AnswerRelease)> {
         let database = Uuid::from_bytes(request.database.0);
         let (pool, reader_scope) = self.sealed_read_scope(database).await?;
         let raw_progress = reader_scope == ReaderScope::Unrestricted;
@@ -116,13 +117,14 @@ impl BoundHeads {
         let page = match capture.page(resume, request.limit).await {
             Ok(page) => page,
             Err(PendingRowDuesError::Restored(mark)) => {
-                capture.check_delivery().await.map_err(capture_error)?;
+                let restored = PendingRowDuesResponse::Restored(mark.map(|mark| (mark.cap, mark.at, mark.cap_time_micros)));
+                let restored = capture.clear(restored).await.map_err(capture_error)?;
                 if self.sealed_read_scope(database).await? != (pool, reader_scope) { return Err(Reason::Unavailable(Empty {})); }
                 let release = self.sealed_read_release(database).await?;
-                return Ok((PendingRowDuesResponse::Restored(mark.map(|mark| (mark.cap, mark.at, mark.cap_time_micros))), release));
+                return Ok((restored, release));
             }
             Err(PendingRowDuesError::CursorExpired { last_restore }) => {
-                capture.check_delivery().await.map_err(capture_error)?;
+                capture.clear(()).await.map(drop).map_err(capture_error)?;
                 if self.sealed_read_scope(database).await? != (pool, reader_scope) { return Err(Reason::Unavailable(Empty {})); }
                 return Err(cursor_expired(proto::Cut {
                     database_id, position: resumed_cut, time_micros: None,
@@ -164,12 +166,13 @@ impl BoundHeads {
         if let Some(issuer) = &issuer {
             issuer.check_readable().await.map_err(|error| refusal(&error))?;
         }
-        capture.check_delivery().await.map_err(capture_error)?;
+        let page = PendingRowDuesResponse::Page(proto::PendingRowDuesPage {
+            through, sealed, terminal: page.terminal, dues, remainder: Some(remainder), last_restore, watermark,
+        });
+        let page = capture.clear(page).await.map_err(capture_error)?;
         if self.sealed_read_scope(database).await? != (pool, reader_scope) { return Err(Reason::Unavailable(Empty {})); }
         let release = self.sealed_read_release(database).await?;
-        Ok((PendingRowDuesResponse::Page(proto::PendingRowDuesPage {
-            through, sealed, terminal: page.terminal, dues, remainder: Some(remainder), last_restore, watermark,
-        }), release))
+        Ok((page, release))
     }
 }
 

@@ -379,7 +379,7 @@ impl HeadAccess {
     /// Certify the selected reaction's slot debt from exactly one authoritative deadline holder.
     pub async fn reaction_debt(
         &self, reader: &SealedChangesReader, pool: &str, database: Uuid, place: &ReactionDebtSelection,
-    ) -> std::result::Result<ReactionDebtRead, SealedChangesError> {
+    ) -> std::result::Result<Cleared<ReactionDebtRead>, SealedChangesError> {
         let Some(read) = self.row_deadline_read(reader, pool, database, false).await? else {
             return Err(SealedChangesError::Gone(NameGone::Unknown));
         };
@@ -393,8 +393,8 @@ impl HeadAccess {
         let index = RowDeadlineIndex::new(self.registers.directory().shared().objects(), &reader.views.opener().settings().memory, reader.views.pool(), holder);
         let debt = index.reaction_debt(roots, place).await?;
         read.confirm().await?;
-        read.view.handle().require_current_family(&InflightBasis::of(&head)).await?;
-        Ok(ReactionDebtRead { holder, through: head.cut(), slots_root: roots.slots, debt })
+        let debt = ReactionDebtRead { holder, through: head.cut(), slots_root: roots.slots, debt };
+        Ok(read.view.handle().clear_family(&InflightBasis::of(&head), None, debt).await?)
     }
 
     pub async fn open_pending_row_dues<'a>(
@@ -434,14 +434,15 @@ impl PendingDuesRead<'_> {
         digest.finalize().into()
     }
 
-    pub async fn check_delivery(&self) -> std::result::Result<(), PendingRowDuesError> {
-        self.read.view.handle().require_current_family(&InflightBasis::of(&self.head)).await?;
+    /// Clears what was rendered from this capture once its family, and then the capture itself, are rechecked.
+    pub async fn clear<T>(&self, rendered: T) -> std::result::Result<Cleared<T>, PendingRowDuesError> {
+        let rendered = self.read.view.handle().clear_family(&InflightBasis::of(&self.head), None, rendered).await?;
         // The confirmed head includes the annex that supplied suspension standing.
         self.read.confirm().await?;
         if self.read.terminal {
             self.access.confirm_sealed_hold(self.reader, self.reader.views.pool().as_str(), self.database).await?;
         }
-        Ok(())
+        Ok(rendered)
     }
 
     async fn row_visible(&self, row: &RowAddress) -> Result<bool> {
@@ -579,7 +580,7 @@ impl PendingDuesRead<'_> {
             let exact = read.view.handle().adapter_exact_seal(cut).await?;
             Some(exact.ok_or_else(|| Anomaly::from_code(rtdb_writer::errors::FRAME_UNAVAILABLE, "The pending due cut has no Exact seal"))?)
         };
-        self.check_delivery().await?;
+        self.clear(()).await.map(drop)?;
         let sealed_position = if raw_progress { cut } else { 0 };
         Ok(PendingRowDues {
             writer_epoch, lineage, cut: sealed_position, time_micros: (sealed_position > 0).then_some(head.cut().system_time.0),

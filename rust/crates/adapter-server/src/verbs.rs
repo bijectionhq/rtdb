@@ -12,7 +12,7 @@ use rtdb_adapter_api::typed as typed_wire;
 use crate::protocol::database::{admit, rebound, to_wire};
 use crate::protocol::release::UnaryAnswer;
 use rtdb_auth::AnswerRelease;
-use rtdb_database::delivery::cleared::{Cleared, NoErasable};
+use rtdb_database::delivery::cleared::{Cleared, NoErasable, Unjudged};
 use std::{collections::{BTreeMap, BTreeSet, HashMap}, future::Future, sync::Arc};
 
 use bytes::Bytes;
@@ -1096,7 +1096,7 @@ pub async fn retained_floor(
     Ok(match backend.retained_floor(database).await {
         Ok((retained, release)) => {
             directory::retained_floor_reply(&database_id, &retained)?;
-            UnaryAnswer::released(reply(Outcome::Retained(retained)), release)
+            UnaryAnswer::cleared(Cleared::unerasable(reply(Outcome::Retained(retained)), NoErasable::HistoryFloors), release)
         }
         Err(reason) => UnaryAnswer::refused(reply(Outcome::Refusal(proto::Refusal::for_verb(Verb::RetainedFloor, reason, true)))),
     })
@@ -1143,7 +1143,7 @@ pub async fn database_route(
     use proto::route_reply::Outcome;
     let DecodedDirectoryDatabase(database) = DecodedDirectoryDatabase::try_from(request)?;
     let database_id = Bytes::copy_from_slice(&database.0);
-    Ok(UnaryAnswer::from_read(backend.database_route(database).await, |answer| {
+    Ok(UnaryAnswer::from_unerasable(backend.database_route(database).await, NoErasable::Directory, |answer| {
         let outcome = match answer {
             Ok(route) => Outcome::Route(route),
             Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::Route, reason, true)),
@@ -1172,7 +1172,7 @@ pub async fn route_changes(
 ) -> Result<UnaryAnswer<proto::RouteChangesReply>, Status> {
     use proto::route_changes_reply::Outcome;
     let decoded = DecodedRouteChanges::try_from(request)?;
-    Ok(UnaryAnswer::from_read(backend.route_changes(decoded).await, |answer| {
+    Ok(UnaryAnswer::from_unerasable(backend.route_changes(decoded).await, NoErasable::Directory, |answer| {
         let outcome = match answer {
             Ok(outcome) => outcome,
             Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::RouteChanges, reason, true)),
@@ -1187,7 +1187,7 @@ pub async fn route_snapshot(
 ) -> Result<UnaryAnswer<proto::RouteSnapshotReply>, Status> {
     use proto::route_snapshot_reply::Outcome;
     let decoded = DecodedRouteSnapshot::try_from(request)?;
-    Ok(UnaryAnswer::from_read(backend.route_snapshot(decoded).await, |answer| {
+    Ok(UnaryAnswer::from_unerasable(backend.route_snapshot(decoded).await, NoErasable::Directory, |answer| {
         let outcome = match answer {
             Ok(page) => Outcome::Page(page),
             Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::RouteSnapshot, reason, true)),
@@ -1233,7 +1233,7 @@ pub async fn seals_after(
 ) -> Result<UnaryAnswer<proto::SealsAfterReply>, Status> {
     use proto::seals_after_reply::Outcome;
     let decoded = DecodedSealsAfter::try_from(request)?;
-    Ok(UnaryAnswer::from_read(backend.seals_after(decoded).await, |answer| {
+    Ok(UnaryAnswer::from_unerasable(backend.seals_after(decoded).await, NoErasable::Directory, |answer| {
         let outcome = match answer {
             Ok(page) => Outcome::Page(page),
             Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::SealsAfter, reason, true)),
@@ -1251,7 +1251,7 @@ pub async fn restore_chain(
     if let Ok((page, _)) = &result {
         directory::restore_chain_reply(decoded, page, backend.frame_facts())?;
     }
-    Ok(UnaryAnswer::from_read(result, |answer| {
+    Ok(UnaryAnswer::from_unerasable(result, NoErasable::Directory, |answer| {
         let outcome = match answer {
             Ok(page) => Outcome::Page(page),
             Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::RestoreChain, reason, true)),
@@ -1359,7 +1359,7 @@ pub async fn fork_filter_opening(
 ) -> Result<UnaryAnswer<proto::ForkFilterOpeningReply>, Status> {
     use proto::fork_filter_opening_reply::Outcome;
     let request = DecodedForkFilterOpeningRequest::try_from(request)?;
-    Ok(UnaryAnswer::from_read(backend.fork_filter_opening(request.child_database_id).await, |answer| {
+    Ok(UnaryAnswer::from_unerasable(backend.fork_filter_opening(request.child_database_id).await, NoErasable::ForkFilter, |answer| {
         let outcome = match answer {
             Ok(opening) => Outcome::Opening(opening),
             Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::ForkFilterOpening, reason, true)),
@@ -1373,7 +1373,7 @@ pub async fn feed_position(
 ) -> Result<UnaryAnswer<proto::FeedPositionReply>, Status> {
     use proto::feed_position_reply::Outcome;
     let decoded = DecodedFeedPosition::try_from(request)?;
-    Ok(UnaryAnswer::from_read(backend.feed_position(decoded).await, |answer| {
+    Ok(UnaryAnswer::from_unerasable(backend.feed_position(decoded).await, NoErasable::Directory, |answer| {
         let outcome = match answer {
             Ok(position) => Outcome::Position(position),
             Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::FeedPosition, reason, true)),
@@ -1430,7 +1430,7 @@ pub async fn pool_watch(
     request: proto::PoolWatchRequest,
 ) -> Result<UnaryAnswer<proto::PoolWatchReply>, Status> {
     let decoded = DecodedPoolWatch::try_from(request)?;
-    Ok(UnaryAnswer::from_read(backend.pool_watch(decoded).await, pool_watch_reply))
+    Ok(UnaryAnswer::from_unjudged(backend.pool_watch(decoded).await, Unjudged::PoolFeedRowDues, pool_watch_reply))
 }
 
 pub async fn pool_head_replay(
@@ -1438,7 +1438,7 @@ pub async fn pool_head_replay(
 ) -> Result<UnaryAnswer<proto::PoolHeadReplayReply>, Status> {
     use proto::pool_head_replay_reply::Outcome;
     let decoded = DecodedPoolHeadReplay::try_from(request)?;
-    Ok(UnaryAnswer::from_read(backend.pool_head_replay(decoded).await, |answer| {
+    Ok(UnaryAnswer::from_unerasable(backend.pool_head_replay(decoded).await, NoErasable::Directory, |answer| {
         let outcome = match answer {
             Ok(page) => Outcome::Page(page),
             Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::PoolHeadReplay, reason, true)),
@@ -1453,7 +1453,7 @@ pub async fn armed_deadlines(
 ) -> Result<UnaryAnswer<proto::ArmedDeadlinesReply>, Status> {
     use proto::armed_deadlines_reply::Outcome;
     let decoded = DecodedArmedDeadlines::try_from(request)?;
-    Ok(UnaryAnswer::from_read(backend.armed_deadlines(decoded).await, |answer| {
+    Ok(UnaryAnswer::from_unjudged(backend.armed_deadlines(decoded).await, Unjudged::ArmedDeadlines, |answer| {
         let outcome = match answer {
             Ok(page) => Outcome::Page(page),
             Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::ArmedDeadlines, reason, true)),
@@ -1468,7 +1468,7 @@ pub async fn fired_deadlines(
 ) -> Result<UnaryAnswer<proto::FiredDeadlinesReply>, Status> {
     use proto::fired_deadlines_reply::Outcome;
     let decoded = DecodedFiredDeadlines::try_from(request)?;
-    Ok(UnaryAnswer::from_read(backend.fired_deadlines(decoded).await, |answer| {
+    Ok(UnaryAnswer::from_unjudged(backend.fired_deadlines(decoded).await, Unjudged::FiredDeadlines, |answer| {
         let outcome = match answer {
             Ok(page) => Outcome::Page(page),
             Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::FiredDeadlines, reason, true)),

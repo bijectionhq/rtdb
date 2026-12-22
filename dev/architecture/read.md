@@ -1417,8 +1417,9 @@ This section records how release is gated, the endgame in which every release sp
   `Answer<T>` pairs a computed answer with its own view and only `Answer::clear`, which rechecks that view's closure, yields a `Cleared<T>`.
   `Cleared::unerasable` is the other mint: it names why no erase can reach the reply (`NoErasable`).
   A capture that holds its basis instead clears its page through `DatabaseHandle::clear_family` (sealed databases and owner archives) or `HostedDatabase::adapter_clear_feed` (a live feed's own baseline), and `Cleared::relayed` marks a frame its origin already cleared.
-  The writer-port unary reads, `SubscribeGlobalChanges`, every change feed frame (`FeedFrame::Released`), `SealedChanges` and `SealedRead` require it, and `ReleasedFrames::cleared` holds the custody it carries until the last frame has entered the stream.
-  The other paths check the closure beside their release, so their list is still kept by hand.
+  Every unary answer of the Data and Cell services (`UnaryAnswer`), every watch batch and every change feed frame (`FeedFrame::Released`) requires it, and `ReleasedFrames::cleared` holds the custody it carries until the last frame has entered the stream.
+  `Cleared::unjudged` names the replies that can say something about an erased row and that no closure check covers yet (`Unjudged`): the armed and fired deadline lists, the row dues of a pool feed page and the logical census.
+  The live typed and SQL reads still check the closure beside their release (`StreamEgress::admit`, `DeliveryGrant::deliver`), so their list is still kept by hand.
 - `Data.Place` carries no database answer: it computes the catalog's declared cell for a key the caller supplies and reads no row, so it takes no release.
 - `PoolEnvelope` reports pool limits, headroom and writer capacity, and `GrantRoots` publishes public verification material.
   Neither reads database state, so neither takes a release.

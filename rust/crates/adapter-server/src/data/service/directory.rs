@@ -3,6 +3,7 @@
 use bytes::Bytes;
 
 use super::*;
+use rtdb_database::delivery::cleared::{Cleared, NoErasable};
 use crate::protocol::{PendingRowDuesResponse, Outcome, decode::data::{
     DecodedCensusRequest, DecodedFloorRequest, DecodedPendingRowDues, DecodedReactionDebt,
 }};
@@ -65,7 +66,7 @@ impl DataService {
             Ok(match heads.restorable_floors(database).await {
                 Ok((floors, release)) => {
                     directory::restorable_floors_reply(&database_id, &floors)?;
-                    UnaryAnswer::released(reply(Outcome::Floors(floors)), release)
+                    UnaryAnswer::cleared(Cleared::unerasable(reply(Outcome::Floors(floors)), NoErasable::HistoryFloors), release)
                 }
                 Err(reason) => UnaryAnswer::refused(reply(Outcome::Refusal(proto::Refusal::for_verb(Verb::RestorableFloors, reason, true)))),
             })
