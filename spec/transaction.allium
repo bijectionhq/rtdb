@@ -1962,10 +1962,12 @@ invariant ABoundHeldInRowsConservesAndRefusesExactly {
 -- A private authenticated owner section accompanies a committed transaction batch only when it has an actual application event.
 -- Recording and reopening use the same event condition, including instant-series edits even when there is no ordinary application row effect.
 -- The resolved stage and the replayed stage attach the same evidence to each written application row event.
--- Application evidence never becomes a second copy in the internal receipt row or in other bookkeeping.
--- An exact retry answered from a retained receipt and a TxStatus disclose the evidence by reading the committed entry at the receipt's original position before any reader projection moves the basis.
--- The application entry or exactly one share must hold the same key, database, version, time, outcome, adapter evidence, erasure, extension and deadline cancellations.
--- Replayed status, request-local reservation guards and separately disclosed admission do not identify the durable decision.
+-- The receipt row holds the same evidence in its own column, and no other bookkeeping row copies it.
+-- An exact retry answered from a retained receipt and a TxStatus disclose the evidence from that row, so trimming the committed entry changes no reply.
+-- Opening an entry or a share refuses a receipt whose evidence differs from its owner section, and an erase that redacts the row removes the evidence with the body.
+-- Apart from its seal and frame, the reply of an exact retry is a function of the receipt row and the caller's projection: it is equal before and after the record is trimmed, the writer is replaced or the state is recovered from a checkpoint.
+-- An Exact retry opens the same frame in the same batch, and only the seal's commit bound and signature can come from a later signing.
+-- Replayed status and request-local reservation guards do not identify the durable decision.
 -- A replay, a reservation guard, a validation or an unrecorded refusal identifies a request-only reply.
 -- Neither durable writer accepts that reply, and no staged or reopened transaction may apply it.
 -- The database forwards the receipt itself, including its reservation guard, on status and adapter frame lookup.

@@ -1925,12 +1925,9 @@ pub(super) mod tests {
         assert_eq!(committed.admission, request.write_admission);
 
         let retried = database.apply_transaction(&request).await.unwrap();
-        assert!(retried.replayed);
-        assert_eq!(retried.basis, committed.basis);
-        assert_eq!(retried.admission, committed.admission, "the retry reads the committed entry");
-
-        let status = database.writes().tx_status(&request.key).await.unwrap();
-        assert_eq!(status.admission, committed.admission, "TxStatus reads the committed entry");
+        let expected = Receipt { replayed: true, ..committed };
+        assert_eq!(retried, expected);
+        assert_eq!(database.writes().tx_status(&request.key).await.unwrap(), expected);
 
         let unadmitted = put(5, 5, "unadmitted");
         database.apply_transaction(&unadmitted).await.unwrap();

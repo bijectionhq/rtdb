@@ -402,6 +402,8 @@ Delivery rechecks the writer scope, caller authority and family erasure admissio
 Refusals for unreadable protected rows carry no counters.
 The adapter advertises this behavior as `typed.refusal-submit-work`.
 Both come from one `SealedFrame` (`rtdb-log` `sealed_frame`), the frame and its path under its batch's original seal: `WriteView::cut_evidence` reads it from the log (`frame_batch`) or the seal archive (`Archive::cut`), so a submit's reply, its retries and a read at its cut carry the same evidence.
+The writer can sign one batch again as its commit advances, so two of those seals can differ in their commit bound and signature, and in nothing else.
+Every field of a retry's reply apart from its seal and frame is a function of the receipt row and the caller's label projection, so it is identical before and after the record is trimmed, the writer replaced or the state recovered from a checkpoint.
 A write whose order fails at its decision is refused before deciding and takes no position.
 A burst keeps several batches in flight (Logkeeper API-v1 §5.4) across three explicit in-process stage handoffs (`pipeline/writer/stages.rs`): `Resolve -> Log -> Apply`.
 Resolve validates prefetched reads against the speculative `ConflictWindow` seam (the bounded retained suffix of decided footprints and staged writes) and drains one non-empty, contiguous, single-epoch `ResolvedGroup` (`waiters`, `writes`, `through`) within burst capacity for Log.

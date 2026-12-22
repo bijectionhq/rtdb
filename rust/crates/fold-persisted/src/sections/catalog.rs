@@ -24,7 +24,8 @@ use crate::{
 /// under the encoder the base names, and a build with another encoder refuses the base before it folds any of them.
 /// Advance it with every change to either, also where no page or section format changes. Such a change replaces the stored
 /// logs and roots.
-pub const FOLD_ENCODER: u64 = 1;
+/// Encoder 1 wrote receipt rows without the write admission their decision committed.
+pub const FOLD_ENCODER: u64 = 2;
 
 /// Refuses bytes written under a fold encoder other than this build's.
 pub(crate) fn require_fold_encoder(encoder: u64) -> Result<()> {

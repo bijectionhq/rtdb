@@ -1878,3 +1878,11 @@ Written, not run (no cargo, no terraform under the owner rule):
   the shell gate with `--logkeeper-root`, whose rules and mutants for replay, puncture, live points, restore, the watch and fourteen
   Logkeeper sites were matched by text search only, and the RTDB Lean build at the new pin.
   A deployment needs keepers at this pin with empty media (log format 30, store version 18) that have provisioned `hint/<cell>/_admission`.
+
+- fix(fold): fold encoder 2 names the receipt row's admission column, and a keyed retry is compared by its whole reply.
+  Unbuilt and unrun. Stored logs and roots of encoder 1 are refused with `rtdb/fold-encoder`.
+  Owes `cargo test --locked -p rtdb-fold-persisted -p rtdb-writer`, including
+  `a_keyed_retry_answers_from_the_checkpoint_after_its_record_is_dropped_and_its_writer_replaced`,
+  `an_exact_retry_returns_the_whole_reply_after_its_segment_is_dropped_and_its_writer_replaced` and
+  `an_exact_retry_and_tx_status_disclose_the_admission_committed_at_the_receipts_position`, and any frozen bytes that hold a `RootPublish` codec or a receipt row.
+  Open: an Exact retry whose cut an explicit floor raise passed has no archived seal once its segment goes (`cut_evidence.rs` `below_archive_floor`), so it answers `SealUnavailable` with prior use unknown.

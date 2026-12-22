@@ -518,9 +518,11 @@ message Applied {
   bytes batch_digest = 3;
   // The seal of the kind requested. An applied submit is one frame of the
   // batch holding cut.position, which other submits may share.
-  // RTDB keeps its original Exact seal before sending a reply, and an Exact
-  // retry under the same key returns that seal and the original frame digest
-  // while the receipt is retained, including after the segment is dropped.
+  // An Exact retry under the same key returns a seal of the same batch and the
+  // original frame digest while the receipt is retained and the restorable
+  // floor is at or below the cut, including after the segment is dropped. The
+  // writer can sign one batch again as its commit advances, so only the seal's
+  // commit bound and signature can differ from the first reply's.
   // A read at cut.position returns the rows there with the same frame
   // digest and Exact seal for as long as that cut is retained.
   // A covering reply may omit its seal when the writer cannot seal its tip.

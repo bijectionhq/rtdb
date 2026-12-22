@@ -6477,38 +6477,151 @@ async fn two_writers_with_different_seals_of_one_restore_publish_the_evidence_ke
     assert_eq!(restore_marker(cell.store.as_ref(), "test", &db, Version(1), &AlignedFacts).await.unwrap(), Some(first));
 }
 
-/// The client lost the acknowledgement of its first write. By its retry the writer was replaced twice and the segment that
-/// recorded the write is gone, so only the installed checkpoint can answer.
+/// `request` as a Permit whose authority stood at `version` admitted it, under one client tag.
+fn admitted(request: GuardedWrite, version: u64) -> GuardedWrite {
+    use rtdb_domain::{
+        admission::{AuthorityPosition, PermitOrigin, PermitProvenance}, names::CellName, tenant::{AccountIncarnation, TenantSelector},
+    };
+
+    let realm = CellName::try_from("cell".to_owned()).unwrap();
+    let actor = TenantSelector::Local {
+        realm: realm.clone(), subject: "writer".into(), incarnation: AccountIncarnation::from_bytes([1; 16]),
+    };
+    let provenance = PermitProvenance::recorded(&realm, PermitProvenance::VERSION,
+        AuthorityPosition::from_coordinates(1, [1; 32], [2; 16], version).unwrap(), PermitOrigin::Configured { actor, grant: [3; 32] },
+    ).unwrap();
+    let tag = rtdb_value::admission::ClientAdmissionTag::from_versioned(1, &[7, 0, 7]).unwrap();
+    request.with_client_admission_tag(Some(tag)).with_permit_provenance(Some(provenance)).unwrap()
+}
+
+/// The whole reply to each request sent again, and to a status inquiry of its key.
+async fn retried(writer: &mut WriterCore, requests: &[GuardedWrite]) -> Vec<rtdb_value::error::Result<Receipt>> {
+    let mut replies = Vec::new();
+    for request in requests {
+        replies.push(writer.apply_transaction(request).await);
+        replies.push(writer.writes().tx_status(&request.key).await);
+    }
+    replies
+}
+
+/// The client lost every acknowledgement. Its retries are answered by the writer that decided them, then by one that woke
+/// after their records were dropped, then by a replacement that opened from the installed checkpoint alone. Each gives the
+/// whole reply the first decision gave, for an accepted, an alternative and a refused request, and the same error for a key
+/// another body holds and a key never used.
 #[tokio::test]
 async fn a_keyed_retry_answers_from_the_checkpoint_after_its_record_is_dropped_and_its_writer_replaced() {
+    use rtdb_tx::transaction_api::settlement::Outcome;
+
     let cell = Cell::new();
     let log = Mem::new();
     let (handle, cold) = born(&cell, &log).await;
     let mut writer = wake(&cell, &handle, cold).await;
-    let first = writer.apply_transaction(&put(1, 1, "first")).await.unwrap();
-    let second = writer.apply_transaction(&put(2, 2, "second")).await.unwrap();
+    let mut alternative = put(2, 2, "guarded");
+    alternative.guards.push(rtdb_tx::transact::Guard::Version {
+        table: table(), id: EntityId::Integer(1), valid_at: None, expect: rtdb_tx::transact::Version::Absent,
+    });
+    alternative.otherwise = put(2, 2, "fallback").then;
+    let mut late = put(3, 3, "past its deadline");
+    late.window = Window { not_before: None, before: Some(Timestamp(1)) };
+    let requests = [admitted(put(1, 1, "first"), 12), admitted(alternative, 12), admitted(late, 12)];
+    let mut expected = Vec::new();
+    for request in &requests {
+        let first = writer.apply_transaction(request).await.unwrap();
+        assert!(!first.replayed);
+        let reply = Receipt { replayed: true, ..first };
+        expected.extend([Ok(reply.clone()), Ok(reply)]);
+    }
+    let [Ok(accepted), _, Ok(fallback), _, Ok(refused), _] = expected.as_slice() else { panic!("three decisions") };
+    assert!(matches!(accepted.outcome, Outcome::Then) && accepted.admission == requests[0].write_admission);
+    assert!(matches!(&fallback.outcome, Outcome::Otherwise { failed } if failed.as_slice() == [0]) && fallback.admission.is_some());
+    assert!(matches!(refused.outcome, Outcome::Refused { .. }) && refused.admission.is_none());
+    let last = refused.basis.position();
+
+    assert_eq!(retried(&mut writer, &requests).await, expected, "the records are still held");
+    let conflict = writer.apply_transaction(&put(1, 1, "another body")).await.unwrap_err();
+    assert_eq!(conflict.code, rtdb_tx::errors::IDEMPOTENCY_KEY);
+    let never_used = put(9, 9, "never sent").key;
+    let unknown = writer.writes().tx_status(&never_used).await.unwrap_err();
+    assert_eq!(unknown.code, rtdb_tx::errors::UNKNOWN_TRANSACTION);
+
     let recorded_on = segment(&handle).await;
     let parked = writer.seat_lifecycle().park_cold().await.unwrap();
     let sealed = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
     drop(writer);
-    drop(wake(&cell, &handle, sealed).await);
-    assert!(!log.holds_key(recorded_on.id), "the records of both writes are unreadable");
+    let woken = wake(&cell, &handle, sealed).await;
+    assert!(!log.holds_key(recorded_on.id), "the records of every decision are unreadable");
+    // A retry admitted since then still discloses the admission its decision committed.
+    let resent = [admitted(put(1, 1, "first"), 13), requests[1].clone(), requests[2].clone()];
+    let mut serving = Some(woken);
+    for replaced in [false, true] {
+        if replaced {
+            drop(serving.take());
+            serving = Some(n1_idle_floor_failover(&cell, &handle).await);
+        }
+        let writer = serving.as_mut().unwrap();
+        assert!(writer.state().log_floor.0 > last);
+        let before = writer.state().head;
+        assert_eq!(retried(writer, &resent).await, expected, "replaced: {replaced}");
+        assert_eq!(writer.apply_transaction(&put(1, 1, "another body")).await.unwrap_err(), conflict, "replaced: {replaced}");
+        assert_eq!(writer.writes().tx_status(&never_used).await.unwrap_err(), unknown, "replaced: {replaced}");
+        assert_eq!(writer.state().head, before, "no retry was executed or recorded again");
+    }
+
+    let mut successor = serving.unwrap();
+    let fresh = successor.apply_transaction(&put(4, 4, "fresh")).await.unwrap();
+    assert!(!fresh.replayed && fresh.basis.position() > last);
+    assert_eq!(super::visible_docs(&successor).await, 3);
+}
+
+/// The typed reply under an Exact seal: its receipt, the frame it opens and the batch that frame is sealed in.
+#[tokio::test]
+async fn an_exact_retry_returns_the_whole_reply_after_its_segment_is_dropped_and_its_writer_replaced() {
+    use rtdb_typed::submit as adapter;
+
+    async fn exact(
+        writer: &mut WriterCore, request: &adapter::Submit,
+    ) -> (Receipt, rtdb_log::sealed_frame::SealedFrame) {
+        let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+        let receipt = writer.writes()
+            .adapter_submit(epoch, [4; 32], request.clone(), rtdb_value::labels::DecisionVisibility::unrestricted()).await.unwrap();
+        let sealed = writer.write_view().adapter_exact_seal(&receipt).await.unwrap().expect("the reply carries its frame");
+        (receipt, sealed)
+    }
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    let request = adapter::Submit {
+        fence_lineage: None,
+        database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes(),
+        retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([5; 16]).unwrap(),
+        guards: vec![],
+        ops: vec![adapter::Mutation::Define(adapter_definition()), adapter_put(b"subject", b"kept", &[])],
+        alternative: None,
+        within: None,
+    };
+    let (first, original) = exact(&mut writer, &request).await;
+    assert!(!first.replayed && matches!(first.adapter, Some(adapter::Evidence::Applied { .. })), "{first:?}");
+    let expected = Receipt { replayed: true, ..first };
+    let require_same = |(receipt, sealed): (Receipt, rtdb_log::sealed_frame::SealedFrame)| {
+        assert_eq!(receipt, expected);
+        assert_eq!(sealed.frame, original.frame);
+        assert_same_batch_seal(&sealed.witness, &original.witness);
+    };
+    require_same(exact(&mut writer, &request).await);
+
+    let recorded_on = segment(&handle).await;
+    let parked = writer.seat_lifecycle().park_cold().await.unwrap();
+    let cold = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
+    drop(writer);
+    let mut woken = wake(&cell, &handle, cold).await;
+    assert!(!log.holds_key(recorded_on.id), "the frame is readable only from the archive");
+    require_same(exact(&mut woken, &request).await);
+    drop(woken);
 
     let mut successor = n1_idle_floor_failover(&cell, &handle).await;
-    assert!(successor.state().log_floor.0 > second.basis.position());
-    let before = successor.state().head;
-    for (request, original) in [(put(1, 1, "first"), &first), (put(2, 2, "second"), &second)] {
-        let retried = successor.apply_transaction(&request).await.unwrap();
-        assert!(retried.replayed);
-        assert_eq!((retried.basis, retried.system_time, &retried.outcome), (original.basis, original.system_time, &original.outcome));
-    }
-    let conflict = successor.apply_transaction(&put(1, 1, "another body")).await.unwrap_err();
-    assert_eq!(conflict.code, rtdb_tx::errors::IDEMPOTENCY_KEY);
-    assert_eq!(successor.state().head, before, "no retry was executed or recorded again");
-
-    let fresh = successor.apply_transaction(&put(3, 3, "third")).await.unwrap();
-    assert!(!fresh.replayed && fresh.basis.position() > second.basis.position());
-    assert_eq!(super::visible_docs(&successor).await, 3);
+    require_same(exact(&mut successor, &request).await);
 }
 
 /// A scoped log over injected log faults, with the database's birth head.
