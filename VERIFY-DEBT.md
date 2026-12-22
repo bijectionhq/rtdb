@@ -1917,3 +1917,6 @@ Written, not run (no cargo, no terraform under the owner rule):
 
 - verify(lean): a recovery tail reply over the keeper journal refines a recovered-image page.
   Owes: Lean `RTDB.System.Multi.TailPage` (`tail_record` index arithmetic and prefix lift, `replyPage` via `VerifiedPage.ofHistory`, `Page.ofReply`, `Run.ofReply`) and the RTDB default target (new import in `RTDB.System.Multi`).
+
+- fix(verify): window-pending accepts the receipt that already holds its admission.
+  The shell gate was not run. Owes the shell gate with `window-pending`.
