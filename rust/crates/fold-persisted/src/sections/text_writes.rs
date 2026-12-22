@@ -2,7 +2,6 @@
 
 use std::collections::BTreeMap;
 
-use bincode::Options;
 use prost::Message;
 use rtdb_index::{projection::VersionId, section::SectionKey};
 use rtdb_text_epochs::epochs::SourceDeltas;
@@ -14,6 +13,7 @@ use rtdb_value::{
 };
 use serde::{Deserialize, Serialize};
 
+use super::ordered_codec;
 use crate::{proto, schemas::{TEXT_WRITE_UPDATES_ID, TEXT_WRITE_UPDATES_NAME}};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -128,11 +128,11 @@ impl TextWriteUpdates {
         let database = frame.database.and_then(|id| id.try_into().ok()).ok_or_else(invalid)?;
         let basis = Cut::new(database, frame.version.ok_or_else(invalid)?);
         let system_time = Timestamp(frame.clock.ok_or_else(invalid)?);
-        let projections = decode_ordered(&frame.projections)?;
+        let projections = ordered_codec::decode(&frame.projections, invalid)?;
         let sql = if frame.sql_projections.is_empty() {
             SqlTextWriteProjections::new()
         } else {
-            let sql: SqlTextWriteProjections = decode_ordered(&frame.sql_projections)?;
+            let sql: SqlTextWriteProjections = ordered_codec::decode(&frame.sql_projections, invalid)?;
             if sql.is_empty() { return Err(invalid()); }
             sql
         };
@@ -150,8 +150,8 @@ impl Schema for TextWriteUpdates {
             version: Some(self.cut.basis.position()),
             clock: Some(self.cut.system_time.0),
             source_identity_revision: Some(VersionId::ENCODING_REVISION),
-            projections: codec().serialize(&self.projections).map_err(|_| invalid())?,
-            sql_projections: if self.sql.is_empty() { Vec::new() } else { codec().serialize(&self.sql).map_err(|_| invalid())? },
+            projections: ordered_codec::encode(&self.projections, invalid)?,
+            sql_projections: if self.sql.is_empty() { Vec::new() } else { ordered_codec::encode(&self.sql, invalid)? },
         }.encode_to_vec())
     }
 
@@ -176,16 +176,6 @@ fn retained<T: RowEvidence>(
         }
     }
     Ok(retained)
-}
-
-fn decode_ordered<T: serde::de::DeserializeOwned + Serialize>(bytes: &[u8]) -> Result<T> {
-    let value = codec().with_limit(bytes.len() as u64).deserialize(bytes).map_err(|_| invalid())?;
-    if codec().serialize(&value).map_err(|_| invalid())? != bytes { return Err(invalid()); }
-    Ok(value)
-}
-
-fn codec() -> impl Options {
-    bincode::DefaultOptions::new().with_fixint_encoding().reject_trailing_bytes()
 }
 
 fn invalid() -> Anomaly {

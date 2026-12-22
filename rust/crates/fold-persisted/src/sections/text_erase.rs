@@ -2,7 +2,6 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use bincode::Options;
 use prost::Message;
 use rtdb_index::{projection::VersionId, section::SectionKey};
 use rtdb_text_epochs::epochs::{ErasePartition, SourceErase, TextLabel};
@@ -14,6 +13,7 @@ use rtdb_value::{
     timestamp::Timestamp,
 };
 
+use super::ordered_codec;
 use crate::{proto, schemas::{TEXT_ERASE_CORRECTIONS_ID, TEXT_ERASE_CORRECTIONS_NAME}};
 
 pub type TextErasePartitions = BTreeMap<(SectionKey, Vec<u8>), BTreeMap<TextLabel, ErasePartition>>;
@@ -113,11 +113,11 @@ impl TextEraseCorrections {
         let database = frame.database.and_then(|id| id.try_into().ok()).ok_or_else(invalid)?;
         let basis = Cut::new(database, frame.version.ok_or_else(invalid)?);
         let system_time = Timestamp(frame.clock.ok_or_else(invalid)?);
-        let places = decode_ordered(&frame.partitions)?;
+        let places = ordered_codec::decode(&frame.partitions, invalid)?;
         let sources = if frame.source_transitions.is_empty() {
             TextEraseSources::new()
         } else {
-            let sources: TextEraseSources = decode_ordered(&frame.source_transitions)?;
+            let sources: TextEraseSources = ordered_codec::decode(&frame.source_transitions, invalid)?;
             if sources.is_empty() { return Err(invalid()); }
             sources
         };
@@ -135,9 +135,9 @@ impl Schema for TextEraseCorrections {
             version: Some(self.cut.basis.position()),
             clock: Some(self.cut.system_time.0),
             source_identity_revision: Some(VersionId::ENCODING_REVISION),
-            partitions: codec().serialize(&self.places).map_err(|_| invalid())?,
+            partitions: ordered_codec::encode(&self.places, invalid)?,
             source_transitions: if self.sources.is_empty() { Vec::new() }
-                else { codec().serialize(&self.sources).map_err(|_| invalid())? },
+                else { ordered_codec::encode(&self.sources, invalid)? },
         }.encode_to_vec())
     }
 
@@ -146,16 +146,6 @@ impl Schema for TextEraseCorrections {
         if frame.source_identity_revision != Some(VersionId::ENCODING_REVISION) { return Err(invalid()); }
         Self::decode_frame(frame)
     }
-}
-
-fn decode_ordered<T: serde::de::DeserializeOwned + serde::Serialize>(bytes: &[u8]) -> Result<T> {
-    let value = codec().with_limit(bytes.len() as u64).deserialize(bytes).map_err(|_| invalid())?;
-    if codec().serialize(&value).map_err(|_| invalid())? != bytes { return Err(invalid()); }
-    Ok(value)
-}
-
-fn codec() -> impl Options {
-    bincode::DefaultOptions::new().with_fixint_encoding().reject_trailing_bytes()
 }
 
 fn invalid() -> Anomaly {

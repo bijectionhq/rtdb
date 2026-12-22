@@ -3,6 +3,7 @@
 pub mod catalog;
 pub mod rows;
 mod addresses;
+mod ordered_codec;
 mod text_erase;
 mod text_writes;
 use rtdb_value::coord::HOME_OWNER;
