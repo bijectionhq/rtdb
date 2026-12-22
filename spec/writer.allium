@@ -1554,6 +1554,9 @@ entity CensusFencedAppend {
 -- If the list is malformed, no waiter receives a receipt. Otherwise each waiter receives only the row
 -- at its own position with its own key. Both paths compare the complete retry ledger word including its lifetime tag.
 -- The writer answers every waiter. A gap or a wrong key consumes that slot and leaves every later row in place.
+-- On an ordered batch each reply equals the serial lookup at that slot on the entire original list, independently
+-- of all earlier key probes. Signed translation may put one endpoint outside the version domain. Such slots
+-- are holes and cannot invalidate a representable neighbour.
 -- A burst may run full-pack seal archiving concurrently in an owned background task that coalesces newer pack boundaries, while rolls, flushes, parks and recovery archive synchronously from the first unarchived record.
 -- Writer recovery after a non-expired write failure rolls an unfenced forced-reseal capability in place onto a fresh segment in the same epoch, and withdraws a fenced capability without rolling in place.
 -- Recovery withdraws before catch-up if the fresh head falls below either the acknowledged head or the installed recovered end.

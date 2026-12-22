@@ -2,7 +2,6 @@
 
 extern crate self as rtdb_log;
 extern crate self as rtdb_value;
-extern crate self as rtdb_history;
 extern crate self as rtdb_tx;
 extern crate self as rtdb_typed;
 extern crate self as rtdb_format;
@@ -78,11 +77,6 @@ mod order;
 
 #[path = "../../../rust/crates/history/src/frame_header/version_line.rs"]
 mod version_line;
-#[path = "../../../rust/crates/history/src/frame_header/original.rs"]
-mod original;
-mod frame_header {
-    pub use crate::original::original_position;
-}
 
 #[path = "../../../rust/crates/writer/src/pipeline/writer/stages/reply.rs"]
 mod reply;
@@ -268,7 +262,13 @@ fn staged_origin<F: Fn() -> Option<canonical::CanonicalRequest>>(
 
     let bound = binding::matches(database, tx.version,
         &tx.receipt, &caller.request, caller.encoded);
-    let original = original::original_position(database, offset, tx.receipt.source.basis, tx.receipt.source.is_request_local());
+    let version = tx.receipt.source.basis.position();
+    let original = if tx.receipt.source.original_at(database, version) {
+        version_line::position(version, offset)
+    } else { None };
+    assert((original == Some(at)) == (!tx.receipt.source.request_local()
+        && tx.receipt.source.basis.database.0 == database
+        && tx.receipt.source.basis.version.0 == at + offset));
     assert(tx.receipt.source.request_local() ==> !owned && !bound && original.is_none());
     if placed.is_some() && owned && bound {
         let version = version_line::version(at, offset);
@@ -360,45 +360,42 @@ fn pending_history<B, W, M>(mut turns: std::collections::VecDeque<Turn<B, W, M>>
 
 /// In a confirmed writer interval every waiter consumes exactly one slot.
 /// Prior misses and mismatches cannot change the slot selected by later keys.
-fn sparse_waiter<W, R, P: Fn(&R) -> (cut::Cut, bool, &RetryIdentity) + Copy>(
+fn sparse_waiter<W>(
     accepted: acknowledged::Acknowledged<W>, epoch: u64, through: u64,
-    rows: std::collections::VecDeque<R>, database: [u8; 16], offset: i64,
-    project: P, fields: Ghost<reply::Fields<R>>, waiters: &[RetryIdentity], extra: &RetryIdentity,
+    rows: std::collections::VecDeque<receipt::Receipt>, database: [u8; 16], offset: i64,
+    waiters: &[RetryIdentity], extra: &RetryIdentity,
 )
-    requires reply::reads(project, fields@),
 {
     if !accepted.confirms(epoch, through, waiters.len()) { return; }
     let (first, end) = accepted.interval();
-    let mut answers = sparse::slots(rows, first, end, database, offset, project, fields);
+    let mut answers = sparse::slots(rows, first, end, database, offset);
     let ghost expected = answers.items();
     let ghost valid = sparse::ordered(rows@, rows@.len() as int,
-        database, offset, fields@, first as int, end as int);
+        database, first + offset, end + offset);
     let mut consumed = 0usize;
     while consumed < waiters.len()
         invariant
             consumed <= waiters.len(),
             expected.len() == waiters.len(),
-            valid == sparse::ordered(rows@, rows@.len() as int, database, offset, fields@, first as int, end as int),
-            answers.valid() && answers.projection() == fields@,
+            valid == sparse::ordered(rows@, rows@.len() as int, database, first + offset, end + offset),
+            answers.valid(),
             answers.items() == expected.skip(consumed as int),
-            forall|i: int| 0 <= i < expected.len() ==> {
-                &&& (#[trigger] expected[i]).0 == first + i
-                &&& expected[i].1 == if valid { sparse::lookup(rows@, fields@, offset, first + i) } else { None }
-            },
+            forall|i: int| 0 <= i < expected.len() ==>
+                (#[trigger] expected[i]) == if valid { sparse::lookup(rows@, first + i + offset) } else { None },
         decreases waiters.len() - consumed,
     {
         let key = &waiters[consumed];
         let answer = answers.answer(key);
         proof {
-            let at = first + consumed;
-            let matches = |i: int| sparse::hit(rows@, fields@, offset, at, i)
-                && (fields@)(rows@[i]).2.wire() == key.wire();
+            let at = first + consumed + offset;
+            let matches = |i: int| sparse::hit(rows@, at, i)
+                && rows@[i].key.wire() == key.wire();
             if valid {
-                sparse::lookup_exact(rows@, database, offset, fields@, first as int, end as int, at);
+                sparse::lookup_exact(rows@, first + offset, end + offset, at);
             }
             assert forall|i: int| valid && #[trigger] matches(i) implies answer == Some(rows@[i]) by {}
             if answer.is_some() {
-                let i = choose|i: int| #[trigger] sparse::hit(rows@, fields@, offset, at, i);
+                let i = choose|i: int| #[trigger] sparse::hit(rows@, at, i);
                 assert(matches(i));
             }
             assert(answer.is_some() == (valid && exists|i: int| #[trigger] matches(i)));
@@ -410,24 +407,16 @@ fn sparse_waiter<W, R, P: Fn(&R) -> (cut::Cut, bool, &RetryIdentity) + Copy>(
     assert(miss.is_none());
 }
 
-fn project<T>(row: &(cut::Cut, bool, RetryIdentity, T)) -> (out: (cut::Cut, bool, &RetryIdentity))
-    ensures out == (row.0, row.1, &row.2),
-{
-    (row.0, row.1, &row.2)
-}
-
-/// Instantiate selection with the typed key and arbitrary payload. Two
-/// matching receipt occurrences are ambiguous, even if their payloads agree.
-fn serial_choice<T>(
-    rows: Vec<(cut::Cut, bool, RetryIdentity, T)>, database: [u8; 16], offset: i64, position: u64,
+/// Even two copies of the same original are ambiguous to a serial waiter.
+fn serial_choice(
+    rows: Vec<receipt::Receipt>, database: [u8; 16], offset: i64, position: u64,
     requested: &RetryIdentity,
 ) {
-    let ghost fields = |r: (cut::Cut, bool, RetryIdentity, T)| (r.0, r.1, r.2);
-    let selected = reply::unique(rows, database, offset, position, requested, project::<T>, Ghost(fields));
-    let ghost eligible = reply::same_receipt(database, offset, position, fields, *requested);
+    let selected = reply::unique(rows, database, offset, position, requested);
+    let ghost eligible = reply::same_receipt(database, offset, position, *requested);
     assert forall|i: int| 0 <= i < rows@.len() implies
-        eligible(#[trigger] rows@[i]) == (rows@[i].2.wire() == requested.wire() && !rows@[i].1
-            && rows@[i].0.database.0 == database && rows@[i].0.version.0 == position + offset) by {}
+        eligible(#[trigger] rows@[i]) == (rows@[i].key.wire() == requested.wire() && !rows@[i].request_local()
+            && rows@[i].basis.database.0 == database && rows@[i].basis.version.0 == position + offset) by {}
     assert(selected.is_some() == (exists|i: int| #[trigger] reply::only(rows@, eligible, i)));
     assert forall|i: int| #[trigger] reply::only(rows@, eligible, i) implies selected == Some(rows@[i]) by {}
     assert forall|i: int, j: int| 0 <= i < j < rows@.len()
@@ -436,6 +425,61 @@ fn serial_choice<T>(
             let k = choose|k: int| #[trigger] reply::only(rows@, eligible, k);
             assert(k == i && k == j);
         }
+    }
+}
+
+/// At every slot after an arbitrary prefix of requests, a well-ordered
+/// batch returns exactly what serial selection would return on all its
+/// receipts. A malformed batch or exhausted interval withholds the reply.
+fn dispatch_agreement(
+    rows: Vec<receipt::Receipt>, queue: std::collections::VecDeque<receipt::Receipt>,
+    database: [u8; 16], offset: i64, first: u64, end: u64,
+    prefix: &[RetryIdentity], requested: &RetryIdentity,
+)
+    requires rows@ == queue@,
+{
+    let mut answers = sparse::slots(queue, first, end, database, offset);
+    let ghost expected = answers.items();
+    let mut n = 0usize;
+    while n < prefix.len()
+        invariant
+            n <= prefix.len(),
+            answers.valid(),
+            answers.items() == if n < expected.len() { expected.skip(n as int) } else { Seq::empty() },
+        decreases prefix.len() - n,
+    {
+        let _ = answers.answer(&prefix[n]);
+        n += 1;
+        proof {
+            if n < expected.len() {
+                assert(answers.items() =~= expected.skip(n as int));
+            } else {
+                assert(answers.items() =~= Seq::empty());
+            }
+        }
+    }
+    let from_batch = answers.answer(requested);
+    let Some(at) = first.checked_add(n as u64) else { assert(from_batch.is_none()); return; };
+    if at > end { assert(from_batch.is_none()); return; }
+    let serial = reply::unique(rows, database, offset, at, requested);
+    proof {
+        let valid = sparse::ordered(rows@, rows@.len() as int, database, first + offset, end + offset);
+        assert(from_batch == sparse::requested_row(expected[n as int], *requested));
+        if valid {
+            let eligible = reply::same_receipt(database, offset, at, *requested);
+            sparse::lookup_exact(rows@, first + offset, end + offset, at + offset);
+            if from_batch.is_some() {
+                let i = choose|i: int| #[trigger] sparse::hit(rows@, at + offset, i);
+                assert(from_batch == Some(rows@[i]));
+                assert forall|j: int| 0 <= j < rows@.len() && eligible(#[trigger] rows@[j]) implies j == i by {}
+                assert(reply::only(rows@, eligible, i));
+            } else if serial.is_some() {
+                let i = choose|i: int| #[trigger] reply::only(rows@, eligible, i);
+                assert(sparse::hit(rows@, at + offset, i));
+                assert(false);
+            }
+        }
+        assert(from_batch == if valid { serial } else { None });
     }
 }
 

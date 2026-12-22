@@ -429,18 +429,13 @@ pub(super) async fn burst(
     time.report(&database.options.database, elapsed, pipeline_depth);
 }
 
-fn receipt_fields(receipt: &Receipt) -> (Basis, bool, &RetryIdentity) {
-    (receipt.basis, receipt.is_request_local(), &receipt.key)
-}
-
 /// The actor has already published. A missing or misdirected answer cannot certify non-application.
 pub(super) fn applied_receipt(
     database: &WriterCore, key: &RetryIdentity, position: Lsn,
     receipts: Vec<Receipt>,
 ) -> Result<Receipt> {
     reply::unique(
-        receipts, database.database_id(), database.state().stream.offset, position.0,
-        key, receipt_fields,
+        receipts, database.database_id(), database.state().stream.offset, position.0, key,
     ).ok_or_else(missing_receipt)
 }
 
@@ -449,11 +444,10 @@ pub(super) fn applied_receipt(
 /// A later receipt stays pending until its own physical position is visited.
 fn burst_receipts(
     database: &WriterCore, (first, end): (u64, u64), receipts: Vec<Receipt>,
-) -> sparse::Slots<Receipt, impl Fn(&Receipt) -> (Basis, bool, &RetryIdentity) + use<>> {
+) -> sparse::Slots {
     sparse::slots(
         VecDeque::from(receipts), first, end,
         database.database_id(), database.state().stream.offset,
-        receipt_fields,
     )
 }
 
@@ -2420,8 +2414,13 @@ mod tests {
         assert_eq!(answers(vec![a.clone()]), (Some(a.clone()), None));
         let wrong = Receipt { key: b.key.clone(), ..a.clone() };
         assert_eq!(answers(vec![wrong, b.clone()]), (None, Some(b.clone())));
+        let mut guarded = b.clone();
+        guarded.reservation_guard = Some(rtdb_typed::submit::Guard::Global {
+            record: rtdb_typed::submit::GlobalRef::Named(vec![1]), generation: Version(1),
+        });
         for rows in [
             vec![], vec![b.clone(), a.clone()], vec![a.clone(), b.clone(), b.clone()],
+            vec![a.clone(), guarded],
             vec![a.clone(), Receipt { basis: Basis::new([0xff; 16], b.basis.position()), ..b.clone() }],
             vec![a.clone(), Receipt { basis: Basis::new(b.basis.database_id(), b.basis.position() + 1), ..b.clone() }],
             vec![a.clone(), Receipt { replayed: true, ..b.clone() }],
@@ -2500,6 +2499,25 @@ mod tests {
         let at = writer.state().stream.lsn(receipt.basis.version()).unwrap();
         let key = first.key();
         assert_eq!(applied_receipt(&writer, &key.key, at, vec![receipt.clone()]).unwrap(), receipt);
+        let database = writer.database_id();
+        let at_version = |version| Receipt { basis: Basis::new(database, version), ..receipt.clone() };
+        for (physical, offset, logical) in [(1, 2, 3), (5, -2, 3), (3 + (1 << 63), i64::MIN, 3)] {
+            let row = at_version(logical);
+            assert_eq!(reply::unique(vec![row.clone()], database, offset, physical, &key.key), Some(row.clone()));
+            let mut cursor = sparse::slots(VecDeque::from([row.clone()]), physical, physical, database, offset);
+            assert_eq!(cursor.answer(&key.key), Some(row));
+            assert_eq!(cursor.answer(&key.key), None);
+        }
+        // Either endpoint can translate outside the logical domain.
+        // A representable neighbour must still be answered at its slot.
+        let mut low = sparse::slots(VecDeque::from([at_version(0)]), 1, 2, database, -2);
+        assert_eq!(low.answer(&key.key), None);
+        assert_eq!(low.answer(&key.key), Some(at_version(0)));
+        assert_eq!(reply::unique(vec![at_version(0)], database, -2, 1, &key.key), None);
+        let mut high = sparse::slots(VecDeque::from([at_version(u64::MAX)]), u64::MAX - 1, u64::MAX, database, 1);
+        assert_eq!(high.answer(&key.key), Some(at_version(u64::MAX)));
+        assert_eq!(high.answer(&key.key), None);
+        assert_eq!(reply::unique(vec![at_version(u64::MAX)], database, 1, u64::MAX, &key.key), None);
         let foreign = Receipt { basis: Basis::new([0xff; 16], receipt.basis.position()), ..receipt.clone() };
         assert_eq!(applied_receipt(&writer, &key.key, at, vec![foreign.clone(), receipt.clone()]).unwrap(), receipt);
         for refusal in [

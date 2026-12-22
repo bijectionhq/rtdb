@@ -205,10 +205,8 @@ impl FrameStream {
     }
 }
 
-mod original;
 mod placement;
 mod version_line;
-pub use original::original_position;
 pub(crate) use placement::open_receipt;
 pub(crate) use version_line::alignment;
 

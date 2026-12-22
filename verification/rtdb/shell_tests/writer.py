@@ -1364,8 +1364,10 @@ class WriterShellTests(ShellCase):
     def test_group_reply_requires_the_original_occurrence(self):
         law = "fresh replies require the original database key and mapped waiter position"
         for original, mutant in (
-            ("(receipt.basis, receipt.is_request_local(), &receipt.key)", "(receipt.basis, false, &receipt.key)"),
-            ("key, receipt_fields,", "key, |row| (row.basis, false, &row.key),"),
+            ("receipts, database.database_id(), database.state().stream.offset, position.0, key,",
+             "receipts.clone(), database.database_id(), database.state().stream.offset, position.0, &receipts[0].key,"),
+            ("VecDeque::from(receipts), first, end,\n        database.database_id(), database.state().stream.offset,",
+             "VecDeque::from(receipts), first, end,\n        database.database_id(), 0,"),
             ("database.database_id(), database.state().stream.offset, position.0",
              "database.database_id(), 0, position.0"),
             ("database.state().stream.offset, position.0", "database.state().stream.offset, 1"),
