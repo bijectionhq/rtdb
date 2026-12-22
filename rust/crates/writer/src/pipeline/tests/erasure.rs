@@ -59,15 +59,36 @@ async fn a_sketch_drop_owes_the_chains_erase_jobs_before_any_root_follows_it() {
     let (cell, mut parent, mut child) = erased_in_a_family().await;
     let epoch = parent.authority().unwrap();
     parent.flush_writer().drop_inherited_sketches(epoch).await.unwrap();
-    assert!(parent.flush_cut.unrooted.is_none(), "the parent inherits no erase");
+    assert!(!parent.flush_cut.sketches_dropped, "the parent inherits no erase");
     assert!(!cell.reader(DATABASE).await.state().holds_unrooted_publication());
 
-    assert!(child.flush_cut.unrooted.is_none(), "the child's root before the erase ran what it owed");
     let epoch = child.authority().unwrap();
     child.flush_writer().drop_inherited_sketches(epoch).await.unwrap();
-    assert!(child.flush_cut.unrooted == Some(rtdb_fold_core::erasure::LedgerMark::empty()));
+    assert!(child.flush_cut.sketches_dropped);
     drop(child);
     assert!(cell.reader(CHILD).await.state().holds_unrooted_publication(), "a successor finds the debt in the log");
+}
+
+/// Commits wait for a job that this writer runs, so it arms the jobs of a sketch drop, and runs them only when a pool
+/// refuses one. A job that neither ran nor was armed withholds the root.
+#[tokio::test(start_paused = true)]
+async fn the_jobs_of_a_sketch_drop_are_armed_and_run_here_only_when_they_cannot_be() {
+    for armable in [true, false] {
+        let (cell, _parent, mut child) = erased_in_a_family().await;
+        let due = Arc::new(DueItems::default());
+        child.options.due_reporter = armable.then(|| due.clone() as Arc<dyn crate::due::DueReporter>);
+        // The drop reads the ledger, so the ledger breaks after it: a job that runs here fails.
+        let epoch = child.authority().unwrap();
+        child.flush_writer().drop_inherited_sketches(epoch).await.unwrap();
+        let ledger = rtdb_blob::key::ObjectKey::new(format!("data/test/erase-ledger/{}", DATABASE.simple())).unwrap();
+        for entry in cell.store.list(Some(&ledger)).await.unwrap() {
+            cell.plant(&entry.key, bytes::Bytes::from_static(b"not a ledger entry")).await;
+        }
+        assert_eq!(child.erasure_work().cover_unrooted().await.is_ok(), armable, "an armed job does not run here");
+        assert_eq!(due.has(DATABASE, &crate::due::DueKey::Erase), armable);
+        assert!(!child.flush_cut.sketches_dropped);
+        assert_eq!(child.flush_cut.unrooted.is_none(), armable);
+    }
 }
 
 #[tokio::test(start_paused = true)]

@@ -82,7 +82,15 @@ impl ErasureWork<'_> {
     /// issuer's own next pass; where none can be armed, the mark is kept, and the root it covers stays unpublished in
     /// the register until a later root's run ([`FlushWriter::append_root`](super::flush::FlushWriter)). The mark stays
     /// in place while the jobs run, so a run cut short covers nothing.
+    ///
+    /// Sketch pages after a drop hold no erased value, so their jobs only have to pass once more, and a due item is enough:
+    /// commits wait while a job runs here. Where one cannot be armed, neither the log shrinks nor the database parks until
+    /// the jobs ran, so this writer runs them, as a successor does.
     pub async fn cover_unrooted(&mut self) -> Result<()> {
+        if self.database.flush_cut.sketches_dropped {
+            if !self.arm_chain().await? { self.masked_under(&rtdb_fold_core::erasure::LedgerMark::empty()); }
+            self.database.flush_cut.sketches_dropped = false;
+        }
         let Some(mark) = self.database.flush_cut.unrooted.clone() else { return Ok(()) };
         let descent = self.database.require_prefix()?.transactions.head().meta.descent();
         let chain = self.database.chain_of(descent).await?;
@@ -104,6 +112,14 @@ impl ErasureWork<'_> {
         }
         if armed { self.database.flush_cut.unrooted = None; }
         failed.map_or(Ok(()), Err)
+    }
+
+    /// Arms each erase job of the lineage chain, and answers whether every one is armed.
+    async fn arm_chain(&self) -> Result<bool> {
+        let descent = self.database.require_prefix()?.transactions.head().meta.descent();
+        let mut armed = true;
+        for issuer in self.database.chain_of(descent).await? { armed &= self.database.erasure().arm_erasure(issuer).await; }
+        Ok(armed)
     }
 
     /// Re-reads the erase ledgers of this database's lineage chain, those of its ancestors and of the lost database ids

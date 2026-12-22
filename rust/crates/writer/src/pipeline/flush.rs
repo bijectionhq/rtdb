@@ -73,6 +73,8 @@ pub(crate) struct FlushCut {
     memory: Arc<MemoryBudget>,
     /// The oldest erase-ledger state under which versions still outside a published root were written.
     pub(super) unrooted: Option<rtdb_fold_core::erasure::LedgerMark>,
+    /// The next root names sketch pages that no erase job reached, since a `SketchesDropped` was appended or may have been.
+    pub(super) sketches_dropped: bool,
     /// Holds each cut's upload until a test releases a permit.
     #[cfg(test)]
     pub(super) upload_gate: Option<Arc<tokio::sync::Semaphore>>,
@@ -110,7 +112,7 @@ impl FlushCut {
         Self {
             flow: super::flow::Flow::default(),
             l0_limit: limits.l0_files_per_table,
-            policy: FlushPolicy::for_budget(limits.unpublished_bytes, max_age), memory, unrooted: None,
+            policy: FlushPolicy::for_budget(limits.unpublished_bytes, max_age), memory, unrooted: None, sketches_dropped: false,
             #[cfg(test)]
             upload_gate: None,
             #[cfg(test)]
@@ -1384,9 +1386,9 @@ impl FlushWriter<'_> {
     /// past its last drop, and each whose sketch page this writer cannot read.
     /// The erase comes first: an entry that counts only after the drops were chosen would leave its sketches in the root.
     ///
-    /// The next root names new sketch pages, which the chain's erase jobs have not reached, so it owes them from the start
-    /// of every ledger. The debt begins before the append and not at the root: the cut can fail in between, and an append
-    /// can land without an answer. A successor owes the same, since the drop is in its log
+    /// The next root names new sketch pages, which the chain's erase jobs have not reached, so it owes them. The debt begins
+    /// before the append and not at the root: the cut can fail in between, and an append can land without an answer.
+    /// [`ErasureWork::cover_unrooted`](super::erasure::ErasureWork) pays it. A successor owes the same, since the drop is in its log
     /// (`Committed::holds_unrooted_publication`).
     pub(super) async fn drop_inherited_sketches(&mut self, writer_epoch: AppendAuthority) -> Result<()> {
         self.database.erasure_work().finish_owed_erasure().await?;
@@ -1397,7 +1399,7 @@ impl FlushWriter<'_> {
         let at = state.stream.version(next(state.head)?)?;
         state.transactions.head().step(at, &CatalogEvent::DropSketches(tables.clone()))?;
         let sections = rtdb_history::Entry::single(&rtdb_fold_persisted::sections::SketchesDropped { tables })?;
-        self.database.erasure_work().masked_under(&rtdb_fold_core::erasure::LedgerMark::empty());
+        self.database.flush_cut.sketches_dropped = true;
         self.database.writes().append_section_group(writer_epoch, vec![sections]).await?;
         Ok(())
     }
@@ -1551,8 +1553,6 @@ impl FlushWriter<'_> {
         if !self.root_erasure_current(planned).await? { return Ok(None); }
         let root = (stored.named().through.0, stored.named().root);
         let Some(root_published) = self.database.writes().append_root_record(writer_epoch, stored).await? else { return Ok(None) };
-        // The jobs run here, as in a successor. While one is owed, neither the log shrinks nor the database parks, so that
-        // must not wait for a pool that refuses its due.
         if let Err(error) = self.database.erasure_work().cover_unrooted().await {
             tracing::error!(code = %error.code, database = %self.database.options.database,
                 "An erase newer than the versions a root holds could not be run for it");
@@ -1565,7 +1565,7 @@ impl FlushWriter<'_> {
             self.database.flush_read().arm_collect().await;
         }
         // Without this record the root is withheld, for this writer's next root and for a successor alike.
-        if self.database.flush_cut.unrooted.is_none() {
+        if self.database.flush_cut.unrooted.is_none() && !self.database.flush_cut.sketches_dropped {
             let covered = rtdb_fold_persisted::sections::RootCovered {
                 publication: root_published.0, through: root.0, root: root.1,
             };
@@ -1851,7 +1851,8 @@ impl FlushWriter<'_> {
     /// append runs them, and refuses the park while they neither ran nor are armed, since the Cold head would publish
     /// the files they owe and their mark would go with this writer.
     pub(super) async fn cover_before_park(&mut self, writer_epoch: AppendAuthority) -> Result<()> {
-        if self.database.flush_cut.unrooted.is_none() && self.database.withheld_root().is_none() { return Ok(()); }
+        let cut = &self.database.flush_cut;
+        if cut.unrooted.is_none() && !cut.sketches_dropped && self.database.withheld_root().is_none() { return Ok(()); }
         self.publish_current_root(writer_epoch).await?;
         self.require_covered_root()
     }
