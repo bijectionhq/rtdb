@@ -78,7 +78,7 @@
         "rust/crates/tx/src/transact/db_writer.rs"
       ],
       "require": {
-        "staging appends the mandatory receipt before finalizing the buffer": "(?s)fn stage\\(.*?record: RecordBody<'_>, receipt: ReceiptRow,.*?fn stage_unsettled\\(.*?record: RecordBody<'_>, receipt: ReceiptRow,.*?fn stage_over\\(.*?record: RecordBody<'_>, receipt: ReceiptRow,.*?\\}\\s*receipt\\.append\\(cut, &mut buffer\\)\\?;\\s*let renewed = renewed_tables\\(before, metadata\\);\\s*let write = buffer\\.stage\\(\\)\\?"
+        "staging appends the mandatory receipt before finalizing the buffer": "(?s)fn stage\\(.*?record: RecordBody<'_>, receipt: ReceiptRow,.*?fn stage_unsettled\\(.*?record: RecordBody<'_>, receipt: ReceiptRow,.*?fn stage_over\\(.*?record: RecordBody<'_>, receipt: ReceiptRow,.*?\\}\\s*receipt\\.append\\(cut, &mut buffer\\)\\?;\\s*let renewed = renewed_tables\\(before, metadata\\);\\s*labels\\.extend\\(ended\\.iter\\(\\)\\.cloned\\(\\)\\);\\s*let write = buffer\\.stage\\(\\)\\?"
       }
     }
   ]

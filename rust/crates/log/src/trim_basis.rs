@@ -10,7 +10,8 @@ use crate::{DatabaseLog, TrimCut};
 /// `rtdb_reclaim_ledger::collection::CollectionRecords::trim_basis` is the one decision that ends in this value.
 /// [`crate::segment_log::SegmentLog::puncture_frame`], [`DatabaseLog::drop_covered_segment`] and
 /// [`DatabaseLog::authorize_pre_barrier_retirement`] take it, so none of them can outrun recovery. It stays good however
-/// late the deletion lands: a covered root always answers for the records through [`Self::checkpoint`]'s cut.
+/// late the deletion lands: a covered root always answers for the records through [`Self::checkpoint`]'s cut (Lean
+/// `System.PublishedPoint.published_point`).
 #[derive(Clone)]
 pub struct TrimBasis {
     cut: TrimCut,

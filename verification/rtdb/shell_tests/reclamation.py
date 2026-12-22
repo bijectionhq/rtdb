@@ -158,6 +158,36 @@ class ReclamationShellTests(ShellCase):
             record, ("", mark),
         )
 
+    def test_every_change_of_a_keeper_or_a_key_has_one_hand(self):
+        shell = "disposal-tombstone"
+        self.check_rejected_replacements(
+            shell, "the handle on the keepers sends one question and nothing else",
+            "            Either::Right(_) => None,\n        }\n    }\n}\n\n/// The one place that decides",
+            # A second method, and a handle that others can open.
+            ("            Either::Right(_) => None,\n        }\n    }\n\n"
+             "    async fn fence(&self, member: &Member, order: SegRequest) { let _ = self.0.call_member(member, order).await; }\n"
+             "}\n\n/// The one place that decides",),
+        )
+        self.check_rejected_replacements(
+            shell, "the handle on the keepers sends one question and nothing else",
+            "pub(super) struct OwnKeepers(Arc<dyn KeeperPort>);", ("pub(super) struct OwnKeepers(pub(super) Arc<dyn KeeperPort>);",),
+        )
+        self.check_rejected_replacements(
+            shell, "the handle on the keepers sends one question and nothing else",
+            "self.0.call_member(member, SegRequest::Drop { segment })", ("self.0.call_member(member, SegRequest::Fence { segment })",),
+        )
+        self.check_forbidden_replacements(
+            shell, "no other module builds a request that changes a keeper",
+            "        self.maintenance.drop_segment(segment, basis.named()).await?;",
+            ("        self.port.call_member(member, SegRequest::Drop { segment: segment.id }).await?;",
+             "        self.port.call_member(member, SegRequest::Fence { segment: segment.id }).await?;"),
+        )
+        self.check_forbidden_replacements(
+            shell, "a segment key is deleted only as the dead key that Logkeeper named",
+            "        self.delete_segment_key(&ended.dead_key(id)).await?;",
+            ("        self.segment_keys.delete(&ended.dead_key(id)).await?;",),
+        )
+
     def test_a_named_child_keeps_its_tombstone(self):
         law = "a child tombstone stays while the parent names the child"
         children = " || lineage::has_child(self.store, parent, child).await?"

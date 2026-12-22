@@ -2975,3 +2975,7 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes `lake build RTDB.Transaction.ReplyHashes`, Verus `reply_inputs` (+2 controls), `decision_encoding` (framing moved to `rtdb-value`) and `retry_identity`, link `--area decision_encoding` (+2 controls), `cargo test -p rtdb-value -p rtdb-typed` (`a_receipt_key_hashes_the_principal_and_the_whole_original`), census regeneration.
 - verify(tx): a fold ends with `quiet::reaches_its_decision`: the head's cut names the newest decision of the log it applied, or the replay refuses the image. Nothing was compiled, proved or run.
   Owes Verus `decided_once` (`reaches_its_decision`, `folds_a_record`, `decides_at_its_own_head` over the decisions in flight, control `an_image_that_lost_a_decision`), the Lean build of `RTDB.Read.LiveFold`, and the replay tests of `rtdb-tx` and `rtdb-writer`.
+
+- proof(system): LK-16 is carried into the drop, and the shell rules `receipt-handoff` and `restorable-floor` match their sources again. Nothing was compiled, elaborated or run.
+  Owes `lake build RTDB.System.PublishedPoint`, the shell gates `receipt-handoff`, `restorable-floor` and `disposal-tombstone`, and `python3 -m unittest` over `verification/rtdb/shell_tests` for `test_every_change_of_a_keeper_or_a_key_has_one_hand` and the changed history mutants.
+  Not shown by a passing build: Logkeeper's admission of covered keys reaches each segment's end (`Rested.reach`), a deletion after a final `End` has no event in Logkeeper's model, and no event stands for a puncture.

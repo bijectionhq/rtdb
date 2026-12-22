@@ -390,6 +390,7 @@ Its result is the only value those steps accept.
 It requires the root register to select the checkpoint, by published catalog or by a park's exact seal, and its object to open as this database's root.
 Then `DatabaseLog::name_checkpoint` asks Logkeeper to verify the evidence and the stored root and to find the cut on the chain of the public head.
 The `TrimBasis` holds the `NamedCheckpoint` that this returns, so one value carries both decisions into every puncture, drop and key sweep.
+Lean `System.PublishedPoint` carries the register's decision into the log's execution: when the key of an installed segment goes, a covered root that was never released still answers for every record the segment had acknowledged.
 It lives in the log crate, whose `puncture_frame`, `drop_covered_segment` and `authorize_pre_barrier_retirement` take it and refuse a segment or position it does not cover.
 Source rules, not the crate boundary, keep `TrimCut::held` and `DatabaseLog::confirm_trim` to the ledger's decision.
 After a crash, a segment between the head and the checkpoint can be gone, and the head then cannot name the checkpoint again.

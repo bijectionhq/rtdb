@@ -722,7 +722,9 @@ invariant EncoderIdentity {
 --   Dropped (order): bytes dropped before the key; the process dies before the key's deletion, and a member that missed the drop returns holding ciphertext whose key is still live (PhysicalErasure fails). Log::drop_segment sends no keeper drop until the key home answers the deletion.
 -- LK-16 Published point, an RTDB obligation and not a provider premise: every checkpoint RTDB hands Logkeeper to rest on (the durable point of LK-10, the coverage of LK-11, the handover of a reseal) names a root that RTDB's root register records as published.
 --   Logkeeper verifies that the checkpoint is certified and cannot see whether its root is published (CONTRACT section 4, Certified is not published). Certification, replication and publication are three facts, and none implies another.
---   RTDB: durable_roots::publication::PublishedCheckpoint for drops and handovers (PROOF-TASKS P5-06-published-evidence), durable_point for losses and forks.
+--   RTDB: for drops the ledger's TrimBasis, which only the register's own selection makes. PublishedCheckpoint for handovers (PROOF-TASKS P5-06-published-evidence), durable_point for losses and forks.
+--   Lean System.PublishedPoint.published_point carries it into the drop: once the key of an installed segment goes, each record it had acknowledged stays at or below a covered root that was never released and has its object, until the history is given up.
+--   Its premises: the TrimBasis of each deletion (by type), the contract of each register edit, and Logkeeper's admission. It does not cover a puncture, a handover or the durable point of a loss.
 --   Dropped: flush X is certified at E and abandoned before its RootPublish applies; the segment through E is dropped under X's checkpoint, or a loss ends at it; X's object is reclaimed as unpublished, and acknowledged records through E are in no root and no segment (RetentionSafety and ExactRecovery fail).
 --   A staged catalog protects files while the slot can still have no winner.
 --   After RootCovered and before the register edit, replay can see the new root without authorizing retirement.
