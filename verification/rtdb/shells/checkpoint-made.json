@@ -1,0 +1,188 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/*/src/**/*.rs"
+      ],
+      "exclude": [
+        "rust/crates/*/src/**/tests.rs",
+        "rust/crates/*/src/**/tests/**/*.rs",
+        "rust/crates/*/src/**/test_support/**/*.rs",
+        "rust/crates/fold-persisted/src/durable_roots.rs",
+        "rust/crates/log/src/scoped_head/annex_records.rs"
+      ],
+      "forbid": {
+        "only RootRef::park builds the seal that parks a head": "\\A(?:(?!^#\\[cfg\\(test\\)\\]\\nmod \\w+ \\{)[\\s\\S])*?\\bNext::Park \\{(?![^{}]*\\.\\.)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/*/src/**/*.rs"
+      ],
+      "exclude": [
+        "rust/crates/*/src/**/tests.rs",
+        "rust/crates/*/src/**/tests/**/*.rs",
+        "rust/crates/*/src/**/test_support/**/*.rs",
+        "rust/crates/fold-persisted/src/durable_roots.rs",
+        "rust/crates/writer/src/pipeline/park.rs",
+        "rust/crates/writer/src/pipeline/restore.rs"
+      ],
+      "forbid": {
+        "only a park and the two restores park on a root": "\\broot\\s*\\.\\s*park\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/*/src/**/*.rs"
+      ],
+      "exclude": [
+        "rust/crates/*/src/**/tests.rs",
+        "rust/crates/*/src/**/tests/**/*.rs",
+        "rust/crates/*/src/**/test_support/**/*.rs"
+      ],
+      "forbid": {
+        "a seal to Hot carries no checkpoint of its caller": "\\bNext::Hot \\{\\s*checkpoint\\b(?!: None\\b)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/*/src/**/*.rs"
+      ],
+      "exclude": [
+        "rust/crates/*/src/**/tests.rs",
+        "rust/crates/*/src/**/tests/**/*.rs",
+        "rust/crates/*/src/**/test_support/**/*.rs",
+        "rust/crates/cell/src/decide.rs"
+      ],
+      "forbid": {
+        "only decide::lost builds the End of a declared loss": "\\A(?:(?!^#\\[cfg\\(test\\)\\]\\nmod \\w+ \\{)[\\s\\S])*?\\bEnding::Lost \\{(?![^{}]*\\.\\.)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/*/src/**/*.rs"
+      ],
+      "exclude": [
+        "rust/crates/*/src/**/tests.rs",
+        "rust/crates/*/src/**/tests/**/*.rs",
+        "rust/crates/*/src/**/test_support/**/*.rs",
+        "rust/crates/cell/src/lifecycle/seats/loss.rs"
+      ],
+      "forbid": {
+        "only the declared loss asks for the End of a loss": "\\bdecide::lost\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/*/src/**/*.rs"
+      ],
+      "exclude": [
+        "rust/crates/*/src/**/tests.rs",
+        "rust/crates/*/src/**/tests/**/*.rs",
+        "rust/crates/*/src/**/test_support/**/*.rs",
+        "rust/crates/log/src/seat.rs"
+      ],
+      "forbid": {
+        "a writer hands over no checkpoint but a published one": "\\.reseal\\((?!None\\)|store\\.as_ref\\(\\)\\)|published\\.map\\(PublishedCheckpoint::into_checkpoint\\)\\))",
+        "a roll hands over no checkpoint but a published one": "\\bwriter\\s*\\.\\s*roll(?:_onward)?\\((?!\\)|[^;\\n]*, None\\)|(?:from|segment\\.id), published\\.map\\(\\|published\\| published\\.into_checkpoint\\(\\)\\)\\))"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/seat.rs"
+      ],
+      "require": {
+        "a roll sends the checkpoint that its caller gave": "pub\\s+async\\s+fn\\s+roll\\(\\&self,\\s+from:\\s+SegmentId,\\s+checkpoint:\\s+Option<Checkpoint>\\)\\s+\\->\\s+WriteResult<Lsn>\\s+\\{\\s+self\\.roll_onward\\(from,\\s+checkpoint\\)\\.await\\.map\\(\\|end\\|\\s+Lsn\\(end\\.end\\(\\)\\)\\)\\s+\\}[\\s\\S]*?pub\\s+async\\s+fn\\s+roll_onward\\(\\&self,\\s+from:\\s+SegmentId,\\s+checkpoint:\\s+Option<Checkpoint>\\)\\s+\\->\\s+WriteResult<SettledEnd>\\s+\\{\\s+self\\.roll_from\\(from,\\s+checkpoint\\)\\.await\\.map\\(\\|end\\|\\s+self\\.settled_end\\(from,\\s+end\\)\\)\\s+\\}[\\s\\S]*?async\\s+fn\\s+roll_from\\(\\&self,\\s+from:\\s+SegmentId,\\s+checkpoint:\\s+Option<Checkpoint>\\)\\s+\\->\\s+WriteResult<Lsn>\\s+\\{(?:(?!\\n    \\}\\n|\\bcheckpoint\\s*=|\\blet\\s+(?:mut\\s+)?checkpoint\\b)[\\s\\S])*?match\\s+writer\\.reseal\\(checkpoint\\)\\.await\\s+\\{"
+      },
+      "forbid": {
+        "the seat makes no checkpoint for a reseal": "\\A(?:(?!^#\\[cfg\\(test\\)\\]\\nmod \\w+ \\{)[\\s\\S])*?\\.reseal\\((?!checkpoint\\)|None\\))"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/durable_roots.rs"
+      ],
+      "require": {
+        "a park names the bytes, the end and the floor of one cut root": "pub\\s+fn\\s+park\\(\\&self,\\s+chain:\\s+Digest32\\)\\s+\\->\\s+Result<Next>\\s+\\{\\s+let\\s+root\\s+=\\s+ColdRoot::Root\\(self\\.clone\\(\\)\\)\\.encode\\(\\)\\?;\\s+Ok\\(Next::Park\\s+\\{\\s+root,\\s+through:\\s+self\\.through,\\s+chain,\\s+last_masking:\\s+self\\.last_masking\\s+\\}\\)\\s+\\}"
+      },
+      "forbid": {
+        "no second place there builds a park": "\\A(?:(?!^#\\[cfg\\(test\\)\\]\\nmod \\w+ \\{)[\\s\\S])*?\\bNext::Park \\{(?! root, through: self\\.through, chain, last_masking: self\\.last_masking \\})(?![^{}]*\\.\\.)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/scoped_head/annex_records.rs"
+      ],
+      "forbid": {
+        "a prepared park is built there only for its digest": "\\A(?:(?!^#\\[cfg\\(test\\)\\]\\nmod \\w+ \\{)[\\s\\S])*?\\bNext::Park \\{(?! root, through, chain, last_masking \\}, SealAnnex::Set\\(annex\\)\\) =)(?! root, through, chain, last_masking: Lsn\\(0\\) \\};\\n    let envelope = SealEnvelope::new\\(db, expected, cut\\)\\.with_annex\\(annex\\.clone\\(\\)\\);\\n    match register_input \\{\\n        Some\\(input\\) => envelope\\.with_register_input\\(input\\.clone\\(\\)\\)\\.digest\\(\\),\\n        None => envelope\\.digest\\(\\),)(?![^{}]*\\.\\.)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/durable_roots/publication.rs"
+      ],
+      "require": {
+        "a published checkpoint comes out of the root register and the stored object it names": "pub\\s+struct\\s+PublishedCheckpoint\\s+\\{\\s+checkpoint:\\s+Checkpoint,\\s+catalog:\\s+\\[u8;\\s+32\\],\\s+\\}[\\s\\S]*?pub\\s+async\\s+fn\\s+newest_in\\(store:\\s+\\&UnitStore,\\s+db:\\s+Uuid,\\s+segment:\\s+SegmentId\\)\\s+\\->\\s+Result<Option<Self>>\\s+\\{\\s+let\\s+Some\\(register\\)\\s+=\\s+CollectionRecords::new\\(store\\)\\.read_root_register\\(db\\)\\.await\\?\\s+else\\s+\\{\\s+return\\s+Ok\\(None\\)\\s+\\};(?:(?!\\n    \\}\\n)[\\s\\S])*?register\\.published_objects\\(\\)(?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s+published\\s+=\\s+Self::carried\\(store,\\s+db,\\s+entry,\\s+RootNamed::Catalog\\(entry\\.root\\(\\)\\.1\\)\\)\\.await\\?;(?:(?!\\n    \\}\\n)[\\s\\S])*?if\\s+let\\s+Some\\(published\\)\\s+=\\s+published\\.filter\\(\\|published\\|\\s+published\\.checkpoint\\.genesis\\(\\)\\.id\\(\\)\\s+==\\s+segment\\)\\s+\\{\\s+return\\s+Ok\\(Some\\(published\\)\\);\\s+\\}[\\s\\S]*?async\\s+fn\\s+carried\\((?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s+Some\\(image\\)\\s+=\\s+select_image\\(store,\\s+db,\\s+keys,\\s+Some\\(selector\\),\\s+None\\)\\.await\\?\\s+else\\s+\\{\\s+return\\s+Ok\\(None\\)\\s+\\};(?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s+Some\\(checkpoint\\)\\s+=\\s+carried_checkpoint\\(image,\\s+through\\)\\?\\s+else\\s+\\{\\s+return\\s+Ok\\(None\\)\\s+\\};(?:(?!\\n    \\}\\n)[\\s\\S])*?Ok\\(Some\\(Self\\s+\\{\\s+checkpoint,\\s+catalog:\\s+root\\.1\\s+\\}\\)\\)"
+      },
+      "forbid": {
+        "nothing else makes a published checkpoint": "(?:\\bSelf \\{ checkpoint\\b[\\s\\S]*){2}|(?<!struct )(?<!impl )\\bPublishedCheckpoint \\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/writer/recovery.rs"
+      ],
+      "require": {
+        "a recovery roll hands over the newest root published in the segment it leaves": "let\\s+from\\s+=\\s+from\\.expect\\(\"RollSegment\\s+requires\\s+a\\s+segment\\s+id\"\\);\\s+let\\s+published\\s+=\\s+rtdb_fold_persisted::durable_roots::publication::PublishedCheckpoint::newest_in\\(\\s+self\\.database\\.store\\.as_ref\\(\\),\\s+self\\.database\\.options\\.database,\\s+from,\\s+\\)\\.await\\?;\\s+let\\s+outcome\\s+=\\s+match\\s+seat\\.writer\\.roll\\(from,\\s+published\\.map\\(\\|published\\|\\s+published\\.into_checkpoint\\(\\)\\)\\)\\.await\\s+\\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/recovery.rs"
+      ],
+      "require": {
+        "a withdrawn writer hands over the newest root published in its own segment": "pub\\s+async\\s+fn\\s+reseal\\(self,\\s+store:\\s+\\&UnitStore\\)\\s+\\->\\s+std::result::Result<Won,\\s+ResealRefused>\\s+\\{\\s+let\\s+published\\s+=\\s+match\\s+PublishedCheckpoint::newest_in\\(store,\\s+self\\.log\\.database\\(\\),\\s+self\\.writer\\.segment\\(\\)\\.id\\)\\.await\\s+\\{\\s+Ok\\(published\\)\\s+=>\\s+published,(?:(?!\\n    \\}\\n|\\blet\\s+(?:mut\\s+)?published\\b(?!\\s*=\\s*match))[\\s\\S])*?let\\s+Withdrawn\\s+\\{\\s+log,\\s+writer\\s+\\}\\s+=\\s+self;\\s+let\\s+writer\\s+=\\s+match\\s+writer\\.reseal\\(published\\.map\\(PublishedCheckpoint::into_checkpoint\\)\\)\\.await\\s+\\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/flush.rs"
+      ],
+      "require": {
+        "a park's root is cut from a folded head whose rows are all in files, once its pages are written": "pub\\(super\\)\\s+async\\s+fn\\s+cut_root\\((?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s+state\\s+=\\s+self\\.database\\.require_prefix\\(\\)\\?;\\s+let\\s+through\\s+=\\s+state\\.stream\\.version\\(end\\)\\?;\\s+let\\s+head\\s+=\\s+state\\.transactions\\.head\\(\\);(?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s+Cover::Complete\\(covered\\)\\s+=\\s+head\\.coverage\\(through\\)\\?\\.root\\s+else\\s+\\{\\s+return\\s+Err\\(unflushed\\(\\)\\)\\s+\\};\\s+if\\s+!head\\.live\\(\\)\\.last_writes\\(\\)\\.is_empty\\(\\)\\s+\\{\\s+return\\s+Err\\(unflushed\\(\\)\\);\\s+\\}(?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s+image\\s+=\\s+RootImage::write\\(\\&catalog,\\s+\\&since,\\s+end,\\s+\\&publication\\)\\.await\\?;\\s+let\\s+root_publish\\s+=\\s+image\\.publish\\(covered,\\s+told,\\s+end,\\s+\\&meta,\\s+\\&chain,\\s+reader_lease_floor,\\s+writer_history_floor\\)\\?;(?:(?!\\n    \\}\\n)[\\s\\S])*?self\\.database\\.flush_read\\(\\)\\.register_pending\\(writer_epoch,\\s+\\&root_publish,\\s+prepared\\)\\.await\\?;(?:(?!\\n    \\}\\n)[\\s\\S])*?Ok\\(RootRef\\s+\\{\\s+history:\\s+self\\.database\\.flush_read\\(\\)\\.root_checkpoint\\(end\\)\\?,\\s+root_publish,\\s+through:\\s+end,\\s+last_masking,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/park.rs"
+      ],
+      "require": {
+        "a park cuts its root, fences, and compares the recovered end and chain with its own fold before it can seal": "let\\s+end\\s+=\\s+self\\.database\\.require_prefix\\(\\)\\?\\.head;(?:(?!\\n    \\}\\n|\\blet\\s+(?:mut\\s+)?(?:root|end)\\b(?!\\s*=\\s*self\\.database\\.(?:require_prefix\\(\\)\\?\\.head;|flush_writer\\(\\)\\.cut_root)))[\\s\\S])*?let\\s+root\\s+=\\s+self\\.database\\.flush_writer\\(\\)\\.cut_root\\(writer_epoch,\\s+end,\\s+chain,\\s+last_masking,\\s+history_floor,\\s+lane,\\s+Vec::new\\(\\)\\)\\.await\\?;(?:(?!\\n    \\}\\n|\\blet\\s+(?:mut\\s+)?(?:root|end)\\b(?!\\s*=\\s*self\\.database\\.(?:require_prefix\\(\\)\\?\\.head;|flush_writer\\(\\)\\.cut_root)))[\\s\\S])*?let\\s+\\(fenced,\\s+recovered\\)\\s+=\\s+fenced_end\\(seat\\.log\\.verifier\\.as_ref\\(\\),\\s+\\&seat\\.segment\\(\\),\\s+seat\\.log\\.maintenance\\.fence\\(\\&seat\\.segment\\(\\)\\)\\.await\\.map_err\\(write_anomaly\\)\\?\\)\\?;(?:(?!\\n    \\}\\n|\\blet\\s+(?:mut\\s+)?(?:root|end)\\b(?!\\s*=\\s*self\\.database\\.(?:require_prefix\\(\\)\\?\\.head;|flush_writer\\(\\)\\.cut_root)))[\\s\\S])*?if\\s+fenced\\s+!=\\s+end\\s+\\{\\s+return\\s+Err\\(tail_moving\\(\\)\\);\\s+\\}(?:(?!\\n    \\}\\n|\\blet\\s+(?:mut\\s+)?(?:root|end)\\b(?!\\s*=\\s*self\\.database\\.(?:require_prefix\\(\\)\\?\\.head;|flush_writer\\(\\)\\.cut_root)))[\\s\\S])*?if\\s+!self\\.database\\.require_prefix\\(\\)\\?\\.consumed\\(\\)\\.admits_end\\(segment\\.id,\\s+segment\\.genesis\\.base,\\s+end,\\s+\\&recovered\\)\\s+\\{\\s+return\\s+Err\\((?:(?!\\n    \\}\\n|\\blet\\s+(?:mut\\s+)?(?:root|end)\\b(?!\\s*=\\s*self\\.database\\.(?:require_prefix\\(\\)\\?\\.head;|flush_writer\\(\\)\\.cut_root)))[\\s\\S])*?Ok\\(ColdParked\\s+\\{\\s+due,\\s+root,\\s+chain:\\s+recovered,\\s+owes_maintenance,\\s+recorded,\\s+admission\\s+\\}\\)",
+        "the seal parks on the root and the chain that the park compared": "pub\\(super\\)\\s+async\\s+fn\\s+seal_parked_under\\((?:(?!\\n    \\}\\n|\\blet\\s+(?:mut\\s+)?next\\b(?!\\s*=\\s*parked))[\\s\\S])*?let\\s+next\\s+=\\s+parked\\.root\\.park\\(parked\\.chain\\)\\?;(?:(?!\\n    \\}\\n|\\blet\\s+(?:mut\\s+)?next\\b(?!\\s*=\\s*parked))[\\s\\S])*?None\\s+=>\\s+seat\\.log\\.seal_parked\\(version,\\s+next,\\s+parked\\.recorded\\)\\.await,"
+      },
+      "forbid": {
+        "a park has one place that makes its result": "(?:\\bOk\\(ColdParked \\{[\\s\\S]*){2}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/restore.rs"
+      ],
+      "require": {
+        "a restore compares the seal that holds its record before it cuts and parks its root": "let\\s+\\(hot,\\s+segment,\\s+keeper_chain\\)\\s+=\\s+landed;(?:(?!\\n    \\}\\n|\\blet\\s+(?:mut\\s+)?(?:keeper_chain|at)\\b)[\\s\\S])*?let\\s+seal\\s+=\\s+log\\.segments\\.seal_holding\\(\\&segment,\\s+at\\)\\.await\\.map_err\\(log_anomaly\\)\\?;\\s+if\\s+seal\\.previous_last\\s+!=\\s+parked\\.through\\s+\\|\\|\\s+seal\\.last\\s+!=\\s+at\\s+\\|\\|\\s+seal\\.chain\\s+!=\\s+keeper_chain\\s+\\{\\s+return\\s+Err\\(invalid_restore\\(\\)\\);\\s+\\}\\s+self\\.database\\.seat\\.phase\\.ready_mut\\(\\)\\.ok_or_else\\(rtdb_log::no_writer\\)\\?\\.stand_on_restore\\(\\&segment,\\s+\\&seal\\)\\?;(?:(?!\\n    \\}\\n|\\blet\\s+(?:mut\\s+)?(?:keeper_chain|at)\\b)[\\s\\S])*?let\\s+root\\s+=\\s+self\\.database\\.flush_writer\\(\\)\\.cut_root\\(epoch,\\s+at,\\s+chain,\\s+at,\\s+history_floor,\\s+lane,\\s+parked\\.owed\\.clone\\(\\)\\)\\.await\\?;(?:(?!\\n    \\}\\n|\\blet\\s+(?:mut\\s+)?(?:keeper_chain|at)\\b)[\\s\\S])*?log\\.seal_parked_rewind\\(hot\\.version,\\s+root\\.park\\(keeper_chain\\)\\?,\\s+cut,\\s+restored_deadlines,\\s+standing\\)",
+        "an appended stamp compares the seal that holds its record before it cuts and parks its root": "let\\s+seal\\s+=\\s+log\\.segments\\.seal_holding\\(\\&segment,\\s+at\\)\\.await\\.map_err\\(log_anomaly\\)\\?;\\s+if\\s+seal\\.previous_last\\s+!=\\s+through\\s+\\|\\|\\s+seal\\.last\\s+!=\\s+at\\s+\\|\\|\\s+seal\\.chain\\s+!=\\s+keeper_chain\\s+\\|\\|\\s+VerifiedSeal::verify\\(\\&segment\\.genesis,\\s+\\&seal\\)\\.is_err\\(\\)\\s+\\{\\s+return\\s+Err\\(invalid_restore\\(\\)\\);\\s+\\}\\s+self\\.database\\.seat\\.phase\\.ready_mut\\(\\)\\.ok_or_else\\(rtdb_log::no_writer\\)\\?\\.stand_on_restore\\(\\&segment,\\s+\\&seal\\)\\?;(?:(?!\\n    \\}\\n|\\blet\\s+(?:mut\\s+)?(?:keeper_chain|at)\\b)[\\s\\S])*?let\\s+root\\s+=\\s+self\\.database\\.flush_writer\\(\\)\\.cut_root\\(\\s+epoch,\\s+at,\\s+chain,(?:(?!\\n    \\}\\n|\\blet\\s+(?:mut\\s+)?(?:keeper_chain|at)\\b)[\\s\\S])*?let\\s+park\\s+=\\s+root\\.park\\(keeper_chain\\)\\?;"
+      },
+      "forbid": {
+        "a restore parks in two places": "\\A(?:(?!^#\\[cfg\\(test\\)\\]\\nmod \\w+ \\{)[\\s\\S])*?(?:\\broot\\.park\\([\\s\\S]*?){3}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/seats/loss.rs"
+      ],
+      "require": {
+        "a declared loss names the durable point that its successor was born from": "let\\s+durable\\s+=\\s+self\\.loss_durable\\(db,\\s+\\&current\\)\\.await\\?(?:(?!\\n    \\}\\n|\\blet\\s+(?:mut\\s+)?durable\\b(?!\\s*=\\s*self\\.loss_durable))[\\s\\S])*?if\\s+!matches!\\(\\&born\\.head\\.value,\\s+Head::Cold\\(image\\)\\s+if\\s+rtdb_log::seat::matches_loss_basis\\(DatabaseId::from\\(db\\.0\\),\\s+\\&durable\\.0,\\s+\\&image\\.basis\\)\\)\\s+\\{\\s+return\\s+Err\\((?:(?!\\n    \\}\\n|\\blet\\s+(?:mut\\s+)?durable\\b(?!\\s*=\\s*self\\.loss_durable))[\\s\\S])*?durable:\\s+match\\s+\\&durable\\.0\\s+\\{\\s+DurablePoint::Checkpoint\\(checkpoint\\)\\s+=>\\s+Some\\(\\(\\*\\*checkpoint\\)\\.clone\\(\\)\\),\\s+DurablePoint::Empty\\s+\\|\\s+DurablePoint::Fork\\s+\\{\\s+\\.\\.\\s+\\}\\s+=>\\s+None,\\s+\\},(?:(?!\\n    \\}\\n|\\blet\\s+(?:mut\\s+)?durable\\b(?!\\s*=\\s*self\\.loss_durable))[\\s\\S])*?let\\s+next\\s+=\\s+decide::lost\\(\\&order\\.evidence,\\s+Some\\(continued\\)\\);"
+      }
+    }
+  ]
+}

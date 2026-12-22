@@ -1,0 +1,38 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "contract/src/roles.rs"
+      ],
+      "require": {
+        "a checkpoint verifies only over the stored root that its request found": "RootLookup::Found\\(root\\)\\s+=>\\s+self\\.finish\\(root\\),\\s+RootLookup::Absent\\s+=>\\s+Err\\(CheckpointError::RootAbsent\\),\\s+RootLookup::Unavailable\\s+=>\\s+Err\\(CheckpointError::RootUnavailable\\),[\\s\\S]*?Result<FetchedRoot,\\s+CheckpointError>\\s+\\{\\s+self\\.request\\(verifier\\)\\?\\.resolve\\(roots\\)\\.await\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "contract/src/named_checkpoint.rs"
+      ],
+      "require": {
+        "a named checkpoint had its root fetched before the head was asked": "checkpoint\\.verify\\(verifier,\\s+fetch\\)\\.await\\?;\\s+let\\s+head\\s+=\\s+heads\\.public_head\\(\\&checkpoint\\.db\\)\\.await\\?\\.ok_or\\(Refusal::NotFound\\)\\?;\\s+checkpoint\\.named_by\\(head,\\s+segments,\\s+verifier\\)\\.await\\?;\\s+Ok\\(Self\\(checkpoint\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "src/seal_plan.rs"
+      ],
+      "require": {
+        "a seal's own checkpoint is fetched with the inputs, and so is the basis of a parked head": "pub\\s+async\\s+fn\\s+check_seal_inputs\\((?:(?!\\n\\}\\n)[\\s\\S])*?let\\s+fetched_root\\s+=\\s+match\\s+given\\(next\\)\\s+\\{\\s+Some\\(cp\\)\\s+if\\s+cp\\.db\\.same_database\\(db\\)\\s+=>\\s+Some\\(cp\\.verify\\(verifier,\\s+roots\\)\\.await\\?\\.bytes\\),\\s+Some\\(_\\)\\s+=>\\s+return\\s+Err\\(Refusal::InvalidBasis\\),\\s+None\\s+=>\\s+None,\\s+\\};\\s+if\\s+let\\s+Head::Cold\\(_\\)\\s+=\\s+\\&current\\.value\\s+\\{\\s+current\\.value\\.verify_basis\\(db,\\s+verifier,\\s+roots\\)\\.await\\?;\\s+\\}\\s+Ok\\(fetched_root\\)",
+        "the inputs of a seal name every checkpoint that a caller can give": "fn\\s+given\\(next:\\s+\\&Next\\)\\s+\\->\\s+Option<\\&Checkpoint>\\s+\\{\\s+match\\s+next\\s+\\{\\s+Next::Hot\\s+\\{\\s+checkpoint,\\s+\\.\\.\\s+\\}\\s+=>\\s+checkpoint\\.as_ref\\(\\),\\s+Next::End\\(Ending::Lost\\s+\\{\\s+durable,\\s+\\.\\.\\s+\\}\\)\\s+=>\\s+durable\\.as_ref\\(\\),\\s+_\\s+=>\\s+None,\\s+\\}\\s+\\}",
+        "the durable point of a loss is fetched before its End can be committed": "pub\\s+async\\s+fn\\s+finish\\((?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s+durable\\s+=\\s+self\\.covering\\(durable\\)\\?;(?:(?!\\n    \\}\\n)[\\s\\S])*?Some\\(checkpoint\\.verify\\(verifier,\\s+roots\\)\\.await\\?\\.bytes\\)(?:(?!\\n    \\}\\n)[\\s\\S])*?Ok\\(self\\.head\\(durable,\\s+root\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "src/log/heads/seal.rs"
+      ],
+      "require": {
+        "a seal checks its inputs before it fences or commits": "\\A(?:(?!fence_round\\()[\\s\\S])*?let\\s+fetched_root\\s+=\\s+check_seal_inputs\\(db,\\s+&observed,\\s+&next,\\s+self\\.verifier\\(\\),\\s+roots\\.as_ref\\(\\)\\)\\.await\\?;[\\s\\S]*?self\\.segments\\.fence_round\\("
+      }
+    }
+  ]
+}

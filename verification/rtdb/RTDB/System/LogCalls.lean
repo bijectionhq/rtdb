@@ -17,7 +17,9 @@ No call made that event, and the writer never heard an answer to it. That is the
 ## Why the list is complete
 
 Each handle is private to one Rust type, so a new call needs a change there. The shell rules of
-`seal-evidence` and `disposal-tombstone` bind those places.
+`seal-evidence` and `disposal-tombstone` bind those places. The rule `log-calls` closes the list. It pins the methods of
+each Logkeeper handle at the pinned revision, so a new method breaks the rule before RTDB can call it, and it counts the
+places where RTDB writes the head object itself.
 
 | Handle | Its only holder in production | What it can send |
 | --- | --- | --- |

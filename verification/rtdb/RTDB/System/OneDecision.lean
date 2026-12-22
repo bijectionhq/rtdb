@@ -34,7 +34,7 @@ decided is fresh there (`OpenedHead.Control.a_filtered_child_decides_again`).
 
 | Premise | Owner | What supplies it |
 | --- | --- | --- |
-| `Judges` at the later instant | RTDB, transactions | Verus `decided_once` and link area `decided_once` (`judged_of_lookup`) for one lookup. `OpenedHead.decides_after_opening` for a writer that opened a root. That each decision is staged right after its lookup is a reading of `decide_group` and `stage_ordered`. |
+| `Judges` at the later instant | RTDB, transactions | Verus `decided_once` and link area `decided_once` (`judged_of_lookup`) for one lookup. `OpenedHead.decides_after_opening` for a writer that opened a root. That each decision is staged right after its lookup is bound by the source rule `decision-lookup`. |
 | `kept` | Operator | Past a declared loss, only the positions up to its durable point. Without a loss it holds of itself. |
 | `Recovered` | As `RecoveredState` says | `recovered_state`. |
 | The root's retry floor, for `recovery_keeps_the_bound` and `lapsed_stays_refused` | Recovery lane | It is part of `Recovered`: the opened root holds the fold of the history to its cut, its floor included. Replay refuses a merge record whose floor is above the one that its state folded (`tx/src/replay.rs`), so a root with a floor that is too low is found while the record of the merge is still in the log. The root also keeps the highest floor that its merges reclaimed under, and a root whose head records a lower one opens nowhere (`head_image_with`), so it is found after the record was trimmed as well. |

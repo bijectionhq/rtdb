@@ -36,18 +36,18 @@ nothing.
 
 | Premise | Owner | What supplies it |
 | --- | --- | --- |
-| `Performed.hands` | RTDB, log | Each event comes from one of the calls of `LogCalls.Call`. Read from the code. |
+| `Performed.hands` | RTDB, log | Each event comes from one of the calls of `LogCalls.Call`. The source rule `log-calls` binds the list. |
 | `Performed.events`, `Held.messages`, `answers`, `code`, and `Folded`, `Given`, `Computed` of `Holds.replaced` | Logkeeper | What its operations do, what a signature says, and what its code computed. One holder of a segment's key is among them. |
 | `Held.homes`, `store`, `Storage` | Deployment | A linearizable register and key home, disks that keep what they synced, and no other principal that writes them. |
 | `Held.hash`, `keyInj` | Cryptography | No collision among the inputs that this execution hashed, and one key for each writer. |
-| `InOrder.known`, `early` | RTDB, log and recovery | A call takes its checkpoint as an argument, so the checkpoint was made before the call left. Read from the code. |
+| `InOrder.known`, `early` | RTDB, log and recovery | A call takes its checkpoint as an argument. The source rule `checkpoint-made` binds each place that takes one: a park and a restore cut the root and compare the recovered end and chain with their fold first, a roll takes only the newest published root of its segment, and a declared loss takes the durable point of the store. Its Logkeeper part says that a checkpoint is fetched from the store before a fence, a drop or an `End`. A drop's basis is bound by `restorable-floor`. A rule matches text. That the text means `shown` is a reading. |
 | `Evidence.grown` | RTDB, recovery | The folds behind an image, each with the comparison at its end (`ImageChain.Consumed`, link area `image_end`). |
 | `Certificate` | Logkeeper | `confirm` found the evidence, and the writer hashed its log as it signed it. |
 | `Birth` | RTDB, forks | An empty database is born at 0. A child is born from the image of its parent, whose records the ghost segment of `DeclaredLoss.Image` holds. |
 | `Evidence.kept`, the `lost` premises of `Holds.committed` and `Holds.once`, `Available` | Operator | A declared loss kept these positions, and enough members are there. Without a loss the first three hold of themselves. |
 | `Counted`, `records` | RTDB, log | Each head write takes the next version, and `sealed_epoch` chose the epoch. Verus and the link area `seat_ownership` for the choice. |
 | `Shown` of `Holds.refused` | Store | A read of the register returns an object that it held. |
-| `judges` | RTDB, transactions | Each decision was staged right after a lookup that found nothing. Verus `decided_once` for the lookup. That staging follows it, and that the lookup's answer is the one the model names, are read from the code. Inherited records are the parent's. |
+| `judges` | RTDB, transactions | Each decision was staged right after a lookup that found nothing. Verus `decided_once` for the lookup. The source rule `decision-lookup` binds that staging follows it. That the lookup's answer is the one the model names is read from the code. Inherited records are the parent's. |
 | `Acknowledged` | Logkeeper | `CallReceipts.commit_of_call` takes it from one `VerifiedAppend`. |
 | The premises of `Holds.recovered` | RTDB, recovery | As `RecoveredState` says of `Stored`, `Base`, `FromLog`, `hot`, `unused` and `ends`. Its `Rooted` is derived here: a root is a checkpoint that a fold of this run made, and `image.state` is what its files decode to. |
 

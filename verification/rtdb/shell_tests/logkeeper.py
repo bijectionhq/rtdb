@@ -1,7 +1,8 @@
 """Mutation controls for the dependency shells checked against the pinned Logkeeper source."""
 
 from shell_gate import (
-    LOGKEEPER_FRAME_COMMITMENT, LOGKEEPER_RESTORABLE_FLOOR, LOGKEEPER_ROLL, LOGKEEPER_SEGMENT_CONTINUITY,
+    LOGKEEPER_CHECKPOINT_MADE, LOGKEEPER_FRAME_COMMITMENT, LOGKEEPER_LOG_CALLS, LOGKEEPER_RESTORABLE_FLOOR, LOGKEEPER_ROLL,
+    LOGKEEPER_SEGMENT_CONTINUITY,
     LOGKEEPER_UNBORN_RETIREMENT,
 )
 from shell_tests.base import ShellCase
@@ -418,4 +419,39 @@ class LogkeeperShellTests(ShellCase):
             self.check_rejected_replacements(
                 "logkeeper-frame-commitment", law, original, (changed,),
                 source=self.logkeeper, manifest=LOGKEEPER_FRAME_COMMITMENT,
+            )
+
+    def test_a_checkpoint_has_a_stored_root_before_a_call_uses_it(self):
+        if self.logkeeper is None:
+            self.skipTest("Pass --logkeeper-root to exercise the pinned dependency")
+        for law, original, changed in (
+            ("a checkpoint verifies only over the stored root that its request found",
+             "RootLookup::Unavailable => Err(CheckpointError::RootUnavailable),", "RootLookup::Unavailable => Ok(FetchedRoot::default()),"),
+            ("a named checkpoint had its root fetched before the head was asked", "        checkpoint.verify(verifier, fetch).await?;\n", ""),
+            ("a seal's own checkpoint is fetched with the inputs, and so is the basis of a parked head",
+             "Some(cp) if cp.db.same_database(db) => Some(cp.verify(verifier, roots).await?.bytes),", "Some(cp) if cp.db.same_database(db) => None,"),
+            ("the inputs of a seal name every checkpoint that a caller can give",
+             "        Next::End(Ending::Lost { durable, .. }) => durable.as_ref(),\n", ""),
+            ("the durable point of a loss is fetched before its End can be committed",
+             "                Some(checkpoint.verify(verifier, roots).await?.bytes)\n", "                Some(checkpoint.root_bytes())\n"),
+            ("a seal checks its inputs before it fences or commits",
+             "check_seal_inputs(db, &observed, &next, self.verifier(), roots.as_ref()).await?;", "None;"),
+        ):
+            self.check_rejected_replacements(
+                "logkeeper-checkpoint-made", law, original, (changed,), source=self.logkeeper, manifest=LOGKEEPER_CHECKPOINT_MADE,
+            )
+
+    def test_a_new_call_of_the_log_breaks_the_list(self):
+        if self.logkeeper is None:
+            self.skipTest("Pass --logkeeper-root to exercise the pinned dependency")
+        for trait, original in (
+            ("Heads", "    fn retire_unborn(&self, order: RetireUnborn)"),
+            ("Writer", "    fn needs_reseal(&self) -> bool;"),
+            ("Maintenance", "    fn release<'a>("),
+            ("SegmentKeys", "    fn retirement_database<'a>("),
+            ("KeeperPort", "    fn key(&self) -> KeyDigest;"),
+        ):
+            self.check_rejected_replacements(
+                "logkeeper-log-calls", f"{trait} has these calls and no other", original, ("    fn rewrite(&self);\n" + original,),
+                source=self.logkeeper, manifest=LOGKEEPER_LOG_CALLS,
             )

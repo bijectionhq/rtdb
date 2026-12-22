@@ -1484,3 +1484,113 @@ class LogShellTests(ShellCase):
              ("annex.row_deadlines = RowDeadlineRoots { slots: None, fired: None };", "",)),
         ):
             self.check_rejected_replacements("row-deadline-head", law, original, mutants)
+
+    def test_a_call_takes_only_a_checkpoint_that_was_made(self):
+        shell = "checkpoint-made"
+        for law, original, mutants in (
+            ("a roll sends the checkpoint that its caller gave", "        let result = match writer.reseal(checkpoint).await {",
+             ("        let checkpoint = writer.checkpoint(stand.segment.base, root, floor).ok();\n"
+              "        let result = match writer.reseal(checkpoint).await {",
+              "        let result = match writer.reseal(None).await {")),
+            ("a park names the bytes, the end and the floor of one cut root",
+             "Ok(Next::Park { root, through: self.through, chain, last_masking: self.last_masking })",
+             ("Ok(Next::Park { root, through: Lsn(self.root_publish.through.0), chain, last_masking: self.last_masking })",)),
+            ("a published checkpoint comes out of the root register and the stored object it names",
+             "let Some(checkpoint) = carried_checkpoint(image, through)? else { return Ok(None) };",
+             ("let checkpoint = entry.claimed_checkpoint();",)),
+            ("a published checkpoint comes out of the root register and the stored object it names",
+             "published.filter(|published| published.checkpoint.genesis().id() == segment)", ("published",)),
+            ("a recovery roll hands over the newest root published in the segment it leaves",
+             "                        self.database.store.as_ref(), self.database.options.database, from,\n",
+             ("                        self.database.store.as_ref(), self.database.options.database, seat.segment().id,\n",)),
+            ("a withdrawn writer hands over the newest root published in its own segment",
+             "PublishedCheckpoint::newest_in(store, self.log.database(), self.writer.segment().id).await",
+             ("PublishedCheckpoint::newest(store, self.log.database()).await",)),
+            ("a park's root is cut from a folded head whose rows are all in files, once its pages are written",
+             "        if !head.live().last_writes().is_empty() { return Err(unflushed()); }\n        let told", ("        let told",)),
+            ("a park cuts its root, fences, and compares the recovered end and chain with its own fold before it can seal",
+             "            if fenced != end {\n                return Err(tail_moving());\n            }\n", ("",)),
+            ("a park cuts its root, fences, and compares the recovered end and chain with its own fold before it can seal",
+             "admits_end(segment.id, segment.genesis.base, end, &recovered)", ("admits_end(segment.id, segment.genesis.base, end, &chain)",)),
+            ("the seal parks on the root and the chain that the park compared",
+             "let next = parked.root.park(parked.chain)?;", ("let next = parked.root.park(chain)?;",)),
+            ("a restore compares the seal that holds its record before it cuts and parks its root",
+             "if seal.previous_last != parked.through || seal.last != at || seal.chain != keeper_chain {",
+             ("if seal.previous_last != parked.through || seal.last != at {",)),
+            ("an appended stamp compares the seal that holds its record before it cuts and parks its root",
+             "if seal.previous_last != through || seal.last != at || seal.chain != keeper_chain",
+             ("if seal.last != at || seal.chain != keeper_chain",)),
+            ("a declared loss names the durable point that its successor was born from",
+             "if rtdb_log::seat::matches_loss_basis(DatabaseId::from(db.0), &durable.0, &image.basis))", ("if image.basis.is_durable())",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+        for law, original, mutants in (
+            ("only RootRef::park builds the seal that parks a head", "        let next = parked.root.park(parked.chain)?;",
+             ("        let next = Next::Park { root: bytes, through: end, chain: parked.chain, last_masking: Lsn(0) };",)),
+            ("only a park and the two restores park on a root", "        let durable = self.loss_durable(db, &current).await?",
+             ("        let next = root.park(chain)?;\n        let durable = self.loss_durable(db, &current).await?",)),
+            ("a seal to Hot carries no checkpoint of its caller",
+             "            let Sealed::Hot { head, writer } = self.log.seal(self.working.version, Next::Hot { checkpoint: None, last_allowed: None })",
+             ("            let Sealed::Hot { head, writer } = self.log.seal(self.working.version, Next::Hot { checkpoint: Some(checkpoint), last_allowed: None })",
+              "            let Sealed::Hot { head, writer } = self.log.seal(self.working.version, Next::Hot { checkpoint, last_allowed: None })")),
+            ("only decide::lost builds the End of a declared loss", "        let next = decide::lost(&order.evidence, Some(continued));",
+             ("        let next = Next::End(Ending::Lost { evidence, durable: Some(checkpoint), successor: None });",)),
+            ("only the declared loss asks for the End of a loss", "        let next = parked.root.park(parked.chain)?;",
+             ("        let next = decide::lost(&evidence, Some(continued));",)),
+            ("a writer hands over no checkpoint but a published one", "writer.reseal(published.map(PublishedCheckpoint::into_checkpoint)).await",
+             ("writer.reseal(Some(checkpoint)).await",)),
+            ("a roll hands over no checkpoint but a published one",
+             "seat.writer.roll(from, published.map(|published| published.into_checkpoint())).await", ("seat.writer.roll(from, Some(checkpoint)).await",)),
+            ("a roll hands over no checkpoint but a published one",
+             "seat.writer.roll_onward(segment.id, published.map(|published| published.into_checkpoint())).await",
+             ("seat.writer.roll_onward(segment.id, certified).await",)),
+            ("the seat makes no checkpoint for a reseal", "            let resealed = writer.reseal(None).await;",
+             ("            let resealed = writer.reseal(Some(own)).await;",)),
+            ("no second place there builds a park", "impl RootRef {\n    /// The seal that parks",
+             ("fn park_at(root: Bytes, through: Lsn) -> Next { Next::Park { root, through, chain: [0; 32], last_masking: through } }\n\n"
+              "impl RootRef {\n    /// The seal that parks",)),
+            ("a prepared park is built there only for its digest", "    let envelope = SealEnvelope::new(db, expected, cut).with_annex(annex.clone());",
+             ("    let envelope = SealEnvelope::new(db, expected, cut);",)),
+            ("nothing else makes a published checkpoint", "    pub fn into_checkpoint(self) -> Checkpoint { self.checkpoint }",
+             ("    pub fn trust(checkpoint: Checkpoint) -> Self { Self { checkpoint, catalog: [0; 32] } }",)),
+            ("a park has one place that makes its result", "        self.end_parking(parked.is_ok());",
+             ("        if skipped { return Ok(ColdParked { due, root, chain, owes_maintenance, recorded, admission }); }",)),
+            ("a restore parks in two places", "        let park = root.park(keeper_chain)?;",
+             ("        let early = root.park(chain)?;\n        let park = root.park(keeper_chain)?;",)),
+        ):
+            self.check_forbidden_replacements(shell, law, original, mutants)
+
+    def test_the_calls_that_change_a_log_are_the_listed_ones(self):
+        shell = "log-calls"
+        self.check_rejected_replacements(
+            shell, "the register's own head writes are the control write and the write of evidence or of a private restore",
+            "        self.commit_head(Replaced::unsealed(before), bytes, &KeepersOnRecord::nothing()).await",
+            ("        self.store.put_if(before.key(), bytes, Condition::Matches(before.tag().clone())).await",),
+        )
+        for law, original, mutants in (
+            ("the head handle has no act beside the four", "        self.0.set_annex(db, expected, annex).await",
+             ("        self.0.replace_register(db, expected, annex).await",)),
+            ("the head handle never leaves its type", "    pub(super) fn new(heads: Arc<dyn Heads>) -> Self { Self(heads) }",
+             ("    pub fn raw(&self) -> &Arc<dyn Heads> { &self.0 }",)),
+            ("only the seat, the seal that installs it and the two recoveries hold a segment's writer",
+             "        let next = parked.root.park(parked.chain)?;",
+             ("        let kept: Box<dyn logkeeper_contract::Writer> = seat.writer.take();\n        let next = parked.root.park(parked.chain)?;",)),
+            ("RTDB creates no segment key and follows no retirement on the log's own handle",
+             "        self.segment_keys.delete(dead).await.map_err(segment_key_error_to_anomaly)",
+             ("        self.segment_keys.create(db, segment, version, &key).await.map_err(segment_key_error_to_anomaly)",
+              "        self.segment_keys.follow_retirement(domain, db, segment).await.map_err(segment_key_error_to_anomaly)")),
+            ("only the release and the segment shipper send a request to a keeper",
+             "        self.segment_keys.delete(dead).await.map_err(segment_key_error_to_anomaly)",
+             ("        self.port.call_member(member, request).await",)),
+            ("a head object is written over in five places", "            let tag = self.commit_head(replaced, encoded, &on_record).await?.into_tag();",
+             ("            self.commit_head(again, encoded.clone(), &on_record).await?;\n            let tag = self.commit_head(replaced, encoded, &on_record).await?.into_tag();",)),
+            ("evidence and a private restore write the head in six places", "        self.write_head(&object, published).await.map_err(read_error).map_err(crate::log_error)?;",
+             ("        self.write_head(&object, published.clone()).await.map_err(read_error).map_err(crate::log_error)?;\n"
+              "        self.write_head(&object, published).await.map_err(read_error).map_err(crate::log_error)?;",)),
+            ("beside those the store takes a directory, a cursor and an unborn fence",
+             "                    return self.store.put_if(key, bytes, condition).await;",
+             ("                    return self.store.put_if(&head_key(&receipt.child), bytes, condition).await;",)),
+            ("the other parts of the register write only objects of their own", "        let key = preparations_key(db);\n        for _ in 0..MAX_HEAD_CAS_ATTEMPTS {",
+             ("        let key = head_key(db);\n        for _ in 0..MAX_HEAD_CAS_ATTEMPTS {",)),
+        ):
+            self.check_forbidden_replacements(shell, law, original, mutants)

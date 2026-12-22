@@ -1,0 +1,185 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/tx/src/**/*.rs"
+      ],
+      "exclude": [
+        "rust/crates/*/src/**/tests.rs",
+        "rust/crates/*/src/**/tests/**/*.rs",
+        "rust/crates/*/src/**/test_support/**/*.rs",
+        "rust/crates/tx/src/transact/decide.rs",
+        "rust/crates/tx/src/transact/decide/router.rs",
+        "rust/crates/tx/src/transact/decide/resolve.rs",
+        "rust/crates/tx/src/transact/adapter_resolve/judgment.rs"
+      ],
+      "forbid": {
+        "only the four deciders make a decision that appends": "\\bOk\\((?:\\w+::)*Decision::Append \\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/**/*.rs"
+      ],
+      "exclude": [
+        "rust/crates/*/src/**/tests.rs",
+        "rust/crates/*/src/**/tests/**/*.rs",
+        "rust/crates/*/src/**/test_support/**/*.rs",
+        "rust/crates/tx/src/transact/decide.rs",
+        "rust/crates/tx/src/transact/adapter_resolve/judgment.rs"
+      ],
+      "forbid": {
+        "only decide_request reaches the adapter's decider": "\\bresolve_adapter\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/decide.rs"
+      ],
+      "require": {
+        "a write appends only where its own key had no receipt in this view": "pub\\(crate\\)\\s+fn\\s+decide_request\\(view:\\s+\\&View<'_>,(?:(?!\\n\\}\\n|\\blet\\s+(?:mut\\s+)?(?:stored|view)\\b(?!\\s*=\\s*(?:view\\.receipt_at|retained\\.body))|\\bview\\s*=[^=]|\\bstored\\s*=\\s*None)[\\s\\S])*?let\\s+stored\\s+=\\s+view\\.receipt_at\\(request\\.anchor,\\s+receipt_namespace,\\s+\\&request\\.key\\)\\?;(?:(?!\\n\\}\\n|\\blet\\s+(?:mut\\s+)?(?:stored|view)\\b(?!\\s*=\\s*(?:view\\.receipt_at|retained\\.body))|\\bview\\s*=[^=]|\\bstored\\s*=\\s*None)[\\s\\S])*?if\\s+let\\s+Some\\(stored\\)\\s+=\\s+stored\\s+\\{\\s+return\\s+adapter_resolve::retry_adapter\\((?:(?!\\n\\}\\n|\\blet\\s+(?:mut\\s+)?(?:stored|view)\\b(?!\\s*=\\s*(?:view\\.receipt_at|retained\\.body))|\\bview\\s*=[^=]|\\bstored\\s*=\\s*None)[\\s\\S])*?return\\s+adapter_resolve::resolve_adapter\\(view,\\s+adapter_resolve::AdapterResolve\\s+\\{(?:(?!\\n\\}\\n|\\blet\\s+(?:mut\\s+)?(?:stored|view)\\b(?!\\s*=\\s*(?:view\\.receipt_at|retained\\.body))|\\bview\\s*=[^=]|\\bstored\\s*=\\s*None)[\\s\\S])*?if\\s+let\\s+Some\\(retained\\)\\s+=\\s+stored\\s+\\{(?:(?!\\n\\}\\n|\\blet\\s+(?:mut\\s+)?(?:stored|view)\\b(?!\\s*=\\s*(?:view\\.receipt_at|retained\\.body))|\\bview\\s*=[^=]|\\bstored\\s*=\\s*None)[\\s\\S])*?return\\s+Ok\\(Decision::Answer\\(stored\\.receipt\\.into_replay\\(\\)\\)\\);\\s+\\}(?:(?!\\n\\}\\n|\\blet\\s+(?:mut\\s+)?(?:stored|view)\\b(?!\\s*=\\s*(?:view\\.receipt_at|retained\\.body))|\\bview\\s*=[^=]|\\bstored\\s*=\\s*None)[\\s\\S])*?Ok\\(Decision::Append\\s+\\{\\s+tx,\\s+typed:\\s+None,\\s+author\\s+\\}\\)"
+      },
+      "forbid": {
+        "a write's decider appends in one place": "(?:\\bOk\\(Decision::Append \\{[\\s\\S]*){2}",
+        "one call reaches the adapter's decider": "(?:\\bresolve_adapter\\([\\s\\S]*){2}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/decide/resolve.rs"
+      ],
+      "require": {
+        "a family resolution appends only where its key had no receipt in this view": "pub\\(crate\\)\\s+fn\\s+decide_resolution\\(view:\\s+\\&View<'_>,\\s+resolution:\\s+\\&FamilyResolution,\\s+frame:\\s+Frame,\\s+now:\\s+Timestamp,\\s+legal_erasure_bound:\\s+std::time::Duration,\\s+\\)\\s+\\->\\s+Result<Decision>\\s+\\{\\s+if\\s+let\\s+Some\\(receipt\\)\\s+=\\s+retry_receipt\\(view,\\s+resolution\\)\\?\\s+\\{\\s+return\\s+Ok\\(Decision::Answer\\(receipt\\)\\);\\s+\\}(?:(?!\\n\\}\\n)[\\s\\S])*?Ok\\(Decision::Append\\s+\\{\\s+tx,\\s+typed:\\s+None,\\s+author\\s+\\}\\)"
+      },
+      "forbid": {
+        "a resolution appends in one place": "(?:\\bOk\\(Decision::Append \\{[\\s\\S]*){2}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/decide/router.rs"
+      ],
+      "require": {
+        "a router change appends only where its key had no receipt in this view": "pub\\(crate\\)\\s+fn\\s+decide_router\\(view:\\s+\\&View<'_>,\\s+request:\\s+\\&RouterCommit,\\s+frame:\\s+Frame,\\s+now:\\s+Timestamp\\)\\s+\\->\\s+Result<Decision>\\s+\\{\\s+let\\s+key\\s+=\\s+request\\.retry\\(\\)\\?;\\s+if\\s+let\\s+Some\\(receipt\\)\\s+=\\s+retry_receipt\\(view,\\s+\\&key\\)\\?\\s+\\{\\s+return\\s+Ok\\(Decision::Answer\\(receipt\\)\\);\\s+\\}(?:(?!\\n\\}\\n)[\\s\\S])*?append_router\\(view,\\s+key,\\s+effects,\\s+frame,\\s+now\\)",
+        "a router calibration appends only where its key had no receipt in this view": "pub\\(crate\\)\\s+fn\\s+decide_calibration\\(\\s+view:\\s+\\&View<'_>,\\s+request:\\s+\\&RouterCalibrationCommit,\\s+frame:\\s+Frame,\\s+now:\\s+Timestamp,\\s+\\)\\s+\\->\\s+Result<Decision>\\s+\\{\\s+let\\s+key\\s+=\\s+request\\.retry\\(\\)\\?;\\s+if\\s+let\\s+Some\\(receipt\\)\\s+=\\s+retry_receipt\\(view,\\s+\\&key\\)\\?\\s+\\{\\s+return\\s+Ok\\(Decision::Answer\\(receipt\\)\\);\\s+\\}(?:(?!\\n\\}\\n)[\\s\\S])*?append_router\\(view, key, "
+      },
+      "forbid": {
+        "two deciders reach the router's append": "(?:\\bappend_router\\([\\s\\S]*){4}",
+        "the router appends in one place": "(?:\\bOk\\(Decision::Append \\{[\\s\\S]*){2}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/state.rs"
+      ],
+      "require": {
+        "a decision is staged over the head and the reads that its lookup used": "pub\\(crate\\)\\s+fn\\s+prepare\\((?:(?!\\n\\}\\n|\\blet\\s+(?:mut\\s+)?(?:head|view|reads|set)\\b(?!\\s*=\\s*(?:Reads::new\\(set, head, facts\\)|View \\{ head,))|\\b(?:head|view|reads|set)\\s*=[^=>])[\\s\\S])*?let\\s+reads\\s+=\\s+Reads::new\\(set,\\s+head,\\s+facts\\);\\s+let\\s+view\\s+=\\s+View\\s+\\{\\s+head,\\s+cut:\\s+head_cut\\(head\\),\\s+reads:\\s+\\&reads\\s+\\};\\s+let\\s+result\\s+=\\s+decide\\(\\&view\\);(?:(?!\\n\\}\\n|\\blet\\s+(?:mut\\s+)?(?:head|view|reads|set)\\b(?!\\s*=\\s*(?:Reads::new\\(set, head, facts\\)|View \\{ head,))|\\b(?:head|view|reads|set)\\s*=[^=>])[\\s\\S])*?let\\s+Staged\\s+\\{\\s+write,\\s+meta,\\s+sections,\\s+ended_labels\\s+\\}\\s+=\\s+stage_record\\(head,\\s+\\&tx,\\s+route,\\s+memory,\\s+\\&reads\\)\\?;(?:(?!\\n\\}\\n|\\blet\\s+(?:mut\\s+)?(?:head|view|reads|set)\\b(?!\\s*=\\s*(?:Reads::new\\(set, head, facts\\)|View \\{ head,))|\\b(?:head|view|reads|set)\\s*=[^=>])[\\s\\S])*?Ok\\(Resolved::Decided\\(PreparedAppend\\s+\\{\\s+judged,\\s+meta,\\s+sections\\s+\\}\\)\\)"
+      },
+      "forbid": {
+        "a prepared append is made by prepare or by a rebind": "(?<!let )(?<!struct )(?<!impl )(?<!Ok\\(Some\\(\\()(?<!Ok\\(\\()(?<!Resolved::Decided\\()\\bPreparedAppend \\{",
+        "a decision is prepared in one place": "(?:Resolved::Decided\\(PreparedAppend \\{[\\s\\S]*){2}",
+        "a prepared append is rebound in two places": "(?:Ok\\(\\(PreparedAppend \\{|Ok\\(Some\\(\\(PreparedAppend \\{)[\\s\\S]*(?:Ok\\(\\(PreparedAppend \\{|Ok\\(Some\\(\\(PreparedAppend \\{)[\\s\\S]*(?:Ok\\(\\(PreparedAppend \\{|Ok\\(Some\\(\\(PreparedAppend \\{)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/speculation/conflict_window.rs"
+      ],
+      "require": {
+        "a moved decision keeps its missed lookup only if no later record wrote its receipt": "match\\s+reads\\.only_receipt_touched_indexed\\((?:(?!\\n    \\}\\n)[\\s\\S])*?None\\s+=>\\s+Ok\\(WindowVerdict::Conflict\\),(?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s+iid\\s+=\\s+batch\\.header\\(0\\)\\?\\.iid;\\s+if\\s+self\\.footprint_index\\.receipt_iid_touched_after\\(iid,\\s+premise\\.mark\\.position\\)\\s+\\&\\&\\s+Self::has_receipt_iid_conflict\\(history,\\s+\\&table,\\s+iid\\)\\s+\\{\\s+return\\s+Ok\\(WindowVerdict::Conflict\\);\\s+\\}\\s+Ok\\(WindowVerdict::AdvanceReceipt\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/persisted/read_set/footprint.rs"
+      ],
+      "require": {
+        "a moved lookup is advanced only while it still finds nothing": "pub\\s+fn\\s+advance_untouched_receipt\\((?:(?!\\n    \\}\\n)[\\s\\S])*?receipt\\.at\\s+=\\s+at\\.system_time;\\s+receipt\\.visible\\(\\)\\.is_none\\(\\)",
+        "a wave member's receipt was written by no record after its snapshot": "pub\\s+fn\\s+reads_disjoint_after\\((?:(?!\\n    \\}\\n)[\\s\\S])*?if\\s+let\\s+Some\\(iid\\)\\s+=\\s+receipt_iid\\s+\\&\\&\\s+self\\.receipt_iid_touched_after\\(iid,\\s+snapshot\\)\\s+\\{\\s+return\\s+false;\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/speculation.rs"
+      ],
+      "require": {
+        "a wave member's key is in no decision in flight and no earlier member, and its receipt is untouched": "pub\\(crate\\)\\s+fn\\s+validate_preresolved_for_parallel\\((?:(?!\\n    \\}\\n)[\\s\\S])*?if\\s+self\\.is_deciding\\(\\&identity\\)\\s+\\|\\|\\s+wave_identities\\.contains\\(\\&identity\\)\\s+\\{\\s+return\\s+None;\\s+\\}(?:(?!\\n    \\}\\n)[\\s\\S])*?match\\s+reads\\.receipts_match_only\\(request\\.anchor,\\s+namespace,\\s+request\\.key\\.as_bytes\\(\\)\\)\\s+\\{\\s+true\\s+=>\\s+\\{\\}\\s+false\\s+=>\\s+return\\s+None,\\s+\\}\\s+if\\s+!index\\.reads_disjoint_after\\(reads,\\s+resolved\\.mark\\.position,\\s+Some\\(receipt_iid\\)\\)\\s+\\{\\s+return\\s+None;\\s+\\}\\s+if\\s+!wave_footprints\\.reads_disjoint_after\\(reads,\\s+0,\\s+Some\\(receipt_iid\\)\\)\\s+\\{\\s+return\\s+None;\\s+\\}"
+      },
+      "forbid": {
+        "a candidate comes from a decision at the head or from one of the two moves": "\\A(?:(?!^#\\[cfg\\(test\\)\\]\\nmod \\w+ \\{)[\\s\\S])*?(?:\\bself\\.unpublished\\([\\s\\S]*?){4}",
+        "a candidate is made in one place": "(?:\\bOk\\(UnpublishedDecision \\{[\\s\\S]*){2}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/**/*.rs"
+      ],
+      "exclude": [
+        "rust/crates/*/src/**/tests.rs",
+        "rust/crates/*/src/**/tests/**/*.rs",
+        "rust/crates/*/src/**/test_support/**/*.rs",
+        "rust/crates/writer/src/speculation.rs",
+        "rust/crates/writer/src/pipeline/writer.rs"
+      ],
+      "forbid": {
+        "a candidate is staged only by stage_ordered": "\\A(?:(?!^#\\[cfg\\(test\\)\\]\\nmod \\w+ \\{)[\\s\\S])*?\\.stage_decided\\(",
+        "an append that carries a decision is made only by stage_ordered": "\\A(?:(?!^#\\[cfg\\(test\\)\\]\\nmod \\w+ \\{)[\\s\\S])*?\\bdecision: Some\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/writer.rs"
+      ],
+      "require": {
+        "a decision's append takes the position of the candidate that was staged, with no wait between": "fn\\s+stage_ordered\\((?:(?!\\n\\}\\n|\\.await\\b|\\blet\\s+(?:mut\\s+)?(?:version|decision)\\b(?!\\s*=\\s*(?:Version\\(candidate|writer\\.pipeline\\.stage_decided)))[\\s\\S])*?SpeculationDecision::Append\\(candidate\\)\\s+=>\\s+candidate,\\s+\\};\\s+let\\s+version\\s+=\\s+Version\\(candidate\\.cut\\(\\)\\.basis\\.position\\(\\)\\);\\s+let\\s+next\\s+=\\s+writer\\.after_grant\\(stream,\\s+grant,\\s+version\\)\\?;\\s+let\\s+at\\s+=\\s+writer\\.next;(?:(?!\\n\\}\\n|\\.await\\b|\\blet\\s+(?:mut\\s+)?(?:version|decision)\\b(?!\\s*=\\s*(?:Version\\(candidate|writer\\.pipeline\\.stage_decided)))[\\s\\S])*?let\\s+decision\\s+=\\s+writer\\.pipeline\\.stage_decided\\(candidate\\)\\?;\\s+writer\\.take_grant\\(grant,\\s+next\\);\\s+Ok\\(Planned::Append\\(Append\\s+\\{(?:(?!\\n\\}\\n|\\.await\\b|\\blet\\s+(?:mut\\s+)?(?:version|decision)\\b(?!\\s*=\\s*(?:Version\\(candidate|writer\\.pipeline\\.stage_decided)))[\\s\\S])*?version,\\s+at,(?:(?!\\n\\}\\n|\\.await\\b|\\blet\\s+(?:mut\\s+)?(?:version|decision)\\b(?!\\s*=\\s*(?:Version\\(candidate|writer\\.pipeline\\.stage_decided)))[\\s\\S])*?decision:\\s+Some\\(decision\\),"
+      },
+      "forbid": {
+        "one call stages a candidate": "(?:\\.stage_decided\\([\\s\\S]*){2}",
+        "one place makes an append that carries a decision": "(?:\\bdecision: Some\\([\\s\\S]*){2}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/writer/decisions.rs"
+      ],
+      "require": {
+        "a wave member is looked up at the acknowledged head before it is validated": "async\\s+fn\\s+try_parallel_adapter_wave\\((?:(?!\\n    \\}\\n)[\\s\\S])*?if\\s+!matches!\\(\\s+self\\.database\\.retry_transaction\\(request,\\s+input\\.order,\\s+input\\.premises,\\s+Some\\(prepared\\)\\)\\.await,\\s+Ok\\(None\\)\\s+\\)\\s+\\{\\s+break;\\s+\\}(?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s+Some\\(\\(identity,\\s+_\\)\\)\\s+=\\s+writer\\.pipeline\\.validate_preresolved_for_parallel\\((?:(?!\\n    \\}\\n)[\\s\\S])*?wave_identities\\.insert\\(identity\\.clone\\(\\)\\);(?:(?!\\n    \\}\\n)[\\s\\S])*?match\\s+writer\\.pipeline\\.finalize_parallel_rebound\\(cand\\.identity,\\s+frame,\\s+payload,\\s+requests\\[cand\\.index\\]\\.request\\)\\s+\\{",
+        "a moved candidate is judged only after its key was looked up at the acknowledged head": "pub\\(super\\)\\s+async\\s+fn\\s+decide_group\\((?:(?!\\n    \\}\\n)[\\s\\S])*?if\\s+let\\s+Some\\(receipt\\)\\s+=\\s+self\\.database\\.retry_transaction\\(request,\\s+order,\\s+premises,\\s+prefetched\\.as_ref\\(\\)\\)\\.await\\?\\s+\\{\\s+return\\s+Ok\\(Some\\(Planned::Answer\\(Unsent::Current\\(receipt\\)\\)\\)\\);\\s+\\}(?:(?!\\n    \\}\\n)[\\s\\S])*?\\&\\&\\s+let\\s+Some\\(candidate\\)\\s+=\\s+try_resolve_preresolved\\("
+      },
+      "forbid": {
+        "only a wave finishes a parallel move": "(?:\\.finalize_parallel_rebound\\([\\s\\S]*){2}",
+        "only the grouped decision judges a moved candidate": "\\A(?:(?!^#\\[cfg\\(test\\)\\]\\nmod \\w+ \\{)[\\s\\S])*?(?:(?<!fn )\\btry_resolve_preresolved\\([\\s\\S]*?){2}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/**/*.rs"
+      ],
+      "exclude": [
+        "rust/crates/*/src/**/tests.rs",
+        "rust/crates/*/src/**/tests/**/*.rs",
+        "rust/crates/*/src/**/test_support/**/*.rs",
+        "rust/crates/writer/src/speculation.rs",
+        "rust/crates/writer/src/pipeline/writer/decisions.rs"
+      ],
+      "forbid": {
+        "no other module moves a decision": "\\A(?:(?!^#\\[cfg\\(test\\)\\]\\nmod \\w+ \\{)[\\s\\S])*?\\.(?:finalize_parallel_rebound|judge_preresolved|validate_preresolved_for_parallel)\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/*/src/**/*.rs"
+      ],
+      "exclude": [
+        "rust/crates/*/src/**/tests.rs",
+        "rust/crates/*/src/**/tests/**/*.rs",
+        "rust/crates/*/src/**/test_support/**/*.rs",
+        "rust/crates/tx/src/decide.rs",
+        "rust/crates/writer/src/speculation.rs"
+      ],
+      "forbid": {
+        "only the speculative head dispatches a decision": "\\bdispatch_request\\("
+      }
+    }
+  ]
+}

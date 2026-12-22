@@ -1,0 +1,30 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "contract/src/roles.rs"
+      ],
+      "require": {
+        "Heads has these calls and no other": "pub trait Heads\\b[^{]*\\{(?:(?!\\n    fn |\\n\\}\\n)[\\s\\S])*\\n    fn birth\\b(?:(?!\\n    fn |\\n\\}\\n)[\\s\\S])*\\n    fn retire_unborn\\b(?:(?!\\n    fn |\\n\\}\\n)[\\s\\S])*\\n    fn seal\\b(?:(?!\\n    fn |\\n\\}\\n)[\\s\\S])*\\n    fn set_annex\\b(?:(?!\\n    fn |\\n\\}\\n)[\\s\\S])*\\n\\}\\n",
+        "Writer has these calls and no other": "pub trait Writer\\b[^{]*\\{(?:(?!\\n    fn |\\n\\}\\n)[\\s\\S])*\\n    fn segment\\b(?:(?!\\n    fn |\\n\\}\\n)[\\s\\S])*\\n    fn installed_head\\b(?:(?!\\n    fn |\\n\\}\\n)[\\s\\S])*\\n    fn send\\b(?:(?!\\n    fn |\\n\\}\\n)[\\s\\S])*\\n    fn append_with_ceiling\\b(?:(?!\\n    fn |\\n\\}\\n)[\\s\\S])*\\n    fn crowded\\b(?:(?!\\n    fn |\\n\\}\\n)[\\s\\S])*\\n    fn ready\\b(?:(?!\\n    fn |\\n\\}\\n)[\\s\\S])*\\n    fn checkpoint\\b(?:(?!\\n    fn |\\n\\}\\n)[\\s\\S])*\\n    fn committed_seal\\b(?:(?!\\n    fn |\\n\\}\\n)[\\s\\S])*\\n    fn committed_seal_holding\\b(?:(?!\\n    fn |\\n\\}\\n)[\\s\\S])*\\n    fn stamps\\b(?:(?!\\n    fn |\\n\\}\\n)[\\s\\S])*\\n    fn tenure_signer\\b(?:(?!\\n    fn |\\n\\}\\n)[\\s\\S])*\\n    fn settle_live\\b(?:(?!\\n    fn |\\n\\}\\n)[\\s\\S])*\\n    fn needs_reseal\\b(?:(?!\\n    fn |\\n\\}\\n)[\\s\\S])*\\n    fn reseal\\b(?:(?!\\n    fn |\\n\\}\\n)[\\s\\S])*\\n\\}\\n",
+        "Maintenance has these calls and no other": "pub trait Maintenance\\b[^{]*\\{(?:(?!\\n    fn |\\n\\}\\n)[\\s\\S])*\\n    fn fence\\b(?:(?!\\n    fn |\\n\\}\\n)[\\s\\S])*\\n    fn drop_segment\\b(?:(?!\\n    fn |\\n\\}\\n)[\\s\\S])*\\n    fn release\\b(?:(?!\\n    fn |\\n\\}\\n)[\\s\\S])*\\n\\}\\n"
+      }
+    },
+    {
+      "paths": [
+        "contract/src/keys.rs"
+      ],
+      "require": {
+        "SegmentKeys has these calls and no other": "pub trait SegmentKeys\\b[^{]*\\{(?:(?!\\n    fn |\\n\\}\\n)[\\s\\S])*\\n    fn retirement_database\\b(?:(?!\\n    fn |\\n\\}\\n)[\\s\\S])*\\n    fn create\\b(?:(?!\\n    fn |\\n\\}\\n)[\\s\\S])*\\n    fn get\\b(?:(?!\\n    fn |\\n\\}\\n)[\\s\\S])*\\n    fn delete\\b(?:(?!\\n    fn |\\n\\}\\n)[\\s\\S])*\\n    fn retirement_candidates\\b(?:(?!\\n    fn |\\n\\}\\n)[\\s\\S])*\\n    fn follow_retirement\\b(?:(?!\\n    fn |\\n\\}\\n)[\\s\\S])*\\n    fn observe_retirement\\b(?:(?!\\n    fn |\\n\\}\\n)[\\s\\S])*\\n    fn list\\b(?:(?!\\n    fn |\\n\\}\\n)[\\s\\S])*\\n    fn list_page\\b(?:(?!\\n    fn |\\n\\}\\n)[\\s\\S])*\\n    fn inspect_live\\b(?:(?!\\n    fn |\\n\\}\\n)[\\s\\S])*\\n\\}\\n"
+      }
+    },
+    {
+      "paths": [
+        "src/port.rs"
+      ],
+      "require": {
+        "KeeperPort has these calls and no other": "pub trait KeeperPort\\b[^{]*\\{(?:(?!\\n    fn |\\n\\}\\n)[\\s\\S])*\\n    fn key\\b(?:(?!\\n    fn |\\n\\}\\n)[\\s\\S])*\\n    fn node\\b(?:(?!\\n    fn |\\n\\}\\n)[\\s\\S])*\\n    fn sign\\b(?:(?!\\n    fn |\\n\\}\\n)[\\s\\S])*\\n    fn call\\b(?:(?!\\n    fn |\\n\\}\\n)[\\s\\S])*\\n    fn call_member\\b(?:(?!\\n    fn |\\n\\}\\n)[\\s\\S])*\\n\\}\\n"
+      }
+    }
+  ]
+}

@@ -34,6 +34,8 @@ LOGKEEPER_RESTORABLE_FLOOR = HERE / "dependencies" / "logkeeper-restorable-floor
 LOGKEEPER_SPLIT_DIGESTS = HERE / "dependencies" / "logkeeper-split-digests.json"
 LOGKEEPER_SEGMENT_CONTINUITY = HERE / "dependencies" / "logkeeper-segment-continuity.json"
 LOGKEEPER_UNBORN_RETIREMENT = HERE / "dependencies" / "logkeeper-unborn-retirement.json"
+LOGKEEPER_CHECKPOINT_MADE = HERE / "dependencies" / "logkeeper-checkpoint-made.json"
+LOGKEEPER_LOG_CALLS = HERE / "dependencies" / "logkeeper-log-calls.json"
 
 
 class MissingShellPaths(ValueError):
@@ -330,6 +332,10 @@ def main():
                 failures.extend(check_shell(logkeeper, LOGKEEPER_SEGMENT_CONTINUITY))
             if "fork-discard-fence" in names:
                 failures.extend(check_shell(logkeeper, LOGKEEPER_UNBORN_RETIREMENT))
+            if "checkpoint-made" in names:
+                failures.extend(check_shell(logkeeper, LOGKEEPER_CHECKPOINT_MADE))
+            if "log-calls" in names:
+                failures.extend(check_shell(logkeeper, LOGKEEPER_LOG_CALLS))
         if failures:
             print("\n".join(failures), file=sys.stderr)
             return 1

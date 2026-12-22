@@ -1,0 +1,93 @@
+{
+  "requires": [
+    "seal-evidence",
+    "disposal-tombstone"
+  ],
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/log/src/database_scope/head_acts.rs"
+      ],
+      "forbid": {
+        "the head handle has no act beside the four": "\\A(?:(?!^#\\[cfg\\(test\\)\\]\\nmod \\w+ \\{)[\\s\\S])*?\\bself\\.0\\s*\\.\\s*(?!seal\\(envelope\\)|birth\\(|retire_unborn\\(|set_annex\\()\\w+\\(",
+        "the head handle never leaves its type": "\\A(?:(?!^#\\[cfg\\(test\\)\\]\\nmod \\w+ \\{)[\\s\\S])*?(?:\\bpub(?:\\([^)]*\\))? struct HeadActs\\(\\s*pub|->\\s*&?Arc<dyn Heads>)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/*/src/**/*.rs"
+      ],
+      "exclude": [
+        "rust/crates/*/src/**/tests.rs",
+        "rust/crates/*/src/**/tests/**/*.rs",
+        "rust/crates/*/src/**/test_support/**/*.rs",
+        "rust/crates/log/src/seat.rs",
+        "rust/crates/log/src/database_scope.rs",
+        "rust/crates/writer/src/recovery.rs",
+        "rust/crates/writer/src/pipeline/restore.rs"
+      ],
+      "forbid": {
+        "only the seat, the seal that installs it and the two recoveries hold a segment's writer": "\\A(?:(?!^#\\[cfg\\(test\\)\\]\\nmod \\w+ \\{)[\\s\\S])*?\\b(?:Box|Arc)<dyn (?:\\w+::)*Writer>"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/*/src/**/*.rs"
+      ],
+      "exclude": [
+        "rust/crates/*/src/**/tests.rs",
+        "rust/crates/*/src/**/tests/**/*.rs",
+        "rust/crates/*/src/**/test_support/**/*.rs",
+        "rust/crates/log/src/memory.rs",
+        "rust/crates/log/src/memory/**/*.rs",
+        "rust/crates/host/src/memory.rs",
+        "rust/crates/log/src/database_scope.rs"
+      ],
+      "forbid": {
+        "RTDB creates no segment key and follows no retirement on the log's own handle": "\\bsegment_keys\\s*\\.\\s*(?:create|follow_retirement)\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/*/src/**/*.rs"
+      ],
+      "exclude": [
+        "rust/crates/*/src/**/tests.rs",
+        "rust/crates/*/src/**/tests/**/*.rs",
+        "rust/crates/*/src/**/test_support/**/*.rs",
+        "rust/crates/log/src/memory.rs",
+        "rust/crates/log/src/memory/**/*.rs",
+        "rust/crates/log/src/keeper/**/*.rs",
+        "rust/crates/log/src/database_scope/keeper_release.rs",
+        "rust/crates/log/src/recovery_history/segments.rs"
+      ],
+      "forbid": {
+        "only the release and the segment shipper send a request to a keeper": "\\A(?:(?!^#\\[cfg\\(test\\)\\]\\nmod \\w+ \\{)[\\s\\S])*?\\.\\s*call_member\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/scoped_head.rs"
+      ],
+      "require": {
+        "the register's own head writes are the control write and the write of evidence or of a private restore": "async\\s+fn\\s+write_head\\(\\&self,\\s+before:\\s+\\&HeadObject,\\s+bytes:\\s+Bytes\\)\\s+\\->\\s+Result<HeadObject,\\s+RegisterError>\\s+\\{(?:(?!\\n    \\}\\n)[\\s\\S])*?self\\.commit_head\\(Replaced::unsealed\\(before\\),\\s+bytes,\\s+\\&KeepersOnRecord::nothing\\(\\)\\)\\.await"
+      },
+      "forbid": {
+        "a head object is written over in five places": "\\A(?:(?!^#\\[cfg\\(test\\)\\]\\nmod \\w+ \\{)[\\s\\S])*?(?:\\.commit_head\\((?:(?!^#\\[cfg\\(test\\)\\]\\nmod \\w+ \\{)[\\s\\S])*?){6}",
+        "evidence and a private restore write the head in six places": "\\A(?:(?!^#\\[cfg\\(test\\)\\]\\nmod \\w+ \\{)[\\s\\S])*?(?:\\.write_head\\((?:(?!^#\\[cfg\\(test\\)\\]\\nmod \\w+ \\{)[\\s\\S])*?){7}",
+        "beside those the store takes a directory, a cursor and an unborn fence": "\\A(?:(?!^#\\[cfg\\(test\\)\\]\\nmod \\w+ \\{)[\\s\\S])*?\\bstore\\s*\\.\\s*(?:put_if|put|delete)\\((?!&self\\.directory_key\\(domain\\)\\?, bytes, condition\\)|&key, bytes, condition\\)|key, bytes, condition\\))"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/scoped_head/*.rs"
+      ],
+      "exclude": [
+        "rust/crates/log/src/scoped_head/replaced.rs"
+      ],
+      "forbid": {
+        "the other parts of the register write only objects of their own": "\\b(?:commit_head|write_head)\\(|\\blet key = (?:\\w+::)*head_key\\(|\\bput_if_exact\\((?!self\\.store\\.as_ref\\(\\), &key, )"
+      }
+    }
+  ]
+}
