@@ -1326,6 +1326,15 @@ With a completed old walk and valid advancing counters, `patch_iff` proves that 
 The implementation must still establish closure of every written directory, the old mark used for shared references, and the identity and immutability of retained keys.
 The theorem does not authorize removal of a foreign or top page.
 
+For a capacity of `c` and a future horizon of `h`, ask only whether all of the next `k ≤ h` unit issues succeed.
+The [allocator observation](RTDB/Reclaim/CatalogAllocation.lean) reveals neither names nor a cursor.
+`batch` derives the same capacity check as the staged production allocator by iterating single requests.
+`quotient` identifies precisely the remaining capacity capped at the horizon.
+`exact_codes` proves that `min(h, c) + 1` codes are necessary and sufficient over all legal initial counts.
+`counter_bits` gives 63 bits for the full horizon and the actual capacity of 2^62, including exhaustion.
+This bound applies when the decoder receives only the code.
+Other fields of a physical root may already distinguish some counts.
+
 The [catalog worklist](RTDB/Reclaim/CatalogWalk.lean) reads a stack of references.
 Its only correspondence premise is that a successful page expansion names exactly the direct dependencies of that page.
 `local_decoded` constructs such a reader for a graph with a partial decoder.
@@ -1757,6 +1766,7 @@ The asynchronous calls, identity of the stand, authenticity of page and trim rep
 [Finite encoding](RTDB/Core/Encoding.lean) supplies the common state-counting law.
 A `Ranking` explicitly enumerates the legal states without holes, giving a total encoder and decoder on a nonempty finite domain.
 `Ranking.exact` proves that every separating observation requires the whole code space.
+`Ranking.image_iff` selects one witness per observable state by finite induction, even when the underlying histories have no decidable equality.
 This includes function-valued observations that answer arbitrarily chosen continuations.
 `Ranking.transport` reuses both bounds through inverse constructions, without assuming a lower bound for the new domain.
 The [durable admission probes](RTDB/Core/AdmissionBits.lean) use the same finite injection bound.

@@ -159,6 +159,8 @@
 -- New roots and every reference of a supplied page must belong to the old closure or to the supplied set.
 -- For immutable retained edges, the least such set consists exactly of the newly reachable pages.
 -- In the local child namespace this set must use only names issued since the mark.
+-- For a capacity c, answering whether all of the next k unit allocations succeed through horizon h requires exactly min(c, h) + 1 codes over all legal initial counts.
+-- With a horizon of 2^62, exhaustion distinguishes the full count from the last available ordinal and the counter needs 63 bits.
 -- In the bounded walk projection each successful page expansion schedules all direct dependencies.
 -- Running out of visits with outstanding work leaves no candidates, even when every page read so far succeeded.
 -- In this projection the full traversal terminates for some visit limit exactly when every reachable page is readable and a natural rank decreases along every reachable edge.

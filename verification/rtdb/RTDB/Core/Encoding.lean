@@ -73,6 +73,20 @@ theorem fit_codes {slots width : Nat} (pack : Fin slots → Fin width)
       have value : code i = code j := by split at eq <;> split at eq <;> omega
       exact Fin.succ_inj.mp (injective (Fin.ext value))
 
+/-- Finitely many witnesses can be assembled by induction, even when
+their values are histories with no decidable equality. -/
+private theorem samples {k : Nat} {admits : Fin k → Y → Prop}
+    (each : ∀ i, ∃ y, admits i y) : ∃ f : Fin k → Y, ∀ i, admits i (f i) := by
+  induction k with
+  | zero => exact ⟨Fin.elim0, fun i => Fin.elim0 i⟩
+  | succ k ih =>
+    obtain ⟨head, first⟩ := each 0
+    obtain ⟨tail, rest⟩ := ih (admits := fun i => admits i.succ) fun i => each i.succ
+    refine ⟨Fin.cases head tail, ?_⟩
+    intro i
+    cases i using Fin.cases with
+    | zero => exact first
+    | succ i => exact rest i
 
 namespace Ranking
 
@@ -100,11 +114,13 @@ theorem image_iff {allowed : Y → Prop} (project : Y → X) (observe : X → A)
     Fits allowed (fun y => observe (project y)) width ↔ n ≤ width := by
   constructor
   · rintro ⟨store, read, correct⟩
-    have sample (i : Fin n) := onto (book.decode i.val) (book.unpacked _ i.isLt).1
-    refine fit_codes (fun i : Fin n => store (sample i).choose) ?_
+    obtain ⟨sample, valid⟩ := samples
+      (admits := fun i : Fin n => fun y => allowed y ∧ project y = book.decode i.val)
+      fun i => onto _ (book.unpacked _ i.isLt).1
+    refine fit_codes (fun i => store (sample i)) ?_
     intro i j equal
-    have answer (k : Fin n) : read (store (sample k).choose) = observe (book.decode k.val) :=
-      (correct _ (sample k).choose_spec.1).trans (congrArg observe (sample k).choose_spec.2)
+    have answer (k : Fin n) : read (store (sample k)) = observe (book.decode k.val) :=
+      (correct _ (valid k).1).trans (congrArg observe (valid k).2)
     obtain ⟨left, ri⟩ := book.unpacked i i.isLt
     obtain ⟨right, rj⟩ := book.unpacked j j.isLt
     have same := separate _ _ left right

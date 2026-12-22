@@ -213,4 +213,108 @@ theorem reuse (space : Incarnation) (i : Nat) (room : i < capacity) :
     apply no i (Nat.lt_succ_self i) [leaf] (by simp [before, sweep, leaf])
     exact .edge (x := root) (.seed List.mem_cons_self) ⟨rfl, rfl⟩
 
+/-! A reader can forget names, ordinal numbers and all prior replies.
+Ask only if the next k unit reservations all succeed, through a fixed
+future horizon. Saturation is the exact residual for this language. -/
+
+open RTDB.Core.Encoding
+
+def allAccepted (limit used : Nat) : Nat → Bool
+  | 0 => true
+  | k + 1 => if used < limit then allAccepted limit (used + 1) k else false
+
+theorem batch (limit used k : Nat) (valid : used ≤ limit) :
+    allAccepted limit used k = decide (used + k ≤ limit) := by
+  induction k generalizing used with
+  | zero => simp [allAccepted, valid]
+  | succ k ih =>
+    rw [allAccepted]
+    split
+    · rename_i room
+      rw [ih _ room]
+      congr 2
+      omega
+    · simp [show ¬used + (k + 1) ≤ limit by omega]
+
+def observe (limit horizon used : Nat) (k : Fin (horizon + 1)) : Bool :=
+  allAccepted limit used k.val
+
+def remaining (limit horizon used : Nat) := min horizon (limit - used)
+
+private def answers (horizon room : Nat) (k : Fin (horizon + 1)) := decide (k.val ≤ room)
+
+private theorem project (limit horizon used : Nat) (valid : used ≤ limit) :
+    observe limit horizon used = answers horizon (remaining limit horizon used) := by
+  funext k
+  unfold observe answers remaining
+  rw [batch _ _ _ valid]
+  apply Bool.eq_iff_iff.mpr
+  simp only [decide_eq_true_eq]
+  constructor
+  · intro admits
+    exact Nat.le_min.mpr ⟨Nat.le_of_lt_succ k.isLt, by omega⟩
+  · intro fits
+    have right := Nat.le_trans fits (Nat.min_le_right _ _)
+    omega
+
+private theorem separate {horizon x y : Nat} (hx : x ≤ horizon) (hy : y ≤ horizon)
+    (same : answers horizon x = answers horizon y) : x = y := by
+  have a := congrFun same ⟨x, Nat.lt_succ_of_le hx⟩
+  have b := congrFun same ⟨y, Nat.lt_succ_of_le hy⟩
+  simp [answers] at a b
+  omega
+
+theorem quotient (limit horizon x y : Nat) (hx : x ≤ limit) (hy : y ≤ limit) :
+    observe limit horizon x = observe limit horizon y ↔
+      remaining limit horizon x = remaining limit horizon y := by
+  rw [project _ _ _ hx, project _ _ _ hy]
+  exact ⟨separate (Nat.min_le_left _ _) (Nat.min_le_left _ _), congrArg (answers horizon)⟩
+
+private def counts (n : Nat) : Ranking (fun i => i ≤ n) (n + 1) where
+  rank := id
+  decode := id
+  positive := Nat.succ_pos _
+  packed _ h := ⟨Nat.lt_succ_of_le h, rfl⟩
+  unpacked _ h := ⟨Nat.le_of_lt_succ h, rfl⟩
+
+theorem exact_codes (limit horizon width : Nat) :
+    Fits (fun used => used ≤ limit) (observe limit horizon) width ↔
+      min horizon limit + 1 ≤ width := by
+  let code := fun used => answers horizon (remaining limit horizon used)
+  have reduced : Fits (fun used => used ≤ limit) (observe limit horizon) width ↔
+      Fits (fun used => used ≤ limit) code width := by
+    constructor
+    · rintro ⟨store, read, ok⟩
+      exact ⟨store, read, fun u h => (ok u h).trans (project _ _ _ h)⟩
+    · rintro ⟨store, read, ok⟩
+      exact ⟨store, read, fun u h => (ok u h).trans (project _ _ _ h).symm⟩
+  rw [reduced]
+  refine (counts (min horizon limit)).image_iff (remaining limit horizon) (answers horizon)
+    (fun _ _ => Nat.le_min.mpr ⟨Nat.min_le_left _ _, Nat.le_trans (Nat.min_le_right _ _) (Nat.sub_le _ _)⟩) ?_ ?_
+  · intro i bound
+    have bounded := Nat.le_trans bound (Nat.min_le_right _ _)
+    have small := Nat.le_trans bound (Nat.min_le_left _ _)
+    refine ⟨limit - i, Nat.sub_le _ _, ?_⟩
+    unfold remaining
+    rw [Nat.sub_sub_self bounded, Nat.min_eq_right small]
+  · intro x y hx hy
+    exact separate (Nat.le_trans hx (Nat.min_le_left _ _)) (Nat.le_trans hy (Nat.min_le_left _ _))
+
+/-- There are 2^62 + 1 legal counters, including exhaustion. Even the
+unit-issue observations alone require a 63rd bit across this domain. -/
+theorem counter_bits (bits : Nat) :
+    Fits (fun used => used ≤ capacity) (observe capacity capacity) (2 ^ bits) ↔
+      63 ≤ bits := by
+  rw [exact_codes, Nat.min_self]
+  unfold capacity
+  constructor
+  · intro needed
+    apply Nat.le_of_not_gt
+    intro small
+    have := (bits_order bits 62).mpr (Nat.le_of_lt_succ small)
+    omega
+  · intro enough
+    have := (bits_order 63 bits).mpr enough
+    omega
+
 end RTDB.Reclaim.CatalogAllocation
