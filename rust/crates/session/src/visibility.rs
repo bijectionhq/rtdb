@@ -14,7 +14,7 @@ use {
 };
 
 use crate::AdmittedQuery;
-use rtdb_database::feeds::{CHANGE_IMAGE_READ_BYTES, ChangeGroup, ChangeOrder, ChangePage, ChangeSource, Changes, append_change_rows};
+use rtdb_database::feeds::{BatchOrder, CHANGE_IMAGE_READ_BYTES, ChangeGroup, ChangeOrder, ChangePage, ChangeSource, Changes, append_change_rows};
 
 #[derive(Clone)]
 pub struct ServingScope {
@@ -103,6 +103,7 @@ impl ServingScope {
                 CHANGE_IMAGE_READ_BYTES, &scope,
             ).await?;
             let mut rows = Vec::new();
+            let order = BatchOrder::of(writes);
             for write in writes {
                 let visible = |event: &StoredEvent| {
                     event_visible(head, &write.table, batch.cut.basis, event, &self.labels)
@@ -124,7 +125,7 @@ impl ServingScope {
                     written.admission = None;
                 }
                 if !matches!(written.operation, StoredOperation::Put(_)) && !has_readable_predecessor { continue; }
-                append_change_rows(&mut rows, &write.table, &write.id, &written, &visible_before, request.images)?;
+                append_change_rows(&mut rows, &write.table, &write.id, &written, order.after(write), &visible_before, request.images)?;
             }
             if rows.is_empty() { continue; }
             if groups.len() == request.limit {

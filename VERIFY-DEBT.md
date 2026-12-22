@@ -2519,3 +2519,5 @@ Written, not run (no cargo, no terraform under the owner rule):
   Nothing was compiled, proved or run. Risks: the nested existentials in the contract of `check`, and slice and array equality in `admit_segment` and `at_cut`.
 - fix(recovery, erasure): a recovery image claims no issuer mark, and `import_image` masks what it writes under every closure of the family and owes each from birth.
   Nothing was compiled, proved or run. Owes the `family_head` tests of `rtdb-keys`, `pipeline::fork` of `rtdb-writer`, `region_recovery` of `rtdb-cell` and the `rtdb-erase-ledger` tests, first `a_replacement_writes_no_cell_that_an_unpurged_erase_closed`, and the `recovery-certificate` shell gate.
+- fix(database): a change page reports each valid instant of an entity once per batch, by the last write covering it.
+  Nothing was compiled or run. Owes the tests of `rtdb-database` and `rtdb-session`.

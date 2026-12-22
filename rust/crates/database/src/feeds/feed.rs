@@ -1,12 +1,12 @@
 use rtdb_value::labels::{ReaderScope, RowAccess};
-use std::{collections::BTreeSet, future::Future, sync::Arc, time::Duration};
+use std::{collections::{BTreeMap, BTreeSet}, future::Future, sync::Arc, time::Duration};
 
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use {rtdb_value::coord::TimedCut as Cut, rtdb_history::lineage::RestoreMark};
 use crate::read_progress::AppliedProgress;
 use crate::read_capture::CapturedHead;
 use crate::read_files::DatabaseFiles;
-use crate::retained_batches::{AppliedBatch, FeedHistory, read_applied_batches};
+use crate::retained_batches::{AppliedBatch, BatchWrite, FeedHistory, read_applied_batches};
 use {
     rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, TableRef}, time::Interval, ordered::StructFields, timestamp::Timestamp, value::Value, coord::Cut as Basis},
     rtdb_budget::memory::MemoryBudget,
@@ -107,13 +107,39 @@ pub struct ChangeRow {
     pub after: Option<Arc<StructFields<Value>>>,
 }
 
+/// The events of one batch that supersede each of its writes. A batch may write one entity several times over the same
+/// valid time, and only the last write covering an instant is ever read there.
+pub struct BatchOrder<'a>(BTreeMap<(&'a TableRef, Iid), Vec<&'a StoredEvent>>);
+
+impl<'a> BatchOrder<'a> {
+    pub fn of(writes: impl IntoIterator<Item = &'a BatchWrite>) -> Self {
+        let mut entities = BTreeMap::<_, Vec<&StoredEvent>>::new();
+        for write in writes {
+            entities.entry((&write.table, write.event.iid)).or_default().push(&write.event);
+        }
+        for events in entities.values_mut() {
+            events.sort_unstable_by_key(|event| event.header().precedence());
+        }
+        Self(entities)
+    }
+
+    /// The events of `write`'s entity that the batch wrote after it.
+    pub fn after<'s>(&'s self, write: &'s BatchWrite) -> &'s [&'s StoredEvent] {
+        let Some(events) = self.0.get(&(&write.table, write.event.iid)) else { return &[] };
+        let written = write.event.header().precedence();
+        &events[events.partition_point(|event| event.header().precedence() <= written)..]
+    }
+}
+
 /// Appends the change rows of one written event of `id`, slicing its valid interval at every boundary
-/// of `before`, the entity's history visible at the previous cut (newest first).
+/// of `before`, the entity's history visible at the previous cut (newest first). A slice one of `later`, the events the
+/// same batch wrote after it, also covers is that event's to report: a batch closes and opens each instant at most once.
 pub fn append_change_rows(
     output: &mut Vec<ChangeRow>,
     table: &TableRef,
     id: &EntityId,
     written: &StoredEvent,
+    later: &[&StoredEvent],
     before: &[StoredEvent],
     images: ChangeImages,
 ) -> Result<()> {
@@ -130,12 +156,13 @@ pub fn append_change_rows(
         StoredOperation::Delete(_) => None,
     };
     let mut boundaries = BTreeSet::from([valid.lower(), valid.upper()]);
-    for event in before {
+    for event in before.iter().chain(later.iter().copied()) {
         boundaries.extend([event.valid_time.lower(), event.valid_time.upper()].into_iter()
             .filter(|boundary| valid.contains(*boundary)));
     }
     let starts = boundaries.iter().copied();
     for (from, to) in starts.clone().zip(starts.skip(1)) {
+        if later.iter().any(|event| event.valid_time.contains(from)) { continue; }
         let slice = Some(Interval::new(from, to)?);
         let previous = image_at(before, from);
         if previous.is_some() || current.is_none() {
@@ -173,7 +200,7 @@ fn change_rows_close_the_previous_image_and_open_the_written_one() {
     let previous = event(Interval::new(Timestamp(0), Timestamp(4)).unwrap(), 1, "one");
     let written = event(Interval::new(Timestamp(0), Timestamp(10)).unwrap(), 2, "two");
     let mut rows = Vec::new();
-    append_change_rows(&mut rows, &table, &id, &written, std::slice::from_ref(&previous), ChangeImages::Both).unwrap();
+    append_change_rows(&mut rows, &table, &id, &written, &[], std::slice::from_ref(&previous), ChangeImages::Both).unwrap();
     assert_eq!(rows.len(), 3);
     assert!(rows[0].kind == ChangeKind::Closed);
     assert_eq!(rows[0].before.as_ref().unwrap()["title"], Value::Utf8("one".into()));
@@ -181,6 +208,44 @@ fn change_rows_close_the_previous_image_and_open_the_written_one() {
     assert_eq!(rows[1].valid, Some(Interval::new(Timestamp(0), Timestamp(4)).unwrap()));
     assert!(rows[2].kind == ChangeKind::Opened);
     assert_eq!(rows[2].valid, Some(Interval::new(Timestamp(4), Timestamp(10)).unwrap()));
+}
+
+/// Two writes of one batch overlap in valid time. The feed reports what the batch changed.
+/// Negative control: with no `later` events the previous image of [2, 4) is closed twice, and the superseded image of
+/// [2, 6), which no cut ever read, is opened.
+#[test]
+fn a_batch_reports_each_instant_once_by_the_last_write_covering_it() {
+    let table = TableRef::new("public", "facts");
+    let id = EntityId::Integer(2);
+    let event = |from: i64, to: i64, system_from: i64, commit_position: u32, title: &str| StoredEvent {
+        admission: None,
+        position: None, origin: None, entity_key: None, iid: Iid::default(), system_from: Timestamp(system_from),
+        commit_position, valid_time: Interval::from_micros(from, to).unwrap(), recency: None,
+        operation: StoredOperation::Put(StructFields::from([("title".into(), Value::Utf8(title.into()))])),
+    };
+    let previous = event(0, 4, 1, 0, "previous");
+    // The page may hold a batch's events in any order.
+    let writes = [event(2, 10, 2, 1, "last"), event(0, 6, 2, 0, "first")]
+        .map(|event| BatchWrite { table: table.clone(), id: id.clone(), event });
+    let order = BatchOrder::of(&writes);
+    let mut rows = Vec::new();
+    for write in &writes {
+        append_change_rows(&mut rows, &table, &id, &write.event, order.after(write), std::slice::from_ref(&previous), ChangeImages::Both).unwrap();
+    }
+    let title = |image: &Option<Arc<StructFields<Value>>>| image.as_ref().map(|cells| cells["title"].clone());
+    let named = |text: &str| Some(Value::Utf8(text.into()));
+    let mut seen = rows.iter().map(|row| {
+        let valid = row.valid.unwrap();
+        (valid.lower().0, valid.upper().0, row.kind == ChangeKind::Opened, title(&row.before), title(&row.after))
+    }).collect::<Vec<_>>();
+    seen.sort_by_key(|row| (row.0, row.2));
+    assert_eq!(seen, [
+        (0, 2, false, named("previous"), None),
+        (0, 2, true, None, named("first")),
+        (2, 4, false, named("previous"), None),
+        (2, 4, true, None, named("last")),
+        (4, 10, true, None, named("last")),
+    ]);
 }
 
 /// The head a change feed reads its batches above `floor` from, and reads their before images against.
@@ -254,13 +319,14 @@ pub async fn change_page(source: ChangeSource<'_>, request: &Changes, scope: &Re
             CHANGE_IMAGE_READ_BYTES, scope,
         ).await?;
         let mut rows = Vec::new();
+        let order = BatchOrder::of(writes.iter().copied());
         for write in writes {
             let previous = before.point(&write.table, write.event.iid)?;
             let previous: Vec<_> = previous.iter()
                 .filter(|event| source.exposes_table(scope, &write.table, event.system_from)).cloned().collect();
             let mut written = write.event.clone();
             crate::visibility::project_event_at_cut(source.head, &write.table, batch.cut.basis, &mut written, scope);
-            append_change_rows(&mut rows, &write.table, &write.id, &written, &previous, request.images)?;
+            append_change_rows(&mut rows, &write.table, &write.id, &written, order.after(write), &previous, request.images)?;
         }
         page.push(ChangeGroup { cut: batch.cut, rows });
     }

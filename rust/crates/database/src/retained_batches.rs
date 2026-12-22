@@ -278,7 +278,7 @@ fn inherited_file_writes_clip_change_rows_to_the_fork_window() {
     let events = EventBatch::new(build_event_batch(&[delete], None, None).unwrap()).unwrap();
     let mut rows = Vec::new();
     visit_file_writes(&trie, &events, |write| {
-        append_change_rows(&mut rows, &TableRef::new("public", "facts"), &EntityId::Integer(2), &write, &[], ChangeImages::Both)
+        append_change_rows(&mut rows, &TableRef::new("public", "facts"), &EntityId::Integer(2), &write, &[], &[], ChangeImages::Both)
     }).unwrap();
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].valid, Some(Interval::from_micros(1, 6).unwrap()));

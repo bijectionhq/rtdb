@@ -256,6 +256,7 @@
 -- An indexed sealed page retains its database identity through seal lookup and comparison with both registry bounds.
 -- A foreign cut refuses IncompleteHistory even at an equal position.
 -- A change feed clips inherited writes to the file's fork cut before slicing change rows at prior image boundaries.
+-- A batch that writes one entity more than once reports each valid instant once, by the last write covering it.
 -- A change feed's applied-batch read includes the table's offloaded cold runs covering its positions alongside the hot files, so a resume before an offload reads every write.
 -- Ancestral erases keep their full valid interval in owned cells.
 -- ReadFences under Read observes one committed head and returns its incarnation, sealed ranges and current confirmations in the selected namespace.
