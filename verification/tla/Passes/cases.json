@@ -1,0 +1,9 @@
+{
+  "crate": "rtdb-effects",
+  "export": "actor::passes::tests::the_transitions_are_written_for_tlc",
+  "baseline": "Passes.cfg",
+  "controls": {
+    "PassesControlLosesAReport.cfg": "Temporal properties were violated",
+    "PassesControlStartsBeside.cfg": "Invariant OnePass is violated"
+  }
+}

@@ -13,8 +13,10 @@ use std::sync::{
 use std::time::Duration;
 
 use async_trait::async_trait;
+use futures::stream;
 use logkeeper_contract::KeyDigest;
 use logkeeper_contract::effects::WallClock;
+use rtdb_effects::actor::run_passes;
 use rtdb_identity::{NodeIdentity, Standing, network_caps::{Job, MemberDialer}};
 use rtdb_log::append_capacity::AppendCapacity;
 use rtdb_identity::issuer_records::StorageBinding;
@@ -605,26 +607,36 @@ impl Agent {
     }
 
     async fn run_writer_tick(&self, cancellation: CancellationToken) {
-        loop {
-            let next = self.residency.next_deadline();
-            let due_at = async move {
-                match next {
-                    Some(at) => tokio::time::sleep_until(at).await,
-                    None => std::future::pending().await,
+        let cancellation = &cancellation;
+        let due = stream::unfold((), |()| async move {
+            loop {
+                let next = self.residency.next_deadline();
+                let due_at = async move {
+                    match next {
+                        Some(at) => tokio::time::sleep_until(at).await,
+                        None => std::future::pending().await,
+                    }
+                };
+                tokio::select! {
+                    biased;
+                    () = self.residency.rescheduled() => {}
+                    () = due_at => return Some(((), ())),
                 }
-            };
+            }
+        });
+        let stopped = async {
             tokio::select! {
                 biased;
-                _ = cancellation.cancelled() => return,
-                _ = self.exit.cancelled() => return,
-                () = self.residency.rescheduled() => continue,
-                () = due_at => {}
+                _ = cancellation.cancelled() => {}
+                _ = self.exit.cancelled() => {}
             }
+        };
+        run_passes(due, stopped, || async move {
             for db_id in self.residency.take_due() {
                 if cancellation.is_cancelled() || self.exit.is_cancelled() { return; }
                 self.residency.visit(db_id).await;
             }
-        }
+        }).await;
     }
 }
 

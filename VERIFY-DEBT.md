@@ -4565,3 +4565,7 @@ Written, not run (no cargo, no terraform under the owner rule):
   Open: an erase that a fork takes over from its parent wakes no reaction, for rows and for samples. No Bijection handler ran over the expired cursor that follows.
 - refactor(reclaim): the admissions to record an unread range and to close a masking mark have a module of their own and are no longer `Copy`. One text rule went, and it had no mutant. Nothing was compiled, proved or run.
   Owes the build, tests and doctests of `rtdb-reclaim`, the build and tests of `rtdb-erasure`, the shell `disposal-tombstone`, and `verification/rtdb/census.tsv`.
+- refactor(effects,cell-due,cell): `DueRunner::run_local` and the agent's writer tick run as one shared actor core, one pass at a time (`rtdb_effects::actor::{passes, run_passes}`). Nothing was compiled, proved or tested.
+  Owes Verus `actor_passes` with its 2 controls, whose expected diagnostics were written by reading, and `verification/tla/check.py Passes` with its 2 controls.
+  Owes `cargo test -p rtdb-effects actor`, `cargo test -p rtdb-cell-due --lib due_runner`, the build of `rtdb-cell` with its writer tick tests, and the inventory check.
+  No production code calls `schedule_idle_park`, `cancel_idle_park` or `schedule_reseat`, so `run_local` has nothing to do in a running node. The cell's own residency parks idle writers, and nothing raises a pool format minimum.

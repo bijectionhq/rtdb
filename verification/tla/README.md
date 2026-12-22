@@ -8,6 +8,7 @@ Its transitions are written by the running code (`rtdb_effects::actor::tla`) at 
 
 | Actor | Scope |
 | --- | --- |
+| [Passes](Passes/Passes.tla) | `run_passes`, which carries `DueRunner::run_local` and the agent's writer tick. At most one pass runs, what is reported during a pass is taken up by one more, and nothing starts after a stop. |
 | [AttachTurns](AttachTurns/AttachTurns.tla) | `ControlPlane::recover_attaches`. Two pools that join and leave at any time. No pool has two scans, and a resident pool is scanned again and again. |
 
 `TLA2TOOLS_JAR=<tla2tools.jar> python3 verification/tla/check.py [actor ...]` exports the transitions and runs the baseline and the controls of `cases.json`.

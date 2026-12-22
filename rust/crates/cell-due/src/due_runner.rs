@@ -25,8 +25,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use futures::{StreamExt, stream::FuturesUnordered};
+use futures::{StreamExt, stream::{self, FuturesUnordered}};
 use parking_lot::Mutex;
+use rtdb_effects::actor::run_passes;
 use logkeeper_contract::effects::{Monotonic, WallClock};
 use rtdb_store::register::{Cell, Db, Millis, NodeId, Pool, RegisterRead};
 use rtdb_value::error::{Anomaly, Result};
@@ -713,11 +714,10 @@ impl DueRunner {
     }
 
     async fn run_local(&self, cancellation: &CancellationToken) {
-        loop {
+        let due = stream::unfold((), |()| async move {
             let next_idle = self.in_memory.lock().idle_parks.values().copied().min();
             tokio::select! {
                 biased;
-                _ = cancellation.cancelled() => break,
                 _ = async {
                     match next_idle {
                         Some(deadline) => tokio::time::sleep_until(deadline).await,
@@ -726,9 +726,12 @@ impl DueRunner {
                 } => (),
                 _ = self.notice.notified() => (),
             }
+            Some(((), ()))
+        });
+        run_passes(due, cancellation.cancelled(), || async move {
             let now = Instant::from_std(self.monotonic.now().into_std());
             let _ = self.run_in_memory_due(now).await;
-        }
+        }).await;
     }
 
     async fn direct(

@@ -5,13 +5,15 @@
 //! and two arguments, a stream of what reaches it and a function from an effect to its future.
 
 pub mod contract;
+pub mod passes;
 #[cfg(any(test, feature = "deterministic"))]
 pub mod tla;
 
 use std::{future::Future, pin::pin};
 
 use contract::ActorCore;
-use futures_util::{Stream, StreamExt, stream::FuturesUnordered};
+use futures_util::{Stream, StreamExt, future, stream::{self, FuturesUnordered}};
+use passes::{PassNews, Passes, StartPass};
 
 /// Runs `core` until `arrivals` has ended and no effect runs, and answers its last state.
 ///
@@ -38,6 +40,23 @@ where
             running.push(start(effect));
         }
     }
+}
+
+/// Runs `pass` each time `due` yields, one at a time, until `stopped`: a yield during a pass starts one more after it.
+///
+/// `stopped` goes first where both are ready. A pass that runs then goes on to its end, and no other starts. `due` MUST
+/// yield again for what a pass left due, and MAY yield more than once for the same work.
+pub async fn run_passes<F: Future<Output = ()>>(
+    due: impl Stream<Item = ()>, stopped: impl Future<Output = ()>, pass: impl Fn() -> F,
+) {
+    let news = due.map(|()| PassNews::Due).take_until(stopped).chain(stream::once(future::ready(PassNews::Stop)));
+    drive(Passes::Resting, news, |StartPass| {
+        let ended = pass();
+        async move {
+            ended.await;
+            PassNews::Ended
+        }
+    }).await;
 }
 
 #[cfg(test)]
@@ -88,6 +107,25 @@ mod tests {
     async fn effects_that_run_when_the_arrivals_end_are_still_told() {
         let Waits(told) = drive(Waits::default(), stream::iter([News::Asked(5)]), wait).await;
         assert_eq!(told, [News::Asked(5), News::Waited(5)]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_stop_waits_for_the_running_pass_and_starts_no_other() {
+        let began = tokio::time::Instant::now();
+        let starts = std::cell::RefCell::new(Vec::new());
+        // Due at 2, 4, 6 seconds and so on. A pass takes 5.
+        let due = stream::repeat(()).then(|()| tokio::time::sleep(Duration::from_secs(2)));
+        run_passes(due, tokio::time::sleep(Duration::from_secs(9)), || {
+            starts.borrow_mut().push(began.elapsed().as_secs());
+            tokio::time::sleep(Duration::from_secs(5))
+        }).await;
+        assert_eq!(*starts.borrow(), [2, 7]);
+        assert_eq!(began.elapsed(), Duration::from_secs(12));
+    }
+
+    #[tokio::test]
+    async fn a_stop_goes_before_work_that_is_due() {
+        run_passes(stream::repeat(()), future::ready(()), || async { panic!("a pass started after the stop") }).await;
     }
 
     #[tokio::test]

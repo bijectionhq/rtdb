@@ -1,0 +1,54 @@
+{
+  "summary": "One pass at a time over work that falls due: a report during a pass starts one more after it, and nothing starts after a stop. The law of the actor loop (contract.rs) carries the count of running passes through every run of `rtdb_effects::actor::drive`.",
+  "caller_sources": [
+    "rust/crates/effects/src/actor.rs",
+    "rust/crates/cell-due/src/due_runner.rs",
+    "rust/crates/cell/src/agent.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::contract::every_run_keeps_the_invariant": "rust/crates/effects/src/actor/contract.rs",
+    "proof::passes::Passes::turn": "rust/crates/effects/src/actor/passes.rs",
+    "proof::laws::no_run_has_two_passes": "verification/verus/actor_passes/laws.rs"
+  },
+  "controls": {
+    "a_report_during_a_pass_is_lost": {
+      "defect": "What falls due during a pass waits until something else falls due.",
+      "mutate": [
+        {
+          "file": "rust/crates/effects/src/actor/passes.rs",
+          "find": "PassNews::Due) => (Self::Passing { again: true }, false)",
+          "replace": "PassNews::Due) => (Self::Passing { again: false }, false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/effects/src/actor/passes.rs",
+          "function": "turn",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_report_starts_a_second_pass": {
+      "defect": "A report during a pass starts another pass beside it.",
+      "mutate": [
+        {
+          "file": "rust/crates/effects/src/actor/passes.rs",
+          "find": "PassNews::Due) => (Self::Passing { again: true }, false)",
+          "replace": "PassNews::Due) => (Self::Passing { again: true }, true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/effects/src/actor/passes.rs",
+          "function": "turn",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
