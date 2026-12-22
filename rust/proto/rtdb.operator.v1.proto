@@ -8,6 +8,7 @@ import "data/erasure_and_retention.proto";
 import "data/fences_and_generations.proto";
 import "data/refusal.proto";
 import "data/types.proto";
+import "rtdb.admission.v1.proto";
 
 // Control alone serves these calls under mutually authenticated operator TLS.
 service Operator {
@@ -419,6 +420,8 @@ message DisposeFenceRebuildMemberRequest {
   bytes database_id = 2;
   // Opaque caller label, 1 to 256 bytes, echoed by the receipt.
   bytes caller_label = 3;
+  // Required. The Drop records it, and a retry keeps the decision the first call recorded.
+  rtdb.admission.v1.HoldDecision holds = 4;
 }
 
 message FenceRebuildDisposal {

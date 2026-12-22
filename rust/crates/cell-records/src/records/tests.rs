@@ -715,6 +715,13 @@ fn a_drop_record_without_its_scope_field_is_refused() {
     ).is_err());
 }
 
+#[test]
+fn a_drop_record_without_its_hold_decision_is_refused() {
+    assert!(serde_json::from_str::<DropRecord>(
+        r#"{"unreadable_by_micros":10,"origin":{"caller_label":[],"retry":null,"scope_epoch":null}}"#,
+    ).is_err());
+}
+
 #[tokio::test]
 async fn the_first_recorded_drop_stands() {
     let records = ControlRecords::on(RegisterStore::in_memory());
@@ -724,11 +731,12 @@ async fn the_first_recorded_drop_stands() {
     let first = DropRecord {
         unreadable_by_micros: 10,
         origin: DropOrigin { caller_label: vec![0, 255], ..DropOrigin::default() },
+        holds: DropHolds::Ordered(HoldDecision::NoneStands { database: Db(Uuid::from_u128(3)), position: 7 }),
     };
     assert_eq!(records.record_drop(&pool, db1, &first).await.unwrap(), first);
     assert_eq!(
         records
-            .record_drop(&pool, db1, &DropRecord { unreadable_by_micros: 20, origin: DropOrigin::default() })
+            .record_drop(&pool, db1, &DropRecord { unreadable_by_micros: 20, origin: DropOrigin::default(), holds: crate::records::DropHolds::Unbound })
             .await
             .unwrap(),
         first
@@ -957,7 +965,7 @@ async fn delete_unfinished_receipt_keeps_receipt_finished_between_read_and_delet
         outcome: None,
         issued_at_millis: 1_000,
     };
-    let winner = LifecycleOutcome::Dropped { database: Db(Uuid::from_u128(1)), end_position: 5, record: crate::records::DropRecord::stamp(0, std::time::Duration::ZERO, Default::default()) };
+    let winner = LifecycleOutcome::Dropped { database: Db(Uuid::from_u128(1)), end_position: 5, record: crate::records::DropRecord::stamp(0, std::time::Duration::ZERO, Default::default(), crate::records::DropHolds::Unbound) };
     let finished = ReceiptRecord { outcome: Some(winner.clone()), ..initial.clone() };
     let reg_key = seed.receipt_key(&pool, &receipt_key).unwrap();
     let finished_bytes = Bytes::from(
@@ -1092,7 +1100,7 @@ fn pool_class_drop_and_principal_revocation_settle_lost_acks_via_prepared_write(
         assert_eq!(records.pool_class(&pool).await.unwrap(), Some(class));
 
         let db = Db(Uuid::from_u128(42));
-        let drop_record = DropRecord::stamp(1_000, Duration::from_secs(60), Default::default());
+        let drop_record = DropRecord::stamp(1_000, Duration::from_secs(60), Default::default(), crate::records::DropHolds::Unbound);
         let stood = records.record_drop(&pool, db, &drop_record).await.unwrap();
         assert_eq!(stood, drop_record);
 

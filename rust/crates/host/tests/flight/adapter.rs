@@ -1537,7 +1537,7 @@ async fn installations_are_administered_through_the_lifecycle_desk_over_admin_gr
             pool: "p".into(), cell: "c".into(),
         }),
     });
-    let deleted = client.delete_installation(cell.request(admin::DeleteInstallationRequest { installation: "ledger".into() }))
+    let deleted = client.delete_installation(cell.request(admin::DeleteInstallationRequest { installation: "ledger".into(), holds: Some(rtdb_wire::admission::v1::HoldDecision { decision: Some(rtdb_wire::admission::v1::hold_decision::Decision::NoInstallation(Default::default())) }) }))
         .await.unwrap().into_inner();
     assert_eq!(deleted.installation, "ledger");
     let bound = i64::try_from(rtdb_history::erasure_time::LEGAL_ERASURE_BOUND.as_micros()).unwrap();

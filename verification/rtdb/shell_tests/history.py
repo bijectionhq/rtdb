@@ -863,8 +863,8 @@ class HistoryShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "drop-deadline", "a scoped Drop reuses its recorded deadline or stamps the keeper lower bound (K11)",
-            "self.drop_record(lo_micros, rtdb_cell_records::records::DropOrigin::default()).unreadable_by_micros",
-            ("self.drop_record(0, rtdb_cell_records::records::DropOrigin::default()).unreadable_by_micros",),
+            "self.drop_record(lo_micros, origin, rtdb_cell_records::records::DropHolds::Ordered(holds))",
+            ("self.drop_record(0, origin, rtdb_cell_records::records::DropHolds::Ordered(holds))",),
         )
 
     def test_admitted_rows_keep_history_time_and_the_row_fold_boundary(self):

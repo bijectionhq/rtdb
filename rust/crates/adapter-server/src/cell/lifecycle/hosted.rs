@@ -14,7 +14,7 @@ use rtdb_cell::lifecycle::desk::{
 use rtdb_cell_records::name::DatabaseName;
 use rtdb_cell_records::standing::ReceiptKey;
 use rtdb_cell_records::records::{
-    Cell, Db, DiscardedBirth, DropOrigin, ForkDiscard,
+    Cell, Db, DiscardedBirth, DropHolds, DropOrigin, ForkDiscard, HoldDecision,
     ForkDiscardFence, ForkDiscardTarget, LifecycleOutcome, NameRecord, Pool, ScopeRef,
     ServingScope, TerminalSealEvidenceRecord,
 };
@@ -156,6 +156,7 @@ impl LifecycleApi {
         &self,
         caller: &CallerScope,
         request: &admin::DeleteInstallationRequest,
+        holds: HoldDecision,
     ) -> Reply<Done> {
         let name = DatabaseName::parse(&request.installation).map_err(|e| refusal(&e))?;
         let db = match self.desk.records().name(&self.pool, name.as_str()).await.map_err(|e| refusal(&e))? {
@@ -168,7 +169,7 @@ impl LifecycleApi {
         let lo_micros = self.fork_time_lower(caller, &name).await.map_err(|e| refusal(&e))?;
         let record = self.desk.drop_record(lo_micros, DropOrigin {
             caller_label: caller.principal().as_bytes().to_vec(), retry: None, scope_epoch: None,
-        });
+        }, DropHolds::Ordered(holds));
         let (now, key) = self.receipt_key(caller, &[]);
         let req = LifecycleRequest::Drop {
             name,
@@ -222,7 +223,7 @@ impl LifecycleApi {
                 let (now, key) = self.receipt_key(caller, &req.retry_key);
                 match self.desk.admit_scoped_drop(
                     caller, &key, now, self.pool.clone(), req.scope.database_id,
-                    req.scope.writer_epoch, req.caller_label.to_vec(),
+                    req.scope.writer_epoch, req.caller_label.to_vec(), req.holds,
                 ).await {
                     Ok(outcome) => self.render_outcome(&outcome).await.unwrap_or_else(|e| Err(refusal(&e))),
                     Err(error) => Err(refusal(&error)),

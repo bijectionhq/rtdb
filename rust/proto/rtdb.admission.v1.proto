@@ -63,6 +63,27 @@ message PermitProvenance {
   AuthorityPosition position = 4;
 }
 
+// What the owner of the legal holds decided before it ordered a Drop. RTDB keeps no record of the holds in force, so it
+// cannot check this answer. It stores the answer with the Drop and refuses an order that has none. The owner orders no
+// Drop while a hold stands, or while it cannot tell.
+message HoldDecision {
+  // No hold stood at `position` of the database that records the owner's holds. That is not always the database the
+  // order drops: the holds of a quarantined installation are read from its custody ledger.
+  message NoneStands {
+    bytes database_id = 1;
+    uint64 position = 2;
+  }
+  // The holds that still stood were released by a signed statement, named by its 32-byte digest.
+  message Released { bytes statement_digest = 1; }
+  // The database belongs to no installation, so no hold can cover it.
+  message NoInstallation {}
+  oneof decision {
+    NoneStands none_stands = 1;
+    Released released = 2;
+    NoInstallation no_installation = 3;
+  }
+}
+
 // Disclosed only with read access to the event or retained receipt.
 message WriteAdmission {
   PermitProvenance provenance = 1;

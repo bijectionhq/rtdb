@@ -16,7 +16,7 @@ pub(crate) fn operation(request: &Request) -> OperatorOperation {
             OperatorTarget::Founder { founder: *founder.0.as_bytes() },
         Request::Create { name, pool, .. } => OperatorTarget::Create { pool: pool.as_str().to_owned(), name: name.clone() },
         Request::Fork { parent, child, .. } => OperatorTarget::Fork { parent: parent.clone(), child: child.clone() },
-        Request::Drop { name } | Request::Restore { name, .. } | Request::DeclareLoss { name, .. }
+        Request::Drop { name, .. } | Request::Restore { name, .. } | Request::DeclareLoss { name, .. }
         | Request::SetHistoryWindow { name, .. } | Request::EditCensusRegister { name, .. }
         | Request::RestorePoints { name } | Request::Resolve { name } => database(name),
         Request::ReadQuarantine { name } => OperatorTarget::Quarantine { name: name.clone(), database: None },

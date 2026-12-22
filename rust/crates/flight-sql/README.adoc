@@ -279,6 +279,7 @@ It replies with an `ErasureProof` whose `proof` is the encoded `rtdb.adapter.v1.
 A resent delete answers the same proof for 24 hours, and refuses `rtdb.multi/installation-gone` after that.
 Every drop records that deadline before its seal, whether the lifecycle API, an operator or a timer asked for it, and every disposal pass left unfinished within seven days of it raises `rtdb_erasure_drop_unreadable_late_total`.
 DeleteInstallation needs the installation administration grant, even when the caller created the installation.
+It also needs `holds`, what the owner of the installation's legal holds decided, and is refused `INVALID_ARGUMENT` without it: RTDB does not know which holds are in force.
 
 [cols="1,3"]
 |===

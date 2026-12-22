@@ -825,7 +825,7 @@ impl ControlPlane {
                     other => Err(unexpected_outcome(&other)),
                 }
             }
-            Request::Drop { name } => {
+            Request::Drop { name, holds } => {
                 let db_name = DatabaseName::parse(&name)?;
                 let pool = self.edge.route(&name).await?;
                 let Some(db) = self.bound(&pool, &name).await? else { return Ok(Reply::Done) };
@@ -849,7 +849,7 @@ impl ControlPlane {
                     other => return Err(unexpected_read(&other)),
                 };
                 let origin = DropOrigin { caller_label: caller.principal().as_bytes().to_vec(), ..Default::default() };
-                let record = self.desk.drop_record(lo_micros, origin);
+                let record = self.desk.drop_record(lo_micros, origin, rtdb_cell_records::records::DropHolds::Ordered(holds));
                 let (now, key) = self.receipt_key(operator).await?;
                 match self
                     .desk

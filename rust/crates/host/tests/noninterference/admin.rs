@@ -92,10 +92,10 @@ async fn denied_admin_requests_observe_the_same_reply_and_work_with_a_private_in
         let channel = running.server.channel().await;
         let mut client = AdminClient::new(channel);
         let create = proto::CreateInstallationRequest { installation: TENANT.into(), ..Default::default() };
-        let delete = proto::DeleteInstallationRequest { installation: TENANT.into() };
+        let delete = proto::DeleteInstallationRequest { installation: TENANT.into(), holds: None };
         let denied_create = client.create_installation(authenticated(READER, create)).await.unwrap_err();
         let denied_delete = client.delete_installation(authenticated(READER, delete.clone())).await.unwrap_err();
-        let write_only = proto::DeleteInstallationRequest { installation: MAIN.into() };
+        let write_only = proto::DeleteInstallationRequest { installation: MAIN.into(), holds: None };
         let missing_erase = client.delete_installation(authenticated(OWNER, write_only)).await.unwrap_err();
         assert_eq!(denied_create.code(), tonic::Code::PermissionDenied);
         assert_eq!(denied_delete.code(), tonic::Code::PermissionDenied);

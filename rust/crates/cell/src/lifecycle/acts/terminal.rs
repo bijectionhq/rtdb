@@ -475,7 +475,8 @@ impl LifecycleActs {
             view.standing.require_not_resuming()?;
             self.retain_completed_resume(db, &view.standing).await?;
             let lo = self.heads.fork_time(rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT).await?.lo_micros();
-            let drop_record = DropRecord::stamp(lo, self.legal_erasure_bound, rtdb_cell_records::records::DropOrigin::default());
+            let drop_record = DropRecord::stamp(lo, self.legal_erasure_bound,
+                rtdb_cell_records::records::DropOrigin::default(), rtdb_cell_records::records::DropHolds::Unbound);
             let standing_set = self.heads.derive(db, self.standing_disposition(db)).await?;
             let dropped_set = self.heads.derive(db, Disposition::Ended(EndDisposition::Dropped)).await?;
             let plan = SealPlan::for_drop(

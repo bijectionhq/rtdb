@@ -5,7 +5,7 @@
         "rust/crates/cell/src/lifecycle/desk/admission.rs"
       ],
       "require": {
-        "a scoped Drop reuses its recorded deadline or stamps the keeper lower bound (K11)": "pub async fn admit_scoped_drop\\([\\s\\S]*?Some\\(plan\\) if plan\\.database == database => \\(plan\\.name, plan\\.record\\.unreadable_by_micros\\),[\\s\\S]*?let LifecycleReadAnswer::ForkTime \\{ lo_micros, \\.\\. \\} = self\\.dispatcher\\.read\\(&pool, LifecycleRead::fork_time\\(\\), budget\\)\\.await\\?[\\s\\S]*?\\(name, self\\.drop_record\\(lo_micros, rtdb_cell_records::records::DropOrigin::default\\(\\)\\)\\.unreadable_by_micros\\)"
+        "a scoped Drop reuses its recorded deadline or stamps the keeper lower bound (K11)": "pub async fn admit_scoped_drop\\([\\s\\S]*?Some\\(plan\\) if plan\\.database == database => \\(plan\\.name, DropRecord \\{ origin, \\.\\.plan\\.record \\}\\),[\\s\\S]*?let LifecycleReadAnswer::ForkTime \\{ lo_micros, \\.\\. \\} = self\\.dispatcher\\.read\\(&pool, LifecycleRead::fork_time\\(\\), budget\\)\\.await\\?[\\s\\S]*?\\(name, self\\.drop_record\\(lo_micros, origin, rtdb_cell_records::records::DropHolds::Ordered\\(holds\\)\\)\\)"
       }
     },
     {
@@ -54,7 +54,7 @@
         "rust/crates/adapter-server/src/cell/lifecycle.rs"
       ],
       "require": {
-        "the erasure proof encodes the drop reply and preserves its deadline": "(?s)async fn delete_installation\\(&self, request: admin::DeleteInstallationRequest, actor: &rtdb_domain::tenant::TenantSelector\\) -> Result<admin::ErasureProof> \\{.*?match self\\.api\\.delete_installation\\(&caller, &request\\)\\.await \\{\\s*Ok\\(Done::Dropped\\(dropped\\)\\) => Ok\\(erasure_proof\\(request\\.installation, &dropped\\)\\),.*?fn erasure_proof\\(installation: String, dropped: &proto::Dropped\\) -> admin::ErasureProof \\{\\s*admin::ErasureProof\\s+\\{\\s*installation,\\s*proof:\\s*dropped\\.encode_to_vec\\(\\),\\s*unreadable_by_micros:\\s*dropped\\.unreadable_by_micros\\s*\\}"
+        "the erasure proof encodes the drop reply and preserves its deadline": "(?s)async fn delete_installation\\(&self, request: admin::DeleteInstallationRequest, actor: &rtdb_domain::tenant::TenantSelector\\) -> Result<admin::ErasureProof> \\{.*?match self\\.api\\.delete_installation\\(&caller, &request, holds\\)\\.await \\{\\s*Ok\\(Done::Dropped\\(dropped\\)\\) => Ok\\(erasure_proof\\(request\\.installation, &dropped\\)\\),.*?fn erasure_proof\\(installation: String, dropped: &proto::Dropped\\) -> admin::ErasureProof \\{\\s*admin::ErasureProof\\s+\\{\\s*installation,\\s*proof:\\s*dropped\\.encode_to_vec\\(\\),\\s*unreadable_by_micros:\\s*dropped\\.unreadable_by_micros\\s*\\}"
       }
     },
     {
@@ -156,7 +156,7 @@
         "rust/crates/cell/src/lifecycle/desk.rs"
       ],
       "require": {
-        "every drop a desk admits is stamped with the bound the desk was configured with (K11)": "DropRecord::stamp\\(fork_time_lo_micros,\\s*self\\.legal_erasure_bound,\\s*origin\\)"
+        "every drop a desk admits is stamped with the bound the desk was configured with (K11)": "DropRecord::stamp\\(fork_time_lo_micros,\\s*self\\.legal_erasure_bound,\\s*origin, holds\\)"
       }
     },
     {
@@ -172,7 +172,7 @@
         "rust/crates/cell/src/control.rs"
       ],
       "require": {
-        "the control plane's drop is stamped through its desk's configured bound (K11)": "let\\s+origin\\s*=\\s*DropOrigin\\s*\\{\\s*caller_label:\\s*caller\\.principal\\(\\)\\.as_bytes\\(\\)\\.to_vec\\(\\),\\s*\\.\\.Default::default\\(\\)\\s*\\};\\s*let\\s+record\\s*=\\s*self\\.desk\\.drop_record\\(lo_micros,\\s*origin\\);"
+        "the control plane's drop is stamped through its desk's configured bound (K11)": "let\\s+origin\\s*=\\s*DropOrigin\\s*\\{\\s*caller_label:\\s*caller\\.principal\\(\\)\\.as_bytes\\(\\)\\.to_vec\\(\\),\\s*\\.\\.Default::default\\(\\)\\s*\\};\\s*let\\s+record\\s*=\\s*self\\.desk\\.drop_record\\(lo_micros,\\s*origin,\\s*rtdb_cell_records::records::DropHolds::Ordered\\(holds\\)\\);"
       }
     },
     {

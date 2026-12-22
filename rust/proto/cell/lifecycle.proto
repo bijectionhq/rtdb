@@ -8,6 +8,7 @@ import "data/evidence.proto";
 import "data/fences_and_generations.proto";
 import "data/refusal.proto";
 import "data/types.proto";
+import "rtdb.admission.v1.proto";
 
 // The hosted pool listener admits database lifecycle actions under a current
 // TLS-key-bound assignment capability covering the cell.
@@ -184,6 +185,8 @@ message DropRequest {
   bytes retry_key = 2;
   // Opaque origin or tenant label, at most 256 bytes. Omission means empty.
   bytes caller_label = 3;
+  // Required. A retry keeps the decision the first call recorded.
+  rtdb.admission.v1.HoldDecision holds = 5;
 }
 
 message Dropped {

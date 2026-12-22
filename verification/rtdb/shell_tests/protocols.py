@@ -320,8 +320,8 @@ class ProtocolsShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             shell, "drop records the caller label and admitted writer epoch",
-            "req.scope.writer_epoch, req.caller_label.to_vec(),",
-            ("0, req.caller_label.to_vec(),", "req.scope.writer_epoch, Vec::new(),"),
+            "req.scope.writer_epoch, req.caller_label.to_vec(), req.holds,",
+            ("0, req.caller_label.to_vec(), req.holds,", "req.scope.writer_epoch, Vec::new(), req.holds,"),
         )
 
     def test_retained_footprint_decodes_each_query_and_rejects_malformed_identities(self):

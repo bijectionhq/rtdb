@@ -1,7 +1,7 @@
 mod hosted;
 
 use hosted::LifecycleApi;
-use crate::protocol::decode::cell::{DecodedAttach, DecodedCreate, DecodedDrop, DecodedFork, DecodedReadSuspension, DecodedRestore, DecodedResume, DecodedSealTerminal, DecodedSuspend};
+use crate::protocol::decode::cell::{hold_decision, DecodedAttach, DecodedCreate, DecodedDrop, DecodedFork, DecodedReadSuspension, DecodedRestore, DecodedResume, DecodedSealTerminal, DecodedSuspend};
 
 use std::{fmt, sync::Arc};
 
@@ -352,7 +352,8 @@ impl InstallationLifecycle for PoolLifecycle {
     async fn delete_installation(&self, request: admin::DeleteInstallationRequest, actor: &rtdb_domain::tenant::TenantSelector) -> Result<admin::ErasureProof> {
         self.api.require_current_installation_actor(actor).await?;
         let caller = CallerScope::Pool { principal: rtdb_trust::actor::installation_principal(actor), pool: self.pool.clone() };
-        let response = match self.api.delete_installation(&caller, &request).await {
+        let holds = hold_decision(request.holds.clone()).map_err(|_| admin_refusal(&Reason::InvalidRequest(Empty {})))?;
+        let response = match self.api.delete_installation(&caller, &request, holds).await {
             Ok(Done::Dropped(dropped)) => Ok(erasure_proof(request.installation, &dropped)),
             Ok(_) => Err(admin_refusal(&unavailable())),
             Err(reason) => Err(admin_refusal(&reason)),

@@ -12,6 +12,7 @@ use rtdb_value::coord::DatabaseId;
 use serde::Serialize;
 
 use rtdb_cell_records::fences::{FenceEnrollment, FenceEnrollments, FenceLineages, invalid_record, registers_unavailable};
+use rtdb_cell_records::records::HoldDecision;
 use rtdb_cell_records::fences::census::{
     CensusMember, CensusPage, DisposalKind, DisposalReceipt, DisposalStep, FenceCensus, FenceRebuildIdentity, MemberStanding,
     census_unsettled,
@@ -30,7 +31,7 @@ const RECOVERY_HEAD_READS: usize = 32;
 enum OperatorFenceRequest<'a> {
     Rebuild { identity: &'a FenceRebuildIdentity, limit: usize },
     Read { rebuild: Uuid, after: Option<DatabaseId>, limit: usize },
-    Dispose { rebuild: Uuid, database: DatabaseId, caller_label: &'a [u8] },
+    Dispose { rebuild: Uuid, database: DatabaseId, caller_label: &'a [u8], holds: &'a HoldDecision },
 }
 
 fn fence_operation(identity: &FenceRebuildIdentity, request: &OperatorFenceRequest<'_>) -> OperatorOperation {
@@ -106,15 +107,16 @@ impl ControlPlane {
 
     /// Disposes one member of a frozen census and records its first receipt.
     /// An identical retry under the same rebuild, database and caller label returns that receipt; another label is
-    /// refused.
+    /// refused. The Drop of a born member records `holds`, what the owner of the legal holds decided. The lost ledger may
+    /// have been the only place that recorded a hold, so the owner orders nothing until it has read its holds again.
     pub async fn dispose_fence_rebuild_member(
-        &self, operator: OperatorActor, rebuild: Uuid, database: DatabaseId, caller_label: Vec<u8>,
+        &self, operator: OperatorActor, rebuild: Uuid, database: DatabaseId, caller_label: Vec<u8>, holds: HoldDecision,
     ) -> Result<(FenceRebuildIdentity, CensusMember)> {
         let census = self.fence_census();
         let identity = census.identity(rebuild).await?;
-        let request = OperatorFenceRequest::Dispose { rebuild, database, caller_label: &caller_label };
+        let request = OperatorFenceRequest::Dispose { rebuild, database, caller_label: &caller_label, holds: &holds };
         let permit = self.admit_fence_operator(operator, fence_operation(&identity, &request)).await?;
-        let answer = self.dispose_member(&census, rebuild, database, &caller_label).await;
+        let answer = self.dispose_member(&census, rebuild, database, &caller_label, &holds).await;
         self.release_fence_operator(&permit, answer.map(|member| (identity, member))).await
     }
 
@@ -132,14 +134,16 @@ impl ControlPlane {
     }
 
     async fn dispose_member(
-        &self, census: &FenceCensus, rebuild: Uuid, database: DatabaseId, caller_label: &[u8],
+        &self, census: &FenceCensus, rebuild: Uuid, database: DatabaseId, caller_label: &[u8], holds: &HoldDecision,
     ) -> Result<CensusMember> {
         let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
         let (member, issued_at_millis) = match census.begin_disposal(rebuild, database, caller_label, now).await? {
             DisposalStep::Settled(member) => return Ok(member),
             DisposalStep::Run { member, issued_at_millis } => (member, issued_at_millis),
         };
-        let drop_member = |pool, writer_epoch| self.drop_census_member(rebuild, database, pool, writer_epoch, caller_label, issued_at_millis);
+        let drop_member = |pool, writer_epoch| self.drop_census_member(
+            rebuild, database, pool, writer_epoch, caller_label, issued_at_millis, holds,
+        );
         let (kind, unreadable_by_micros) = match member.standing {
             MemberStanding::Ended { .. } => (DisposalKind::AlreadyEnded, None),
             MemberStanding::Routed { pool, writer_epoch } | MemberStanding::Unrouted { pool, writer_epoch } =>
@@ -158,9 +162,10 @@ impl ControlPlane {
     /// Drops a born member at the writer epoch it held at the cut, in the pool that routes it now.
     /// The lifecycle receipt key is fixed by the rebuild, database and first issuance, so any control member's retry
     /// replays the same Drop.
+    #[allow(clippy::too_many_arguments)]
     async fn drop_census_member(
         &self, rebuild: Uuid, database: DatabaseId, census_pool: Pool, writer_epoch: u64, caller_label: &[u8],
-        issued_at_millis: i64,
+        issued_at_millis: i64, holds: &HoldDecision,
     ) -> Result<(DisposalKind, Option<i64>)> {
         let db = Db(database.uuid());
         let pool = self.desk.records().read_route(self.desk.cell(), db).await?
@@ -169,7 +174,7 @@ impl ControlPlane {
         let caller = CallerScope::Control { principal: principal.clone() };
         let key = ReceiptKey { issued_at_millis, principal, key: format!("dispose-{}", database.hex()) };
         let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
-        match self.desk.admit_scoped_drop(&caller, &key, now, pool, db, writer_epoch, caller_label.to_vec()).await {
+        match self.desk.admit_scoped_drop(&caller, &key, now, pool, db, writer_epoch, caller_label.to_vec(), holds.clone()).await {
             Ok(LifecycleOutcome::Dropped { record, .. }) => Ok((DisposalKind::Dropped, Some(record.unreadable_by_micros))),
             Ok(other) => Err(unexpected_outcome(&other)),
             Err(error) if error.is_gone() => Ok((DisposalKind::AlreadyEnded, None)),

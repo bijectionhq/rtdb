@@ -215,10 +215,13 @@ async fn drop_reopens_the_original_plan_after_the_binding_is_gone() {
         scope: Some(proto::ScopeRef { database_id: Bytes::copy_from_slice(db.0.as_bytes()), writer_epoch: 2 }),
         retry_key: Bytes::from(vec![8; 16]),
         caller_label: Bytes::from_static(b"tenant-request"),
+        holds: Some(rtdb_wire::admission::v1::HoldDecision { decision: Some(rtdb_wire::admission::v1::hold_decision::Decision::NoInstallation(Default::default())) }),
     }).unwrap();
     let first = api.dispatch(&caller, None, None, Request::Drop(req.clone())).await.unwrap();
     records.forget_named(&cell, db).await.unwrap();
-    let replayed = api.dispatch(&caller, None, None, Request::Drop(req)).await.unwrap();
+    // A retry decides about its holds again, at a later position. The first decision stays.
+    let later = rtdb_cell_records::records::HoldDecision::NoneStands { database: Db(Uuid::from_u128(98)), position: 40 };
+    let replayed = api.dispatch(&caller, None, None, Request::Drop(DecodedDrop { holds: later, ..req })).await.unwrap();
     assert_eq!(first, replayed);
     let Done::Dropped(dropped) = replayed else { panic!("expected Dropped"); };
     let bound = i64::try_from(rtdb_history::erasure_time::LEGAL_ERASURE_BOUND.as_micros()).unwrap();

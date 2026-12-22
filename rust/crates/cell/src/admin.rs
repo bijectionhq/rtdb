@@ -31,8 +31,9 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "rtdb_domain::tenant::ExplicitCeilings::is_empty")]
         explicit_ceilings: rtdb_domain::tenant::ExplicitCeilings,
     },
-    /// End the database `name` binds; disposal follows from its timer.
-    Drop { name: String },
+    /// End the database `name` binds, a quarantined one included; disposal follows from its timer.
+    /// `holds` is what the owner of the legal holds decided about this database. A hold decision never comes from RTDB.
+    Drop { name: String, holds: rtdb_cell_records::records::HoldDecision },
     /// A new database `child`, forked from `parent` as of `(as_of_micros, valid_time_micros)` or at its head.
     /// `window_secs` defaults to the parent's window, capped by the pool's `HistoryPolicy`.
     Fork {

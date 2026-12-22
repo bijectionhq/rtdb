@@ -1254,7 +1254,7 @@ mod tests {
         let version = heads.read(db).await.unwrap().unwrap().version();
         let evidence = DropEvidence::Named {
             name: rtdb_cell_records::name::DatabaseName::parse("orders").unwrap(),
-            record: DropRecord { unreadable_by_micros: 77, origin: DropOrigin::default() },
+            record: DropRecord { unreadable_by_micros: 77, origin: DropOrigin::default(), holds: rtdb_cell_records::records::DropHolds::Unbound },
             scope: DropScope::Quarantined { version, evidence_digest },
         };
         tokio::time::sleep(std::time::Duration::from_secs(3)).await;
@@ -1339,7 +1339,7 @@ mod tests {
             let records = rtdb_cell_records::registers::Registers::in_memory().control_records();
             let pool = Pool::new("pool");
             let heads = PoolHeads::new(Cell::new("cell"), pool.clone(), log.pool(), Arc::new(Local(log.pool())), records.clone());
-            let record = DropRecord { unreadable_by_micros: 77, origin: DropOrigin::default() };
+            let record = DropRecord { unreadable_by_micros: 77, origin: DropOrigin::default(), holds: rtdb_cell_records::records::DropHolds::Unbound };
             let evidence = DropEvidence::Named {
                 name: rtdb_cell_records::name::DatabaseName::parse("orders").unwrap(),
                 record: record.clone(), scope: DropScope::Ordinary,
@@ -1426,7 +1426,7 @@ mod tests {
         }
 
         fn drop_record(unreadable_by_micros: i64) -> rtdb_cell_records::records::DropRecord {
-            rtdb_cell_records::records::DropRecord { unreadable_by_micros, origin: Default::default() }
+            rtdb_cell_records::records::DropRecord { unreadable_by_micros, origin: Default::default(), holds: rtdb_cell_records::records::DropHolds::Unbound }
         }
 
         fn evidence(&self, record: rtdb_cell_records::records::DropRecord) -> DropEvidence {
@@ -1708,6 +1708,7 @@ mod tests {
             name: rtdb_cell_records::name::DatabaseName::parse("orders").unwrap(),
             record: rtdb_cell_records::records::DropRecord {
                 unreadable_by_micros: 77, origin: rtdb_cell_records::records::DropOrigin::default(),
+                holds: rtdb_cell_records::records::DropHolds::Unbound,
             },
             scope: DropScope::Quarantined { version: 6, evidence_digest: [9; 32] },
         };

@@ -48,7 +48,8 @@ impl CellOperatorService {
         if body.caller_label.is_empty() || body.caller_label.len() > MAX_CALLER_LABEL {
             return Err(invalid_request_status("A census disposal names a caller label of 1 to 256 bytes"));
         }
-        let (_, member) = plane.dispose_fence_rebuild_member(operator, rebuild, database, body.caller_label.to_vec()).await
+        let holds = crate::protocol::decode::cell::hold_decision(body.holds)?;
+        let (_, member) = plane.dispose_fence_rebuild_member(operator, rebuild, database, body.caller_label.to_vec(), holds).await
             .map_err(edit_refusal)?;
         Ok(proto::FenceRebuildDisposal { rebuild_id: body.rebuild_id, member: Some(census_member(&member)) })
     }

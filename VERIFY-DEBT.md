@@ -2193,3 +2193,9 @@ Written, not run (no cargo, no terraform under the owner rule):
   Nothing was compiled or run.
 - refactor(value): decide SQL's three-valued AND, OR, NOT and the definite tests in the verified rtdb_value::truth, for rows and 64-row words.
   Owes Verus `three_valued` (baseline + 9 controls), link `--area three_valued` (4 controls), `cargo test --locked -p rtdb-value truth` and `-p rtdb-eval -p rtdb-query-operators vectorized`. Nothing was compiled or run.
+- feat(cell): refuse a Drop order that does not say what the owner of the legal holds decided. Unbuilt.
+  Owes `cargo test --locked -p rtdb-wire -p rtdb-cell-records -p rtdb-cell -p rtdb-adapter-api -p rtdb-adapter-server -p rtdb-cli -p rtdb-host`, including
+  `a_drop_record_without_its_hold_decision_is_refused`, `drop_carries_the_admitted_writer_epoch_caller_label_and_hold_decision` and
+  `drop_reopens_the_original_plan_after_the_binding_is_gone`, and the `cell-lifecycle-requests`, `drop-deadline` and `tenure-fences` shell gates with their mutants.
+  Regenerate `tools/crate-graph/persisted-names.json` for `rtdb.admission.v1.HoldDecision` and the three `holds` fields.
+  Rule texts were matched against the source by a script only. A drop recorded before this change does not decode, so a cell that holds one needs a reset.

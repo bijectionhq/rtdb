@@ -1,6 +1,7 @@
 syntax = "proto3";
 package rtdb.admin.v1;
 
+import "rtdb.admission.v1.proto";
 import "rtdb.v1.proto";
 
 // A tonic gRPC service (Pass N §3.3). CreateInstallation and DeleteInstallation are served on the pool's one HTTP/2 listener
@@ -41,7 +42,11 @@ message ServingScope {
   string pool = 2;
   string cell = 3;
 }
-message DeleteInstallationRequest { string installation = 1; }
+message DeleteInstallationRequest {
+  string installation = 1;
+  // Required. A retry keeps the decision the first call recorded.
+  rtdb.admission.v1.HoldDecision holds = 2;
+}
 message ErasureProof {
   string installation = 1;
   // The encoded rtdb.adapter.v1.Dropped: the dropped database id and unreadable_by_micros, read from the record the

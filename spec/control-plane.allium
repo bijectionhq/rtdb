@@ -1315,7 +1315,12 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- The pool's rtdb.admin.v1.Admin listener admits CreateInstallation and DeleteInstallation under the host's installation administration grants and dispatches lifecycle create and drop.
 -- An account credential carries no public cell lifecycle authority.
 -- An admitted Drop decodes its serving scope and checks its retry key and caller label length before lifecycle dispatch.
--- The drop record binds the caller label and the decoded writer epoch.
+-- RTDB keeps no record of the legal holds in force, so every order that drops a named or census database carries what the owner of the holds decided: none stands at a position of the database that records them, a signed statement released them, or the database belongs to no installation.
+-- An order without a hold decision is refused before it reads or changes the database: the scoped Drop, DeleteInstallation, the operator's drop and the disposal of a fence rebuild member.
+-- The holds of a quarantined installation are read from its custody ledger, and an owner that cannot read them orders no Drop.
+-- A retry may carry a later hold decision and keeps the one the first order recorded.
+-- RTDB ends a database that no name serves without an order, and its drop record says unbound instead of a hold decision.
+-- The drop record binds the caller label, the decoded writer epoch and the hold decision of its order.
 -- DeleteInstallation returns an ErasureProof containing the encoded Dropped reply and that same reply's recorded unreadability deadline.
 
 -- Control opens cell accounts in the cell's region and residency regime as quota headroom requires.

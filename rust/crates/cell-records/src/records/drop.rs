@@ -14,6 +14,32 @@ pub struct DropRecord {
     /// keepers' witnessed time when the drop was admitted, plus the legal erasure bound.
     pub unreadable_by_micros: i64,
     pub origin: DropOrigin,
+    pub holds: DropHolds,
+}
+
+/// What the owner of the legal holds decided before it ordered a drop. RTDB keeps no record of the holds in force, so it
+/// cannot check this answer. It stores the answer with the drop, and an order without one does not decode.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum HoldDecision {
+    /// No hold stood at `position` of `database`, which records the owner's holds. For a quarantined installation that is
+    /// its custody ledger, never the quarantined database.
+    NoneStands { database: Db, position: u64 },
+    /// The holds that still stood were released by the signed statement of this digest.
+    Released { statement: [u8; 32] },
+    /// The database belongs to no installation, so no hold can cover it.
+    NoInstallation,
+}
+
+/// Why no legal hold keeps the dropped database.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum DropHolds {
+    /// The decision the drop's order carried.
+    Ordered(HoldDecision),
+    /// RTDB itself ends a database that no name serves, such as an expired fork that was never attached. Nobody ordered
+    /// this drop, so nobody decided about holds. No order can claim this.
+    Unbound,
 }
 
 impl DropRecord {
@@ -21,9 +47,9 @@ impl DropRecord {
     /// unreadability within `legal_erasure_bound` of it. The bound is the one configured where the drop is admitted
     /// (`domainStorage.legalErasureBound`); it is stamped here, once, and the record is create-only, so a later change
     /// of the setting never moves this drop's deadline (K11).
-    pub fn stamp(fork_time_lo_micros: i64, legal_erasure_bound: Duration, origin: DropOrigin) -> Self {
+    pub fn stamp(fork_time_lo_micros: i64, legal_erasure_bound: Duration, origin: DropOrigin, holds: DropHolds) -> Self {
         let bound = i64::try_from(legal_erasure_bound.as_micros()).unwrap_or(i64::MAX);
-        Self { unreadable_by_micros: fork_time_lo_micros.saturating_add(bound), origin }
+        Self { unreadable_by_micros: fork_time_lo_micros.saturating_add(bound), origin, holds }
     }
 }
 

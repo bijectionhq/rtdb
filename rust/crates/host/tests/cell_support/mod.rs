@@ -1400,7 +1400,7 @@ impl Node {
     /// Drops `db` bound to `name`.
     pub async fn drop_db(&self, db: Db, name: &str) -> Result<LifecycleOutcome> {
         let db_name = DatabaseName::parse(name)?;
-        let record = DropRecord { unreadable_by_micros: now_micros() + 60_000_000, origin: Default::default() };
+        let record = DropRecord { unreadable_by_micros: now_micros() + 60_000_000, origin: Default::default(), holds: rtdb_cell_records::records::DropHolds::Unbound };
         self.acts().drop_database(db, &db_name, record, DropScope::Ordinary).await
     }
 

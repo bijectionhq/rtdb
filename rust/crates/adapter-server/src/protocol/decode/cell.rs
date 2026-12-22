@@ -5,7 +5,7 @@ use std::{collections::BTreeSet, sync::LazyLock, time::Duration};
 use bytes::Bytes;
 use prost::Message as _;
 use rtdb_cell::lifecycle::placement::PlacedCreate;
-use rtdb_cell_records::{name::DatabaseName, pool_class::PoolClass, records::ForkRetryKey};
+use rtdb_cell_records::{name::DatabaseName, pool_class::PoolClass, records::{ForkRetryKey, HoldDecision}};
 use rtdb_history::lineage::DatabaseClass;
 use rtdb_adapter_api::status::invalid_request_status;
 use rtdb_cell_records::{
@@ -827,6 +827,24 @@ pub struct DecodedDrop {
     pub scope: ScopeRef,
     pub retry_key: Bytes,
     pub caller_label: Bytes,
+    pub holds: HoldDecision,
+}
+
+/// The hold decision of a Drop order. An order that has none, or an incomplete one, is refused: silence is not a decision.
+pub fn hold_decision(wire: Option<rtdb_wire::admission::v1::HoldDecision>) -> Result<HoldDecision, Status> {
+    use rtdb_wire::admission::v1::hold_decision::Decision;
+
+    match wire.and_then(|wire| wire.decision) {
+        Some(Decision::NoneStands(none)) => Ok(HoldDecision::NoneStands {
+            database: Db(uuid::Uuid::from_bytes(decode_database_id(&none.database_id)?.0)), position: none.position,
+        }),
+        Some(Decision::Released(released)) => Ok(HoldDecision::Released {
+            statement: released.statement_digest.as_slice().try_into()
+                .map_err(|_| invalid_request_status("A hold release names its statement by a 32-byte digest"))?,
+        }),
+        Some(Decision::NoInstallation(_)) => Ok(HoldDecision::NoInstallation),
+        None => Err(invalid_request_status("A Drop names what the owner of the legal holds decided")),
+    }
 }
 
 impl TryFrom<proto::DropRequest> for DecodedDrop {
@@ -838,7 +856,8 @@ impl TryFrom<proto::DropRequest> for DecodedDrop {
         require_limit(request.caller_label.len() <= bound,
             proto::refusal::LimitKind::CallerLabelBytes, bound as u64, "drop caller label exceeds 256 bytes")?;
         retry_key(&request.retry_key)?;
-        Ok(Self { scope, retry_key: request.retry_key, caller_label: request.caller_label })
+        let holds = hold_decision(request.holds)?;
+        Ok(Self { scope, retry_key: request.retry_key, caller_label: request.caller_label, holds })
     }
 }
 
@@ -1237,14 +1256,22 @@ mod tests {
     }
 
     #[test]
-    fn drop_carries_the_admitted_writer_epoch_and_exact_caller_label() {
+    fn drop_carries_the_admitted_writer_epoch_caller_label_and_hold_decision() {
+        use rtdb_wire::admission::v1::hold_decision::{Decision, NoneStands};
+
         let label = Bytes::from_static(&[0, 255]);
         let mut request = proto::DropRequest {
             scope: Some(proto::ScopeRef { database_id: Bytes::from_static(&[3; 16]), writer_epoch: 7 }),
             retry_key: Bytes::from_static(&[9; 16]),
             caller_label: label.clone(),
+            holds: None,
         };
+        assert_eq!(DecodedDrop::try_from(request.clone()).unwrap_err().code(), tonic::Code::InvalidArgument,
+            "an order without a hold decision drops nothing");
+        let decision = |decision| Some(rtdb_wire::admission::v1::HoldDecision { decision: Some(decision) });
+        request.holds = decision(Decision::NoneStands(NoneStands { database_id: vec![4; 16], position: 11 }));
         let decoded = DecodedDrop::try_from(request.clone()).unwrap();
+        assert_eq!(decoded.holds, HoldDecision::NoneStands { database: Db(uuid::Uuid::from_bytes([4; 16])), position: 11 });
         assert_eq!(decoded.scope, ScopeRef { database_id: Db(uuid::Uuid::from_bytes([3; 16])), writer_epoch: 7 });
         assert_eq!(decoded.retry_key, request.retry_key);
         assert_eq!(decoded.caller_label, label);

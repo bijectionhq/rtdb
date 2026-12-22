@@ -689,7 +689,7 @@ async fn register_disposal_checks_the_pool_and_retains_a_recreated_route() {
     timers.arm(&other, "node").await.unwrap();
     let claim = claimed(&node, &disposal, &node_id).await;
     let key = claim.marker.key();
-    let drop = DropRecord { unreadable_by_micros: 10, origin: Default::default() };
+    let drop = DropRecord { unreadable_by_micros: 10, origin: Default::default(), holds: rtdb_cell_records::records::DropHolds::Unbound };
     records.record_drop(&pool, db, &drop).await.unwrap();
     assert!(RegisterDisposer(&node).fire_register_disposal(&cell, &requester, &EveryOwner, &Dropped, 0, &key).await.is_err());
     let elsewhere = Pool::new("other");

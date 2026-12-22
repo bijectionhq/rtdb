@@ -448,6 +448,7 @@ impl LifecycleRequest {
                 json(&mut h, order)?;
                 json(&mut h, target)?;
             }
+            // The hold decision stays out: a retry may carry a later one, and the receipt keeps the first.
             Self::Drop { db, record, scope, .. } => {
                 h.update(db.0.as_bytes());
                 json(&mut h, &record.origin.caller_label)?;
@@ -863,8 +864,10 @@ impl LifecycleDesk {
 
     /// The record of a drop this desk admits now, its deadline `fork_time_lo_micros` plus the configured legal erasure
     /// bound (K11: stamped per drop, never recomputed).
-    pub fn drop_record(&self, fork_time_lo_micros: i64, origin: rtdb_cell_records::records::DropOrigin) -> rtdb_cell_records::records::DropRecord {
-        rtdb_cell_records::records::DropRecord::stamp(fork_time_lo_micros, self.legal_erasure_bound, origin)
+    pub fn drop_record(
+        &self, fork_time_lo_micros: i64, origin: rtdb_cell_records::records::DropOrigin, holds: rtdb_cell_records::records::DropHolds,
+    ) -> rtdb_cell_records::records::DropRecord {
+        rtdb_cell_records::records::DropRecord::stamp(fork_time_lo_micros, self.legal_erasure_bound, origin, holds)
     }
 
     pub(crate) fn entropy(&self) -> &dyn logkeeper_contract::effects::Entropy { self.entropy.as_ref() }
