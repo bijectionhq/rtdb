@@ -3069,7 +3069,7 @@ impl WriteView<'_> {
         FEATURES
     }
 
-    fn burst_capacity(&self) -> usize {
+    pub(super) fn burst_capacity(&self) -> usize {
         let default = rtdb_log::append_capacity::DEFAULT_BURST_CAPACITY.get();
         let configured = self.database.db_log.seat().and_then(|seat| seat.log.append_capacity())
             .map_or(default, |capacity| capacity.burst_capacity().get());

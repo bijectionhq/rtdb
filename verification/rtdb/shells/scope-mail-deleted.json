@@ -13,7 +13,7 @@
         "rust/crates/cell-due/src/due_queue.rs"
       ],
       "require": {
-        "D4 a malformed due stops the runner instead of being skipped": "fn select\\(pool: &Pool, shard: &DueBucket, key: &str\\) -> Result<DueSelection> \\{[\\s\\S]*?if retired_erase_key\\(kind, id\\) \\{[^}]*?return Ok\\(DueSelection::Retired \\{ at \\}\\);\\s*\\}\\s*Err\\(invalid_key\\(key\\)\\)\\s*\\}"
+        "D4 a malformed due stops the runner instead of being skipped": "fn select\\(pool: &Pool, shard: &DueBucket, key: &str\\) -> Result<Self> \\{[\\s\\S]*?let\\s+marker\\s+=\\s+DueMarker::from_index\\(pool,\\s+id,\\s+\\&format!\\(\"\\{time\\}/\\{kind\\}\"\\)\\)\\.ok_or_else\\(\\|\\|\\s+invalid_key\\(key\\)\\)\\?;\\s+Ok\\(Self\\s+\\{\\s+marker,\\s+shard:\\s+shard\\.clone\\(\\),\\s+generation\\s+\\}\\)\\s*\\}"
       }
     }
   ]

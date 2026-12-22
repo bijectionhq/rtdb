@@ -1103,7 +1103,11 @@ impl FlushWriter<'_> {
         if let Some(published) = self.finish_raised_floor(writer_epoch).await? {
             return Ok(Some(published));
         }
-        let flushed = self.flush_as(writer_epoch, Trigger::Policy).await?;
+        let mut flushed = self.flush_as(writer_epoch, Trigger::Policy).await?;
+        // With no write to flush, only a catalog root drops the footprint of a lapsed turn.
+        if flushed.is_none() && self.database.root_holds_lapsed_turn()? {
+            flushed = self.publish_catalog(writer_epoch).await?;
+        }
         self.cover_rolled(writer_epoch).await?;
         Ok(flushed)
     }
@@ -1168,6 +1172,7 @@ impl FlushWriter<'_> {
         }
         let Some(start) = self.database.flush_start(self.database.require_prefix()?, trigger) else { return Ok(None) };
         if let FlushStart::Fresh = start {
+            self.database.record_lapsed_turns(writer_epoch).await?;
             self.resolve_flush_erasures().await?;
             let Some(cut) = self.seal_tip().await? else { return Ok(None) };
             let sections = rtdb_history::Entry::single(&cut)?;
@@ -1539,7 +1544,7 @@ impl FlushWriter<'_> {
         self.publish_root(writer_epoch, RootCut::Head).await
     }
 
-    /// A head checkpoint needs an applied record on the active segment.
+    /// A head checkpoint needs an applied record on the active segment, and holds no turn that lapsed.
     /// A boundary cut alone can certify the preceding end.
     pub(super) async fn open_for_checkpoint(&mut self, writer_epoch: AppendAuthority) -> Result<()> {
         self.database.flush_read().require_settled_root(writer_epoch)?;
@@ -1549,7 +1554,8 @@ impl FlushWriter<'_> {
             SegmentOpening::Boundary(_) => Err(cut_in_progress()),
             SegmentOpening::Beacon => self.database.writes()
                 .append_control(writer_epoch, rtdb_format::log_record::ContinuingRecord::Beacon).await,
-        }
+        }?;
+        self.database.record_lapsed_turns(writer_epoch).await
     }
 
     /// Appends a claim's boundary cut as the first record of its segment, which continues the sealed segment ending at
@@ -1831,6 +1837,7 @@ impl FlushWriter<'_> {
                     || (self.database.withheld_root().is_none()
                         && state.names_newest_root()
                         && !uncovered_tail
+                        && !self.database.holds_lapsed_turn()?
                         && self.database.unnamed_root != Some(newest.at)
                         && !rtdb_effects::buggify!("writer.flush.force_catalog_due", 50_000))
                 {

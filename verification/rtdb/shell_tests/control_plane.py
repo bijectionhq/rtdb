@@ -73,10 +73,10 @@ class ControlPlaneShellTests(ShellCase):
                 self.assertNotRegex(source.replace(original, mutant, 1), regex)
 
     def test_retired_scope_mail_cannot_enter_the_due_queue(self):
-        malformed = "return Ok(DueSelection::Retired { at });\n        }\n        Err(invalid_key(key))"
+        malformed = "DueMarker::from_index(pool, id, &format!(\"{time}/{kind}\")).ok_or_else(|| invalid_key(key))?;"
         self.check_rejected_replacements(
             "scope-mail-deleted", "D4 a malformed due stops the runner instead of being skipped",
-            malformed, (malformed.replace("Err(invalid_key(key))", "Ok(DueSelection::Retired { at })"),),
+            malformed, (malformed.replace(".ok_or_else(|| invalid_key(key))?", ".unwrap_or_default()"),),
         )
         select = "let selected = DueWork::select(pool, shard, key)?;"
         self.check_forbidden_replacements(

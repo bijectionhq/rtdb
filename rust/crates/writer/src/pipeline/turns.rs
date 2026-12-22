@@ -202,10 +202,9 @@ impl super::WriterCore {
         limits.require_stock(LiveCharge { lease_micros: grant.lease_micros }, reservations.reservation_charges(now, incarnation))
             .map_err(rtdb_tx::transact::reservation_refused)?;
 
-        let mut records = Vec::new();
-        if let Some((sequence, _)) = reservations.reservations().find(|(sequence, turn)| *sequence <= incarnation || turn.lapse <= now.0) {
-            records.push(Record::Reservation(ReservationRecord { sequence, event: ReservationEvent::Lapsed }));
-        }
+        // The grant and the lapses share one group. A lapse it has no room for is recorded before the next root.
+        let room = self.write_view().burst_capacity().saturating_sub(1);
+        let mut records: Vec<_> = reservations.lapsed_turns(now, incarnation).take(room).map(lapsed).collect();
         records.push(Record::Reservation(ReservationRecord {
             sequence: grant.ticket.sequence(),
             event: ReservationEvent::Redeemed {
@@ -216,6 +215,33 @@ impl super::WriterCore {
         let writer = self.authority()?;
         self.writes().append_group(writer, records).await?;
         Ok(grant)
+    }
+
+    /// Whether the applied head still stores a turn that ended.
+    pub(super) fn holds_lapsed_turn(&self) -> Result<bool> {
+        let head = self.applied_head()?;
+        Ok(head.meta.reservation_register().lapsed_turns(self.reservation_now(), head.incarnation()).next().is_some())
+    }
+
+    /// Whether the newest root still stores a turn that ended, also where its lapse was recorded and no root followed.
+    pub(super) fn root_holds_lapsed_turn(&self) -> Result<bool> {
+        let codec = self.options.head_extension;
+        let Some(root) = self.require_prefix()?.delta_base() else { return Ok(false) };
+        let Some(image) = root.head_image_with(codec, &codec.inventory()?)? else { return Ok(false) };
+        let incarnation = self.applied_head()?.incarnation();
+        Ok(image.reservation_register().lapsed_turns(self.reservation_now(), incarnation).next().is_some())
+    }
+
+    /// Records the end of every stored turn that lapsed, so that the root cut next holds no footprint of one. A footprint names
+    /// keys, and an erase does not edit it: the turn has to leave (spec/erasure.allium `PurgeWaitsForTurns`).
+    pub(super) async fn record_lapsed_turns(&mut self, writer: super::AppendAuthority) -> Result<()> {
+        let head = self.applied_head()?;
+        let turns: Vec<_> = head.meta.reservation_register().lapsed_turns(self.reservation_now(), head.incarnation()).collect();
+        let group = self.write_view().burst_capacity().max(1);
+        for turns in turns.chunks(group) {
+            self.writes().append_group(writer, turns.iter().copied().map(lapsed).collect()).await?;
+        }
+        Ok(())
     }
 
     async fn reservation_limits(&self) -> Result<Option<rtdb_typed::reservation::ChargingLimits>> {
@@ -309,6 +335,12 @@ impl super::WriterCore {
         });
         Ok(self.turns.authority(cut.basis.database_id(), incarnation, clock))
     }
+}
+
+fn lapsed(sequence: u64) -> rtdb_format::log_record::ContinuingRecord {
+    use rtdb_format::log_record::{ContinuingRecord as Record, reservation::{ReservationEvent, ReservationRecord}};
+
+    Record::Reservation(ReservationRecord { sequence, event: ReservationEvent::Lapsed })
 }
 
 #[cfg(test)]

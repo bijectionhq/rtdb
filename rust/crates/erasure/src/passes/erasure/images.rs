@@ -43,6 +43,9 @@ pub enum ImagesHeld {
     Deadlines,
     /// A census declaration a kept root carries names the key of an erased row. Only an operator changes a declaration.
     CensusKey,
+    /// A kept root holds a dedicated turn issued before the erase, whose footprint can name an erased key. With `current` it
+    /// is the newest root, which the member replaces by publishing one past the turn's lapse.
+    Turns { current: bool },
 }
 
 pub type ImageStanding = Standing<ImagesHeld>;
@@ -145,6 +148,23 @@ impl Collector {
         Ok(!named.is_empty())
     }
 
+    /// Whether a root `member` keeps holds a dedicated turn from before `reflected_at`, and whether the newest one does.
+    /// A footprint is compared by age and not by key: a range in it can cover an erased key that it does not spell.
+    async fn turns_before(&self, member: Uuid, reflected_at: u64) -> Result<Option<ImagesHeld>> {
+        let cut = current_roots_unbounded(self.storage.store().as_ref(), member, false).await?.cut;
+        let cache = crate::storage::page_cache(self.storage.options());
+        let newest = cut.published.last().copied();
+        let mut held = None;
+        for &(owner, at, digest) in &cut.live {
+            let current = newest.is_none_or(|newest| owner == member && newest == (at, digest));
+            let holds = self.root_image(owner, at, digest, &cache).await?
+                .is_none_or(|image| image.reservation_register().holds_turn_from(reflected_at));
+            if holds && current { return Ok(Some(ImagesHeld::Turns { current })); }
+            if holds { held = Some(ImagesHeld::Turns { current }); }
+        }
+        Ok(held)
+    }
+
     /// Records that `log`'s database stores no catalog image, census page or unrooted upload the erase at `position` of
     /// `issuer` covers once its collection records prove it, and otherwise says what holds one. Wakes no database.
     pub async fn review_images(&self, log: &DatabaseLog, issuer: Uuid, position: u64) -> Result<ImageStanding> {
@@ -178,6 +198,9 @@ impl Collector {
                 }
                 if kept.is_some() && self.census_names_erased(member, issuer, position).await? {
                     return Ok(Standing::owed(ImagesHeld::CensusKey, entry.erase_by, now));
+                }
+                if kept.is_some() && let Some(held) = self.turns_before(member, reflected_at).await? {
+                    return Ok(Standing::owed(held, entry.erase_by, now));
                 }
                 self.record(issuer, position, &EraseProgress::ImagesRetired {
                     db: *member.as_bytes(), through, inventory, keyrings: evidence.keyrings_digest(), lower: now.lower().0, at_micros: now.upper().0,

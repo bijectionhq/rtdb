@@ -1003,6 +1003,19 @@ rule PurgeWaitsForCensusKeys {
         (for counter in member.kept_census_counters: not erase.names_whole(counter.row))
 }
 
+rule PurgeWaitsForTurns {
+    -- A dedicated turn stores its footprint, whose predicates name places and key ranges, and every root carries the stored turns.
+    -- The erase does not edit a live turn: its footprint is what makes a later write yield to it, until its lapse.
+    -- A turn that lapsed serves nothing. Its late commit is refused with or without it, and its redemption receipt, which holds no footprint, answers a lost reply.
+    -- So a writer records every lapsed turn before it cuts a root (history.allium), and a member retires its images only once no kept root holds a turn issued at or before the erase (ImagesHeld::Turns).
+    -- Turns are compared by age, never by key, since a range can cover an erased key without spelling it.
+    -- A quiet member publishes nothing by itself. While its newest root is what holds the review, the review wakes or flushes it, without waiting for the deadline margin.
+    -- A conflict sealed before the erase and redeemed after it is content its caller supplied after the erase. Its footprint leaves the same way, at the first root after its lapse.
+    when: MemberImagesRetired(member, erase)
+    ensures:
+        (for root in member.kept_roots: (for turn in root.dedicated_turns: turn.sequence > member.reflects_from(erase)))
+}
+
 -- A restore or raised history floor advances the redemption floor for held answer addresses.
 -- Collection retires older held answers through its object retirement authority.
 -- Family purge uses the same authority to retire reached answer ranges and recognized records issued under the obsolete held-image attachment premise.

@@ -33,7 +33,9 @@
       ],
       "require": {
         "a member retires its images only once its ended deadline copies are gone": "if\\s+!self\\.storage\\.clear_ended_deadlines\\(member,\\s+log,\\s+kept\\)\\.await\\?\\s+\\{\\s+return\\s+Ok\\(Standing::owed\\(ImagesHeld::Deadlines,\\s+entry\\.erase_by,\\s+now\\)\\);\\s+(?://[^\\n]*\\s+)*\\}",
-        "a member retires its images only once no kept census declaration names an erased row": "if\\s+kept\\.is_some\\(\\)\\s+\\&\\&\\s+self\\.census_names_erased\\(member,\\s+issuer,\\s+position\\)\\.await\\?\\s+\\{\\s+return\\s+Ok\\(Standing::owed\\(ImagesHeld::CensusKey,\\s+entry\\.erase_by,\\s+now\\)\\);\\s+\\}"
+        "a member retires its images only once no kept census declaration names an erased row": "if\\s+kept\\.is_some\\(\\)\\s+\\&\\&\\s+self\\.census_names_erased\\(member,\\s+issuer,\\s+position\\)\\.await\\?\\s+\\{\\s+return\\s+Ok\\(Standing::owed\\(ImagesHeld::CensusKey,\\s+entry\\.erase_by,\\s+now\\)\\);\\s+\\}",
+        "a member retires its images only once no kept root holds a turn from before the erase": "if\\s+kept\\.is_some\\(\\)\\s+\\&\\&\\s+let\\s+Some\\(held\\)\\s+=\\s+self\\.turns_before\\(member,\\s+reflected_at\\)\\.await\\?\\s+\\{\\s+return\\s+Ok\\(Standing::owed\\(held,\\s+entry\\.erase_by,\\s+now\\)\\);\\s+\\}",
+        "a root that cannot be read counts as one that holds a turn": "\\.is_none_or\\(\\|image\\|\\s+image\\.reservation_register\\(\\)\\.holds_turn_from\\(reflected_at\\)\\);"
       }
     },
     {
@@ -119,6 +121,14 @@
         "a parked restore arms its deadlines before the head names them": "let\\s+\\(next,\\s+restored\\)\\s+=\\s+index\\.stage_rewind\\(pre_roots,\\s+rewind\\)\\.await\\?;\\s+(?://[^\\n]*\\s+)*if\\s+let\\s+Some\\(reporter\\)\\s+=\\s+\\&self\\.database\\.options\\.due_reporter\\s+\\{\\s+(?://[^\\n]*\\s+)*for\\s+timer\\s+in\\s+rtdb_row_deadlines::rearmed_timers\\(\\&held,\\s+\\&restored\\)\\s+\\{",
         "a parked restore records the fires it brings back before the head names them": "for\\s+fired\\s+in\\s+rtdb_row_deadlines::refired_timers\\(\\&held,\\s+\\&restored\\)\\s+\\{\\s+(?://[^\\n]*\\s+)*reporter\\.record_fired_row_deadline\\(",
         "a pool database never restores over a log without scoped heads": "if\\s+log\\.scoped_heads\\.is_none\\(\\)\\s+\\&\\&\\s+self\\.database\\.options\\.due_reporter\\.is_some\\(\\)\\s+\\{\\s+(?://[^\\n]*\\s+)*return\\s+Err\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/node_dues.rs"
+      ],
+      "require": {
+        "a quiet member is driven past a lapsed turn before the deadline margin": "if\\s+!late\\s+\\{\\s+(?://[^\\n]*\\s+)*if\\s+matches!\\(images,\\s+Standing::Owed\\s+\\{\\s+held:\\s+rtdb_erasure::ImagesHeld::Turns\\s+\\{\\s+current:\\s+true\\s+\\},\\s+\\.\\.\\s+\\}\\)\\s+\\&\\&\\s+let\\s+Err\\(error\\)\\s+=\\s+self\\.drive_frame_drops\\(member\\)\\.await"
       }
     }
   ]

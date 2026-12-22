@@ -183,6 +183,17 @@ impl ReservationRegister {
         })
     }
 
+    /// The stored turns that ended at `now` or in an earlier incarnation, by sequence. Nothing reads one: its ticket is refused
+    /// with or without it, and its receipt answers a repeated redemption. Its footprint still names keys, so a writer records
+    /// each `Lapsed` before it publishes a root.
+    pub fn lapsed_turns(&self, now: Timestamp, incarnation: u64) -> impl Iterator<Item = u64> + '_ {
+        self.reservations().filter(move |(sequence, turn)| *sequence <= incarnation || turn.lapse <= now.0).map(|(sequence, _)| sequence)
+    }
+
+    /// Whether a stored turn was issued at or before the position `through`. A turn's sequence is above the head it was issued
+    /// at and at or below its own record's position, so one issued after `through` lies above it.
+    pub fn holds_turn_from(&self, through: u64) -> bool { self.reservations.range(..=through).next().is_some() }
+
     /// Starts a book above the runtime's issued floor and installs any durable restore fence.
     pub fn reservation_book(&self, issued_floor: u64) -> rtdb_typed::reservation::Book {
         let mut book = rtdb_typed::reservation::Book::default();
@@ -473,6 +484,30 @@ mod tests {
         prost::encoding::bytes::encode(1, &turn, &mut bytes);
         prost::encoding::uint64::encode(4, &1, &mut bytes);
         assert_eq!(ReservationSnapshot::try_decode(&bytes).err().unwrap().code, crate::errors::RESERVATION_INVALID);
+    }
+
+    #[test]
+    fn a_checkpoint_after_the_lapses_names_no_footprint_and_still_refuses_the_turn() {
+        use rtdb_typed::reservation::{Refusal, Ticket};
+
+        let mut register = folded(&ReservationRegister::default(), &reserved(3, 900)).unwrap();
+        register.fold(&reserved(5, 950)).unwrap();
+        register.fold(&reserved(8, 990)).unwrap();
+        assert!(register.lapsed_turns(Timestamp(899), 0).next().is_none(), "a live turn keeps its place in the order");
+        assert_eq!(register.lapsed_turns(Timestamp(950), 0).collect::<Vec<_>>(), [3, 5], "a turn ends at its lapse");
+        assert_eq!(register.lapsed_turns(Timestamp(899), 5).collect::<Vec<_>>(), [3, 5], "a restore ended every earlier turn");
+        assert!(register.holds_turn_from(3) && !register.holds_turn_from(2));
+
+        let lapsed: Vec<_> = register.lapsed_turns(Timestamp(950), 0).collect();
+        for sequence in lapsed {
+            register.fold(&ReservationRecord { sequence, event: ReservationEvent::Lapsed }).unwrap();
+        }
+        let reopened = reopen(&register);
+        assert!(!reopened.holds_turn_from(7) && reopened.holds_turn_from(8));
+        let refused = |lapse, now| reopened.reopen_local_book(Timestamp(now), 0).unwrap()
+            .admit([1; 16], [1; 32], Some(&Ticket::new([1; 16], 3, Timestamp(lapse))), Timestamp(now));
+        assert_eq!(refused(900, 950), Err(Refusal::Expired));
+        assert_eq!(refused(900, 899), Err(Refusal::InvalidTicket), "a writer whose clock is behind the lapse refuses it too");
     }
 
     #[test]

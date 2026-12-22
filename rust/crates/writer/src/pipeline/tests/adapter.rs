@@ -2425,6 +2425,117 @@ async fn local_reservation_defers_a_candidate_until_the_holder_settles_and_repla
     assert_eq!(writer.head().meta.reservation_register().reservations().count(), 0, "the replay reopens no turn");
 }
 
+/// A conflict of [`PRINCIPAL`] at the head of `writer` over the adapter row `id`.
+fn conflict_over(writer: &WriterCore, id: &[u8]) -> rtdb_typed::reservation::AfterConflict {
+    use rtdb_typed::reservation::{AfterConflict, DecidingConflict, Footprint};
+
+    let head = writer.head();
+    let basis = head.cut().basis;
+    AfterConflict::admitted(DecidingConflict {
+        database: basis.database_id(), principal: PRINCIPAL, scope: [1; 32],
+        incarnation: head.meta.incarnation_at(basis.position()), position: basis.position(), attempt: [4; 32], guard: 0,
+    }, vec![Footprint::Predicate(absent(id).predicate().unwrap().clone())])
+}
+
+fn short_turns() -> crate::ReservationPolicy {
+    use std::num::{NonZeroU32, NonZeroU64};
+    use rtdb_typed::reservation::{ChargingLimits, StockLimit};
+
+    crate::ReservationPolicy::Fixed(Some(ChargingLimits {
+        attempt_lease_micros: NonZeroU64::new(1_000).unwrap(),
+        stock: StockLimit { count: NonZeroU32::new(4).unwrap(), lease_micros: NonZeroU64::new(4_000).unwrap() },
+    }))
+}
+
+/// A turn that lapsed leaves the head before a root is cut, and its holder learns the same from a writer that opened from
+/// that root: a late commit is refused, and a repeated redemption answers the original grant.
+#[tokio::test]
+async fn a_root_holds_no_lapsed_turn_and_a_writer_opened_from_it_still_refuses_and_replays() {
+    use rtdb_typed::reservation::Turn;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut writer, epoch) = writer_with_history(&cell).await;
+    writer.options.reservation_policy = short_turns();
+    let mut grants = Vec::new();
+    for id in [b"a", b"b"] {
+        let conflict = conflict_over(&writer, id);
+        let deadline = Timestamp(writer.head().cut().system_time.0 + 500);
+        grants.push((conflict.clone(), writer.redeem_local_conflict(epoch, conflict, deadline).await.unwrap()));
+        writer.apply_transaction(&put(id[0], i64::from(id[0]), "moves the head")).await.unwrap();
+    }
+    writer.forks().retained_root(None).await.unwrap();
+    assert_eq!(writer.head().meta.reservation_register().reservations().count(), 2, "a live turn keeps its footprint");
+    assert_eq!(writer.flush_writer().flush().await.unwrap(), None, "a live turn owes no root");
+
+    cell.reach(grants.iter().map(|(_, grant)| grant.lapse.0).max().unwrap());
+    writer.flush_writer().flush().await.unwrap().expect("a quiet writer replaces the root that holds the lapsed turns");
+    assert_eq!(writer.head().meta.reservation_register().reservations().count(), 0, "every lapsed turn left, not one");
+    assert!(!writer.root_holds_lapsed_turn().unwrap());
+    assert_eq!(writer.flush_writer().flush().await.unwrap(), None, "one root suffices");
+    let parked = writer.seat_lifecycle().park_cold().await.unwrap();
+    writer.seat_lifecycle().seal_parked(parked).await.unwrap();
+    drop(writer);
+
+    let mut writer = cell.writer(DATABASE, 2).await;
+    writer.options.reservation_policy = short_turns();
+    let epoch = writer.authority().unwrap().epoch.0;
+    for (retry, (conflict, grant)) in (1..).zip(grants) {
+        let before = writer.head().cut();
+        let late = rtdb_tx::transact::GuardedWrite::adapter(
+            PRINCIPAL, submission(&cell, &writer, retry, vec![], vec![put_value(b"k", b"late")]),
+        ).with_turn(Turn { attempt: Some(grant.ticket.clone()) });
+        assert_eq!(writer.apply_transaction(&late).await.unwrap_err().code, rtdb_tx::errors::RESERVATION_EXPIRED);
+        let again = writer.redeem_local_conflict(epoch, conflict, grant.lapse).await.unwrap();
+        assert_eq!((again.ticket, again.lapse, again.lease_micros), (grant.ticket, grant.lapse, grant.lease_micros));
+        assert_eq!(writer.head().cut(), before, "neither answer writes");
+    }
+}
+
+/// A quiet database: the root cut after the erase holds a turn from before it, and nothing is ever written again. The erase
+/// is not reported complete until the member published a root past the lapse and collection deleted the older one.
+#[tokio::test]
+async fn an_erase_waits_for_a_root_without_a_turn_from_before_it_on_a_quiet_database() {
+    use rtdb_erasure::{ImageStanding, ImagesHeld};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut writer, epoch) = writer_with_history(&cell).await;
+    writer.options.reservation_policy = short_turns();
+    let subject = submission(&cell, &writer, 1, vec![], vec![put_unit(b"subject", b"erase", UNIT)]);
+    submit(&mut writer, epoch, subject).await;
+    let conflict = conflict_over(&writer, b"other");
+    let deadline = Timestamp(writer.head().cut().system_time.0 + 500);
+    let grant = writer.redeem_local_conflict(epoch, conflict, deadline).await.unwrap();
+    let erase = submission(&cell, &writer, 2, vec![], vec![erase_unit(UNIT)]);
+    submit(&mut writer, epoch, erase).await;
+    writer.forks().retained_root(None).await.unwrap();
+    let collector = || rtdb_erasure::Collector::over(&cell.passes, cell.keeper_time(DATABASE));
+    let (position, _) = collector().run_erasures(DATABASE).await.unwrap().into_iter().next().unwrap();
+    assert!(writer.head().meta.reservation_register().holds_turn_from(position));
+    let parked = writer.seat_lifecycle().park_cold().await.unwrap();
+    writer.seat_lifecycle().seal_parked(parked).await.unwrap();
+    drop(writer);
+
+    let log = cell.logs.observer(DATABASE);
+    let collect = async || for _ in 0..3 {
+        cell.at(cell.time.load(std::sync::atomic::Ordering::SeqCst) + 60_000_000);
+        Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_db(&log).await.unwrap();
+    };
+    collect().await;
+    assert!(cell.time.load(std::sync::atomic::Ordering::SeqCst) > grant.lapse.0);
+    let standing = collector().review_images(&log, DATABASE, position).await.unwrap();
+    assert!(matches!(standing, ImageStanding::Owed { held: ImagesHeld::Turns { current: true }, .. }), "{standing:?}");
+
+    // What the review's driver does: a wake, a park, and collection.
+    let mut woken = cell.writer(DATABASE, 2).await;
+    let parked = woken.seat_lifecycle().park_cold().await.unwrap();
+    woken.seat_lifecycle().seal_parked(parked).await.unwrap();
+    assert_eq!(woken.head().meta.reservation_register().reservations().count(), 0, "a park records the lapse too");
+    collect().await;
+    assert_eq!(collector().review_images(&log, DATABASE, position).await.unwrap(), ImageStanding::Settled);
+}
+
 #[tokio::test]
 async fn fenced_submit_replays_in_the_current_incarnation_or_leaves_prior_use_unknown() {
     use rtdb_tx::transact::FencePremises;

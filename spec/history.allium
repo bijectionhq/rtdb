@@ -243,6 +243,8 @@
 -- The dedicated register checkpoints its live turns, redemptions, sequence floor and restore fence in rtdb.fold.DedicatedTurnSnapshot.
 -- A finished turn cannot be reissued after reopening a checkpoint because the checkpoint retains its sequence floor.
 -- An absent reservation register emits no checkpoint section.
+-- A writer records the end of every stored turn that lapsed before it cuts a root: before the FlushCut of a flush, and in the opening of a head checkpoint or a park.
+-- A flush with nothing to cut publishes a catalog root where the newest root still holds a lapsed turn, so a quiet writer drops it as well.
 -- Checkpoints carrying the retired ShardPlacementSnapshot family refuse at the restore boundary.
 -- The current history pin and retention checkpoint identities carry cursor enrollments.
 -- A text sample without corrections omits the corrections field and restores an empty list.

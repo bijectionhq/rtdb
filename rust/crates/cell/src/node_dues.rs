@@ -457,6 +457,13 @@ impl PoolDueWork for NodePoolDueWork {
             return Ok(FireOutcome::Done);
         };
         if !late {
+            // Nothing else makes a quiet member publish past a turn that lapsed, and its root names the turn's keys until then.
+            if matches!(images, Standing::Owed { held: rtdb_erasure::ImagesHeld::Turns { current: true }, .. })
+                && let Err(error) = self.drive_frame_drops(member).await
+            {
+                tracing::warn!(%issuer, position, %member, code = %error.code.name,
+                    "The root that holds a turn from before an erase was not replaced; the next review retries it");
+            }
             return Ok(FireOutcome::Later { at: rtdb_cell_due::due_queue::pacing_millis(review.0) });
         }
         // Both surfaces leave by the same work: collection takes what is superseded, and a parked member resolves the

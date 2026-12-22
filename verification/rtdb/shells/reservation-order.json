@@ -2,6 +2,23 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/fold-persisted/src/history/reservation.rs"
+      ],
+      "require": {
+        "A turn has ended at its lapse or under a later restore": "self\\.reservations\\(\\)\\.filter\\(move\\s+\\|\\(sequence,\\s+turn\\)\\|\\s+\\*sequence\\s+<=\\s+incarnation\\s+\\|\\|\\s+turn\\.lapse\\s+<=\\s+now\\.0\\)\\.map\\(\\|\\(sequence,\\s+_\\)\\|\\s+sequence\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/flush.rs"
+      ],
+      "require": {
+        "A head checkpoint opens past every lapsed turn": "\\.append_control\\(writer_epoch,\\s+rtdb_format::log_record::ContinuingRecord::Beacon\\)\\.await,\\s+\\}\\?;\\s+self\\.database\\.record_lapsed_turns\\(writer_epoch\\)\\.await\\s+\\}",
+        "A quiet writer replaces a root that holds a lapsed turn": "if\\s+flushed\\.is_none\\(\\)\\s+\\&\\&\\s+self\\.database\\.root_holds_lapsed_turn\\(\\)\\?\\s+\\{\\s+flushed\\s+=\\s+self\\.publish_catalog\\(writer_epoch\\)\\.await\\?;\\s+\\}"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/writer/src/pipeline/turns.rs"
       ],
       "require": {
@@ -499,7 +516,8 @@
         "rust/crates/writer/src/pipeline/turns.rs"
       ],
       "require": {
-        "Redemption records a lapsed turn before its grant": "reservations\\.reservations\\(\\)\\.find\\(\\|\\(sequence, turn\\)\\| \\*sequence <= incarnation \\|\\| turn\\.lapse <= now\\.0\\) \\{\\s*records\\.push\\(Record::Reservation\\(ReservationRecord \\{ sequence, event: ReservationEvent::Lapsed \\}\\)\\);"
+        "Redemption records the lapsed turns before its grant": "reservations\\.lapsed_turns\\(now,\\s+incarnation\\)\\.take\\(room\\)\\.map\\(lapsed\\)\\.collect\\(\\);\\s+records\\.push\\(Record::Reservation\\(ReservationRecord\\s+\\{\\s+sequence:\\s+grant\\.ticket\\.sequence\\(\\),",
+        "Every stored turn that ended is recorded, however many": "let\\s+turns:\\s+Vec<_>\\s+=\\s+head\\.meta\\.reservation_register\\(\\)\\.lapsed_turns\\(self\\.reservation_now\\(\\),\\s+head\\.incarnation\\(\\)\\)\\.collect\\(\\);\\s+let\\s+group\\s+=\\s+self\\.write_view\\(\\)\\.burst_capacity\\(\\)\\.max\\(1\\);\\s+for\\s+turns\\s+in\\s+turns\\.chunks\\(group\\)\\s+\\{\\s+self\\.writes\\(\\)\\.append_group\\(writer,\\s+turns\\.iter\\(\\)\\.copied\\(\\)\\.map\\(lapsed\\)\\.collect\\(\\)\\)\\.await\\?;\\s+\\}"
       }
     },
     {
