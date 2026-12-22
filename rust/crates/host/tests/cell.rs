@@ -1483,6 +1483,69 @@ async fn a_delayed_handoff_cannot_seat_over_an_annex_revision() {
     second.kill().await;
 }
 
+/// Quarantines the head of `db` as `node` reads it, and answers the head before and after the mark.
+async fn quarantined(node: &Node, db: Db) -> (logkeeper_contract::Versioned<Head>, logkeeper_contract::Versioned<Head>) {
+    use rtdb_cell_records::standing::{Quarantine, Standing, StandingEvent};
+
+    let log = node.log().database(db.0);
+    let judged = log.observe_head().await.unwrap().head;
+    let marked = Standing::read_live(&log, &judged).await.unwrap()
+        .step(StandingEvent::RecordQuarantine(Quarantine { evidence_digest: [7; 32], verified_through: None })).unwrap();
+    let after = log.compare_control_annex(judged.clone(), marked.encode().unwrap()).await.unwrap();
+    (judged, after)
+}
+
+// A takeover and a late quarantine.
+// Setup: one cell, nodes A and B. A serves D and dies.
+// Actions and assertions:
+// 1. B reads D's head at version v, unmarked. That read is what its takeover is decided on.
+// 2. A quarantine lands at v+1.
+// 3. A is absent and its keepers are silent, so nothing but the mark stands in B's way. B's seal, decided at v, answers
+//    HeadMoved and leaves the marked head as it is.
+// 4. B wakes D from the head as it is now: refused as quarantined, no seat, the same head.
+// Must NOT happen: a head without the mark; a writer on B.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_takeover_decided_before_a_quarantine_never_erases_it() {
+    let cell = Cell::new();
+    let first = cell.start_node().await.unwrap();
+    let second = cell.start_node().await.unwrap();
+    let db = cell.create("orders", &first).await.unwrap();
+    first.put(db, &[(1, "acknowledged")]).await.unwrap();
+    first.kill().await;
+
+    let (judged, marked) = quarantined(&second, db).await;
+    assert!(marked.version > judged.version);
+    tokio::time::sleep(MEMBER_TTL + Q * 2).await;
+
+    let log = second.log().database(db.0);
+    assert!(matches!(log.seal_hot_decided(&judged).await,
+        Err(WriteError::Definite(Refusal::HeadMoved { current })) if *current == marked
+    ));
+    let refused = second.wake(db).await.err().expect("a quarantined database seats no writer");
+    assert_eq!(refused.code.name, rtdb_value::error::WRITER_QUARANTINED);
+    assert_eq!(log.head().await.unwrap(), marked, "the mark stands");
+    assert!(second.seats().held(db).is_none());
+    second.kill().await;
+}
+
+// A mark over a live writer: the next wake answers for the marked head, not for the seat it still holds.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_wake_never_accepts_over_a_held_seat_whose_head_is_quarantined() {
+    let cell = Cell::new();
+    let node = cell.start_node_with(NodeOptions { writer_tick: Some(Duration::from_secs(3600)), ..NodeOptions::default() }).await.unwrap();
+    let db = cell.create("orders", &node).await.unwrap();
+    node.put(db, &[(1, "acknowledged")]).await.unwrap();
+    assert!(node.seats().held(db).is_some());
+
+    let (_, marked) = quarantined(&node, db).await;
+    let refused = node.wake(db).await.err().expect("a quarantined database accepts no request");
+    assert_eq!(refused.code.name, rtdb_value::error::WRITER_QUARANTINED);
+    assert!(node.seats().held(db).is_none(), "the held writer is released");
+    assert!(node.put(db, &[(2, "late")]).await.is_err());
+    assert_eq!(node.log().database(db.0).head().await.unwrap(), marked);
+    node.kill().await;
+}
+
 // PinExpiry on a parked database.
 // Setup: one cell, one node A. A founder F and a fork family {F, C1, C2} pinned until expiry T.
 // Actions and assertions:

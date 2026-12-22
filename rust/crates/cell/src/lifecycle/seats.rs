@@ -425,6 +425,21 @@ impl Seats {
             && serving.writer().owns_observed_head(observed, writer_epoch)
     }
 
+    /// Whether the writer of `serving`, held at `writer_epoch`, may answer for the head `observed`: it still occupies its
+    /// seat, the head names its tenure, and nobody quarantined that head.
+    pub(crate) async fn serves(&self, db: Db, observed: &HeadObservation, serving: &Seat, writer_epoch: u64) -> Result<bool> {
+        let occupied = serving.writer().status().occupancy.holds(writer_epoch);
+        Ok(tenure::serves(occupied, self.in_tenure(observed, serving, writer_epoch))
+            && !Standing::read_live(&self.log(db), &observed.head).await?.is_quarantined())
+    }
+
+    /// Whether `db`'s head is `Hot` and quarantined. A head that already left its segment is the roll's to find lost.
+    async fn quarantined_hot(&self, db: Db) -> Result<bool> {
+        let Some(observed) = self.observe(db).await? else { return Ok(false) };
+        Ok(matches!(&observed.head.value, Head::Hot { .. })
+            && Standing::read_live(&self.log(db), &observed.head).await?.is_quarantined())
+    }
+
     /// Whether `observed` names `serving`'s exact active segment and tenure at `writer_epoch`.
     pub(crate) fn matches_active_tenure(&self, observed: &HeadObservation, serving: &Seat, writer_epoch: u64) -> bool {
         matches!(decide::place(&observed.head, self.me, &self.pool), Place::Here)

@@ -139,6 +139,9 @@ pub struct MembershipAgent {
     records: ControlRecords,
     drain: Arc<dyn DisplacedDrain>,
     state: Mutex<PresenceState>,
+    /// One advertisement write at a time, so none sends a record built before a later one landed. `true` once this
+    /// process withdrew its record: it never advertises again.
+    withdrawn: tokio::sync::Mutex<bool>,
 }
 
 impl MembershipAgent {
@@ -176,6 +179,7 @@ impl MembershipAgent {
             records,
             drain,
             state: Mutex::new(PresenceState::Starting),
+            withdrawn: tokio::sync::Mutex::new(false),
         })
     }
 
@@ -269,6 +273,8 @@ impl MembershipAgent {
         if rtdb_effects::buggify!("cell_membership.agent.yield_before_renew", 100_000) {
             rtdb_effects::yield_now().await;
         }
+        let withdrawn = self.withdrawn.lock().await;
+        if *withdrawn { return self.state(); }
         let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
         let current = RenewState::from(self.state());
         let Some((last_tag, prior_expiry)) = plan_renew(&current) else {
@@ -391,7 +397,10 @@ impl MembershipAgent {
         next
     }
 
+    /// Removes this process's record for good. A heartbeat that runs later writes nothing.
     pub async fn withdraw(&self) {
+        let mut withdrawn = self.withdrawn.lock().await;
+        *withdrawn = true;
         let tag = match self.state() {
             PresenceState::Active { tag, .. } => Some(tag),
             PresenceState::Lapsed { last_tag, .. } => last_tag,
@@ -697,6 +706,11 @@ mod tests {
         assert!(matches!(rejoined, PresenceState::Active { .. }));
         assert!(!drain.0.load(Ordering::SeqCst));
         assert!(records.members().read(&key).await.unwrap().is_some());
+
+        // This process's own withdrawal is final: a later heartbeat does not bring the record back.
+        agent.withdraw().await;
+        agent.renew_once().await;
+        assert!(records.members().read(&key).await.unwrap().is_none());
     }
 
     #[test]

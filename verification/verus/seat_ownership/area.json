@@ -100,7 +100,7 @@
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/tenure.rs",
-          "find": "        if opened == self.epoch && revision && serves {",
+          "find": "        if opened == self.epoch && observed == self.epoch && serves {",
           "replace": "        if opened == self.epoch && serves {"
         }
       ],
@@ -117,8 +117,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/tenure.rs",
-          "find": "        if opened == self.epoch && revision && serves {",
-          "replace": "        if opened == self.epoch && revision {"
+          "find": "        if opened == self.epoch && observed == self.epoch && serves {",
+          "replace": "        if opened == self.epoch && observed == self.epoch {"
         }
       ],
       "expect": [

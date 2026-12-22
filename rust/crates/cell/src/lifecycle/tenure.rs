@@ -245,16 +245,16 @@ impl SealedTenure {
         self.epoch
     }
 
-    /// Installs the writer that opened at `opened`: the head is still at the seal's own `revision`, whose standing
-    /// admitted the grant, and it finds the writer serving.
+    /// Installs the writer that opened at `opened`: the head `observed` after the opening is still at the seal's own
+    /// version, whose standing admitted the grant, and it finds the writer serving.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures match out {
-            Some(tenure) => tenure.at() == self.at() && opened == self.at() && revision && serves,
-            None => !(opened == self.at() && revision && serves),
+            Some(tenure) => tenure.at() == self.at() && opened == self.at() && observed == self.at() && serves,
+            None => !(opened == self.at() && observed == self.at() && serves),
         },
     ))]
-    pub fn confirm(self, opened: u64, revision: bool, serves: bool) -> Option<Tenure> {
-        if opened == self.epoch && revision && serves {
+    pub fn confirm(self, opened: u64, observed: u64, serves: bool) -> Option<Tenure> {
+        if opened == self.epoch && observed == self.epoch && serves {
             Some(Tenure { epoch: self.epoch })
         } else {
             None
@@ -338,10 +338,10 @@ mod tests {
     #[test]
     fn only_a_serving_writer_at_the_sealed_epoch_and_revision_is_installed() {
         let sealed = SealedTenure::select(8, 7, false).unwrap();
-        assert_eq!(sealed.confirm(8, true, true).map(Tenure::epoch), Some(8));
-        assert_eq!(sealed.confirm(9, true, true), None);
-        assert_eq!(sealed.confirm(8, false, true), None);
-        assert_eq!(sealed.confirm(8, true, false), None);
+        assert_eq!(sealed.confirm(8, 8, true).map(Tenure::epoch), Some(8));
+        assert_eq!(sealed.confirm(9, 8, true), None);
+        assert_eq!(sealed.confirm(8, 9, true), None);
+        assert_eq!(sealed.confirm(8, 8, false), None);
     }
 
     #[test]

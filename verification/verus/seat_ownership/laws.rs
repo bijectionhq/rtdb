@@ -10,24 +10,24 @@ verus! {
 
 // The epoch an installed wake serves at is its own seal's version, above every retired epoch.
 pub fn an_installed_wake_serves_above_every_retired_epoch(
-    retired: u64, sealed: u64, pinned: bool, opened: u64, revision: bool, serves: bool,
+    retired: u64, sealed: u64, pinned: bool, opened: u64, observed: u64, serves: bool,
 )
     requires retired < u64::MAX,
 {
     let lowest = floor(retired);
     if let Some(selected) = SealedTenure::select(sealed, lowest, pinned) {
-        if let Some(tenure) = selected.confirm(opened, revision, serves) {
+        if let Some(tenure) = selected.confirm(opened, observed, serves) {
             assert(tenure.at() == sealed && opened == sealed && retired < tenure.at());
-            assert(revision && serves);
+            assert(observed == sealed && serves);
         }
     }
 }
 
 pub fn a_resume_is_installed_only_at_its_selected_epoch(
-    selected_epoch: u64, sealed: u64, opened: u64, revision: bool, serves: bool,
+    selected_epoch: u64, sealed: u64, opened: u64, observed: u64, serves: bool,
 ) {
     if let Some(selected) = SealedTenure::select(sealed, selected_epoch, true) {
-        if let Some(tenure) = selected.confirm(opened, revision, serves) {
+        if let Some(tenure) = selected.confirm(opened, observed, serves) {
             assert(tenure.at() == selected_epoch);
         }
     }
@@ -56,10 +56,12 @@ pub fn a_handoff_seals_exactly_its_own_version(me: [u8; 32], version: u64, hot: 
 }
 
 // Any annex edit after the seal moves the revision, so a quarantine recorded while the writer opened refuses it.
-pub fn a_moved_revision_or_a_replaced_writer_is_never_installed(selected: SealedTenure, opened: u64, serves: bool) {
-    let moved = selected.confirm(opened, false, serves);
+pub fn a_moved_revision_or_a_replaced_writer_is_never_installed(selected: SealedTenure, opened: u64, later: u64, serves: bool)
+    requires selected.at() < later,
+{
+    let moved = selected.confirm(opened, later, serves);
     assert(moved is None);
-    let replaced = selected.confirm(opened, true, false);
+    let replaced = selected.confirm(opened, opened, false);
     assert(replaced is None);
 }
 

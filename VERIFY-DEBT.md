@@ -2457,3 +2457,6 @@ Written, not run (no cargo, no terraform under the owner rule):
   Nothing was compiled, proved or run. Owes `cargo test --locked -p rtdb-catalog -p rtdb-fold-persisted -p rtdb-maintenance -p rtdb-writer`, the `image-frontier` shell gate with its mutants,
   Verus `fold_encoder`, and `lake build` of `RTDB.Repr.Flush`, `RTDB.Repr.HomeFlush`, `RTDB.Repr.Catalog.Bounded`, `RTDB.System.Multi.GuardedClock`, `RTDB.System.Multi.ExplicitCompaction` and `RTDB.System.Multi.AdvanceRoot`.
   The writer does not itself check a worker's pruning certificate against the floor of the root it was planned from: it trusts the planner.
+- fix(cell): a held seat stops answering once its head is quarantined, a quarantined head is never rolled, and a withdrawn member never advertises again. Nothing was compiled, proved or run.
+  Owes Verus `seat_ownership` (`confirm` now takes the observed version), `cargo test --locked -p rtdb-cell -p rtdb-cell-membership` and `-p rtdb-host --test cell` (new: `a_takeover_decided_before_a_quarantine_never_erases_it`, `a_wake_never_accepts_over_a_held_seat_whose_head_is_quarantined`),
+  and the `membership`, `standing`, `tenure-fences` and `multi-replay` shell gates with their mutants. No test marks a head during a roll.

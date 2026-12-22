@@ -101,7 +101,7 @@ impl Seats {
         };
         // The seal carried the decided standing, so the head at its exact version still holds it.
         let confirmed = self.reobserve(db, &serving, seated_epoch).await.and_then(|(version, serves)| {
-            sealed_tenure.confirm(opened_epoch, version == sealed_at, serves)
+            sealed_tenure.confirm(opened_epoch, version.0, serves)
                 .ok_or_else(|| head_moved(db, "the writer or standing changed while opening"))
         });
         let tenure = match confirmed {
@@ -255,6 +255,12 @@ impl Seats {
             }
             Reseal::Reseal => {}
         }
+        // The grant this roll reopens under was judged before another node's mark. A marked head waits as it is for its
+        // resolution, which its own roll would only move further away.
+        if self.quarantined_hot(db).await? {
+            self.release(db).await;
+            return Ok(Rolled::Released);
+        }
         let rolled = match serving.writer().roll().await {
             Ok(rolled) => rolled,
             Err(error) => {
@@ -325,10 +331,14 @@ impl Seats {
 
     /// Re-opens the head after replay, immediately before the seat is installed: its version, and whether it finds the
     /// writer `serving` opened at `epoch` serving. A wake compares the version to its seal's, whose standing it judged.
-    /// A fenced roll only renews the active segment.
+    /// A fenced roll only renews the active segment, so a mark written meanwhile refuses it here.
     async fn reobserve(&self, db: Db, serving: &Seat, epoch: u64) -> Result<(HeadVersion, bool)> {
         let observed = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
         let occupied = serving.writer().status().occupancy.holds(epoch);
-        Ok((observed.head.version, tenure::serves(occupied, self.matches_active_tenure(&observed, serving, epoch))))
+        let serves = tenure::serves(occupied, self.matches_active_tenure(&observed, serving, epoch));
+        if serves {
+            Standing::read_live(&self.log(db), &observed.head).await?.require_unquarantined(db)?;
+        }
+        Ok((observed.head.version, serves))
     }
 }

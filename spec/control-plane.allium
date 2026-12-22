@@ -501,6 +501,7 @@ entity MembershipLog {
     -- The summary names the log version through which the membership stands, the newest checkpoint, the retained log floor, the census coverage, and the leases and load it observed.
     -- A failed advertisement read leaves the census incomplete and does not prevent publishing independently verified members.
     -- An interrupted listing leaves the number of unobserved members unknown and preserves already verified positives.
+    -- A member writes its own advertisement one renewal at a time, and its withdrawal is final: no later renewal of that process restores it.
     -- A failed read cannot withdraw a previously observed advertisement.
     -- A view may retain that advertisement without renewing its lease while the refresher settles the exact key.
     -- A summary can serve a lease only alongside its valid matching advertisement.
@@ -755,6 +756,8 @@ rule SeatKeepsTheStandingItWasDecidedOn {
     -- Its Hot seal follows an annex edit that leaves the control section unchanged.
     -- A changed control section, such as a quarantine the replaced writer recorded late, refuses the seal as HeadMoved before anything is sent, and the wake judges the new Standing.
     -- A seat never writes Standing, so it cannot erase an incident, a suspension or a retired epoch.
+    -- A held seat answers a wake or settles a forwarded act only while its writer occupies it, the head names its tenure and the head is not quarantined.
+    -- A roll of a quarantined head releases the writer before it seals, and a mark that lands during the roll refuses the reopened writer.
     when: WriterSeat(decided, current, seal)
     requires: current.control == decided.control
         and current.last_seal == decided.last_seal

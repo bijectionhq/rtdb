@@ -16,7 +16,7 @@ use tracing::Instrument as _;
 use rtdb_value::timestamp::Timestamp;
 
 use crate::{databases::{WriterDatabases, catalog_name}, decide::Place, peer::Verdict, seat::{Seat, SeatKind}};
-use crate::lifecycle::{dispatch_unavailable, acts::{Handed, LifecycleActs, WakeBasis}, seats::{Reopening, Rolled, Seats, erase_only_refusal}};
+use crate::lifecycle::{dispatch_unavailable, tenure, acts::{Handed, LifecycleActs, WakeBasis}, seats::{Reopening, Rolled, Seats, erase_only_refusal}};
 use rtdb_cell_membership::{outcome::Outcome, dispatch::DispatchBudget, membership::{HotWriter, NamedWriter}};
 use rtdb_cell_due::{due_queue::{DueKind, DueMarker}, due_runner::MIN_TICK};
 
@@ -304,10 +304,14 @@ impl NodeServing {
                     Ok(attachment) => InUse { residency: self.me.clone(), db_id, attachment },
                     Err(error) => return Some(Err(error)),
                 };
-                match self.seats.observe(db).await {
-                    Ok(Some(observed))
-                        if self.seats.in_tenure(&observed, &serving, writer_epoch)
-                            && occupancy(&serving).holds(writer_epoch)
+                let serves = match self.seats.observe(db).await {
+                    Ok(Some(observed)) => self.seats.serves(db, &observed, &serving, writer_epoch).await,
+                    Ok(None) => Ok(false),
+                    Err(error) => Err(error),
+                };
+                match serves {
+                    Ok(serves)
+                        if tenure::serves(occupancy(&serving).holds(writer_epoch), serves)
                             && self.residency.holdings.lock().get(&db_id).is_some_and(|(current, _)| {
                                 Arc::ptr_eq(&current.seat, &serving) && current.writer_epoch() == writer_epoch
                             }) =>
@@ -698,14 +702,13 @@ impl NodeServing {
             .filter(|seated| hold.attachment.ptr_eq(&Arc::downgrade(&seated.seat)))
             .map(|seated| (Arc::clone(&seated.seat), seated.writer_epoch()))
             .ok_or_else(not_held)?;
-        if !self.seats.observe(db).await?.is_some_and(|observed| self.seats.in_tenure(&observed, &serving, writer_epoch)) {
-            return Err(not_held());
-        }
+        let observed = self.seats.observe(db).await?.ok_or_else(not_held)?;
+        let serves = self.seats.serves(db, &observed, &serving, writer_epoch).await?;
         let still_held = self.residency.get(db).and_then(|tenancy| tenancy.held())
             .is_some_and(|seated| {
                 Arc::ptr_eq(&seated.seat, &serving)
                     && seated.writer_epoch() == writer_epoch
-                    && occupancy(&serving).holds(writer_epoch)
+                    && tenure::serves(occupancy(&serving).holds(writer_epoch), serves)
             });
         if !still_held {
             return Err(not_held());
