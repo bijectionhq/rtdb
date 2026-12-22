@@ -285,6 +285,10 @@ Every pool shares the cell's one storage domain, `storage.domain` (`storage.tf`)
 Each bucket encrypts by default with SSE-KMS under the domain key of its own region, blocks all public access, enforces bucket ownership, and has a policy that denies requests without TLS and uploads that ask for any other encryption or key.
 Every bucket's policy denies enabling S3 replication: replication requires versioning and does not carry a permanent version delete to the replica, so a purged or punctured copy would stay readable in a region no erase reaches.
 The key buckets are never versioned, and their policies also deny enabling versioning or Object Lock: a key overwritten by a tombstone must leave no readable copy.
+Never copy a key bucket or its objects to any other place either, by a backup job, a sync, a batch copy or an export.
+A key object holds a wrapped key, and anyone who holds a copy and may use the domain key in KMS can open it for as long as that key lives. Such a copy undoes every erase that destroyed the original.
+The policies do not stop a principal who may read the objects and use the domain key, so this is a rule for the operators of the account.
+The same holds for the folder of a file key bucket: keep it out of file-system snapshots and backups, which nothing checks.
 The module replicates no key but the domain key: a caller's KMS keys, such as the secrets keys in `secrets_kms_key_arns`, stay in their own region.
 `grants.tf` renders the node and worker storage statements once, for every pool (`pool_contract.grants`): object access to `data/` and the key home, use of both keys, deletes for nodes only, and no Logkeeper segment, KEK or custody key for workers.
 It renders the read follower's statements too: a node's reads, `kms:Decrypt` only, and an explicit deny of every write and delete in the data and key buckets.

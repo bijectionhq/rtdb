@@ -484,12 +484,16 @@ pub fn sealed_by_quorum(predecessor: &Predecessor, evidence: &LossEvidence, repl
     log_evidence(evidence).covers_with_replication(members, replication)
 }
 
+/// What an operator reads who declares a loss once more after it finished: the name then leads to the healthy successor.
+const LOSS_MAY_BE_FINISHED: &str = "If an earlier declaration of this loss already finished, the name now leads to its successor and \
+    there is nothing left to declare. To see that outcome, repeat the earlier declaration with its own retry key";
+
 /// The evidence does not name a lost quorum of the hot segment `genesis` opens, or names a keeper outside it.
 fn loss_unproven(name: &str, db: Db, genesis: &SegmentGenesis) -> Anomaly {
     let members: Vec<_> = genesis.members.iter().map(|member| format!("{:032x}", member.keeper.0)).collect();
     Anomaly::from_code(rtdb_cell_records::errors::LOSS_EVIDENCE, format!(
         "The evidence does not name a lost quorum of {name} ({db})'s current segment and only its members, which are {}. \
-         Nothing was declared", members.join(", "),
+         Nothing was declared. {LOSS_MAY_BE_FINISHED}", members.join(", "),
     ))
 }
 
@@ -538,7 +542,7 @@ pub fn loss_uncovered(name: &str, db: Db, through: Lsn, base: Lsn) -> Anomaly {
 
 pub fn not_lost(name: &str, db: Db) -> Anomaly {
     Anomaly::from_code(rtdb_cell_records::errors::LOSS_REFUTED, format!(
-        "{name} ({db}) was not lost: it is parked, or a quorum of its keepers answers. Nothing was declared, and the name still binds the same database",
+        "{name} ({db}) was not lost: it is parked, or a quorum of its keepers answers. Nothing was declared, and the name still binds the same database. {LOSS_MAY_BE_FINISHED}",
     ))
 }
 
