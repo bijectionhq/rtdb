@@ -21,7 +21,7 @@ Source, bound step by step in `shells/funded-clock-range.json`:
   was an instance until the two-record timed protocol was deleted (Pass E, 9d2d9492d5); no live caller frees versions
   by a `Refuse` any more.
 - `writer/src/speculation.rs`: `SpeculativeHead::grant_predecessor_time` combines the selected
-  speculative cut with the durable witness and restore times. `granted_cut_iff` gives the exact
+  speculative cut with the durable witness and restore times and the latest inherited erase. `granted_cut_iff` gives the exact
   condition for equivalence to a decision over the cut alone at the same floor.
 - `tx/src/transact/decide.rs`: `decide_request`'s `match time` over `Input::time`, which `tx/src/decide.rs` takes from
   the decision context's `Frame::time`; with no grant it observes `now` (the funded receiver time and the workload and

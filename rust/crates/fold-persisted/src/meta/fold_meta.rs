@@ -369,6 +369,11 @@ impl DbHead {
         super::clock::predecessor(decision, self.witnessed_lo(), self.last_restore_commit())
     }
 
+    /// Strict predecessor of a grant that also reads under erases inherited through `erased`.
+    pub fn grant_predecessor(&self, decision: Option<Timestamp>, erased: Option<Timestamp>) -> Option<Timestamp> {
+        super::clock::grant_predecessor(decision, erased, self.witnessed_lo(), self.last_restore_commit())
+    }
+
     /// Time known from the accepted prefix, including its timed metadata, restore and idle records.
     pub fn publication_order_time(&self) -> Timestamp {
         self.ordering_predecessor(Some(self.head().system_time))

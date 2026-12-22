@@ -289,7 +289,7 @@
 -- Recovery never infers those inputs from a retained receipt.
 -- A missing read, unrecorded refusal or failed admission contributes no journal decision.
 -- A recorded frameless refusal occupies the slot without selecting any application arm.
--- The next grant takes the maximum of the predecessor time and folded HeadWitness before assigning its strictly greater time.
+-- The next grant takes the maximum of the predecessor time, folded HeadWitness and latest inherited erase time before assigning its strictly greater time.
 
 -- An unheld staged payload remains in custody through two-region puncture and the subsequent witnessed key lease refresh.
 -- Recovery repeats that operation if a writer stops before custody removal.

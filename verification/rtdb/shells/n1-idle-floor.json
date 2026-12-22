@@ -33,7 +33,7 @@
         "rust/crates/writer/src/speculation.rs"
       ],
       "require": {
-        "A grant uses the current decision above the durable control clocks": "self\\.durable\\.head\\(\\)\\.meta\\.ordering_predecessor\\(self\\.predecessor\\(\\)\\.predecessor_time\\(\\)\\)"
+        "A grant uses the current decision above the durable control clocks": "self\\.durable\\.head\\(\\)\\.meta\\.grant_predecessor\\(self\\.predecessor\\(\\)\\.predecessor_time\\(\\), self\\.erasures\\.latest_inherited\\(\\)\\)"
       }
     },
     {

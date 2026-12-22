@@ -41,9 +41,36 @@ pub(super) fn predecessor(
     latest(latest(decision, witness), restore)
 }
 
+/// The strict predecessor of a grant whose decision reads under erases other databases of its lineage chain issued.
+/// A whole-row mask is ordered by time first. A write granted at or below an erase it already holds would be
+/// acknowledged and read as erased.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        bound(out) >= bound(decision),
+        bound(out) >= bound(erased),
+        bound(out) >= bound(witness),
+        bound(out) >= bound(restore),
+        out == decision || out == erased || out == witness || out == restore,
+))]
+pub(super) fn grant_predecessor(
+    decision: Option<Timestamp>, erased: Option<Timestamp>, witness: Option<Timestamp>, restore: Option<Timestamp>,
+) -> Option<Timestamp> {
+    predecessor(latest(decision, erased), witness, restore)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Negative control: without the erase the predecessor is the decision at 10, and a grant at 11 is masked at 20.
+    #[test]
+    fn a_grant_follows_the_latest_erase_it_reads_under() {
+        let (decision, erased) = (Some(Timestamp(10)), Some(Timestamp(20)));
+        assert_eq!(grant_predecessor(decision, erased, None, None), erased);
+        assert_eq!(grant_predecessor(None, erased, decision, decision), erased);
+        assert_eq!(grant_predecessor(erased, decision, None, None), erased);
+        assert_eq!(grant_predecessor(decision, None, None, None), decision);
+    }
 
     #[test]
     fn each_clock_can_set_the_predecessor_and_none_is_below_the_first_tick() {

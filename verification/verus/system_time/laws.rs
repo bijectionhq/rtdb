@@ -512,6 +512,22 @@ pub fn granted_cut_iff(last: u64, first: u64, cut: TimedCut, witness: Option<Tim
     }
 }
 
+// Every version a grant orders is later than each erase its decision read under, so no whole-row mask covers it.
+pub fn grant_follows_inherited_erases(last: u64, first: u64, cut: TimedCut, erased: Timestamp,
+    witness: Option<Timestamp>, restore: Option<Timestamp>, floor: Timestamp, window: TimeWindow,
+) {
+    let seq = sequencer::home(Version(last));
+    let decision = cut.predecessor_time();
+    let previous = crate::clock::grant_predecessor(decision, Some(erased), witness, restore);
+    assert(crate::clock::bound(previous) >= erased.0);
+    let Ok(grant) = seq.grant(Version(first), previous, floor, window) else { return };
+    let least = earliest(match previous { Some(t) => Some(t.0), None => None });
+    if let Ok(t) = grant.time.assigned() {
+        assert(least <= t.0 && t.0 < i64::MAX);
+        assert(erased.0 < t.0);
+    }
+}
+
 // Start at the physical head and any previous decided frontier. The
 // nonnegative Home stream is reconstructed by the recovered cut.
 pub fn resumed_batch(head: u64, cut: TimedCut, offset: i64, witness: Option<Timestamp>,

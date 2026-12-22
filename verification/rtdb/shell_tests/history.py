@@ -3604,7 +3604,7 @@ class HistoryShellTests(ShellCase):
             ("Publication adds the census to every ordered clock",
              ".unwrap_or(Timestamp::MIN).max(self.census_fold().moment_time())", ".unwrap_or(Timestamp::MIN)"),
             ("A grant uses the current decision above the durable control clocks",
-             "self.durable.head().meta.ordering_predecessor(self.predecessor().predecessor_time())", "self.predecessor().predecessor_time()"),
+             "self.durable.head().meta.grant_predecessor(self.predecessor().predecessor_time(), self.erasures.latest_inherited())", "self.predecessor().predecessor_time()"),
             ("A fork child carries the source HeadWitness",
              "witness: *witness,", "witness: fresh.witness,"),
             ("The checked archive gates idle time before requesting a remote Beacon",

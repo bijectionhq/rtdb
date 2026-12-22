@@ -109,6 +109,23 @@ async fn an_erase_reaches_the_issuer_and_a_fork_childs_inherited_and_own_version
         "as of before that version, neither the inherited nor the child's own erased version is read");
 }
 
+/// A fork that holds its parent's erase writes the row again while its own keepers still read below the erase's stamp.
+/// Negative control: granted from its own clock alone, the acknowledged write is masked by the erase it followed.
+#[tokio::test]
+async fn a_fork_reads_its_acknowledged_write_after_an_erase_stamped_ahead_of_its_clock() {
+    let (cell, _parent, mut child) = erased_in_a_family().await;
+    let position = rtdb_erase_ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
+    let t_e = rtdb_erase_ledger::erase_ledger::subjects(cell.units().as_ref(), "test", DATABASE, position).await.unwrap().0.t_e;
+    cell.past_lease();
+    child.refresh().await.unwrap();
+    assert_eq!(visible_docs(&child).await, 1);
+
+    cell.at(t_e.0 - 5);
+    child.transact(put(5, 1, "written after the erase")).await.unwrap();
+    assert!(child.applied_head().await.unwrap().cut().system_time > t_e);
+    assert_eq!(visible_docs(&child).await, 2, "the write acknowledged after the erase is read");
+}
+
 /// The erase's `erase_by − rate-adjusted key lease`, by which its punctures land.
 async fn puncture_deadline(cell: &Cell) -> i64 {
     let position = rtdb_erase_ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];

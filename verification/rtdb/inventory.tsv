@@ -339,7 +339,7 @@ rust/crates/value/src/position/key.rs	system_time	verus	keep	r-w6-tenure	Both di
 rust/crates/tx/src/transaction_api/settlement.rs	system_time	verus	keep	r-w6-tenure	RTDB.Writer.Outcome replay, local guard and transient evidence each exclude a committed cut	design	active
 rust/crates/fold-persisted/src/live/boundary.rs	system_time	verus	keep	r-w6-tenure	Staging, exact predecessor and replay through the local batch clock for arbitrary adjacent parallel decisions (mapped_batch)	design	active
 rust/crates/fold-persisted/src/sections/catalog/cut.rs	system_time	verus	keep	r-w6-tenure	Flush cut representation imported by the production boundary	design	active
-rust/crates/fold-persisted/src/meta/clock.rs	system_time	verus	keep	r-w6-tenure	Latest predecessor of optional decision, folded witness and committed restore clocks (latest, predecessor, granted_cut_iff, resumed_batch)	design	active
+rust/crates/fold-persisted/src/meta/clock.rs	system_time	verus	keep	r-w6-tenure	Latest predecessor of optional decision, inherited erase, folded witness and committed restore clocks (latest, predecessor, grant_predecessor, granted_cut_iff, grant_follows_inherited_erases, resumed_batch)	design	active
 rust/crates/value/src/coord/line.rs	system_time	verus	keep	r-w6-tenure	The typed logical version of each witnessed grant in mapped_batch	design	active
 rust/crates/value/src/coord/cut.rs	system_time	verus	keep	r-w6-tenure	Production database, logical cut and decision time for replay and rebind (new, database_id, version, position, is_at, frontier, predecessor_time)	design	active
 rust/crates/history/src/frame_header/version_line.rs	system_time	verus	keep	r-w6-tenure	Every member of a witnessed batch maps to its own physical position (mapped_batch)	design	active

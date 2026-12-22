@@ -444,8 +444,10 @@ impl SpeculativeHead {
         self.in_flight.entries().back().map_or_else(|| self.durable.head().cut(), |last| last.meta.head())
     }
 
+    /// The time every next grant is strictly after. It covers the erases the lineage chain issued, whose stamps are
+    /// another database's keeper ceilings: this database's own clock may still read below them.
     pub(crate) fn grant_predecessor_time(&self) -> Option<Timestamp> {
-        self.durable.head().meta.ordering_predecessor(self.predecessor().predecessor_time())
+        self.durable.head().meta.grant_predecessor(self.predecessor().predecessor_time(), self.erasures.latest_inherited())
     }
 
     fn require_after_decided(&self, position: u64) -> Result<()> {

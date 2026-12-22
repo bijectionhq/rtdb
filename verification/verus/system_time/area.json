@@ -35,6 +35,8 @@
     "proof::settlement::request_only": "rust/crates/tx/src/transaction_api/settlement.rs",
     "proof::clock::latest": "rust/crates/fold-persisted/src/meta/clock.rs",
     "proof::clock::predecessor": "rust/crates/fold-persisted/src/meta/clock.rs",
+    "proof::clock::grant_predecessor": "rust/crates/fold-persisted/src/meta/clock.rs",
+    "proof::laws::grant_follows_inherited_erases": "verification/verus/system_time/laws.rs",
     "proof::laws::granted_cut_iff": "verification/verus/system_time/laws.rs",
     "proof::cut::Cut::new": "rust/crates/value/src/coord/cut.rs",
     "proof::cut::Cut::database_id": "rust/crates/value/src/coord/cut.rs",
@@ -726,6 +728,23 @@
         {
           "file": "rust/crates/fold-persisted/src/meta/clock.rs",
           "function": "latest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "omit_inherited_erase": {
+      "defect": "A fork grants a write from its own clocks, below an erase its lineage already issued.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/meta/clock.rs",
+          "find": "predecessor(latest(decision, erased), witness, restore)",
+          "replace": "predecessor(decision, witness, restore)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/meta/clock.rs",
+          "function": "grant_predecessor",
           "category": "postcondition not satisfied"
         }
       ]

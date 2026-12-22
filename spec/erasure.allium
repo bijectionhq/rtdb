@@ -286,6 +286,8 @@ rule LedgerCarriesExactVersions {
     -- An erase within the history shared with its issuer is ordered by its issuer's version.
     -- Beyond the shared prefix, the receiving log orders an admitted erase at its first reflection of the issuer's ledger prefix.
     -- A later reflection cannot change that version.
+    -- An inherited erase carries its issuer's keeper ceiling, which the receiving database's own clock may still read below.
+    -- Every write decided under inherited masks therefore takes a time strictly after the latest admission time they hold, so no whole-subject mask covers a write acknowledged after it.
     -- The reflected prefixes survive checkpoint and retain the prefix already applied below a raised version floor.
     when: UnitEraseCommitted(erase)
     ensures:
@@ -312,7 +314,7 @@ rule LedgerEntryCreateOnly {
 -- So the in-flight deadline, the acknowledgement bound and the legal erase-by bound are armed from a bounded origin: never early, never later than the ceiling plus their length (RTDB.Erase.Inflight.cutoff_from_stamp, RTDB.System.Assumptions.erase_cutoff_from_stamp), and a fast host clock costs an erase's liveness only.
 -- A request that may erase is never decided on the append-bound member path, which has no ceiling at decision, and is never pre-resolved on a snapshot.
 -- While an erase waits after an erase-stamp-pending refusal, no member is decided on the append-bound path either, until an erase is decided or a keeper-witnessed lower bound passes the refusal's excess plus the hold's grace (writer erase_hold).
--- The predecessor then grows only to witness ceilings, never with the host wall clock, so the erase is stamped on the first round whose ceiling reaches the floor at the hold and every held ceiling before it (RTDB.Erase.Hold.held_erase_stamps).
+-- The predecessor then grows only to witness ceilings, its own rounds' or those an inherited erase was stamped at, never with the host wall clock, so the erase is stamped on the first round whose ceiling reaches the floor at the hold and every held ceiling before it (RTDB.Erase.Hold.held_erase_stamps).
 -- Under X-7, with held rounds spaced at least their width apart, that is the first round beginning at or after the floor at the hold: the wait is bounded in rounds and no longer grows with traffic (RTDB.Erase.Hold.held_erase_stamps_within_rounds).
 -- The hold refuses nothing; it closes a fast path and costs only latency.
 -- The ordered erase closes units locally at commit, including when it reaches no versions.

@@ -796,6 +796,9 @@ impl LineageErasures {
     /// The latest admission time of an erase another database issued that names `table`.
     pub fn inherited_t_e(&self, table: &TableRef) -> Option<Timestamp> { self.inherited.get(table).copied() }
 
+    /// The latest admission time of any erase another database issued. A write decided under these masks takes a later time.
+    pub fn latest_inherited(&self) -> Option<Timestamp> { self.inherited.values().max().copied() }
+
     /// `table`'s erased iids; `None` while no erase of the chain named the table.
     pub fn table(&self, table: &TableRef) -> Option<&ErasedIids> {
         self.projected.as_deref().unwrap_or(&self.tables).get(table).filter(|iids| !iids.is_empty())
@@ -949,6 +952,7 @@ mod tests {
         assert!(!descendant.inherits_erase_of(&notes));
         assert_eq!(descendant.inherited_t_e(&docs), Some(Timestamp(20)));
         assert_eq!(erased.inherited_t_e(&docs), None, "a database's own erases are folded from its log");
+        assert_eq!((descendant.latest_inherited(), erased.latest_inherited()), (Some(Timestamp(20)), None));
 
         let all = Interval::ALL;
         assert!(erased.hides(&docs, Iid([1; 16]), Timestamp(20), 0, 0, all));
