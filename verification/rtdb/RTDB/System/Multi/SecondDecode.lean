@@ -211,7 +211,7 @@ theorem bodyOf_entry (e : Encoding V) (y : Stored) : bodyOf (y.entry e) = y.body
 theorem admit_entry (e : Encoding V) (y : Stored) : admit e (y.entry e) = .ok y := by
   unfold admit
   rw [bodyOf_entry]
-  exact if_pos rfl
+  exact ite_eq_left rfl
 
 /-- Preservation: a pair is admitted exactly when it is the pair of the record it is admitted as.
 Dropping the frame therefore loses nothing an admitted pair said, and `admit` refuses every other pair. -/
