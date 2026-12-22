@@ -5920,6 +5920,63 @@ async fn a_fork_resolves_a_family_erase_before_a_rewrite_that_leaves_out_its_own
     assert_eq!(newest_erase(&fork, CHILD).await, resolved, "one family erase refuses a job once");
 }
 
+/// A fork's row carries the unit its parent erases, and the fork's writer stops before it resolves the erase. A root is
+/// then recovered with no writer. Its readers hide the row, and its files keep it, so the resolution names it: by the
+/// fork's next writer when the loss is refused, and by the successor's when it is declared. A redacted row would leave
+/// both resolutions empty, and a follower that resumes past one would keep the row.
+#[tokio::test(start_paused = true)]
+async fn a_root_recovered_without_a_writer_keeps_the_row_a_pending_family_erase_must_name() {
+    use logkeeper_contract::SealEnvelope;
+    use rtdb_fold_persisted::{durable_roots::ColdRoot, persisted::history::ForkFrom};
+
+    for declared in [false, true] {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let (mut root, root_epoch) = writer_with_history(&cell).await;
+        let (mut fork, fork_epoch) = forked_writer(&cell, &mut root, CHILD, ForkFrom::Head).await;
+        let own = submission(&cell, &fork, 1, vec![], vec![put_in_family(b"bob", b"erase", &[UNIT])]);
+        assert!(matches!(submit(&mut fork, fork_epoch, own).await.adapter, Some(Evidence::Applied { .. })));
+        end_idle_hold(&fork).await;
+        let erase = submission(&cell, &root, 1, vec![], vec![erase_unit(UNIT)]);
+        assert!(matches!(submit(&mut root, root_epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
+        let position = newest_erase(&root, DATABASE).await;
+        drop(fork);
+
+        let log = cell.logs.database_log(Arc::new(cell.logs.handle(1)), CHILD);
+        let version = log.head().await.unwrap().version;
+        let next = Next::Hot { checkpoint: None, last_allowed: None };
+        let Sealed::Hot { writer, .. } = log.heads.seal(SealEnvelope::new(&log.db, version, next)).await.unwrap()
+        else { panic!("a seal to Hot installs a writer") };
+        drop(writer);
+        let observed = log.observe_head().await.unwrap();
+        let recovered = cell.storage.writerless_boundary(log.clone(), &observed).await.unwrap();
+        assert_eq!(resolution_of(&root, CHILD, DATABASE, position).await, None, "a recovery appends no resolution");
+        let reader = cell.storage.recorded_reader_state_at_head(log.clone(), observed.head).await.unwrap();
+        assert!(!adapter_rows(&reader).await.iter().any(|(id, _)| id == b"bob"), "the recovered root hides the row");
+        drop(reader);
+
+        let member = if declared {
+            let object = rtdb_fold_persisted::durable_roots::newest_object(cell.store.as_ref(), CHILD).await.unwrap().unwrap();
+            let ColdRoot::Root(image) = object.decode().unwrap() else { panic!("a root of the fork's own") };
+            cell.logs.bear_fork(
+                OTHER, CHILD, recovered.through.0, image.root_publish.root,
+                rtdb_fold_persisted::durable_roots::ForkCut::DeclaredLoss { lost: CHILD, inherited: None },
+                rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW,
+            ).await.unwrap();
+            cell.logs.declare_loss(CHILD, OTHER, recovered.through.0).await.unwrap();
+            OTHER
+        } else {
+            CHILD
+        };
+        let mut next = cell.writer(member, 2).await;
+        next.erasure_work().hold_family_closure().await.unwrap();
+        let resolved = resolution_of(&next, member, DATABASE, position).await.expect("the next writer resolves the erase");
+        let named = rtdb_erase_ledger::erase_ledger::places(cell.store.as_ref(), &next.options.domain, member, resolved).await.unwrap();
+        assert_eq!(named.len(), 1, "the resolution names the row the lost writer wrote");
+        assert!(!adapter_rows(&next).await.iter().any(|(id, _)| id == b"bob"));
+    }
+}
+
 /// The resolution of a family erase met while a write is in flight takes no position, and that write still lands. The
 /// resolution then follows it.
 #[tokio::test(start_paused = true)]

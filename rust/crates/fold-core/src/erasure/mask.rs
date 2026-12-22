@@ -535,6 +535,13 @@ impl LineageErasures {
         Cow::Owned(masks)
     }
 
+    /// The masks of a root written before this member resolved every family erase, which only a recovery without a
+    /// writer does. The versions that carry a pending unit stay in its files, so the resolution can still name them.
+    /// Every reader of the root hides them by the family mask. Exact row masks still apply.
+    pub fn before_resolution(&self) -> Self {
+        self.for_family_resolution_reads().lasting().into_owned()
+    }
+
     pub fn has_closed_units(&self) -> bool { !self.closed.is_empty() }
 
     pub fn closed_units(&self) -> impl Iterator<Item = [u8; 32]> + '_ { self.closed.keys().copied() }
@@ -923,7 +930,12 @@ mod tests {
         assert!(!member.lasting().closes_dependency(&marker, 12), "a rewrite keeps what the resolution may open again");
         assert!(member.lasting().closes(&[7; 32]) && member.lasting().closes_dependency(&dependency::any_digest(), 7),
             "a rewrite applies what stays closed");
+        let kept = member.before_resolution();
+        assert!(!kept.closes(&[7; 32]) && !kept.closes_dependency(&marker, 12), "the resolution still has to name what carries the unit");
+        assert!(kept.closes_dependency(&dependency::any_digest(), 7), "what the issuer's entry names stays masked");
+        assert_eq!(member.unresolved().len(), 1, "the member still owes the resolution");
         member.resolve([1; 16], 8, Version(10));
+        assert!(member.before_resolution().closes(&[7; 32]), "a resolved unit is masked for good");
         assert!(!member.closes_dependency(&marker, 12));
         let bound = member.on_history([2; 16], |_| Some(5), |_, _| Some(Version(10)));
         let unreflected = member.on_history([2; 16], |_| Some(5), |_, _| None);

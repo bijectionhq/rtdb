@@ -1374,7 +1374,10 @@ rule RecoverWriterlessBoundary {
     -- It reads no record above sealed_through and appends to no segment.
     -- The masking fold resumes at the checked opening image's cut and outer marker inside the sealed segment, otherwise at its genesis.
     -- Later listings cannot change the opening cut. Neither segment's masking floor may regress, and each page must advance without a gap or overflow.
-    -- The projection is masked under every erase the lineage chain's ledgers acknowledged, those above sealed_through and those this database has not resolved included: a closed unit's versions are redacted, and the successor resolves the family erase in its own history.
+    -- The projection is masked under every erase the lineage chain's ledgers acknowledged, those above sealed_through included.
+    -- A family erase that this database has not resolved is the exception: its own versions that carry the unit stay in the files, and the family mask hides them from every reader.
+    -- The next resolution names them: the database's own writer makes it if the loss is refused, and the successor's writer if the loss is declared.
+    -- A redacted version could not be named, so a follower that resumed later, or a lane that passed the birth, would keep the row and never be told.
     -- Nothing is projected where the ledgers cannot show what to mask.
     -- An erase committed at or below sealed_through whose masking mark never rose is finished first, with no writer (writer ErasureWork::finish_sealed_erasure).
     -- The quorum-sealed record is the evidence it committed, and the replay to sealed_through folds the entry it owes; an erase no sealed record commits is never published.

@@ -11,9 +11,18 @@
     },
     {
       "paths": [
+        "rust/crates/writer/src/pipeline/fork/boundary.rs"
+      ],
+      "require": {
+        "a root cut without a writer keeps what the pending resolution must name": "let\\s+applied\\s*=\\s*self\\.erasure\\(\\)\\.masked\\(state\\.transactions\\.head\\(\\)\\);\\s*(?://[^\\n]*\\s*)*let\\s+masks\\s*=\\s*applied\\.snapshot\\(\\)\\.lineage_erasures\\(\\)\\.before_resolution\\(\\);\\s*let\\s+applied\\s*=\\s*applied\\.with_lineage_erasures\\(Arc::new\\(masks\\)\\);\\s*let\\s+meta\\s*="
+      }
+    },
+    {
+      "paths": [
         "rust/crates/fold-core/src/erasure/mask.rs"
       ],
       "require": {
+        "a root cut before the resolution leaves the pending units open and applies every other mask": "pub\\s+fn\\s+before_resolution\\(&self\\)\\s*->\\s*Self\\s*\\{\\s*self\\.for_family_resolution_reads\\(\\)\\.lasting\\(\\)\\.into_owned\\(\\)\\s*\\}",
         "E.9 a pending lineage mask does not substitute for the member's closure": "pub\\s+fn\\s+closes_on_member\\(\\&self,\\s+unit:\\s+\\&\\[u8;\\s+32\\]\\)\\s+\\->\\s+bool\\s+\\{\\s+self\\.closed\\.contains_key\\(unit\\)\\s+\\&\\&\\s+!self\\.family\\.iter\\(\\)\\.any\\(\\|\\(key,\\s*units\\)\\|\\s*\\{\\s*!self\\.resolved\\.contains_key\\(key\\)\\s*&&\\s*units\\.contains\\(unit\\)\\s*\\}\\)\\s*\\}"
       }
     }

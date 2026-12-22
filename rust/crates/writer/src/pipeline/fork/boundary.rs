@@ -11,9 +11,12 @@
 //!
 //! The files are new, so no erase job has seen them: an erase acknowledged past `E`, on `S` or by an ancestor, is in an
 //! erase ledger and not in the state at `E`. The state is projected under every erase the lineage chain's ledgers
-//! acknowledged, which redacts a closed unit's versions whether or not this database resolved the family erase that
-//! closed it; the successor keeps the issuers in its chain and resolves them in its own history. Where the ledgers
-//! cannot show what to mask, nothing is projected ([`WriterCore::require_boundary_masked`]).
+//! acknowledged. A family erase that this database has not resolved is the exception: the versions of its own that carry
+//! the unit stay in the files, and every reader hides them by the family mask
+//! ([`rtdb_fold_core::erasure::LineageErasures::before_resolution`]). A resolution names the versions it finds, and a
+//! feed, a bound and the erase job learn of them only from there. The database's own writer resolves the erase if the
+//! loss is refused, and the successor's writer if it is declared. Where the ledgers cannot show what to mask, nothing is
+//! projected ([`WriterCore::require_boundary_masked`]).
 //!
 //! Two debts a stopped writer can leave are settled from the same sealed evidence. An erase committed at or below `E`
 //! whose masking mark never rose is published first, as a writer's takeover publishes it: its record is quorum-sealed
@@ -212,6 +215,9 @@ impl WriterCore {
         let state = self.require_prefix()?;
         let version = state.stream.version(end)?;
         let applied = self.erasure().masked(state.transactions.head());
+        // No writer resolves a pending family erase before this root, so its files keep what the resolution must name.
+        let masks = applied.snapshot().lineage_erasures().before_resolution();
+        let applied = applied.with_lineage_erasures(Arc::new(masks));
         let meta = Arc::clone(&applied.meta);
         let cut = meta.head();
         if cut.basis.version() != version {
