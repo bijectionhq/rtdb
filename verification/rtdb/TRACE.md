@@ -1391,6 +1391,15 @@ A provider that can certify a smaller ceiling, an exact high-water mark or a cor
 A concurrent provider may violate the stable-directory premise.
 A failed listing still aborts an attempt and any collision at a write remains a refusal.
 
+The [continuation quotient](RTDB/Reclaim/Continuations.lean) treats provider tokens as opaque nonempty strings and distinguishes an empty field from an absent one.
+`pending` and `append` characterize exactly the token histories of an unfinished traversal and compose them with arbitrary later replies.
+`exact` identifies the observed token set as the residual for the length of the accepted prefix and the outcome of completion, refusal or pending work.
+`quotient` gives the same answer when observing successful exhaustion alone.
+One requested token followed by an explicit last page distinguishes any difference between two sets.
+For a fixed alphabet of n token values, `bit_capacity` proves that exactly n bits cover all prefixes when the decoder knows only the alphabet.
+This counts information across every legal subset and allows arbitrary decoding work.
+It does not require the production guard to store a bitmap over all possible provider strings.
+
 The [catalog worklist](RTDB/Reclaim/CatalogWalk.lean) reads a stack of references.
 Its only correspondence premise is that a successful page expansion names exactly the direct dependencies of that page.
 `local_decoded` constructs such a reader for a graph with a partial decoder.
