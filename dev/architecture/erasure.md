@@ -504,7 +504,7 @@ It needs all of these:
   The admitted drop still finishes under that hold, because its decision is stored and RTDB does not read the holds again.
 - `MaskingMarkRegisters::close` closed the masking mark after the End, so no erase of the database can still be published.
   The section below says what has to happen first.
-- No fork is being staged, and the family's permanent register names every relative.
+- The database is closed to new readers, no fork of it is under way, and the family's permanent register names every relative. The section below has the order of these reads.
 - If a relative lives, `DatabaseLog::account_uncovered` settled every uncertified position: it opens now and owes no erase, or it is lost for good.
 - Without a living relative it settled only the positions of the last segment.
   In both cases a last segment that opens keeps the database: this pass failed to certify it, and the next one can.
@@ -575,6 +575,7 @@ So `Collector::settle_issuer` judges the log before it closes the mark, whatever
 `kernel_step::owed_step` is the one decision:
 
 - The mark closes if nobody else reads, or if no masking record stands above the newest stored root.
+  "Nobody" is said only of a database that is closed to new readers, as below.
 - Otherwise `DatabaseOpener::finish_ended_erasure` replays the log to its End and publishes the erase as a recovery would. Then the mark closes over it.
 - If that fails, `account_uncovered` reads everything above the root. The mark closes if it opens whole and owes nothing.
 - While the whole range opens, any refusal of the publication keeps the mark open, and the next pass tries again.
@@ -582,13 +583,34 @@ So `Collector::settle_issuer` judges the log before it closes the mark, whatever
   A refusal that never passes keeps the database for ever, and `rtdb_erasure_disposal_waits_total` says why.
 - The erase is lost to the relatives only if a part of that range or the mark itself is proven lost.
   Then every living relative carries the record `lineage/<relative>/owed-erases/<dropped>`, the incident `lineage/<dropped>/owed-erase` follows, and only then the mark closes.
-  The family is read again before and after the flags are stored, so that a fork taken during a long attempt gets one too. A fork of a relative taken after the last read gets none of its own, and its parent carries the flag.
+  The family is read again before and after the flags are stored, so that a fork that was under way during a long attempt gets one too.
+  A fork inherits the flags: `OwedErase::flagged` and `DisposedUnread::flagged` answer for the database, for each ancestor and for the incident of each ancestor. An ancestor's flags stay while a child is linked to it, also after its own disposal.
   `rtdb_erasure_owed_erase_total` counts it, and an operator repeats the erase on the flagged relatives.
   The record names every owed erase whose ledger entry was written: its erase ids, its row ids and the digests of its units, all without plaintext.
   An owed erase without an entry cannot be described any more. Its caller got no answer, and its erase id would start with a position in the lost range.
   The admin request `read_lost_erases` answers, for one living database, these records and those of disposed unread ranges.
 - If the members of the family are unknown, nobody can be flagged, and such a database is kept.
-  A fork whose edge or link stands before its birth is registered counts as unknown: the erase is published for it, and an uncertified range waits for it.
+  A fork whose edge or link stands counts as unknown: the erase is published for it, and an uncertified range waits for it.
+- A process that opened the storage without masking marks can judge none of this, so it refuses the disposal.
+
+Who else reads is asked in one order, in `disposal_evidence::relatives`:
+
+1. `lineage::close_to_readers` sets `closed` in the database's lineage manifest, by one conditional write. The same register admits every fork.
+   From then on no fork edge opens on the database, and a child links only while its own edge is open in the register that the link swaps.
+   An attempt that was prepared earlier, or whose edge expired and was pruned, is refused, and its child id is spent.
+2. `lineage::forks_of_closed` reads the live children, the open edges and the edit in progress from that manifest. An open edge or an edit makes the answer unknown. An ended child is closed and asked in the same way.
+3. The family's permanent register is read last. A linked child that it does not name makes the answer unknown. A member that recorded an ended parent and never linked can never link, so its id is spent.
+
+`RTDB.System.Compose.Lifecycle` proves that nobody new reads through a closed database, and that whoever is born later below it descends from a relative that the disposal named.
+Each guard has its counterexample there.
+
+While a retention hold keeps the database it stays open to forks, so nobody can say who will read it.
+Then only a published erase, or a log that owes none, closes the mark. An erase that can never be published waits for the end of the hold.
+
+A declared loss gives up the tail of the log, and an erase with it.
+So `record_lost_erases` closes the lost database in the same way before its release, and flags every living relative, an older fork as well as the successor.
+Its record names the erases that the ledger still describes past the mark, and the range past the surviving position as `declared_lost`: nobody can name what stood there, and a caller may have got its answer.
+The release waits while a fork of the lost database is under way.
 
 A pass that waits can replay the whole log. So each deferred pass in a row doubles the wait before the next, from 30 seconds to at most 15 minutes.
 Something that ends the wait, such as a keeper that answers again, is seen up to 15 minutes later.

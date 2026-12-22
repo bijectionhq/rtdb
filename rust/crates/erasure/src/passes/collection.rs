@@ -287,7 +287,7 @@ impl ByReachability {
         let collector = Collector::over(storage, time);
         if let Some(until) = collector.retained_disposal_until(ended).await {
             // The hold keeps the data of this database. An erase that its log owes the living relatives does not wait for it.
-            return match collector.settle_issuer(&reclamation, &log, ended, &order).await {
+            return match collector.settle_issuer(&log, ended, &order).await {
                 Ok(_) => Ok(DisposalStep::Remaining { until }),
                 Err(error) if error.is(&Kind::Busy(BusyKind::UncertifiedCoverage)) => Ok(DisposalStep::Deferred),
                 Err(error) => Err(error),
@@ -354,7 +354,8 @@ impl ByReachability {
                 collected.pending += usize::from(!reclamation.retire_lost_log(&pool.database(lost), ended).await?);
             }
             Err(LossReleaseRefusal::Await(
-                rtdb_reclaim::AwaitReason::SuccessorUnrooted { .. } | rtdb_reclaim::AwaitReason::UncertifiedCoverage,
+                rtdb_reclaim::AwaitReason::SuccessorUnrooted { .. } | rtdb_reclaim::AwaitReason::UncertifiedCoverage
+                | rtdb_reclaim::AwaitReason::LineageHoldsRemain,
             )) => collected.pending += 1,
             Err(error) => return Err(error.into_anomaly(lost)),
         }
@@ -1378,7 +1379,12 @@ async fn settle_interrupted_births(store: &UnitStore, owner: Uuid, disposed: boo
             lineage::release_birth_root(store, owner, child).await?;
         } else if !CollectionRecords::new(store).has_published_root(child).await?
         {
-            held.insert(reference);
+            // One that stopped before its link on a closed parent is never born, so its reference keeps nothing.
+            if lineage::forget_unborn(store, child).await? {
+                lineage::refuse_birth(store, owner, child).await?;
+            } else {
+                held.insert(reference);
+            }
         }
     }
     if unadmitted.is_empty() { return Ok(()); }
@@ -1505,7 +1511,8 @@ impl Reclamation<'_> {
                     Ok(collected)
                 }
                 Err(LossReleaseRefusal::Await(
-                    rtdb_reclaim::AwaitReason::SuccessorUnrooted { .. } | rtdb_reclaim::AwaitReason::UncertifiedCoverage,
+                    rtdb_reclaim::AwaitReason::SuccessorUnrooted { .. } | rtdb_reclaim::AwaitReason::UncertifiedCoverage
+                    | rtdb_reclaim::AwaitReason::LineageHoldsRemain,
                 )) => Ok(Collected { deleted: 0, pending: 1, revisit: None }),
                 Err(error) => Err(error.into_anomaly(log.database())),
             };
@@ -2902,6 +2909,11 @@ impl Reclamation<'_> {
                 // Only a drop's uncovered range is ever excused.
                 DisposalVerdict::RecordUnread(_) => return Err(LossReleaseRefusal::Await(rtdb_reclaim::AwaitReason::UncertifiedCoverage)),
                 DisposalVerdict::Retire(plan) => {
+                    // The successor is rooted or has ended, so no birth that is still wanted needs the lost database.
+                    self.settle_birth_attempts(lost.db()).await?;
+                    if !super::owed_erase::record_lost_erases(self.storage, lost).await? {
+                        return Err(LossReleaseRefusal::Await(rtdb_reclaim::AwaitReason::LineageHoldsRemain));
+                    }
                     self.record_disposal(plan.database, DisposalEnd::DeclaredLoss, plan.include_root_objects).await?;
                     if let Some(parent) = plan.parent_for_tombstone {
                         records.write_tombstone(plan.database, parent, DisposalEnd::DeclaredLoss).await?;

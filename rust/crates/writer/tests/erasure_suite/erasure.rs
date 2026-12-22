@@ -3141,6 +3141,14 @@ impl rtdb_erasure::OwedErases for OpenerPublisher<'_> {
 /// `quarantined` ends the log as the drop of a quarantined database does: nobody installs a segment first, and the End names
 /// the held batch of the last one, which is the batch of the erase.
 async fn dropped_with_an_owed_erase(quarantined: bool) -> (Cell, rtdb_log::DatabaseLog, rtdb_log::ended::LogEnded) {
+    let (cell, log, ended, _) = dropped_with_an_owed_erase_above_a_root(quarantined, true).await;
+    (cell, log, ended)
+}
+
+/// [`dropped_with_an_owed_erase`], with the root below the erase. Without `forked` no fork of it was born yet.
+async fn dropped_with_an_owed_erase_above_a_root(quarantined: bool, forked: bool)
+    -> (Cell, rtdb_log::DatabaseLog, rtdb_log::ended::LogEnded, (u64, [u8; 32]))
+{
     use logkeeper_contract::{Ending, Next, SealEnvelope};
 
     let cell = Cell::new();
@@ -3150,8 +3158,10 @@ async fn dropped_with_an_owed_erase(quarantined: bool) -> (Cell, rtdb_log::Datab
     let mut parent = cell.writer(DATABASE, 1).await;
     parent.transact(put(1, 1, "erased")).await.unwrap();
     let (at, root) = parent.retained_root(None).await.unwrap();
-    cell.child(DATABASE, at, root).await;
-    assert_eq!(visible_docs(&cell.reader(CHILD).await).await, 1);
+    if forked {
+        cell.child(DATABASE, at, root).await;
+        assert_eq!(visible_docs(&cell.reader(CHILD).await).await, 1);
+    }
     cell.marks.failing.store(true, Ordering::SeqCst);
     cell.at(2_000);
     parent.transact(erase(2, 1)).await.unwrap_err();
@@ -3175,7 +3185,83 @@ async fn dropped_with_an_owed_erase(quarantined: bool) -> (Cell, rtdb_log::Datab
     };
     let ended = rtdb_log::ended::LogEnded::checked(DATABASE, rtdb_log::ended::EndWitness::Drop(&dropped.value)).unwrap();
 
-    (cell, log, ended)
+    (cell, log, ended, (at, root))
+}
+
+/// The fork is born, and closes its edge, while the disposal is under way.
+struct BirthDuringPublication<'a> {
+    cell: &'a Cell,
+    at: u64,
+    root: [u8; 32],
+}
+
+impl rtdb_erasure::OwedErases for BirthDuringPublication<'_> {
+    fn publish<'a>(&'a self, _: &'a rtdb_log::DatabaseLog, _: rtdb_log::ended::LogEnded)
+        -> logkeeper_contract::BoxFuture<'a, rtdb_value::error::Result<()>>
+    {
+        Box::pin(async {
+            self.cell.child(DATABASE, self.at, self.root).await;
+            rtdb_lineage::lineage::close_edge(self.cell.store.as_ref(), DATABASE, CHILD).await?;
+            Err(Anomaly::gone("This member cannot open the database"))
+        })
+    }
+}
+
+/// Unrun. A fork that was under way when the disposal began is born during it. The mark stays open over the erase that the
+/// fork lacks, and the next pass publishes it.
+#[tokio::test]
+async fn a_fork_born_during_the_disposal_of_its_parent_gets_the_owed_erase() {
+    use rtdb_erasure::DropOrder;
+    use rtdb_erase_ledger::masking_mark::MarkStanding;
+    use rtdb_lineage::lineage;
+
+    for quarantined in [false, true] {
+        let (cell, log, ended, (at, root)) = dropped_with_an_owed_erase_above_a_root(quarantined, false).await;
+        let (store, storage) = (cell.store.as_ref(), cell.erasure());
+        let collector = Collector::over(&storage, cell.keeper_time(DATABASE));
+        let marks = cell.storage.masking_marks().cloned().unwrap();
+        lineage::open_birth_edge(store, DATABASE, CHILD, 0, Uuid::from_u128(1), i64::MAX, Some((at, root))).await.unwrap();
+
+        let birth = BirthDuringPublication { cell: &cell, at, root };
+        let kept = collector.dispose_ordered(&log, ended, DropOrder { owed: &birth, ..DropOrder::unknown() }).await.unwrap_err();
+        assert_eq!(kept.code, rtdb_erasure::errors::UNCERTIFIED_COVERAGE);
+        assert!(matches!(marks.standing(store, ended).await.unwrap(), MarkStanding::Open(mark) if mark.erase.is_none()));
+
+        let publisher = OpenerPublisher(&cell.storage);
+        let _uncertified = collector.dispose_ordered(&log, ended, DropOrder { owed: &publisher, ..DropOrder::unknown() }).await;
+        assert!(matches!(marks.standing(store, ended).await.unwrap(), MarkStanding::Closed(mark) if mark.erase().is_some()));
+        cell.past_lease();
+        assert_eq!(visible_docs(&cell.reader(CHILD).await).await, 0, "the fork inherits the erase");
+    }
+}
+
+/// Unrun. The disposal finds nobody and closes the mark over the owed erase. A fork that was prepared before it is refused
+/// at its edge, and so is an attempt whose edge expired and was pruned, at its birth. Neither ever reads the erased row.
+#[tokio::test]
+async fn a_fork_prepared_before_the_disposal_is_not_born_after_its_mark_closed() {
+    use rtdb_erasure::DropOrder;
+    use rtdb_erase_ledger::masking_mark::MarkStanding;
+    use rtdb_fold_persisted::durable_roots::ForkCut;
+    use rtdb_lineage::{errors::LINEAGE_UNLINKED, lineage};
+
+    let (cell, log, ended, (at, root)) = dropped_with_an_owed_erase_above_a_root(true, false).await;
+    let (store, storage) = (cell.store.as_ref(), cell.erasure());
+    let collector = Collector::over(&storage, cell.keeper_time(DATABASE));
+    let marks = cell.storage.masking_marks().cloned().unwrap();
+    let attempt = Uuid::from_u128(1);
+    lineage::open_birth_edge(store, DATABASE, CHILD, 0, attempt, 2_500, Some((at, root))).await.unwrap();
+    cell.at(3_000);
+    lineage::prune_expired_edges(store, DATABASE, rtdb_value::timestamp::Timestamp(3_000)).await.unwrap();
+
+    let _uncertified = collector.dispose_ordered(&log, ended, DropOrder::unknown()).await;
+    assert!(matches!(marks.standing(store, ended).await.unwrap(), MarkStanding::Closed(mark) if mark.erase().is_none()));
+
+    let edge = lineage::open_birth_edge(store, DATABASE, SIBLING, 3_000, attempt, i64::MAX, Some((at, root))).await.unwrap_err();
+    assert_eq!(edge.code, LINEAGE_UNLINKED);
+    let window = rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW;
+    let birth = cell.logs.bear_fork(CHILD, DATABASE, at, root, ForkCut::Head, window).await.unwrap_err();
+    assert_eq!(birth.code, LINEAGE_UNLINKED);
+    assert!(lineage::children(store, DATABASE).await.unwrap().is_empty());
 }
 
 /// The disposal keeps the mark open until somebody publishes the erase. Then the fork loses the row and the mark closes.

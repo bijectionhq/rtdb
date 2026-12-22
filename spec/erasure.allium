@@ -431,7 +431,11 @@ rule LedgerEntryCreateOnly {
 -- Rewrites use the same evidence as reads: a job plans under each ancestor's ledger through its masking mark, and under the database's own ledger whole, since its own log holds those erases.
 -- An ancestor's prepared entry removes no row, whether or not its database still has a writer.
 -- The issuer's writer finishes a prepared entry when it opens again.
--- After a declared loss nobody finishes it: the erase was never acknowledged, it is among the writes above the surviving root that the loss reports as lost, and its caller must ask the successor again.
+-- After a declared loss nobody finishes it: it is among the writes above the surviving root that the loss reports as lost, and its caller must ask the successor again.
+-- The release of the lost database flags every living relative, older forks included, with the erases that the ledger still describes and with the range that nobody can name.
+-- A disposal, and the release of a declared loss, first close the database to new readers in the lineage register that admits its forks. From then on no fork edge opens, and a child links only while its own edge is open there. Only after that do they read who else reads.
+-- While a retention hold still admits forks, nobody is said to read nothing, so an owed erase is published or the mark stays open.
+-- A fork inherits the flags of its ancestors.
 -- Authenticated ledger entries and masking registers with unknown fields are refused.
 -- Concurrent refreshes cannot shorten the cached committed prefix.
 -- Before deciding a write a member refreshes other issuers' marks and reads the ledgers whose marks moved.

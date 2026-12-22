@@ -6,7 +6,7 @@
 
 use super::*;
 
-const RECORD_FORMAT: u8 = 2;
+const RECORD_FORMAT: u8 = 3;
 pub(super) const UNREAD_RELATIVES: &str = "unread-relatives";
 
 /// Why a range can never be read again, by the segment that proves it.
@@ -16,6 +16,8 @@ pub enum UnreadableProof {
     KeyRetired { segment: Uuid },
     /// Every keeper of the segment said that it stores nothing of it, except the silent ones in `destroyed`.
     StoredNowhere { segment: Uuid, destroyed: Vec<StatedStore> },
+    /// An operator declared the log lost, and `successor` continues what survived. No keeper says where the lost tail ended.
+    DeclaredLost { successor: Uuid },
 }
 
 /// A keeper store that an operator stated to be destroyed, with the statement as it stood when the range was judged.
@@ -81,16 +83,22 @@ impl DisposedUnread {
         Ok(Some(record))
     }
 
-    /// The disposed relatives in which an erase `database` never received may have stood.
+    /// The disposed relatives in which an erase `database` never received may have stood, as its own flags, those of its
+    /// ancestors and the incidents of its ancestors say ([`super::owed_erase::OwedErase::flagged`]).
     pub async fn flagged(store: &UnitStore, database: Uuid) -> Result<Vec<Self>> {
-        let mut flags = Vec::new();
-        for dropped in indexed(store, database, UNREAD_RELATIVES).await? {
-            if let Some((record, _)) = read_record::<Self>(store, child_entry(database, UNREAD_RELATIVES, dropped)?.key(), RECORD_FORMAT).await? {
-                if record.database != dropped { return Err(malformed()); }
-                flags.push(record);
+        let mut flags = BTreeMap::new();
+        for member in with_ancestors(store, database).await? {
+            for dropped in indexed(store, member, UNREAD_RELATIVES).await? {
+                if let Some((record, _)) = read_record::<Self>(store, child_entry(member, UNREAD_RELATIVES, dropped)?.key(), RECORD_FORMAT).await? {
+                    if record.database != dropped { return Err(malformed()); }
+                    flags.insert(dropped, record);
+                }
+            }
+            if member != database && let Some(record) = Self::of(store, member).await?.filter(|record| !record.unreadable.is_empty()) {
+                flags.insert(member, record);
             }
         }
-        Ok(flags)
+        Ok(flags.into_values().collect())
     }
 
     /// Flags the relatives first, then stores the incident, so that a stored incident proves the flags.

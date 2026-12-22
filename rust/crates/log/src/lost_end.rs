@@ -6,13 +6,14 @@ use uuid::Uuid;
 /// [`LostEnd::checked`] builds one, so no caller can release a database's roots on its own belief that it was lost.
 ///
 /// ```compile_fail
-/// let lost = crate::lost_end::LostEnd { db: uuid::Uuid::nil(), successor: uuid::Uuid::nil(), end: 0 };
+/// let lost = crate::lost_end::LostEnd { db: uuid::Uuid::nil(), successor: uuid::Uuid::nil(), end: 0, last_masking: 0 };
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LostEnd {
     db: Uuid,
     successor: Uuid,
     end: u64,
+    last_masking: u64,
     durable: Option<u64>,
 }
 
@@ -26,13 +27,13 @@ impl LostEnd {
     /// other head, and for a loss that names no successor: nothing then reads the lost database's files in its place.
     pub fn checked(db: Uuid, head: &Head) -> Result<Self> {
         match head {
-            Head::End { end, basis, cause: EndCause::Lost { successor: Some(successor) }, .. } => {
+            Head::End { end, basis, cause: EndCause::Lost { successor: Some(successor) }, last_masking, .. } => {
                 // The durable point comes only from the checked head's loss evidence; any other basis names none.
                 let durable = match basis {
                     RootBasis::Lost { durable, .. } => Some(durable_position(durable)),
                     _ => None,
                 };
-                Ok(Self { db, successor: crate::log_address::successor(successor).1, end: end.0, durable })
+                Ok(Self { db, successor: crate::log_address::successor(successor).1, end: end.0, last_masking: last_masking.0, durable })
             }
             _ => Err(Anomaly::from_code(crate::errors::MULTI_NOT_LOST, format!("{db} has not ended in a declared loss naming a successor, so its roots stay"))),
         }
@@ -43,6 +44,9 @@ impl LostEnd {
     pub fn successor(self) -> Uuid { self.successor }
 
     pub fn end(self) -> u64 { self.end }
+
+    /// The last masking record that the End knew of.
+    pub fn last_masking(self) -> u64 { self.last_masking }
 
     /// The position that survived the loss, as its checked `RootBasis::Lost` names it: the newest durable checkpoint,
     /// a fork child's inherited cap, or zero for a database lost empty. `None` when the head carries no loss evidence.
@@ -211,7 +215,7 @@ mod tests {
     #[test]
     fn a_loss_chain_follows_each_loss_to_a_new_successor_only() {
         let id = Uuid::from_u128;
-        let lost = |db, successor| LostEnd { db: id(db), successor: id(successor), end: 3, durable: Some(2) };
+        let lost = |db, successor| LostEnd { db: id(db), successor: id(successor), end: 3, last_masking: 0, durable: Some(2) };
         let chain = LossChain::begin(lost(1, 2)).unwrap().followed_by(lost(2, 3)).unwrap();
         assert_eq!((chain.last_lost(), chain.successor()), (id(2), id(3)));
         assert_eq!(chain.successors(), [id(2).into_bytes(), id(3).into_bytes()]);

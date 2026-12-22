@@ -1,4 +1,4 @@
-//! The durable record of an erase that a dropped database committed and can never publish.
+//! The durable record of an erase that an ended database committed, or may have, and can never publish.
 //!
 //! The incident lives at `lineage/<dropped>/owed-erase` and outlives the database. Each living relative carries the same
 //! content at `lineage/<relative>/owed-erases/<dropped>`. The database's masking mark closes only after both, so an operator
@@ -6,7 +6,7 @@
 
 use super::{*, unread::{UnreadableRange, read_record, write_record}};
 
-const RECORD_FORMAT: u8 = 2;
+const RECORD_FORMAT: u8 = 3;
 pub(super) const OWED_ERASES: &str = "owed-erases";
 
 /// An owed erase whose ledger entry was written before the database ended. It holds no plaintext: each value is what a
@@ -46,11 +46,12 @@ pub struct OwedErase {
     /// read in the log until the disposal destroys it.
     ///
     /// An erase that stood there without a ledger entry is not in `named`, and nothing can describe it any more. Its caller
-    /// got no answer. An erase id starts with its position (eight bytes, big-endian), so an id is compared with these ranges.
+    /// got no answer, except after a declared loss, which may have taken an answered one. An erase id starts with its
+    /// position (eight bytes, big-endian), so an id is compared with these ranges.
     pub unreadable: Vec<UnreadableRange>,
     /// The owed erases that the ledger still describes.
     pub named: Vec<NamedErase>,
-    /// The code of the refusal that ended the last attempt to publish the erase.
+    /// The code of the refusal that ended the last attempt to publish the erase. After a declared loss nobody could try.
     pub refusal: String,
     /// Every other member of the fork family that was not itself being disposed.
     pub relatives: BTreeSet<Uuid>,
@@ -73,16 +74,21 @@ impl OwedErase {
         Ok(Some(record))
     }
 
-    /// The disposed relatives whose last erase `database` never received.
+    /// The ended relatives whose last erase `database` may lack. A fork inherits the rows of its parent, so the flags of every
+    /// ancestor count as its own, and so does the incident of an ancestor. A fork that is born after the flags were stored
+    /// is told of them that way.
     pub async fn flagged(store: &UnitStore, database: Uuid) -> Result<Vec<Self>> {
-        let mut flags = Vec::new();
-        for dropped in indexed(store, database, OWED_ERASES).await? {
-            if let Some((record, _)) = read_record::<Self>(store, child_entry(database, OWED_ERASES, dropped)?.key(), RECORD_FORMAT).await? {
-                if record.database != dropped { return Err(malformed()); }
-                flags.push(record);
+        let mut flags = BTreeMap::new();
+        for member in with_ancestors(store, database).await? {
+            for dropped in indexed(store, member, OWED_ERASES).await? {
+                if let Some((record, _)) = read_record::<Self>(store, child_entry(member, OWED_ERASES, dropped)?.key(), RECORD_FORMAT).await? {
+                    if record.database != dropped { return Err(malformed()); }
+                    flags.insert(dropped, record);
+                }
             }
+            if member != database && let Some(record) = Self::of(store, member).await? { flags.insert(member, record); }
         }
-        Ok(flags)
+        Ok(flags.into_values().collect())
     }
 
     /// Flags the relatives first, then stores the incident, so that a stored incident proves the flags.
@@ -109,6 +115,18 @@ async fn a_stored_owed_erase_is_flagged_on_every_living_relative_and_outlives_th
     };
     owed.record(&store).await.unwrap();
     owed.record(&store).await.unwrap();
+    // A fork of the flagged relative inherits its rows, and a fork of the ended database is told by the incident.
+    let [fork, late] = [4, 5].map(Uuid::from_u128);
+    record_child(&store, relative, fork, Birth::fork(9, None, None), None).await.unwrap();
+    record_child(&store, dropped, late, Birth::fork(9, None, None), None).await.unwrap();
+    assert_eq!(OwedErase::flagged(&store, fork).await.unwrap(), [owed.clone()]);
+    assert_eq!(OwedErase::flagged(&store, late).await.unwrap(), [owed.clone()]);
+    remove(&store, relative).await.unwrap_err();
+    assert_eq!(OwedErase::flagged(&store, fork).await.unwrap(), [owed.clone()], "the flag stays while the fork lives");
+    for (parent, child) in [(relative, fork), (dropped, late)] {
+        assert!(forget_child(&store, parent, child).await.unwrap());
+        remove(&store, child).await.unwrap();
+    }
     assert_eq!(OwedErase::of(&store, dropped).await.unwrap(), Some(owed.clone()));
     assert_eq!(OwedErase::flagged(&store, relative).await.unwrap(), [owed.clone()]);
     assert!(owed.covers(9, &BTreeSet::new()) && !owed.covers(8, &owed.relatives));

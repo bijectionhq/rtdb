@@ -428,7 +428,7 @@ pub(crate) fn erasure_storage(floor: &crate::ParkedFloor, registers: rtdb_log::t
         Arc::clone(floor.incidents()),
         Arc::new(WriterParkedFloor(floor.clone())),
         objects,
-    )
+    ).with_masking_marks(floor.masking_marks().cloned())
 }
 
 /// The passes over whichever floor reader asks, as the cell's collection runs them.

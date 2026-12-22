@@ -1,5 +1,5 @@
 {
-  "summary": "What one database's lineage register decides: whether a birth may record a parent, a child may join, an edit leaves the count, and the disposal may spend and end the id. RTDB.System.Compose.Lifecycle: over every order of these steps and every crash between them, an ended id is never born again, no id is spent while a child is linked to it, and a stopped edit can always be finished.",
+  "summary": "What one database's lineage register decides: whether a birth may record a parent, a child may join, an edit leaves the count, and the disposal may spend and end the id. RTDB.System.Compose.Lifecycle: over every order of these steps and every crash between them, an ended id is never born again, no id is spent while a child is linked to it, a stopped edit can always be finished, and a database that its disposal closed gets no new reader.",
   "flags": [
     "--no-external-by-default",
     "--triggers-mode",
@@ -16,13 +16,48 @@
     "proof::membership::Membership::bears": "rust/crates/lineage/src/lineage/membership.rs",
     "proof::membership::Membership::bear": "rust/crates/lineage/src/lineage/membership.rs",
     "proof::membership::Membership::join": "rust/crates/lineage/src/lineage/membership.rs",
+    "proof::membership::Membership::opens": "rust/crates/lineage/src/lineage/membership.rs",
+    "proof::membership::Membership::admits": "rust/crates/lineage/src/lineage/membership.rs",
     "proof::membership::Membership::held": "rust/crates/lineage/src/lineage/membership.rs",
     "proof::membership::Membership::leave": "rust/crates/lineage/src/lineage/membership.rs",
     "proof::membership::Membership::end": "rust/crates/lineage/src/lineage/membership.rs",
-    "proof::membership::Membership::admits": "rust/crates/lineage/src/lineage/membership.rs",
     "proof::membership::Membership::closes": "rust/crates/lineage/src/lineage/membership.rs"
   },
   "controls": {
+    "an_edge_opens_on_a_closed_database": {
+      "defect": "A fork that found the parent before its disposal opens its edge after the disposal asked who reads.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/membership.rs",
+          "find": "pub fn opens(self) -> bool { !self.spent && !self.closed }",
+          "replace": "pub fn opens(self) -> bool { !self.spent }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/membership.rs",
+          "function": "opens",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_pruned_attempt_is_born_on_a_closed_database": {
+      "defect": "An attempt whose edge expired links to the closed parent, where no disposal looks for it any more.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/membership.rs",
+          "find": "{ !self.spent && (!self.closed || edge) }",
+          "replace": "{ let _ = edge; !self.spent }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/membership.rs",
+          "function": "admits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_spent_id_is_born_again": {
       "defect": "A birth ignores that the id is spent.",
       "mutate": [
@@ -159,30 +194,13 @@
         }
       ]
     },
-    "a_closed_database_takes_a_child": {
-      "defect": "A birth links a child to a database whose erase ledger is being deleted.",
-      "mutate": [
-        {
-          "file": "rust/crates/lineage/src/lineage/membership.rs",
-          "find": "{ !self.spent && !self.closed }",
-          "replace": "{ !self.spent }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/lineage/src/lineage/membership.rs",
-          "function": "admits",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "a_database_with_a_child_is_closed": {
-      "defect": "A disposal deletes the erase ledger that a linked child reads.",
+      "defect": "A disposal that closed the database before its last fork linked deletes the erase ledger that this fork reads.",
       "mutate": [
         {
           "file": "rust/crates/lineage/src/lineage/membership.rs",
-          "find": "{ self.closed || self.spent || !self.held() }",
-          "replace": "{ true }"
+          "find": "{ self.spent || !self.held() }",
+          "replace": "{ self.closed || self.spent || !self.held() }"
         }
       ],
       "expect": [

@@ -4644,27 +4644,37 @@ async fn a_released_loss_is_collected_when_its_last_child_leaves_the_lineage() {
     assert!(lineage.is_empty(), "{lineage:?}");
 }
 
+/// Unrun. A fork of the lost database that is under way holds the release. The release closes the lost database first, so no
+/// other fork can begin, and once the attempt is gone its birth is refused.
 #[tokio::test]
-async fn a_disposal_retries_the_released_predecessor_while_a_fork_edge_keeps_it() {
+async fn a_release_waits_for_a_fork_under_way_and_admits_no_other() {
+    use rtdb_lineage::{errors::LINEAGE_UNLINKED, lineage};
+
     let (cell, _lost, at) = a_lost_database_and_its_successor().await;
     let witness = cell.logs.declare_loss(DATABASE, CHILD, at).await.unwrap();
     root_the_successor(&cell).await;
     let store = cell.store.as_ref();
     let collection = rtdb_reclaim_ledger::collection::CollectionRecords::new(store);
     let reclamation = Reclamation::over(&cell.passes, cell.keeper_time(DATABASE));
+    let (pending, late, attempt) = (Uuid::from_u128(42), Uuid::from_u128(43), Uuid::from_u128(1));
+    lineage::open_birth_edge(store, DATABASE, pending, 0, attempt, i64::MAX, None).await.unwrap();
+
+    assert_eq!(reclamation.release_lost(witness).await.unwrap_err(), LossReleaseRefusal::Await(rtdb_reclaim::AwaitReason::LineageHoldsRemain));
+    assert!(!collection.has_final_retirement(DATABASE).await.unwrap());
+    assert_eq!(lineage::open_birth_edge(store, DATABASE, late, 0, attempt, i64::MAX, None).await.unwrap_err().code, LINEAGE_UNLINKED);
+
+    lineage::close_edge(store, DATABASE, pending).await.unwrap();
     reclamation.release_lost(witness).await.unwrap();
-    let pending = Uuid::from_u128(42);
-    rtdb_lineage::lineage::open_birth_edge(store, DATABASE, pending, 0, Uuid::from_u128(1), i64::MAX, None).await.unwrap();
+    let birth = lineage::Birth::fork(at, None, None);
+    assert_eq!(lineage::record_child(store, DATABASE, pending, birth, None).await.unwrap_err().code, LINEAGE_UNLINKED);
+    let owed = lineage::owed_erase::OwedErase::flagged(store, CHILD).await.unwrap();
+    assert!(matches!(owed.as_slice(), [owed] if owed.database == DATABASE
+        && matches!(owed.unreadable.as_slice(), [range] if range.from == at + 1
+            && range.proof == lineage::unread::UnreadableProof::DeclaredLost { successor: CHILD })), "{owed:?}");
 
     Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(&cell.logs.observer(CHILD), cell.end(CHILD).await).await.unwrap();
-    assert!(matches!(reclamation.collect_disposed(&cell.logs.observer(CHILD)).await.unwrap(), DisposalProgress::Remaining { .. }));
-    assert_eq!(reclamation.lost_predecessor(CHILD).await.unwrap(), Some(DATABASE));
-    assert!(collection.has_final_retirement(DATABASE).await.unwrap());
-
-    rtdb_lineage::lineage::close_edge(store, DATABASE, pending).await.unwrap();
     settled_disposal(&cell, CHILD).await;
     assert!(!collection.has_final_retirement(DATABASE).await.unwrap());
-    assert_eq!(reclamation.lost_predecessor(CHILD).await.unwrap(), None);
 }
 
 #[tokio::test]

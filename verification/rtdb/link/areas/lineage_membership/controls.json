@@ -19,5 +19,19 @@
     "find": "{ children == 0 && !editing && !edges }",
     "replace": "{ children == 0 && !edges }",
     "theorem": "link_unheld"
+  },
+  {
+    "name": "a_closed_database_opens_an_edge",
+    "file": "rust/crates/lineage/src/lineage/membership.rs",
+    "find": "pub open spec fn opens(spent: bool, closed: bool) -> bool { !spent && !closed }",
+    "replace": "pub open spec fn opens(spent: bool, closed: bool) -> bool { !spent }",
+    "theorem": "link_opens"
+  },
+  {
+    "name": "a_child_links_without_its_edge",
+    "file": "rust/crates/lineage/src/lineage/membership.rs",
+    "find": "pub open spec fn admits(spent: bool, closed: bool, edge: bool) -> bool { !spent && (!closed || edge) }",
+    "replace": "pub open spec fn admits(spent: bool, closed: bool, edge: bool) -> bool { !spent }",
+    "theorem": "link_admits"
   }
 ]

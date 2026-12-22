@@ -17,16 +17,22 @@ interleaving of any number of attempts, and a crash is a run that takes no furth
 * `every_counted_child_can_leave`: a child counted by a parent with no edit in progress is alive, so its own disposal
   finds the parent and takes it off the count.
 * `an_edit_can_always_be_finished`: a link or unlink that any crash left behind can be finished from the registers alone.
+* `a_closed_database_gets_no_new_reader`: after `close_to_readers` whoever reads through the database, by an open edge or by
+  a link, already did when it closed. So `everyone_below_descends_from_a_named_one`: a disposal that closes the database
+  first, and then reads who was forked from it and from each ended relative below it, misses nobody who is born later.
 
 Each guard is needed. `a_forgotten_id_is_born_again` deletes the register of an ended id.
 `a_child_spent_elsewhere_holds_its_parent_for_ever` spends a child's id without an unlink on its parent's register.
+`a_register_without_edges_can_have_a_child` looks at the open edges and the edit in progress and not at the children.
+`without_the_door_an_edge_opens_after_the_close` lets a fork that was prepared earlier open its edge on a closed database.
+`without_the_ticket_a_pruned_attempt_is_born` lets an attempt link whose edge has expired. Each one loses an owed erase.
 
 `kids` stands for two stored things, the count in the register and the index entries. `count_without` says that they move
 together. That an entry of an unspent child is exact is by reading `finish_child_edit`: it writes the entry before the link
 is finished and deletes it before the unlink is. A `promise` reads its child earlier than it writes, so it is allowed for
 a child that has ended since. An unlink starts for a child read unspent. The model
-leaves that out, which only allows more runs. So does the closing of a database to children, which only refuses links and
-edges (`RTDB.Erase.ClosedLineage`). The premises are a compare-and-swap that loses to any other write of the register and a fresh
+leaves that out, which only allows more runs. So does `Step` with the closing of a database, which only refuses links and
+edges: `Move` below adds it, and `RTDB.Erase.ClosedLineage` says when the erase ledger may go. The premises are a compare-and-swap that loses to any other write of the register and a fresh
 id for each edit (`refused ≠ some id`). `Manifest::swap` is the one write of a register, and each write carries a fresh
 id, so no two revisions have the same bytes. That each closure given to `edit` is the step named here is by reading.
 -/
@@ -745,5 +751,258 @@ theorem a_child_spent_elsewhere_holds_its_parent_for_ever {s t : State} {p c : N
     have here := now.here
     rw [(free_clear f).1] at here
     cases here
+
+/-! ## A database closed to new readers -/
+
+/-- A new edge may open. -/
+def opens (spent closed : Bool) : Bool := !spent && !closed
+
+/-- A child may link. `edge` says that its own edge is open in the same read of the register. -/
+def admits (spent closed edge : Bool) : Bool := !spent && (!closed || edge)
+
+theorem opens_shut {spent : Bool} : opens spent true = true → False := by
+  cases spent <;> simp [opens]
+
+theorem admits_shut {spent edge : Bool} : admits spent true edge = true → edge = true := by
+  cases spent <;> cases edge <;> simp [admits]
+
+/-- The registers with the children that each open edge names, and which databases are closed. -/
+structure World where
+  reg : State
+  doors : Nat → List Nat
+  closed : Nat → Bool
+
+/-- `c` is linked to `p`, or its link was promised. An unlink of a child that was never linked counts it without a link. -/
+abbrev Linked (s : State) (p c : Nat) : Prop := c ∈ (s p).kids ∧ ∀ id, (s p).edit ≠ some (.unlink c id false)
+
+/-- `c` reads through `p`, or its birth is under way. -/
+abbrev Reader (w : World) (p c : Nat) : Prop := c ∈ w.doors p ∨ Linked w.reg p c
+
+/-- Which guards the two admissions ask. Production asks both. -/
+structure Rule where
+  door : Bool
+  ticket : Bool
+
+def asked : Rule := ⟨true, true⟩
+
+inductive Move (rule : Rule) : World → World → Prop
+  /-- `close_to_readers`. -/
+  | close {w : World} (p : Nat) : Move rule w { w with closed := fun d => if d = p then true else w.closed d }
+  /-- `open_birth_edge` and `begin_fork_root_pin`. -/
+  | openEdge {w : World} (p c : Nat) (alive : (w.reg p).spent = false)
+      (allowed : rule.door = true → opens (w.reg p).spent (w.closed p) = true) :
+      Move rule w { w with
+        reg := put w.reg p { w.reg p with edges := true }, doors := fun d => if d = p then c :: w.doors p else w.doors d }
+  /-- Its own attempt closes the edge, or the disposal prunes an expired one. -/
+  | closeEdge {w : World} (p c : Nat) :
+      Move rule w { w with
+        reg := if (without c (w.doors p)).isEmpty = true then put w.reg p { w.reg p with edges := false } else w.reg,
+        doors := fun d => if d = p then without c (w.doors p) else w.doors d }
+  /-- `change_child` starts a link. -/
+  | promise {w : World} (p c : Nat) (alive : (w.reg p).spent = false) (idle : (w.reg p).edit = none)
+      (new : c ∉ (w.reg p).kids) (seen : Of w.reg p c)
+      (allowed : rule.ticket = true → admits (w.reg p).spent (w.closed p) (decide (c ∈ w.doors p)) = true) :
+      Move rule w { w with
+        reg := put w.reg p { w.reg p with kids := c :: (w.reg p).kids, edit := some (.link c) } }
+  /-- Every other step. `only_a_promise_links` shows that `quiet` leaves out nothing but a promise. -/
+  | other {w : World} {t : State} (step : Step w.reg t) (quiet : ∀ p c, Linked t p c → Linked w.reg p c) :
+      Move rule w { w with reg := t }
+
+inductive Moves (rule : Rule) (w : World) : World → Prop
+  | refl : Moves rule w w
+  | step {v u : World} : Moves rule w v → Move rule v u → Moves rule w u
+
+theorem linked_put {s : State} {d : Nat} {r : Register}
+    (own : ∀ c, c ∈ r.kids → (∀ id, r.edit ≠ some (.unlink c id false)) → Linked s d c) :
+    ∀ p c, Linked (put s d r) p c → Linked s p c := by
+  intro p c h
+  by_cases e : p = d
+  · subst e
+    rw [put_at] at h
+    exact own c h.1 h.2
+  · rw [put_off r e] at h
+    exact h
+
+theorem only_a_promise_links {s t : State} (step : Step s t) :
+    (∀ p c, Linked t p c → Linked s p c) ∨
+      ∃ p c, t = put s p { s p with kids := c :: (s p).kids, edit := some (.link c) } := by
+  cases step with
+  | promise p c _ _ _ _ => exact .inr ⟨p, c, rfl⟩
+  | bear _ _ _ _ _ => exact .inl (linked_put fun _ m e => ⟨m, e⟩)
+  | openEdge _ _ => exact .inl (linked_put fun _ m e => ⟨m, e⟩)
+  | closeEdge _ => exact .inl (linked_put fun _ m e => ⟨m, e⟩)
+  | link p c pending _ _ =>
+    exact .inl (linked_put fun _ m _ => ⟨m, fun _ h => by rw [pending] at h; exact not_unlink h⟩)
+  | withdraw p c pending _ =>
+    exact .inl (linked_put fun _ m _ => ⟨(mem_without.mp m).1, fun _ h => by rw [pending] at h; exact not_unlink h⟩)
+  | unlink p c id _ idle _ _ _ =>
+    exact .inl (linked_put fun _ m _ => ⟨m, fun _ h => by rw [idle] at h; exact no_edit h⟩)
+  | unlinkAbsent p c id _ idle _ _ _ =>
+    refine .inl (linked_put fun x m e => ⟨?_, fun _ h => by rw [idle] at h; exact no_edit h⟩)
+    rcases List.mem_cons.mp m with same | here
+    · subst same
+      exact absurd rfl (e id)
+    · exact here
+  | spend _ _ _ _ _ _ _ _ => exact .inl (linked_put fun _ m e => ⟨m, e⟩)
+  | refuse _ _ _ _ _ _ _ => exact .inl (linked_put fun _ m e => ⟨m, e⟩)
+  | leave p c id linked pending _ =>
+    exact .inl (linked_put fun _ m _ => ⟨(mem_without.mp m).1,
+      fun _ h => (mem_without.mp m).2 (by rw [pending] at h; exact (same_unlink h).1)⟩)
+  | keep p c id pending _ =>
+    exact .inl (linked_put fun _ m _ => ⟨m, fun _ h => by rw [pending] at h; cases h⟩)
+  | uncount p c id pending _ =>
+    exact .inl (linked_put fun _ m _ => ⟨(mem_without.mp m).1,
+      fun _ h => (mem_without.mp m).2 (by rw [pending] at h; exact (same_unlink h).1)⟩)
+  | spendOrphan _ _ _ _ _ _ => exact .inl (linked_put fun _ m e => ⟨m, e⟩)
+  | spendFounder _ _ _ _ => exact .inl (linked_put fun _ m e => ⟨m, e⟩)
+  | finish _ _ => exact .inl (linked_put fun _ m e => ⟨m, e⟩)
+
+/-- The laws above hold for these runs too. -/
+theorem every_move_is_a_lifecycle_run {rule : Rule} {w v : World} (move : Move rule w v) : Runs w.reg v.reg := by
+  cases move with
+  | close _ => exact .refl
+  | openEdge p _ alive _ => exact .step .refl (.openEdge p alive)
+  | closeEdge p c =>
+    by_cases last : (without c (w.doors p)).isEmpty = true
+    · have same : (if (without c (w.doors p)).isEmpty = true then put w.reg p { w.reg p with edges := false } else w.reg) =
+          put w.reg p { w.reg p with edges := false } := ite_eq_left last
+      show Runs w.reg (if (without c (w.doors p)).isEmpty = true then _ else _)
+      rw [same]
+      exact .step .refl (.closeEdge p)
+    · have same : (if (without c (w.doors p)).isEmpty = true then put w.reg p { w.reg p with edges := false } else w.reg) =
+          w.reg := ite_eq_right last
+      show Runs w.reg (if (without c (w.doors p)).isEmpty = true then _ else _)
+      rw [same]
+      exact .refl
+  | promise p c alive idle new seen _ => exact .step .refl (.promise p c alive idle new seen)
+  | other step _ => exact .step .refl step
+
+theorem linked_edges {s : State} {d : Nat} {open_ : Bool} {p c : Nat} (h : Linked (put s d { s d with edges := open_ }) p c) :
+    Linked s p c := linked_put (fun _ m e => ⟨m, e⟩) p c h
+
+theorem closed_move {w v : World} (move : Move asked w v) {p : Nat} (shut : w.closed p = true) :
+    v.closed p = true ∧ ∀ c, Reader v p c → Reader w p c := by
+  cases move with
+  | close q =>
+    refine ⟨?_, fun _ h => h⟩
+    by_cases e : p = q
+    · exact ite_eq_left e
+    · exact (ite_eq_right e).trans shut
+  | openEdge q x _ allowed =>
+    refine ⟨shut, fun c h => ?_⟩
+    have off : p ≠ q := by
+      intro e
+      have ok := allowed rfl
+      rw [← e, shut] at ok
+      exact opens_shut ok
+    rcases h with door | linked
+    · have door' : c ∈ (if p = q then x :: w.doors q else w.doors p) := door
+      rw [ite_eq_right off] at door'
+      exact .inl door'
+    · exact .inr (linked_edges linked)
+  | closeEdge q x =>
+    refine ⟨shut, fun c h => ?_⟩
+    rcases h with door | linked
+    · have door' : c ∈ (if p = q then without x (w.doors q) else w.doors p) := door
+      by_cases e : p = q
+      · rw [ite_eq_left e] at door'
+        rw [e]
+        exact .inl (mem_without.mp door').1
+      · rw [ite_eq_right e] at door'
+        exact .inl door'
+    · have linked' : Linked (if (without x (w.doors q)).isEmpty = true then
+          put w.reg q { w.reg q with edges := false } else w.reg) p c := linked
+      by_cases last : (without x (w.doors q)).isEmpty = true
+      · rw [ite_eq_left last] at linked'
+        exact .inr (linked_edges linked')
+      · rw [ite_eq_right last] at linked'
+        exact .inr linked'
+  | promise q x _ idle _ _ allowed =>
+    refine ⟨shut, fun c h => ?_⟩
+    rcases h with door | linked
+    · exact .inl door
+    · have linked' : Linked (put w.reg q { w.reg q with kids := x :: (w.reg q).kids, edit := some (.link x) }) p c := linked
+      by_cases e : p = q
+      · subst e
+        rw [put_at] at linked'
+        rcases List.mem_cons.mp linked'.1 with same | here
+        · have ok := allowed rfl
+          rw [shut] at ok
+          rw [same]
+          exact .inl (of_decide_eq_true (admits_shut ok))
+        · exact .inr ⟨here, fun _ held => by rw [idle] at held; exact no_edit held⟩
+      · rw [put_off _ e] at linked'
+        exact .inr linked'
+  | other _ quiet =>
+    refine ⟨shut, fun c h => ?_⟩
+    rcases h with door | linked
+    · exact .inl door
+    · exact .inr (quiet p c linked)
+
+/-- Whoever reads through a closed database already did when it closed, over any run. -/
+theorem a_closed_database_gets_no_new_reader {w v : World} (moves : Moves asked w v) {p : Nat} (shut : w.closed p = true) :
+    v.closed p = true ∧ ∀ c, Reader v p c → Reader w p c := by
+  induction moves with
+  | refl => exact ⟨shut, fun _ h => h⟩
+  | step _ move ih =>
+    have next := closed_move move ih.1
+    exact ⟨next.1, fun c h => ih.2 c (next.2 c h)⟩
+
+/-- `c` reads through `p`, itself or by way of others. -/
+inductive Below (w : World) (p : Nat) : Nat → Prop
+  | self : Below w p p
+  | next {q c : Nat} : Below w p q → Reader w q c → Below w p c
+
+/-- `relatives` in `disposal_evidence.rs`. `ended` holds the database and the ended relatives below it, each closed, and
+`named` everyone else that was read as a reader of one of them. The reads may come one after the other: by the law above,
+what was read of a closed database still bounds its readers when the last read is done. -/
+theorem everyone_below_descends_from_a_named_one {w v : World} (moves : Moves asked w v) {ended named : Nat → Prop}
+    (shut : ∀ d, ended d → w.closed d = true) (read : ∀ d c, ended d → Reader w d c → ended c ∨ named c)
+    {p c : Nat} (from_ : ended p) (below : Below v p c) : ended c ∨ ∃ l, named l ∧ Below v l c := by
+  induction below with
+  | self => exact .inl from_
+  | next _ reads ih =>
+    rcases ih with over | ⟨l, known, path⟩
+    · rcases read _ _ over ((a_closed_database_gets_no_new_reader moves (shut _ over)).2 _ reads) with over' | known
+      · exact .inl over'
+      · exact .inr ⟨_, known, .self⟩
+    · exact .inr ⟨l, known, .next path reads⟩
+
+/-! ### What the close, the door and the ticket are for -/
+
+/-- Child 1 has recorded its parent 0. -/
+def recorded : World := ⟨put start 1 { fresh with born := some 0 }, fun _ => [], fun _ => false⟩
+
+/-- A fork that was under way when the database closed is born. Afterwards no edge is open and no edit is in progress, and
+only the list of children names it. A disposal that read the family register before the link and then only these two finds
+nobody. -/
+theorem a_register_without_edges_can_have_a_child :
+    ∃ v, Moves asked recorded v ∧ v.closed 0 = true ∧ v.doors 0 = [] ∧ (v.reg 0).edit = none ∧ Linked v.reg 0 1 := by
+  have opened := Move.openEdge (rule := asked) (w := recorded) 0 1 rfl (fun _ => rfl)
+  have shut := Moves.step (Moves.step .refl opened) (.close 0)
+  have promised := Moves.step shut (.promise 0 1 rfl rfl
+    (fun m => by have none_ : 1 ∈ ([] : List Nat) := m; cases none_) (Or.inl rfl) (fun _ => rfl))
+  have linked := Moves.step promised (.other (.link 0 1 rfl rfl rfl)
+    (linked_put fun _ m _ => ⟨m, fun _ h => not_unlink h⟩))
+  exact ⟨_, Moves.step linked (.closeEdge 0 1), rfl, rfl, rfl, List.mem_cons_self, fun _ h => no_edit h⟩
+
+/-- A fork that found the parent before its disposal opens its edge after it. -/
+theorem without_the_door_an_edge_opens_after_the_close {w : World} {p c : Nat} (alive : (w.reg p).spent = false) :
+    ∃ v, Move ⟨false, true⟩ w v ∧ v.closed p = w.closed p ∧ Reader v p c := by
+  refine ⟨_, .openEdge p c alive (fun h => absurd (show false = true from h) Bool.false_ne_true), rfl, Or.inl ?_⟩
+  show c ∈ (if p = p then c :: w.doors p else w.doors p)
+  have here : (if p = p then c :: w.doors p else w.doors p) = c :: w.doors p := ite_eq_left rfl
+  rw [here]
+  exact List.mem_cons_self
+
+/-- The edge of the attempt was pruned, so no edge is open, and the attempt is born all the same. -/
+theorem without_the_ticket_a_pruned_attempt_is_born {w : World} {p c : Nat} (alive : (w.reg p).spent = false)
+    (idle : (w.reg p).edit = none) (new : c ∉ (w.reg p).kids) (seen : Of w.reg p c) :
+    ∃ v, Move ⟨true, false⟩ w v ∧ v.closed p = w.closed p ∧ v.doors = w.doors ∧ Linked v.reg p c := by
+  refine ⟨_, .promise p c alive idle new seen (fun h => absurd (show false = true from h) Bool.false_ne_true), rfl, rfl, ?_⟩
+  show c ∈ (put w.reg p { w.reg p with kids := c :: (w.reg p).kids, edit := some (.link c) } p).kids ∧
+    ∀ id, (put w.reg p { w.reg p with kids := c :: (w.reg p).kids, edit := some (.link c) } p).edit ≠ some (.unlink c id false)
+  rw [put_at]
+  exact ⟨List.mem_cons_self, fun _ h => not_unlink h⟩
 
 end RTDB.System.Compose.Lifecycle

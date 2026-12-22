@@ -1,9 +1,9 @@
 //! What one database's lineage register decides: whether an attempt may still bear the database, whether a child may join
-//! it, and whether the register may end.
+//! it, whether the register may end, and who may still come to read through it once its disposal closed it.
 //!
 //! `verification/verus/lineage_membership` mounts this file. Its law is `RTDB.System.Compose.Lifecycle`: over every order
 //! of births, links, disposals and crashes, an ended id is never born again, no id is spent while a child is linked to it,
-//! and a stopped link or unlink can always be finished.
+//! a stopped link or unlink can always be finished, and a closed database gets no new reader.
 
 #![allow(unexpected_cfgs)]
 
@@ -24,7 +24,7 @@ pub struct Membership {
     pub editing: bool,
     /// A fork edge is open.
     pub edges: bool,
-    /// The database takes no further child: its disposal began to delete what one would read.
+    /// The database lets no new reader in: its disposal asks who reads, and later deletes what one would read.
     pub closed: bool,
 }
 
@@ -73,6 +73,12 @@ pub open spec fn bears(born: bool, spent: bool) -> bool { born && !spent }
 /// Nothing links to the database any more.
 pub open spec fn unheld(children: nat, editing: bool, edges: bool) -> bool { children == 0 && !editing && !edges }
 
+/// A new fork edge may open. `closed` says that the disposal of the database lets no new reader in.
+pub open spec fn opens(spent: bool, closed: bool) -> bool { !spent && !closed }
+
+/// A child may link to the database. `edge` says that the child's own fork edge is open in the same read.
+pub open spec fn admits(spent: bool, closed: bool, edge: bool) -> bool { !spent && (!closed || edge) }
+
 }
 
 impl Membership {
@@ -116,16 +122,22 @@ impl Membership {
         }
     }
 
-    /// Whether a child may still be linked, or an edge opened. An unlink may still count a child that never was linked
-    /// ([`Self::join`]), since it takes that child off again.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (!self.spent && !self.closed)))]
-    pub fn admits(self) -> bool { !self.spent && !self.closed }
+    /// Whether a fork edge that is not open yet may open.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == opens(self.spent, self.closed)))]
+    pub fn opens(self) -> bool { !self.spent && !self.closed }
 
-    /// Whether the database is closed to further children, or may be closed now. One that something links to is not.
+    /// Whether a child that is not linked yet may link; `edge` is whether its own fork edge is open. Once the database is
+    /// closed only such a child may: whoever read the edges after the close has seen it. An unlink may still count a child
+    /// that never was linked ([`Self::join`]), since it takes that child off again.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == admits(self.spent, self.closed, edge)))]
+    pub fn admits(self, edge: bool) -> bool { !self.spent && (!self.closed || edge) }
+
+    /// Whether nothing links to the database, so that once it is closed nothing ever will. A closed database with a child, an
+    /// edge or an edit still has readers.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out == (self.closed || self.spent || unheld(self.children as nat, self.editing, self.edges)),
+        out == (self.spent || unheld(self.children as nat, self.editing, self.edges)),
     ))]
-    pub fn closes(self) -> bool { self.closed || self.spent || !self.held() }
+    pub fn closes(self) -> bool { self.spent || !self.held() }
 
     /// Whether something links to the database. Then it is alive, and neither a settled birth nor a disposal spends its id.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == !unheld(self.children as nat, self.editing, self.edges)))]
@@ -181,15 +193,19 @@ mod tests {
     }
 
     #[test]
-    fn a_register_closes_only_when_nothing_links_to_it_and_then_takes_no_child() {
-        assert!(FRESH.admits() && FRESH.closes());
-        for held in [Membership { children: 1, ..FRESH }, Membership { editing: true, ..FRESH }, Membership { edges: true, ..FRESH }] {
-            assert!(held.admits() && !held.closes());
+    fn a_closed_database_opens_no_edge_and_links_only_the_child_whose_edge_is_open() {
+        let [spent, closed] = [Membership { spent: true, ..FRESH }, Membership { closed: true, ..FRESH }];
+        assert!(FRESH.opens() && !closed.opens() && !spent.opens());
+        assert!(FRESH.admits(false) && closed.admits(true) && !closed.admits(false) && !spent.admits(true));
+        for closed in [false, true] {
+            let free = Membership { closed, ..FRESH };
+            assert!(free.closes());
+            for held in [Membership { children: 1, ..free }, Membership { editing: true, ..free }, Membership { edges: true, ..free }] {
+                assert!(!held.closes(), "what something links to is not free, closed or not");
+            }
         }
-        for over in [Membership { closed: true, ..FRESH }, Membership { spent: true, ..FRESH }] {
-            assert!(!over.admits() && over.closes());
-        }
-        assert_eq!(Membership { closed: true, ..FRESH }.end(), Ending::End, "a closed database still has to end");
+        assert!(spent.closes());
+        assert_eq!(closed.end(), Ending::End, "a closed database still has to end");
     }
 
     #[test]

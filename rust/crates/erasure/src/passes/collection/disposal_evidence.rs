@@ -47,8 +47,10 @@ pub enum UnreadWait {
     StoredPastEnd,
     /// The fork family is unreadable, or its founder was born in another storage domain.
     Family,
-    /// A fork of the family is still being staged.
+    /// A fork of the database, or of a relative that ended, is still under way.
     ForkStaging,
+    /// The drop retains the database, so forks of it are still admitted and nobody can say who will read it.
+    StillForkable,
     /// The log holds an erase that the living relatives never got, nobody has published it yet for the reason `code` gives,
     /// and nothing says that this lasts.
     OwedErase { code: String },
@@ -75,6 +77,7 @@ impl std::fmt::Display for UnreadWait {
             Self::Family => write!(f, "The members of the fork family are not all known. It continues once the family's register can be read; \
                         a founder born in another storage domain never qualifies. {certified}"),
             Self::ForkStaging => write!(f, "A fork of the database is still being staged. It continues once the staging ends."),
+            Self::StillForkable => write!(f, "The drop retains the database, and until that hold ends it can still be forked. It continues then."),
             Self::OwedErase { code } => write!(f, "The log may hold an erase that the living relatives never got, and publishing it was \
                         refused ({code}). The next pass tries again."),
             Self::HoldInstance => write!(f, "A fence instance that the database issued still stands, and the database has no masking mark \
@@ -139,36 +142,85 @@ pub(in crate::passes) async fn ordered_verdict(
     Ok((verdict, reader.finding.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner)))
 }
 
-/// Every other member of `database`'s fork family that is not itself admitted to disposal, from the family's permanent
-/// register. `None` where the founder was born in another storage domain, whose members this register does not list.
-pub(in crate::passes) async fn living_relatives(store: &UnitStore, records: &CollectionRecords<'_>, database: Uuid) -> Result<Option<BTreeSet<Uuid>>> {
+/// Who else can still read through an ended database.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(in crate::passes) enum Relatives {
+    /// Every other member of the fork family that is not itself admitted to disposal. Whoever is born later and reads through
+    /// the database descends from one of them.
+    Named(BTreeSet<Uuid>),
+    /// The database is not closed to new readers yet.
+    Open,
+    /// A fork is under way, or a child stands in one register and not in the other.
+    UnderWay,
+    /// The founder was born in another storage domain, whose members this domain's register does not list.
+    Abroad,
+}
+
+impl Relatives {
+    pub(in crate::passes) fn wait(&self) -> Option<UnreadWait> {
+        match self {
+            Self::Named(_) => None,
+            Self::Open => Some(UnreadWait::StillForkable),
+            Self::UnderWay => Some(UnreadWait::ForkStaging),
+            Self::Abroad => Some(UnreadWait::Family),
+        }
+    }
+}
+
+/// Who else reads through `database`. The one order that misses nobody:
+///
+/// 1. [`lineage::close_to_readers`] closed the database, in the register that admits every fork of it. The caller did that
+///    before; here it is only required. Each ended relative on the way down closed for its own disposal.
+/// 2. The register of the database, and of each such relative, says who was forked from it. After the close that list can
+///    only shrink.
+/// 3. The family's permanent register is read last. A child is entered there before its link is, so it names each child of
+///    step 2. A child that only step 2 names is under way. One that only the register names never linked and never can, so
+///    its id is spent here.
+pub(in crate::passes) async fn relatives(store: &UnitStore, records: &CollectionRecords<'_>, database: Uuid) -> Result<Relatives> {
+    let (mut ended, mut living) = (BTreeSet::from([database]), BTreeSet::new());
+    let mut pending = vec![database];
+    while let Some(member) = pending.pop() {
+        let forks = match lineage::forks_of_closed(store, member).await? {
+            lineage::Forks::Born(forks) => forks,
+            lineage::Forks::Open if member == database => return Ok(Relatives::Open),
+            // Its disposal is admitted for good, so closing it takes nothing from it.
+            lineage::Forks::Open => {
+                lineage::close_to_readers(store, member).await?;
+                pending.push(member);
+                continue;
+            }
+            lineage::Forks::UnderWay => return Ok(Relatives::UnderWay),
+        };
+        for fork in forks {
+            if !records.disposal_admitted(fork).await? {
+                living.insert(fork);
+            } else if ended.insert(fork) {
+                pending.push(fork);
+            }
+        }
+    }
     let founder = lineage_secrets::lineage_of(store, database).await?;
     if !lineage_secrets::has_birth(store, founder).await? || lineage_secrets::lineage_of(store, founder).await? != founder {
-        return Ok(None);
+        return Ok(Relatives::Abroad);
     }
     let mut members: BTreeSet<Uuid> = lineage::descendants(store, founder).await?.into_iter().collect();
     members.insert(founder);
-    if !members.remove(&database) { return Ok(None); }
-    let mut living = BTreeSet::new();
+    if !members.contains(&database) { return Ok(Relatives::Abroad); }
+    if !living.is_subset(&members) { return Ok(Relatives::UnderWay); }
     for member in members {
-        if !records.disposal_admitted(member).await? { living.insert(member); }
+        if ended.contains(&member) || living.contains(&member) || records.disposal_admitted(member).await? { continue; }
+        let recorded = lineage::lineage(store, member).await?;
+        // A spent id was refused at its birth or has ended.
+        if recorded.birth_refused() { continue; }
+        // An attempt that stopped before its link, on a parent that now takes none. Its id is spent, so that no retry waits
+        // on it and no list names it as a reader.
+        if recorded.parent().is_some_and(|parent| ended.contains(&parent)) {
+            if !lineage::forget_unborn(store, member).await? { return Ok(Relatives::UnderWay); }
+            continue;
+        }
+        living.insert(member);
     }
-    Ok(Some(living))
-}
-
-/// Whether a fork of `database` is under way that `relatives`, read before this, does not name: its edge or its link stands, so
-/// it can still be born and then read through `database`. A fork's edge is opened before its birth is registered.
-pub(in crate::passes) async fn unborn_fork(
-    store: &UnitStore, records: &CollectionRecords<'_>, database: Uuid, relatives: &BTreeSet<Uuid>,
-) -> Result<bool> {
-    let manifest = lineage::lineage(store, database).await?;
-    if manifest.has_pending_child_edit() { return Ok(true); }
-    for child in manifest.edges.keys() {
-        // A name that is no database id proves nothing about its fork.
-        let Ok(child) = Uuid::parse_str(child) else { return Ok(true) };
-        if !relatives.contains(&child) && !records.disposal_admitted(child).await? { return Ok(true); }
-    }
-    Ok(false)
+    Ok(Relatives::Named(living))
 }
 
 /// Judges the order against what RTDB itself recorded about the database's origin. `ended` and `writer_epoch` are all that the
@@ -242,16 +294,11 @@ impl Reader<'_, '_> {
         let Some(uncovered) = generations.uncovered(end, inquiry.ended.certified_from().map(|first| first.0)) else {
             return Ok(self.waits(UnreadWait::StoredPastEnd));
         };
-        let relatives = match living_relatives(store, &CollectionRecords::new(store), database).await {
-            Ok(Some(relatives)) => relatives,
-            Ok(None) => return Ok(self.waits(UnreadWait::Family)),
+        let relatives = match relatives(store, &CollectionRecords::new(store), database).await {
+            Ok(Relatives::Named(relatives)) => relatives,
+            Ok(unknown) => return Ok(self.waits(unknown.wait().unwrap_or(UnreadWait::Family))),
             Err(error) => return Ok(self.waits(UnreadWait::Unavailable { code: error.code.name.to_string() })),
         };
-        match unborn_fork(store, &CollectionRecords::new(store), database, &relatives).await {
-            Ok(false) => {}
-            Ok(true) => return Ok(self.waits(UnreadWait::ForkStaging)),
-            Err(error) => return Ok(self.waits(UnreadWait::Unavailable { code: error.code.name.to_string() })),
-        }
         let mut evidence = UnreadEvidence {
             recorded: false, holds: inquiry.holds.clone(), later_holds, mark_closed: true, readers: readers(&relatives), accounted: false,
         };
@@ -507,18 +554,48 @@ mod tests {
         assert!(list(&store, [format!("db/{}", Uuid::nil())]).await.unwrap().is_empty());
     }
 
+    /// Unrun. The three orders in which a disposal once found nobody while a fork was about to read.
     #[tokio::test]
-    async fn a_fork_whose_edge_stands_counts_before_its_birth_is_registered() {
+    async fn a_disposal_misses_no_fork_that_was_under_way_and_admits_none_after_it_closed() {
+        use rtdb_lineage::errors::LINEAGE_UNLINKED;
+
         let store = rtdb_unit_store::memory::units();
         let records = CollectionRecords::new(&store);
-        let (parent, fork) = (Uuid::from_u128(1), Uuid::from_u128(2));
-        let unborn = async |relatives: &BTreeSet<Uuid>| unborn_fork(&store, &records, parent, relatives).await.unwrap();
-        assert!(!unborn(&BTreeSet::new()).await);
-        lineage::open_birth_edge(&store, parent, fork, 0, Uuid::from_u128(1), i64::MAX, None).await.unwrap();
-        assert!(unborn(&BTreeSet::new()).await);
-        assert!(!unborn(&BTreeSet::from([fork])).await, "a registered fork is flagged by its name");
-        records.write_tombstone(fork, Some(parent), DisposalEnd::Unborn).await.unwrap();
-        assert!(!unborn(&BTreeSet::new()).await, "a fork in disposal reads nothing");
+        let [parent, fork, pruned, late, attempt] = [1, 2, 3, 4, 9].map(Uuid::from_u128);
+        lineage_secrets::write_birth(&store, parent, parent).await.unwrap();
+        let birth = lineage::Birth::fork(7, None, None);
+        let known = async || relatives(&store, &records, parent).await.unwrap();
+        assert_eq!(known().await, Relatives::Open, "a database that still admits forks has no final list");
+
+        lineage::open_birth_edge(&store, parent, fork, 0, attempt, i64::MAX, None).await.unwrap();
+        lineage::open_birth_edge(&store, parent, pruned, 0, attempt, 5, None).await.unwrap();
+        lineage::prune_expired_edges(&store, parent, rtdb_value::timestamp::Timestamp(10)).await.unwrap();
+        lineage::close_to_readers(&store, parent).await.unwrap();
+        lineage::close_to_readers(&store, parent).await.unwrap();
+
+        // The fork registers, links and closes its edge between two reads of the disposal.
+        assert_eq!(known().await, Relatives::UnderWay);
+        lineage::record_child(&store, parent, fork, birth, None).await.unwrap();
+        assert_eq!(known().await, Relatives::Named(BTreeSet::from([fork])));
+        lineage::close_edge(&store, parent, fork).await.unwrap();
+        assert_eq!(known().await, Relatives::Named(BTreeSet::from([fork])));
+
+        // A fork that was prepared before the disposal opens its edge after it.
+        assert_eq!(lineage::open_birth_edge(&store, parent, late, 0, attempt, i64::MAX, None).await.unwrap_err().code, LINEAGE_UNLINKED);
+        assert_eq!(lineage::begin_fork_root_pin(&store, parent, late, 0, (7, [1; 32])).await.err().unwrap().code, LINEAGE_UNLINKED);
+
+        // The attempt outlived its edge.
+        assert_eq!(lineage::record_child(&store, parent, pruned, birth, None).await.unwrap_err().code, LINEAGE_UNLINKED);
+        assert!(!lineage::has_child(&store, parent, pruned).await.unwrap());
+        // Its id is spent, so no pass waits for it. A linked fork is never forgotten this way.
+        assert!(!lineage::forget_unborn(&store, fork).await.unwrap());
+        assert!(lineage::lineage(&store, pruned).await.unwrap().birth_refused());
+        assert_eq!(known().await, Relatives::Named(BTreeSet::from([fork])));
+
+        // A repeated birth of the fork is still answered, and its own forks are not of the closed database.
+        lineage::record_child(&store, parent, fork, birth, None).await.unwrap();
+        lineage::open_birth_edge(&store, fork, late, 0, attempt, i64::MAX, None).await.unwrap();
+        assert_eq!(known().await, Relatives::Named(BTreeSet::from([fork])));
     }
 
     #[tokio::test]

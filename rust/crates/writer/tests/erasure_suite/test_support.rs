@@ -65,7 +65,7 @@ fn erasure_storage_at(
         Arc::clone(floor.incidents()),
         Arc::new(TestParkedFloor(floor.clone())),
         collection.objects.clone(),
-    )
+    ).with_masking_marks(floor.masking_marks().cloned())
 }
 
 pub(crate) struct TestCollection {

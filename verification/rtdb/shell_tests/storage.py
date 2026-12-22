@@ -257,9 +257,9 @@ class StorageShellTests(ShellCase):
         for law, original, mutant in (
             ("a database closed to children takes no child and no fork edge", "closed: self.closed,", "closed: false,"),
             ("a database closed to children takes no child and no fork edge",
-             "if !lineage.membership().admits() { return Err(unlinked()); }", "if lineage.unlinked { return Err(unlinked()); }"),
+             "let opens = lineage.membership().opens();", ""),
             ("a database closed to children takes no child and no fork edge",
-             "if !current.membership().admits() { return Err(unlinked()); }", ""),
+             "if !current.membership().admits(current.edges.contains_key(&edge_key(child))) { return Err(unlinked()); }", ""),
             ("a database closed to children takes no child and no fork edge", "lineage.closed |= closes;", ""),
             ("a disposal closes the database to children before it takes the erase ledger",
              " || !lineage::close_to_children(store, db_id).await?;", ";"),

@@ -37,7 +37,7 @@ use membership::{Bearing, Ending, Joining, Membership};
 /// successor that never wakes beside the one a later declaration made.
 pub type LossLinks = BTreeSet<(Uuid, Uuid)>;
 
-const FORMAT: u8 = 7;
+const FORMAT: u8 = 8;
 const CHILDREN: &str = "children";
 const DISPOSING_CHILDREN: &str = "disposing-children";
 const LOSSES: &str = "losses";
@@ -148,7 +148,7 @@ pub struct Lineage {
     unlink_refused: Option<Uuid>,
     #[serde(rename = "placed_ever", default, skip_serializing_if = "std::ops::Not::not")]
     placed_ever: bool,
-    /// No further child joins and no edge opens ([`close_to_children`]).
+    /// No edge opens, and only a child whose edge is open still joins ([`close_to_readers`]). It never opens again.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     closed: bool,
 }
@@ -318,15 +318,18 @@ pub async fn open_birth_edge(
     let child = edge_key(child);
     let owner = EdgeOwner::BirthAttempt { attempt, expires_at };
     edit(store, parent, |lineage| {
-        if !lineage.membership().admits() { return Err(unlinked()); }
+        if lineage.unlinked { return Err(unlinked()); }
+        let opens = lineage.membership().opens();
         if let Some(existing) = lineage.edges.get_mut(&child) {
             let EdgeOwner::BirthAttempt { attempt: current, .. } = existing.owner;
             if current == attempt { return Ok(false); }
+            if !opens { return Err(unlinked()); }
             existing.opened = now;
             existing.owner = owner;
             if newest.is_some() { existing.newest = newest; }
             return Ok(true);
         }
+        if !opens { return Err(unlinked()); }
         lineage.edges.insert(child.clone(), ForkEdge { opened: now, newest, roots: Vec::new(), owner });
         Ok(true)
     }).await
@@ -429,6 +432,7 @@ pub async fn begin_fork_root_pin(
     let fallback_expires = now.saturating_add(DEFAULT_BIRTH_EDGE_MICROS);
     edit(store, parent, |lineage| {
         if lineage.unlinked { return Err(unlinked()); }
+        if !lineage.edges.contains_key(&child) && !lineage.membership().opens() { return Err(unlinked()); }
         let edge = lineage.edges.entry(child.clone()).or_insert_with(|| ForkEdge {
             opened: now,
             newest: None,
@@ -725,6 +729,14 @@ impl<'a> Ancestry<'a> {
     }
 }
 
+/// `database` and its ancestors, nearest first. An ancestor's register stays while a child is linked to it.
+async fn with_ancestors(store: &UnitStore, database: Uuid) -> Result<Vec<Uuid>> {
+    let mut line = vec![database];
+    let mut ancestry = Ancestry::of(store, database);
+    while let Some(inherited) = ancestry.parent().await? { line.push(inherited.birth.database); }
+    Ok(line)
+}
+
 /// Finds the catalog a sharing child was born on. An unflushed loss may inherit the same catalog as its predecessor.
 pub async fn incoming_birth_catalog(store: &UnitStore, child: Uuid) -> Result<Option<(Uuid, (u64, [u8; 32]))>> {
     let mut ancestry = Ancestry::of(store, child);
@@ -913,6 +925,59 @@ fn unlinked() -> Anomaly {
     Anomaly::from_code(crate::errors::LINEAGE_UNLINKED, "A child that was disposed or refused its birth cannot join a lineage")
 }
 
+/// Lets no new reader of `database` in, for good, by one conditional write of the register that admits every fork. Its
+/// disposal does this before it asks who else reads ([`forks_of_closed`]). From here no edge opens on it, and only a child
+/// whose own edge is still open links to it. An attempt whose edge was closed or pruned, before or after, is refused.
+/// A link that was already promised is finished.
+pub async fn close_to_readers(store: &UnitStore, database: Uuid) -> Result<()> {
+    edit(store, database, |lineage| {
+        if lineage.closed || lineage.unlinked { return Ok(false); }
+        lineage.closed = true;
+        Ok(true)
+    }).await?;
+    settle_child_edit(store, database).await
+}
+
+/// Who was forked from a database.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Forks {
+    /// The database still admits new forks, so no list of them is final.
+    Open,
+    /// A fork is under way: its edge or its link stands, so it may still be born.
+    UnderWay,
+    /// Every child that has not ended. No other one can follow.
+    Born(BTreeSet<Uuid>),
+}
+
+/// The forks of `database` as its register says after [`close_to_readers`]. `RTDB.System.Compose.Lifecycle` proves that
+/// whoever reads through it later is named here (`a_closed_database_gets_no_new_reader`).
+pub async fn forks_of_closed(store: &UnitStore, database: Uuid) -> Result<Forks> {
+    let observed = lineage(store, database).await?;
+    if !observed.closed && !observed.unlinked { return Ok(Forks::Open); }
+    if observed.has_pending_child_edit() { return Ok(Forks::UnderWay); }
+    let born = children(store, database).await?;
+    // A child that left meanwhile makes the list shorter than the count, and the next pass reads again.
+    if born.len() as u64 != observed.live_children { return Ok(Forks::UnderWay); }
+    for child in observed.edges.keys() {
+        // A name that is no database id proves nothing about its fork.
+        let Ok(child) = Uuid::parse_str(child) else { return Ok(Forks::UnderWay) };
+        // The edge of a birth can outlast it, and a spent id is never born.
+        if !born.contains(&child) && !lineage(store, child).await?.unlinked { return Ok(Forks::UnderWay); }
+    }
+    Ok(Forks::Born(born))
+}
+
+/// Spends the id of a birth attempt that recorded its parent and stopped before its link, once the parent is closed and no
+/// edge of the attempt is open: nothing can link it any more. Answers false, and changes nothing, for any other child.
+pub async fn forget_unborn(store: &UnitStore, child: Uuid) -> Result<bool> {
+    let recorded = lineage(store, child).await?;
+    let Some(parent) = recorded.parent().filter(|_| !recorded.unlinked) else { return Ok(false) };
+    match forks_of_closed(store, parent).await? {
+        Forks::Born(born) if !born.contains(&child) => forget_child(store, parent, child).await,
+        Forks::Born(_) | Forks::Open | Forks::UnderWay => Ok(false),
+    }
+}
+
 /// Unlinks `child` for its certified disposal and spends its id, leaving the birth on its manifest for disposal retries.
 /// Answers false, and changes nothing, while a child or an open edge still holds `child` itself: the disposal decided
 /// before that one joined, and has to wait for it.
@@ -920,8 +985,8 @@ pub async fn forget_child(store: &UnitStore, parent: Uuid, child: Uuid) -> Resul
     change_child(store, parent, child, ChildChange::Unlink).await
 }
 
-/// Closes `database` to every further child and fork edge, unless something is linked to it. Answers whether it is closed,
-/// which lasts.
+/// Closes `database` to every further child and fork edge, unless something is linked to it. Answers whether it is closed
+/// with nothing linked to it, which lasts: on a closed database only an open edge admits a child, and none is open.
 /// The disposal calls it before it deletes the first object of the erase ledger. A child reads its ancestors' ledgers, so
 /// one that a stalled attempt linked during or after that deletion could read a row whose erase is no longer listed. The
 /// link and this are writes of one register: either the child is counted first and the ledger stays, or it is refused.
@@ -931,7 +996,7 @@ pub async fn close_to_children(store: &UnitStore, database: Uuid) -> Result<bool
     edit(store, database, |lineage| {
         let found = lineage.membership();
         closed = found.closes();
-        let closes = closed && found.admits();
+        let closes = closed && found.opens();
         lineage.closed |= closes;
         Ok(closes)
     }).await?;
@@ -1020,7 +1085,8 @@ async fn change_child(store: &UnitStore, parent: Uuid, child: Uuid, change: Chil
             ChildChange::Link(born) => {
                 if born.database != parent || !recorded.joins(born) { return Err(unlinked()); }
                 if !present {
-                    if !current.membership().admits() { return Err(unlinked()); }
+                    // The swap below tests this read, so the edge is open when the link starts.
+                    if !current.membership().admits(current.edges.contains_key(&edge_key(child))) { return Err(unlinked()); }
                     current.live_children = match current.membership().join() {
                         Joining::Join(children) => children,
                         Joining::Spent => return Err(unlinked()),
@@ -1378,8 +1444,9 @@ pub async fn edges(store: &UnitStore, parent: Uuid) -> Result<ForkEdges> {
     Ok(lineage(store, parent).await?.edges)
 }
 
-/// Ends `database`'s lineage and removes the unread flags it carries. Its register keeps the spent id and any founder
-/// placement flag for good, and its own unread incident stays.
+/// Ends `database`'s lineage and removes the flags it carries. No child of it is left then, and a fork finds the flags of
+/// its ancestors in their registers ([`with_ancestors`]), so nobody needs them any more. Its register keeps the spent id
+/// and any founder placement flag for good, and its own incidents stay.
 /// Refuses while something is still linked to it.
 pub async fn remove(store: &UnitStore, database: Uuid) -> Result<()> {
     if !spend(store, database).await? { return Err(still_linked()); }

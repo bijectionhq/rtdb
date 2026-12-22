@@ -237,7 +237,9 @@ fn fixture_with_keyrings(keyrings: Arc<rtdb_keys::keyrings::UnitKeyrings>) -> (F
         Arc::new(rtdb_observe::recording::IncidentRecorder::default()),
         Arc::new(NoopParkedFloor),
         ObjectRetirement::new(Arc::new(retirement)),
-    );
+    ).with_masking_marks(Some(rtdb_erase_ledger::erase_ledger::MaskingMarks::new(
+        rtdb_log::terminal_register::Registers::in_memory(), "test".into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()),
+    )));
     let roots = Arc::new(rtdb_fold_persisted::durable_roots::ParentRoots::cached());
     roots.read_objects(unit_store).unwrap();
     let world = MemoryLog::world(Duration::from_millis(100));
