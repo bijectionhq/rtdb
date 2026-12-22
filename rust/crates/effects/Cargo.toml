@@ -14,8 +14,9 @@ buggify = []
 logkeeper-contract = { workspace = true, features = ["host"] }
 libc = "0.2"
 rtdb-value.workspace = true
-# The passive effects need only the runtime and timer on WASI.
-tokio = { version = "1", features = ["rt", "time"] }
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+# The passive effects need only the runtime and timer on WASI. The actor loop adds `select!`, which needs no more of it.
+tokio = { version = "1", features = ["macros", "rt", "time"] }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["test-util"] }

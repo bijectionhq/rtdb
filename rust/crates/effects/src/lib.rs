@@ -2,8 +2,10 @@
 //! `Entropy`, `Tick`, `WallTime`, offload, owned tasks and ordered joins): the root-assembled [`Effects`] bundle, the
 //! thread CPU meter (`CpuMeter`, `system::ThreadCpu`), the production bundle (`system::effects`, over
 //! `logkeeper_contract::effects::Host`), and the sole paused-runtime builder (`deterministic::DeterministicEffects`).
+//! [`actor`] owns the loop of an Active Object over a pure core.
 //! This crate defines no clock, timer or randomness port of its own.
 
+pub mod actor;
 pub mod buggify;
 pub mod core_dumps;
 pub mod cpu;
