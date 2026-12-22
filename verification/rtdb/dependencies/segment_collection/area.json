@@ -1,5 +1,5 @@
 {
-  "summary": "Prove expired settlement of every local position and every competing copy in a certified physical range using the actual Logkeeper deadline decision. Once the last identity and position have checked, judging the terminal maximum is equivalent to judging every row in the journal. If every signed point interval is observable, the earlier endpoint distinguishes every pair of unequal terminal deadlines. Keeper interval authenticity, complete journal enumeration, UUID conversion and the caller projections remain external. A scan with authentic per-key delivery histories before the first physical sweep supplies an actual settlement delivery for each expired segment. A candidate exists exactly for a strictly newer version and an admissible physical cut. Valid gaps preserve the preceding prefix even at the last representable position. An omitted empty pending rival changes the answer at exact expiry. The second clean pass applies a new keeper witness to the earlier head candidate. It releases at most that claim, arms a stronger one with the checked key lease and leaves the previous pair untouched on overflow. Authenticated fields, clock inputs, the async caller and successful head comparison remain external. The collection section uses zero, eight or twenty-four bytes in both head layouts. A restart recovers its exact fields with any bounded suffix. A clean pass at a signed point separates any two held claims if all such probes are permitted. A direct conditional update must preserve the open head, placement, feed and seal nonce and offer the exact successor version. The pinned head transition and settlement laws decide admission and ambiguous readback on those projections. Scope, head decoding, authentic identity comparisons and the object comparison remain external. Over arbitrary deliveries to one head, recover both clean comparisons for every positive collection answer. A stronger pass releases the old claim and can simultaneously arm the next one. Seals and direct floor raises must preserve the collection section. A private restore may expose several versions at once. Direct changes to the pair have exactly the shape of a release for some callback answers. Their authenticity remains a caller obligation.",
+  "summary": "Prove expired settlement of every local position and every competing copy in a certified physical range using the actual Logkeeper deadline decision. Once the last identity and position have checked, judging the terminal maximum is equivalent to judging every row in the journal. If every signed point interval is observable, the earlier endpoint distinguishes every pair of unequal terminal deadlines. Keeper interval authenticity, complete journal enumeration, UUID conversion and the caller projections remain external. A scan with authentic per-key delivery histories before the first physical sweep supplies an actual settlement delivery for each expired segment. A candidate exists exactly for a strictly newer version and an admissible physical cut. Valid gaps preserve the preceding prefix even at the last representable position. An omitted empty pending rival changes the answer at exact expiry. The second clean pass applies a new keeper witness to the earlier head candidate. It releases at most that claim, arms a stronger one with the checked key lease and leaves the previous pair untouched on overflow. Authenticated fields, clock inputs, the async caller and successful head comparison remain external. The collection section uses zero, eight or twenty-four bytes in both head layouts. A restart recovers its exact fields with any bounded suffix. A clean pass at a signed point separates any two held claims if all such probes are permitted. A direct conditional update must preserve the open head, placement, feed and seal nonce and offer the exact successor version. The pinned head transition and settlement laws decide admission and ambiguous readback on those projections. Scope, head decoding, authentic identity comparisons and the object comparison remain external. Over arbitrary deliveries to one head, recover both clean comparisons for every positive collection answer. A stronger pass releases the old claim and can simultaneously arm the next one. Seals and direct floor raises must preserve the collection section. A private restore may expose several versions at once. Direct changes to the pair have exactly the shape of a release for some callback answers. Their authenticity remains a caller obligation. The collection observer needs no initial nonce or log position. Arbitrary prefixes with identical projected inputs agree on versions, terminal status, protected history and change decisions.",
   "flags": [
     "--edition",
     "2024",
@@ -100,7 +100,11 @@
     "proof::deliveries::direct_shape": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
     "proof::annex_step::carries": "rust/crates/log/src/scoped_head/annex_step.rs",
     "proof::annex_step::sealed": "rust/crates/log/src/scoped_head/annex_step.rs",
-    "proof::annex_step::direct": "rust/crates/log/src/scoped_head/annex_step.rs"
+    "proof::annex_step::direct": "rust/crates/log/src/scoped_head/annex_step.rs",
+    "proof::deliveries::no_effect": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
+    "proof::deliveries::same_proposals": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
+    "proof::deliveries::same_replay": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
+    "proof::deliveries::stopped": "verification/rtdb/dependencies/segment_collection/deliveries.rs"
   },
   "controls": {
     "strict": {
@@ -599,6 +603,11 @@
           "file": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
           "function": "accepted_source",
           "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
+          "function": "same_replay",
+          "category": "postcondition not satisfied"
         }
       ]
     },
@@ -794,7 +803,7 @@
       "mutate": [
         {
           "file": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
-          "find": "changed(run, i) && run[i] is Collect ==>",
+          "find": "changed(run, i) && run.slots[i] is Collect ==>",
           "replace": "changed(run, i) ==>"
         }
       ],
@@ -803,6 +812,74 @@
           "file": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
           "function": "version_order",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "drop_lower": {
+      "defect": "Forget the lower bound in the projected pass.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
+          "find": "Input::Compare(p.observed, p.required, p.lower, arm_at(p.upper, p.length, p.rate))",
+          "replace": "Input::Compare(p.observed, p.required, Timestamp(0), arm_at(p.upper, p.length, p.rate))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
+          "function": "same_replay",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "drop_source_slot": {
+      "defect": "Forget which read produced the delayed pass.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
+          "find": "Input::Compare(p.observed, p.required, p.lower, arm_at(p.upper, p.length, p.rate))",
+          "replace": "Input::Compare(0, p.required, p.lower, arm_at(p.upper, p.length, p.rate))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
+          "function": "same_replay",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "drop_end_mode": {
+      "defect": "Project an ended carry as open.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
+          "find": "Input::Carry(version, shape is End, history)",
+          "replace": "Input::Carry(version, false, history)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
+          "function": "same_replay",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "drop_ready": {
+      "defect": "Erase the wait calculation before replaying a stronger pass.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
+          "find": "Input::Compare(p.observed, p.required, p.lower, arm_at(p.upper, p.length, p.rate))",
+          "replace": "Input::Compare(p.observed, p.required, p.lower, Err(Denial::Corrupted))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
+          "function": "same_replay",
+          "category": "assertion failed"
         }
       ]
     }

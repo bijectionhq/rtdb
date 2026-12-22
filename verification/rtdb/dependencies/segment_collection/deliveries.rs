@@ -62,7 +62,11 @@ enum Delivery {
     Collect(Pass),
 }
 
-type Run = Seq<Delivery>;
+struct Run {
+    initial_nonce: u128,
+    through: u64,
+    slots: Seq<Delivery>,
+}
 
 spec fn clean(p: Pass) -> bool {
     admissible_cut(p.entries, |id: u128| id,
@@ -105,11 +109,11 @@ spec fn section(r: Register) -> History {
 }
 
 spec fn register(run: Run, n: int) -> Register
-    recommends 0 <= n <= run.len(),
+    recommends 0 <= n <= run.slots.len(),
     decreases n,
 {
     if n <= 0 {
-        Register { version: 1, nonce: 0, shape: head::HeadShape::Cold { through: 0 },
+        Register { version: 1, nonce: run.initial_nonce, shape: head::HeadShape::Cold { through: run.through },
             floor: 0, collected: 0, held: None }
     } else {
         let cur = register(run, n - 1);
@@ -117,7 +121,7 @@ spec fn register(run: Run, n: int) -> Register
         if cur.shape is End || cur.version == u64::MAX {
             cur
         } else {
-            match run[n - 1] {
+            match run.slots[n - 1] {
                 Delivery::Carry { version, shape, nonce, history }
                     if cur.version < version && annex_step::retains(section(cur), history) =>
                     Register { version, shape, nonce, floor: history.floor,
@@ -141,11 +145,11 @@ spec fn changed(run: Run, i: int) -> bool {
 }
 
 proof fn version_order(run: Run, i: int)
-    requires 0 <= i < run.len(),
+    requires 0 <= i < run.slots.len(),
     ensures
         register(run, i).floor <= register(run, i + 1).floor,
         changed(run, i) ==> register(run, i).version < register(run, i + 1).version,
-        changed(run, i) && run[i] is Collect ==>
+        changed(run, i) && run.slots[i] is Collect ==>
             register(run, i + 1).version == register(run, i).version + 1,
         changed(run, i) ==> !(register(run, i).shape is End),
 {
@@ -154,7 +158,7 @@ proof fn version_order(run: Run, i: int)
 /// Equal versions in a single register recover the same collection
 /// section, even across arbitrary interrupted and duplicated sends.
 proof fn same_version(run: Run, earlier: int, later: int)
-    requires 0 <= earlier <= later <= run.len(),
+    requires 0 <= earlier <= later <= run.slots.len(),
     ensures
         register(run, earlier).version <= register(run, later).version,
         register(run, earlier).version == register(run, later).version ==>
@@ -167,10 +171,130 @@ proof fn same_version(run: Run, earlier: int, later: int)
     }
 }
 
+/// The collection observer sees the head version, whether further
+/// comparisons are possible, and the protected section. It does not
+/// ask for a writer's nonce or the detailed Hot or Cold shape.
+spec fn answer(r: Register) -> (u64, bool, History) {
+    (r.version, r.shape is End, section(r))
+}
+
+/// Agreement of the two prior reads, the clean verdict, the
+/// requested position, the lower bound and the computed wait result.
+spec fn inputs(p: Pass) -> (int, bool, u64, Timestamp, Result<WitnessedDeadline, Denial>) {
+    (p.observed, clean(p), p.required, p.lower, arm_at(p.upper, p.length, p.rate))
+}
+
+proof fn same_proposals(left: Register, right: Register, p: Pass, q: Pass)
+    requires section(left) == section(right), inputs(p) == inputs(q),
+    ensures proposal(left, p) == proposal(right, q),
+{
+    hide(admissible_cut);
+    hide(arm_at);
+    hide(release::step);
+}
+
+spec fn inert(d: Delivery) -> bool {
+    match d {
+        Delivery::Idle => true,
+        Delivery::Collect(p) => !clean(p) || p.required == 0 || p.observed < 0,
+        _ => false,
+    }
+}
+
+proof fn no_effect(run: Run, i: int)
+    requires 0 <= i < run.slots.len(), inert(run.slots[i]),
+    ensures !changed(run, i),
+{
+    hide(proposal);
+    hide(clean);
+    if changed(run, i) {
+        assert(run.slots[i] is Collect);
+        let p = run.slots[i]->Collect_0;
+        accepted_source(run, i, p);
+        invariant(run, i);
+        committed(run, i, p);
+    }
+}
+
+/// The projection preserves collection answers only. Receipt
+/// identity and journal disclosure use richer observations.
+enum Input {
+    Idle,
+    Carry(u64, bool, History),
+    Compare(int, u64, Timestamp, Result<WitnessedDeadline, Denial>),
+}
+
+spec fn project(d: Delivery) -> Input {
+    if inert(d) { Input::Idle } else {
+        match d {
+            Delivery::Carry { version, shape, history, .. } => Input::Carry(version, shape is End, history),
+            Delivery::Collect(p) => Input::Compare(p.observed, p.required, p.lower, arm_at(p.upper, p.length, p.rate)),
+            Delivery::Idle => Input::Idle,
+        }
+    }
+}
+
+spec fn equivalent(left: Delivery, right: Delivery) -> bool {
+    project(left) == project(right)
+}
+
+/// For authentic requests to one register, nonces and nonterminal
+/// head details may differ everywhere, including at birth. A delayed
+/// request reads its own prior version, never an externally chosen
+/// nonce. The actual register still rejects a malformed offer.
+proof fn same_replay(left: Run, right: Run, n: int)
+    requires
+        0 <= n <= left.slots.len(), n <= right.slots.len(),
+        forall|i: int| 0 <= i < n ==>
+            #[trigger] equivalent(left.slots[i], right.slots[i]),
+    ensures
+        answer(register(left, n)) == answer(register(right, n)),
+        n > 0 ==> changed(left, n - 1) == changed(right, n - 1),
+    decreases n,
+{
+    hide(proposal);
+    hide(clean);
+    hide(arm_at);
+    if n > 0 {
+        let i = n - 1;
+        same_replay(left, right, i);
+        version_order(left, i);
+        version_order(right, i);
+        assert(equivalent(left.slots[i], right.slots[i]));
+        if inert(left.slots[i]) {
+            no_effect(left, i);
+            no_effect(right, i);
+        } else if let Delivery::Collect(p) = left.slots[i] {
+            assert(right.slots[i] is Collect);
+            let q = right.slots[i]->Collect_0;
+            assert(inputs(p) == inputs(q));
+            if 0 <= p.observed <= i {
+                same_replay(left, right, p.observed);
+                same_version(left, p.observed, i);
+                same_version(right, p.observed, i);
+                same_proposals(register(left, p.observed), register(right, p.observed), p, q);
+            }
+        }
+    }
+}
+
+/// No delayed request can reopen an ended or exhausted head.
+proof fn stopped(run: Run, i: int, n: int)
+    requires
+        0 <= i <= n <= run.slots.len(),
+        register(run, i).shape is End || register(run, i).version == u64::MAX,
+    ensures register(run, i) == register(run, n),
+    decreases n - i,
+{
+    if i < n {
+        stopped(run, i, n - 1);
+    }
+}
+
 /// The receiver compares versions, never the projected collection
 /// fields. The complete issuing state is recovered as a consequence.
 proof fn accepted_source(run: Run, i: int, p: Pass)
-    requires 0 <= i < run.len(), run[i] == Delivery::Collect(p), changed(run, i),
+    requires 0 <= i < run.slots.len(), run.slots[i] == Delivery::Collect(p), changed(run, i),
     ensures
         0 <= p.observed <= i,
         register(run, p.observed) == register(run, i),
@@ -186,7 +310,7 @@ proof fn accepted_source(run: Run, i: int, p: Pass)
 /// Once one send won, even an independently prepared different pass
 /// from the same observation cannot land at a later slot.
 proof fn delayed_delivery(run: Run, i: int, j: int, p: Pass)
-    requires 0 <= i < j < run.len(), changed(run, i), run[j] == Delivery::Collect(p), p.observed <= i,
+    requires 0 <= i < j < run.slots.len(), changed(run, i), run.slots[j] == Delivery::Collect(p), p.observed <= i,
     ensures !changed(run, j),
 {
     if changed(run, j) {
@@ -228,7 +352,7 @@ spec fn valid(r: Register) -> bool {
 /// release only its predecessor. Neither conclusion is a run premise.
 proof fn committed(run: Run, i: int, p: Pass)
     requires
-        0 <= i < run.len(), run[i] == Delivery::Collect(p), changed(run, i),
+        0 <= i < run.slots.len(), run.slots[i] == Delivery::Collect(p), changed(run, i),
         valid(register(run, i)),
     ensures ({
         let old = register(run, i);
@@ -251,7 +375,7 @@ proof fn committed(run: Run, i: int, p: Pass)
 }
 
 proof fn invariant(run: Run, n: int)
-    requires 0 <= n <= run.len(),
+    requires 0 <= n <= run.slots.len(),
     ensures
         valid(register(run, n)),
         n > 0 ==> register(run, n - 1).collected <= register(run, n).collected,
@@ -259,7 +383,7 @@ proof fn invariant(run: Run, n: int)
 {
     if n > 0 {
         invariant(run, n - 1);
-        if let Delivery::Collect(p) = run[n - 1] {
+        if let Delivery::Collect(p) = run.slots[n - 1] {
             if changed(run, n - 1) {
                 committed(run, n - 1, p);
             }
@@ -286,7 +410,7 @@ spec fn released(cur: Register) -> u64 {
 /// version. Nonces and whole snapshot equality are derived.
 proof fn comparison(run: Run, i: int, p: Pass)
     requires
-        0 <= i < run.len(), run[i] == Delivery::Collect(p), 0 <= p.observed <= i,
+        0 <= i < run.slots.len(), run.slots[i] == Delivery::Collect(p), 0 <= p.observed <= i,
     ensures ({
         let cur = register(run, i);
         let next = register(run, i + 1);
@@ -317,7 +441,7 @@ proof fn comparison(run: Run, i: int, p: Pass)
 /// pass that was too weak or too early at its own observation.
 proof fn held_denies(run: Run, i: int, p: Pass, at: u64, d: WitnessedDeadline)
     requires
-        0 <= i < run.len(), run[i] == Delivery::Collect(p), 0 <= p.observed <= i,
+        0 <= i < run.slots.len(), run.slots[i] == Delivery::Collect(p), 0 <= p.observed <= i,
         register(run, p.observed).held == Some((at, d)),
         p.required < at || p.lower.0 < d.instant().0,
     ensures !changed(run, i),
@@ -333,7 +457,7 @@ proof fn held_denies(run: Run, i: int, p: Pass, at: u64, d: WitnessedDeadline)
 
 spec fn held_from(run: Run, n: int, slot: int, p: Pass, at: u64, d: WitnessedDeadline) -> bool {
     &&& 0 <= slot < n
-    &&& run[slot] == Delivery::Collect(p)
+    &&& run.slots[slot] == Delivery::Collect(p)
     &&& 0 <= p.observed <= slot
     &&& register(run, p.observed) == register(run, slot)
     &&& changed(run, slot)
@@ -348,13 +472,13 @@ spec fn held_from(run: Run, n: int, slot: int, p: Pass, at: u64, d: WitnessedDea
 /// Recover the actual installation of the persisted claim across
 /// any number of writer changes, failed comparisons and lost replies.
 proof fn claim_origin(run: Run, n: int, at: u64, d: WitnessedDeadline) -> (source: (int, Pass))
-    requires 0 <= n <= run.len(), register(run, n).held == Some((at, d)),
+    requires 0 <= n <= run.slots.len(), register(run, n).held == Some((at, d)),
     ensures held_from(run, n, source.0, source.1, at, d),
     decreases n,
 {
     assert(n > 0);
     let i = n - 1;
-    if let Delivery::Collect(p) = run[i] {
+    if let Delivery::Collect(p) = run.slots[i] {
         if changed(run, i) {
             invariant(run, i);
             committed(run, i, p);
@@ -385,7 +509,7 @@ spec fn supports(run: Run, n: int, at: u64, e: Evidence) -> bool {
     &&& 0 <= i < j < n
     &&& held_from(run, j, i, e.first, at, e.deadline)
     &&& i < p.observed <= j
-    &&& run[j] == Delivery::Collect(p)
+    &&& run.slots[j] == Delivery::Collect(p)
     &&& changed(run, j)
     &&& clean(p)
     &&& at <= p.required <= register(run, j).floor
@@ -400,7 +524,7 @@ spec fn supports(run: Run, n: int, at: u64, e: Evidence) -> bool {
 /// two actual comparison slots and two clean journal decisions. The
 /// receipt preserves exactly the first claim across writer replacement.
 proof fn receipt_origin(run: Run, n: int) -> (e: Evidence)
-    requires 0 <= n <= run.len(), register(run, n).collected > 0,
+    requires 0 <= n <= run.slots.len(), register(run, n).collected > 0,
     ensures supports(run, n, register(run, n).collected, e),
     decreases n,
 {
@@ -412,8 +536,8 @@ proof fn receipt_origin(run: Run, n: int) -> (e: Evidence)
     if before.collected == after.collected {
         return receipt_origin(run, j);
     }
-    assert(run[j] is Collect);
-    let p = run[j]->Collect_0;
+    assert(run.slots[j] is Collect);
+    let p = run.slots[j]->Collect_0;
     invariant(run, j);
     committed(run, j, p);
     accepted_source(run, j, p);
@@ -429,7 +553,7 @@ proof fn receipt_origin(run: Run, n: int) -> (e: Evidence)
 /// A later physical head cannot revoke an already read collection
 /// answer, whether or not its caller received the original reply.
 proof fn retained(run: Run, i: int, j: int)
-    requires 0 <= i <= j <= run.len(),
+    requires 0 <= i <= j <= run.slots.len(),
     ensures register(run, i).collected <= register(run, j).collected,
     decreases j - i,
 {
@@ -476,13 +600,13 @@ proof fn ten_frames()
 #[verifier::spinoff_prover]
 proof fn after_replacement() -> (history: Run)
     ensures
-        history.len() == 10,
+        history.slots.len() == 10,
         register(history, 7).collected == 7,
         register(history, 10).collected == 11,
         changed(history, 1), changed(history, 3), changed(history, 6), changed(history, 9),
         !changed(history, 2), !changed(history, 4), !changed(history, 5),
         !changed(history, 7), !changed(history, 8),
-        !(history[0] is Collect), !(history[3] is Collect),
+        !(history.slots[0] is Collect), !(history.slots[3] is Collect),
 {
     hide(proposal);
     ten_frames();
@@ -495,7 +619,7 @@ proof fn after_replacement() -> (history: Run)
     let stale = Pass { observed: 2, ..stronger };
     let next_end = Timestamp(1_200_602_322);
     let last = Pass { observed: 8, lower: next_end, upper: next_end, ..stronger };
-    let run = seq![
+    let slots = seq![
         Delivery::Carry { version: 2, nonce: 3, shape: head::HeadShape::Hot,
             history: History { floor: 11, collected: 0, held: None } },
         Delivery::Collect(first),
@@ -509,6 +633,7 @@ proof fn after_replacement() -> (history: Run)
         Delivery::Collect(stronger),
         Delivery::Collect(last),
     ];
+    let run = Run { initial_nonce: 1, through: 0, slots };
     assert(clean(first) && clean(stronger));
     assert(lapse_deadline::covering_wait(first.length, first.rate) == 600_301_151);
     WitnessedDeadline::exact_instant(end);
@@ -546,10 +671,10 @@ proof fn exact_slots() {
     let a = receipt_origin(run, 7);
     let b = receipt_origin(run, 10);
     assert(changed(run, a.armed) && changed(run, a.released));
-    assert(run[a.armed] is Collect && run[a.released] is Collect);
+    assert(run.slots[a.armed] is Collect && run.slots[a.released] is Collect);
     assert(a.armed == 1 && a.released == 6);
     assert(changed(run, b.armed) && changed(run, b.released));
-    assert(run[b.armed] is Collect && run[b.released] is Collect);
+    assert(run.slots[b.armed] is Collect && run.slots[b.released] is Collect);
     assert(b.armed != a.armed);
     assert(b.armed == 6 && b.released == 9);
 }

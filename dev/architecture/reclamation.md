@@ -440,6 +440,15 @@ The [register checks](../../rust/crates/log/src/scoped_head/annex_step.rs) enfor
 The proof still requires each change of the pair to come from an authorized collection pass.
 Authentic clock and journal inputs, complete enumeration and the provider comparison remain separate obligations.
 
+For collection replay, two prefixes can differ in their initial log position, every writer nonce and the detailed shape of each open head.
+The observer sees the head version, terminal status, protected history and whether the last delivery changed the register.
+An unusable journal, a zero demand or a negative read index has the same effect as an idle slot.
+A remaining pass contributes its source index, requested position, lower time bound and the result of computing its replacement deadline.
+A change outside collection contributes its version, terminal status and proposed history fields.
+The proof derives equal answers from equal projected inputs up to the observation, independently of both continuations.
+This projection applies only to authentic requests to the same register.
+Checking the original identity and disclosing the journal require separate evidence.
+
 A loss release records final retirement before collection can proceed.
 The first release requires the named successor's registered root, checked ending or admitted disposal.
 While that successor remains linked, retirement takes the lost database's roots without installing its tombstone.
