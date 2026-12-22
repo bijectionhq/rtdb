@@ -2147,6 +2147,10 @@ impl Committed {
                 }
                 <rtdb_fold_persisted::sections::CatalogPublish as rtdb_value::schema::Schema>::NAME => {
                     let publication = section.decode::<rtdb_fold_persisted::sections::CatalogPublish>()?.0;
+                    // Also asked of a record the root already folds, whose merge the root's files show.
+                    if !rtdb_fold_persisted::catalog::reclaims_below(&publication, self.transactions.head().meta.effective_retry_floor()) {
+                        return Err(invalid("A publication drops receipts above the retry floor that this state folded"));
+                    }
                     if !self.rooted_catalog(lsn) && !self.folded_into_opened_root(frame_version, &CatalogEvent::Publish(publication.clone()))? {
                         if let Some(cold) = publication.cold_replacement() {
                             if self.cut.is_some() || cold.through >= lsn.0 {

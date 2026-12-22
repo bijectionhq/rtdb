@@ -137,6 +137,7 @@ rule PlanAvailableJob {
     -- Each output file records whether it holds an erase, and a file that does not say may hold one.
     -- An erase that patches a page keeps the page's rows, so a rewrite of the patched file is held to the count recorded when the file was published.
     -- A receipt is reclaimed only below the retry floor that the writer witnessed, and an erase never excuses a missing receipt.
+    -- The record names that floor, and replay refuses a record whose floor is above the one its state folded. A root that lost part of its floor is so found while the merge's frame is still in the log it replays.
     -- That check compares numbers, so it does not see a wrong row with the right count, nor a row left out for an open reason that does not fit it.
     -- A worker's record that publishes a tail of the log is refused, because only the writer froze those rows.
     -- A worker's reply that does not decode or does not answer its request is refused with rtdb.jobs/unusable-reply, and the next worker is asked.

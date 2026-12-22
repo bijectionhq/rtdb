@@ -97,11 +97,19 @@
     },
     {
       "paths": [
+        "rust/crates/tx/src/replay.rs"
+      ],
+      "require": {
+        "replay refuses a merge that dropped receipts above the retry floor its state folded": "sections::CatalogPublish>\\(\\)\\?\\.0;\\s*(?://[^\\n]*\\n\\s*)*if !rtdb_fold_persisted::catalog::reclaims_below\\(&publication, self\\.transactions\\.head\\(\\)\\.meta\\.effective_retry_floor\\(\\)\\) \\{\\s*return Err\\("
+      }
+    },
+    {
+      "paths": [
         "rust/crates/fold-persisted/src/catalog/pages/publication_view.rs"
       ],
       "require": {
         "the publication decision checks its prospective horizon against the writer’s current bound": "check_bounds\\(record, self\\.compaction_horizon, last_restore, self\\.meta\\.effective_retry_floor\\(\\)\\)\\?;\\s*let decision = self\\.catalog\\.decide\\(at, record\\)\\.into_table\\(\\)\\?;[\\s\\S]*?match bounds\\(\\s*publication\\.horizon\\.map\\(\\|first\\| first\\.0\\), compaction_horizon\\.0,",
-        "a rewrite reclaims receipts only below the writer's witnessed floor and leaves out rows only for reasons its head and planned ledgers give": "if decision != Decision::Applied \\{ return Ok\\(decision\\); \\}[\\s\\S]*?granted\\(table, self\\.meta\\.inherited_file_cap\\(table, capped_at\\)\\.is_some\\(\\), erase, request\\.planned\\(\\)\\)[\\s\\S]*?Ok\\(unaccounted\\.unwrap_or\\(decision\\)\\)[\\s\\S]*?let erased = planned\\.0\\.iter\\(\\)\\.any\\(\\|\\(_, newest\\)\\| newest\\.is_some\\(\\)\\);\\s*let grants = Grants \\{ cap: capped, retry_floor: receipts, mask: erased, marker: recorded \\|\\| erased, \\.\\.Grants::every\\(\\)\\s*\\};\\s*if receipts \\{ grants\\.of_receipts\\(\\) \\} else \\{ grants \\}[\\s\\S]*?record\\.retry_floor\\(\\)\\.is_some_and\\(\\|floor\\| retry_floor\\.is_none_or\\(\\|witnessed\\| floor > witnessed\\)\\)"
+        "a rewrite reclaims receipts only below the writer's witnessed floor and leaves out rows only for reasons its head and planned ledgers give": "if decision != Decision::Applied \\{ return Ok\\(decision\\); \\}[\\s\\S]*?granted\\(table, self\\.meta\\.inherited_file_cap\\(table, capped_at\\)\\.is_some\\(\\), erase, request\\.planned\\(\\)\\)[\\s\\S]*?Ok\\(unaccounted\\.unwrap_or\\(decision\\)\\)[\\s\\S]*?let erased = planned\\.0\\.iter\\(\\)\\.any\\(\\|\\(_, newest\\)\\| newest\\.is_some\\(\\)\\);\\s*let grants = Grants \\{ cap: capped, retry_floor: receipts, mask: erased, marker: recorded \\|\\| erased, \\.\\.Grants::every\\(\\)\\s*\\};\\s*if receipts \\{ grants\\.of_receipts\\(\\) \\} else \\{ grants \\}[\\s\\S]*?record\\.retry_floor\\(\\)\\.is_none_or\\(\\|floor\\| retry_floor\\.is_some_and\\(\\|witnessed\\| floor <= witnessed\\)\\)[\\s\\S]*?if !reclaims_below\\(record, retry_floor\\) \\{\\s*return Err\\("
       }
     },
     {

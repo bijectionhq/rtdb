@@ -40,6 +40,12 @@ fn granted(table: &TableRef, capped: bool, recorded: bool, planned: &LedgerMark)
     if receipts { grants.of_receipts() } else { grants }
 }
 
+/// Whether every receipt `record` leaves out had a horizon that `retry_floor`, the bound a head folded, already passed.
+/// A head below it would report such a key absent and could decide it again, so replay asks this of each record it reads.
+pub fn reclaims_below(record: &PublishRecord, retry_floor: Option<Timestamp>) -> bool {
+    record.retry_floor().is_none_or(|floor| retry_floor.is_some_and(|witnessed| floor <= witnessed))
+}
+
 fn check_bounds(
     record: &PublishRecord, compaction_horizon: Timestamp, last_restore: Option<Version>, retry_floor: Option<Timestamp>,
 ) -> Result<()> {
@@ -54,7 +60,7 @@ fn check_bounds(
         Bounds::BeforeRestore => return Err(Anomaly::from_code(crate::errors::PUBLISH_BEFORE_RESTORE,
             "The job was planned before a restore, so it read the restored files uncapped")),
     }
-    if record.retry_floor().is_some_and(|floor| retry_floor.is_none_or(|witnessed| floor > witnessed)) {
+    if !reclaims_below(record, retry_floor) {
         return Err(Anomaly::from_code(crate::errors::HORIZON_ABOVE_HOLDS,
             "The publication drops receipts whose retries this database has not witnessed to be over"));
     }

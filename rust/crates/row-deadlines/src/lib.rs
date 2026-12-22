@@ -1441,6 +1441,23 @@ mod tests {
         child.visit_fired(after.fired, every(), None, |fired| { pending.push(fired); Ok(true) }).await.unwrap();
         assert_eq!(pending, [due]);
         assert_eq!(child.stage_fire(born, row(b"fired"), "due", Uuid::from_u128(2), 20).await.unwrap(), None);
+
+        // An application that arms the same row and role again replaces the carried deadline, armed or already fired.
+        for (roots, key, carried, set) in [(born, &b"armed"[..], inherited(1, BORN), 21), (after, b"fired", inherited(2, BORN), 22)] {
+            let (carried, set) = (carried.schedule().event_id, Uuid::from_u128(set));
+            let mut slots = child.slots(roots, &row(key)).await.unwrap();
+            slots.edit("due", Edit::Set { at_micros: 10 }, || set).unwrap();
+            assert!(slots.clone().edit("due", Edit::Cancel { event_id: carried }, Uuid::nil).is_err(), "a late handler of the carried event changes nothing");
+            let set_roots = child.stage_rows(roots, BTreeMap::from([(row(key), slots)])).await.unwrap();
+            let slots = child.slots(set_roots, &row(key)).await.unwrap();
+            assert_eq!(slots.get("due").map(|slot| slot.schedule().event_id), Some(set));
+            assert_eq!(slots.arming_events().count(), 1, "one role is one slot");
+            assert_eq!(child.stage_fire(set_roots, row(key), "due", carried, 30).await.unwrap(), None);
+            let (once, _) = child.stage_fire(set_roots, row(key), "due", set, 30).await.unwrap().unwrap();
+            let mut pending = Vec::new();
+            child.visit_fired(once.fired, every(), None, |fired| { pending.push(fired.slot.armed.event_id); Ok(true) }).await.unwrap();
+            assert_eq!(pending, [set], "both sides together fire once");
+        }
         assert_eq!(child.birth(born).await.unwrap(), Some(DeadlineBirth { purpose: ForkPurpose::Continue, ended_through: None }));
     }
 
