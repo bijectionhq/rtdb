@@ -1986,7 +1986,7 @@ async fn an_erase_reports_its_log_frames_destroyed_only_after_their_segment_is_d
 
     let parked = writer.park_cold().await.unwrap();
     writer.seal_parked(parked).await.unwrap();
-    cell.advance_by(60_000_000);
+    cell.advance_by(100_000_000_000);
     assert_eq!(collector().review_frames(&log, DATABASE, position).await.unwrap(), FrameStanding::Settled);
     assert!(recorded().await);
     assert_eq!(found().await, None, "destruction ends the hold");
@@ -2064,7 +2064,7 @@ async fn a_member_that_wrote_before_it_resolved_a_unit_erase_keeps_its_log_line_
     child.transact(put(4, 4, "after the erase resolved")).await.unwrap();
     let parked = child.park_cold().await.unwrap();
     child.seal_parked(parked).await.unwrap();
-    cell.advance_by(60_000_000);
+    cell.advance_by(100_000_000_000);
     assert_eq!(collector().review_frames(&log, DATABASE, position).await.unwrap(), FrameStanding::Settled);
 }
 
@@ -3622,7 +3622,7 @@ async fn a_dropped_loss_successor_retires_its_log_segments_early_and_blocks_read
     let sibling_log = cell.logs.observer(SIBLING);
     Collector::over(&cell.erasure(), cell.keeper_time(SIBLING)).dispose(&sibling_log, cell.end(SIBLING).await).await.unwrap();
     for _ in 0..4 {
-        cell.advance_by(60_000_000);
+        cell.advance_by(100_000_000_000);
         let _ = Reclamation::over(&cell.erasure(), cell.keeper_time(SIBLING)).collect_disposed(&sibling_log).await;
         let _ = Reclamation::over(&cell.erasure(), cell.keeper_time(CHILD)).collect_disposed(&child_log).await;
     }

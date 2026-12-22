@@ -1941,7 +1941,7 @@ async fn residual_lease_reopens_by_identity_after_the_key_leaves_both_listings()
     assert_eq!(recovered.retired_key_leases(DATABASE).await.unwrap(), leases);
     assert!(leases.entries.iter().any(|entry| entry.scope == LeaseScope::Unbounded));
     assert!(leases.holds_unbounded(now));
-    world.set_time(1_000_000_000);
+    world.set_time(200_000_000_000);
     let later = rtdb_log::KeeperTime::new(&reopened).witness_scope().await.unwrap();
     assert!(!leases.holds_unbounded(later));
     assert!(recovered.segment_retirements(DATABASE).await.unwrap().is_empty());
@@ -6627,7 +6627,7 @@ async fn live_s1_behind_purged_s2_retires_durably_without_collecting_reachable_h
         key_leases.entries.iter().any(|entry| entry.scope == rtdb_reclaim_ledger::collection::LeaseScope::Unbounded),
         "retiring unjournalled K_{{S1}} records an Unbounded L_KEY lease deadline"
     );
-    log.set_time(1_000_000_000);
+    log.set_time(200_000_000_000);
     let after = keeper.witness().await.unwrap();
     assert!(interrupted.holds_unbounded(after));
     assert!(!key_leases.holds_unbounded(after));
@@ -6743,7 +6743,7 @@ async fn journalled_s1_behind_purged_s2_settles_live_and_advances_collection_fro
     let now_before = rtdb_log::KeeperTime::new(&handle).witness_scope().await.unwrap();
     assert_eq!(segment_collection_frontier(now_before, &retirements), Lsn(1));
 
-    log.set_time(1_000_000_000);
+    log.set_time(200_000_000_000);
     let now_after = rtdb_log::KeeperTime::new(&handle).witness_scope().await.unwrap();
     let s2_end = s3.genesis.predecessor_end();
     assert!(

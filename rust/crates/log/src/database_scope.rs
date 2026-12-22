@@ -285,7 +285,7 @@ pub struct PreBarrierRetirement {
     /// True ONLY when a two-region reconciliation port checked this page without missing-port blind
     /// spots and every eligible candidate/unsettled key in this page settled cleanly.
     pub reconciliation_complete: bool,
-    /// Keeper-witnessed rate-inflated `L_KEY` deadline read AFTER retiring `retired` (`Some`
+    /// The deadline of [`DatabaseLog::segment_key_lease_deadline`] read AFTER retiring `retired` (`Some`
     /// whenever `!retired.is_empty()`).
     pub lease_deadline: Option<crate::WitnessedDeadline>,
 }
@@ -639,10 +639,11 @@ impl PoolLog {
         L: Heads + HeadReads + SegmentReads + Maintenance + Clock + 'static,
     {
         debug_assert!(limits.clock_bounds.is_valid(), "invalid X-7 ClockBounds on CellLimits");
+        let bounded = crate::key_use::KeyUse::over(Arc::clone(&log), Arc::clone(&monotonic));
         Self {
-            heads: Arc::clone(&log) as Arc<dyn Heads>,
-            head_reads: Arc::clone(&log) as Arc<dyn HeadReads>,
-            segments: Arc::clone(&log) as Arc<dyn SegmentReads>,
+            heads: Arc::clone(&bounded) as Arc<dyn Heads>,
+            head_reads: Arc::clone(&bounded) as Arc<dyn HeadReads>,
+            segments: bounded as Arc<dyn SegmentReads>,
             maintenance: Arc::clone(&log) as Arc<dyn Maintenance>,
             segment_keys,
             segment_key_reconciliation: None,
@@ -1309,7 +1310,7 @@ impl DatabaseLog {
     ///    the ceiling, fails closed (`Refusal::Corrupted`) on secondary-only tombstones (`Diverged`),
     ///    and fails closed (`reconciliation_complete: false, more_remaining: true`) when
     ///    `segment_key_reconciliation` is `None`.
-    /// 5. Witnesses a rate-inflated `L_KEY` deadline AFTER retiring any key.
+    /// 5. Witnesses the deadline of the last copy of a key AFTER retiring any key.
     pub async fn retire_pre_barrier_keys<F: std::future::Future<Output = Result<()>>>(
         &self,
         auth: &PreBarrierAuthorization,
@@ -1448,12 +1449,11 @@ impl DatabaseLog {
         Ok(())
     }
 
-    /// Bounds the end of leases that might have been obtained before a regional deletion acknowledged,
-    /// inflating `L_KEY` by the largest boot-clock rate any policy admits (X-5) plus timer precision
-    /// on top of `observed.upper()`.
+    /// When no process holds a segment key any more whose regional deletion was acknowledged before this call
+    /// ([`crate::WitnessedDeadline::after_segment_key`]).
     pub async fn segment_key_lease_deadline(&self) -> Result<crate::WitnessedDeadline> {
         let observed = crate::KeeperTime::new(self).witness().await?;
-        crate::WitnessedDeadline::after_key_lease(observed)
+        crate::WitnessedDeadline::after_segment_key(observed)
     }
 
     pub fn scope(&self) -> Scope {

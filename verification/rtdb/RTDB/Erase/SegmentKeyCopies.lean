@@ -13,8 +13,8 @@ segment key"). Every copy is in Logkeeper, in the same processes:
 | Copy | Kind | Held until |
 | --- | --- | --- |
 | the lease cache of the key home, `keyhome/src/leases.rs` | `cache` | `L_KEY` (30 s) after the clock read before the bucket read; `expire` drops it unread, on the clock that counts a suspend |
-| a page read, `src/log/reads.rs`, which every follower, recovery and compactor goes through | `page` | `L_KEY` and then the end of its page: it takes the key before it asks the keepers, and does not look at `valid_for` again |
-| the writer of the segment, `src/writer.rs` `Secrets::data_key` | `writer` | the end of the segment lifetime: at most `D_SEG` (24 h) after it was installed, and `L_KEY` more on a host that slept |
+| a page read, `src/log/reads.rs`, which every follower, recovery and compactor goes through | `page` | `L_KEY` and then the end of its page, which RTDB cuts off after `KEY_USE_LIMIT` (120 s, `log/src/key_use.rs`): it takes the key before it asks the keepers, and does not look at `valid_for` again |
+| the writer of the segment, `src/writer.rs` `Secrets::data_key`, and before it the seal that made the key | `writer` | the seal ends within `KEY_USE_LIMIT`, and the writer drops the key at the end of the segment lifetime: at most `D_SEG` (24 h) later, and `L_KEY` more on a host that slept |
 
 A checkpoint, a compaction and a cold object hold rows under RTDB's own page keys, never under this key. `Key32` has no
 serializer and is zeroed when dropped, and the key home stores only its wrapped form.
@@ -23,9 +23,10 @@ serializer and is zeroed when dropped, and the key home stores only its wrapped 
 
 A writer that knows it was replaced drops its copy at once, and a live RTDB seat learns it within its standing read
 (`STANDING_READ_EVERY`, 5 s). One that is cut off learns nothing. `cut_off_writer_outlives_the_reader_bound` is that run:
-the reader bound that RTDB waits for (`WitnessedDeadline::after_key_lease`) has passed, and the writer still has the key.
-So today the bound over *every* process is that of the writer, and the deadline that RTDB records covers the cache alone.
-It would cover all of them if a writer held the key only for `L_KEY` after its last quorum answer, and a page read took
+`L_KEY` after the retirement the writer still has the key. So the bound over *every* process is that of the writer, and
+`WitnessedDeadline::after_segment_key` waits for it (`recorded_hold`): `KEY_USE_LIMIT + D_SEG + L_KEY` after the
+retirement. It counts from the retirement because no record bounds when a segment was installed from above.
+`L_KEY` would be enough if a writer held the key only for `L_KEY` after its last quorum answer, and a page read took
 the key after its records (`one_bound_for_every_kind`).
 
 Premises of a use: a copy is taken only from a live key, a process zeroes a copy by its limit, and clocks are within the
@@ -123,7 +124,19 @@ theorem gone_stays_gone {hold : Kind → Int} {s t : State} {T : Int} (step : St
   | retire live => simp [live] at retired
   | tick => exact ⟨retired, gone⟩
 
-/-- With one bound for every kind, the deadline that RTDB already records covers all of them. -/
+/-- The holds of the three kinds, with `use` the limit of one call, `life` a segment lifetime and `lease` `L_KEY`. -/
+def holds (use life lease : Nat) : Kind → Int
+  | .cache => lease
+  | .page => lease + use
+  | .writer => use + life + lease
+
+/-- **The deadline that RTDB records for a segment key**, `SEGMENT_KEY_HOLD` after its retirement, covers every copy. -/
+theorem recorded_hold {use life lease : Nat} {clock T : Int} {s : State}
+    (run : Reach (holds use life lease) (.born clock) s) (retired : s.retired = some T)
+    (passed : T + (use + life + lease) < s.clock) : s.copies = [] :=
+  retired_key_is_gone run retired (fun k => by cases k <;> simp only [holds] <;> omega) passed
+
+/-- With one bound for every kind, that bound after the retirement is enough. -/
 theorem one_bound_for_every_kind {hold : Kind → Int} {clock T lease : Int} {s : State}
     (run : Reach hold (.born clock) s) (retired : s.retired = some T) (each : ∀ k, hold k ≤ lease)
     (passed : T + lease < s.clock) : s.copies = [] :=

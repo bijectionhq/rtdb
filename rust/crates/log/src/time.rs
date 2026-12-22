@@ -140,6 +140,18 @@ impl WitnessedDeadline {
         ).map(Self::at).ok_or_else(Self::overflow)
     }
 
+    /// Bounds every plaintext copy of a segment key that was retired before this round, in any process. Sample after the
+    /// last retirement. No record gives an upper bound on when a segment was installed (its genesis carries only the
+    /// clock of the node that issued it), so this counts from the retirement, which is later.
+    ///
+    /// This is the one place that decides it. A Logkeeper whose writer holds the key for no longer than its last quorum
+    /// answer and `L_KEY` tightens `SEGMENT_KEY_HOLD` and nothing else.
+    pub fn after_segment_key(now: Witnessed) -> Result<Self> {
+        rtdb_value::lapse::deadline_with_rate_margin(
+            now.upper(), crate::key_use::SEGMENT_KEY_HOLD, MAX_CLOCK_RATE_PPM,
+        ).map(Self::at).ok_or_else(Self::overflow)
+    }
+
     /// The deadline `duration` after the witnessed upper bound, so it cannot expire early: Logkeeper's armed deadline
     /// ([`logkeeper_contract::arm_deadline`], Lean `Logkeeper.WitnessedTime.Witness.arm`, laws `ArmSound` and
     /// `ArmTight`), `duration` in whole microseconds rounded up. Refuses `DEADLINE_OVERFLOW` past the timestamp range.
@@ -652,6 +664,8 @@ mod tests {
         let short = rtdb_value::lapse::rate_inflated(logkeeper_contract::L_KEY, own.effective_bounds().max_rate_ppm);
         assert!(short.as_micros() * 995_000 / 1_000_000 < logkeeper_contract::L_KEY.as_micros());
         assert!(own.key_lease_wait().as_micros() * 995_000 / 1_000_000 >= logkeeper_contract::L_KEY.as_micros());
+        let life = i64::try_from(logkeeper_contract::D_SEG.as_micros()).unwrap();
+        assert!(WitnessedDeadline::after_segment_key(sample(90, 100)).unwrap().as_micros() > deadline.as_micros() + life);
     }
 
     #[test]

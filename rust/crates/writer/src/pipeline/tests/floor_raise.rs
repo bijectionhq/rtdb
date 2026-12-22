@@ -598,13 +598,13 @@ async fn retained_floor_certifies_only_after_pruning_root_release_and_key_leases
     drop(successor);
     assert_eq!(read().await.collected_before, 0);
 
-    cell.at(120_000_000);
+    cell.at(200_000_000_000);
     Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_db(&log).await.unwrap();
     assert_eq!(read().await.collected_before, 0);
     let roots = root_objects(&cell, DATABASE).await;
     assert!(roots.iter().all(|(_, through, _)| *through >= raised.floor.position));
 
-    cell.at(180_000_000);
+    cell.at(200_060_000_000);
     assert_eq!(Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_db(&log).await.unwrap().pending, 0);
     assert_eq!(read().await.collected_before, raised.floor.position);
 }

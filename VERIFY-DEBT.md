@@ -2756,7 +2756,8 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes Verus `fold` with `scan_passes_over_an_inexact_publication` and `announcement_at_another_position`, the shell gates `multi-replay` and `native-decisions` with their mutants, and `cargo check -p rtdb-tx`.
 - verify(erase): when every plaintext copy of a retired segment key is gone. Nothing was compiled, proved or run.
   Owes the Lean build of `RTDB.Erase.SegmentKeyCopies` and the `keyring-lease` shell gate with its new forbid law and mutant.
-  Open: `segment_key_lease_deadline` covers cached keys only. A cut-off writer keeps the key until its segment lifetime ends, and a page read keeps it until its page ends. Both need a change in Logkeeper.
+  `after_segment_key` waits 24 h, 2 min and 30 s until Logkeeper shortens the hold of a cut-off writer. A key found unretired by a listing holds every erase of its database for that long, so a database that leaves such a key every day never settles one.
+  Owes `rtdb-log`, `rtdb-writer`, `rtdb-erasure`, `rtdb-cell` and `rtdb-host` tests: `KeyUse` stands before every log handle, and three `seated` tests, one `floor_raise` test and three `erasure_suite` tests now move their clock past the longer wait. Others may need the same.
 - verify(sql-ident): the keyword lookup is verified `lexicon::position` over the generated spelling table (`spells_keyword`, `first_is_only`); the duplicate generated `match` and the uppercase buffer are deleted, and spelling distinctness is a compile-time assertion. Nothing was compiled, proved or run.
   Owes Verus `sql_ident` (third module `lexicon`, 3 new controls) and `cargo test --locked -p rtdb-sql-ident -p rtdb-sql-syntax` (the const assertion is checked by rustc).
 - fix(cell,database): a followed replica that ended, or could not read its log for ten minutes, leaves memory at once.
