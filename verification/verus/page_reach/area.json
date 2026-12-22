@@ -10,6 +10,7 @@
   "caller_sources": [
     "rust/crates/erasure/src/passes/collection.rs",
     "rust/crates/blob/src/key.rs",
+    "rust/crates/blob/src/key/path.rs",
     "rust/crates/fold-persisted/src/catalog/pages/read.rs",
     "rust/crates/fold-persisted/src/catalog/pages.rs",
     "rust/crates/fold-persisted/src/catalog/pages/codec.rs",

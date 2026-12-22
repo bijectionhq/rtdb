@@ -1,52 +1,17 @@
-use std::path::{Component, Path};
-
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error as _};
 
 use crate::error::{Error, Result};
 
-/// The key home's top-level directory. No data-store key names it, so no store, read tier, replica, peer or disk
-/// cache can be handed key material.
-pub const KEY_HOME_PREFIX: &str = "keys";
-
-/// Validated relative object key within a provider namespace or disjoint space.
-#[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd, Hash)]
-pub struct ObjectKey(String);
+mod path;
+pub use path::{KEY_HOME_PREFIX, ObjectKey};
 
 impl ObjectKey {
     pub fn new(key: impl Into<String>) -> Result<Self> {
-        let key = key.into();
-        if key.split('/').any(|part| !Self::valid_component(part))
-            || Path::new(&key).components().any(|component| !matches!(component, Component::Normal(_)))
-            || key.split('/').next() == Some(KEY_HOME_PREFIX)
-        {
-            return Err(Error::InvalidKey(key));
-        }
-        Ok(Self(key))
-    }
-
-    /// One object path component. Dot-prefixed names belong to the provider's control files.
-    pub fn valid_component(component: &str) -> bool {
-        !component.is_empty()
-            && !component.starts_with('.')
-            && !component.contains(['/', '\\', '\0', ':'])
-    }
-
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-
-    pub fn is_under(&self, directory: &ObjectKey) -> bool {
-        self == directory
-            || self.0.strip_prefix(&directory.0).is_some_and(|suffix| suffix.starts_with('/'))
+        Self::validated(key.into()).map_err(Error::InvalidKey)
     }
 
     pub fn join(&self, suffix: &ObjectKey) -> Result<Self> {
-        Self::new(format!("{}/{}", self.0, suffix.0))
-    }
-
-    pub fn strip_prefix(&self, prefix: &ObjectKey) -> Option<Self> {
-        let rest = self.0.strip_prefix(&prefix.0)?.strip_prefix('/')?;
-        Self::new(rest).ok()
+        Self::new(format!("{}/{}", self.as_str(), suffix.as_str()))
     }
 
     /// Builds the physical directory prefix used by flat provider listings.
@@ -85,13 +50,13 @@ impl std::borrow::Borrow<str> for ObjectKey {
 
 impl std::fmt::Display for ObjectKey {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        self.0.fmt(f)
+        std::fmt::Display::fmt(self.as_str(), f)
     }
 }
 
 impl Serialize for ObjectKey {
     fn serialize<S: Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
-        serializer.serialize_str(&self.0)
+        serializer.serialize_str(self.as_str())
     }
 }
 
