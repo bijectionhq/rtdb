@@ -6,11 +6,11 @@ use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroU64};
 use rtdb_typed::bound::ledger::{BlockRow, BoundRow, LEASE_MICROS, Mode};
 use rtdb_index::total::Overflow;
 use rtdb_typed::{
-    bound::{self, BoundKey},
+    bound::{self, BoundKey, LedgerKey, timeline::{Node, Place}},
     judge::{BatchOutcome, Resolution},
     model::{ColumnDef, ColumnType, Defined, IndexDef, IndexKind, Row, TableDef, TableName, TotalBound, ValidTime, Value},
     submit::{
-        Alternative, BoundContributors, BoundCrossing, BoundDebit, BoundDebits, BoundDisposition, BoundGroup, BoundedAdd, BoundedAddGroup, Branch, Capacity, CapacityDisclosure, Condition, AdmittedBoundFit,
+        Alternative, DeleteValidTime, Instant, BoundContributors, BoundCrossing, BoundDebit, BoundDebits, BoundDisposition, BoundGroup, BoundedAdd, BoundedAddGroup, Branch, Capacity, CapacityDisclosure, Condition, AdmittedBoundFit,
         Mutation, PutRow, Refusal, Submit,
         SubmitSite, Term, UnitVersion, Write,
     },
@@ -131,13 +131,16 @@ fn denied(resolution: Result<Resolution, Refusal>) -> Refusal {
     cause
 }
 
-fn key(max: u64, sum: &str) -> BoundKey { BoundKey::of(&seats(), "charges", &total_bound(max, sum), &seat(b"any", 0)).unwrap() }
+/// The bound every view here opens with, which the define at log position 0 began.
+fn key(max: u64, sum: &str) -> LedgerKey {
+    BoundKey::of(&seats(), "charges", &total_bound(max, sum), &seat(b"any", 0)).unwrap().begun(0)
+}
 
-fn with_parent(view: &mut View, key: &BoundKey, parent: &BoundRow) {
+fn with_parent(view: &mut View, key: &LedgerKey, parent: &BoundRow) {
     view.rows.insert((bound::bounds_table().table, key.parent_key()), vec![bound::parent_row(key, parent).unwrap()]);
 }
 
-fn with_block(view: &mut View, key: &BoundKey, owner: u64, block: &BlockRow) {
+fn with_block(view: &mut View, key: &LedgerKey, owner: u64, block: &BlockRow) {
     view.rows.insert((bound::bound_blocks_table().table, key.block_key(owner)), vec![bound::block_row(key, owner, block).unwrap()]);
 }
 
@@ -393,7 +396,7 @@ fn governed(scope: &[&str]) -> View {
     for row in &rows {
         view.rows.insert((seats(), row.key()), vec![row.clone()]);
     }
-    let key = BoundKey::of(&seats(), "charges", &bound, &rows[0]).unwrap();
+    let key = BoundKey::of(&seats(), "charges", &bound, &rows[0]).unwrap().begun(0);
     with_parent(&mut view, &key, &BoundRow { mode: Mode::Lending, max: 2, free: 0, debt: 0, credits: BTreeMap::new(), blocks: [(0, 2)].into() });
     with_block(&mut view, &key, 0, &BlockRow { spent: 2, headroom: 0, lease_until: ALIVE, lent_under: 2 });
     view
@@ -490,7 +493,7 @@ fn a_later_cleared_spend_is_judged_against_max_plus_debt() {
     let (parent, blocks) = moved(&committed(&governed(&scope), &scoped(b"low"), vec![put_tenant_seat(b"c", &scope, BoundDisposition::OweDebt)]));
     let parent = parent.expect("the parent owes 1");
     let key = BoundKey::of(&seats(), "charges", &TotalBound::new(String::new(), 2, vec!["tenant".to_owned()]),
-        &governed_row(b"c")).unwrap();
+        &governed_row(b"c")).unwrap().begun(0);
     // The bound as the debit left it, holding `rows` and the block `block`.
     let at = |rows: &[&[u8]], parent: &BoundRow, block: &BlockRow| {
         let mut view = governed(&scope);
@@ -879,7 +882,7 @@ fn kept_count(max: u64) -> View {
     view.rows.insert((seats(), row.key()), vec![row.clone()]);
     view.unit_versions = vec![UnitVersion { table: seats(), ..super::carrying(row.clone(), 50) }];
     let total = TotalBound::new(String::new(), max, Vec::new());
-    let group = BoundKey::of(&seats(), "charges", &total, &row).unwrap();
+    let group = BoundKey::of(&seats(), "charges", &total, &row).unwrap().begun(0);
     with_parent(&mut view, &group, &BoundRow { free: max - 1, blocks: [(0, 1)].into(), ..BoundRow::new(max) });
     with_block(&mut view, &group, 0, &BlockRow { spent: 1, headroom: 0, lease_until: ALIVE, lent_under: max });
     view
@@ -907,37 +910,41 @@ fn a_put_after_an_erase_at_one_key_is_charged_beside_the_row_the_count_keeps() {
     ), "a full bound has no room beside the kept row");
 }
 
+/// The rows a resolution reads outside a submit.
+struct Stored<'v>(&'v View);
+
+impl rtdb_typed::judge::StoredRows for Stored<'_> {
+    fn versions(&self, table: &TableName, key: &[u8]) -> Result<std::borrow::Cow<'_, [Row]>, Refusal> {
+        rtdb_typed::submit::Predecessor::versions(self.0, table, key)
+    }
+    fn time(&self) -> i64 { NOW }
+}
+
 /// An erase outside a submit settles as one inside it: a total that keeps erased rows stays charged, and any other is refunded.
 #[test]
 fn an_erase_no_submit_makes_settles_as_an_erase_by_unit_does() {
-    struct Stored<'v>(&'v View);
-    impl rtdb_typed::judge::StoredRows for Stored<'_> {
-        fn versions(&self, table: &TableName, key: &[u8]) -> Result<std::borrow::Cow<'_, [Row]>, Refusal> {
-            rtdb_typed::submit::Predecessor::versions(self.0, table, key)
-        }
-        fn time(&self) -> i64 { NOW }
-    }
     let kept = kept_count(5);
     let row = Row { units: [b"unit/a".to_vec()].into(), ..seat(b"a", 1) };
-    let def = &kept.definitions[&seats()].def;
+    let def = &kept.definitions[&seats()];
     assert_eq!(rtdb_typed::judge::settle_erased(&Stored(&kept), [(def, &row)]), Ok(Vec::new()));
 
     let view = two_owners_for("amount");
-    let def = &view.definitions[&seats()].def;
+    let def = &view.definitions[&seats()];
     let ended = [seat(b"x", 3), seat(b"y", 1)];
     let writes = rtdb_typed::judge::settle_erased(&Stored(&view), ended.iter().map(|row| (def, row))).unwrap();
     assert_eq!(moved(&writes).1[&0].spent, 0, "both rows' amounts leave the 4 spent at home");
 }
 
-/// A bound begun by a definition is charged for the table's earlier edits in the same batch.
+/// A bound begun over rows its ledger never counted would be enforced from an empty ledger.
 #[test]
-fn a_bound_begun_within_a_batch_is_charged_for_the_edits_before_it() {
-    let mut view = view(5, "amount", &[]);
+fn a_definition_cannot_begin_a_bound_on_a_table_that_exists() {
+    let mut view = view(5, "amount", &[seat(b"x", 9)]);
     view.definitions.insert(seats(), Defined::fresh(TableDef { indexes: Vec::new(), ..bounded(5, "amount") }));
-    let Mutation::Put { table, mut row } = put_seat(b"x", 2) else { unreachable!("a put") };
-    row.bound_debits = BoundDebits::default();
-    let edits = vec![Mutation::Put { table, row }, Mutation::Define(bounded(5, "amount")), put_seat(b"y", 1)];
-    assert_eq!(moved(&writes(&view, edits)).1[&0].spent, 3);
+    let refusal = decide(&view, &submit(vec![Mutation::Define(bounded(5, "amount"))])).unwrap_err();
+    assert_eq!(refusal.site_and_cause().1, &Refusal::IncompatibleDefinition { mutation: 0, table: seats() });
+    let BatchOutcome::Writes { writes, .. } = outcome(&view, &submit(vec![drop_seats(), Mutation::Define(bounded(5, "amount")), put_seat(b"y", 1)]))
+        else { panic!("a table defined anew holds no row") };
+    assert_eq!(moved(&writes).1[&0].spent, 1);
 }
 
 /// The bound rows a batch's writes delete, by table and storage key.
@@ -948,67 +955,63 @@ fn deleted(writes: &[Write]) -> BTreeSet<(TableName, Vec<u8>)> {
     }).collect()
 }
 
-/// Every row of `two_owners`' bound: its parent and the blocks of `Home` and shard 7.
-fn every_bound_row() -> BTreeSet<(TableName, Vec<u8>)> {
-    let key = key(10, "");
-    BTreeSet::from([
-        (bound::bounds_table().table, key.parent_key()),
-        (bound::bound_blocks_table().table, key.block_key(0)),
-        (bound::bound_blocks_table().table, key.block_key(7)),
-    ])
+/// The bound generations a batch's writes end.
+fn ended(writes: &[Write]) -> Vec<Row> {
+    writes.iter().filter_map(|write| match write {
+        Write::Put { table, row } if *table == bound::bound_ends_table().table => Some(row.clone()),
+        _ => None,
+    }).collect()
 }
+
+/// The end of the bound the views open with.
+fn opening_end() -> Vec<Row> { vec![bound::end_row(&seats(), "charges", 0).unwrap()] }
 
 fn drop_seats() -> Mutation { Mutation::DropTable { table: seats(), permit: [4; 32] } }
 
-/// `view` as it stands once `writes` deleted their bound rows and, where they drop it, the table's definition.
-fn applied(mut view: View, writes: &[Write]) -> View {
-    for (table, key) in deleted(writes) {
-        view.rows.remove(&(table, key));
-    }
-    if writes.iter().any(|write| matches!(write, Write::Drop(table) if *table == seats())) {
-        view.definitions.remove(&seats());
-        view.rows.retain(|(table, _), _| *table != seats());
-    }
-    view
+/// Every row of a bounded table's ledger that `writes` puts.
+fn ledger_puts(writes: &[Write]) -> BTreeMap<(TableName, Vec<u8>), Row> {
+    writes.iter().filter_map(|write| match write {
+        Write::Put { table, row } if bound::is_bound_table(table) => Some(((table.clone(), row.key()), row.clone())),
+        _ => None,
+    }).collect()
 }
 
 #[test]
-fn dropping_a_bounded_table_deletes_its_parent_and_every_block_in_the_same_commit() {
-    let writes = writes(&two_owners(), vec![drop_seats()]);
-    assert!(writes.contains(&Write::Drop(seats())));
-    assert_eq!(deleted(&writes), every_bound_row(), "the parent at home and each block where its owner lies");
-}
-
-#[test]
-fn a_redefine_without_the_bound_deletes_it_and_one_that_moves_the_maximum_rewrites_nothing() {
+fn a_definition_that_ends_a_bound_records_its_generation_and_deletes_no_ledger_row() {
+    let dropped = writes(&two_owners(), vec![drop_seats()]);
+    assert!(dropped.contains(&Write::Drop(seats())));
     let lifted = TableDef { indexes: Vec::new(), ..bounded(10, "") };
-    assert_eq!(deleted(&writes(&two_owners(), vec![Mutation::Define(lifted)])), every_bound_row(), "the bounded index dropped");
     let mut unbounded = bounded(10, "");
     if let IndexKind::Total { bound, .. } = &mut unbounded.indexes[0].kind {
         *bound = None;
     }
-    assert_eq!(deleted(&writes(&two_owners(), vec![Mutation::Define(unbounded)])), every_bound_row(), "the bound lifted");
+    let redefined = [lifted, unbounded].map(|def| writes(&two_owners(), vec![Mutation::Define(def)]));
+    for writes in std::iter::once(&dropped).chain(&redefined) {
+        assert_eq!((ended(writes), deleted(writes)), (opening_end(), BTreeSet::new()));
+        assert_eq!(ledger_puts(writes).len(), 1, "the commit's cost does not grow with the groups");
+    }
     let lowered = writes(&two_owners(), vec![Mutation::Define(bounded(4, ""))]);
-    assert!(deleted(&lowered).is_empty() && moved(&lowered) == (None, BTreeMap::new()),
+    assert!(ledger_puts(&lowered).is_empty() && deleted(&lowered).is_empty(),
         "a moved maximum binds at the bound's next movement: no row is rewritten");
+    assert!(lowered.iter().any(|write| matches!(write, Write::Define { lineage: rtdb_typed::submit::Lineage::Evolves { bounds, .. }, .. }
+        if *bounds == [("charges".to_owned(), 0)].into())), "the bound keeps its generation");
 }
 
 #[test]
-fn a_drop_and_a_fresh_define_start_a_fresh_bound() {
-    // In one batch: the old rows are deleted and the spend borrows from a parent never lent, listing no owner of before.
+fn a_bound_declared_again_reads_nothing_an_earlier_declaration_left() {
     let same = writes(&two_owners(), vec![drop_seats(), Mutation::Define(bounded(10, "")), put_seat(b"c", 1)]);
-    assert_eq!(deleted(&same), every_bound_row());
+    assert_eq!((ended(&same), deleted(&same)), (opening_end(), BTreeSet::new()));
     let (parent, blocks) = moved(&same);
     let parent = parent.expect("the first spend of the new generation borrows");
     assert_eq!((parent.free, parent.owners().collect::<Vec<_>>()), (5, vec![0]), "shard 7's block of the dropped table is not inherited");
     assert_eq!(blocks[&0], BlockRow { spent: 1, headroom: 4, lease_until: ALIVE, lent_under: 10 }, "home's old spent of 4 is not inherited");
-    let last = same.iter().rposition(|write| matches!(write, Write::Delete { table, .. } if bound::is_bound_table(table))).unwrap();
-    let first_put = same.iter().position(|write| matches!(write, Write::Put { table, .. } if bound::is_bound_table(table))).unwrap();
-    assert!(last < first_put, "the new generation's rows are written over the deleted ones");
-    // In two: the drop leaves no bound row, and the next definition's first spend finds none.
-    let dropped = applied(two_owners(), &writes(&two_owners(), vec![drop_seats()]));
-    assert!(dropped.rows.keys().all(|(table, _)| !bound::is_bound_table(table)), "no bound row outlives its table");
-    let (parent, blocks) = moved(&writes(&dropped, vec![Mutation::Define(bounded(10, "")), put_seat(b"c", 1)]));
+    let begun = key(10, "").bound.begun(6);
+    assert!(ledger_puts(&same).contains_key(&(bound::bounds_table().table, begun.parent_key())), "the batch's own position names the generation");
+    // In a later batch, over the rows the first bound left behind.
+    let mut later = two_owners();
+    later.rows.retain(|(table, _), _| *table != seats());
+    later.definitions.insert(seats(), Defined::fresh_at(bounded(10, ""), 4));
+    let (parent, blocks) = moved(&writes(&later, vec![put_seat(b"c", 1)]));
     assert_eq!((parent.map(|parent| parent.free), blocks[&0].spent), (Some(5), 1));
 }
 
@@ -1083,4 +1086,233 @@ fn ledger_cells_never_saturate_and_signed_minimum_can_be_reversed() {
     with_parent(&mut held, &group, &parent);
     let (cleared, _) = moved(&writes(&held, vec![delete_seat(b"min")]));
     assert!(cleared.unwrap().credits.is_empty());
+}
+
+/// `seats` with valid time and the sum of `amount` bounded at `max`, holding nothing.
+fn period(max: u64) -> View {
+    let mut view = view(max, "amount", &[]);
+    view.definitions.get_mut(&seats()).unwrap().def.valid_mode = true.into();
+    view
+}
+
+fn over(id: &[u8], amount: i64, from: Option<i64>, to: Option<i64>, disposition: BoundDisposition) -> Mutation {
+    let Mutation::Put { table, mut row } = put_seat(id, amount) else { unreachable!("a put") };
+    row.bound_debits = BoundDebits::new(vec![charge(vec![Value::Utf8("l".to_owned())], disposition)]).unwrap();
+    (row.valid_from, row.valid_to) = (from.map(Instant::At), to.map(Instant::At));
+    Mutation::Put { table, row }
+}
+
+fn during(id: &[u8], amount: i64, from: i64, to: i64) -> Mutation { over(id, amount, Some(from), Some(to), BoundDisposition::Refuse) }
+
+fn retract(id: &[u8], from: i64, to: i64) -> Mutation {
+    Mutation::Retract {
+        table: seats(), place: b"home".to_vec(), id: id.to_vec(), from: Some(Instant::At(from)), to: Some(Instant::At(to)),
+        units: Default::default(),
+    }
+}
+
+/// The quantity of the stored rows at `at`.
+fn stored_at(view: &View, at: i64) -> i128 {
+    view.rows.iter().filter(|((table, _), _)| *table == seats()).flat_map(|(_, rows)| rows).filter(|row| row.valid.contains(at))
+        .map(|row| match row.columns["amount"] { Value::Int64(amount) => i128::from(amount), _ => 0 }).sum()
+}
+
+/// The timeline of the bound a view opens with, while it is one leaf: the quantity from each instant where it changes.
+fn timeline(view: &View) -> Vec<(i64, i128)> {
+    let key = key(0, "amount");
+    let Some(rows) = view.rows.get(&(bound::bound_times_table().table, key.time_key(Place::ROOT))) else { return Vec::new() };
+    let Some(Node::Leaf(points)) = bound::read_time(&key, Place::ROOT, &rows[0]) else { panic!("one leaf") };
+    points.iter().scan(0, |level, point| { *level += point.change; Some((point.at.micros(), *level)) }).collect()
+}
+
+/// `view` after `writes`. The timeline must then stand exactly where the stored rows do.
+fn after(mut view: View, writes: &[Write]) -> View {
+    let replace = |view: &mut View, table: &TableName, key: &[u8], valid: ValidTime, put: Option<&Row>| {
+        let slot = view.rows.entry((table.clone(), key.to_vec())).or_default();
+        let mut rows: Vec<Row> = slot.iter().flat_map(|row| match row.valid.overwrite_edges(valid) {
+            None => vec![row.clone()],
+            Some(edges) => edges.into_iter().flatten().map(|valid| Row { valid, ..row.clone() }).collect(),
+        }).collect();
+        rows.extend(put.cloned());
+        *slot = rows;
+    };
+    for write in writes {
+        match write {
+            Write::Put { table, row } => {
+                let valid = if bound::is_bound_table(table) { ValidTime::ALWAYS } else { row.valid };
+                replace(&mut view, table, &row.key(), valid, Some(row));
+            }
+            Write::Delete { table, key, .. } if bound::is_bound_table(table) => { view.rows.remove(&(table.clone(), key.clone())); }
+            Write::Delete { table, key, valid, .. } => replace(&mut view, table, key, valid.at(NOW), None),
+            Write::Erase { table, key, units, .. } => {
+                if let Some(rows) = view.rows.get_mut(&(table.clone(), key.clone())) { rows.retain(|row| row.units.is_disjoint(units)); }
+            }
+            _ => {}
+        }
+    }
+    view.rows.retain(|_, rows| !rows.is_empty());
+    let levels = timeline(&view);
+    let level = |at: i64| levels.iter().rev().find(|(from, _)| *from <= at).map_or(0, |(_, level)| *level);
+    let ends = view.rows.iter().filter(|((table, _), _)| *table == seats()).flat_map(|(_, rows)| rows)
+        .flat_map(|row| [Some(row.valid.from), row.valid.to]).flatten().chain(levels.iter().map(|(at, _)| *at));
+    for at in ends.flat_map(|at| [at.saturating_sub(1), at, at.saturating_add(1)]).filter(|at| *at < i64::MAX) {
+        assert_eq!(level(at), stored_at(&view, at), "at {at}");
+    }
+    view
+}
+
+fn committed_over(view: View, ops: Vec<Mutation>) -> View {
+    let writes = writes(&view, ops);
+    after(view, &writes)
+}
+
+fn crossing(view: &View, ops: Vec<Mutation>) -> (bool, BoundCrossing) {
+    let refusal = denied(decide(view, &submit(ops)));
+    let disclosure = refusal.bound_denial().expect("a capacity refusal").1;
+    assert!(disclosure.exact_bound);
+    (disclosure.full, disclosure.first_crossing.unwrap())
+}
+
+fn at_primary(mutation_index: u32, headroom: u64) -> BoundCrossing { BoundCrossing { site: SubmitSite::Primary, mutation_index, headroom } }
+
+/// Rows dated after the commit were charged nothing when they were judged at the commit's instant alone.
+#[test]
+fn rows_dated_in_the_future_or_the_past_are_bounded_at_the_instants_they_hold() {
+    for (from, to) in [(NOW + 100, NOW + 200), (NOW - 100, NOW - 50)] {
+        let held = committed_over(period(10), vec![during(b"a", 6, from, to)]);
+        assert_eq!(timeline(&held), [(from, 6), (to, 0)]);
+        assert_eq!(crossing(&held, vec![during(b"b", 5, from + 10, to + 10)]), (false, at_primary(0, 4)));
+        let held = committed_over(held, vec![during(b"b", 5, to, to + 10)]);
+        assert_eq!(timeline(&held), [(from, 6), (to, 5), (to + 10, 0)], "an interval holds no quantity at its own end");
+    }
+}
+
+/// A row whose validity had passed used to be refunded by nothing, so the bound stayed full.
+#[test]
+fn a_row_whose_validity_has_passed_leaves_room_now() {
+    let held = committed_over(period(10), vec![during(b"a", 10, NOW - 100, NOW)]);
+    let held = committed_over(held, vec![during(b"b", 10, NOW, NOW + 50)]);
+    assert_eq!(timeline(&held), [(NOW - 100, 10), (NOW + 50, 0)], "a change of zero is no change point");
+}
+
+#[test]
+fn overwriting_part_of_a_slice_nets_the_slice_its_remainders_and_the_new_row() {
+    let held = committed_over(period(10), vec![during(b"a", 10, 200, 300)]);
+    let split = writes(&held, vec![during(b"a", 10, 230, 260)]);
+    assert!(ledger_puts(&split).is_empty() && deleted(&split).is_empty(), "a split of equal quantity moves no ledger row");
+    let held = after(held, &split);
+    assert_eq!(held.rows[&(seats(), seat(b"a", 0).key())].len(), 3);
+    let held = committed_over(held, vec![during(b"a", 4, 240, 250)]);
+    assert_eq!(timeline(&held), [(200, 10), (240, 4), (250, 10), (300, 0)]);
+    assert_eq!(crossing(&held, vec![during(b"b", 7, 240, 250)]), (false, at_primary(0, 6)));
+    assert_eq!(crossing(&held, vec![during(b"b", 6, 240, 251)]), (true, at_primary(0, 0)), "the last instant is full");
+    let held = committed_over(held, vec![during(b"b", 6, 240, 250), retract(b"a", 200, 220)]);
+    assert_eq!(timeline(&held), [(220, 10), (300, 0)]);
+    // Three slices of one row replaced by one, moving nothing where the quantity is the same.
+    let held = committed_over(held, vec![during(b"a", 10, 220, 240)]);
+    assert_eq!(timeline(&held), [(220, 10), (300, 0)]);
+}
+
+#[test]
+fn a_write_that_raises_no_instant_above_the_maximum_is_never_refused() {
+    let held = committed_over(period(10), vec![
+        over(b"a", 9, Some(200), Some(300), BoundDisposition::Refuse), over(b"b", 6, Some(200), Some(300), BoundDisposition::OweDebt),
+    ]);
+    assert_eq!(timeline(&held), [(200, 15), (300, 0)], "an owed debit commits what it charges");
+    for replaced in [during(b"a", 9, 220, 240), during(b"a", 8, 200, 300), retract(b"a", 250, 260), during(b"c", 10, 300, 400)] {
+        committed_over(View { rows: held.rows.clone(), definitions: held.definitions.clone(), ..View::default() }, vec![replaced]);
+    }
+    assert_eq!(crossing(&held, vec![during(b"c", 1, 299, 400)]), (true, at_primary(0, 0)));
+    let mut lowered = held;
+    lowered.definitions.insert(seats(), Defined::fresh(TableDef { valid_mode: true.into(), ..bounded(3, "amount") }));
+    let lowered = committed_over(lowered, vec![during(b"a", 7, 200, 300)]);
+    assert_eq!(crossing(&lowered, vec![during(b"a", 8, 210, 220)]), (true, at_primary(0, 0)), "a lowered maximum refuses only increases");
+}
+
+#[test]
+fn each_mutation_is_judged_on_what_the_earlier_ones_left_and_settlement_writes_their_net() {
+    let held = committed_over(period(10), vec![during(b"a", 10, 200, 300)]);
+    let moved = vec![retract(b"a", 250, 300), during(b"b", 10, 250, 300)];
+    assert_eq!(timeline(&committed_over(View { rows: held.rows.clone(), definitions: held.definitions.clone(), ..View::default() }, moved.clone())),
+        [(200, 10), (300, 0)]);
+    let reversed: Vec<_> = moved.into_iter().rev().collect();
+    assert_eq!(crossing(&held, reversed), (true, at_primary(0, 0)), "a later retraction frees nothing for an earlier put");
+}
+
+#[test]
+fn a_period_row_without_ends_starts_at_the_commit_and_never_stops() {
+    let open = |from, to| over(b"a", 6, from, to, BoundDisposition::Refuse);
+    let held = committed_over(period(10), vec![open(None, None)]);
+    assert_eq!(timeline(&held), [(NOW, 6)]);
+    let far = i64::MAX - 1;
+    assert_eq!(crossing(&held, vec![during(b"b", 5, far, i64::MAX)]), (false, at_primary(0, 4)), "it holds at the last instant");
+    let held = committed_over(period(10), vec![open(Some(i64::MIN), Some(i64::MIN + 1))]);
+    assert_eq!(timeline(&held), [(i64::MIN, 6), (i64::MIN + 1, 0)]);
+    let held = committed_over(held, vec![during(b"b", 10, i64::MIN + 1, 0), during(b"c", 4, i64::MIN, i64::MIN + 1)]);
+    assert_eq!(timeline(&held), [(i64::MIN, 10), (0, 0)]);
+    assert_eq!(crossing(&held, vec![during(b"d", 1, i64::MIN, i64::MAX)]), (true, at_primary(0, 0)));
+}
+
+#[test]
+fn a_timeline_row_not_read_yet_is_asked_for_and_refuses_nothing() {
+    let mut held = committed_over(period(10), vec![during(b"a", 10, 200, 300)]);
+    let root = key(0, "amount").time_key(Place::ROOT);
+    held.bounds_unread.insert(root.clone());
+    assert_eq!(
+        decide(&held, &submit(vec![during(b"b", 1, 200, 300)])).unwrap_err(),
+        Refusal::BoundUnread { keys: vec![(bound::bound_times_table().table, root.clone())] },
+    );
+    held.bounds_unread.clear();
+    held.rows.get_mut(&(bound::bound_times_table().table, root)).unwrap()[0].columns.insert("node".into(), Value::Binary(vec![0]));
+    assert!(matches!(decide(&held, &submit(vec![during(b"b", 1, 200, 300)])), Err(Refusal::EvidenceUnavailable)));
+}
+
+#[test]
+fn a_dated_row_stays_charged_past_its_expiry_until_it_is_removed() {
+    let mut view = period(10);
+    view.definitions.get_mut(&seats()).unwrap().def.expires = true;
+    let Mutation::Put { table, mut row } = during(b"a", 10, 200, 300) else { unreachable!("a put") };
+    row.expires = Some(Instant::At(NOW + 1));
+    let mut held = committed_over(view, vec![Mutation::Put { table, row }]);
+    let stored = held.rows.get_mut(&(seats(), seat(b"a", 0).key())).unwrap();
+    stored[0].expires = Some(NOW);
+    assert_eq!(crossing(&held, vec![during(b"b", 1, 200, 300)]), (true, at_primary(0, 0)), "an expired row is still stored");
+    let page = vec![super::ExpiryEntry { table: seats(), key: seat(b"a", 0).key(), expires: NOW }];
+    let swept = super::swept_writes(&held, page);
+    assert!(timeline(&after(held, &swept)).is_empty());
+}
+
+#[test]
+fn an_erase_ends_the_charge_of_every_slice_it_reaches() {
+    let def = period(10).definitions.remove(&seats()).unwrap();
+    let held = committed_over(period(10), vec![during(b"a", 7, 200, 300), during(b"b", 3, 250, 400)]);
+    let row = |id: &[u8], amount, from, to| Row { valid: ValidTime { from, to: Some(to) }, ..seat(id, amount) };
+    let writes = rtdb_typed::judge::settle_erased(&Stored(&held), [(&def, &row(b"a", 7, 200, 260)), (&def, &row(b"a", 7, 260, 300))]).unwrap();
+    let mut next = View { rows: held.rows.clone(), definitions: held.definitions.clone(), ..View::default() };
+    next.rows.remove(&(seats(), seat(b"a", 0).key()));
+    assert_eq!(timeline(&after(next, &writes)), [(250, 3), (400, 0)]);
+}
+
+#[test]
+fn a_timeline_past_one_leaf_still_bounds_every_instant() {
+    let day = 86_400_000_000;
+    let mut held = period(10);
+    for page in (0..120i64).collect::<Vec<_>>().chunks(20) {
+        let ops = page.iter().map(|at| during(format!("r{at}").as_bytes(), 1 + at % 9, at * day, (at + 1) * day)).collect();
+        for write in writes(&held, ops) {
+            match write {
+                Write::Put { table, row } => { held.rows.insert((table, row.key()), vec![row]); }
+                Write::Delete { table, key, valid: DeleteValidTime::FromCommit, .. } => { held.rows.remove(&(table, key)); }
+                _ => {}
+            }
+        }
+    }
+    let nodes = held.rows.keys().filter(|(table, _)| *table == bound::bound_times_table().table).count();
+    assert!(nodes > 1, "120 change points lie in more than one leaf");
+    for at in 0..120i64 {
+        let left = 10 - (1 + at % 9);
+        assert!(matches!(outcome(&held, &submit(vec![during(b"x", left, at * day, (at + 1) * day)])), BatchOutcome::Writes { .. }));
+        assert_eq!(crossing(&held, vec![during(b"x", left + 1, at * day + 5, at * day + 6)]), (false, at_primary(0, left as u64)));
+    }
+    assert_eq!(crossing(&held, vec![during(b"x", 2, 0, 120 * day)]), (false, at_primary(0, 1)), "the least headroom among the instants crossed");
 }

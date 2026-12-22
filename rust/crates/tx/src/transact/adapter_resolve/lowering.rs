@@ -232,7 +232,7 @@ pub(super) fn reclaim_effects(writes: &[adapter::Write], cut: Cut) -> Result<Vec
         let (place, id) = rtdb_value::place::split_key(key)?;
         let owner = u64::from_be_bytes(place.try_into().ok()?);
         u32::try_from(owner).ok()?;
-        let id = <[u8; 32]>::try_from(id).ok()?;
+        let id = bound::BoundId::try_from(id).ok()?;
         Some((id, owner, accounts.get(&id)?.granted(owner)))
     };
     writes.iter().map(|write| match write {

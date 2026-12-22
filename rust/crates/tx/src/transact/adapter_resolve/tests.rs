@@ -9,7 +9,7 @@ fn bound_put_checks_its_exact_payload_on_the_owner_and_in_a_carried_subset() -> 
     let group = adapter::BoundGroup {
         table: TableName::new("app", "accounts").unwrap(), index: "total".into(), scope: Vec::new(),
     };
-    let row = bound::parent_row(&group.bound_key().unwrap(), &rtdb_typed::bound::ledger::BoundRow::new(2)).unwrap();
+    let row = bound::parent_row(&group.bound_key().unwrap().begun(3), &rtdb_typed::bound::ledger::BoundRow::new(2)).unwrap();
     let cut = Cut { basis: Basis::new([1; 16], 7), system_time: Timestamp(100) };
     let cells = cells::cells(&row)?;
     let mut stored = cells.clone();
@@ -753,13 +753,13 @@ fn a_guard_requiring_a_unit_seeks_that_unit_s_entries_instead_of_its_places() {
 fn an_evolving_definition_records_the_position_of_the_define_that_added_each_column() {
     let column = |name: &str| typed::ColumnDef { name: name.to_owned(), ty: typed::ColumnType::Int64, nullable: true, backfill: Some(typed::Value::Int64(0)) };
     let def = TableDef { table: table(), columns: vec![column("a"), column("b")], indexes: Vec::new(), valid_mode: false.into(), expires: false, place_by: None, domain: None };
-    let lineage = adapter::Lineage::Evolves { added: BTreeMap::from([("a".to_owned(), 2)]), adds: BTreeSet::from(["b".to_owned()]), staged: Vec::new() };
+    let lineage = adapter::Lineage::Evolves { added: BTreeMap::from([("a".to_owned(), 2)]), adds: BTreeSet::from(["b".to_owned()]), staged: Vec::new(), bounds: Default::default() };
     let registry = cells::definitions();
     let stored = lower(&[adapter::Write::Define { def: def.clone(), lineage, visibility: None, uncovered_fields: Default::default() }], &BTreeSet::new(), 4, Timestamp(20), &|_| false).unwrap().into_iter().find_map(|op| match op {
         LoweredOp::Put { table, cells, .. } if table == registry => Some(cells),
         _ => None,
     }).unwrap();
-    assert_eq!(cells::decode_definition(&stored).unwrap(), Defined { def, added: BTreeMap::from([("a".to_owned(), 2), ("b".to_owned(), 4)]), staged: Vec::new(), uncovered_fields: Default::default() });
+    assert_eq!(cells::decode_definition(&stored).unwrap(), Defined { def, added: BTreeMap::from([("a".to_owned(), 2), ("b".to_owned(), 4)]), staged: Vec::new(), bounds: Default::default(), uncovered_fields: Default::default() });
 }
 
 #[test]

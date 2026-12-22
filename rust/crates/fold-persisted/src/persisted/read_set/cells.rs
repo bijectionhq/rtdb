@@ -32,18 +32,15 @@ impl Counted {
 
 /// The table whose rows a fold row of `table` counts, as its own cells name it: a bound's parent by its table column, a
 /// constraint group's count by its key. `None` for a lent block, which names its bound by digest alone.
-pub(super) fn folded_table(folds: &[TableRef; 3], table: &TableRef, cells: &StructFields<Value>) -> Option<TableRef> {
-    let [parents, _, groups] = folds;
-    if table == parents {
-        let Some(Value::Utf8(name)) = cells.get("table") else { return None };
-        let (schema, name) = name.split_once('.')?;
-        Some(TableRef::new(schema, name))
-    } else if table == groups {
+pub(super) fn folded_table(groups: &TableRef, table: &TableRef, cells: &StructFields<Value>) -> Option<TableRef> {
+    if table == groups {
         let Some(Value::Binary(id)) = cells.get("_id") else { return None };
-        crate::history::CountedGroup::counted_table(id)
-    } else {
-        None
+        return crate::history::CountedGroup::counted_table(id);
     }
+    // A bound's parent, timeline and end name their table. A block does not.
+    let Some(Value::Utf8(name)) = cells.get("table") else { return None };
+    let (schema, name) = name.split_once('.')?;
+    Some(TableRef::new(schema, name))
 }
 
 /// The raw unit ids an attachment cell lists: each binary entry of its list.

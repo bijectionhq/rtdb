@@ -995,7 +995,7 @@ fn stage(
             None => staged.push(renewed),
         }
     }
-    let lineage = Lineage::Evolves { added: committed.added.clone(), adds: BTreeSet::new(), staged };
+    let lineage = Lineage::Evolves { added: committed.added.clone(), adds: BTreeSet::new(), staged, bounds: committed.bounds.clone() };
     Ok(Write::Define { def: committed.def.clone(), lineage, visibility: None, uncovered_fields: committed.uncovered_fields.clone() })
 }
 
@@ -1473,7 +1473,8 @@ fn materialize<'v, V: Predecessor>(
                                 .filter(|column| current.column(&column.name).is_none()).map(|column| column.name.clone()).collect();
                             // The put and the column addition would have the same written position.
                             if !adds.is_empty() && overlay.put.contains(&def.table) { return Err(incompatible()); }
-                            let lineage = Lineage::Evolves { added: committed.added.clone(), adds, staged: Vec::new() };
+                            let bounds = committed.kept_bounds(&next);
+                            let lineage = Lineage::Evolves { added: committed.added.clone(), adds, staged: Vec::new(), bounds };
                             emitted.push(Write::Define { def: next, lineage, visibility, uncovered_fields });
                         }
                     }
@@ -1710,7 +1711,7 @@ fn materialize<'v, V: Predecessor>(
                 let staged = current.staged.iter().filter(|stage| stage.index.name != expiry.name).cloned().collect();
                 emitted.push(Write::Define {
                     def: current.def.clone(),
-                    lineage: Lineage::Evolves { added: current.added.clone(), adds: BTreeSet::new(), staged },
+                    lineage: Lineage::Evolves { added: current.added.clone(), adds: BTreeSet::new(), staged, bounds: current.bounds.clone() },
                     visibility: None,
                     uncovered_fields: current.uncovered_fields.clone(),
                 });
@@ -1808,12 +1809,12 @@ fn materialize<'v, V: Predecessor>(
     let arm_end = writes.len();
     let folded = folded_expiry(judged, &overlay, &writes)?;
     writes.extend(folded);
-    // Delete ended bounds with their definitions before a new definition can start a bound.
+    // An ended bound keeps its rows, which no later declaration reads.
     let ended = bounds::ended(judged, &overlay, &writes)?;
     writes.extend(ended);
     // Judge the affected totals at the commit and append their bound rows with the batch.
     let ordered = bounds::OrderedWrites {
-        writes: &writes[..arm_end], mutation_starts: &mutation_starts, condition, branch,
+        writes: &writes[..arm_end], mutation_starts: &mutation_starts, condition, branch, position: identity.position,
     };
     let fit = submit.fit_condition().filter(|_| branch == Branch::Primary);
     let bounded = match bounds::spend(judged, &ordered, fit, reclaims) {

@@ -178,7 +178,7 @@ fn settle_ended(
 ) -> Result<Vec<adapter::Write>> {
     let mut stored = BoundRows { rows: BTreeMap::new(), at };
     loop {
-        match rtdb_typed::judge::settle_erased(&stored, ended.iter().map(|(table, row)| (&definitions[table].def, row))) {
+        match rtdb_typed::judge::settle_erased(&stored, ended.iter().map(|(table, row)| (&definitions[table], row))) {
             Ok(writes) => return Ok(writes),
             Err(Refusal::BoundUnread { keys }) => super::predecessor::read_bound_rows(view, definitions, keys, &mut stored.rows)?,
             Err(_) => return Err(invalid_record()),
@@ -206,6 +206,14 @@ pub(in crate::transact) fn resolution_ops(view: &View<'_>, units: &BTreeSet<[u8;
             .filter(|event| matches!(&event.operation, StoredOperation::Put(_)));
         let mut expired = Vec::new();
         let defined = &definitions[&table];
+        // A timeline is charged for every slice of the erased versions that is still visible, whatever instant it holds at.
+        let slices: Option<Vec<typed::Row>> = if defined.def.valid_time() && rtdb_typed::bound::bounded(&defined.def).next().is_some() {
+            Some(cells::visible_versions(defined, &key, events.iter().map(Cow::as_ref), |_| true)?.into_iter()
+                .filter(|(event, _)| versions.contains(&VersionAt { system_from: event.system_from, version: event.header().version().transaction_version().0, ordinal: event.header().ordinal() }))
+                .map(|(_, row)| row).collect())
+        } else {
+            None
+        };
         let row = match ended.map(|event| (event, &event.operation)) {
             Some((event, StoredOperation::Put(stored))) => Some(cells::row(defined, &key, event.valid_time, stored)?),
             _ => None,
@@ -216,19 +224,21 @@ pub(in crate::transact) fn resolution_ops(view: &View<'_>, units: &BTreeSet<[u8;
                 expired.push((projection, ExpiredEvent { group, ..event.clone() }));
             }
         }
-        Ok((table, key, versions, carried, row, expired))
+        let ends_visible = row.is_some();
+        let erased = slices.unwrap_or_else(|| row.into_iter().collect());
+        Ok((table, key, versions, carried, ends_visible, erased, expired))
     }))?;
     let mut ops = Vec::with_capacity(rows.len() * 2);
     let mut folded = BTreeMap::<_, BTreeSet<_>>::new();
     let mut ended = Vec::new();
-    for (table, key, versions, carried, row, expired) in rows {
+    for (table, key, versions, carried, ends_visible, erased, expired) in rows {
         ops.push(LoweredOp::EraseVersions {
             table: table.table_ref(), id: entity_id(&key),
             versions: versions.into_iter().map(|version| EraseMark { time: version.system_from, version: version.version, ordinal: version.ordinal }).collect(),
             permit_digest: None,
-            ends_visible: row.is_some(),
+            ends_visible,
         });
-        ended.extend(row.map(|row| (table.clone(), row)));
+        ended.extend(erased.into_iter().map(|row| (table.clone(), row)));
         let logical_place = rtdb_value::place::split_key(&key).map(|(place, _)| place);
         for (projection, event) in expired {
             let place = logical_place.ok_or_else(invalid_record)?;

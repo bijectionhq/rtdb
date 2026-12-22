@@ -1891,3 +1891,16 @@ Written, not run (no cargo, no terraform under the owner rule):
 - test(log): cover a keeper build removal and an unread admission through the keeper directory.
   Owes `cargo test --locked -p rtdb-log --lib keeper::tier`: two new cases, and the wake cost, which now counts the seal's one admission read.
   Their calls and expected refusals were read against Logkeeper 52c2eeee; nothing was compiled or run.
+
+  The deployed follower role (`deploy/src/iam.rs`) grants no write under `head/` or `head-annex/`, so on AWS a follower cannot open its served log; no test shows it.
+
+- feat(typed): bound a Period table at every valid instant.
+  Nothing was compiled, tested, model checked or proved. `tx/proto/outcome.proto` gains `Lineage.Evolves.bounds`, whose Rust types `tx/build.rs` generates.
+  Run `cargo check --locked --workspace --all-targets`, `cargo test --locked -p rtdb-typed --lib bound::`, `cargo test --locked -p rtdb-typed --lib model::`,
+  `cargo test --locked -p rtdb-tx --lib adapter::`, `cargo test --locked -p rtdb-tx --lib transact::`, `cargo test --locked -p rtdb-fold-persisted --lib persisted::read_set`,
+  `cargo test --locked -p rtdb-typed-memory` and `cargo test --locked -p rtdb-writer --lib pipeline::tests::adapter`.
+  Run Verus `adapter_submit_judge` with its controls, including the new `timeline_at_the_limit` and `timeline_join_without_offset`, for `bound/timeline/span.rs`, `timeline_is_stored`, `one_timeline` and `timeline_refusal`.
+  Run the `bound-judge`, `bound-attribution` and `total-bound` shell rules and their mutation tests in `shell_tests/transaction.py`. Their patterns match the source by inspection; no mutant was applied.
+  Stored databases that declare a bound must be reset: ledger identities grow from 32 to 48 bytes and a stored definition without `bounds` cannot be charged.
+  A passing test does not show that the resolver reads every visible slice of a bounded row, that a family erase settles a `Period` table (no test drives `resolution_ops` over one), or the read rounds of a deep timeline.
+  The ledger rows of ended generations are not reclaimed.

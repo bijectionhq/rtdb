@@ -1209,7 +1209,7 @@ fn replay_requires_the_authored_placed_iid_for_a_bound_parent_put() -> Result<()
         table: rtdb_typed::model::TableName::new("app", "seats").unwrap(),
         index: "by_label".into(),
         scope: Vec::new(),
-    }.parent_key();
+    }.begun(1).parent_key();
     let table = rtdb_typed::bound::bounds_table().table.table_ref();
     let keys = head.snapshot().lineage_keys();
     let placed = crate::typed::placer::row_iid(keys, head.snapshot().placement(&table), &table, &key)?;

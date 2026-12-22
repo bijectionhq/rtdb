@@ -14,6 +14,8 @@ mod erasure;
 mod fit;
 #[path = "../../../rust/crates/typed/src/bound/exposure.rs"]
 mod exposure;
+#[path = "../../../rust/crates/typed/src/bound/timeline/span.rs"]
+mod span;
 #[path = "../../../rust/crates/typed/src/judge/bounds/prefix.rs"]
 mod prefix;
 #[path = "../../../rust/crates/typed/src/judge/bounds/debits.rs"]

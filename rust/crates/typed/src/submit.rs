@@ -1872,8 +1872,10 @@ pub enum Lineage {
     /// The definition evolves the defined table and keeps its rows.
     /// `added` is the stored position of each column an earlier batch's define added; `adds` are the columns this
     /// batch's defines added, which the batch's own position records. `staged` are the indexes the table stages
-    /// ([`Defined::staged`]).
-    Evolves { added: BTreeMap<String, u64>, adds: BTreeSet<String>, staged: Vec<crate::model::StagedIndex> },
+    /// ([`Defined::staged`]), and `bounds` the generation of each bound the definition keeps ([`Defined::bounds`]).
+    Evolves {
+        added: BTreeMap<String, u64>, adds: BTreeSet<String>, staged: Vec<crate::model::StagedIndex>, bounds: BTreeMap<String, u64>,
+    },
 }
 
 impl Lineage {
@@ -1882,11 +1884,12 @@ impl Lineage {
     /// The defined table this lineage records for `def` at log position `position`.
     pub fn defined(&self, def: TableDef, position: u64, uncovered_fields: BTreeSet<String>) -> Defined {
         let mut defined = match self {
-            Self::Fresh => Defined::fresh(def),
-            Self::Evolves { added, adds, staged } => Defined {
+            Self::Fresh => Defined::fresh_at(def, position),
+            Self::Evolves { added, adds, staged, bounds } => Defined {
                 def,
                 added: added.iter().map(|(name, at)| (name.clone(), *at)).chain(adds.iter().map(|name| (name.clone(), position))).collect(),
                 staged: staged.clone(),
+                bounds: bounds.clone(),
                 uncovered_fields: BTreeSet::new(),
             },
         };

@@ -1,26 +1,31 @@
-//! The rows an escrowed bound is held in (SHARD-v2 R59): `sys.bounds`, the parent of each bound, and `sys.bound_blocks`, each
-//! owner's block of it. The law lives in [`ledger`]; this module names the rows and their columns.
+//! The rows an escrowed bound is held in (SHARD-v2 R59): `sys.bounds`, the parent of each bound, `sys.bound_blocks`, each owner's
+//! block of it, and `sys.bound_times`, the timeline of each bound over a `Period` table. The laws live in [`ledger`] and
+//! [`timeline`]; this module names the rows and their columns.
 //!
-//! A bound is a bounded total's index at one scope group ([`BoundKey`]): the values of the bound's `scope` columns in a row.
+//! A bound is a bounded total's index at one scope group ([`BoundKey`]): the values of the bound's `scope` columns in a row. The
+//! quantity it holds is that of the stored rows of the group: a row past its expiry counts until the sweep removes it.
 //!
 //! - **The parent row** (`sys.bounds`) is keyed by the bound and holds `max`, `free`, `debt`, owner credits and outstanding blocks. Its
 //!   table is placed by its key's place, so the key's cell names its owner. A bound's identity starts with its table's prefix
-//!   ([`table_prefix`]), so every parent of a table is one key range ([`parents_range`]).
+//!   ([`table_prefix`]) and its generation's ([`generation_prefix`]).
 //! - **A block row** (`sys.bound_blocks`) is keyed by the bound at a logical place naming its owner, the shard whose rows spend it. It is shard-local: it
 //!   lies at the shard its `owner` column names, which writes it in the same commit as the spend that moved it, and no placement
 //!   routes it. At one owner (N = 1) the parent and the block lie together at `Home`, and every movement is a local write.
+//! - **A timeline row** (`sys.bound_times`) is one node of the tree a bound over a `Period` table is held in, at `Home`. Such a bound
+//!   has no parent and no block: the quantity varies over valid time, and every charge reads the tree.
 //!
-//! Neither table is defined, dropped or written by a submission: the commit judge alone writes them.
+//! None of these tables is defined, dropped or written by a submission: the commit judge alone writes them.
 //!
-//! A bound lives exactly as long as the definition that declares it. A drop of its table, a redefine that lifts it or drops its
-//! index, deletes its parent and every block in the same definition commit ([`ending`]): each owner of the parent key range and
-//! each block's holder folds its own deletes. A block row exists exactly while its
-//! parent lists its owner (the judge deletes a block it empties), so the parent names every block there is. A table defined anew
-//! therefore starts every bound unlent: no row of an earlier generation is left to be read as one of its own.
+//! A bound lives exactly as long as the definition that declares it, and its **generation** is the log position of the define that
+//! began it ([`crate::model::Defined::bounds`]). The generation is part of the identity of every row above ([`LedgerKey`]), so a
+//! bound declared again never reads what an earlier declaration left. A definition commit that ends a bound writes one row of
+//! `sys.bound_ends` naming the ended generation and deletes nothing. A block row exists exactly while its
+//! parent lists its owner (the judge deletes a block it empties), so the parent names every block there is.
 
 pub(crate) mod exposure;
 pub mod ledger;
 mod scope;
+pub mod timeline;
 
 use std::collections::BTreeSet;
 
@@ -30,7 +35,6 @@ use rtdb_value::place::row_key;
 use sha2::{Digest as _, Sha256};
 
 use crate::{
-    filter::{Column, Filter, Predicate, ValidSelect},
     model::{ColumnDef, ColumnType, IndexKind, PLACE, PlaceBy, Row, TableDef, TableName, TotalBound, ValidTime, Value},
     submit::{BoundGroup, Mutation, Predecessor, Refusal, Submit, SubmitSite},
 };
@@ -40,6 +44,8 @@ pub const BOUND_PLACE: &[u8] = b"bound";
 
 const PARENTS: &str = "bounds";
 const BLOCKS: &str = "bound_blocks";
+const TIMES: &str = "bound_times";
+const ENDS: &str = "bound_ends";
 
 fn table(name: &str) -> TableName { TableName { schema: "sys".to_owned(), name: name.to_owned() } }
 
@@ -55,6 +61,7 @@ pub fn bounds_table() -> TableDef {
         column("bound", ColumnType::Id),
         column("table", ColumnType::Utf8),
         column("index", ColumnType::Utf8),
+        column("generation", ColumnType::Int64),
         column("scope", ColumnType::Binary),
         column("max", ColumnType::Int64),
         column("free", ColumnType::Int64),
@@ -82,9 +89,27 @@ pub fn bound_blocks_table() -> TableDef {
     ])
 }
 
+/// Every node of every bound's timeline.
+pub fn bound_times_table() -> TableDef {
+    def(TIMES, vec![column("bound", ColumnType::Id), column("table", ColumnType::Utf8), column("node", ColumnType::Binary)])
+}
+
+/// The bound generations a definition ended, whose rows no judge reads again.
+pub fn bound_ends_table() -> TableDef {
+    def(ENDS, vec![
+        column("bound", ColumnType::Id),
+        column("table", ColumnType::Utf8),
+        column("index", ColumnType::Utf8),
+        column("generation", ColumnType::Int64),
+    ])
+}
+
+/// The intrinsic tables bounds are held in.
+pub fn ledger_tables() -> [TableDef; 4] { [bounds_table(), bound_blocks_table(), bound_times_table(), bound_ends_table()] }
+
 /// Whether `table` holds bounds, which only the commit judge writes.
 pub fn is_bound_table(table: &TableName) -> bool {
-    table.schema == "sys" && matches!(table.name.as_str(), PARENTS | BLOCKS)
+    table.schema == "sys" && matches!(table.name.as_str(), PARENTS | BLOCKS | TIMES | ENDS)
 }
 
 /// How many leading bytes of a bound's identity name its table ([`table_prefix`]).
@@ -100,25 +125,6 @@ pub fn table_prefix(table: &TableName) -> [u8; TABLE_PREFIX] {
     let mut prefix = [0; TABLE_PREFIX];
     prefix.copy_from_slice(&digest.finalize()[..TABLE_PREFIX]);
     prefix
-}
-
-/// The key range of `sys.bounds` every parent of `table`'s bounds lies in, `[lo, hi)`: each parent's key is its identity at the
-/// bounds' place, and every identity of `table` starts with its [`table_prefix`].
-pub fn parents_range(table: &TableName) -> (Vec<u8>, Vec<u8>) {
-    let prefix = table_prefix(table);
-    let above: Vec<u8> = prefix.iter().copied().chain([0xFF; 33 - TABLE_PREFIX]).collect();
-    (row_key(BOUND_PLACE, &prefix), row_key(BOUND_PLACE, &above))
-}
-
-/// Every parent of `table`'s bounds: the rows of `sys.bounds` whose identity starts with its [`table_prefix`].
-pub fn parents_of(table: &TableName) -> Predicate {
-    Predicate {
-        table: self::table(PARENTS),
-        places: BTreeSet::from([BOUND_PLACE.to_vec()]),
-        families: BTreeSet::new(),
-        valid: ValidSelect::All,
-        filter: Some(Filter::Prefix { column: Column::Id, prefix: Value::Binary(table_prefix(table).to_vec()) }),
-    }
 }
 
 /// The bounded totals of `def`: each index name with its bound.
@@ -178,16 +184,6 @@ impl BoundGroup {
     }
 }
 
-/// Every table a definition or a drop of `submit`, in either arm, names: the tables whose bounds its commit may end, whose parents
-/// the resolver reads whole before judging it.
-pub fn defined_tables(submit: &crate::submit::Submit) -> BTreeSet<TableName> {
-    submit.all_ops().filter_map(|op| match op {
-        Mutation::Define(def) | Mutation::DefineGoverned { def, .. } | Mutation::DefineWithCoverage { def, .. } => Some(def.table.clone()),
-        Mutation::DropTable { table, .. } => Some(table.clone()),
-        _ => None,
-    }).collect()
-}
-
 /// The indexes of a table whose bounds a definition ends: every bounded index of `committed` (its definition before the batch) that
 /// `next` (its definition after, `None` for a drop or a define anew) no longer bounds under the same sum and scope. A redefine that
 /// only moves a bound's maximum ends nothing: the judge sets the maximum at the bound's next movement ([`BoundRow::set_max`]).
@@ -229,17 +225,53 @@ impl BoundKey {
         Some(Self { table: table.clone(), index: index.to_owned(), scope: scope_bytes(&scope_values(bound, row))? })
     }
 
-    /// The bound's identity: its table's prefix ([`table_prefix`]), then a digest of its table, index and scope group.
-    pub fn id(&self) -> [u8; 32] {
+    /// This bound as the define at log position `generation` began it.
+    pub fn begun(self, generation: u64) -> LedgerKey { LedgerKey { bound: self, generation } }
+}
+
+/// How many bytes of a bound's identity name its generation ([`generation_prefix`]).
+const GENERATION_PREFIX: usize = 32;
+
+/// A bound's identity: its table's prefix, a digest of its index and generation, then a digest of its whole key.
+pub type BoundId = [u8; 48];
+
+/// The leading bytes of the identity of every group of the bound `index` of `table` that the define at `generation` began. In each
+/// ledger table the rows of one generation at one place are one key range.
+pub fn generation_prefix(table: &TableName, index: &str, generation: u64) -> [u8; GENERATION_PREFIX] {
+    let mut digest = Sha256::new();
+    digest.update(b"rtdb.typed.v1/bound-generation\0");
+    digest.update(generation.to_be_bytes());
+    for part in [table.to_string().as_bytes(), index.as_bytes()] {
+        digest.update((part.len() as u64).to_be_bytes());
+        digest.update(part);
+    }
+    let mut prefix = [0; GENERATION_PREFIX];
+    prefix[..TABLE_PREFIX].copy_from_slice(&table_prefix(table));
+    prefix[TABLE_PREFIX..].copy_from_slice(&digest.finalize()[..GENERATION_PREFIX - TABLE_PREFIX]);
+    prefix
+}
+
+/// One generation of a bound: what its ledger rows are keyed by.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct LedgerKey {
+    pub bound: BoundKey,
+    /// The log position of the define that began the bound.
+    pub generation: u64,
+}
+
+impl LedgerKey {
+    pub fn id(&self) -> BoundId {
+        let BoundKey { table, index, scope } = &self.bound;
         let mut digest = Sha256::new();
         digest.update(b"rtdb.typed.v1/bound\0");
-        for part in [self.table.to_string().as_bytes(), self.index.as_bytes(), &self.scope] {
+        digest.update(self.generation.to_be_bytes());
+        for part in [table.to_string().as_bytes(), index.as_bytes(), scope] {
             digest.update((part.len() as u64).to_be_bytes());
             digest.update(part);
         }
-        let mut id = [0; 32];
-        id[..TABLE_PREFIX].copy_from_slice(&table_prefix(&self.table));
-        id[TABLE_PREFIX..].copy_from_slice(&digest.finalize()[..32 - TABLE_PREFIX]);
+        let mut id = [0; 48];
+        id[..GENERATION_PREFIX].copy_from_slice(&generation_prefix(table, index, self.generation));
+        id[GENERATION_PREFIX..].copy_from_slice(&digest.finalize()[..48 - GENERATION_PREFIX]);
         id
     }
 
@@ -248,13 +280,18 @@ impl BoundKey {
 
     /// The storage key of `owner`'s block row: its logical place is the owner, so the key names the shard the row lies at.
     pub fn block_key(&self, owner: u64) -> Vec<u8> { block_key_of(&self.id(), owner) }
+
+    /// The storage key of the timeline node at `place`: the group, then the range of time.
+    pub fn time_key(&self, place: timeline::Place) -> Vec<u8> { row_key(BOUND_PLACE, &self.time_id(place)) }
+
+    fn time_id(&self, place: timeline::Place) -> Vec<u8> { [self.id().as_slice(), &place.to_bytes()].concat() }
 }
 
 /// The storage key of the parent row of the bound whose identity is `id`.
-pub fn parent_key_of(id: &[u8; 32]) -> Vec<u8> { row_key(BOUND_PLACE, id) }
+pub fn parent_key_of(id: &BoundId) -> Vec<u8> { row_key(BOUND_PLACE, id) }
 
 /// The storage key of `owner`'s block row of the bound whose identity is `id`.
-pub fn block_key_of(id: &[u8; 32], owner: u64) -> Vec<u8> { row_key(&owner.to_be_bytes(), id) }
+pub fn block_key_of(id: &BoundId, owner: u64) -> Vec<u8> { row_key(&owner.to_be_bytes(), id) }
 
 /// The shard a block row stored at `key` lies at: the owner its key's place names. `None` for a key that names no owner.
 pub fn block_owner_of_key(key: &[u8]) -> Option<u64> {
@@ -288,12 +325,13 @@ fn row(place: &[u8], id: Vec<u8>, columns: Vec<(&str, Value)>) -> Row {
 }
 
 /// The parent row of `key` holding `bound`.
-pub fn parent_row(key: &BoundKey, bound: &BoundRow) -> Option<Row> {
+pub fn parent_row(key: &LedgerKey, bound: &BoundRow) -> Option<Row> {
     Some(row(BOUND_PLACE, key.id().to_vec(), vec![
         ("bound", Value::Id(key.id().to_vec())),
-        ("table", Value::Utf8(key.table.to_string())),
-        ("index", Value::Utf8(key.index.clone())),
-        ("scope", Value::Binary(key.scope.clone())),
+        ("table", Value::Utf8(key.bound.table.to_string())),
+        ("index", Value::Utf8(key.bound.index.clone())),
+        ("generation", int(key.generation)?),
+        ("scope", Value::Binary(key.bound.scope.clone())),
         ("max", int(bound.max)?),
         ("free", int(bound.free)?),
         ("debt", int(bound.debt)?),
@@ -325,29 +363,57 @@ pub fn read_parent(row: &Row) -> Option<BoundRow> {
 }
 
 /// The bound a stored parent row is the parent of, `None` for a row that is not one.
-pub fn read_parent_key(row: &Row) -> Option<BoundKey> {
+pub fn read_parent_key(row: &Row) -> Option<LedgerKey> {
     let (Some(Value::Utf8(table)), Some(Value::Utf8(index)), Some(Value::Binary(scope))) =
         (row.columns.get("table"), row.columns.get("index"), row.columns.get("scope")) else { return None };
     let (schema, name) = table.split_once('.')?;
-    Some(BoundKey { table: TableName { schema: schema.to_owned(), name: name.to_owned() }, index: index.clone(), scope: scope.clone() })
+    let table = TableName { schema: schema.to_owned(), name: name.to_owned() };
+    Some(BoundKey { table, index: index.clone(), scope: scope.clone() }.begun(read_int(row, "generation")?))
 }
 
 /// The bound identity a stored block row names, `None` for a row that is not one.
-pub fn block_bound(row: &Row) -> Option<[u8; 32]> {
+pub fn block_bound(row: &Row) -> Option<BoundId> {
     match row.columns.get("bound") {
         Some(Value::Id(id)) => id.as_slice().try_into().ok(),
         _ => None,
     }
 }
 
-/// Both ledger row kinds carry the originating table prefix in their bound identity.
+/// Every ledger row carries the originating table's prefix at the head of its `bound` column.
 pub fn ledger_table_prefix(row: &Row) -> Option<[u8; TABLE_PREFIX]> {
-    let id = block_bound(row)?;
-    Some(id[..TABLE_PREFIX].try_into().expect("fixed bound prefix"))
+    let Some(Value::Id(id)) = row.columns.get("bound") else { return None };
+    id.get(..TABLE_PREFIX)?.try_into().ok()
+}
+
+/// The timeline node of `key` at `place`.
+pub fn time_row(key: &LedgerKey, place: timeline::Place, node: &timeline::Node) -> Row {
+    row(BOUND_PLACE, key.time_id(place), vec![
+        ("bound", Value::Id(key.id().to_vec())),
+        ("table", Value::Utf8(key.bound.table.to_string())),
+        ("node", Value::Binary(node.encode())),
+    ])
+}
+
+/// The node of `key`'s timeline a stored row holds at `place`, `None` for a row that is not it.
+pub fn read_time(key: &LedgerKey, place: timeline::Place, row: &Row) -> Option<timeline::Node> {
+    let Some(Value::Binary(bytes)) = row.columns.get("node") else { return None };
+    if row.key() != key.time_key(place) || block_bound(row) != Some(key.id()) { return None; }
+    timeline::Node::decode(place, bytes)
+}
+
+/// The record that a definition ended the generation of `table`'s bound `index` begun at `generation`.
+pub fn end_row(table: &TableName, index: &str, generation: u64) -> Option<Row> {
+    let prefix = generation_prefix(table, index, generation).to_vec();
+    Some(row(BOUND_PLACE, prefix.clone(), vec![
+        ("bound", Value::Id(prefix)),
+        ("table", Value::Utf8(table.to_string())),
+        ("index", Value::Utf8(index.to_owned())),
+        ("generation", int(generation)?),
+    ]))
 }
 
 /// `owner`'s block row of `key` holding `block`.
-pub fn block_row(key: &BoundKey, owner: u64, block: &BlockRow) -> Option<Row> {
+pub fn block_row(key: &LedgerKey, owner: u64, block: &BlockRow) -> Option<Row> {
     Some(row(&owner.to_be_bytes(), key.id().to_vec(), vec![
         ("bound", Value::Id(key.id().to_vec())),
         ("owner", int(owner)?),
@@ -378,7 +444,9 @@ mod tests {
 
     use super::*;
 
-    fn key() -> BoundKey { BoundKey { table: TableName::new("app", "seats").unwrap(), index: "by_label".into(), scope: b"[1]".to_vec() } }
+    fn key() -> LedgerKey {
+        BoundKey { table: TableName::new("app", "seats").unwrap(), index: "by_label".into(), scope: b"[1]".to_vec() }.begun(4)
+    }
 
     #[test]
     fn a_parent_and_a_block_round_trip_through_their_rows_and_conform_to_their_tables() {
@@ -415,14 +483,18 @@ mod tests {
     }
 
     #[test]
-    fn a_tables_parents_are_one_key_range_and_a_definition_ends_the_bounds_it_no_longer_declares() {
-        let seats = key().table;
-        let other = BoundKey { table: TableName::new("app", "other").unwrap(), ..key() };
-        let (lo, hi) = parents_range(&seats);
-        assert!(lo <= key().parent_key() && key().parent_key() < hi, "a parent lies in its table's range");
-        assert!(!(lo <= other.parent_key() && other.parent_key() < hi), "and no other table's parent does");
-        assert!(parents_of(&seats).matches(&parent_row(&key(), &BoundRow::new(1)).unwrap()));
-        assert!(!parents_of(&seats).matches(&parent_row(&other, &BoundRow::new(1)).unwrap()));
+    fn a_generations_rows_share_one_prefix_and_a_definition_ends_the_bounds_it_no_longer_declares() {
+        let seats = key().bound.table;
+        let prefix = generation_prefix(&seats, "by_label", 4);
+        let later = key().bound.begun(5);
+        assert!(key().id().starts_with(&prefix) && !later.id().starts_with(&prefix), "a bound begun again shares no row");
+        assert_eq!(ledger_table_prefix(&end_row(&seats, "by_label", 4).unwrap()), Some(table_prefix(&seats)));
+        end_row(&seats, "by_label", 4).unwrap().conforms(&bound_ends_table()).expect("an end conforms");
+        let node = timeline::Node::Leaf(vec![timeline::Point { at: timeline::At::new(3), change: 1 }]);
+        let stored = time_row(&key(), timeline::Place::ROOT, &node);
+        stored.conforms(&bound_times_table()).expect("a timeline row conforms");
+        assert_eq!(read_time(&key(), timeline::Place::ROOT, &stored), Some(node));
+        assert_eq!(read_time(&later, timeline::Place::ROOT, &stored), None);
         let total = |bound: Option<TotalBound>| crate::model::IndexDef {
             name: "by_label".into(),
             kind: IndexKind::Total {
@@ -468,13 +540,14 @@ mod tests {
     fn each_scope_group_is_its_own_bound() {
         let def = TotalBound::new(String::new(), 3, vec!["label".into()]);
         let mut row = row(BOUND_PLACE, b"r".to_vec(), vec![("label", Value::Int64(1))]);
-        let one = BoundKey::of(&key().table, "by_label", &def, &row).unwrap();
+        let seats = key().bound.table;
+        let id = |def: &TotalBound, row: &Row| BoundKey::of(&seats, "by_label", def, row).unwrap().begun(4).id();
+        let one = id(&def, &row);
         row.columns.insert("label".into(), Value::Int64(2));
-        assert_ne!(one.id(), BoundKey::of(&key().table, "by_label", &def, &row).unwrap().id());
+        assert_ne!(one, id(&def, &row));
         let whole = TotalBound { scope: Vec::new(), ..def };
-        assert_eq!(BoundKey::of(&key().table, "by_label", &whole, &row).unwrap().id(), {
-            row.columns.insert("label".into(), Value::Int64(1));
-            BoundKey::of(&key().table, "by_label", &whole, &row).unwrap().id()
-        }, "an empty scope is one bound over the whole total");
+        let two = id(&whole, &row);
+        row.columns.insert("label".into(), Value::Int64(1));
+        assert_eq!(two, id(&whole, &row), "an empty scope is one bound over the whole total");
     }
 }

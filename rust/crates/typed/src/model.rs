@@ -767,6 +767,10 @@ impl TableDef {
                 return Err(format!("Index {} of {table} cannot change the sum or the scope of its bound", index.name));
             }
         }
+        // A bound counts every stored row of its table, and its ledger holds only the changes made since the bound began.
+        if let Some((index, _)) = crate::bound::bounded(self).find(|(index, _)| !crate::bound::bounded(current).any(|(held, _)| held == *index)) {
+            return Err(format!("Index {index} of {table} cannot begin a bound over rows it has not counted"));
+        }
         let mut evolved = self.clone();
         for column in &mut evolved.columns {
             if let Some(kept) = current.column(&column.name) { column.backfill.clone_from(&kept.backfill); }
@@ -881,6 +885,9 @@ pub struct Defined {
     pub def: TableDef,
     pub added: BTreeMap<String, u64>,
     pub staged: Vec<StagedIndex>,
+    /// The log position of the define that began each index's bound: the generation its ledger rows are keyed by.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub bounds: BTreeMap<String, u64>,
     /// Application fields outside unit coverage for kept summaries, fixed when the table is born.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub uncovered_fields: BTreeSet<String>,
@@ -892,8 +899,18 @@ impl Defined {
     }
 
     /// A table defined anew, every column with it.
-    pub fn fresh(def: TableDef) -> Self {
-        Self { def, added: BTreeMap::new(), staged: Vec::new(), uncovered_fields: BTreeSet::new() }
+    pub fn fresh(def: TableDef) -> Self { Self::fresh_at(def, 0) }
+
+    /// A table the define at log position `position` starts, every column and bound with it.
+    pub fn fresh_at(def: TableDef, position: u64) -> Self {
+        let bounds = crate::bound::bounded(&def).map(|(index, _)| (index.to_owned(), position)).collect();
+        Self { def, added: BTreeMap::new(), staged: Vec::new(), bounds, uncovered_fields: BTreeSet::new() }
+    }
+
+    /// The bounds an evolution to `next` keeps, each with the generation it was begun at.
+    pub fn kept_bounds(&self, next: &TableDef) -> BTreeMap<String, u64> {
+        let kept: BTreeSet<&str> = crate::bound::bounded(next).map(|(index, _)| index).collect();
+        self.bounds.iter().filter(|(index, _)| kept.contains(index.as_str())).map(|(index, at)| (index.clone(), *at)).collect()
     }
 
     /// Whether a version written at log position `written` predates `column`; a version without its written position
@@ -1206,7 +1223,7 @@ mod tests {
 
     #[test]
     fn only_versions_written_before_a_columns_define_predate_it() {
-        let defined = Defined { def: backfilled(Some(Value::Int64(0))), added: BTreeMap::from([("count".to_owned(), 5)]), staged: Vec::new(), uncovered_fields: Default::default() };
+        let defined = Defined { def: backfilled(Some(Value::Int64(0))), added: BTreeMap::from([("count".to_owned(), 5)]), staged: Vec::new(), bounds: Default::default(), uncovered_fields: Default::default() };
         assert!(defined.predates("count", Some(4)));
         assert!(!defined.predates("count", Some(5)));
         assert!(!defined.predates("count", Some(6)));
@@ -1311,7 +1328,8 @@ mod tests {
         assert!(bounded(&["count"], bound("", 100, &["count"])).evolution(&current).is_err(), "the sum is fixed");
         assert!(bounded(&["count"], bound("count", 100, &[])).evolution(&current).is_err(), "the scope is fixed");
         assert!(bounded(&["count"], None).evolution(&current).is_ok(), "a bound may be lifted");
-        assert!(current.evolution(&bounded(&["count"], None)).is_ok(), "a bound may be declared on a total that had none");
+        assert!(current.evolution(&bounded(&["count"], None)).is_err(), "a bound cannot begin over rows it has not counted");
+        assert!(current.evolution(&backfilled(None)).is_err(), "nor with its total");
     }
 
     #[test]

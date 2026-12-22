@@ -39,10 +39,6 @@ pub(in crate::transact) fn read_keys(
         let proposed = binding.intent.unit().bytes();
         keys.insert(point(lineage_keys, &erased_units::marker_table(), &erased_units::marker_id(&proposed)));
     }
-    // Every parent of a table a definition names, at the owners of the bound place (R59 and R87 §2.7.1).
-    for table in rtdb_typed::bound::defined_tables(submit) {
-        keys.insert(range(&rtdb_typed::bound::bounds_table().table.table_ref(), rtdb_typed::bound::parents_range(&table)));
-    }
     for (table, key) in submit.removable() {
         keys.extend(deadline_ranges(&table.table_ref(), key.as_deref()).into_iter().map(|range| ReadKey::Seek {
             table: rtdb_row_deadlines::row_deadlines_table(), lo: range.0, hi: range.1,
@@ -257,21 +253,6 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
         }).collect();
         predecessor.coverage = definition_coverage(view, &predecessor.definitions, submit)?;
         predecessor.read_guards(request, submit.selection_guards(), assigned, answer_replays, submit.rows())?;
-        // The parents of every bound of a table a definition names, read whole: the judge deletes those the definition ends, and every
-        // block they list, in the same commit (SHARD-v2 R59).
-        let parents = predecessor.definitions.get(&rtdb_typed::bound::bounds_table().table).ok_or_else(invalid_record)?;
-        let parents_table = parents.def.table.table_ref();
-        let bounded = rtdb_typed::bound::defined_tables(submit).into_iter()
-            .filter(|table| predecessor.definitions.get(table).is_some_and(|defined| rtdb_typed::bound::bounded(&defined.def).next().is_some()));
-        let sought = all_read(bounded.map(|table| {
-            let predicate = rtdb_typed::bound::parents_of(&table);
-            let mut rows = Vec::new();
-            for (id, events) in seeks(view, &parents_table, [rtdb_typed::bound::parents_range(&table)])?.into_iter().flatten() {
-                rows.extend(cells::visible_rows(parents, id, unmasked(view, &parents_table, events).iter().map(Cow::as_ref))?);
-            }
-            Ok((predicate, rows))
-        }))?;
-        predecessor.sought.extend(sought);
         if submit.erases() {
             predecessor.unit_versions = erasure::unit_versions(view, &predecessor.definitions, &submit.erased_units())?;
             let missing_erased: BTreeSet<_> = predecessor.unit_versions.iter()
@@ -904,8 +885,8 @@ fn decode_definitions_from_rows(
     registry: &TableRef,
     rows: &[(Vec<u8>, Vec<StoredEvent>)],
 ) -> Result<BTreeMap<TableName, Defined>> {
-    let mut definitions: BTreeMap<TableName, Defined> = [typed::legal_hold_definition(), rtdb_typed::bound::bounds_table(), rtdb_typed::bound::bound_blocks_table()]
-        .into_iter().map(|def| (def.table.clone(), Defined::fresh(def))).collect();
+    let mut definitions: BTreeMap<TableName, Defined> = std::iter::once(typed::legal_hold_definition())
+        .chain(rtdb_typed::bound::ledger_tables()).map(|def| (def.table.clone(), Defined::fresh(def))).collect();
     for (_, events) in rows {
         let history = unmasked(view, registry, events);
         let Some(StoredOperation::Put(stored)) = history.iter()

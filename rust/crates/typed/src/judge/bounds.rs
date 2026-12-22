@@ -18,8 +18,14 @@
 //! Any other submit commits without a fit verdict, and what free headroom could not cover is owed as the parent's
 //! `debt`, against which every later spend of a cleared writer is judged (`max + debt`, as after a lowering).
 //!
+//! A bound over a `Period` table is judged on its timeline ([`crate::bound::timeline`]), the quantity of the stored rows at every
+//! valid instant. A write removes the quantity of each slice it cuts over exactly the part cut and adds its own over its interval.
+//! These are netted by operation, so the parts of a slice a write leaves standing change nothing. An operation that declared a
+//! refusing debit is refused exactly when at some instant where its net change is a rise, what the earlier operations left and the
+//! rise together pass the maximum. Settlement moves the timeline by the same operations.
+//!
 //! A bound lives as long as the definition declaring it ([`ended`]): a batch that drops its table, or redefines it without the bound
-//! (lifted, or its index dropped), deletes its parent and every block its parent lists, in the same commit, and a table the batch
+//! (lifted, or its index dropped), records the end of the bound's generation in the same commit, and a table the batch
 //! drops or defines anew spends against every bound unlent, reading no row of the generation before. A block the judge empties is
 //! deleted, never written empty, so a parent lists every block row there is. A redefine that moves only the maximum rewrites no row:
 //! the next movement of the bound sets it ([`BoundRow::set_max`]), and a lowering binds at once, since headroom lent under a higher
@@ -40,12 +46,12 @@ use debits::{Changes, Histories, Share, Unruled};
 use rows::Groups;
 
 use crate::bound::ledger::{self, BlockRow, BoundRow, Judged, Mode, OnFull};
-use rtdb_value::{coord::HOME_OWNER, labels::BoundAuthority};
+use rtdb_value::{coord::{HOME_OWNER, Version}, labels::BoundAuthority};
 
 use super::{AtCommit, Overlay};
 use crate::{
-    bound::{self, exposure::{self, Listed}, BoundKey},
-    model::{IndexKind, Row, TableDef, TableName, TotalBound},
+    bound::{self, exposure::{self, Listed}, timeline::{At, Fault, Timeline, span}, BoundKey, LedgerKey},
+    model::{Defined, IndexKind, Row, TableDef, TableName, TotalBound},
     submit::{
         AdmittedBoundFit, BoundContributors, BoundCrossing, BoundDebits, BoundDisposition, BoundGroup, BoundedAdd,
         Branch, Capacity, DeleteValidTime, Lineage, Mutation, Predecessor, Refusal, SubmitSite, Write,
@@ -141,7 +147,7 @@ impl Held {
 
     /// `owner`'s block, read once. A block row is written whenever a parent lists its owner, so a listed owner whose block reads as
     /// absent contradicts the parent. Only an unopened key may request another read.
-    fn block<S: StoredRows>(&mut self, view: &S, key: &BoundKey, owner: u64, listed: bool) -> Result<BlockRow, Unread> {
+    fn block<S: StoredRows>(&mut self, view: &S, key: &LedgerKey, owner: u64, listed: bool) -> Result<BlockRow, Unread> {
         if let Some(block) = self.blocks.get(&owner) {
             return Ok(*block);
         }
@@ -167,7 +173,7 @@ impl Held {
     }
 
     /// Exact exposure at the common predecessor after folding native headroom.
-    fn exposure<S: StoredRows>(&mut self, view: &S, key: &BoundKey) -> Result<i128, Unread> {
+    fn exposure<S: StoredRows>(&mut self, view: &S, key: &LedgerKey) -> Result<i128, Unread> {
         let parent = self.parent(view, key)?;
         // An exact parent carries spent amounts only. Its conserved account
         // gives the full exposure without reading the individual blocks.
@@ -184,7 +190,7 @@ impl Held {
     }
 
     /// The bound's parent, read once; a bound never lent is all free.
-    fn parent<S: StoredRows>(&mut self, view: &S, key: &BoundKey) -> Result<BoundRow, Unread> {
+    fn parent<S: StoredRows>(&mut self, view: &S, key: &LedgerKey) -> Result<BoundRow, Unread> {
         if let Some(parent) = &self.parent {
             return Ok(parent.clone());
         }
@@ -209,12 +215,12 @@ impl Held {
     }
 
     /// Every block `parent` lists but `owner`'s: the reclaim at one cut reads all of them, or none is judged.
-    fn others<S: StoredRows>(&mut self, view: &S, key: &BoundKey, parent: &BoundRow, owner: u64) -> Result<BTreeMap<u64, BlockRow>, Unread> {
+    fn others<S: StoredRows>(&mut self, view: &S, key: &LedgerKey, parent: &BoundRow, owner: u64) -> Result<BTreeMap<u64, BlockRow>, Unread> {
         self.read_blocks(view, key, parent.owners().filter(|other| *other != owner))
     }
 
     fn read_blocks<S: StoredRows>(
-        &mut self, view: &S, key: &BoundKey, owners: impl Iterator<Item = u64>,
+        &mut self, view: &S, key: &LedgerKey, owners: impl Iterator<Item = u64>,
     ) -> Result<BTreeMap<u64, BlockRow>, Unread> {
         let mut others = BTreeMap::new();
         let mut unread = Vec::new();
@@ -235,19 +241,13 @@ impl Held {
     }
 }
 
-/// One write's replacement of the row stored at an address, at the assigned instant.
-struct Move {
-    before: Option<Row>,
-    after: Option<Row>,
-    erase: bool,
-}
-
 /// The materialized writes of each mutation, preceded by any successful condition's writes.
 pub(super) struct OrderedWrites<'a> {
     pub(super) writes: &'a [Write],
     pub(super) mutation_starts: &'a [(&'a Mutation, usize)],
     pub(super) condition: &'a [BoundedAdd],
     pub(super) branch: Branch,
+    pub(super) position: Version,
 }
 
 /// Where the submit made one debit, and its place in the judged order.
@@ -258,13 +258,38 @@ struct DebitSite {
     ordinal: u32,
 }
 
+/// One operation's net change of a timeline: how far the quantity moves at each instant where it moves.
+struct TimedStep {
+    max: u64,
+    refuses: bool,
+    changes: BTreeMap<At, i128>,
+    at: DebitSite,
+}
+
+/// The ranges over which `changes` leave the quantity higher than it was, each with the rise there.
+fn rises(changes: &BTreeMap<At, i128>) -> Option<Vec<(At, Option<At>, i128)>> {
+    let mut level = 0i128;
+    let mut found = Vec::new();
+    let mut ends = changes.keys().skip(1);
+    for (&from, &change) in changes {
+        level = level.checked_add(change)?;
+        let to = ends.next().copied();
+        if level > 0 { found.push((from, to, level)); }
+    }
+    Some(found)
+}
+
 struct GroupPlan {
     key: BoundKey,
+    ledger: LedgerKey,
     group: BoundGroup,
+    /// The batch begins the bound, so no row holds anything of it.
     fresh: bool,
     opening_max: u64,
     /// Its history in the plan.
     history: usize,
+    /// The operations that change its timeline, in order. `None` for a group whose quantity does not vary over valid time.
+    timed: Option<Vec<TimedStep>>,
     contributors: Vec<(SubmitSite, u32)>,
 }
 
@@ -272,12 +297,91 @@ impl GroupPlan {
     fn first_crossing<S: StoredRows>(
         &self, view: &S, histories: &Histories<DebitSite>,
     ) -> Result<Option<Denial>, Unread> {
-        let exposure = Held::new(self.opening_max, self.fresh).exposure(view, &self.key)?;
+        if let Some(steps) = &self.timed { return Ok(self.timeline(view, steps)?.err()); }
+        let exposure = Held::new(self.opening_max, self.fresh).exposure(view, &self.ledger)?;
         let found = histories.first(self.history, exposure).ok_or(Refusal::EvidenceUnavailable)?;
         Ok(found.map(|found| Denial {
             order: found.at.order, full: found.full,
             crossing: BoundCrossing { site: found.at.site, mutation_index: found.at.ordinal, headroom: found.headroom },
         }))
+    }
+
+    /// Judges `steps` in order, each on the timeline the earlier ones left: the timeline rows they move, or the first denial.
+    /// Its headroom is the least the maximum leaves at an instant the refused operation takes past it.
+    fn timeline<S: StoredRows>(&self, view: &S, steps: &[TimedStep]) -> Result<Result<Vec<Write>, Denial>, Unread> {
+        let table = bound::bound_times_table().table;
+        let fault = |fault| match fault {
+            Fault::Unread(places) => Unread::Keys(places.into_iter().map(|place| (table.clone(), self.ledger.time_key(place))).collect()),
+            Fault::Invalid => Refusal::EvidenceUnavailable.into(),
+        };
+        let mut timeline = Timeline::new(|place| {
+            if self.fresh { return Ok(Some(None)); }
+            match read(view, &table, &self.ledger.time_key(place)).map_err(|_| Fault::Invalid)? {
+                Read::Row(None) => Ok(Some(None)),
+                Read::Row(Some(row)) => bound::read_time(&self.ledger, place, &row).map(|node| Some(Some(node))).ok_or(Fault::Invalid),
+                Read::Unread => Ok(None),
+            }
+        });
+        timeline.open(steps.iter().flat_map(|step| step.changes.keys().copied())).map_err(fault)?;
+        for step in steps {
+            let mut least: Option<u64> = None;
+            if step.refuses {
+                for (from, to, rise) in rises(&step.changes).ok_or(Refusal::EvidenceUnavailable)? {
+                    let level = timeline.highest(from, to).map_err(fault)?;
+                    if let Some(headroom) = span::passes(level, rise, step.max).ok_or(Refusal::EvidenceUnavailable)? {
+                        least = Some(least.map_or(headroom, |least| least.min(headroom)));
+                    }
+                }
+            }
+            if let Some(headroom) = least {
+                let DebitSite { order, site, ordinal } = step.at;
+                return Ok(Err(Denial { order, full: headroom == 0, crossing: BoundCrossing { site, mutation_index: ordinal, headroom } }));
+            }
+            for (&at, &change) in &step.changes { timeline.shift(at, change).map_err(fault)?; }
+        }
+        Ok(Ok(timeline.moved().map(|(place, node)| match node {
+            Some(node) => Write::Put { table: table.clone(), row: bound::time_row(&self.ledger, place, node) },
+            None => delete(table.clone(), self.ledger.time_key(place)),
+        }).collect()))
+    }
+}
+
+/// The generation each bound of a table is in.
+enum Generations<'d> {
+    /// This batch, at this position, defines the table anew.
+    Begun(u64),
+    Stored(&'d BTreeMap<String, u64>),
+}
+
+/// The table whose rows an operation moves, as its bounds see it.
+struct Subject<'d> {
+    table: &'d TableName,
+    /// The bounded quantity varies over valid time.
+    period: bool,
+    generations: Generations<'d>,
+}
+
+/// One operation's changes of every bound it reaches.
+struct Moves {
+    flat: Changes,
+    /// By group, the maximum and the change at each instant.
+    timed: BTreeMap<usize, (u64, BTreeMap<At, i128>)>,
+}
+
+impl Moves {
+    fn new() -> Self { Self { flat: Changes::new(), timed: BTreeMap::new() } }
+
+    /// Moves a group's quantity by `quantity` over the valid time of `row`. An open end never moves it back.
+    fn over(&mut self, max: u64, group: usize, row: &Row, quantity: i128) -> Option<()> {
+        let (held, changes) = self.timed.entry(group).or_insert_with(|| (max, BTreeMap::new()));
+        if *held != max { return None; }
+        let ends = [(Some(row.valid.from), quantity), (row.valid.to.filter(|to| *to < i64::MAX), quantity.checked_neg()?)];
+        for (at, change) in ends {
+            let Some(at) = at else { continue };
+            let held = changes.entry(At::new(at)).or_insert(0);
+            *held = held.checked_add(change)?;
+        }
+        Some(())
     }
 }
 
@@ -287,45 +391,55 @@ struct Charges {
     groups: Vec<GroupPlan>,
     histories: Histories<DebitSite>,
     active: Groups<BoundKey>,
-    /// The bounds the batch starts anew.
-    fresh: BTreeSet<(TableName, String)>,
 }
 
 impl Charges {
-    fn new() -> Self {
-        Self { groups: Vec::new(), histories: Histories::new(), active: Groups::new(), fresh: BTreeSet::new() }
+    fn new() -> Self { Self { groups: Vec::new(), histories: Histories::new(), active: Groups::new() } }
+
+    /// The group `row` lies in, opened at its first use.
+    fn group(&mut self, of: &Subject<'_>, total: &Bounded<'_>, row: &Row) -> Result<usize, Refusal> {
+        let key = BoundKey::of(of.table, total.index, total.bound, row).ok_or(Refusal::EvidenceUnavailable)?;
+        if let Some(group) = self.active.find(&key) { return Ok(group); }
+        let (generation, fresh) = match &of.generations {
+            Generations::Begun(position) => (*position, true),
+            Generations::Stored(bounds) => (*bounds.get(total.index).ok_or(Refusal::EvidenceUnavailable)?, false),
+        };
+        let history = self.histories.open();
+        self.active.enter(key.clone(), history);
+        self.groups.push(GroupPlan {
+            ledger: key.clone().begun(generation), key,
+            group: BoundGroup { table: of.table.clone(), index: total.index.to_owned(), scope: bound::scope_values(total.bound, row) },
+            fresh, opening_max: total.bound.max, history, timed: of.period.then(Vec::new), contributors: Vec::new(),
+        });
+        Ok(history)
     }
 
-    /// Adds the replacement of one row to the operation's changes of `total`. `fresh_table` says the batch defines the table anew.
+    /// Adds one write to the operation's changes of `total`: `removed` are the stored rows it takes away, each over the valid time
+    /// it takes, and `put` the row it leaves. Every commit that changes a bounded quantity is charged here.
     /// The inner `None` refuses an amount no history can hold.
     fn replace(
-        &mut self, changes: &mut Changes, table: &TableName, fresh_table: bool, total: &Bounded<'_>,
-        before: Option<&Row>, after: Option<&Row>,
+        &mut self, moves: &mut Moves, of: &Subject<'_>, total: &Bounded<'_>, removed: &[Row], put: Option<&Row>,
     ) -> Result<Option<()>, Refusal> {
+        let max = total.bound.max;
+        if of.period {
+            for (row, sign) in removed.iter().map(|row| (row, -1)).chain(put.map(|row| (row, 1))) {
+                let group = self.group(of, total, row)?;
+                if moves.over(max, group, row, sign * quantity(total.bound, row)).is_none() { return Ok(None); }
+            }
+            return Ok(Some(()));
+        }
+        if removed.len() > 1 { return Err(Refusal::EvidenceUnavailable); }
         let mut shares = [None, None];
-        for (row, share) in [before, after].into_iter().zip(&mut shares) {
+        for (row, share) in [removed.first(), put].into_iter().zip(&mut shares) {
             let Some(row) = row else { continue; };
-            let key = BoundKey::of(table, total.index, total.bound, row).ok_or(Refusal::EvidenceUnavailable)?;
-            let group = if let Some(group) = self.active.find(&key) { group } else {
-                let group = BoundGroup {
-                    table: table.clone(), index: total.index.to_owned(), scope: bound::scope_values(total.bound, row),
-                };
-                let fresh = fresh_table || self.fresh.contains(&(table.clone(), total.index.to_owned()));
-                let history = self.histories.open();
-                self.active.enter(key.clone(), history);
-                self.groups.push(GroupPlan {
-                    key, group, fresh, opening_max: total.bound.max, history, contributors: Vec::new(),
-                });
-                history
-            };
-            *share = Some(Share { group, quantity: quantity(total.bound, row) });
+            *share = Some(Share { group: self.group(of, total, row)?, quantity: quantity(total.bound, row) });
         }
         let [lost, gained] = shares;
-        Ok(changes.replace(total.bound.max, lost, gained))
+        Ok(moves.flat.replace(max, lost, gained))
     }
 
     /// Each surviving bound with its net change over the whole batch, under the maximum the batch leaves it.
-    fn spends(&self, definition: impl Fn(&TableName) -> Result<Option<TableDef>, Refusal>) -> Result<BTreeMap<BoundKey, Held>, Refusal> {
+    fn spends(&self, definition: impl Fn(&TableName) -> Result<Option<TableDef>, Refusal>) -> Result<BTreeMap<LedgerKey, Held>, Refusal> {
         let mut held = BTreeMap::new();
         for group in self.groups.iter().filter(|group| self.active.find(&group.key) == Some(group.history)) {
             let spend = self.histories.settled(group.history).ok_or(Refusal::EvidenceUnavailable)?;
@@ -333,7 +447,7 @@ impl Charges {
             let def = definition(&group.key.table)?.ok_or(Refusal::EvidenceUnavailable)?;
             let max = bound::bounded(&def).find(|(index, _)| *index == group.key.index.as_str())
                 .map(|(_, bound)| bound.max).ok_or(Refusal::EvidenceUnavailable)?;
-            held.insert(group.key.clone(), Held { spend, ..Held::new(max, group.fresh) });
+            held.insert(group.ledger.clone(), Held { spend, ..Held::new(max, group.fresh) });
         }
         Ok(held)
     }
@@ -343,8 +457,8 @@ struct Plan<'v, V> {
     overlay: Overlay<'v, V>,
     /// The row each touched address holds at the instant, including a known absence.
     addresses: BTreeMap<(TableName, Vec<u8>), Option<Row>>,
-    /// The earlier edits of each table whose evolution can introduce a bound, which charges that bound on its introduction.
-    introduced: BTreeMap<TableName, Vec<Move>>,
+    /// The batch's own log position, the generation of every bound it begins.
+    position: u64,
     charges: Charges,
     fit_keys: BTreeMap<BoundKey, usize>,
     authority: BoundAuthority,
@@ -367,18 +481,15 @@ impl<'v, V: Predecessor> Plan<'v, V> {
             if !bound::valid_group(&def, &debit.group) { return Err(invalid()); }
             dispositions.insert(debit.group.bound_key().ok_or_else(invalid)?, debit.disposition);
         }
-        let mut changes = Changes::new();
+        let mut moves = Moves::new();
         for write in writes {
             match write {
                 Write::Define { def, lineage, .. } => {
-                    if !lineage.evolves() { self.forget(&def.table); }
-                    let begun = self.definition(&def.table, (!matches!(lineage, Lineage::Fresh)).then_some(def))?;
+                    self.definition(&def.table, (!matches!(lineage, Lineage::Fresh)).then_some(def))?;
                     self.overlay.record(write)?;
-                    self.introduce(def, &begun, DebitSite { order, site, ordinal: u32::try_from(ordinal).map_err(|_| invalid())? })?;
                     continue;
                 }
                 Write::Drop(table) => {
-                    self.forget(table);
                     self.definition(table, None)?;
                     self.overlay.record(write)?;
                     continue;
@@ -389,8 +500,25 @@ impl<'v, V: Predecessor> Plan<'v, V> {
             if bound::is_bound_table(changed) { continue; }
             let Some(def) = self.overlay.definition(changed)? else { continue };
             let totals = bounded(&def);
-            if totals.is_empty() && !self.introduced.contains_key(changed) { continue; }
+            if totals.is_empty() { continue; }
             let view = self.overlay.view;
+            let fresh = self.overlay.fresh.contains(changed);
+            let subject = Subject {
+                table: changed, period: def.valid_time(),
+                generations: if fresh { Generations::Begun(self.position) } else {
+                    Generations::Stored(&view.definition(changed)?.ok_or(Refusal::EvidenceUnavailable)?.bounds)
+                },
+            };
+            let erase = matches!(write, Write::Erase { .. });
+            if subject.period {
+                let removed = self.removed(changed, &row_key, write)?;
+                let put = if let Write::Put { row, .. } = write { Some(row) } else { None };
+                self.overlay.record(write)?;
+                for total in totals.iter().filter(|total| !(erase && total.keeps_erased)) {
+                    self.charges.replace(&mut moves, &subject, total, &removed, put)?.ok_or_else(invalid)?;
+                }
+                continue;
+            }
             let current = match self.addresses.entry((changed.clone(), row_key)) {
                 std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
                 std::collections::btree_map::Entry::Vacant(entry) => {
@@ -405,24 +533,36 @@ impl<'v, V: Predecessor> Plan<'v, V> {
                     entry.insert(opening)
                 }
             };
-            let erase = matches!(write, Write::Erase { .. });
             let after = match write {
                 Write::Put { row, .. } if row.valid.contains(view.time) => Some(row.clone()),
                 Write::Delete { valid, .. } if valid.at(view.time).contains(view.time) => None,
                 Write::Erase { units, .. } if current.as_ref().is_some_and(|row| !row.units.is_disjoint(units)) => None,
                 _ => continue,
             };
-            let before = std::mem::replace(current, after);
-            let fresh = self.overlay.fresh.contains(changed);
+            let before: Vec<Row> = std::mem::replace(current, after).into_iter().collect();
             for total in totals.iter().filter(|total| !(erase && total.keeps_erased)) {
-                self.charges.replace(&mut changes, changed, fresh, total, before.as_ref(), current.as_ref())?.ok_or_else(invalid)?;
-            }
-            if let Some(moves) = self.introduced.get_mut(changed) {
-                moves.push(Move { before, after: current.clone(), erase });
+                self.charges.replace(&mut moves, &subject, total, &before, current.as_ref())?.ok_or_else(invalid)?;
             }
         }
-        let debits = changes.debits();
+        let Moves { flat: changes, timed } = moves;
         let ordinal = u32::try_from(ordinal).map_err(|_| invalid())?;
+        for (group, (max, mut changes)) in timed {
+            changes.retain(|_, change| *change != 0);
+            if changes.is_empty() { continue; }
+            let group = &mut self.charges.groups[group];
+            let tested = self.fit_keys.contains_key(&group.key);
+            let rise = rises(&changes).ok_or_else(invalid)?.into_iter().map(|(_, _, rise)| rise).max().unwrap_or(0);
+            let refuses = debits::rule(
+                rise, table.is_some(), dispositions.get(&group.key).copied(), tested, self.authority == BoundAuthority::Write,
+            ).map_err(|unruled| match unruled {
+                Unruled::Invalid => invalid(),
+                Unruled::Unauthorized => Refusal::Unauthorized,
+            })?;
+            if rise > 0 && !tested { group.contributors.push((site, ordinal)); }
+            let steps = group.timed.as_mut().ok_or(Refusal::EvidenceUnavailable)?;
+            steps.push(TimedStep { max, refuses, changes, at: DebitSite { order, site, ordinal } });
+        }
+        let debits = changes.debits();
         let mut refuses = Vec::with_capacity(debits.len());
         for debit in &debits {
             let group = &mut self.charges.groups[debit.group];
@@ -442,40 +582,30 @@ impl<'v, V: Predecessor> Plan<'v, V> {
         Ok(())
     }
 
-    /// Drops what the batch holds of a table's earlier generation.
-    fn forget(&mut self, table: &TableName) {
-        self.addresses.retain(|(name, _), _| name != table);
-        if let Some(moves) = self.introduced.get_mut(table) { moves.clear(); }
+    /// The stored slices of a `Period` row that `write` takes away, each over exactly the valid time it takes.
+    fn removed(&self, table: &TableName, key: &[u8], write: &Write) -> Result<Vec<Row>, Refusal> {
+        let slices = self.overlay.slices(table, key)?;
+        let mut ordered: Vec<_> = slices.iter().map(|row| row.valid).collect();
+        ordered.sort_unstable();
+        if ordered.windows(2).any(|pair| pair[0].overlaps(&pair[1])) { return Err(Refusal::EvidenceUnavailable); }
+        let valid = match write {
+            Write::Put { row, .. } => row.valid,
+            Write::Delete { valid, .. } => valid.at(self.overlay.view.time),
+            Write::Erase { units, .. } => return Ok(slices.iter().filter(|row| !row.units.is_disjoint(units)).cloned().collect()),
+            _ => return Ok(Vec::new()),
+        };
+        Ok(slices.iter().filter_map(|row| row.valid.intersection(valid).map(|valid| Row { valid, ..row.clone() })).collect())
     }
 
-    /// Ends the bounds `next` no longer declares and returns the indexes whose bounds it begins.
-    fn definition(&mut self, table: &TableName, next: Option<&TableDef>) -> Result<BTreeSet<String>, Refusal> {
+    /// Ends the bounds `next` no longer declares. A definition that does not evolve the table drops what the batch holds of it.
+    fn definition(&mut self, table: &TableName, next: Option<&TableDef>) -> Result<(), Refusal> {
+        if next.is_none() { self.addresses.retain(|(name, _), _| name != table); }
         let previous = self.overlay.definition(table)?;
-        let ending = previous.as_ref().map(|def| bound::ending(def, next).map(str::to_owned).collect::<BTreeSet<_>>())
-            .unwrap_or_default();
-        for group in self.charges.groups.iter().filter(|group| group.key.table == *table && ending.contains(&group.key.index)) {
+        let ending: BTreeSet<&str> = previous.iter().flat_map(|def| bound::ending(def, next)).collect();
+        for group in self.charges.groups.iter().filter(|group| group.key.table == *table && ending.contains(group.key.index.as_str())) {
             self.charges.active.end(&group.key);
         }
-        let begun: BTreeSet<_> = next.into_iter().flat_map(bound::bounded).filter(|(index, _)| {
-            ending.contains(*index) || previous.as_ref().is_none_or(|old| !bound::bounded(old).any(|(name, _)| name == *index))
-        }).map(|(index, _)| index.to_owned()).collect();
-        self.charges.fresh.extend(ending.into_iter().chain(begun.iter().cloned()).map(|index| (table.clone(), index)));
-        Ok(begun)
-    }
-
-    /// Charges each bound a definition begins for the table's earlier edits in this batch, which it counts from now on.
-    /// They were made under no bound, so none of them refuses.
-    fn introduce(&mut self, def: &TableDef, begun: &BTreeSet<String>, at: DebitSite) -> Result<(), Refusal> {
-        let Some(moves) = self.introduced.get(&def.table) else { return Ok(()) };
-        let mut changes = Changes::new();
-        for moved in moves {
-            for total in bounded(def).iter().filter(|total| begun.contains(total.index) && !(moved.erase && total.keeps_erased)) {
-                self.charges.replace(&mut changes, &def.table, false, total, moved.before.as_ref(), moved.after.as_ref())?
-                    .ok_or(Refusal::EvidenceUnavailable)?;
-            }
-        }
-        let debits = changes.debits();
-        self.charges.histories.record(&debits, &vec![false; debits.len()], at).ok_or(Refusal::EvidenceUnavailable)
+        Ok(())
     }
 }
 
@@ -488,14 +618,8 @@ impl OrderedWrites<'_> {
             Some(fit) => fit.positions().ok_or(Refusal::EvidenceUnavailable)?,
             None => BTreeMap::new(),
         };
-        // An evolving declaration can introduce a bound after an earlier edit to the same table.
-        let introduced = self.writes.iter().filter_map(|write| match write {
-            Write::Define { def, lineage: Lineage::Evolves { .. }, .. } if bound::bounded(def).next().is_some() =>
-                Some((def.table.clone(), Vec::new())),
-            _ => None,
-        }).collect();
         let mut plan = Plan {
-            overlay: Overlay::new(view), addresses: BTreeMap::new(), charges: Charges::new(), introduced, fit_keys, authority,
+            overlay: Overlay::new(view), addresses: BTreeMap::new(), charges: Charges::new(), position: self.position.0, fit_keys, authority,
         };
         let first = self.mutation_starts.first().map_or(self.writes.len(), |entry| entry.1);
         let initial = self.writes.get(..first).ok_or(Refusal::EvidenceUnavailable)?;
@@ -532,7 +656,7 @@ struct Denial {
 
 /// Escrow maintenance at the predecessor, independent of any proposed arm's changes.
 #[derive(Default)]
-pub(super) struct Reclaims(BTreeMap<BoundKey, ExactReclaim>);
+pub(super) struct Reclaims(BTreeMap<LedgerKey, ExactReclaim>);
 
 struct ExactReclaim {
     parent: BoundRow,
@@ -541,15 +665,17 @@ struct ExactReclaim {
 }
 
 impl Reclaims {
-    fn close<V: Predecessor>(&mut self, view: &AtCommit<'_, V>, key: &BoundKey, fresh: bool) -> Result<bool, Unread> {
-        if self.0.contains_key(key) {
+    /// Whether the ledger of `group` lends no headroom after this. A timeline never lends any.
+    fn close<V: Predecessor>(&mut self, view: &AtCommit<'_, V>, group: &GroupPlan) -> Result<bool, Unread> {
+        let key = &group.ledger;
+        if group.timed.is_some() || self.0.contains_key(key) {
             return Ok(true);
         }
-        if fresh {
+        if group.fresh {
             return Ok(false);
         }
-        let Some(defined) = view.definition(&key.table)? else { return Ok(false) };
-        let Some((_, total)) = bound::bounded(&defined.def).find(|(index, _)| *index == key.index.as_str()) else { return Ok(false) };
+        let Some(defined) = view.definition(&key.bound.table)? else { return Ok(false) };
+        let Some((_, total)) = bound::bounded(&defined.def).find(|(index, _)| *index == key.bound.index.as_str()) else { return Ok(false) };
         let mut predecessor = Held::new(total.max, false);
         let mut parent = predecessor.parent(view, key)?;
         if parent.mode == Mode::Exact {
@@ -567,7 +693,7 @@ impl Reclaims {
         self.0.values().flat_map(|reclaim| &reclaim.writes)
     }
 
-    fn seed(&self, key: &BoundKey, state: &mut Held) {
+    fn seed(&self, key: &LedgerKey, state: &mut Held) {
         if !state.fresh && let Some(reclaim) = self.0.get(key) {
             state.parent = Some(reclaim.parent.clone());
             state.blocks.clone_from(&reclaim.blocks);
@@ -588,7 +714,7 @@ pub(super) fn spend<V: Predecessor>(
 ) -> Result<Spend, Refusal> {
     let Plan { overlay, charges, fit_keys: named, .. } = ordered.plan(view, fit, view.visibility.bound_authority())?;
     let held = charges.spends(|table| overlay.definition(table))?;
-    let Charges { groups: plan, histories, .. } = charges;
+    let Charges { groups: plan, histories, active } = charges;
     let mut failed = Vec::new();
     let mut unread = Vec::new();
     for group in plan.iter().filter(|group| named.contains_key(&group.key)) {
@@ -602,7 +728,7 @@ pub(super) fn spend<V: Predecessor>(
     if !unread.is_empty() { return Err(Refusal::BoundUnread { keys: unread }); }
     if let Some(fit) = fit && !failed.is_empty() {
         for group in &failed {
-            reclaims.close(view, &group.key, group.fresh).map_err(refusal)?;
+            reclaims.close(view, group).map_err(refusal)?;
         }
         let crossed = failed.iter().map(|group| &group.key).collect::<Vec<_>>();
         let denials = fit.denials(&named, &crossed).ok_or(Refusal::EvidenceUnavailable)?;
@@ -633,30 +759,38 @@ pub(super) fn spend<V: Predecessor>(
                 SubmitSite::Primary | SubmitSite::Alternative => { contributors.mutations.insert(ordinal); }
             }
         }
-        let exact = reclaims.close(view, &group.key, group.fresh).map_err(refusal)?;
+        let exact = reclaims.close(view, group).map_err(refusal)?;
         return Ok(Spend::Refused(Capacity::with_contributors(
             group.group.table.clone(), group.group.index.clone(), group.group.scope.clone(), true,
             denial.full, contributors, Some(denial.crossing), exact,
         )));
     }
 
-    let settled = settle(view, held, reclaims)?;
-    let parents = bound::bounds_table().table;
-    let ended: BTreeSet<_> = ordered.writes.iter().filter_map(|write| match write {
-        Write::Delete { table, key, .. } if *table == parents => Some(key.as_slice()),
-        _ => None,
-    }).collect();
-    let mut moved: BTreeMap<_, _> = reclaims.0.iter()
-        .filter(|(key, _)| !ended.contains(key.parent_key().as_slice()))
-        .flat_map(|(_, reclaim)| &reclaim.writes)
-        .cloned().map(|write| (ledger_write_key(&write), write)).collect();
+    let mut settled = settle(view, held, reclaims)?;
+    settled.extend(timelines(view, &plan, &active)?);
+    let mut moved: BTreeMap<_, _> = reclaims.writes().cloned().map(|write| (ledger_write_key(&write), write)).collect();
     moved.extend(settled.into_iter().map(|write| (ledger_write_key(&write), write)));
     Ok(Spend::Writes(moved.into_values().collect()))
 }
 
+/// The timeline rows each surviving bound's operations move.
+fn timelines<S: StoredRows>(view: &S, groups: &[GroupPlan], active: &Groups<BoundKey>) -> Result<Vec<Write>, Refusal> {
+    let (mut writes, mut unread) = (Vec::new(), Vec::new());
+    for group in groups.iter().filter(|group| active.find(&group.key) == Some(group.history)) {
+        let Some(steps) = &group.timed else { continue };
+        match group.timeline(view, steps) {
+            Ok(Ok(moved)) => writes.extend(moved),
+            Ok(Err(_)) => return Err(Refusal::EvidenceUnavailable),
+            Err(Unread::Keys(keys)) => unread.extend(keys),
+            Err(Unread::Refused(cause)) => return Err(cause),
+        }
+    }
+    if unread.is_empty() { Ok(writes) } else { Err(Refusal::BoundUnread { keys: unread }) }
+}
+
 /// The ledger rows each bound's net change moves. Every commit that changes a bounded quantity settles here.
 fn settle<S: StoredRows>(
-    view: &S, held: BTreeMap<BoundKey, Held>, reclaims: &Reclaims,
+    view: &S, held: BTreeMap<LedgerKey, Held>, reclaims: &Reclaims,
 ) -> Result<Vec<Write>, Refusal> {
     let mut writes = Vec::new();
     for (key, mut state) in held {
@@ -686,25 +820,34 @@ fn settle<S: StoredRows>(
     Ok(writes)
 }
 
-/// The ledger rows moved by an erase no submit makes, which ends each of `ended`: a stored row, with its table's definition.
-/// A total that keeps erased rows is charged for them still. An erase is never refused for want of room.
+/// The ledger rows moved by an erase no submit makes, which ends each of `ended`: a stored row over the valid time it ends in, with
+/// its table's definition. A total that keeps erased rows is charged for them still. An erase is never refused for want of room.
 pub fn settle_erased<'r, S: StoredRows>(
-    stored: &S, ended: impl IntoIterator<Item = (&'r TableDef, &'r Row)>,
+    stored: &S, ended: impl IntoIterator<Item = (&'r Defined, &'r Row)>,
 ) -> Result<Vec<Write>, Refusal> {
     let mut charges = Charges::new();
-    let mut changes = Changes::new();
+    let mut moves = Moves::new();
     let mut definitions = BTreeMap::new();
-    for (def, row) in ended {
+    for (defined, row) in ended {
+        let def = &defined.def;
         definitions.insert(&def.table, def);
+        let subject = Subject { table: &def.table, period: def.valid_time(), generations: Generations::Stored(&defined.bounds) };
         for total in bounded(def).iter().filter(|total| !total.keeps_erased) {
-            charges.replace(&mut changes, &def.table, false, total, Some(row), None)?.ok_or(Refusal::EvidenceUnavailable)?;
+            charges.replace(&mut moves, &subject, total, std::slice::from_ref(row), None)?.ok_or(Refusal::EvidenceUnavailable)?;
         }
     }
-    let debits = changes.debits();
+    let debits = moves.flat.debits();
     let at = DebitSite { order: 0, site: SubmitSite::Primary, ordinal: 0 };
     charges.histories.record(&debits, &vec![false; debits.len()], at).ok_or(Refusal::EvidenceUnavailable)?;
+    for (group, (max, mut changes)) in moves.timed {
+        changes.retain(|_, change| *change != 0);
+        let steps = charges.groups[group].timed.as_mut().ok_or(Refusal::EvidenceUnavailable)?;
+        steps.push(TimedStep { max, refuses: false, changes, at });
+    }
     let held = charges.spends(|table| Ok(definitions.get(table).map(|def| (*def).clone())))?;
-    settle(stored, held, &Reclaims::default())
+    let mut writes = settle(stored, held, &Reclaims::default())?;
+    writes.extend(timelines(stored, &charges.groups, &charges.active)?);
+    Ok(writes)
 }
 
 fn ledger_write_key(write: &Write) -> (TableName, Vec<u8>) {
@@ -717,41 +860,32 @@ fn ledger_write_key(write: &Write) -> (TableName, Vec<u8>) {
 
 fn delete(table: TableName, key: Vec<u8>) -> Write { Write::Delete { table, key, valid: DeleteValidTime::FromCommit, units: BTreeSet::new() } }
 
-/// The bound rows the batch's definitions end (SHARD-v2 R59): for each table it drops or defines anew, every bound of its committed
-/// definition, and for each table it redefines, every bound the new definition no longer declares ([`bound::ending`]). Each ended
-/// bound's parent, read whole at `Home` through its table's key range ([`bound::parents_of`]), is deleted, and so is every block the
-/// parent lists: each lies at the shard its key names, which deletes it as it folds this definition. Appended before the batch's
-/// spends, so a bound the batch starts afresh writes over them.
+/// The ends of the bound generations the batch's definitions end (SHARD-v2 R59): for each table it drops or defines anew, every bound
+/// of its committed definition, and for each table it redefines, every bound the new definition no longer declares
+/// ([`bound::ending`]). An end is one row naming the generation. The generation's own rows stay as they are: a bound begun later has
+/// another generation in its keys, so no judge reads them again.
 pub(super) fn ended<V: Predecessor>(view: &AtCommit<'_, V>, overlay: &Overlay<'_, V>, writes: &[Write]) -> Result<Vec<Write>, Refusal> {
     let defined: BTreeSet<&TableName> = writes.iter().filter_map(|write| match write {
         Write::Define { def, .. } => Some(&def.table),
         Write::Drop(table) => Some(table),
         Write::Put { .. } | Write::Delete { .. } | Write::Erase { .. } | Write::EndExpiries { .. } | Write::FoldExpired { .. } | Write::SetGlobal { .. } | Write::InstantSeries(_) => None,
     }).collect();
-    let mut deletes = Vec::new();
+    let mut ends = Vec::new();
     for table in defined {
         let Some(committed) = view.definition(table)? else { continue };
         let next = if overlay.fresh.contains(table) { None } else { overlay.definition(table)? };
-        let ending: BTreeSet<&str> = bound::ending(&committed.def, next.as_ref()).collect();
-        if ending.is_empty() {
-            continue;
-        }
-        for row in view.view.visible(&bound::bounds_table().table, &bound::parents_of(table))? {
-            if !row.valid.contains(view.time) { continue; }
-            let key = bound::read_parent_key(&row).ok_or(Refusal::EvidenceUnavailable)?;
-            if key.table != *table { continue; }
-            if !ending.contains(key.index.as_str()) { continue; }
-            let parent = bound::read_parent(&row).ok_or(Refusal::EvidenceUnavailable)?;
-            deletes.push(delete(bound::bounds_table().table, key.parent_key()));
-            deletes.extend(parent.owners().map(|owner| delete(bound::bound_blocks_table().table, key.block_key(owner))));
+        for index in bound::ending(&committed.def, next.as_ref()) {
+            let generation = *committed.bounds.get(index).ok_or(Refusal::EvidenceUnavailable)?;
+            let row = bound::end_row(table, index, generation).ok_or(Refusal::EvidenceUnavailable)?;
+            ends.push(Write::Put { table: bound::bound_ends_table().table, row });
         }
     }
-    Ok(deletes)
+    Ok(ends)
 }
 
 /// One bound's net change of the batch, charged to the block at `Home`, where every row lies.
 fn judge_bound<S: StoredRows>(
-    view: &S, key: &BoundKey, bound: &mut Held,
+    view: &S, key: &LedgerKey, bound: &mut Held,
 ) -> Result<(), Unread> {
     let (owner, delta) = (u64::from(HOME_OWNER), bound.spend);
     if delta == 0 { return Ok(()); }
@@ -826,7 +960,7 @@ fn refusal(unread: Unread) -> Refusal {
 
 /// The parent's and the blocks' rows a movement of `key` leaves: the parent, then each owner's block in `moved` that changed, an
 /// emptied one deleted, so a parent lists every block row there is.
-fn moved_rows(key: &BoundKey, parent: &BoundRow, read: &BTreeMap<u64, BlockRow>, moved: &BTreeMap<u64, BlockRow>) -> Result<Vec<Write>, Refusal> {
+fn moved_rows(key: &LedgerKey, parent: &BoundRow, read: &BTreeMap<u64, BlockRow>, moved: &BTreeMap<u64, BlockRow>) -> Result<Vec<Write>, Refusal> {
     let mut writes = vec![Write::Put { table: bound::bounds_table().table, row: bound::parent_row(key, parent).ok_or(Refusal::EvidenceUnavailable)? }];
     for (owner, block) in moved.iter().filter(|(owner, block)| read.get(owner) != Some(block)) {
         if block.granted() == 0 {

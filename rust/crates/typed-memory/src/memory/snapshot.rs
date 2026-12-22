@@ -568,7 +568,7 @@ fn decode_entry_with_mode(
         }
         state.insert_table(name, decode_table_with_mode(input, def, at, closed, mode)?);
     }
-    for builtin in [legal_hold_definition(), rtdb_typed::bound::bounds_table(), rtdb_typed::bound::bound_blocks_table()] {
+    for builtin in std::iter::once(legal_hold_definition()).chain(rtdb_typed::bound::ledger_tables()) {
         if !state.tables.contains_key(&builtin.table) { return Err(invalid()); }
     }
     if state.named_globals.values().any(|version| version.0 > at) { return Err(invalid()); }

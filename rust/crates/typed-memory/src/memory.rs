@@ -893,7 +893,7 @@ impl MemoryDatabase {
             Defined::fresh(held), Version(0), Visibility::builtin(&held_ref).cloned(), 0,
         ));
         // The escrowed bounds' rows (SHARD-v2 R59): the commit judge writes them, readable by no label.
-        for def in [rtdb_typed::bound::bounds_table(), rtdb_typed::bound::bound_blocks_table()] {
+        for def in rtdb_typed::bound::ledger_tables() {
             state.insert_table(def.table.clone(), Table::new(
                 Defined::fresh(def), Version(0), None, 0,
             ));

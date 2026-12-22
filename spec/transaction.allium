@@ -524,7 +524,19 @@ rule CommitTransaction {
 -- Initial exposure is committed spent less outstanding signed credits in this exact table, index and scope.
 -- At each owner the positive part of its signed stock is spent and the magnitude of the negative part is its parent credit.
 -- A negative row beyond a complete refund persists as credit, including the magnitude of Int64 minimum.
--- Every touched bounded address opens at most one stored row covering the assigned instant.
+-- For a group g and an instant t, S(g, t) is the bounded quantity of the stored rows of g whose valid time holds t, and a bound limits S at every valid instant, past ones included.
+-- A row is stored until a write, a retraction, an erase or the expiry sweep removes it, so S counts a row past its expiry until the sweep, which can only refuse more.
+-- A write is refused only if at some instant it raises S above the maximum, and a write that raises S at no instant above the maximum is never refused.
+-- A table without valid time has one S for all instants, and the next rule reads it at the assigned instant.
+-- Every touched bounded address of a table without valid time opens at most one stored row covering the assigned instant.
+-- A Period row without valid_from holds from its commit time, and one without valid_to, or ending at Int64 maximum, holds at every later instant.
+-- A Period write removes the quantity of each stored slice over exactly the part it cuts, adds its own over its interval, and nets both in one change, so a split of equal quantity changes nothing.
+-- Each operation of a submission is judged on the S its earlier operations left, and settlement writes the net of the same history.
+-- A refusing Period debit crosses when its net change is a rise at some instant where the resulting S passes the maximum, and the reported headroom is the least the maximum leaves at such an instant.
+-- The ledger of a Period bound holds S exactly as the net change at each instant where S moves, in a radix tree over time whose shape is a function of S alone.
+-- A commit on a Period bound reads and writes at most eleven nodes for each end of a changed interval, besides the leaves a split or a merge moves, and one node while the group has at most 64 change points.
+-- No timeline node names an owner, so a later division of a group by period would assign time prefixes to owners beside the tree and rewrite no node.
+-- A bound cannot begin on a table that already exists, whose rows its ledger has not counted.
 -- A conflicting opening or an initial group exposure outside Int64 is unavailable even if a replacement would repair it.
 -- Within a generation an intervening delete leaves an explicit absence and cannot refund its opening again.
 -- Clock expiry alone retains the charge until removal, and an out-of-interval edit leaves the current contribution unchanged.
@@ -568,7 +580,7 @@ rule CommitTransaction {
 -- The canonical retry request binds the fit groups and per-operation debit dispositions.
 -- A denied Publish retains its staged parts for Abandon, and an exact retry returns the recorded denial even after those parts are released.
 -- A bound row the judge has not read re-plans the batch at the same view, so a commit-time refusal is the serial one.
--- The bound rows (sys.bounds, sys.bound_blocks) are written by the commit judge alone.
+-- The bound rows (sys.bounds, sys.bound_blocks, sys.bound_times, sys.bound_ends) are written by the commit judge alone.
 -- The judge derives these rows from the submitted operation and its predecessor.
 -- The retired transaction arm for standalone runtime bound movement is reserved and cannot supply a mutation kind.
 -- R95 orders any independently permitted native Exact transition with the refusal or selected alternative.
@@ -600,8 +612,9 @@ rule CommitTransaction {
 -- Declared-total bounds govern committed row effects and their debt.
 -- A debt lapses the lease of every block at its cut, so a refund's headroom is spent only once re-lent, and the lend pays the debt first: a later cleared spend is refused until the bounded quantity is back under the maximum, as after a lowering.
 -- A bound lives exactly as long as the definition that declares it.
--- A batch that drops a bounded table, or redefines it without a bound it declared (the bound lifted, its index dropped, or the table defined anew), deletes that bound's parent and every block the parent lists in its own commit, before any spend of the batch.
--- The resolver reads every parent of a table a definition names before judging it, through the one key range of sys.bounds those parents are keyed in.
+-- A batch that drops a bounded table, or redefines it without a bound it declared (the bound lifted, its index dropped, or the table defined anew), records the end of that bound's generation in its own commit and deletes none of its rows.
+-- A bound's generation is the log position of the define that began it, the table's definition retains it, and the identity of every ledger row contains it.
+-- The rows of an ended generation are read by no later judgement.
 -- A table the batch drops or defines anew spends against every bound unlent and reads no bound row of its earlier generation, so a drop and a fresh definition never inherit a bound.
 -- A redefine that moves only a bound's maximum rewrites no row: the next movement of the bound sets the maximum, lowering owes debt that folds pay first, and headroom lent under a higher maximum is unspendable at once.
 

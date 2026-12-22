@@ -4,6 +4,7 @@
 //! A decision that moves a row lying at a shard other than the one deciding it is an `Xact` with that shard: a borrow or a refill
 //! writes the parent, a reclaim writes every other owner's block. A spend within its owner's headroom writes only its own block,
 //! so it stays the owner's single-shard write. At N = 1 every row lies at `Home` and none of this reaches another shard.
+//! The timeline of a `Period` bound and the ends of bounds are unplaced rows of `Home`.
 
 use rtdb_value::coord::HOME_OWNER;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
@@ -120,7 +121,7 @@ pub(crate) fn effect_owner(head: &HeadState, effect: &Effect) -> Option<u32> {
     }
 }
 
-/// A definition's single global record carries every ended bound delete; each owner applies only its own deletes.
+/// A definition's single global record carries the ledger deletes of its batch; each owner applies only its own.
 pub(crate) fn definition_delete(head: &HeadState, effect: &Effect) -> Option<u32> {
     match effect {
         Effect::Delete { .. } | Effect::DeletePlaced { .. } => effect_owner(head, effect),

@@ -620,7 +620,7 @@ mod tests {
         let notes = TableName::new("app", "notes").unwrap();
         let def = TableDef { table: notes.clone(), columns: Vec::new(), indexes: Vec::new(), valid_mode: false.into(), expires: true, place_by: None, domain: None };
         let writes = vec![
-            Write::Define { def, lineage: Lineage::Evolves { added: [("n".to_owned(), 4)].into(), adds: ["m".to_owned()].into(), staged: Vec::new() }, visibility: None, uncovered_fields: Default::default() },
+            Write::Define { def, lineage: Lineage::Evolves { added: [("n".to_owned(), 4)].into(), adds: ["m".to_owned()].into(), staged: Vec::new(), bounds: [("by_label".to_owned(), 3)].into() }, visibility: None, uncovered_fields: Default::default() },
             Write::Delete { table: notes.clone(), key: b"k".to_vec(), valid: rtdb_typed::submit::DeleteValidTime::FromCommit, units: Default::default() },
             Write::Drop(notes),
         ];
@@ -655,7 +655,7 @@ mod tests {
             owner: b"builder".to_vec(),
             expires_at_micros: 300,
         }];
-        let writes = vec![Write::Define { def, lineage: Lineage::Evolves { added: Default::default(), adds: Default::default(), staged }, visibility: None, uncovered_fields: Default::default() }];
+        let writes = vec![Write::Define { def, lineage: Lineage::Evolves { added: Default::default(), adds: Default::default(), staged, bounds: Default::default() }, visibility: None, uncovered_fields: Default::default() }];
         let bytes = applied(writes.clone(), Vec::new()).encode_to_vec();
         let frame = SubmitFrame::decode(&bytes).unwrap();
         assert!(matches!(frame.outcome(), BatchOutcome::Writes { writes: decoded, .. } if decoded == &writes));

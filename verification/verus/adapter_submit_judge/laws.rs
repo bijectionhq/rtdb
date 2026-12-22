@@ -1078,4 +1078,163 @@ pub fn float_identity(left: u64, right: u64) {
     assert((a == b) == crate::float_bits::equal(left, right));
 }
 
+/// A stored row of a `Period` table: its quantity from `from` until `to`. Expiry is no end: the row is stored until removed.
+pub ghost struct Slice {
+    pub from: int,
+    pub to: Option<int>,
+    pub quantity: int,
+}
+
+pub open spec fn holds(slice: Slice, t: int) -> bool { slice.from <= t && (slice.to is None || t < slice.to->0) }
+
+/// `S(t)`: the quantity of the stored rows that hold at `t`.
+pub open spec fn stored(slices: Seq<Slice>, t: int) -> int
+    decreases slices.len()
+{
+    if slices.len() == 0 { 0 } else {
+        stored(slices.drop_last(), t) + if holds(slices.last(), t) { slices.last().quantity } else { 0 }
+    }
+}
+
+/// The changes one slice makes: up at its start, down at its end, and never down if it has none.
+pub open spec fn slice_steps(slice: Slice) -> Seq<(int, int)> {
+    match slice.to {
+        Some(to) => seq![(slice.from, slice.quantity), (to, -slice.quantity)],
+        None => seq![(slice.from, slice.quantity)],
+    }
+}
+
+pub open spec fn steps_of(slices: Seq<Slice>) -> Seq<(int, int)>
+    decreases slices.len()
+{
+    if slices.len() == 0 { Seq::empty() } else { steps_of(slices.drop_last()) + slice_steps(slices.last()) }
+}
+
+/// What the timeline of `steps` stands at.
+pub open spec fn stands(steps: Seq<(int, int)>, t: int) -> int
+    decreases steps.len()
+{
+    if steps.len() == 0 { 0 } else { stands(steps.drop_last(), t) + if steps.last().0 <= t { steps.last().1 } else { 0 } }
+}
+
+/// The net change the timeline holds at `t`: it lists `t` exactly when this is not zero.
+pub open spec fn change_at(steps: Seq<(int, int)>, t: int) -> int
+    decreases steps.len()
+{
+    if steps.len() == 0 { 0 } else { change_at(steps.drop_last(), t) + if steps.last().0 == t { steps.last().1 } else { 0 } }
+}
+
+proof fn stands_joined(left: Seq<(int, int)>, right: Seq<(int, int)>, t: int)
+    ensures stands(left + right, t) == stands(left, t) + stands(right, t),
+    decreases right.len(),
+{
+    if right.len() == 0 {
+        assert(left + right =~= left);
+    } else {
+        assert((left + right).drop_last() =~= left + right.drop_last());
+        assert((left + right).last() == right.last());
+        stands_joined(left, right.drop_last(), t);
+    }
+}
+
+/// The timeline stands at every instant where the stored rows' quantity does.
+pub proof fn timeline_is_stored(slices: Seq<Slice>, t: int)
+    requires forall|i: int| 0 <= i < slices.len() && (#[trigger] slices[i]).to is Some ==> slices[i].from < slices[i].to->0,
+    ensures stands(steps_of(slices), t) == stored(slices, t),
+    decreases slices.len(),
+{
+    if slices.len() > 0 {
+        let (earlier, last) = (slices.drop_last(), slices.last());
+        assert forall|i: int| 0 <= i < earlier.len() && (#[trigger] earlier[i]).to is Some implies earlier[i].from < earlier[i].to->0 by {
+            assert(earlier[i] == slices[i]);
+        }
+        timeline_is_stored(earlier, t);
+        stands_joined(steps_of(earlier), slice_steps(last), t);
+        assert(last == slices[slices.len() - 1]);
+        let own = slice_steps(last);
+        assert(own.drop_last().drop_last() =~= Seq::<(int, int)>::empty() || own.drop_last() =~= Seq::<(int, int)>::empty());
+        reveal_with_fuel(stands, 3);
+        match last.to {
+            Some(to) => { assert(own.drop_last() =~= seq![(last.from, last.quantity)]); }
+            None => {}
+        }
+    }
+}
+
+proof fn change_is_difference(steps: Seq<(int, int)>, t: int)
+    ensures change_at(steps, t) == stands(steps, t) - stands(steps, t - 1),
+    decreases steps.len(),
+{
+    if steps.len() > 0 { change_is_difference(steps.drop_last(), t); }
+}
+
+/// Histories that leave the same quantity at every instant leave the same change points. The tree's nodes are a function of its
+/// change points, so its shape depends on the stored rows' quantity alone.
+pub proof fn one_timeline(left: Seq<(int, int)>, right: Seq<(int, int)>)
+    requires forall|t: int| #[trigger] stands(left, t) == stands(right, t),
+    ensures forall|t: int| #[trigger] change_at(left, t) == change_at(right, t),
+{
+    assert forall|t: int| #[trigger] change_at(left, t) == change_at(right, t) by {
+        change_is_difference(left, t);
+        change_is_difference(right, t);
+        assert(stands(left, t) == stands(right, t) && stands(left, t - 1) == stands(right, t - 1));
+    }
+}
+
+/// `GroupPlan::timeline` on one range where a write raises the quantity by `rise`: it stands at `before` when the range starts and
+/// moves by `inside` within it. The write is refused exactly when at some instant of the range it would pass the maximum.
+pub fn timeline_refusal(before: i128, inside: Vec<i128>, rise: i128, max: u64) {
+    let ghost changes = inside@.map_values(|change: i128| change as int);
+    let mut level = before;
+    proof { assert(crate::span::net(changes.take(0)) == 0); }
+    if inside.len() > 0 {
+        let mut span = crate::span::Span::one(inside[0]);
+        let mut i: usize = 1;
+        proof { assert(changes.take(1) =~= seq![inside@[0] as int]); }
+        while i < inside.len()
+            invariant
+                1 <= i <= inside.len(), changes == inside@.map_values(|change: i128| change as int),
+                span.of(changes.take(i as int)),
+            decreases inside.len() - i,
+        {
+            let one = crate::span::Span::one(inside[i]);
+            let Some(joined) = span.then(one) else { return };
+            proof {
+                let next = seq![inside@[i as int] as int];
+                assert(one.of(next));
+                assert(changes.take(i as int) + next =~= changes.take(i + 1));
+            }
+            span = joined;
+            i += 1;
+        }
+        proof {
+            assert(changes.take(inside.len() as int) =~= changes);
+            crate::span::highest(changes);
+        }
+        let Some(peak) = before.checked_add(span.high) else { return };
+        if peak > level { level = peak; }
+    }
+    assert(forall|n: int| 0 <= n <= changes.len() ==> before + crate::span::net(#[trigger] changes.take(n)) <= level) by {
+        assert forall|n: int| 0 <= n <= changes.len() implies before + crate::span::net(#[trigger] changes.take(n)) <= level by {
+            if n == 0 { assert(crate::span::net(changes.take(0)) == 0); }
+        }
+    }
+    assert(exists|n: int| 0 <= n <= changes.len() && before + crate::span::net(#[trigger] changes.take(n)) == level) by {
+        if level == before {
+            assert(before + crate::span::net(changes.take(0)) == level);
+        } else {
+            let n = choose|n: int| 0 < n <= changes.len() && crate::span::net(#[trigger] changes.take(n)) == crate::span::high(changes);
+            assert(before + crate::span::net(changes.take(n)) == level);
+        }
+    }
+    let Some(refused) = crate::span::passes(level, rise, max) else { return };
+    assert(refused is Some == exists|n: int| 0 <= n <= changes.len()
+        && before + crate::span::net(#[trigger] changes.take(n)) + rise > max) by {
+        if refused is Some {
+            let n = choose|n: int| 0 <= n <= changes.len() && before + crate::span::net(#[trigger] changes.take(n)) == level;
+            assert(before + crate::span::net(changes.take(n)) + rise > max);
+        }
+    }
+}
+
 }

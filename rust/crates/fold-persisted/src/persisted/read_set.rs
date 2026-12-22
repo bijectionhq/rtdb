@@ -122,10 +122,9 @@ impl ReadSet {
     pub fn dependencies(&self) -> BTreeSet<Vec<u8>> {
         let mut read = Dependencies::default();
         let (receipts, definitions) = (receipts_table(), crate::typed_definition::definitions());
-        let folds = [
-            rtdb_typed::bound::bounds_table().table.table_ref(), rtdb_typed::bound::bound_blocks_table().table.table_ref(),
-            crate::history::group_counts_table(),
-        ];
+        let groups = crate::history::group_counts_table();
+        let folds: BTreeSet<TableRef> = rtdb_typed::bound::ledger_tables().iter().map(|def| def.table.table_ref())
+            .chain([groups.clone()]).collect();
         let named = |table: &TableRef| *table != receipts && *table != definitions && !folds.contains(table);
         for (table, iid) in self.points.keys().filter(|(table, _)| named(table)) { read.row(table, *iid); }
         let histories = self.points.iter().map(|((table, _), events)| (table, events.as_slice()))
@@ -139,7 +138,7 @@ impl ReadSet {
                     read.units(rtdb_typed::erase::unit_columns(table).iter().filter_map(|column| cells.get(*column)).flat_map(attached_units));
                 }
                 if folds.contains(table) {
-                    match cells.and_then(|cells| folded_table(&folds, table, cells)) {
+                    match cells.and_then(|cells| folded_table(&groups, table, cells)) {
                         Some(source) => read.aggregate(&source),
                         None => read.any(),
                     }

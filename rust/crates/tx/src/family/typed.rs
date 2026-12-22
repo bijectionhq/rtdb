@@ -1581,7 +1581,7 @@ fn lineage(lineage: &Lineage) -> proto::Lineage {
     proto::Lineage {
         kind: Some(match lineage {
             Lineage::Fresh => Kind::Fresh(proto::Empty {}),
-            Lineage::Evolves { added, adds, staged } => Kind::Evolves(Evolves {
+            Lineage::Evolves { added, adds, staged, bounds } => Kind::Evolves(Evolves {
                 added: added.iter().map(|(column, position)| Added { column: Some(column.clone()), position: Some(*position) }).collect(),
                 adds: adds.iter().cloned().collect(),
                 staged: staged.iter().map(|stage| evolves::StagedIndex {
@@ -1590,6 +1590,7 @@ fn lineage(lineage: &Lineage) -> proto::Lineage {
                     target_expires: Some(stage.target_expires),
                     lease: Some(stage_lease(&stage.owner, stage.expires_at_micros)),
                 }).collect(),
+                bounds: bounds.iter().map(|(index, position)| evolves::Bound { index: Some(index.clone()), position: Some(*position) }).collect(),
             }),
         }),
     }
@@ -1624,7 +1625,14 @@ fn lineage_of(lineage: Option<proto::Lineage>) -> Result<Lineage> {
             if staged.iter().enumerate().any(|(at, stage)| staged[..at].iter().any(|earlier| earlier.index.name == stage.index.name)) {
                 return Err(invalid("A tx outcome record stages one index twice"));
             }
-            Lineage::Evolves { added, adds, staged }
+            let mut bounds = BTreeMap::new();
+            for bound in evolves.bounds {
+                let position = required(bound.position, "a bound's generation")?;
+                if bounds.insert(required(bound.index, "a bound's index")?, position).is_some() {
+                    return Err(invalid("A tx outcome record names one bound twice"));
+                }
+            }
+            Lineage::Evolves { added, adds, staged, bounds }
         }
     })
 }

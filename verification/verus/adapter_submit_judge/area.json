@@ -1,5 +1,5 @@
 {
-  "summary": "Pass A passive submission judge: counter lifetimes at the opening, the history window before guards, one receipt rule, guard folding against one predecessor, and readable-window basis retirement with the head as reset anchor. Erasure ids preserve position and ordinal. Decoding requires a positive position and all four reserved bytes zero. Kept totals require uncovered field names across declarations and projections, including expiry folds. Fit receipts select exactly the requested groups with one or more failed crossings and preserve their order. Replay accepts precisely nonempty ordered subsequences by typed equality and stops at the earliest complete occurrence.",
+  "summary": "Pass A passive submission judge: counter lifetimes at the opening, the history window before guards, one receipt rule, guard folding against one predecessor, and readable-window basis retirement with the head as reset anchor. Erasure ids preserve position and ordinal. Decoding requires a positive position and all four reserved bytes zero. Kept totals require uncovered field names across declarations and projections, including expiry folds. Fit receipts select exactly the requested groups with one or more failed crossings and preserve their order. Replay accepts precisely nonempty ordered subsequences by typed equality and stops at the earliest complete occurrence. A Period bound's timeline is the sum of the stored slices' steps, its change points depend only on that sum, and a refused write names an instant where the sum would pass the maximum.",
   "caller_sources": [
     "rust/crates/typed/src/judge.rs",
     "rust/crates/tx/src/transact/receipts.rs",
@@ -18,6 +18,7 @@
     "rust/crates/typed/src/judge/bounds.rs",
     "rust/crates/typed/src/bound/ledger.rs",
     "rust/crates/typed/src/bound.rs",
+    "rust/crates/typed/src/bound/timeline.rs",
     "rust/crates/value/src/float_order.rs"
   ],
   "flags": [
@@ -143,7 +144,15 @@
     "proof::rows::Groups::one_group": "rust/crates/typed/src/judge/bounds/rows.rs",
     "proof::rows::Groups::respects": "rust/crates/typed/src/judge/bounds/rows.rs",
     "proof::laws::opening_row": "verification/verus/adapter_submit_judge/laws.rs",
-    "proof::laws::row_groups": "verification/verus/adapter_submit_judge/laws.rs"
+    "proof::laws::row_groups": "verification/verus/adapter_submit_judge/laws.rs",
+    "proof::span::Span::one": "rust/crates/typed/src/bound/timeline/span.rs",
+    "proof::span::Span::then": "rust/crates/typed/src/bound/timeline/span.rs",
+    "proof::span::passes": "rust/crates/typed/src/bound/timeline/span.rs",
+    "proof::span::joined": "rust/crates/typed/src/bound/timeline/span.rs",
+    "proof::span::highest": "rust/crates/typed/src/bound/timeline/span.rs",
+    "proof::laws::timeline_is_stored": "verification/verus/adapter_submit_judge/laws.rs",
+    "proof::laws::one_timeline": "verification/verus/adapter_submit_judge/laws.rs",
+    "proof::laws::timeline_refusal": "verification/verus/adapter_submit_judge/laws.rs"
   },
   "controls": {
     "fit_no_denials": {
@@ -1828,6 +1837,40 @@
           "file": "rust/crates/typed/src/judge/bounds/rows.rs",
           "function": "end",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "timeline_at_the_limit": {
+      "defect": "Refuse a rise that exactly reaches the maximum.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/timeline/span.rs",
+          "find": "if level.checked_add(rise)? <= limit",
+          "replace": "if level.checked_add(rise)? < limit"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/bound/timeline/span.rs",
+          "function": "passes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "timeline_join_without_offset": {
+      "defect": "Join two runs without raising the later one by the earlier one's net change.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/timeline/span.rs",
+          "find": "let later = self.net.checked_add(next.high)?;",
+          "replace": "let later = next.high;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/bound/timeline/span.rs",
+          "function": "then",
+          "category": "postcondition not satisfied"
         }
       ]
     }

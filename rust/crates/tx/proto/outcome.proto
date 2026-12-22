@@ -1825,6 +1825,12 @@ message Lineage {
     repeated string adds = 2;
     // Live staged indexes are maintained until activation, declarative unstage or expiry.
     repeated StagedIndex staged = 3;
+    // The log position of the define that began each bound this definition keeps.
+    message Bound {
+      optional string index = 1;
+      optional uint64 position = 2;
+    }
+    repeated Bound bounds = 4;
   }
   oneof kind {
     Empty fresh = 1;

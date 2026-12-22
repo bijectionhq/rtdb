@@ -263,6 +263,8 @@ rust/crates/index/src/projection.rs	adapter_submit_judge	verus	keep	pass-A	Calle
 rust/crates/typed/src/index_projection.rs	adapter_submit_judge	verus	keep	pass-A	Caller input for kept total coverage on declarations and projected field names [P6]	design	active
 rust/crates/typed/src/submit/fit.rs	adapter_submit_judge	verus	keep	pass-A	Verified source of distinct key admission, crossed key lookup and the exact ordered projection of failed groups in fit receipts [P11]	design	active
 rust/crates/typed/src/bound/exposure.rs	adapter_submit_judge	verus	keep	pass-A	Verified source of the opening exposure from parent accounts and listed blocks [P11]	design	active
+rust/crates/typed/src/bound/timeline/span.rs	adapter_submit_judge	verus	keep	pass-A	Verified source of a timeline range's net change, highest prefix and crossing test [P11]	design	active
+rust/crates/typed/src/bound/timeline.rs	adapter_submit_judge	verus	keep	pass-A	Caller of the verified spans: the timeline tree of a Period bound [P11]	design	active
 rust/crates/typed/src/judge/bounds/debits.rs	adapter_submit_judge	verus	keep	pass-A	Verified source of each operation's net changes and dispositions and every group's ordered history [P11]	design	active
 rust/crates/typed/src/judge/bounds/prefix.rs	adapter_submit_judge	verus	keep	pass-A	Verified source of the first refusable crossing over ordered debits [P11]	design	active
 rust/crates/typed/src/judge/bounds/rows.rs	adapter_submit_judge	verus	keep	pass-A	Verified source of a bound's opening row, each row's quantity and its group [P11]	design	active

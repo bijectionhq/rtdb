@@ -356,7 +356,37 @@ A credit of three at a zero maximum admits a later charge of three only in that 
 Deleting the credit after the charge increases exposure and requires authority to owe the resulting debt.
 Headroom is never a credit, so reclaim or lease expiry cannot spend or discard it.
 The writer reads a parent and, in lending mode, each listed block at the deciding cut.
-In `typed::judge::bounds`, the passive arm plan opens each bounded address once per table generation and retains its opening and current stored row at that instant.
+A bound limits the quantity of the stored rows at every valid instant, past ones included.
+A row is stored until a write, a retraction, an erase or the expiry sweep removes it, so a row past its expiry stays charged until the sweep.
+A table without valid time has one quantity for all instants, held in `sys.bounds` and `sys.bound_blocks`.
+A bound over a `Period` table is held in `sys.bound_times` alone.
+Its timeline is the net change of the quantity at each instant where it moves.
+A slice of quantity `q` over `[from, to)` raises it by `q` at `from` and lowers it by `q` at `to`.
+A `Period` row without `valid_from` starts at its commit time, and one without `valid_to`, or ending at the greatest instant, never lowers it.
+`typed::bound::timeline` keeps the changes in a radix tree over time, first by the high four bits of the instant and then by six bits at a time.
+The sign bit is flipped so that keys sort as instants do, down to the least one.
+A range of at most 64 change points is one leaf, a fuller one an inner node, and a chain of single children is skipped.
+The shape therefore depends only on the quantity, whatever order wrote it.
+An inner node lists each child's point count, net change and highest prefix, so the greatest quantity over a range reads only the paths to its two ends.
+A path has at most 11 nodes, a group of at most 64 change points is one row, a split writes at most 66 rows, and a merge reads and deletes at most 64 leaves.
+Nodes not read yet are asked for one level at a time across all the paths of a decision, so a deep tree adds read rounds.
+Every charge of a group is judged by `Home`.
+A node's key is the group's identity and a time prefix, and names no owner.
+Dividing a group by period later would keep an assignment of prefixes to owners beside the tree and move no stored node.
+Each write to a `Period` table removes the quantity of every stored slice over the part it cuts and adds its own.
+The operation nets both, so the remainders before and after an overwritten part change nothing.
+Each operation is judged on what the earlier ones in the submission left.
+A refusing operation is refused if its net change is a rise at some instant where the quantity would pass the maximum.
+Its reported headroom is the least the maximum leaves at such an instant.
+An owed debit, a lowered maximum and a decrease are never refused, whatever the quantity.
+Settlement writes the nodes that the same operations moved.
+A family erase settles the erased slices through the same function, each over its whole visible interval.
+A bound's generation is the log position of the define that began it, retained as `Defined.bounds` and in `Lineage.Evolves.bounds`.
+Every ledger key contains the generation, so a bound declared again reads nothing an earlier declaration left.
+A definition that ends a bound writes one `sys.bound_ends` row naming the generation, whatever the number of groups, and reads and deletes no ledger row.
+No process reclaims the rows of an ended generation yet.
+A redefine that would begin a bound on an existing table is refused as incompatible, because the ledger has not counted the table's rows.
+In `typed::judge::bounds`, the passive arm plan opens each bounded address of a table without valid time once per table generation and retains its opening and current stored row at that instant.
 Only a covering put, covering delete or matching erase moves this point.
 An expired row remains charged until removal, and the declaration determines whether an erase retains its contribution.
 A delete leaves a known absence so a subsequent edit cannot use the original opening again.
@@ -376,10 +406,9 @@ At limit ten, replacing eleven by four refuses at the first put while replacing 
 Settlement charges each surviving group the net change of the history its crossings were judged on, and persists no additional index.
 An erase followed by a put at one key therefore charges the new row beside the erased row a kept total still counts.
 A group settles under the maximum the batch leaves it, and a group whose declaration ended settles nothing.
-A bound begun by a definition within the batch is first charged for the table's earlier edits in it, none of which refuses.
 Every row's charge settles in the block at `Home`.
 For a fixed schema and placement, the address and group maps take logarithmic lookup time per effect plus one opening scan per touched address.
-The plan retains one row image per address, the earlier images of tables that begin a bound within the batch, and the running signed change and extrema per group, including zero.
+The plan retains one row image per address and the running signed change and extrema per group, including zero.
 For each positive refusable change, subtract the cumulative change from that operation’s maximum.
 Only a strictly lower opening ceiling can become a new first crossing, as in `Compose.Physical.escrow_first_record`.
 Binary search finds the first ceiling below the opening in logarithmic time after both extrema fit.

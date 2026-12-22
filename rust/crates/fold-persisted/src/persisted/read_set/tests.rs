@@ -631,7 +631,9 @@ fn an_unlisted_fold_depends_on_its_table_and_a_bare_row_on_its_own() {
     let bounds = rtdb_typed::bound::bounds_table().table.table_ref();
     assert_eq!(fold(&bounds, None), rows.entries(), "a bound never lent folds no row");
     let parent = StructFields::from([("table".into(), Value::Utf8("public.seats".into()))]);
-    assert_eq!(fold(&bounds, Some(parent)), aggregate.entries());
+    assert_eq!(fold(&bounds, Some(parent.clone())), aggregate.entries());
+    let times = rtdb_typed::bound::bound_times_table().table.table_ref();
+    assert_eq!(fold(&times, Some(parent)), aggregate.entries(), "a timeline node folds the rows of its table alone");
 
     let group = crate::history::CountedGroup { table: table.clone(), constraint: "one-per-room".into(), epoch: 2, group: [5; 32] };
     let EntityId::Binary(id) = group.id() else { panic!("a count row is keyed by bytes") };
