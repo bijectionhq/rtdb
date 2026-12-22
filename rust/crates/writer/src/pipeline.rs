@@ -869,8 +869,9 @@ impl WriterCore {
     }
 
     /// Installs `state`, whose head `observed` produced. What a quorum acknowledged before the segment's end is recorded
-    /// is served from an unended tail: its claim, on the segment `observed` names, is in the node's served log before any
-    /// reader can see the position, or the position is not installed.
+    /// is served from an unended tail: its claim, on the segment `observed` names, is in a served log before any reader can
+    /// see the position, or the position is not installed. A read-only seat of a process that writes nothing asks a pool
+    /// node for it here on each refresh; what it reads at one refresh is one read's, so only a replica watches the lapse.
     async fn install_committed(&mut self, state: Committed, observed: rtdb_log::segment_log::Observed) -> Result<()> {
         let state = state.with_frame_facts(self.db_log.facts());
         let head = state.head;

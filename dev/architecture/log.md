@@ -183,10 +183,20 @@ The host checks that client and certificate node before sharing its address with
 The served exception compares full placement, including the pool name omitted from a head key.
 A head lease can spare a seat a head read, but cannot select a record format or replace a fence.
 The served log rolls Hot and replays through Logkeeper's feed below the new base.
-A process whose certificate names no pool member (a read follower or a stateless analytical reader) writes its served log and no other database.
-`rtdb-host`'s `KeeperWrites::bound` asks `NodeIdentity::member` for a `MemberCertificate` before the tier is built, and without one hands the tier only the decorators of `rtdb_log::keeper::served_log_only`.
-Their keeper port learns the served log's segments from its own geneses and from the served head it reads, and answers `NotInScope` to a write of any other segment without sending it.
-Their head store refuses a write of any key but the served head and its annex objects as a storage denial.
+A process whose certificate names no pool member (a read follower or a stateless analytical reader) writes no database.
+`rtdb-host`'s `KeeperWrites::bound` asks `NodeIdentity::member` for a `MemberCertificate` before the tier is built, and without one hands the tier only the decorators of `rtdb_log::keeper::read_only`.
+Their keeper port answers `NotInScope` to every request that is not a read, without sending it.
+Their head store refuses every write as a storage denial.
+A node of its pool keeps its served claims (`rtdb_log::served::ClaimKeeper::Pool`).
+Before it serves a position of an unended tail it sends `KeepServedClaim` with the database, segment and position to the pool's nodes in rendezvous order, at most three, each within 3 seconds.
+The node authenticates the reader's own certificate and requires a live member record of the same pool and reader role.
+It reads the database's head itself and requires its own pool and the named segment, whose genesis gives the claim's base (`PoolLog::keep_for_reader`).
+It then keeps the claim in its own served log, so each claim costs one head read, and a claim it already holds appends nothing.
+Every follower of a pool may serve every database of that pool, so the pool is the assignment the node checks.
+The reader serves the position for 30 seconds from before it asked, and a replica asks again after 10.
+A lapsed replica withholds its head with `rtdb/follower-unavailable` until a node keeps its claim again.
+The claim itself does not lapse: the node that holds it settles it and raises its incident, and two nodes that each kept one raise one incident each.
+Such a process starts only after a node of its pool opened its served log for it (`OpenServedClaims`), and refuses to start after 60 seconds without one.
 Such a process starts no retirement worker.
 Under `LocalSingleKeeper` the client builds its own transport, so only the head store is held.
 A failed replay installs no writer in the ledger.

@@ -4,6 +4,7 @@
 #   ingress ─► node peer listener (3001)                         HTTP/2 RPCs over a shared authenticated relay
 #   node ─► node peer listener (3001)                            mTLS between the cell's processes
 #   node ─► worker peer listener (3001)                          jobs under ALPN `rtdb-jobs/1`
+#   follower ─► node peer listener (3001)                        served claims it asks its pool's nodes to keep
 #   node, worker ◄─► node, worker peer listener (3001)            zone disk-cache reads under ALPN `rtdb-cache/1`; both
 #                                                                 member ALPNs admit only members of the same pool
 # The Cell-owned edge and data role groups follow the serving VPC. Other member role groups live with their pools.
@@ -40,7 +41,7 @@ resource "aws_vpc_security_group_egress_rule" "role_aws_https" {
   cidr_ipv4         = "0.0.0.0/0"
 }
 
-# Workers and ingress use node membership on the peer listener. The ingress also routes HTTP/2 requests to it.
+# Workers and ingress use node membership on the peer listener, and read followers ask there for their served claims. The ingress also routes HTTP/2 requests to it.
 resource "aws_vpc_security_group_ingress_rule" "peer" {
   for_each          = local.trusted_prefix_lists
   security_group_id = aws_security_group.role["node"].id

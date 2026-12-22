@@ -1815,15 +1815,8 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes: cargo check/test -p rtdb-writer (WriteView::pipeline_from, successor_pipeline, recovery tests); Verus segment_boundary, restore_spans, fold, system_time baselines (cursor.rs gains `Serving::captures`); shell funded-clock-range + append-witness and the writer.py mutants (rule "recovery builds the pipeline from the committed prefix before serving" deleted).
 
 - feat(log): hold a process without a member certificate to its own served log.
-  `MemberCertificate`, `log/src/keeper/served_only.rs`, `scoped_head::hot_segment` and `KeeperWrites` are unbuilt.
-  Owes: `cargo test --locked -p rtdb-log --lib keeper::tier::`, `cargo test --locked -p rtdb-identity --lib local::`,
-  `cargo test --locked -p rtdb-host --lib logkeeper_logs::`, and the follower and stateless analytical reader cases of `rtdb-host`.
-  The new test drives the decorators through the tier. None drives `LogkeeperLogs::over` with a follower's certificate, and none covers `LocalSingleKeeper`.
-  The deployed follower role cannot open its served log on AWS, and no test shows it. Three policies block it:
-  `deploy/src/iam.rs` grants it no write under `head/` or `head-annex/`, `FollowersNeverWrite` (`aws/terraform/rtdb-cell/grants.tf`) denies the segment key the log's genesis creates, and the domain key lets it unwrap only.
-  Startup only warns (`host/src/follower.rs`), so the first read that needs a served claim fails.
-  Open decision: grant followers the served logs alone, or have a pool node record their claims so that they stay without writes.
-  A served log's id is a digest, so no IAM pattern selects it today. The first choice needs ids no database can take (`reserved_uuid` admits any nonzero UUID).
+  Superseded by "feat(log): keep a follower's served claims on a node of its pool" below: such a process now writes nothing.
+  `MemberCertificate` and `KeeperWrites` stay unbuilt.
 
 - fix(writer): admit every trim through one checkpoint decision and answer unknown after a durable write.
   `TrimBasis`, `WriteView::trim_basis` and its uses in `flush.rs` and `cut_evidence.rs`, the keyed lookup error rule and the
@@ -1920,3 +1913,11 @@ Written, not run (no cargo, no terraform under the owner rule):
 
 - fix(verify): window-pending accepts the receipt that already holds its admission.
   The shell gate was not run. Owes the shell gate with `window-pending`.
+- feat(log): keep a follower's served claims on a node of its pool.
+  Unbuilt and unrun: `log/src/served.rs` (`ClaimKeeper`, `ServedStanding`, `PoolLog::keep_for_reader`), `log/src/keeper/read_only.rs`,
+  the lapse in `database/src/replica.rs`, `cell/src/peer/served_claims.rs` with the requests `OpenServedClaims` and `KeepServedClaim`,
+  `Membership::admits_reader`, and the start of the follower and the stateless analytical reader.
+  Owes `cargo test --locked -p rtdb-log --lib keeper::tier::`, `cargo test --locked -p rtdb-database --lib replica::`,
+  `cargo test --locked -p rtdb-cell --lib peer::`, `cargo test --locked -p rtdb-host --lib`, and `cargo test --locked -p rtdb-host --test sim --test cell`.
+  No test covers `keep_for_reader`, a lost reply, a refusal by every node, or a follower that finds no node.
+  No proof relates the lease to the claim: the claim is durable before the answer, so the lease bounds only how long one answer is used.

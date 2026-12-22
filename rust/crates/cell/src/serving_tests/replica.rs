@@ -52,7 +52,7 @@ async fn follow(cell: &HostedCell) -> (WriterHandle, Arc<()>, ReplicaHandle) {
     let reader = cell.reader(DATABASE).await;
     let owner = Arc::new(());
     let seed = reader.assign_follower(&owner).await.unwrap();
-    (reader, owner, ReplicaHandle::spawn(seed, monotonic()))
+    (reader, owner, ReplicaHandle::spawn(seed, monotonic()).await.unwrap())
 }
 
 fn within(duration: Duration) -> Tick {

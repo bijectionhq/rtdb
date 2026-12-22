@@ -695,15 +695,23 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders,
         registers.control_records(), cell.clone(), rtdb_adapter_server::verbs::capabilities().revision,
         Arc::clone(effects.monotonic()), enrollment,
     ));
+    let stateless_analytical = configuration.is_stateless_analytical_reader();
+    let readers = stateless_analytical.then(|| {
+        crate::follower::served_by_pool(&network, &identity, &effects, records.clone(), &cell, &pool)
+    }).transpose()?;
     let logs = LogkeeperLogs::over(&identity, &domain.storage.domain, log, heads, records, limits, scale, keeper_verifier, segment_keys,
         Arc::clone(&domain.storage.key_home), domain.storage.recovery_history.clone(),
         Some(admission.clone() as Arc<dyn rtdb_log::database_scope::CellWriteFence>),
-        runtime.frame_facts(), &effects)?;
+        runtime.frame_facts(), &effects, readers.clone().map(|readers| readers as Arc<dyn rtdb_log::served::PoolClaims>))?;
     if let Err(error) = logs.refresh_keepers().await {
         tracing::warn!(code = %error.code.name, "The keeper hints could not be read at startup; the node retries before placing a segment");
     }
-    // Restart: what this node served before it died is in its served log; the claims still open are settled now.
-    if let Err(error) = logs.recover_served().await {
+    if let Some(readers) = &readers {
+        // The reader writes nothing: it does not start until a node of its pool can keep what it serves.
+        readers.open().await?;
+    } else if let Err(error) = logs.recover_served().await {
+        // Restart: what this node served before it died is in its served log; the claims still open are settled now.
+        // Nothing is served from an unended tail until the log is replayed, so a failure here only delays the first read.
         tracing::warn!(code = %error.code.name, "The served log could not be replayed at startup; the first serve opens it");
     }
     let lifecycle_logs = logs.lifecycle_logs();
@@ -714,7 +722,7 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders,
     }
     let store_admitted = admission.admitted();
     // A stateless reader writes nothing, so its build needs no admission.
-    if !configuration.is_stateless_analytical_reader() && !*store_admitted.borrow() {
+    if !stateless_analytical && !*store_admitted.borrow() {
         return Err(Anomaly::from_code(crate::errors::STORE_NOT_ADMITTED, "The cell does not admit this build to write"));
     }
     let access = rtdb_cell::head_access::HeadAccess::new(
@@ -735,7 +743,6 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders,
         peer, client, local, client_tls, advertise_host, cache_dir, local_compaction, drain_within, agent, history_policy,
         pool_limits, pool_class, follower_read_target,
     };
-    let stateless_analytical = settings.configuration.is_stateless_analytical_reader();
     let (handle, mut driver) = if stateless_analytical {
         stateless_analytical_node(settings, domain, supervision).await?
     } else {
@@ -748,9 +755,10 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders,
     let cancellation = driver.cancellation();
     let admission_cancellation = cancellation.clone();
     driver.spawn(async move { admission.run(admission_time, admission_cancellation).await; Ok(()) });
-    let served = Arc::clone(&logs);
-    let served_cancellation = cancellation.clone();
-    driver.spawn(async move { served.run_served(served_cancellation).await; Ok(()) });
+    if !stateless_analytical {
+        let (served, cancellation) = (Arc::clone(&logs), cancellation.clone());
+        driver.spawn(async move { served.run_served(cancellation).await });
+    }
     driver.spawn(async move { logs.run_keepers(cancellation).await; Ok(()) });
     driver.hold(certification);
     Ok((handle, driver))
@@ -1123,6 +1131,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
         ],
         member_routes,
         grpc: grpc.map(|grpc| grpc as Arc<dyn AdapterIngress>), roots_rotated, membership, partner, images,
+        served: settings.own_log.clone(),
     });
     driver.spawn(rtdb_cell::peer::serve(peer, effects.monotonic().clone(), settings.identity, Arc::clone(effects.wall()), handler, cancellation.clone()));
     {

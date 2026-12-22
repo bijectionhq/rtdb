@@ -4533,3 +4533,13 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - Outstanding evidence. Neither positive bindings nor the paired shell_tests mutants were executed. Revisit transitive cell-records restore and floor evidence, staged-publication, adapter-erase and unchanged writer controls when auditing drift. No aggregate discharge follows from this map.
 - maps-to: verification/rtdb/SHELL-LAWS.md, verification/rtdb/TRACE.md, spec/README.md and the P8 owner entries above.
 - Verify: only on later authorization, run the shell gate against the selected dependency and the shell_tests discovery suite with nonempty coverage.
+
+## X-23-served-claims A pool node keeps the served claims of a process that writes nothing
+
+- status: decided 2026-12-22 and implemented (unbuilt, unrun, no proof): a node of the pool records a follower's or an analytical reader's served claims in its own served log, and such a process writes nothing.
+  The follower role's explicit denial of writes and its unwrap-only key access stay as they are.
+- files: `rust/crates/log/src/served.rs` (`ClaimKeeper`, `PoolLog::keep_for_reader`), `rust/crates/log/src/keeper/read_only.rs`, `rust/crates/cell/src/peer/served_claims.rs`, `rust/crates/cell/src/peer.rs` (`admits`), `rust/crates/database/src/replica.rs` (`Claimed`, `AppliedHead::at`).
+- obligation: every position a reader releases from an unended segment is covered by a claim durable in some pool node's served log before the release, and that node's settlement raises its incident when a declared loss revokes it. A lost reply or a repeated request adds no record for a claim already held.
+- premises: X-4, X-10 for the serving node's log, and X-23 narrowed to a certificate role checked at the node and again at the reader's own ports.
+- mutation-controls: publish before `Claimed::keep` answers; take the claim's base from the request; accept a segment the head does not name; accept a member record of another role or pool; let `ReadPort` send an append.
+- maps-to: `spec/log.allium` and `spec/rtdb.allium` (X-23, R-04a), `dev/architecture/log.md`; Lean `Logkeeper.Served`.

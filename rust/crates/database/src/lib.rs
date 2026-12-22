@@ -151,7 +151,7 @@ impl DatabaseHandle {
     ) -> Result<Self> {
         let owner = Arc::new(());
         let seed = writes.assign_follower(&owner).await?;
-        let replica = crate::replica::ReplicaHandle::spawn(seed, writes.monotonic());
+        let replica = crate::replica::ReplicaHandle::spawn(seed, writes.monotonic()).await?;
         let follower = Followed { owner, replica, runtime: Mutex::default() };
         Ok(Self::assembled(writes, reader, Source::Followed(follower)))
     }

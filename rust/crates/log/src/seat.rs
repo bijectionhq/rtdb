@@ -4480,15 +4480,15 @@ mod tests {
         seat.append(s2.genesis.base, record(), AppendKind::Other, Arc::clone(&verifier)).await.unwrap();
 
         read_on_s1.serve(end1).await.unwrap();
-        assert_eq!(log.revocations().open_databases(), vec![database]);
-        assert_eq!(log.revocations().open_count(), 1);
+        assert_eq!(log.claims().own().unwrap().open_databases(), vec![database]);
+        assert_eq!(log.claims().own().unwrap().open_count(), 1);
 
         let refused = read_on_s1.serve(s2.genesis.base).await.unwrap_err();
         assert_eq!(refused.code.name, crate::errors::LOG_UNAVAILABLE.name);
-        assert_eq!(log.revocations().open_count(), 1, "an ambiguous position raises no claim on either segment");
+        assert_eq!(log.claims().own().unwrap().open_count(), 1, "an ambiguous position raises no claim on either segment");
 
         seated.observe().serve(s2.genesis.base).await.unwrap();
-        assert_eq!(log.revocations().open_count(), 2);
+        assert_eq!(log.claims().own().unwrap().open_count(), 2);
     }
 
     #[test]

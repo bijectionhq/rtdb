@@ -24,6 +24,7 @@ use rtdb_cell::pool_reads::{PoolReads, PoolReadsParts};
 use rtdb_cell_records::records::{ControlRecords, MemberRole};
 use rtdb_cell_due::due_store::DueStore;
 use rtdb_cell::zone_peers;
+use rtdb_cell::peer::served_claims::ServedByPool;
 use rtdb_cell::peer::node::{AdapterIngress, FollowerHandler, FollowerRelays, PoolNodes};
 use rtdb_identity::Certified;
 use rtdb_store::register::{Cell, NodeId, Pool};
@@ -126,6 +127,15 @@ impl PoolNodes for MemberNodes {
     }
 }
 
+/// The port through which a process that writes nothing asks the nodes of its pool to keep its served claims.
+pub(crate) fn served_by_pool(
+    network: &Arc<dyn rtdb_net::Network>, identity: &rtdb_identity::NodeIdentity, effects: &rtdb_effects::Effects,
+    records: ControlRecords, cell: &Cell, pool: &Pool,
+) -> Result<Arc<ServedByPool>> {
+    let dialer = rtdb_cell::peer::Dialer::new(network.clone(), identity.clone(), SERVED_CLAIM_DIAL, Arc::clone(effects.wall()))?;
+    Ok(ServedByPool::new(dialer, records, cell.clone(), pool.clone()))
+}
+
 /// Assembles a read follower under one [`HostDriver`]: its log tier, its serving engine with the pool data service,
 /// its read-only storage domain, its member record and its peer listener. It serves once its listener is bound and its
 /// member record names its peer address.
@@ -145,15 +155,14 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
     let records = registers.control_records();
     records.require_versioned_terminal_evidence(&cell).await?;
     let runtime = database_runtime::install();
+    // A follower writes nothing, so nodes of its pool keep what it serves, and it does not start until one can.
+    let claims = served_by_pool(&network, &identity, &effects, records.clone(), &cell, &pool)?;
     let logs = LogkeeperLogs::over(&identity, &storage.domain, log, heads, records, limits, scale, keeper_verifier,
-        segment_keys, Arc::clone(&storage.key_home), None, None, runtime.frame_facts(), &effects)?;
+        segment_keys, Arc::clone(&storage.key_home), None, None, runtime.frame_facts(), &effects, Some(claims.clone()))?;
     if let Err(error) = logs.refresh_keepers().await {
         tracing::warn!(code = %error.code.name, "The keeper hints could not be read at startup; the follower retries");
     }
-    // Restart: what this follower served before it died is in its served log; the claims still open are settled now.
-    if let Err(error) = logs.recover_served().await {
-        tracing::warn!(code = %error.code.name, "The served log could not be replayed at startup; the first serve opens it");
-    }
+    claims.open().await?;
     let grants = rtdb_cell_records::grant_roots::GrantSource::new(registers.directory().shared().clone(), cell.clone(), pool.clone());
     let roots = rtdb_trust::trust_roots::follower::TrustRootFollower::new(Arc::clone(effects.monotonic()), grants, due_keys);
     let heads = NodeHeads::new(rtdb_cell::head_access::HeadAccess::new(
@@ -241,10 +250,6 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
         let (logs, cancellation) = (Arc::clone(&logs), cancellation.clone());
         driver.spawn(async move { logs.run_keepers(cancellation).await; Ok(()) });
     }
-    {
-        let (logs, cancellation) = (Arc::clone(&logs), cancellation.clone());
-        driver.spawn(async move { logs.run_served(cancellation).await; Ok(()) });
-    }
     driver.spawn(server_driver.run());
     let member = Arc::new(MembershipAgent::new(
         effects.entropy().as_ref(),
@@ -302,6 +307,8 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
     }
     Ok((HostHandle::new(commands, lifecycle, None), driver))
 }
+
+const SERVED_CLAIM_DIAL: Duration = Duration::from_secs(2);
 
 /// How long a displaced follower may take to stop admitting reads before it exits.
 const MEMBER_DISPLACED_PARK: Duration = Duration::from_secs(5);

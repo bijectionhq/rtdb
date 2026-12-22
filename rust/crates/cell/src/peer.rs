@@ -3,7 +3,8 @@
 //! Every message is a request the receiver may refuse (R3). There is no shared secret and no token: a receiver
 //! authorizes by the `{node, cell, pool}` its peer's certificate names and by the registers, never by a field the peer
 //! chose. A certificate can name [`rtdb_identity::PoolRole::Follower`], which admits relayed reads, or
-//! [`rtdb_identity::PoolRole::AnalyticalReader`], which, like a follower, sends no cell act.
+//! [`rtdb_identity::PoolRole::AnalyticalReader`]. Neither sends a cell act: each only asks a node of its own pool to keep
+//! its served claims ([`served_claims`]).
 //! A framed peer connection carries one process request, answered once.
 //! Client traffic never comes this way: the edge splices it to the node's client front (`front`).
 
@@ -31,6 +32,7 @@ pub mod control_client;
 pub mod idle_owner;
 pub mod image_holders;
 pub mod node;
+pub mod served_claims;
 
 /// How many ranked candidates one act tries when they refuse or are unreachable.
 pub(crate) const CANDIDATES: usize = 3;
@@ -134,6 +136,11 @@ pub enum Request {
     RunScopeJob { db: Db, due: rtdb_cell_due::due::ScopeJobDue },
     ReadReceiptBirth(rtdb_cell_records::records::ReceiptBirthOwner),
     BindReceiptBirth { owner: rtdb_cell_records::records::ReceiptBirthOwner, birth: rtdb_cell_records::records::ReceiptBirth },
+    /// A starting read follower or analytical reader asks whether this node of its pool can keep its served claims.
+    OpenServedClaims,
+    /// A read follower or analytical reader is about to serve `db` from the unended `segment` through `position`, and asks
+    /// this node of its pool to keep the claim in its own served log.
+    KeepServedClaim { db: Db, segment: uuid::Uuid, position: u64 },
     /// A certified node joins its own pool policy before publishing presence.
     RegisterReceiptPolicy(rtdb_cell_records::timing::ValidatedClockBounds),
     /// Live data-pool node advances Control's monotone keeper-witnessed floor (with exact policy/effective bounds) and sweeps up to `limit` expired bounded births.
@@ -236,15 +243,19 @@ impl Answer {
 
 /// Which pools may send which requests to a process of scope `own`, both of one cell.
 /// A handoff seal comes from the source writer in the receiver's own pool.
-/// Only members send cell acts: read followers and analytical readers send none.
+/// Only members send cell acts. Read followers and analytical readers write nothing, so they alone ask a node of their
+/// own pool to keep their served claims, and ask nothing else.
 pub fn admits(own: &PoolAddress, peer: &Certified, request: &Request) -> bool {
-    if peer.role != rtdb_identity::PoolRole::Member {
-        return false;
-    }
     if peer.scope.is_ingress() || own.is_ingress() {
         return false;
     }
+    let member = match peer.role {
+        PoolRole::Member => true,
+        PoolRole::Follower | PoolRole::AnalyticalReader => false,
+    };
     match request {
+        Request::OpenServedClaims | Request::KeepServedClaim { .. } => !member && own.is_data() && peer.scope.same_pool(own),
+        _ if !member => false,
         Request::SealHandoff { last_writer, .. } =>
             !own.is_control() && peer.scope.same_pool(own) && peer.key == *last_writer,
         Request::Maintain { .. } | Request::RunScopeJob { .. } =>
@@ -705,7 +716,22 @@ mod tests {
     }
 
     #[test]
-    fn a_peer_certified_as_a_read_follower_sends_no_request() {
+    fn only_a_reader_of_the_pool_asks_a_node_to_keep_its_served_claims() {
+        let own = PoolAddress::new("cell-a", "pool-a").unwrap();
+        let claim = Request::KeepServedClaim { db: Db(uuid::Uuid::from_u128(1)), segment: uuid::Uuid::from_u128(5), position: 3 };
+        for request in [&Request::OpenServedClaims, &claim] {
+            for role in [PoolRole::Follower, PoolRole::AnalyticalReader] {
+                assert!(admits(&own, &Certified { role, ..certified("pool-a") }, request));
+                assert!(!admits(&own, &Certified { role, ..certified("pool-b") }, request), "another pool's reader");
+                assert!(!admits(&certified(CONTROL_POOL).scope, &Certified { role, ..certified("pool-a") }, request));
+            }
+            assert!(!admits(&own, &certified("pool-a"), request), "a member keeps its own served log");
+            assert_eq!(&serde_json::from_slice::<Request>(&serde_json::to_vec(request).unwrap()).unwrap(), request);
+        }
+    }
+
+    #[test]
+    fn a_peer_certified_as_a_read_follower_sends_no_cell_act() {
         let own = PoolAddress::new("cell-a", "pool-a").unwrap();
         let follower = Certified { role: rtdb_identity::PoolRole::Follower, ..certified("pool-a") };
         let seal = Request::SealHandoff { db_id: DatabaseId::from_log_number(7), handed: 3, last_writer: [0; 32] };

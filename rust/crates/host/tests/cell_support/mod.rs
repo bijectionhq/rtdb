@@ -727,6 +727,7 @@ impl Cell {
             membership,
             partner: None,
             images: None,
+            served: logs.of(&pool).await?,
         });
         tasks.spawn(peer::serve(listener, effects.monotonic().clone(), identity.clone(), Arc::clone(effects.wall()), handler, cancellation.clone()));
         let agent_task = {

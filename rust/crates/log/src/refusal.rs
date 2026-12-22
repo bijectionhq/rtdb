@@ -142,7 +142,7 @@ pub fn write_error(error: WriteError) -> Anomaly {
 /// its end was recorded ([`crate::served::Revocations::settle`]): only a checked head names a loss's frontier.
 pub fn checked_head(log: &DatabaseLog, head: &Head) -> Result<()> {
     log.check_head(head).map_err(|_| fence_refused())?;
-    log.revocations().settle(&log.db, head);
+    log.claims().settle(&log.db, head);
     Ok(())
 }
 

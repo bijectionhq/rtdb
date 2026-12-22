@@ -24,6 +24,7 @@ use rtdb_value::{coord::WriterEpoch, error::{Anomaly, AnomalyCategory, FaultKind
 use uuid::Uuid;
 
 use crate::append_capacity::AppendKind;
+use crate::served::ServedStanding;
 
 /// Wakes a waiter when its database applies a new log position, or when the log holds an entry the database has not applied, such as one another writer appended.
 /// It never holds the database, so the waiter reads afresh after each wake.
@@ -1621,8 +1622,8 @@ enum Observation {
 
 impl Observed {
     /// Keeps `position`, a committed position this observation produced and about to be released to readers, as a claim
-    /// on the unended tail it was observed on: returns once the claim is in the node's served log, and refuses
-    /// otherwise, in which case the position must not be released.
+    /// on the unended tail it was observed on: returns once the claim is in a served log, with how long the position stays
+    /// served, and refuses otherwise, in which case the position must not be released.
     ///
     /// - Read with no seat, or below the observed segment's base: the position lies on sealed predecessors, no claim.
     /// - Acknowledged: only a position at or below the acknowledged end is this observation's; the claim names the
@@ -1633,10 +1634,10 @@ impl Observed {
     ///
     /// A fenced or withdrawn seat still keeps what it serves: the position was installed from what a quorum
     /// acknowledged before the fence, and refusing would leave it unclaimed; a tail its loss already revoked adds
-    /// nothing ([`crate::served::Revocations::serve`]).
-    pub async fn serve(&self, position: Lsn) -> Result<()> {
+    /// nothing ([`crate::served::ClaimKeeper`]).
+    pub async fn serve(&self, position: Lsn) -> Result<ServedStanding> {
         let (seat, stand) = match &self.0 {
-            Observation::Sealed => return Ok(()),
+            Observation::Sealed => return Ok(ServedStanding::Kept),
             Observation::Acknowledged { end, .. } if position > *end => return Err(ambiguous_served(position)),
             Observation::Acknowledged { seat, stand, .. } => (seat, stand),
             Observation::Read { seat, stand } => {
@@ -1651,12 +1652,12 @@ impl Observed {
         };
         let segment = &stand.segment;
         if position < segment.genesis.base {
-            return Ok(());
+            return Ok(ServedStanding::Kept);
         }
-        seat.log
-            .revocations()
-            .serve(seat.log.database(), segment.id, segment.genesis.base, logkeeper_contract::ServedClaim { position })
-            .await
+        seat.log.claims().serve(
+            seat.log.monotonic().as_ref(), seat.log.database(), segment.id, segment.genesis.base,
+            logkeeper_contract::ServedClaim { position },
+        ).await
     }
 }
 

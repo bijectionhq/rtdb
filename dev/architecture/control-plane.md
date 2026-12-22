@@ -281,6 +281,7 @@ Coordinate the upgrade of membership participants before enabling the signal bec
 A member advertises one of `Node`, `Worker`, `Follower`, `AnalyticalReader` or `Control` (`rtdb-cell-records::records::MemberRole`).
 A read follower and a stateless analytical reader are two roles, not one.
 A follower runs under a `PoolRole::Follower` certificate and serves the reads its pool's nodes relay to it.
+It writes nothing: a node of its pool keeps its served claims, and it starts only once one can ([log](log.md)).
 A reader runs under a `PoolRole::AnalyticalReader` certificate, and only Flight SQL tickets planned by a read-write node reach it (see [Stateless analytical readers](#stateless-analytical-readers)).
 `MembershipAgent::new` takes the role the process's certificate names and refuses `rtdb.cell/member-certificate-role` unless `MemberRole::certified_as` gives the same `PoolRole`: a `Member` certificate cannot advertise `AnalyticalReader`, and an `AnalyticalReader` certificate cannot advertise `Follower`.
 `PoolView` holds readers apart from its followers, so no relay ranking, follower count, read placement or scaling ever sees a reader.

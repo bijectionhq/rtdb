@@ -1050,6 +1050,9 @@ rule DeclaredLossRestsOnItsCertificate {
     -- Each seat that served the segment first made its claim a record of the node's served log (log/src/served.rs Revocations, segment_log::Observed::serve; Logkeeper ServedRecord in logkeeper::served_log::ServedLog), and every checked head read, the restart replay and the settler's head reads settle it, walking the lineage back to the served segment's end: a revoked claim raises exactly one incident, once its Revoked record is in the served log (Logkeeper Served.served_run_once, served_restart; rtdb.allium LossDeclaration.UnendedTailClaimSettlesByFrontier).
     -- An interrupted lineage pass leaves the active and unvisited walks queued and wakes the next pass.
     -- The reader orders claim admission and settlement appends with their ledger updates.
+    -- A process whose certificate names no pool member writes no log: a node of its pool keeps its claim before it serves the position (log/src/served.rs ClaimKeeper, PoolLog::keep_for_reader).
+    -- That node reads the database's head itself, requires its own pool and the named segment, and takes the claim's base from that segment's genesis.
+    -- The reader stops serving the position SERVED_CLAIM_LEASE after it began to ask, unless a node keeps the claim again; the claim itself stands until it is settled.
     -- A served claim names the segment its position was observed on, never the seat's segment when the claim is made (log/src/segment_log.rs Observed).
     -- A writer's acknowledged group is observed by its own send and poll: the last settled packet's stand and end, and only a position at or below that end is served under it.
     -- A read is observed by the seat's stand captured before the read; a position at or above that segment's base is served only while the seat still stands on that segment or rolled off it in place with a recorded end at or above the position.

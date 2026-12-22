@@ -958,6 +958,26 @@ impl Membership {
         }))
     }
 
+    /// Whether a TLS-authenticated peer is a live reader of this pool that writes nothing: a read follower or an
+    /// analytical reader whose member record names the role its certificate does.
+    pub async fn admits_reader(
+        records: &ControlRecords, cell: &Cell, pool: &Pool, wall: &dyn WallClock, peer: &rtdb_identity::Certified,
+    ) -> Result<bool> {
+        if peer.scope.cell.as_str() != cell.as_str() || peer.scope.pool() != pool.as_str() || !peer.scope.is_data() {
+            return Ok(false);
+        }
+        let member = records.read_member(pool, &NodeId::new(peer.node.to_string())).await?;
+        let now = rtdb_cell_records::timing::wall_millis(wall);
+        Ok(member.is_some_and(|member| {
+            let named = match &member.value.role {
+                rtdb_cell_records::records::MemberRole::Follower { .. } => peer.role == rtdb_identity::PoolRole::Follower,
+                rtdb_cell_records::records::MemberRole::AnalyticalReader { .. } => peer.role == rtdb_identity::PoolRole::AnalyticalReader,
+                rtdb_cell_records::records::MemberRole::Node { .. } | rtdb_cell_records::records::MemberRole::Worker { .. } | rtdb_cell_records::records::MemberRole::Control { .. } => false,
+            };
+            named && member.value.expires_at_millis > now
+        }))
+    }
+
     pub fn pool(&self, pool: &Pool) -> Option<Arc<PoolView>> { self.pools.read().get(pool).cloned() }
 
     /// Every pool this membership has loaded.

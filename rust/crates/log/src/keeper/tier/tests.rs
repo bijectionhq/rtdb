@@ -246,10 +246,10 @@ async fn head_publication_keeps_the_fenced_predecessors_exact_cut() {
     assert_eq!(source.observe_head().await.unwrap().cut, cut);
 }
 
-/// A process without a member certificate keeps its served log across a restart and writes no other database, although
-/// the keepers and the head store admit its key for every one.
+/// A process without a member certificate writes no database, its own served log included, although the keepers and the
+/// head store admit its key for every one, and it reads what a member wrote.
 #[tokio::test(start_paused = true)]
-async fn a_boundary_without_a_member_certificate_writes_its_served_log_alone() {
+async fn a_boundary_without_a_member_certificate_writes_nothing() {
     use logkeeper::locator::head_key;
     use logkeeper_contract::{Birth, Lsn, ObjectOperation, SealEnvelope, ServedClaim, SegmentId};
 
@@ -263,33 +263,22 @@ async fn a_boundary_without_a_member_certificate_writes_its_served_log_alone() {
             keepers.port([1; 32], NodeId(1), cell.clone(), pool.clone()), Placement::Static(keepers.members()),
         );
         let heads: Arc<dyn Objects> = registers.clone();
-        let (boundary, heads) = if guarded {
-            crate::keeper::served_log_only(boundary, heads, crate::served::node_served_log(cell.clone(), pool.clone(), NodeId(1)))
-        } else {
-            (boundary, heads)
-        };
+        let (boundary, heads) = if guarded { crate::keeper::read_only(boundary, heads) } else { (boundary, heads) };
         LogTier::new(
             boundary, heads, cell.clone(), pool.clone(), 1000, LogConfig::new(Q), keepers.identities(), keys.clone(),
             Arc::new(NoRoots), crate::keeper::node_ports(&rtdb_effects::system::effects()),
         ).unwrap().with_root_time(|_| Ok(None))
     };
-    let claim = uuid::Uuid::from_u128(52);
-    let ledger = |tier: &LogTier| {
-        let log = tier.log().unwrap();
-        let served = tier.scoped_heads().served_database(&log, NodeId(1)).unwrap();
-        crate::served::Revocations::over(log.clone(), log, served, keepers.identities())
-    };
-    let first = open(true);
-    ledger(&first).serve(claim, SegmentId(5), Lsn(1), ServedClaim { position: Lsn(3) }).await.unwrap();
-    drop(first);
-    tokio::time::advance(Q * 2).await;
-    // The restarted process has met its predecessor's segment only in the head it reads.
     let reader = open(true);
-    assert_eq!(ledger(&reader).open().await.unwrap(), vec![claim]);
+    let log = reader.log().unwrap();
+    let served = reader.scoped_heads().served_database(&log, NodeId(1)).unwrap();
+    let ledger = crate::served::Revocations::over(log.clone(), log.clone(), served.clone(), keepers.identities());
+    assert!(ledger.serve(uuid::Uuid::from_u128(52), SegmentId(5), Lsn(1), ServedClaim { position: Lsn(3) }).await.is_err());
+    assert!(registers.get(&head_key(&served)).await.unwrap().is_none());
 
     let unborn = DbRef { cell: cell.clone(), pool: pool.clone(), db: DbId(51) };
     assert!(matches!(
-        reader.log().unwrap().birth(&unborn, Birth::empty(unborn.db, Bytes::new())).await,
+        log.birth(&unborn, Birth::empty(unborn.db, Bytes::new())).await,
         Err(WriteError::Definite(Refusal::StorageDenied { operation: ObjectOperation::Put, .. })),
     ));
     assert!(registers.get(&head_key(&unborn)).await.unwrap().is_none());
@@ -299,7 +288,7 @@ async fn a_boundary_without_a_member_certificate_writes_its_served_log_alone() {
     let created = member.birth(&db, Birth::empty(db.db, Bytes::new())).await.unwrap();
     let before = registers.get(&head_key(&db)).await.unwrap().unwrap().0;
     let next = Next::Hot { checkpoint: None, last_allowed: None };
-    let refused = reader.log().unwrap().seal(SealEnvelope::new(&db, created.version, next.clone())).await;
+    let refused = log.seal(SealEnvelope::new(&db, created.version, next.clone())).await;
     assert!(refused.is_err(), "a reader's seal yields no writer");
     assert_eq!(registers.get(&head_key(&db)).await.unwrap().unwrap().0, before);
     assert!(matches!(member.seal(SealEnvelope::new(&db, created.version, next)).await.unwrap(), Sealed::Hot { .. }));

@@ -5,10 +5,10 @@
 use std::sync::Arc;
 
 use rtdb_identity::{Certified, network_caps::CellChannel};
-use logkeeper_contract::HeadVersion;
+use logkeeper_contract::{HeadVersion, Lsn, SegmentId};
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_net::NetStream;
-use rtdb_store::register::NodeId;
+use rtdb_store::register::{Db, NodeId};
 
 use crate::lifecycle::acts::ActDispatch;
 use crate::peer::{self, Answer, Handler, Request};
@@ -64,6 +64,8 @@ pub struct NodeHandler {
     pub grpc: Option<Arc<dyn AdapterIngress>>,
     pub roots_rotated: Arc<dyn Fn(u64) + Send + Sync>,
     pub membership: Arc<rtdb_cell_membership::membership::Membership>,
+    /// The pool's log over the node's own served log, where it keeps the claims of its pool's readers.
+    pub served: rtdb_log::PoolLog,
     /// The partner Cell's import plane, on the Cell's one designated recovery node.
     pub partner: Option<Arc<crate::lifecycle::region_recovery::partner::PartnerRecovery>>,
     /// A source Cell's recovery images of the databases whose writer seat this node holds.
@@ -194,6 +196,16 @@ impl Handler for NodeHandler {
                 (self.roots_rotated)(version);
                 Answer::Done
             }
+            Request::OpenServedClaims => match self.open_served_claims().await {
+                Ok(()) => Answer::Done,
+                Err(error) => Answer::refused(&error),
+            },
+            Request::KeepServedClaim { db, segment, position } => {
+                match self.keep_served_claim(&peer, db, segment, position).await {
+                    Ok(()) => Answer::Done,
+                    Err(error) => Answer::refused(&error),
+                }
+            }
             Request::Act(_) | Request::Read(_) => Answer::refused(&Anomaly::from_code(rtdb_cell_records::errors::CONTROL_ONLY, "Only the control process dispatches lifecycle acts and reads")),
             Request::DisposeRegisters { .. } | Request::RotateGrantRoot(_)
             | Request::ClaimRoute { .. } | Request::SucceedRoute { .. } | Request::AppendRoutes { .. }
@@ -316,7 +328,8 @@ impl Handler for FollowerHandler {
             }
             Request::SealHandoff { .. }
             | Request::Act(_) | Request::Read(_) | Request::FenceRecovery(_) | Request::PartnerRecovery(_)
-            | Request::ShipRecoveryImage(_) | Request::RefreshParkRecovery { .. } | Request::Maintain { .. } | Request::RunScopeJob { .. } => {
+            | Request::ShipRecoveryImage(_) | Request::RefreshParkRecovery { .. } | Request::Maintain { .. } | Request::RunScopeJob { .. }
+            | Request::OpenServedClaims | Request::KeepServedClaim { .. } => {
                 Answer::refused(&Anomaly::from_code(rtdb_cell_records::errors::FOLLOWER_READS, "A read follower writes, holds and moves no database"))
             }
             Request::DisposeRegisters { .. } | Request::RotateGrantRoot(_)
@@ -341,7 +354,8 @@ impl Handler for AnalyticalReaderHandler {
         let answer = match request {
             Request::SealHandoff { .. } | Request::Act(_) | Request::Read(_) | Request::FenceRecovery(_)
             | Request::PartnerRecovery(_) | Request::ShipRecoveryImage(_) | Request::RefreshParkRecovery { .. }
-            | Request::Maintain { .. } | Request::RunScopeJob { .. } | Request::RootsRotated { .. } => {
+            | Request::Maintain { .. } | Request::RunScopeJob { .. } | Request::RootsRotated { .. }
+            | Request::OpenServedClaims | Request::KeepServedClaim { .. } => {
                 Answer::refused(&Anomaly::from_code(
                     rtdb_cell_records::errors::FOLLOWER_READS,
                     "A stateless analytical reader serves only Flight SQL reads at pinned cuts",

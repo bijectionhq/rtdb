@@ -10,6 +10,8 @@
 //! appended to the node's served log, a Logkeeper database of its own ([`logkeeper::served_log::ServedLog`]): a
 //! [`ServedRecord::Claim`] for the segment through the highest position served, which implies every lower one, so a
 //! claim already kept appends nothing. A claim that cannot be made durable is refused, and the position is not served.
+//! A read follower and an analytical reader write nothing: a node of their pool keeps the claim in its own served log
+//! ([`ClaimKeeper`], [`crate::PoolLog::keep_for_reader`]), raises its incidents, and answers for [`SERVED_CLAIM_LEASE`].
 //! The claim cannot live in the segment it is about: the loss that revokes it revokes that segment's stores too.
 //!
 //! **Settlement.** Every checked head read of the database settles its tails ([`crate::checked_head`],
@@ -30,16 +32,108 @@
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
+use std::time::Duration;
 
 use logkeeper::served_log::{ServedLog, ServedLogError};
+use logkeeper_contract::effects::{Monotonic, Tick};
 use logkeeper_contract::{
-    DbId, DbRef, Head, HeadReads, Heads, IdentityVerifier, Lsn, MAX_LINEAGE_WALK, Member, RevocationIncident, SegmentId, SegmentReads,
+    BoxFuture, DbId, DbRef, Head, HeadReads, Heads, IdentityVerifier, Lsn, MAX_LINEAGE_WALK, Member, RevocationIncident, SegmentId, SegmentReads,
     ServedClaim, ServedLedger, ServedRecord, TailEnd,
 };
 use parking_lot::Mutex;
 use rtdb_value::error::{Anomaly, Result};
 use tokio::sync::{Mutex as AsyncMutex, MutexGuard, Notify};
 use uuid::Uuid;
+
+/// How long a position stays served once its claim is kept.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ServedStanding {
+    /// This process keeps the claim itself, or the position needs none.
+    Kept,
+    /// A pool node keeps the claim: the reader stops serving the position at this tick unless it asks again.
+    Until(Tick),
+}
+
+impl ServedStanding {
+    pub fn lapsed(self, now: Tick) -> bool {
+        match self {
+            Self::Kept => false,
+            Self::Until(until) => now >= until,
+        }
+    }
+}
+
+/// How long a reader serves a position on one pool node's answer, from before it asked.
+/// The claim itself outlives this: the node keeps it until the segment's end settles it.
+pub const SERVED_CLAIM_LEASE: Duration = Duration::from_secs(30);
+
+/// A node of the reader's pool that keeps its claims, for a process that writes no database.
+pub trait PoolClaims: Send + Sync {
+    /// Returns once a node of the pool holds the claim on `segment` of `db` through `position` in its served log.
+    /// Asking again for a claim already held adds nothing, so a lost reply is asked again.
+    fn keep(&self, db: Uuid, segment: SegmentId, position: Lsn) -> BoxFuture<'_, Result<()>>;
+}
+
+/// Who keeps the claims this process raises: closed, by the role its certificate names.
+#[derive(Clone)]
+pub enum ClaimKeeper {
+    /// A pool member keeps its own served log.
+    Own(Arc<Revocations>),
+    /// A read follower or an analytical reader writes nothing and asks a node of its pool.
+    Pool(Arc<dyn PoolClaims>),
+}
+
+impl ClaimKeeper {
+    /// Keeps `claim` before a reader serves its position ([`Revocations::serve`]).
+    pub(crate) async fn serve(
+        &self, clock: &dyn Monotonic, db: Uuid, segment: SegmentId, base: Lsn, claim: ServedClaim,
+    ) -> Result<ServedStanding> {
+        match self {
+            Self::Own(revocations) => revocations.serve(db, segment, base, claim).await.map(|()| ServedStanding::Kept),
+            Self::Pool(pool) => {
+                let asked = clock.now();
+                pool.keep(db, segment, claim.position).await?;
+                Ok(ServedStanding::Until(asked.saturating_add(SERVED_CLAIM_LEASE)))
+            }
+        }
+    }
+
+    /// Settles this process's own claims by a checked head. A pool node settles the claims it keeps for others by the
+    /// heads it reads itself.
+    pub(crate) fn settle(&self, database: &DbRef, head: &Head) {
+        if let Self::Own(revocations) = self { revocations.settle(database, head); }
+    }
+
+    pub fn own(&self) -> Option<&Arc<Revocations>> {
+        match self {
+            Self::Own(revocations) => Some(revocations),
+            Self::Pool(_) => None,
+        }
+    }
+}
+
+impl crate::PoolLog {
+    /// Keeps, in this node's served log, what a reader of the pool is about to serve from `segment` of `db` through
+    /// `position`. The node decides from the head it reads now: the database is in this pool and awake on `segment`,
+    /// whose own genesis gives the claim its base. A position below that base lies on sealed predecessors and needs no
+    /// claim. The position is the reader's word: one never served can only raise an incident, and none hides one.
+    pub async fn keep_for_reader(&self, db: Uuid, segment: SegmentId, position: Lsn) -> Result<()> {
+        let own = self.claims().own().ok_or_else(|| Anomaly::from_code(
+            crate::errors::REFUSED_FORBIDDEN, "This process keeps no served log",
+        ))?;
+        let log = self.database(db);
+        let head = log.head().await.map_err(crate::log_error)?;
+        if head.pool != log.db.pool {
+            return Err(crate::log_error(logkeeper_contract::Refusal::NotInScope));
+        }
+        crate::checked_head(&log, &head.value)?;
+        let hot = head.value.segment().filter(|hot| hot.id == segment).ok_or_else(|| Anomaly::from_code(
+            crate::errors::LOG_UNAVAILABLE, format!("The database's head does not name segment {segment}"),
+        ))?;
+        if position < hot.genesis.base { return Ok(()); }
+        own.serve(db, segment, hot.genesis.base, ServedClaim { position }).await
+    }
+}
 
 /// Where the served log is: the roles that open it and the database it is.
 struct Opener {
@@ -411,7 +505,7 @@ mod tests {
                 keys, verifier, crate::CellLimits::TEST_DEFAULT,
                 logkeeper_contract::Scope { cell: cell.clone(), pool: pool.clone() },
             );
-            log.revocations().opener.db.clone()
+            log.claims().own().unwrap().opener.db.clone()
         };
         let first = address(1);
         assert_eq!(first, address(1));

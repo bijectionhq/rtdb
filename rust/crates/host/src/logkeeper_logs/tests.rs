@@ -314,7 +314,7 @@ async fn logs_for_pool_with_port(
     let keepers_boundary = rtdb_log::keeper::KeeperBoundary::standard(port, rtdb_log::keeper::Placement::Hints(directory));
     let logs = super::LogkeeperLogs::over(&identity, &rtdb_keys::StorageDomain::new(logkeeper_testkit::TEST_DOMAIN).unwrap(), keepers_boundary, store.clone(), rtdb_cell_records::records::ControlRecords::on(RegisterStore::in_memory()), LIMITS,
         rtdb_log::keeper::Scale::default(), keepers.identities(), keys, test_key_home().await, None, None, &rtdb_history::frame_facts::AlignedFacts,
-        &rtdb_effects::system::effects()).unwrap();
+        &rtdb_effects::system::effects(), None).unwrap();
     assert_eq!(logs.refresh_keepers().await.unwrap(), 6);
     (logs, me)
 }
@@ -475,7 +475,7 @@ async fn a_node_whose_keeper_transport_names_another_key_is_refused_at_startup()
     let boundary = rtdb_log::keeper::KeeperBoundary::standard(port, rtdb_log::keeper::Placement::Hints(directory));
     let refused = super::LogkeeperLogs::over(&identity, &rtdb_keys::StorageDomain::new(logkeeper_testkit::TEST_DOMAIN).unwrap(), boundary, Arc::new(logkeeper::MemoryRegisters::new()), rtdb_cell_records::records::ControlRecords::on(RegisterStore::in_memory()), LIMITS, rtdb_log::keeper::Scale::default(), keepers.identities(),
         Arc::new(logkeeper_testkit::MemorySegmentKeys::new()), test_key_home().await, None, None, &rtdb_history::frame_facts::AlignedFacts,
-        &rtdb_effects::system::effects()).err().unwrap();
+        &rtdb_effects::system::effects(), None).err().unwrap();
     assert_eq!(refused.code, crate::errors::WRITER_KEY_MISMATCH);
 }
 

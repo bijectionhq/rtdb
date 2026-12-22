@@ -617,7 +617,7 @@ async fn a_declared_loss_answers_the_prefix_its_successor_shares() {
 /// `Logkeeper.Served`). A checked read owes the served log a `Revoked` record; the node's settler appends it, and so does
 /// this read first (a record appended twice raises once, `Logkeeper.Served.revoked_stays`).
 async fn incident_feed(node: &Node, db: Db) -> Vec<storage_law::RaisedIncident> {
-    let revocations = node.log().revocations();
+    let revocations = node.log().claims().own().expect("a pool node keeps its own served log");
     revocations.settle_owed(node.log().segments.as_ref()).await.unwrap();
     revocations
         .raised()

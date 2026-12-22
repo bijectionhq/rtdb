@@ -198,6 +198,8 @@ pub const CONTROL_ONLY: Code = Code::new("rtdb.edge/control-only", Kind::Forbidd
 pub const FOLLOWER_READS: Code = Code::new("rtdb.edge/follower-reads", Kind::Unsupported(UnsupportedKind::Unsupported));
 /// A draining read follower was relayed a read: it takes no new one, and the node relays it elsewhere.
 pub const FOLLOWER_DRAINING: Code = Code::new("rtdb.edge/follower-draining", Kind::Unavailable(UnavailableKind::Unavailable));
+/// No node of the pool keeps the served claims of a reader that writes nothing, so it serves nothing new.
+pub const SERVED_CLAIMS: Code = Code::new("rtdb.multi/served-claims", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const NOT_CONTROL: Code = Code::new("rtdb.edge/not-control", Kind::Unsupported(UnsupportedKind::Unsupported));
 /// The pool's one cut-view opener already holds its bound of open views, whatever their head selector: the read takes no
 /// new one, never queues, and may retry (`CutView` CV4).

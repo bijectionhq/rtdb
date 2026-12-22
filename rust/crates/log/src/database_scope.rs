@@ -17,6 +17,7 @@ use crate::head_annex::{ControlDigest, ControlKind, HeadAnnex};
 use crate::log_address;
 use crate::append_capacity::AppendCapacity;
 use crate::recovery_history::SegmentShipper;
+use crate::served::ClaimKeeper;
 
 /// Compare-and-set attempts an annex change makes over the heads competing annex writes leave before answering Busy.
 pub(crate) const MAX_ANNEX_RETRY: usize = 16;
@@ -660,9 +661,9 @@ pub struct PoolLog {
     cell_write_fence: Option<Arc<dyn CellWriteFence>>,
     policy_floor: Arc<std::sync::Mutex<ClockBounds>>,
     observed_clock_bounds: Arc<std::sync::Mutex<Option<ClockBounds>>>,
-    /// What this process served from unended tails, kept in its served log, and the incidents their settlements raised:
-    /// one per node, given by [`Self::for_node`]; a pool log built alone has its own.
-    revocations: Arc<crate::served::Revocations>,
+    /// Who keeps what this process served from unended tails: one per process, given by [`Self::for_node`]; a pool log
+    /// built alone keeps its own served log.
+    claims: ClaimKeeper,
 }
 
 fn join_clock_bounds(a: ClockBounds, b: ClockBounds) -> ClockBounds {
@@ -693,18 +694,18 @@ impl PoolLog {
         L: logkeeper_contract::LogNode + Heads + HeadReads + SegmentReads + Maintenance + Clock + 'static,
     {
         let served = crate::served::node_served_log(scope.cell.clone(), scope.pool.clone(), log.log_node());
-        let revocations = Arc::new(crate::served::Revocations::over(
+        let claims = ClaimKeeper::Own(Arc::new(crate::served::Revocations::over(
             Arc::clone(&log) as Arc<dyn Heads>, Arc::clone(&log) as Arc<dyn HeadReads>, served, Arc::clone(&verifier),
-        ));
-        Self::assemble(monotonic, log, segment_keys, verifier, limits, scope, revocations)
+        )));
+        Self::assemble(monotonic, log, segment_keys, verifier, limits, scope, claims)
     }
 
-    /// The host keeps one served log in its own pool across all routed pools.
+    /// The host has one claim keeper across all routed pools.
     pub fn for_node(
         log: Arc<logkeeper::Log>, verifier: Arc<dyn IdentityVerifier>, limits: CellLimits, scope: Scope,
-        revocations: Arc<crate::served::Revocations>,
+        claims: ClaimKeeper,
     ) -> Self {
-        let mut pool = Self::assemble(log.monotonic().clone(), log.clone(), log.segment_keys().clone(), verifier, limits, scope, revocations);
+        let mut pool = Self::assemble(log.monotonic().clone(), log.clone(), log.segment_keys().clone(), verifier, limits, scope, claims);
         pool.retirement_scheduler = Some(log);
         pool
     }
@@ -712,7 +713,7 @@ impl PoolLog {
     fn assemble<L>(
         monotonic: Arc<dyn logkeeper_contract::effects::Monotonic>,
         log: Arc<L>, segment_keys: Arc<dyn SegmentKeys>, verifier: Arc<dyn IdentityVerifier>, limits: CellLimits, scope: Scope,
-        revocations: Arc<crate::served::Revocations>,
+        claims: ClaimKeeper,
     ) -> Self
     where
         L: Heads + HeadReads + SegmentReads + Maintenance + Clock + 'static,
@@ -737,7 +738,7 @@ impl PoolLog {
             cell_write_fence: None,
             policy_floor: Arc::new(std::sync::Mutex::new(limits.clock_bounds)),
             observed_clock_bounds: Arc::new(std::sync::Mutex::new(None)),
-            revocations,
+            claims,
         }
     }
 
@@ -816,8 +817,8 @@ impl PoolLog {
 
     pub fn append_capacity(&self) -> Option<&Arc<AppendCapacity>> { self.append_capacity.as_ref() }
 
-    /// What this process served from the pool's unended tails ([`crate::served`]).
-    pub fn revocations(&self) -> &Arc<crate::served::Revocations> { &self.revocations }
+    /// Who keeps what this process serves from the pool's unended tails ([`crate::served`]).
+    pub fn claims(&self) -> &ClaimKeeper { &self.claims }
 
     /// The witness of `db`'s declared loss, from its checked head: `None` unless its `End` names a successor.
     pub async fn lost_end(&self, db: Uuid) -> Result<Option<crate::lost_end::LostEnd>> {
@@ -864,7 +865,7 @@ impl PoolLog {
             restore: None,
             policy_floor: Arc::clone(&self.policy_floor),
             observed_clock_bounds: Arc::clone(&self.observed_clock_bounds),
-            revocations: Arc::clone(&self.revocations),
+            claims: self.claims.clone(),
         }
     }
 }
@@ -893,7 +894,7 @@ pub struct DatabaseLog {
     restore: Option<RestoreTurn>,
     policy_floor: Arc<std::sync::Mutex<ClockBounds>>,
     observed_clock_bounds: Arc<std::sync::Mutex<Option<ClockBounds>>>,
-    revocations: Arc<crate::served::Revocations>,
+    claims: ClaimKeeper,
 }
 
 /// A restore fence keeps the segment and its verified quorum end together.
@@ -1011,7 +1012,7 @@ impl DatabaseLog {
             cell_write_fence: self.cell_write_fence.clone(),
             policy_floor: Arc::clone(&self.policy_floor),
             observed_clock_bounds: Arc::clone(&self.observed_clock_bounds),
-            revocations: Arc::clone(&self.revocations),
+            claims: self.claims.clone(),
         }
     }
 
@@ -1106,8 +1107,8 @@ impl DatabaseLog {
         log_address::database(&self.db)
     }
 
-    /// What this process served from the pool's unended tails ([`crate::served`]), shared with the pool.
-    pub fn revocations(&self) -> &Arc<crate::served::Revocations> { &self.revocations }
+    /// Who keeps what this process serves from the pool's unended tails ([`crate::served`]), shared with the pool.
+    pub fn claims(&self) -> &ClaimKeeper { &self.claims }
 
     pub fn recovery_shipper(&self) -> Option<&SegmentShipper> {
         self.recovery.as_ref()

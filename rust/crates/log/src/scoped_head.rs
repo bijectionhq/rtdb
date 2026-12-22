@@ -1114,14 +1114,6 @@ pub(crate) fn decode(bytes: &[u8]) -> Option<(HeadRecord, u64, RecordedCut, &[u8
     valid.then_some((head, epoch, cut, record, last_seal))
 }
 
-/// The segment a stored head names while its database is awake.
-pub(crate) fn hot_segment(bytes: &[u8]) -> Option<SegmentId> {
-    match visible(bytes, HeadView::Current(None)).ok()?.0.head {
-        Head::Hot { segment, .. } => Some(segment),
-        Head::Cold(_) | Head::End { .. } => None,
-    }
-}
-
 fn visible<'a>(bytes: &'a [u8], view: HeadView<'_>) -> Result<(HeadRecord, u64, RecordedCut, &'a [u8], HeadVersion), RegisterError> {
     let (selected, private) = restore::select(bytes, matches!(view, HeadView::RestoreBasis(_))).ok_or_else(malformed)?;
     let observed = decode(selected).ok_or_else(malformed)?;

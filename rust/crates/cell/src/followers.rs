@@ -336,7 +336,7 @@ pub async fn open_push_replica(
     let writes = Arc::new(opener.reader_at_head(read, head, buffers.object_store().as_ref()).await?);
     let owner = Arc::new(());
     let seed = writes.assign_follower(&owner).await?;
-    let replica = ReplicaHandle::spawn_with_push(seed, writes.monotonic(), push);
+    let replica = ReplicaHandle::spawn_with_push(seed, writes.monotonic(), push).await?;
     let scope = StandingScope { pool: pool.clone(), log: log.database(db.0) };
     Ok(PushFollowedReplica { _owner: owner, _writes: writes, replica, scope, head_version })
 }

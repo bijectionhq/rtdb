@@ -16,9 +16,11 @@
 //!
 //! Until that segment's end is recorded the replica reads an unended tail: it counts keepers' answers without any loss
 //! certificate, so a position it serves may rest on a store a later declared loss revokes (residual R-04a of X-4). Each
-//! position it publishes from the segment is first kept as a served claim in the node's served log
-//! ([`rtdb_log::served::Revocations`]), which outlives the replica and the process; once fenced, the replica reads the head, and every checked head read settles the claims,
-//! raising one incident for each a declared loss revokes.
+//! position it publishes from the segment is first kept as a served claim in a served log ([`rtdb_log::served`]), which
+//! outlives the replica and the process: a pool member's own, or, for a follower process, which writes nothing, that of a
+//! node of its pool. A pool node's answer lasts [`SERVED_CLAIM_LEASE`]; each turn asks again well before it ends, and a
+//! head whose claim lapsed is read no more until it is kept again. Once fenced, the replica reads the head, and every
+//! checked head read settles the claims, raising one incident for each a declared loss revokes.
 //!
 //! On promotion, [`ReplicaHandle::promote`] ends the replica task and returns the `Follower` by value so the lifecycle
 //! Active Object can pass it into `Writer::open`. Dropping every handle ends the task.
@@ -35,6 +37,7 @@ use rtdb_fold_persisted::head::HeadState;
 use rtdb_log::{
     sealed_frame::SealedFrame,
     segment_log::{AppliedWatch, Observed, SegmentLog},
+    served::{SERVED_CLAIM_LEASE, ServedStanding},
 };
 use rtdb_tx::follower::Follower;
 use rtdb_value::{
@@ -345,6 +348,10 @@ const REPLICA_CAPACITY: usize = 32;
 const LOG_POLL: Duration = Duration::from_secs(5);
 /// How long the replica pauses after a transient catch-up failure before it reads the log again.
 const RETRY_AFTER: Duration = Duration::from_millis(100);
+/// A claim a pool node keeps is asked again once this much of its lease has passed.
+const CLAIM_RENEW_AFTER: Duration = Duration::from_secs(10);
+// Every turn publishes, and a turn waits on the log for at most `LOG_POLL`: one more turn renews in time.
+const _: () = assert!(CLAIM_RENEW_AFTER.as_secs() + 2 * LOG_POLL.as_secs() < SERVED_CLAIM_LEASE.as_secs());
 
 /// Immutable snapshot published by the replica to its watchers.
 #[derive(Clone)]
@@ -354,13 +361,15 @@ pub struct AppliedHead {
     pub head: Option<HeadState>,
     pub fault: Option<Anomaly>,
     opening: Option<AuthenticatedOpening>,
+    /// How long this head may be read on the claim kept for its position.
+    standing: ServedStanding,
     /// The replica follows no further: a successor writer fenced its segment, or its database was parked when it
-    /// opened. Its head stays readable; a newer cut needs the database followed afresh.
+    /// opened. Its head stays readable while its claim stands; a newer cut needs the database followed afresh.
     pub ended: bool,
 }
 
 impl AppliedHead {
-    fn of(follower: &Follower, services: &FollowedServices, ended: bool) -> Self {
+    fn of(follower: &Follower, services: &FollowedServices, ended: bool, standing: ServedStanding) -> Self {
         let head = follower.committed()
             .map(|state| state.capture_basis(services.masked(state.transactions.head())))
             .transpose();
@@ -374,9 +383,22 @@ impl AppliedHead {
             head,
             fault: follower.regressed().cloned().or(mapping_fault),
             opening: AuthenticatedOpening::followed(follower),
+            standing,
             ended,
         }
     }
+
+    /// This head as a reader may see it at `now`: a lapsed claim withdraws the head and its opening, never the
+    /// position, the fault or the end the replica reached.
+    fn at(mut self, now: Tick) -> Self {
+        if self.standing.lapsed(now) {
+            self.head = None;
+            self.opening = None;
+        }
+        self
+    }
+
+    fn admits_at(&self, min_cut: u64, now: Tick) -> bool { self.admits(min_cut) && !self.standing.lapsed(now) }
 
     /// The basis position of the applied head; zero before the follower loaded any root or record.
     pub fn cut_position(&self) -> u64 {
@@ -400,10 +422,10 @@ async fn wait_for_cut(
     let mut progress = applied.clone();
     tokio::select! {
         biased;
-        reached = progress.wait_for(|state| state.fault.is_some() || state.ended || state.admits(min_cut)) => {
-            reached.map(|state| state.clone()).map_err(|_| replica_closed())
+        reached = progress.wait_for(|state| state.fault.is_some() || state.ended || state.admits_at(min_cut, clock.now())) => {
+            reached.map(|state| state.clone().at(clock.now())).map_err(|_| replica_closed())
         }
-        () = clock.sleep_until(until) => Ok(applied.borrow().clone()),
+        () = clock.sleep_until(until) => Ok(applied.borrow().clone().at(clock.now())),
     }
 }
 
@@ -431,22 +453,51 @@ struct Replica {
     certified: watch::Receiver<u64>,
     push: Option<PushSubscription>,
     ended: bool,
+    claimed: Claimed,
+}
+
+/// The claim last kept for the replica: the position it covers, how long it stands and when to ask again.
+#[derive(Clone, Copy)]
+struct Claimed {
+    position: Lsn,
+    standing: ServedStanding,
+    renew_at: Tick,
+}
+
+impl Claimed {
+    /// Keeps `position` under `observed`, or refuses, and then the position is not served.
+    async fn keep(observed: &Observed, position: Lsn, clock: &dyn Monotonic) -> Result<Self> {
+        let renew_at = clock.now().saturating_add(CLAIM_RENEW_AFTER);
+        Ok(Self { position, standing: observed.serve(position).await?, renew_at })
+    }
+
+    /// Whether this claim still answers for `position`. The process's own ledger judges every publication itself.
+    fn covers(&self, position: Lsn, now: Tick) -> bool {
+        matches!(self.standing, ServedStanding::Until(_)) && self.position == position && now < self.renew_at
+    }
 }
 
 impl Replica {
-    async fn publish(&self) {
+    async fn publish(&mut self) {
         if rtdb_effects::buggify!("database::stall_read_progress") {
             rtdb_effects::yield_now().await;
         }
-        let snapshot = AppliedHead::of(&self.follower, &self.services, self.ended);
-        // Once ended the replica serves nothing new: its holder reopens the database, and its claim was settled. Before
-        // that, the claim on the unended tail is in the node's served log before any reader can see the position; a
-        // claim that cannot be kept leaves the published head where it was, and the next turn publishes again.
+        let mut snapshot = AppliedHead::of(&self.follower, &self.services, self.ended, self.claimed.standing);
+        // Once ended the replica serves nothing new and asks for no claim: its holder reopens the database, and the claim
+        // it has runs out. Before that, the claim on the unended tail is in a served log before any reader can see the
+        // position; a claim that cannot be kept leaves the published head where it was, until its own claim lapses, and
+        // the next turn publishes again.
         if !self.ended && snapshot.fault.is_none() && snapshot.head.is_some()
-            && let Err(error) = self.observed.serve(snapshot.position).await
+            && !self.claimed.covers(snapshot.position, self.monotonic.now())
         {
-            tracing::warn!(code = %error.code.name, "The replica's claim could not be kept in the served log; it publishes nothing new");
-            return;
+            match Claimed::keep(&self.observed, snapshot.position, self.monotonic.as_ref()).await {
+                Ok(claimed) => self.claimed = claimed,
+                Err(error) => {
+                    tracing::warn!(code = %error.code.name, "The replica's claim could not be kept; it publishes nothing new");
+                    return;
+                }
+            }
+            snapshot.standing = self.claimed.standing;
         }
         let applied = snapshot.position;
         self.positions.send_if_modified(|position| {
@@ -621,22 +672,23 @@ pub struct ReplicaHandle {
 
 impl ReplicaHandle {
     /// Spawns a replica Active Object owning the seed's follower, masking every head it publishes with the
-    /// database's erase ledgers, and starts it following the log.
-    pub fn spawn(seed: FollowerSeed, monotonic: Arc<dyn Monotonic>) -> Self {
-        Self::spawn_inner(seed, monotonic, None)
+    /// database's erase ledgers, and starts it following the log. Refuses when the seed's position cannot be claimed.
+    pub async fn spawn(seed: FollowerSeed, monotonic: Arc<dyn Monotonic>) -> Result<Self> {
+        Self::spawn_inner(seed, monotonic, None).await
     }
 
     /// Spawns a push-tailing replica Active Object that wakes immediately on quorum-authenticated committed batch
     /// notifications from `push` and fetches `[applied+1..=lsn]` directly from Logkeeper without waiting for the
     /// log poll timer, falling back seamlessly to Logkeeper catch-up on `Lagged` or channel close.
-    pub fn spawn_with_push(seed: FollowerSeed, monotonic: Arc<dyn Monotonic>, push: PushSubscription) -> Self {
-        Self::spawn_inner(seed, monotonic, Some(push))
+    pub async fn spawn_with_push(seed: FollowerSeed, monotonic: Arc<dyn Monotonic>, push: PushSubscription) -> Result<Self> {
+        Self::spawn_inner(seed, monotonic, Some(push)).await
     }
 
-    fn spawn_inner(seed: FollowerSeed, monotonic: Arc<dyn Monotonic>, push: Option<PushSubscription>) -> Self {
+    async fn spawn_inner(seed: FollowerSeed, monotonic: Arc<dyn Monotonic>, push: Option<PushSubscription>) -> Result<Self> {
         let FollowerSeed { follower, observed, services } = seed;
         let ended = follower.db_log().seat().is_none();
-        let initial = AppliedHead::of(&follower, &services, ended);
+        let claimed = Claimed::keep(&observed, follower.position(), monotonic.as_ref()).await?;
+        let initial = AppliedHead::of(&follower, &services, ended, claimed.standing);
         let db_log = follower.db_log().clone();
         let (positions_tx, positions_rx) = watch::channel(initial.position);
         let (applied_tx, applied_rx) = watch::channel(initial);
@@ -653,9 +705,10 @@ impl ReplicaHandle {
             certified: hints,
             push,
             ended,
+            claimed,
         };
         let task = tokio::spawn(replica.run());
-        Self {
+        Ok(Self {
             commands: commands_tx,
             certified,
             applied: applied_rx,
@@ -664,7 +717,7 @@ impl ReplicaHandle {
             services,
             monotonic,
             _task: Arc::new(AbortOnDropHandle::new(task)),
-        }
+        })
     }
 
     /// Coalesce writer pushes on this handle only. A replacement after a fence
@@ -680,9 +733,10 @@ impl ReplicaHandle {
         self.commands.send(ReplicaCommand::AttachPush(push)).await.map_err(|_| replica_closed())
     }
 
-    /// Lock-free snapshot of the replica's latest published [`AppliedHead`].
+    /// Lock-free snapshot of the replica's latest published [`AppliedHead`], without its head once its claim lapsed.
     pub fn applied(&self) -> AppliedHead {
-        self.applied.borrow().clone()
+        let applied = self.applied.borrow().clone();
+        applied.at(self.monotonic.now())
     }
 
     /// Conservative X-7 keeper clock uncertainty bounds (`policy_floor ∪ observed_clock_bounds`)
@@ -693,11 +747,11 @@ impl ReplicaHandle {
 
 
     pub(crate) fn runtime_opening(&self) -> Result<AuthenticatedOpening> {
-        let applied = self.applied.borrow();
-        if let Some(fault) = &applied.fault {
-            return Err(fault.clone());
+        let applied = self.applied();
+        if let Some(fault) = applied.fault {
+            return Err(fault);
         }
-        applied.opening.clone().ok_or_else(replica_unloaded)
+        applied.opening.ok_or_else(|| withheld(applied.standing, self.monotonic.now()))
     }
 
     /// The replica's applied head now, refused with its sticky fault once it latched one.
@@ -706,17 +760,20 @@ impl ReplicaHandle {
         if let Some(fault) = applied.fault {
             return Err(fault);
         }
-        applied.head.ok_or_else(replica_unloaded)
+        applied.head.ok_or_else(|| withheld(applied.standing, self.monotonic.now()))
     }
 
     /// The applied head a read that must see `min_cut` reads: the replica's head once it has applied `min_cut`,
     /// waiting for it until `until`. Refused `rtdb/basis-ahead` when the replica has not applied `min_cut` by then, at
-    /// once when it ended below `min_cut`, and with the replica's sticky fault once it latched one; never a head below
+    /// once when it ended below `min_cut`, `rtdb/follower-unavailable` while its claim is lapsed, and with the replica's sticky fault once it latched one; never a head below
     /// `min_cut`.
     pub async fn admitted(&self, min_cut: u64, until: Tick) -> Result<HeadState> {
         let state = wait_for_cut(&self.applied, min_cut, self.monotonic.as_ref(), until).await?;
         if let Some(fault) = state.fault {
             return Err(fault);
+        }
+        if state.standing.lapsed(self.monotonic.now()) {
+            return Err(claim_lapsed());
         }
         if !state.admits(min_cut) {
             return Err(behind(min_cut, state.cut_position()));
@@ -779,6 +836,15 @@ fn replica_unloaded() -> Anomaly {
     Anomaly::from_code(rtdb_value::errors::FOLLOWER_UNAVAILABLE, "The follower has not loaded its database yet")
 }
 
+/// The head's claim ran out: a pool node may keep it again on a later turn.
+fn claim_lapsed() -> Anomaly {
+    Anomaly::from_code(rtdb_value::errors::FOLLOWER_UNAVAILABLE, "No node of the pool keeps the follower's claim now")
+}
+
+fn withheld(standing: ServedStanding, now: Tick) -> Anomaly {
+    if standing.lapsed(now) { claim_lapsed() } else { replica_unloaded() }
+}
+
 fn behind(min_cut: u64, applied: u64) -> Anomaly {
     Anomaly::from_code(rtdb_fold_persisted::errors::BASIS_AHEAD, "The follower has not applied the cut the read must see")
         .with_context("min-cut", min_cut.into())
@@ -812,8 +878,23 @@ mod tests {
             head: None,
             fault: None,
             opening: None,
+            standing: ServedStanding::Kept,
             ended,
         }
+    }
+
+    #[test]
+    fn a_pool_nodes_claim_is_asked_again_before_it_lapses_and_for_every_new_position() {
+        let now = rtdb_effects::system::monotonic().now();
+        let kept = Claimed { position: Lsn(4), standing: ServedStanding::Until(now + SERVED_CLAIM_LEASE), renew_at: now + CLAIM_RENEW_AFTER };
+        assert!(kept.covers(Lsn(4), now));
+        assert!(!kept.covers(Lsn(5), now));
+        assert!(!kept.covers(Lsn(4), now + CLAIM_RENEW_AFTER));
+        assert!(!kept.standing.lapsed(now + CLAIM_RENEW_AFTER));
+        assert!(kept.standing.lapsed(now + SERVED_CLAIM_LEASE));
+        let own = Claimed { standing: ServedStanding::Kept, ..kept };
+        assert!(!own.covers(Lsn(4), now), "the process's own ledger judges every publication");
+        assert!(!own.standing.lapsed(now + SERVED_CLAIM_LEASE));
     }
 
     #[tokio::test(start_paused = true)]

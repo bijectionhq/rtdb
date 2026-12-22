@@ -27,6 +27,7 @@ use rtdb_log::append_capacity::AppendCapacity;
 use rtdb_log::database_scope::{CellWriteFence, KeyTombstone, SegmentKeyReconciliation, UnretiredSegmentPage};
 use rtdb_log::keeper::{KeeperBoundary, LogTier, Scale};
 use rtdb_log::recovery_history::{RecoveryHistory, SegmentShipper};
+use rtdb_log::served::{ClaimKeeper, PoolClaims, Revocations};
 use rtdb_value::error::{Anomaly, Result};
 use futures::FutureExt;
 
@@ -109,29 +110,27 @@ impl logkeeper_proto::Bucket for RecoveryKeyBucket {
 enum KeeperWrites {
     /// Every database of its pool.
     Pool(MemberCertificate),
-    /// Its own served log alone: a read follower, or a stateless analytical reader.
-    ServedLog,
+    /// Nothing: a read follower, or a stateless analytical reader.
+    Nothing,
 }
 
 impl KeeperWrites {
     /// The boundary to build the tier over. Without a member certificate the raw one is given up here, so the tier
-    /// holds no way to write another database.
+    /// holds no way to write any database.
     fn bound(
-        identity: &NodeIdentity, keepers: KeeperBoundary, heads: Arc<dyn logkeeper::Objects>, cell: &CellId, own: &PoolId,
+        identity: &NodeIdentity, keepers: KeeperBoundary, heads: Arc<dyn logkeeper::Objects>,
     ) -> (Self, KeeperBoundary, Arc<dyn logkeeper::Objects>) {
         if let Some(member) = identity.member() {
             return (Self::Pool(member), keepers, heads);
         }
-        let node = logkeeper_contract::NodeId(identity.node().as_uuid().as_u128());
-        let served = rtdb_log::served::node_served_log(cell.clone(), own.clone(), node);
-        let (keepers, heads) = rtdb_log::keeper::served_log_only(keepers, heads, served);
-        (Self::ServedLog, keepers, heads)
+        let (keepers, heads) = rtdb_log::keeper::read_only(keepers, heads);
+        (Self::Nothing, keepers, heads)
     }
 
     fn member(&self) -> Result<&MemberCertificate> {
         match self {
             Self::Pool(member) => Ok(member),
-            Self::ServedLog => Err(Anomaly::from_code(
+            Self::Nothing => Err(Anomaly::from_code(
                 crate::errors::CERTIFICATE_ROLE, "Only a pool member's certificate writes the pool's databases",
             )),
         }
@@ -232,9 +231,9 @@ pub(crate) struct LogkeeperLogs {
     cell_write_fence: Option<Arc<dyn CellWriteFence>>,
     /// The held tail reads and head reads every pool-feed subscriber on this node shares.
     advances: advance_reads::AdvanceReads,
-    /// What this node served from unended tails, kept in its served log and shared by every pool log it addresses, so
-    /// the claims a seat of one pool log kept are settled by a head another reads ([`rtdb_log::served`]).
-    revocations: Arc<rtdb_log::served::Revocations>,
+    /// Who keeps what this process serves from unended tails, shared by every pool log it addresses, so the claims a seat
+    /// of one pool log kept are settled by a head another reads ([`rtdb_log::served`]).
+    claims: ClaimKeeper,
 }
 
 /// How often a node re-reads the keeper hints.
@@ -274,14 +273,22 @@ impl LogkeeperLogs {
     /// claim still open by its database's checked head, so a claim served before the process died is settled now
     /// (`Logkeeper.Served.served_restart`). A head that cannot be read leaves its claims to the next checked read.
     pub(crate) async fn recover_served(&self) -> Result<()> {
-        self.revocations.open().await?;
-        self.settle_open_claims().await
+        let revocations = self.own_claims()?;
+        revocations.open().await?;
+        self.settle_open_claims(revocations).await
+    }
+
+    /// A pool member's own served log. A reader that writes nothing has none to recover or settle.
+    fn own_claims(&self) -> Result<&Arc<Revocations>> {
+        self.claims.own().ok_or_else(|| Anomaly::from_code(
+            crate::errors::CERTIFICATE_ROLE, "Only a pool member keeps a served log",
+        ))
     }
 
     /// Reads the checked head of every database with a claim still open, which settles it
     /// ([`rtdb_log::checked_head`]). A head that cannot be read leaves its claims to the next pass.
-    async fn settle_open_claims(&self) -> Result<()> {
-        let open = self.revocations.open_databases();
+    async fn settle_open_claims(&self, revocations: &Revocations) -> Result<()> {
+        let open = revocations.open_databases();
         if open.is_empty() {
             return Ok(());
         }
@@ -303,16 +310,17 @@ impl LogkeeperLogs {
     /// back to each served segment's end, and raises each incident once its record is in the log
     /// ([`rtdb_log::served::Revocations::settle_owed`]); when idle it reads the head of every database with a claim
     /// still open, so a database this node never reads again is still settled.
-    pub(crate) async fn run_served(&self, cancellation: tokio_util::sync::CancellationToken) {
+    pub(crate) async fn run_served(&self, cancellation: tokio_util::sync::CancellationToken) -> Result<()> {
+        let revocations = self.own_claims()?;
         let segments = match self.tier.log() {
             Ok(log) => log as Arc<dyn logkeeper_contract::SegmentReads>,
             Err(error) => {
                 tracing::error!(%error, "The served-log settler has no log tier; served claims are settled at the next restart");
-                return;
+                return Ok(());
             }
         };
         loop {
-            let wait = match self.revocations.settle_owed(segments.as_ref()).await {
+            let wait = match revocations.settle_owed(segments.as_ref()).await {
                 Ok(()) => SERVED_SETTLER_IDLE,
                 Err(error) => {
                     tracing::warn!(code = %error.code.name, "The served log could not take a settlement; it is retried");
@@ -321,11 +329,11 @@ impl LogkeeperLogs {
             };
             tokio::select! {
                 biased;
-                _ = cancellation.cancelled() => return,
-                _ = self.revocations.owed() => {}
+                _ = cancellation.cancelled() => return Ok(()),
+                _ = revocations.owed() => {}
                 _ = tokio::time::sleep(wait) => {
                     // A claim of a database this node no longer reads is settled by reading its head here.
-                    if let Err(error) = self.settle_open_claims().await {
+                    if let Err(error) = self.settle_open_claims(revocations).await {
                         tracing::warn!(code = %error.code.name, "The served claims' heads could not be read; the next pass retries");
                     }
                 }
@@ -369,6 +377,8 @@ impl LogkeeperLogs {
     /// The agent seals heads as `identity.key().digest()` and Logkeeper writes geneses as `port.key()`; a node whose
     /// two disagree would lose every head it won, so it refuses to start.
     /// The node's log tier over its keeper boundary (Pass O §3.1: built by `assemble`, never by a provider).
+    /// `readers` asks a node of the pool to keep the served claims of a process that writes nothing; a pool member keeps
+    /// its own and has none.
     /// `limits.quiet_ms()` must be the keepers' own `q`; `verifier` verifies the keepers' identities.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn over(
@@ -386,6 +396,7 @@ impl LogkeeperLogs {
         cell_write_fence: Option<Arc<dyn CellWriteFence>>,
         frame_facts: &'static dyn rtdb_history::frame_facts::FrameFacts,
         effects: &Effects,
+        readers: Option<Arc<dyn PoolClaims>>,
     ) -> Result<Arc<Self>> {
         if keepers.key() != identity.key().digest() {
             return Err(Anomaly::from_code(crate::errors::WRITER_KEY_MISMATCH, "The keepers' transport presents a key digest other than the node certificate's"));
@@ -397,7 +408,7 @@ impl LogkeeperLogs {
         let name = logkeeper_contract::PoolName::new(identity.scope().pool.as_str())
             .ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::POOL, "The node certificate names no valid pool"))?;
         let own = PoolId::new(domain, name);
-        let (writes, keepers, heads) = KeeperWrites::bound(identity, keepers, heads, &cell, &own);
+        let (writes, keepers, heads) = KeeperWrites::bound(identity, keepers, heads);
         let recovery = match (recovery_history, &keepers) {
             (None, _) => None,
             (Some(history), KeeperBoundary::Standard { port, .. }) => Some(SegmentShipper::new(Arc::clone(port), history)),
@@ -435,14 +446,22 @@ impl LogkeeperLogs {
         .with_root_time(cold_root_time);
         let tier = Arc::new(tier);
         let _ = built.set(Arc::downgrade(&tier));
-        // What this node serves from unended tails is kept in its own served log, the same database across restarts.
-        let roles = tier.log().map_err(tier_error)?;
-        let node = logkeeper_contract::NodeId(identity.node().as_uuid().as_u128());
-        let served = tier.scoped_heads().served_database(&roles, node).map_err(rtdb_log::log_error)?;
-        let revocations = Arc::new(rtdb_log::served::Revocations::over(
-            Arc::clone(&roles) as Arc<dyn logkeeper_contract::Heads>, roles as Arc<dyn logkeeper_contract::HeadReads>,
-            served, Arc::clone(&verifier),
-        ));
+        let claims = match (&writes, readers) {
+            // What a node serves from unended tails is kept in its own served log, the same database across restarts.
+            (KeeperWrites::Pool(_), None) => {
+                let roles = tier.log().map_err(tier_error)?;
+                let node = logkeeper_contract::NodeId(identity.node().as_uuid().as_u128());
+                let served = tier.scoped_heads().served_database(&roles, node).map_err(rtdb_log::log_error)?;
+                ClaimKeeper::Own(Arc::new(Revocations::over(
+                    Arc::clone(&roles) as Arc<dyn logkeeper_contract::Heads>, roles as Arc<dyn logkeeper_contract::HeadReads>,
+                    served, Arc::clone(&verifier),
+                )))
+            }
+            (KeeperWrites::Nothing, Some(pool)) => ClaimKeeper::Pool(pool),
+            (KeeperWrites::Pool(_), Some(_)) | (KeeperWrites::Nothing, None) => return Err(Anomaly::from_code(
+                crate::errors::CERTIFICATE_ROLE, "A pool member keeps its own served claims, and any other process asks its pool",
+            )),
+        };
         Ok(Arc::new(Self {
             tier,
             writes,
@@ -462,7 +481,7 @@ impl LogkeeperLogs {
             recovery,
             cell_write_fence,
             advances: advance_reads::AdvanceReads::new(),
-            revocations,
+            claims,
         }))
     }
 
@@ -484,7 +503,7 @@ impl PoolLogs for LogkeeperLogs {
         let log = self.tier.log().map_err(tier_error)?;
         let own = pool == self.own;
         let log = PoolLog::for_node(
-            log, Arc::clone(&self.verifier), self.limits, Scope { cell: self.cell_id.clone(), pool }, Arc::clone(&self.revocations),
+            log, Arc::clone(&self.verifier), self.limits, Scope { cell: self.cell_id.clone(), pool }, self.claims.clone(),
         )
             .with_scoped_heads(self.tier.scoped_heads())
             .with_segment_key_reconciliation(Arc::clone(&self.segment_key_reconciliation));
