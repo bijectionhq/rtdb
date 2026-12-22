@@ -18,7 +18,7 @@ use crate::protocol::{
     proto::{
         Empty, Refusal,
         refusal::{
-            Effect, Gone, GoneCause, LimitExceeded, LimitKind, Reason, Unsupported,
+            Effect, LimitExceeded, LimitKind, Reason, Unsupported,
         },
     },
 };
@@ -510,18 +510,14 @@ fn reason_for_code(code: Code) -> Reason {
     match code {
         Code::Unauthenticated => Reason::Unauthorized(Default::default()),
         Code::PermissionDenied => Reason::Forbidden(Empty {}),
-        Code::InvalidArgument | Code::FailedPrecondition | Code::OutOfRange | Code::AlreadyExists => {
+        // A bare NOT_FOUND names nothing, so it does not say that the database is gone.
+        Code::InvalidArgument | Code::FailedPrecondition | Code::OutOfRange | Code::AlreadyExists | Code::NotFound => {
             Reason::InvalidRequest(Empty {})
         }
         Code::Unimplemented => Reason::Unsupported(Unsupported {
             feature: "adapter.command".into(),
         }),
         Code::ResourceExhausted => busy_refusal(BusyKind::ResourceExhausted, Kind::Busy(BusyKind::ResourceExhausted).name()),
-        Code::NotFound => Reason::Gone(Gone {
-            cause: GoneCause::Unspecified.into(),
-            rescope: None,
-            current_scope: None,
-        }),
         Code::Unavailable | Code::DeadlineExceeded | Code::Aborted => Reason::Unavailable(Empty {}),
         Code::Cancelled => Reason::Cancelled(Empty {}),
         Code::Ok | Code::Internal | Code::DataLoss | Code::Unknown => Reason::Internal(Empty {}),

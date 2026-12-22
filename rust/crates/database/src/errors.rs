@@ -9,14 +9,14 @@ pub const DATABASE_NOT_HELD: Code = Code::new("rtdb.node/database-not-held", Kin
 pub const DB_EXISTS: Code = Code::new("rtdb.cell/db-exists", Kind::Conflict(ConflictKind::Conflict));
 pub const FOLLOWER_SOURCE: Code = Code::new("rtdb/follower-source", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const MULTI_ATTACHMENT: Code = Code::new("rtdb/multi-attachment", Kind::Incorrect(IncorrectKind::Invalid));
-pub const NO_SUCH_DB: Code = Code::new("rtdb.cell/no-such-db", Kind::NotFound(NotFoundKind::NotFound));
+pub const NO_SUCH_DB: Code = Code::new("rtdb.cell/no-such-db", Kind::NotFound(NotFoundKind::Database));
 pub const REPLICA_CLOSED: Code = Code::new("rtdb/replica-closed", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const RESTRICTED_PEER_DECISION: Code = Code::new("rtdb.peer/restricted-decision", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const UNKNOWN_DB: Code = Code::new("rtdb.cell/unknown-db", Kind::Incorrect(IncorrectKind::Invalid));
 pub const UNKNOWN_ERASURE: Code = Code::new("rtdb.adapter/unknown-erasure", Kind::NotFound(NotFoundKind::NotFound));
 pub const BASIS_UNRETAINED: Code = Code::new(
     "rtdb/basis-unretained",
-    Kind::NotFound(NotFoundKind::NotFound),
+    Kind::NotFound(NotFoundKind::NotRetained),
 );
 pub const CHANGE_BASIS_AHEAD: Code = Code::new(
     "rtdb/change-basis-ahead",
@@ -32,7 +32,7 @@ pub const CHANGE_RANGE: Code = Code::new(
 );
 pub const CURSOR_EXPIRED: Code = Code::new(
     "rtdb/cursor-expired",
-    Kind::NotFound(NotFoundKind::NotFound),
+    Kind::NotFound(NotFoundKind::NotRetained),
 );
 pub const FOLLOWER_PROGRESS_UNAVAILABLE: Code = Code::new(
     "rtdb/follower-progress-unavailable",

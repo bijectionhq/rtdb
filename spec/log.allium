@@ -686,6 +686,8 @@ entity LogTier {
 -- A one-region partial tombstone (`SegmentKeyState::Unsettled`), absence (`SegmentKeyState::Missing`), still-present live key across any pool in the domain (`SegmentKeyState::Live`), or key-home outage/denial/conflict/corruption/divergence/cross-domain refusal (`SegmentKeyState::Inaccessible`) never proves retirement; the probe observes the exact key after the description attempt, and any non-tombstoned covered segment records durable `SegmentRetirement::Pending` work so covered-root recovery proceeds without losing the retirement obligation.
 -- Observing `SegmentKeyState::Tombstoned` proves key-home storage retirement only; downstream erasure claims still enforce rate-inflated `L_KEY` lease lapse after regional tombstone confirmation.
 -- Recovery predecessor walks map a missing or punctured required predecessor above the newest root to `rtdb/genesis-missing`, never `rtdb/unknown-database`.
+-- A keeper answers NotFound for a segment that it does not hold, so no refusal of a segment, frame, seal or object says that the database does not exist.
+-- `rtdb/unknown-database` is raised only by the reader of the head register, after it read that no head is there.
 
 ---- Rules
 

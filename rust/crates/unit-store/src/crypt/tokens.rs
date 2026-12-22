@@ -242,7 +242,7 @@ where
 
 pub async fn open_read_token<P: TokenPayload>(database: Uuid, keys: &dyn TokenKeyRing, token: &[u8]) -> Result<Zeroizing<Vec<u8>>> {
     let active = |error: Anomaly| {
-        if matches!(error.kind, Kind::NotFound(NotFoundKind::NotFound | NotFoundKind::KeyExpired)) {
+        if matches!(error.kind, Kind::NotFound(NotFoundKind::NotFound | NotFoundKind::Database | NotFoundKind::KeyExpired)) {
             P::invalid()
         } else {
             error

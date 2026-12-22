@@ -2616,6 +2616,20 @@ class ProtocolsShellTests(ShellCase):
              "anomaly = anomaly.with_busy_code(code.clone());", ("let _ = code;",)),
             ("pgwire emits the Busy code independently of the detail format",
              "fields.push((ANOMALY_CODE_FIELD, code));", ("let _ = code;",)),
+            ("only an absent database is refused Gone",
+             "        NotFoundKind::Database | NotFoundKind::NoHead => true,",
+             ("        NotFoundKind::Database | NotFoundKind::NoHead | NotFoundKind::MissingObject => true,",)),
+            ("only an absent database is refused Gone",
+             "        Kind::NotFound(missing) => absent_reason(missing),",
+             ("        Kind::NotFound(_) => Reason::Gone(Gone::default()),",)),
+            ("only the reader of the head register says that a database has no head",
+             "        Refusal::NotFound => crate::log_error(error),", ("        Refusal::NotFound => no_head(),",)),
+            ("a segment the keepers do not hold is a missing part of the history",
+             "SegmentLogError::NotFound | SegmentLogError::RootAbsent => crate::errors::REFUSED_NOT_FOUND,",
+             ("SegmentLogError::NotFound => crate::errors::UNKNOWN_DATABASE,\n        SegmentLogError::RootAbsent => crate::errors::REFUSED_NOT_FOUND,",)),
+            ("a missing object or gap is not read as a position below the feed floor",
+             "rtdb_value::error::Kind::NotFound(NotFoundKind::NotRetained | NotFoundKind::CutRetired)",
+             ("rtdb_value::error::Kind::NotFound(_)",)),
         ):
             self.check_rejected_replacements("typed-busy", law, original, mutants)
         self.check_forbidden_replacements(

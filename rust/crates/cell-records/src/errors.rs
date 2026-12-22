@@ -194,7 +194,7 @@ pub const TERMINAL_SUCCESSOR_UNRECORDED: Code = Code::new("rtdb.multi/terminal-s
 pub const TERMINAL_UNDECIDED: Code = Code::new("rtdb/terminal-undecided", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const UNEXPECTED_ANSWER: Code = Code::new("rtdb.peer/unexpected-answer", Kind::Fault(FaultKind::Internal));
 pub const UNKNOWN_DATABASE: Code = Code::new("rtdb.multi/unknown-database", Kind::NotFound(NotFoundKind::NoHead));
-pub const UNKNOWN_NAME: Code = Code::new("rtdb.multi/unknown-name", Kind::NotFound(NotFoundKind::NotFound));
+pub const UNKNOWN_NAME: Code = Code::new("rtdb.multi/unknown-name", Kind::NotFound(NotFoundKind::Database));
 pub const WAKE_ANSWER: Code = Code::new("rtdb.multi/wake-answer", Kind::Fault(FaultKind::Internal));
 /// A wake whose head kept moving under it.
 pub const WAKE_CONTENDED: Code = Code::new("rtdb.multi/wake-contended", Kind::Unavailable(UnavailableKind::Unavailable));

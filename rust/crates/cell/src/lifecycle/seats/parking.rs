@@ -27,7 +27,7 @@ impl Seats {
     /// A park may advance past annex edits that preserve the selected writer and Standing.
     pub(in crate::lifecycle) async fn park_selected(&self, db: Db, expected: HeadVersion, standing: &Standing) -> Result<Versioned<Head>> {
         let log = self.log(db);
-        let observed = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
+        let observed = self.observe(db).await?.ok_or_else(no_head)?;
         log.require_not_moving(&observed.head).await.map_err(log_error)?;
         if observed.head.pool != log.db.pool || !matches!(decide::place(&observed.head, self.me, &self.pool), Place::Here)
             || observed.last_seal.0 > expected.0 || observed.head.version.0 < expected.0
@@ -40,7 +40,7 @@ impl Seats {
 
     pub(in crate::lifecycle) async fn park_suspended(&self, db: Db, expected_version: u64, identity: SuspensionId) -> Result<Versioned<Head>> {
         let log = self.log(db);
-        let before = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
+        let before = self.observe(db).await?.ok_or_else(no_head)?;
         if before.head.version.0 != expected_version || before.writer_epoch != identity.writer_epoch
             || before.head.pool != log.db.pool || identity.database_id != db.0
         {
@@ -71,7 +71,7 @@ impl Seats {
             let transient_erase = seated.transient_erase();
             let seated_epoch = seated.writer_epoch();
             let serving = seated.seat;
-            let before = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
+            let before = self.observe(db).await?.ok_or_else(no_head)?;
             if self.names_tenure(&before, &serving, seated_epoch).is_none() {
                 self.release(db).await;
                 return Err(head_moved(db, "the held writer's tenure ended before Park"));
@@ -131,7 +131,7 @@ impl Seats {
                         Ok(Some(observed)) => observed,
                         Ok(None) => {
                             self.release(db).await;
-                            return Err(log_error(Refusal::NotFound));
+                            return Err(no_head());
                         }
                         Err(err) => {
                             self.release(db).await;
@@ -219,7 +219,7 @@ impl Seats {
         // The cover can predate an admitted write. Verify the head is still this seat's tenure and segment before
         // arming maintenance or reporting a cover ranked above the head, so a superseded writer cannot pollute its successor.
         let standing = async {
-            let current = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
+            let current = self.observe(db).await?.ok_or_else(no_head)?;
             if self.names_active(&current, serving, seated_epoch).is_none()
                 || segment.is_some_and(|expected| current.head.value.segment().is_none_or(|live| live.id != expected.id))
             {

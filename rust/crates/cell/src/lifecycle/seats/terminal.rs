@@ -2,7 +2,7 @@
 
 use logkeeper_contract::{Head, Lsn, Refusal};
 use rtdb_fold_persisted::durable_roots::ColdRoot;
-use rtdb_log::log_error;
+use rtdb_log::{log_error, no_head};
 use rtdb_log::scoped_head::{HeadObservation, RecordedCut};
 use rtdb_value::coord::Version;
 use rtdb_store::register::Db;
@@ -43,7 +43,7 @@ impl Seats {
         evidence: &TerminalSealEvidenceRecord,
         pools: &dyn crate::PoolLogs,
     ) -> Result<()> {
-        let observed = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
+        let observed = self.observe(db).await?.ok_or_else(no_head)?;
         if observed.head.version.0 != expected_version {
             return Err(head_moved(db, "the terminal seal's expected head moved"));
         }

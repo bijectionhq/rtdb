@@ -21,7 +21,7 @@ impl Seats {
                 let Some(seated) = self.residency.get(db).and_then(|tenancy| tenancy.held()) else {
                     return Err(head_moved(db, "the pre-warmed writer is no longer held"));
                 };
-                let observed = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
+                let observed = self.observe(db).await?.ok_or_else(no_head)?;
                 let decided = Decision { epoch: writer_epoch, basis: Basis::Segment(segment.0) };
                 let current = observed.head.value.segment()
                     .map(|current| Decision { epoch: observed.writer_epoch, basis: Basis::Segment(current.id.0) });
@@ -187,7 +187,7 @@ impl Seats {
             &self.records, &self.cell, db, &self.pool, to, &authority, MovePhase::Adopt,
         );
         guard.check().await?;
-        let observed = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
+        let observed = self.observe(db).await?.ok_or_else(no_head)?;
         if let Some((fence, _)) = MoveFence::open(&log, &observed).await? {
             fence.require_order(&self.pool, to, &authority)?;
             return Ok(SealOutcome::Sealed {
@@ -217,7 +217,7 @@ impl Seats {
             Head::Cold(_) => {
                 let observed = if log.read_annex(&observed.head).await.map_err(log_error)?.row_deadline_append.is_some() {
                     let head = log.settle_row_deadline_append(observed.head).await.map_err(write_error)?;
-                    let settled = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
+                    let settled = self.observe(db).await?.ok_or_else(no_head)?;
                     if settled.head != head { return Err(head_moved(db, "the settled Move cut changed")); }
                     settled
                 } else {

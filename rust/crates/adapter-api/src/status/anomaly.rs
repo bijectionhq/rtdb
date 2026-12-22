@@ -120,7 +120,7 @@ pub fn busy_refusal(kind: BusyKind, code: &str) -> Reason {
 
 /// The typed refusal for an anomaly a route raised before any effect, chosen by its kind.
 /// Busy uses its dedicated arm or carries its code; overload names the dimension its kind carries.
-/// `Gone` is for a gone route, `NotWriter` is for a node without the
+/// `Gone` is for a gone route and for a database that its own record says is absent ([`absent_database`]), `NotWriter` is for a node without the
 /// writer epoch, `Unsupported` for any unsupported anomaly, naming its `feature` context or else its code, one refusal
 /// per decision leaf (fenced, stale writer epoch, quarantine, retry key conflict or expiry, unknown table, predicate,
 /// hold and window refusals, a taken name, a settled fork, a ledger class), `InvalidRequest` for any other incorrect
@@ -131,6 +131,24 @@ pub fn anomaly_refusal(error: &Anomaly) -> Option<Reason> {
         return Some(busy_refusal(kind, error.diagnostic_code()));
     }
     non_busy_anomaly_refusal(error)
+}
+
+/// Whether a missing thing is the database itself. Every leaf is listed, so a new one is classified where it is added.
+/// Only these leaves may be answered `Gone`: a caller that reads `Gone` retires what it keeps of the database.
+const fn absent_database(missing: NotFoundKind) -> bool {
+    match missing {
+        NotFoundKind::Database | NotFoundKind::NoHead => true,
+        NotFoundKind::NotFound
+        | NotFoundKind::FounderUndeclared
+        | NotFoundKind::FenceRebuildUnknown
+        | NotFoundKind::Table
+        | NotFoundKind::MissingObject
+        | NotFoundKind::KeyExpired
+        | NotFoundKind::CutRetired
+        | NotFoundKind::NotRetained
+        | NotFoundKind::CutUnsealable
+        | NotFoundKind::IncompleteHistory => false,
+    }
 }
 
 fn non_busy_anomaly_refusal(error: &Anomaly) -> Option<Reason> {
@@ -274,6 +292,8 @@ fn non_busy_anomaly_refusal(error: &Anomaly) -> Option<Reason> {
         }),
         Kind::NotFound(NotFoundKind::KeyExpired) => Reason::KeyExpired(Empty {}),
         Kind::NotFound(NotFoundKind::IncompleteHistory) => Reason::IncompleteHistory(Empty {}),
+        Kind::NotFound(NotFoundKind::NotRetained) => Reason::BasisRetired(Default::default()),
+        Kind::NotFound(missing) if absent_database(missing) => Reason::Gone(Gone::default()),
         Kind::Incorrect(IncorrectKind::UnitIdTooShort) => Reason::UnitIdTooShort(Empty {}),
         Kind::Incorrect(IncorrectKind::InvalidPredicate) => Reason::InvalidPredicate(proto::refusal::InvalidPredicateDetail::from_anomaly(error)),
         Kind::Incorrect(IncorrectKind::InvalidReadWitness) => Reason::InvalidReadWitness(Empty {}),
@@ -375,17 +395,25 @@ fn cut_undone(error: &Anomaly) -> Option<Reason> {
     }))
 }
 
+/// The refusal of a missing thing that names no more than its leaf.
+pub fn absent_reason(missing: NotFoundKind) -> Reason {
+    match missing {
+        missing if absent_database(missing) => Reason::Gone(Gone::default()),
+        NotFoundKind::CutRetired | NotFoundKind::NotRetained => Reason::BasisRetired(Default::default()),
+        NotFoundKind::CutUnsealable | NotFoundKind::IncompleteHistory => Reason::IncompleteHistory(Empty {}),
+        NotFoundKind::MissingObject => Reason::Unavailable(Empty {}),
+        _ => Reason::InvalidRequest(Empty {}),
+    }
+}
+
 /// Map an [`Anomaly`] to its typed refusal reason without losing structured anomaly fields.
 pub fn reason_for_anomaly(error: &Anomaly) -> Reason {
     let fallback = match error.kind {
         Kind::Busy(kind) => return busy_refusal(kind, error.diagnostic_code()),
         Kind::Incorrect(_) | Kind::Conflict(_) => Reason::InvalidRequest(Empty {}),
         Kind::Forbidden(_) => Reason::Forbidden(Empty {}),
-        Kind::NotFound(_) | Kind::Route(RouteRefusal::Gone | RouteRefusal::Moved { .. }) => Reason::Gone(Gone {
-            cause: GoneCause::Unspecified.into(),
-            rescope: None,
-            current_scope: None,
-        }),
+        Kind::NotFound(missing) => absent_reason(missing),
+        Kind::Route(RouteRefusal::Gone | RouteRefusal::Moved { .. }) => Reason::Gone(Gone::default()),
         Kind::Unsupported(_) => Reason::Unsupported(Unsupported {
             feature: error.code.name.to_owned(),
         }),
@@ -431,6 +459,21 @@ mod tests {
                 other => panic!("Lost {class:?} in {other:?}"),
             }
         }
+    }
+
+    #[test]
+    fn only_a_database_that_is_absent_is_refused_gone() {
+        let reason = |kind: NotFoundKind| reason_for_anomaly(&Anomaly::from_code(Kind::NotFound(kind).code(), "refused"));
+        for kind in [NotFoundKind::Database, NotFoundKind::NoHead] {
+            assert!(matches!(reason(kind), Reason::Gone(_)), "{kind:?}");
+        }
+        for kind in [NotFoundKind::NotFound, NotFoundKind::FounderUndeclared, NotFoundKind::FenceRebuildUnknown, NotFoundKind::Table,
+            NotFoundKind::MissingObject, NotFoundKind::KeyExpired, NotFoundKind::CutRetired, NotFoundKind::NotRetained,
+            NotFoundKind::CutUnsealable, NotFoundKind::IncompleteHistory] {
+            assert!(!matches!(reason(kind), Reason::Gone(_)), "{kind:?}");
+        }
+        assert!(matches!(reason(NotFoundKind::MissingObject), Reason::Unavailable(_)), "a missing object may only be out of reach");
+        assert!(matches!(reason(NotFoundKind::NotRetained), Reason::BasisRetired(_)));
     }
 
     const CAPABILITY_REFUSED: Code = Code::new("rtdb.auth/workload-grant", Kind::Forbidden(ForbiddenKind::PermissionDenied));

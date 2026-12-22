@@ -18,7 +18,7 @@ impl Seats {
         let kind = seat_kind(next_standing);
         let grant = seat_grant(next_standing, kind)?;
         if let Some(held) = self.residency.get(db).and_then(|tenancy| tenancy.held()) {
-            let observed = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
+            let observed = self.observe(db).await?.ok_or_else(no_head)?;
             let named = self.names_tenure(&observed, &held.seat, held.writer_epoch());
             if Serving::read(occupancy(&held.seat).epoch(), named).is_some() {
                 let version = observed.head.version.0;
@@ -36,7 +36,7 @@ impl Seats {
             // tenure (parked, taken by another node, or won again by this one): seal onward from the head.
             self.release(db).await;
         }
-        let current = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
+        let current = self.observe(db).await?.ok_or_else(no_head)?;
         self.log(db).require_not_moving(&current.head).await.map_err(log_error)?;
         // The grant was judged from this standing. Another one, such as a quarantine its old writer recorded, is a fact
         // nobody judged for this seat.
@@ -336,7 +336,7 @@ impl Seats {
     /// that it finds the writer `serving` opened at `epoch` serving. A wake compares the version to its seal's, whose standing it judged.
     /// A fenced roll only renews the active segment, so a mark written meanwhile refuses it here.
     async fn reobserve(&self, db: Db, serving: &Seat, epoch: u64) -> Result<(HeadVersion, Option<Serving>)> {
-        let observed = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
+        let observed = self.observe(db).await?.ok_or_else(no_head)?;
         let found = Serving::read(occupancy(serving).epoch(), self.names_active(&observed, serving, epoch));
         if found.is_some() {
             Standing::read_live(&self.log(db), &observed.head).await?.require_unquarantined(db)?;

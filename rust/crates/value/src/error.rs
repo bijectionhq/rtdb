@@ -187,11 +187,13 @@ pub enum UnsupportedKind {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum NotFoundKind {
+    /// Something other than the database is not here. It never says that the database does not exist.
     NotFound,
     /// The named founder has no committed declaration entry.
     FounderUndeclared,
     /// No fence rebuild with this identity exists in this Cell, or the named database is not in its census.
     FenceRebuildUnknown,
+    /// The database an act names has ended or was destroyed, or the name binds none, as its own record says.
     Database,
     Table,
     MissingObject,
@@ -199,11 +201,13 @@ pub enum NotFoundKind {
     KeyExpired,
     /// A read names a position below the database's published history floor.
     CutRetired,
+    /// The position, basis, root or cursor a read names is not retained here. The database itself may well be served.
+    NotRetained,
     /// A cut has no committed frame in the database's log, so no Exact seal names it.
     CutUnsealable,
     /// The history a read names is incomplete here: a frame it needs is not available.
     IncompleteHistory,
-    /// The cell holds no head for the database an act names: it does not exist.
+    /// A read of the head register found no head for the database an act names: it does not exist.
     NoHead,
 }
 
@@ -712,6 +716,7 @@ impl Kind {
             Self::NotFound(NotFoundKind::MissingObject) => "rtdb.error/not-found-missing-object",
             Self::NotFound(NotFoundKind::KeyExpired) => "rtdb.error/not-found-key-expired",
             Self::NotFound(NotFoundKind::CutRetired) => "rtdb.error/not-found-cut-retired",
+            Self::NotFound(NotFoundKind::NotRetained) => "rtdb.error/not-found-not-retained",
             Self::NotFound(NotFoundKind::CutUnsealable) => "rtdb.error/not-found-cut-unsealable",
             Self::NotFound(NotFoundKind::IncompleteHistory) => "rtdb.error/not-found-incomplete-history",
             Self::NotFound(NotFoundKind::NoHead) => "rtdb.error/not-found-no-head",
@@ -1387,6 +1392,7 @@ mod tests {
             Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::RowDeadlines)),
             Kind::NotFound(NotFoundKind::KeyExpired),
             Kind::NotFound(NotFoundKind::CutRetired),
+            Kind::NotFound(NotFoundKind::NotRetained),
             Kind::NotFound(NotFoundKind::CutUnsealable),
             Kind::NotFound(NotFoundKind::IncompleteHistory),
             Kind::Forbidden(ForbiddenKind::OutOfScope),

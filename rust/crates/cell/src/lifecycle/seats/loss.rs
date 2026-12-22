@@ -8,7 +8,7 @@ impl Seats {
         &self, db: Db, version: u64, successor: Db, evidence: &decide::LossEvidence,
     ) -> Result<HeadObservation> {
         decide::check_loss_evidence(evidence)?;
-        let current = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
+        let current = self.observe(db).await?.ok_or_else(no_head)?;
         let name = db.to_string();
         let replication = self.log(db).verifier.replication();
         match decide::loss(&name, db, current.head.value.clone(), successor, evidence, replication) {
@@ -36,7 +36,7 @@ impl Seats {
             .ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::LOSS_DURABLE, format!("{db} has a loss successor but no durable point")))?;
         // The successor was born from its own read of the durable point. An End over another point would leave a
         // successor whose first seat always refuses, so nothing is declared.
-        let born = self.observe(successor).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
+        let born = self.observe(successor).await?.ok_or_else(no_head)?;
         if !matches!(&born.head.value, Head::Cold(image)
             if rtdb_log::seat::matches_loss_basis(DatabaseId::from(db.0), &durable.0, &image.basis))
         {
@@ -148,7 +148,7 @@ impl Seats {
     pub(super) async fn loss_successor_root(
         &self, lost: Db, successor: Db, custody_edep: Option<u64>, terms: rtdb_history::lineage::BirthTerms,
     ) -> Result<(Bytes, RootBasis)> {
-        let observed = self.observe(lost).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
+        let observed = self.observe(lost).await?.ok_or_else(no_head)?;
         let (durable, _) = self.loss_durable(lost, &observed).await?
             .ok_or_else(|| Anomaly::from_code(rtdb_writer::errors::LOSS_DURABLE_PENDING, format!("{lost} has no durable point a successor can continue; retry")))?;
         let lost_log = self.own.database(lost.0);

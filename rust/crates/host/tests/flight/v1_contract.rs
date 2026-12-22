@@ -774,12 +774,12 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
 
     let mid_stream_err = stream.next().await.unwrap().unwrap_err();
     assert_eq!(mid_stream_err.code(), tonic::Code::NotFound);
-    error(mid_stream_err, rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::NotFound));
+    error(mid_stream_err, rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::NotRetained));
 
     fenced.pause_on_call.store(0, Ordering::SeqCst);
     let retired_err = get::<_, v1::QueryTrailer>(&mut replica, multi_batch_query.clone()).await.unwrap_err();
     assert_eq!(retired_err.code(), tonic::Code::NotFound);
-    error(retired_err, rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::NotFound));
+    error(retired_err, rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::NotRetained));
 
     fenced.active_generation.store(1, Ordering::SeqCst);
     let (batches, _): (Vec<RecordBatch>, v1::QueryTrailer) = get(&mut replica, multi_batch_query.clone()).await.unwrap();
@@ -838,7 +838,7 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
     key_fixture.destroy_fixture_generation(token_gen).await.unwrap();
     let token_err = get::<_, v1::QueryTrailer>(&mut replica, paged_query(token)).await.unwrap_err();
     assert_eq!(token_err.code(), tonic::Code::NotFound);
-    error(token_err, rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::NotFound));
+    error(token_err, rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::NotRetained));
 
     running.stop().await;
 }
@@ -1500,7 +1500,7 @@ async fn rtdb_v1_capabilities_paging_and_stable_errors() {
     let status = get::<_, v1::QueryTrailer>(&mut client, request)
         .await
         .unwrap_err();
-    error(status, rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::NotFound));
+    error(status, rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::NotRetained));
 
     let mut layer = input("SELECT 1");
     layer.source.as_mut().unwrap().layer = v1::Layer::Local as i32;
@@ -1569,7 +1569,7 @@ async fn rtdb_v1_tokens_survive_database_and_flight_restart() {
     let foreign = Running::start(Some("secret"), FlightTransport::default()).await;
     let mut client = V1::connect(&foreign.server, Some("rtdb:secret")).await;
     let status = get::<_, v1::QueryTrailer>(&mut client, request).await.unwrap_err();
-    error(status, rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::NotFound));
+    error(status, rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::NotRetained));
     foreign.stop().await;
 }
 
@@ -1694,7 +1694,7 @@ async fn rtdb_v1_changes_whole_groups_images_wait_and_expiry() {
     let status = get::<_, v1::ChangesTrailer>(&mut reader, request.clone())
         .await
         .unwrap_err();
-    error(status, rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::NotFound));
+    error(status, rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::NotRetained));
     let seat = running.seat("rtdb");
     let floor = seat.handle().raise_floor(through.position()).await.unwrap();
     assert_eq!(floor.raised_to, through.position());
@@ -1702,7 +1702,7 @@ async fn rtdb_v1_changes_whole_groups_images_wait_and_expiry() {
     let status = get::<_, v1::ChangesTrailer>(&mut reader, request)
         .await
         .unwrap_err();
-    error(status, rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::NotFound));
+    error(status, rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::NotRetained));
     running.stop().await;
 }
 

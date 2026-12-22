@@ -1428,9 +1428,12 @@ async fn batch_time_at(
     }
 }
 
+/// Whether the store says that it no longer retains the position. An object or a part of the history that is only missing
+/// says nothing of the retained floor.
 fn is_unretained_position(error: &Anomaly) -> bool {
+    use rtdb_value::error::NotFoundKind;
     matches!(error.kind,
-        rtdb_value::error::Kind::NotFound(_)
+        rtdb_value::error::Kind::NotFound(NotFoundKind::NotRetained | NotFoundKind::CutRetired)
             | rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::UnknownBasis)
             | rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::ReadExpired)
     )

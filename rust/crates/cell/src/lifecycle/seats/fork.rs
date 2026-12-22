@@ -741,7 +741,7 @@ impl Seats {
         &self, parent: Db, child: Db, cut_position: u64, filter: Option<&ForkFilter>, window: Duration,
         custody_edep: Option<u64>, terms: rtdb_history::lineage::BirthTerms,
     ) -> Result<(Bytes, RootBasis)> {
-        let observed = self.observe(parent).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
+        let observed = self.observe(parent).await?.ok_or_else(no_head)?;
         let moving = self.require_fork_parent(&self.log(parent), &observed, Version(cut_position)).await?;
         let move_parent = moving.then_some(&observed);
         let selection = match filter {

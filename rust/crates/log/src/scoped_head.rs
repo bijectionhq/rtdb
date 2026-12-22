@@ -1104,7 +1104,7 @@ impl ScopedHeadRegisters {
         let db = &turn.db;
         let key = head_key(db);
         let (bytes, tag) = self.store.get(&key).await.map_err(read_error).map_err(crate::log_error)?
-            .ok_or_else(|| crate::log_error(Refusal::NotFound))?;
+            .ok_or_else(crate::no_head)?;
         if !restore::marked(&bytes) { return Err(busy()); }
         let pending = restore::decode(&bytes).ok_or_else(corrupt)?;
         let (base, predecessor_epoch) = pending.base(db).ok_or_else(corrupt)?;
@@ -1154,7 +1154,7 @@ impl ScopedHeadRegisters {
     pub async fn publish_last_restore(&self, db: &DbRef, last_restore: &LastRestoreEvidence) -> rtdb_value::error::Result<()> {
         let key = head_key(db);
         for _ in 0..MAX_HEAD_CAS_ATTEMPTS {
-            let (bytes, tag) = self.store.get(&key).await.map_err(read_error).map_err(crate::log_error)?.ok_or_else(|| crate::log_error(Refusal::NotFound))?;
+            let (bytes, tag) = self.store.get(&key).await.map_err(read_error).map_err(crate::log_error)?.ok_or_else(crate::no_head)?;
             if restore::marked(&bytes) {
                 return Err(crate::log_error(Refusal::Busy));
             }

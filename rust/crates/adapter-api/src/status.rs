@@ -2,7 +2,7 @@
 
 mod anomaly;
 
-pub use anomaly::{anomaly_refusal, busy_refusal, reason_for_anomaly};
+pub use anomaly::{absent_reason, anomaly_refusal, busy_refusal, reason_for_anomaly};
 
 use prost::Message;
 use rtdb_value::error::{Anomaly, Kind};

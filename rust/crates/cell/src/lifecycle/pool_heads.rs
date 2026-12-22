@@ -25,7 +25,7 @@ use rtdb_cell_records::standing::errors::STANDING_STATE;
 use rtdb_erasure::drop_writer_step;
 use rtdb_log::terminal_memo::TerminalMemo;
 use rtdb_log::terminal_register::{TerminalCause, TerminalDecision as RecordedTerminalDecision};
-use rtdb_log::{DatabaseLog, PoolLog, log_error};
+use rtdb_log::{DatabaseLog, PoolLog, log_error, no_head};
 use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_value::coord::TerminalCut;
 use rtdb_value::error::{Anomaly, HEAD_MOVED, Result};
@@ -618,7 +618,7 @@ impl PoolHeads {
     }
 
     async fn expect(&self, db: Db, expected_version: u64) -> Result<Committed> {
-        let committed = self.read(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
+        let committed = self.read(db).await?.ok_or_else(no_head)?;
         if committed.version() != expected_version {
             return Err(head_moved(db, format!("expected version {expected_version}, found {}", committed.version())));
         }
@@ -661,7 +661,7 @@ impl PoolHeads {
     /// Seals `End` for `decision` over `db`'s parked (`Cold`) head at `expected_version`. A retry that
     /// finds the `End` this decision records answers it.
     pub async fn end_parked(&self, db: Db, expected_version: u64, decision: &TerminalDecision) -> Result<SealOutcome> {
-        let committed = self.read(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
+        let committed = self.read(db).await?.ok_or_else(no_head)?;
         if let Standing::Ended(ended) = &committed.standing {
             return if ended == decision {
                 Ok(committed.sealed())

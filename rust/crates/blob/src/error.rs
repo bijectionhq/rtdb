@@ -50,7 +50,7 @@ pub const KEY_HOME_UNSETTLED: Code =
 /// The code of [`Error::KeyHomeConflict`]: a key-home compare-and-swap lost to a concurrent write.
 pub const KEY_HOME_CONFLICT: Code = Code::new("rtdb.storage/key-home-conflict", Kind::Conflict(ConflictKind::Conflict));
 /// A held view reaches a key or object its database erased: the data the view names no longer exists.
-pub const ERASED_UNDER_VIEW: Code = Code::new("rtdb/erased-under-view", Kind::NotFound(NotFoundKind::NotFound));
+pub const ERASED_UNDER_VIEW: Code = Code::new("rtdb/erased-under-view", Kind::NotFound(NotFoundKind::NotRetained));
 pub const READ_LEASE_EXPIRED: Code =
     Code::new("rtdb.storage/read-lease-expired", Kind::Conflict(ConflictKind::ReadExpired));
 

@@ -5,7 +5,26 @@
       "require": {
         "hosted Busy names its producer and only a dimensioned overload uses Overloaded": "(?s)fn busy_refusal\\(kind: BusyKind, code: &str\\) -> Reason \\{\\s*match kind \\{\\s*BusyKind::Overloaded\\(dimension\\) => Reason::Overloaded\\(Overloaded \\{ dimension: overload_dimension\\(dimension\\)\\.into\\(\\) \\}\\),.*?BusyKind::FenceRegisterRebuilt\\s*\\|\\s*BusyKind::FenceCensusUnsettled => Reason::Busy\\(Busy \\{ code: code\\.to_owned\\(\\) \\}\\),",
         "the hosted adapter projects every Busy through the typed renderer": "if let Kind::Busy\\(kind\\) = error\\.kind \\{\\s*return Some\\(busy_refusal\\(kind, error\\.diagnostic_code\\(\\)\\)\\);",
+        "only an absent database is refused Gone": "const fn absent_database\\(missing: NotFoundKind\\) -> bool \\{\\s*match missing \\{\\s*NotFoundKind::Database \\| NotFoundKind::NoHead => true,\\s*NotFoundKind::NotFound[\\s\\S]*?IncompleteHistory => false,\\s*\\}\\s*\\}[\\s\\S]*?Kind::NotFound\\(missing\\) if absent_database\\(missing\\) => Reason::Gone\\(Gone::default\\(\\)\\),[\\s\\S]*?missing if absent_database\\(missing\\) => Reason::Gone\\(Gone::default\\(\\)\\),\\s*NotFoundKind::CutRetired \\| NotFoundKind::NotRetained => Reason::BasisRetired\\(Default::default\\(\\)\\),[\\s\\S]*?Kind::NotFound\\(missing\\) => absent_reason\\(missing\\),",
         "adapter status details project every Busy through the typed renderer": "Kind::Busy\\(kind\\) => return busy_refusal\\(kind, error\\.diagnostic_code\\(\\)\\),"
+      }
+    },
+    {
+      "paths": ["rust/crates/log/src/refusal.rs"],
+      "require": {
+        "only the reader of the head register says that a database has no head": "Refusal::NotFound \\| Refusal::RootAbsent \\| Refusal::Trimmed \\{ \\.\\. \\} \\| Refusal::Punctured => crate::errors::REFUSED_NOT_FOUND,[\\s\\S]*?pub fn no_head\\(\\) -> Anomaly \\{\\s*Anomaly::from_code\\(crate::errors::UNKNOWN_DATABASE,[\\s\\S]*?Refusal::NotFound => crate::log_error\\(error\\),"
+      }
+    },
+    {
+      "paths": ["rust/crates/log/src/segment_log.rs"],
+      "require": {
+        "a segment the keepers do not hold is a missing part of the history": "SegmentLogError::NotFound \\| SegmentLogError::RootAbsent => crate::errors::REFUSED_NOT_FOUND,"
+      }
+    },
+    {
+      "paths": ["rust/crates/database/src/feeds/adapter_changes.rs"],
+      "require": {
+        "a missing object or gap is not read as a position below the feed floor": "Kind::NotFound\\(NotFoundKind::NotRetained \\| NotFoundKind::CutRetired\\)\\s*\\| rtdb_value::error::Kind::Incorrect\\(rtdb_value::error::IncorrectKind::UnknownBasis\\)"
       }
     },
     {

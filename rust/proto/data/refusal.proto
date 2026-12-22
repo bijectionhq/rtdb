@@ -604,7 +604,9 @@ message Refusal {
     Empty fork_discard_selected = 54;
     PoolHeadReplayHistoryLoss pool_head_replay_history_loss = 56;
     LimitExceeded limit_exceeded = 58;
-    // DEFINITE: the request, header, framing, cursor or argument is malformed.
+    // DEFINITE: the request, header, framing, cursor or argument is malformed,
+    // or it names something in the database that is not there. The database
+    // itself is refused Gone.
     Empty invalid_request = 59;
     // Internal server invariant failure.
     Empty internal = 60;

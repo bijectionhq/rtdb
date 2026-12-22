@@ -4,7 +4,7 @@ use super::*;
 
 impl Seats {
     pub(in crate::lifecycle) async fn restore_frontier(&self, db: Db, expected: HeadVersion) -> Result<(Version, WriterEpoch)> {
-        let observed = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
+        let observed = self.observe(db).await?.ok_or_else(no_head)?;
         rtdb_log::head_annex::HeadAnnex::decode(&observed.head.annex).ok_or_else(|| log_error(Refusal::Corrupted))?;
         if observed.head.version != expected {
             return Err(head_moved(db, "the restore's recorded head changed"));
@@ -55,7 +55,7 @@ impl Seats {
         kept: Option<Db>,
         custody_edep: Option<u64>,
     ) -> Result<SealOutcome> {
-        let observed = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
+        let observed = self.observe(db).await?.ok_or_else(no_head)?;
         if observed.head.version.0 != version {
             return Err(head_moved(db, format!("expected version {version}, found {}", observed.head.version.0)));
         }
@@ -84,7 +84,7 @@ impl Seats {
             self.reconcile_restored_row_deadlines(db).await?;
             self.arm_restored_row_expiry(db).await?;
         }
-        let after = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
+        let after = self.observe(db).await?.ok_or_else(no_head)?;
         Ok(SealOutcome::Sealed { version: head.version.0, lsn: head.value.recorded().0, writer_epoch: after.writer_epoch })
     }
 
@@ -195,7 +195,7 @@ impl Seats {
         &self, db: Db, expected_version: u64, fence: SuspensionCut,
     ) -> Result<crate::lifecycle::acts::ResumeCut> {
         let log = self.log(db);
-        let observed = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
+        let observed = self.observe(db).await?.ok_or_else(no_head)?;
         log.require_not_moving(&observed.head).await.map_err(log_error)?;
         if observed.head.version.0 != expected_version || !matches!(&observed.head.value, Head::Cold(_)) {
             return Err(head_moved(db, "the parked suspension changed before Resume"));

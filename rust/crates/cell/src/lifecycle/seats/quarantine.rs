@@ -3,7 +3,7 @@
 //! that continues the held batch, before the quarantine clears.
 
 use logkeeper_contract::{BatchSeal, WriteError, Lsn, Refusal, SegmentGenesis, SegmentRef};
-use rtdb_log::{log_error, write_error};
+use rtdb_log::{log_error, no_head, write_error};
 use rtdb_cell_records::standing::quarantined;
 use rtdb_store::register::Db;
 use rtdb_value::error::{Anomaly, Result};
@@ -20,7 +20,7 @@ impl Seats {
     /// segment since, so they are not asked again.
     pub async fn verify_quarantine_bound(&self, db: Db, evidence: &QuarantineEvidenceRecord, seal: &[u8]) -> Result<u64> {
         let (segment, held) = self.quarantined(db, evidence, seal)?;
-        let observed = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
+        let observed = self.observe(db).await?.ok_or_else(no_head)?;
         if continues_held(&observed.head.value, &segment.genesis, &held, self.own.verifier.as_ref()) {
             return Ok(held.last.0);
         }
@@ -46,7 +46,7 @@ impl Seats {
     ) -> Result<u64> {
         let (segment, held) = self.quarantined(db, evidence, seal)?;
         let through = held.last;
-        let head = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?.head;
+        let head = self.observe(db).await?.ok_or_else(no_head)?.head;
         if head.version.0 != expected_version {
             return Err(log_error(Refusal::HeadMoved { current: Box::new(head) }));
         }

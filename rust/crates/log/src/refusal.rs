@@ -105,7 +105,10 @@ pub fn log_error(error: Refusal) -> Anomaly {
         Refusal::WallAhead { .. } | Refusal::HeadMoved { .. } | Refusal::Exists | Refusal::RetireUnbornConflict | Refusal::Gap { .. } | Refusal::NotFenced
         | Refusal::Needed { .. } | Refusal::PastEnd { .. } | Refusal::NotLost | Refusal::EndMismatch { .. } | Refusal::SegmentKeyConflict => crate::errors::REFUSED_CONFLICT,
         Refusal::Busy | Refusal::Full => crate::errors::REFUSED_BUSY,
-        Refusal::NotFound | Refusal::RootAbsent | Refusal::RetiredUnborn { .. } | Refusal::Ended { .. } | Refusal::Trimmed { .. } | Refusal::Punctured | Refusal::CursorExpired { .. } => crate::errors::REFUSED_NOT_FOUND,
+        Refusal::RetiredUnborn { .. } | Refusal::Ended { .. } => crate::errors::DATABASE_ENDED,
+        Refusal::CursorExpired { .. } => crate::errors::CURSOR_EXPIRED,
+        // The keepers answer `NotFound` for a segment they do not hold as well. Only [`no_head`] says that no database is there.
+        Refusal::NotFound | Refusal::RootAbsent | Refusal::Trimmed { .. } | Refusal::Punctured => crate::errors::REFUSED_NOT_FOUND,
         // A decided loss: nothing covers what the lapsed segment held.
         Refusal::Lapsed => crate::errors::HISTORY_LOST,
         Refusal::NotInScope => crate::errors::LOG_SCOPE,
@@ -155,6 +158,11 @@ pub fn checked_head(log: &DatabaseLog, head: &Head) -> Result<()> {
     Ok(())
 }
 
+/// The head register was read and holds no head for the database: it does not exist. Only the reader of the register says so.
+pub fn no_head() -> Anomaly {
+    Anomaly::from_code(crate::errors::UNKNOWN_DATABASE, "The database has no head")
+}
+
 pub fn no_writer() -> Anomaly {
     Anomaly::from_code(crate::errors::NO_WRITER, "This node has no active writer epoch")
 }
@@ -181,7 +189,7 @@ pub fn log_anomaly(error: Refusal) -> Anomaly {
         Refusal::Ended { .. } => Anomaly::gone("The database has ended"),
         Refusal::RetiredUnborn { .. } => Anomaly::gone("The database reservation was permanently retired before birth"),
         Refusal::RetireUnbornConflict => Anomaly::from_code(crate::errors::FORK_DISPOSITION, "A different retirement occupies the reserved head"),
-        Refusal::NotFound => Anomaly::from_code(crate::errors::UNKNOWN_DATABASE, "The database has no head"),
+        Refusal::NotFound => crate::log_error(error),
         Refusal::Exists => Anomaly::from_code(crate::errors::DATABASE_EXISTS, "The database already has a head"),
         Refusal::Busy => Anomaly::from_code(crate::errors::LOG_BUSY, "The log is throttling"),
         Refusal::Equivocated { .. } => Anomaly::from_code(crate::errors::WRITER_EQUIVOCATED, "An append's seal equivocates with one the keepers hold under the writer's key"),
@@ -277,6 +285,19 @@ mod tests {
         assert_eq!(log_error(Refusal::Lapsed).code, crate::errors::HISTORY_LOST);
         assert_eq!(log_error(Refusal::Punctured).code, REFUSED_NOT_FOUND);
         assert_ne!(log_anomaly(Refusal::Punctured).code, crate::errors::LOG_UNAVAILABLE);
+    }
+
+    #[test]
+    fn a_refusal_of_a_segment_never_says_that_the_database_does_not_exist() {
+        use rtdb_value::error::{Kind, NotFoundKind};
+        let absent = [Kind::NotFound(NotFoundKind::Database), Kind::NotFound(NotFoundKind::NoHead)];
+        for refusal in [Refusal::NotFound, Refusal::RootAbsent, Refusal::Punctured, Refusal::Trimmed { base: logkeeper_contract::Lsn(4) }] {
+            let segment = crate::segment_log::segment_log_error(crate::segment_log::log_error(refusal.clone()));
+            for error in [log_error(refusal.clone()), log_anomaly(refusal), segment] {
+                assert!(!error.is_gone() && !absent.contains(&error.kind), "{error:?}");
+            }
+        }
+        assert_eq!(no_head().kind, Kind::NotFound(NotFoundKind::NoHead));
     }
 
     #[test]

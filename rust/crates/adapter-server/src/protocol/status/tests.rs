@@ -1,6 +1,6 @@
 use super::*;
 use crate::protocol::{
-    proto::{self, Cut, refusal::{self, OverloadDimension, Overloaded}},
+    proto::{self, Cut, refusal::{self, Gone, GoneCause, OverloadDimension, Overloaded}},
     fields,
 };
 const ROW_DEADLINE_LIMIT: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.adapter/row-deadline-limit", rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(rtdb_value::error::LimitKind::RowDeadlines)));
@@ -504,6 +504,13 @@ fn resource_exhausted_status_needs_a_typed_dimension_to_report_overload() {
         let status = status_from_external(native, RefusalEffect::NotApplied);
         assert_eq!(decode_status_refusal(&status).unwrap().reason, Some(Reason::Overloaded(Overloaded { dimension: wire.into() })));
     }
+}
+
+#[test]
+fn a_bare_not_found_does_not_say_that_the_database_is_gone() {
+    let status = status_from_external(Status::not_found("unknown query ticket"), RefusalEffect::NotApplied);
+    assert_eq!(status.code(), Code::NotFound);
+    assert_eq!(decode_status_refusal(&status).unwrap().reason, Some(Reason::InvalidRequest(Empty {})));
 }
 
 #[test]

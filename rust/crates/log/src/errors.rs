@@ -8,10 +8,10 @@ use rtdb_value::error::{BusyKind, Code, ConflictKind, FaultKind, ForbiddenKind, 
 /// refuses until an operator investigates.
 pub const CELL_LIMITS_UNSET: Code = Code::new("rtdb/cell-limits-unset", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const CHAIN_MISMATCH: Code = Code::new("rtdb/chain-mismatch", Kind::Fault(FaultKind::Internal));
-pub const CURSOR_EXPIRED: Code = Code::new("rtdb/cursor-expired", Kind::NotFound(NotFoundKind::NotFound));
+pub const CURSOR_EXPIRED: Code = Code::new("rtdb/cursor-expired", Kind::NotFound(NotFoundKind::NotRetained));
 pub const CUT_EVIDENCE: Code = Code::new("rtdb.adapter/cut-evidence", Kind::Fault(FaultKind::Internal));
 pub const DATABASE_CLOSED: Code = Code::new("rtdb/database-closed", Kind::Unavailable(UnavailableKind::Unavailable));
-pub const DATABASE_ENDED: Code = Code::new("rtdb/database-ended", Kind::NotFound(NotFoundKind::NotFound));
+pub const DATABASE_ENDED: Code = Code::new("rtdb/database-ended", Kind::NotFound(NotFoundKind::Database));
 pub const DATABASE_EXISTS: Code = Code::new("rtdb/database-exists", Kind::Conflict(ConflictKind::Conflict));
 pub const DEADLINE_OVERFLOW: Code = Code::new("rtdb.clock/deadline-overflow", Kind::Fault(FaultKind::Internal));
 pub const END_MISMATCH: Code = Code::new("rtdb/end-mismatch", Kind::Conflict(ConflictKind::Conflict));
@@ -67,7 +67,7 @@ pub const REFUSED_CONFLICT: Code = Code::new("rtdb.multi/log-refused-conflict", 
 pub const REFUSED_FAULT: Code = Code::new("rtdb.multi/log-refused-fault", Kind::Fault(FaultKind::Internal));
 pub const REFUSED_FORBIDDEN: Code = Code::new("rtdb.multi/log-refused-forbidden", Kind::Forbidden(ForbiddenKind::PermissionDenied));
 pub const REFUSED_INCORRECT: Code = Code::new("rtdb.multi/log-refused-incorrect", Kind::Incorrect(IncorrectKind::Invalid));
-pub const REFUSED_NOT_FOUND: Code = Code::new("rtdb.multi/log-refused-not-found", Kind::NotFound(NotFoundKind::NotFound));
+pub const REFUSED_NOT_FOUND: Code = Code::new("rtdb.multi/log-refused-not-found", Kind::NotFound(NotFoundKind::IncompleteHistory));
 pub const REFUSED_UNAVAILABLE: Code = Code::new("rtdb.multi/log-refused-unavailable", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const ROOT_BEYOND_TAIL: Code = Code::new("rtdb/root-beyond-tail", Kind::Fault(FaultKind::Internal));
 /// The code of a park whose root and the log's recovered end disagree: the park retries over a fresh root.
@@ -83,7 +83,7 @@ pub const SEGMENT_EXPIRED: Code = Code::new("rtdb/segment-expired", Kind::Unavai
 pub const SEGMENT_KEY_UNAVAILABLE: Code = Code::new("rtdb/segment-key-unavailable", Kind::Busy(BusyKind::Busy));
 pub const SEGMENT_NEEDED: Code = Code::new("rtdb/segment-needed", Kind::Conflict(ConflictKind::Conflict));
 pub const TAIL_BEYOND_ROOT: Code = Code::new("rtdb/tail-beyond-root", Kind::Conflict(ConflictKind::Conflict));
-pub const UNKNOWN_DATABASE: Code = Code::new("rtdb/unknown-database", Kind::NotFound(NotFoundKind::NotFound));
+pub const UNKNOWN_DATABASE: Code = Code::new("rtdb/unknown-database", Kind::NotFound(NotFoundKind::NoHead));
 pub const UNKNOWN_KEEPER: Code = Code::new("rtdb.log/unknown-keeper", Kind::Incorrect(IncorrectKind::Invalid));
 pub const UNPROVEN_LOSS: Code = Code::new("rtdb/unproven-loss", Kind::Incorrect(IncorrectKind::Invalid));
 pub const UNWITNESSED: Code = Code::new("rtdb.clock/unwitnessed", Kind::Unavailable(UnavailableKind::Unavailable));

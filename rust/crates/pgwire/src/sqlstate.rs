@@ -75,6 +75,7 @@ pub const fn sqlstate(kind: &Kind) -> SqlState {
             | NotFoundKind::MissingObject
             | NotFoundKind::KeyExpired
             | NotFoundKind::CutRetired
+            | NotFoundKind::NotRetained
             | NotFoundKind::CutUnsealable
             | NotFoundKind::IncompleteHistory
             | NotFoundKind::NoHead => SqlState("XX000"),
@@ -222,6 +223,7 @@ pub const fn is_uncaught(kind: &Kind) -> bool {
                     | NotFoundKind::MissingObject
                     | NotFoundKind::KeyExpired
                     | NotFoundKind::CutRetired
+                    | NotFoundKind::NotRetained
                     | NotFoundKind::CutUnsealable
                     | NotFoundKind::IncompleteHistory
                     | NotFoundKind::NoHead
@@ -285,7 +287,7 @@ mod tests {
         for limit in [LimitKind::RowDeadlines] {
             assert_eq!(sqlstate(&Kind::Incorrect(IncorrectKind::LimitExceeded(limit))), SqlState("54000"));
         }
-        for leaf in [NotFoundKind::KeyExpired, NotFoundKind::CutRetired, NotFoundKind::CutUnsealable, NotFoundKind::IncompleteHistory] {
+        for leaf in [NotFoundKind::KeyExpired, NotFoundKind::CutRetired, NotFoundKind::NotRetained, NotFoundKind::CutUnsealable, NotFoundKind::IncompleteHistory] {
             assert_eq!(sqlstate(&Kind::NotFound(leaf)), sqlstate(&Kind::NotFound(NotFoundKind::NotFound)));
             assert!(is_uncaught(&Kind::NotFound(leaf)));
         }

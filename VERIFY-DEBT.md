@@ -3273,3 +3273,5 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes `cargo test --locked -p rtdb-reclaim -p rtdb-erasure -p rtdb-cell-records -p rtdb-cell -p rtdb-writer -p rtdb-adapter-server -p rtdb-cli`, and `-p rtdb-host --test flight --test noninterference`.
   Regenerate `tools/crate-graph/persisted-names.json` for `rtdb.admin.v1.DeleteInstallationRequest.writer_epoch=3`.
   No hosted test suspends a database through the wire and then drops it with the suspended epoch. That path was refused before this change.
+- fix(errors)!: a refusal is Gone only for a database that its own record says is absent. Nothing was compiled, generated, proved or run.
+  Owes the generated code of `rtdb.error.v1` (`ERROR_KIND_NOT_FOUND_NOT_RETAINED`), the tests of `rtdb-value`, `rtdb-wire`, `rtdb-log`, `rtdb-adapter-api`, `rtdb-adapter-server`, `rtdb-pgwire`, `rtdb-database`, `rtdb-cell` and `rtdb-host` (new: `only_a_database_that_is_absent_is_refused_gone`, `a_refusal_of_a_segment_never_says_that_the_database_does_not_exist`, `a_bare_not_found_does_not_say_that_the_database_is_gone`), and the shells `typed-busy` and `route-journal` with their new mutants.
