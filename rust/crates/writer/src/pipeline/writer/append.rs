@@ -1564,6 +1564,85 @@ mod tests {
         assert!(archive.contains(prefix).await.unwrap());
     }
 
+    /// The publication token of a group whose own writer still serves, with no pack due.
+    fn confirmed(group: &crate::acknowledged::Settled) -> publish_order::Confirmed {
+        let owned = || publish_order::owned(group, true, true).expect("an owned group");
+        owned().installed().authorized(Some(group.epoch())).expect("the group's writer")
+            .due(group.through(), 0).kept(None, None).expect("no pack is due")
+            .confirmed(owned()).expect("the same group")
+    }
+
+    /// An erase that releases a staged part is settled after its rows were staged, so its staged receipt row still holds the
+    /// evidence it was judged with. When the folded head stands at another cut, the writer has no other row for it. It
+    /// used to serve that row, and a retry read a receipt the log does not hold. The writer now withdraws, the client is told
+    /// that the outcome is unknown, and a retry reads the receipt of the log's own record.
+    #[tokio::test]
+    async fn a_settled_erase_is_never_served_from_its_outdated_receipt_row() {
+        use crate::pipeline::writer::{decisions::{DecisionInput, GroupDecision}, transact_kind_tests::{add, erase}};
+        use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
+        use rtdb_typed::submit::{BoundedAdd, Mutation, Submit};
+        use rtdb_value::{error::OutcomeEffect, retry_identity::RetryIdentity};
+
+        let cell = TestCell::new();
+        cell.create(DATABASE).await;
+        let mut writer = cell.writer(DATABASE, 1).await;
+        let binding = writer.writes().adapter_writer().await.unwrap();
+        let admission = PublicationAdmission { writer: binding, grant: None, request: None };
+        let id = PublicationId { database: binding.db_log, principal: [1; 32], key: RetryIdentity::perpetual([3; 16]).unwrap() };
+        let key = PartKey { cell: PartCell::HOME, name: b"part".to_vec() };
+        let part = Part::new(Vec::new(), vec![Mutation::Add(BoundedAdd {
+            units_on_create: [b"unit/subject".to_vec()].into(), ..add()
+        })], None).unwrap();
+        writer.stage_publication_part(admission, &id, key, None, part, 4096).await.unwrap();
+        assert!(writer.head().meta.staging_root().charged_bytes() > 0);
+
+        let request = GuardedWrite::adapter([1; 32], Submit {
+            fence_lineage: None, database_id: binding.db_log.bytes(), retry_key: RetryIdentity::perpetual([6; 16]).unwrap(),
+            guards: vec![], ops: vec![erase()], alternative: None, within: None,
+        });
+        let epoch = writer.authority().unwrap();
+        let claims = VerifiedClaims::default();
+        let decisions = writer.writes().decide_group(vec![DecisionInput {
+            append_witness: false, request: &request, prefetched: &mut None, order: TransactionOrder::Local,
+            premises: rtdb_tx::adapter::FreshPremises::NONE, preparation: Preparation::Pinned, claims: &claims,
+        }]).await;
+        let Some(GroupDecision::Decided(Ok(Planned::Append(mut write)))) = decisions.into_iter().next() else {
+            panic!("the erase must append")
+        };
+        let version = write.version.0;
+        let judged = write.transaction().unwrap().receipt().clone();
+        assert!(writer.seat.phase.serving().unwrap().pipeline.holds_rows_through(version));
+        writer.settle_erased_staging(epoch, &mut write).await.unwrap();
+        let settled = write.transaction().unwrap().receipt().clone();
+        assert_ne!(settled.adapter, judged.adapter, "the settlement rewrites the staged receipt");
+        assert!(!writer.seat.phase.serving().unwrap().pipeline.holds_rows_through(version));
+
+        let folded = writer.state().transactions.head().clone();
+        let mut authority = writer.write_view().append_authority(epoch.epoch).unwrap();
+        let Ok(Appended { accepted, .. }) = authority.append(vec![write]).await else { panic!("append the erase") };
+        let group = accepted.batch.settled();
+        assert_ne!(folded.cut().basis, settled.basis);
+        let change = Publication::Anchored { anchors: Vec::new(), folded };
+        let Err(error) = writer.writes().acknowledge_publication(confirmed(&group), &group, change) else {
+            panic!("the outdated receipt row must not be served")
+        };
+        assert_eq!(error.code, rtdb_fold_persisted::errors::TRANSACTION_ORDER);
+        assert!(writer.seat.phase.writer().is_none());
+
+        // The step that every waiter of a failed publication is answered from.
+        let told = writer.writes().append_failed(AttemptError::Local(error)).await;
+        assert_eq!(told.code, crate::errors::WRITE_OUTCOME_UNKNOWN);
+        assert_eq!(told.effect(), OutcomeEffect::MayHaveApplied);
+        drop(writer);
+
+        let mut writer = cell.writer(DATABASE, 2).await;
+        let retry = writer.apply_transaction(&request).await.unwrap();
+        assert!(retry.replayed);
+        assert_eq!(retry.basis, settled.basis);
+        assert_eq!(retry.adapter, settled.adapter);
+        assert_eq!(writer.head().meta.staging_root().charged_bytes(), 0);
+    }
+
     #[tokio::test]
     async fn a_failed_control_after_a_witness_withdraws_only_the_writer() {
         let cell = TestCell::new();
@@ -1580,10 +1659,10 @@ mod tests {
         let change = Publication::Anchored { anchors, folded };
         let prior = writer.state().transactions.head().meta.witnessed_lo();
         assert!(writer.seat.phase.serving().is_some());
-        let group = |through: Lsn| publish_order::owned(through.0, epoch.epoch.0, true, true).unwrap();
-        let confirmed = group(through).installed().authorized(Some(epoch.epoch.0)).unwrap()
-            .due(through.0, 0).kept(None, None).unwrap().confirmed(group(through)).unwrap();
-        assert!(writer.writes().acknowledge_publication(confirmed, change).is_err());
+        let cut = crate::acknowledged::Cut { log_number: writer.db_log.number(), epoch: epoch.epoch.0, through: through.0 };
+        let frame = Frame::new(through.0, &[0], [1; 32], [2; 32]);
+        let group = crate::acknowledged::bind(cut, through.0, vec![frame], [7; 32], |at| (*at, epoch.epoch.0)).unwrap().settled();
+        assert!(writer.writes().acknowledge_publication(confirmed(&group), &group, change).is_err());
         assert!(writer.seat.phase.writer().is_none());
         assert_eq!(writer.state().head, through);
         assert_eq!(writer.state().transactions.head().meta.witnessed_lo(), prior);

@@ -2523,6 +2523,7 @@ class WriterShellTests(ShellCase):
         prefix = "the applied head and every staged receipt match before retiring the ordered prefix"
         capture = "one captured transaction state retains the new evidence and the writer policy"
         for law, original, mutant in (
+            (installation, "} else if !holds_rows {", "} else if false {"),
             (publication, "if let Err(error) = indexed {", "if false {"),
             (publication, "state.index_frame(at, exact)", "Ok(())"),
             (publication, "&mut state, &self.database.db_log, &mut frames,", "&mut state, &self.database.db_log, &mut [],"),

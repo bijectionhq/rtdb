@@ -2606,7 +2606,10 @@ Written, not run (no cargo, no terraform under the owner rule):
   which now replays the decoded entry and compares all staged tables, `adoption_rejects_a_time_or_metadata_from_a_competing_grant`, `judged::tests` and the rebinding comparisons in `speculation::tests`.
   Owes Verus `retained_watch_ack` (baseline and all controls, 4 of them new; risks: the `uninterp` relation `staged_from`, field writes under the type invariant in `Judged::settle`, `FnOnce` contracts over `Result` and `Option`),
   and the shell gate with `authz-ordered-admission`, `binding-copy-vacancy`, `funded-clock-range`, `group-commit`, `multi-replay`, `native-decisions`, `receipt-handoff`, `retained-trust-predecessor`, `window-pending` and `xact-grouped`.
-  The refusal of a settled decision whose folded head stands at another cut has no test. The census is not regenerated.
+  The census is not regenerated.
+- test(writer): a settled erase is never served from its outdated receipt row. Nothing was compiled or run.
+  Owes `cargo test --locked -p rtdb-writer --lib a_settled_erase_is_never_served_from_its_outdated_receipt_row`, `a_failed_control_after_a_witness_withdraws_only_the_writer`
+  (its call did not follow the changed signature of `acknowledge_publication` and could not compile since 023a6a78), and the shell gates `fold-meta` and `multi-replay`.
 - verify(sql-ident): the unquoted path of `parse_qualified`, `fold_unquoted_ident` and `is_unquoted_identifier` runs on verified `sql_ident::unquoted` (`skip_spaces`, `part_end`, `trim_end`, `admits`, `fold`, `simple`, proof `simple_reads_back`). Whitespace around a part is now SQL whitespace (ASCII), not Unicode White_Space. Nothing was compiled, proved or run.
   Owes Verus `sql_ident` (second module `unquoted`, 4 new controls), `cargo test --locked -p rtdb-sql-ident`, `-p rtdb-sql` (callers of `parse_qualified`).
 - refactor(writer): a root's `chain` comes from `FrameChain::covering` at the root's own cut, so it is the seed linked over every frame below it.
