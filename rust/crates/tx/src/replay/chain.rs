@@ -99,9 +99,10 @@ impl<C> FrameChain<C> {
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<C: Copy> FrameChain<C> {
     /// The chain a published root names at its cut, or the seed at the position before the log's first frame.
-    /// The pair comes from one record: [`super::published_chain`] or [`super::seeded_chain`].
+    /// The pair comes from one record: outside this crate only [`super::published_chain`] and [`super::seeded_chain`]
+    /// make a chain, so no caller joins the digest of one root to the position of another.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.at() == digest, out.position() == through))]
-    pub fn anchored(digest: C, through: u64) -> Self { Self { digest, through } }
+    pub(crate) fn anchored(digest: C, through: u64) -> Self { Self { digest, through } }
 
     /// The chain one frame on. Only the frame after this position extends it.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>

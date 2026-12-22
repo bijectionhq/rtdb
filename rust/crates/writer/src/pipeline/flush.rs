@@ -3536,10 +3536,11 @@ mod scan_tests {
 
     #[tokio::test]
     async fn resident_chain_consumes_only_complete_digests_in_physical_order() {
-        let seed = [7; 32];
+        let born = rtdb_tx::replay::seeded_chain(uuid::Uuid::from_u128(7), Lsn(4));
+        let seed = born.covering(4).unwrap();
         let first = [1; 32];
         let second = [2; 32];
-        let read = |target, frames| ChainScan::Applied { chain: FrameChain::anchored(seed, 4), target: Lsn(target), frames }.read();
+        let read = |target, frames| ChainScan::Applied { chain: born, target: Lsn(target), frames }.read();
         assert_eq!(read(4, Vec::new()).await.unwrap().covering(4), Some(seed));
         let linked = read(6, [first, second].concat()).await.unwrap();
         assert_eq!(linked.covering(6), Some(chain_link(chain_link(seed, first), second)));
