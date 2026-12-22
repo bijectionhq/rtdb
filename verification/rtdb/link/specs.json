@@ -620,7 +620,8 @@
       "keeps_probe": "RTDB.Query.OuterJoin.keepsProbe",
       "tracks_build": "RTDB.Query.OuterJoin.tracksBuild",
       "extends_probe": "RTDB.Query.OuterJoin.extendsProbe",
-      "keeps_member": "RTDB.Query.OuterJoin.keepsMember"
+      "keeps_member": "RTDB.Query.OuterJoin.keepsMember",
+      "shares_buckets": "RTDB.Query.OuterJoin.sharesBuckets"
     }
   },
   "scalar_order": {

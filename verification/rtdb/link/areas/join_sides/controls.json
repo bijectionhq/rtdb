@@ -26,5 +26,12 @@
     "find": "    matched == semi\n}",
     "replace": "    matched\n}",
     "theorem": "link_keeps_member"
+  },
+  {
+    "name": "numbers_kept_apart",
+    "file": "rust/crates/query-operators/src/join_sides.rs",
+    "find": "        KeyFamily::Signed => match probe {\n            KeyFamily::Null => true,\n            KeyFamily::Signed => true,\n            KeyFamily::Float => true,",
+    "replace": "        KeyFamily::Signed => match probe {\n            KeyFamily::Null => true,\n            KeyFamily::Signed => true,\n            KeyFamily::Float => false,",
+    "theorem": "link_shares_buckets"
   }
 ]

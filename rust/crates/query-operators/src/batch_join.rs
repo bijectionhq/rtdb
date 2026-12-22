@@ -18,7 +18,7 @@ use {
 use crate::expression_execution::ExpressionExecution;
 use crate::invalid;
 use crate::join_key::JoinLayout;
-use crate::join_sides::{self, Kept};
+use crate::join_sides::{self, KeyFamily, Kept};
 use crate::join_spill::{BlockWriter, Partitions, ReplayStats};
 use crate::join_storage::HashIndex;
 use crate::morsel::{MorselConfig, ScopedMorselWork, run_morsels_ordered};
@@ -274,34 +274,24 @@ enum ProbeCandidates<'a> {
     AntiHashBuckets,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum AntiKeyKind {
-    Null,
-    Bool,
-    Signed,
-    Float,
-    Bytes,
-}
-
-impl AntiKeyKind {
-    fn of(column: &Column) -> Option<Self> {
-        let reader = match column {
-            Column::Arrow { array, field, logical } => ScalarColumn::bind(array.as_ref(), field, logical.as_ref())?,
-            Column::Selected(selected) => {
-                let mut sources = selected.source_layouts();
-                let Some((array, field, logical)) = sources.next() else { return Some(Self::Null); };
-                if sources.next().is_some() { return None; }
-                ScalarColumn::bind(array, field, logical)?
-            }
-        };
-        Some(match reader {
-            ScalarColumn::Null => Self::Null,
-            ScalarColumn::Bool(_) => Self::Bool,
-            ScalarColumn::I8(_) | ScalarColumn::I16(_) | ScalarColumn::I32(_) | ScalarColumn::I64(_) => Self::Signed,
-            ScalarColumn::F32(_) | ScalarColumn::F64(_) => Self::Float,
-            ScalarColumn::Text(_) | ScalarColumn::Bytes(_) => Self::Bytes,
-        })
-    }
+/// The key family of a join key column, when it has one scalar reader.
+fn key_family(column: &Column) -> Option<KeyFamily> {
+    let reader = match column {
+        Column::Arrow { array, field, logical } => ScalarColumn::bind(array.as_ref(), field, logical.as_ref())?,
+        Column::Selected(selected) => {
+            let mut sources = selected.source_layouts();
+            let Some((array, field, logical)) = sources.next() else { return Some(KeyFamily::Null); };
+            if sources.next().is_some() { return None; }
+            ScalarColumn::bind(array, field, logical)?
+        }
+    };
+    Some(match reader {
+        ScalarColumn::Null => KeyFamily::Null,
+        ScalarColumn::Bool(_) => KeyFamily::Bool,
+        ScalarColumn::I8(_) | ScalarColumn::I16(_) | ScalarColumn::I32(_) | ScalarColumn::I64(_) => KeyFamily::Signed,
+        ScalarColumn::F32(_) | ScalarColumn::F64(_) => KeyFamily::Float,
+        ScalarColumn::Text(_) | ScalarColumn::Bytes(_) => KeyFamily::Bytes,
+    })
 }
 
 impl Table {
@@ -588,8 +578,8 @@ impl Spec {
         let mut batches = batches.iter().enumerate().filter(|(_, batch)| batch.len != 0);
         let (first, layout) = batches.next()?;
         for &position in &self.build_keys {
-            let kind = AntiKeyKind::of(layout.columns.get(position)?)?;
-            if batches.clone().any(|(_, batch)| batch.columns.get(position).and_then(AntiKeyKind::of) != Some(kind)) {
+            let family = key_family(layout.columns.get(position)?)?;
+            if batches.clone().any(|(_, batch)| batch.columns.get(position).and_then(key_family) != Some(family)) {
                 return None;
             }
         }
@@ -599,12 +589,9 @@ impl Spec {
     fn anti_probe_compatible(&self, table: &Table, probe: &ColumnBatch) -> bool {
         let Some(layout) = table.anti_key_layout else { return false; };
         let build = &table.batches[layout];
-        use AntiKeyKind::{Float, Null, Signed};
         self.build_keys.iter().zip(&self.probe_keys).all(|(&left, &right)| {
-            match (AntiKeyKind::of(&build.columns[left]), probe.columns.get(right).and_then(AntiKeyKind::of)) {
-                (Some(Float), Some(Float | Signed | Null)) | (Some(Signed | Null), Some(Float)) => true,
-                (Some(Float), _) | (_, Some(Float)) => false,
-                (Some(left), Some(right)) => left == right || left == Null || right == Null,
+            match (key_family(&build.columns[left]), probe.columns.get(right).and_then(key_family)) {
+                (Some(left), Some(right)) => join_sides::shares_buckets(left, right),
                 _ => false,
             }
         })

@@ -164,11 +164,90 @@ theorem mem_semiJoin {Left Right : Type} (on : Left → Right → Truth) (left :
   unfold semiJoin
   simp [List.mem_filter, keepsMember, matched, List.any_eq_true]
 
+/-! ### Shared hash buckets of an anti join
+
+An anti join with only `=` keys probes the build table's hash buckets directly when, for every key, the build
+column's family and the probe column's family share buckets (`sharesBuckets`, Rust `join_sides::shares_buckets`,
+link area `join_sides`); otherwise it reads every build row. A key value's family holds the order ranks of its values
+(`inFamily`: Rust `order.rs` `family_rank`, integers and doubles both rank 2, text 10 and binary 11; a NULL key holds
+none, as it equals nothing). Values equal under the ranked order share a rank (`ranked_eq_rank`), so families that
+can hold equal values share buckets (`equal_keys_share_buckets`): the direct probe misses no match. Every sound rule
+must let integers and doubles share (`Controls.sound_rule_shares_numbers`). That the key hash is canonical across
+integers and doubles (`KeyHash`) is a trusted reading. -/
+
+inductive KeyFamily where
+  | null
+  | bool
+  | signed
+  | float
+  | bytes
+  deriving DecidableEq
+
+/-- Whether a value of the family can have order rank `rank`. -/
+def inFamily : KeyFamily → Nat → Bool
+  | .null, _ => false
+  | .bool, rank => rank == 1
+  | .signed, rank => rank == 2
+  | .float, rank => rank == 2
+  | .bytes, rank => rank == 10 || rank == 11
+
+/-- Whether a build key family and a probe key family share hash buckets. -/
+def sharesBuckets : KeyFamily → KeyFamily → Bool
+  | .null, _ => true
+  | .bool, .null => true
+  | .bool, .bool => true
+  | .bool, _ => false
+  | .signed, .null => true
+  | .signed, .signed => true
+  | .signed, .float => true
+  | .signed, _ => false
+  | .float, .null => true
+  | .float, .signed => true
+  | .float, .float => true
+  | .float, _ => false
+  | .bytes, .null => true
+  | .bytes, .bytes => true
+  | .bytes, _ => false
+
+/-- Families with a common rank share buckets. -/
+theorem share_of_common_rank (build probe : KeyFamily) (rank : Nat) (inBuild : inFamily build rank = true)
+    (inProbe : inFamily probe rank = true) : sharesBuckets build probe = true := by
+  cases build <;> cases probe <;> simp [inFamily, sharesBuckets] at * <;> omega
+
+/-- Keys equal under the ranked order have the same rank. -/
+theorem ranked_eq_rank {β : Type} (rank : β → Nat) (within : β → β → Ordering) (x y : β)
+    (equal : RTDB.Query.Relational.ranked rank within x y = .eq) : rank x = rank y := by
+  unfold RTDB.Query.Relational.ranked RTDB.Query.Relational.byRank at equal
+  by_cases below : rank x < rank y
+  · simp [below] at equal
+  · by_cases above : rank y < rank x
+    · simp [below, above] at equal
+    · omega
+
+/-- A build key and a probe key equal under the ranked order have families that share buckets, so the anti join's
+direct bucket probe finds every build row a probe row equals. -/
+theorem equal_keys_share_buckets {β : Type} (rank : β → Nat) (within : β → β → Ordering) (family : β → KeyFamily)
+    (ranks : ∀ x, inFamily (family x) (rank x) = true) (build probe : β)
+    (equal : RTDB.Query.Relational.ranked rank within build probe = .eq) :
+    sharesBuckets (family build) (family probe) = true := by
+  have same := ranked_eq_rank rank within build probe equal
+  have inProbe := ranks probe
+  have inBuild := ranks build
+  rw [same] at inBuild
+  exact share_of_common_rank _ _ _ inBuild inProbe
+
 namespace Controls
 
 /-- An unknown ON is no match: `NOT EXISTS` keeps the row (the rule that read unknown as a match would drop it). -/
 theorem anti_keeps_unknown : antiJoin (fun (_ : Unit) (_ : Unit) => (none : Truth)) [()] [()] = [()] := by
   decide
+
+/-- Lower bound: a rule that lets every pair of families with a common rank share buckets lets integers and doubles
+share, so `sharesBuckets` cannot keep the two numeric families apart. -/
+theorem sound_rule_shares_numbers (rule : KeyFamily → KeyFamily → Bool)
+    (sound : ∀ build probe rank, inFamily build rank = true → inFamily probe rank = true → rule build probe = true) :
+    rule .signed .float = true ∧ rule .float .signed = true :=
+  ⟨sound _ _ 2 rfl rfl, sound _ _ 2 rfl rfl⟩
 
 end Controls
 

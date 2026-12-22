@@ -1,5 +1,5 @@
 {
-  "summary": "Which rows a hash join keeps whole: the kept side is the probe or the build side by which side was built, a kept probe row nothing matched is extended with NULL, and a semi or anti join keeps a probe row by whether anything matched it.",
+  "summary": "Which rows a hash join keeps whole: the kept side is the probe or the build side by which side was built, a kept probe row nothing matched is extended with NULL, a semi or anti join keeps a probe row by whether anything matched it, and an anti join probes hash buckets only for key families of one order rank (or a NULL key).",
   "caller_sources": [
     "rust/crates/query-operators/src/batch_join.rs"
   ],
@@ -12,7 +12,8 @@
     "proof::production::keeps_probe": "rust/crates/query-operators/src/join_sides.rs",
     "proof::production::tracks_build": "rust/crates/query-operators/src/join_sides.rs",
     "proof::production::extends_probe": "rust/crates/query-operators/src/join_sides.rs",
-    "proof::production::keeps_member": "rust/crates/query-operators/src/join_sides.rs"
+    "proof::production::keeps_member": "rust/crates/query-operators/src/join_sides.rs",
+    "proof::production::shares_buckets": "rust/crates/query-operators/src/join_sides.rs"
   },
   "controls": {
     "left_kept_on_the_build_side": {
@@ -51,6 +52,32 @@
       "expect": [{
         "file": "rust/crates/query-operators/src/join_sides.rs",
         "function": "extends_probe",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "bytes_share_with_numbers": {
+      "defect": "An anti join probes text keys in the buckets of integer keys, so it reads buckets their equal values never hash to.",
+      "mutate": [{
+        "file": "rust/crates/query-operators/src/join_sides.rs",
+        "find": "        KeyFamily::Bytes => match probe {\n            KeyFamily::Null => true,\n            KeyFamily::Bytes => true,\n            _ => false,",
+        "replace": "        KeyFamily::Bytes => match probe {\n            KeyFamily::Null => true,\n            KeyFamily::Bytes => true,\n            _ => true,"
+      }],
+      "expect": [{
+        "file": "rust/crates/query-operators/src/join_sides.rs",
+        "function": "shares_buckets",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "numbers_kept_apart": {
+      "defect": "An integer build key and a double probe key never share buckets, though 1 equals 1.0.",
+      "mutate": [{
+        "file": "rust/crates/query-operators/src/join_sides.rs",
+        "find": "        KeyFamily::Signed => match probe {\n            KeyFamily::Null => true,\n            KeyFamily::Signed => true,\n            KeyFamily::Float => true,",
+        "replace": "        KeyFamily::Signed => match probe {\n            KeyFamily::Null => true,\n            KeyFamily::Signed => true,\n            KeyFamily::Float => false,"
+      }],
+      "expect": [{
+        "file": "rust/crates/query-operators/src/join_sides.rs",
+        "function": "shares_buckets",
         "category": "postcondition not satisfied"
       }]
     },

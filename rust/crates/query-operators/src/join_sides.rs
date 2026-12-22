@@ -4,7 +4,8 @@
 //! from the other, so it keeps a probe row by extending it with NULL when nothing matched it (`extends_probe`), and a
 //! build row by tracking whether any probe row matched it (`tracks_build`). Which of the two a kept side is depends on
 //! which side was built (`keeps_probe`). A semi or anti join keeps a probe row by whether anything matched it
-//! (`keeps_member`).
+//! (`keeps_member`), and an anti join probes the build table's hash buckets only for key families that share them
+//! (`shares_buckets`).
 //!
 //! Lean `RTDB.Query.OuterJoin` states these (`keepsProbe`, `tracksBuild`, `extendsProbe`) and proves that one probe
 //! row's output is `matchFor` (`probe_output_is_match`), so a left join probed from the left is `leftJoin`
@@ -27,8 +28,32 @@ pub enum Kept {
     Probe,
 }
 
+/// The family of a hash join key column, as an anti join's direct bucket probe reads it. Lean
+/// `RTDB.Query.OuterJoin.KeyFamily`.
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[derive(Clone, Copy)]
+pub enum KeyFamily {
+    Null,
+    Bool,
+    Signed,
+    Float,
+    Bytes,
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
+
+/// The order rank of a family's values (`order.rs` `family_rank`: integers and doubles share rank 2); text and
+/// binary values (10 and 11) are one family here, and a NULL key, which equals nothing, has rank 0.
+pub open spec fn family_rank(family: KeyFamily) -> int {
+    match family {
+        KeyFamily::Null => 0,
+        KeyFamily::Bool => 1,
+        KeyFamily::Signed => 2,
+        KeyFamily::Float => 2,
+        KeyFamily::Bytes => 10,
+    }
+}
 
 pub open spec fn probe_kept(kept: Kept, build_left: bool) -> bool {
     match kept {
@@ -98,6 +123,41 @@ pub fn keeps_member(semi: bool, matched: bool) -> bool {
     matched == semi
 }
 
+/// Whether an anti join may probe the build table's hash buckets for a key whose build column is of family `build` and
+/// whose probe column is of family `probe`: a NULL key matches nothing, and otherwise the two families hold values of
+/// one rank, so equal values hash alike. Lean `OuterJoin.sharesBuckets` (`equal_keys_share_buckets`: the direct probe
+/// misses no match; `Controls.sound_rule_shares_numbers`).
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (build is Null || probe is Null || family_rank(build) == family_rank(probe)),
+))]
+pub fn shares_buckets(build: KeyFamily, probe: KeyFamily) -> bool {
+    match build {
+        KeyFamily::Null => true,
+        KeyFamily::Bool => match probe {
+            KeyFamily::Null => true,
+            KeyFamily::Bool => true,
+            _ => false,
+        },
+        KeyFamily::Signed => match probe {
+            KeyFamily::Null => true,
+            KeyFamily::Signed => true,
+            KeyFamily::Float => true,
+            _ => false,
+        },
+        KeyFamily::Float => match probe {
+            KeyFamily::Null => true,
+            KeyFamily::Signed => true,
+            KeyFamily::Float => true,
+            _ => false,
+        },
+        KeyFamily::Bytes => match probe {
+            KeyFamily::Null => true,
+            KeyFamily::Bytes => true,
+            _ => false,
+        },
+    }
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
@@ -112,5 +172,8 @@ mod tests {
         assert!(!keeps_probe(Kept::Neither, false) && !tracks_build(Kept::Neither, true));
         assert!(extends_probe(true, false) && !extends_probe(true, true) && !extends_probe(false, false));
         assert!(keeps_member(true, true) && !keeps_member(true, false) && keeps_member(false, false) && !keeps_member(false, true));
+        use KeyFamily::{Bool, Bytes, Float, Null, Signed};
+        assert!(shares_buckets(Signed, Float) && shares_buckets(Float, Signed) && shares_buckets(Null, Bytes));
+        assert!(shares_buckets(Bool, Null) && !shares_buckets(Bool, Signed) && !shares_buckets(Bytes, Float));
     }
 }

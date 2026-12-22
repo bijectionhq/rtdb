@@ -23,6 +23,12 @@ theorem link_keeps_member (semi matched : Bool) :
     RTDB.Link.join_sides.keeps_member semi matched = RTDB.Query.OuterJoin.keepsMember semi matched := by
   cases semi <;> cases matched <;> rfl
 
+/-- `join_sides::shares_buckets` is `OuterJoin.sharesBuckets`. -/
+theorem link_shares_buckets (build probe : RTDB.Query.OuterJoin.KeyFamily) :
+    RTDB.Link.join_sides.shares_buckets build probe = RTDB.Query.OuterJoin.sharesBuckets build probe := by
+  cases build <;> cases probe <;> rfl
+
+#print axioms link_shares_buckets
 #print axioms link_keeps_probe
 #print axioms link_keeps_member
 #print axioms link_tracks_build
