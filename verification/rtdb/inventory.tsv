@@ -1959,6 +1959,8 @@ rust/crates/tx/src/transact/refusal_label.rs	receipt_lifetime	verus	keep	r-w1-lo
 rust/crates/tx/src/transact/receipts/retained.rs	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active
 rust/crates/value/src/retry_identity/slot.rs	receipt_lifetime	verus	keep	r-w1-log-link	RTDB.Core.Resolve.Retained complete slot equality after recovery	design	active
 verification/verus/restore_spans/lookup.rs	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active
+rust/crates/history/src/frame_header/restored.rs	receipt_lifetime	verus	keep	r-w1-log-link	Opened restore fields preserve the physical slot, time, name and unresolved caps [N-T, A9]	design	active
+rust/crates/history/src/basis/reverse.rs	receipt_lifetime	verus	keep	r-w1-log-link	Opened restore fields preserve the physical slot, time, name and unresolved caps [N-T, A9]	design	active
 rust/crates/history/src/basis/interval.rs	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active
 rust/crates/fold-persisted/src/history/restore/chain.rs	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active
 rust/crates/value/src/coord/line.rs	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active

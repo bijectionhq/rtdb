@@ -1,5 +1,5 @@
 {
-  "summary": "Compose RTDB's deadline, checkpoint, compaction and reclamation rules with the actual Logkeeper grant and settlement at the shared Cargo and Lake revision. Consume the selected receipt through validation, undo, retention and intent comparison. Prove exact expiry after row reclamation. The production restore validator and interval search compute the mask at the selected position, including eviction and inheritance. Derive when an additional restore changes a retry. Time validity, duration projection, row ordering, nested payload interpretation, field projections and physical authority over the restore records remain caller obligations. Verify the full retry identity and namespace and locate inherited origins through every intervening fork. Decode the exact binary row address, then require the selected anchor, both key words and both namespaces. Digest calculation and projection from the column container are inputs. Under the standard ordered-map and set laws, an unfetched slot produces its exact repair key and every outstanding read suppresses provisional results. One successful prefetch installs the requested history. A live key needs one slot observation at an ordinary valid instant. An already expired key needs none. The exact reuse summary of arbitrary read rounds retains only the strongest effective valid-time bound and the addressable byte total. An empty receipt slot contributes its fixed entry size and the owned key length. Decode the canonical StoredReceipt envelope before comparing its actual namespace and publication intent. Authentication of the complete row is an input. Truncation succeeds exactly at complete field boundaries after the mandatory fingerprint. Critical extensions use one checked length before the ordinary body. Prove a unique split, denial without the interpreter and exact validation at the receipt position. The aligned delivery proof refuses every extended body. Both durable forms restore a single key, issuer, position and signed time before the ordered answer. The encoded sizes are exact, a strict prefix cannot replace the origin and separate lengths bound the two transaction writers. The reader derives its key, issuer and coordinates only from those bytes. Canonical answer decoding binds each outcome, typed refusal code and details, optional erasure time, adapter choice and ordered deadline payload to exactly one wire image. A replay returns precisely the selected receipt bytes. Physical redactions retain event coordinates. Undo and retention use the recorded coordinates, which must match the event for attached answers and frameless firing refusals. Recognizing the typed firing error and interpreting nested payloads are caller obligations. Otherwise carries one packed, nonempty, strictly increasing list of failed guard indices. The declaration and canonical decoder preserve exactly those list elements. A retained publication intent requires an adapter answer. Every publication replay carries the winning event's position and time. The two owners derive the exact joint size bound and all-or-nothing receipt output. Each nested writer is required only on the prefix it receives, and only if the previous checks pass. The time decoder preserves its supplied key, issuer, position and exact remaining answer. Exact byte counts and typed answer writes cover both durable owners. A log omits the retained row's adapter field. Generated encoders still supply the nested payload images. Under exact code and tag equality, a definite refusal has one canonical label. Named labels recover a unique code. Default labels require interpretation of the recovered details. Native anomaly projections remain inputs. Native and wire outcomes share one declaration. Conversion preserves the selected branch and passes through the active codec's error. Reopened adapter evidence agrees with the recorded outcome before a replay. Refusals charge their signed code and framed details once through the common length function. The writer emits exactly those nested fields before erasure. Both owners reject request-only replies. A replay marker is invalid after every canonical outcome and would cost two bytes in each nested answer. At every finite sequence of recovered cuts the fetched winning body replays exactly while it is admitted, identified, live, visible, aligned with its event and matches the intent. The original stamp and the complete canonical answer characterize equality of any two successful replay observations. Expiry survives every later admitted read covering a bounded key's witnessed horizon.",
+  "summary": "Compose RTDB's deadline, checkpoint, compaction and reclamation rules with the actual Logkeeper grant and settlement at the shared Cargo and Lake revision. Consume the selected receipt through validation, undo, retention and intent comparison. Prove exact expiry after row reclamation. The production restore validator and interval search compute the mask at the selected position, including eviction and inheritance. Derive when an additional restore changes a retry. Time validity, duration projection, row ordering, nested payload interpretation, field projections and physical authority over the restore records remain caller obligations. Verify the full retry identity and namespace and locate inherited origins through every intervening fork. Decode the exact binary row address, then require the selected anchor, both key words and both namespaces. Digest calculation and projection from the column container are inputs. Under the standard ordered-map and set laws, an unfetched slot produces its exact repair key and every outstanding read suppresses provisional results. One successful prefetch installs the requested history. A live key needs one slot observation at an ordinary valid instant. An already expired key needs none. The exact reuse summary of arbitrary read rounds retains only the strongest effective valid-time bound and the addressable byte total. An empty receipt slot contributes its fixed entry size and the owned key length. Decode the canonical StoredReceipt envelope before comparing its actual namespace and publication intent. Authentication of the complete row is an input. Truncation succeeds exactly at complete field boundaries after the mandatory fingerprint. Critical extensions use one checked length before the ordinary body. Prove a unique split, denial without the interpreter and exact validation at the receipt position. The aligned delivery proof refuses every extended body. Both durable forms restore a single key, issuer, position and signed time before the ordered answer. The encoded sizes are exact, a strict prefix cannot replace the origin and separate lengths bound the two transaction writers. The reader derives its key, issuer and coordinates only from those bytes. Canonical answer decoding binds each outcome, typed refusal code and details, optional erasure time, adapter choice and ordered deadline payload to exactly one wire image. A replay returns precisely the selected receipt bytes. Physical redactions retain event coordinates. Undo and retention use the recorded coordinates, which must match the event for attached answers and frameless firing refusals. Recognizing the typed firing error and interpreting nested payloads are caller obligations. Otherwise carries one packed, nonempty, strictly increasing list of failed guard indices. The declaration and canonical decoder preserve exactly those list elements. A retained publication intent requires an adapter answer. Every publication replay carries the winning event's position and time. The two owners derive the exact joint size bound and all-or-nothing receipt output. Each nested writer is required only on the prefix it receives, and only if the previous checks pass. The time decoder preserves its supplied key, issuer, position and exact remaining answer. Exact byte counts and typed answer writes cover both durable owners. A log omits the retained row's adapter field. Generated encoders still supply the nested payload images. Under exact code and tag equality, a definite refusal has one canonical label. Named labels recover a unique code. Default labels require interpretation of the recovered details. Native anomaly projections remain inputs. Native and wire outcomes share one declaration. Conversion preserves the selected branch and passes through the active codec's error. Reopened adapter evidence agrees with the recorded outcome before a replay. Refusals charge their signed code and framed details once through the common length function. The writer emits exactly those nested fields before erasure. Both owners reject request-only replies. A replay marker is invalid after every canonical outcome and would cost two bytes in each nested answer. At every finite sequence of recovered cuts the fetched winning body replays exactly while it is admitted, identified, live, visible, aligned with its event and matches the intent. The original stamp and the complete canonical answer characterize equality of any two successful replay observations. Expiry survives every later admitted read covering a bounded key's witnessed horizon. Bind authenticated restore fields to the logical link, predecessor name, physical log slot and strict clock used by reverse admission. Use the actual Lsn from the pinned contract.",
   "flags": [
     "--edition",
     "2024",
@@ -13,7 +13,8 @@
     "law/src/acceptance.rs",
     "law/src/head.rs",
     "law/src/lease.rs",
-    "law/src/witnessed_time.rs"
+    "law/src/witnessed_time.rs",
+    "contract/src/positions.rs"
   ],
   "caller_sources": [
     "rust/crates/value/src/lapse.rs",
@@ -112,6 +113,17 @@
     "proof::interval::RestoreLink::mark": "rust/crates/history/src/basis/interval.rs",
     "proof::interval::RestoreLink::checked_time": "rust/crates/history/src/basis/interval.rs",
     "proof::interval::RestoreLink::follows": "rust/crates/history/src/basis/interval.rs",
+    "proof::reverse::partition": "rust/crates/history/src/basis/reverse.rs",
+    "proof::reverse::retain": "rust/crates/history/src/basis/reverse.rs",
+    "proof::reverse::greatest": "rust/crates/history/src/basis/reverse.rs",
+    "proof::reverse::advance": "rust/crates/history/src/basis/reverse.rs",
+    "proof::reverse::RestoreBoundary::marker": "rust/crates/history/src/basis/reverse.rs",
+    "proof::reverse::RestoreBoundary::step": "rust/crates/history/src/basis/reverse.rs",
+    "proof::restored::RestoredControlFields::timestamp": "rust/crates/history/src/frame_header/restored.rs",
+    "proof::restored::RestoredControlFields::predecessor": "rust/crates/history/src/frame_header/restored.rs",
+    "proof::restored::RestoredControlFields::link": "rust/crates/history/src/frame_header/restored.rs",
+    "proof::restored::RestoredControlFields::valid": "rust/crates/history/src/frame_header/restored.rs",
+    "proof::restored::RestoredControlFields::backlink": "rust/crates/history/src/frame_header/restored.rs",
     "proof::chain::subsumed": "rust/crates/fold-persisted/src/history/restore/chain.rs",
     "proof::chain::extend": "rust/crates/fold-persisted/src/history/restore/chain.rs",
     "proof::chain::prefix": "rust/crates/fold-persisted/src/history/restore/chain.rs",
@@ -290,6 +302,159 @@
     "proof::replay_equality": "verification/rtdb/dependencies/receipt_lifetime/proof.rs"
   },
   "controls": {
+    "field_marker": {
+      "defect": "Replace the marker version by its home slot.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/restored.rs",
+          "find": "marker: self.marker_version,\n            marker_commit: Self::timestamp",
+          "replace": "marker: Version(self.marker_position.0),\n            marker_commit: Self::timestamp"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/restored.rs",
+          "function": "link",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "field_cap": {
+      "defect": "Confuse the restore cap with the logical marker.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/restored.rs",
+          "find": "cap: self.cap_position,\n            cap_time: Self::timestamp",
+          "replace": "cap: self.marker_version,\n            cap_time: Self::timestamp"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/restored.rs",
+          "function": "link",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "field_time": {
+      "defect": "Project the cap instant as the marker commit.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/restored.rs",
+          "find": "marker_commit: Self::timestamp(self.restore_time_micros),",
+          "replace": "marker_commit: Self::timestamp(self.cap_time_micros),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/restored.rs",
+          "function": "link",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "field_predecessor": {
+      "defect": "Invent a name at birth.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/restored.rs",
+          "find": "match self.previous_marker { Some(p) => Some(p.0), None => None }",
+          "replace": "match self.previous_marker { Some(p) => Some(p.0), None => Some(0) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/restored.rs",
+          "function": "predecessor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "field_missing": {
+      "defect": "Conflate an omitted timestamp with signed zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/restored.rs",
+          "find": "match value { Some(time) => Some(Timestamp(time)), None => None }",
+          "replace": "match value { Some(time) => Some(Timestamp(time)), None => Some(Timestamp(0)) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/restored.rs",
+          "function": "timestamp",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "field_origin": {
+      "defect": "Admit a marker at the initial physical position.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/restored.rs",
+          "find": "self.marker_position.0 > 0\n            && self.link()",
+          "replace": "self.link()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/restored.rs",
+          "function": "valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "field_slot": {
+      "defect": "Resume at the logical version in place of the physical slot.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/restored.rs",
+          "find": "newer, self.link(), self.predecessor(), self.marker_position.0,",
+          "replace": "newer, self.link(), self.predecessor(), self.marker_version.0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/restored.rs",
+          "function": "backlink",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "field_prior": {
+      "defect": "Discard the signed predecessor when resuming a page.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/restored.rs",
+          "find": "newer, self.link(), self.predecessor(), self.marker_position.0,",
+          "replace": "newer, self.link(), None, self.marker_position.0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/restored.rs",
+          "function": "backlink",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "field_clock": {
+      "defect": "Drop the commit instant while retaining the signed cap.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/restored.rs",
+          "find": "marker_commit: Self::timestamp(self.restore_time_micros),",
+          "replace": "marker_commit: None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/restored.rs",
+          "function": "link",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "truncate": {
       "defect": "A fractional microsecond permits early expiry.",
       "mutate": [

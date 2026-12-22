@@ -1,5 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as logkeeper_contract;
 extern crate self as logkeeper_law;
 extern crate self as rtdb_value;
 
@@ -51,6 +52,8 @@ mod acceptance;
 mod head;
 mod lease;
 mod witnessed_time;
+mod positions;
+pub use positions::Lsn;
 pub use witnessed_time::*;
 pub use settlement::*;
 pub use lease::*;
@@ -85,6 +88,8 @@ extern crate self as rtdb_history;
 
 pub mod basis {
     pub use crate::interval::{RestoreLink, UndoneSpan};
+    pub use crate::reverse::{RestoreBoundary, RestoreStep};
+    pub(crate) use crate::reverse;
 }
 
 #[path = "../../../../rust/crates/value/src/coord/line.rs"]
@@ -92,6 +97,12 @@ mod coord;
 
 #[path = "../../../../rust/crates/history/src/basis/interval.rs"]
 mod interval;
+
+#[path = "../../../../rust/crates/history/src/basis/reverse.rs"]
+mod reverse;
+
+#[path = "../../../../rust/crates/history/src/frame_header/restored.rs"]
+mod restored;
 
 #[path = "../../../../rust/crates/fold-persisted/src/history/restore/chain.rs"]
 mod chain;

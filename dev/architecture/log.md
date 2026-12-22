@@ -572,7 +572,8 @@ The server uses the same step for each record it reads within a page.
 The [Verus comparison](../../verification/verus/restore_spans/pages.rs) checks two disjoint slices of an arbitrary history split at any index.
 The second slice receives the issued boundary.
 Reading back to birth accepts exactly the histories admitted by forward checkpoint validation's `legal` predicate and strict physical order.
-This comparison assumes opened records and their projected fields.
+The [receipt lifetime proof](../../verification/rtdb/dependencies/receipt_lifetime/proof.rs) also checks the actual projection from [opened records](../../rust/crates/history/src/frame_header/restored.rs).
+It uses the Logkeeper position type from the shared revision and verifies that the predecessor names a version even when its physical slot differs.
 Authentication, async reads, the outer pagination code and authenticated early floors are outside this proof.
 
 ## Whole packet observations

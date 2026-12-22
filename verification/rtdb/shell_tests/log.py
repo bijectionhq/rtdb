@@ -330,7 +330,7 @@ class LogShellTests(ShellCase):
              "_ => head_evidence::require_scope(&pool_log, db, &observed, epoch).await?,\n            }\n        }\n        history.restore_chain(",
              "_ => {}\n            }\n        }\n        history.restore_chain("),
             ("a restore page step uses the authenticated name, time and physical slot",
-             "newer, self.link(), self.previous_marker.map(|p| p.0), self.marker_position.0,", "newer, self.link(), self.previous_marker.map(|p| p.0), self.marker_version.0,"),
+             "newer, self.link(), self.predecessor(), self.marker_position.0,", "newer, self.link(), self.predecessor(), self.marker_version.0,"),
             ("a resumed page requires the same database and the exact issued continuation",
              "if database_id != next.database.0.as_slice() { return Err(SealRefused::Discontinuous); }", ""),
             ("a resumed page requires the same database and the exact issued continuation",
