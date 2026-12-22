@@ -51,12 +51,13 @@ impl EvidenceArchiver {
         }
     }
 
+    /// How the running job ended. A job that stopped without an answer archived nothing that anyone may rely on, so it is a
+    /// failure too: the archive's index still lacks its packs, and the next full pack or the roll asks for them again.
     async fn ready(&mut self) -> Result<()> {
         let task = self.active.as_mut().expect("guarded by is_active");
-        let outcome = match task.await {
-            Ok(result) => result,
-            Err(_) => Ok(()),
-        };
+        let outcome = task.await.unwrap_or_else(|stopped| {
+            Err(order_error(&format!("The task that archives seal packs stopped before it answered: {stopped}")))
+        });
         self.active = None;
         if let Some(next) = self.pending.take() {
             self.active = Some(AbortOnDropHandle::new(tokio::spawn(next.run())));
@@ -685,8 +686,8 @@ async fn drive(
             archived = evidence.ready(), if evidence.is_active() => {
                 time.quorum += clock.now() - waiting;
                 if let Err(error) = archived {
-                    tracing::debug!(database = %database.options.database, code = %error.code.name,
-                        "Background seal evidence pack upload did not finish; a later archive pass will resume");
+                    tracing::warn!(database = %database.options.database, code = %error.code.name, error = %error,
+                        "The background archive of seal packs failed; the packs stay owed until the next full pack or the roll keeps them");
                 }
                 BurstWake::Continue
             }
@@ -1814,6 +1815,30 @@ mod tests {
             reply,
         };
         (Work { request, claims: VerifiedClaims::default(), origin, prefetched: None, timing: None, force_stamped: false, preparation: Preparation::Pinned }, result)
+    }
+
+    #[tokio::test]
+    async fn an_archiving_task_that_stops_without_an_answer_is_a_failed_archive() {
+        let stopped: Result<()> = {
+            let mut archiver = EvidenceArchiver {
+                active: Some(AbortOnDropHandle::new(tokio::spawn(async { panic!("the archive broke") }))),
+                pending: None,
+            };
+            let ended = archiver.ready().await;
+            assert!(!archiver.is_active(), "the next full pack can start another job");
+            ended
+        };
+        assert!(stopped.unwrap_err().message.unwrap().contains("stopped before it answered"));
+
+        let aborted = tokio::spawn(std::future::pending::<Result<()>>());
+        aborted.abort();
+        let mut archiver = EvidenceArchiver { active: Some(AbortOnDropHandle::new(aborted)), pending: None };
+        assert!(archiver.ready().await.is_err());
+
+        let mut archiver = EvidenceArchiver {
+            active: Some(AbortOnDropHandle::new(tokio::spawn(async { Ok(()) }))), pending: None,
+        };
+        archiver.ready().await.unwrap();
     }
 
     #[tokio::test]

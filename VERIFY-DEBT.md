@@ -3340,3 +3340,5 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes link `seat_machine` (new theorem and control `ack_step_own_epoch`) and Verus `retained_watch_ack` over the moved spec.
 - refactor(writer): `advance_cut` returns `CutStep` (Advance, Handoff, Retire); `finish_cut` runs a step only where `CutPhase::next` admits it. Nothing was compiled or run.
   Owes `cargo test --locked -p rtdb-writer` (the flush cut tests now take `.task()`).
+- fix(writer): an archiving task that stops without an answer is a failed archive, reported as a warning. Nothing was compiled or run.
+  Owes the tests of `rtdb-writer` (new: `an_archiving_task_that_stops_without_an_answer_is_a_failed_archive`).

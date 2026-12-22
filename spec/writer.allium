@@ -1705,6 +1705,7 @@ entity CensusFencedAppend {
 -- sequence. The gap vanishes with the last row. A row is revealed by a repeated probe of its own retry key.
 -- Thus unequal ordered rows or gaps distinguish these cursors. The physical end is needed only for admission.
 -- A burst may run full-pack seal archiving concurrently in an owned background task that coalesces newer pack boundaries, while rolls, flushes, parks and recovery archive synchronously from the first unarchived record.
+-- A background archive that fails, or whose task stops without an answer, is reported as a warning, and its packs stay owed until the next full pack or the roll keeps them.
 -- Writer recovery after a non-expired write failure rolls an unfenced forced-reseal capability in place onto a fresh segment in the same epoch, and withdraws a fenced capability without rolling in place.
 -- Recovery withdraws before catch-up if the fresh head falls below either the acknowledged head or the installed recovered end.
 -- Equality passes this lower bound even when the last publication lost its acknowledgement.
