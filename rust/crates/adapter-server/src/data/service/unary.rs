@@ -14,6 +14,8 @@ pub(super) struct UnaryRequest<R> {
     pub(super) body: R,
     pub(super) _charge: Option<Arc<MemoryReservation>>,
     pub(super) controls: RequestControls,
+    /// The answer egress of the call, which a relayed read spends its release on.
+    pub(super) egress: Option<Arc<StreamEgress>>,
 }
 
 pub(super) enum WriterAccess {
@@ -58,6 +60,7 @@ impl DataService {
         self.require_features(request.metadata())?;
         let admitted = Admitted::of(&request)?;
         let controls = self.admit_controls(request.metadata(), matches!(budget, UnaryBudget::Read(_)))?;
+        let egress = request.extensions().get::<Arc<StreamEgress>>().cloned();
         let (metadata, _, body) = request.into_parts();
         let _charge = match budget {
             UnaryBudget::Uncharged => None,
@@ -68,11 +71,12 @@ impl DataService {
                 Some(charge(admitted.memory(), bytes, expansion)?)
             }
         };
-        Ok(UnaryRequest { admitted, metadata, body, _charge, controls })
+        Ok(UnaryRequest { admitted, metadata, body, _charge, controls, egress })
     }
 
     /// The local reply leaves only as a [`UnaryAnswer`]: under the caller's read authority, with its closure check or
-    /// the reason it owes none.
+    /// the reason it owes none. A routed one also carries the witness its next hop judges it by, and a reply relayed
+    /// from the writer's node leaves only under the witness that node took for it.
     pub(super) async fn unary_writer_read<R, T, L, P>(
         &self,
         verb: Verb,
@@ -86,7 +90,7 @@ impl DataService {
         L: Future<Output = Result<UnaryAnswer<T>, Status>>,
         P: Future<Output = Result<Response<T>, Status>>,
     {
-        let UnaryRequest { admitted, metadata, body, _charge, controls } = request;
+        let UnaryRequest { admitted, metadata, body, _charge, controls, egress } = request;
         let (name, epoch, expected) = address(&body);
         match self.at_writer(&admitted, name, epoch).await? {
             Placed::Here(call, _held) => {
@@ -94,10 +98,37 @@ impl DataService {
                     .map_err(|why| refusal(verb, why, explanation))?;
                 let database = call.database().clone();
                 let answer = run_until(&admitted, self.0.monotonic.as_ref(), controls.deadline, local(call, body, admitted.clone()), relay_effect(verb)).await??;
+                let witness = if admitted.routed_delivery() {
+                    let cutoff = answer.relay_cutoff(Arc::clone(&self.0.monotonic), Arc::clone(&self.0.wall))
+                        .ok_or_else(relay_read_deadline)?;
+                    Some(origin_witness(database.serving(), &cutoff).await?)
+                } else {
+                    None
+                };
                 self.check_read(&admitted, &database)?;
-                Ok(Response::new(released_reply(answer, Arc::clone(&self.0.monotonic), Arc::clone(&self.0.wall))?))
+                let mut reply = Response::new(released_reply(answer, Arc::clone(&self.0.monotonic), Arc::clone(&self.0.wall))?);
+                if let Some(witness) = witness {
+                    set_relay_witness(reply.metadata_mut(), &witness)?;
+                }
+                Ok(reply)
             }
-            Placed::Peer(stream) => relay_unary(verb, &admitted, self.0.monotonic.as_ref(), controls.deadline, stream, &metadata, body, peer).await,
+            Placed::Peer(stream) => {
+                let egress = egress.ok_or_else(relay_read_deadline)?;
+                let session = stream.relay_member(self.ingress().ok_or_else(relay_read_deadline)?.pool()).map_err(pre)?;
+                let anchor = RelayAnchor::sample(&self.0.monotonic);
+                let mut reply = relay_unary(verb, &admitted, self.0.monotonic.as_ref(), controls.deadline, stream, &metadata, body, |client, mut request| {
+                    request.metadata_mut().insert(GATEWAY_RELAY_WITNESS_HEADER, tonic::metadata::MetadataValue::from_static("forward"));
+                    peer(client, request)
+                }).await?;
+                let witness = relay_witness(reply.metadata()).ok_or_else(relay_read_deadline)?;
+                let witness = RelayAnswer::new(&session, witness, &anchor, &self.0.monotonic)
+                    .and_then(|answer| answer.admit(&egress)).ok_or_else(relay_read_deadline)?;
+                reply.metadata_mut().remove(GATEWAY_RELAY_WITNESS_HEADER);
+                if admitted.routed_delivery() {
+                    set_relay_witness(reply.metadata_mut(), &witness)?;
+                }
+                Ok(reply)
+            }
         }
     }
 
@@ -114,7 +145,7 @@ impl DataService {
         L: Future<Output = Result<T, Status>>,
         P: Future<Output = Result<Response<T>, Status>>,
     {
-        let UnaryRequest { admitted, metadata, body, _charge, controls } = request;
+        let UnaryRequest { admitted, metadata, body, _charge, controls, .. } = request;
         let right = match route.access {
             WriterAccess::Scoped(right) => right,
             WriterAccess::Whole(right) => {

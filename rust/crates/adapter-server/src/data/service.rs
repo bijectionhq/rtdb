@@ -935,7 +935,7 @@ impl DataService {
         use proto::{place_census_reply, place_census_request};
 
         let egress = rtdb_grpc::router::require_egress(request.extensions())?.clone();
-        let UnaryRequest { admitted, metadata, body, _charge, controls } = self.unary_request(request, UnaryBudget::Read(2))?;
+        let UnaryRequest { admitted, metadata, body, _charge, controls, .. } = self.unary_request(request, UnaryBudget::Read(2))?;
         if body.writer_epoch.is_none() {
             return Err(forbidden_status("A place census requires the database's writer epoch"));
         }

@@ -388,7 +388,7 @@
         "rust/crates/adapter-server/src/data/service/unary.rs"
       ],
       "require": {
-        "shared unary admission checks feature requirements and request authority before dispatch": "(?s)fn unary_request<R: Message>\\((?:(?!\\n    pub\\(super\\) ).)*?\\{\\s*self\\.require_features\\(request\\.metadata\\(\\)\\)\\?;\\s*let admitted = Admitted::of\\(&request\\)\\?;\\s*let controls\\s*=\\s*self\\.admit_controls\\(request\\.metadata\\(\\),\\s*matches!\\(budget,\\s*UnaryBudget::Read\\(_\\)\\)\\)\\?;\\s*let\\s*\\(metadata, _, body\\) = request\\.into_parts\\(\\);",
+        "shared unary admission checks feature requirements and request authority before dispatch": "(?s)fn unary_request<R: Message>\\((?:(?!\\n    pub\\(super\\) ).)*?\\{\\s*self\\.require_features\\(request\\.metadata\\(\\)\\)\\?;\\s*let admitted = Admitted::of\\(&request\\)\\?;\\s*let controls\\s*=\\s*self\\.admit_controls\\(request\\.metadata\\(\\),\\s*matches!\\(budget,\\s*UnaryBudget::Read\\(_\\)\\)\\)\\?;\\s*let egress = request\\.extensions\\(\\)\\.get::<Arc<StreamEgress>>\\(\\)\\.cloned\\(\\);\\s*let\\s*\\(metadata, _, body\\) = request\\.into_parts\\(\\);",
         "the directory executor opens the evidence route directly": "(?s)async fn unary_directory<R, T, L>\\((?:(?!\\n    pub\\(super\\) ).)*?\\{\\s*let UnaryRequest \\{ admitted, body, _charge, controls,\\s*\\.\\. \\} = request;\\s*let heads = self\\.heads\\(&admitted, epoch\\)\\?;\\s*let reply = run_until\\(&admitted,\\s*self\\.0\\.monotonic\\.as_ref\\(\\),\\s*controls\\.deadline, local\\(heads, body, admitted\\.clone\\(\\)\\), relay_effect\\(verb\\)\\)\\.await\\?\\?;\\s*Ok\\(Response::new\\(reply\\)\\)"
       }
     }

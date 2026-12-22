@@ -559,6 +559,31 @@
       "require": {
         "an analytical statement is opened with its delivery guard": "delivery: Arc<crate::serving::ViewedQueryDelivery>,[\\s\\S]+?read_settings\\.delivery_guard = Some\\(delivery\\);"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/data/service/unary.rs"
+      ],
+      "require": {
+        "a relayed writer read leaves only under its origin's witness": "Placed::Peer\\(stream\\) => \\{\\s*let egress = egress\\.ok_or_else\\(relay_read_deadline\\)\\?;\\s*let session = stream\\.relay_member\\([\\s\\S]+?let anchor = RelayAnchor::sample\\(&self\\.0\\.monotonic\\);\\s*let mut reply = relay_unary\\([\\s\\S]+?let witness = relay_witness\\(reply\\.metadata\\(\\)\\)\\.ok_or_else\\(relay_read_deadline\\)\\?;\\s*let witness = RelayAnswer::new\\(&session, witness, &anchor, &self\\.0\\.monotonic\\)\\s*\\.and_then\\(\\|answer\\| answer\\.admit\\(&egress\\)\\)\\.ok_or_else\\(relay_read_deadline\\)\\?;",
+        "a routed writer read carries a witness no later than its release": "let witness = if admitted\\.routed_delivery\\(\\) \\{\\s*let cutoff = answer\\.relay_cutoff\\([^;]+?\\.ok_or_else\\(relay_read_deadline\\)\\?;\\s*Some\\(origin_witness\\(database\\.serving\\(\\), &cutoff\\)\\.await\\?\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/ingress.rs"
+      ],
+      "require": {
+        "ingress requires the witness of every writer-port read": "let bounded = read \\|\\| matches!\\(\\s*request\\.uri\\(\\)\\.path\\(\\),\\s*data_paths::PLACE_CENSUS \\| data_paths::PLAN_JOIN_ORDER \\| data_paths::READ_FENCES\\s*\\| data_paths::OWNER_COUNTER_PAGE \\| data_paths::READ_GLOBAL_GENERATIONS \\| data_paths::WATCH_INDEX_COVERAGE\\s*\\| data_paths::LOOKUP_REACTION_LANE \\| data_paths::LOOKUP_REACTION_LAYOUT\\s*\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/protocol/release.rs"
+      ],
+      "require": {
+        "a unary answer announces a cutoff within its custody and its release": "filter_map\\(DeliveryGrant::transport_deadline\\)\\s*\\.fold\\(DeliveryCutoff::answer_window\\(monotonic, wall\\), \\|window, custody\\| window\\.earlier\\(&custody\\)\\);\\s*match &self\\.release \\{\\s*Some\\(release\\) => window\\.bounded_by\\(release\\),"
+      }
     }
   ]
 }

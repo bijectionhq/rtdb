@@ -1422,7 +1422,12 @@ This section records how release is gated, the endgame in which every release sp
     `FeedPort::floor_delivery` selects one admitting capability's pool signer when available and retains every admitting authority's window.
   - The writer-port unary reads (`ReadFences`, `OwnerCounterPage`, `ReadGlobalGenerations`, `LookupReactionLane`, `LookupReactionLayout`, `WatchIndexCoverage`) and each `SubscribeGlobalChanges` page, from `ReadCall::answer_release` after the capture.
     `unary_writer_read` accepts only a `UnaryAnswer`, and `ReadRecoveryCertificate` returns no answer.
-    A reply relayed from a peer writer is released where it was read; the relaying hop mints nothing for it.
+    A reply relayed from a peer writer carries the witness its origin took for it (`UnaryAnswer::relay_cutoff`, then `origin_witness`).
+    The relaying hop judges that witness from its own anchor, spends the resulting release on the call's egress (`RelayAnswer`), and forwards the witness only on a routed call.
+    A reply with no live witness is refused.
+    The cell ingress requires the same witness of these six reads.
+    The cost is one joined keeper round for each reply that a hop relays, and none for a reply served to its own caller.
+    A `SubscribeGlobalChanges` page relayed from a peer writer carries no witness; its origin released it when it entered the stream.
 - `rtdb_database::delivery::cleared` ties the erasure closure check to the value it covers.
   `Answer<T>` pairs a computed answer with its own view and only `Answer::clear`, which rechecks that view's closure, yields a `Cleared<T>`.
   `Cleared::unerasable` is the other mint: it names why no erase can reach the reply (`NoErasable`).

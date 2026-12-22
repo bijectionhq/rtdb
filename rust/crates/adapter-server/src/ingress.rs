@@ -20,6 +20,7 @@ use rtdb_identity::ingress::{ClientPoolTrust, IngressClient};
 use rtdb_net::NetStream;
 use rtdb_value::{error::{Anomaly, Result}};
 use rtdb_domain::{names::PoolName};
+use rtdb_adapter_api::data_paths;
 use rtdb_adapter_api::pool_relay::{FAMILY_RELAY_FEATURE, authorized_pool_feature, ingress_only_path};
 use rtdb_wire::grpc::pool::take_target;
 use tokio::sync::OnceCell;
@@ -133,7 +134,9 @@ impl RoutedIngress {
             let read = request.uri().path() == DATA_READ;
             let bounded = read || matches!(
                 request.uri().path(),
-                rtdb_adapter_api::data_paths::PLACE_CENSUS | rtdb_adapter_api::data_paths::PLAN_JOIN_ORDER
+                data_paths::PLACE_CENSUS | data_paths::PLAN_JOIN_ORDER | data_paths::READ_FENCES
+                    | data_paths::OWNER_COUNTER_PAGE | data_paths::READ_GLOBAL_GENERATIONS | data_paths::WATCH_INDEX_COVERAGE
+                    | data_paths::LOOKUP_REACTION_LANE | data_paths::LOOKUP_REACTION_LAYOUT
             );
             let family = read && family::requires_family_hits(request.headers());
             let report_deadline = request.headers().get(GATEWAY_RELAY_WITNESS_HEADER).is_some_and(|value| value == "forward");

@@ -199,7 +199,7 @@ impl DataService {
         let egress = rtdb_grpc::router::require_egress(request.extensions())?.clone();
         let body_bytes = request.get_ref().encoded_len();
         let page = if request.get_ref().routed.is_some() {
-            let UnaryRequest { admitted, metadata, body, _charge, controls } =
+            let UnaryRequest { admitted, metadata, body, _charge, controls, .. } =
                 self.unary_request(request, UnaryBudget::Message(32))?;
             run_until(&admitted, self.0.monotonic.as_ref(), controls.deadline, async {
                 let family = self.family_subjects().ok_or_else(incomplete)?;

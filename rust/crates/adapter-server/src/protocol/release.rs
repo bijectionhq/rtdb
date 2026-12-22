@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use rtdb_auth::AnswerRelease;
-use rtdb_database::delivery::{DeliveryGrant, cleared::{Cleared, NoErasable}, egress::stream::ReleasedFrames};
+use rtdb_database::delivery::{DeliveryCutoff, DeliveryGrant, cleared::{Cleared, NoErasable}, egress::stream::ReleasedFrames};
 use logkeeper_contract::effects::{Monotonic, WallClock};
 use tonic::Status;
 
@@ -65,6 +65,17 @@ impl<T> UnaryAnswer<T> {
             entry.release
         }).reduce(AnswerRelease::and);
         UnaryAnswer { reply: replies, release, grants }
+    }
+
+    /// The cutoff a routed reply announces to its next hop: one answer window, no later than the custody it holds or
+    /// the release its read minted.
+    pub(crate) fn relay_cutoff(&self, monotonic: Arc<dyn Monotonic>, wall: Arc<dyn WallClock>) -> Option<DeliveryCutoff> {
+        let window = self.grants.iter().filter_map(DeliveryGrant::transport_deadline)
+            .fold(DeliveryCutoff::answer_window(monotonic, wall), |window, custody| window.earlier(&custody));
+        match &self.release {
+            Some(release) => window.bounded_by(release),
+            None => Some(window),
+        }
     }
 
     pub fn reply(&self) -> &T {

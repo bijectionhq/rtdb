@@ -1119,6 +1119,21 @@ class TrustShellTests(ShellCase):
         ):
             self.check_rejected_replacements("authz-read-release", law, original, (mutant,))
 
+    def test_relayed_writer_read_mutants(self):
+        for law, original, mutant in (
+            ("a relayed writer read leaves only under its origin's witness",
+             '.and_then(|answer| answer.admit(&egress)).ok_or_else(relay_read_deadline)?;', '.map(|answer| answer.witness).ok_or_else(relay_read_deadline)?;'),
+            ("a relayed writer read leaves only under its origin's witness",
+             'let egress = egress.ok_or_else(relay_read_deadline)?;', 'let egress = egress.unwrap_or_default();'),
+            ('a routed writer read carries a witness no later than its release',
+             'Some(origin_witness(database.serving(), &cutoff).await?)', 'None'),
+            ('ingress requires the witness of every writer-port read',
+             ' | data_paths::READ_GLOBAL_GENERATIONS', ''),
+            ('a unary answer announces a cutoff within its custody and its release',
+             'Some(release) => window.bounded_by(release),', 'Some(_) => Some(window),'),
+        ):
+            self.check_rejected_replacements("authz-read-release", law, original, (mutant,))
+
     def test_exact_read_release_mutants(self):
         for law, original, mutant in (
             ("an answer release keeps its windows private and Trust alone bounds one",

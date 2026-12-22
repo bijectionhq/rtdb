@@ -71,7 +71,7 @@ impl DataService {
 
     pub(super) async fn publish_pages(&self, request: Request<proto::PublishRequest>) -> Result<Response<Replies<proto::PublicationReplyPage>>, Status> {
         let PublishCall { request, tag, lease } = self.admit_publish(Verb::PublishPages, request)?;
-        let UnaryRequest { admitted, metadata, body, _charge: charged, controls } = request;
+        let UnaryRequest { admitted, metadata, body, _charge: charged, controls, .. } = request;
         let before = |error| status_before_handoff(Verb::PublishPages, error);
         let target = publication_target(&body.target).map_err(before)?;
         let effect = relay_effect(Verb::PublishPages);

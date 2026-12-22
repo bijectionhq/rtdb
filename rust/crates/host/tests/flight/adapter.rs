@@ -865,6 +865,18 @@ async fn pool_data_calls_route_many_databases_locally_and_relay_the_write() {
     let replies = client.clone().submit(vec![write]).await.unwrap();
     let [reply] = replies.as_slice() else { panic!("expected one Submit reply: {replies:?}") };
     assert!(answered(reply), "the relayed write is answered by the writer's node: {reply:?}");
+    for routed in [false, true] {
+        let mut reader = client.clone();
+        let mut request = reader.request(proto::ReadFencesRequest {
+            database: "tenant".into(), database_id: super::support::database_id("tenant").to_vec().into(),
+            namespace: vec![7; 32].into(), limit: 1, ..Default::default()
+        });
+        if routed {
+            request.metadata_mut().insert(rtdb_grpc::origin::GATEWAY_RELAY_WITNESS_HEADER, "forward".parse().unwrap());
+        }
+        let fences = reader.client.read_fences(request).await.expect("a relayed writer read is released here by its origin's witness");
+        assert_eq!(fences.metadata().get(rtdb_grpc::origin::GATEWAY_RELAY_WITNESS_HEADER).is_some(), routed);
+    }
     assert_eq!(reply.database_id.as_ref(), &super::support::database_id("tenant"));
     assert_eq!(receiver.server.status().sessions, 0);
     drop(client);
