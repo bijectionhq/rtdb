@@ -126,6 +126,10 @@ The [flat listing adapter](../../rust/crates/blob/src/key.rs) appends the final 
 A present name that lies outside that byte prefix is skipped.
 An in-range row must start with the entire configured provider base when one exists.
 Missing names, wrong bases and malformed public keys leave inventory coverage unknown.
+The [continuation guard](../../rust/crates/blob/src/object/listing.rs) remembers each nonempty token for one complete traversal.
+The first repetition fails even if separated by other successful pages.
+An explicitly empty token fails as well.
+Only a reply with no continuation ends the traversal.
 The provider still has to list the entire requested range.
 
 ## Home and serving accounts

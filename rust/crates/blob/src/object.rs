@@ -106,30 +106,19 @@ impl AbortOutcome {
     }
 }
 
-/// Opaque continuation token for unordered paged listing.
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub struct ListContinuation(String);
+mod listing;
+
+pub use listing::{ListContinuation, ListingCursors};
 
 impl ListContinuation {
     pub fn new(token: impl Into<String>) -> Self {
         Self(token.into())
     }
-
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-}
-
-/// Continuations observed during one complete listing or erasure.
-#[derive(Default)]
-pub struct ListingCursors {
-    seen: BTreeSet<String>,
 }
 
 impl ListingCursors {
     pub fn observe(&mut self, next: Option<&ListContinuation>, prefix: Option<&ObjectKey>) -> Result<()> {
-        let Some(next) = next else { return Ok(()) };
-        if next.as_str().is_empty() || !self.seen.insert(next.as_str().to_owned()) {
+        if !self.accept(next) {
             return Err(Error::Remote {
                 key: prefix.map_or_else(|| "/".into(), ToString::to_string),
                 message: "provider listing returned an empty or repeated continuation".into(),

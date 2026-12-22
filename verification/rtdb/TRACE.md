@@ -1577,7 +1577,11 @@ The [S3](../../rust/crates/s3/src/blob_store.rs), [GCS](../../rust/crates/gcs/sr
 The wrappers' choice of request prefix, metadata validation and actual responses remain external.
 Space selection, the opaque name function, UTF-8 conversion, the pre-send register write, the destination choice and the asynchronous listing remain caller obligations.
 Racing attempts can still conflict at the immutable store.
-A page of listings and the set of observed continuation tokens are retained, independently of the allocation counter.
+One page and the set of observed continuation tokens are retained independently of the allocation counter.
+The [token guard](../../rust/crates/blob/src/object/listing.rs) inserts exactly the previously unseen nonempty strings, assuming the standard comparison laws for owned strings.
+[Pagination](../verus/page_reach/pagination.rs) proves the longest accepted nonterminal prefix for any trace of replies.
+The first empty or repeated token fails, a missing token completes the traversal and a partial trace without either leaves the result unknown.
+Binding this prefix to actual provider delivery and propagating each error through the asynchronous caller remain separate obligations.
 `delta` characterizes fresh names by the difference in child eligibility between two images.
 `partition` derives additivity across an intermediate cut with no slot charged twice.
 The top encoder and decoder apply the direct-child predicate to all page roles.

@@ -15,6 +15,9 @@ pub mod ordered_hex { pub use crate::fixed; }
 mod address;
 #[path = "../../../rust/crates/blob/src/key/path.rs"]
 mod path;
+#[path = "../../../rust/crates/blob/src/object/listing.rs"]
+mod listing;
+mod pagination;
 mod mounted;
 mod names;
 mod schedule;

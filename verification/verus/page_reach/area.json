@@ -27,7 +27,8 @@
     "rust/crates/value/src/ordered_hex.rs",
     "rust/crates/erasure/src/passes/collection/disposal_evidence.rs",
     "rust/crates/erasure/src/passes/erasure/images.rs",
-    "rust/crates/fold-persisted/src/catalog.rs"
+    "rust/crates/fold-persisted/src/catalog.rs",
+    "rust/crates/blob/src/object.rs"
   ],
   "required_functions": {
     "proof::catalog_candidates::order": "rust/crates/erasure/src/passes/collection/catalog_candidates.rs",
@@ -126,9 +127,82 @@
     "proof::path::ObjectKey::listing": "rust/crates/blob/src/key/path.rs",
     "proof::path::ObjectKey::listed": "rust/crates/blob/src/key/path.rs",
     "proof::mounted::flat": "verification/verus/page_reach/mounted.rs",
-    "proof::mounted::sibling": "verification/verus/page_reach/mounted.rs"
+    "proof::mounted::sibling": "verification/verus/page_reach/mounted.rs",
+    "proof::listing::ListContinuation::as_str": "rust/crates/blob/src/object/listing.rs",
+    "proof::listing::compare": "rust/crates/blob/src/object/listing.rs",
+    "proof::listing::ListingCursors::default": "rust/crates/blob/src/object/listing.rs",
+    "proof::listing::ListingCursors::accept": "rust/crates/blob/src/object/listing.rs",
+    "proof::pagination::follow": "verification/verus/page_reach/pagination.rs"
   },
   "controls": {
+    "empty_continuation": {
+      "defect": "Treat an explicitly empty provider token as a valid next page.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/object/listing.rs",
+          "find": "if token.is_empty() { return false; }",
+          "replace": "if token.is_empty() { return true; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/object/listing.rs",
+          "function": "accept",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "duplicate_continuation": {
+      "defect": "Accept a previously consumed continuation when the set rejects insertion.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/object/listing.rs",
+          "find": "        added\n    }",
+          "replace": "        true\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/object/listing.rs",
+          "function": "accept",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "missing_continuation": {
+      "defect": "Reject an explicit final page with no continuation.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/object/listing.rs",
+          "find": "let Some(token) = next else { return true; };",
+          "replace": "let Some(token) = next else { return false; };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/object/listing.rs",
+          "function": "accept",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "partial_listing": {
+      "defect": "Certify a finite response prefix without a final page.",
+      "mutate": [
+        {
+          "file": "verification/verus/page_reach/pagination.rs",
+          "find": "    (i, None)\n}",
+          "replace": "    (i, Some(true))\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/page_reach/pagination.rs",
+          "function": "follow",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "spent_directory": {
       "defect": "Read every nonempty inventory even when the source has exhausted the namespace.",
       "mutate": [
