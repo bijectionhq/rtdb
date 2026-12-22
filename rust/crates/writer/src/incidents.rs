@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use rtdb_maintenance::{CompactionFailure, CompactionObserver, LoggingCompactionObserver, RefusedFile};
+use rtdb_maintenance::{CompactionFailure, CompactionObserver, LoggingCompactionObserver, Refused};
 use rtdb_observe::{Incident, IncidentSink};
 use rtdb_value::error::Code;
 
@@ -40,8 +40,8 @@ impl CompactionIncidents {
 impl CompactionObserver for CompactionIncidents {
     fn failed(&self, failure: &CompactionFailure) { LoggingCompactionObserver.failed(failure); }
 
-    fn refused(&self, file: &RefusedFile) {
-        self.0.record(Incident::new(REWRITE_UNACCOUNTED_TOTAL, rtdb_maintenance::errors::UNACCOUNTED.name, file.to_string())
-            .with_database(file.database.to_string()));
+    fn refused(&self, refused: &Refused) {
+        self.0.record(Incident::new(REWRITE_UNACCOUNTED_TOTAL, rtdb_maintenance::errors::UNACCOUNTED.name, refused.to_string())
+            .with_database(refused.database().to_string()));
     }
 }

@@ -132,8 +132,10 @@ rule PlanAvailableJob {
     -- A file refused on trial is tried again after an hour, and the files of a refused whole rewrite are tried from the next plan on.
     -- A whole rewrite refused with a file on trial holds that file only.
     -- A trial is spent by a refusal, not by a plan, and a file no job can take uses up no trial.
-    -- When a second whole rewrite of a table is refused within an hour and no refused trial came between, its files are at fault together only.
+    -- When a second whole rewrite of a table is refused within an hour, at a later root, and no refused trial came between, its files are at fault together only.
     -- For the next hour each level-0 file of that table rolls up alone, and no split, historical merge or pruning of the table is planned.
+    -- The same incident then names the table, once a minute until the hour ends, whatever its files are named since.
+    -- A combination that no build can merge is tried again after each hour, so the table's pruning waits and its files and read cost grow until a new build.
     -- The request carries the files left out, the files that wait for a trial and whether the table is apart, so the worker plans the same job.
     -- Roll-ups and current splits go past a file left out, as they go past a tainted file without a mask, and such a job has no horizon.
     -- A historical window never spans a file left out, and a pruning rewrite of its table waits.

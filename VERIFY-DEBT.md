@@ -2849,6 +2849,8 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes one end-to-end test that does not exist: a writer over a table with one level-0 file whose recorded count is wrong flushes more than 16 times, and its writes, erasures and roll-ups go on while the incident repeats.
 - fix(maintenance)!: files that are refused together only leave their table unmerged for an hour, a slot is one trial, and trials follow the good files' roll-up. The job request carries `held`.
   Nothing was compiled or run. Owes the tests of `rtdb-maintenance` (`jobs::refusals`, `jobs::integration_tests`, `failure`) and the builds of `rtdb-host` and `rtdb-cell` with their tests.
+- fix(maintenance)!: a table whose files are refused together is an incident of its own, and two refusals at one root do not make one. `CompactionObserver::refused` takes `Refused`.
+  Nothing was compiled or run. Owes the tests of `rtdb-maintenance` (`jobs::refusals`, `failure`) and the build of `rtdb-writer`.
 
 - refactor(log): replace a head only through `HeadActs::replace`. Nothing was compiled or run.
   Owes `cargo test --locked -p rtdb-log` and the builds of every crate whose tests seal by hand (`rtdb-writer`, `rtdb-cell`, `rtdb-host`, `rtdb-adapter-server`, `rtdb-erasure`, `rtdb-fold-persisted`, `rtdb-database`), the Lean build of `SuccessorCut`, the census, and the shell gates `seal-evidence`, `membership`, `terminal-successor`, `seat-roll`, `row-deadline-head` and `hold-private-rewind` with their mutants (matched by text only).

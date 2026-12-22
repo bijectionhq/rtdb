@@ -111,13 +111,56 @@ impl std::fmt::Display for RefusedFile {
                 records {} rows and the rewrite read {read}. ", count(*recorded))?,
             None => write!(formatter, "A rewrite that took {file} ({trie}) of table {table}, which records {} rows, does not account \
                 for the rows it wrote. Any of its files can be at fault, so each is tried alone, or together with the files it must be \
-                rewritten with, and is released when that trial passes. When the files pass and a rewrite of several is \
-                refused again, the table merges no files together for an hour. ", count(*recorded))?,
+                rewritten with, and is released when that trial passes. When its files pass and a rewrite \
+                of several is refused again, an incident of the table says what follows. ", count(*recorded))?,
         }
         write!(formatter, "The file stays live and is left out of ordinary merges, and the other files of the table go on. An erasure or a \
             pruning that needs the file rewritten waits. A level-0 file (l00) keeps one of the table's level-0 places, and when \
             refused files take them all, the table's writes and erasures are refused. Before that, deploy a build that reads the \
             file whole. A restart tries the file at once, and a running node tries it each hour")
+    }
+}
+
+/// A table of a database whose files pass alone and are refused together.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RefusedTable {
+    pub database: uuid::Uuid,
+    pub table: TableRef,
+    /// The files of the last refused rewrite. Some can have been rewritten since.
+    pub files: Vec<UnaccountedFile>,
+}
+
+/// What an operator reads: the table, what was refused, what waits, for how long and what to do.
+impl std::fmt::Display for RefusedTable {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "A rewrite of {} files of table {} does not account for the rows it wrote, and neither did an earlier \
+            one, though no file was refused on trial between them. ", self.files.len(), self.table.schema_and_table())?;
+        if let Some(UnaccountedFile { file, trie, .. }) = self.files.first() {
+            write!(formatter, "The last one took {file} ({trie}). ")?;
+        }
+        write!(formatter, "The files stay live. For an hour each file of the table is rewritten alone, or with the files it must be \
+            rewritten with, and then they are merged again. This repeats until a build can merge them. Until then the table's \
+            pruning waits, level-0 files roll up alone and nothing merges their outputs for good, so the table's files and the \
+            cost of its reads grow. Deploy a build that can merge the files. A restart merges them at once")
+    }
+}
+
+/// What a rewrite could not account for, as it is reported.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Refused {
+    File(RefusedFile),
+    Table(RefusedTable),
+}
+
+impl Refused {
+    pub fn database(&self) -> uuid::Uuid {
+        match self { Self::File(file) => file.database, Self::Table(table) => table.database }
+    }
+}
+
+impl std::fmt::Display for Refused {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self { Self::File(file) => file.fmt(formatter), Self::Table(table) => table.fmt(formatter) }
     }
 }
 
@@ -127,8 +170,9 @@ pub trait CompactionObserver: Send + Sync {
     /// Implementations must return promptly and must not panic; observation does not change the job's result or retry policy.
     fn failed(&self, failure: &CompactionFailure);
 
-    /// Called when a rewrite refuses `file`, and again at an interval for as long as the catalog holds it.
-    fn refused(&self, file: &RefusedFile);
+    /// Called when a rewrite refuses a file, and again at an interval for as long as the catalog holds it. Called for a
+    /// table when its files are refused together, and again at an interval for as long as they are not merged for it.
+    fn refused(&self, refused: &Refused);
 }
 
 /// Logs each failure as one ERROR event whose fields are the failure's own.
@@ -146,10 +190,14 @@ impl CompactionObserver for LoggingCompactionObserver {
         );
     }
 
-    fn refused(&self, file: &RefusedFile) {
-        tracing::error!(database = %file.database, table = %file.table.schema_and_table(), file = %file.file.file,
-            trie = %file.file.trie, recorded = file.file.recorded, read = file.file.read, code = crate::errors::UNACCOUNTED.name,
-            "{file}");
+    fn refused(&self, refused: &Refused) {
+        match refused {
+            Refused::File(file) => tracing::error!(database = %file.database, table = %file.table.schema_and_table(), file = %file.file.file,
+                trie = %file.file.trie, recorded = file.file.recorded, read = file.file.read, code = crate::errors::UNACCOUNTED.name,
+                "{file}"),
+            Refused::Table(table) => tracing::error!(database = %table.database, table = %table.table.schema_and_table(),
+                files = ?table.files, code = crate::errors::UNACCOUNTED.name, "{table}"),
+        }
     }
 }
 
@@ -171,5 +219,8 @@ mod tests {
 
         let shown = RefusedFile { database: uuid::Uuid::from_u128(1), table: TableRef::new("public", "docs"), file: files[0].clone() }.to_string();
         assert!(shown.contains(&files[0].file) && shown.contains("records 5 rows") && shown.contains("read 4"), "{shown}");
+
+        let shown = RefusedTable { database: uuid::Uuid::from_u128(1), table: TableRef::new("public", "docs"), files: files.clone() }.to_string();
+        assert!(shown.contains(&files[0].file) && shown.contains("repeats until a build can merge them") && shown.contains("pruning waits"), "{shown}");
     }
 }

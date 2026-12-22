@@ -9,7 +9,7 @@
 //! Each job's output is a publication of its own, sealed under a new keyring of the root's fork family; the worker
 //! records the output's object names in that keyring before it hands the `Publish` to the writer.
 
-use std::{collections::BTreeSet, sync::{Arc, Mutex}};
+use std::{collections::{BTreeMap, BTreeSet}, sync::{Arc, Mutex}};
 
 use futures::TryStreamExt;
 use logkeeper_contract::effects::Monotonic;
@@ -299,7 +299,7 @@ impl DomainJobs {
         let files = crate::UnaccountedFile::refused_by(error).into_iter().filter_map(|file| {
             Some((file.name().ok()?, crate::RefusedFile { database, table: table.clone(), file }))
         }).collect();
-        for refused in self.refusals.note(database, files, self.monotonic.now()) { self.observer.refused(&refused); }
+        for refused in self.refusals.note(database, request.root.through, files, self.monotonic.now()) { self.observer.refused(&refused); }
     }
 
     /// Whether a refused file or table of `db_id` waits for its next attempt or report, so that an idle database is planned again.
@@ -308,10 +308,11 @@ impl DomainJobs {
     /// The refused files of `catalog` as a plan treats them now. Reports again those that are due and forgets those that
     /// are gone.
     async fn held_files(&self, db_id: Uuid, catalog: &BoundedCatalog) -> Result<crate::job::HeldFiles> {
-        let mut live = BTreeSet::new();
+        let mut live = BTreeMap::new();
         for table in self.refusals.tables(db_id) {
             if catalog.table_catalog().entry(&table).is_some() {
-                live.extend(catalog.tries(&table).await?.files().iter().map(|file| file.meta.object.name));
+                let files = catalog.tries(&table).await?.files().iter().map(|file| file.meta.object.name).collect::<BTreeSet<_>>();
+                live.insert(table, files);
             }
         }
         let review = self.refusals.review(db_id, &live, self.monotonic.now());

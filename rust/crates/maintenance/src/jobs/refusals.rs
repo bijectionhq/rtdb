@@ -12,8 +12,9 @@
 //! Only a refusal spends a trial: one that was planned and not built stays due.
 //!
 //! Files can each pass alone and be refused together. Their rewrites have new names, so the next merge would take them all
-//! again and be refused again. When a second whole rewrite of a table is refused and no refused trial explains the first, the
-//! table is apart for [`RETRY`]: its files are rewritten alone or not at all. A new process has no memory and tries every
+//! again and be refused again. When a second whole rewrite of a table is refused, at a later root than the first, and no
+//! refused trial explains the first, the table is apart for [`RETRY`]: no job merges files that can be rewritten alone. Two
+//! refusals at one root are of different files of one catalog, and each is tried. A new process has no memory and tries every
 //! file at once.
 
 use std::{collections::{BTreeMap, BTreeSet}, sync::Mutex, time::Duration};
@@ -22,12 +23,12 @@ use logkeeper_contract::effects::Tick;
 use rtdb_value::{id::TableRef, object::ObjectName};
 use uuid::Uuid;
 
-use crate::{failure::RefusedFile, job::HeldFiles};
+use crate::{failure::{Refused, RefusedFile, RefusedTable}, job::HeldFiles};
 
 /// How long a file refused on trial is left out before it is tried again, how long a table stays apart, and how long a
 /// refused whole rewrite is remembered.
 pub(super) const RETRY: Duration = Duration::from_secs(3600);
-/// The least time between two reports of one refused file.
+/// The least time between two reports of one refused file or table.
 pub(super) const REPEAT: Duration = Duration::from_secs(60);
 
 struct Standing {
@@ -40,15 +41,21 @@ struct Standing {
 struct Apart {
     until: Tick,
     report_at: Tick,
-    /// What the last refusal named.
-    files: Vec<(ObjectName, RefusedFile)>,
+    refused: RefusedTable,
+}
+
+/// A refused whole rewrite that no refused trial explains yet.
+struct Unexplained {
+    /// The log position of the latest root that such a rewrite was planned at.
+    root: u64,
+    /// When it is forgotten.
+    until: Tick,
 }
 
 #[derive(Default)]
 struct Standings {
     files: BTreeMap<(Uuid, ObjectName), Standing>,
-    /// The tables with a refused whole rewrite that no refused trial explains yet, each with when that is forgotten.
-    unexplained: BTreeMap<(Uuid, TableRef), Tick>,
+    unexplained: BTreeMap<(Uuid, TableRef), Unexplained>,
     apart: BTreeMap<(Uuid, TableRef), Apart>,
 }
 
@@ -61,7 +68,7 @@ pub(super) struct Refusals(Mutex<Standings>);
 pub(super) struct Review {
     pub held: HeldFiles,
     /// The refusals to report again.
-    pub reports: Vec<RefusedFile>,
+    pub reports: Vec<Refused>,
 }
 
 impl Refusals {
@@ -69,9 +76,10 @@ impl Refusals {
         self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
-    /// Remembers the files one job of one table of `database` was refused for, and gives those to report. A whole rewrite
+    /// Remembers the files that one job of one table of `database`, planned at the root of log position `root`, was
+    /// refused for, and gives what to report. A whole rewrite
     /// that took a file already refused is that file's trial: its other inputs are not held for it.
-    pub(super) fn note(&self, database: Uuid, mut files: Vec<(ObjectName, RefusedFile)>, now: Tick) -> Vec<RefusedFile> {
+    pub(super) fn note(&self, database: Uuid, root: u64, mut files: Vec<(ObjectName, RefusedFile)>, now: Tick) -> Vec<Refused> {
         let Some((_, first)) = files.first() else { return Vec::new() };
         let table = (database, first.table.clone());
         let mut standings = self.standings();
@@ -83,17 +91,21 @@ impl Refusals {
         }
         let later = now.saturating_add(RETRY);
         let report_at = now.saturating_add(REPEAT);
-        let before = unexplained.remove(&table);
-        if whole && before.is_some_and(|until| now < until) {
-            let reports = files.iter().map(|(_, refused)| refused.clone()).collect();
-            apart.insert(table, Apart { until: later, report_at, files });
-            return reports;
+        let before = unexplained.remove(&table).filter(|before| now < before.until);
+        if whole && before.as_ref().is_some_and(|before| before.root < root) {
+            let files = files.into_iter().map(|(_, refused)| refused.file).collect();
+            let refused = RefusedTable { database, table: table.1.clone(), files };
+            apart.insert(table, Apart { until: later, report_at, refused: refused.clone() });
+            return vec![Refused::Table(refused)];
         }
-        if whole { unexplained.insert(table, later); }
+        if whole {
+            let root = before.map_or(root, |before| before.root.max(root));
+            unexplained.insert(table, Unexplained { root, until: later });
+        }
         let retry_at = if whole { now } else { later };
         files.into_iter().map(|(name, refused)| {
             held.insert((database, name), Standing { refused: refused.clone(), retry_at, report_at });
-            refused
+            Refused::File(refused)
         }).collect()
     }
 
@@ -104,22 +116,22 @@ impl Refusals {
             .chain(standings.apart.keys().filter(|(owner, _)| *owner == database).map(|(_, table)| table.clone())).collect()
     }
 
-    /// Forgets each refused file of `database` that is not in `live`, the files its catalog holds of
-    /// [`Refusals::tables`], and each table whose time apart is over, and gives what a plan at `now` does with the others.
-    pub(super) fn review(&self, database: Uuid, live: &BTreeSet<ObjectName>, now: Tick) -> Review {
+    /// Forgets each refused file of `database` that is not in `live`, the files its catalog holds of each of
+    /// [`Refusals::tables`], and each table that is gone or whose time apart is over, and gives what a plan at `now` does with the others.
+    pub(super) fn review(&self, database: Uuid, live: &BTreeMap<TableRef, BTreeSet<ObjectName>>, now: Tick) -> Review {
         let mut review = Review::default();
         let mut standings = self.standings();
         standings.files.retain(|(owner, name), standing| {
-            if *owner != database || live.contains(name) { return true; }
+            if *owner != database || live.get(&standing.refused.table).is_some_and(|files| files.contains(name)) { return true; }
             tracing::info!(%database, table = %standing.refused.table, file = %standing.refused.file.file,
                 "A file a rewrite could not account for was merged or is gone");
             false
         });
-        standings.apart.retain(|(owner, _), apart| *owner != database || now < apart.until);
+        standings.apart.retain(|(owner, table), apart| *owner != database || (now < apart.until && live.contains_key(table)));
         for ((_, name), standing) in standings.files.iter_mut().filter(|((owner, _), _)| *owner == database) {
             if standing.report_at <= now {
                 standing.report_at = now.saturating_add(REPEAT);
-                review.reports.push(standing.refused.clone());
+                review.reports.push(Refused::File(standing.refused.clone()));
             }
             if standing.retry_at <= now { review.held.due.insert(*name); } else { review.held.withheld.insert(*name); }
         }
@@ -127,7 +139,7 @@ impl Refusals {
             review.held.apart.insert(table.clone());
             if apart.report_at <= now {
                 apart.report_at = now.saturating_add(REPEAT);
-                review.reports.extend(apart.files.iter().filter(|(name, _)| live.contains(name)).map(|(_, refused)| refused.clone()));
+                review.reports.push(Refused::Table(apart.refused.clone()));
             }
         }
         review
@@ -158,6 +170,9 @@ mod tests {
 
     fn table() -> TableRef { TableRef::new("public", "docs") }
 
+    /// The catalog's files of the one table.
+    fn live(sequences: impl IntoIterator<Item = u64>) -> BTreeMap<TableRef, BTreeSet<ObjectName>> { BTreeMap::from([(table(), names(sequences))]) }
+
     fn held(withheld: impl IntoIterator<Item = u64>, due: impl IntoIterator<Item = u64>) -> HeldFiles {
         HeldFiles { withheld: names(withheld), due: names(due), apart: BTreeSet::new() }
     }
@@ -170,25 +185,25 @@ mod tests {
     fn a_refused_file_is_withheld_reported_again_and_tried_again_until_the_catalog_no_longer_holds_it() {
         let refusals = Refusals::default();
         let start = rtdb_effects::system::monotonic().now();
-        let live = names([1, 2]);
+        let files = live([1, 2]);
         let file = refused(1, 0, Some(4));
-        assert_eq!(refusals.note(DATABASE, vec![file.clone()], start), [file.1.clone()]);
+        assert_eq!(refusals.note(DATABASE, 1, vec![file.clone()], start), [Refused::File(file.1.clone())]);
         assert_eq!(refusals.tables(DATABASE), BTreeSet::from([table()]));
 
-        assert_eq!(refusals.review(DATABASE, &live, start), Review { held: held([1], []), reports: Vec::new() });
+        assert_eq!(refusals.review(DATABASE, &files, start), Review { held: held([1], []), reports: Vec::new() });
         let later = start.saturating_add(REPEAT);
-        assert_eq!(refusals.review(DATABASE, &live, later), Review { held: held([1], []), reports: vec![file.1.clone()] });
-        assert!(refusals.review(DATABASE, &live, later).reports.is_empty(), "one report in each interval");
+        assert_eq!(refusals.review(DATABASE, &files, later), Review { held: held([1], []), reports: vec![Refused::File(file.1.clone())] });
+        assert!(refusals.review(DATABASE, &files, later).reports.is_empty(), "one report in each interval");
 
         let retry = start.saturating_add(RETRY);
-        assert_eq!(refusals.review(DATABASE, &live, retry).held, held([], [1]));
-        assert_eq!(refusals.review(DATABASE, &live, retry).held, held([], [1]), "a plan alone does not spend the trial");
-        refusals.note(DATABASE, vec![file], retry);
-        assert_eq!(refusals.review(DATABASE, &live, retry).held, held([1], []), "a refusal does");
+        assert_eq!(refusals.review(DATABASE, &files, retry).held, held([], [1]));
+        assert_eq!(refusals.review(DATABASE, &files, retry).held, held([], [1]), "a plan alone does not spend the trial");
+        refusals.note(DATABASE, 1, vec![file], retry);
+        assert_eq!(refusals.review(DATABASE, &files, retry).held, held([1], []), "a refusal does");
 
-        assert_eq!(refusals.review(Uuid::from_u128(2), &BTreeSet::new(), retry), Review::default());
+        assert_eq!(refusals.review(Uuid::from_u128(2), &BTreeMap::new(), retry), Review::default());
         assert!(!refusals.tables(DATABASE).is_empty(), "another database's plan forgets nothing");
-        assert_eq!(refusals.review(DATABASE, &names([2]), retry), Review::default());
+        assert_eq!(refusals.review(DATABASE, &live([2]), retry), Review::default());
         assert!(refusals.tables(DATABASE).is_empty());
     }
 
@@ -198,45 +213,72 @@ mod tests {
         let mut now = rtdb_effects::system::monotonic().now();
         let mut next = || { now = now.saturating_add(Duration::from_secs(1)); now };
         // File 2 is bad. The rewrite of the first three names them all.
-        refusals.note(DATABASE, whole(1..=3), next());
-        assert_eq!(refusals.review(DATABASE, &names(1..=3), next()).held, held([], 1..=3));
+        refusals.note(DATABASE, 1, whole(1..=3), next());
+        assert_eq!(refusals.review(DATABASE, &live(1..=3), next()).held, held([], 1..=3));
         // Files 1 and 3 passed. The trial of file 2 is refused.
-        refusals.note(DATABASE, whole([2]), next());
-        assert_eq!(refusals.review(DATABASE, &names([2, 4]), next()).held, held([2], []));
+        refusals.note(DATABASE, 1, whole([2]), next());
+        assert_eq!(refusals.review(DATABASE, &live([2, 4]), next()).held, held([2], []));
         // That explains the first refusal, so one of other files starts over.
-        refusals.note(DATABASE, whole([4, 5]), next());
-        assert_eq!(refusals.review(DATABASE, &names([2, 4, 5]), next()).held, held([2], [4, 5]));
+        refusals.note(DATABASE, 1, whole([4, 5]), next());
+        assert_eq!(refusals.review(DATABASE, &live([2, 4, 5]), next()).held, held([2], [4, 5]));
     }
 
     #[test]
     fn files_that_pass_alone_and_are_refused_together_leave_their_table_apart_for_an_hour() {
         let refusals = Refusals::default();
         let mut now = rtdb_effects::system::monotonic().now();
-        refusals.note(DATABASE, whole([1, 2]), now);
+        refusals.note(DATABASE, 1, whole([1, 2]), now);
         // Each was rewritten alone, as files 3 and 4, and those are refused together again.
-        assert_eq!(refusals.review(DATABASE, &names([3, 4]), now), Review::default());
-        assert_eq!(refusals.note(DATABASE, whole([3, 4]), now).len(), 2);
+        assert_eq!(refusals.review(DATABASE, &live([3, 4]), now), Review::default());
+        let together = vec![Refused::Table(RefusedTable {
+            database: DATABASE, table: table(), files: whole([3, 4]).into_iter().map(|(_, refused)| refused.file).collect(),
+        })];
+        assert_eq!(refusals.note(DATABASE, 2, whole([3, 4]), now), together);
         let apart = HeldFiles { apart: BTreeSet::from([table()]), ..HeldFiles::default() };
-        assert_eq!(refusals.review(DATABASE, &names([3, 4]), now), Review { held: apart.clone(), reports: Vec::new() });
+        assert_eq!(refusals.review(DATABASE, &live([3, 4]), now), Review { held: apart.clone(), reports: Vec::new() });
         assert_eq!(refusals.tables(DATABASE), BTreeSet::from([table()]), "an idle database is planned again when the hour ends");
-        // File 3 was rewritten since, so only file 4 is reported again.
-        assert_eq!(refusals.review(DATABASE, &names([4]), now.saturating_add(REPEAT)), Review { held: apart, reports: vec![refused(4, 0, None).1] });
+        // An erasure rewrote both files since.
+        assert_eq!(refusals.review(DATABASE, &live([5, 6]), now.saturating_add(REPEAT)), Review { held: apart, reports: together },
+            "the table is reported whatever its files are named");
 
         now = now.saturating_add(RETRY);
-        assert_eq!(refusals.review(DATABASE, &names([4, 5]), now), Review::default());
+        assert_eq!(refusals.review(DATABASE, &live([5, 6]), now), Review::default());
         assert!(refusals.tables(DATABASE).is_empty());
-        refusals.note(DATABASE, whole([4, 5]), now);
-        assert_eq!(refusals.review(DATABASE, &names([4, 5]), now).held, held([], [4, 5]), "one of them can be bad by now");
+        refusals.note(DATABASE, 3, whole([5, 6]), now);
+        assert_eq!(refusals.review(DATABASE, &live([5, 6]), now).held, held([], [5, 6]), "one of them can be bad by now");
+    }
+
+    #[test]
+    fn two_whole_rewrites_of_one_plan_are_each_tried() {
+        let refusals = Refusals::default();
+        let now = rtdb_effects::system::monotonic().now();
+        // Files 1 and 5 are bad, in two merges planned at one root.
+        refusals.note(DATABASE, 1, whole(1..=4), now);
+        refusals.note(DATABASE, 1, whole(5..=8), now);
+        assert_eq!(refusals.review(DATABASE, &live(1..=8), now).held, held([], 1..=8));
+        refusals.note(DATABASE, 2, whole([1]), now);
+        refusals.note(DATABASE, 2, whole([5]), now);
+        assert_eq!(refusals.review(DATABASE, &live([1, 5]), now).held, held([1, 5], []));
+    }
+
+    #[test]
+    fn a_table_that_is_gone_is_not_apart() {
+        let refusals = Refusals::default();
+        let now = rtdb_effects::system::monotonic().now();
+        refusals.note(DATABASE, 1, whole([1, 2]), now);
+        refusals.note(DATABASE, 2, whole([3, 4]), now);
+        assert_eq!(refusals.review(DATABASE, &BTreeMap::new(), now.saturating_add(REPEAT)), Review::default());
+        assert!(refusals.tables(DATABASE).is_empty());
     }
 
     #[test]
     fn a_whole_refusal_long_after_another_does_not_leave_the_table_apart() {
         let refusals = Refusals::default();
         let now = rtdb_effects::system::monotonic().now();
-        refusals.note(DATABASE, whole([1, 2]), now);
+        refusals.note(DATABASE, 1, whole([1, 2]), now);
         let later = now.saturating_add(RETRY);
-        refusals.note(DATABASE, whole([3, 4]), later);
-        assert_eq!(refusals.review(DATABASE, &names([3, 4]), later).held, held([], [3, 4]));
+        refusals.note(DATABASE, 2, whole([3, 4]), later);
+        assert_eq!(refusals.review(DATABASE, &live([3, 4]), later).held, held([], [3, 4]));
     }
 
     #[test]
@@ -244,13 +286,13 @@ mod tests {
         let refusals = Refusals::default();
         let now = rtdb_effects::system::monotonic().now();
         let slot = || (1..=5).map(|file| refused(file, 1, None)).collect::<Vec<_>>();
-        refusals.note(DATABASE, slot(), now);
-        assert_eq!(refusals.review(DATABASE, &names(1..=6), now).held, held([], 1..=5));
+        refusals.note(DATABASE, 1, slot(), now);
+        assert_eq!(refusals.review(DATABASE, &live(1..=6), now).held, held([], 1..=5));
         // The trial took the slot, with a file that was not refused before.
         let mut trial = slot();
         trial.push(refused(6, 1, None));
-        assert_eq!(refusals.note(DATABASE, trial, now).len(), 5);
-        assert_eq!(refusals.review(DATABASE, &names(1..=6), now).held, held(1..=5, []));
-        assert_eq!(refusals.review(DATABASE, &names(1..=6), now.saturating_add(RETRY)).held, held([], 1..=5));
+        assert_eq!(refusals.note(DATABASE, 1, trial, now).len(), 5);
+        assert_eq!(refusals.review(DATABASE, &live(1..=6), now).held, held(1..=5, []));
+        assert_eq!(refusals.review(DATABASE, &live(1..=6), now.saturating_add(RETRY)).held, held([], 1..=5));
     }
 }
