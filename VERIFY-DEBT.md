@@ -1921,14 +1921,12 @@ Written, not run (no cargo, no terraform under the owner rule):
   No test covers `keep_for_reader`, a lost reply, a refusal by every node, or a follower that finds no node.
   No proof relates the lease to the claim: the claim is durable before the answer, so the lease bounds only how long one answer is used.
 
-
 - fix(writer): an Exact retry whose cut an explicit floor raise passed is refused `CutRetired` at once, never by what the archive still holds.
   Owes `cargo test --locked -p rtdb-fold-persisted -p rtdb-writer -p rtdb-adapter-server`, including
   `an_exact_retry_below_a_raised_floor_is_refused_alike_before_and_after_its_frame_is_dropped` and
   `a_write_whose_receipt_outlived_its_cut_names_that_cut`, and regeneration of the committed descriptor of `rust/proto/data` (comments only).
 - refactor(cell): refuse a quarantine held seal that ends before the withdrawn writer's sent batch, and state RTDB's side of Logkeeper's successor-cut contract.
   `Seats::quarantined` now decodes `evidence.sent` and refuses (QUARANTINE_OUTSIDE_BOUND) unless `reaches_acknowledged(held.last, sent.previous_last)`; unbuilt. Owes `cargo test --locked -p rtdb-cell` (a quarantine fixture with a valid sent seal), Lean `RTDB.System.SuccessorCut` against Logkeeper 2edb7c2, and a Verus carving of `reaches_acknowledged` with a link to `reachesAcknowledged`.
-
 
 - refactor(writer): only a child's own disposal removes its last tombstone; `release_forks` no longer deletes it too.
   Owes `cargo test --locked -p rtdb-writer -p rtdb-erasure`, including `a_child_disposal_can_resume_after_removing_its_lineage_and_birth`.
@@ -1956,3 +1954,8 @@ Written, not run (no cargo, no terraform under the owner rule):
 - verify(lean): make the root register an instance of `Logkeeper.Seat`.
   Unbuilt.
   Owes: Lean `RTDB.System.Multi.RegisterWinner` (`register`, `fence`, `refused_unchanged`, `successor_fences`, `winner_source`) and `check_inventory.py`.
+  No root file imports the module yet.
+
+- fix(log): delete a segment key only with one evidence value read from the public head register (serves the `rtdb` assumption).
+  `HistoryGivenUp` with a checked `End`, or `PreBarrierAuthorization` with a fully checked chain, makes the private `DeadSegmentKey` that the only deletion takes; a restore's private view is refused.
+  Owes `cargo test --locked -p rtdb-log -p rtdb-reclaim-ledger -p rtdb-cell -p rtdb-erasure -p rtdb-writer` and the `restorable-floor` and `lost-roots` shell gates with their controls. Nothing was built or run.

@@ -439,6 +439,8 @@ async fn a_private_restore_seals_and_rolls_under_its_own_turn() {
     let (_, _, claim) = registers.begin_restore(&log.db, cold.version, [7; 32], epoch).await.unwrap();
     let input = claim.turn(&registers, &log.db).unwrap().register_input();
     let private = log.for_restore(&claim).unwrap();
+    let given_up = crate::database_scope::HistoryGivenUp::recorded(private.database(), Lsn(0));
+    assert!(matches!(private.terminal_segments(&given_up).await, Err(Refusal::InvalidBasis)), "a private view deletes no key");
     assert_eq!(private.heads.set_annex(&log.db, cold.version, cold.annex.clone()).await,
         Err(WriteError::Definite(Refusal::InvalidBasis)));
     for captured in [private.observe_head().await.unwrap(), registers.observe_restore_basis(&log.db).await.unwrap()] {

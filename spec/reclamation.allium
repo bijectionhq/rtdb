@@ -322,6 +322,8 @@ entity SegmentRetirement {
     -- Live retries process SegmentRetirement rows oldest-first by extent, stop live retries behind an unsettled older segment, and require a registered drop sender before bypassing pre-drop preparation.
     -- Parking refuses while any rolled tail segment or outstanding SegmentRetirement row remains unsettled, and collection certification includes pending segment drops.
     -- A checked dropped ending can initiate terminal deletion for the exact local extents its checked predecessor walk opens.
+    -- Every key deletion RTDB sends itself carries the stored disposal or release with the checked public End, or the released cut with its verified covering checkpoint and the checked public Hot chain.
+    -- A restore's private head view authorizes neither.
     -- An unknown effect stays pending for retry on the same row.
     -- Regional acknowledgement of the exact key tombstone must precede recovery slot retirement and journal settlement.
     -- The log checks that the acknowledgement belongs to its database and retires only that segment's slots for the journalled extent.

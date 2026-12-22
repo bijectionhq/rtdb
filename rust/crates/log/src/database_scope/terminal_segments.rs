@@ -1,6 +1,6 @@
 use logkeeper_contract::{DbRef, EndCause, Head, Lsn, Predecessor, ReadResult, Refusal, RootBasis, SegmentHeader, SegmentId, SegmentRef};
 
-use super::DatabaseLog;
+use super::{DatabaseLog, dead_keys::HistoryGivenUp};
 
 pub enum TerminalSegments {
     Unconfirmed,
@@ -8,7 +8,8 @@ pub enum TerminalSegments {
     Local { segments: Vec<TerminalSegment>, ended: EndedLog },
 }
 
-/// Proof that a checked head of the database was a final `End`. Only [`DatabaseLog::terminal_segments`] makes one.
+/// Proof that the host gave up the database's history and that its public head was a checked final `End` at the recorded
+/// position. Only [`DatabaseLog::terminal_segments`] makes one.
 pub struct EndedLog {
     db: DbRef,
 }
@@ -59,8 +60,13 @@ impl TerminalSegment {
 }
 
 impl DatabaseLog {
-    /// Opens the local chain of an ending the disposal caller already recorded as dropped or as a released loss.
-    pub async fn terminal_segments(&self, end: Lsn) -> ReadResult<TerminalSegments> {
+    /// Opens the local chain of the ending that `given_up` records.
+    pub async fn terminal_segments(&self, given_up: &HistoryGivenUp) -> ReadResult<TerminalSegments> {
+        if given_up.db() != self.database() {
+            return Err(Refusal::InvalidBasis);
+        }
+        self.require_public_head()?;
+        let end = given_up.end();
         let head = match self.head().await {
             Ok(head) => head,
             Err(Refusal::NotFound) => return Ok(TerminalSegments::Unconfirmed),

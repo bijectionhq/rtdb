@@ -1340,7 +1340,7 @@ impl Reclamation<'_> {
         if let Ok(lost) = rtdb_log::lost_end::LostEnd::checked(log.database(), &head.value) {
             let records = CollectionRecords::new(self.storage.store().as_ref());
             // A released loss owns its pending drops and sends them again below.
-            if pending_keys != 0 && !self.loss_released(&records, lost.db()).await? {
+            if pending_keys != 0 && records.released_loss(lost).await?.is_none() {
                 return Ok(Collected { deleted: 0, pending: pending_keys });
             }
             return match self.release_lost(lost).await {
@@ -2551,25 +2551,19 @@ impl Reclamation<'_> {
         Ok(self.collect_after_head(db_id, true, None, None).await?)
     }
 
-    async fn loss_released(&self, records: &CollectionRecords<'_>, database: Uuid) -> Result<bool> {
-        Ok(records.has_final_retirement(database).await? || records.is_disposed(database).await?)
-    }
-
     /// Drops what is left of a released lost database's log, and answers whether nothing is still owed. Its successor is
     /// rooted or ended by then. It runs while the successor lives, because an erase the lost log's frames are covered by
     /// is due long before the successor leaves the lineage.
     async fn retire_lost_log(&self, log: &DatabaseLog, lost: rtdb_log::lost_end::LostEnd) -> Result<bool> {
         let records = CollectionRecords::new(self.storage.store().as_ref());
-        if !self.loss_released(&records, lost.db()).await? {
-            return Ok(true);
-        }
+        let Some(released) = records.released_loss(lost).await? else { return Ok(true) };
         let head = log.head().await.map_err(rtdb_log::log_error)?;
         log.check_head(&head.value).map_err(rtdb_log::log_error)?;
         match records.lost_log(log, &head).await? {
             LostLog::Unnamed => Ok(false),
             LostLog::Settled(_) => Ok(true),
             LostLog::Held => {
-                records.retire_lost_segments(log, lost.end()).await?;
+                records.retire_lost_segments(log, &released).await?;
                 Ok(matches!(records.lost_log(log, &head).await?, LostLog::Settled(_)))
             }
         }

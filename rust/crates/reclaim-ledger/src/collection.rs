@@ -28,7 +28,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use bytes::Bytes;
 use logkeeper_contract::{Lsn, Refusal, RootFetch, SegmentId, SegmentRef, WriteError};
 use rtdb_blob::{error::Error as StorageError, key::ObjectKey};
-use rtdb_log::{AppendAuthority, DatabaseLog, database_scope::{RegionalSegmentDrop, TerminalSegments}, segment_log::{DropCoveredError, DropDisposition}};
+use rtdb_log::{AppendAuthority, DatabaseLog, database_scope::{HistoryGivenUp, RegionalSegmentDrop, TerminalSegments}, segment_log::{DropCoveredError, DropDisposition}};
 use rtdb_keys::names::{KeyringId, LineageId, UnitSeal};
 use rtdb_blob::{CreateOutcome, ReplaceOutcome, Tag};
 use rtdb_store::ObjectRead;
@@ -1582,13 +1582,19 @@ impl<'a> CollectionRecords<'a> {
         if ending.database != log.database() {
             return Err(malformed_retirement());
         }
-        self.retire_local_segments(log, end).await
+        self.retire_local_segments(log, &HistoryGivenUp::recorded(ending.database, Lsn(end))).await
     }
 
-    /// Drops the keys of every segment a released declared loss left, the lost one among them. The caller has admitted
-    /// the release, so the successor rests on its own published root and no read goes to this log again.
-    pub async fn retire_lost_segments(&self, log: &DatabaseLog, end: u64) -> Result<()> {
-        self.retire_local_segments(log, end).await.map(drop)
+    /// The stored release of a declared loss. Its successor then rests on its own published root or has ended, so no read
+    /// goes to the lost log again.
+    pub async fn released_loss(&self, lost: rtdb_log::lost_end::LostEnd) -> Result<Option<HistoryGivenUp>> {
+        Ok((self.has_final_retirement(lost.db()).await? || self.is_disposed(lost.db()).await?)
+            .then(|| HistoryGivenUp::recorded(lost.db(), Lsn(lost.end()))))
+    }
+
+    /// Drops the keys of every segment a released declared loss left, the lost one among them.
+    pub async fn retire_lost_segments(&self, log: &DatabaseLog, released: &HistoryGivenUp) -> Result<()> {
+        self.retire_local_segments(log, released).await.map(drop)
     }
 
     /// Whether the drop journal accounts for the whole log that `head`, a declared loss, ended.
@@ -1605,9 +1611,10 @@ impl<'a> CollectionRecords<'a> {
     }
 
     /// Whether the local log is proven empty. Every extent it opens is journalled before its key is deleted.
-    async fn retire_local_segments(&self, log: &DatabaseLog, end: u64) -> Result<bool> {
+    async fn retire_local_segments(&self, log: &DatabaseLog, given_up: &HistoryGivenUp) -> Result<bool> {
+        let end = given_up.end().0;
         self.recover_segment_leases(log).await?;
-        let (local, ended) = match log.terminal_segments(Lsn(end)).await.map_err(rtdb_log::log_error)? {
+        let (local, ended) = match log.terminal_segments(given_up).await.map_err(rtdb_log::log_error)? {
             TerminalSegments::Unconfirmed => return Ok(false),
             TerminalSegments::Empty => return Ok(true),
             TerminalSegments::Local { segments, ended } => (segments, ended),
@@ -1629,7 +1636,7 @@ impl<'a> CollectionRecords<'a> {
         // an interrupted disposal pass retires older predecessors before newer segments.
         pending.reverse();
         for (candidate, extent) in pending {
-            let acknowledgement = log.drop_terminal_segment(&candidate).await?;
+            let acknowledgement = log.drop_terminal_segment(&ended, &candidate).await?;
             self.acknowledge_segment_drop(log, extent, acknowledgement).await?;
         }
         // A numeric end cannot distinguish an omitted last empty segment.

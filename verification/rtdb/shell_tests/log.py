@@ -537,7 +537,7 @@ class LogShellTests(ShellCase):
              "let pending_keys = CollectionRecords::new(self.storage.store().as_ref()).reconcile_segment_drops(log).await?;",
              ""),
             ("a fresh lost head waits on the release marker",
-             "if pending_keys != 0 && !self.loss_released(&records, lost.db()).await? {", "if false && !self.loss_released(&records, lost.db()).await? {"),
+             "if pending_keys != 0 && records.released_loss(lost).await?.is_none() {", "if false && records.released_loss(lost).await?.is_none() {"),
             ("a fresh lost head waits on the release marker",
              "} else if lost {\n            return Ok(Collected::default());\n        }",
              "}"),
@@ -1030,7 +1030,7 @@ class LogShellTests(ShellCase):
             ("the terminal entry checks its ending and the identity of each local predecessor",
              "older.id == *id && older.genesis.base == *base && older.members() == members.as_slice()", "true"),
             ("raw key deletion requires a checked terminal segment",
-             "self.delete_segment_key(id).await?;",
+             "self.delete_segment_key(&ended.dead_key(id)).await?;",
              ""),
         ):
             self.check_rejected_replacements("restorable-floor", law, original, (replacement,))

@@ -1185,14 +1185,15 @@ mod tests {
         assert_eq!(published_held_tail(&records, &pool, Some(&other), ended, &log, &head, &batch).await.unwrap(), None);
         let ended = published_held_tail(&records, &pool, Some(record), ended, &log, &head, &batch).await.unwrap().unwrap();
         assert_eq!(ended.certified_from(), Some(Lsn(1)));
-        let rtdb_log::database_scope::TerminalSegments::Local { segments, .. } = log.terminal_segments(ended.end()).await.unwrap()
-            else { panic!() };
+        let rtdb_log::database_scope::TerminalSegments::Local { segments, ended: ended_log } = log.terminal_segments(
+            &rtdb_log::database_scope::HistoryGivenUp::recorded(db.0, ended.end()),
+        ).await.unwrap() else { panic!() };
         assert_eq!(segments[0].id(), segment.id);
         keys.set_observe_override(log.db.db, segment.id, Some(Ok(SegmentKeyRetirement::Unsettled)));
-        assert!(log.drop_terminal_segment(&segments[0]).await.is_err());
+        assert!(log.drop_terminal_segment(&ended_log, &segments[0]).await.is_err());
         assert_eq!(keys.deletes(), 1);
         keys.set_observe_override(log.db.db, segment.id, None);
-        log.drop_terminal_segment(&segments[0]).await.unwrap();
+        log.drop_terminal_segment(&ended_log, &segments[0]).await.unwrap();
         assert_eq!(keys.deletes(), 1);
         assert_eq!(heads.selected_drop(db, head.version.0).await.unwrap(), evidence);
     }

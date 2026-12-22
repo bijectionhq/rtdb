@@ -436,6 +436,11 @@ The passive database log consumes that acknowledgement and retires the named seg
 Keeper byte removal is best effort.
 When the drop's second admission refuses the sole new sender as still needed, RTDB retains the fenced extent as withdrawn.
 The same tagged journal row orders the sender, withdrawal, terminal deletion and settlement with the extent.
+RTDB deletes a segment key itself only with one evidence value, never with a segment identity alone.
+For an ended log that value holds the stored disposal or loss release and the checked final `End` at its position.
+For a residual key of a live log it holds the released cut, the verified published checkpoint that covers the cut and the checked live chain, and the key was created before every key on that chain.
+Both values rest on the public head register.
+A log bound to a restore's private view authorizes no deletion, because that view can be cancelled back to its base version.
 A fresh admission can reopen a withdrawn extent while another generation is available.
 Competing live sends first record shared authority, which rules out withdrawal.
 The checked dropped ending initiates a terminal delete for each local segment its predecessor walk opens or names.
