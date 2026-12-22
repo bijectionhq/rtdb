@@ -5352,7 +5352,7 @@ class TransactionShellTests(ShellCase):
             ('R123 a created database joins the optional cover at genesis',
              'let head = head.with_meta(Arc::new(meta.with_edep_at(Version(1), *custody_edep)?));', ('let head = head.with_meta(Arc::new(meta));',)),
             ('PO-1 the client-cover birth envelope is omitted when unenrolled',
-             'let Some(dependency) = dependency else { return Ok(bytes) };', ('let dependency = dependency.unwrap_or_default();',)),
+             'if let Some(dependency) = marks.custody_edep {', ('if let dependency = marks.custody_edep.unwrap_or_default() {',)),
         ):
             self.check_rejected_replacements("edep-birth-stamp", law, original, mutants)
 

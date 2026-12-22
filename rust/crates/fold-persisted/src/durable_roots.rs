@@ -29,9 +29,11 @@ pub mod fetch;
 mod object_frame;
 pub mod publication;
 pub mod retained;
+mod root_layout;
 pub use fetch::{ParentLogs, ParentRoots, StoredRoots};
 
 use object_frame::Unframed;
+use root_layout::Marks;
 use rtdb_store::ObjectRead;
 use std::collections::BTreeSet;
 use std::time::Duration;
@@ -67,17 +69,15 @@ use crate::history::{HeadWitness, inherited_bound};
 /// Format 22 carried no audience digest on birth roots.
 /// An imported birth root is a kind of its own, so adding it changed no other kind's bytes.
 /// So is the prefix of a root or fork root whose database still owes family erases: a root that owes none keeps its bytes.
-const FORMAT: u8 = 23;
+const FORMAT: u8 = root_layout::FORMAT;
 
 const EMPTY: u8 = 0;
 // Tag 1 lacked the certified root-history checkpoint.
 const ROOT: u8 = 8;
 const FORK: u8 = 2;
 // Tag 3 (COVERED_BIRTH) is retired.
-const STAMPED_BIRTH: u8 = 4;
 const IMPORTED: u8 = 5;
 const OWING: u8 = 6;
-const WITNESSED_FLOOR: u8 = 7;
 
 /// A root: the catalog its `publish` names, exact at `through`, with `last_masking` the newest masking position at or
 /// below `through`, of a database `depth` forks deep.
@@ -482,11 +482,7 @@ impl RootObject {
 
     fn checked_root(&self) -> Result<(ColdImage, ColdRoot)> {
         let root = ColdRoot::decode(&self.root)?;
-        let image = ColdImage::of(&root, self.basis.clone())?;
-        if !crate::catalog::is_encoding(&self.root, &image.root) {
-            return Err(malformed("a stored root is not its canonical encoding"));
-        }
-        Ok((image, root))
+        Ok((ColdImage::of(&root, self.basis.clone())?, root))
     }
 
     /// Check the outer object (including the basis) before exposing its inner reference.
@@ -806,29 +802,14 @@ impl ColdRoot {
             owing.put_slice(&bytes);
             bytes = owing.into();
         }
-        if let Self::Fork(ForkRoot { witnessed_floor: Some(floor), .. })
-            | Self::Imported(ImportedRoot { witnessed_floor: Some(floor), .. }) = self
-        {
-            let mut floored = BytesMut::with_capacity(10 + bytes.len());
-            floored.put_u8(FORMAT);
-            floored.put_u8(WITNESSED_FLOOR);
-            floored.put_i64(floor.0);
-            floored.put_slice(&bytes);
-            bytes = floored.freeze();
-        }
-        let dependency = match self {
-            Self::Empty { custody_edep, .. } => *custody_edep,
-            Self::Fork(fork) => fork.custody_edep,
-            Self::Imported(imported) => imported.custody_edep,
-            Self::Root(_) => None,
+        let (custody_edep, floor) = match self {
+            Self::Empty { custody_edep, .. } => (*custody_edep, None),
+            Self::Fork(fork) => (fork.custody_edep, fork.witnessed_floor),
+            Self::Imported(imported) => (imported.custody_edep, imported.witnessed_floor),
+            Self::Root(_) => (None, None),
         };
-        let Some(dependency) = dependency else { return Ok(bytes) };
-        let mut encoded = BytesMut::new();
-        encoded.put_u8(FORMAT);
-        encoded.put_u8(STAMPED_BIRTH);
-        encoded.put_u64(dependency);
-        encoded.put_slice(&bytes);
-        Ok(encoded.freeze())
+        let witnessed_floor = floor.map(|floor| floor.0.cast_unsigned());
+        Ok(root_layout::join(&Marks { custody_edep, witnessed_floor }, &bytes).into())
     }
 
     fn encode_bare(&self) -> Result<Bytes> {
@@ -917,7 +898,35 @@ impl ColdRoot {
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self> {
-        let mut bytes = bytes;
+        let root = Self::decode_marked(bytes)?;
+        // CBOR and protobuf read one value from several spellings. A root is only the one its writer gives.
+        if !crate::catalog::is_encoding(bytes, &root.encode()?) {
+            return Err(malformed("a root is not its canonical encoding"));
+        }
+        Ok(root)
+    }
+
+    fn decode_marked(bytes: &[u8]) -> Result<Self> {
+        let (marks, bare) = root_layout::split(bytes).ok_or_else(|| malformed("a root's marks are truncated, repeated or out of order"))?;
+        if marks.custody_edep.is_some() && !matches!(bare, [FORMAT, EMPTY | FORK | IMPORTED | OWING, ..]) {
+            return Err(malformed("A custody mark requires one birth root"));
+        }
+        if marks.witnessed_floor.is_some() && !matches!(bare, [FORMAT, FORK | IMPORTED | OWING, ..]) {
+            return Err(malformed("A witnessed-floor mark requires a fork or imported birth root"));
+        }
+        let mut root = Self::decode_bare(bare)?;
+        if let Some(dependency) = marks.custody_edep { root.set_birth_custody_edep(dependency)?; }
+        if let Some(floor) = marks.witnessed_floor.map(|time| Timestamp(time.cast_signed())) {
+            match &mut root {
+                Self::Fork(fork) => fork.witnessed_floor = Some(floor),
+                Self::Imported(imported) => imported.witnessed_floor = Some(floor),
+                Self::Empty { .. } | Self::Root(_) => return Err(malformed("Only a fork or imported birth root carries a witnessed floor")),
+            }
+        }
+        Ok(root)
+    }
+
+    fn decode_bare(mut bytes: &[u8]) -> Result<Self> {
         require_format(&mut bytes)?;
         let tag = take_u8(&mut bytes)?;
         // The other bare roots hold a publication, which names the encoder.
@@ -931,34 +940,12 @@ impl ColdRoot {
         };
         match tag {
             3 => Err(malformed("The covered birth root tag is retired")),
-            STAMPED_BIRTH if bytes.remaining() >= 8 => {
-                let dependency = bytes.get_u64();
-                if !matches!(bytes, [FORMAT, EMPTY | FORK | IMPORTED | OWING | WITNESSED_FLOOR, ..]) {
-                    return Err(malformed("A stamped root requires one bare birth root"));
-                }
-                let mut root = Self::decode(bytes)?;
-                root.set_birth_custody_edep(dependency)?;
-                Ok(root)
-            }
-            WITNESSED_FLOOR if bytes.remaining() >= 10 => {
-                let floor = Timestamp(bytes.get_i64());
-                if !matches!(bytes, [FORMAT, FORK | IMPORTED | OWING, ..]) {
-                    return Err(malformed("A witnessed-floor wrapper requires a fork or imported birth root"));
-                }
-                let mut root = Self::decode(bytes)?;
-                match &mut root {
-                    Self::Fork(fork) if fork.witnessed_floor.is_none() => fork.witnessed_floor = Some(floor),
-                    Self::Imported(imported) if imported.witnessed_floor.is_none() => imported.witnessed_floor = Some(floor),
-                    _ => return Err(malformed("A witnessed-floor wrapper applies once to a fork or imported birth root")),
-                }
-                Ok(root)
-            }
             OWING => {
                 let owing = take_owed(&mut bytes)?;
                 if owing.is_empty() || !matches!(bytes, [FORMAT, ROOT | FORK, ..]) {
                     return Err(malformed("An owing root requires its family erases and one bare root"));
                 }
-                let mut root = Self::decode(bytes)?;
+                let mut root = Self::decode_bare(bytes)?;
                 if let Self::Root(RootRef { owed, .. }) | Self::Fork(ForkRoot { owed, .. }) = &mut root {
                     *owed = owing;
                 }
@@ -1166,9 +1153,9 @@ impl RootRef {
     fn encode(&self) -> Result<Vec<u8>> {
         let root_publish = crate::sections::RootPublish(self.root_publish.clone()).encode()?;
         let mut bytes = Vec::with_capacity(53 + root_publish.len());
-        bytes.extend_from_slice(&self.through.0.to_be_bytes());
-        bytes.extend_from_slice(&self.last_masking.0.to_be_bytes());
-        bytes.extend_from_slice(&self.depth.to_be_bytes());
+        bytes.extend_from_slice(&root_layout::position(&root_layout::Position {
+            through: self.through.0, last_masking: self.last_masking.0, depth: self.depth,
+        }));
         self.history.resume(self.root_publish.through.0)?;
         ciborium::into_writer(&self.history, &mut bytes)
             .map_err(|_| malformed("The root history checkpoint could not be encoded"))?;
@@ -1176,13 +1163,9 @@ impl RootRef {
         Ok(bytes)
     }
 
-    fn decode_body(mut bytes: &[u8]) -> Result<Self> {
-        if bytes.remaining() < 20 {
-            return Err(malformed("a root is truncated"));
-        }
-        let through = Lsn(bytes.get_u64());
-        let last_masking = Lsn(bytes.get_u64());
-        let depth = bytes.get_u32();
+    fn decode_body(bytes: &[u8]) -> Result<Self> {
+        let (at, mut bytes) = root_layout::split_position(bytes).ok_or_else(|| malformed("a root is truncated"))?;
+        let (through, last_masking, depth) = (Lsn(at.through), Lsn(at.last_masking), at.depth);
         let history: rtdb_reclaim_ledger::root_history::RootCheckpoint = ciborium::from_reader(&mut bytes)
             .map_err(|_| malformed("The root history checkpoint is malformed"))?;
         let root_publish = named_publication(bytes, "a root names no publication")?;
@@ -1931,6 +1914,7 @@ pub(crate) mod tests {
     use rtdb_reclaim_ledger::collection::WriterRoots;
 
     use super::*;
+    use super::root_layout::{STAMPED_BIRTH, WITNESSED_FLOOR};
 
     fn terms() -> BirthTerms {
         BirthTerms { terms: BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed), audience: AudienceDigest::new([0x5c; 32]) }
@@ -3102,6 +3086,32 @@ pub(crate) mod tests {
             let refused = ImportedRoot { owed: unordered, ..imported() };
             assert_eq!(ColdRoot::Imported(refused).encode().unwrap_err().code, crate::errors::ROOT_MALFORMED);
         }
+    }
+
+    #[test]
+    fn a_mark_on_a_root_that_carries_none_is_refused() {
+        let root = ColdRoot::Root(RootRef {
+            history: Default::default(), root_publish: root_publish(9), through: Lsn(10), last_masking: Lsn(8), depth: 0, owed: Vec::new(),
+        }).encode().unwrap();
+        let owing = ColdRoot::Root(RootRef {
+            history: Default::default(), root_publish: root_publish(9), through: Lsn(10), last_masking: Lsn(8), depth: 0, owed: vec![owed(0x61, 3, 1)],
+        }).encode().unwrap();
+        let empty = ColdImage::empty(DAY, terms()).unwrap().root;
+        let mark = |tag: u8| [&[FORMAT, tag][..], &7u64.to_be_bytes()].concat();
+        for (tag, bare) in [(STAMPED_BIRTH, &root), (WITNESSED_FLOOR, &root), (STAMPED_BIRTH, &owing), (WITNESSED_FLOOR, &owing), (WITNESSED_FLOOR, &empty)] {
+            assert_eq!(ColdRoot::decode(&[&mark(tag)[..], bare].concat()).unwrap_err().code, crate::errors::ROOT_MALFORMED);
+        }
+    }
+
+    #[test]
+    fn a_root_spelled_another_way_is_refused_wherever_it_is_read() {
+        let root = ColdRoot::Root(RootRef {
+            history: Default::default(), root_publish: root_publish(9), through: Lsn(10), last_masking: Lsn(8), depth: 0, owed: Vec::new(),
+        }).encode().unwrap();
+        // A protobuf field that no reader knows. The publication decodes without it.
+        let padded = [&root[..], &[0xf8, 0x7f, 0]].concat();
+        assert!(ColdRoot::decode(&padded).is_err());
+        assert!(ColdImage::of_head(padded.into(), RootBasis::Empty, Lsn(10), Lsn(8)).decode().is_err());
     }
 
     #[test]

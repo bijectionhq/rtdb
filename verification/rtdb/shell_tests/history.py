@@ -432,7 +432,7 @@ class HistoryShellTests(ShellCase):
              ".filter(|file| file.meta.level >= 1 && !taken.contains(&file.meta.object.name) && (witness.is_some() || !file.tainted))",
              (".filter(|file| file.meta.level >= 1 && !taken.contains(&file.meta.object.name))",)),
             ("a file in a compaction job inherits that job's removal deadline instead of a rewrite of its own (K11)",
-             ("let taken = taken(&jobs[planned..], withheld);\n"
+             ("let taken = taken(&jobs[planned..], &idle);\n"
               "            jobs.extend(plan_purge_jobs("),
              (("let taken = BTreeSet::new();\n"
                "            jobs.extend(plan_purge_jobs("),)),
@@ -3772,12 +3772,12 @@ class HistoryShellTests(ShellCase):
              (("&& file.descriptor.run_index.is_some()\n"
                "                && !taken.contains(&file.meta.object.name)"),)),
             ("a file in a compaction job inherits that job's removal deadline instead of a rewrite of its own (K11)",
-             ("let taken = taken(&jobs[planned..], withheld);\n"
+             ("let taken = taken(&jobs[planned..], &idle);\n"
               "                jobs.extend(plan_receipt_reclamation_jobs("),
              (("let taken = BTreeSet::new();\n"
                "                jobs.extend(plan_receipt_reclamation_jobs("),)),
             ("a file in a compaction job inherits that job's removal deadline instead of a rewrite of its own (K11)",
-             ("let taken = taken(&jobs[planned..], withheld);\n"
+             ("let taken = taken(&jobs[planned..], &idle);\n"
               "            jobs.extend(plan_cold_graduation_jobs("),
              (("let taken = BTreeSet::new();\n"
                "            jobs.extend(plan_cold_graduation_jobs("),)),

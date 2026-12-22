@@ -1,5 +1,5 @@
 {
-  "summary": "The outer frame of a root object, the first bytes a recovery reads. Splitting a joined object gives back its root and basis bytes, joining what was split gives back the object, and any other bytes are refused.",
+  "summary": "The outer frame of a root object, the first bytes a recovery reads, and the fixed parts of the root inside it: its marks and the numbers it starts with. Splitting what was joined gives back the parts, joining what was split gives back the bytes, and any other bytes are refused. A reader that compares with a second encoding accepts one object for a value.",
   "caller_sources": [
     "rust/crates/fold-persisted/src/durable_roots.rs"
   ],
@@ -7,11 +7,23 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::laws::one_object_for_a_value": "verification/verus/root_frame/laws.rs",
+    "proof::laws::one_value_for_an_object": "verification/verus/root_frame/laws.rs",
     "proof::object_frame::join": "rust/crates/fold-persisted/src/durable_roots/object_frame.rs",
     "proof::object_frame::number_of_word": "rust/crates/fold-persisted/src/durable_roots/object_frame.rs",
     "proof::object_frame::one_reading": "rust/crates/fold-persisted/src/durable_roots/object_frame.rs",
     "proof::object_frame::split": "rust/crates/fold-persisted/src/durable_roots/object_frame.rs",
-    "proof::object_frame::word_of_number": "rust/crates/fold-persisted/src/durable_roots/object_frame.rs"
+    "proof::object_frame::word_of_number": "rust/crates/fold-persisted/src/durable_roots/object_frame.rs",
+    "proof::root_layout::floor_is_no_custody": "rust/crates/fold-persisted/src/durable_roots/root_layout.rs",
+    "proof::root_layout::join": "rust/crates/fold-persisted/src/durable_roots/root_layout.rs",
+    "proof::root_layout::one_mark": "rust/crates/fold-persisted/src/durable_roots/root_layout.rs",
+    "proof::root_layout::one_position": "rust/crates/fold-persisted/src/durable_roots/root_layout.rs",
+    "proof::root_layout::one_set_of_marks": "rust/crates/fold-persisted/src/durable_roots/root_layout.rs",
+    "proof::root_layout::position": "rust/crates/fold-persisted/src/durable_roots/root_layout.rs",
+    "proof::root_layout::spelled": "rust/crates/fold-persisted/src/durable_roots/root_layout.rs",
+    "proof::root_layout::split": "rust/crates/fold-persisted/src/durable_roots/root_layout.rs",
+    "proof::root_layout::split_position": "rust/crates/fold-persisted/src/durable_roots/root_layout.rs",
+    "proof::root_layout::take": "rust/crates/fold-persisted/src/durable_roots/root_layout.rs"
   },
   "controls": {
     "another_format_is_read": {
@@ -61,6 +73,57 @@
         {
           "file": "rust/crates/fold-persisted/src/durable_roots/object_frame.rs",
           "function": "join",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_mark_occurs_twice": {
+      "defect": "A mark that follows the floor mark is left on the root.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_layout.rs",
+          "find": "(root[1] == STAMPED_BIRTH || root[1] == WITNESSED_FLOOR)",
+          "replace": "root[1] == STAMPED_BIRTH"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_layout.rs",
+          "function": "split",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_mark_cut_short_is_no_mark": {
+      "defect": "A mark that ends inside its word is read as part of the root.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_layout.rs",
+          "find": "        None => None,\n",
+          "replace": "        None => Some((None, bytes)),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_layout.rs",
+          "function": "take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_masking_is_read_as_the_depth": {
+      "defect": "The two positions of a published root change places.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_layout.rs",
+          "find": "let at = Position { through, last_masking, depth };",
+          "replace": "let at = Position { through: last_masking, last_masking: through, depth };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_layout.rs",
+          "function": "split_position",
           "category": "assertion failed"
         }
       ]
