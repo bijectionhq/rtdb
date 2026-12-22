@@ -1305,6 +1305,9 @@ entity TypedSubmit {
 -- A page's commitment binds the manifest, principal-scoped receipt key, database and complete reply, including the original cut and frame digest.
 -- A Submit frame binds the canonical metadata of its batch and carries the effective inputs used to assign its system time.
 -- A recorded refusal preserves its declared code and context when it is answered and replayed.
+-- The code and the recorded details must agree on the entire kind, including any erased unit.
+-- An explicit refusal declaration takes precedence over a kind's own code even when they coincide.
+-- Both durable writers and readers reject indeterminate prior use and alternate labels for one declaration.
 -- An idempotency conflict carries the receipt at the caller's projected position.
 -- An admitted capability's pool signer signs the page commitment.
 -- Every page is covered by the serving writer binding and the request's delivery admission.

@@ -8,7 +8,7 @@ The controls suppress the row in either caller or in the writer, omit the submit
 The receipt, fingerprint, namespace and anchor come from the same borrowed transaction. A control replaces its fingerprint during construction.
 `typed-place` checks application of every carried row deadline. The mutation skips an edit.
 `staged-publication` binds both native receipt paths to the verified intent check. The controls assume evidence at either boundary or substitute the receipt fingerprint for the retained intent.
-`receipt-extension` traces both writers through `Writer::receipt_len` and `Writer::write`. Controls drop the answer charge or adapter evidence, replace the outer prefix or bypass a generated leaf codec.
+`receipt-extension` traces both writers through `Writer::receipt_len` and `Writer::write`. Controls drop the answer charge or adapter evidence, replace the outer prefix or bypass a generated leaf codec. Refusal controls alter the projected kind, default, prior-use flag, declared code and received label.
 
 ## Ordered keeper groups
 

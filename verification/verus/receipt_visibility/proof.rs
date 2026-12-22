@@ -17,6 +17,9 @@ mod body;
 #[path = "../../../rust/crates/tx/src/transact/recorded.rs"]
 mod recorded;
 
+#[path = "../../../rust/crates/tx/src/transact/refusal_label.rs"]
+mod refusal_label;
+
 #[path = "../../../rust/crates/tx/src/transact/failed_guards.rs"]
 mod failed_guards;
 

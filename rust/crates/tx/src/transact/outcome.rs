@@ -341,14 +341,24 @@ const REFUSAL_CODES: &[(proto::RecordedRefusalCode, rtdb_value::error::Code)] = 
     (proto::RecordedRefusalCode::UndeclaredColumn, rtdb_fold_persisted::errors::UNDECLARED_COLUMN),
 ];
 
+/// The generic kind and the payload-bearing erased unit are the only
+/// declarations supplied by the details. Named declarations take priority,
+/// even if their names coincide with the corresponding kind's own name.
+fn refusal_code(error: &Anomaly, received: Option<proto::RecordedRefusalCode>) -> Option<proto::RecordedRefusalCode> {
+    let fallback = if error.erased_unit().is_some() && error.code.name == rtdb_value::error::ERASED_UNIT {
+        Some(proto::RecordedRefusalCode::ErasedUnit)
+    } else if error.is_caller_error() && error.code.name == error.kind.name() {
+        Some(proto::RecordedRefusalCode::Kind)
+    } else {
+        None
+    };
+    refusal_label::select(
+        REFUSAL_CODES, &error.code, fallback, error.code.kind == error.kind, error.prior_use_unknown(), received,
+    )
+}
+
 fn encode_refusal(error: &Anomaly) -> Result<(i32, Vec<u8>)> {
-    let code = REFUSAL_CODES.iter().find(|(_, code)| *code == error.code).map(|(wire, _)| *wire)
-        .or_else(|| {
-            (error.erased_unit().is_some() && error.code.name == rtdb_value::error::ERASED_UNIT)
-                .then_some(proto::RecordedRefusalCode::ErasedUnit)
-        })
-        .or_else(|| (error.is_caller_error() && error.code == error.kind.code()).then_some(proto::RecordedRefusalCode::Kind));
-    let code = code.filter(|_| !error.prior_use_unknown())
+    let code = refusal_code(error, None)
         .ok_or_else(|| Anomaly::from_code(crate::errors::RECORD_ENCODING, "Only a definite recorded refusal may enter a receipt"))?;
     let details = serde_json::to_vec(error)
         .map_err(|error| Anomaly::from_code(crate::errors::RECORD_ENCODING, error.to_string()))?;
@@ -358,19 +368,12 @@ fn encode_refusal(error: &Anomaly) -> Result<(i32, Vec<u8>)> {
 fn decode_refusal(code: i32, details: &[u8]) -> Result<Anomaly> {
     let wire_code = proto::RecordedRefusalCode::try_from(code).map_err(|_| invalid_record())?;
     let mut error: Anomaly = serde_json::from_slice(details).map_err(|_| invalid_record())?;
-    if error.prior_use_unknown() {
-        return Err(invalid_record());
-    }
-    if wire_code == proto::RecordedRefusalCode::Kind && error.is_caller_error() {
-        return Ok(error);
-    }
-    if wire_code == proto::RecordedRefusalCode::ErasedUnit && error.erased_unit().is_some() {
+    if let Some(declared) = refusal_label::lookup(REFUSAL_CODES, wire_code) {
+        error.code = declared.clone();
+    } else if wire_code == proto::RecordedRefusalCode::ErasedUnit {
         error.code = rtdb_value::error::Code::new(rtdb_value::error::ERASED_UNIT, error.kind.clone());
-        return Ok(error);
     }
-    let (_, code) = REFUSAL_CODES.iter().find(|(kind, code)| *kind == wire_code && code.kind == error.kind)
-        .ok_or_else(invalid_record)?;
-    error.code = code.clone();
+    refusal_code(&error, Some(wire_code)).ok_or_else(invalid_record)?;
     Ok(error)
 }
 
@@ -745,6 +748,35 @@ mod tests {
             assert_eq!(outcome_of(answer::outcome(&stored.encode_to_vec()).unwrap()).unwrap(), original);
             assert!(encode_refusal(&error.with_prior_use_unknown()).is_err());
         }
+    }
+
+    #[test]
+    fn a_refusal_has_one_label_and_keeps_the_kind_bound_to_its_code() {
+        use proto::RecordedRefusalCode as Wire;
+
+        // This declaration and the kind's own code coincide. The writer
+        // emits the declaration, so the generic label would be an alias.
+        let error = Anomaly::from_code(rtdb_typed::errors::FENCES_UNCONFIRMED, "confirm enrollment");
+        assert_eq!(error.code, error.kind.code());
+        let (tag, details) = encode_refusal(&error).unwrap();
+        assert_eq!(tag, Wire::FencesUnconfirmed as i32);
+        assert!(decode_refusal(Wire::Kind as i32, &details).is_err());
+        assert!(decode_refusal(Wire::ErasedUnit as i32, &details).is_err());
+        assert!(decode_refusal(0, &details).is_err());
+        assert!(decode_refusal(i32::MAX, &details).is_err());
+        assert_eq!(decode_refusal(tag, &details).unwrap(), error);
+
+        let mut mismatched = error;
+        mismatched.kind = crate::errors::ALREADY_PRESENT.kind;
+        assert!(encode_refusal(&mismatched).is_err());
+        assert!(decode_refusal(tag, &serde_json::to_vec(&mismatched).unwrap()).is_err());
+
+        let mut erased = Anomaly::erased(vec![1, 2]);
+        let (tag, details) = encode_refusal(&erased).unwrap();
+        assert_eq!(tag, Wire::ErasedUnit as i32);
+        assert_eq!(decode_refusal(tag, &details).unwrap(), erased);
+        erased.code = Anomaly::erased(vec![1, 3]).code;
+        assert!(encode_refusal(&erased).is_err());
     }
 
     #[test]

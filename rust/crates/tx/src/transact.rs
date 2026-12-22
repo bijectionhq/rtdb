@@ -54,6 +54,7 @@ mod answer;
 mod answer_writer;
 mod outcome;
 mod recorded;
+mod refusal_label;
 pub(crate) mod decide;
 pub(crate) mod entry;
 mod dated_work;

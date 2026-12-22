@@ -143,6 +143,48 @@ fn logged<A: Nested, R: Nested, C: Nested>(
         recorded::encode_record(&fields.fingerprint, length, suffix.len(), receipt, tail)
 }
 
+/// The typed declaration survives a stored receipt round trip. A named
+/// tag determines its full code. A default tag needs the interpretation
+/// of the recovered details to reconstruct that code.
+fn recorded_refusal<C: PartialEq>(
+    origin: recorded::Origin<'_>, fields: Fields, table: &[(i32, C)],
+    code: &C, fallback: Option<i32>, consistent: bool, unknown: bool, details: Vec<u8>,
+) requires refusal_label::exact::<C>(),
+{
+    proof { assert(refusal_label::exact::<i32>()); }
+    let Some(tag) = refusal_label::select(table, code, fallback, consistent, unknown, None) else {
+        assert(!consistent || unknown ||
+            forall|t: i32| !#[trigger] refusal_label::declares(table@, *code, fallback, t));
+        return;
+    };
+    assert(consistent && !unknown);
+    let value = Writer::<Vec<u8>, Vec<u8>, Vec<u8>> {
+        outcome: Decision::Refused { code: tag, details },
+        replayed: false, erasure: None, adapter: None, cancelled_deadlines: Vec::new(),
+    };
+    let Some(wire) = stored(origin, fields, &value) else {
+        assert(fields.intent is Some || tag <= 0 ||
+            !fits(origin.stamp(), answer::bytes(value.fields()), fields));
+        return;
+    };
+    let Some((payload, _)) = body::decode(wire.as_slice()) else { assert(false); return; };
+    let Some((stamp, rest)) = recorded::Origin::split(payload) else { assert(false); return; };
+    let Some(opened) = answer::split(rest) else { assert(false); return; };
+    let Decision::Refused { code: read, details: body } = opened.outcome else { assert(false); return; };
+    assert(stamp.stamp() == origin.stamp() && read == tag && body@ == details@);
+    match refusal_label::lookup(table, read) {
+        Some(declared) => {
+            assert(*declared == *code);
+            let checked = refusal_label::select(table, declared, fallback, consistent, unknown, Some(read));
+            assert(checked == Some(tag));
+        }
+        None => {
+            assert(fallback == Some(tag));
+            assert(forall|i: int| 0 <= i < table.len() ==> #[trigger] table@[i].1 != *code);
+        }
+    }
+}
+
 /// Both native projections use the same answer except that the record
 /// restores adapter evidence from its frame. Neither owner can change a
 /// failed guard, refusal code, cancellation payload or origin field.
