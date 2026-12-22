@@ -102,6 +102,47 @@ Host CPU is unavailable on systems without Linux `/proc/stat`.
 |Repairs in which a keeper held another batch signed by the same writer key, since the node started. Any increase means that the key is in other hands.
 |===
 
+== Writer incidents
+
+The writer counts each of these incidents, listed in `rust/crates/writer/src/incidents.rs`.
+"None" means that nothing alerts on the series today.
+
+A new incident metric needs its alert rule in link:rtdb-alerts.yml[the RTDB rules] and its row here, in the same commit.
+A sparse checkout can hide `monitoring/`, so a search of the working tree finds neither. Look with `git show HEAD:monitoring/rtdb-alerts.yml`.
+
+[cols="3,4,2"]
+|===
+|Series |Meaning |Alert
+
+|`rtdb_writer_equivocated_total`
+|A keeper answered an append as equivocation. The writer is withdrawn.
+|None
+
+|`rtdb_suspension_non_erase_record_total`
+|A record past the fence of a suspension commits more than an erase, which no write path admits.
+|None
+
+|`rtdb_boundary_root_pending_total`
+|A boundary root did not publish, so the sealed segments below it and their keys stay.
+|None
+
+|`rtdb_rewrite_unaccounted_total`
+|A live file whose rows do not account for its record was not rewritten. Counted at the refusal, then once a minute.
+|`RtdbRewriteUnaccounted`
+
+|`rtdb_job_unusable_reply_total`
+|No worker gave a usable reply to a maintenance job. Counted at the refusal, then once a minute while a plan wants the job.
+|`RtdbJobUnusableReply`
+
+|`rtdb_erase_acknowledged_late_total`
+|The reply to an erase came too late to certify its bound on answers in flight. The erase stands.
+|None
+
+|`rtdb_masking_mark_lost_total`
+|The writer of a database found that the masking mark of its erase ledger was lost.
+|`RtdbMaskingMarkLost`
+|===
+
 == Tracing
 
 Tracing is opt-in and exports OTLP protobuf over HTTP.
