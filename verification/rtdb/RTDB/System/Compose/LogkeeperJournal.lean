@@ -268,6 +268,18 @@ theorem Moves.own {request : Request} (move : Moves H d0 home s (.serve request)
   cases move with
   | serve _ _ _ own => exact own
 
+/-- **A log trace's keepers are one installed history.** Service states joined by `Moves` from a
+cold keeper (Bijection's `LogRun`, or `KeeperRun.realizes`) give a `Timeline` over their keeper
+states: a move either leaves the keepers standing or is one keeper step (`Moves.keeper`), and
+`Timeline.ofSteps` lifts each keeper step to a `HistoryStep`. -/
+noncomputable def _root_.RTDB.Log.Logkeeper.Timeline.ofMoves (inj : ChainInjective H)
+    {key : W → Nat} (keyInj : ∀ w1 w2, key w1 = key w2 → w1 = w2)
+    {states : Nat → Service W V X} {acts : Nat → Act}
+    (born : ∃ root log0, (states 0).keeper = Sys.init root log0)
+    (moves : ∀ n, Moves H d0 home (states n) (acts n) (states (n + 1))) :
+    RTDB.Log.Logkeeper.Timeline H d0 key (fun n => (states n).keeper) :=
+  RTDB.Log.Logkeeper.Timeline.ofSteps inj keyInj born fun n => (moves n).keeper.symm
+
 end Moves
 
 /-- What the keeper state supports of a claim reply: the head is the claimed hot segment, and

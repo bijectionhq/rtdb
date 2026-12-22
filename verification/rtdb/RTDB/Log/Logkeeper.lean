@@ -59,6 +59,129 @@ theorem Timeline.interval (line : Timeline H d0 key states) {i j : Nat} (le : i 
   | refl => exact .refl _ _
   | step _ ih => exact ih.trans (line.adjacent _)
 
+/-! ## Every run of the ideal keepers is one installed history
+
+`Timeline.ofHistory` takes the adjacent history steps as given. `Timeline.ofSteps` derives them:
+every `Ideal.Step` lifts to a `HistoryStep` continuation over one tenure and sync map. A step that
+installs no segment continues the given history (`HistoryRunSteps.of_same_installations`); the two
+that install one (`sealTo` to `.hot`, `wake`) open a fresh tenure numbered by the installation
+time, which lies above every epoch already installed because each segment's epoch is at most its
+own installation time (`Numbered`). -/
+
+/-- A tenure and sync map over `a` in which every installed segment's epoch is at most the time
+it was installed. -/
+structure Numbered (D : Type) (a : Sys Nat W R X) where
+  tenure : WriterFaithfulTenure a
+  sync : AppendOp D → Nat → Option Nat
+  numbered : ∀ S t, a.installed S = some t → tenure.epochOf S ≤ t
+
+/-- **One keeper step, or a stutter, continues a numbered history.** -/
+theorem Numbered.next (inj : ChainInjective H) {a b : Sys Nat W R X} (reach : Reachable H d0 a)
+    (x : Numbered D a) (step : Step H d0 a b ∨ b = a) :
+    ∃ y : Numbered D b, HistoryRunSteps H d0 a x.tenure x.sync b y.tenure y.sync := by
+  rcases step with step | rfl
+  swap
+  · exact ⟨x, .refl _ _⟩
+  by_cases same : b.installed = a.installed
+  · obtain ⟨tenure, sync, run⟩ :=
+      _root_.Logkeeper.Composition.HistoryRunSteps.of_same_installations inj reach x.tenure x.sync
+        (Steps.tail Steps.refl step) same
+    refine ⟨⟨tenure, sync, fun S t h => ?_⟩, run⟩
+    rw [same] at h
+    rw [run.tenureExtends.keepsEpoch S t h]
+    exact x.numbered S t h
+  have above : ∀ T t, a.installed T = some t → x.tenure.epochOf T < a.now :=
+    fun T t h => Nat.lt_of_le_of_lt (x.numbered T t h) ((reachable_inv inj reach).inst_time T t h)
+  cases step with
+  | sealTo a S F E nx destination hh hcert hrep hnext hkey =>
+    cases nx with
+    | hot S' =>
+      obtain ⟨g', hg', -, hfresh, -⟩ := id hnext
+      refine ⟨⟨x.tenure.extendNewEpoch inj reach hg' hfresh above rfl rfl, x.sync, ?_⟩,
+        .tail (.refl _ _) (.newEpochSeal inj reach S F E S' destination _ g' hh hcert hrep
+          hnext hkey hg' hfresh above)⟩
+      intro T t h
+      show upd x.tenure.epochOf S' a.now T ≤ t
+      change upd a.installed S' (some a.now) T = some t at h
+      by_cases hT : T = S'
+      · subst hT
+        rw [upd_same] at h
+        rw [upd_same]
+        exact Nat.le_of_eq (Option.some.inj h)
+      · rw [upd_of_ne _ _ hT] at h
+        rw [upd_of_ne _ _ hT]
+        exact x.numbered T t h
+    | _ => exact (same rfl).elim
+  | wake a S' th root g' hh hg hb hi hc hkey =>
+    refine ⟨⟨x.tenure.extendNewEpoch inj reach hg hi above rfl rfl, x.sync, ?_⟩,
+      .tail (.refl _ _) (.newEpochWake inj reach S' th _ root g' hh hg hb hi hc hkey above)⟩
+    intro T t h
+    show upd x.tenure.epochOf S' a.now T ≤ t
+    change upd a.installed S' (some a.now) T = some t at h
+    by_cases hT : T = S'
+    · subst hT
+      rw [upd_same] at h
+      rw [upd_same]
+      exact Nat.le_of_eq (Option.some.inj h)
+    · rw [upd_of_ne _ _ hT] at h
+      rw [upd_of_ne _ _ hT]
+      exact x.numbered T t h
+  | _ => exact (same rfl).elim
+
+/-- A numbered history rooted at the initial state. -/
+structure Rooted (H : ChainHash D R) (d0 : D) (key : W → Nat) (a : Sys Nat W R X)
+    extends Numbered D a where
+  rooted : HistoryRun H d0 key a tenure sync
+
+/-- The initial state carries the empty history. -/
+theorem Rooted.init (keyInj : ∀ w1 w2, key w1 = key w2 → w1 = w2) (root : Nat → R)
+    (log0 : Nat → Nat → R) :
+    Nonempty (Rooted H d0 key (Sys.init (K := Nat) (W := W) (X := X) root log0)) :=
+  ⟨{ tenure := _root_.Logkeeper.Ideal.Export.WriterFaithfulTenure.init root log0 key keyInj
+     sync := fun _ _ => none
+     numbered := fun _ _ h => by simp [Sys.init] at h
+     rooted := ⟨root, log0, keyInj, .refl _ _⟩ }⟩
+
+/-- Every state of a run from the initial state is reachable. -/
+theorem reachable_of_steps (born : ∃ root log0, states 0 = Sys.init root log0)
+    (steps : ∀ t, Step H d0 (states t) (states (t + 1)) ∨ states (t + 1) = states t) :
+    ∀ t, Reachable H d0 (states t)
+  | 0 => by
+    obtain ⟨root, log0, h⟩ := born
+    rw [h]
+    exact .init root log0
+  | t + 1 => by
+    rcases steps t with step | same
+    · exact .step (reachable_of_steps born steps t) step
+    · rw [same]
+      exact reachable_of_steps born steps t
+
+/-- The numbered history at each time, each one continuing the last. -/
+noncomputable def numberedRun (inj : ChainInjective H) (start : Numbered D (states 0))
+    (reach : ∀ t, Reachable H d0 (states t))
+    (steps : ∀ t, Step H d0 (states t) (states (t + 1)) ∨ states (t + 1) = states t) :
+    (t : Nat) → Numbered D (states t)
+  | 0 => start
+  | t + 1 => Classical.choose ((numberedRun inj start reach steps t).next inj (reach t) (steps t))
+
+/-- **Every run of the ideal keepers from the initial state is a `Timeline`.** Each adjacent pair
+is a keeper step or a stutter; the history is lifted step by step (`Numbered.next`), so no
+adjacent `HistoryRunSteps` is assumed. -/
+noncomputable def Timeline.ofSteps (inj : ChainInjective H)
+    (keyInj : ∀ w1 w2, key w1 = key w2 → w1 = w2)
+    (born : ∃ root log0, states 0 = Sys.init root log0)
+    (steps : ∀ t, Step H d0 (states t) (states (t + 1)) ∨ states (t + 1) = states t) :
+    Timeline H d0 key states :=
+  let start : Rooted H d0 key (states 0) := Classical.choice (by
+    obtain ⟨root, log0, h⟩ := born
+    rw [h]
+    exact Rooted.init keyInj root log0)
+  let reach := reachable_of_steps born steps
+  Timeline.ofHistory (fun t => (numberedRun inj start.toNumbered reach steps t).tenure)
+    (fun t => (numberedRun inj start.toNumbered reach steps t).sync) start.rooted
+    (fun t => Classical.choose_spec
+      ((numberedRun inj start.toNumbered reach steps t).next inj (reach t) (steps t)))
+
 open _root_.Logkeeper.Ideal.Export (ExportClaim ExportAttempt export_ideal_faithful)
 
 private def claimImage (c : Writer.Claim) : ExportClaim := ⟨c.owner, c.epoch, c.cover⟩
