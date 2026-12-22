@@ -1960,3 +1960,5 @@ Written, not run (no cargo, no terraform under the owner rule):
 - fix(log): delete a segment key only with one evidence value read from the public head register (serves the `rtdb` assumption).
   `HistoryGivenUp` with a checked `End`, or `PreBarrierAuthorization` with a fully checked chain, makes the private `DeadSegmentKey` that the only deletion takes; a restore's private view is refused.
   Owes `cargo test --locked -p rtdb-log -p rtdb-reclaim-ledger -p rtdb-cell -p rtdb-erasure -p rtdb-writer` and the `restorable-floor` and `lost-roots` shell gates with their controls. Nothing was built or run.
+- refactor(writer, cell): the withdrawn writer reports its held seal only within its acknowledged bound; carve the quarantine bound into Verus and link it.
+  Owes `cargo test --locked -p rtdb-writer -p rtdb-cell`, Verus `quarantine_bound` (baseline + 7 controls), link `--area quarantine_bound` (3 controls), Lean `RTDB.System.SuccessorCut`.

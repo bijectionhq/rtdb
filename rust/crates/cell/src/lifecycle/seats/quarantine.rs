@@ -10,6 +10,7 @@ use rtdb_value::error::{Anomaly, Result};
 
 use super::Seats;
 use crate::decide::{self, Place};
+use crate::lifecycle::quarantine_bound::reaches_acknowledged;
 use rtdb_cell_records::records::QuarantineEvidenceRecord;
 
 impl Seats {
@@ -65,7 +66,8 @@ impl Seats {
     }
 
     /// The quarantined segment and its held batch `seal`, which must be the one `evidence` records for `db` and
-    /// must end at or after everything the withdrawn writer may have acknowledged (`reaches_acknowledged`).
+    /// must end at or after everything the withdrawn writer may have acknowledged (`reaches_acknowledged`, over the
+    /// predecessor end of the sent batch, which bounds those acknowledgements whenever the writer reported a held seal).
     fn quarantined(&self, db: Db, evidence: &QuarantineEvidenceRecord, seal: &[u8]) -> Result<(SegmentRef, BatchSeal)> {
         if evidence.database != db {
             return Err(corrupt());
@@ -79,20 +81,11 @@ impl Seats {
             return Err(corrupt());
         }
         let sent = BatchSeal::decode(&evidence.sent).ok_or_else(corrupt)?;
-        if !reaches_acknowledged(held.last, sent.previous_last) {
+        if !reaches_acknowledged(held.last.0, sent.previous_last.0) {
             return Err(outside_bound(db, held.last));
         }
         Ok((segment, held))
     }
-}
-
-/// Whether a held seal ending at `held_last` keeps every append the withdrawn writer may have acknowledged.
-/// The writer acknowledges only positions it wrote before the batch it sent, `sent_previous_last` and earlier,
-/// and withdraws on the equivocation before acknowledging anything else. `recover_hot_at` cuts the segment at the
-/// held seal, so a seal ending earlier would cut acknowledged appends away (Logkeeper `SuccessorCut.RtdbContract`
-/// `heldBound`; RTDB `System.SuccessorCut.heldBound`).
-fn reaches_acknowledged(held_last: Lsn, sent_previous_last: Lsn) -> bool {
-    sent_previous_last <= held_last
 }
 
 fn corrupt() -> Anomaly {

@@ -296,5 +296,13 @@
       "admits": "RTDB.System.Multi.Schedule.recoveryAdmits",
       "serves": "RTDB.System.Multi.SeatRecovery.Recovery.prefixAdmits"
     }
+  },
+  "quarantine_bound": {
+    "rust/crates/cell/src/lifecycle/quarantine_bound.rs": {
+      "reaches_acknowledged": "RTDB.System.SuccessorCut.reachesAcknowledged"
+    },
+    "rust/crates/writer/src/pipeline/quarantine/bound.rs": {
+      "bounds": "RTDB.System.SuccessorCut.reportsHeld"
+    }
   }
 }

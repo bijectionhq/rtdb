@@ -1,0 +1,152 @@
+{
+  "summary": "Quarantine recovery bound: the withdrawn writer reports the keeper's held seal only when its acknowledged end lies at or before the sent batch's predecessor end, and the cell admits the held seal only when it reaches that end, so the recovery cut keeps every acknowledged append (RTDB System.SuccessorCut WriterBound and heldBound).",
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent",
+    "--verify-module",
+    "cell_bound",
+    "--verify-module",
+    "writer_bound",
+    "--verify-module",
+    "laws"
+  ],
+  "required_functions": {
+    "proof::cell_bound::reaches_acknowledged": "rust/crates/cell/src/lifecycle/quarantine_bound.rs",
+    "proof::writer_bound::bounds": "rust/crates/writer/src/pipeline/quarantine/bound.rs",
+    "proof::laws::a_reported_held_seal_reaches_every_acknowledged_end": "verification/verus/quarantine_bound/laws.rs",
+    "proof::laws::a_writer_past_the_sent_predecessor_reports_no_held_seal": "verification/verus/quarantine_bound/laws.rs",
+    "proof::laws::a_held_seal_before_the_sent_predecessor_is_refused": "verification/verus/quarantine_bound/laws.rs"
+  },
+  "controls": {
+    "writer_reports_past_the_bound": {
+      "defect": "The writer reports its held seal whatever end it acknowledged.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/quarantine/bound.rs",
+          "find": "        Some(end) => end <= sent_previous_last,\n",
+          "replace": "        Some(_) => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/quarantine/bound.rs",
+          "function": "bounds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writer_reports_without_acknowledged_end": {
+      "defect": "A writer with no acknowledged end reports its held seal.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/quarantine/bound.rs",
+          "find": "        None => false,\n",
+          "replace": "        None => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/quarantine/bound.rs",
+          "function": "bounds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cell_refuses_the_exact_predecessor": {
+      "defect": "The cell refuses a held seal ending exactly at the sent batch's predecessor end.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/quarantine_bound.rs",
+          "find": "    sent_previous_last <= held_last\n}",
+          "replace": "    sent_previous_last < held_last\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/quarantine_bound.rs",
+          "function": "reaches_acknowledged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cell_admits_one_short": {
+      "defect": "The cell admits a held seal ending one position before the sent batch's predecessor end.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/quarantine_bound.rs",
+          "find": "    sent_previous_last <= held_last\n}",
+          "replace": "    held_last >= sent_previous_last || sent_previous_last - held_last == 1\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/quarantine_bound.rs",
+          "function": "reaches_acknowledged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writer_contract_dropped": {
+      "defect": "The writer's report decision promises nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/quarantine/bound.rs",
+          "find": "    ensures out == match acknowledged { Some(end) => end <= sent_previous_last, None => false },",
+          "replace": "    ensures true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/quarantine_bound/laws.rs",
+          "function": "a_reported_held_seal_reaches_every_acknowledged_end",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/quarantine_bound/laws.rs",
+          "function": "a_writer_past_the_sent_predecessor_reports_no_held_seal",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "cell_contract_weakened": {
+      "defect": "The cell's check promises only a bound one position short.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/quarantine_bound.rs",
+          "find": "    ensures out == (sent_previous_last <= held_last),",
+          "replace": "    ensures out ==> sent_previous_last <= held_last + 1,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/quarantine_bound/laws.rs",
+          "function": "a_reported_held_seal_reaches_every_acknowledged_end",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/quarantine_bound/laws.rs",
+          "function": "a_held_seal_before_the_sent_predecessor_is_refused",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "law_drops_the_final_premise": {
+      "defect": "The law forgets that every acknowledged end is at most the end held at withdrawal.",
+      "mutate": [
+        {
+          "file": "verification/verus/quarantine_bound/laws.rs",
+          "find": "    requires match acknowledged { Some(end) => acked <= end, None => true },",
+          "replace": "    requires true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/quarantine_bound/laws.rs",
+          "function": "a_reported_held_seal_reaches_every_acknowledged_end",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

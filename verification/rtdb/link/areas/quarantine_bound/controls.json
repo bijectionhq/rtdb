@@ -1,0 +1,23 @@
+[
+  {
+    "name": "reaches_strict",
+    "file": "rust/crates/cell/src/lifecycle/quarantine_bound.rs",
+    "find": "    ensures out == (sent_previous_last <= held_last),",
+    "replace": "    ensures out == (sent_previous_last < held_last),",
+    "theorem": "link_reaches_acknowledged"
+  },
+  {
+    "name": "bounds_without_acknowledged_end",
+    "file": "rust/crates/writer/src/pipeline/quarantine/bound.rs",
+    "find": "    ensures out == match acknowledged { Some(end) => end <= sent_previous_last, None => false },",
+    "replace": "    ensures out == match acknowledged { Some(end) => end <= sent_previous_last, None => true },",
+    "theorem": "link_bounds"
+  },
+  {
+    "name": "bounds_strict",
+    "file": "rust/crates/writer/src/pipeline/quarantine/bound.rs",
+    "find": "    ensures out == match acknowledged { Some(end) => end <= sent_previous_last, None => false },",
+    "replace": "    ensures out == match acknowledged { Some(end) => end < sent_previous_last, None => false },",
+    "theorem": "link_bounds"
+  }
+]

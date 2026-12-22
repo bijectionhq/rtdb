@@ -20,12 +20,14 @@ route enters through the seal (`onlySeal`).
 **The held seal.** Only `recover_hot_at` passes a recovery seal, and its only caller is the
 quarantine path (`cell/src/lifecycle/seats/quarantine.rs`, `install_quarantine_successor`), whose
 held seal is the keeper's seal the withdrawn writer reported with its equivocation
-(`writer/src/pipeline/quarantine.rs`, `quarantine_writer`). The writer acknowledges only positions
-it wrote before the batch it sent, so everything it acknowledged ends at or before that batch's
-`previous_last`, and it withdraws on the equivocation before acknowledging anything else
-(`WriterBound`, a premise of the writer). The quarantine path refuses a held seal ending before
-the sent batch's `previous_last` (`reaches_acknowledged`, mirrored by `reachesAcknowledged`).
-Together they give `heldBound`.
+(`writer/src/pipeline/quarantine.rs`, `quarantine_writer`). The writer reports that held seal only
+when the end it acknowledged before withdrawing lies at or before the sent batch's `previous_last`
+(`writer/src/pipeline/quarantine/bound.rs` `bounds`, linked to `reportsHeld`), and a withdrawn
+writer acknowledges nothing more (`Final`), so `writerBound` proves `WriterBound` from the report.
+The quarantine path refuses a held seal ending before the sent batch's `previous_last`
+(`cell/src/lifecycle/quarantine_bound.rs` `reaches_acknowledged`, linked to `reachesAcknowledged`).
+Together they give `heldBound`. Verus area `quarantine_bound` checks both functions and their
+composition; link area `quarantine_bound` proves them equal to the Lean definitions.
 
 The direction is Logkeeper's: a held seal ending *before* the acknowledged end becomes the cut and
 loses acknowledged appends (`Logkeeper.SuccessorCut.heldBound_needed`).
@@ -54,8 +56,8 @@ def Route.held : Route → Option Nat
   | .recoverHotAt held => some held
   | _ => none
 
-/-- `quarantine.rs` `reaches_acknowledged`: the held seal ends at or after the sent batch's
-predecessor end. -/
+/-- `cell/src/lifecycle/quarantine_bound.rs` `reaches_acknowledged`: the held seal ends at or after
+the sent batch's predecessor end. -/
 def reachesAcknowledged (heldLast sentPrevious : Nat) : Bool :=
   decide (sentPrevious ≤ heldLast)
 
@@ -64,6 +66,40 @@ when the keeper answered equivocation. -/
 def WriterBound (acked sentPrevious : Nat) : Prop :=
   acked ≤ sentPrevious
 
+/-- `writer/src/pipeline/quarantine/bound.rs` `bounds`: the withdrawn writer reports the keeper's held
+seal only when the end it acknowledged before withdrawing lies at or before the sent batch's
+predecessor end. A writer with no acknowledged end reports none. -/
+def reportsHeld (acknowledged : Option Nat) (sentPrevious : Nat) : Bool :=
+  match acknowledged with
+  | some held => decide (held ≤ sentPrevious)
+  | none => false
+
+/-- The writer's acknowledgements end with its withdrawal: every end `acked` it acknowledged is at
+most the end `acknowledged` it held when it withdrew. Its acknowledged end only advances
+(`append.rs` `acknowledge_publication`), and acknowledging needs a serving writer and a publish
+`Owned` token of that writer (`stages/publish_order.rs` `owned`, Verus `retained_watch_ack`), which a
+withdrawn writer never forms. -/
+def Final (acked : Nat) (acknowledged : Option Nat) : Prop :=
+  match acknowledged with
+  | some held => acked ≤ held
+  | none => True
+
+/-- `WriterBound` from the writer's report: a writer that reported its held seal acknowledged
+nothing past the sent batch's predecessor end. -/
+theorem writerBound {acked sentPrevious : Nat} {acknowledged : Option Nat}
+    (final : Final acked acknowledged) (reported : reportsHeld acknowledged sentPrevious = true) :
+    WriterBound acked sentPrevious := by
+  cases acknowledged with
+  | none => simp [reportsHeld] at reported
+  | some held =>
+    simp only [reportsHeld, decide_eq_true_eq] at reported
+    exact Nat.le_trans final reported
+
+/-- The writer's report is not vacuous: past the sent predecessor end, or with no acknowledged end,
+it reports no held seal. -/
+theorem reportsHeld_refuses : reportsHeld (some 4) 3 = false ∧ reportsHeld none 3 = false := by
+  decide
+
 /-- What a route established before it reached the seal: on the quarantine path, the reported
 sent batch whose predecessor end bounds the writer's acknowledgements and which the held seal
 reaches. -/
@@ -71,6 +107,15 @@ def Admitted {M : Type} (r : Replacement M) : Route → Prop
   | .recoverHotAt held => ∃ sentPrevious,
       reachesAcknowledged held sentPrevious = true ∧ WriterBound r.acked sentPrevious
   | _ => True
+
+/-- The quarantine route is admitted once the writer reported its held seal and the cell's check
+passed. -/
+theorem Admitted.ofReport {M : Type} {r : Replacement M} {held sentPrevious : Nat}
+    {acknowledged : Option Nat} (final : Final r.acked acknowledged)
+    (reported : reportsHeld acknowledged sentPrevious = true)
+    (reaches : reachesAcknowledged held sentPrevious = true) : Admitted r (.recoverHotAt held) :=
+  (⟨sentPrevious, reaches, writerBound final reported⟩ :
+    ∃ sentPrevious, reachesAcknowledged held sentPrevious = true ∧ WriterBound r.acked sentPrevious)
 
 /-- `RtdbContract.onlySeal`. -/
 theorem onlySeal (route : Route) : route.entry = .seal := by

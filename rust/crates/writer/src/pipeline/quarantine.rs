@@ -5,6 +5,8 @@ use rtdb_value::error::Result;
 
 use super::{WriterCore, admission::Admission, seat::Health};
 
+mod bound;
+
 impl WriterCore {
     pub(super) fn require_locally_clear(&self) -> Result<()> {
         Admission::require_clear(&self.seat.admission, Db(self.options.database))?;
@@ -24,8 +26,13 @@ impl WriterCore {
 
     /// Withdraws the writer and records equivocation evidence on the seat so the acting cell
     /// persists quarantine without the writer reading or writing control registers (Pass C §3.4).
+    /// The keeper's held seal is reported only when the end the writer acknowledged before withdrawing lies at or before
+    /// the sent batch's predecessor end (`bound::bounds`), the bound the cell's recovery successor relies on; withdrawn,
+    /// the writer acknowledges nothing more.
     pub(super) async fn quarantine_writer(&mut self, held: Option<BatchSeal>, sent: BatchSeal) {
+        let acknowledged = self.seat.phase.occupant().map(|occupant| occupant.writer.acknowledged.0);
         self.writes().withdraw_writer();
+        let held = held.filter(|_| bound::bounds(acknowledged, sent.previous_last.0));
         self.clear_exact_mirror();
         let seat = self.db_log.seat().expect("an equivocated append has a seat").clone();
         if !self.seat.admission.quarantined {
