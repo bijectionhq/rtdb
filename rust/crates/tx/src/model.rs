@@ -795,10 +795,6 @@ impl GuardedWrite {
             .chain(self.adapter_submit().into_iter().flat_map(|(_, submit)| submit.tables().into_iter().map(|table| table.table_ref())))
             .collect()
     }
-
-    pub fn receipt_namespace(&self, scope: Option<[u8; 32]>) -> Option<[u8; 32]> {
-        scope
-    }
 }
 
 #[derive(Clone, Debug)]

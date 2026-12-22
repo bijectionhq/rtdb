@@ -44,9 +44,7 @@ pub(crate) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
     if let Some((_, submit)) = request.adapter_submit() {
         submit.validate_unit_ids()?;
     }
-    let receipt_namespace = request.receipt_namespace(
-        authority.map(|authority| authority.receipt_namespace)
-    );
+    let receipt_namespace = authority.map(|authority| authority.receipt_namespace);
     // A typed submission on a table placed by its key's place is decided at the place's owner, and its receipt is anchored
     // there (SHARD-v2): an adapter request names the place of its rows as its anchor, as an ordinary transaction does.
     let stored = view.receipt_at(request.anchor, receipt_namespace, &request.key)?;

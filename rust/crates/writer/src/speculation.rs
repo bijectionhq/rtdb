@@ -130,7 +130,7 @@ impl DecisionSnapshot {
         if request.key.expired(self.durable.meta.effective_retry_floor()) {
             return Ok(ReadSet::empty(self.durable.cut()));
         }
-        let namespace = request.receipt_namespace(authority.map(|scope| scope.receipt_namespace));
+        let namespace = authority.map(|scope| scope.receipt_namespace);
         let key = TransactState::anchored_receipt_read_key(&request.key, namespace, request.anchor);
         prefetch(&self.durable, buffers, &BTreeSet::from([key]), self.durable.cut(), admission).await
     }
@@ -573,7 +573,7 @@ impl SpeculativeHead {
         if index.has_non_home_after(resolved.mark.position) {
             return None;
         }
-        let namespace = request.receipt_namespace(write_ctx.authority.map(|scope| scope.receipt_namespace));
+        let namespace = write_ctx.authority.map(|scope| scope.receipt_namespace);
         let identity = TxKey { namespace, key: request.key.clone() };
         if self.is_deciding(&identity) || wave_identities.contains(&identity) { return None; }
         let receipts_table = rtdb_fold_core::temporal::time_map::receipts_table();
@@ -638,7 +638,7 @@ impl SpeculativeHead {
         {
             return Ok(None);
         }
-        let namespace = request.receipt_namespace(context.write.authority.map(|scope| scope.receipt_namespace));
+        let namespace = context.write.authority.map(|scope| scope.receipt_namespace);
         let identity = TxKey { namespace, key: request.key.clone() };
         let premise = WindowPremise {
             mark,
@@ -689,7 +689,7 @@ impl SpeculativeHead {
         let identity = match request {
             Request::Write(write) => {
                 let namespace = context.write.authority.map(|authority| authority.receipt_namespace);
-                TxKey { namespace: write.receipt_namespace(namespace), key: write.key.clone() }
+                TxKey { namespace, key: write.key.clone() }
             }
             Request::Resolve(resolution) => resolution.retry().0,
             Request::Router(router) => router.retry()?,

@@ -2395,7 +2395,7 @@ pub(super) fn read_keys(
         rows(table).of(id, locality).map(|iid| ReadKey::Point { table: table.clone(), iid })
     };
     let mut keys = BTreeSet::new();
-    let namespace = request.receipt_namespace(authority.map(|authority| authority.receipt_namespace));
+    let namespace = authority.map(|authority| authority.receipt_namespace);
     keys.insert(ReceiptRow::read_key_at(request.anchor, namespace, &request.key));
     for guard in request.requires.iter().chain(&request.guards) {
         match guard {

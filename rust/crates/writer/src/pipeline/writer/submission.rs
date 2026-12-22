@@ -1480,9 +1480,7 @@ fn advance_prepared_receipts(pipeline: &SpeculativeHead, queued: &mut [Work]) {
             if from == durable_cut { continue; }
             let from_pos = from.basis.position();
             if prepared.mark.generation == generation && from_pos >= min_pos && from_pos < durable_pos {
-                let namespace = work.request.receipt_namespace(
-                    work.origin.transaction().authority().map(|scope| scope.receipt_namespace),
-                );
+                let namespace = work.origin.receipt_namespace();
                 let iid = pipeline.durable().anchored_receipt_iid(&work.request.key, namespace, work.request.anchor);
                 if !index.receipt_iid_touched_after(iid, from_pos)
                     && prepared.durable.advance_untouched_receipt(work.request.anchor, namespace, work.request.key.as_bytes(), durable_cut)
@@ -1545,9 +1543,7 @@ fn advance_prepared_receipts(pipeline: &SpeculativeHead, queued: &mut [Work]) {
             && from_pos < durable_pos
             && from_pos >= unsafe_pos
         {
-            let namespace = work.request.receipt_namespace(
-                work.origin.transaction().authority().map(|scope| scope.receipt_namespace),
-            );
+            let namespace = work.origin.receipt_namespace();
             let iid = pipeline.durable().anchored_receipt_iid(&work.request.key, namespace, work.request.anchor);
             if receipt_pos.get(&iid).is_none_or(|&pos| pos <= from_pos)
                 && prepared.durable.advance_untouched_receipt(work.request.anchor, namespace, work.request.key.as_bytes(), durable_cut)

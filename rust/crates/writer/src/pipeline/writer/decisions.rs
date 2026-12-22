@@ -87,7 +87,7 @@ impl DecisionInput<'_> {
             let namespace = self.order.authority().map(|scope| scope.receipt_namespace);
             let key = TransactState::anchored_receipt_read_key(
                 &self.request.key,
-                self.request.receipt_namespace(namespace),
+                namespace,
                 self.request.anchor,
             );
             prepared.mark.generation != generation
@@ -798,7 +798,7 @@ impl Writes<'_> {
             let authority = input.order.authority();
             let namespace = authority.map(|scope| scope.receipt_namespace);
             let receipt_key = TransactState::anchored_receipt_read_key(
-                &request.key, request.receipt_namespace(namespace), request.anchor,
+                &request.key, namespace, request.anchor,
             );
             if !prepared.durable.contains(&receipt_key) { break; }
             let Some(resolved) = prepared.resolved.as_ref() else { break; };
@@ -1472,7 +1472,7 @@ impl WriterCore {
             Planned::Append(write) => write,
         };
         let writer_epoch = self.authority()?;
-        let namespace = request.receipt_namespace(scope.map(|authority| authority.receipt_namespace));
+        let namespace = scope.map(|authority| authority.receipt_namespace);
         if !write.matches_request(self.database_id(), request, namespace) {
             let error = order_error("The staged decision belongs to another request");
             return Err(self.writes().begin_write_recovery(AttemptError::BeforeAppend(error)));

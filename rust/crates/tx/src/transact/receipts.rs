@@ -419,7 +419,7 @@ impl TransactState {
         Ok(match request {
             Request::Write(write) => Some(Self::anchored_receipt_read_key(
                 &write.key,
-                write.receipt_namespace(namespace),
+                namespace,
                 write.anchor,
             )),
             Request::Resolve(resolution) => {
@@ -477,7 +477,6 @@ impl TransactState {
     pub fn retry_receipt_at(
         &self, set: &ReadSet, request: &GuardedWrite, namespace: Option<[u8; 32]>, anchor: Place,
     ) -> Result<Lookup<Option<RetryVerdict>>> {
-        let namespace = request.receipt_namespace(namespace);
         lookup(set, self.head(), self.record_facts(), |reads| {
             let Some(retained) = find_receipt_at(reads, anchor, &request.key, namespace)? else {
                 return Ok(None);

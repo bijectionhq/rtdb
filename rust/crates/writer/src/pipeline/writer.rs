@@ -209,6 +209,11 @@ impl Origin {
         }
     }
 
+    /// The ordering authority supplies the namespace. The request supplies the key and anchor.
+    fn receipt_namespace(&self) -> Option<[u8; 32]> {
+        self.transaction().authority().map(|authority| authority.receipt_namespace)
+    }
+
     /// The order the writer checks when a retained receipt does not settle the request.
     fn transaction(&self) -> TransactionOrder<'_> {
         match self {
@@ -369,7 +374,7 @@ impl Work {
         {
             return false;
         }
-        let namespace = self.request.receipt_namespace(order.authority().map(|authority| authority.receipt_namespace));
+        let namespace = order.authority().map(|authority| authority.receipt_namespace);
         matches!(durable.receipt(self.request.anchor, namespace.as_ref(), self.request.key.as_bytes()), Ok(None))
     }
 
@@ -447,7 +452,7 @@ impl Work {
         let retained = self.prefetched.take().filter(|p| p.mark.generation == snapshot.mark.generation);
         let authority = self.origin.transaction().authority();
         let features = if self.origin.scope().is_some() { SCOPED_FEATURES } else { features };
-        let namespace = self.request.receipt_namespace(authority.map(|scope| scope.receipt_namespace));
+        let namespace = authority.map(|scope| scope.receipt_namespace);
         let key = TransactState::anchored_receipt_read_key(&self.request.key, namespace, self.request.anchor);
         let (mut admission, prior, retained, repair) = match (retained, partial) {
             (Some(p), _) => (p.admission, Some(p.durable), Some((p.mark, p.reads, p.resolved)), None),
@@ -491,12 +496,8 @@ impl Work {
         if let Some(timing) = &mut self.timing { timing.dequeue(now); }
     }
 
-    fn receipt_namespace(&self) -> Option<[u8; 32]> {
-        self.request.receipt_namespace(self.origin.transaction().authority().map(|authority| authority.receipt_namespace))
-    }
-
     fn key(&self) -> TxKey {
-        TxKey { namespace: self.receipt_namespace(), key: self.request.key.clone() }
+        TxKey { namespace: self.origin.receipt_namespace(), key: self.request.key.clone() }
     }
 
     fn batchable(&self) -> bool {

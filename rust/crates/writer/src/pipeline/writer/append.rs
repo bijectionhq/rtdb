@@ -783,7 +783,7 @@ impl Writes<'_> {
         // LoggedGroup proves cardinality and contiguity. Only the transaction still
         // has the receipt namespace, so bind it before Apply consumes the writes.
         if !accepted.batch.for_waiters(&waiters, |write, waiter| {
-            write.matches_request(self.database.database_id(), &waiter.request, waiter.receipt_namespace())
+            write.matches_request(self.database.database_id(), &waiter.request, waiter.origin.receipt_namespace())
         }) {
             return Err((waiters, missing_receipt()));
         }

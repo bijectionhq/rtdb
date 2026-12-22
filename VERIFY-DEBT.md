@@ -1411,3 +1411,7 @@ Written, not run (no cargo, no terraform under the owner rule):
   mutations remain unexecuted. Verus checks the pairing loop and comparison
   on the supplied fields, including failure of the canonical encoder. The
   caller's projections, namespace selection and the encoder itself remain open.
+- refactor(tx): take the receipt namespace directly from the ordering authority
+  across prefetch, retry, decision and publication. Native transaction and writer
+  tests and the group-commit and window-pending source controls are unexecuted.
+  The supplied namespace comparison is verified separately from its selection.
