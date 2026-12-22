@@ -686,7 +686,7 @@ async fn drive(
             archived = evidence.ready(), if evidence.is_active() => {
                 time.quorum += clock.now() - waiting;
                 if let Err(error) = archived {
-                    tracing::warn!(database = %database.options.database, code = %error.code.name, error = %error,
+                    tracing::warn!(database = %database.options.database, code = %error.code.name,
                         "The background archive of seal packs failed; the packs stay owed until the next full pack or the roll keeps them");
                 }
                 BurstWake::Continue
