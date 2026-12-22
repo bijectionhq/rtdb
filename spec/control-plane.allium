@@ -1659,7 +1659,7 @@ rule ClearQuarantineRollsDirectlyWithoutWriter {
 }
 
 rule DeclareLostWaitsQuietWindowAndCleansUpOnNotLost {
-    -- DeclareLost verifies confirmed operator termination evidence and waits out the non-zero quiet window derived from the keepers' required limits before birthing the successor and sealing End.Lost.
+    -- DeclareLost verifies confirmed operator termination evidence and waits out the non-zero quiet window derived from the keepers' required limits, inflated by its own host's clock rate, before birthing the successor and sealing End.Lost.
     -- The evidence is judged against the hot segment's members before the wait and the birth, so evidence that cannot stand leaves no successor behind.
     -- The successor inherits the latest authenticated durable root or the birth root when no checkpoint stands.
     -- The successor's birth preserves the lost database's effective tenant access.

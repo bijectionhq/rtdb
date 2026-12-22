@@ -4438,8 +4438,8 @@ class ControlPlaneShellTests(ShellCase):
 
     def test_declared_loss_waits_before_taking_either_turn_and_reuses_the_deadline(self):
         for law, original, replacement in (
-            ("a declared loss derives its quiet window from the keepers' required limits",
-             "QuietWindow::from_limits(self.own.limits)", "Ok(QuietWindow::from_millis(0))"),
+            ("a declared loss derives its quiet window from the keepers' required limits and this host's clock rate",
+             "QuietWindow::from_limits(self.own.limits, self.own.policy_floor().max_rate_ppm)", "Ok(QuietWindow::from_millis(0))"),
             ("a loss waits out its quiet window on the monotonic clock",
              "self.monotonic.sleep(quiet.duration()).await;", ""),
             ("a declared loss awaits the quiet window before birthing its successor and sealing the lost head",

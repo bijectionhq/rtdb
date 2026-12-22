@@ -966,8 +966,10 @@ impl PoolHeads {
         }
     }
 
-    /// The declared-loss wait, from the keepers' required limits (never 0 ms).
-    pub fn quiet_window(&self) -> Result<QuietWindow> { QuietWindow::from_limits(self.own.limits) }
+    /// The declared-loss wait, from the keepers' required limits (never 0 ms) and the rate this host's clock runs within.
+    pub fn quiet_window(&self) -> Result<QuietWindow> {
+        QuietWindow::from_limits(self.own.limits, self.own.policy_floor().max_rate_ppm)
+    }
 }
 
 #[cfg(test)]

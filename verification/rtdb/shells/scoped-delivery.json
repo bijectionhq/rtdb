@@ -40,7 +40,7 @@
         "rust/crates/cell/src/lifecycle/pool_heads.rs"
       ],
       "require": {
-        "a declared loss derives its quiet window from the keepers' required limits": "pub\\s+fn\\s+quiet_window\\(&self\\)\\s*->\\s*Result<QuietWindow>\\s*\\{\\s*QuietWindow::from_limits\\(self\\.own\\.limits\\)\\s*\\}"
+        "a declared loss derives its quiet window from the keepers' required limits and this host's clock rate": "pub\\s+fn\\s+quiet_window\\(&self\\)\\s*->\\s*Result<QuietWindow>\\s*\\{\\s*QuietWindow::from_limits\\(self\\.own\\.limits,\\s*self\\.own\\.policy_floor\\(\\)\\.max_rate_ppm\\)\\s*\\}"
       }
     },
     {

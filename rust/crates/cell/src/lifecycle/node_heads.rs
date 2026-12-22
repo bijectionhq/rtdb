@@ -341,8 +341,8 @@ impl HeadAuthority for NodeHeads {
         self.heads.loss_successor_status(lost, successor).await
     }
 
-    /// A declared loss can seal without a fence quorum: one quiet window from the keepers' required limits
-    /// outlasts any segment lease started before the operator's evidence of termination.
+    /// A declared loss can seal without a fence quorum: one quiet window from the keepers' required limits,
+    /// inflated by this host's clock rate, outlasts any segment lease started before the operator's evidence of termination.
     async fn await_quiet(&self, _db: Db) -> Result<()> {
         let quiet = self.heads.quiet_window()?;
         self.monotonic.sleep(quiet.duration()).await;

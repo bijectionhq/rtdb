@@ -26,18 +26,20 @@ use crate::lifecycle::tenure::Permit;
 
 pub(crate) fn pool_of(id: &PoolId) -> Pool { Pool::new(id.name.as_str()) }
 
-/// Non-zero declared-loss quiet window derived from required keeper limits (Pass C §3.2, I05-06).
+/// Non-zero declared-loss wait derived from required keeper limits (Pass C §3.2, I05-06), on this host's own clock:
+/// the keepers' quiet window inflated by the rate this host's clock is admitted at. The head lease reserves the rate
+/// the keepers signed, which does not bound the clock that times this wait.
 ///
 /// Never constructible as 0 ms: missing or zero keeper quiet limits are refused.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct QuietWindow(Duration);
 
 impl QuietWindow {
-    pub fn from_limits(limits: rtdb_log::CellLimits) -> Result<Self> {
+    pub fn from_limits(limits: rtdb_log::CellLimits, host_rate_ppm: u32) -> Result<Self> {
         if limits.quiet_micros == 0 {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::QUIET_WINDOW, "Keeper quiet_micros must be non-zero for a declared loss"));
         }
-        Ok(Self(Duration::from_micros(limits.quiet_micros)))
+        Ok(Self(rtdb_value::lapse::rate_inflated(Duration::from_micros(limits.quiet_micros), host_rate_ppm)))
     }
 
     pub const fn duration(self) -> Duration { self.0 }
