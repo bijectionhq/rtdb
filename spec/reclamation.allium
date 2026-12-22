@@ -154,6 +154,8 @@
 -- An unreadable root walk leaves no candidate and an empty remainder permits immediate termination.
 -- Given n distinct candidates the exact residual budget is n bits even when a continuation reveals only whether any candidate remains.
 -- A successful continuation visiting every candidate except one reveals whether that key survived the prefix.
+-- In a single page namespace a publication may issue zero or more consecutive names.
+-- A stale mark can exclude every unseen old name only if no later reachable page below the marked count was absent at the mark.
 -- In the bounded walk projection each successful page expansion schedules all direct dependencies.
 -- Running out of visits with outstanding work leaves no candidates, even when every page read so far succeeded.
 -- In this projection the full traversal terminates for some visit limit exactly when every reachable page is readable and a natural rank decreases along every reachable edge.

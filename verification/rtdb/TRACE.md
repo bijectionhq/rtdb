@@ -1306,6 +1306,12 @@ A failed page walk and an exhausted candidate set are equivalent in this restric
 `preserve` derives protection of every reachable object from root inclusion and closure under direct dependencies.
 `collect_exact` identifies the projection with `Reclaim.Collection.collect` for a successful walk whose visits also have root provenance.
 
+The [allocation interval](RTDB/Reclaim/PageReach.lean) allows either an unchanged cursor or a batch of new generations.
+`Advances.trans` composes any number of such intervals while retaining only their endpoints.
+For a decidable mark, a nondecreasing counter and an issued final image, `advances_iff` characterizes when every candidate at the old cursor can be safely removed.
+Exactly the older pages still needed in the final image must have been reachable at the mark.
+This condition does not assert that a writer meeting only the counter checks preserves that property.
+
 The [catalog worklist](RTDB/Reclaim/CatalogWalk.lean) reads a stack of references.
 Its only correspondence premise is that a successful page expansion names exactly the direct dependencies of that page.
 `local_decoded` constructs such a reader for a graph with a partial decoder.

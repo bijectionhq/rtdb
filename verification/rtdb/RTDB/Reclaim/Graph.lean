@@ -98,7 +98,7 @@ theorem chain_closure {head first : Position} (valid : first ≤ head) (x : Name
 
 theorem stale_page_mark_preserves_reach {before after : PageReach.Layout Name}
     {beforeEdges afterEdges : EdgeRel} {beforeRoots afterRoots : Names} (generation : Name → Nat)
-    (history : PageReach.AdvancesFrom generation before after)
+    (history : PageReach.Advances generation before after)
     (marked : ∀ page, before.reachable page ↔ Reach beforeEdges beforeRoots page)
     (installed : ∀ page, after.reachable page ↔ Reach afterEdges afterRoots page)
     {page : Name} (old : generation page ≤ before.frontier)
