@@ -16,6 +16,9 @@
 //! (`verification/rtdb/dependencies/segment_collection/proof.rs` `replayed_takeover`).
 
 use super::replay_order;
+use rtdb_value::algebra::join;
+#[cfg(verus_keep_ghost)]
+use rtdb_value::algebra::join::{higher_mark, mark_covers};
 use rtdb_value::coord::DatabaseId;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
@@ -63,25 +66,9 @@ verus! {
         Seq::new((head - start) as nat, |i: int| (start + 1 + i) as u64)
     }
 
-    /// The later of two covered cuts.
-    pub open spec fn later(held: Option<u64>, root: u64) -> Option<u64> {
-        match held {
-            Some(cut) => if cut < root { Some(root) } else { Some(cut) },
-            None => Some(root),
-        }
-    }
-
-    /// `covered` reaches at least `need`.
-    pub open spec fn reaches(covered: Option<u64>, need: Option<u64>) -> bool {
-        match need {
-            None => true,
-            Some(cut) => covered matches Some(have) && cut <= have,
-        }
-    }
-
     /// `covered` reaches every recorded coverage.
     pub open spec fn holds(covered: Option<u64>, controls: Map<u64, u64>) -> bool {
-        forall|at: u64| controls.contains_key(at) ==> reaches(covered, Some(#[trigger] controls[at]))
+        forall|at: u64| controls.contains_key(at) ==> mark_covers(covered, Some(#[trigger] controls[at]))
     }
 
     impl Visited {
@@ -205,23 +192,20 @@ impl Visited {
         ensures
             out.owner() == self.owner(), out.origin() == self.origin(), out.cut() == self.cut(), out.end() == self.end(),
             out.authority() == self.authority(), out.applied() == self.applied(),
-            out.winner() == later(self.winner(), root),
+            out.winner() == higher_mark(self.winner(), Some(root)),
             out.recorded() == self.recorded().insert(self.end(), root),
-            reaches(out.winner(), self.winner()), reaches(out.winner(), Some(root)),
+            mark_covers(out.winner(), self.winner()), mark_covers(out.winner(), Some(root)),
     ))]
     pub(super) fn covering(self, root: u64) -> Self {
         #[cfg(verus_keep_ghost)]
         proof! { use_type_invariant(&self); }
-        let covered = match self.covered {
-            Some(cut) => if cut < root { Some(root) } else { Some(cut) },
-            None => Some(root),
-        };
+        let covered = join::raised(self.covered, Some(root));
         #[cfg(verus_keep_ghost)]
         let controls = verus_exec_expr!(Ghost(self.controls@.insert(self.head, root)));
         #[cfg(verus_keep_ghost)]
         proof! {
             assert forall|at: u64| controls@.contains_key(at) implies
-                reaches(covered, Some(#[trigger] controls@[at])) by {
+                mark_covers(covered, Some(#[trigger] controls@[at])) by {
                 if at != self.head {
                     assert(self.controls@.contains_key(at));
                     assert(controls@[at] == self.controls@[at]);
@@ -247,27 +231,24 @@ impl Visited {
     /// image's cut, or when its history lost a covered root this visit holds.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
-            out.is_some() == (applied == self.end() && self.cut() <= self.end() && reaches(covered, self.winner())),
+            out.is_some() == (applied == self.end() && self.cut() <= self.end() && mark_covers(covered, self.winner())),
             out matches Some(r) ==> r.owner() == self.owner() && r.origin() == self.origin() && r.cut() == self.cut() && r.end() == applied
                 && r.authority() == self.authority() && r.retained() == floor && r.winner() == covered
                 && r.applied() == self.applied() && r.recorded() == self.recorded()
-                && reaches(r.winner(), self.winner()),
+                && mark_covers(r.winner(), self.winner()),
     ))]
     pub(super) fn replayed(self, applied: u64, floor: u64, covered: Option<u64>) -> Option<Replayed> {
         #[cfg(verus_keep_ghost)]
         proof! { use_type_invariant(&self); }
-        let kept = match self.covered {
-            None => true,
-            Some(cut) => match covered { Some(have) => cut <= have, None => false },
-        };
+        let kept = join::reaches(covered, self.covered);
         if applied != self.head || self.head < self.image || !kept {
             return None;
         }
         #[cfg(verus_keep_ghost)]
         proof! {
             assert forall|at: u64| self.controls@.contains_key(at) implies
-                reaches(covered, Some(#[trigger] self.controls@[at])) by {
-                assert(reaches(self.covered, Some(self.controls@[at])));
+                mark_covers(covered, Some(#[trigger] self.controls@[at])) by {
+                assert(mark_covers(self.covered, Some(self.controls@[at])));
             }
         }
         Some(Replayed {

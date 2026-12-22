@@ -1,4 +1,5 @@
 import Logkeeper.Fold
+import RTDB.Algebra.Fold
 
 set_option autoImplicit false
 
@@ -324,10 +325,11 @@ theorem join_assoc (a b c : Bounds) : join (join a b) c = join a (join b c) := b
 theorem join_comm (a b : Bounds) : join a b = join b a := by
   rcases a with _ | ⟨l₁, u₁⟩ <;> rcases b with _ | ⟨l₂, u₂⟩ <;> simp [join, Int.min_comm, Int.max_comm]
 
-theorem boundsOf_append (p q : List (Version V)) : boundsOf (p ++ q) = join (boundsOf p) (boundsOf q) := by
-  induction p with
-  | nil => cases h : boundsOf q <;> simp [boundsOf, join, h]
-  | cons e rest ih => simp [boundsOf, ih, join_assoc]
+theorem join_combines : RTDB.Algebra.Combines (none : Bounds) join :=
+  ⟨fun a => by cases a <;> rfl, fun a => by cases a <;> rfl, join_assoc⟩
+
+theorem boundsOf_append (p q : List (Version V)) : boundsOf (p ++ q) = join (boundsOf p) (boundsOf q) :=
+  RTDB.Algebra.parts_join (of := fun e : Version V => some (e.lo, e.hi)) join_combines ⟨rfl, fun _ _ => rfl⟩ p q
 
 /-- The page-bounds fold: an instance of `Logkeeper.Fold`. -/
 def pageBounds : Logkeeper.Fold.Fold (Version V) Bounds where

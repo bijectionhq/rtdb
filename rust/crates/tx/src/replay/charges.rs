@@ -5,6 +5,8 @@
 
 use std::collections::VecDeque;
 #[cfg(verus_keep_ghost)]
+use rtdb_value::algebra::fold::{a_part_of_a_sum_fits, sum, sum_from_the_front};
+#[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
 pub(super) struct Charges {
@@ -14,40 +16,6 @@ pub(super) struct Charges {
 
 #[cfg(verus_keep_ghost)]
 verus! {
-    pub(super) open spec fn sum(rows: Seq<u64>) -> nat
-        decreases rows.len(),
-    {
-        if rows.len() == 0 { 0 } else { sum(rows.drop_last()) + rows.last() as nat }
-    }
-
-    proof fn front(rows: Seq<u64>)
-        requires rows.len() > 0,
-        ensures sum(rows) == rows[0] + sum(rows.skip(1)),
-        decreases rows.len(),
-    {
-        if rows.len() == 1 {
-            assert(rows.skip(1) =~= rows.drop_last());
-        } else {
-            front(rows.drop_last());
-            assert(rows.skip(1).drop_last() =~= rows.drop_last().skip(1));
-            assert(rows.skip(1).last() == rows.last());
-        }
-    }
-
-    /// A leading part never exceeds the whole, so summing it cannot overflow.
-    proof fn leading_fits(rows: Seq<u64>, count: int)
-        requires 0 <= count <= rows.len(),
-        ensures sum(rows.take(count)) <= sum(rows),
-        decreases rows.len(),
-    {
-        if count == rows.len() {
-            assert(rows.take(count) =~= rows);
-        } else {
-            leading_fits(rows.drop_last(), count);
-            assert(rows.drop_last().take(count) =~= rows.take(count));
-        }
-    }
-
     impl Charges {
         pub(super) closed spec fn records(&self) -> Seq<u64> { self.rows@ }
 
@@ -89,7 +57,7 @@ impl Charges {
             proof! {
                 let next = self.rows@.take(i + 1);
                 assert(next.drop_last() =~= self.rows@.take(i as int));
-                leading_fits(self.rows@, i + 1);
+                a_part_of_a_sum_fits(self.rows@, i + 1);
             }
             total += self.rows[i];
             i += 1;
@@ -183,7 +151,7 @@ impl Charges {
             let charge = self.rows.pop_front().expect("nonempty prefix");
             #[cfg(verus_keep_ghost)]
             proof! {
-                front(old(self).records().skip(i as int));
+                sum_from_the_front(old(self).records().skip(i as int));
                 assert(self.rows@ =~= old(self).records().skip(i + 1));
             }
             self.held -= charge;

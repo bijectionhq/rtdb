@@ -14,44 +14,12 @@
     "proof::a_fenced_publication_never_lands": "verification/verus/erase_fences/proof.rs"
   },
   "controls": {
-    "lower_a_mark": {
-      "mutate": [
-        {
-          "file": "rust/crates/erase-ledger/src/mark_step.rs",
-          "find": "(Some(erase), Some(to)) => to <= erase,",
-          "replace": "(Some(erase), Some(to)) => to == erase,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/erase-ledger/src/mark_step.rs",
-          "function": "raised",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "raise_a_closed_mark": {
       "mutate": [
         {
           "file": "rust/crates/erase-ledger/src/mark_step.rs",
           "find": "if closed { None } else { Some(to) }",
           "replace": "Some(to)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/erase-ledger/src/mark_step.rs",
-          "function": "raised",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "answer_an_unraised_mark": {
-      "mutate": [
-        {
-          "file": "rust/crates/erase-ledger/src/mark_step.rs",
-          "find": "(None, Some(_)) => false,",
-          "replace": "(None, Some(_)) => true,"
         }
       ],
       "expect": [

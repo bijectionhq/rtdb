@@ -134,13 +134,11 @@
     "proof::version_line::position": "rust/crates/history/src/frame_header/version_line.rs",
     "proof::version_line::version": "rust/crates/history/src/frame_header/version_line.rs",
     "proof::charges::empty": "rust/crates/tx/src/replay/charges.rs",
-    "proof::charges::front": "rust/crates/tx/src/replay/charges.rs",
     "proof::charges::Charges::add": "rust/crates/tx/src/replay/charges.rs",
     "proof::charges::Charges::bytes": "rust/crates/tx/src/replay/charges.rs",
     "proof::charges::Charges::len": "rust/crates/tx/src/replay/charges.rs",
     "proof::charges::Charges::trim": "rust/crates/tx/src/replay/charges.rs",
     "proof::charges::Charges::rollback": "rust/crates/tx/src/replay/charges.rs",
-    "proof::laws::split_charges": "verification/verus/fold/laws.rs",
     "proof::laws::replay_charges": "verification/verus/fold/laws.rs",
     "proof::laws::retained_after_retry": "verification/verus/fold/laws.rs",
     "proof::readback::top": "rust/crates/fold-persisted/src/catalog/readback.rs",
@@ -2920,8 +2918,8 @@
       "mutate": [
         {
           "file": "rust/crates/tx/src/replay/visit.rs",
-          "find": "Some(cut) => if cut < root { Some(root) } else { Some(cut) },\n            None => Some(root),\n        };",
-          "replace": "Some(_) => Some(root),\n            None => Some(root),\n        };"
+          "find": "let covered = join::raised(self.covered, Some(root));",
+          "replace": "let covered = Some(root);"
         }
       ],
       "expect": [

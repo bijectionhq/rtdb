@@ -82,6 +82,10 @@ mod sequencer;
 mod laws;
 mod link_projection;
 
+#[path = "../../../rust/crates/value/src/algebra/join.rs"]
+pub mod algebra_join;
+pub mod algebra { pub use crate::algebra_join as join; }
+
 fn main() {}
 
 #[cfg(not(verus_keep_ghost))]

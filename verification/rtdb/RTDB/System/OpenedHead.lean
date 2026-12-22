@@ -1,3 +1,4 @@
+import RTDB.Algebra.Join
 import RTDB.System.CommitStep
 import RTDB.System.PresentedImage
 import RTDB.System.RecoveredState
@@ -90,6 +91,33 @@ theorem raise_covers (held folded : Option Int) : Covers (raise held folded) hel
   cases folded with
   | none => exact ⟨h, rfl, Int.le_refl h⟩
   | some b => exact ⟨max h b, rfl, Int.le_max_left h b⟩
+
+/-- A floor that folds bounds is a value that only rises, so `RTDB.Algebra.order_is_irrelevant` holds of it. -/
+theorem raise_is_lawful : RTDB.Algebra.Joins Covers raise where
+  refl _ h was := ⟨h, was, Int.le_refl h⟩
+  through a b c above below h was := by
+    obtain ⟨n, at_b, low⟩ := below h was
+    obtain ⟨m, at_a, high⟩ := above n at_b
+    exact ⟨m, at_a, Int.le_trans low high⟩
+  left := raise_covers
+  right a b h was := by
+    subst was
+    cases a with
+    | none => exact ⟨h, rfl, Int.le_refl h⟩
+    | some x => exact ⟨max x h, rfl, Int.le_max_right x h⟩
+  least a b high above_a above_b := by
+    cases a with
+    | none => exact above_b
+    | some x =>
+      cases b with
+      | none => exact above_a
+      | some y =>
+        intro h was
+        obtain ⟨n, at_n, x_low⟩ := above_a x rfl
+        obtain ⟨m, at_m, y_low⟩ := above_b y rfl
+        have same : n = m := Option.some.inj (at_n.symm.trans at_m)
+        have top : max x y = h := Option.some.inj was
+        exact ⟨n, at_n, by omega⟩
 
 variable {W R D X A Y : Type} {H : ChainHash D R} {d0 : D}
 

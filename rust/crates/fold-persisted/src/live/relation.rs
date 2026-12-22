@@ -11,6 +11,8 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_value::algebra::cut;
+#[cfg(verus_keep_ghost)]
+use rtdb_value::algebra::fold;
 
 use super::install::laid;
 #[cfg(verus_keep_ghost)]
@@ -98,19 +100,19 @@ verus! {
         assert(batches.push(one).last() == one);
     }
 
+    spec fn rows_in<B>(rows_of: RowsOf<B>) -> spec_fn(Seq<(u32, B)>) -> Seq<int> {
+        |batches: Seq<(u32, B)>| table_rows(batches, rows_of)
+    }
+
+    spec fn rows_of_one<B>(rows_of: RowsOf<B>) -> spec_fn((u32, B)) -> Seq<int> { |one: (u32, B)| rows_of(one.1) }
+
     pub proof fn rows_join<B>(left: Seq<(u32, B)>, right: Seq<(u32, B)>, rows_of: RowsOf<B>)
         ensures table_rows(left + right, rows_of) == table_rows(left, rows_of) + table_rows(right, rows_of),
-        decreases right.len(),
     {
-        if right.len() == 0 {
-            assert(left + right =~= left);
-            assert(table_rows(left, rows_of) + table_rows(right, rows_of) =~= table_rows(left, rows_of));
-        } else {
-            rows_join(left, right.drop_last(), rows_of);
-            assert((left + right).drop_last() =~= left + right.drop_last());
-            assert((left + right).last() == right.last());
-            assert(table_rows(left + right, rows_of) =~= table_rows(left, rows_of) + table_rows(right, rows_of));
-        }
+        let (total, of) = (rows_in(rows_of), rows_of_one(rows_of));
+        assert forall|batches: Seq<(u32, B)>| #[trigger] fold::folds_at(total, fold::joining(), of, batches) by {}
+        fold::joining_is_lawful::<int>();
+        fold::parts_join(total, fold::joining(), of, left, right);
     }
 
     proof fn placed_push<B>(

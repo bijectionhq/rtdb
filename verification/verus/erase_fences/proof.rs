@@ -1,8 +1,10 @@
+extern crate self as rtdb_value;
 #[path = "../../../rust/crates/erase-ledger/src/mark_step.rs"]
 mod mark;
 #[path = "../../../rust/crates/row-deadlines/src/head_fence.rs"]
 mod head;
 
+use rtdb_value::algebra::join::mark_covers;
 use vstd::prelude::*;
 
 verus! {
@@ -11,9 +13,9 @@ verus! {
 /// by any publisher and to any position, uncovers it.
 fn an_acknowledged_erase_stays_marked(standing: Option<u64>, erase: u64, closed: bool, closed_later: bool, other: Option<u64>) {
     if let Some(marked) = mark::raised(standing, closed, Some(erase)) {
-        assert(mark::covers(marked, Some(erase)));
+        assert(mark_covers(marked, Some(erase)));
         if let Some(later) = mark::raised(marked, closed_later, other) {
-            assert(mark::covers(later, Some(erase)));
+            assert(mark_covers(later, Some(erase)));
         }
     }
 }
@@ -30,5 +32,9 @@ fn a_fenced_publication_never_lands(before: u64, moved: u64, Ghost(staged): Ghos
 }
 
 }
+
+#[path = "../../../rust/crates/value/src/algebra/join.rs"]
+pub mod algebra_join;
+pub mod algebra { pub use crate::algebra_join as join; }
 
 fn main() {}

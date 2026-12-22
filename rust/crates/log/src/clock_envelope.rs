@@ -9,6 +9,8 @@ use logkeeper_contract::ClockBounds;
 #[cfg(verus_keep_ghost)]
 use crate::clock_bounds::ClockBounds;
 #[cfg(verus_keep_ghost)]
+use rtdb_value::algebra::join;
+#[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
 #[cfg(verus_keep_ghost)]
@@ -28,13 +30,39 @@ pub open spec fn covers(wide: ClockBounds, narrow: ClockBounds) -> bool {
         && wide.max_rate_ppm >= narrow.max_rate_ppm
 }
 
-/// `joined` is the least upper bound, and joins valid bounds into valid bounds.
-pub proof fn joined_least(a: ClockBounds, b: ClockBounds, c: ClockBounds)
-    ensures
-        covers(joined(a, b), a), covers(joined(a, b), b),
-        covers(c, a) && covers(c, b) ==> covers(c, joined(a, b)),
-        a.valid() && b.valid() ==> joined(a, b).valid(),
+/// Bounds under [`covers`] and [`joined`].
+pub open spec fn widths() -> join::Join<ClockBounds> {
+    join::Join {
+        covers: |wide: ClockBounds, narrow: ClockBounds| covers(wide, narrow),
+        join: |a: ClockBounds, b: ClockBounds| joined(a, b),
+    }
+}
+
+/// `joined` is the least upper bound.
+pub proof fn widths_are_lawful()
+    ensures join::lawful(widths()),
 {
+    reveal(join::lawful);
+}
+
+pub proof fn joined_stays_valid(a: ClockBounds, b: ClockBounds)
+    requires a.valid(), b.valid(),
+    ensures joined(a, b).valid(),
+{
+}
+
+/// Two handles that observed the same bounds hold one envelope, whatever order the keepers answered in.
+pub proof fn an_envelope_forgets_the_order(start: ClockBounds, first: Seq<ClockBounds>, second: Seq<ClockBounds>)
+    requires
+        forall|i: int| 0 <= i < first.len() ==> second.contains(#[trigger] first[i]),
+        forall|i: int| 0 <= i < second.len() ==> first.contains(#[trigger] second[i]),
+    ensures join::raised_by(widths(), start, first) == join::raised_by(widths(), start, second),
+{
+    widths_are_lawful();
+    join::order_is_irrelevant(widths(), start, first, second);
+    let (a, b) = (join::raised_by(widths(), start, first), join::raised_by(widths(), start, second));
+    assert(join::covers(widths(), a, b) && join::covers(widths(), b, a));
+    assert(covers(a, b) && covers(b, a));
 }
 
 impl ClockEnvelope {

@@ -1,3 +1,4 @@
+import RTDB.Algebra.Fold
 import RTDB.Read.CutView
 import RTDB.Repr.Catalog.Readmit
 import RTDB.Read.SectionStatus
@@ -71,13 +72,20 @@ def newestOf : List (Version V) → Newest
   | [] => fun _ => none
   | e :: rest => fun t => newer (positionAt e t) (newestOf rest t)
 
-theorem newestOf_append (p q : List (Version V)) :
-    newestOf (p ++ q) = join (newestOf p) (newestOf q) := by
-  induction p with
-  | nil => funext t; simp [newestOf, join, newer]
-  | cons e rest ih =>
+theorem join_combines : RTDB.Algebra.Combines (fun _ => none : Newest) join where
+  left a := by
     funext t
-    simp only [List.cons_append, newestOf, ih, join, newer_assoc]
+    cases h : a t <;> simp [join, newer, h]
+  right a := by
+    funext t
+    cases h : a t <;> simp [join, newer, h]
+  assoc a b c := by
+    funext t
+    exact newer_assoc (a t) (b t) (c t)
+
+theorem newestOf_append (p q : List (Version V)) :
+    newestOf (p ++ q) = join (newestOf p) (newestOf q) :=
+  RTDB.Algebra.parts_join (of := fun e : Version V => positionAt e) join_combines ⟨rfl, fun _ _ => rfl⟩ p q
 
 /-- The section fold: versions into the newest defining position. -/
 def sections : Logkeeper.Fold.Fold (Version V) Newest where

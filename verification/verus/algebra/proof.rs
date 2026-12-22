@@ -3,7 +3,13 @@
 #[path = "../../../rust/crates/value/src/algebra/cut.rs"]
 pub mod cut;
 
+#[path = "../../../rust/crates/value/src/algebra/fold.rs"]
+pub mod fold;
+
 #[path = "../../../rust/crates/value/src/algebra/heap.rs"]
 pub mod heap;
+
+#[path = "../../../rust/crates/value/src/algebra/join.rs"]
+pub mod join;
 
 fn main() {}

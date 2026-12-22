@@ -5,6 +5,7 @@
 
 use crate::install::{follows, holding, laid, written};
 use crate::relation::{RowsOf, flat, locate, placed, table_rows};
+use rtdb_value::algebra::fold;
 use vstd::prelude::*;
 
 verus! {
@@ -42,34 +43,34 @@ proof fn one_more<K, W, R>(
     }
 }
 
+spec fn writes_to<K, W>(table: K) -> spec_fn(Seq<(K, W)>) -> Seq<W> { |given: Seq<(K, W)>| written(given, table) }
+
+spec fn write_to<K, W>(table: K) -> spec_fn((K, W)) -> Seq<W> {
+    |one: (K, W)| if one.0 == table { seq![one.1] } else { Seq::empty() }
+}
+
 proof fn written_join<K, W>(first: Seq<(K, W)>, next: Seq<(K, W)>, table: K)
     ensures written(first + next, table) == written(first, table) + written(next, table),
-    decreases next.len(),
 {
-    if next.len() == 0 {
-        assert(first + next =~= first);
-        assert(written(first, table) + written(next, table) =~= written(first, table));
-    } else {
-        written_join(first, next.drop_last(), table);
-        assert((first + next).drop_last() =~= first + next.drop_last());
-        assert((first + next).last() == next.last());
-        assert(written(first + next, table) =~= written(first, table) + written(next, table));
+    let (total, of) = (writes_to::<K, W>(table), write_to::<K, W>(table));
+    assert forall|given: Seq<(K, W)>| #[trigger] fold::folds_at(total, fold::joining(), of, given) by {
+        if given.len() > 0 {
+            assert(written(given, table) =~= written(given.drop_last(), table) + of(given.last()));
+        }
     }
+    fold::joining_is_lawful::<W>();
+    fold::parts_join(total, fold::joining(), of, first, next);
 }
+
+spec fn rows_in<W, R>(rows_of: spec_fn(W) -> Seq<R>) -> spec_fn(Seq<W>) -> Seq<R> { |writes: Seq<W>| flat(writes, rows_of) }
 
 proof fn flat_join<W, R>(first: Seq<W>, next: Seq<W>, rows_of: spec_fn(W) -> Seq<R>)
     ensures flat(first + next, rows_of) == flat(first, rows_of) + flat(next, rows_of),
-    decreases next.len(),
 {
-    if next.len() == 0 {
-        assert(first + next =~= first);
-        assert(flat(first, rows_of) + flat(next, rows_of) =~= flat(first, rows_of));
-    } else {
-        flat_join(first, next.drop_last(), rows_of);
-        assert((first + next).drop_last() =~= first + next.drop_last());
-        assert((first + next).last() == next.last());
-        assert(flat(first + next, rows_of) =~= flat(first, rows_of) + flat(next, rows_of));
-    }
+    let total = rows_in(rows_of);
+    assert forall|writes: Seq<W>| #[trigger] fold::folds_at(total, fold::joining(), rows_of, writes) by {}
+    fold::joining_is_lawful::<R>();
+    fold::parts_join(total, fold::joining(), rows_of, first, next);
 }
 
 /// A promoted group and a replay that takes the same records one group after the other leave the same rows. So a writer

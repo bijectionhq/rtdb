@@ -1,5 +1,5 @@
 {
-  "summary": "One bisection finds where a test stops passing along a slice, or along the places that an owner reads itself. It ends beside a boundary on any items, and on items ordered for the test that boundary is the one cut. One heap holds the heads of ordered runs: arranging keeps every head, the root is a least one, and a step leaves the others and the successor.",
+  "summary": "One bisection finds where a test stops passing along a slice, or along the places that an owner reads itself. It ends beside a boundary on any items, and on items ordered for the test that boundary is the one cut. One heap holds the heads of ordered runs: arranging keeps every head, the root is a least one, and a step leaves the others and the successor. One join holds what only rises: a value raised many times covers its start and every raise, is no higher than it must be, and does not depend on their order. One fold totals a sequence: two parts total what the whole does, and a part never exceeds it.",
   "flags": [
     "--no-external-by-default",
     "--triggers-mode",
@@ -25,7 +25,29 @@
     "proof::heap::least_survives": "rust/crates/value/src/algebra/heap.rs",
     "proof::heap::sift": "rust/crates/value/src/algebra/heap.rs",
     "proof::heap::arrange": "rust/crates/value/src/algebra/heap.rs",
-    "proof::heap::replace_least": "rust/crates/value/src/algebra/heap.rs"
+    "proof::heap::replace_least": "rust/crates/value/src/algebra/heap.rs",
+    "proof::join::covers_itself": "rust/crates/value/src/algebra/join.rs",
+    "proof::join::covers_through": "rust/crates/value/src/algebra/join.rs",
+    "proof::join::join_covers": "rust/crates/value/src/algebra/join.rs",
+    "proof::join::join_is_least": "rust/crates/value/src/algebra/join.rs",
+    "proof::join::join_commutes": "rust/crates/value/src/algebra/join.rs",
+    "proof::join::join_rises": "rust/crates/value/src/algebra/join.rs",
+    "proof::join::raises_cover": "rust/crates/value/src/algebra/join.rs",
+    "proof::join::raises_are_least": "rust/crates/value/src/algebra/join.rs",
+    "proof::join::order_is_irrelevant": "rust/crates/value/src/algebra/join.rs",
+    "proof::join::more_marks_cover": "rust/crates/value/src/algebra/join.rs",
+    "proof::join::marks_are_lawful": "rust/crates/value/src/algebra/join.rs",
+    "proof::join::reaches": "rust/crates/value/src/algebra/join.rs",
+    "proof::join::raised": "rust/crates/value/src/algebra/join.rs",
+    "proof::fold::parts_join": "rust/crates/value/src/algebra/fold.rs",
+    "proof::fold::adding_is_lawful": "rust/crates/value/src/algebra/fold.rs",
+    "proof::fold::joining_is_lawful": "rust/crates/value/src/algebra/fold.rs",
+    "proof::fold::a_total_is_no_debt": "rust/crates/value/src/algebra/fold.rs",
+    "proof::fold::a_part_fits": "rust/crates/value/src/algebra/fold.rs",
+    "proof::fold::a_sum_folds": "rust/crates/value/src/algebra/fold.rs",
+    "proof::fold::sums_join": "rust/crates/value/src/algebra/fold.rs",
+    "proof::fold::sum_from_the_front": "rust/crates/value/src/algebra/fold.rs",
+    "proof::fold::a_part_of_a_sum_fits": "rust/crates/value/src/algebra/fold.rs"
   },
   "controls": {
     "the_search_takes_the_wrong_half": {
@@ -178,6 +200,91 @@
           "file": "rust/crates/value/src/algebra/heap.rs",
           "function": "chained",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lower_mark_replaces_a_higher": {
+      "defect": "Only an equal mark counts as reached, so a raise to a lower mark lowers what stands.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/algebra/join.rs",
+          "find": "(Some(have), Some(need)) => need <= have,",
+          "replace": "(Some(have), Some(need)) => need == have,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/algebra/join.rs",
+          "function": "reaches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "no_mark_reaches_every_need": {
+      "defect": "A register without a mark is said to reach any need.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/algebra/join.rs",
+          "find": "(None, Some(_)) => false,",
+          "replace": "(None, Some(_)) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/algebra/join.rs",
+          "function": "reaches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_raise_keeps_the_old_mark": {
+      "defect": "A raise past the mark leaves the mark where it was.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/algebra/join.rs",
+          "find": "if reaches(held, to) { held } else { to }",
+          "replace": "held"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/algebra/join.rs",
+          "function": "raised",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_join_may_forget_its_left_side": {
+      "defect": "A lawful join need not cover its left side.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/algebra/join.rs",
+          "find": "covers(on, #[trigger] join(on, a, b), a) && covers(on, join(on, a, b), b)",
+          "replace": "covers(on, #[trigger] join(on, a, b), b)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/algebra/join.rs",
+          "function": "join_covers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_total_whose_grouping_matters": {
+      "defect": "A lawful monoid need not be associative.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/algebra/fold.rs",
+          "find": "        #[trigger] combined(by, combined(by, a, b), c) == combined(by, a, combined(by, b, c))\n}",
+          "replace": "        #[trigger] combined(by, combined(by, a, b), c) == combined(by, combined(by, a, b), c)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/algebra/fold.rs",
+          "function": "parts_join",
+          "category": "assertion failed"
         }
       ]
     }

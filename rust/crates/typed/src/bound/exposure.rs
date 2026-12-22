@@ -3,6 +3,8 @@
 
 use std::collections::BTreeMap;
 #[cfg(verus_keep_ghost)]
+use rtdb_value::algebra::fold::{self, a_part_of_a_sum_fits, sum};
+#[cfg(verus_keep_ghost)]
 use vstd::{prelude::*, std_specs::{btree::*, iter::IteratorSpec}};
 
 /// Why a bound could not be judged yet: rows still to read, or a refusal.
@@ -21,12 +23,6 @@ pub(crate) struct Listed<K, R> {
 
 #[cfg(verus_keep_ghost)]
 verus! {
-    pub(crate) open spec fn sum(values: Seq<u64>) -> int
-        decreases values.len()
-    {
-        if values.len() == 0 { 0 } else { sum(values.drop_last()) + values.last() }
-    }
-
     /// The sum over the map's keys, whatever order lists them.
     pub(crate) open spec fn totals(map: Map<u64, u64>, total: int) -> bool {
         exists|keys: Seq<u64>| #[trigger] keys.no_duplicates() && keys.to_set() == map.dom()
@@ -63,32 +59,18 @@ verus! {
         forall|i: int| 0 <= i < listed.len() ==> usable(#[trigger] listed[i])
     }
 
-    proof fn sum_prefix(values: Seq<u64>, n: int)
-        requires 0 <= n <= values.len(),
-        ensures 0 <= sum(values.take(n)) <= sum(values),
-        decreases values.len(),
-    {
-        if n == values.len() {
-            assert(values.take(n) == values);
-            if n > 0 { sum_prefix(values.drop_last(), n - 1); }
-        } else {
-            sum_prefix(values.drop_last(), n);
-            assert(values.drop_last().take(n) == values.take(n));
-        }
+    spec fn holding<K, R>() -> spec_fn(Seq<Listed<K, R>>) -> int { |listed: Seq<Listed<K, R>>| held(listed) }
+
+    spec fn spent_of<K, R>() -> spec_fn(Listed<K, R>) -> int {
+        |item: Listed<K, R>| match item.block { Ok(block) => block.0 as int, Err(_) => 0 }
     }
 
     proof fn held_prefix<K, R>(listed: Seq<Listed<K, R>>, n: int)
         requires 0 <= n <= listed.len(),
         ensures 0 <= held(listed.take(n)) <= held(listed),
-        decreases listed.len(),
     {
-        if n == listed.len() {
-            assert(listed.take(n) == listed);
-            if n > 0 { held_prefix(listed.drop_last(), n - 1); }
-        } else {
-            held_prefix(listed.drop_last(), n);
-            assert(listed.drop_last().take(n) == listed.take(n));
-        }
+        assert forall|rows: Seq<Listed<K, R>>| #[trigger] fold::folds_at(holding(), fold::adding(), spent_of(), rows) by {}
+        fold::a_part_fits(holding(), spent_of(), listed, n);
     }
 
     proof fn unread_block<K, R>(listed: Seq<Listed<K, R>>, i: int)
@@ -198,7 +180,7 @@ pub(crate) fn granted(blocks: &BTreeMap<u64, u64>) -> Option<u64> {
             let (list, i) = (all.unref(), iter.index@);
             assert(list.take(i + 1).drop_last() == list.take(i));
             assert(list.take(i + 1).last() == *value);
-            sum_prefix(list, i + 1);
+            a_part_of_a_sum_fits(list, i + 1);
         }
         total = total.checked_add(*value)?;
     }
@@ -232,7 +214,7 @@ pub(crate) fn net(spent: u64, credits: &BTreeMap<u64, u64>) -> Option<i128> {
             let (list, i) = (all.unref(), iter.index@);
             assert(list.take(i + 1).drop_last() == list.take(i));
             assert(list.take(i + 1).last() == *value);
-            sum_prefix(list, i + 1);
+            a_part_of_a_sum_fits(list, i + 1);
         }
         net = net.checked_sub(i128::from(*value))?;
     }

@@ -2661,4 +2661,8 @@ fn witnessed_terminal(
 
 }
 
+#[path = "../../../../rust/crates/value/src/algebra/join.rs"]
+pub mod algebra_join;
+pub mod algebra { pub use crate::algebra_join as join; }
+
 fn main() {}

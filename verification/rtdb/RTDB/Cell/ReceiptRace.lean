@@ -1,4 +1,5 @@
 import Std
+import RTDB.Algebra.Join
 
 set_option autoImplicit false
 set_option linter.unusedVariables false
@@ -799,10 +800,20 @@ def join (a b : Bounds) : Bounds :=
 def covers (a b : Bounds) : Bool :=
   decide (b.behind ≤ a.behind ∧ b.ahead ≤ a.ahead ∧ b.rate ≤ a.rate)
 
+theorem join_is_lawful : RTDB.Algebra.Joins (fun wide narrow => covers wide narrow = true) join where
+  refl _ := decide_eq_true ⟨Nat.le_refl _, Nat.le_refl _, Nat.le_refl _⟩
+  through a b c ab bc := by
+    simp only [covers, decide_eq_true_eq] at ab bc ⊢
+    omega
+  left _ _ := decide_eq_true ⟨Nat.le_max_left _ _, Nat.le_max_left _ _, Nat.le_max_left _ _⟩
+  right _ _ := decide_eq_true ⟨Nat.le_max_right _ _, Nat.le_max_right _ _, Nat.le_max_right _ _⟩
+  least a b high above_a above_b := by
+    simp only [covers, join, decide_eq_true_eq] at above_a above_b ⊢
+    omega
+
 theorem joined_covers_both (a b : Bounds) :
-    covers (join a b) a = true ∧ covers (join a b) b = true := by
-  exact ⟨decide_eq_true ⟨Nat.le_max_left _ _, Nat.le_max_left _ _, Nat.le_max_left _ _⟩,
-    decide_eq_true ⟨Nat.le_max_right _ _, Nat.le_max_right _ _, Nat.le_max_right _ _⟩⟩
+    covers (join a b) a = true ∧ covers (join a b) b = true :=
+  ⟨join_is_lawful.left a b, join_is_lawful.right a b⟩
 
 /-- One projection of ReceiptSweep/clock and its target register.
 The version abstracts the non-reused write identity and its conditional tag.

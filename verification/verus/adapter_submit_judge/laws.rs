@@ -484,7 +484,7 @@ pub fn fit_request<T: PartialEq + Clone, K: Ord>(items: &[T], keys: Vec<K>, cros
 
 proof fn sum_without(values: Seq<u64>, i: int)
     requires 0 <= i < values.len(),
-    ensures crate::exposure::sum(values) == crate::exposure::sum(values.remove(i)) + values[i],
+    ensures rtdb_value::algebra::fold::sum(values) == rtdb_value::algebra::fold::sum(values.remove(i)) + values[i],
     decreases values.len(),
 {
     let rest = values.remove(i);
@@ -496,7 +496,7 @@ proof fn sum_without(values: Seq<u64>, i: int)
 
 proof fn same_keys_same_sum(map: Map<u64, u64>, left: Seq<u64>, right: Seq<u64>)
     requires left.no_duplicates(), right.no_duplicates(), left.to_set() == right.to_set(),
-    ensures crate::exposure::sum(left.map_values(|k: u64| map[k])) == crate::exposure::sum(right.map_values(|k: u64| map[k])),
+    ensures rtdb_value::algebra::fold::sum(left.map_values(|k: u64| map[k])) == rtdb_value::algebra::fold::sum(right.map_values(|k: u64| map[k])),
     decreases left.len(),
 {
     let value = |k: u64| map[k];
@@ -541,9 +541,9 @@ pub(crate) proof fn one_total(map: Map<u64, u64>, left: int, right: int)
     ensures left == right,
 {
     let a = choose|keys: Seq<u64>| #[trigger] keys.no_duplicates() && keys.to_set() == map.dom()
-        && left == crate::exposure::sum(keys.map_values(|k: u64| map[k]));
+        && left == rtdb_value::algebra::fold::sum(keys.map_values(|k: u64| map[k]));
     let b = choose|keys: Seq<u64>| #[trigger] keys.no_duplicates() && keys.to_set() == map.dom()
-        && right == crate::exposure::sum(keys.map_values(|k: u64| map[k]));
+        && right == rtdb_value::algebra::fold::sum(keys.map_values(|k: u64| map[k]));
     same_keys_same_sum(map, a, b);
 }
 

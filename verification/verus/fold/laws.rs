@@ -1,5 +1,6 @@
 use crate::{ack::{acknowledges, acknowledges_version, may_acknowledge}, ready::{Readiness, aligned_version, expected_readiness, expected_readiness_at_log_head, readiness}};
-use crate::charges::{Charges, sum};
+use crate::charges::Charges;
+use rtdb_value::algebra::fold::{sum, sums_join};
 use crate::replay::Replayed;
 use crate::standing::{Shown, Standing, Taken, reached};
 use crate::visit::span;
@@ -8,19 +9,6 @@ use vstd::prelude::*;
 verus! {
 
 // The sum charges exactly the supplied bytes, including zero-sized inputs.
-proof fn split_charges(xs: Seq<u64>, ys: Seq<u64>)
-    ensures sum(xs + ys) == sum(xs) + sum(ys),
-    decreases ys.len(),
-{
-    if ys.len() == 0 {
-        assert(xs + ys =~= xs);
-    } else {
-        split_charges(xs, ys.drop_last());
-        assert((xs + ys).drop_last() =~= xs + ys.drop_last());
-        assert((xs + ys).last() == ys.last());
-    }
-}
-
 // What applying the record at a visited position does to the state. A position the image holds changes nothing. That
 // `Committed::fold_entry` is this step, with the log's own record at the position, is the boundary this law stands on.
 // For the decisions of the log `shown_holds_every_decision_once` below narrows it: each one moved the head's cut once.
@@ -177,11 +165,11 @@ fn replay_charges(held: &mut Charges, group: &[u64], commit: bool) -> (fits: boo
             proof {
                 let prior = group@.take(i as int);
                 let rest = group@.skip(i as int);
-                split_charges(old(held).records(), prior);
-                split_charges(prior, rest);
+                sums_join(old(held).records(), prior);
+                sums_join(prior, rest);
                 assert(prior + rest =~= group@);
                 let one = rest.take(1);
-                split_charges(one, rest.skip(1));
+                sums_join(one, rest.skip(1));
                 assert(one + rest.skip(1) =~= rest);
                 assert(one.last() == group@[i as int]);
                 assert(sum(old(held).records()) + sum(group@) > u64::MAX);
@@ -195,7 +183,7 @@ fn replay_charges(held: &mut Charges, group: &[u64], commit: bool) -> (fits: boo
     }
     assert(held.records() =~= old(held).records() + group@);
     let bytes = held.bytes();
-    proof { split_charges(old(held).records(), group@); }
+    proof { sums_join(old(held).records(), group@); }
     assert(bytes == sum(old(held).records()) + sum(group@));
     if !commit {
         held.rollback(kept);
@@ -218,7 +206,7 @@ pub fn retained_after_retry(prefix: &[u64], group: &[u64], removed: usize) {
     let retried = replay_charges(&mut held, group, true);
     assert(retried == attempted);
     let bytes = held.bytes();
-    proof { split_charges(start, group@); }
+    proof { sums_join(start, group@); }
     assert(bytes == if retried { before + sum(group@) } else { before as int });
     let ghost all = held.records();
     let count = held.len();
@@ -227,7 +215,7 @@ pub fn retained_after_retry(prefix: &[u64], group: &[u64], removed: usize) {
     let left = held.bytes();
     assert(held.records() =~= all.skip(trim as int));
     proof {
-        split_charges(all.take(trim as int), all.skip(trim as int));
+        sums_join(all.take(trim as int), all.skip(trim as int));
         assert(all.take(trim as int) + all.skip(trim as int) =~= all);
     }
     assert(left + sum(all.take(trim as int)) == bytes);
