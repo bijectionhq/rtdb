@@ -872,6 +872,7 @@ rule DurablePrefixCuts {
     -- Adjacent nonempty pages from prefixes of one history suffice for a successful scan, even if a later head is smaller or its floor has passed earlier records (RTDB.Recovery.Tail.covered_restore).
     -- With a per-page limit k, p successful nonempty replies covering n positions satisfy p <= n <= p * k, excluding retries (RTDB.Recovery.Tail.covered_range).
     -- The limit k is Logkeeper's largest batch. Only a batch's seal verifies its rows, so a keeper read asks for at least that many whatever the caller's limit, and a smaller k would transfer verified rows again on the next page.
+    -- The cost is memory. Each concurrent scan can hold k opened frames at once, and no byte limit applies to a page.
     -- An outage while opening a page's later batch ends the page at the verified rows before it. The next page starts at the first unread position and reports the outage if it persists.
     -- Request min(k, end - expected + 1) positions on a live cursor, including the last representable position (RTDB.Recovery.Tail.pageLimit).
     -- An adjacent nonempty page respects that request exactly when it respects both the configured cap and the pass end (RTDB.Recovery.Tail.readPass_cons).
