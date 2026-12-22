@@ -1,6 +1,7 @@
 use crate::account::{Accounted, Grants, Tally, granted};
 use crate::decision_step::{Key, KeyAdvance, advance, before};
 use crate::horizon_step::cell_closed_by_horizon;
+use crate::row_date::{Place, of, place};
 use vstd::prelude::*;
 
 verus! {
@@ -30,6 +31,25 @@ pub proof fn a_closed_cell_is_never_read(lower: int, upper: int, system_to: int,
     requires cell_closed_by_horizon(lower, upper, system_to, horizon), horizon < system,
     ensures !(lower <= valid < upper && system < system_to),
 {
+}
+
+/// `last_end` bounds each cell of the row (`event_step::recency`). A read at a valid and a system time from `floor` on that
+/// finds one of them current also opens the file the row went to: the undated file, or a file whose date passes `floor`.
+pub fn a_dated_row_is_never_skipped(
+    last_end: i64, cohort: Option<i64>, end: Option<i64>, Ghost(cell): Ghost<(int, int)>, Ghost(floor): Ghost<int>,
+)
+    requires
+        cell.0 <= last_end || cell.1 <= last_end,
+        floor < cell.0,
+        floor < cell.1,
+{
+    let dated = of(false, false, last_end, cohort);
+    assert(dated is Some);
+    if let Some(date) = dated {
+        assert(floor < date);
+        let to = place(date, end);
+        assert(to is Dated ==> floor < end->Some_0);
+    }
 }
 
 /// A rewrite of the receipt register settles only when it dropped no receipt for an erase. What is left out is past a

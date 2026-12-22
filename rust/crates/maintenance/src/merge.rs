@@ -19,7 +19,7 @@ use logkeeper_contract::effects::{Monotonic, run_offloaded};
 use tokio_util::sync::CancellationToken;
 
 use crate::{CompactionJob, RecencyMode, SnapshotSource};
-use crate::compact::{account::{Accounted, Grants, Tally}, key::same_time_key, step::{Fate, MergeStep, needs_same_time_resolution, resolve_same_time}};
+use crate::compact::{account::{Accounted, Grants, Tally}, key::same_time_key, row_date::{self, Place}, step::{Fate, MergeStep, needs_same_time_resolution, resolve_same_time}};
 pub use crate::compact::route::{RecencyPartition, recency_partition};
 pub(crate) use input_io::{PrimaryData, primary_data_budget};
 use input_io::{InputMetadata, InputSegment, RETAINED_INPUT_METADATA_BYTES, decoded_bound, open_metadata};
@@ -604,7 +604,11 @@ fn historical_partition(recency: Timestamp, partition: RecencyPartition) -> Resu
         return Ok(None);
     }
     let date = recency_partition(recency, partition)?;
-    Ok(partition_ceiling(date).map(|_| date))
+    match row_date::place(recency.0, partition_ceiling(date).map(|end| end.0)) {
+        Place::Current => Ok(None),
+        Place::Dated => Ok(Some(date)),
+        Place::Short => Err(crate::invalid("A historical partition ends before a row it would hold")),
+    }
 }
 
 /// The date a row keeps from its source, which no cap may cover ([`crate::compact::kept_date`]).

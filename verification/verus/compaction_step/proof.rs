@@ -9,6 +9,9 @@ mod horizon_step;
 #[path = "../../../rust/crates/maintenance/src/compact/kept_date.rs"]
 mod kept_date;
 
+#[path = "../../../rust/crates/maintenance/src/compact/row_date.rs"]
+mod row_date;
+
 #[path = "../../../rust/crates/maintenance/src/compact/account.rs"]
 mod account;
 

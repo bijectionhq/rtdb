@@ -37,6 +37,67 @@ pub(crate) fn recency_step(previous: i64, valid_from: i64, valid_to: i64, system
     (best, best >= valid_from)
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+    /// The valid slices of one version from the lowest up, each with the system time that closed it.
+    pub open spec fn ascending(cells: Seq<(i64, i64, i64)>) -> bool {
+        forall|i: int, j: int| 0 <= i < j < cells.len() ==> (#[trigger] cells[i]).1 <= (#[trigger] cells[j]).0
+    }
+
+    /// No cell can be current at a valid and a system time that both reach `date` (Lean `RTDB.Read.DatedFile.Bounds`).
+    pub open spec fn bounds(date: i64, cells: Seq<(i64, i64, i64)>) -> bool {
+        forall|i: int| 0 <= i < cells.len() ==>
+            last_possible_coordinate((#[trigger] cells[i]).1, cells[i].2) <= date
+    }
+}
+
+/// The last coordinate at which one of `count` ascending cells can be current. It reads them from the last down, and a
+/// cell that starts at or below what it has cannot be passed by an earlier one.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    with Ghost(cells): Ghost<Seq<(i64, i64, i64)>>
+    requires
+        cells.len() == count,
+        ascending(cells),
+        forall|i: usize| i < count ==> #[trigger] cell.requires((i,)),
+        forall|i: usize, r: (i64, i64, i64)| #[trigger] cell.ensures((i,), r) ==> r == cells[i as int],
+    ensures
+        bounds(out, cells),
+        out == i64::MIN || exists|i: int| 0 <= i < cells.len()
+            && last_possible_coordinate((#[trigger] cells[i]).1, cells[i].2) == out,
+))]
+pub(crate) fn recency<F: Fn(usize) -> (i64, i64, i64)>(count: usize, cell: F) -> i64 {
+    let mut best = i64::MIN;
+    let mut left = count;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            left <= count == cells.len(),
+            ascending(cells),
+            forall|i: usize| i < count ==> #[trigger] cell.requires((i,)),
+            forall|i: usize, r: (i64, i64, i64)| #[trigger] cell.ensures((i,), r) ==> r == cells[i as int],
+            forall|i: int| left <= i < cells.len() ==>
+                last_possible_coordinate((#[trigger] cells[i]).1, cells[i].2) <= best,
+            best == i64::MIN || exists|i: int| left <= i < cells.len()
+                && last_possible_coordinate((#[trigger] cells[i]).1, cells[i].2) == best,
+        decreases left,
+    ))]
+    while left > 0 {
+        left -= 1;
+        let (valid_from, valid_to, system_to) = cell(left);
+        let (bound, finished) = recency_step(best, valid_from, valid_to, system_to);
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert((valid_from, valid_to, system_to) == cells[left as int]);
+            assert forall|i: int| finished && 0 <= i < left implies
+                last_possible_coordinate((#[trigger] cells[i]).1, cells[i].2) <= bound by {
+                assert(cells[i].1 <= cells[left as int].0);
+            }
+        }
+        best = bound;
+        if finished { return best; }
+    }
+    best
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (if erase { Some(true) } else {
         match original {

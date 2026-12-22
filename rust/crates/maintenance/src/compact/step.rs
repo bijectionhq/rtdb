@@ -5,7 +5,7 @@ use rtdb_format::event::{EncodedEvent, PageEvent};
 use rtdb_fold_core::temporal::AdmittedPolygonCalculator;
 use rtdb_value::{time::{EventOp, Interval}, id::Iid, error::Result, timestamp::Timestamp};
 
-use super::{account::Tally, decision_step::{Disposition, emission}, horizon_step::system_cell_closed};
+use super::{account::Tally, decision_step::{Disposition, emission}, horizon_step::system_cell_closed, row_date};
 use crate::merge::row_bytes;
 
 /// What a merge does with one event.
@@ -40,7 +40,7 @@ impl MergeStep {
         let calculator = self.states.get(event.iid, || {
             AdmittedPolygonCalculator::new(None, Arc::clone(memory))
         });
-        let Some((mut recency, superseded)) = calculator.visit(&event.header(), |polygon| {
+        let Some((last_end, superseded)) = calculator.visit(&event.header(), |polygon| {
             let superseded = self.last_prunable_time.is_some_and(|last_prunable_time| {
                 polygon.ranges().all(|(lower, upper, system_to)| {
                     system_cell_closed(lower.0, upper.0, system_to.0, last_prunable_time)
@@ -53,11 +53,9 @@ impl MergeStep {
         };
         let marker = event.op == EventOp::Erase || same_time_erase();
         // A same-time cohort needs one output while file precedence resolves its operation order.
-        if event.position.is_some() {
-            recency = recency.max(event.system_from);
-        }
+        let cohort = event.position.is_some().then_some(event.system_from.0);
         // The merge has no marker-elision authority. Its inputs already carry the applied lineage mask.
-        let visible = (!superseded || marker).then_some(if marker { i64::MAX } else { recency.0 });
+        let visible = row_date::of(marker, superseded, last_end.0, cohort);
         Ok(match emission(event.op == EventOp::Erase, event.header().version().transaction_version().0, None, false, visible) {
             Disposition::Current => Fate::Keep(Timestamp::MAX),
             Disposition::RouteAt(time) => Fate::Keep(Timestamp(time)),

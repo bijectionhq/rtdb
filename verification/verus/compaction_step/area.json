@@ -1,5 +1,5 @@
 {
-  "summary": "The ordered compaction predicates reject duplicate and inverted keys, elide erase markers only through an admitted bound, and send retained erase markers to the current file. A row keeps its source's date only from a source no cap covers. A rewrite settles an input only when every row it read is kept or left out for a granted reason.",
+  "summary": "The ordered compaction predicates reject duplicate and inverted keys, elide erase markers only through an admitted bound, and send retained erase markers to the current file. A row keeps its source's date only from a source no cap covers. A rewrite settles an input only when every row it read is kept or left out for a granted reason. A row that stays is dated no earlier than its last end, and goes to a dated file only when the file's date passes it.",
   "flags": [
     "--no-external-by-default",
     "--verify-module",
@@ -12,6 +12,8 @@
     "laws",
     "--verify-module",
     "account",
+    "--verify-module",
+    "row_date",
     "--rlimit",
     "40"
   ],
@@ -31,7 +33,10 @@
     "proof::account::Accounted::settle": "rust/crates/maintenance/src/compact/account.rs",
     "proof::account::Accounted::covers": "rust/crates/maintenance/src/compact/account.rs",
     "proof::account::Grants::of_receipts": "rust/crates/maintenance/src/compact/account.rs",
-    "proof::laws::no_erase_drops_a_receipt": "verification/verus/compaction_step/laws.rs"
+    "proof::laws::no_erase_drops_a_receipt": "verification/verus/compaction_step/laws.rs",
+    "proof::row_date::of": "rust/crates/maintenance/src/compact/row_date.rs",
+    "proof::row_date::place": "rust/crates/maintenance/src/compact/row_date.rs",
+    "proof::laws::a_dated_row_is_never_skipped": "verification/verus/compaction_step/laws.rs"
   },
   "controls": {
     "copy_a_capped_date": {
@@ -217,6 +222,57 @@
         {
           "file": "rust/crates/maintenance/src/compact/account.rs",
           "function": "of_receipts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "date_a_cohort_too_early": {
+      "defect": "A version that shares its system time with later operations is dated before that time.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/row_date.rs",
+          "find": "        Some(system_from) if system_from > last_end => Some(system_from),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/row_date.rs",
+          "function": "of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "drop_a_closed_marker": {
+      "defect": "A marker whose cells all ended before the horizon is dropped.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/row_date.rs",
+          "find": "    if marker { return Some(i64::MAX); }\n    if closed { return None; }\n",
+          "replace": "    if closed { return None; }\n    if marker { return Some(i64::MAX); }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/row_date.rs",
+          "function": "of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "file_a_row_past_its_partition": {
+      "defect": "A row goes to a file whose date ends before the row does.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/row_date.rs",
+          "find": "if date <= end { Place::Dated } else { Place::Short }",
+          "replace": "Place::Dated"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/row_date.rs",
+          "function": "place",
           "category": "postcondition not satisfied"
         }
       ]

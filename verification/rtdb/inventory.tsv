@@ -221,6 +221,7 @@ rust/crates/maintenance/src/compact/decision_step.rs	compaction_step	verus	keep	
 rust/crates/maintenance/src/compact/horizon_step.rs	compaction_step	verus	keep	r-w5-compaction	RTDB.Repr.Merge	design	active
 rust/crates/maintenance/src/compact/account.rs	compaction_step	verus	keep	r-w5-compaction	RTDB.Repr.Account (nothing_lost, a_lost_row_is_seen, an_unexplained_row_is_seen): a rewrite publishes only when each row it read is in its outputs or left out for a reason its job was granted (link compaction_step) [spec/compaction.allium]	design	active
 rust/crates/maintenance/src/compact/kept_date.rs	compaction_step	verus	keep	r-w5-compaction	RTDB.Repr.Merge	design	active
+rust/crates/maintenance/src/compact/row_date.rs	compaction_step	verus	keep	r-w5-compaction	RTDB.Read.DatedFile (Bounds, never_skipped, file_date_bounds): a merge dates a row no earlier than the last end of its cells, and a dated file takes it only when the file's date passes that	design	active
 rust/crates/maintenance/src/merge/row_heap.rs	compaction_heap	verus	keep	r-w5-compaction	RTDB.Repr	design	active
 rust/crates/maintenance/src/retention.rs	catalog_reclamation	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
 rust/crates/maintenance/src/retention.rs	reclaim_kernel	verus	retire	r-w3-storage	block retention laws GC-1-GROUP and GC-2-LATEST lost with maintenance/src/retention.rs at 116a1d18f0; reachability collection has no block horizon	design	retired

@@ -56,32 +56,41 @@
     "proof::laws::recency_cannot_prune_a_live_point": "verification/verus/temporal/laws.rs",
     "proof::laws::exact_cut_excludes_a_later_position_and_applies_erasure": "verification/verus/temporal/laws.rs",
     "proof::laws::already_erased_history_skips_later_coordinates_of_the_fold": "verification/verus/temporal/laws.rs",
-    "proof::laws::genesis_admits_only_erases_at_or_before_its_seen_head": "verification/verus/temporal/laws.rs"
+    "proof::laws::genesis_admits_only_erases_at_or_before_its_seen_head": "verification/verus/temporal/laws.rs",
+    "proof::events::recency": "rust/crates/fold-core/src/temporal/event_step.rs"
   },
   "controls": {
     "dispatch_erase_at_read_cut": {
-      "mutate": [{
-        "file": "rust/crates/fold-core/src/temporal/event_step.rs",
-        "find": "=> admit(time, erase, cut, seen, cap, already_erased),",
-        "replace": "=> admit(time, erase, cut, cut, cap, already_erased),"
-      }],
-      "expect": [{
-        "file": "rust/crates/fold-core/src/temporal/event_step.rs",
-        "function": "admit_at",
-        "category": "postcondition not satisfied"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/event_step.rs",
+          "find": "=> admit(time, erase, cut, seen, cap, already_erased),",
+          "replace": "=> admit(time, erase, cut, cut, cap, already_erased),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/event_step.rs",
+          "function": "admit_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "dispatch_genesis_without_head": {
-      "mutate": [{
-        "file": "rust/crates/fold-core/src/temporal/event_step.rs",
-        "find": "=> admit_genesis(time, erase, seen),",
-        "replace": "=> admit_genesis(time, erase, None),"
-      }],
-      "expect": [{
-        "file": "rust/crates/fold-core/src/temporal/event_step.rs",
-        "function": "admit_at",
-        "category": "postcondition not satisfied"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/event_step.rs",
+          "find": "=> admit_genesis(time, erase, seen),",
+          "replace": "=> admit_genesis(time, erase, None),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/event_step.rs",
+          "function": "admit_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "ignore_later_erase": {
       "mutate": [
@@ -462,6 +471,22 @@
         {
           "file": "rust/crates/fold-core/src/temporal/event_step.rs",
           "function": "admit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "recency_skips_the_lower_cells": {
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/event_step.rs",
+          "find": "        best = bound;\n        if finished { return best; }\n",
+          "replace": "        best = bound;\n        return best;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/event_step.rs",
+          "function": "recency",
           "category": "postcondition not satisfied"
         }
       ]
