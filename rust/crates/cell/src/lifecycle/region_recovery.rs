@@ -57,6 +57,7 @@ pub struct SurvivingCertificate {
     /// The checked database certificate, as this Cell's designated recovery node opened it.
     pub database: CertificateReadReport,
     pub checked_root: Option<[u8; 32]>,
+    /// The key that signed the named installation. Without one it is the key of this Control now.
     pub control_spki: Vec<u8>,
 }
 
@@ -254,6 +255,7 @@ impl RegionalRecovery for RecoveryLifecycle {
         let selected = verify_fenced_database_cut(&certificate, source, request.manifest_digest, request.source_database, &first)?;
         self.destination(&selected.fence().loss)?;
         let bucket = selected.database().bucket.clone();
+        let mut installed = None;
         if let Some(proof) = &request.installation {
             let intent = ImportIntent {
                 fence: selected.fence().clone(), source: request.source_database,
@@ -262,9 +264,9 @@ impl RegionalRecovery for RecoveryLifecycle {
                 covered_version: selected.database().covered_version,
                 database_certificate_digest: selected.database().certificate_digest,
             };
-            if self.installer.installed(&intent).await?.as_ref() != Some(proof) {
-                return Err(out_of_scope("The requested installation is not the settled regional birth").into());
-            }
+            let signer = self.installer.signer_of(&intent, proof).await?
+                .ok_or_else(|| out_of_scope("The requested installation is not the settled regional birth"))?;
+            installed = Some((proof, signer));
         }
         let checked = self.partner.read_certificate(&partner::PartnerCertificateRequest::from(&request)).await?;
         if checked.database.bucket != bucket
@@ -277,12 +279,13 @@ impl RegionalRecovery for RecoveryLifecycle {
         let view = self.view.read_index(&certificate.manifest).await?;
         require_same_loss_view(&first, &view)?;
         let current = verify_fenced_database_cut(&certificate, source, request.manifest_digest, request.source_database, &view)?;
-        if let (Some(proof), Some(root)) = (&request.installation, checked.checked_root) {
-            proof.verify(current.cell_cut(), &view, &self.cell, proof.binding.replacement_database, root, self.installer.control_key())?;
+        if let (Some((proof, signer)), Some(root)) = (&installed, checked.checked_root) {
+            proof.verify(current.cell_cut(), &view, &self.cell, proof.binding.replacement_database, root, signer)?;
         }
+        let signer = installed.as_ref().map_or(self.installer.control_key(), |(_, signer)| signer);
         Ok(SurvivingCertificate {
             certificate, view, database: checked.database, checked_root: checked.checked_root,
-            control_spki: self.installer.control_key().spki().to_vec(),
+            control_spki: signer.spki().to_vec(),
         })
     }
 

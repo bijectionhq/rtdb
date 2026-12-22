@@ -12,12 +12,12 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use rtdb_blob::Tag;
 use rtdb_cell_records::records::{Cell, ControlFamily, ControlRecords, Db};
-use rtdb_crypto::Signer;
+use rtdb_crypto::{PublicKey, Signer};
 use rtdb_history::lineage::ForkPoint;
 use rtdb_keys::family_head::recovery::{
     cell::{CellRecoveryView, DeclaredLossBirth, VerifiedCellCut},
     image::{CertifiedImage, ImageBinding},
-    replaced::{DestroyedRegion, ReplacedRegion, SignedDestroyedRegion},
+    replaced::{CertifiedControl, DestroyedRegion, ReplacedRegion, SignedDestroyedRegion},
 };
 use rtdb_keys::keyrings::LineageKey;
 use rtdb_store::register::{CasOutcome, Register, RegisterKey, RegisterStore, Tagged};
@@ -35,6 +35,12 @@ pub trait ReplacementHistory: Send + Sync {
     /// re-establish its family founder. The born replacement stays unservable until [`Self::admit`].
     /// An exact retry for the same replacement, source and point returns the committed birth digest of the first.
     async fn bear(&self, intent: &ImportIntent) -> Result<[u8; 32]>;
+
+    /// This Control as its Cell's trust history names it now. The key is that of the installer's signer.
+    async fn certify(&self) -> Result<CertifiedControl>;
+
+    /// The key of a Control of this Cell that signed earlier, checked at the trust revision it names.
+    async fn certified_key(&self, control: &CertifiedControl) -> Result<PublicKey>;
 
     /// Sign an operator's statement that a replaced Cell is destroyed, as this Cell's Control.
     async fn sign_destroyed(&self, destroyed: DestroyedRegion) -> Result<SignedDestroyedRegion>;
@@ -58,12 +64,21 @@ pub struct ReplacementBirth<'a> {
     pub lineage: &'a LineageKey,
 }
 
+/// A signed birth receipt and the Control that signed it. An import can be retried after that Control's key was replaced,
+/// so a retry checks the receipt under the key of its signer and not under its own.
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct InstalledBirth {
+    pub proof: DeclaredLossBirth,
+    pub control: CertifiedControl,
+}
+
 /// The durable record of one import, keyed by the source Cell and database.
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub enum ImportRecord {
     Claimed(ImportIntent),
-    Installed(DeclaredLossBirth),
+    Installed(InstalledBirth),
 }
 
 /// The replacement database's one source, created once and never replaced.
@@ -78,14 +93,15 @@ impl ImportRecord {
     fn matches(&self, intent: &ImportIntent) -> bool {
         match self {
             Self::Claimed(held) => held == intent,
-            Self::Installed(proof) => proof.binding == intent.bind_birth(proof.binding.replacement_birth_digest),
+            Self::Installed(InstalledBirth { proof, .. }) =>
+                proof.binding == intent.bind_birth(proof.binding.replacement_birth_digest),
         }
     }
 
-    fn installed(self) -> Option<DeclaredLossBirth> {
+    fn installed(self) -> Option<InstalledBirth> {
         match self {
             Self::Claimed(_) => None,
-            Self::Installed(proof) => Some(proof),
+            Self::Installed(installed) => Some(installed),
         }
     }
 }
@@ -124,7 +140,8 @@ impl RegionImports {
         let replacement = birth.child().uuid();
         let claim = self.claims.read(&self.claim_key(replacement)?).await?.ok_or_else(unsettled)?.value;
         let key = self.import_key(&claim.source_cell, claim.source)?;
-        let proof = self.imports.read(&key).await?.and_then(|record| record.value.installed()).ok_or_else(unsettled)?;
+        let InstalledBirth { proof, .. } =
+            self.imports.read(&key).await?.and_then(|record| record.value.installed()).ok_or_else(unsettled)?;
         let binding = &proof.binding;
         let point = birth.point().ok_or_else(another_import)?;
         if binding.replacement_database != replacement || binding.source_database != claim.source
@@ -181,7 +198,7 @@ impl RegionImports {
     }
 
     /// Settle the claimed record with its signed receipt, or return the receipt an earlier attempt settled.
-    async fn settle(&self, intent: &ImportIntent, observed: &Tag, receipt: DeclaredLossBirth) -> Result<DeclaredLossBirth> {
+    async fn settle(&self, intent: &ImportIntent, observed: &Tag, receipt: InstalledBirth) -> Result<InstalledBirth> {
         let key = self.import_key(&intent.fence.loss.source_cell, intent.source)?;
         let record = ImportRecord::Installed(receipt.clone());
         let outcome = self.imports.cas(&key, Some(observed), &record).await;
@@ -191,7 +208,7 @@ impl RegionImports {
         // A conflict or a lost response may have the same durable winner.
         // Never repeat the swap or substitute a different installed root.
         match self.read(intent).await?.and_then(|current| current.value.installed()) {
-            Some(winner) if winner.binding == receipt.binding => Ok(winner),
+            Some(winner) if winner.proof.binding == receipt.proof.binding => Ok(winner),
             Some(_) => Err(another_import()),
             None => Err(outcome.err().unwrap_or_else(unsettled)),
         }
@@ -214,8 +231,17 @@ impl RegionalReplacementInstaller {
         self.history.sign_destroyed(destroyed).await
     }
 
-    pub(super) fn control_key(&self) -> &rtdb_crypto::PublicKey {
+    /// The key of this Control now.
+    pub(super) fn control_key(&self) -> &PublicKey {
         self.signer.public_key()
+    }
+
+    /// The key that signed `proof`, or `None` where `proof` is not the receipt that this import settled with.
+    pub(super) async fn signer_of(&self, intent: &ImportIntent, proof: &DeclaredLossBirth) -> Result<Option<PublicKey>> {
+        match self.recorded(intent).await? {
+            Some(installed) if installed.proof == *proof => Ok(Some(self.history.certified_key(&installed.control).await?)),
+            _ => Ok(None),
+        }
     }
 
     pub(super) async fn admit(
@@ -226,7 +252,8 @@ impl RegionalReplacementInstaller {
             return Err(another_import());
         }
         // ImportedHistory compares the signed digest with the independently recorded birth.
-        proof.verify(cut, view, &self.imports.cell, intent.replacement, digest, self.signer.public_key())?;
+        let signer = self.signer_of(intent, &proof).await?.ok_or_else(another_import)?;
+        proof.verify(cut, view, &self.imports.cell, intent.replacement, digest, &signer)?;
         let certified = cut.database(intent.source)?;
         let source = rtdb_value::coord::TimedCut {
             basis: rtdb_value::coord::Cut::new(intent.source.into_bytes(), certified.covered_version),
@@ -237,7 +264,11 @@ impl RegionalReplacementInstaller {
     }
 
     pub(super) async fn installed(&self, intent: &ImportIntent) -> Result<Option<DeclaredLossBirth>> {
-        let Some(proof) = self.imports.read(intent).await?.and_then(|record| record.value.installed()) else {
+        Ok(self.recorded(intent).await?.map(|installed| installed.proof))
+    }
+
+    async fn recorded(&self, intent: &ImportIntent) -> Result<Option<InstalledBirth>> {
+        let Some(installed) = self.imports.read(intent).await?.and_then(|record| record.value.installed()) else {
             return Ok(None);
         };
         let key = self.imports.claim_key(intent.replacement)?;
@@ -245,7 +276,7 @@ impl RegionalReplacementInstaller {
         if claim.value.source != intent.source || claim.value.source_cell != intent.fence.loss.source_cell {
             return Err(another_import().with_prior_use_unknown());
         }
-        Ok(Some(proof))
+        Ok(Some(installed))
     }
 
     pub(super) async fn install(&self, intent: &ImportIntent, cut: &VerifiedCellCut<'_>) -> Result<DeclaredLossBirth> {
@@ -260,8 +291,8 @@ impl RegionalReplacementInstaller {
             return Ok(proof);
         }
         let claimed = self.imports.claim(intent).await?;
-        if let Some(receipt) = claimed.value.installed() {
-            return Ok(receipt);
+        if let Some(installed) = claimed.value.installed() {
+            return Ok(installed.proof);
         }
         let committed_birth_digest = match self.history.bear(intent).await {
             Ok(digest) => digest,
@@ -270,8 +301,15 @@ impl RegionalReplacementInstaller {
             Err(error) => return self.installed(intent).await.map_err(Anomaly::with_prior_use_unknown)?
                 .ok_or_else(|| error.with_prior_use_unknown()),
         };
-        let proof = intent.bind_birth(committed_birth_digest).sign(cut, self.signer.as_ref())?;
-        self.imports.settle(intent, &claimed.tag, proof).await.map_err(Anomaly::with_prior_use_unknown)
+        let receipt = async {
+            let control = self.history.certify().await?;
+            if control.spki != self.signer.spki() {
+                return Err(Anomaly::from_code(rtdb_keys::errors::KEY_HOME_FAULT, "The birth receipt has another signer than this Control"));
+            }
+            let proof = intent.bind_birth(committed_birth_digest).sign(cut, self.signer.as_ref())?;
+            self.imports.settle(intent, &claimed.tag, InstalledBirth { proof, control }).await
+        };
+        Ok(receipt.await.map_err(Anomaly::with_prior_use_unknown)?.proof)
     }
 }
 

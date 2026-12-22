@@ -21,7 +21,7 @@ use rtdb_cell_records::records::{ControlFamily, ControlRecords, NamedRecord, Poo
 use rtdb_history::lineage::DatabaseClass;
 use rtdb_identity::NodeIdentity;
 use rtdb_database::attached::TenantAccess;
-use rtdb_keys::family_head::recovery::{cell::DeclaredLossBirth, image::{CertifiedImage, ImageBinding}, replaced::{DestroyedRegion, ReplacedRegions, SignedDestroyedRegion}};
+use rtdb_keys::family_head::recovery::{cell::DeclaredLossBirth, image::{CertifiedImage, ImageBinding}, replaced::{CertifiedControl, DestroyedRegion, ReplacedRegions, SignedDestroyedRegion}};
 use rtdb_store::register::{CasOutcome, Cell, Db, Register, RegisterKey, RegisterStore};
 use rtdb_tx::founder_authority::StaleWorkBound;
 use rtdb_value::{
@@ -177,6 +177,14 @@ impl ReplacementHistory for ImportedHistory {
             return settled(&held.value, &record);
         }
         Ok(record.committed_birth_digest)
+    }
+
+    async fn certify(&self) -> Result<CertifiedControl> {
+        self.records.certify_control(&self.cell, &self.founders.control).await
+    }
+
+    async fn certified_key(&self, control: &CertifiedControl) -> Result<rtdb_crypto::PublicKey> {
+        self.records.certified_key(&self.cell, control).await
     }
 
     async fn sign_destroyed(&self, destroyed: DestroyedRegion) -> Result<SignedDestroyedRegion> {

@@ -210,6 +210,7 @@ message SurvivingRecoveryCertificate {
   int64 witnessed_now_micros = 5;
   // Only for a settled installation, on the pinned operator connection.
   optional bytes checked_root = 6;
+  // The key that signed the installation of the request, or this Control's key where the request names none.
   bytes control_spki = 7;
 }
 

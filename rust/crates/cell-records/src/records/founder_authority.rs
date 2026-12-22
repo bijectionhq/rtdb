@@ -232,9 +232,7 @@ impl ControlStatements for ControlStatementCheck {
     fn cell(&self) -> &str { self.cell.as_str() }
 
     async fn verify(&self, statement: &SignedDestroyedRegion) -> Result<()> {
-        let CertifiedControl { trust_revision, certificate_chain, spki } = &statement.control;
-        let trust = self.records.require_founder_trust(&self.cell).await?;
-        statement.verify(&trust.control_key(&self.cell, *trust_revision, certificate_chain, spki)?)
+        statement.verify(&self.records.certified_key(&self.cell, &statement.control).await?)
     }
 }
 
@@ -280,20 +278,32 @@ impl ControlRecords {
         }
     }
 
+    /// Names `control` by the current revision of the Cell's trust history. What it signs beside that name can be checked
+    /// for good ([`Self::certified_key`]), also after its key or the roots were replaced.
+    pub async fn certify_control(&self, cell: &Cell, control: &NodeIdentity) -> Result<CertifiedControl> {
+        let trust = self.commission_founder_trust(cell, control).await?;
+        let current = trust.current()?;
+        let chain = current.require_signer(cell, control)?;
+        Ok(CertifiedControl {
+            trust_revision: current.revision,
+            certificate_chain: chain.iter().map(|der| der.as_ref().to_vec()).collect(),
+            spki: control.signer().spki(),
+        })
+    }
+
+    /// The key that `control` names, once the revision it names certified that key as a Control of `cell`.
+    pub async fn certified_key(&self, cell: &Cell, control: &CertifiedControl) -> Result<rtdb_crypto::PublicKey> {
+        let CertifiedControl { trust_revision, certificate_chain, spki } = control;
+        self.require_founder_trust(cell).await?.control_key(cell, *trust_revision, certificate_chain, spki)
+    }
+
     /// Signs an operator's statement that a lost region is destroyed, as this Cell's Control, under the current revision
     /// of the trust history that every storage node of the Cell reads.
     pub async fn sign_destroyed_region(
         &self, cell: &Cell, destroyed: DestroyedRegion, control: &NodeIdentity,
     ) -> Result<SignedDestroyedRegion> {
-        let trust = self.commission_founder_trust(cell, control).await?;
-        let current = trust.current()?;
-        let chain = current.require_signer(cell, control)?;
-        let signer = control.signer();
-        destroyed.sign(signer.as_ref(), CertifiedControl {
-            trust_revision: current.revision,
-            certificate_chain: chain.iter().map(|der| der.as_ref().to_vec()).collect(),
-            spki: signer.spki(),
-        })
+        let certified = self.certify_control(cell, control).await?;
+        destroyed.sign(control.signer().as_ref(), certified)
     }
 
     pub async fn rotate_founder_trust(

@@ -91,6 +91,8 @@ fn import_intent(fence: WriterFence, replacement: Uuid) -> ImportIntent {
 
 #[derive(Default)]
 struct History {
+    /// The key that the Cell's trust history certifies now.
+    control: Mutex<Vec<u8>>,
     births: AtomicUsize,
     admitted: Mutex<Vec<(Uuid, DeclaredLossBirth)>>,
 }
@@ -101,6 +103,14 @@ impl ReplacementHistory for History {
         assert_eq!((intent.source, intent.database_certificate_digest, intent.covered_position), (SOURCE, [7; 32], 6));
         self.births.fetch_add(1, Ordering::SeqCst);
         Ok(Sha256::digest(intent.replacement.as_bytes()).into())
+    }
+
+    async fn certify(&self) -> Result<CertifiedControl> {
+        Ok(CertifiedControl { trust_revision: NonZeroU64::MIN, certificate_chain: Vec::new(), spki: self.control.lock().clone() })
+    }
+
+    async fn certified_key(&self, control: &CertifiedControl) -> Result<PublicKey> {
+        PublicKey::from_spki(&control.spki)
     }
 
     async fn sign_destroyed(&self, _: DestroyedRegion) -> Result<SignedDestroyedRegion> {
@@ -116,8 +126,36 @@ impl ReplacementHistory for History {
 }
 
 fn installer(history: Arc<History>) -> RegionalReplacementInstaller {
-    let imports = RegionImports::new(RegisterStore::in_memory(), "partner".into());
-    RegionalReplacementInstaller::new(imports, history, rtdb_identity::NodeKey::generate().unwrap().signer())
+    installer_over(RegionImports::new(RegisterStore::in_memory(), "partner".into()), history)
+}
+
+/// An installer over `imports` whose Control has a new key.
+fn installer_over(imports: RegionImports, history: Arc<History>) -> RegionalReplacementInstaller {
+    let signer = rtdb_identity::NodeKey::generate().unwrap().signer();
+    *history.control.lock() = signer.spki();
+    RegionalReplacementInstaller::new(imports, history, signer)
+}
+
+/// The birth is settled, the process stops before the admission, and the Control that retries has another key.
+#[tokio::test]
+async fn a_settled_birth_is_admitted_after_the_key_of_its_control_was_replaced() {
+    let certificate = certificate();
+    let view = view(&certificate);
+    let cut = verify_cell_cut(&certificate, "source", &view).unwrap();
+    let history = Arc::new(History::default());
+    let first = installer(history.clone());
+    let intent = import_intent(fence(&certificate, 12), REPLACEMENT);
+    let proof = first.install(&intent, &cut).await.unwrap();
+
+    let later = installer_over(first.imports.clone(), history.clone());
+    assert_ne!(later.control_key().spki(), first.control_key().spki());
+    assert_eq!(later.install(&intent, &cut).await.unwrap(), proof);
+    assert_eq!(later.signer_of(&intent, &proof).await.unwrap().unwrap().spki(), first.control_key().spki());
+    let digest = Sha256::digest(REPLACEMENT.as_bytes()).into();
+    let forged = proof.binding.clone().sign(&cut, later.signer.as_ref()).unwrap();
+    assert!(later.admit(&intent, &cut, &view, digest, forged).await.is_err(), "it is not the receipt that settled");
+    later.admit(&intent, &cut, &view, digest, proof.clone()).await.unwrap();
+    assert_eq!(history.admitted.lock().as_slice(), &[(REPLACEMENT, proof)]);
 }
 
 #[tokio::test]
@@ -256,9 +294,11 @@ async fn stale_settler_can_recover_only_the_exact_installed_root() {
     let intent = import_intent(fence(&certificate, 12), REPLACEMENT);
     let prior = installer.imports.claim(&intent).await.unwrap();
     let winner = installer.install(&intent, &cut).await.unwrap();
-    let replay = installer.imports.settle(&intent, &prior.tag, winner.clone()).await.unwrap();
-    assert_eq!(replay, winner);
+    let control = installer.history.certify().await.unwrap();
+    let receipt = |proof| InstalledBirth { proof, control: control.clone() };
+    let replay = installer.imports.settle(&intent, &prior.tag, receipt(winner.clone())).await.unwrap();
+    assert_eq!(replay.proof, winner);
     let competing = intent.bind_birth([8; 32]).sign(&cut, installer.signer.as_ref()).unwrap();
-    assert!(installer.imports.settle(&intent, &prior.tag, competing).await.is_err());
+    assert!(installer.imports.settle(&intent, &prior.tag, receipt(competing)).await.is_err());
     assert_eq!(installer.installed(&intent).await.unwrap(), Some(winner));
 }
