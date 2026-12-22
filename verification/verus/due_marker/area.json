@@ -1,0 +1,74 @@
+{
+  "summary": "A due marker's token grammar: erase_token reads an erase follow-up's token as the kind whose encoding it is (a 16-digit hex position, then -a, -r-u- and sixteen zeros, or -c- / -l- and a 32-digit hex database) and refuses every other byte string, and scope_job_id accepts exactly a hold-close id (a 32-digit hex issuer, .h, sixteen zeros, -s, eight zeros, - and the same issuer). Round trip both ways: every well-formed encoding is read as its kind, and every token read as a kind is that kind's encoding of its own fields.",
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent",
+    "--verify-module",
+    "marker_token"
+  ],
+  "required_functions": {
+    "proof::marker_token::is_hex": "rust/crates/cell-due/src/marker_token.rs",
+    "proof::marker_token::hex_from": "rust/crates/cell-due/src/marker_token.rs",
+    "proof::marker_token::zeros_from": "rust/crates/cell-due/src/marker_token.rs",
+    "proof::marker_token::same_from": "rust/crates/cell-due/src/marker_token.rs",
+    "proof::marker_token::hex_token": "rust/crates/cell-due/src/marker_token.rs",
+    "proof::marker_token::erase_token": "rust/crates/cell-due/src/marker_token.rs",
+    "proof::marker_token::scope_job_id": "rust/crates/cell-due/src/marker_token.rs",
+    "proof::marker_token::erase_shape": "rust/crates/cell-due/src/marker_token.rs",
+    "proof::marker_token::scope_shape": "rust/crates/cell-due/src/marker_token.rs"
+  },
+  "controls": {
+    "condemn_read_as_destroy": {
+      "defect": "A rewrite-condemned token is read as a frame destruction.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/marker_token.rs",
+          "find": "    } else if n == 51 && token[18] == 45 && hex_from(token, 19, 32) && token[17] == 99 {\n        Some(EraseToken::Condemn)\n",
+          "replace": "    } else if n == 51 && token[18] == 45 && hex_from(token, 19, 32) && token[17] == 99 {\n        Some(EraseToken::Destroy)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/marker_token.rs",
+          "function": "erase_token",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "retirement_zeros_unchecked": {
+      "defect": "A router retirement token is accepted whatever its last sixteen digits are.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/marker_token.rs",
+          "find": "        && zeros_from(token, 21, 16)\n",
+          "replace": "        && hex_from(token, 21, 16)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/marker_token.rs",
+          "function": "erase_token",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "scope_issuer_unmatched": {
+      "defect": "A hold-close id is accepted when its two issuers differ.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/marker_token.rs",
+          "find": " && id[60] == 45 && same_from(id, 0, 61, 32);",
+          "replace": " && id[60] == 45 && hex_from(id, 61, 32);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/marker_token.rs",
+          "function": "scope_job_id",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

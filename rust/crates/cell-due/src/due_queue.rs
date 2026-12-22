@@ -9,6 +9,7 @@ use crate::bucket_bits::{ROOT_BITS, child_digit, has_children, has_parent, is_bu
 use crate::due_runner::LocalTimerNotices;
 use crate::selected_move::SelectedMove;
 use rtdb_cell_records::records::ControlFamily;
+use crate::marker_token;
 use crate::pacing::pacing_millis;
 
 use rtdb_value::error::{Anomaly, Result};
@@ -248,13 +249,10 @@ impl DueMarker {
         self.kind == DueKind::AfterErase && after.database == target.0 && self.id == Self::after_erase(self.pool.clone(), target, after).id
     }
 
+    /// Whether this is an erase follow-up whose token is one `after_erase` writes ([`marker_token::erase_token`]).
     fn is_after_erase(&self) -> bool {
-        self.kind == DueKind::AfterErase && self.id.split_once('.').is_some_and(|(_, token)| {
-            token.strip_suffix("-a").is_some_and(|position| hex_token(position, 16))
-                || token.strip_suffix("-r-u-0000000000000000").is_some_and(|position| hex_token(position, 16))
-                || token.split_once("-c-").or_else(|| token.split_once("-l-"))
-                    .is_some_and(|(position, database)| hex_token(position, 16) && hex_token(database, 32))
-        })
+        self.kind == DueKind::AfterErase
+            && self.id.split_once('.').is_some_and(|(_, token)| marker_token::erase_token(token.as_bytes()).is_some())
     }
 
     /// One hold-close invitation per issuer.
@@ -270,10 +268,9 @@ impl DueMarker {
         self.kind == DueKind::ScopeJob && expected.db() == Some(issuer) && self.id == expected.id
     }
 
+    /// Whether this is a hold-close invitation whose id is one `scope_job` writes ([`marker_token::scope_job_id`]).
     fn is_scope_job(&self) -> bool {
-        self.kind == DueKind::ScopeJob && self.id.split_once('.').is_some_and(|(issuer, token)| {
-            hex_token(issuer, 32) && token.strip_prefix("h0000000000000000-s00000000-") == Some(issuer)
-        })
+        self.kind == DueKind::ScopeJob && marker_token::scope_job_id(self.id.as_bytes())
     }
 
     pub(crate) fn reaction_conversion(pool: Pool, db: Db, enrollment: uuid::Uuid, generation: rtdb_value::coord::Version) -> Self {
@@ -284,7 +281,9 @@ impl DueMarker {
         if self.kind != DueKind::ReactionConversion { return None; }
         let (_, token) = self.id.split_once('.')?;
         let (enrollment, generation) = token.split_once('-')?;
-        if !hex_token(enrollment, 32) || !hex_token(generation, 16) { return None; }
+        if !marker_token::hex_token(enrollment.as_bytes(), 32) || !marker_token::hex_token(generation.as_bytes(), 16) {
+            return None;
+        }
         let enrollment = uuid::Uuid::try_parse(enrollment).ok()?;
         let generation = u64::from_str_radix(generation, 16).ok()?;
         (!enrollment.is_nil() && generation != 0)
@@ -356,9 +355,7 @@ impl DueMarker {
         if marker.kind == DueKind::ReactionConversion { marker.reaction_conversion_subject()?; }
         if marker.kind == DueKind::AfterErase && !marker.is_after_erase() { return None; }
         if marker.kind == DueKind::ScopeJob && !marker.is_scope_job() { return None; }
-        if marker.kind == DueKind::IndexExpiry && !token.is_some_and(|token|
-            token.len() == 64 && token.bytes().all(|byte| byte.is_ascii_hexdigit()))
-        {
+        if marker.kind == DueKind::IndexExpiry && !token.is_some_and(|token| marker_token::hex_token(token.as_bytes(), 64)) {
             return None;
         }
         Some(marker)
@@ -515,10 +512,6 @@ impl DueWork {
         let marker = DueMarker::from_index(pool, id, &format!("{time}/{kind}")).ok_or_else(|| invalid_key(key))?;
         Ok(Self { marker, shard: shard.clone(), generation })
     }
-}
-
-fn hex_token(part: &str, len: usize) -> bool {
-    part.len() == len && part.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
 fn invalid_key(key: &str) -> Anomaly {

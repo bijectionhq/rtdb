@@ -8,6 +8,7 @@ pub mod due_queue;
 pub mod due_runner;
 pub mod due_store;
 pub mod fired_dues;
+pub mod marker_token;
 pub mod pacing;
 pub mod scan_step;
 pub mod selected_move;
