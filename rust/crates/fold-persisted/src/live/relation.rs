@@ -656,6 +656,37 @@ pub(super) fn locate(starts: &[u32], row: u32) -> Option<(usize, u32)> {
     Some((low - 1, row - starts[low - 1]))
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+    /// Where batch `index` of a relation whose batches start at `starts` ends: the next batch's start, and `end`, the
+    /// end of the relation's rows, for the last.
+    pub open spec fn batch_end(starts: Seq<u32>, end: u64, index: int) -> int {
+        if index + 1 < starts.len() { starts[index + 1] as int } else { end as int }
+    }
+}
+
+/// The first batch that holds `row` or a later row, in a relation whose batches start at `starts` and whose rows end
+/// at `end`: the batch [`locate`] finds while `row` is before `end`, and none (the batch count) from `end` on. Every
+/// earlier batch ends at or before `row`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires
+        forall|i: int, j: int| 0 <= i <= j < starts@.len() ==> starts@[i] <= starts@[j],
+        forall|i: int| 0 <= i < starts@.len() ==> starts@[i] <= end,
+    ensures
+        out <= starts@.len(),
+        out < starts@.len() ==> row < batch_end(starts@, end, out as int),
+        forall|i: int| 0 <= i < out ==> batch_end(starts@, end, i) <= row,
+))]
+pub(super) fn first_from(starts: &[u32], row: u32, end: u64) -> usize {
+    if row as u64 >= end {
+        return starts.len();
+    }
+    match locate(starts, row) {
+        None => 0,
+        Some((index, _)) => index,
+    }
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::{Packing, Stack, add_group, locate};

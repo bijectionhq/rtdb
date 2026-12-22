@@ -535,18 +535,13 @@ impl LiveRelation {
     pub fn iter(&self) -> impl DoubleEndedIterator<Item = &(u32, Arc<IndexBatch>)> + Clone + '_ {
         self.batches.held.iter()
     }
-    fn partition_point(&self, mut pred: impl FnMut(&(u32, Arc<IndexBatch>)) -> bool) -> usize {
-        let mut focus = self.batches.held.focus();
-        let (mut low, mut high) = (0, focus.len());
-        while low < high {
-            let middle = low + (high - low) / 2;
-            if pred(focus.index(middle)) { low = middle + 1; } else { high = middle; }
-        }
-        low
+    /// The end of the relation's rows: where its last batch ends.
+    fn end(&self) -> u64 {
+        self.batches.held.back().map_or(0, |(start, batch)| u64::from(*start) + batch.len() as u64)
     }
-    /// The batches holding `row` or any later row.
+    /// The batches holding `row` or any later row ([`relation::first_from`]).
     pub fn from_row(&self, row: u32) -> impl Iterator<Item = &(u32, Arc<IndexBatch>)> + '_ {
-        let first = self.partition_point(|(start, batch)| u64::from(*start) + batch.len() as u64 <= u64::from(row));
+        let first = relation::first_from(&self.starts, row, self.end());
         self.batches.held.focus().narrow(first..).into_iter()
     }
     /// The last batch starting at or before `row`, and `row`'s offset in it.
