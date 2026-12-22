@@ -77,7 +77,7 @@
         "rust/crates/database/src/serving/owner_counters.rs"
       ],
       "forbid": {
-        "an unopened head gives serving its registers and definitions alone": "\\.registers\\(\\)(?!\\.fold\\(\\)[.;]|\\.state\\(\\)[.;)]|\\.fold\\(\\), table, key\\)|, storage, table\\)|, position\\)\\.await)"
+        "an unopened head gives serving its registers and definitions alone": "\\.registers\\(\\)(?!\\.fold\\(\\)[.;]|\\.state\\(\\)[.;)]|\\.owner_read_evidence\\(\\)\\.edep_at\\(|\\.fold\\(\\), table, key\\)|, storage, table\\)|, position\\)\\.await)"
       }
     }
   ]

@@ -271,7 +271,7 @@ async fn dispatch_remote(
             }
             // The build of this worker is at fault, perhaps alone. The next one can be of another version.
             Err(error) if error.code == crate::errors::UNUSABLE_REPLY => {
-                tracing::error!(%node, job = ?request.job, "{error}");
+                tracing::error!(%node, job = ?request.job, code = %error.code.name, "A worker gave an unusable reply; trying the next");
                 unusable = Some(error);
             }
             Err(error) => return Err(error),
