@@ -830,7 +830,7 @@ class ProtocolsShellTests(ShellCase):
             ("submit deduplicates genesis only for covering seals",
              ".filter(|sealed| sealed.kind() == proto::SealKind::Covering)", ""),
             ("a fresh erase faults rather than replying without evidence",
-             "if !receipt.replayed && seal.is_none() {", "if false {"),
+             "if !receipt.replayed && !seal.as_ref().is_some_and(SealedFrame::shows_commit) {", "if false {"),
             ("an erase retries from its kept seal and returns the winning bytes",
              "if (at < state.log_floor || self.database.db_log.seat().is_none())", "if (false || self.database.db_log.seat().is_none())"),
             ("a live segment opens the requested frame under its original batch seal",

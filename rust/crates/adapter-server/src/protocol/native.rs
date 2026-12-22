@@ -108,6 +108,7 @@ pub fn complete_submit(database: DatabaseId, recorded: tx::Recorded) -> SubmitRe
             write_admission: None,
             decision: None,
             replayed: false,
+            commit: None,
             cut: Some(submit_cut_to_wire(database, head)),
             took_alternative: branch == tx::Branch::Alternative,
             batch_digest: Bytes::copy_from_slice(&batch_digest),

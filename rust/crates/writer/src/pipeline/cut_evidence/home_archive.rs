@@ -168,7 +168,7 @@ fn admit_aligned_frame(frame: &SealedFrame) -> Result<Option<(Version, Option<Ti
     Ok(Some((version, time)))
 }
 
-pub fn as_certificate_frame(SealedFrame { witness, frame }: SealedFrame) -> Result<certificate::SealedFrame> {
+pub fn as_certificate_frame(SealedFrame { witness, frame, .. }: SealedFrame) -> Result<certificate::SealedFrame> {
     let seal = witness.seal.ok_or_else(|| Anomaly::from_code(CERTIFICATE_REQUIRED,
         "The committed frame has no Exact seal"))?;
     Ok(certificate::SealedFrame { genesis: witness.genesis, seal, opening: frame.opening, path: frame.path })

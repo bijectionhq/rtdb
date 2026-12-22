@@ -27,7 +27,7 @@ pub fn authenticates_restore(
             let (Some(witness), Ok(frame)) = (WriterSeal::decode(&exact.seal.sealed), FrameProof::decode(&exact.frame)) else {
                 return Err(invalid());
             };
-            let sealed = SealedFrame { witness, frame };
+            let sealed = SealedFrame { witness, frame, commit: Default::default() };
             version != Version(0)
                 && sealed.witness.genesis.db.db.0.to_be_bytes() == database
                 && sealed.digest() == exact.seal.frame_digest

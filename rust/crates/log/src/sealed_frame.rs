@@ -4,6 +4,7 @@ pub use logkeeper_contract::Lsn;
 use logkeeper_contract::{PlainBatch, PlainCommitmentPath, Replication};
 
 use rtdb_history::lineage::{Birth, ForkPoint, ForkedBirth, RestoreMark};
+use rtdb_history::commit_proof::CommitProof;
 use rtdb_history::frame_facts::{FrameFacts, VerifiedOpening};
 use rtdb_history::writer_evidence::VerifiedSeal;
 use rtdb_value::coord::{Cut, DatabaseId, Version, WriterEpoch};
@@ -110,7 +111,7 @@ impl SealedFrames {
         let seal = witness.seal.as_ref().ok_or_else(malformed)?;
         if !seal.holds(at) { return Err(malformed()); }
         let index = usize::try_from(at.0 - seal.previous_last.0 - 1).map_err(|_| malformed())?;
-        Ok(SealedFrame { frame: frames.swap_remove(index), witness })
+        Ok(SealedFrame { frame: frames.swap_remove(index), witness, commit: CommitProof::default() })
     }
 }
 
@@ -120,6 +121,8 @@ impl SealedFrames {
 pub struct SealedFrame {
     pub witness: WriterSeal,
     pub frame: FrameProof,
+    /// What shows the frame committed past its own seal. A read that needs no such proof leaves it empty.
+    pub commit: CommitProof,
 }
 
 impl SealedFrame {
@@ -132,7 +135,7 @@ impl SealedFrame {
         let index = usize::try_from(path.index).map_err(|_| malformed())?;
         let frame = FrameProof::new(openings.swap_remove(index), path, replication);
         frame.verify(&witness, at)?;
-        Ok(Self { witness, frame })
+        Ok(Self { witness, frame, commit: CommitProof::default() })
     }
 
     /// The frame's log position: its index in its batch above the batch's predecessor end.
@@ -148,6 +151,12 @@ impl SealedFrame {
 
     pub fn verify(&self) -> Result<()> {
         self.frame.verify(&self.witness, self.position()?).map(|_| ())
+    }
+
+    /// Whether a signature this frame carries states a commit at or above it. [`CommitProof::commits`] checks them.
+    pub fn shows_commit(&self) -> bool {
+        self.position().is_ok_and(|at| self.witness.seal.is_some_and(|seal| seal.commit >= at)
+            || self.commit.successor.is_some() || self.commit.links.iter().any(|link| link.commit >= at))
     }
 
     pub fn home_version(&self, facts: &dyn FrameFacts) -> Result<Version> {
@@ -244,10 +253,10 @@ impl SealedBirth {
     pub fn from_batch(batch: SealedFrames) -> Result<Self> {
         let SealedFrames { witness, frames } = batch;
         let [frame] = <[FrameProof; 1]>::try_from(frames).map_err(|_| malformed())?;
-        Self::from_frame(SealedFrame { witness, frame })
+        Self::from_frame(SealedFrame { witness, frame, commit: CommitProof::default() })
     }
 
-    pub fn from_frame(SealedFrame { witness, frame }: SealedFrame) -> Result<Self> {
+    pub fn from_frame(SealedFrame { witness, frame, .. }: SealedFrame) -> Result<Self> {
         let birth = Self { witness, frame };
         birth.verify()?;
         Ok(birth)
@@ -609,9 +618,9 @@ pub(crate) mod tests {
             header.coordinates = FrameCoordinates::aligned(0);
         }
         assert!(other.home_version(&rtdb_history::frame_facts::AlignedFacts).is_err(), "the offset is signed");
-        let SealedFrame { mut frame, witness } = other;
+        let SealedFrame { mut frame, witness, commit } = other;
         frame.opening = opening(b"forged");
-        assert!(SealedFrame { frame, witness }.verify().is_err(), "an opening is the batch's own");
+        assert!(SealedFrame { frame, witness, commit }.verify().is_err(), "an opening is the batch's own");
     }
 
     #[test]

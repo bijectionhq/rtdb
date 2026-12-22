@@ -229,7 +229,7 @@
         "rust/crates/writer/src/pipeline/adapter_submit.rs"
       ],
       "require": {
-        "a fresh exact submit faults rather than replying without evidence": "if !receipt\\.replayed && seal\\.is_none\\(\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::SUBMIT_UNSEALED,[^\\n]*\\)\\s*\\.with_prior_use_unknown\\(\\)\\);\\s*\\}\\s*Ok\\(seal\\)",
+        "a fresh exact submit faults rather than replying without evidence": "if !receipt\\.replayed && !seal\\.as_ref\\(\\)\\.is_some_and\\(SealedFrame::shows_commit\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::SUBMIT_UNSEALED,[^\\n]*\\)\\s*\\.with_prior_use_unknown\\(\\)\\);\\s*\\}\\s*Ok\\(seal\\)",
         "exact retrieval falls back from the writer to the keeper holding the cut": "match\\s+seat\\.writer\\.committed_seal_holding\\(at\\)\\.await\\s+\\{\\s+Ok\\(seal\\)\\s+=>\\s+return\\s+sealed\\(seal\\),[\\s\\S]*?match seat\\.log\\.seal_holding_on\\(holding, at, holding_end\\)\\.await \\{\\s+Ok\\(rtdb_log::HistoryRead::Held\\(seal\\)\\) => sealed\\(seal\\),\\s+Ok\\(rtdb_log::HistoryRead::Released\\(_\\) \\| rtdb_log::HistoryRead::Uncommitted\\) => \\{\\s+Ok\\(self\\.kept_cut\\(at\\)\\.await\\?\\.map\\(\\|cut\\| cut\\.witness\\)\\)\\s+\\}\\s+Ok\\(rtdb_log::HistoryRead::Lost\\(loss\\)\\) => Err\\(loss\\.into_anomaly\\(\\)\\),\\s+Err\\(error\\) => failed\\(error\\),",
         "reopening derives the original receipt from the durable Home row": "(?s)fn reopen_adapter_frame\\(.*?self\\.current_tx_status\\(&receipt\\.key, None\\).*?!stored\\.same_recorded_decision\\(receipt\\).*?stored\\.admission != receipt\\.admission.*?self\\.adapter_exact_seal\\(&stored\\)\\.await",
         "exact submit retries use the original receipt position": "let\\s+lookup\\s*=\\s*if\\s+receipt\\.replayed\\s*\\{\\s*HomeFrameLookup::Retained\\s*\\}\\s*else\\s*\\{\\s*HomeFrameLookup::Acknowledged\\s*\\};\\s*let at = self\\.cut_lsn\\(receipt\\.basis\\.version\\(\\)\\)\\.map_err\\(Anomaly::with_prior_use_unknown\\)\\?;[\\s\\S]*?answer\\.matches_recorded_head\\(head\\)[\\s\\S]*?let seal = self\\.original_home_frame\\(receipt\\.basis, at, lookup, head\\.time\\)\\.await\\s*\\.map_err\\(Anomaly::with_prior_use_unknown\\)\\?;",
@@ -251,7 +251,7 @@
         "rust/crates/writer/src/pipeline/cut_evidence.rs"
       ],
       "require": {
-        "a fresh erase faults rather than replying without evidence": "pub\\s+async\\s+fn\\s+adapter_exact_seal\\(&self,\\s*receipt:\\s*&Receipt\\)\\s*->\\s*Result<Option<SealedFrame>>\\s*\\{\\s*if\\s+!opens_frame\\(receipt\\)\\s+\\{\\s+return\\s+Ok\\(None\\);\\s+\\}\\s*let\\s+lookup\\s*=\\s*if\\s+receipt\\.replayed\\s*\\{\\s*HomeFrameLookup::Retained\\s*\\}\\s*else\\s*\\{\\s*HomeFrameLookup::Acknowledged\\s*\\};\\s*let at = self\\.cut_lsn\\(receipt\\.basis\\.version\\(\\)\\)\\.map_err\\(Anomaly::with_prior_use_unknown\\)\\?;[\\s\\S]*?answer\\.matches_recorded_head\\(head\\)[\\s\\S]*?let seal = self\\.original_home_frame\\(receipt\\.basis, at, lookup, head\\.time\\)\\.await\\s*\\.map_err\\(Anomaly::with_prior_use_unknown\\)\\?;\\s*if\\s+!receipt\\.replayed\\s*&&\\s*seal\\.is_none\\(\\)\\s*\\{\\s*return\\s+Err\\(Anomaly::from_code\\(crate::errors::SUBMIT_UNSEALED,",
+        "a fresh erase faults rather than replying without evidence": "pub\\s+async\\s+fn\\s+adapter_exact_seal\\(&self,\\s*receipt:\\s*&Receipt\\)\\s*->\\s*Result<Option<SealedFrame>>\\s*\\{\\s*if\\s+!opens_frame\\(receipt\\)\\s+\\{\\s+return\\s+Ok\\(None\\);\\s+\\}\\s*let\\s+lookup\\s*=\\s*if\\s+receipt\\.replayed\\s*\\{\\s*HomeFrameLookup::Retained\\s*\\}\\s*else\\s*\\{\\s*HomeFrameLookup::Acknowledged\\s*\\};\\s*let at = self\\.cut_lsn\\(receipt\\.basis\\.version\\(\\)\\)\\.map_err\\(Anomaly::with_prior_use_unknown\\)\\?;[\\s\\S]*?answer\\.matches_recorded_head\\(head\\)[\\s\\S]*?let seal = self\\.original_home_frame\\(receipt\\.basis, at, lookup, head\\.time\\)\\.await\\s*\\.map_err\\(Anomaly::with_prior_use_unknown\\)\\?;\\s*let seal = match seal \\{\\s*Some\\(frame\\) => Some\\(self\\.commit_shown\\(frame\\)\\.await[^\\n]*\\s*None => None,\\s*\\};\\s*if !receipt\\.replayed && !seal\\.as_ref\\(\\)\\.is_some_and\\(SealedFrame::shows_commit\\)\\s*\\{\\s*return\\s+Err\\(Anomaly::from_code\\(crate::errors::SUBMIT_UNSEALED,",
         "an erase retries from its kept seal and returns the winning bytes": "async\\s+fn\\s+cut_evidence\\(&self,\\s*at:\\s*Lsn,\\s*lookup:\\s*HomeFrameLookup<\\x27_>\\)\\s*->\\s*Result<Option<SealedFrame>>\\s*\\{\\s*let\\s+state\\s*=\\s*self\\.database\\.state\\(\\);\\s*if\\s+\\(at\\s*<\\s*state\\.log_floor\\s*\\|\\|\\s*self\\.database\\.db_log\\.seat\\(\\)\\.is_none\\(\\)\\)\\s*&&\\s*let\\s+Some\\(kept\\)\\s*=\\s*self\\.kept_cut\\(at\\)\\.await\\?\\s*\\{\\s*return\\s+Ok\\(Some\\(kept\\)\\);\\s*\\}"
       }
     },
@@ -419,7 +419,7 @@
         "rust/proto/data/submit.proto"
       ],
       "require": {
-        "erase records carry the writer seal type": "^message Applied \\{[^}]*?^  SealEvidence sealed = 4;[^}]*?^  repeated bytes erasures = 7;[^}]*?^  DecisionEvidence decision = 16;[^}]*?^  bool replayed = 17;\\s*^\\}"
+        "erase records carry the writer seal type": "^message Applied \\{[^}]*?^  SealEvidence sealed = 4;[^}]*?^  repeated bytes erasures = 7;[^}]*?^  DecisionEvidence decision = 16;[^}]*?^  bool replayed = 17;[^}]*?^  CommitEvidence commit = 18;\\s*^\\}"
       }
     },
     {

@@ -1389,23 +1389,23 @@ impl WriteCall {
             SubmitResult::Applied(applied) => {
                 let cut = applied.cut.clone().ok_or(Reason::Unavailable(proto::Empty {}))?;
                 require_plain_cut()?;
-                let (sealed, frame) = match kind {
-                    proto::SealKind::Covering => (tip_evidence(self.attachment(), &self.cancellation).await, None),
+                let (sealed, frame, commit) = match kind {
+                    proto::SealKind::Covering => (tip_evidence(self.attachment(), &self.cancellation).await, None, None),
                     proto::SealKind::Exact => {
-                        let (sealed, frame) = frame_sealed_exactly(exact, &cut)?;
-                        (Some(sealed), Some(frame))
+                        let (sealed, frame, commit) = frame_sealed_exactly(exact, &cut)?;
+                        (Some(sealed), Some(frame), commit)
                     }
                 };
-                Ok(SubmitResult::Applied(proto::Applied { sealed, frame, ..applied }))
+                Ok(SubmitResult::Applied(proto::Applied { sealed, frame, commit, ..applied }))
             }
             SubmitResult::Refused { recorded_at: Some(cut), reason, site, effect, evidence: _ } if kind == proto::SealKind::Exact => {
                 require_plain_cut()?;
                 // A decision of an in-process caller signed no commitment, and its refusal stays unproved.
                 let evidence = match receipt.decision {
                     Some(binding) => {
-                        let (sealed, frame) = frame_sealed_exactly(exact, &cut)?;
+                        let (sealed, frame, commit) = frame_sealed_exactly(exact, &cut)?;
                         Some(proto::RecordedRefusalEvidence {
-                            sealed: Some(sealed), frame: Some(frame),
+                            sealed: Some(sealed), frame: Some(frame), commit, replayed: receipt.replayed,
                             decision: Some(proto::DecisionEvidence { salt: Bytes::copy_from_slice(&binding.salt) }),
                         })
                     }

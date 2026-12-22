@@ -2142,9 +2142,11 @@ Written, not run (no cargo, no terraform under the owner rule):
 - feat(fold-persisted, tx, writer): one decision names a cut's files, its absorption and its root; a root is appended only from its stored object. Nothing was built, tested or proved.
   Owes `cargo test --locked -p rtdb-fold-persisted -p rtdb-tx -p rtdb-writer -p rtdb-database`, Verus `root_cover` (baseline + 10 controls), link `--area root_cover` (4 controls), Lean `RTDB.System.Compose.CutCoverage` and the shell gates `registered-retained-roots`, `fold-subfolds`, `multi-replay` and `native-decisions`.
 
-
 - fix(reclaim): let one trim basis hold Logkeeper's named checkpoint, and cut a new root when the head cannot name the newest one.
   Unbuilt. Owes `cargo test --locked -p rtdb-log -p rtdb-reclaim-ledger -p rtdb-writer`, first `a_root_the_head_cannot_name_makes_one_new_root_due` and `a_parked_probe_propagates_failed_sealed_reads`,
   and the `restorable-floor`, `shard-disposal`, `frame-commitment`, `image-frontier`, `retained-trust-predecessor` and `suspension` shell gates with their mutants (matched by text only).
   No test drives `TrimRefusal::Unnamed` from a keeper that lost an intermediate genesis. The test sets `unnamed_root` directly.
   Rust pins Logkeeper 6f8d451c0 and Lean 2edb7c2. Logkeeper ebea220a changed the type of every chain hash premise, so moving Lean needs a port of about 27 RTDB files under a prover.
+- feat(evidence): type a decision as committed only under a signed commit that reaches it.
+  Owes `cargo test --locked -p rtdb-history -p rtdb-log -p rtdb-adapter-api -p rtdb-writer -p rtdb-adapter-server` and the `seal-evidence` shell gate. Nothing was compiled or run.
+  No test yet reads a frame back through `WriteView::commit_shown` from keepers, a sealed predecessor or the archive.

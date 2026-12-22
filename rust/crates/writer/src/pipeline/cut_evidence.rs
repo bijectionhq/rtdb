@@ -3,7 +3,7 @@ use logkeeper_contract::{BatchSeal, Head, Lsn, Refusal, SegmentRef, Versioned};
 use rtdb_reclaim_ledger::{collection::{TrimBasis, TrimEvidence, TrimRefusal}, seal_archive::Archive, seal_archive::SegmentRange};
 use rtdb_log::seal_pack::{self, malformed as invalid_evidence};
 use rtdb_log::{DatabaseLog, log_error, restorable_floor::RestorableFloor, segment_log::{commitment::StoredFrame, next}};
-use rtdb_log::sealed_frame::SealedFrame;
+use rtdb_log::{sealed_frame::SealedFrame, writer_seal::WriterSeal};
 use rtdb_tx::log_entry::RecordLog;
 use rtdb_fold_persisted::history::evidence::{archived_frame, segment_frame};
 use rtdb_value::error::{Anomaly, Result};
@@ -165,6 +165,79 @@ impl WriteView<'_> {
         // A retained frame whose segment is gone has an archive entry before reclamation releases the key.
         Err(Anomaly::from_code(crate::errors::CUT_UNSEALABLE, "The cut has no committed frame in this database's log")
             .with_context("position", at.0.into()))
+    }
+
+    /// `frame` with what shows it committed, when its own seal does not: that seal signed again by a writer that still holds
+    /// the segment's key, later seals that link onto it, or the writer of the segment that continues it.
+    /// The frame comes back as it was when no signature here reaches it.
+    pub(super) async fn commit_shown(&self, mut frame: SealedFrame) -> Result<SealedFrame> {
+        use rtdb_history::commit_proof::{CommitProof, MAX_LINKS, continues};
+
+        let at = frame.position()?;
+        let sealed = frame.witness.seal.ok_or_else(invalid_evidence)?;
+        if sealed.commit >= at { return Ok(frame); }
+        let seat = self.database.db_log.seat();
+        if let Some(seat) = seat
+            && let Ok(fresh) = seat.writer.committed_seal_holding(at).await
+            && fresh.reseals(&sealed) && fresh.commit >= at
+        {
+            frame.witness.seal = Some(fresh);
+            return Ok(frame);
+        }
+        let mut proof = CommitProof::default();
+        let mut end = sealed;
+        for later in self.seals_past(end.last, MAX_LINKS).await? {
+            let Some(seal) = later.seal.filter(|_| later.genesis == frame.witness.genesis) else { break };
+            if !seal.links_onto(&end) { return Err(invalid_evidence()); }
+            proof.links.push(seal);
+            end = seal;
+            if seal.commit >= at {
+                frame.commit = proof;
+                return Ok(frame);
+            }
+        }
+        let first = next(end.last)?;
+        let live = match seat {
+            Some(seat) => match seat.writer.committed_seal_holding(first).await {
+                Ok(seal) => seat.stand().segment_holding(first)
+                    .map(|(segment, _)| WriterSeal { genesis: segment.genesis.clone(), seal: Some(seal) }),
+                Err(_) => None,
+            },
+            None => None,
+        };
+        let later = match live {
+            Some(live) => vec![live],
+            None => self.seals_past(end.last, MAX_LINKS).await?,
+        };
+        proof.successor = later.into_iter().find_map(|later| {
+            let seal = later.seal?;
+            (seal.commit >= later.genesis.base && continues(&later.genesis, frame.witness.genesis.id(), end.last, &end.chain))
+                .then(|| Box::new((later.genesis, seal)))
+        });
+        if proof.successor.is_some() { frame.commit = proof; }
+        Ok(frame)
+    }
+
+    /// The seals of the batches after `after`, in order, from the keepers of the segment that holds the next record or
+    /// from the archive once that segment is gone.
+    async fn seals_past(&self, after: Lsn, max: usize) -> Result<Vec<WriterSeal>> {
+        let held = match self.cut_segment(next(after)?).await? {
+            Some((log, segment, _)) => match log.segments.seals_after(&segment, after, max).await {
+                Ok(seals) => Some(Ok(seals.into_iter()
+                    .map(|seal| WriterSeal { genesis: segment.genesis.clone(), seal: Some(seal) }).collect::<Vec<_>>())),
+                Err(refusal) => Some(Err(log_error(refusal))),
+            },
+            None => None,
+        };
+        if let Some(Ok(seals)) = &held && !seals.is_empty() { return held.unwrap(); }
+        let options = &self.database.options;
+        let archive = Archive::new(self.database.store.as_ref(), &options.domain, options.database, self.database.db_log.replication());
+        let kept = archive.seals_after(after, self.database.state().head, max).await?;
+        match held {
+            // A drop can publish the pack while the keepers' read is in flight. Any other refusal is the reader's to retry.
+            Some(Err(error)) if kept.is_empty() => Err(error),
+            _ => Ok(kept.iter().map(|batch| batch.witness().clone()).collect()),
+        }
     }
 
     /// The frame at `at` from this writer's memory, under a seal the writer signs once its commit covers the batch.

@@ -563,7 +563,7 @@ impl TypedChangeSource for AttachedChanges<'_> {
             if exact.as_ref().is_some_and(|frame| frame.frame.opening.header.requires_extension()) {
                 return Err(Reason::CertificateRequired(proto::refusal::CertificateRequired { cut: Some(through) }));
             }
-            let (sealed, frame) = frame_sealed_exactly(exact, &through)?;
+            let (sealed, frame, _) = frame_sealed_exactly(exact, &through)?;
             page.frame = Some(frame);
             match kind {
                 proto::SealKind::Covering => {

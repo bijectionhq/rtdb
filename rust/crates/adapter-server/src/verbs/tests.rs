@@ -413,6 +413,7 @@ impl SealedSubmits {
             fit_denials: vec![],
             write_admission: None,
             replayed: false,
+            commit: None,
         }))
     }
 }
@@ -489,6 +490,7 @@ fn an_applied_receipt_sealed_below_its_cut_is_refused() {
         fit_denials: vec![],
         write_admission: None,
         replayed: false,
+        commit: None,
     };
     assert!(data::applied(&applied(3), &DATABASE).is_ok());
     assert!(data::applied(&applied(4), &DATABASE).is_ok(), "a covering seal of a later batch end");
@@ -527,6 +529,7 @@ fn an_applied_exact_seal_carries_the_inclusion_proof_of_the_submits_own_frame() 
         fit_denials: vec![],
         write_admission: None,
         replayed: false,
+        commit: None,
     };
 
     use rtdb_adapter_api::evidence::certificate;
@@ -1177,6 +1180,7 @@ fn adapter_contract_applied_receipt_requires_time_and_frame_digest() {
         fit_denials: vec![],
         write_admission: None,
         replayed: false,
+        commit: None,
     };
     assert!(data::applied(&applied, &DATABASE).is_ok());
     let mut untimed = applied.clone();

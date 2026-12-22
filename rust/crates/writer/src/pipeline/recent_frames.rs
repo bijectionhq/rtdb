@@ -90,6 +90,7 @@ impl RecentFrames {
         Ok(Some(SealedFrame {
             witness: WriterSeal { genesis: genesis.clone(), seal: Some(seal) },
             frame: FrameProof::new(opening, path, replication),
+            commit: Default::default(),
         }))
     }
 

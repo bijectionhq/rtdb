@@ -75,7 +75,8 @@ pub fn exact_applied_frame(
 }
 
 /// Opens `frame` under its Exact seal and verifies that it is the frame of `database` at `cut`, taken at the cut's time.
-/// The segment's own key proves this. Whether the cell certified that key's writer is [`super::reply::ReplyVerifier`]'s check.
+/// The segment's own key proves this. Whether the cell certified that key's writer, and whether the batch was committed, are
+/// [`super::reply::ReplyVerifier`]'s checks.
 pub(super) fn exact_frame_at(
     sealed: &proto::SealEvidence, frame: &proto::FrameEvidence, cut: &proto::Cut, database: [u8; 16],
 ) -> Result<(SealedFrame, AppliedOpening)> {

@@ -15,6 +15,30 @@ use super::certificate::{AppliedOpening, exact_frame_at, required};
 use crate::cell::v1 as cell;
 use crate::data::v1 as proto;
 
+/// A decision whose frame a certified writer signed, and whether signatures show that frame committed.
+///
+/// A writer signs a batch before a keeper quorum holds it. `Committed` rests on a certified writer's signed statement of how
+/// far its log was committed. It carries no keeper signature, so a writer that signs a false statement is not detected here.
+#[derive(Debug)]
+#[must_use]
+pub enum Commitment {
+    /// A signed commit position reaches the decision's frame.
+    Committed(AppliedOpening),
+    /// Signed, with no signed commit position that reaches it. That the batch was committed is RTDB's word alone: it returns
+    /// such a decision only from a receipt in committed state. Only a replay can be this.
+    SignedOnly(AppliedOpening),
+}
+
+impl Commitment {
+    /// The decision, refused unless signatures show it committed.
+    pub fn committed(self) -> Result<AppliedOpening> {
+        match self {
+            Self::Committed(opened) => Ok(opened),
+            Self::SignedOnly(_) => Err(Invalid::Downgrade.anomaly()),
+        }
+    }
+}
+
 /// The scope a caller verifies replies for.
 #[derive(Clone, Copy)]
 pub struct ReplyVerifier<'a> {
@@ -74,14 +98,16 @@ impl<'a> ReplyVerifier<'a> {
     /// The certified writer signed the cut, its time and a commitment to the receipt key, the chosen arm, the batch digest,
     /// the add results, the deadlines, the erasure ids, the fit denials, the fences and the write admission. Changing,
     /// adding or dropping any of them is refused. A reply without an Exact seal, its frame or its decision opening is refused.
+    /// So is one that claims to be original (`replayed` false) and is not shown committed.
     pub fn applied(
         &self, applied: &proto::Applied, principal: &[u8; 32], request: &Digest, retry_key: &RetryIdentity,
-    ) -> Result<AppliedOpening> {
+    ) -> Result<Commitment> {
         let malformed = |_| Invalid::Malformed.anomaly();
         let evidence = crate::typed::outcome::applied(DatabaseId(self.database), applied).map_err(malformed)?;
         let admission = applied.write_admission.as_ref().map(prost::Message::encode_to_vec);
         self.decision(
-            &applied.sealed, &applied.frame, &applied.cut, &applied.decision, principal, request, retry_key,
+            &applied.sealed, &applied.frame, &applied.cut, &applied.decision, applied.commit.as_ref(), applied.replayed,
+            principal, request, retry_key,
             &Outcome::Applied { evidence: &evidence, admission: admission.as_deref() },
         )
     }
@@ -91,16 +117,18 @@ impl<'a> ReplyVerifier<'a> {
     /// under the same key returns this decision, and another request under it has another digest.
     ///
     /// The certified writer signed the cut, its time and the class. The details of the reason beyond its class, the refusal
-    /// site and the work report are RTDB's word. A refusal without a recorded cut has no record to prove and is refused here.
+    /// site and the work report are RTDB's word. As for [`Self::applied`], one that is not a replay must be shown committed.
+    /// A refusal without a recorded cut has no record to prove and is refused here.
     pub fn refused(
         &self, reply: &proto::SubmitReply, principal: &[u8; 32], request: &Digest, retry_key: &RetryIdentity,
-    ) -> Result<(RefusalClass, AppliedOpening)> {
+    ) -> Result<(RefusalClass, Commitment)> {
         let Some(proto::submit_reply::Outcome::Refusal(refusal)) = &reply.outcome else { return Err(Invalid::Malformed.anomaly()) };
         if reply.database_id.as_ref() != self.database { return Err(Invalid::Identity.anomaly()); }
         let class = crate::typed::recorded_refusal_class(required(&refusal.reason)?).ok_or_else(|| Invalid::Malformed.anomaly())?;
         let evidence = required(&reply.refusal_evidence)?;
         let opened = self.decision(
-            &evidence.sealed, &evidence.frame, &refusal.recorded_cut, &evidence.decision, principal, request, retry_key,
+            &evidence.sealed, &evidence.frame, &refusal.recorded_cut, &evidence.decision, evidence.commit.as_ref(),
+            evidence.replayed, principal, request, retry_key,
             &Outcome::Refused(class),
         )?;
         Ok((class, opened))
@@ -111,16 +139,21 @@ impl<'a> ReplyVerifier<'a> {
     #[allow(clippy::too_many_arguments)]
     fn decision(
         &self, sealed: &Option<proto::SealEvidence>, frame: &Option<proto::FrameEvidence>, cut: &Option<proto::Cut>,
-        opening: &Option<proto::DecisionEvidence>, principal: &[u8; 32], request: &Digest, retry_key: &RetryIdentity,
-        outcome: &Outcome<'_>,
-    ) -> Result<AppliedOpening> {
+        opening: &Option<proto::DecisionEvidence>, commit: Option<&proto::CommitEvidence>, replayed: bool,
+        principal: &[u8; 32], request: &Digest, retry_key: &RetryIdentity, outcome: &Outcome<'_>,
+    ) -> Result<Commitment> {
         let (frame, opened) = exact_frame_at(required(sealed)?, required(frame)?, required(cut)?, self.database)?;
         self.admit_writer(&frame)?;
         let salt = <[u8; 32]>::try_from(required(opening)?.salt.as_ref()).map_err(|_| Invalid::Malformed.anomaly())?;
         let key = rtdb_typed::submit::receipt_key(principal, retry_key);
         let stated = commitment(&Binding { salt, request: *request }, &key, outcome).ok_or_else(|| Invalid::Malformed.anomaly())?;
         if opened.decision != Some(stated) { return Err(Invalid::Ack.anomaly()); }
-        Ok(opened)
+        let proof = super::commit::from_wire(commit).map_err(Invalid::anomaly)?;
+        if frame.committed(&proof, self.writers).map_err(Invalid::anomaly)? {
+            return Ok(Commitment::Committed(opened));
+        }
+        if !replayed { return Err(Invalid::Downgrade.anomaly()); }
+        Ok(Commitment::SignedOnly(opened))
     }
 
     /// Requires `frame`'s segment to be this database's, in this cell, written by a writer the cell certified.

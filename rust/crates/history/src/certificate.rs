@@ -22,6 +22,10 @@ use rtdb_domain::{cell::CellRange};
 use crate::frame_header::{FrameHeader, FrameOpening};
 use crate::writer_evidence::authenticate_frame;
 
+/// The most bytes of a segment genesis a verifier decodes from a reply. A genesis holds its members, one certified writer
+/// key and at most one predecessor fence, so a real one is a small fraction of this.
+pub const MAX_GENESIS_BYTES: usize = 64 << 10;
+
 /// The step a certificate or single-log evidence failed. The extension refusal identifies a frame that needs its installed interpreter.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Invalid {
@@ -120,6 +124,7 @@ impl SealedFrame {
         decode: impl FnOnce(&[u8]) -> rtdb_value::error::Result<FrameHeader>,
     ) -> Result<Self, Invalid> {
         let segment = SegmentId(u128::from_be_bytes(segment_id.try_into().map_err(|_| Invalid::Malformed)?));
+        if genesis.len() > MAX_GENESIS_BYTES { return Err(Invalid::Malformed); }
         let genesis = SegmentGenesis::decode(genesis).ok_or(Invalid::Malformed)?;
         if genesis.id() != segment {
             return Err(Invalid::Malformed);
@@ -148,6 +153,12 @@ impl SealedFrame {
         let replication = crate::writer_evidence::segment_replication(&self.genesis)?;
         authenticate_frame(&self.genesis, &self.seal, &self.opening, &self.path, at, replication)?;
         Ok(at)
+    }
+
+    /// Whether signatures show this frame committed: its seal's, or those `proof` adds. The caller has authenticated the
+    /// frame and its writer.
+    pub fn committed(&self, proof: &crate::commit_proof::CommitProof, trust: &dyn IdentityVerifier) -> Result<bool, Invalid> {
+        proof.commits(&self.genesis, &self.seal, self.position()?, trust)
     }
 
     pub fn verified_opening(&self) -> Result<crate::frame_facts::VerifiedOpening, Invalid> {

@@ -228,8 +228,12 @@ impl WriteView<'_> {
         ).map_err(Anomaly::with_prior_use_unknown)?;
         let seal = self.original_home_frame(receipt.basis, at, lookup, head.time).await
             .map_err(Anomaly::with_prior_use_unknown)?;
-        if !receipt.replayed && seal.is_none() {
-            return Err(Anomaly::from_code(crate::errors::SUBMIT_UNSEALED, "An adapter submit's batch has no stored seal, so its writer cannot seal it")
+        let seal = match seal {
+            Some(frame) => Some(self.commit_shown(frame).await.map_err(Anomaly::with_prior_use_unknown)?),
+            None => None,
+        };
+        if !receipt.replayed && !seal.as_ref().is_some_and(SealedFrame::shows_commit) {
+            return Err(Anomaly::from_code(crate::errors::SUBMIT_UNSEALED, "No signature here shows this adapter submit's batch committed")
                 .with_prior_use_unknown());
         }
         Ok(seal)

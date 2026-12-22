@@ -456,6 +456,7 @@ impl crate::DatabaseLog {
         Ok(SealedFrame {
             witness: WriterSeal { genesis: segment.genesis.clone(), seal: Some(seal) },
             frame: FrameProof::new(verified.into_opening(), path, replication),
+            commit: Default::default(),
         })
     }
 

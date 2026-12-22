@@ -418,6 +418,10 @@ Both come from one `SealedFrame` (`rtdb-log` `sealed_frame`), the frame and its 
 Before it asks the keepers, the writer looks for the frame among the openings of the records it acknowledged last (`pipeline::recent_frames`), so a fresh reply costs one signature and one tree per batch and no keeper read.
 Those openings take at most 512 KiB of the writer's memory budget, and an evicted one costs a keeper read.
 Logkeeper signs that seal only once the writer's commit covers the batch, and the openings enter only after the group's quorum acknowledgement is installed.
+A keeper or archive read can return a seal the writer signed before its commit covered the batch.
+`WriteView::commit_shown` then signs that seal again if this writer still holds the segment's key, or adds later seals that link onto it, or a commit of the segment that continues it (`rtdb_history::commit_proof`, `rtdb.data.v1.CommitEvidence`).
+An original reply is refused `SUBMIT_UNSEALED` unless one of them reaches its record; a replay without one still answers, and the verifier types it `SignedOnly`.
+All of these are a certified writer's signed statements, not keeper signatures.
 The writer can sign one batch again as its commit advances, so two of those seals can differ in their commit bound and signature, and in nothing else.
 Every field of a retry's reply apart from its seal and frame is a function of the receipt row and the caller's label projection, so it is identical before and after the record is trimmed, the writer replaced or the state recovered from a checkpoint.
 The ordinary history floor trails receipt retention, so only `RaiseFloor` can pass the cut of a retained receipt.

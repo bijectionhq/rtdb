@@ -502,14 +502,16 @@ pub fn sealed_exactly(exact: Option<rtdb_log::writer_seal::WriterSeal>, cut: &pr
 }
 
 /// An applied submit's Exact evidence as its reply carries it: the seal of the batch holding its frame, genesis
-/// inlined, and the inclusion proof of the frame itself under that seal; or `SealUnavailable`.
+/// inlined, the inclusion proof of the frame itself under that seal, and what shows the batch committed when the seal does
+/// not; or `SealUnavailable`.
 pub fn frame_sealed_exactly(
     exact: Option<rtdb_log::sealed_frame::SealedFrame>, cut: &proto::Cut,
-) -> Outcome<(proto::SealEvidence, proto::FrameEvidence)> {
+) -> Outcome<(proto::SealEvidence, proto::FrameEvidence, Option<proto::CommitEvidence>)> {
     let unavailable = || Reason::SealUnavailable(proto::refusal::SealUnavailable { cut: Some(cut.clone()) });
     let exact = exact.ok_or_else(unavailable)?;
     let frame = crate::protocol::seal_evidence::frame_evidence(&exact.frame).map_err(|_| unavailable())?;
-    Ok((sealed_exactly(Some(exact.witness), cut)?, frame))
+    let commit = rtdb_adapter_api::evidence::commit::to_wire(&exact.commit);
+    Ok((sealed_exactly(Some(exact.witness), cut)?, frame, commit))
 }
 
 /// The cut a typed read answered at, as its page names it: its time is absent at the empty prefix.

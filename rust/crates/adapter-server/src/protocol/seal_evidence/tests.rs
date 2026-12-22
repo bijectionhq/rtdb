@@ -382,7 +382,10 @@ fn an_applied_reply_is_refused_when_any_stated_part_differs_from_the_signed_outc
     let trust = TestIdentities::new();
     let verifier = ReplyVerifier::new("cell", database.0, &trust);
     let check = |verifier: &ReplyVerifier<'_>, applied: &proto::Applied| verifier.applied(applied, &principal, &binding.request, &retry);
-    assert_eq!(check(&verifier, &honest).unwrap().version, 2);
+    assert_eq!(check(&verifier, &honest).unwrap().committed().unwrap().version, 2);
+    let mut oversized = honest.clone();
+    oversized.sealed.as_mut().unwrap().genesis = vec![0; rtdb_history::certificate::MAX_GENESIS_BYTES + 1].into();
+    assert!(check(&verifier, &oversized).is_err(), "a genesis past the bound is not decoded");
     assert!(verifier.applied(&honest, &principal, &[8; 32], &retry).is_err(), "another request under the same key");
     assert!(verifier.applied(&honest, &[2; 32], &binding.request, &retry).is_err(), "another principal's decision");
     let other_key = RetryIdentity::perpetual([8; 16]).unwrap();
@@ -410,6 +413,52 @@ fn an_applied_reply_is_refused_when_any_stated_part_differs_from_the_signed_outc
 }
 
 #[test]
+fn a_batch_counts_as_committed_only_under_a_signed_commit_that_reaches_it() {
+    use rtdb_history::{certificate::Invalid, commit_proof::CommitProof};
+
+    let (signer, next_signer) = (Signer::generate().unwrap(), Signer::generate().unwrap());
+    let segment = genesis(&signer, 1, Predecessor::Empty);
+    let trust = TestIdentities::new();
+    let start = chain_base(segment.id());
+    let (first, second, third) = (leaves(start, &[1, 2]), leaves(start, &[1, 2, 3]), leaves(start, &[1, 2, 3, 4]));
+    let batch = |commit| seal(&signer, &segment, 0, 2, start, first, commit);
+    let shown = |held: &BatchSeal, proof: &CommitProof| proof.commits(&segment, held, Lsn(2), &trust);
+    let links = |links: Vec<BatchSeal>| CommitProof { links, successor: None };
+
+    assert_eq!(shown(&batch(2), &CommitProof::default()), Ok(true));
+    assert_eq!(shown(&batch(1), &CommitProof::default()), Ok(false), "signed before its quorum");
+    let later = seal(&signer, &segment, 2, 3, first, second, 2);
+    let last = seal(&signer, &segment, 3, 4, second, third, 3);
+    assert_eq!(shown(&batch(0), &links(vec![later])), Ok(true));
+    assert_eq!(shown(&batch(0), &links(vec![seal(&signer, &segment, 2, 3, first, second, 1), last])), Ok(true));
+    assert_eq!(shown(&batch(0), &links(vec![seal(&signer, &segment, 2, 3, first, second, 1)])), Ok(false));
+    assert_eq!(shown(&batch(0), &links(vec![last])), Err(Invalid::Seal), "a gap");
+    assert_eq!(shown(&batch(0), &links(vec![seal(&signer, &segment, 2, 3, second, third, 2)])), Err(Invalid::Seal), "another chain");
+    assert_eq!(shown(&batch(0), &links(vec![seal(&next_signer, &segment, 2, 3, first, second, 2)])), Err(Invalid::Seal), "another key");
+
+    let header = segment.header();
+    let checkpoint = logkeeper_contract::Checkpoint {
+        db: segment.db.clone(), through: Lsn(2), chain: first, root: logkeeper_contract::NO_ROOT, last_masking: Lsn(0),
+        evidence: logkeeper_contract::CheckpointEvidence::Committed { genesis: header.clone(), batch_seal: batch(2) },
+    };
+    let next = genesis(&next_signer, 3, Predecessor::Checkpoint(Box::new(checkpoint.clone())));
+    let continued = |next: &SegmentGenesis, commit| {
+        let start = chain_base(next.id());
+        CommitProof {
+            links: vec![],
+            successor: Some(Box::new((next.clone(), seal(&next_signer, next, 2, 3, start, leaves(start, &[5]), commit)))),
+        }
+    };
+    assert_eq!(shown(&batch(0), &continued(&next, 3)), Ok(true));
+    assert_eq!(shown(&batch(0), &continued(&next, 2)), Err(Invalid::Seal), "the successor committed nothing");
+    let elsewhere = genesis(&next_signer, 3, Predecessor::Checkpoint(Box::new(logkeeper_contract::Checkpoint { chain: second, ..checkpoint })));
+    assert_eq!(shown(&batch(0), &continued(&elsewhere, 3)), Err(Invalid::Seal), "it continues another end");
+    let proof = continued(&next, 3);
+    let wire = rtdb_adapter_api::evidence::commit::to_wire(&proof);
+    assert_eq!(rtdb_adapter_api::evidence::commit::from_wire(wire.as_ref()), Ok(proof));
+}
+
+#[test]
 fn a_recorded_refusal_settles_only_the_request_it_answers() {
     use proto::refusal::{self, Reason, outside_window::Side};
     use rtdb_adapter_api::evidence::reply::ReplyVerifier;
@@ -430,14 +479,14 @@ fn a_recorded_refusal_settles_only_the_request_it_answers() {
     let honest = proto::SubmitReply {
         database_id: Bytes::copy_from_slice(&database.0),
         outcome: Some(proto::submit_reply::Outcome::Refusal(proto::Refusal::recorded(cut.clone(), window(Side::Late)))),
-        refusal_evidence: Some(proto::RecordedRefusalEvidence { sealed: Some(sealed), frame: Some(frame), decision: Some(opening()) }),
+        refusal_evidence: Some(proto::RecordedRefusalEvidence { sealed: Some(sealed), frame: Some(frame), decision: Some(opening()), ..Default::default() }),
         ..Default::default()
     };
     let trust = TestIdentities::new();
     let verifier = ReplyVerifier::new("cell", database.0, &trust);
     let check = |reply: &proto::SubmitReply| verifier.refused(reply, &principal, &binding.request, &retry);
     let (class, opened) = check(&honest).unwrap();
-    assert_eq!((class, opened.version), (decision::RefusalClass::OutsideLate, 2));
+    assert_eq!((class, opened.committed().unwrap().version), (decision::RefusalClass::OutsideLate, 2));
     assert!(verifier.refused(&honest, &principal, &[8; 32], &retry).is_err(), "another request under the same key");
     assert!(verifier.refused(&honest, &[2; 32], &binding.request, &retry).is_err(), "another principal");
     assert!(verifier.refused(&honest, &principal, &binding.request, &RetryIdentity::perpetual([8; 16]).unwrap()).is_err());
