@@ -3171,6 +3171,10 @@ Model reseal as replacement by an injective generation unit and prove that closi
   The production lookup scans only covered entries and stops at the first exact position and catalog, even on a seal mismatch.
   For any register, some digest is admissible for an identity exactly when that identity occurs in coverage.
   Under all image queries the distinguishable answers are absence, unrestricted publication and each particular sealed digest.
+  `RegisteredEntry::realizable` characterizes the valid individual entries by the existence of well-formed replay evidence.
+  This does not imply a common reachable history for an arbitrary collection of those entries.
+  `writer_probe` applies the actual fresh writer edit and image lookup. `writer_residual` identifies the exact observations these probes distinguish.
+  `writer_equivalence` proves that histories agreeing on all probes preserve every ordered field and the reply on retry, even if the historical visibility times differ.
   Native object selection, I/O, publication ordering and retirement calls still require refinement.
 - [Writer selection](rust/crates/reclaim-ledger/src/collection/winners.rs) consumes requested positions once.
   A delayed same-epoch register wins each tie. On takeover only its sealed observations precede replay.

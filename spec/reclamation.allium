@@ -332,6 +332,9 @@ entity SegmentRetirement {
     -- Without a seal the publication selects the image directly.
     -- Neither a listing nor a pending registration supplies the carried checkpoint.
     -- One register observation carries a covered catalog and its optional whole-image seal together.
+    -- A covered entry distinguishes catalog-only publication from one exact sealed object. The choice is mandatory.
+    -- A catalog-only position leaves room for both publication and coverage controls. The penultimate position requires a seal.
+    -- A seal names a nonzero object and leaves room for the successor position.
     -- The exact catalog at its physical position must still be covered on recheck. An installed seal additionally requires its complete image digest.
     -- A protected catalog and a published image are different observations. Only the latter carries the register's installed seal.
     -- A retained fork, restore or loss birth must satisfy every installed seal and exact checkpoint selected along that attempt.
@@ -733,6 +736,8 @@ rule CollectUnreachableObjects {
     -- Staging protects that exact identity and coverage promotes it once, retaining competing pending identities while their boundary is required.
     -- In one writer epoch, retain pending identities in order when their position is required or their exact upload is requested again.
     -- Append missing requests in newest then staging order, excluding the exact published winner.
+    -- On a fresh register, demanding one cut and checking an image distinguishes exactly the catalog and any seal at that cut.
+    -- Repeating a writer selection with identical answers to those checks preserves the reply and all ordered register fields.
     -- Repeating the same epoch, winner list and requests preserves the register value and therefore its tagged write identity.
     -- A replacement writer starts without the predecessor's pending holds or first split scan.
     -- Check unique covered positions, distinct pending identities and exclusion of every pending identity from coverage.

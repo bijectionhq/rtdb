@@ -99,7 +99,11 @@ A hot RootPublish names the frozen image and a later RootCovered names that exac
 RootHistory folds those positions and preserves first coverage on re-publication.
 The certified RootRef contains a checkpoint through the image cut, including the last publication reference for coverage crossing the cut.
 Opening reapplies every subsequent frame, including writes between the cut and publication.
-RootHistory::retained selects the latest covered cut and required physical boundaries for both frozen checkpoints and the live register.
+RootHistory::projection selects the latest covered cut and required physical boundaries for both frozen checkpoints and the live register.
+The checkpoint carries the evidence needed to answer historical visibility queries.
+RootRegister::for_writer reduces a covered entry to its position, catalog digest and an explicit choice between catalog publication and a particular sealed image.
+Version 4 of the register drops the publication and coverage times and the distinction between logged and imported coverage.
+To distinguish two such projections, request a single differing cut on a fresh register and ask whether it accepts a particular image.
 The live register also retains the positions of the newest and staged candidates.
 At a contested position it takes the installed seal first.
 Collection derives fork genesis release from the nonempty published set.

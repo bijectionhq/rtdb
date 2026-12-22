@@ -166,7 +166,7 @@ impl RootRegister {
                 positions.deep_view().len() == i,
                 forall|at: u64| #[trigger] positions.deep_view().contains(at) ==
                     (exists|j: int| 0 <= j < i && self.covered@[j].root.0 == at),
-                forall|j: int| 0 <= j < i ==> #[trigger] self.covered@[j].well_formed(),
+                forall|j: int| 0 <= j < i ==> #[trigger] self.covered@[j].admissible(),
                 forall|j: int, k: int| 0 <= j < k < i ==>
                     #[trigger] self.covered@[j].root.0 != #[trigger] self.covered@[k].root.0,
                 forall|j: int, k: int| 0 <= j < self.pending@.len() && 0 <= k < i ==>
@@ -175,7 +175,7 @@ impl RootRegister {
         ))]
         while i < self.covered.len() {
             let record = self.covered[i];
-            if !record.valid() { return false; }
+            if !record.valid_entry() { return false; }
             #[cfg(verus_keep_ghost)]
             proof_decl! { let ghost before = positions; }
             let at = record.root.0;

@@ -21,12 +21,124 @@ pub(crate) enum Coverage {
     Seal { object: [u8; 32] },
 }
 
+/// The same physical key carries different evidence in a replay fold
+/// and in a register. Only the former needs control positions.
+#[derive(Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq, Serialize, Deserialize))]
+#[cfg_attr(not(verus_keep_ghost), serde(deny_unknown_fields))]
+pub(crate) struct CoveredRoot<E: Copy = Coverage> {
+    pub root: RegisteredRoot,
+    pub evidence: E,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl<E: Copy> Clone for CoveredRoot<E> {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == *self))]
+    fn clone(&self) -> Self { *self }
+}
+
+/// A missing seal field must never decode as unrestricted publication.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq, Serialize, Deserialize))]
 #[cfg_attr(not(verus_keep_ghost), serde(deny_unknown_fields))]
-pub(crate) struct CoveredRoot {
-    pub root: RegisteredRoot,
-    pub evidence: Coverage,
+pub(super) enum ImageConstraint {
+    Catalog,
+    Seal { object: [u8; 32] },
+}
+
+pub(super) type RegisteredEntry = CoveredRoot<ImageConstraint>;
+
+#[cfg(verus_keep_ghost)]
+verus! {
+impl CoveredRoot {
+    pub(super) open spec fn observation(self) -> RegisteredEntry {
+        RegisteredEntry {
+            root: self.root,
+            evidence: match self.evidence {
+                Coverage::Seal { object } => ImageConstraint::Seal { object },
+                _ => ImageConstraint::Catalog,
+            },
+        }
+    }
+}
+
+impl RegisteredEntry {
+    pub(super) open spec fn admissible(self) -> bool {
+        match self.evidence {
+            ImageConstraint::Catalog => self.root.0 < u64::MAX - 1,
+            ImageConstraint::Seal { object } => self.root.0 < u64::MAX && object != logkeeper_contract::NO_ROOT,
+        }
+    }
+
+    pub(super) open spec fn installed(self) -> Option<CoveredRoot> {
+        match self.evidence {
+            ImageConstraint::Seal { object } => Some(CoveredRoot { root: self.root, evidence: Coverage::Seal { object } }),
+            ImageConstraint::Catalog => None,
+        }
+    }
+
+    // The catalog cut needs room for two subsequent log controls. At
+    // zero an imported birth is also possible. Only a seal can occupy
+    // the penultimate cut. This characterizes the image of the projection.
+    pub(super) proof fn realizable(self)
+        ensures self.admissible() ==
+            (exists|record: CoveredRoot| record.well_formed() && #[trigger] record.observation() == self),
+    {
+        if self.admissible() {
+            let at = self.root.0;
+            let evidence = match self.evidence {
+                ImageConstraint::Catalog => Coverage::Log {
+                    publication: (at + 1) as u64, covered: (at + 2) as u64,
+                },
+                ImageConstraint::Seal { object } => Coverage::Seal { object },
+            };
+            let record = CoveredRoot { root: self.root, evidence };
+            assert(record.well_formed() && record.observation() == self);
+        } else {
+            assert forall|record: CoveredRoot| record.well_formed() implies
+                #[trigger] record.observation() != self by {
+                assert(record.observation().admissible());
+            }
+        }
+    }
+}
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl CoveredRoot {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == self.observation(),
+        self.well_formed() ==> out.admissible(),
+    ))]
+    pub(super) fn recorded(self) -> RegisteredEntry {
+        let evidence = match self.evidence {
+            Coverage::Seal { object } => ImageConstraint::Seal { object },
+            Coverage::ImportedBirth | Coverage::Log { .. } => ImageConstraint::Catalog,
+        };
+        RegisteredEntry { root: self.root, evidence }
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl RegisteredEntry {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.admissible()))]
+    pub(super) fn valid_entry(self) -> bool {
+        match self.evidence {
+            ImageConstraint::Catalog => self.root.0 < u64::MAX - 1,
+            ImageConstraint::Seal { object } => self.root.0 < u64::MAX && logkeeper_contract::Checkpoint::names_root(&object),
+        }
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == self.installed(),
+        out matches Some(record) ==> record.observation() == self && (self.admissible() ==> record.well_formed()),
+    ))]
+    pub(super) fn seal(self) -> Option<CoveredRoot> {
+        match self.evidence {
+            ImageConstraint::Catalog => None,
+            ImageConstraint::Seal { object } => Some(CoveredRoot { root: self.root, evidence: Coverage::Seal { object } }),
+        }
+    }
 }
 
 /// A compact projection of the retained history. Staging and first-split
@@ -35,7 +147,7 @@ pub(crate) struct CoveredRoot {
 #[cfg_attr(not(verus_keep_ghost), serde(deny_unknown_fields))]
 pub struct RootRegister {
     pub epoch: u64,
-    pub(super) covered: Vec<CoveredRoot>,
+    pub(super) covered: Vec<RegisteredEntry>,
     pub(super) pending: Vec<RegisteredRoot>,
     pub(super) first_split_scan: Option<RegisteredRoot>,
 }
@@ -43,7 +155,7 @@ pub struct RootRegister {
 /// A publication and any additional whole-image constraint, borrowed
 /// together from the same covered entry of an observed register.
 #[derive(Clone, Copy)]
-pub struct PublishedRoot<'a>(&'a CoveredRoot);
+pub struct PublishedRoot<'a>(&'a RegisteredEntry);
 
 #[cfg(verus_keep_ghost)]
 verus! {
@@ -52,7 +164,7 @@ impl<'a> PublishedRoot<'a> {
 
     pub closed spec fn constraint(self) -> Option<[u8; 32]> {
         match self.0.evidence {
-            Coverage::Seal { object } => Some(object),
+            ImageConstraint::Seal { object } => Some(object),
             _ => None,
         }
     }
@@ -88,7 +200,7 @@ impl RootRegister {
             0 <= i < self.covered@.len(),
             forall|j: int| 0 <= j < i ==> self.covered@[j].root.0 != self.covered@[i].root.0,
         ensures self.lookup(self.covered@[i].root) == Some(match self.covered@[i].evidence {
-            Coverage::Seal { object } => Some(object),
+            ImageConstraint::Seal { object } => Some(object),
             _ => None,
         }),
     {
@@ -176,6 +288,62 @@ pub open spec fn allows(p: Option<Option<[u8; 32]>>, object: [u8; 32]) -> bool {
     }
 }
 
+
+// Test the stored catalog and object, with no reference to the log
+// positions or to how the observation was obtained.
+pub(super) open spec fn reading(
+    record: Option<RegisteredEntry>, root: RegisteredRoot,
+) -> Option<Option<[u8; 32]>> {
+    match record {
+        Some(held) => if root == held.root { Some(match held.evidence {
+            ImageConstraint::Catalog => None,
+            ImageConstraint::Seal { object } => Some(object),
+        }) } else { None },
+        None => None,
+    }
+}
+
+pub(super) open spec fn accepts(
+    record: Option<CoveredRoot>, root: RegisteredRoot, image: [u8; 32],
+) -> bool {
+    match record {
+        Some(held) => held.root == root && match held.evidence {
+            Coverage::Seal { object } => object == image,
+            Coverage::Log { .. } | Coverage::ImportedBirth => true,
+        },
+        None => false,
+    }
+}
+
+pub(super) open spec fn observed(record: Option<CoveredRoot>) -> Option<RegisteredEntry> {
+    match record { Some(r) => Some(r.observation()), None => None }
+}
+
+// Every distinction retained at one position has an image witness.
+// Conversely, every journal record in the same class answers identically.
+pub(super) proof fn observation_iff(left: Option<CoveredRoot>, right: Option<CoveredRoot>)
+    ensures
+        (forall|root: RegisteredRoot, image: [u8; 32]| #[trigger] accepts(left, root, image) ==
+            #[trigger] accepts(right, root, image)) == (observed(left) == observed(right)),
+{
+    if forall|root: RegisteredRoot, image: [u8; 32]| #[trigger] accepts(left, root, image) ==
+        #[trigger] accepts(right, root, image) {
+        let a = observed(left);
+        let b = observed(right);
+        assert forall|r: RegisteredRoot| #[trigger] reading(a, r) == #[trigger] reading(b, r) by {
+            assert forall|d: [u8; 32]| #[trigger] allows(reading(a, r), d) == allows(reading(b, r), d) by {
+                assert(accepts(left, r, d) == accepts(right, r, d));
+            }
+            projection_residual(reading(a, r), reading(b, r));
+        }
+        if let Some(record) = a { assert(reading(a, record.root) == reading(b, record.root)); }
+        if let Some(record) = b { assert(reading(a, record.root) == reading(b, record.root)); }
+    } else if observed(left) == observed(right) {
+        assert forall|root: RegisteredRoot, image: [u8; 32]| #[trigger] accepts(left, root, image) ==
+            #[trigger] accepts(right, root, image) by {}
+    }
+}
+
 // Absence, unrestricted publication and a particular sealed image
 // give pairwise distinct answers to whole-image queries.
 pub proof fn projection_residual(a: Option<Option<[u8; 32]>>, b: Option<Option<[u8; 32]>>)
@@ -207,8 +375,8 @@ impl<'a> PublishedRoot<'a> {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.constraint()))]
     pub fn object(self) -> Option<[u8; 32]> {
         match self.0.evidence {
-            Coverage::Seal { object } => Some(object),
-            Coverage::ImportedBirth | Coverage::Log { .. } => None,
+            ImageConstraint::Seal { object } => Some(object),
+            ImageConstraint::Catalog => None,
         }
     }
 

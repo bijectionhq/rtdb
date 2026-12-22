@@ -6,7 +6,7 @@
 
 use std::collections::BTreeSet;
 
-use super::register::{CoveredRoot, RegisteredRoot, RootRegister};
+use super::register::{CoveredRoot, RegisteredEntry, RegisteredRoot, RootRegister};
 #[cfg(not(verus_keep_ghost))]
 use crate::root_history::RootHistory;
 #[cfg(verus_keep_ghost)]
@@ -18,8 +18,8 @@ use vstd::{laws_cmp::{obeys_cmp, obeys_cmp_concrete_eq}, prelude::*, std_specs::
 
 #[cfg(verus_keep_ghost)]
 verus! {
-pub(super) open spec fn positioned(entries: Seq<CoveredRoot>) -> bool {
-    &&& forall|i: int| 0 <= i < entries.len() ==> #[trigger] entries[i].well_formed()
+pub(super) open spec fn positioned(entries: Seq<RegisteredEntry>) -> bool {
+    &&& forall|i: int| 0 <= i < entries.len() ==> #[trigger] entries[i].admissible()
     &&& forall|i: int, j: int| 0 <= i < j < entries.len() ==>
         #[trigger] entries[i].root.0 != #[trigger] entries[j].root.0
 }
@@ -92,7 +92,7 @@ impl RootRegister {
         &&& if self.occupant(record.root.0).is_some() {
             next.covered@ == self.covered@ && next.pending@ == self.pending@
         } else {
-            next.covered@ == self.covered@.push(record) && next.pending@ == self.unstage(record.root)
+            next.covered@ == self.covered@.push(record.observation()) && next.pending@ == self.unstage(record.root)
         }
     }
 
@@ -147,6 +147,19 @@ impl RootRegister {
             assert forall|i: int| !self.first_at(at, i) by {
                 assert(!coverage::holds(self.covered@, at, i));
             }
+        }
+    }
+
+    pub(super) proof fn read_position(&self, root: RegisteredRoot)
+        requires self.consistent(),
+        ensures self.lookup(root) == super::register::reading(coverage::lookup(self.covered@, root.0), root),
+    {
+        self.winner_record(root.0);
+        self.winner_at(root);
+        if self.lookup(root).is_some() {
+            let i = choose|i: int| coverage::holds(self.covered@, root.0, i);
+            assert forall|j: int| 0 <= j < i implies self.covered@[j].root.0 != self.covered@[i].root.0 by {}
+            self.publication_at(i);
         }
     }
 
@@ -314,7 +327,7 @@ impl RootRegister {
             self.consistent(), 0 <= n < self.covered@.len(),
             self.resumed(prior, before, n),
             if self.covered@[n].evidence is Seal {
-                coverage::installs(before, after, self.covered@[n])
+                coverage::installs(before, after, self.covered@[n].installed().unwrap())
             } else { after == before },
         ensures self.resumed(prior, after, n + 1),
     {
@@ -340,7 +353,7 @@ impl RootRegister {
                 }
                 assert(coverage::lookup(before, at) == coverage::lookup(after, at));
             } else if entry.evidence is Seal {
-                assert(self.installed(here) == Some(entry));
+                assert(self.installed(here) == entry.installed());
             } else {
                 assert(self.installed(here).is_none());
             }
@@ -426,7 +439,7 @@ impl RootRegister {
             next.consistent(),
             next.occupant(record.root.0) == Some(self.answer(record.root)),
             !next.withheld(self.answer(record.root)),
-            self.occupant(record.root.0).is_none() ==> next.covered@ == self.covered@.push(record),
+            self.occupant(record.root.0).is_none() ==> next.covered@ == self.covered@.push(record.observation()),
             self.occupant(record.root.0).is_some() ==> next.covered@ == self.covered@,
             next.lookup(self.answer(record.root)) == match self.occupant(record.root.0) {
                 Some(held) => self.lookup(held),
@@ -451,7 +464,7 @@ impl RootRegister {
                 self.position_of(j);
             }
             assert forall|i: int| 0 <= i < next.covered@.len() implies
-                #[trigger] next.covered@[i].well_formed() by {
+                #[trigger] next.covered@[i].admissible() by {
                 if i < n { assert(next.covered@[i] == self.covered@[i]); }
             }
             assert forall|i: int, j: int| 0 <= i < j < next.covered@.len() implies
@@ -525,7 +538,7 @@ impl RootRegister {
         while i < self.covered.len() {
             #[cfg(verus_keep_ghost)]
             let before = verus_exec_expr! { Ghost(history.covered@) };
-            history.resume_seal(self.covered[i]);
+            if let Some(installed) = self.covered[i].seal() { history.resume_seal(installed); }
             #[cfg(verus_keep_ghost)]
             proof! { self.resume_step(old(history).covered@, before@, history.covered@, i as int); }
             i += 1;
@@ -555,7 +568,7 @@ impl RootRegister {
         out.covered@ == covered@, out.pending@ == pending@,
     ))]
     pub(super) fn successor(
-        current: &Self, epoch: u64, covered: Vec<CoveredRoot>, pending: Vec<RegisteredRoot>,
+        current: &Self, epoch: u64, covered: Vec<RegisteredEntry>, pending: Vec<RegisteredRoot>,
     ) -> Self {
         Self { epoch, covered, pending, first_split_scan: current.scan_at(epoch) }
     }
@@ -667,7 +680,7 @@ impl RootRegister {
                     || newest == Some(r) || staging == Some(r)) && out.0.lookup(r).is_none()),
     ))]
     pub(super) fn writer_roots(
-        &self, epoch: u64, covered: Vec<CoveredRoot>, newest: Option<RegisteredRoot>,
+        &self, epoch: u64, covered: Vec<RegisteredEntry>, newest: Option<RegisteredRoot>,
         staging: Option<RegisteredRoot>, required: &BTreeSet<u64>,
     ) -> (Self, Option<RegisteredRoot>) {
         let mut next = Self::successor(self, epoch, covered, Vec::new());
@@ -713,7 +726,7 @@ impl RootRegister {
         ensures
             old(self).advanced(*final(self), epoch),
             final(self).consistent(),
-            final(self).covered@ == seq![record],
+            final(self).covered@ == seq![record.observation()],
             final(self).pending@.len() == 0,
             final(self).occupant(record.root.0) == Some(record.root),
             final(self).lookup(record.root) == Some(match record.evidence {
@@ -725,10 +738,10 @@ impl RootRegister {
         self.advance(epoch);
         self.pending.clear();
         self.covered.clear();
-        self.covered.push(record);
+        self.covered.push(record.recorded());
         #[cfg(verus_keep_ghost)]
         proof! {
-            assert(self.covered@ =~= seq![record]);
+            assert(self.covered@ =~= seq![record.observation()]);
             self.position_of(0);
             self.publication_at(0);
         }
@@ -865,7 +878,7 @@ impl RootRegister {
             proof! { old(self).removable(record.root, i as int); }
             self.pending.remove(i);
         }
-        self.covered.push(record);
+        self.covered.push(record.recorded());
         Some(record.root)
     }
 }

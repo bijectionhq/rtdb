@@ -325,7 +325,7 @@ impl RetiredObject {
 
 use crate::root_history::RootHistory;
 
-const ROOT_FORMAT: u8 = 3;
+const ROOT_FORMAT: u8 = 4;
 
 /// The root register is replaced under its observed tag and deleted after a terminal decision.
 const ROOT_DISCIPLINE: WriteDiscipline = WriteDiscipline::CasThenDelete;
@@ -1122,7 +1122,7 @@ impl<'a> CollectionRecords<'a> {
         &self, database: Uuid, epoch: u64, live: impl IntoIterator<Item = RegisteredRoot>,
         pending: impl IntoIterator<Item = RegisteredRoot>,
     ) -> Result<()> {
-        let covered: Vec<_> = live.into_iter().map(test_seal).collect();
+        let covered: Vec<_> = live.into_iter().map(|root| test_seal(root).recorded()).collect();
         let pending: Vec<_> = pending.into_iter().filter(|root| !covered.iter().any(|entry| entry.root == *root)).collect();
         self.edit_roots(database, epoch, |current| {
             *current = RootRegister::successor(current, epoch, covered.clone(), pending.clone());
@@ -2662,8 +2662,8 @@ mod tests {
         let sealed = (6, [2; 32]);
         let mut register = RootRegister {
             covered: vec![
-                CoveredRoot { root: log, evidence: Coverage::Log { publication: 14, covered: 15 } },
-                CoveredRoot { root: sealed, evidence: Coverage::Seal { object: [3; 32] } },
+                CoveredRoot { root: log, evidence: Coverage::Log { publication: 14, covered: 15 } }.recorded(),
+                CoveredRoot { root: sealed, evidence: Coverage::Seal { object: [3; 32] } }.recorded(),
             ],
             ..RootRegister::default()
         };
@@ -3414,14 +3414,15 @@ mod tests {
         let (restored, _) = RootRegister::decode(&before.encode(WriteId::fresh()).unwrap()).unwrap();
         let mut resumed = checkpoint.resume(8).unwrap();
         restored.resume_seals(&mut resumed);
-        assert_eq!(restored.covered, resumed.projection(8, &required));
+        assert_eq!(restored.covered, resumed.projection(8, &required).into_iter().map(CoveredRoot::recorded).collect::<Vec<_>>());
         assert!(!resumed.covers(pending));
         resumed.cover(10, 8, pending).unwrap();
         history.cover(10, 8, pending).unwrap();
         let remaining = BTreeSet::from([4]);
         let (after, selected) = restored.for_writer(3, &resumed, Some(pending), None, &remaining);
         assert_eq!(selected, Some(pending));
-        assert_eq!(after.covered, history.checkpoint(10, &remaining).resume(10).unwrap().projection(10, &remaining));
+        let replay = history.checkpoint(10, &remaining).resume(10).unwrap();
+        assert_eq!(after.covered, replay.projection(10, &remaining).into_iter().map(CoveredRoot::recorded).collect::<Vec<_>>());
         assert_eq!(after.root_published().collect::<Vec<_>>(), [basis, pending]);
         assert_eq!(after.for_writer(3, &resumed, Some(pending), None, &remaining).0, after);
         let mut withheld = checkpoint.resume(8).unwrap();
@@ -3540,6 +3541,60 @@ mod tests {
     }
 
     #[test]
+    fn register_forgets_control_times_while_history_keeps_their_visibility() {
+        let root = (0, [1; 32]);
+        let birth = RootHistory::imported_birth(root.1);
+        let early = logged(root);
+        let mut late = RootHistory::default();
+        late.publish(8, root).unwrap();
+        late.cover(9, 8, root).unwrap();
+        let required = BTreeSet::new();
+        assert_ne!(birth.checkpoint(0, &required), early.checkpoint(0, &required));
+        assert_ne!(early.checkpoint(2, &required), late.checkpoint(2, &required));
+
+        let write = WriteId::fresh();
+        let project = |history: &RootHistory| {
+            let (book, reply) = RootRegister::default().for_writer(2, history, Some(root), None, &required);
+            assert_eq!(reply, Some(root));
+            book.encode(write).unwrap()
+        };
+        let encoded = project(&birth);
+        assert_eq!(project(&early), encoded);
+        assert_eq!(project(&late), encoded);
+        let (held, _) = RootRegister::decode(&encoded).unwrap();
+        assert!(held.published_image(root, &[2; 32]).is_some());
+        let mut sealed = late.clone();
+        sealed.resume_seal(test_seal(root));
+        let installed = project(&sealed);
+        assert_ne!(installed, encoded);
+        let (strict, _) = RootRegister::decode(&installed).unwrap();
+        assert!(strict.published_image(root, &root.1).is_some());
+        assert!(strict.published_image(root, &[2; 32]).is_none());
+    }
+
+    #[test]
+    fn compact_register_refuses_impossible_positions_and_missing_evidence() {
+        use register::{ImageConstraint, RegisteredEntry};
+        let entry = |at, evidence| RootRegister {
+            covered: vec![RegisteredEntry { root: (at, [1; 32]), evidence }],
+            ..RootRegister::default()
+        };
+        let write = WriteId::fresh();
+        let catalog = ImageConstraint::Catalog;
+        let seal = ImageConstraint::Seal { object: [9; 32] };
+        let last = entry(u64::MAX - 2, catalog).encode(write).unwrap();
+        assert!(entry(u64::MAX - 1, catalog).encode(write).is_err());
+        assert!(entry(u64::MAX - 1, seal).encode(write).is_ok());
+        assert!(entry(u64::MAX, seal).encode(write).is_err());
+        assert!(entry(2, ImageConstraint::Seal { object: logkeeper_contract::NO_ROOT }).encode(write).is_err());
+        let mut value: serde_json::Value = serde_json::from_slice(&last).unwrap();
+        let _ = value["register"]["covered"][0].as_object_mut().unwrap().remove("evidence");
+        assert_eq!(RootRegister::decode(&serde_json::to_vec(&value).unwrap()).unwrap_err().code, crate::errors::ROOT_REGISTRY);
+        value["format"] = serde_json::Value::from(3);
+        assert_eq!(RootRegister::decode(&serde_json::to_vec(&value).unwrap()).unwrap_err().code, crate::errors::ROOT_REGISTRY_FORMAT);
+    }
+
+    #[test]
     fn writer_reopens_unsorted_winners_and_consumes_each_request_once() {
         let (newest, staged, floor, tip) = ((3, [1; 32]), (7, [2; 32]), (12, [3; 32]), (16, [4; 32]));
         let mut history = RootHistory::default();
@@ -3553,7 +3608,7 @@ mod tests {
         let highest = test_seal((21, [8; 32]));
         let prior = RootRegister {
             epoch: 2,
-            covered: vec![highest, earlier, installed],
+            covered: vec![highest.recorded(), earlier.recorded(), installed.recorded()],
             pending: vec![(3, [9; 32]), newest],
             first_split_scan: Some((20, [10; 32])),
         };
@@ -3587,15 +3642,15 @@ mod tests {
         let winner = (7, [1; 32]);
         let rival = (7, [2; 32]);
         let other = (4, [3; 32]);
-        let older = test_seal((2, [4; 32]));
-        let seal = CoveredRoot { root: winner, evidence: Coverage::Seal { object: [5; 32] } };
+        let older = test_seal((2, [4; 32])).recorded();
+        let seal = CoveredRoot { root: winner, evidence: Coverage::Seal { object: [5; 32] } }.recorded();
         let first = RootRegister {
             epoch: 5,
             covered: vec![
                 seal,
-                CoveredRoot { root: (4, [6; 32]), evidence: Coverage::Log { publication: 8, covered: 9 } },
+                CoveredRoot { root: (4, [6; 32]), evidence: Coverage::Log { publication: 8, covered: 9 } }.recorded(),
                 older,
-                CoveredRoot { root: (0, [7; 32]), evidence: Coverage::ImportedBirth },
+                CoveredRoot { root: (0, [7; 32]), evidence: Coverage::ImportedBirth }.recorded(),
             ],
             pending: vec![rival],
             first_split_scan: Some((12, [8; 32])),
@@ -3625,7 +3680,7 @@ mod tests {
         assert!(landed.covers(other) && landed.covers(winner) && !landed.covers(rival));
         landed.cover(14, 12, rival).unwrap();
         assert_eq!(landed, restore(&first, &hot));
-        second.covered[1].evidence = Coverage::Seal { object: [9; 32] };
+        second.covered[1].evidence = register::ImageConstraint::Seal { object: [9; 32] };
         assert_ne!(basis, restore(&second, &empty));
         assert_ne!(landed, restore(&second, &hot));
     }
@@ -3661,7 +3716,7 @@ mod tests {
         assert_eq!(register, won);
         assert_eq!(register.boundary(6, test_seal(b), true), None);
         assert_eq!(register, won);
-        register.covered.push(test_seal(later));
+        register.covered.push(test_seal(later).recorded());
         let advanced = register.clone();
         assert_eq!(register.boundary(5, test_seal(a), true), None);
         assert_eq!(register, advanced);
@@ -3718,7 +3773,7 @@ mod tests {
             let records = CollectionRecords::new(&store);
             let key = CollectionKey::RootRegister { database: db }.encode().unwrap();
             let bytes = Bytes::from(serde_json::to_vec(&RootRegisterEnvelope {
-                format: ROOT_FORMAT, write: WriteId::fresh(), register: RootRegister { epoch: 3, covered: live.into_iter().map(test_seal).collect(), pending, first_split_scan: None },
+                format: ROOT_FORMAT, write: WriteId::fresh(), register: RootRegister { epoch: 3, covered: live.into_iter().map(|root| test_seal(root).recorded()).collect(), pending, first_split_scan: None },
             }).unwrap());
             let CreateOutcome::Created(tag) = store.create(&key, bytes.clone()).await.unwrap() else { panic!("fresh store") };
             assert_eq!(records.read_root_register(db).await.unwrap_err().code, crate::errors::ROOT_REGISTRY);
@@ -3731,7 +3786,7 @@ mod tests {
     fn register_validation_keeps_every_pending_catalog_byte_and_the_physical_position() {
         let root = (u64::MAX - 1, [0; 32]);
         let mut register = RootRegister {
-            covered: vec![CoveredRoot { root, evidence: Coverage::Seal { object: [9; 32] } }],
+            covered: vec![CoveredRoot { root, evidence: Coverage::Seal { object: [9; 32] } }.recorded()],
             pending: vec![(0, root.1)],
             ..RootRegister::default()
         };

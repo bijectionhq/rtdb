@@ -6,7 +6,7 @@
 
 use std::collections::BTreeSet;
 
-use super::register::{Coverage, CoveredRoot, RegisteredRoot, RootRegister};
+use super::register::{CoveredRoot, ImageConstraint, RegisteredEntry, RegisteredRoot, RootRegister};
 #[cfg(not(verus_keep_ghost))]
 use crate::root_history::RootHistory;
 #[cfg(verus_keep_ghost)]
@@ -17,19 +17,22 @@ use vstd::{laws_cmp::{obeys_cmp, obeys_cmp_concrete_eq}, prelude::*, std_specs::
 #[cfg(verus_keep_ghost)]
 verus! {
 use super::coverage::{holds, lookup};
+use super::register::observed;
 
-pub(super) open spec fn eligible(record: CoveredRoot, all: bool) -> bool {
+type Project<T> = spec_fn(T) -> RegisteredEntry;
+
+pub(super) open spec fn eligible(record: RegisteredEntry, all: bool) -> bool {
     all || record.evidence is Seal
 }
 
-pub(super) open spec fn offered(s: Seq<CoveredRoot>, all: bool, at: u64) -> Option<CoveredRoot> {
+pub(super) open spec fn offered(s: Seq<RegisteredEntry>, all: bool, at: u64) -> Option<RegisteredEntry> {
     match lookup(s, at) {
         Some(record) => if eligible(record, all) { Some(record) } else { None },
         None => None,
     }
 }
 
-proof fn found(s: Seq<CoveredRoot>, at: u64, i: int)
+proof fn found(s: Seq<RegisteredEntry>, at: u64, i: int)
     requires positioned(s), holds(s, at, i),
     ensures lookup(s, at) == Some(s[i]),
 {
@@ -39,8 +42,8 @@ proof fn found(s: Seq<CoveredRoot>, at: u64, i: int)
 }
 
 // Lookup is independent of storage order as soon as positions are unique.
-proof fn extend(s: Seq<CoveredRoot>, record: CoveredRoot)
-    requires positioned(s), record.well_formed(), lookup(s, record.root.0).is_none(),
+proof fn extend(s: Seq<RegisteredEntry>, record: RegisteredEntry)
+    requires positioned(s), record.admissible(), lookup(s, record.root.0).is_none(),
     ensures
         positioned(s.push(record)),
         forall|p: u64| #[trigger] lookup(s.push(record), p) ==
@@ -48,7 +51,7 @@ proof fn extend(s: Seq<CoveredRoot>, record: CoveredRoot)
 {
     let t = s.push(record);
     let at = record.root.0;
-    assert forall|i: int| 0 <= i < t.len() implies #[trigger] t[i].well_formed() by {
+    assert forall|i: int| 0 <= i < t.len() implies #[trigger] t[i].admissible() by {
         if i < s.len() { assert(t[i] == s[i]); }
     }
     assert forall|i: int, j: int| 0 <= i < j < t.len() implies
@@ -70,13 +73,13 @@ proof fn extend(s: Seq<CoveredRoot>, record: CoveredRoot)
     }
 }
 
-spec fn choose_record(all: bool, requested: Set<u64>) -> spec_fn(CoveredRoot) -> bool {
-    |r: CoveredRoot| eligible(r, all) && requested.contains(r.root.0)
+spec fn choose_record(all: bool, requested: Set<u64>) -> spec_fn(RegisteredEntry) -> bool {
+    |r: RegisteredEntry| eligible(r, all) && requested.contains(r.root.0)
 }
 
 spec fn consumed(
-    s: Seq<CoveredRoot>, all: bool, requested: Set<u64>, base: Seq<CoveredRoot>,
-    remaining: Set<u64>, out: Seq<CoveredRoot>,
+    s: Seq<RegisteredEntry>, all: bool, requested: Set<u64>, base: Seq<RegisteredEntry>,
+    remaining: Set<u64>, out: Seq<RegisteredEntry>,
 ) -> bool {
     &&& positioned(out)
     &&& out == base + s.filter(choose_record(all, requested))
@@ -87,8 +90,8 @@ spec fn consumed(
 }
 
 proof fn consume_step(
-    s: Seq<CoveredRoot>, all: bool, record: CoveredRoot, requested: Set<u64>, base: Seq<CoveredRoot>,
-    remaining: Set<u64>, out: Seq<CoveredRoot>, next: Set<u64>, result: Seq<CoveredRoot>,
+    s: Seq<RegisteredEntry>, all: bool, record: RegisteredEntry, requested: Set<u64>, base: Seq<RegisteredEntry>,
+    remaining: Set<u64>, out: Seq<RegisteredEntry>, next: Set<u64>, result: Seq<RegisteredEntry>,
 )
     requires
         positioned(s), positioned(s.push(record)),
@@ -103,6 +106,7 @@ proof fn consume_step(
             assert(s.push(record)[i].root.0 != s.push(record)[s.len() as int].root.0);
         }
     }
+    assert(s.push(record)[s.len() as int].admissible());
     extend(s, record);
     assert(remaining.contains(at) == requested.contains(at));
     s.lemma_filter_push(record, choose_record(all, requested));
@@ -122,40 +126,48 @@ proof fn consume_step(
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == eligible(record, all)))]
-fn available(record: CoveredRoot, all: bool) -> bool {
-    all || matches!(record.evidence, Coverage::Seal { .. })
+fn available(record: RegisteredEntry, all: bool) -> bool {
+    all || matches!(record.evidence, ImageConstraint::Seal { .. })
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == entry))]
+fn retained(entry: RegisteredEntry) -> RegisteredEntry { entry }
 
 // The unclaimed request positions are also the duplicate filter.
 #[cfg_attr(verus_keep_ghost, verus_spec(
     requires
-        positioned(records@), positioned(old(out)@), btree_set_inv(old(wanted)),
+        forall|x: T| #[trigger] project.requires((x,)),
+        forall|x: T, r: RegisteredEntry| #[trigger] project.ensures((x,), r) ==> r == view@(x),
+        positioned(records@.map_values(view@)), positioned(old(out)@), btree_set_inv(old(wanted)),
         forall|p: u64| #[trigger] old(wanted)@.contains(p) ==> lookup(old(out)@, p).is_none(),
     ensures
         btree_set_inv(final(wanted)),
-        consumed(records@, all, old(wanted)@, old(out)@, final(wanted)@, final(out)@),
+        consumed(records@.map_values(view@), all, old(wanted)@, old(out)@, final(wanted)@, final(out)@),
 ))]
-fn consume(
-    records: &[CoveredRoot], all: bool, wanted: &mut BTreeSet<u64>, out: &mut Vec<CoveredRoot>,
+fn consume<T: Copy, F: Fn(T) -> RegisteredEntry>(
+    records: &[T], all: bool, wanted: &mut BTreeSet<u64>, out: &mut Vec<RegisteredEntry>, project: F,
+    #[cfg(verus_keep_ghost)] view: Ghost<Project<T>>,
 ) {
     #[cfg(verus_keep_ghost)]
     proof! {
         projection::key_order();
-        assert(records@.take(0) =~= Seq::<CoveredRoot>::empty());
-        assert(records@.take(0).filter(choose_record(all, wanted@)) =~= Seq::<CoveredRoot>::empty());
-        assert(out@ + Seq::<CoveredRoot>::empty() =~= out@);
-        assert forall|at: u64| #[trigger] lookup(records@.take(0), at).is_none() by {}
+        assert(records@.map_values(view@).take(0) =~= Seq::<RegisteredEntry>::empty());
+        assert(records@.map_values(view@).take(0).filter(choose_record(all, wanted@)) =~= Seq::<RegisteredEntry>::empty());
+        assert(out@ + Seq::<RegisteredEntry>::empty() =~= out@);
+        assert forall|at: u64| #[trigger] lookup(records@.map_values(view@).take(0), at).is_none() by {}
     }
     let mut i = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
-            i <= records@.len(), positioned(records@),
+            i <= records@.len(), positioned(records@.map_values(view@)),
+            forall|x: T| #[trigger] project.requires((x,)),
+            forall|x: T, r: RegisteredEntry| #[trigger] project.ensures((x,), r) ==> r == view@(x),
             btree_set_inv(wanted), obeys_cmp::<u64>(), obeys_cmp_concrete_eq::<u64>(),
-            consumed(records@.take(i as int), all, old(wanted)@, old(out)@, wanted@, out@),
+            consumed(records@.map_values(view@).take(i as int), all, old(wanted)@, old(out)@, wanted@, out@),
         decreases records@.len() - i,
     ))]
     while i < records.len() {
-        let record = records[i];
+        let record = project(records[i]);
         #[cfg(verus_keep_ghost)]
         proof_decl! {
             let ghost before = *wanted;
@@ -171,35 +183,68 @@ fn consume(
         }
         #[cfg(verus_keep_ghost)]
         proof! {
-            assert(records@.take(i + 1) =~= records@.take(i as int).push(record));
-            assert(positioned(records@.take(i as int)));
-            assert(positioned(records@.take(i + 1)));
-            consume_step(records@.take(i as int), all, record, old(wanted)@, old(out)@,
+            assert(records@.map_values(view@).take(i + 1) =~= records@.map_values(view@).take(i as int).push(record));
+            assert(positioned(records@.map_values(view@).take(i as int)));
+            assert(positioned(records@.map_values(view@).take(i + 1)));
+            consume_step(records@.map_values(view@).take(i as int), all, record, old(wanted)@, old(out)@,
                 before@, previous, wanted@, out@);
         }
         i += 1;
     }
     #[cfg(verus_keep_ghost)]
-    proof! { assert(records@.take(i as int) =~= records@); }
+    proof! { assert(records@.map_values(view@).take(i as int) =~= records@.map_values(view@)); }
 }
 
 #[cfg(verus_keep_ghost)]
 verus! {
+spec fn observations(records: Seq<CoveredRoot>) -> Seq<RegisteredEntry> {
+    records.map_values(|r: CoveredRoot| r.observation())
+}
+
+proof fn observed_positions(s: Seq<CoveredRoot>)
+    requires coverage::ordered(s),
+    ensures positioned(observations(s)),
+{
+    let t = observations(s);
+    assert forall|i: int| 0 <= i < t.len() implies #[trigger] t[i].admissible() by {
+        assert(s[i].well_formed());
+    }
+    assert forall|i: int, j: int| 0 <= i < j < t.len() implies
+        #[trigger] t[i].root.0 != #[trigger] t[j].root.0 by {
+        assert(s[i].root.0 < s[j].root.0);
+    }
+}
+
+proof fn observed_at(s: Seq<CoveredRoot>, at: u64)
+    requires positioned(observations(s)),
+    ensures lookup(observations(s), at) == observed(lookup(s, at)),
+{
+    let t = observations(s);
+    if lookup(s, at).is_some() {
+        let i = choose|i: int| holds(s, at, i);
+        found(t, at, i);
+    } else {
+        assert forall|i: int| !holds(t, at, i) by {
+            if 0 <= i < t.len() { assert(!holds(s, at, i)); }
+        }
+    }
+}
+
 pub(super) open spec fn winner(
-    prior: Seq<CoveredRoot>, all: bool, replay: Seq<CoveredRoot>, at: u64,
-) -> Option<CoveredRoot> {
-    match offered(prior, all, at) { Some(held) => Some(held), None => lookup(replay, at) }
+    prior: Seq<RegisteredEntry>, all: bool, replay: Seq<CoveredRoot>, at: u64,
+) -> Option<RegisteredEntry> {
+    match offered(prior, all, at) { Some(held) => Some(held), None => observed(lookup(replay, at)) }
 }
 
 pub(super) open spec fn greatest(
-    prior: Seq<CoveredRoot>, all: bool, replay: Seq<CoveredRoot>, at: u64,
+    prior: Seq<RegisteredEntry>, all: bool, replay: Seq<CoveredRoot>, at: u64,
 ) -> bool {
     &&& winner(prior, all, replay, at).is_some()
     &&& forall|p: u64| p > at ==> #[trigger] winner(prior, all, replay, p).is_none()
 }
 
 spec fn within(
-    prior: Seq<CoveredRoot>, all: bool, replay: Seq<CoveredRoot>, limit: Option<u64>,
+    prior: Seq<RegisteredEntry>, all: bool, replay: Seq<CoveredRoot>, limit: Option<u64>,
 ) -> bool {
     &&& limit matches Some(at) ==> winner(prior, all, replay, at).is_some()
     &&& forall|p: u64| #[trigger] winner(prior, all, replay, p).is_some() ==>
@@ -207,7 +252,7 @@ spec fn within(
 }
 
 proof fn last_peak(
-    prior: Seq<CoveredRoot>, all: bool, replay: Seq<CoveredRoot>, limit: Option<u64>, at: u64,
+    prior: Seq<RegisteredEntry>, all: bool, replay: Seq<CoveredRoot>, limit: Option<u64>, at: u64,
 )
     requires within(prior, all, replay, limit),
     ensures greatest(prior, all, replay, at) == (limit == Some(at)),
@@ -225,7 +270,7 @@ proof fn last_peak(
     requires positioned(prior@), coverage::ordered(replay@),
     ensures within(prior@, all, replay@, out),
 ))]
-fn peak(prior: &[CoveredRoot], all: bool, replay: &[CoveredRoot]) -> Option<u64> {
+fn peak(prior: &[RegisteredEntry], all: bool, replay: &[CoveredRoot]) -> Option<u64> {
     let mut limit = match replay.last() {
         Some(record) => Some(record.root.0),
         None => None,
@@ -280,7 +325,7 @@ fn peak(prior: &[CoveredRoot], all: bool, replay: &[CoveredRoot]) -> Option<u64>
 #[cfg(verus_keep_ghost)]
 verus! {
 pub(super) open spec fn selects(
-    prior: Seq<CoveredRoot>, all: bool, replay: Seq<CoveredRoot>, requested: Set<u64>, out: Seq<CoveredRoot>,
+    prior: Seq<RegisteredEntry>, all: bool, replay: Seq<CoveredRoot>, requested: Set<u64>, out: Seq<RegisteredEntry>,
 ) -> bool {
     &&& positioned(out)
     &&& forall|p: u64| #[trigger] lookup(out, p) ==
@@ -290,7 +335,7 @@ pub(super) open spec fn selects(
     &&& all && (forall|p: u64| #[trigger] lookup(prior, p) == #[trigger] lookup(out, p)) ==> out == prior
 }
 
-proof fn keep_all(s: Seq<CoveredRoot>, requested: Set<u64>)
+proof fn keep_all(s: Seq<RegisteredEntry>, requested: Set<u64>)
     requires forall|i: int| 0 <= i < s.len() ==> requested.contains(#[trigger] s[i].root.0),
     ensures s.filter(choose_record(true, requested)) == s,
     decreases s.len(),
@@ -308,7 +353,7 @@ proof fn keep_all(s: Seq<CoveredRoot>, requested: Set<u64>)
 
 // Keeping all existing positions leaves the ordered fields intact. Any
 // added suffix would have to repeat a position, contradicting validation.
-proof fn unchanged(prior: Seq<CoveredRoot>, requested: Set<u64>, suffix: Seq<CoveredRoot>, out: Seq<CoveredRoot>)
+proof fn unchanged(prior: Seq<RegisteredEntry>, requested: Set<u64>, suffix: Seq<RegisteredEntry>, out: Seq<RegisteredEntry>)
     requires
         positioned(prior), positioned(out),
         out == prior.filter(choose_record(true, requested)) + suffix,
@@ -335,24 +380,41 @@ proof fn unchanged(prior: Seq<CoveredRoot>, requested: Set<u64>, suffix: Seq<Cov
     assert(out =~= prior);
 }
 
-proof fn combined(
-    prior: Seq<CoveredRoot>, all: bool, replay: Seq<CoveredRoot>, requested: Set<u64>,
-    latest: Option<u64>, targets: Set<u64>, first: Seq<CoveredRoot>, remaining: Set<u64>,
-    out: Seq<CoveredRoot>, unused: Set<u64>,
+proof fn joined(
+    prior: Seq<RegisteredEntry>, all: bool, replay: Seq<CoveredRoot>, targets: Set<u64>,
+    first: Seq<RegisteredEntry>, remaining: Set<u64>, out: Seq<RegisteredEntry>, unused: Set<u64>,
 )
     requires
-        positioned(prior), within(prior, all, replay, latest),
-        targets == match latest { Some(at) => requested.insert(at), None => requested },
+        coverage::ordered(replay),
         consumed(prior, all, targets, Seq::empty(), remaining, first),
-        consumed(replay, true, remaining, first, unused, out),
-    ensures selects(prior, all, replay, requested, out),
+        consumed(observations(replay), true, remaining, first, unused, out),
+    ensures
+        forall|p: u64| #[trigger] lookup(out, p) ==
+            if targets.contains(p) { winner(prior, all, replay, p) } else { None },
 {
+    observed_positions(replay);
     assert forall|p: u64| #[trigger] lookup(out, p) ==
         if targets.contains(p) { winner(prior, all, replay, p) } else { None } by {
+        observed_at(replay, p);
         assert(remaining.contains(p) == (targets.contains(p) && offered(prior, all, p).is_none()));
-        assert(lookup(Seq::empty(), p).is_none());
+        assert(lookup(Seq::<RegisteredEntry>::empty(), p).is_none());
         assert(lookup(first, p) == if targets.contains(p) { offered(prior, all, p) } else { None });
     }
+}
+
+proof fn combined(
+    prior: Seq<RegisteredEntry>, all: bool, replay: Seq<CoveredRoot>, requested: Set<u64>,
+    latest: Option<u64>, targets: Set<u64>, first: Seq<RegisteredEntry>, remaining: Set<u64>,
+    out: Seq<RegisteredEntry>, unused: Set<u64>,
+)
+    requires
+        positioned(prior), coverage::ordered(replay), within(prior, all, replay, latest),
+        targets == match latest { Some(at) => requested.insert(at), None => requested },
+        consumed(prior, all, targets, Seq::empty(), remaining, first),
+        consumed(observations(replay), true, remaining, first, unused, out),
+    ensures selects(prior, all, replay, requested, out),
+{
+    joined(prior, all, replay, targets, first, remaining, out, unused);
     assert forall|p: u64| #[trigger] lookup(out, p) ==
         if requested.contains(p) || greatest(prior, all, replay, p) { winner(prior, all, replay, p) }
         else { None } by {
@@ -374,7 +436,7 @@ proof fn combined(
     if all && (forall|p: u64| #[trigger] lookup(prior, p) == #[trigger] lookup(out, p)) {
         assert(Seq::empty() + prior.filter(choose_record(true, targets)) =~=
             prior.filter(choose_record(true, targets)));
-        unchanged(prior, targets, replay.filter(choose_record(true, remaining)), out);
+        unchanged(prior, targets, observations(replay).filter(choose_record(true, remaining)), out);
     }
 }
 }
@@ -396,8 +458,8 @@ fn request(wanted: &mut BTreeSet<u64>, at: u64) {
     ensures selects(prior@, all, replay@, wanted@, out@),
 ))]
 fn retain(
-    prior: &[CoveredRoot], all: bool, replay: &[CoveredRoot], mut wanted: BTreeSet<u64>,
-) -> Vec<CoveredRoot> {
+    prior: &[RegisteredEntry], all: bool, replay: &[CoveredRoot], mut wanted: BTreeSet<u64>,
+) -> Vec<RegisteredEntry> {
     #[cfg(verus_keep_ghost)]
     proof_decl! { let ghost requested = wanted@; }
     let latest = peak(prior, all, replay);
@@ -407,13 +469,23 @@ fn retain(
     let mut out = Vec::new();
     #[cfg(verus_keep_ghost)]
     proof! { assert forall|p: u64| #[trigger] lookup(out@, p).is_none() by {} }
-    consume(prior, all, &mut wanted, &mut out);
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(prior@.map_values(|entry: RegisteredEntry| entry) =~= prior@); }
+    consume(
+        prior, all, &mut wanted, &mut out, retained,
+        #[cfg(verus_keep_ghost)] verus_exec_expr! { Ghost(|entry: RegisteredEntry| entry) },
+    );
     #[cfg(verus_keep_ghost)]
     proof_decl! {
         let ghost first = out@;
         let ghost remaining = wanted@;
     }
-    consume(replay, true, &mut wanted, &mut out);
+    #[cfg(verus_keep_ghost)]
+    proof! { observed_positions(replay@); }
+    consume(
+        replay, true, &mut wanted, &mut out, CoveredRoot::recorded,
+        #[cfg(verus_keep_ghost)] verus_exec_expr! { Ghost(|record: CoveredRoot| record.observation()) },
+    );
     #[cfg(verus_keep_ghost)]
     proof! {
         combined(prior@, all, replay@, requested, latest, targets, first, remaining, out@, wanted@);
@@ -453,7 +525,7 @@ proof fn last_record(s: Seq<CoveredRoot>, at: u64)
 }
 
 proof fn projected(
-    prior: Seq<CoveredRoot>, all: bool, history: Seq<CoveredRoot>, wanted: Set<u64>, hot: Seq<CoveredRoot>, at: u64,
+    prior: Seq<RegisteredEntry>, all: bool, history: Seq<CoveredRoot>, wanted: Set<u64>, hot: Seq<CoveredRoot>, at: u64,
 )
     requires coverage::ordered(history), projection::projects(history, u64::MAX, wanted, hot),
     ensures
@@ -488,8 +560,8 @@ proof fn projected(
 // Freezing first, then joining, makes exactly the same choices as
 // retaining against the full hot history, including a delayed publication.
 proof fn full_history(
-    prior: Seq<CoveredRoot>, all: bool, history: Seq<CoveredRoot>,
-    wanted: Set<u64>, hot: Seq<CoveredRoot>, out: Seq<CoveredRoot>,
+    prior: Seq<RegisteredEntry>, all: bool, history: Seq<CoveredRoot>,
+    wanted: Set<u64>, hot: Seq<CoveredRoot>, out: Seq<RegisteredEntry>,
 )
     requires
         coverage::ordered(history), projection::projects(history, u64::MAX, wanted, hot),
@@ -509,23 +581,25 @@ proof fn full_history(
 }
 
 pub(super) proof fn repeat(
-    prior: Seq<CoveredRoot>, all: bool, history: Seq<CoveredRoot>, wanted: Set<u64>,
-    book: &RootRegister, recovered: Seq<CoveredRoot>, twice: Seq<CoveredRoot>,
+    prior: Seq<RegisteredEntry>, all: bool, history: Seq<CoveredRoot>, wanted: Set<u64>,
+    book: &RootRegister, recovered: Seq<CoveredRoot>, twice: Seq<RegisteredEntry>,
 )
     requires
         book.consistent(),
         selects(prior, all, history, wanted, book.covered@),
-        forall|p: u64| #[trigger] lookup(recovered, p) == book.recovered(history, p),
+        forall|p: u64| lookup(book.covered@, p).is_none() ==>
+            #[trigger] observed(lookup(recovered, p)) == #[trigger] observed(lookup(history, p)),
         selects(book.covered@, true, recovered, wanted, twice),
     ensures twice == book.covered@,
 {
     let once = book.covered@;
-    // Replaying the register's seals can change the recovered history.
-    // At every such position the register already wins the next edit.
+    // At occupied positions the register already wins the next edit.
+    // At other positions only the catalog and its object constraint matter.
     assert forall|p: u64| #[trigger] winner(once, true, recovered, p) ==
         #[trigger] winner(once, true, history, p) by {
-        book.winner_record(p);
-        assert(lookup(recovered, p) == book.recovered(history, p));
+        if lookup(once, p).is_none() {
+            assert(observed(lookup(recovered, p)) == observed(lookup(history, p)));
+        }
     }
     assert forall|p: u64| #[trigger] lookup(once, p) == #[trigger] lookup(twice, p) by {
         assert(greatest(once, true, history, p) == greatest(prior, all, history, p));
@@ -556,7 +630,7 @@ pub(super) open spec fn demands(
 }
 
 pub(super) open spec fn reply(
-    prior: Seq<CoveredRoot>, all: bool, history: Seq<CoveredRoot>, newest: Option<RegisteredRoot>,
+    prior: Seq<RegisteredEntry>, all: bool, history: Seq<CoveredRoot>, newest: Option<RegisteredRoot>,
 ) -> Option<RegisteredRoot> {
     match newest {
         Some(root) => match winner(prior, all, history, root.0) {
@@ -615,8 +689,8 @@ impl RootRegister {
 
 #[cfg(verus_keep_ghost)]
 verus! {
-pub(super) open spec fn positions(records: Seq<CoveredRoot>) -> Seq<u64> {
-    records.map(|_i: int, record: CoveredRoot| record.root.0)
+pub(super) open spec fn positions(records: Seq<RegisteredEntry>) -> Seq<u64> {
+    records.map(|_i: int, record: RegisteredEntry| record.root.0)
 }
 
 pub(super) open spec fn maximum(cuts: Seq<u64>, at: u64) -> bool {
@@ -631,8 +705,8 @@ pub(super) open spec fn same_positions(a: Seq<u64>, requested: Set<u64>, b: Seq<
 }
 
 pub(super) proof fn least_positions(
-    prior: Seq<CoveredRoot>, all: bool, history: Seq<CoveredRoot>, requested: Set<u64>,
-    records: Seq<CoveredRoot>, other: Seq<u64>,
+    prior: Seq<RegisteredEntry>, all: bool, history: Seq<CoveredRoot>, requested: Set<u64>,
+    records: Seq<RegisteredEntry>, other: Seq<u64>,
 )
     requires
         selects(prior, all, history, requested, records),

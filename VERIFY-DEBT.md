@@ -1614,3 +1614,10 @@ Written, not run (no cargo, no terraform under the owner rule):
   the typed grouped promotion comparison and the `multi-replay` shell controls.
   These remain unexecuted. Verus checks pairing under the pending decision projection contract.
   The prepared append now supplies its entry directly. The writer future-size tests using that type remain unexecuted.
+
+- `refactor(recovery): store only observable root constraints in the register`.
+  Unexecuted native scenarios include `cargo test --locked -p rtdb-reclaim-ledger register_forgets_control_times_while_history_keeps_their_visibility`
+  and `cargo test --locked -p rtdb-reclaim-ledger compact_register_refuses_impossible_positions_and_missing_evidence`.
+  Unexecuted shell checks include `python3.14 -B verification/rtdb/shell_gate.py registered-retained-roots first-split-live-scan` and `python3.14 -B verification/rtdb/shell_gate.py --selftest`.
+  Verus covers the typed entry representation, readback, structural validation and repeated writer request.
+  Version 4 serialization, write identities and provider operations remain external.

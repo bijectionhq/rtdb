@@ -186,6 +186,107 @@ fn publication_restart(
     publication::refers_to(&restored, wanted)
 }
 
+/// Ask for exactly one cut on a fresh register. This gives a concrete
+/// distinguishing experiment for every difference in the projection.
+fn writer_probe(
+    history: &coverage::RootHistory, root: RegisteredRoot, image: [u8; 32],
+) -> (accepted: bool)
+    requires coverage::ordered(history.covered@),
+    ensures accepted == register::accepts(coverage::lookup(history.covered@, root.0), root, image),
+{
+    let empty = register::RootRegister {
+        epoch: 0, covered: Vec::new(), pending: Vec::new(), first_split_scan: None,
+    };
+    let required = std::collections::BTreeSet::new();
+    proof { projection::key_order(); }
+    let (book, _) = empty.for_writer(1, history, Some(root), None, &required);
+    let mut inspected = Ghost(0nat);
+    let entry = book.published_image(root, &image, &mut inspected);
+    proof {
+        assert(winners::demands(required@, Some(root), None).contains(root.0));
+        assert(coverage::lookup(empty.covered@, root.0).is_none());
+        assert(coverage::lookup(book.covered@, root.0) ==
+            register::observed(coverage::lookup(history.covered@, root.0)));
+        book.read_position(root);
+    }
+    entry.is_some()
+}
+
+spec fn catalog_queries(left: Seq<CoveredRoot>, right: Seq<CoveredRoot>) -> bool {
+    forall|root: RegisteredRoot, image: [u8; 32]|
+        #[trigger] register::accepts(coverage::lookup(left, root.0), root, image) ==
+        #[trigger] register::accepts(coverage::lookup(right, root.0), root, image)
+}
+
+spec fn same_observations(left: Seq<CoveredRoot>, right: Seq<CoveredRoot>) -> bool {
+    forall|p: u64| #[trigger] register::observed(coverage::lookup(left, p)) ==
+        #[trigger] register::observed(coverage::lookup(right, p))
+}
+
+proof fn writer_residual(left: Seq<CoveredRoot>, right: Seq<CoveredRoot>)
+    ensures catalog_queries(left, right) == same_observations(left, right),
+{
+    if catalog_queries(left, right) {
+        assert forall|p: u64| #[trigger] register::observed(coverage::lookup(left, p)) ==
+            #[trigger] register::observed(coverage::lookup(right, p)) by {
+            let a = coverage::lookup(left, p);
+            let b = coverage::lookup(right, p);
+            if let Some(record) = a {
+                let i = choose|i: int| coverage::holds(left, p, i);
+                assert(record.root.0 == p);
+            }
+            if let Some(record) = b {
+                let j = choose|j: int| coverage::holds(right, p, j);
+                assert(record.root.0 == p);
+            }
+            assert forall|root: RegisteredRoot, image: [u8; 32]| #[trigger] register::accepts(a, root, image) ==
+                #[trigger] register::accepts(b, root, image) by {
+                if root.0 == p {
+                    assert(register::accepts(coverage::lookup(left, root.0), root, image) ==
+                        register::accepts(coverage::lookup(right, root.0), root, image));
+                }
+            }
+            register::observation_iff(a, b);
+        }
+    }
+    if same_observations(left, right) {
+        assert forall|root: RegisteredRoot, image: [u8; 32]|
+            #[trigger] register::accepts(coverage::lookup(left, root.0), root, image) ==
+            #[trigger] register::accepts(coverage::lookup(right, root.0), root, image) by {
+            register::observation_iff(coverage::lookup(left, root.0), coverage::lookup(right, root.0));
+        }
+    }
+}
+
+/// Retry over a history that may have different publication and
+/// coverage times. Agreement on the single-cut experiments suffices
+/// for every demand set, epoch, pair of uploads and valid predecessor.
+fn writer_equivalence(
+    prior: &register::RootRegister, left: &coverage::RootHistory, right: &coverage::RootHistory,
+    epoch: u64, newest: Option<RegisteredRoot>, staging: Option<RegisteredRoot>,
+    required: &std::collections::BTreeSet<u64>,
+) -> (out: (register::RootRegister, register::RootRegister, Option<RegisteredRoot>, Option<RegisteredRoot>))
+    requires
+        prior.consistent(), prior.epoch <= epoch, vstd::std_specs::btree::btree_set_inv(required),
+        coverage::ordered(left.covered@), coverage::ordered(right.covered@),
+        catalog_queries(left.covered@, right.covered@),
+    ensures
+        out.0.consistent(), out.1.consistent(),
+        out.0.epoch == epoch, out.1.epoch == epoch, out.2 == out.3,
+        out.0.first_split_scan == out.1.first_split_scan,
+        out.0.covered@ == out.1.covered@, out.0.pending@ == out.1.pending@,
+{
+    let (book, reply) = prior.for_writer(epoch, left, newest, staging, required);
+    let (retry, answer) = book.for_writer(epoch, right, newest, staging, required);
+    proof {
+        writer_residual(left.covered@, right.covered@);
+        winners::repeat(prior.covered@, prior.epoch == epoch, left.covered@,
+            winners::demands(required@, newest, staging), &book, right.covered@, retry.covered@);
+        if let Some(root) = newest { book.same_winner(&retry, root.0); }
+    }
+    (book, retry, reply, answer)
+}
+
 /// A lost writer reply followed by reopening the checkpoint and applying
 /// the just-published seals must preserve the reply and all register fields.
 fn writer_retry(
@@ -220,6 +321,12 @@ fn writer_retry(
     let recovered = registered_recovery(&book, checkpoint, through).unwrap();
     let (retry, answer) = book.for_writer(epoch, &recovered, newest, staging, required);
     proof {
+        assert forall|p: u64| coverage::lookup(book.covered@, p).is_none() implies
+            #[trigger] register::observed(coverage::lookup(recovered.covered@, p)) ==
+            #[trigger] register::observed(coverage::lookup(history.covered@, p)) by {
+            book.winner_record(p);
+            assert(coverage::lookup(recovered.covered@, p) == book.recovered(history.covered@, p));
+        }
         winners::repeat(prior.covered@, prior.epoch == epoch, history.covered@,
             winners::demands(required@, newest, staging), &book, recovered.covered@, retry.covered@);
         assert(retry.epoch == book.epoch);
@@ -319,7 +426,7 @@ fn installed_checkpoint(
             &&& final(register).pending@.len() == 0
             &&& final(register).covered@ == seq![CoveredRoot {
                 root, evidence: Coverage::Seal { object: checkpoint.root },
-            }]
+            }.observation()]
         } else {
             &&& winner == old(register).answer(root)
             &&& accepted == match old(register).occupant(root.0) {

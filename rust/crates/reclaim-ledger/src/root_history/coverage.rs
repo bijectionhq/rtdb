@@ -289,11 +289,11 @@ pub(super) fn contains(entries: &[CoveredRoot], root: RegisteredRoot) -> bool {
 
 #[cfg(verus_keep_ghost)]
 verus! {
-pub(super) open spec fn holds(s: Seq<CoveredRoot>, at: u64, i: int) -> bool {
+pub(super) open spec fn holds<E: Copy>(s: Seq<CoveredRoot<E>>, at: u64, i: int) -> bool {
     0 <= i < s.len() && s[i].root.0 == at
 }
 
-pub(super) open spec fn lookup(s: Seq<CoveredRoot>, at: u64) -> Option<CoveredRoot> {
+pub(super) open spec fn lookup<E: Copy>(s: Seq<CoveredRoot<E>>, at: u64) -> Option<CoveredRoot<E>> {
     if exists|i: int| holds(s, at, i) {
         Some(s[choose|i: int| holds(s, at, i)])
     } else {
