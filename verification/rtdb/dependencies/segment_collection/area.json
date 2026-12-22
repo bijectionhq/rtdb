@@ -2984,8 +2984,8 @@
       "mutate": [
         {
           "file": "verification/rtdb/dependencies/segment_collection/rollback.rs",
-          "find": "let q = cycles(raw, retry, epoch, j)[2 * i + 1];\n    let x = cycle_image",
-          "replace": "let q = cycles(raw, retry, epoch, j)[2 * i];\n    let x = cycle_image"
+          "find": "let q = cycles(raw, retry, j)[2 * i + 1];\n    let x = cycle_image",
+          "replace": "let q = cycles(raw, retry, j)[2 * i];\n    let x = cycle_image"
         }
       ],
       "expect": [
