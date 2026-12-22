@@ -4664,3 +4664,7 @@ Written, not run (no cargo, no terraform under the owner rule):
 - fix(proof): the last uses of `if_pos` and `if_neg` take the names that Lean 4.35 keeps (31 lines), and PROOF-TASKS names Bijection's lemma index. Nothing was run, `dev/check-static.sh` included.
   Owes `lake build` in `verification/rtdb` for `RTDB.Erase.{AskedDues,DroppedRows,HeldLedger,JudgedDelete,PendingRoot}` and `RTDB.Transaction.StoredHistory`.
   Open: `if_true`, `if_false`, `cond_true` and `cond_false` still occur in Lean files. The unqualified ones are deprecated, and a warning is an error.
+- test(verification): `RTDB.Query.All` imports `Semantics`, `IndexBounds` and `Windows`, so the default build of `RTDB` covers them. No version of the three has been elaborated by Lean; a proof that fails there now fails the whole library build.
+  Owes `cd verification/rtdb && lake build RTDB.Query.Semantics RTDB.Query.IndexBounds RTDB.Query.Windows`, then `lake build RTDB.Query.All` and the axiom audit. They landed in e95ba7b488, 2af51ae5d8, 054e60f78b, 68d64f8e6f, 0c34e0f8de and 3976d38c96 without an entry here.
+- refactor(plan): the ON pushdown of `optimize.rs` `join` asks `join_push::condition_pushes_into` (2af51ae5d8). Nothing was compiled, proved or run.
+  Owes `cargo test --locked -p rtdb-plan` (new: `a_condition_conjunct_filters_only_a_side_the_join_does_not_keep_whole`), `cargo test --locked -p rtdb-sql --test join_pushdowns`, Verus `join_push` and link `join_push`, each with the new control `condition_filters_the_kept_side`.

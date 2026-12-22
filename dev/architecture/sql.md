@@ -24,7 +24,7 @@ Its contract `rangeHolds` restates the Verus spec `index_key::comparison::admits
 Any other selection may renumber the rows it keeps (`a_row_selection_renumbers`).
 The positions that `window_target` computes inside the one sorted run read the same rows as that denotation (`lead_in_place`, `lag_in_place`).
 Scalar evaluation is total in these laws, so failure, volatility and memory admission stay separate obligations of each rule.
-These modules are outside `RTDB.Query.All` until a Lean build has checked them.
+`RTDB.Query.All` imports these modules, so a build of the `RTDB` library checks them.
 
 ## Ordered slices
 

@@ -7,6 +7,7 @@ import RTDB.Query.Decorrelate
 import RTDB.Query.DelegatedScan
 import RTDB.Query.EncodedText
 import RTDB.Query.ExplicitSession
+import RTDB.Query.IndexBounds
 import RTDB.Query.KeyHash
 import RTDB.Query.LimitOpen
 import RTDB.Query.MemoryAdmission
@@ -26,7 +27,9 @@ import RTDB.Query.Scoping
 import RTDB.Query.SearchMemberBounds
 import RTDB.Query.SearchVisibility
 import RTDB.Query.SearchWindows
+import RTDB.Query.Semantics
 import RTDB.Query.SharedPlans
 import RTDB.Query.TableSlugs
 import RTDB.Query.TypedRange
 import RTDB.Query.TypeJoin
+import RTDB.Query.Windows
