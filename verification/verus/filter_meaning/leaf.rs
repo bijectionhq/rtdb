@@ -1,5 +1,5 @@
 //! The specification that stands for `filter/leaf.rs`. The order of two values, a prefix and a keyset position have no
-//! definition here: the proof holds for any. That a reader shows one value for a column is the premise of `read`.
+//! definition here: the proof holds for any order in which two ids tie only where they are the same bytes. That a reader shows one value for a column is the premise of `read`.
 
 use std::cmp::Ordering;
 
@@ -28,6 +28,11 @@ impl Cell for Value {
 pub uninterp spec fn shown<V, R>(read: R) -> spec_fn(Column) -> Value;
 
 pub uninterp spec fn order(left: Value, right: Value) -> Ordering;
+
+/// Two ids tie only where their bytes are the same.
+pub axiom fn tied_ids_are_one(left: Value, right: Value)
+    requires order(left, right) == Ordering::Equal,
+    ensures left matches Value::Id(a) ==> (right matches Value::Id(b) ==> a@ == b@);
 
 pub uninterp spec fn prefixed(value: Value, prefix: Value) -> bool;
 

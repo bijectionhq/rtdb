@@ -1198,6 +1198,9 @@ class ReadShellTests(ShellCase):
             ("the evaluator compares values in the canonical order",
              "{ left.cmp(right) }",
              ("{ right.cmp(left) }",)),
+            ("a predicate pins the ids that each test of its top conjunction names",
+             "Self::And(terms) => terms.iter().filter_map(pinned)",
+             ("Self::And(terms) | Self::Or(terms) => terms.iter().filter_map(pinned)",)),
         ):
             self.check_rejected_replacements("row-filter", law, original, mutants)
 

@@ -47,8 +47,8 @@ pub mod model {
     use vstd::prelude::*;
 
     verus! {
-    /// `Scalar` stands for every value that is neither null nor a list.
-    pub enum Value { Null, Scalar(u64), List(Vec<Value>) }
+    /// `Scalar` stands for every value that is neither null, an id nor a list.
+    pub enum Value { Null, Scalar(u64), Id(Vec<u8>), List(Vec<Value>) }
     }
 }
 

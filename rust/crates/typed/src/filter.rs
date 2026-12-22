@@ -491,16 +491,9 @@ impl Filter {
     }
 
     /// The ids a filter pins its rows to, when its top-level conjunction tests `_id` for equality or membership:
-    /// a row outside them never matches, so a judge reads only these rows.
+    /// a row outside them never matches (`meaning::a_selected_row_has_a_named_id`), so a judge reads only these rows.
     pub fn pinned_ids(&self) -> Option<BTreeSet<Vec<u8>>> {
-        let pinned = |filter: &Filter| match filter {
-            Self::Compare { column: Column::Id, op: Compare::Eq, value: Value::Id(id) } => Some(BTreeSet::from([id.clone()])),
-            Self::In { column: Column::Id, values } => values.iter().map(|value| match value {
-                Value::Id(id) => Some(id.clone()),
-                _ => None,
-            }).collect(),
-            _ => None,
-        };
+        let pinned = |term: &Filter| meaning::named_ids(term).map(|ids| ids.into_iter().cloned().collect::<BTreeSet<_>>());
         match self {
             Self::And(terms) => terms.iter().filter_map(pinned).reduce(|left, right| left.intersection(&right).cloned().collect()),
             other => pinned(other),

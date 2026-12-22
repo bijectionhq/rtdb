@@ -6,6 +6,7 @@
       ],
       "require": {
         "a row passes a filter only where the verified evaluator says that it is true": "pub fn matches_columns<V: Borrow<Value>>\\(&self, read: &impl Fn\\(&Column\\) -> V\\) -> bool \\{\\s*meaning::decided\\(self, read, true\\)\\s*\\}",
+        "a predicate pins the ids that each test of its top conjunction names": "(?s)pub fn pinned_ids\\(&self\\) -> Option<BTreeSet<Vec<u8>>> \\{\\s*let pinned = \\|term: &Filter\\| meaning::named_ids\\(term\\)\\.map\\(\\|ids\\| ids\\.into_iter\\(\\)\\.cloned\\(\\)\\.collect::<BTreeSet<_>>\\(\\)\\);\\s*match self \\{\\s*Self::And\\(terms\\) => terms\\.iter\\(\\)\\.filter_map\\(pinned\\)\\.reduce\\(\\|left, right\\| left\\.intersection\\(&right\\)\\.cloned\\(\\)\\.collect\\(\\)\\),\\s*other => pinned\\(other\\),",
         "a stored row is tested over its own columns": "pub fn matches\\(&self, row: &Row\\) -> bool \\{\\s*self\\.matches_columns\\(&\\|column\\| column\\.read\\(row\\)\\)\\s*\\}"
       }
     },

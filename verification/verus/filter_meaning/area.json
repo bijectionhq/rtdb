@@ -1,5 +1,5 @@
 {
-  "summary": "What a filter means over one row. The evaluator that decides which rows a read, a guard or a feed keeps answers exactly the three-valued truth of the filter: each test by the canonical order of its values, unknown beside a null, and And, Or and Not by the connectives of truth.rs. A row is kept only where the filter is true.",
+  "summary": "What a filter means over one row. The evaluator that decides which rows a read, a guard or a feed keeps answers exactly the three-valued truth of the filter: each test by the canonical order of its values, unknown beside a null, and And, Or and Not by the connectives of truth.rs. A row is kept only where the filter is true. A row that a filter selects has one of the ids that each pinning term of its conjunction names.",
   "flags": [
     "--no-external-by-default",
     "--triggers-mode",
@@ -16,6 +16,9 @@
   "required_functions": {
     "proof::meaning::one_more": "rust/crates/typed/src/filter/meaning.rs",
     "proof::meaning::connectives": "rust/crates/typed/src/filter/meaning.rs",
+    "proof::meaning::a_true_test_names_its_id": "rust/crates/typed/src/filter/meaning.rs",
+    "proof::meaning::a_selected_row_has_a_named_id": "rust/crates/typed/src/filter/meaning.rs",
+    "proof::meaning::named_ids": "rust/crates/typed/src/filter/meaning.rs",
     "proof::meaning::is_null": "rust/crates/typed/src/filter/meaning.rs",
     "proof::meaning::any_null": "rust/crates/typed/src/filter/meaning.rs",
     "proof::meaning::within": "rust/crates/typed/src/filter/meaning.rs",
@@ -24,6 +27,23 @@
     "proof::meaning::decided": "rust/crates/typed/src/filter/meaning.rs"
   },
   "controls": {
+    "an_id_is_left_out": {
+      "defect": "A list of ids ends at its last id, so a guard never reads that row or its erase.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/filter/meaning.rs",
+          "find": "                    Value::Id(id) => ids.push(id),\n",
+          "replace": "                    Value::Id(id) => if at + 1 < values.len() { ids.push(id) },\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/filter/meaning.rs",
+          "function": "named_ids",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
     "no_match_beside_a_null_is_false": {
       "defect": "A value that matched nothing is outside a list that holds a null, so NOT IN keeps its row.",
       "mutate": [

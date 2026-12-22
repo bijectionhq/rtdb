@@ -9,7 +9,7 @@
 
 use std::cmp::Ordering;
 
-use crate::filter::{Column, Filter, KeysetSide};
+use crate::filter::{Column, Compare, Filter, KeysetSide};
 use crate::model::Value;
 use crate::seek::term::holds;
 use super::leaf::{self, Cell};
@@ -131,6 +131,122 @@ proof fn connectives(terms: Vec<Filter>, row: spec_fn(Column) -> Value, n: nat)
     }
 }
 
+pub open spec fn is_id(value: Value, id: Seq<u8>) -> bool { value matches Value::Id(own) && own@ == id }
+
+pub open spec fn lists_id(values: Seq<Value>, id: Seq<u8>) -> bool {
+    exists|i: int| 0 <= i < values.len() && is_id(#[trigger] values[i], id)
+}
+
+/// `term` tests `_id` for equality or membership among ids alone.
+pub open spec fn pins(term: Filter) -> bool {
+    match term {
+        Filter::Compare { column: Column::Id, op: Compare::Eq, value } => value is Id,
+        Filter::In { column: Column::Id, values } => forall|i: int| 0 <= i < values@.len() ==> (#[trigger] values@[i]) is Id,
+        _ => false,
+    }
+}
+
+/// `id` is among the ids that a pinning `term` names.
+pub open spec fn names(term: Filter, id: Seq<u8>) -> bool {
+    match term {
+        Filter::Compare { value, .. } => is_id(value, id),
+        Filter::In { values, .. } => lists_id(values@, id),
+        _ => false,
+    }
+}
+
+/// A row that a filter selects has an id that each pinning term of its top conjunction names. So a guard may leave out
+/// every other row (`Filter::pinned_ids`, `Predicate::pinned_keys`, `ErasedAddresses`).
+pub proof fn a_selected_row_has_a_named_id(filter: Filter, row: spec_fn(Column) -> Value, id: Vec<u8>)
+    requires truth(filter, row) == Some(true), row(Column::Id) == Value::Id(id),
+    ensures
+        pins(filter) ==> names(filter, id@),
+        filter matches Filter::And(terms) ==> forall|i: int| 0 <= i < terms@.len() && pins(#[trigger] terms@[i])
+            ==> names(terms@[i], id@),
+{
+    if pins(filter) { a_true_test_names_its_id(filter, row, id); }
+    if let Filter::And(terms) = filter {
+        connectives(terms, row, terms@.len());
+        assert forall|i: int| 0 <= i < terms@.len() && pins(#[trigger] terms@[i]) implies names(terms@[i], id@) by {
+            assert(truth(terms@[i], row) == Some(true));
+            a_true_test_names_its_id(terms@[i], row, id);
+        }
+    }
+}
+
+proof fn a_true_test_names_its_id(term: Filter, row: spec_fn(Column) -> Value, id: Vec<u8>)
+    requires pins(term), truth(term, row) == Some(true), row(Column::Id) == Value::Id(id),
+    ensures names(term, id@),
+{
+    match term {
+        Filter::Compare { value, .. } => leaf::tied_ids_are_one(row(Column::Id), value),
+        Filter::In { values, .. } => {
+            assert(holds_value(values@, row(Column::Id)));
+            let i = choose|i: int| 0 <= i < values@.len()
+                && leaf::order(#[trigger] values@[i], row(Column::Id)) == Ordering::Equal;
+            leaf::tied_ids_are_one(values@[i], row(Column::Id));
+            assert(is_id(values@[i], id@));
+        }
+        _ => {}
+    }
+}
+
+}
+
+/// The ids that `term` names, where it pins `_id` to them.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some == pins(*term),
+        out matches Some(ids) ==> forall|id: Seq<u8>| #[trigger] names(*term, id)
+            == exists|i: int| 0 <= i < ids@.len() && (#[trigger] ids@[i])@ == id,
+))]
+pub(super) fn named_ids(term: &Filter) -> Option<Vec<&Vec<u8>>> {
+    let mut ids: Vec<&Vec<u8>> = Vec::new();
+    match term {
+        Filter::Compare { column: Column::Id, op: Compare::Eq, value: Value::Id(id) } => {
+            ids.push(id);
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(ids@[0]@ == id@); }
+            Some(ids)
+        }
+        Filter::In { column: Column::Id, values } => {
+            let mut at = 0usize;
+            #[cfg_attr(verus_keep_ghost, verus_spec(
+                invariant
+                    at <= values@.len(),
+                    ids@.len() == at,
+                    forall|i: int| 0 <= i < at ==> is_id(#[trigger] values@[i], ids@[i]@),
+                decreases values@.len() - at,
+            ))]
+            while at < values.len() {
+                match &values[at] {
+                    Value::Id(id) => ids.push(id),
+                    _ => {
+                        #[cfg(verus_keep_ghost)]
+                        proof! { assert(!(values@[at as int] is Id)); }
+                        return None;
+                    }
+                }
+                at += 1;
+            }
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert forall|id: Seq<u8>| #[trigger] names(*term, id)
+                    == exists|i: int| 0 <= i < ids@.len() && (#[trigger] ids@[i])@ == id by {
+                    if names(*term, id) {
+                        let i = choose|i: int| 0 <= i < values@.len() && is_id(#[trigger] values@[i], id);
+                        assert(ids@[i]@ == id);
+                    }
+                    if exists|i: int| 0 <= i < ids@.len() && (#[trigger] ids@[i])@ == id {
+                        let i = choose|i: int| 0 <= i < ids@.len() && (#[trigger] ids@[i])@ == id;
+                        assert(is_id(values@[i], id));
+                    }
+                }
+            }
+            Some(ids)
+        }
+        _ => None,
+    }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == null(*value)))]
