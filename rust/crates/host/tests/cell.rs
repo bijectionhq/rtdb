@@ -546,6 +546,70 @@ async fn a_declared_loss_names_a_successor_at_the_newest_durable_root_and_report
     node.kill().await;
 }
 
+// A declared loss of two segments, one after the other.
+// Setup: one cell with nine keepers, so that two segments share none.
+// Actions and assertions:
+// 1. Node A writes (1,"kept"), checkpoints it, writes (2,"lost") and dies. No checkpoint covers the second write.
+// 2. Node B takes the head over with a segment on other keepers, and nothing publishes the boundary root of A's segment.
+// 3. All three keepers of A's segment stop, and two of B's. The declaration names them all.
+// 4. A keeper of A's segment comes back when the seal fences B's segment. The act asked it twice before that, and it was
+//    silent. The register asks it again right before it writes the End: the loss is refused and the head does not move.
+// 5. The keeper stops for good. Under a new successor the declaration ends the log at the recorded end of A's segment,
+//    without a root, and the successor serves the first write alone.
+// Must NOT happen: an End while a keeper that may hold (2,"lost") answers; a successor that serves it afterwards.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_declared_loss_of_two_segments_is_refused_by_a_keeper_that_comes_back_during_the_seal() {
+    let cell = Cell::with_keepers(9);
+    let first = cell.start_node().await.unwrap();
+    let db = cell.create("orders", &first).await.unwrap();
+    let (kept, _) = first.put_recorded(db, &[(1, "kept")]).await.unwrap();
+    first.checkpoint(db).await.unwrap();
+    let (lost_at, _) = first.put_recorded(db, &[(2, "lost")]).await.unwrap();
+    let replaced = segment_members(first.log(), db).await.unwrap();
+    first.kill().await;
+
+    let node = cell.start_node_with(NodeOptions { avoided: replaced.clone(), ..NodeOptions::default() }).await.unwrap();
+    tokio::time::sleep(support::Q * 3).await;
+    let log = node.log().database(db.0);
+    let taken = log.head().await.unwrap();
+    let old = taken.value.segment().expect("the first node's segment").id;
+    let logkeeper_contract::Sealed::Hot { head: hot, writer } = log.seal_hot_decided(&taken).await.unwrap() else { panic!("a takeover") };
+    drop(writer);
+    let segment = hot.value.segment().unwrap();
+    let members = segment_members(node.log(), db).await.unwrap();
+    assert!(members.iter().all(|keeper| !replaced.contains(keeper)), "the two segments share no keeper");
+    for keeper in replaced.iter().chain(&members[..2]) {
+        cell.keepers().stop(*keeper);
+    }
+    let evidence = || LossEvidence {
+        keepers: members[..2].iter().map(|keeper| keeper.0).collect(),
+        replaced: replaced.iter().map(|keeper| keeper.0).collect(),
+        terminated: (0..5).map(|n| format!("i-keeper-{n}")).collect(),
+        statement: "all five instances terminated by the operator".into(),
+        confirmed: true,
+    };
+
+    cell.return_at_fence(segment.id, replaced[1]);
+    let refused = node.declare_lost(db, "orders", Db(uuid::Uuid::new_v4()), evidence()).await.unwrap_err();
+    assert_eq!(refused.code, rtdb_cell_records::errors::LOSS_REFUTED, "{refused:?}");
+    assert!(refused.message.contains("came back while the loss was sealed"), "the register refused it, not an earlier question: {refused:?}");
+    assert_eq!(node.head_version(db).await.unwrap(), (hot.value.clone(), hot.version), "a refused loss writes no head");
+
+    cell.keepers().stop(replaced[1]);
+    let LifecycleOutcome::Lost { successor, .. } = node.declare_lost(db, "orders", Db(uuid::Uuid::new_v4()), evidence()).await.unwrap() else {
+        panic!("the declaration made no successor")
+    };
+    let (ended, version) = node.head_version(db).await.unwrap();
+    assert_eq!(version, HeadVersion(hot.version.0 + 1));
+    assert_eq!(ended.unrooted_segment().map(|header| header.id()), Some(old), "the End gives the first node's segment up");
+    assert!(matches!(&ended, Head::End { end, .. } if end.0 >= lost_at), "the End stands at the recorded end");
+    let surviving = node.registers().control_records().loss_record(&rtdb_store::register::Cell::new(support::CELL), db).await.unwrap().unwrap()
+        .surviving.expect("a rooted successor shares a prefix").position;
+    assert!((kept..lost_at).contains(&surviving), "the successor starts at the checkpoint, {surviving}");
+    assert_eq!(node.session(successor).await.unwrap().docs(None).await.unwrap(), docs(&[(1, "kept")]));
+    node.kill().await;
+}
+
 // A declared loss's surviving prefix.
 // Setup: one cell, one node.
 // Actions and assertions:

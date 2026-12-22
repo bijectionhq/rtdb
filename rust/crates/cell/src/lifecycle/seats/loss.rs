@@ -73,6 +73,7 @@ impl Seats {
         // loss leaves a hold that ends once the database has left or ended here.
         self.records.hold_pool_segments(&self.pool, db).await?;
         // A member can have come back since the birth, so all of them are asked again, right before the seal.
+        // The seal waits out the lost writer's lease, so the head register asks them once more right before its write.
         let given_up = match gives_up {
             true => Some(self.give_up_replaced(db, &current, genesis, durable.through(), &order.evidence).await?),
             false => None,

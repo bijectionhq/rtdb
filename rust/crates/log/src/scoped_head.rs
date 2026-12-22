@@ -6,6 +6,7 @@ mod installed_keepers;
 mod marks;
 mod ownership;
 mod replaced;
+mod replaced_members;
 mod restore;
 mod restore_debt;
 mod revision;
@@ -597,6 +598,7 @@ pub struct ScopedHeadRegisters {
     source: OnceLock<BoundLog>,
     pub(crate) feed_keys: Option<Arc<dyn FeedKeyLookup>>,
     fork_births: Arc<Mutex<ForkBirths>>,
+    loss_askers: Arc<Mutex<replaced_members::LossAskers>>,
     pub(crate) facts: &'static dyn FrameFacts,
     pub(crate) replication: Replication,
 }
@@ -704,7 +706,7 @@ impl BoundLog {
 
 impl ScopedHeadRegisters {
     pub fn new(store: Arc<dyn Objects>) -> Self {
-        Self { store, source: OnceLock::new(), feed_keys: None, fork_births: Arc::default(), facts: &AlignedFacts,
+        Self { store, source: OnceLock::new(), feed_keys: None, fork_births: Arc::default(), loss_askers: Arc::default(), facts: &AlignedFacts,
             #[cfg(feature = "sim")]
             lost_cursor: Mutex::default(),
             replication: Replication::Standard }
@@ -2153,6 +2155,7 @@ impl ScopedHeadRegisters {
                 let staged = PendingRestore { working: &working, ..pending }.encode()?;
                 return self.commit_head(replaced, staged, &on_record).await.map(HeadObject::into_tag);
             }
+            self.refuse_an_answering_member(&next).await?;
             let encoded = encode_with_birth(epoch, cut, &bytes, birth, next.version)?;
             let tag = self.commit_head(replaced, encoded, &on_record).await?.into_tag();
             if let Some((predecessor, ..)) = before {

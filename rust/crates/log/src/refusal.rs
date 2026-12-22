@@ -49,7 +49,7 @@ pub(crate) fn judge_anomaly(code: &str, detail: String) -> Anomaly {
     }
     let known = CUT_JUDGE_CODES.into_iter()
         .chain([
-            crate::errors::HISTORY_LOST, crate::errors::RESUMING, crate::errors::WRITER_QUARANTINED, LOG_MALFORMED_REQUEST, LOG_SCOPE, REFUSED_BUSY, REFUSED_CONFLICT, REFUSED_FORBIDDEN, REFUSED_INCORRECT,
+            crate::errors::HISTORY_LOST, crate::errors::LOSS_REFUTED, crate::errors::RESUMING, crate::errors::WRITER_QUARANTINED, LOG_MALFORMED_REQUEST, LOG_SCOPE, REFUSED_BUSY, REFUSED_CONFLICT, REFUSED_FORBIDDEN, REFUSED_INCORRECT,
             REFUSED_NOT_FOUND, REFUSED_UNAVAILABLE,
         ])
         .find(|known| judge_code(known) == code);

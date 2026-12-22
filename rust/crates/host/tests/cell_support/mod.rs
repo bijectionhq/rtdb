@@ -148,11 +148,13 @@ pub struct NodeOptions {
     pub writer_tick: Option<Duration>,
     /// The least time between a writer's job passes (`AgentOptions::job_every`); 30 s by default.
     pub job_every: Option<Duration>,
+    /// Keepers on which the node places no segment. It still reads and fences the segments they hold.
+    pub avoided: Vec<KeeperId>,
 }
 
 impl Default for NodeOptions {
     fn default() -> Self {
-        Self { pool: POOL.into(), admission: AdmissionOptions::default(), segment_lifetime: None, max_segment_records: None, writer_tick: None, job_every: None }
+        Self { pool: POOL.into(), admission: AdmissionOptions::default(), segment_lifetime: None, max_segment_records: None, writer_tick: None, job_every: None, avoided: Vec::new() }
     }
 }
 
@@ -209,6 +211,8 @@ struct KeeperFaultLink {
     port: Arc<dyn KeeperPort>,
     omit: Arc<std::sync::Mutex<Option<(KeeperId, SegmentId)>>>,
     short: Arc<OnceLock<ShortGenesis>>,
+    returns: Arc<std::sync::Mutex<Option<(SegmentId, KeeperId)>>>,
+    keepers: MemoryKeepers,
 }
 
 impl KeeperPort for KeeperFaultLink {
@@ -230,6 +234,11 @@ impl KeeperPort for KeeperFaultLink {
         {
             return Box::pin(async { Err(logkeeper::PortError::Unreachable) });
         }
+        if let SegRequest::Fence { segment, .. } = &request
+            && let Some((_, back)) = self.returns.lock().unwrap().take_if(|(fenced, _)| *fenced == *segment)
+        {
+            self.keepers.restart(back);
+        }
         self.port.call(keeper, request)
     }
 }
@@ -239,6 +248,7 @@ pub struct Cell {
     keepers: MemoryKeepers,
     omit_drop: Arc<std::sync::Mutex<Option<(KeeperId, SegmentId)>>>,
     short_genesis: Arc<OnceLock<ShortGenesis>>,
+    returns_at_fence: Arc<std::sync::Mutex<Option<(SegmentId, KeeperId)>>>,
     registers: DueStore,
     register_store: rtdb_store::register::RegisterStore,
     heads: Arc<keyhome::MemoryKeyBucket>,
@@ -381,9 +391,12 @@ mod tempdir {
 }
 
 impl Cell {
-    pub fn new() -> Self {
+    pub fn new() -> Self { Self::with_keepers(6) }
+
+    /// A cell of `keepers` keepers over three zones.
+    pub fn with_keepers(keepers: u128) -> Self {
         // Keepers answer witness requests only for their own cell, as production keepers do.
-        let keepers = MemoryKeepers::at_wall_epoch(6, 3, LIMITS.quiet_ms(), now_micros())
+        let keepers = MemoryKeepers::at_wall_epoch(keepers, 3, LIMITS.quiet_ms(), now_micros())
             .in_cell(CellId::new(CELL).expect("a valid cell name"))
             .expect("fresh keepers take a cell");
         let key_files = tempdir::Dir::new();
@@ -393,6 +406,7 @@ impl Cell {
             keepers,
             omit_drop: Arc::default(),
             short_genesis: Arc::default(),
+            returns_at_fence: Arc::default(),
             registers: DueStore::new(register_store.space().clone()),
             register_store,
             heads: Arc::new(keyhome::MemoryKeyBucket::new("logkeeper")),
@@ -426,6 +440,11 @@ impl Cell {
 
     pub fn omit_keeper_drop(&self, keeper: KeeperId, segment: SegmentId) {
         *self.omit_drop.lock().unwrap() = Some((keeper, segment));
+    }
+
+    /// Restarts the stopped `keeper` when a node next fences `segment`: it comes back while that seal is under way.
+    pub fn return_at_fence(&self, segment: SegmentId, keeper: KeeperId) {
+        *self.returns_at_fence.lock().unwrap() = Some((segment, keeper));
     }
 
     /// Lets the keeper named to [`Self::omit_keeper_drop`] receive drops again.
@@ -632,7 +651,10 @@ impl Cell {
             port: self.keepers.port(me, KeeperNodeId(identity.node().as_uuid().as_u128()), cell.clone(), pool.clone()),
             omit: Arc::clone(&self.omit_drop),
             short: Arc::clone(&self.short_genesis),
+            returns: Arc::clone(&self.returns_at_fence),
+            keepers: self.keepers.clone(),
         });
+        let placed = self.keepers.members().into_iter().filter(|member| !options.avoided.contains(&member.keeper)).collect();
         let mut config = LogConfig::new(Q);
         config.call_timeout = Duration::from_millis(300);
         config.retries = 1;
@@ -651,7 +673,7 @@ impl Cell {
         let mut log_ports = rtdb_log::keeper::node_ports(&rtdb_effects::system::effects());
         log_ports.entropy = self.draws.clone();
         let tier = LogTier::new(
-            rtdb_log::keeper::KeeperBoundary::standard(port, rtdb_log::keeper::Placement::Static(self.keepers.members())),
+            rtdb_log::keeper::KeeperBoundary::standard(port, rtdb_log::keeper::Placement::Static(placed)),
             self.head_registers(), cell.clone(), pool, LIMITS.quiet_ms(), config,
             self.keepers.identities(), segment_keys, Arc::clone(&parent_roots) as Arc<dyn logkeeper_contract::RootFetch>, log_ports)
             .map_err(|error| Anomaly::from_code(LOG_TIER_2, error.to_string()))?

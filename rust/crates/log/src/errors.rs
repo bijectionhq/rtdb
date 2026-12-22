@@ -57,6 +57,9 @@ pub const LOG_SCOPE: Code = Code::new("rtdb/log-scope", Kind::Forbidden(Forbidde
 pub const LOG_UNAVAILABLE: Code = Code::new("rtdb/log-unavailable", Kind::Unavailable(UnavailableKind::LogUnavailable));
 /// The code of a write whose outcome Logkeeper could not settle: it may or may not have taken effect.
 pub const LOG_UNKNOWN: Code = Code::new("rtdb.multi/log-unknown", Kind::Unavailable(UnavailableKind::Unavailable));
+/// The code of a declared loss of something that was not lost: a quorum still answers the lost segment, or a member of a
+/// segment that the loss gives up answers.
+pub const LOSS_REFUTED: Code = Code::new("rtdb.multi/loss-refuted", Kind::Conflict(ConflictKind::LossRefuted));
 /// Refusal code when a loss-born database attempts to acquire a seat before its predecessor's checked
 /// `End` names it as the declared-loss successor covering its start point.
 pub const LOSS_UNDECLARED: Code = Code::new("rtdb.multi/loss-undeclared", Kind::Unavailable(UnavailableKind::Unavailable));

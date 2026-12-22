@@ -2161,6 +2161,8 @@ impl DatabaseLog {
     /// Selects terminal evidence at the exact predecessor through Logkeeper's sole seal entry.
     pub async fn seal_terminal_at(&self, version: HeadVersion, next: Next, evidence: Bytes) -> WriteResult<Sealed> {
         let envelope = self.prepare_terminal_at(version, next, evidence).await?;
+        // An End without a root is written only after the register asked the keepers of the segment it gives up.
+        let _asker = self.scoped_heads.as_ref().map(|registers| registers.bind_loss_asker(self.clone()));
         self.heads.replace(Route::End, envelope).await
     }
 

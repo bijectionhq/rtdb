@@ -2223,6 +2223,75 @@ async fn a_replaced_segment_is_given_up_only_when_each_silent_member_is_named_an
         Err(UndecidedOn::Members { silent: vec![], answering: vec![members[1].clone()] }), "a member that answers late still counts");
 }
 
+/// The cell asked every member of the segment before the lost one, and all were silent. One of them comes back before the
+/// End is written. The register asks them again right before its write, so the End is refused and the head stays. Once that
+/// member is gone again, the same End lands and gives both segments up.
+#[tokio::test(start_paused = true)]
+async fn a_member_that_comes_back_before_the_end_is_written_refuses_the_loss() {
+    use crate::{lost_end::{LostSegment, Survivor}, unread::DestroyedStores as _};
+    use logkeeper_contract::{Ending, Head, LossEvidence, Lsn, Record, RootBasis};
+
+    let cell = CellId::new("cell").unwrap();
+    let pool = logkeeper_testkit::test_pool("pool");
+    let keepers = MemoryKeepers::new(9, 3, 1000).in_cell(cell.clone()).unwrap();
+    let port = keepers.port([1; 32], NodeId(1), cell.clone(), pool.clone());
+    let (registers, keys) = (Arc::new(MemoryRegisters::new()), Arc::new(MemorySegmentKeys::new()));
+    let open = |placed: &[logkeeper_contract::Member]| {
+        let tier = LogTier::new(
+            super::KeeperBoundary::standard(port.clone(), Placement::Static(placed.to_vec())), registers.clone(), cell.clone(),
+            pool.clone(), 1000, LogConfig::new(Q), keepers.identities(), keys.clone(), Arc::new(NoRoots),
+            crate::keeper::node_ports(&rtdb_effects::system::effects()),
+        ).unwrap();
+        let log = crate::PoolLog::new(
+            tier.log().unwrap(), keepers.identities(), crate::CellLimits::TEST_DEFAULT, Scope { cell: cell.clone(), pool: pool.clone() },
+        ).with_scoped_heads(tier.scoped_heads()).with_own_keepers(port.clone()).database(uuid::Uuid::from_u128(75));
+        (tier, log)
+    };
+    let all = keepers.members();
+    let (_first_tier, first) = open(&all[..3]);
+    let cold = first.create(Bytes::from_static(b"root")).await.unwrap();
+    let Sealed::Hot { head, writer } = first.seal_hot_decided(&cold).await.unwrap() else { panic!("a hot seal") };
+    writer.send(Lsn(1), vec![Record::plain(Bytes::from_static(b"acknowledged"), [0; 32])]).unwrap().await.unwrap();
+    drop(writer);
+    tokio::time::sleep(Q * 3).await;
+    let (_second_tier, second) = open(&all[3..]);
+    let Sealed::Hot { head, writer } = second.seal_hot_decided(&head).await.unwrap() else { panic!("a hot seal") };
+    drop(writer);
+
+    let hot = head.value.segment().unwrap().genesis;
+    let end = hot.replaced_end().unwrap();
+    let replaced = end.genesis().members.clone();
+    assert!(replaced.iter().all(|member| !hot.members.contains(member)), "the two segments share no keeper");
+    for member in replaced.iter().chain(&hot.members[..2]) { keepers.stop(member.keeper); }
+    let named = Shredded(replaced.clone());
+    assert!(named.statement(&replaced[0]).await.unwrap().is_some());
+    let given_up = second.account_replaced(&hot, Lsn(1), &named).await.unwrap().unwrap();
+
+    let order = Bytes::from(serde_json::to_vec(&serde_json::json!({
+        "predecessor": head.version.0, "segment": LostSegment::of(&hot),
+        "survivor": Survivor::of(&RootBasis::Empty).unwrap(), "given_up": given_up,
+    })).unwrap());
+    let next = Next::End(Ending::Lost {
+        evidence: LossEvidence {
+            keepers: hot.members[..2].iter().map(|member| member.keeper).collect(), statement: Bytes::from_static(b"terminated"),
+        },
+        durable: Some(end.clone()),
+        successor: Some(crate::log_address::successor_ref(pool.clone(), uuid::Uuid::from_u128(76))),
+    });
+
+    keepers.restart(replaced[1].keeper);
+    let refused = second.seal_terminal_at(head.version, next.clone(), order.clone()).await.err().unwrap();
+    assert!(matches!(&refused, WriteError::Definite(Refusal::JudgeRefused { code, detail })
+        if code == crate::errors::LOSS_REFUTED.name && detail.contains(&format!("{:032x}", replaced[1].keeper.0))), "{refused:?}");
+    assert_eq!(second.head().await.unwrap(), head, "a refused End writes nothing");
+
+    keepers.stop(replaced[1].keeper);
+    second.seal_terminal_at(head.version, next, order).await.unwrap();
+    let ended = second.head().await.unwrap().value;
+    assert_eq!(ended.unrooted_segment(), Some(end.genesis()));
+    assert!(matches!(&ended, Head::End { end: at, .. } if *at == end.through));
+}
+
 /// Registers whose writes of the armed key all fail before they land, as if the process ended there.
 #[derive(Default)]
 struct CutBeforeWrite {
