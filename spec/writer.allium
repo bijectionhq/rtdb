@@ -875,6 +875,10 @@ rule GroupCommitQueuedWrites {
     -- A gap within the receipt interval, an invalidated generation or incomplete evidence requires a fresh read at the acknowledged prefix before fresh admission.
     -- Preparation supplies no verdict, time grant, signed answer comparison or authority to stage.
     -- The writer may reuse a resolved decision only when its generation, contiguous intervening history, read dependencies, authority, and ordering premises remain valid and rebinding produces the same decision as fresh resolution.
+    -- The order check sees the latest applied or staged version and the last decision clock.
+    -- A control after the decision blocks rebinding at the next version even if it leaves the clock unchanged.
+    -- For order observations alone, the earliest usable tick and adjacency suffice alongside that head.
+    -- Both disappear on exhaustion (RTDB.Writer.Frontier.futures_iff).
     -- The writer derives the initial keys again under the ordered authority and checks the generation and contiguous suffix before using prepared histories.
     -- A key is touched when a later decision wrote its entity, put a row in its range, or wrote the table it counts.
     -- A receipt and a count at the cut's time can change as the cut advances, and a batch or cut time may gain a predecessor above the snapshot.
