@@ -428,6 +428,8 @@ The [delivery proof](../../verification/rtdb/dependencies/segment_collection/del
 It orders writes by their effect, even when the caller was canceled, crashed or lost the reply.
 A duplicate can name any earlier read.
 Every successful comparison advances the version by one, so equality of versions recovers the complete earlier state.
+In the absence of a provider veto the proof characterizes exactly when a valid comparison changes the register.
+A pass that was too weak or too early at its own observation stays ineffective under any delay.
 Every nonzero collected position then has two distinct successful comparisons.
 The first installed that claim with its exact deadline.
 The second read a state after that installation, reached the position again and used a lower bound at least the deadline.

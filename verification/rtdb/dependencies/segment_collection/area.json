@@ -94,7 +94,9 @@
     "proof::deliveries::ten_frames": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
     "proof::deliveries::after_replacement": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
     "proof::deliveries::exact_slots": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
-    "proof::deadline::WitnessedDeadline::exact_instant": "rust/crates/log/src/time/deadline.rs"
+    "proof::deadline::WitnessedDeadline::exact_instant": "rust/crates/log/src/time/deadline.rs",
+    "proof::deliveries::held_denies": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
+    "proof::deliveries::comparison": "verification/rtdb/dependencies/segment_collection/deliveries.rs"
   },
   "controls": {
     "strict": {
@@ -325,6 +327,11 @@
           "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
           "function": "record",
           "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
+          "function": "committed",
+          "category": "postcondition not satisfied"
         }
       ]
     },
@@ -346,6 +353,11 @@
         {
           "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
           "function": "record",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
+          "function": "committed",
           "category": "postcondition not satisfied"
         }
       ]
@@ -651,6 +663,40 @@
           "file": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
           "function": "exact_slots",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "deny_equality": {
+      "defect": "Deny a pass exactly at the held deadline.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
+          "find": "p.required < at || p.lower.0 < d.instant().0",
+          "replace": "p.required < at || p.lower.0 <= d.instant().0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
+          "function": "held_denies",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "deny_exact_on_overflow": {
+      "defect": "Require room for another deadline even when the pass exactly matches the held claim.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
+          "find": "(cur.held matches Some((at, _)) && at == p.required) || armable(p.upper, p.length, p.rate)",
+          "replace": "armable(p.upper, p.length, p.rate)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
+          "function": "comparison",
+          "category": "postcondition not satisfied"
         }
       ]
     }

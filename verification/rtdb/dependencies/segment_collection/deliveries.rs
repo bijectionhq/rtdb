@@ -233,6 +233,69 @@ proof fn invariant(run: Run, n: int)
     }
 }
 
+spec fn releasable(cur: Register, p: Pass) -> bool {
+    &&& !(cur.shape is End)
+    &&& cur.version < u64::MAX
+    &&& clean(p)
+    &&& cur.collected < p.required <= cur.floor
+    &&& cur.held matches Some((at, d)) ==> at <= p.required && d.instant().0 <= p.lower.0
+    &&& (cur.held matches Some((at, _)) && at == p.required) || armable(p.upper, p.length, p.rate)
+}
+
+spec fn released(cur: Register) -> u64 {
+    match cur.held { Some((at, _)) => at, None => cur.collected }
+}
+
+/// In the absence of an external veto, a valid comparison changes
+/// the register exactly for a sufficient new pass from the current
+/// version. Nonces and whole snapshot equality are derived.
+proof fn comparison(run: Run, i: int, p: Pass)
+    requires
+        0 <= i < run.len(), run[i] == Delivery::Collect(p), 0 <= p.observed <= i,
+    ensures ({
+        let cur = register(run, i);
+        let next = register(run, i + 1);
+        &&& changed(run, i) == (
+            register(run, p.observed).version == cur.version && releasable(cur, p))
+        &&& changed(run, i) ==> {
+            &&& next.version == cur.version + 1
+            &&& next.collected == released(cur)
+            &&& (next.held is None) == (p.required == next.collected)
+            &&& next.held matches Some((at, d)) ==> {
+                &&& at == p.required
+                &&& arm_at(p.upper, p.length, p.rate) == Ok(d)
+            }
+        }
+    }),
+{
+    hide(admissible_cut);
+    invariant(run, i);
+    same_version(run, p.observed, i);
+    one_version(run, i);
+    if changed(run, i) {
+        committed(run, i, p);
+        accepted_source(run, i, p);
+    }
+}
+
+/// Neither later passage of time nor delayed delivery can rescue a
+/// pass that was too weak or too early at its own observation.
+proof fn held_denies(run: Run, i: int, p: Pass, at: u64, d: WitnessedDeadline)
+    requires
+        0 <= i < run.len(), run[i] == Delivery::Collect(p), 0 <= p.observed <= i,
+        register(run, p.observed).held == Some((at, d)),
+        p.required < at || p.lower.0 < d.instant().0,
+    ensures !changed(run, i),
+{
+    hide(register);
+    hide(proposed);
+    if changed(run, i) {
+        accepted_source(run, i, p);
+        invariant(run, i);
+        committed(run, i, p);
+    }
+}
+
 spec fn held_from(run: Run, n: int, slot: int, p: Pass, at: u64, d: WitnessedDeadline) -> bool {
     &&& 0 <= slot < n
     &&& run[slot] == Delivery::Collect(p)
@@ -386,7 +449,7 @@ proof fn after_replacement() -> (history: Run)
         !changed(history, 7), !changed(history, 8),
         !(history[0] is Collect), !(history[3] is Collect),
 {
-
+    hide(proposal);
     ten_frames();
     let first = Pass { observed: 1, entries: rows(), journal_lower: Timestamp(20),
         required: 7, archive_bound: 11, lower: Timestamp(20), upper: Timestamp(20),
@@ -415,16 +478,20 @@ proof fn after_replacement() -> (history: Run)
     WitnessedDeadline::exact_instant(next_end);
     assert(register(run, 0).version == 1);
     assert(register(run, 1).floor == 11);
+    comparison(run, 1, first);
     assert(register(run, 2).held == Some((7u64, WitnessedDeadline::exact(end))));
     assert(register(run, 2).collected == 0);
     assert(register(run, 3) == register(run, 2));
     assert(register(run, 4).nonce == 4 && register(run, 4).version == 4);
     delayed_delivery(run, 3, 4, stale);
+    held_denies(run, 5, early, 7, WitnessedDeadline::exact(end));
     assert(register(run, 6) == register(run, 4));
+    comparison(run, 6, stronger);
     assert(register(run, 7).collected == 7);
     assert(register(run, 7).held == Some((11u64, WitnessedDeadline::exact(next_end))));
     delayed_delivery(run, 6, 8, stronger);
     assert(register(run, 8) == register(run, 7));
+    comparison(run, 9, last);
     assert(register(run, 10).collected == 11 && register(run, 10).held == None);
     assert(register(run, 9) == register(run, 8));
     assert(register(run, 10).version == 6);
