@@ -8,8 +8,13 @@
 //! satisfy the condition, so a conjunct that reads only that side cannot filter it. It can filter the other side.
 //! So a conjunct moves into a side exactly when a selection may move below the join onto the opposite side.
 //!
-//! Lean `RTDB.Query.OuterJoin` states the decisions (`nullExtends`, `pushesInto`, `conditionPushesInto`), proves that a join emitting, for each
-//! row of a side, pairs carrying that row commutes with a selection on it (`select_pushes_into_carried`; inner joins:
+//! `selection_moves` and `condition_moves` decide both moves for a join kind, and are all the optimizer asks.
+//!
+//! Lean `RTDB.Query.OuterJoin` states the decisions (`nullExtends`, `pushesInto`, `conditionPushesInto`,
+//! `JoinKind.selectionMoves`, `JoinKind.conditionMoves`), and `RTDB.Query.Semantics` proves for the rows of each kind
+//! that a move they allow keeps the answer (`selection_on_left`, `selection_on_right`, `condition_on_left`,
+//! `condition_on_right`). `OuterJoin` proves that a join emitting, for each row of a side, pairs carrying that row
+//! commutes with a selection on it (`select_pushes_into_carried`; inner joins:
 //! `Relational.select_pushes_into_join`; left joins: `preserved_side_where_filters_before_left_join`), and refutes the
 //! move on a NULL-extended side (`moving_nullable_side_where_can_create_a_row`). Verus area `join_push` checks the code
 //! against its specs, and link area `join_push` proves the code equal to the Lean definitions.
@@ -30,6 +35,20 @@ pub enum Preserved {
     Both,
 }
 
+/// Which rows a join emits.
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize))]
+#[derive(Clone, Copy)]
+pub enum JoinKind {
+    Inner,
+    Left,
+    Right,
+    Full,
+    Semi,
+    Anti,
+    Cross,
+    Single,
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
 
@@ -40,6 +59,26 @@ pub open spec fn null_extended(preserved: Preserved, left: bool) -> bool {
         Preserved::Left => !left,
         Preserved::Right => left,
         Preserved::Both => true,
+    }
+}
+
+pub open spec fn preserved_of(kind: JoinKind) -> Preserved {
+    match kind {
+        JoinKind::Inner => Preserved::Neither,
+        JoinKind::Left => Preserved::Left,
+        JoinKind::Right => Preserved::Right,
+        JoinKind::Full => Preserved::Both,
+        JoinKind::Semi => Preserved::Neither,
+        JoinKind::Anti => Preserved::Neither,
+        JoinKind::Cross => Preserved::Neither,
+        JoinKind::Single => Preserved::Left,
+    }
+}
+
+pub open spec fn condition_kept_of(kind: JoinKind) -> Preserved {
+    match kind {
+        JoinKind::Anti => Preserved::Left,
+        _ => preserved_of(kind),
     }
 }
 
@@ -78,6 +117,61 @@ pub fn condition_pushes_into(preserved: Preserved, left: bool) -> bool {
     pushes_into(preserved, !left)
 }
 
+/// The sides a join keeps whole. Semi, anti and single-row joins emit left rows, or left rows with one right row,
+/// and never extend the left side with NULL.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == preserved_of(kind),
+))]
+// lean-link: join_push = RTDB.Query.OuterJoin.JoinKind.preserved
+pub fn preserved(kind: JoinKind) -> Preserved {
+    match kind {
+        JoinKind::Inner => Preserved::Neither,
+        JoinKind::Left => Preserved::Left,
+        JoinKind::Right => Preserved::Right,
+        JoinKind::Full => Preserved::Both,
+        JoinKind::Semi => Preserved::Neither,
+        JoinKind::Anti => Preserved::Neither,
+        JoinKind::Cross => Preserved::Neither,
+        JoinKind::Single => Preserved::Left,
+    }
+}
+
+/// The sides whose rows the join emits even where its condition fails. An anti join emits exactly such left rows.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == condition_kept_of(kind),
+))]
+// lean-link: join_push = RTDB.Query.OuterJoin.JoinKind.conditionKeeps
+pub fn condition_keeps(kind: JoinKind) -> Preserved {
+    match kind {
+        JoinKind::Anti => Preserved::Left,
+        _ => preserved(kind),
+    }
+}
+
+/// Whether a selection that reads only the left side's columns (`left`) or only the right side's moves below a join of
+/// this kind. A semi or anti join emits no right column, so no selection above it reads one.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == !null_extended(preserved_of(kind), left),
+))]
+// lean-link: join_push = RTDB.Query.OuterJoin.JoinKind.selectionMoves
+pub fn selection_moves(kind: JoinKind, left: bool) -> bool {
+    pushes_into(preserved(kind), left)
+}
+
+/// Whether a conjunct of the condition that reads only the left side's columns (`left`) or only the right side's moves
+/// into that side of a join of this kind. A single-row join stops at its second match, and a predicate in the build
+/// would be evaluated on rows beyond that decision.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (!(kind is Single) && !null_extended(condition_kept_of(kind), !left)),
+))]
+// lean-link: join_push = RTDB.Query.OuterJoin.JoinKind.conditionMoves
+pub fn condition_moves(kind: JoinKind, left: bool) -> bool {
+    match kind {
+        JoinKind::Single => false,
+        _ => condition_pushes_into(condition_keeps(kind), left),
+    }
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
@@ -96,5 +190,23 @@ mod tests {
         assert!(!condition_pushes_into(Preserved::Left, true) && condition_pushes_into(Preserved::Left, false));
         assert!(condition_pushes_into(Preserved::Right, true) && !condition_pushes_into(Preserved::Right, false));
         assert!(!condition_pushes_into(Preserved::Both, true) && !condition_pushes_into(Preserved::Both, false));
+    }
+
+    #[test]
+    fn each_join_kind_admits_its_own_moves() {
+        use JoinKind::{Anti, Cross, Full, Inner, Left, Right, Semi, Single};
+        for (kind, selection, condition) in [
+            (Inner, (true, true), (true, true)),
+            (Cross, (true, true), (true, true)),
+            (Semi, (true, true), (true, true)),
+            (Anti, (true, true), (false, true)),
+            (Left, (true, false), (false, true)),
+            (Right, (false, true), (true, false)),
+            (Full, (false, false), (false, false)),
+            (Single, (true, false), (false, false)),
+        ] {
+            assert_eq!((selection_moves(kind, true), selection_moves(kind, false)), selection, "{kind:?}");
+            assert_eq!((condition_moves(kind, true), condition_moves(kind, false)), condition, "{kind:?}");
+        }
     }
 }

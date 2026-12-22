@@ -61,6 +61,10 @@ ENUMS = {
         "Null": (".null", ()), "Bool": (".bool", ()), "Signed": (".signed", ()), "Float": (".float", ()),
         "Bytes": (".bytes", ()),
     }),
+    "JoinKind": ("RTDB.Query.OuterJoin.JoinKind", (), {
+        "Inner": (".inner", ()), "Left": (".left", ()), "Right": (".right", ()), "Full": (".full", ()),
+        "Semi": (".semi", ()), "Anti": (".anti", ()), "Cross": (".cross", ()), "Single": (".single", ()),
+    }),
     "Preserved": ("RTDB.Query.OuterJoin.Preserved", (), {
         "Neither": (".neither", ()), "Left": (".left", ()), "Right": (".right", ()), "Both": (".both", ()),
     }),

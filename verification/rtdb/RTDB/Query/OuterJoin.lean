@@ -332,6 +332,46 @@ that side: the join must not keep the side whole, so it never extends the opposi
 `Semantics.on_right_moves_iff` state that it allows exactly the sound moves. -/
 def conditionPushesInto (preserved : Preserved) (left : Bool) : Bool := pushesInto preserved !left
 
+/-- Which rows a join emits. Rust `rtdb-plan` `JoinKind`. -/
+inductive JoinKind where
+  | inner
+  | left
+  | right
+  | full
+  | semi
+  | anti
+  | cross
+  | single
+  deriving DecidableEq
+
+/-- The sides a join of this kind keeps whole. Rust `join_push::preserved` (link area `join_push`). -/
+def JoinKind.preserved : JoinKind → Preserved
+  | .inner => .neither
+  | .left => .left
+  | .right => .right
+  | .full => .both
+  | .semi => .neither
+  | .anti => .neither
+  | .cross => .neither
+  | .single => .left
+
+/-- The sides whose rows the join emits even where its condition fails. An anti join emits exactly such left rows.
+Rust `join_push::condition_keeps`. -/
+def JoinKind.conditionKeeps : JoinKind → Preserved
+  | .anti => .left
+  | kind => kind.preserved
+
+/-- Whether a selection on the left side (`true`) or on the right side moves below a join of this kind.
+Rust `join_push::selection_moves`; `Semantics.selection_on_left` and `selection_on_right` prove the moves sound. -/
+def JoinKind.selectionMoves (kind : JoinKind) (left : Bool) : Bool := pushesInto kind.preserved left
+
+/-- Whether a conjunct of the condition on the left side (`true`) or on the right side moves into that side of a join of
+this kind. A single-row join takes none: its build must not evaluate rows past the second match.
+Rust `join_push::condition_moves`; `Semantics.condition_on_left` and `condition_on_right` prove the moves sound. -/
+def JoinKind.conditionMoves : JoinKind → Bool → Bool
+  | .single, _ => false
+  | kind, left => conditionPushesInto kind.conditionKeeps left
+
 /-- A selection on the left side moves below exactly the joins that never extend the left side. -/
 theorem pushes_into_left (preserved : Preserved) :
     pushesInto preserved true = true ↔ (preserved = .neither ∨ preserved = .left) := by

@@ -1,5 +1,5 @@
 {
-  "summary": "A selection on one side moves below a join exactly when the join never extends that side with NULL: pushes_into is the negation of null_extends, which follows the sides the join keeps whole, and a conjunct of the join's condition moves into a side exactly when the join does not keep that side whole.",
+  "summary": "A selection on one side moves below a join exactly when the join never extends that side with NULL: pushes_into is the negation of null_extends, which follows the sides the join keeps whole, and a conjunct of the join's condition moves into a side exactly when the join does not keep that side whole. Both decisions are taken by join kind.",
   "caller_sources": [
     "rust/crates/plan/src/optimize.rs"
   ],
@@ -11,7 +11,11 @@
   "required_functions": {
     "proof::production::null_extends": "rust/crates/plan/src/join_push.rs",
     "proof::production::pushes_into": "rust/crates/plan/src/join_push.rs",
-    "proof::production::condition_pushes_into": "rust/crates/plan/src/join_push.rs"
+    "proof::production::condition_pushes_into": "rust/crates/plan/src/join_push.rs",
+    "proof::production::preserved": "rust/crates/plan/src/join_push.rs",
+    "proof::production::condition_keeps": "rust/crates/plan/src/join_push.rs",
+    "proof::production::selection_moves": "rust/crates/plan/src/join_push.rs",
+    "proof::production::condition_moves": "rust/crates/plan/src/join_push.rs"
   },
   "controls": {
     "left_join_extends_left": {
@@ -78,6 +82,57 @@
         {
           "file": "rust/crates/plan/src/join_push.rs",
           "function": "condition_pushes_into",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "anti_join_filters_its_left_side": {
+      "defect": "A conjunct of an anti join's condition filters the left rows, which the join emits where the condition fails.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/join_push.rs",
+          "find": "        JoinKind::Anti => Preserved::Left,\n        _ => preserved(kind),",
+          "replace": "        JoinKind::Anti => Preserved::Neither,\n        _ => preserved(kind),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/join_push.rs",
+          "function": "condition_keeps",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "single_join_takes_a_conjunct": {
+      "defect": "A conjunct moves into the build of a single-row join.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/join_push.rs",
+          "find": "        JoinKind::Single => false,\n        _ =>",
+          "replace": "        JoinKind::Single => condition_pushes_into(Preserved::Left, left),\n        _ =>"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/join_push.rs",
+          "function": "condition_moves",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "selection_reads_the_other_side": {
+      "defect": "A selection on one side of a join kind is decided as one on the other.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/join_push.rs",
+          "find": "    pushes_into(preserved(kind), left)",
+          "replace": "    pushes_into(preserved(kind), !left)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/join_push.rs",
+          "function": "selection_moves",
           "category": "postcondition not satisfied"
         }
       ]

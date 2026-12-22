@@ -19,8 +19,32 @@ theorem link_condition_pushes_into (preserved : RTDB.Query.OuterJoin.Preserved) 
       RTDB.Query.OuterJoin.conditionPushesInto preserved left := by
   cases preserved <;> cases left <;> rfl
 
+/-- `join_push::preserved` is `JoinKind.preserved`. -/
+theorem link_preserved (kind : RTDB.Query.OuterJoin.JoinKind) :
+    RTDB.Link.join_push.preserved kind = RTDB.Query.OuterJoin.JoinKind.preserved kind := by
+  cases kind <;> rfl
+
+/-- `join_push::condition_keeps` is `JoinKind.conditionKeeps`. -/
+theorem link_condition_keeps (kind : RTDB.Query.OuterJoin.JoinKind) :
+    RTDB.Link.join_push.condition_keeps kind = RTDB.Query.OuterJoin.JoinKind.conditionKeeps kind := by
+  cases kind <;> rfl
+
+/-- `join_push::selection_moves` is `JoinKind.selectionMoves`. -/
+theorem link_selection_moves (kind : RTDB.Query.OuterJoin.JoinKind) (left : Bool) :
+    RTDB.Link.join_push.selection_moves kind left = RTDB.Query.OuterJoin.JoinKind.selectionMoves kind left := by
+  cases kind <;> cases left <;> rfl
+
+/-- `join_push::condition_moves` is `JoinKind.conditionMoves`. -/
+theorem link_condition_moves (kind : RTDB.Query.OuterJoin.JoinKind) (left : Bool) :
+    RTDB.Link.join_push.condition_moves kind left = RTDB.Query.OuterJoin.JoinKind.conditionMoves kind left := by
+  cases kind <;> cases left <;> rfl
+
 #print axioms link_null_extends
 #print axioms link_pushes_into
 #print axioms link_condition_pushes_into
+#print axioms link_preserved
+#print axioms link_condition_keeps
+#print axioms link_selection_moves
+#print axioms link_condition_moves
 
 end RTDB.Link.join_push

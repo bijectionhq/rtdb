@@ -36,7 +36,7 @@ namespace RTDB.Query.Semantics
 
 open RTDB.Query.Relational
 open RTDB.Query.OuterJoin (leftJoin matchFor semiJoin antiJoin matched keepsMember Preserved pushesInto
-  conditionPushesInto)
+  conditionPushesInto JoinKind)
 
 /-! ## Equality of answers -/
 
@@ -400,8 +400,7 @@ One statement for all four row-keeping joins. A `WHERE` conjunct on one side mov
 `pushesInto` says so, and an `ON` conjunct on one side moves into it exactly when `conditionPushesInto` does, which is
 `pushesInto` for the *other* side. They are the decisions of Rust `join_push::pushes_into` and
 `join_push::condition_pushes_into` (Verus area and link area `join_push`), which `optimize.rs` `select_at` and `join`
-consult. `optimize.rs` reads a semi join as keeping neither side (`semi_on_left`, `matched_on_right`) and, for its
-condition, an anti join as keeping the left one (`matched_on_right`, `anti_keeps_a_failed_condition`). -/
+ask by join kind (`joined` below). -/
 
 section Kept
 
@@ -669,6 +668,92 @@ theorem negated_mark_is_not_anti :
     select (fun a => neg (markOf (fun (_ _ : Unit) => (none : Truth)) a [()])) [()] = [] ∧
       antiJoin (fun (_ _ : Unit) => (none : Truth)) [()] [()] = [()] := by
   decide
+
+/-! ### The moves of each join kind
+
+`joined` is the answer of a join of any kind, with the columns it does not emit absent.
+A single-row join is a left join here. It refuses a left row with two matches, and the laws speak of the inputs it
+answers. A cross join is given no condition. -/
+
+def joined (kind : JoinKind) (on : α → β → Truth) (l : List α) (r : List β) : List (Option α × Option β) :=
+  match kind with
+  | .inner => keptJoin .neither on l r
+  | .left => keptJoin .left on l r
+  | .right => keptJoin .right on l r
+  | .full => keptJoin .both on l r
+  | .semi => (semiJoin on l r).map fun a => (some a, none)
+  | .anti => (antiJoin on l r).map fun a => (some a, none)
+  | .cross => keptJoin .neither on l r
+  | .single => keptJoin .left on l r
+
+/-- Every selection on the left side that `join_push::selection_moves` lets below a join keeps the answer. -/
+theorem selection_on_left (kind : JoinKind) (allowed : kind.selectionMoves true = true) (p : Option α → Truth)
+    (on : α → β → Truth) (l : List α) (r : List β) :
+    Same .bag (select (fun x => p x.1) (joined kind on l r)) (joined kind on (select (fun a => p (some a)) l) r) := by
+  cases kind with
+  | inner => exact (where_left_moves_iff .neither).mpr rfl α β p on l r
+  | left => exact (where_left_moves_iff .left).mpr rfl α β p on l r
+  | right => exact absurd allowed (by decide)
+  | full => exact absurd allowed (by decide)
+  | semi =>
+    exact Same.of_eq .bag ((RTDB.Query.Operators.select_project (fun x : Option α × Option β => p x.1)
+      (fun a : α => (some a, (none : Option β))) (semiJoin on l r)).trans
+      (congrArg (List.map _) (semi_where (fun a => p (some a)) on l r)))
+  | anti =>
+    exact Same.of_eq .bag ((RTDB.Query.Operators.select_project (fun x : Option α × Option β => p x.1)
+      (fun a : α => (some a, (none : Option β))) (antiJoin on l r)).trans
+      (congrArg (List.map _) (anti_where (fun a => p (some a)) on l r)))
+  | cross => exact (where_left_moves_iff .neither).mpr rfl α β p on l r
+  | single => exact (where_left_moves_iff .left).mpr rfl α β p on l r
+
+/-- The same on the right side, whose columns a semi or anti join does not emit. -/
+theorem selection_on_right (kind : JoinKind) (notSemi : kind ≠ .semi) (notAnti : kind ≠ .anti)
+    (allowed : kind.selectionMoves false = true) (p : Option β → Truth) (on : α → β → Truth) (l : List α)
+    (r : List β) :
+    Same .bag (select (fun x => p x.2) (joined kind on l r)) (joined kind on l (select (fun b => p (some b)) r)) := by
+  cases kind with
+  | inner => exact (where_right_moves_iff .neither).mpr rfl α β p on l r
+  | left => exact absurd allowed (by decide)
+  | right => exact (where_right_moves_iff .right).mpr rfl α β p on l r
+  | full => exact absurd allowed (by decide)
+  | semi => exact absurd rfl notSemi
+  | anti => exact absurd rfl notAnti
+  | cross => exact (where_right_moves_iff .neither).mpr rfl α β p on l r
+  | single => exact absurd allowed (by decide)
+
+/-- Every conjunct on the left side that `join_push::condition_moves` lets into it keeps the answer. -/
+theorem condition_on_left (kind : JoinKind) (allowed : kind.conditionMoves true = true) (p : α → Truth)
+    (on : α → β → Truth) (l : List α) (r : List β) :
+    Same .bag (joined kind (fun a b => conj (on a b) (p a)) l r) (joined kind on (select p l) r) := by
+  cases kind with
+  | inner => exact (on_left_moves_iff .neither).mpr rfl α β p on l r
+  | left => exact absurd allowed (by decide)
+  | right => exact (on_left_moves_iff .right).mpr rfl α β p on l r
+  | full => exact absurd allowed (by decide)
+  | semi => exact Same.of_eq .bag (congrArg (List.map _) (semi_on_left p on r l))
+  | anti => exact absurd allowed (by decide)
+  | cross => exact (on_left_moves_iff .neither).mpr rfl α β p on l r
+  | single => exact absurd allowed (by decide)
+
+/-- The same on the right side. -/
+theorem condition_on_right (kind : JoinKind) (allowed : kind.conditionMoves false = true) (p : β → Truth)
+    (on : α → β → Truth) (l : List α) (r : List β) :
+    Same .bag (joined kind (fun a b => conj (on a b) (p b)) l r) (joined kind on l (select p r)) := by
+  have tested : (fun a => matched (fun a b => conj (on a b) (p b)) a r) = fun a => matched on a (select p r) :=
+    funext fun a => matched_on_right on p a r
+  cases kind with
+  | inner => exact (on_right_moves_iff .neither).mpr rfl α β p on l r
+  | left => exact (on_right_moves_iff .left).mpr rfl α β p on l r
+  | right => exact absurd allowed (by decide)
+  | full => exact absurd allowed (by decide)
+  | semi =>
+    exact Same.of_eq .bag (congrArg (fun member : α → Bool =>
+      (l.filter fun a => keepsMember true (member a)).map fun a => (some a, (none : Option β))) tested)
+  | anti =>
+    exact Same.of_eq .bag (congrArg (fun member : α → Bool =>
+      (l.filter fun a => keepsMember false (member a)).map fun a => (some a, (none : Option β))) tested)
+  | cross => exact (on_right_moves_iff .neither).mpr rfl α β p on l r
+  | single => exact absurd allowed (by decide)
 
 end Membership
 
@@ -1278,6 +1363,10 @@ end Slice
 #print axioms on_left_moves_iff
 #print axioms on_right_moves_iff
 #print axioms semi_on_left
+#print axioms selection_on_left
+#print axioms selection_on_right
+#print axioms condition_on_left
+#print axioms condition_on_right
 #print axioms mark_is_semi
 #print axioms left_is_inner
 #print axioms distinct_same

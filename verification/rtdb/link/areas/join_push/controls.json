@@ -26,5 +26,26 @@
     "find": "    pushes_into(preserved, !left)\n}",
     "replace": "    pushes_into(preserved, left)\n}",
     "theorem": "link_condition_pushes_into"
+  },
+  {
+    "name": "anti_join_filters_its_left_side",
+    "file": "rust/crates/plan/src/join_push.rs",
+    "find": "        JoinKind::Anti => Preserved::Left,\n        _ => preserved(kind),",
+    "replace": "        JoinKind::Anti => Preserved::Neither,\n        _ => preserved(kind),",
+    "theorem": "link_condition_keeps"
+  },
+  {
+    "name": "single_join_takes_a_conjunct",
+    "file": "rust/crates/plan/src/join_push.rs",
+    "find": "        JoinKind::Single => false,\n        _ =>",
+    "replace": "        JoinKind::Single => condition_pushes_into(Preserved::Left, left),\n        _ =>",
+    "theorem": "link_condition_moves"
+  },
+  {
+    "name": "selection_reads_the_other_side",
+    "file": "rust/crates/plan/src/join_push.rs",
+    "find": "    pushes_into(preserved(kind), left)",
+    "replace": "    pushes_into(preserved(kind), !left)",
+    "theorem": "link_selection_moves"
   }
 ]

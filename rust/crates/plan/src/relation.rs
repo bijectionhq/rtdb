@@ -137,8 +137,7 @@ pub fn unnest_element_type(ty: &LogicalType) -> LogicalType {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct MaterializedBinding { pub name: String, pub relation: Arc<Relation> }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum JoinKind { Inner, Left, Right, Full, Semi, Anti, Cross, Single }
+pub use crate::join_push::JoinKind;
 
 impl JoinKind {
     fn result_schema(self, left: &Schema, right: &Schema) -> Result<Schema> {

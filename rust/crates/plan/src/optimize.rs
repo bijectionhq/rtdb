@@ -3,7 +3,7 @@ use crate::{AggregateFunction, BinaryOp, ColumnId, Expr, JoinBuildReason, JoinKi
 use rtdb_value::{logical::{LogicalType, ScalarType}, error::Result, value::Value};
 
 use crate::{Ids, PhysicalNode, Scan, ScanPath, decorrelate, with_children};
-use crate::join_push::{self, Preserved};
+use crate::join_push;
 
 pub fn prepare(relation: Arc<Relation>, decorrelates: bool) -> Result<Arc<Relation>> {
     let mut ids = Ids::after(&relation)?;
@@ -662,11 +662,11 @@ fn select_at(input: Arc<Relation>, predicate: Expr) -> Result<Arc<Relation>> {
                     RelationNode::Join { left, right, kind: *kind, condition: Some(condition.clone()) })?));
             }
             // A selection on one side moves below the join when the join never extends that side with NULL.
-            if in_left && join_push::pushes_into(preserved(*kind), true) {
+            if in_left && join_push::selection_moves(*kind, true) {
                 let left = select(Arc::clone(left), predicate)?;
                 return Ok(Arc::new(Relation::new(input.schema().clone(), RelationNode::Join { left, right: Arc::clone(right), kind: *kind, condition: condition.clone() })?));
             }
-            if in_right && join_push::pushes_into(preserved(*kind), false) {
+            if in_right && join_push::selection_moves(*kind, false) {
                 let right = select(Arc::clone(right), predicate)?;
                 return Ok(Arc::new(Relation::new(input.schema().clone(), RelationNode::Join { left: Arc::clone(left), right, kind: *kind, condition: condition.clone() })?));
             }
@@ -699,25 +699,6 @@ fn select_at(input: Arc<Relation>, predicate: Expr) -> Result<Arc<Relation>> {
             Ok(Arc::new(Relation::scan(scan)?))
         }
         _ => filter(input, predicate),
-    }
-}
-
-/// The sides a join keeps whole. Semi, anti and single-row joins emit left rows, or left rows with one right row,
-/// and never extend the left side with NULL.
-fn preserved(kind: JoinKind) -> Preserved {
-    match kind {
-        JoinKind::Inner | JoinKind::Cross | JoinKind::Semi | JoinKind::Anti => Preserved::Neither,
-        JoinKind::Left | JoinKind::Single => Preserved::Left,
-        JoinKind::Right => Preserved::Right,
-        JoinKind::Full => Preserved::Both,
-    }
-}
-
-/// The sides whose rows the join emits even where its condition fails. An anti join emits exactly such left rows.
-fn kept_whole(kind: JoinKind) -> Preserved {
-    match kind {
-        JoinKind::Anti => Preserved::Left,
-        _ => preserved(kind),
     }
 }
 
@@ -1147,10 +1128,7 @@ fn join(left: Arc<Relation>, right: Arc<Relation>, kind: JoinKind, condition: Op
     if condition.as_ref().is_some_and(|expr| expr.volatility().is_volatile()) {
         return Ok(Arc::new(Relation::join(left, right, kind, condition)?));
     }
-    // A single join stops at its second match. Pushing a predicate into
-    // the build would evaluate rows beyond that decision.
-    let pushes = |left| kind != JoinKind::Single && join_push::condition_pushes_into(kept_whole(kind), left);
-    let (push_left, push_right) = (pushes(true), pushes(false));
+    let (push_left, push_right) = (join_push::condition_moves(kind, true), join_push::condition_moves(kind, false));
     let mut atoms = condition.map_or_else(Vec::new, conjuncts);
     if kind == JoinKind::Inner && !has_volatile_input(&left) && !has_volatile_input(&right) {
         let mut known = atoms.clone();
