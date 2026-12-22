@@ -1150,6 +1150,20 @@ class ControlPlaneShellTests(ShellCase):
              "        guard.check().await?;\n        timers.clear_left(&left).await?;", ("        timers.clear_left(&left).await?;",)),
             ("the source of a move arms what it holds in the destination, checks the move, and then removes the generation it read",
              "if registers.arm_database_dues(cell, db, None, &dues).await? != *guard.destination() {", ("if false {",)),
+            ("a request for dues is judged for a live member of the asking pool, then counted, then decided from the records",
+             "if !peer::pool_dues::admits_member(&self.records, seats.cell(), self.wall.as_ref(), peer).await? {", ("if false {",)),
+            ("a request for dues is judged for a live member of the asking pool, then counted, then decided from the records",
+             "self.asked.take(&from, asked.works.len())?;", ("",)),
+            ("every refusal before the right is proved is the same one",
+             "Ok(asker) if may_ask(asker) => asker,", ("Ok(asker) => asker,",)),
+            ("a follow-up without a written ledger entry is an error and not a finished one",
+             "Ok(None) => return Err(unknown()),", ("Ok(None) => return Ok(None),",)),
+            ("a pool that is asked arms only what it holds, looks again, and asks no third pool",
+             "if placed.pool != *own { return Err(unsettled(db)); }", ("",)),
+            ("a pool that is asked arms only what it holds, looks again, and asks no third pool",
+             "if self.placed(cell, db, None).await? == placed { Ok(()) } else { Err(unsettled(db)) }", ("Ok(())",)),
+            ("a process asks the other pools for their dues",
+             "let registers = registers.with_peers(Arc::new(other_pools));", ("",)),
         ):
             self.check_rejected_replacements("pool-due-move", law, original, mutants)
 

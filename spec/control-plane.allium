@@ -594,6 +594,27 @@ rule DataPeerAdmitted {
         result.peer = peer
 }
 
+rule DuesAskedOfAnotherPool {
+    -- A node writes only its own pool's due queue, and asks a node of the pool that holds a database for a due there.
+    -- The certificate and the membership that the asking pool published name the caller; the request names no time, payload or result.
+    -- The receiver counts the works against the asking pool's share, and decides from its own records who may ask, what is owed and when.
+    when: DuesAsked(request, caller, receiver, result)
+    requires: caller.live_in_published_membership
+        and caller.pool != receiver.pool
+        and request.works <= receiver.share_left(caller.pool)
+        and (receiver.records.left(request.database, caller.pool)
+            or receiver.records.ended_without_route(request.database)
+            or (receiver.records.holder(request.asker) == caller.pool
+                and receiver.records.family(request.asker) == receiver.records.family(request.database)))
+
+    ensures:
+        -- A record that is missing or unread is an error, and the asker keeps its due.
+        result == Done implies for work in request.works:
+            receiver.queue.armed(request.database, work) or receiver.records.none_owed(request.database, work)
+        receiver.queue.removed == {}
+        receiver.queue.delayed == {}
+}
+
 rule FenceRecoveryPeerDispatched {
     -- Both writer-specific and pool-selected recovery requests authenticate the selected member before sending the request.
     -- The selected advertisement and its joined publication must still be fresh after TLS.

@@ -908,3 +908,37 @@ fn every_cell_control_only_family_inherits_declaration_driven_denials_including_
     let pool_mutable = RegisterFamily::new(GrantClass::PoolMutable, WriteDiscipline::Cas, owner, "other-progress", 1);
     assert!(super::register_access::cell_control_only_denials(pool_mutable).is_empty());
 }
+
+/// Every register family that a node of either side of a pool move touches: whether it reads one in the other side's pool,
+/// and whether it writes one there. `dev/architecture/control-plane.md` says which step does so. A new access of a move
+/// belongs in this table first.
+#[test]
+fn a_node_may_do_all_that_a_pool_move_asks_of_it() {
+    for (family, reads_other, writes_other) in [
+        (ControlFamily::Route, false, false),
+        (ControlFamily::Name, false, false),
+        (ControlFamily::NameIndex, false, false),
+        // The guard of a move of a prepared fork, and the pool that is asked for a due of an attached one.
+        (ControlFamily::ForkDisposition, true, false),
+        (ControlFamily::PoolSegmentHold, false, false),
+        (ControlFamily::DueReport, false, false),
+        (ControlFamily::DueTimeIndex, false, false),
+        (ControlFamily::DueBuckets, false, false),
+        (ControlFamily::DueItemState, false, false),
+        (ControlFamily::FiredRowDues, false, false),
+        // The published membership of the pool that asks for dues, or that is asked.
+        (ControlFamily::MembershipSummary, true, false),
+        (ControlFamily::MembershipHistory(rtdb_cell_records::records::MembershipHistory::Checkpoint), true, false),
+        (ControlFamily::MembershipHistory(rtdb_cell_records::records::MembershipHistory::Delta), true, false),
+    ] {
+        let declaration = family.declaration();
+        let granted = grant(Principal::Node, declaration.grant_class());
+        assert!(granted.read.is_some(), "{family:?}");
+        if declaration.scope_kind() != ScopeKind::Pool { continue; }
+        assert!(!reads_other || granted.read == Some(Reach::EveryPool), "{family:?} is read in the other pool");
+        assert!(!writes_other, "{family:?}: a move writes nothing in the other pool, and no grant should let it");
+        assert!(matches!(granted.write, Some((_, Reach::OwnPool))), "{family:?}");
+    }
+    // Why a node checks another pool's node by the published membership and not by its member record.
+    assert_eq!(grant(Principal::Node, ControlFamily::Member.declaration().grant_class()).read, Some(Reach::OwnPool));
+}

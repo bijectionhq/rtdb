@@ -328,6 +328,30 @@ Each item restates what its archived entry asks beyond its named tests.
 - [ ] **wr-order R45 ordered pin membership** [L122].
   Owed checks folded into §6 (4 live).
 
+### Open at the end of the pass of 2026-12-22
+
+None of these is started. Each needs a change to the product, and no test in this file closes it.
+
+- [ ] **A read suspension that is relied on has no alert and no runbook.**
+  `relied_on` (`cell-records/src/records/restore_step.rs`) keeps a caller from lifting a suspension that a judged Drop rests on.
+  A Drop that was judged and never repeated, or whose hold came late, leaves the database stopped, and only an operator can give it back.
+  Owed: the operator's view shows `relied_on` and what it rests on, the caller can withdraw its Drop safely, an incident stands while such a suspension is older than a Drop takes, and a runbook.
+- [ ] **A living child is told as Gone after a lost receipt.**
+  The replay of a one-step fork whose child was born, but whose receipt was not written before the parent ended, answers Gone though the child lives.
+  A caller would order a second fork.
+- [ ] **The alert of a masking mark that no writer can decide does not stand.**
+  Such a mark (`writer/src/pipeline/erasure.rs`, `put_mark_back`) stops new readers and erases until a person acts, and it is told once for each writer.
+  Owed: the alert stands until its cause is gone and carries the operator's instruction.
+- [ ] **The register accesses of a node were compared with its policy only for a pool move.**
+  That table is in `dev/architecture/control-plane.md`, with the test `a_node_may_do_all_that_a_pool_move_asks_of_it`.
+  Owed: the same for loss, replacement, disposal, review and the balancer, and a static check that compares each access with `deploy/src/iam.rs`.
+  Known: a node's deletes of pool-mutable, cell-mutable and domain-mutable keys carry no If-Match condition in the policy. A missing key in another pool reads as 403 and not as absent. Not known: whether the deadline index of fd5efa5d56 was refused on AWS after 5e069406e7 took the grant of its raw keys.
+- [ ] **Q12: the row key is not shown to order as the layout of a point says.**
+  The row stands as missing in `verification/rtdb/TRACE.md`.
+  Owed: contracts on `row_key_into`, `split_key` and `place_key_range` in `value/src/place.rs`, a Lean statement and a control. The length of a place is written in 16 bits, so a place over 65,535 bytes would alias another one unless a caller refuses it first.
+- [ ] **The erase mask's order has no contract.**
+  Owed: contracts on `EraseMark::covers` and `ErasedIids::slot` (`fold-core/src/erasure/mask.rs`), and a Lean statement that compares time, version and ordinal together.
+
 ### Per-commit qualification notes
 
 - [ ] **Per commit**
@@ -4390,3 +4414,5 @@ Written, not run (no cargo, no terraform under the owner rule):
 - feat(erasure, cell)!: a sleeping member does its share of an erase within a day. It starts at an instant of its own, at most 13 hours after the erase, instead of after about 22 days. All erases it owes then share one wake, because a review wakes it only while `Collector::awaits_writer` finds the erase missing in its newest root. Nothing was compiled, tested, proved or generated.
   Owes the builds and tests of `rtdb-erasure` (new: `times_before_one_instant_wait_for_it_and_no_wait_is_a_period_long`, `a_members_share_of_every_erase_starts_within_thirteen_hours_at_an_instant_its_erases_share`), `rtdb-writer` (new: `one_wake_serves_every_erase_that_a_parked_member_owes`; changed: `frames_still_held_at_the_deadline_margin_raise_an_incident_and_stay_owed`), `rtdb-cell` and `rtdb-host`, Verus `erase_deadline` with its new control, Lean `RTDB.Erase.Deadline`, and the gate `deadline-copies` with its new mutant. Regenerate `verification/rtdb/census.tsv`.
   Open: `until_instant` has no link to the Lean definition yet. No test drives `destroy_frames` through a real wake with two erases. A suspended member whose issuer lives in another pool gets only a maintenance due there, which waits until it is resumed, and no answer names that wait before the deadline margin. That one wake is enough for hour 32 rests on the scheduler, the key lease and the collection, read and not proved.
+- feat(cell-due, deploy, verify): third part of the request between pools: who may ask, how many and what a request can do (Verus area `due_asked` with 6 controls, `RTDB.Erase.AskedDues` with 7), the source rules of `pool-due-move` with their mutants, the table of what a pool move touches beside the node policy, and its test. Production code changed only in two attributes that a proof build reads. Rules and mutants were compared as text only.
+  Owes Verus `due_asked` with its controls, the Lean module, the `pool-due-move` shell and `test_a_pool_move_never_completes_with_a_source_only_due`, and the tests `a_pool_arms_dues_for_the_four_who_may_ask_and_for_nobody_else` (`rtdb-host`, `cell`) and `a_node_may_do_all_that_a_pool_move_asks_of_it` (`rtdb-deploy`). The birth of a fork is covered there only as a request of its parent. No pool move ran on AWS with the node role, so that it now passes there is by reading.

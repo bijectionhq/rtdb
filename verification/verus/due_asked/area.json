@@ -1,0 +1,126 @@
+{
+  "summary": "Who may ask another pool to arm dues, and how many. A pool may ask for a database that left it or that ended without a route, and for the family of a database whose head it holds. The close of a hold is armed only while the issuer's instance stands. A window counts a request whole or refuses it, and never counts more than its share.",
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent",
+    "--verify-module",
+    "asked_step",
+    "--verify-module",
+    "laws"
+  ],
+  "required_functions": {
+    "proof::asked_step::may_ask": "rust/crates/cell-due/src/asked_step.rs",
+    "proof::asked_step::closes_hold": "rust/crates/cell-due/src/asked_step.rs",
+    "proof::asked_step::take": "rust/crates/cell-due/src/asked_step.rs",
+    "proof::laws::only_the_pool_it_left_asks_for_a_living_database": "verification/verus/due_asked/laws.rs",
+    "proof::laws::the_writer_of_a_fork_asks_only_for_its_family": "verification/verus/due_asked/laws.rs",
+    "proof::laws::a_birth_asks_as_the_parent_and_never_as_the_child": "verification/verus/due_asked/laws.rs",
+    "proof::laws::a_hold_is_closed_only_while_its_instance_stands": "verification/verus/due_asked/laws.rs",
+    "proof::laws::two_requests_share_one_window": "verification/verus/due_asked/laws.rs"
+  },
+  "controls": {
+    "former_pool_unproved": {
+      "defect": "Any pool may ask for a living database that it names.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/asked_step.rs",
+          "find": "        Asker::Itself { departed, ended } => departed || ended,\n        Asker::Relative { held, family } => held && family,\n    }\n}\n\n/// Whether the close",
+          "replace": "        Asker::Itself { .. } => true,\n        Asker::Relative { held, family } => held && family,\n    }\n}\n\n/// Whether the close"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/asked_step.rs",
+          "function": "may_ask",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fork_writer_of_another_family": {
+      "defect": "The holder of any database may ask for any other.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/asked_step.rs",
+          "find": "        Asker::Relative { held, family } => held && family,\n    }\n}\n\n/// Whether the close",
+          "replace": "        Asker::Relative { held, .. } => held,\n    }\n}\n\n/// Whether the close"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/asked_step.rs",
+          "function": "may_ask",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unborn_fork_asks": {
+      "defect": "A request made for a database without a head in the asking pool is admitted.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/asked_step.rs",
+          "find": "        Asker::Relative { held, family } => held && family,\n    }\n}\n\n/// Whether the close",
+          "replace": "        Asker::Relative { family, .. } => family,\n    }\n}\n\n/// Whether the close"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/asked_step.rs",
+          "function": "may_ask",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "hold_closed_without_an_instance": {
+      "defect": "The close is armed for an issuer without an instance.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/asked_step.rs",
+          "find": "{ may_ask(asker) && stands }",
+          "replace": "{ may_ask(asker) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/asked_step.rs",
+          "function": "closes_hold",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "window_unbounded": {
+      "defect": "A window takes more than its share.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/asked_step.rs",
+          "find": "open.works > WINDOW_WORKS - works",
+          "replace": "open.works > WINDOW_WORKS"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/asked_step.rs",
+          "function": "take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "window_contract_dropped": {
+      "defect": "The window promises nothing about what it counts.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/asked_step.rs",
+          "find": "        out.is_some() ==> out.unwrap().works == spent(window, now) + works,\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/due_asked/laws.rs",
+          "function": "two_requests_share_one_window",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

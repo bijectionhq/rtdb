@@ -627,7 +627,7 @@ The node that is asked never asks a third pool, and it decides from its own reco
 
 1. The certificate names the asking node, its pool and its key, and the membership that this pool published must hold the node as live. A node may not read the member records of another pool, so a pool that never published its membership is refused and waits.
 2. One pool may have 16,384 works armed in a minute by one node. The count is taken before anything about the database is read.
-3. The asker must be one of four: a pool that the database left by a published move or to which it was attached from there, any pool for a database that ended here and has no route, and a pool that holds the head of a relative in the same fork family. The last one covers the writer of a fork, the issuer of a hold, and the birth of a fork, which asks as the parent because the child has no head yet.
+3. The asker must be one of four: a pool that the database left by a published move, or that prepared the fork which another pool attached; any pool for a database that ended here and has no route; and a pool that holds the head of a relative in the same fork family. The last one covers the writer of a fork, the issuer of a hold, and the birth of a fork, which asks as the parent because the child has no head yet.
 4. What is owed, and when, comes from this pool's ledger, hold fence and progress records.
 
 Until the third step passed, every refusal is the same one, whatever this pool knows or could not read.
@@ -636,10 +636,28 @@ An entry that is not written, and a member that this pool cannot place, are erro
 So a pool with wrong or stolen credentials can at worst cause runs that find nothing to do.
 A wrong node of the pool that holds the database can still answer that all is armed; it could as well drop the due from its own queue.
 A repeated request arms the item that stands.
-A request that a move of the database overtook arms the due where the database is, or is refused.
+A request that a move of the database overtook arms the due where the database is, or is refused, and its old answer takes nothing that the asker armed since, because the asker removes by the generation that it read before it asked (`RTDB.Erase.AskedDues`).
 A refusal is an error: the caller still owes the due, and a hand-over that fails backs off and is told after an hour, whatever the kind of the due, because the alerts of an erase come only from its runs.
 A node that another pool refuses for an hour without one success between logs an incident under `rtdb.incident`, and once an hour while it lasts.
 The operator checks that the pool runs, that it published its membership, and why its log refuses the request.
+
+These are the objects that a node of either side of a move touches, with what the node role grants (`rust/crates/deploy/src/iam.rs`).
+A read of a missing key in another pool answers 403, because a node may list only its own pool, so a step may read another pool's key only where a refusal is safe.
+A change to a move that needs another row changes the test `a_node_may_do_all_that_a_pool_move_asks_of_it` in the same commit.
+
+| Object | Class | The source's node | The destination's node | Grant to a node |
+| --- | --- | --- | --- | --- |
+| Head and head annex | domain | reads; fences, parks; takes the finished move off | reads; adopts | read, create and swap in the domain |
+| Route, route journal | cell admin | reads | reads | read; Control writes |
+| Name index | cell create-only | none | creates | read and create in the cell |
+| Name | pool | writes its own (`mark_name_moved`) | writes its own (`bind_adopted_name`) | read every pool, write its own |
+| Fork disposition | pool | writes its own | reads the source's, only in a move of a prepared fork, when it exists | read every pool, write its own |
+| Pool segment hold | pool | writes its own | none | read every pool, write its own |
+| Due queue, due report, fired entries | pool | lists and clears its own; asks for the rest (`ArmDues`) | writes its own from the head | read every pool, write and list its own |
+| Membership summary, view and log | pool | reads the destination's, to ask | reads the source's, to check who asks | read every pool, write its own |
+| Member record | self-owned | its own only | its own only | own pool only |
+
+This table comes from reading the code beside the policy. No move ran on AWS with these roles.
 A timer that is armed again keeps its generation, so a removal by generation is safe because of that order.
 The whole index and the timers of a dropped or lost database go only after the last write of its fenced writer can have landed: the end of its leases, and then `REQUEST_IN_FLIGHT`.
 The row-deadline index belongs to the cell and the database, not to a pool, so a move copies and deletes no page.
@@ -1317,7 +1335,7 @@ This section records the endgame and the cutover that reaches it; each stage lan
 | Plane | Who connects | Authentication | Serves |
 | --- | --- | --- | --- |
 | Client | applications, tools, the edge's pgwire splice | TLS under the node's own identity, SNI names the pool; credentials, capability chains or a possession-only client key per call | pgwire (ALPN `postgresql`), and on ALPN `h2`: `rtdb.v1`, `rtdb.data.v1`, `rtdb.cell.v1`, `rtdb.admin.v1` and Flight SQL |
-| Peer | same-cell nodes, workers, followers, control and the ingress | mutual TLS under cell-issued process identities; the ALPN names the protocol and the certificate's cell, pool and role decide admission | framed `rtdb.peer.cell.v2`, pool relay, routed ingress, idle owner, membership gossip, peer cache, `rtdb.maintenance.v1` and jobs |
+| Peer | same-cell nodes, workers, followers, control and the ingress | mutual TLS under cell-issued process identities; the ALPN names the protocol and the certificate's cell, pool and role decide admission | framed `rtdb.peer.cell.v2` (between data pools: only requests for dues, recovery images and their refresh), pool relay, routed ingress, idle owner, membership gossip, peer cache, `rtdb.maintenance.v1` and jobs |
 | Operator | operators and their automation | mutual TLS under an operator identity (see [trust](trust.md)) | `rtdb.operator.v1`, served only by control |
 | Probe | load balancers and orchestrators | none; it carries no data | `/healthz/started`, `/healthz/alive`, `/healthz/ready` |
 

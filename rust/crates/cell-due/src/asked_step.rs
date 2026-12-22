@@ -22,11 +22,9 @@ pub enum Asker {
 }
 
 /// How many pieces of work one asking pool may have armed in one window.
-#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const WINDOW_WORKS: u32 = 16_384;
 
 /// The length of a window.
-#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const WINDOW_MILLIS: u64 = 60_000;
 
 /// What one pool asked for since `since`, in the milliseconds of the node's monotonic clock.

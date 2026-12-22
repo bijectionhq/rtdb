@@ -97,6 +97,39 @@
       "require": {
         "a retried move arms what an earlier attempt left out": "if step == MoveStep::Adopted \\{\\s*self\\.stage_moved_dues\\(&guard, fence\\.id\\(\\)\\?, &log, &old\\.head\\)\\.await\\?;\\s*return Ok\\(SealOutcome::Sealed"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/peer/node.rs"
+      ],
+      "require": {
+        "a request for dues is judged for a live member of the asking pool, then counted, then decided from the records": "async fn arm_asked_dues\\([\\s\\S]*?if !peer::pool_dues::admits_member\\(&self\\.records, seats\\.cell\\(\\), self\\.wall\\.as_ref\\(\\), peer\\)\\.await\\? \\{\\s*return Err\\(peer::unauthenticated\\(\\)\\);\\s*\\}\\s*let from = rtdb_store::register::Pool::new\\(peer\\.scope\\.pool\\(\\)\\);\\s*self\\.asked\\.take\\(&from, asked\\.works\\.len\\(\\)\\)\\?;\\s*seats\\.arm_asked_dues\\(&from, asked\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/seats/asked_dues.rs"
+      ],
+      "require": {
+        "every refusal before the right is proved is the same one": "let asker = match self\\.asker\\(from, asked\\)\\.await \\{\\s*Ok\\(asker\\) if may_ask\\(asker\\) => asker,\\s*Ok\\(asker\\) => \\{[\\s\\S]*?return Err\\(crate::peer::unauthenticated\\(\\)\\);\\s*\\}\\s*Err\\(error\\) => \\{[\\s\\S]*?return Err\\(crate::peer::unauthenticated\\(\\)\\);\\s*\\}\\s*\\};\\s*if self\\.disposed\\(asked\\.database\\)\\.await\\? \\{ return Ok\\(\\(\\)\\); \\}",
+        "a follow-up without a written ledger entry is an error and not a finished one": "Ok\\(None\\) => return Err\\(unknown\\(\\)\\),\\s*Err\\(error\\) if error\\.code == rtdb_erase_ledger::errors::ERASE_RETIRED => return Ok\\(None\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell-due/src/database_dues.rs"
+      ],
+      "require": {
+        "a pool that is asked arms only what it holds, looks again, and asks no third pool": "pub async fn arm_asked_dues\\([^{]*\\{\\s*let db = one_database\\(dues\\)\\?;\\s*let placed = self\\.placed\\(cell, db, None\\)\\.await\\?;\\s*if placed\\.pool != \\*own \\{ return Err\\(unsettled\\(db\\)\\); \\}\\s*self\\.write_dues\\(own, dues\\)\\.await\\?;\\s*if self\\.placed\\(cell, db, None\\)\\.await\\? == placed \\{ Ok\\(\\(\\)\\) \\} else \\{ Err\\(unsettled\\(db\\)\\) \\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/host/src/process.rs"
+      ],
+      "require": {
+        "a process asks the other pools for their dues": "let registers = registers\\.with_peers\\(Arc::new\\(other_pools\\)\\);"
+      }
     }
   ]
 }

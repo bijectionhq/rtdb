@@ -4065,3 +4065,66 @@ async fn two_erase_only_submits_back_to_back_on_a_parked_suspended_database_both
     assert!(second >= first, "the second erase ran on the held erase-only seat or a fresh one");
     node.kill().await;
 }
+
+/// Asks as `node` until the other pool's membership is published, which a new pool does within its first ticks.
+async fn arm_from(node: &Node, asker: Db, due: rtdb_cell_due::database_dues::DatabaseDue) -> rtdb_value::error::Result<rtdb_store::register::Pool> {
+    let cell = rtdb_store::register::Cell::new(support::CELL);
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    loop {
+        match node.registers().arm_database_dues(&cell, asker, None, std::slice::from_ref(&due)).await {
+            Err(_) if tokio::time::Instant::now() < deadline => tokio::time::sleep(Duration::from_millis(100)).await,
+            answer => return answer,
+        }
+    }
+}
+
+// The four who may ask another pool for dues, and who may not.
+// Setup: two pools of one node, a parent in the first and its fork moved to the second, a stranger in the second.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pool_arms_dues_for_the_four_who_may_ask_and_for_nobody_else() {
+    use rtdb_cell_due::{asked_dues::{AskedDues, AskedFollowUp, AskedWork}, database_dues::DatabaseDue, due_queue::DueKind};
+
+    let cell = Cell::new();
+    let left = cell.start_node().await.unwrap();
+    let right = cell.start_node_in(OTHER_POOL).await.unwrap();
+    let parent = cell.create("parent", &left).await.unwrap();
+    left.put(parent, &[(1, "kept")]).await.unwrap();
+    let (child, _) = left.fork(parent, "child", None, None).await.unwrap();
+    cell.move_to(child, "child", &right).await.unwrap();
+    let stranger = cell.create("stranger", &right).await.unwrap();
+    let now = |node: &Node, db, kind| DatabaseDue::now(&node.pool(), db, kind, "test");
+    let hold = DatabaseDue::close_holds_of(&right.pool(), parent, "test").unwrap();
+
+    // The pool that a database left asks for the database itself.
+    assert_eq!(arm_from(&left, child, now(&left, child, DueKind::Collect)).await.unwrap(), right.pool());
+    // The writer of a fork asks for the erase of its ancestor. The birth of a fork of `child` asks the same way, as `child`.
+    assert_eq!(arm_from(&right, child, now(&right, parent, DueKind::Erasure)).await.unwrap(), left.pool());
+    // The issuer of a hold asks for the close of the standing one. No instance stands, so nothing is owed, and that is no refusal.
+    assert_eq!(arm_from(&right, child, hold).await.unwrap(), left.pool());
+
+    let ask = |database, asker, work| AskedDues { database, asker, works: vec![work] };
+    let unborn = Db(uuid::Uuid::from_u128(0xdead));
+    let mut refusals = Vec::new();
+    for asked in [
+        ask(parent, parent, AskedWork::Erase), ask(parent, stranger, AskedWork::Erase), ask(parent, unborn, AskedWork::Erase),
+        ask(unborn, unborn, AskedWork::Erase), ask(unborn, child, AskedWork::CloseHold),
+    ] {
+        refusals.push(left.seats().arm_asked_dues(&right.pool(), &asked).await.unwrap_err());
+    }
+    for refusal in &refusals {
+        assert_eq!((refusal.code.name, &refusal.message), (refusals[0].code.name, &refusals[0].message), "a refusal says nothing of what is here");
+    }
+    // An erase that this pool's ledger does not show is an error, so the asker keeps its due.
+    let unwritten = ask(parent, child, AskedWork::AfterErase { position: 999, purpose: AskedFollowUp::RouterRetirement });
+    assert!(left.seats().arm_asked_dues(&right.pool(), &unwritten).await.is_err());
+    // A pool never asks itself, and an empty or oversized request is malformed.
+    assert!(left.seats().arm_asked_dues(&left.pool(), &ask(parent, child, AskedWork::Erase)).await.is_err());
+    assert!(left.seats().arm_asked_dues(&right.pool(), &AskedDues { database: parent, asker: child, works: Vec::new() }).await.is_err());
+
+    // A request that the way back overtook finds the database elsewhere.
+    cell.move_to(child, "child", &left).await.unwrap();
+    assert!(right.seats().arm_asked_dues(&left.pool(), &ask(child, child, AskedWork::Collect)).await.is_err());
+    assert_eq!(arm_from(&left, child, now(&left, child, DueKind::Collect)).await.unwrap(), left.pool());
+    right.kill().await;
+    left.kill().await;
+}
