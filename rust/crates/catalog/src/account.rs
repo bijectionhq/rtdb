@@ -2,11 +2,12 @@
 //!
 //! A rewrite retires its inputs, so a row that is in none of its outputs is gone. It may leave a row out for a recorded
 //! reason only, and the job names those reasons before it reads a row ([`Grants`]). The merge counts each row it reads and
-//! each it leaves out, by reason ([`Tally`]). [`Accounted::settle`] takes one input's count,
-//! [`Accounted::written`] asks that every input was counted and the outputs hold as many rows as were kept, and
-//! [`Written::recorded`] that the stored files record them. The publication takes the inputs it retires, and their counts,
+//! each it leaves out, by reason ([`Tally`]), from the one decision of its fate (`compact/row_fate.rs`).
+//! [`Accounted::settle`] takes one input's count, [`Accounted::written`] asks that every input was counted and the outputs
+//! hold as many rows as were kept, and [`Written::recorded`] that the stored files record them. The publication takes the inputs it retires, and their counts,
 //! from [`KeptRows`], which only that chain makes. A row lost for no reason, a page not read and an input not counted
-//! each end the chain, and the inputs then stay live. A flush is a rewrite of the log's tail that no reason excuses ([`Written::of_flush`]).
+//! each end the chain, and the inputs then stay live. A flush is a rewrite of the log's tail that no reason excuses
+//! ([`Written::of_flush`]).
 //!
 //! The count a file records is of the whole file, so a job reads the whole of each input: its partition is that of its
 //! inputs, never a part of it. A job over a part would be refused, falsely.
@@ -49,6 +50,10 @@ pub struct Tally {
     /// Versions before the horizon superseded it whole.
     pub superseded: u64,
 }
+
+/// Why a rewrite leaves out a row. Each has its count in [`Tally`].
+#[cfg_attr(not(verus_keep_ghost), derive(Clone, Copy, Debug, PartialEq, Eq))]
+pub enum Reason { Capped, Unowned, Overwritten, Expired, Masked, Marked, Superseded }
 
 /// The reasons for which a rewrite may leave out a row of one input.
 #[cfg_attr(not(verus_keep_ghost), derive(Clone, Copy, Debug, Default, PartialEq, Eq))]
@@ -110,6 +115,22 @@ pub open spec fn granted(tally: Tally, grants: Grants) -> bool {
     &&& tally.superseded > 0 ==> grants.horizon
 }
 
+/// The rows left out for `why`.
+pub open spec fn count_of(tally: Tally, why: Reason) -> u64 {
+    match why {
+        Reason::Capped => tally.capped,
+        Reason::Unowned => tally.unowned,
+        Reason::Overwritten => tally.overwritten,
+        Reason::Expired => tally.expired,
+        Reason::Masked => tally.masked,
+        Reason::Marked => tally.marked,
+        Reason::Superseded => tally.superseded,
+    }
+}
+
+/// The count after one more row. A full count stays full, and the counts then do not close.
+pub open spec fn one_more(count: u64) -> u64 { if count < u64::MAX { (count + 1) as u64 } else { count } }
+
 /// The counts of one source close.
 pub open spec fn whole(tally: Tally) -> bool {
     balanced(tally.read as int, tally.split as int, tally.kept as int, tally.capped as int, tally.unowned as int,
@@ -162,6 +183,64 @@ impl<S> KeptRows<S> {
     pub closed spec fn tallies_of(self) -> Seq<Tally> { self.tallies@ }
 }
 
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == one_more(count)))]
+fn more(count: u64) -> u64 { if count < u64::MAX { count + 1 } else { count } }
+
+impl Tally {
+    /// `rows` more rows were read.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        self.read + rows <= u64::MAX ==> out.read == self.read + rows,
+        out.split == self.split, out.kept == self.kept, forall|why: Reason| #[trigger] count_of(out, why) == count_of(self, why),
+    ))]
+    pub fn reading(self, rows: u64) -> Tally {
+        let mut out = self;
+        out.read = match out.read.checked_add(rows) { Some(sum) => sum, None => u64::MAX };
+        out
+    }
+
+    /// A row became `rows` more than itself.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        self.split + rows <= u64::MAX ==> out.split == self.split + rows,
+        out.read == self.read, out.kept == self.kept, forall|why: Reason| #[trigger] count_of(out, why) == count_of(self, why),
+    ))]
+    pub fn parting(self, rows: u64) -> Tally {
+        let mut out = self;
+        out.split = match out.split.checked_add(rows) { Some(sum) => sum, None => u64::MAX };
+        out
+    }
+
+    /// A row went to an output.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.kept == one_more(self.kept), out.read == self.read, out.split == self.split,
+        forall|why: Reason| #[trigger] count_of(out, why) == count_of(self, why),
+    ))]
+    pub fn keeping(self) -> Tally {
+        let mut out = self;
+        out.kept = more(out.kept);
+        out
+    }
+
+    /// A row was left out for `why`.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.kept == self.kept, out.read == self.read, out.split == self.split,
+        forall|other: Reason| #[trigger] count_of(out, other)
+            == if other == *why { one_more(count_of(self, other)) } else { count_of(self, other) },
+    ))]
+    pub fn leaving(self, why: &Reason) -> Tally {
+        let mut out = self;
+        match *why {
+            Reason::Capped => out.capped = more(out.capped),
+            Reason::Unowned => out.unowned = more(out.unowned),
+            Reason::Overwritten => out.overwritten = more(out.overwritten),
+            Reason::Expired => out.expired = more(out.expired),
+            Reason::Masked => out.masked = more(out.masked),
+            Reason::Marked => out.marked = more(out.marked),
+            Reason::Superseded => out.superseded = more(out.superseded),
+        }
+        out
+    }
 }
 
 /// Whether the counts of one source close.

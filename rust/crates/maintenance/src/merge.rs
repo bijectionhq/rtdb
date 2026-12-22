@@ -20,7 +20,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::{CompactionJob, RecencyMode, SnapshotSource, UnaccountedFile};
 use rtdb_catalog::account::{Accounted, Grants, Tally};
-use crate::compact::{key::same_time_key, step::{Fate, MergeStep, needs_same_time_resolution, resolve_same_time}};
+use crate::compact::{key::same_time_key, row_fate::{Fate, Found, judge}, step::{MergeStep, needs_same_time_resolution, resolve_same_time}};
 pub use crate::compact::route::{RecencyPartition, recency_partition};
 pub(crate) use input_io::{PrimaryData, RETAINED_INPUT_METADATA_BYTES, open_metadata, primary_data_budget};
 use input_io::{InputMetadata, InputSegment, decoded_bound};
@@ -379,48 +379,52 @@ impl SegmentCompactor {
         let mut events = EventBatch::new(batch.as_record_batch().clone())?.page_events()?;
         // The task of another path takes the page's other rows.
         events.retain(|event| planner::matches_path(event.iid, path));
-        tally.read += events.len() as u64;
+        *tally = tally.reading(events.len() as u64);
+        // Whether a row stays by what was found of it, counted by the one decision of its fate.
+        let mut stays = |found: Found| {
+            let (counted, fate) = judge(*tally, &found);
+            *tally = counted;
+            fate == Fate::Stays
+        };
         // A fork ancestor's file shows the fork none of its assertions above the cap, as every read skips them;
         // its erases stay, as reads apply them. This runs before every other rule, so none of them sees a
         // capped event.
         if let Some(cap) = input.cap {
-            let met = events.len();
-            events = events.into_iter().filter_map(|event| cap.clip_page_event(event)).collect();
-            tally.capped += (met - events.len()) as u64;
+            events = events.into_iter().filter_map(|event| {
+                let erase = event.op == EventOp::Erase;
+                let clipped = cap.clip_page_event(event);
+                stays(Found::Cap { erase, shown: clipped.is_some() }).then_some(clipped).flatten()
+            }).collect();
         }
         // A masked input's rows outside its mask are another file's (SHARD-v2 R60 P1 §5): dropped before every
         // other rule, erases included, so the output carries no mask and no masked-out row needs an erase witness.
         if let Some(owned) = &input.owned {
-            let met = events.len();
-            events.retain(|event| owned.holds(rtdb_value::cell::Cell::At(event.header().iid.cell())));
-            tally.unowned += (met - events.len()) as u64;
+            events.retain(|event| stays(Found::Cell { owned: owned.holds(rtdb_value::cell::Cell::At(event.header().iid.cell())) }));
         }
         if input.key.level() == 0 && needs_same_time_resolution(&events) {
-            let (resolved, reservations) = resolve_same_time(&events, &self.memory, tally)?;
+            let (resolved, reservations) = resolve_same_time(&events, &self.memory, &mut stays)?;
             events = resolved;
             charges.extend(reservations);
         }
-        let resolved = events.len();
         if rtdb_fold_core::temporal::time_map::is_receipts_table(&job.table) {
             for event in &mut events {
                 event.retry_horizon = rtdb_fold_persisted::live::receipt_horizon(event)?;
+                stays(Found::Retry { expired: rtdb_value::retry_identity::expired(event.retry_horizon, job.retry_floor) });
             }
             rtdb_value::retry_identity::retain_unexpired(&mut events, job.retry_floor, |event| event.retry_horizon);
-            tally.expired += (resolved - events.len()) as u64;
         }
         if let Some(mask) = &job.mask {
             let mut retained = 0;
             for row in 0..events.len() {
                 let event = &mut events[row];
-                if !rtdb_fold_persisted::erasure::mask_page_for_compaction(mask, &job.table, event, input.data_digest, page, |event| {
+                let erase = event.op == EventOp::Erase;
+                let left = rtdb_fold_persisted::erasure::mask_page_for_compaction(mask, &job.table, event, input.data_digest, page, |event| {
                     rtdb_catalog::erasure_units_of(&job.table, event, &self.memory)
-                })? {
-                    continue;
-                }
+                })?;
+                if !stays(Found::Mask { erase, stays: left }) { continue; }
                 events.swap(row, retained);
                 retained += 1;
             }
-            tally.masked += (events.len() - retained) as u64;
             events.truncate(retained);
         }
         if positions == EventPositionLayout::Mixed {
@@ -508,12 +512,11 @@ impl SegmentCompactor {
                 let event = &rows[stream].events[row];
                 let tally = &mut tallies[task.pages[stream].segment];
                 let step = if outside.as_ref().is_some_and(|held| held.histories.contains_key(&event.iid)) { &mut whole } else { &mut step };
-                let recency = match step.visit(event, || erase_times.contains_key(&same_time_key(event)), &self.memory)? {
-                    Fate::Keep(recency) => recency,
-                    Fate::Marked => { tally.marked += 1; continue; }
-                    Fate::Superseded => { tally.superseded += 1; continue; }
-                };
-                tally.kept += 1;
+                let found = step.visit(event, || erase_times.contains_key(&same_time_key(event)), &self.memory)?;
+                let (counted, fate) = judge(*tally, &found);
+                *tally = counted;
+                let Fate::Kept(until) = fate else { continue };
+                let recency = Timestamp(until);
                 let date = if job.recency_mode == RecencyMode::Partition {
                     historical_partition(recency, self.config.recency_partition)?
                 } else {

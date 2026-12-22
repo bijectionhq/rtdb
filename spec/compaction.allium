@@ -123,6 +123,8 @@ rule PlanAvailableJob {
     -- An ancestor's erase ledger with entries and no masking mark refuses the plan and the publication with rtdb.erasure/masking-mark-missing, as it refuses a read.
     -- A rewrite publishes only when it accounts for every row its inputs record: each is in an output or left out for a reason the job was granted.
     -- The reasons are a cap, the cells another file is read for, a same-time write in a level-0 file, a passed retry horizon, an erasure mask, an erase the rewrite keeps, and the horizon.
+    -- One function decides the fate of a row at each step of a rewrite and counts it by that fate, so no count comes from elsewhere.
+    -- An erase is left out only behind a newer erase of its entity, or where its cell is another file's.
     -- A row lost for no reason, a page not read or an input not counted refuses the rewrite with rtdb.maintenance/unaccounted-row, and its inputs stay live.
     -- The publication takes the inputs it retires from the evidence of that account, which names the database, and never from the job.
     -- A flush publishes a table only when its file records every frozen row, because the log may end below its tail. No reason excuses a row there.

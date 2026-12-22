@@ -102,7 +102,7 @@
         "rust/crates/maintenance/src/merge.rs"
       ],
       "require": {
-        "the closed-unit predicate runs in every merge under a mask that closes a unit (X20)": "if let Some\\(mask\\) = &job\\.mask \\{\\s*let mut retained = 0;\\s*for row in 0\\.\\.events\\.len\\(\\) \\{\\s*let event = &mut events\\[row\\];\\s*if !rtdb_fold_persisted::erasure::mask_page_for_compaction\\(mask, &job\\.table, event, input\\.data_digest, page, \\|event\\| \\{\\s*rtdb_catalog::erasure_units_of\\(&job\\.table, event, &self\\.memory\\)\\s*\\}\\)\\? \\{\\s*continue;\\s*\\}\\s*events\\.swap\\(row, retained\\);\\s*retained \\+= 1;\\s*\\}\\s*tally\\.masked \\+= \\(events\\.len\\(\\) - retained\\) as u64;\\s*events\\.truncate\\(retained\\);"
+        "the closed-unit predicate runs in every merge under a mask that closes a unit (X20)": "if let Some\\(mask\\) = &job\\.mask \\{\\s*let mut retained = 0;\\s*for row in 0\\.\\.events\\.len\\(\\) \\{\\s*let event = &mut events\\[row\\];\\s*let erase = event\\.op == EventOp::Erase;\\s*let left = rtdb_fold_persisted::erasure::mask_page_for_compaction\\(mask, &job\\.table, event, input\\.data_digest, page, \\|event\\| \\{\\s*rtdb_catalog::erasure_units_of\\(&job\\.table, event, &self\\.memory\\)\\s*\\}\\)\\?;\\s*if !stays\\(Found::Mask \\{ erase, stays: left \\}\\) \\{ continue; \\}\\s*events\\.swap\\(row, retained\\);\\s*retained \\+= 1;\\s*\\}\\s*events\\.truncate\\(retained\\);"
       }
     },
     {

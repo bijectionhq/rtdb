@@ -5,19 +5,8 @@ use rtdb_format::event::{EncodedEvent, PageEvent};
 use rtdb_fold_core::temporal::AdmittedPolygonCalculator;
 use rtdb_value::{time::{EventOp, Interval}, id::Iid, error::Result, timestamp::Timestamp};
 
-use super::{account::Tally, decision_step::{Disposition, emission}, fate_step::CellsSeen, same_time_step::{part_stays, stays_whole}};
+use super::{fate_step::CellsSeen, row_fate::Found, same_time_step::{PartsSeen, part_stays, stays_whole}};
 use crate::merge::row_bytes;
-
-/// What a merge does with one event.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Fate {
-    /// It goes to an output, current until this instant.
-    Keep(Timestamp),
-    /// An erase the merge read covers it.
-    Marked,
-    /// Versions before the horizon superseded it whole.
-    Superseded,
-}
 
 pub(crate) struct MergeStep {
     states: EntityState<AdmittedPolygonCalculator>,
@@ -31,32 +20,29 @@ impl MergeStep {
         Self { states: EntityState::new(), last_prunable_time }
     }
 
+    /// What the entity's newer events and the horizon leave of `event`.
     pub(crate) fn visit(
         &mut self,
         event: &PageEvent,
         same_time_erase: impl FnOnce() -> bool,
         memory: &Arc<MemoryBudget>,
-    ) -> Result<Fate> {
+    ) -> Result<Found> {
         let calculator = self.states.get(event.iid, || {
             AdmittedPolygonCalculator::new(None, Arc::clone(memory))
         });
+        let erase = event.op == EventOp::Erase;
         let Some(seen) = calculator.visit(&event.header(), |polygon| {
             Ok(polygon.ranges().fold(CellsSeen::none(self.last_prunable_time), |seen, (lower, upper, system_to)| {
                 seen.with(lower.0, upper.0, system_to.0)
             }))
         })?
         else {
-            return Ok(Fate::Marked);
+            return Ok(Found::Merged { behind: true, erase, until: None });
         };
-        let marker = event.op == EventOp::Erase || same_time_erase();
+        let marker = erase || same_time_erase();
         // A same-time cohort needs one output while file precedence resolves its operation order.
-        let visible = seen.current_until(marker, event.position.map(|_| event.system_from.0));
-        // The merge has no marker-elision authority. Its inputs already carry the applied lineage mask.
-        Ok(match emission(event.op == EventOp::Erase, event.header().version().transaction_version().0, None, false, visible) {
-            Disposition::Current => Fate::Keep(Timestamp::MAX),
-            Disposition::RouteAt(time) => Fate::Keep(Timestamp(time)),
-            Disposition::MarkerBelow | Disposition::Masked | Disposition::Invisible => Fate::Superseded,
-        })
+        let until = seen.current_until(marker, event.position.map(|_| event.system_from.0));
+        Ok(Found::Merged { behind: false, erase, until })
     }
 }
 
@@ -93,11 +79,12 @@ pub(crate) fn needs_same_time_resolution(events: &[PageEvent]) -> bool {
         })
 }
 
-/// `tally` counts the events that leave no row, and the rows an event leaves beyond its own.
+/// `stays` counts each event by what the newer ones of its time leave of it: no row, itself or several parts. An erase that
+/// stays leaves one row and is not asked about.
 pub(crate) fn resolve_same_time(
     events: &[PageEvent],
     memory: &Arc<MemoryBudget>,
-    tally: &mut Tally,
+    stays: &mut impl FnMut(Found) -> bool,
 ) -> Result<(Vec<PageEvent>, Vec<Arc<MemoryReservation>>)> {
     let mut result = Vec::new();
     let mut charges = Vec::new();
@@ -109,7 +96,7 @@ pub(crate) fn resolve_same_time(
             erased: false,
         });
         if state.erased {
-            tally.marked += 1;
+            stays(Found::SameTime { behind: true, whole: false, parts: 0 });
             continue;
         }
         let header = event.header();
@@ -132,9 +119,10 @@ pub(crate) fn resolve_same_time(
             result.push(marker);
             continue;
         }
-        let before = result.len();
+        let whole = stays_whole(header.position.is_some(), header.commit_position, header.op == EventOp::Redacted);
+        let mut parts = PartsSeen::none(event.system_from.0);
         state.calculator.visit(&header, |polygon| {
-            if stays_whole(header.position.is_some(), header.commit_position, header.op == EventOp::Redacted) {
+            if whole {
                 charges.push(
                     memory.reserve(
                         row_bytes(event)?
@@ -146,6 +134,7 @@ pub(crate) fn resolve_same_time(
                 return Ok(());
             }
             for (valid_from, valid_to, system_to) in polygon.ranges() {
+                parts = parts.with(system_to.0);
                 if part_stays(event.system_from.0, system_to.0) {
                     charges.push(
                         memory.reserve(
@@ -161,10 +150,7 @@ pub(crate) fn resolve_same_time(
             }
             Ok(())
         })?;
-        match result.len() - before {
-            0 => tally.overwritten += 1,
-            rows => tally.split += rows as u64 - 1,
-        }
+        stays(Found::SameTime { behind: false, whole, parts: parts.staying() });
     }
     Ok((result, charges))
 }

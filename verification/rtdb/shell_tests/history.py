@@ -1592,7 +1592,7 @@ class HistoryShellTests(ShellCase):
             (shell, "a fork caps signed section edits at their own commit version",
              "cap.includes(Timestamp(entry.time), Some(entry.at))", "entry.time <= cap.system_time.0"),
             (shell, "a fork rewrite clips file assertions using the inherited cap",
-             "events = events.into_iter().filter_map(|event| cap.clip_page_event(event)).collect();", "events.retain(|event| !cap.hides(&event.header()));"),
+             "let clipped = cap.clip_page_event(event);", "let clipped = (!cap.hides(&event.header())).then_some(event);"),
             (shell, "a fork by time records its resolved version in the birth image",
              "position: version.0,\n                time,\n                cap: self.point.cap,", "position: self.point.at,\n                time,\n                cap: self.point.cap,"),
             ("fold-subfolds", "the lowest cap of a reached basis root limits visibility",
@@ -1888,7 +1888,7 @@ class HistoryShellTests(ShellCase):
             ("a masked file's index section answers only for its owned cells (SHARD-v2 R60 P1 §5)",
              "cap_run(owned_only(section, owned), key, cap).map(Some)", "cap_run(section, key, cap).map(Some)"),
             ("a compaction drops a masked input's rows outside its mask before every other rule (SHARD-v2 R60 P1 §5)",
-             "events.retain(|event| owned.holds(rtdb_value::cell::Cell::At(event.header().iid.cell())));", "let _ = owned;"),
+             "events.retain(|event| stays(Found::Cell { owned: owned.holds(rtdb_value::cell::Cell::At(event.header().iid.cell())) }));", "let _ = owned;"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 

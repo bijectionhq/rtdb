@@ -1002,7 +1002,7 @@ fn unique_ordered_l0_events_keep_their_original_intervals() {
     };
     let mut input = page(&[event(1, 10, 20), event(2, 20, 30)]);
     assert!(!needs_same_time_resolution(&input));
-    let (resolved, _charges) = resolve_same_time(&input, &MemoryBudget::new(1 << 20), &mut Tally::default()).unwrap();
+    let (resolved, _charges) = resolve_same_time(&input, &MemoryBudget::new(1 << 20), &mut |_| true).unwrap();
     assert_eq!(
         input.iter().map(EncodedEvent::header).collect::<Vec<_>>(),
         resolved.iter().map(EncodedEvent::header).collect::<Vec<_>>(),
@@ -1547,7 +1547,7 @@ fn compaction_retains_the_ordered_prefix_at_a_tied_sql_time() {
     });
     let fields = StructFields::from([("value".into(), LogicalType::Scalar(rtdb_value::logical::ScalarType::I64))]);
     let input = EventBatch::new(build_event_batch(&events, Some(fields), None).unwrap()).unwrap();
-    let (surviving, _charges) = resolve_same_time(&input.page_events().unwrap(), &memory, &mut Tally::default()).unwrap();
+    let (surviving, _charges) = resolve_same_time(&input.page_events().unwrap(), &memory, &mut |_| true).unwrap();
     assert_eq!(surviving.iter().map(EncodedEvent::header).collect::<Vec<_>>(), events.map(|event| event.header()));
 }
 
@@ -1762,7 +1762,7 @@ fn same_time_compaction_preserves_the_winning_put_or_delete_at_each_valid_time()
             }).collect();
             let input = build_event_batch(&commands, Some(fields.clone()), None).unwrap();
             let input = EventBatch::new(input).unwrap().page_events().unwrap();
-            let (resolved, charges) = resolve_same_time(&input, &memory, &mut Tally::default()).unwrap();
+            let (resolved, charges) = resolve_same_time(&input, &memory, &mut |_| true).unwrap();
 
             for instant in -1..=4 {
                 let expected = commands.iter().find(|row| contains(row.valid_time, instant)).map(|row| match &row.operation {
@@ -1800,12 +1800,12 @@ fn same_time_compaction_resolves_a_lone_event_with_only_its_output_row() {
     }]);
     let output = row_bytes(&input[0]).unwrap() * 2;
     let memory = MemoryBudget::new(output - 1);
-    let error = resolve_same_time(&input, &memory, &mut Tally::default()).err().unwrap();
+    let error = resolve_same_time(&input, &memory, &mut |_| true).err().unwrap();
     assert_eq!(error.code.name, "rtdb/memory-budget-exceeded");
     assert_eq!(memory.used_bytes(), 0);
 
     let memory = MemoryBudget::new(output);
-    let (rows, charges) = resolve_same_time(&input, &memory, &mut Tally::default()).unwrap();
+    let (rows, charges) = resolve_same_time(&input, &memory, &mut |_| true).unwrap();
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].header(), input[0].header());
     assert_eq!(memory.used_bytes(), output);
@@ -1830,7 +1830,7 @@ fn same_time_compaction_admits_the_ceiling_before_cloning_a_second_events_row() 
     let output = row_bytes(&input[0]).unwrap() * 2;
     let limit = output + ceiling - 1;
     let memory = MemoryBudget::new(limit);
-    let error = resolve_same_time(&input, &memory, &mut Tally::default()).err().unwrap();
+    let error = resolve_same_time(&input, &memory, &mut |_| true).err().unwrap();
     let expected = format!("Cannot reserve {ceiling} bytes from budget {limit} with {output} retained");
     assert_eq!(error.message.as_deref(), Some(expected.as_str()));
     assert_eq!(memory.used_bytes(), 0);

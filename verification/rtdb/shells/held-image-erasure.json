@@ -71,7 +71,7 @@
         "rust/crates/maintenance/src/merge.rs"
       ],
       "require": {
-        "K11 persists the shared operation using the held attachment selection": "if !rtdb_fold_persisted::erasure::mask_page_for_compaction\\(mask, &job\\.table, event, input\\.data_digest, page, \\|event\\| \\{\\s*rtdb_catalog::erasure_units_of\\(&job\\.table, event, &self\\.memory\\)\\s*\\}\\)\\? \\{\\s*continue;\\s*\\}"
+        "K11 persists the shared operation using the held attachment selection": "let erase = event\\.op == EventOp::Erase;\\s*let left = rtdb_fold_persisted::erasure::mask_page_for_compaction\\(mask, &job\\.table, event, input\\.data_digest, page, \\|event\\| \\{\\s*rtdb_catalog::erasure_units_of\\(&job\\.table, event, &self\\.memory\\)\\s*\\}\\)\\?;\\s*if !stays\\(Found::Mask \\{ erase, stays: left \\}\\) \\{ continue; \\}"
       }
     },
     {

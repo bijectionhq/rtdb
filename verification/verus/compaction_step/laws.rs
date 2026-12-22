@@ -1,10 +1,12 @@
-use crate::account::{Accounted, Grants, Tally, Written, closed, granted, kept_of_first, settled};
+use crate::account::{Accounted, Grants, Reason, Tally, Written, closed, count_of, granted, kept_of_first, settled};
 use crate::coord::DatabaseId;
 use crate::decision_step::{Key, KeyAdvance, advance, before};
 use crate::fate_step::{all_closed, date_holds, end_of, CellsSeen};
 use crate::horizon_step::cell_closed_by_horizon;
 use crate::mask_step::{Slot, grown, reads};
 use crate::page_statement::{defined_by, keeps_newest, newest};
+use crate::row_fate::{Fate, Found, added, excuses, judge, keeps};
+use crate::same_time_step::{PartsSeen, some_part_stays};
 use crate::time::EventOp;
 use vstd::prelude::*;
 
@@ -306,6 +308,183 @@ proof fn a_same_time_row_goes_only_where_a_newer_one_decides(
         }
         assert(part_left(cells(index), times[index], at));
     }
+}
+
+/// A row of a level-0 file is left out for the rows of its own time only when an erase covers it, or when it may be split and
+/// none of its parts stays: the law above then leaves no instant to it.
+fn a_same_time_row_goes_only_without_a_part(
+    cells: &[(i64, i64, i64)], system_from: i64, behind: bool, whole: bool, tally: Tally,
+) -> (out: Fate)
+    ensures
+        out is Left ==> out->Left_0 == Reason::Marked && behind
+            || out->Left_0 == Reason::Overwritten && !behind && !whole && forall|at: int| !part_left(cells@, system_from, at),
+{
+    let mut seen = PartsSeen::none(system_from);
+    let mut count: usize = 0;
+    proof { assert(cells@.subrange(0, 0) =~= Seq::empty()); }
+    while count < cells.len()
+        invariant count <= cells@.len(), seen.tells(cells@.subrange(0, count as int), system_from),
+        decreases cells@.len() - count,
+    {
+        let cell = cells[count];
+        let next = seen.with(cell.2);
+        proof {
+            let before = cells@.subrange(0, count as int);
+            assert(next.tells(before.push((cell.0, cell.1, cell.2)), system_from));
+            assert(before.push((cell.0, cell.1, cell.2)) =~= cells@.subrange(0, count + 1));
+        }
+        seen = next;
+        count += 1;
+    }
+    proof { assert(cells@.subrange(0, count as int) =~= cells@); }
+    let parts = seen.staying();
+    let (_, out) = judge(tally, &Found::SameTime { behind, whole, parts });
+    proof {
+        if parts == 0 {
+            assert(!some_part_stays(cells@, system_from));
+            assert forall|at: int| !part_left(cells@, system_from, at) by {
+                if part_left(cells@, system_from, at) {
+                    let c = choose|c: int| 0 <= c && c < cells@.len() && (#[trigger] cells@[c]).0 <= at && at < cells@[c].1
+                        && system_from < cells@[c].2;
+                    assert(system_from < cells@[c].2);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// A merged row is left out only behind an erase, or when it is no erase and every cell of it is closed. `behind` is what
+/// the walk of the entity says: it met an erase before this row.
+fn a_merged_row_goes_only_where_no_read_finds_it(
+    cells: &[(i64, i64, i64)], last_prunable: Option<i64>, behind: bool, erase: bool, same_time_erase: bool,
+    placed: Option<i64>, tally: Tally,
+) -> (out: Fate)
+    ensures
+        !(out is Stays),
+        out is Left ==> behind || (!erase && all_closed(cells@, last_prunable)),
+        out matches Fate::Kept(until) ==> forall|i: int| 0 <= i < cells@.len() ==> end_of(#[trigger] cells@[i]) <= until,
+{
+    let mut seen = CellsSeen::none(last_prunable);
+    let mut count: usize = 0;
+    proof { assert(cells@.subrange(0, 0) =~= Seq::empty()); }
+    while count < cells.len()
+        invariant count <= cells@.len(), seen.tells(cells@.subrange(0, count as int), last_prunable),
+        decreases cells@.len() - count,
+    {
+        let cell = cells[count];
+        seen = seen.with(cell.0, cell.1, cell.2);
+        proof {
+            assert(cells@.subrange(0, count as int).push((cell.0, cell.1, cell.2)) =~= cells@.subrange(0, count + 1));
+        }
+        count += 1;
+    }
+    proof { assert(cells@.subrange(0, count as int) =~= cells@); }
+    let until = seen.current_until(erase || same_time_erase, placed);
+    let found = Found::Merged { behind, erase, until };
+    let (_, out) = judge(tally, &found);
+    proof {
+        if out is Stays {
+            assert(excuses(Reason::Marked, found) || excuses(Reason::Superseded, found) || keeps(found));
+        }
+    }
+    out
+}
+
+pub open spec fn kept_by(fates: spec_fn(int) -> Fate) -> spec_fn(int) -> bool { |i: int| fates(i) is Kept }
+
+/// A rewrite keeps every row that a read of its outputs can show. `fates` are what [`judge`] gave the versions of one key in
+/// the merge, and each left out has what the law above gives. An erase that no newer one covers is kept too.
+///
+/// The rows that went before the merge have their own facts. A cap, the cells of another file, a passed retry horizon and
+/// the lineage's mask hide a row from every read, whatever else the files hold. For the rows of one time see
+/// `a_same_time_row_goes_only_where_a_newer_one_decides`.
+proof fn a_rewrite_keeps_every_row(
+    versions: Seq<(i64, i64, bool, u64)>, times: Seq<i64>, cells: spec_fn(int) -> Seq<(i64, i64, i64)>,
+    fates: spec_fn(int) -> Fate, last_prunable: Option<i64>, cut: u64, from: int, to: int,
+)
+    requires
+        cells_tell_ahead(versions, times, cells),
+        last_prunable is Some ==> forall|i: int| 0 <= i < versions.len() && #[trigger] times[i] <= last_prunable->0
+            ==> versions[i].3 <= cut,
+        forall|i: int| 0 <= i < versions.len() ==> !(#[trigger] fates(i) is Stays)
+            && (fates(i) is Left ==> behind(versions, i) || (!versions[i].2 && all_closed(cells(i), last_prunable))),
+    ensures
+        keeps_shown(versions, cut, kept_by(fates), from, to),
+        forall|i: int| 0 <= i < versions.len() && (#[trigger] versions[i]).2 && !behind(versions, i) ==> fates(i) is Kept,
+{
+    let kept = kept_by(fates);
+    assert forall|i: int| 0 <= i < versions.len() && !#[trigger] kept(i)
+        implies behind(versions, i) || (!versions[i].2 && all_closed(cells(i), last_prunable)) by {
+        assert(!(fates(i) is Stays));
+    }
+    a_merge_loses_only_what_an_erase_hides(versions, times, cells, kept, last_prunable, cut, from, to);
+    assert forall|i: int| 0 <= i < versions.len() && (#[trigger] versions[i]).2 && !behind(versions, i)
+        implies fates(i) is Kept by { assert(kept(i)); }
+}
+
+/// How many of the first `n` answers left a row out for `why`.
+pub open spec fn left_for(found: Seq<Found>, why: Reason, n: int) -> int
+    decreases n,
+{
+    if n <= 0 { 0 } else { left_for(found, why, n - 1) + if excuses(why, found[n - 1]) { 1int } else { 0 } }
+}
+
+/// How many of the first `n` answers kept a row.
+pub open spec fn kept_in(found: Seq<Found>, n: int) -> int
+    decreases n,
+{
+    if n <= 0 { 0 } else { kept_in(found, n - 1) + if keeps(found[n - 1]) { 1int } else { 0 } }
+}
+
+/// How many rows the first `n` answers added.
+pub open spec fn added_in(found: Seq<Found>, n: int) -> int
+    decreases n,
+{
+    if n <= 0 { 0 } else { added_in(found, n - 1) + added(found[n - 1]) }
+}
+
+pub proof fn more_answers_add_no_fewer(found: Seq<Found>, few: int, many: int)
+    requires 0 <= few <= many <= found.len(),
+    ensures added_in(found, few) <= added_in(found, many),
+    decreases many - few,
+{
+    if few < many { more_answers_add_no_fewer(found, few, many - 1); }
+}
+
+/// The numbers that a rewrite publishes by are those of the fates: each count is that of the rows left out for its reason,
+/// and `kept` that of the rows kept. This is what `RTDB.Repr.Account.nothing_lost` takes of the merge.
+fn the_counts_are_those_of_the_fates(found: &[Found], read: u64) -> (out: Tally)
+    requires added_in(found@, found@.len() as int) <= u64::MAX,
+    ensures
+        out.read == read, out.split == added_in(found@, found@.len() as int), out.kept == kept_in(found@, found@.len() as int),
+        forall|why: Reason| #[trigger] count_of(out, why) == left_for(found@, why, found@.len() as int),
+{
+    let mut tally = Tally {
+        read, split: 0, kept: 0, capped: 0, unowned: 0, overwritten: 0, expired: 0, masked: 0, marked: 0, superseded: 0,
+    };
+    let mut count: usize = 0;
+    while count < found.len()
+        invariant
+            count <= found@.len(), added_in(found@, found@.len() as int) <= u64::MAX, tally.read == read,
+            tally.split == added_in(found@, count as int), tally.kept == kept_in(found@, count as int), tally.kept <= count,
+            forall|why: Reason| #[trigger] count_of(tally, why) == left_for(found@, why, count as int)
+                && count_of(tally, why) <= count,
+        decreases found@.len() - count,
+    {
+        proof { more_answers_add_no_fewer(found@, count + 1, found@.len() as int); }
+        let ghost before = tally;
+        let (next, _) = judge(tally, &found[count]);
+        proof {
+            assert forall|why: Reason| #[trigger] count_of(next, why) == left_for(found@, why, count + 1)
+                && count_of(next, why) <= count + 1 by {
+                assert(count_of(before, why) == left_for(found@, why, count as int));
+            }
+        }
+        tally = next;
+        count += 1;
+    }
+    tally
 }
 
 /// A version stored under one mask reads, under any later one, as the version it replaced would. What an erase took is

@@ -1,5 +1,5 @@
 {
-  "summary": "The ordered compaction predicates reject duplicate and inverted keys, elide erase markers only through an admitted bound, and send retained erase markers to the current file. A row keeps its source's date only from a source no cap covers. A rewrite settles an input only when every row it read is kept or left out for a granted reason, and a publication retires a file, or the tail of a flush, only from the evidence that its files record every row kept. A record closes only when each source does and its files record what was kept, so where the catalog's own counts agree with it, the files record the rows the catalog held, those a split added and none left out. A merge leaves a version out only when no read from the horizon on finds it current, keeps the newest version of every instant, and dates a kept one by a time that passes all its cells. A version behind an erase is left out and the erase stays. A row of one time loses an instant only to a newer row of that time. A masked version reads alike under every later mask, and a rewrite publishes only where the ledgers count exactly what it applied.",
+  "summary": "The ordered compaction predicates reject duplicate and inverted keys, elide erase markers only through an admitted bound, and send retained erase markers to the current file. A row keeps its source's date only from a source no cap covers. A rewrite settles an input only when every row it read is kept or left out for a granted reason, and a publication retires a file, or the tail of a flush, only from the evidence that its files record every row kept. A record closes only when each source does and its files record what was kept, so where the catalog's own counts agree with it, the files record the rows the catalog held, those a split added and none left out. A merge leaves a version out only when no read from the horizon on finds it current, keeps the newest version of every instant, and dates a kept one by a time that passes all its cells. A version behind an erase is left out and the erase stays. A row of one time loses an instant only to a newer row of that time. One function decides the fate of a row at each step of a rewrite and counts it, so the counts are those of the fates, and a row goes only for a reason that was found of it. A masked version reads alike under every later mask, and a rewrite publishes only where the ledgers count exactly what it applied.",
   "flags": [
     "--no-external-by-default",
     "--verify-module",
@@ -16,6 +16,8 @@
     "account",
     "--verify-module",
     "same_time_step",
+    "--verify-module",
+    "row_fate",
     "--verify-module",
     "mask_step",
     "--rlimit",
@@ -62,6 +64,21 @@
     "proof::laws::a_merge_keeps_the_newest": "verification/verus/compaction_step/laws.rs",
     "proof::same_time_step::stays_whole": "rust/crates/maintenance/src/compact/same_time_step.rs",
     "proof::same_time_step::part_stays": "rust/crates/maintenance/src/compact/same_time_step.rs",
+    "proof::same_time_step::PartsSeen::none": "rust/crates/maintenance/src/compact/same_time_step.rs",
+    "proof::same_time_step::PartsSeen::with": "rust/crates/maintenance/src/compact/same_time_step.rs",
+    "proof::same_time_step::PartsSeen::staying": "rust/crates/maintenance/src/compact/same_time_step.rs",
+    "proof::row_fate::fate": "rust/crates/maintenance/src/compact/row_fate.rs",
+    "proof::row_fate::judge": "rust/crates/maintenance/src/compact/row_fate.rs",
+    "proof::account::more": "rust/crates/catalog/src/account.rs",
+    "proof::account::Tally::reading": "rust/crates/catalog/src/account.rs",
+    "proof::account::Tally::parting": "rust/crates/catalog/src/account.rs",
+    "proof::account::Tally::keeping": "rust/crates/catalog/src/account.rs",
+    "proof::account::Tally::leaving": "rust/crates/catalog/src/account.rs",
+    "proof::laws::a_same_time_row_goes_only_without_a_part": "verification/verus/compaction_step/laws.rs",
+    "proof::laws::a_merged_row_goes_only_where_no_read_finds_it": "verification/verus/compaction_step/laws.rs",
+    "proof::laws::a_rewrite_keeps_every_row": "verification/verus/compaction_step/laws.rs",
+    "proof::laws::more_answers_add_no_fewer": "verification/verus/compaction_step/laws.rs",
+    "proof::laws::the_counts_are_those_of_the_fates": "verification/verus/compaction_step/laws.rs",
     "proof::mask_step::EventMask::of": "rust/crates/fold-core/src/erasure/mask_step.rs",
     "proof::mask_step::admits": "rust/crates/fold-core/src/erasure/mask_step.rs",
     "proof::laws::a_merge_loses_only_what_an_erase_hides": "verification/verus/compaction_step/laws.rs",
@@ -358,6 +375,74 @@
         }
       ]
     },
+    "a_superseded_erase_goes": {
+      "defect": "The horizon leaves out an erase, so an older file shows again what it hid.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/row_fate.rs",
+          "find": "match emission(erase, 0, None, false, until) {",
+          "replace": "match emission(false, 0, None, false, until) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/row_fate.rs",
+          "function": "fate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_mask_takes_an_erase": {
+      "defect": "An erase is left out under the lineage's mask.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/row_fate.rs",
+          "find": "if erase || stays { Fate::Stays }",
+          "replace": "if stays { Fate::Stays }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/row_fate.rs",
+          "function": "fate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_row_counts_under_another_reason": {
+      "defect": "A row an erase covers is counted as one the horizon left out.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/account.rs",
+          "find": "Reason::Marked => out.marked = more(out.marked)",
+          "replace": "Reason::Marked => out.superseded = more(out.superseded)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/account.rs",
+          "function": "leaving",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_part_that_stays_is_not_seen": {
+      "defect": "A row is left out although a part of it stays.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/same_time_step.rs",
+          "find": "{ self.staying + 1 } else",
+          "replace": "{ self.staying } else"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/same_time_step.rs",
+          "function": "with",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "mask_drops_a_receipt": {
       "defect": "A rewrite of the receipt register may drop a receipt that the erasure mask covers.",
       "mutate": [
@@ -448,8 +533,8 @@
       "mutate": [
         {
           "file": "verification/verus/compaction_step/laws.rs",
-          "find": "        last_prunable is Some ==> forall|i: int| 0 <= i < versions.len() && #[trigger] times[i] <= last_prunable->0\n            ==> versions[i].3 <= cut,\n",
-          "replace": ""
+          "find": "        cells_tell(versions, times, cells),\n        last_prunable is Some ==> forall|i: int| 0 <= i < versions.len() && #[trigger] times[i] <= last_prunable->0\n            ==> versions[i].3 <= cut,\n",
+          "replace": "        cells_tell(versions, times, cells),\n"
         }
       ],
       "expect": [

@@ -82,10 +82,10 @@ CASES = {case.name: case for case in (
         )),
     *baseline_and_controls(
         "rust-same-time", "rtdb-maintenance", "lib", "merge::tests::same_time_compaction_preserves_the_winning_put_or_delete_at_each_valid_time", (
-            ("keep-shadowed-fragment", MAINTENANCE + "compact/step.rs", "system_to > event.system_from",
-             "system_to >= event.system_from", "resolved same-time fragments overlap"),
-            ("drop-visible-start", MAINTENANCE + "compact/step.rs", "system_to > event.system_from",
-             "system_to > event.system_from && event.valid_time.lower() != valid_from",
+            ("keep-shadowed-fragment", MAINTENANCE + "compact/step.rs", "if part_stays(event.system_from.0, system_to.0)",
+             "if event.system_from <= system_to", "resolved same-time fragments overlap"),
+            ("drop-visible-start", MAINTENANCE + "compact/step.rs", "if part_stays(event.system_from.0, system_to.0)",
+             "if part_stays(event.system_from.0, system_to.0) && event.valid_time.lower() != valid_from",
              "same-time resolution changed the winning command"),
         )),
     Case("rust-rank-baseline", "rtdb-text", "weights", (RANK_TEST,), standalone=RANK_WITNESS),

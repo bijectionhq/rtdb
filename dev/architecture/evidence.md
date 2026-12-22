@@ -149,7 +149,8 @@ A `PublishRecord` exists only when its counts close, also when it is decoded, an
 
 These parts are premises:
 
-- The merge gives the right reason for each row that it leaves out.
+- What the merge finds of a row is true of it: `row_fate::judge` decides the reason and counts it, but the cap, the mask of cells, the receipt's horizon, the erasure mask and the walk of an entity are read by its callers.
+- A row is written only where its fate says so. One written or dropped against its fate leaves the counts open.
 - The writer checks numbers. A wrong row with the right count passes, and so does a row left out for a reason that is open but does not fit it.
 - Outside `rtdb$receipts` the writer leaves the reason of an erase marker open, because the catalog does not say which pages an erase patched.
 - The counts are those of the pages, and a frozen table's `row_count` is the number of its rows.

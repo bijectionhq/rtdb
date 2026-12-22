@@ -16,7 +16,7 @@
       ],
       "require": {
         "a pruning merge of a table with an archive reads what its rows keep there before it drops a version": "let archived = \\(paired && job\\.horizon\\.is_some\\(\\) && basis\\.cold_archive\\(&job\\.table\\)\\.is_some\\(\\)\\)\\.then_some\\(\\(basis, storage\\)\\);[\\s\\S]*?match rebuild\\.and_then\\(\\|projections\\| projections\\.archived\\) \\{\\s*Some\\(\\(basis, storage\\)\\) => \\{[\\s\\S]*?retained_histories\\([\\s\\S]*?keep_rows_held_outside\\(&mut held\\.histories, &read\\);[\\s\\S]*?let mut step = MergeStep::new\\(job\\.horizon\\);",
-        "a row an archived run holds keeps every version": "let mut whole = MergeStep::new\\(None\\);[\\s\\S]*?held\\.histories\\.contains_key\\(&event\\.iid\\)\\) \\{ &mut whole \\} else \\{ &mut step \\};\\s*let recency = match step\\.visit\\(event,",
+        "a row an archived run holds keeps every version": "let mut whole = MergeStep::new\\(None\\);[\\s\\S]*?held\\.histories\\.contains_key\\(&event\\.iid\\)\\) \\{ &mut whole \\} else \\{ &mut step \\};\\s*let found = step\\.visit\\(event,",
         "a row kept whole derives its entries from its whole history": "histories\\.append\\(&mut outside\\);\\s*for history in histories\\.values_mut\\(\\)"
       }
     }

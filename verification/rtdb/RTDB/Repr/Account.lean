@@ -15,7 +15,9 @@ publishes only counts, and the publication checks three things on them (`account
 * the outputs hold as many rows as were kept, over every input.
 
 `nothing_lost` says what that gives. The outputs hold rows the merge kept, in the
-order of the merge, so when the counts agree they hold all of them. A row read is
+order of the merge, so when the counts agree they hold all of them. One function decides
+and counts each fate (`row_fate.rs`), and Verus proves that the counts are those of the
+fates (`the_counts_are_those_of_the_fates`), which is the premise `count` here. A row read is
 then in the output, or a granted reason leaves it out.
 
 What each reason means for a reader is the caller's: a recorded erase covers the

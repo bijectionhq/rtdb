@@ -1,5 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_catalog;
 extern crate self as rtdb_value;
 
 /// The operations `mask_step.rs` matches. Its exhaustive match compiles against this declaration and the crate's.
@@ -33,6 +34,9 @@ mod fate_step;
 
 #[path = "../../../rust/crates/maintenance/src/compact/same_time_step.rs"]
 mod same_time_step;
+
+#[path = "../../../rust/crates/maintenance/src/compact/row_fate.rs"]
+mod row_fate;
 
 #[path = "../../../rust/crates/fold-core/src/erasure/mask_step.rs"]
 mod mask_step;
