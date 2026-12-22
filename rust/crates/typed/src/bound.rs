@@ -264,23 +264,7 @@ pub fn block_owner_of_key(key: &[u8]) -> Option<u64> {
 
 /// The scope group's bytes: the scope columns' values in declared order. `None` for a type a total cannot group by.
 pub(crate) fn scope_bytes(values: &[Value]) -> Option<Vec<u8>> {
-    let parts = values.iter().map(scope_part).collect::<Option<Vec<_>>>()?;
-    Some(scope::encode(&parts))
-}
-
-/// The types [`crate::model::ColumnType::ordered`] admits, and null.
-fn scope_part(value: &Value) -> Option<scope::Part<'_>> {
-    Some(match value {
-        Value::Null => scope::Part::Null,
-        Value::Bool(value) => scope::Part::Bool(*value),
-        Value::Int64(value) => scope::Part::Int64(*value),
-        Value::Float64(value) => scope::Part::Float64(value.0.to_bits()),
-        Value::Utf8(text) => scope::Part::Utf8(text.as_bytes()),
-        Value::Binary(bytes) => scope::Part::Binary(bytes),
-        Value::Timestamp(micros) => scope::Part::Timestamp(*micros),
-        Value::Id(bytes) => scope::Part::Id(bytes),
-        Value::Vector(_) | Value::Point { .. } | Value::List(_) | Value::Struct(_) | Value::Decimal { .. } | Value::Geometry(_) => return None,
-    })
+    scope::bytes(values, &|value: &crate::model::F64| value.0.to_bits())
 }
 
 fn int(value: u64) -> Option<Value> { Some(Value::Int64(i64::try_from(value).ok()?)) }

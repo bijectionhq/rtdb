@@ -559,12 +559,58 @@ pub(crate) fn first_crossing<K, R>(
     }
 }
 
-/// Two scope tuples have one key exactly when they are equal, for any lengths and types a total groups by.
-pub(crate) fn scope_key(left: &[crate::scope::Part<'_>], right: &[crate::scope::Part<'_>]) {
-    let a = crate::scope::encode(left);
-    let b = crate::scope::encode(right);
-    proof { crate::scope::scope_injects(crate::scope::scalars(left@), crate::scope::scalars(right@)); }
-    assert((a@ == b@) == (crate::scope::scalars(left@) == crate::scope::scalars(right@)));
+/// Typed equality of two values a total can group by. All NaNs are one value.
+spec fn same_value(left: crate::model::Value, right: crate::model::Value, repr: spec_fn(crate::model::F64) -> u64) -> bool {
+    use crate::model::Value;
+    match (left, right) {
+        (Value::Null, Value::Null) => true,
+        (Value::Bool(a), Value::Bool(b)) => a == b,
+        (Value::Int64(a), Value::Int64(b)) | (Value::Timestamp(a), Value::Timestamp(b)) => a == b,
+        (Value::Float64(a), Value::Float64(b)) => crate::float_bits::equal(repr(a), repr(b)),
+        (Value::Utf8(a), Value::Utf8(b)) => a@ == b@,
+        (Value::Binary(a), Value::Binary(b)) | (Value::Id(a), Value::Id(b)) => a@ == b@,
+        _ => false,
+    }
+}
+
+/// Two scope tuples have one key exactly when their typed values are equal, for any lengths and types a total groups by.
+/// `bits` is `f64::to_bits` in production.
+pub(crate) fn scope_key<B: Fn(&crate::model::F64) -> u64>(
+    left: &[crate::model::Value], right: &[crate::model::Value], bits: &B, Ghost(repr): Ghost<spec_fn(crate::model::F64) -> u64>,
+)
+    requires
+        forall|value: &crate::model::F64| #[trigger] bits.requires((value,)),
+        crate::scope::represents(*bits, repr),
+{
+    let a = crate::scope::bytes(left, bits);
+    let b = crate::scope::bytes(right, bits);
+    assert(a is Some == crate::scope::groupable(left@, repr));
+    let (Some(a), Some(b)) = (a, b) else { return };
+    proof {
+        let (x, y) = (crate::scope::meanings(left@, repr), crate::scope::meanings(right@, repr));
+        crate::scope::scope_injects(x, y);
+        assert forall|i: int| 0 <= i < left@.len() && i < right@.len() implies
+            (x[i] == y[i]) == #[trigger] same_value(left@[i], right@[i], repr) by {
+            assert(crate::scope::meaning(left@[i], repr) is Some && crate::scope::meaning(right@[i], repr) is Some);
+            match (left@[i], right@[i]) {
+                (crate::model::Value::Float64(p), crate::model::Value::Float64(q)) => { crate::float_bits::classes(repr(p), repr(q)); }
+                (crate::model::Value::Utf8(p), crate::model::Value::Utf8(q)) => {
+                    vstd::utf8::encode_utf8_decode_utf8(p@);
+                    vstd::utf8::encode_utf8_decode_utf8(q@);
+                }
+                _ => {}
+            }
+        }
+        if left@.len() == right@.len() && (forall|i: int| 0 <= i < left@.len() ==> #[trigger] same_value(left@[i], right@[i], repr)) {
+            assert forall|i: int| 0 <= i < x.len() implies x[i] == y[i] by { assert(same_value(left@[i], right@[i], repr)); }
+            assert(x =~= y);
+        }
+        if x == y {
+            assert forall|i: int| 0 <= i < left@.len() implies #[trigger] same_value(left@[i], right@[i], repr) by { assert(x[i] == y[i]); }
+        }
+    }
+    assert((a@ == b@) == (left@.len() == right@.len()
+        && forall|i: int| 0 <= i < left@.len() ==> #[trigger] same_value(left@[i], right@[i], repr)));
 }
 
 /// `F64` compares order keys, and the stored scope keeps canonical bits. Both name the same values.

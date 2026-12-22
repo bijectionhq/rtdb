@@ -39,7 +39,7 @@
     {
       "paths": ["rust/crates/typed/src/bound.rs"],
       "require": {
-        "a group's key keeps its table, index and the verified bytes of its typed scope (P11)": "Some\\(BoundKey \\{ table: self\\.table\\.clone\\(\\), index: self\\.index\\.clone\\(\\), scope: scope_bytes\\(&self\\.scope\\)\\? \\}\\)[\\s\\S]*?let parts = values\\.iter\\(\\)\\.map\\(scope_part\\)\\.collect::<Option<Vec<_>>>\\(\\)\\?;\\s*Some\\(scope::encode\\(&parts\\)\\)[\\s\\S]*?Value::Null => scope::Part::Null,\\s*Value::Bool\\(value\\) => scope::Part::Bool\\(\\*value\\),\\s*Value::Int64\\(value\\) => scope::Part::Int64\\(\\*value\\),\\s*Value::Float64\\(value\\) => scope::Part::Float64\\(value\\.0\\.to_bits\\(\\)\\),\\s*Value::Utf8\\(text\\) => scope::Part::Utf8\\(text\\.as_bytes\\(\\)\\),\\s*Value::Binary\\(bytes\\) => scope::Part::Binary\\(bytes\\),\\s*Value::Timestamp\\(micros\\) => scope::Part::Timestamp\\(\\*micros\\),\\s*Value::Id\\(bytes\\) => scope::Part::Id\\(bytes\\),"
+        "a group's key keeps its table, index and the verified bytes of its typed scope (P11)": "Some\\(BoundKey \\{ table: self\\.table\\.clone\\(\\), index: self\\.index\\.clone\\(\\), scope: scope_bytes\\(&self\\.scope\\)\\? \\}\\)[\\s\\S]*?scope::bytes\\(values, &\\|value: &crate::model::F64\\| value\\.0\\.to_bits\\(\\)\\)"
       }
     },
     {

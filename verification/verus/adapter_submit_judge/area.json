@@ -114,7 +114,9 @@
     "proof::float_bits::canonical": "rust/crates/value/src/float_bits.rs",
     "proof::float_bits::classes": "rust/crates/value/src/float_bits.rs",
     "proof::laws::scope_key": "verification/verus/adapter_submit_judge/laws.rs",
-    "proof::laws::float_identity": "verification/verus/adapter_submit_judge/laws.rs"
+    "proof::laws::float_identity": "verification/verus/adapter_submit_judge/laws.rs",
+    "proof::scope::part": "rust/crates/typed/src/bound/scope.rs",
+    "proof::scope::bytes": "rust/crates/typed/src/bound/scope.rs"
   },
   "controls": {
     "fit_no_denials": {
@@ -1370,6 +1372,96 @@
         {
           "file": "rust/crates/value/src/float_bits.rs",
           "function": "is_nan",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "scope_id_as_binary": {
+      "defect": "Encode a row reference as binary.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/scope.rs",
+          "find": "Value::Id(bytes) => Part::Id(",
+          "replace": "Value::Id(bytes) => Part::Binary("
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/bound/scope.rs",
+          "function": "part",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "scope_time_as_integer": {
+      "defect": "Encode a timestamp as an integer.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/scope.rs",
+          "find": "Value::Timestamp(micros) => Part::Timestamp(",
+          "replace": "Value::Timestamp(micros) => Part::Int64("
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/bound/scope.rs",
+          "function": "part",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "scope_float_bits_ignored": {
+      "defect": "Drop a float's bits from its scope.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/scope.rs",
+          "find": "Part::Float64(bits(value))",
+          "replace": "Part::Float64(0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/bound/scope.rs",
+          "function": "part",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "scope_first_value_skipped": {
+      "defect": "Skip the first scope column.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/scope.rs",
+          "find": "let mut parts: Vec<Part<'_>> = Vec::with_capacity(values.len());\n    let mut i = 0;",
+          "replace": "let mut parts: Vec<Part<'_>> = Vec::with_capacity(values.len());\n    let mut i = if values.len() > 0 { 1 } else { 0 };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/bound/scope.rs",
+          "function": "bytes",
+          "category": "invariant not satisfied before loop"
+        }
+      ]
+    },
+    "scope_list_as_null": {
+      "defect": "Encode a list as null.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/scope.rs",
+          "find": "Value::Null => Part::Null,",
+          "replace": "Value::Null | Value::List(_) => Part::Null,"
+        },
+        {
+          "file": "rust/crates/typed/src/bound/scope.rs",
+          "find": "Value::Point { .. } | Value::List(_) |",
+          "replace": "Value::Point { .. } |"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/bound/scope.rs",
+          "function": "part",
           "category": "postcondition not satisfied"
         }
       ]

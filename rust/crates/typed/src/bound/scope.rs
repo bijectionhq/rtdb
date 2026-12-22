@@ -1,12 +1,13 @@
 //! The canonical bytes of a bound's scope group: equal bytes exactly for equal typed tuples.
 #![allow(unexpected_cfgs)]
 
+use crate::model::{F64, Value};
 use rtdb_value::float_bits;
 #[cfg(verus_keep_ghost)]
-use vstd::prelude::*;
+use vstd::{prelude::*, utf8::encode_utf8};
 
 /// A scope column's value. A total groups only by these types.
-pub(crate) enum Part<'a> {
+enum Part<'a> {
     Null,
     Bool(bool),
     Int64(i64),
@@ -34,7 +35,7 @@ verus! {
     }
 
     impl Part<'_> {
-        pub(crate) open spec fn scalar(self) -> Scalar {
+        spec fn scalar(self) -> Scalar {
             match self {
                 Part::Null => Scalar::Null,
                 Part::Bool(value) => Scalar::Bool(value),
@@ -48,7 +49,35 @@ verus! {
         }
     }
 
-    pub(crate) open spec fn scalars(parts: Seq<Part<'_>>) -> Seq<Scalar> { parts.map_values(|part: Part<'_>| part.scalar()) }
+    /// What a value means in a scope, given the bits of its floats. `None` for a type no total groups by.
+    pub(crate) open spec fn meaning(value: Value, repr: spec_fn(F64) -> u64) -> Option<Scalar> {
+        match value {
+            Value::Null => Some(Scalar::Null),
+            Value::Bool(value) => Some(Scalar::Bool(value)),
+            Value::Int64(value) => Some(Scalar::Int64(value)),
+            Value::Float64(value) => Some(Scalar::Float64(float_bits::canonical_of(repr(value)))),
+            Value::Utf8(text) => Some(Scalar::Utf8(encode_utf8(text@))),
+            Value::Binary(bytes) => Some(Scalar::Binary(bytes@)),
+            Value::Timestamp(value) => Some(Scalar::Timestamp(value)),
+            Value::Id(bytes) => Some(Scalar::Id(bytes@)),
+            _ => None,
+        }
+    }
+
+    pub(crate) open spec fn meanings(values: Seq<Value>, repr: spec_fn(F64) -> u64) -> Seq<Scalar> {
+        values.map_values(|value: Value| meaning(value, repr)->0)
+    }
+
+    pub(crate) open spec fn groupable(values: Seq<Value>, repr: spec_fn(F64) -> u64) -> bool {
+        forall|i: int| 0 <= i < values.len() ==> (#[trigger] meaning(values[i], repr)) is Some
+    }
+
+    /// `bits` answers every float with its representation.
+    pub(crate) open spec fn represents<B: Fn(&F64) -> u64>(bits: B, repr: spec_fn(F64) -> u64) -> bool {
+        forall|value: &F64, out: u64| #[trigger] bits.ensures((value,), out) ==> out == repr(*value)
+    }
+
+    spec fn scalars(parts: Seq<Part<'_>>) -> Seq<Scalar> { parts.map_values(|part: Part<'_>| part.scalar()) }
 
     pub(crate) open spec fn word(value: u64) -> Seq<u8> {
         seq![value as u8, (value >> 8u64) as u8, (value >> 16u64) as u8, (value >> 24u64) as u8,
@@ -260,10 +289,68 @@ fn put_sized(out: &mut Vec<u8>, value: u8, bytes: &[u8]) {
     proof! { assert(out@ =~= old(out)@ + tag(value) + sized(bytes@)); assert(bytes@.len() == bytes.len()); }
 }
 
+/// The scope bytes of a group's column values in declared order. `None` for a type no total groups by.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires forall|value: &F64| #[trigger] bits.requires((value,)),
+    ensures
+        forall|repr: spec_fn(F64) -> u64| #[trigger] represents(*bits, repr) ==> {
+            &&& out.is_some() == groupable(values@, repr)
+            &&& out matches Some(bytes) ==> bytes@ == scope_of(meanings(values@, repr)) && sizes(meanings(values@, repr))
+        },
+))]
+pub(crate) fn bytes<B: Fn(&F64) -> u64>(values: &[Value], bits: &B) -> Option<Vec<u8>> {
+    let mut parts: Vec<Part<'_>> = Vec::with_capacity(values.len());
+    let mut i = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            i <= values.len(), parts@.len() == i,
+            forall|value: &F64| #[trigger] bits.requires((value,)),
+            forall|repr: spec_fn(F64) -> u64, j: int| #[trigger] represents(*bits, repr) && 0 <= j < i ==>
+                #[trigger] meaning(values@[j], repr) == Some(parts@[j].scalar()),
+        decreases values.len() - i,
+    ))]
+    while i < values.len() {
+        parts.push(part(&values[i], bits)?);
+        i += 1;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert forall|repr: spec_fn(F64) -> u64| #[trigger] represents(*bits, repr) implies
+            groupable(values@, repr) && scalars(parts@) == meanings(values@, repr) by {
+            assert forall|j: int| 0 <= j < values@.len() implies scalars(parts@)[j] == meanings(values@, repr)[j] by {
+                assert(meaning(values@[j], repr) == Some(parts@[j].scalar()));
+            }
+            assert(scalars(parts@) =~= meanings(values@, repr));
+        }
+    }
+    Some(encode(&parts))
+}
+
+/// The types [`crate::model::ColumnType::ordered`] admits, and null.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires forall|value: &F64| #[trigger] bits.requires((value,)),
+    ensures
+        forall|repr: spec_fn(F64) -> u64| #[trigger] represents(*bits, repr) ==>
+            meaning(*value, repr) == (match out { Some(part) => Some(part.scalar()), None => None }),
+))]
+fn part<'a, B: Fn(&F64) -> u64>(value: &'a Value, bits: &B) -> Option<Part<'a>> {
+    Some(match value {
+        Value::Null => Part::Null,
+        Value::Bool(value) => Part::Bool(*value),
+        Value::Int64(value) => Part::Int64(*value),
+        Value::Float64(value) => Part::Float64(bits(value)),
+        Value::Utf8(text) => Part::Utf8(str::as_bytes(text.as_str())),
+        Value::Binary(bytes) => Part::Binary(bytes.as_slice()),
+        Value::Timestamp(micros) => Part::Timestamp(*micros),
+        Value::Id(bytes) => Part::Id(bytes.as_slice()),
+        Value::Vector(_) | Value::Point { .. } | Value::List(_) | Value::Struct(_) | Value::Decimal { .. } | Value::Geometry(_) => return None,
+    })
+}
+
 /// A count, then each part's tag and value. Integers are little-endian and bytes carry their length.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == scope_of(scalars(parts@)), sizes(scalars(parts@))))]
 #[allow(clippy::cast_sign_loss, clippy::bool_to_int_with_if)] // The two's complement bits are stored, and a flag as one byte.
-pub(crate) fn encode(parts: &[Part<'_>]) -> Vec<u8> {
+fn encode(parts: &[Part<'_>]) -> Vec<u8> {
     let mut out = Vec::with_capacity(parts.len().saturating_mul(16).saturating_add(8));
     put_word(&mut out, parts.len() as u64);
     let mut i = 0;

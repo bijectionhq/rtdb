@@ -18,6 +18,21 @@ mod exposure;
 mod prefix;
 #[path = "../../../rust/crates/value/src/float_bits.rs"]
 pub mod float_bits;
+/// The typed value `scope.rs` matches. Its exhaustive match compiles against this declaration and the crate's.
+mod model {
+    use std::collections::BTreeMap;
+    use vstd::prelude::*;
+
+    verus! {
+    pub struct F32(pub f32);
+    pub struct F64(pub f64);
+    pub enum Value {
+        Null, Bool(bool), Int64(i64), Float64(F64), Utf8(String), Binary(Vec<u8>), Timestamp(i64), Id(Vec<u8>),
+        Vector(Vec<F32>), Point { lon: F64, lat: F64 }, List(Vec<Value>), Struct(BTreeMap<String, Value>),
+        Decimal { scale: u8, unscaled: i128 }, Geometry(Vec<u8>),
+    }
+    }
+}
 #[path = "../../../rust/crates/typed/src/bound/scope.rs"]
 mod scope;
 
