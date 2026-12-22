@@ -5,10 +5,17 @@
         "contract/src/verify.rs"
       ],
       "require": {
-        "writerless construction carries the next boundary and both masking floors": "(?s)if\\s+!sealed\\.consistent\\(\\).*?\\|\\|\\s+end\\.0\\.checked_add\\(1\\)\\s+!=\\s+Some\\(hot\\.base\\.0\\)\\s+\\|\\|\\s+!Self::names_root\\(&root\\)\\s+\\{\\s+return\\s+Err\\(CheckpointError::Malformed\\);.*?if\\s+last_masking\\s+<\\s+sealed\\.genesis\\.masking_base\\.max\\(hot\\.masking_base\\)\\s+\\|\\|\\s+last_masking\\s+>\\s+\\*end\\s+\\{\\s+return\\s+Err\\(CheckpointError::Malformed\\);",
         "a root request authenticates the checkpoint evidence first": "let\\s+reference\\s+=\\s+self\\.requested\\(\\s+\\|candidate\\|\\s+candidate\\.verify_evidence\\(verifier\\),\\s+CheckpointError::RootUnavailable,\\s+\\)\\?;\\s+Ok\\(RootRequest\\s+\\{\\s+reference,\\s+verifier\\s+\\}\\)",
         "completion supplies the original reference and both stored verifiers": "if\\s+fetched\\.accepts\\(\\s+&self\\.reference,\\s+crate::root_digest,\\s+\\|stored\\|\\s+stored\\.verify_evidence\\(self\\.verifier\\)\\.is_ok\\(\\),\\s+\\|certificate\\|\\s+certificate\\.verify_recorded\\(self\\.verifier\\)\\.is_ok\\(\\),\\s+\\)\\s+\\{\\s+Ok\\(fetched\\)\\s+\\}\\s+else\\s+\\{\\s+Err\\(CheckpointError::RootMismatch\\)\\s+\\}",
         "a lost basis verifies its recorded certificate before its durable point": "(?s)if\\s+let\\s+Self::Lost\\s+\\{\\s+certificate,\\s+\\.\\.\\s+\\}\\s+=\\s+self\\s+\\{\\s+certificate\\.verify_recorded\\(verifier\\)\\?;\\s+\\}.*?pub\\s+fn\\s+verify_recorded\\(&self,\\s+verifier:\\s+&dyn\\s+IdentityVerifier\\)\\s+->\\s+ReadResult<\\(\\)>\\s+\\{\\s+self\\.recorded\\(\\s+verifier\\.replication\\(\\),\\s+&crate::identity::check_identity\\(verifier\\),\\s+Refusal::InvalidFence,\\s+Refusal::UnprovenLoss,\\s+Refusal::InvalidBasis,\\s+\\)"
+      }
+    },
+    {
+      "paths": [
+        "contract/src/boundary.rs"
+      ],
+      "require": {
+        "writerless construction carries the next boundary and both masking floors": "if self\\.base\\.0 == 0 \\|\\| end\\.0 != self\\.base\\.0 - 1 \\{\\s+return Err\\(CheckpointError::Malformed\\);\\s+\\}\\s+if !Checkpoint::names_root\\(root\\) \\{\\s+return Err\\(CheckpointError::Malformed\\);\\s+\\}\\s+if !sealed\\.genesis\\.db\\.same_database\\(&self\\.db\\) \\{\\s+return Err\\(CheckpointError::WrongDb\\);\\s+\\}\\s+if masking\\.0 < sealed\\.genesis\\.masking_base\\.0 \\|\\| masking\\.0 < self\\.masking_base\\.0 \\|\\| masking\\.0 > end\\.0 \\{\\s+return Err\\(CheckpointError::Malformed\\);"
       }
     },
     {
@@ -94,14 +101,6 @@
     },
     {
       "paths": [
-        "keeper/src/core/history.rs"
-      ],
-      "require": {
-        "trim moves the original commitment before advancing the base": "if\\s+base\\s+>\\s+self\\.base\\(\\)\\s+\\{\\s+self\\.transfer\\(window,\\s+base,\\s+\\|record\\|\\s+record\\.plain_commit\\);\\s+\\}"
-      }
-    },
-    {
-      "paths": [
         "contract/src/checkpoint_record.rs"
       ],
       "require": {
@@ -148,14 +147,6 @@
       ],
       "require": {
         "an opening folds from its exact position to the signed root": "(?s)let\\s+Some\\(index\\)\\s+=\\s+self\\.plain_index\\(at\\)\\s+else\\s+\\{\\s+return\\s+false;\\s+\\};\\s+if\\s+path\\.index\\s+!=\\s+index\\s+as\\s+u64\\s+\\{\\s+return\\s+false;\\s+\\}.*?let\\s+start\\s+=\\s+leaf\\(at,\\s+commit\\);.*?let\\s+Some\\(root\\)\\s+=\\s+fold_path\\(count,\\s+index,\\s+start,\\s+&path\\.siblings,\\s+&node\\)\\s+else\\s+\\{\\s+return\\s+false;\\s+\\};.*?logkeeper_law::digest_eq\\(&root,\\s+&self\\.plain_root\\)"
-      }
-    },
-    {
-      "paths": [
-        "keeper/src/core/history/pinned.rs"
-      ],
-      "require": {
-        "a trim moves both intervals under the pin already held": "let\\s+from\\s+=\\s+self\\.base\\(\\);\\s+let\\s+\\(commits,\\s+seals\\)\\s+=\\s+match\\s+&self\\.cold\\s+\\{\\s+Some\\(pin\\)\\s+=>\\s+\\(pin\\.commits,\\s+pin\\.seals\\),\\s+None\\s+=>\\s+\\(0,\\s+0\\),\\s+\\};\\s+let\\s+moved\\s+=\\s+source\\.trim\\(from,\\s+base,\\s+&mut\\s+self\\.commits_from,\\s+&mut\\s+self\\.commits,\\s+commits,\\s+commit\\);"
       }
     },
     {

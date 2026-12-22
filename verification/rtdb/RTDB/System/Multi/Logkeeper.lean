@@ -801,7 +801,7 @@ theorem certified_journal_page
     let n := p - (batch.previousLast + 1)
     let read := openJournalRecord hashes decrypt view agrees header splitRecord inflate parse
     ∃ (h : n < commits.length) (path : _root_.Logkeeper.Plain.Path.Witness D),
-      _root_.Logkeeper.Plain.Path.Verifies hash authentic ⟨g.writer, S, g.base⟩
+      _root_.Logkeeper.Plain.Path.Verifies (_root_.Logkeeper.Ideal.RunHash.all hash) authentic ⟨g.writer, S, g.base⟩
         batch p (commits[n]'h) path ∧
       read S p page.records[k] (commits[n]'h) =
         read S p ((timeline i).log S p) (commits[n]'h) :=

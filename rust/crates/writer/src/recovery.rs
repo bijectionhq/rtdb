@@ -180,7 +180,7 @@ fn check_fenced_image(
         (BatchEnd { segment: cp.genesis().id(), last: cp.through, chain: cp.chain }, cp)
     });
     if !fenced.covers_image(*base, root.map(|(cut, _)| cut))
-        || fence.admits_for(*id, Lsn(base.0 - 1), members, *end, chain, logkeeper_contract::Admit::Fenced, verifier).is_err()
+        || fence.admits_for(*id, Lsn(base.0 - 1), members, *end, chain, verifier).is_err()
     {
         return Err(invalid());
     }

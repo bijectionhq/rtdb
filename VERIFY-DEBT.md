@@ -2497,3 +2497,9 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes Verus `rebuildable` (new area, 2 controls), `cargo test --locked -p rtdb-cell-records -p rtdb-cell -p rtdb-host`, and the shell gate suspension. Nothing was compiled or run.
 - fix(writer): a parked restore's marker follows every inherited erase, and either restore rebuilds its census and row deadlines under the lineage masks.
   Nothing was compiled or run. Owes the shell gate `hosted-history-basis` with its mutants and the `rtdb-writer` erasure suite.
+
+- fix(log)!: pin Logkeeper c8d4b69c8c8d7df7d8672c5882f25b5daa5e6512 in Rust and Lean, without the keepers' trim request.
+  Owes `cargo test --locked -p rtdb-log -p rtdb-writer -p rtdb-reclaim-ledger -p rtdb-cell -p rtdb-host -p rtdb-adapter-server`, `lake build RTDB`, and `python3 tools/crate-graph/persisted.py` against the new snapshot.
+  Segment wire 0xD0 and keeper store version 19 open no earlier media, so every keeper needs empty media and pools and keepers must run this revision together.
+  Logkeeper's plaintext tree laws now assume injectivity only over the inputs a run hashed. The RTDB archive and position proofs were ported by reading: `lake build RTDB.System.Multi.RetirementA RTDB.System.Multi.RewriteArchive RTDB.System.Multi.Logkeeper` is the first check to run.
+  Nothing was compiled, proved or run.

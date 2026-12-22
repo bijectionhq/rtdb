@@ -30,9 +30,9 @@ The list commitment and the positioned Merkle commitment have different
 types. Authenticity of each projected vector is an external obligation. -/
 def project (row : Nat → R) (b : BatchSeal (List R)) : BatchSeal (NativeHistory.Digest R) :=
   let leaves := (atPositions (b.previousLast + 1) b.plainRoot).map fun e =>
-    NativeHistory.hash (.leaf e.1 e.2)
+    NativeHistory.hash (R := R) (.leaf e.1 e.2)
   ⟨b.last, b.previousLast, chainTo link seed row b.previousLast, chainTo link seed row b.last,
-    merkle NativeHistory.hash leaves, b.commit⟩
+    merkle (NativeHistory.hash (R := R)) leaves, b.commit⟩
 
 def packets := (HistoryA.packets r.row).map (project r.row)
 
@@ -60,9 +60,9 @@ theorem covered (auth : ∀ b ∈ packets r, signed 1 1 b) :
   simp only [packets, HistoryA.packets, List.map_cons, List.map_nil, List.mem_cons,
     List.not_mem_nil, or_false] at mem
   rcases mem with rfl | rfl | rfl
-  · exact ⟨issued, rfl, show 3 ≤ 4096 by decide, rfl⟩
-  · exact ⟨issued, rfl, show 2 ≤ 4096 by decide, rfl⟩
-  · exact ⟨issued, rfl, show 1 ≤ 4096 by decide, rfl⟩
+  · exact ⟨issued, rfl, show 3 ≤ 4096 by decide, rfl, NativeHistory.hashedVector _ _⟩
+  · exact ⟨issued, rfl, show 2 ≤ 4096 by decide, rfl, NativeHistory.hashedVector _ _⟩
+  · exact ⟨issued, rfl, show 1 ≤ 4096 by decide, rfl, NativeHistory.hashedVector _ _⟩
 
 open NativePublication (Tagged Proposal)
 

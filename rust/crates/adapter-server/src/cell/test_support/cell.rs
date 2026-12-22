@@ -559,9 +559,6 @@ impl Maintenance for Hooked {
             Maintenance::fence(&*self.inner, segment).await
         })
     }
-    fn trim<'a>(&'a self, segment: &'a SegmentRef, coverage: &'a logkeeper_contract::NamedCheckpoint) -> BoxFuture<'a, WriteResult<()>> {
-        Maintenance::trim(&*self.inner, segment, coverage)
-    }
     fn drop_segment<'a>(&'a self, segment: &'a SegmentRef, coverage: &'a logkeeper_contract::NamedCheckpoint) -> BoxFuture<'a, WriteResult<()>> {
         Maintenance::drop_segment(&*self.inner, segment, coverage)
     }

@@ -437,7 +437,7 @@ impl KeeperPort for InProcessKeeperPort {
                     }
                     SegRequest::Append { .. } | SegRequest::Beacon { .. } | SegRequest::Stamp { .. }
                     | SegRequest::Fence { .. } | SegRequest::Repair { .. } | SegRequest::Genesis { .. }
-                    | SegRequest::Trim { .. } | SegRequest::Drop { .. } | SegRequest::Owner(_) => {
+                    | SegRequest::Drop { .. } | SegRequest::Owner(_) => {
                         call.blocking(move |store| store.step(&caller, request)).await
                     }
                 };

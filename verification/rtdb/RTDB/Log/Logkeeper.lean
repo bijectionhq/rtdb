@@ -1401,8 +1401,45 @@ private theorem plainLeaves_at (hash : _root_.Logkeeper.Plain.HashInput C D → 
     rw [show first + 1 + n = first + (n + 1) by omega] at tail
     exact tail
 
+/-- `RunHash.all` counts every input as hashed, so these three facts hold of any digest.
+They say nothing about collisions: only an injectivity premise does. -/
+theorem hashedPath (hash : _root_.Logkeeper.Plain.HashInput C D → D) :
+    ∀ (sides : List _root_.Logkeeper.Plain.Path.Side) (current : D) (siblings : List D),
+      _root_.Logkeeper.Plain.Path.HashedPath (RunHash.all hash) sides current siblings
+  | [], _, _ => trivial
+  | _ :: _, _, [] => trivial
+  | _ :: rest, _, _ :: siblings => And.intro trivial (hashedPath hash rest _ siblings)
+
+theorem hashedTree (hash : _root_.Logkeeper.Plain.HashInput C D → D) :
+    ∀ leaves : List D, _root_.Logkeeper.Plain.Path.HashedTree (RunHash.all hash) leaves
+  | [] => by
+    rw [_root_.Logkeeper.Plain.Path.HashedTree]
+    exact trivial
+  | [_] => by
+    rw [_root_.Logkeeper.Plain.Path.HashedTree]
+    exact trivial
+  | a :: b :: rest => by
+    have left := hashedTree hash
+      ((a :: b :: rest).take (_root_.Logkeeper.Plain.split (a :: b :: rest).length))
+    have right := hashedTree hash
+      ((a :: b :: rest).drop (_root_.Logkeeper.Plain.split (a :: b :: rest).length))
+    rw [_root_.Logkeeper.Plain.Path.HashedTree]
+    exact And.intro left (And.intro right trivial)
+termination_by leaves => leaves.length
+decreasing_by
+  all_goals
+    simp_wf
+    have bounds := _root_.Logkeeper.Plain.split_bounds (size := rest.length + 1 + 1) (by omega)
+    omega
+
+theorem hashedVector (hash : _root_.Logkeeper.Plain.HashInput C D → D) (first : Nat) (commits : List C) :
+    _root_.Logkeeper.Plain.Path.HashedVector (RunHash.all hash) first commits where
+  leaves := fun _ _ => trivial
+  tree := hashedTree hash _
+
 /-- A signed root always has a verifying path to each of its commitments.
-Only the converse, that no other commitment verifies, needs a digest premise. -/
+Only the converse, that no other commitment verifies, needs a digest premise,
+so the path is stated over `RunHash.all`. -/
 theorem packetPath {commits : List C} {start : Nat}
     {header : _root_.Logkeeper.Plain.Path.PublicHeader W}
     (first : batch.previousLast + 1 = start) (span : batch.SpanValid header.base)
@@ -1414,7 +1451,7 @@ theorem packetPath {commits : List C} {start : Nat}
         (fun e => plainHash (.leaf e.1 e.2))) = batch.plainRoot)
     {p : Nat} (lo : start ≤ p) (hi : p ≤ batch.last) :
     ∃ (h : p - start < commits.length) (path : _root_.Logkeeper.Plain.Path.Witness D),
-      _root_.Logkeeper.Plain.Path.Verifies plainHash authentic header batch p
+      _root_.Logkeeper.Plain.Path.Verifies (RunHash.all plainHash) authentic header batch p
         (commits[p - start]'h) path := by
   subst first
   have h : p - (batch.previousLast + 1) < commits.length := by omega
@@ -1426,7 +1463,7 @@ theorem packetPath {commits : List C} {start : Nat}
   rw [digest, plainLeaves_length, size, root] at folded
   exact ⟨h, ⟨p - (batch.previousLast + 1), _root_.Logkeeper.Plain.Path.buildSiblings plainHash
     (plainLeaves plainHash (batch.previousLast + 1) commits) (p - (batch.previousLast + 1))⟩,
-    span, signed, lo, hi, limit, rfl, folded⟩
+    span, signed, lo, hi, limit, rfl, folded, trivial, hashedPath plainHash _ _ _⟩
 
 /-- The inner nodes hashed for the root of these leaves. -/
 inductive NodeInput (hash : _root_.Logkeeper.Plain.HashInput C D → D) :
@@ -2592,7 +2629,7 @@ theorem Timeline.replacedMember (line : Timeline H d0 key states)
         (∀ a ∈ votes, a.keeper ∈ ev.gen.members ∧ ∃ time,
           (line.prefixAt i).sync ⟨expected.segment, p, chainTo H d0 ((states i).log expected.segment) p⟩
             a.keeper = some time ∧ time < fact.time) ∧
-        ∃ path, _root_.Logkeeper.Plain.Path.Verifies plainHash authentic
+        ∃ path, _root_.Logkeeper.Plain.Path.Verifies (RunHash.all plainHash) authentic
           ⟨ev.gen.writer, expected.segment, ev.gen.base⟩ batch p (inputs[index.val]'index.isLt).commitment path := by
   have endAt := ev.factEnd.trans endpoint
   have width := ev.lastEq
@@ -2648,7 +2685,7 @@ theorem Timeline.openPagePosition (line : Timeline H d0 key states)
     let p := page.after + k + 1
     let n := p - (batch.previousLast + 1)
     ∃ (h : n < commits.length) (path : _root_.Logkeeper.Plain.Path.Witness D),
-      _root_.Logkeeper.Plain.Path.Verifies plainHash authentic ⟨g.writer, S, g.base⟩
+      _root_.Logkeeper.Plain.Path.Verifies (RunHash.all plainHash) authentic ⟨g.writer, S, g.base⟩
         batch p (commits[n]'h) path ∧
       openAt S p page.records[k] (commits[n]'h) =
         openAt S p ((states i).log S p) (commits[n]'h) := by

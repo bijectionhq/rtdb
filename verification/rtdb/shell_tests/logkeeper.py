@@ -13,9 +13,9 @@ class LogkeeperShellTests(ShellCase):
             self.skipTest("use --logkeeper-root to check the pinned Logkeeper source")
         for manifest, law, original, changed in (
             (LOGKEEPER_FRAME_COMMITMENT, "writerless construction carries the next boundary and both masking floors",
-             "end.0.checked_add(1) != Some(hot.base.0)", "end.0 >= hot.base.0"),
+             "self.base.0 == 0 || end.0 != self.base.0 - 1", "end.0 >= self.base.0"),
             (LOGKEEPER_FRAME_COMMITMENT, "writerless construction carries the next boundary and both masking floors",
-             "sealed.genesis.masking_base.max(hot.masking_base)", "sealed.genesis.masking_base"),
+             "masking.0 < sealed.genesis.masking_base.0 || ", ""),
             (LOGKEEPER_FRAME_COMMITMENT, "masking pages advance from a valid floor without wrapping",
              "if last.0 >= next.0 {", "if last.0 > next.0 {"),
             (LOGKEEPER_FRAME_COMMITMENT, "masking pages advance from a valid floor without wrapping",
@@ -104,7 +104,7 @@ class LogkeeperShellTests(ShellCase):
             ("fence recovery checks identities under the predecessor segment and returns the certified quorum",
              "id, members, verifier.replication(), predecessor_end, Lsn(u64::MAX), &chain_base(id),", "id, members, verifier.replication(), Lsn(0), Lsn(u64::MAX), &chain_base(id),"),
             ("a certificate checks its quorum against the requested end and chain",
-             "let cutoff = if admit == Admit::Fenced { end } else { Lsn(u64::MAX) };", "let cutoff = Lsn(u64::MAX);"),
+             "predecessor_end, end, &chain_base(id),", "predecessor_end, Lsn(u64::MAX), &chain_base(id),"),
             ("a full fence uses the segment identity, cutoff, genesis roster and its own chain seed",
              "request, SegmentGenesis::id, chain_base,", "request, |_| segment.id, chain_base,"),
             ("the derived segment id must agree before reading its predecessor",
@@ -215,14 +215,10 @@ class LogkeeperShellTests(ShellCase):
                 source=self.logkeeper, manifest=LOGKEEPER_UNBORN_RETIREMENT,
             )
 
-    def test_logkeeper_keeps_commits_at_their_positions_across_trim(self):
+    def test_logkeeper_keeps_commits_at_their_positions_below_the_window(self):
         if self.logkeeper is None:
             self.skipTest("use --logkeeper-root to check the pinned Logkeeper source")
         for law, original, replacement in (
-            ("trim moves the original commitment before advancing the base",
-             "|record| record.plain_commit", "|_| [0; 32]"),
-            ("a trim moves both intervals under the pin already held",
-             "source.trim(from, base,", "source.trim(base, base,"),
             ("trimmed and held commitments resolve at their original positions",
              "Source::Incoming(i) => incoming.get(i),", "Source::Incoming(_) => incoming.first(),"),
             ("the keeper checks the captured commitments against the seal",
@@ -279,8 +275,7 @@ class LogkeeperShellTests(ShellCase):
             ("only the head this process's own CAS installed is an election",
              "if installs(true, after.install) { Some(Elected(record)) } else { None }", "Some(Elected(record))"),
             ("a writer sends only when its election names its segment",
-             "if !named || !self.segments.local.lock().install(id, &writer) {",
-             "if !self.segments.local.lock().install(id, &writer) {"),
+             "if writer_epoch(&elected.record().head) != Some(id) {", "if false {"),
             ("a roll must name the exact Hot predecessor segment",
              "-> bool {\n    match from {\n        None => true,\n        Some(from) => match current {\n            Some(segment) => segment == from,",
              "-> bool {\n    match from {\n        None => true,\n        Some(from) => match current {\n            Some(_) => true,"),

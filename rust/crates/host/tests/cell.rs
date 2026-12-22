@@ -2595,7 +2595,7 @@ async fn a_writer_key_under_another_pools_certificate_is_refused_not_in_scope() 
         let requests = [
             SegRequest::Append { segment, at, records: vec![record.clone()], seal: tip, max_wall_us: None },
             SegRequest::Beacon { segment, seal: tip },
-            logkeeper_testkit::trim_to(&genesis, &signer, state.accepted),
+            logkeeper_testkit::drop_to(&genesis, &signer, state.accepted),
         ];
         for request in requests {
             let reply = raw.call(member.keeper, request.clone()).await.unwrap();

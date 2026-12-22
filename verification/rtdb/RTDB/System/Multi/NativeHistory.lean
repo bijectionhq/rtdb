@@ -289,13 +289,18 @@ theorem sameChain {d0 : Digest R} {f g : Nat → R} {n : Nat}
     (same : chainTo link d0 f n = chainTo link d0 g n) : SameChain link d0 f g n :=
   ⟨same, compared d0 f g n⟩
 
-def hash : HashInput R (Digest R) → Digest R
+def hash : PlainHash R (Digest R) := RunHash.all fun
   | .empty => .empty
   | .leaf p r => .leaf p r
   | .node l r => .node l r
 
-theorem free (a b : HashInput R (Digest R)) (h : hash a = hash b) : a = b := by
-  cases a <;> cases b <;> simp_all [hash]
+theorem free : RunInjective (hash (R := R)) :=
+  .of_all fun a b h => by cases a <;> cases b <;> simp_all
+
+/-- This symbolic digest hashes every input, so it hashed the tree over any commitments. -/
+theorem hashedVector (first : Nat) (rows : List R) :
+    Path.HashedVector (hash (R := R)) first rows :=
+  Log.Logkeeper.hashedVector _ first rows
 
 /-! Each path carries its actual Steps derivation. Two responding members
 form the quorum, the third is not needed. No repair, trim or service premise. -/

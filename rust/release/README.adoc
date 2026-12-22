@@ -239,8 +239,8 @@ A Logkeeper repin that changes the log format or the keeper store version is a r
 Heads, geneses, roots and segment ids of an earlier log format are refused, not decoded (Logkeeper `docs/endgame/CONTRACT.md`): format 30 names the keeper build admission generation in every genesis, format 29 binds every member, signed position and witness to its keeper's store incarnation, and format 28 recorded a declared loss's `LossCertificate` in `RootBasis::Lost` under basis tag 5.
 Deploy such a release in one change: stop the cell's pools, replace every keeper with fresh media at the new image, delete every log head, directory head and segment the cell's registers and keepers hold, delete the cell's keeper hints and its `hint/<cell>/_admission` record, delete the databases' stored data in the storage domain, recreate the cell's databases (genesis databases are recommissioned from the unchanged Terraform state), and start the pools on the release whose manifest names that Logkeeper revision.
 Nothing of the earlier format is migrated or carried over.
-Store version 18 changed how a keeper recovers a zero or torn tail and opens no earlier store, so the first release that pins it needs this reset even where the log format stays 30.
-Segment wire 0xD1 carries the evidence of a trim and a drop and a `crowded` byte in each append answer, so pools and keepers must run the same Logkeeper revision.
+Store version 19 holds no trim record and opens no earlier store, so the first release that pins it needs this reset even where the log format stays 30.
+Segment wire 0xD0 has no trim request and carries the evidence of a drop and a `crowded` byte in each append answer, so pools and keepers must run the same Logkeeper revision.
 The first new keeper writes `_admission` again at generation 0, which admits every keeper build, so state the keeper build policy again with `logkeeper admission` after the reset.
 Key generations live in the storage domain's primary and replica key buckets under its multi-Region KMS key (`domainStorage.keyService`); there is no key vault to mount.
 

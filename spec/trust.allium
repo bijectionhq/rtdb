@@ -588,6 +588,8 @@ rule LeafLivesAtMostFiveMinutes {
 -- Development Flight TLS binds only to loopback addresses.
 
 -- A data-pool certificate issued by the cell's AWS issuer carries the URI SAN `urn:logkeeper:domain:<d>`.
+-- It also states exactly one Logkeeper access: `urn:logkeeper:role:writer` for a pool member and `urn:logkeeper:role:reader` for a follower or an analytical reader.
+-- A keeper refuses a data-pool certificate that states none, and gives a reader no request that writes, fences, repairs or releases.
 -- The issuer reads the create-only PoolDomain of the pool named by the authenticated task role before signing each issue or renewal.
 -- It refuses signing on a missing or unreadable binding or when the bound domain differs from the deployment's storage domain.
 -- The issuer's register reads never infer absence: a storage 403 on an account or PoolDomain read is the typed `rtdb.storage/permission-denied` denial, definite and never retried, and the issuance function answers it 403 with that code before signing.

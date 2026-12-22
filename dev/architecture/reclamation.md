@@ -145,7 +145,9 @@ Root collection grants keys through the ranking of the [root retention model](..
   Neither identifies a replay root or proves the last local user has stopped.
   In [Native](../../verification/rtdb/RTDB/Reclaim/Native.lean), fencing preserves session coverage, expiry compares the renewal and a replica trim record checks bounds independently of local coverage.
   A replay cancellation therefore needs separate evidence of session replacement or expiry and local cessation before forgetting that protection.
-* **Dispatch.** Logkeeper `src/log/maintenance.rs` (`Log::trim`) checks writer identity and the database's verified checkpoint before querying every genesis member.
+* **Dispatch.** No production code trims a segment: since segment wire `0xD0` a keeper gives up records only with their whole segment (Logkeeper `src/log/maintenance.rs`, `Log::drop_segment`).
+  The Lean model keeps the per-member trim step, so it allows more runs than production has, and the trim results below are results about that model.
+  A drop from another pool deletes only the segment key; the keepers release the bytes only to the segment's own pool, whose nodes repeat the drop from the durable keeper-release row (`cell/src/keeper_releases.rs`).
   Logkeeper `TrimRound.query_reaches` characterizes the final round's minimum for a nonempty membership, after the finite position check and before the genesis base check.
   `keeper/src/core/read.rs` (`read_durable_with_overlay`) refuses an absent slot.
   In `dispatch_gap` the two voters at fifteen suffice for deferred success, but the missing third reply prevents any send.
@@ -160,8 +162,7 @@ Root collection grants keys through the ranking of the [root retention model](..
   At the deployment boundary a grant leaves an occupied key intact, deletion empties just that key, and settlement changes neither the journal nor proposal supply.
   Every later successful creation needs a different key.
   Neither projection measures provider space returned.
-* **Durability.** Logkeeper `keeper/src/core/trim.rs` (`trim`) uses `law/src/segment.rs` (`trim_base`) to bound advancement by local acceptance and may defer reclamation.
-  In `keeper/src/store/drive.rs`, `sync_batch` binds completion to the WAL open, ticket and encoded end before `SyncedBatch::publish` applies the group.
+* **Durability.** In Logkeeper `keeper/src/store/drive.rs`, `sync_batch` binds completion to the WAL open, ticket and encoded end before `SyncedBatch::publish` applies the group.
   A crash can separate sync, publication and reply.
   [TrimCompletion](../../verification/rtdb/RTDB/System/Multi/TrimCompletion.lean) links the projected WAL base to the one-member advance in `silent_sync`.
   In `ordinary_round` the same full query allows a delayed advance on three after two is lost and one restarts.

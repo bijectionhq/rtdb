@@ -951,7 +951,7 @@ class ProtocolsShellTests(ShellCase):
             ("recovery with a covering image authenticates the successor and its predecessor",
              "!fenced.covers_image(*base, root.map(|(cut, _)| cut))", "false"),
             ("recovery with a covering image authenticates the successor and its predecessor",
-             "logkeeper_contract::Admit::Fenced, verifier", "logkeeper_contract::Admit::Lost, verifier"),
+             "members, *end, chain, verifier", "members, *base, chain, verifier"),
             ("recovery with a covering image authenticates the successor and its predecessor",
              "prior.base != *base || &prior.members != members", "prior.base != *base"),
             ("recovery with a covering image authenticates the successor and its predecessor",

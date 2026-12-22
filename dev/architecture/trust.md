@@ -150,6 +150,7 @@ A certificate names `{node, cell, pool}` and, for a read follower or a stateless
 The right to write is stated, never inferred: a data-pool certificate carries `urn:logkeeper:role:writer` for a member and `urn:logkeeper:role:reader` for the two reading roles, and one that states neither, both or the wrong one is refused at decode (`PoolRole::stated`).
 The processes of the reserved pools `control`, `ingress` and `keepers` have kinds of their own (`PoolRole::of_pool`), so no check for `PoolRole::Member` admits them, and `NodeIdentity::member` gives them no right to write.
 A data-pool certificate from the AWS issuer also carries `urn:logkeeper:domain:<d>` (Logkeeper R88 §1).
+It states its Logkeeper access once, `urn:logkeeper:role:writer` for a pool member and `urn:logkeeper:role:reader` for a follower or an analytical reader, and a keeper refuses one that states none.
 The keeper transport checks this domain against the node's key home before it opens.
 The follower role stays in the RTDB URI namespace when the subject uses Logkeeper's node, cell, pool and domain URIs.
 The issuer reads the create-only `PoolDomain` record for the authenticated role's pool on every issue and renewal.

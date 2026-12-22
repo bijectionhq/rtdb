@@ -371,7 +371,7 @@ theorem birthVector (row : Nat → R) :
     PacketOpening.SignedVector NativeHistory.hash (NativeHistory.signed row)
       ⟨NativeHistory.oldGen.writer, 1, NativeHistory.oldGen.base⟩
       (NativeHistory.batch1 row) [row 1] :=
-  ⟨List.mem_cons_of_mem _ List.mem_cons_self, rfl, (show 1 - 0 ≤ 4096 by decide), rfl⟩
+  ⟨List.mem_cons_of_mem _ List.mem_cons_self, rfl, (show 1 - 0 ≤ 4096 by decide), rfl, NativeHistory.hashedVector _ _⟩
 
 /-- Original signed batch vector for predecessor segment 1, packet 2–3 (`batch3`).
     X-1 interprets `NativeHistory.signed` at the original writer signing event. -/
@@ -379,14 +379,14 @@ theorem oldVector (row : Nat → R) :
     PacketOpening.SignedVector NativeHistory.hash (NativeHistory.signed row)
       ⟨NativeHistory.oldGen.writer, 1, NativeHistory.oldGen.base⟩
       (NativeHistory.batch3 row) [row 2, row 3] :=
-  ⟨NativeHistory.oldSigned row, rfl, (show 3 - 1 ≤ 4096 by decide), rfl⟩
+  ⟨NativeHistory.oldSigned row, rfl, (show 3 - 1 ≤ 4096 by decide), rfl, NativeHistory.hashedVector _ _⟩
 
 /-- Original signed batch vector for successor segment 2, packet 12–13 (`batch13`). -/
 theorem liveVector (row : Nat → R) :
     PacketOpening.SignedVector NativeHistory.hash (NativeHistory.signed row)
       ⟨NativeHistory.liveGen.writer, 2, NativeHistory.liveGen.base⟩
       (NativeHistory.batch13 row) [row 12, row 13] :=
-  ⟨NativeHistory.liveSigned row, rfl, (show 13 - 11 ≤ 4096 by decide), rfl⟩
+  ⟨NativeHistory.liveSigned row, rfl, (show 13 - 11 ≤ 4096 by decide), rfl, NativeHistory.hashedVector _ _⟩
 
 abbrev Issued (R : Type) := Nat → Nat → BatchSeal (NativeHistory.Digest R) → Prop
 
@@ -1173,8 +1173,9 @@ def readPoint (auth : Issued PublicOpening) (S : Nat) (g : Genesis Nat Nat) (p :
 def selectedPath (b : BatchSeal PublicDigest) (p : Nat)
     (cs : List PublicOpening) : Path.Witness PublicDigest :=
   let i := p - (b.previousLast + 1)
-  let leaves := (atPositions (b.previousLast + 1) cs).map fun e => NativeHistory.hash (.leaf e.1 e.2)
-  ⟨i, (Path.cache NativeHistory.hash leaves).siblings i⟩
+  let leaves := (atPositions (b.previousLast + 1) cs).map fun e =>
+    NativeHistory.hash (R := PublicOpening) (.leaf e.1 e.2)
+  ⟨i, (Path.cache (NativeHistory.hash (R := PublicOpening)) leaves).siblings i⟩
 
 def checkedPoint (auth : Issued PublicOpening) (S : Nat) (g : Genesis Nat Nat)
     (p : Nat) (b : BatchSeal PublicDigest) (cs : List PublicOpening)
@@ -1311,11 +1312,11 @@ theorem originalPoints_eq (row : Nat → PublicOpening) :
   have claim := fromLive (auth := extendedSigned row) (p := 14) (b := batch14 row)
     (cs := [row 14]) reach gen installed (extended_run row)
     ⟨List.mem_cons_of_mem _ List.mem_cons_self, show 13 < 14 by decide, Nat.le_refl 14⟩ (dispatch row).1
-    ⟨claimSigned row, rfl, show 1 ≤ 4096 by decide, rfl⟩ (show 14 ≤ 15 by decide) rfl rfl rfl (fun _ => rfl)
+    ⟨claimSigned row, rfl, show 1 ≤ 4096 by decide, rfl, NativeHistory.hashedVector _ _⟩ (show 14 ≤ 15 by decide) rfl rfl rfl (fun _ => rfl)
   have mark := fromLive (auth := extendedSigned row) (p := 15) (b := batch15 row)
     (cs := [row 15]) reach gen installed (extended_run row)
     ⟨List.mem_cons_self, show 14 < 15 by decide, Nat.le_refl 15⟩ (dispatch row).2.1
-    ⟨markSigned row, rfl, show 1 ≤ 4096 by decide, rfl⟩ (show 15 ≤ 15 by decide) rfl rfl rfl (fun _ => rfl)
+    ⟨markSigned row, rfl, show 1 ≤ 4096 by decide, rfl, NativeHistory.hashedVector _ _⟩ (show 15 ≤ 15 by decide) rfl rfl rfl (fun _ => rfl)
   unfold originalPoints
   rw [auth, terminal, claim, mark] <;> rfl
 
@@ -1346,7 +1347,7 @@ theorem alternatePoints_eq (row : Nat → PublicOpening) :
     ⟨List.mem_cons_self, show 1 < 2 by decide, Nat.le_refl 2⟩
   have vec : PacketOpening.SignedVector NativeHistory.hash (signed row)
       ⟨1,1,1⟩ (batch2 row) [row 2] :=
-    ⟨authSigned row,rfl,show 1 ≤ 4096 by decide,rfl⟩
+    ⟨authSigned row,rfl,show 1 ≤ 4096 by decide,rfl, NativeHistory.hashedVector _ _⟩
   obtain ⟨_,_,pt⟩ := PacketOpening.sealed_position NativeHistory.injective (reachable row)
     NativeHistory.free old fenced (old_run row) held vec Steps.refl
   have auth : archivePoint (signed row) 1 NativeHistory.oldGen 2 (alternatePack row) =
@@ -1357,7 +1358,7 @@ theorem alternatePoints_eq (row : Nat → PublicOpening) :
     (cs := [row 16]) (reachable row) gen installed (live_run row)
     ⟨List.mem_cons_of_mem _ List.mem_cons_self, show 15 < 16 by decide, Nat.le_refl 16⟩
     (earlierCommit (show 16 ≤ 17 by decide) (committed row))
-    ⟨terminalSigned row,rfl,show 1 ≤ 4096 by decide,rfl⟩ (show 16 ≤ 23 by decide)
+    ⟨terminalSigned row,rfl,show 1 ≤ 4096 by decide,rfl, NativeHistory.hashedVector _ _⟩ (show 16 ≤ 23 by decide)
     rfl rfl rfl (fun _ => rfl)
   have reach := (extension row).reachable (reachable row)
   have finalGen : (finalState row).gen 3 = some liveGen := rfl
@@ -1365,12 +1366,12 @@ theorem alternatePoints_eq (row : Nat → PublicOpening) :
   have claim := fromLive (auth := signed row) (p := 18) (b := batch18 row)
     (cs := [row 18]) reach finalGen finalInstalled (extended_run row)
     ⟨List.mem_cons_of_mem _ List.mem_cons_self, show 17 < 18 by decide, Nat.le_refl 18⟩ (dispatch row).1
-    ⟨claimSigned row,rfl,show 1 ≤ 4096 by decide,rfl⟩ (show 18 ≤ 23 by decide)
+    ⟨claimSigned row,rfl,show 1 ≤ 4096 by decide,rfl, NativeHistory.hashedVector _ _⟩ (show 18 ≤ 23 by decide)
     rfl rfl rfl (fun _ => rfl)
   have mark := fromLive (auth := signed row) (p := 19) (b := batch19 row)
     (cs := [row 19]) reach finalGen finalInstalled (extended_run row)
     ⟨List.mem_cons_self, show 18 < 19 by decide, Nat.le_refl 19⟩ (dispatch row).2.1
-    ⟨markSigned row,rfl,show 1 ≤ 4096 by decide,rfl⟩ (show 19 ≤ 23 by decide)
+    ⟨markSigned row,rfl,show 1 ≤ 4096 by decide,rfl, NativeHistory.hashedVector _ _⟩ (show 19 ≤ 23 by decide)
     rfl rfl rfl (fun _ => rfl)
   unfold alternatePoints
   rw [auth, terminal, claim, mark] <;> rfl
@@ -1382,7 +1383,7 @@ theorem terminal_substitution (row : Nat → PublicOpening) (wrong : PublicOpeni
     keeperPoint (signed row) (restart row) 3 liveGen 16 (batch16 row) [wrong] = none := by
   have valid : PacketOpening.SignedVector NativeHistory.hash (signed row)
       ⟨liveGen.writer,3,liveGen.base⟩ (batch16 row) [row 16] :=
-    ⟨terminalSigned row,rfl,show 1 ≤ 4096 by decide,rfl⟩
+    ⟨terminalSigned row,rfl,show 1 ≤ 4096 by decide,rfl, NativeHistory.hashedVector _ _⟩
   exact ⟨keeper_vector_refused valid [] (by simp),
     keeper_vector_refused valid [wrong] (fun h => diff (List.cons.inj h).1)⟩
 
@@ -1481,7 +1482,7 @@ theorem alternate_manifests (row : Nat → R) :
     have issued : signed row 1 1 b := List.mem_append.mpr (.inr (List.mem_append.mpr
       (.inr (List.mem_map.mpr ⟨b,mem,rfl⟩))))
     simp only [oldPackets, List.mem_cons, List.not_mem_nil, or_false] at mem
-    rcases mem with rfl | rfl <;> exact ⟨issued,rfl,show 1 ≤ 4096 by decide,rfl⟩
+    rcases mem with rfl | rfl <;> exact ⟨issued,rfl,show 1 ≤ 4096 by decide,rfl, NativeHistory.hashedVector _ _⟩
   · apply manifest_of_run (s := applied row) (S := 2) (g := middleGen) (issued := signed row) (sr := middleSeal) (packets := middlePackets row) rfl rfl rfl
       (show 0 < 3 by decide) (show 3 ≤ 11 by decide) (middle_run row)
     intro b mem
@@ -1489,10 +1490,10 @@ theorem alternate_manifests (row : Nat → R) :
       (.inl (List.mem_map.mpr ⟨b,mem,rfl⟩))))
     simp only [middlePackets, List.mem_cons, List.not_mem_nil, or_false] at mem
     rcases mem with rfl | rfl | rfl | rfl
-    · exact ⟨issued,rfl,show 1 ≤ 4096 by decide,rfl⟩
-    · exact ⟨issued,rfl,show 6 ≤ 4096 by decide,rfl⟩
-    · exact ⟨issued,rfl,show 1 ≤ 4096 by decide,rfl⟩
-    · exact ⟨issued,rfl,show 1 ≤ 4096 by decide,rfl⟩
+    · exact ⟨issued,rfl,show 1 ≤ 4096 by decide,rfl, NativeHistory.hashedVector _ _⟩
+    · exact ⟨issued,rfl,show 6 ≤ 4096 by decide,rfl, NativeHistory.hashedVector _ _⟩
+    · exact ⟨issued,rfl,show 1 ≤ 4096 by decide,rfl, NativeHistory.hashedVector _ _⟩
+    · exact ⟨issued,rfl,show 1 ≤ 4096 by decide,rfl, NativeHistory.hashedVector _ _⟩
 
 private theorem parkRun (row : Nat → R) :
     PacketRun NativeHistory.link NativeHistory.seed ((cold row).log 3) 11 15 (parkPackets row) :=
@@ -1513,9 +1514,9 @@ theorem parked_manifest (row : Nat → R) :
   have issued : signed row 3 3 b := List.mem_append.mpr (.inl (List.mem_map.mpr ⟨b,full,rfl⟩))
   simp only [parkPackets, List.mem_cons, List.not_mem_nil, or_false] at mem
   rcases mem with rfl | rfl | rfl
-  · exact ⟨issued,rfl,show 1 ≤ 4096 by decide,rfl⟩
-  · exact ⟨issued,rfl,show 2 ≤ 4096 by decide,rfl⟩
-  · exact ⟨issued,rfl,show 1 ≤ 4096 by decide,rfl⟩
+  · exact ⟨issued,rfl,show 1 ≤ 4096 by decide,rfl, NativeHistory.hashedVector _ _⟩
+  · exact ⟨issued,rfl,show 2 ≤ 4096 by decide,rfl, NativeHistory.hashedVector _ _⟩
+  · exact ⟨issued,rfl,show 1 ≤ 4096 by decide,rfl, NativeHistory.hashedVector _ _⟩
 
 /-- The immediate predecessor fixes the frontier.
 An earlier segment additionally needs its own seal, adjacent installed successor
@@ -1608,7 +1609,7 @@ theorem parked_point (row : Nat → PublicOpening) :
     List.mem_append.mpr (.inl (List.mem_map.mpr ⟨_,full,rfl⟩))
   have vec : PacketOpening.SignedVector NativeHistory.hash (signed row)
       ⟨3,3,12⟩ (batch14 row) [row 13,row 14] :=
-    ⟨issued,rfl,show 2 ≤ 4096 by decide,rfl⟩
+    ⟨issued,rfl,show 2 ≤ 4096 by decide,rfl, NativeHistory.hashedVector _ _⟩
   obtain ⟨_,_,point⟩ := PacketOpening.sealed_position NativeHistory.injective (cold_reachable row)
     NativeHistory.free gen fenced (parkRun row) held vec Steps.refl
   exact ⟨List.mem_cons_of_mem _ List.mem_cons_self, point_from_packet point vec
