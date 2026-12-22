@@ -2040,3 +2040,10 @@ Written, not run (no cargo, no terraform under the owner rule):
   verified RootRegister::publication answer, Opened from the store read, Logkeeper root completion, codecs and the linked readback).
   Owes Lean `RTDB.System.Multi.NativeOpening` (risks: `List.pairwise_cons` unfolding through `Positioned`, `rw` of the iff in
   publication_occupant, anonymous `Opened` construction) and Verus `RootRegister::publication_occupies` (reclaim-ledger collection).
+
+- fix(log): pin Logkeeper c6516f9b381dbd7f91a4eaa0519163a7ddbcee38 for Rust and take key deletion and sealed reads from its own admissions.
+  Lean stays at 2edb7c2. No Logkeeper manifest changed since daaf3721, so both lock files were edited by hand to the revision only. Unbuilt.
+  `PreBarrierAuthorization` holds `CoveredKeys`, `EndedLog` holds `EndedKeys`, and a parked puncture or probe reads under a `NamedCheckpoint`; RTDB's own key ceiling is deleted.
+  Owes `cargo check --workspace --all-targets --locked`, `cargo test --locked -p rtdb-log -p rtdb-reclaim-ledger -p rtdb-writer -p rtdb-cell -p rtdb-host -p rtdb-adapter-server`,
+  and the shell gate with `--logkeeper-root` (four Logkeeper rules and five RTDB rules were re-pointed and matched by text search only).
+  Keepers need the same Logkeeper revision and empty media: log format 30 and store version 18 are unchanged, and the segment wire is 0xD1.

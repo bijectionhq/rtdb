@@ -1,10 +1,11 @@
-//! What lets this crate destroy a segment's data key. The only deletion takes a [`DeadSegmentKey`], and only
-//! [`EndedLog`] and [`PreBarrierAuthorization`] make one, so a segment id alone deletes no key.
+//! What lets this crate destroy a segment's data key. Logkeeper's deletion takes a [`DeadKey`], which only its own
+//! admissions make. [`EndedLog`] and [`PreBarrierAuthorization`] each hold one admission, and give a key only once the
+//! host's own holds are checked too.
 //!
-//! Both rest on the public head register. A restore reads the head through a private view, which can be cancelled back to
-//! its base version, so a log bound to a restore authorizes no deletion.
+//! Both admissions read the public head register. A restore reads the head through a private view, which can be cancelled
+//! back to its base version, so a log bound to a restore authorizes no deletion.
 
-use logkeeper_contract::{DbRef, ListedSegmentKey, Lsn, ReadResult, Refusal, SegmentId};
+use logkeeper_contract::{DeadKey, ListedSegmentKey, Lsn, ReadResult, Refusal, SegmentId};
 use rtdb_value::error::Result;
 use uuid::Uuid;
 
@@ -27,30 +28,17 @@ impl HistoryGivenUp {
     pub fn end(&self) -> Lsn { self.end }
 }
 
-/// A segment whose data key may be destroyed.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct DeadSegmentKey {
-    db: DbRef,
-    segment: SegmentId,
-}
-
-impl DeadSegmentKey {
-    pub(super) fn db(&self) -> &DbRef { &self.db }
-}
-
 impl EndedLog {
     /// The key of any segment of the ended database. No segment is installed after a final `End`.
-    pub(super) fn dead_key(&self, segment: SegmentId) -> DeadSegmentKey {
-        DeadSegmentKey { db: self.db().clone(), segment }
+    pub(super) fn dead_key(&self, segment: SegmentId) -> DeadKey {
+        self.keys.key(segment)
     }
 }
 
 impl PreBarrierAuthorization {
-    /// The key of `listed`, once the whole live chain was checked and `listed` was created before every key on it.
-    pub(super) fn dead_key(&self, db: &DbRef, listed: &ListedSegmentKey) -> Option<DeadSegmentKey> {
-        (self.unchecked.is_empty() && db.db.0 == self.database
-            && self.reachability.precedes_chain(&self.domain, self.ceiling, listed))
-        .then(|| DeadSegmentKey { db: DbRef { pool: listed.pool.clone(), ..db.clone() }, segment: listed.segment })
+    /// The key of `listed`, if it is older than every segment the head needs and nothing of the host names its segment.
+    pub(super) fn dead_key(&self, listed: &ListedSegmentKey) -> Option<DeadKey> {
+        if self.reachability.protects(listed.segment) { None } else { self.covered.key(listed) }
     }
 }
 
@@ -61,7 +49,7 @@ impl DatabaseLog {
     }
 
     /// The only place this crate deletes a segment key.
-    pub(super) async fn delete_segment_key(&self, dead: &DeadSegmentKey) -> Result<()> {
-        self.segment_keys.delete(&dead.db, dead.segment).await.map_err(segment_key_error_to_anomaly)
+    pub(super) async fn delete_segment_key(&self, dead: &DeadKey) -> Result<()> {
+        self.segment_keys.delete(dead).await.map_err(segment_key_error_to_anomaly)
     }
 }

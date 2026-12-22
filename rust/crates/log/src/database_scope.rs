@@ -5,7 +5,7 @@ use std::sync::Arc;
 use bytes::Bytes;
 use logkeeper_contract::{
     BatchSeal, Birth, Checkpoint, CheckpointEvidence, Clock, ClockBounds, ColdImage, Cut, DbId, DbRef, Digest32, DomainId, EndCause, Ending, FeedKey,
-    FenceCertificate, Head, HeadReads, HeadVersion, Heads, IdentityVerifier, Lsn, Maintenance, Next, QuorumFenceOutcome, ReadResult, Refusal,
+    FenceCertificate, Head, HeadReads, HeadVersion, Heads, IdentityVerifier, Lsn, Maintenance, NamedCheckpoint, Next, QuorumFenceOutcome, ReadResult, Refusal,
     RootBasis, RootFetch, Scope, SealEnvelope, SealSends, SealSettlement, Sealed, SegmentGenesis, SegmentId, SegmentKeyObservationError, SegmentKeyRetirement, SegmentKeys, SegmentReads, SegmentRef, Versioned, WriteError, WriteResult, fork_chain,
 };
 use rtdb_value::error::{Anomaly, Result};
@@ -319,7 +319,7 @@ pub struct PurgedBarrier {
 /// checkpoint-referenced, barrier, and held extents.
 ///
 /// Constructible ONLY through [`DatabaseLog::authorize_pre_barrier_retirement`].
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug)]
 pub struct PreBarrierAuthorization {
     observed: HeadObservation,
     database: Uuid,
@@ -330,9 +330,8 @@ pub struct PreBarrierAuthorization {
     /// The cut below which the writer released its history.
     drop_limit: Lsn,
     reachability: LiveSegmentReachability,
-    // Creation metadata is immutable. Never persist this partial proof across a restart.
-    unchecked: Vec<(SegmentId, logkeeper_contract::PoolId)>,
-    ceiling: HeadVersion,
+    /// Logkeeper's admission of the keys older than every segment the head needs above `drop_limit`.
+    covered: logkeeper_contract::CoveredKeys,
 }
 
 impl PreBarrierAuthorization {
@@ -357,18 +356,12 @@ impl PreBarrierAuthorization {
     }
 }
 
-/// Reachable segment set and version ceiling for a seated `Hot` head, used to select strictly
-/// pre-barrier residual segment keys behind a positively regionally tombstoned and keeper-purged
-/// barrier segment without ever touching active, walked, checkpoint-referenced, birth/restore,
-/// held, or concurrent/future segment keys.
+/// Segments a seated `Hot` head reaches or the host still names. Logkeeper decides which keys are older than the chain it
+/// needs. This set withholds those of them that a walk, a checkpoint, the birth, a restore or a hold names.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LiveSegmentReachability {
     pub head_segment: SegmentId,
     pub head_version: HeadVersion,
-    /// Non-tombstoned live segments along the walked chain from `head_segment` down to the barrier.
-    /// Every segment here MUST appear as live in the domain's key listing with
-    /// `expected < head_version`, preventing a stale cross-pool listing from raising `ceiling`.
-    pub walked_live: std::collections::BTreeSet<SegmentId>,
     pub protected: std::collections::BTreeSet<SegmentId>,
 }
 
@@ -423,11 +416,9 @@ impl LiveSegmentReachability {
             return None;
         };
         let head_segment = genesis.id();
-        let mut live_ids = std::collections::BTreeSet::from([head_segment]);
         let mut protected = std::collections::BTreeSet::from([head_segment]);
         name_predecessor_checkpoints(&genesis.predecessor, &mut protected);
         for segment in walked_live {
-            live_ids.insert(segment.id);
             protected.insert(segment.id);
             name_predecessor_checkpoints(&segment.genesis.predecessor, &mut protected);
         }
@@ -436,67 +427,11 @@ impl LiveSegmentReachability {
             name_predecessor_checkpoints(&segment.genesis.predecessor, &mut protected);
         }
         protected.extend(extra_protected);
-        Some(Self { head_segment, head_version: head.version, walked_live: live_ids, protected })
+        Some(Self { head_segment, head_version: head.version, protected })
     }
 
-    /// Computes the exact version ceiling from the complete live walked set `walked_live`.
-    ///
-    /// Fails closed (`None`) if ANY segment in `walked_live` (including `head_segment` or an older
-    /// walked live segment on a prior pool after a live move) is missing from `listed` under
-    /// `domain`, or reports `expected >= head_version`.
-    pub fn verified_ceiling(
-        &self,
-        domain: &DomainId,
-        listed: &[logkeeper_contract::ListedSegmentKey],
-    ) -> Option<HeadVersion> {
-        let mut oldest: Option<HeadVersion> = None;
-        for required in &self.walked_live {
-            let found = listed.iter().find(|key| key.segment == *required && key.pool.domain == *domain)?;
-            if found.expected >= self.head_version {
-                return None;
-            }
-            oldest = Some(match oldest {
-                Some(current) => current.min(found.expected),
-                None => found.expected,
-            });
-        }
-        oldest.map(|min_expected| min_expected.min(self.head_version))
-    }
-
-    /// Selects listed live segment keys in `domain` that strictly precede every walked live
-    /// segment and `head_version` and are absent from `protected`, ordered oldest-first by
-    /// `(expected, segment)`.
-    ///
-    /// Fails closed (`None`) if any live walked segment (across any pool of `domain`) is missing
-    /// from `listed` or violates `expected < head_version`.
-    pub fn pre_barrier_candidates(
-        &self,
-        domain: &DomainId,
-        listed: &[logkeeper_contract::ListedSegmentKey],
-    ) -> Option<Vec<logkeeper_contract::ListedSegmentKey>> {
-        let ceiling = self.verified_ceiling(domain, listed)?;
-        Some(self.select_page_candidates(domain, ceiling, listed))
-    }
-
-    /// Whether `key` was created before every key of the walked chain and nothing names its segment.
-    fn precedes_chain(&self, domain: &DomainId, ceiling: HeadVersion, key: &logkeeper_contract::ListedSegmentKey) -> bool {
-        key.pool.domain == *domain && key.expected < ceiling && !self.protected.contains(&key.segment)
-    }
-
-    /// Filters one bounded page of live keys using a pre-verified `ceiling`.
-    pub(crate) fn select_page_candidates(
-        &self,
-        domain: &DomainId,
-        ceiling: HeadVersion,
-        page_keys: &[logkeeper_contract::ListedSegmentKey],
-    ) -> Vec<logkeeper_contract::ListedSegmentKey> {
-        let mut candidates: Vec<_> = page_keys
-            .iter()
-            .filter(|key| self.precedes_chain(domain, ceiling, key))
-            .cloned()
-            .collect();
-        candidates.sort_unstable_by_key(|key| (key.expected, key.segment));
-        candidates
+    pub fn protects(&self, segment: SegmentId) -> bool {
+        self.protected.contains(&segment)
     }
 }
 
@@ -1277,7 +1212,9 @@ impl DatabaseLog {
     ///    Its predecessor has a positive regional tombstone and keepers answer punctured or absent,
     /// 4. `barrier.end <= drop_limit <= checkpoint.through`, and
     /// 5. `birth`, `last_restore`, checkpoint segments, every walked live and tombstoned segment,
-    ///    the barrier segment, and all `held_segments` are inserted into `protected`.
+    ///    the barrier segment, and all `held_segments` are inserted into `protected`, and
+    /// 6. Logkeeper's `admit_covered_keys` reads the public head itself, verifies `checkpoint` with its root and finds
+    ///    the live key of every segment the head needs above `drop_limit`. It alone decides which keys are older.
     pub async fn authorize_pre_barrier_retirement(
         &self,
         observed: HeadObservation,
@@ -1318,7 +1255,7 @@ impl DatabaseLog {
             Some(reference) => reference == &checkpoint.reference(),
             None => checkpoint_in_chain,
         };
-        if !root_published || checkpoint.verify(self.verifier.as_ref(), roots).await.is_err() {
+        if !root_published {
             return Ok(None);
         }
         let (barrier, members) = match &barrier_parent.genesis.predecessor {
@@ -1359,6 +1296,15 @@ impl DatabaseLog {
         else {
             return Ok(None);
         };
+        let covered = match logkeeper_contract::admit_covered_keys(
+            self.head_reads.as_ref(), self.segments.as_ref(), self.segment_keys.as_ref(), &self.db, drop_limit, checkpoint,
+            self.verifier.as_ref(), roots,
+        ).await {
+            Ok(covered) => covered,
+            Err(Refusal::Corrupted) => return Err(crate::log_error(Refusal::Corrupted)),
+            // A moved head, a needed segment or an unread root authorizes nothing in this pass.
+            Err(_) => return Ok(None),
+        };
         Ok(Some(PreBarrierAuthorization {
             database: self.database(),
             domain: self.db.pool.domain.clone(),
@@ -1366,8 +1312,7 @@ impl DatabaseLog {
             coverage: checkpoint.clone(),
             drop_limit,
             reachability,
-            unchecked: walked_live.iter().map(|seg| (seg.id, seg.db().pool.clone())).collect(),
-            ceiling: observed.head.version,
+            covered,
             observed,
         }))
     }
@@ -1377,9 +1322,8 @@ impl DatabaseLog {
     /// strictly after `*attempted`. On error the marker identifies the last candidate visited.
     ///
     /// Safety invariants enforced on every call:
-    /// 1. Every live walked segment in `auth.reachability.walked_live` across all pools of the
-    ///    storage domain must be present with `expected < head_version` (failing closed on stale
-    ///    cross-pool listings).
+    /// 1. A live key is deleted only as a `DeadKey` that Logkeeper's admission in `auth` gives for that listed key, and
+    ///    only if `auth.reachability` does not protect its segment.
     /// 2. Fresh [`Self::observe_head`] is re-checked AFTER discovery and BEFORE issuing any delete;
     ///    an interleaving head change aborts immediately with [`crate::no_writer`] and zero deletes.
     /// 3. Deletes at most `max_deletes.min(MAX_RESIDUAL_ORPHAN_DELETES_PER_PASS)` keys per pass and
@@ -1392,7 +1336,7 @@ impl DatabaseLog {
     /// 5. Witnesses a rate-inflated `L_KEY` deadline AFTER retiring any key.
     pub async fn retire_pre_barrier_keys<F: std::future::Future<Output = Result<()>>>(
         &self,
-        auth: &mut PreBarrierAuthorization,
+        auth: &PreBarrierAuthorization,
         register: impl Fn(SegmentId) -> F,
         attempted: &mut Option<SegmentId>,
         page_limit: usize,
@@ -1413,26 +1357,6 @@ impl DatabaseLog {
                 lease_deadline: None,
             });
         }
-        for _ in 0..page_limit {
-            let Some((required, pool)) = auth.unchecked.last() else { break };
-            let found = self.segment_keys.inspect_live(self.db.db, *required).await
-                .map_err(segment_key_error_to_anomaly)?;
-            let Some(found) = found.filter(|key| key.segment == *required && &key.pool == pool
-                && key.pool.domain == auth.domain && key.expected < auth.head_version())
-            else {
-                return Ok(PreBarrierRetirement {
-                    next_after: after, more_remaining: true, ..Default::default()
-                });
-            };
-            auth.ceiling = auth.ceiling.min(found.expected);
-            auth.unchecked.pop();
-        }
-        if !auth.unchecked.is_empty() {
-            return Ok(PreBarrierRetirement {
-                next_after: after, more_remaining: true, ..Default::default()
-            });
-        }
-        let ceiling = auth.ceiling;
         let listed_page = self
             .segment_keys
             .list_page(self.db.db, after, page_limit, KEY_DISCOVERY_BUDGET)
@@ -1457,17 +1381,14 @@ impl DatabaseLog {
         self.check_retirement_head(auth).await?;
 
         let live_page_ids: std::collections::BTreeSet<_> = live_page.iter().map(|key| key.segment).collect();
-        let candidates = auth
-            .reachability
-            .select_page_candidates(&self.db.pool.domain, ceiling, &live_page);
         // A live-only prefix must not take all the slots ahead of a partial tombstone.
         // Consume both listings in the same order as their exclusive continuation.
-        let mut work: std::collections::BTreeMap<_, _> = candidates.iter()
-            .filter_map(|key| auth.dead_key(&self.db, key).map(|dead| (key.segment, Some(dead)))).collect();
+        let mut work: std::collections::BTreeMap<_, _> = live_page.iter()
+            .filter_map(|key| auth.dead_key(key).map(|dead| (key.segment, Some(dead)))).collect();
         if let Some(page) = unretired_page {
             for id in page.segments {
                 if page_cutoff.is_none_or(|cut| id <= cut)
-                    && !auth.reachability.protected.contains(&id) && !live_page_ids.contains(&id)
+                    && !auth.reachability.protects(id) && !live_page_ids.contains(&id)
                 {
                     work.insert(id, None);
                 }
@@ -2193,6 +2114,13 @@ impl DatabaseLog {
         }
     }
 
+    /// The seal of `segment` that `checkpoint` proves, once an installed head of the database names that end. A fence
+    /// certificate alone proves an end some quorum reached, and only the installed chain says which end the segment has.
+    pub async fn named_read_basis(&self, segment: &SegmentRef, checkpoint: &Checkpoint) -> ReadResult<NamedCheckpoint> {
+        let sealed = self.sealed_read_basis(segment, checkpoint).await?.into_owned();
+        NamedCheckpoint::confirm(sealed, self.head_reads.as_ref(), self.segments.as_ref(), self.verifier.as_ref()).await
+    }
+
     /// Observes `segment`'s wrapping key `K_S` retirement state in the key home inside `db`'s
     /// storage domain (pool-independent across live moves, R88; never unwraps `K_S` or renews any
     /// key lease).
@@ -2257,7 +2185,7 @@ impl DatabaseLog {
         let SegmentRetirementProbe::Undropped { segment, key } = probe else {
             return Ok(Some(probe));
         };
-        let sealed = self.sealed_read_basis(&segment, checkpoint).await?;
+        let sealed = self.named_read_basis(&segment, checkpoint).await?;
         if key != SegmentKeyState::Live {
             return Ok(Some(SegmentRetirementProbe::Undropped { segment, key }));
         }
@@ -2782,7 +2710,7 @@ mod history_holding_tests {
             Ok(HistoryHolding::Released(HistoryRelease::Dropped { segment: s1.id, through: Lsn(1) }))
         );
         // A key retired at the key home does not turn a decided `Lapsed` into a drop either.
-        keys.delete(&log_p.db, s1.id).await.unwrap();
+        keys.delete(&logkeeper_testkit::dead_key(&log_p.db, s1.id)).await.unwrap();
         faults_q.inject(LogCall::Predecessor, WriteError::Definite(Refusal::Lapsed));
         assert_eq!(
             resolve_history_holding(faults_q.as_ref(), &log_q.db, &second.value, Lsn(1)).await,
@@ -2828,7 +2756,6 @@ mod history_holding_tests {
         let foreign_dom = DomainId::new("foreign-domain").unwrap();
         let pool_p = logkeeper_testkit::test_pool("pool-p");
         let pool_q = logkeeper_testkit::test_pool("pool-q");
-        let foreign_pool = PoolId::new(foreign_dom.clone(), PoolName::new("pool-x").unwrap());
         let keys = world.lock().unwrap().segment_keys();
         let scope_q = Scope { cell: CellId::new("test").unwrap(), pool: pool_q.clone() };
         let inner = Arc::new(MemoryLog::handle(
@@ -2846,7 +2773,7 @@ mod history_holding_tests {
             SealEnvelope::new(&db_log.db, cold.version, Next::Hot { checkpoint: None, last_allowed: None }),
         ).await.unwrap() else { unreachable!() };
         let walked_seg = first.value.segment().unwrap();
-        let Sealed::Hot { head: hot, writer: _w2 } = db_log.heads.seal(
+        let Sealed::Hot { head: hot, writer: w2 } = db_log.heads.seal(
             SealEnvelope::new(&db_log.db, first.version, Next::Hot { checkpoint: None, last_allowed: None }),
         ).await.unwrap() else { unreachable!() };
         let head_seg = hot.value.segment().unwrap();
@@ -2857,54 +2784,7 @@ mod history_holding_tests {
 
         let birth_protected = SegmentId(500);
         let restore_protected = SegmentId(501);
-        let mut fake_hot_v4 = hot.clone();
-        fake_hot_v4.version = HeadVersion(4);
-        let reachability = LiveSegmentReachability::from_walked(
-            &fake_hot_v4, &[walked_seg.clone()], &[], [birth_protected, restore_protected],
-        ).expect("Hot head yields reachability");
-
-        // Fail closed when head_segment is missing from listed.
-        let missing_head = vec![ListedSegmentKey {
-            segment: SegmentId(10),
-            pool: pool_p.clone(),
-            expected: HeadVersion(0),
-        }];
-        assert_eq!(reachability.pre_barrier_candidates(&dom, &missing_head), None);
-
-        // Fail closed on a stale cross-pool listing where head_segment on pool-q is present
-        // but walked_live segment on pool-p is missing (would otherwise raise ceiling!).
-        let stale_cross_pool = vec![
-            ListedSegmentKey { segment: SegmentId(11), pool: pool_p.clone(), expected: HeadVersion(0) },
-            ListedSegmentKey { segment: head_seg.id, pool: pool_q.clone(), expected: HeadVersion(3) },
-        ];
-        assert_eq!(reachability.pre_barrier_candidates(&dom, &stale_cross_pool), None);
-
-        // Fail closed when a walked_live key violates expected < head_version.
-        let invalid_expected = vec![
-            ListedSegmentKey { segment: walked_seg.id, pool: pool_p.clone(), expected: HeadVersion(2) },
-            ListedSegmentKey { segment: head_seg.id, pool: pool_q.clone(), expected: HeadVersion(4) },
-        ];
-        assert_eq!(reachability.pre_barrier_candidates(&dom, &invalid_expected), None);
-
-        // Pure candidate filter protects head, walked, birth, restore, foreign domain, and >= ceiling keys,
-        // while selecting strictly pre-barrier keys across both moved pool-p and current pool-q oldest-first.
-        let pre_p = SegmentId(11);
-        let pre_q = SegmentId(12);
         let newer_rival = SegmentId(99);
-        let foreign_seg = SegmentId(100);
-        let listed = vec![
-            ListedSegmentKey { segment: pre_q, pool: pool_q.clone(), expected: HeadVersion(1) },
-            ListedSegmentKey { segment: pre_p, pool: pool_p.clone(), expected: HeadVersion(0) },
-            ListedSegmentKey { segment: birth_protected, pool: pool_p.clone(), expected: HeadVersion(0) },
-            ListedSegmentKey { segment: restore_protected, pool: pool_q.clone(), expected: HeadVersion(0) },
-            ListedSegmentKey { segment: foreign_seg, pool: foreign_pool, expected: HeadVersion(0) },
-            ListedSegmentKey { segment: walked_seg.id, pool: pool_p.clone(), expected: HeadVersion(2) },
-            ListedSegmentKey { segment: newer_rival, pool: pool_q.clone(), expected: HeadVersion(2) },
-            ListedSegmentKey { segment: head_seg.id, pool: pool_q.clone(), expected: HeadVersion(3) },
-        ];
-        let selected = reachability.pre_barrier_candidates(&dom, &listed).unwrap();
-        let selected_ids: Vec<_> = selected.iter().map(|k| k.segment).collect();
-        assert_eq!(selected_ids, vec![pre_p, pre_q]);
 
         // Seal a realistic multi-version chain so `observe_head` matches `hot_head.version` (= 60)
         // while pre-barrier keys have `expected < walked_expected < head_version`.
@@ -2929,11 +2809,12 @@ mod history_holding_tests {
         }
 
         let mut current = hot.clone();
+        let mut writer = w2;
         while current.version.0 < 30 {
-            let Sealed::Hot { head: next, .. } = db_log.heads.seal(
+            let Sealed::Hot { head: next, writer: installed } = db_log.heads.seal(
                 SealEnvelope::new(&db_log.db, current.version, Next::Hot { checkpoint: None, last_allowed: None }),
             ).await.unwrap() else { unreachable!() };
-            current = next;
+            (current, writer) = (next, installed);
         }
         let active_head_seg = current.value.segment().unwrap();
 
@@ -2970,27 +2851,57 @@ mod history_holding_tests {
         let bounded_reach = LiveSegmentReachability::from_walked(
             &current, &[walked_seg.clone()], &[], [birth_protected, restore_protected],
         ).unwrap();
-        let signer = logkeeper_contract::Signer::generate().unwrap();
-        let coverage = Checkpoint {
-            db: db_log.db.clone(), through: Lsn(20), chain: [8; 32], root: [1; 32], last_masking: Lsn(0),
-            evidence: CheckpointEvidence::Committed {
-                genesis: active_head_seg.genesis.header(),
-                batch_seal: BatchSeal::sign_batch(
-                    &signer, active_head_seg.id, Lsn(20), Lsn(0), logkeeper_contract::chain_base(active_head_seg.id), [8; 32], [7; 32], Lsn(20),
-                ),
-            },
+        writer.send(Lsn(1), vec![Record::plain(Bytes::from_static(b"r1"), [0; 32])]).unwrap().await.unwrap();
+        let root = Bytes::from_static(b"root1");
+        let coverage = writer.checkpoint(Lsn(1), logkeeper_contract::root_digest(&root), Lsn(0)).unwrap();
+        struct CoverageRoot(logkeeper_contract::FetchedRoot);
+        impl RootFetch for CoverageRoot {
+            fn fetch_root<'a>(
+                &'a self, reference: &'a logkeeper_contract::RootReference,
+            ) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::RootLookup> {
+                use logkeeper_contract::RootLookup;
+                Box::pin(async move {
+                    if self.0.reference().as_ref() == Some(reference) { RootLookup::Found(self.0.clone()) } else { RootLookup::Absent }
+                })
+            }
+        }
+        let roots = CoverageRoot(logkeeper_contract::FetchedRoot {
+            bytes: root, db: coverage.db.clone(), through: coverage.through, chain: coverage.chain,
+            basis: RootBasis::Checkpoint(Box::new(coverage.clone())),
+        });
+        let admit = |through: Lsn, keys: Arc<dyn SegmentKeys>| {
+            let (log, coverage, roots) = (bounded_log.clone(), coverage.clone(), &roots);
+            async move {
+                logkeeper_contract::admit_covered_keys(
+                    log.head_reads.as_ref(), log.segments.as_ref(), keys.as_ref(), &log.db, through, &coverage,
+                    log.verifier.as_ref(), roots,
+                ).await
+            }
         };
+        assert!(matches!(admit(Lsn(2), Arc::clone(&bounded_log.segment_keys)).await, Err(Refusal::InvalidBasis)),
+            "a cut above the checkpoint admits no key");
+        assert!(matches!(
+            admit(Lsn(1), Arc::new(MemorySegmentKeys::for_domain(dom.clone()))).await, Err(Refusal::Needed { .. })
+        ), "a head segment without its live key gives no age to compare");
         let mut auth = PreBarrierAuthorization {
             observed: bounded_log.observe_head().await.unwrap(),
             database: db,
             domain: dom.clone(),
-            barrier: PurgedBarrier { segment: SegmentId(900), base: Lsn(10), end: Lsn(15) },
+            barrier: PurgedBarrier { segment: SegmentId(900), base: Lsn(1), end: Lsn(1) },
+            covered: admit(Lsn(1), Arc::clone(&bounded_log.segment_keys)).await.unwrap(),
             coverage,
-            drop_limit: Lsn(20),
+            drop_limit: Lsn(1),
             reachability: bounded_reach,
-            unchecked: vec![(walked_seg.id, db_p.pool.clone()), (active_head_seg.id, db_log.db.pool.clone())],
-            ceiling: current.version,
         };
+        let foreign = PoolId::new(foreign_dom, PoolName::new("pool-x").unwrap());
+        for (segment, pool, expected, dead) in [
+            (SegmentId(11), &pool_p, 0, true), (SegmentId(12), &pool_q, 1, true), (SegmentId(100), &foreign, 0, false),
+            (birth_protected, &pool_p, 0, false), (restore_protected, &pool_q, 0, false),
+            (walked_seg.id, &pool_p, 25, false), (newer_rival, &pool_q, 29, false), (active_head_seg.id, &pool_q, 29, false),
+        ] {
+            let listed = ListedSegmentKey { segment, pool: pool.clone(), expected: HeadVersion(expected) };
+            assert_eq!(auth.dead_key(&listed).is_some(), dead, "{segment}");
+        }
 
         let epoch = auth.observed.writer_epoch;
         auth.observed.writer_epoch = epoch.wrapping_add(1);
@@ -2998,17 +2909,10 @@ mod history_holding_tests {
         auth.observed.writer_epoch = epoch;
         bounded_log.check_retirement_head(&auth).await.unwrap();
 
-        let partial = bounded_log.retire_pre_barrier_keys(
-            &mut auth, |_| std::future::ready(Ok(())), &mut None, 1, 4,
-        ).await.unwrap();
-        assert!(partial.more_remaining && partial.retired.is_empty());
-        assert_eq!(counted_keys.counts.get("inspect_live"), 1);
-        assert_eq!(counted_keys.counts.get("list_page"), 0);
-
         // Missing reconciliation port fails closed (`reconciliation_complete == false`, `more_remaining == true`)
         // even while bounding live deletions and witnessing an `L_KEY` deadline.
         let no_port = bounded_log_no_port
-            .retire_pre_barrier_keys(&mut auth, |_| std::future::ready(Ok(())), &mut None, 8, 4)
+            .retire_pre_barrier_keys(&auth, |_| std::future::ready(Ok(())), &mut None, 8, 4)
             .await
             .unwrap();
         assert_eq!(no_port.retired.len(), 4);
@@ -3023,7 +2927,7 @@ mod history_holding_tests {
         let mut completed = false;
         for _ in 0..16 {
             let pass = bounded_log
-                .retire_pre_barrier_keys(&mut auth, |_| std::future::ready(Ok(())), &mut cursor, 8, 6)
+                .retire_pre_barrier_keys(&auth, |_| std::future::ready(Ok(())), &mut cursor, 8, 6)
                 .await
                 .unwrap();
             total_retired += pass.retired.len();
@@ -3039,7 +2943,7 @@ mod history_holding_tests {
         assert!(completed, "bounded paginated pre-barrier sweep must converge cleanly");
         assert_eq!(counted_keys.counts.get("list"), 0, "bounded pre-barrier sweep must never call full-domain list()");
         assert!(counted_keys.counts.get("list_page") > 0, "bounded pre-barrier sweep must use paginated list_page()");
-        assert_eq!(counted_keys.counts.get("inspect_live"), 2, "each walked key is inspected once per sweep");
+        assert_eq!(counted_keys.counts.get("inspect_live"), 1, "one admission inspects the head's key and the sweep asks no more");
         assert_eq!(total_retired, 21, "all 20 live keys plus 1 primary-only unsettled tombstone retired");
         assert!(custom_keys.is_deleted(unsettled_seg), "primary-only unsettled tombstone settled via reconcile");
 
@@ -3064,18 +2968,18 @@ mod history_holding_tests {
         custom_keys.create(&db_p, later, HeadVersion(1), &key_mat).await.unwrap();
         let mut failed_at = None;
         let div_err = bounded_log
-            .retire_pre_barrier_keys(&mut auth, |_| std::future::ready(Ok(())), &mut failed_at, MAX_KEY_DISCOVERY_PAGE, MAX_RESIDUAL_ORPHAN_DELETES_PER_PASS)
+            .retire_pre_barrier_keys(&auth, |_| std::future::ready(Ok(())), &mut failed_at, MAX_KEY_DISCOVERY_PAGE, MAX_RESIDUAL_ORPHAN_DELETES_PER_PASS)
             .await
             .unwrap_err();
         assert_eq!(div_err.code, crate::errors::REFUSED_FAULT);
         assert_eq!(failed_at, Some(diverged_seg));
         assert!(!custom_keys.is_deleted(later));
         let suffix = bounded_log.retire_pre_barrier_keys(
-            &mut auth, |_| std::future::ready(Ok(())), &mut failed_at, MAX_KEY_DISCOVERY_PAGE, 1,
+            &auth, |_| std::future::ready(Ok(())), &mut failed_at, MAX_KEY_DISCOVERY_PAGE, 1,
         ).await.unwrap();
         assert_eq!(suffix.retired, vec![later]);
         custom_keys.set_observe_override(db_log.db.db, diverged_seg, None);
-        custom_keys.delete(&db_p, diverged_seg).await.unwrap();
+        custom_keys.delete(&logkeeper_testkit::dead_key(&db_p, diverged_seg)).await.unwrap();
 
         // Interleaving head change AFTER authorization aborts immediately with `NO_WRITER` and zero deletes.
         let extra_pre = SegmentId(1088);
@@ -3084,7 +2988,7 @@ mod history_holding_tests {
             SealEnvelope::new(&db_log.db, current.version, Next::Hot { checkpoint: None, last_allowed: None }),
         ).await.unwrap() else { unreachable!() };
         let fenced_err = bounded_log
-            .retire_pre_barrier_keys(&mut auth, |_| std::future::ready(Ok(())), &mut None, MAX_KEY_DISCOVERY_PAGE, MAX_RESIDUAL_ORPHAN_DELETES_PER_PASS)
+            .retire_pre_barrier_keys(&auth, |_| std::future::ready(Ok(())), &mut None, MAX_KEY_DISCOVERY_PAGE, MAX_RESIDUAL_ORPHAN_DELETES_PER_PASS)
             .await
             .unwrap_err();
         assert_eq!(fenced_err.code, crate::errors::NO_WRITER);
@@ -3268,7 +3172,7 @@ mod history_holding_tests {
         );
 
         // 6. A decided `Punctured` (the reader saw K_{s1} retired) on non-empty s1 -> Released(Dropped).
-        keys.delete(&db_log.db, s1.id).await.unwrap();
+        keys.delete(&logkeeper_testkit::dead_key(&db_log.db, s1.id)).await.unwrap();
         faults.inject(LogCall::Predecessor, WriteError::Definite(Refusal::Punctured));
         assert_eq!(
             db_log.segment_holding_from(&second.value, Lsn(1)).await,
@@ -3443,7 +3347,7 @@ mod retirement_observation_tests {
         assert_eq!(observe_key_state(counted.as_ref(), &dom, DbId(db.as_u128()), seg).await, SegmentKeyState::Unsettled);
 
         // Settling both regions via delete proves Tombstoned across moved pool-q, while wrong db stays Missing.
-        mem_keys.delete(&db_p, seg).await.unwrap();
+        mem_keys.delete(&logkeeper_testkit::dead_key(&db_p, seg)).await.unwrap();
         assert_eq!(db_log.segment_key_state(&db_log.db, seg).await, SegmentKeyState::Tombstoned);
         assert_eq!(observe_key_state(counted.as_ref(), &dom, DbId(db.as_u128()), seg).await, SegmentKeyState::Tombstoned);
         assert_eq!(

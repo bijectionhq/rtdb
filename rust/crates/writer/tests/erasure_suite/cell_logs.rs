@@ -88,6 +88,8 @@ impl logkeeper_contract::Writer for GatedWriter {
         self.inner.settle_live()
     }
 
+    fn crowded(&self) -> bool { self.inner.crowded() }
+
     fn needs_reseal(&self) -> bool { self.inner.needs_reseal() }
 
     fn reseal(self: Box<Self>, checkpoint: Option<logkeeper_contract::Checkpoint>)

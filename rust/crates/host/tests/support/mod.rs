@@ -96,17 +96,16 @@ impl SegmentKeys for FaultySegmentKeys {
 
     fn delete<'a>(
         &'a self,
-        db: &'a DbRef,
-        segment: SegmentId,
+        key: &'a logkeeper_contract::DeadKey,
     ) -> BoxFuture<'a, std::result::Result<(), SegmentKeyError>> {
         Box::pin(async move {
-            let site = CallSite::new("segment-keys", "delete", format!("{}/{:?}", db.db.0, segment));
+            let site = CallSite::new("segment-keys", "delete", format!("{}/{:?}", key.db().db.0, key.segment()));
             let lose_ack = self
                 .consultation
                 .consult_call_async(&self.process, &site)
                 .await
                 .map_err(|error| SegmentKeyError::Unavailable(error.to_string()))?;
-            self.inner.delete(db, segment).await?;
+            self.inner.delete(key).await?;
             if lose_ack {
                 return Err(SegmentKeyError::Unavailable(
                     "rtdb.segment-keys/ack-lost: deterministic fault lost delete ack".into(),

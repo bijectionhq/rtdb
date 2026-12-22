@@ -1017,8 +1017,8 @@ impl SegmentKeys for CreatedKeys {
         self.home.get(db, segment)
     }
 
-    fn delete<'a>(&'a self, db: &'a DbRef, segment: SegmentId) -> BoxFuture<'a, std::result::Result<(), SegmentKeyError>> {
-        self.home.delete(db, segment)
+    fn delete<'a>(&'a self, key: &'a logkeeper_contract::DeadKey) -> BoxFuture<'a, std::result::Result<(), SegmentKeyError>> {
+        self.home.delete(key)
     }
 
     fn retirement_database<'a>(

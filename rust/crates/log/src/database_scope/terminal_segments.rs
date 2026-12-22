@@ -1,4 +1,4 @@
-use logkeeper_contract::{DbRef, EndCause, Head, Lsn, Predecessor, ReadResult, Refusal, RootBasis, SegmentHeader, SegmentId, SegmentRef};
+use logkeeper_contract::{DbRef, EndCause, EndedKeys, Head, Lsn, Predecessor, ReadResult, Refusal, RootBasis, SegmentHeader, SegmentId, SegmentRef};
 
 use super::{DatabaseLog, dead_keys::HistoryGivenUp};
 
@@ -11,11 +11,11 @@ pub enum TerminalSegments {
 /// Proof that the host gave up the database's history and that its public head was a checked final `End` at the recorded
 /// position. Only [`DatabaseLog::terminal_segments`] makes one.
 pub struct EndedLog {
-    db: DbRef,
+    pub(super) keys: EndedKeys,
 }
 
 impl EndedLog {
-    pub(super) fn db(&self) -> &DbRef { &self.db }
+    pub(super) fn db(&self) -> &DbRef { self.keys.db() }
 }
 
 /// Whether a keeper set leaves a segment undescribed. Silence counts, and it is never evidence that the segment was
@@ -134,7 +134,11 @@ impl DatabaseLog {
             local.push(TerminalSegment { link: LocalLink::Opened(current), end: through });
             (segment, through) = previous;
         }
-        Ok(TerminalSegments::Local { segments: local, ended: EndedLog { db: self.db.clone() } })
+        // A split without a root is refused above, so the admission asks for no successor's root.
+        let keys = logkeeper_contract::admit_ended_keys(
+            self.head_reads.as_ref(), self.segments.as_ref(), &self.db, self.verifier.as_ref(), &logkeeper_contract::NoRoots,
+        ).await?;
+        Ok(TerminalSegments::Local { segments: local, ended: EndedLog { keys } })
     }
 
     async fn describe_terminal_segment(&self, header: &SegmentHeader) -> ReadResult<LocalLink> {

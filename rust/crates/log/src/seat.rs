@@ -1807,6 +1807,7 @@ pub mod test_support {
         }
         fn committed_seal(&self, through: Lsn) -> ReadResult<BatchSeal> { self.inner.committed_seal(through) }
         fn committed_seal_holding(&self, at: Lsn) -> ReadResult<BatchSeal> { self.inner.committed_seal_holding(at) }
+        fn crowded(&self) -> bool { self.inner.crowded() }
         fn needs_reseal(&self) -> bool { self.inner.needs_reseal() }
         fn reseal(self: Box<Self>, checkpoint: Option<Checkpoint>) -> BoxFuture<'static, Result<Box<dyn Writer>, ResealFailed>> {
             let script = Arc::clone(&self.script);
@@ -1913,7 +1914,7 @@ mod tests {
             fn read<'a>(&'a self, segment: &'a SegmentRef, from: Lsn, max: usize) -> BoxFuture<'a, ReadResult<AcceptedPage>> {
                 self.inner.read(segment, from, max)
             }
-            fn read_sealed<'a>(&'a self, segment: &'a SegmentRef, sealed: &'a Checkpoint, from: Lsn, max: usize) -> BoxFuture<'a, ReadResult<AcceptedPage>> {
+            fn read_sealed<'a>(&'a self, segment: &'a SegmentRef, sealed: &'a logkeeper_contract::NamedCheckpoint, from: Lsn, max: usize) -> BoxFuture<'a, ReadResult<AcceptedPage>> {
                 self.inner.read_sealed(segment, sealed, from, max)
             }
             fn predecessor<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, ReadResult<Option<SegmentRef>>> {
@@ -1934,7 +1935,7 @@ mod tests {
             fn plain_batch<'a>(&'a self, segment: &'a SegmentRef, at: Lsn) -> BoxFuture<'a, ReadResult<PlainBatch>> {
                 self.inner.plain_batch(segment, at)
             }
-            fn plain_batch_sealed<'a>(&'a self, segment: &'a SegmentRef, sealed: &'a Checkpoint, at: Lsn) -> BoxFuture<'a, ReadResult<PlainBatch>> {
+            fn plain_batch_sealed<'a>(&'a self, segment: &'a SegmentRef, sealed: &'a logkeeper_contract::NamedCheckpoint, at: Lsn) -> BoxFuture<'a, ReadResult<PlainBatch>> {
                 self.inner.plain_batch_sealed(segment, sealed, at)
             }
             fn recovery_bound<'a>(&'a self, segment: &'a SegmentRef, held: &'a BatchSeal) -> BoxFuture<'a, ReadResult<BatchSeal>> {
@@ -2376,6 +2377,7 @@ mod tests {
         }
         fn committed_seal(&self, through: Lsn) -> ReadResult<BatchSeal> { self.0.committed_seal(through) }
         fn committed_seal_holding(&self, at: Lsn) -> ReadResult<BatchSeal> { self.0.committed_seal_holding(at) }
+        fn crowded(&self) -> bool { self.0.crowded() }
         fn needs_reseal(&self) -> bool { self.0.needs_reseal() }
         fn reseal(self: Box<Self>, checkpoint: Option<Checkpoint>) -> BoxFuture<'static, Result<Box<dyn Writer>, ResealFailed>> {
             self.0.reseal(checkpoint)
@@ -2793,6 +2795,7 @@ mod tests {
         }
         fn committed_seal(&self, through: Lsn) -> ReadResult<BatchSeal> { self.0.committed_seal(through) }
         fn committed_seal_holding(&self, at: Lsn) -> ReadResult<BatchSeal> { self.0.committed_seal_holding(at) }
+        fn crowded(&self) -> bool { self.0.crowded() }
         fn needs_reseal(&self) -> bool { true }
         fn reseal(self: Box<Self>, _checkpoint: Option<Checkpoint>) -> BoxFuture<'static, Result<Box<dyn Writer>, ResealFailed>> {
             Box::pin(async move {
@@ -2820,6 +2823,7 @@ mod tests {
         }
         fn committed_seal(&self, through: Lsn) -> ReadResult<BatchSeal> { self.inner.committed_seal(through) }
         fn committed_seal_holding(&self, at: Lsn) -> ReadResult<BatchSeal> { self.inner.committed_seal_holding(at) }
+        fn crowded(&self) -> bool { self.inner.crowded() }
         fn needs_reseal(&self) -> bool { self.inner.needs_reseal() }
         fn reseal(self: Box<Self>, checkpoint: Option<Checkpoint>) -> BoxFuture<'static, Result<Box<dyn Writer>, ResealFailed>> {
             Box::pin(async move {
@@ -4023,6 +4027,7 @@ mod tests {
         }
         fn committed_seal(&self, through: Lsn) -> ReadResult<BatchSeal> { self.inner.committed_seal(through) }
         fn committed_seal_holding(&self, at: Lsn) -> ReadResult<BatchSeal> { self.inner.committed_seal_holding(at) }
+        fn crowded(&self) -> bool { self.inner.crowded() }
         fn needs_reseal(&self) -> bool { self.inner.needs_reseal() }
         fn reseal(self: Box<Self>, checkpoint: Option<Checkpoint>) -> BoxFuture<'static, Result<Box<dyn Writer>, ResealFailed>> {
             self.inner.reseal(checkpoint)

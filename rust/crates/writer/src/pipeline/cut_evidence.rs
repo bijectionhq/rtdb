@@ -410,7 +410,7 @@ impl WriteView<'_> {
         if log.database() != self.database.options.database || !basis.covers(&log.db, through) { return Err(invalid_evidence()); }
         let coverage = basis.checkpoint();
         let sealed = if coverage.genesis().id() == segment.id {
-            Some(log.sealed_read_basis(segment, coverage).await.map_err(log_error)?)
+            Some(log.named_read_basis(segment, coverage).await.map_err(log_error)?)
         } else {
             None
         };

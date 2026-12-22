@@ -103,7 +103,7 @@
         "src/writer/pipeline.rs"
       ],
       "require": {
-        "an append position matches the writer chain before the keeper can count toward its quorum": "(?s)let\\s+answer\\s+=\\s+reply::admit\\(answer,\\s+PortError::Unreachable,\\s+\\|accepted,\\s+stamp\\|\\s+\\{\\s+let\\s+\\(count,\\s+read\\)\\s+=\\s+ends::index\\(ends\\.as_ref\\(\\)\\);\\s+stamp\\.verifies_append_reply\\(\\s+&self\\.segment,\\s+member,\\s+accepted,\\s+count,\\s+read,\\s+self\\.verifier\\.as_ref\\(\\),\\s+\\)\\s+\\}\\);.*?reply::record\\(&mut\\s+pipeline\\.entries,\\s+index,\\s+member,\\s+LaneReply\\s+\\{\\s+answer,\\s+retried\\s+\\}\\);"
+        "an append position matches the writer chain before the keeper can count toward its quorum": "(?s)let\\s+reply\\s+=\\s+reply\\.admitted\\(PortError::Unreachable,\\s+\\|accepted,\\s+stamp\\|\\s+\\{\\s+let\\s+\\(count,\\s+read\\)\\s+=\\s+ends::index\\(ends\\.as_ref\\(\\)\\);\\s+stamp\\.verifies_append_reply\\(\\s+&self\\.segment,\\s+lane,\\s+accepted,\\s+count,\\s+read,\\s+self\\.verifier\\.as_ref\\(\\),\\s+\\)\\s+\\}\\);.*?reply::record\\(&mut\\s+pipeline\\.entries,\\s+index,\\s+reply\\);"
       }
     },
     {
@@ -111,8 +111,8 @@
         "src/writer/reply.rs"
       ],
       "require": {
-        "an accepted reply that its position does not certify counts no vote": "if\\s+let\\s+Ok\\(SegReply::Accepted\\s+\\{\\s+accepted,\\s+stamp\\s+\\}\\)\\s+=\\s+&answer\\s+\\{\\s+if\\s+!certified\\(\\*accepted,\\s+stamp\\)\\s+\\{\\s+return\\s+Err\\(lost\\);\\s+\\}\\s+\\}\\s+answer",
-        "an admitted reply is stored with the one position it signed": "queue::complete\\(entries,\\s+index,\\s+member,\\s+reply,\\s+vote::<E>\\);"
+        "an accepted reply that its position does not certify counts no vote": "if\\s+let\\s+Ok\\(SegReply::Accepted\\s+\\{\\s+accepted,\\s+stamp,\\s+\\.\\.\\s+\\}\\)\\s+=\\s+&answer\\s+\\{\\s+if\\s+!certified\\(\\*accepted,\\s+stamp\\)\\s+\\{\\s+return\\s+Err\\(lost\\);\\s+\\}\\s+\\}\\s+answer",
+        "an admitted reply is stored with the one position it signed": "let\\s+lane\\s+=\\s+reply\\.lane;\\s+queue::complete\\(entries,\\s+index,\\s+lane,\\s+reply,\\s+vote::<E>\\);"
       }
     },
     {

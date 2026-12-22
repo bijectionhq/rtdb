@@ -3277,6 +3277,7 @@ mod tests {
             fn tenure_signer(&self) -> ReadResult<TenureSigner> { self.inner.tenure_signer() }
             fn committed_seal(&self, through: Lsn) -> ReadResult<BatchSeal> { self.inner.committed_seal(through) }
             fn committed_seal_holding(&self, at: Lsn) -> ReadResult<BatchSeal> { self.inner.committed_seal_holding(at) }
+            fn crowded(&self) -> bool { self.inner.crowded() }
             fn needs_reseal(&self) -> bool { self.inner.needs_reseal() }
             fn reseal(self: Box<Self>, checkpoint: Option<Checkpoint>) -> BoxFuture<'static, std::result::Result<Box<dyn Writer>, ResealFailed>> {
                 self.inner.reseal(checkpoint)
@@ -3514,6 +3515,7 @@ mod tests {
             fn tenure_signer(&self) -> ReadResult<TenureSigner> { self.inner.tenure_signer() }
             fn committed_seal(&self, through: Lsn) -> ReadResult<BatchSeal> { self.inner.committed_seal(through) }
             fn committed_seal_holding(&self, at: Lsn) -> ReadResult<BatchSeal> { self.inner.committed_seal_holding(at) }
+            fn crowded(&self) -> bool { self.inner.crowded() }
             fn needs_reseal(&self) -> bool { self.inner.needs_reseal() }
             fn reseal(self: Box<Self>, checkpoint: Option<Checkpoint>) -> BoxFuture<'static, std::result::Result<Box<dyn Writer>, ResealFailed>> {
                 self.inner.reseal(checkpoint)

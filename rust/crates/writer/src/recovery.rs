@@ -706,7 +706,7 @@ mod tests {
         // recovery succeeds immediately without blocking covered-root service and with zero
         // `SegmentKeys::list` calls, keeping S1's existing durable obligation intact for the writer's
         // bounded pre-barrier drop pass.
-        mem_keys.delete(&log_q.db, s2.id).await.unwrap();
+        mem_keys.delete(&logkeeper_testkit::dead_key(&log_q.db, s2.id)).await.unwrap();
         let lists_before = counted_keys.counts.get("list");
         faults_q.inject(LogCall::Predecessor, logkeeper_contract::WriteError::Definite(Refusal::Punctured));
         let (root, tail) = walk(&log_q, store.as_ref(), &s3).await.unwrap();

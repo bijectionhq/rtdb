@@ -824,7 +824,7 @@ impl logkeeper_contract::SegmentKeys for RacingDelete {
             let seen = self.keys.observe_retirement(domain, db, id).await?;
             if seen == SegmentKeyRetirement::Present {
                 self.keys.mark_unsettled_retirement(&self.db, id);
-                if self.follow { self.keys.delete(&self.db, id).await.unwrap(); }
+                if self.follow { self.keys.delete(&logkeeper_testkit::dead_key(&self.db, id)).await.unwrap(); }
             }
             Ok(seen)
         })
@@ -834,7 +834,7 @@ impl logkeeper_contract::SegmentKeys for RacingDelete {
         -> BoxFuture<'a, std::result::Result<(), logkeeper_contract::SegmentKeyError>> { panic!("probe created a key") }
     fn get<'a>(&'a self, _: &'a DbRef, _: SegmentId)
         -> BoxFuture<'a, std::result::Result<logkeeper_contract::SegmentKey, logkeeper_contract::SegmentKeyError>> { panic!("probe renewed a lease") }
-    fn delete<'a>(&'a self, _: &'a DbRef, _: SegmentId)
+    fn delete<'a>(&'a self, _: &'a logkeeper_contract::DeadKey)
         -> BoxFuture<'a, std::result::Result<(), logkeeper_contract::SegmentKeyError>> { panic!("probe deleted a key") }
     fn list<'a>(&'a self, _: logkeeper_contract::DbId)
         -> BoxFuture<'a, std::result::Result<Vec<logkeeper_contract::ListedSegmentKey>, logkeeper_contract::SegmentKeyError>> { panic!("probe listed keys") }
