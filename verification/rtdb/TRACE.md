@@ -871,7 +871,8 @@ The Rust test `adopt_and_replay` in `transact/tests.rs` compares every table of 
 `Snapshot::with_applied_group` takes its order from `BatchClock::group` (area `system_time`) and its rows from `LiveIndex::with_writes`, which one record and a whole group share.
 Area `live_install` states what that adds: each table the writes name holds the rows it had and then every row the writes hold for it, once and in order, and no other table changes (`installed_exactly`).
 A group installed at once and the same records installed in parts leave the same rows (`grouped_is_serial`), and the batches of a table take row addresses with no hole and no overlap (`laid`).
-Its premise is that a `LiveTable` shows the rows of the batches appended to it. The batches are Arrow buffers and `LiveRelation` joins small neighbours, and no proof reads inside them. The Rust test `live_index_apply_group_matches_sequential_apply` compares the two ways on real batches.
+`relation::add_group` is the only edit of a table's `LiveRelation`. After it the table holds the rows it had, at the addresses they had, and then the rows of every write in order, whichever small neighbours were joined (`a_group_is_appended`), and a lookup by address reads the row that stands there (`a_row_is_found`).
+Its premises are that `IndexBatch::try_join_live_run` makes an Arrow batch with the rows of its inputs in order and that the persistent vector is a sequence. The Rust test `live_index_apply_group_matches_sequential_apply` compares the two ways on real batches.
 It passes `Append::stamp` to `acknowledged::bind`, whose stamp sequence is now a ghost argument rather than a runtime parameter.
 Success requires and suffices for a matching observed end and a nonempty contiguous interval in the selected epoch.
 `promotion::pair` takes the acknowledged slice directly and pairs each frame with the pending decision at the same offset.

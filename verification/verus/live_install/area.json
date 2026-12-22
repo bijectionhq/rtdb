@@ -1,5 +1,5 @@
 {
-  "summary": "The rows an applied group of staged writes adds to the live tables. Every table the writes name is built once, from the rows it had and all of its own writes in apply order; a table no write names is left as it was; a refused table gives no answer. Inside a table every batch that holds a row takes the next row addresses, with no hole and no overlap. A group installed at once and the same records installed in two groups leave the same rows. Premises: a table shows the rows of the batches appended to it (Arrow buffers and the joining LiveRelation), and TableRef equality is equality of names.",
+  "summary": "The rows an applied group of staged writes adds to the live tables. Every table the writes name is built once, from the rows it had and all of its own writes in apply order; a table no write names is left as it was; a refused table gives no answer. Inside a table every batch that holds a row takes the next row addresses, with no hole and no overlap. A group installed at once and the same records installed in two groups leave the same rows. The relation of a table then holds the rows it had and after them the rows of every batch, whichever small neighbours were joined, and a lookup by address reads the row that stands there. Premises: a joined Arrow batch holds the rows of its inputs in order, the persistent vector is a sequence, and TableRef equality is equality of names.",
   "flags": [
     "--no-external-by-default",
     "--triggers-mode",
@@ -7,9 +7,12 @@
     "--verify-module",
     "install",
     "--verify-module",
+    "relation",
+    "--verify-module",
     "laws"
   ],
   "caller_sources": [
+    "rust/crates/fold-persisted/src/live/rows.rs",
     "rust/crates/fold-persisted/src/live/state/index.rs",
     "rust/crates/fold-persisted/src/live/state/table.rs"
   ],
@@ -23,7 +26,21 @@
     "proof::laws::one_more": "verification/verus/live_install/laws.rs",
     "proof::laws::grouped_is_serial": "verification/verus/live_install/laws.rs",
     "proof::laws::installed_exactly": "verification/verus/live_install/laws.rs",
-    "proof::laws::addresses_are_whole": "verification/verus/live_install/laws.rs"
+    "proof::laws::addresses_are_whole": "verification/verus/live_install/laws.rs",
+    "proof::relation::rows_push": "rust/crates/fold-persisted/src/live/relation.rs",
+    "proof::relation::rows_join": "rust/crates/fold-persisted/src/live/relation.rs",
+    "proof::relation::placed_push": "rust/crates/fold-persisted/src/live/relation.rs",
+    "proof::relation::placed_take": "rust/crates/fold-persisted/src/live/relation.rs",
+    "proof::relation::joinable": "rust/crates/fold-persisted/src/live/relation.rs",
+    "proof::relation::pack_tail": "rust/crates/fold-persisted/src/live/relation.rs",
+    "proof::relation::add_group": "rust/crates/fold-persisted/src/live/relation.rs",
+    "proof::relation::locate": "rust/crates/fold-persisted/src/live/relation.rs",
+    "proof::laws::held_rows": "verification/verus/live_install/laws.rs",
+    "proof::laws::laid_follows_on": "verification/verus/live_install/laws.rs",
+    "proof::laws::prefix_rows": "verification/verus/live_install/laws.rs",
+    "proof::laws::a_group_is_appended": "verification/verus/live_install/laws.rs",
+    "proof::laws::row_at": "verification/verus/live_install/laws.rs",
+    "proof::laws::a_row_is_found": "verification/verus/live_install/laws.rs"
   },
   "controls": {
     "skipped-write": {
@@ -108,6 +125,74 @@
           "file": "rust/crates/fold-persisted/src/live/install.rs",
           "function": "laid",
           "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "joined-at-the-last-start": {
+      "defect": "A joined batch takes the address of the last batch it replaces.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/relation.rs",
+          "find": "let start = batches.at(first).0;",
+          "replace": "let start = batches.at(count - 1).0;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/relation.rs",
+          "function": "pack_tail",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "joined-without-an-address": {
+      "defect": "A joined batch is put without its first address, so lookups read past it.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/relation.rs",
+          "find": "    starts.add(start);\n    true\n",
+          "replace": "    true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/relation.rs",
+          "function": "pack_tail",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "joined-with-itself": {
+      "defect": "A join may take one batch only and never ends.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/relation.rs",
+          "find": "let first = count - taken;",
+          "replace": "let first = count - taken + 1;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/relation.rs",
+          "function": "pack_tail",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "offset-forgotten": {
+      "defect": "A lookup reads the first row of the batch for every row of it.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/relation.rs",
+          "find": "Some((low - 1, row - starts[low - 1]))",
+          "replace": "Some((low - 1, 0))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/relation.rs",
+          "function": "locate",
+          "category": "postcondition not satisfied"
         }
       ]
     }

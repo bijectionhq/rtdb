@@ -95,92 +95,9 @@ pub(crate) fn last_started_chunk<T>(chunks: &[(u32, T)], row: u32) -> Option<(us
     Some((index, row - chunks[index].0))
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(total =>
-    with Ghost(length): Ghost<ChunkLength<T>>
-    requires
-        contiguous(old(chunks)@, rows, length),
-        length(batch) == count,
-    ensures
-        total is Some <==> rows as int + count as int <= u32::MAX as int,
-        total is Some ==> {
-            &&& total->Some_0 as int == rows as int + count as int
-            &&& final(chunks)@ == old(chunks)@.push((rows, batch))
-            &&& contiguous(final(chunks)@, total->Some_0, length)
-        },
-        total is None ==> final(chunks)@ == old(chunks)@,
-))]
-// Verified model of `LiveRelation::push` / `pack_tail`, which keep their own starts vector; not yet shipped.
-#[cfg_attr(not(test), allow(dead_code))]
-pub(crate) fn append_chunk<T>(chunks: &mut Vec<(u32, T)>, rows: u32, count: u32, batch: T) -> Option<u32> {
-    let Some(total) = rows.checked_add(count) else {
-        return None;
-    };
-    #[cfg(verus_keep_ghost)]
-    proof_decl! { let ghost old_chunks = chunks@; }
-    chunks.push((rows, batch));
-    #[cfg(verus_keep_ghost)]
-    proof! {
-        assert forall |index: int| 0 <= index < chunks@.len() - 1 implies
-            chunk_end(#[trigger] chunks@[index], length) == chunks@[index + 1].0 as int by {
-            if index + 1 < old_chunks.len() {
-                assert(chunk_end(old_chunks[index], length) == old_chunks[index + 1].0 as int);
-            } else {
-                assert(index + 1 == old_chunks.len());
-                assert(old_chunks[index] == old_chunks.last());
-            }
-        }
-    }
-    Some(total)
-}
-
-#[cfg(verus_keep_ghost)]
-verus! {
-    pub(crate) type TailLayout<T> = (u32, ChunkLength<T>);
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(
-    with Ghost(layout): Ghost<TailLayout<T>>
-    requires
-        old(chunks)@.len() >= 2,
-        contiguous(old(chunks)@, layout.0, layout.1),
-        (layout.1)(replacement) ==
-            (layout.1)(old(chunks)@[old(chunks)@.len() - 2].1) + (layout.1)(old(chunks)@.last().1),
-    ensures
-        final(chunks)@ == old(chunks)@.take(old(chunks)@.len() - 2).push((
-            old(chunks)@[old(chunks)@.len() - 2].0, replacement,
-        )),
-        contiguous(final(chunks)@, layout.0, layout.1),
-))]
-// Verified model of `LiveRelation::push` / `pack_tail`, which keep their own starts vector; not yet shipped.
-#[cfg_attr(not(test), allow(dead_code))]
-pub(crate) fn replace_last_two<T>(chunks: &mut Vec<(u32, T)>, replacement: T) {
-    let index = chunks.len() - 2;
-    let start = chunks[index].0;
-    #[cfg(verus_keep_ghost)]
-    proof_decl! { let ghost old_chunks = chunks@; }
-    chunks.truncate(index);
-    chunks.push((start, replacement));
-    #[cfg(verus_keep_ghost)]
-    proof! {
-        let length = layout.1;
-        assert(chunk_end(old_chunks[index as int], length) == old_chunks[index as int + 1].0 as int);
-        assert(chunk_end(old_chunks[index as int + 1], length) == layout.0 as int);
-        assert forall |prior: int| 0 <= prior < chunks@.len() - 1 implies
-            chunk_end(#[trigger] chunks@[prior], length) == chunks@[prior + 1].0 as int by {
-            assert(chunks@[prior] == old_chunks[prior]);
-            if prior + 1 < index {
-                assert(chunks@[prior + 1] == old_chunks[prior + 1]);
-            } else {
-                assert(prior + 1 == index);
-                assert(chunks@[prior + 1].0 == old_chunks[prior + 1].0);
-            }
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{append_chunk, last_started_chunk, replace_last_two};
+    use super::last_started_chunk;
 
     #[test]
     fn search_selects_the_last_start_at_or_before_the_requested_row() {
@@ -194,22 +111,5 @@ mod tests {
                 assert_eq!(last_started_chunk(chunks, row), expected);
             }
         }
-    }
-
-    #[test]
-    fn appending_and_joining_chunks_keep_their_expected_starts() {
-        let mut chunks = vec![(0, 2), (2, 0)];
-        assert_eq!(append_chunk(&mut chunks, 2, 3, 3), Some(5));
-        assert_eq!(chunks, [(0, 2), (2, 0), (2, 3)]);
-        replace_last_two(&mut chunks, 3);
-        assert_eq!(chunks, [(0, 2), (2, 3)]);
-        assert_eq!(last_started_chunk(&chunks, 4), Some((1, 2)));
-    }
-
-    #[test]
-    fn overflowing_an_append_keeps_the_original_chunks() {
-        let mut chunks = vec![(0, u32::MAX)];
-        assert_eq!(append_chunk(&mut chunks, u32::MAX, 1, 1), None);
-        assert_eq!(chunks, [(0, u32::MAX)]);
     }
 }

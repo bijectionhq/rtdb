@@ -516,7 +516,7 @@ impl LiveTable {
         if let Some(keys) = &mut self.binary_keys && !keys.append(&batch)? {
             self.binary_keys = None;
         }
-        self.relation.push(first_new_row, batch, pack);
+        self.relation.push_group(&[(first_new_row, batch)], pack);
         self.row_count = row_count;
         self.trie = trie;
         self.lineage.append(self.row_count);

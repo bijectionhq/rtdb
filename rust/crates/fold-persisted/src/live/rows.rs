@@ -3,6 +3,7 @@ use std::sync::{Arc, OnceLock, Weak};
 use arrow_array::{Array, RecordBatch, StructArray, UnionArray};
 use rtdb_columnar::{ArrowCell, FundedBatch, estimate_read_value_bytes, from_field, read_entity_id, read_execution_value, to_field};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
+use super::relation::{self, FAN_IN, MAX_PACKED_ROWS, Packing, Stack};
 use rtdb_format::event::{EncodedEvent, StoredEvent, StoredOperation};
 use rtdb_format::batch::{EventBatch, owned_event_batch};
 use {
@@ -53,9 +54,7 @@ pub struct IndexBatch {
 #[derive(Clone, Copy)]
 enum EventBuild { Write, CopyInferred, CopyCaptured }
 
-const MAX_PACKED_LIVE_ROWS: usize = 128;
 const MAX_PACKED_LIVE_INPUT_BYTES: usize = 256 << 10;
-const PACK_FAN_IN: usize = 8;
 
 impl IndexBatch {
     pub fn new(batch: RecordBatch, budget: &Arc<MemoryBudget>) -> Result<Arc<Self>> {
@@ -331,7 +330,7 @@ impl IndexBatch {
     pub fn try_join_live_run(run: &[&Self]) -> Option<Arc<Self>> {
         let (first, rest) = run.split_first()?;
         let rows = run.iter().try_fold(0usize, |rows, batch| rows.checked_add(batch.len()))?;
-        if rest.is_empty() || rows > MAX_PACKED_LIVE_ROWS
+        if rest.is_empty() || rows > MAX_PACKED_ROWS
             || first.events.has_entity_keys() || first.events.has_commit_positions() || first.events.has_origin_column()
         {
             return None;
@@ -475,27 +474,77 @@ impl LiveRowLineage {
 /// optimistic applies or forked appends leave no orphaned slots and have no fixed slot limit.
 #[derive(Clone, Debug, Default)]
 pub struct LiveRelation {
-    batches: imbl::Vector<(u32, Arc<IndexBatch>)>,
+    batches: Batches,
     /// Each batch's start row, in batch order. Every trie comparison looks a row up, and a binary search over
     /// contiguous starts costs a fraction of one that indexes the persistent vector at each step.
     starts: Arc<Vec<u32>>,
+}
+
+/// The batches of a [`LiveRelation`] with the bytes they retain. Only [`relation::add_group`] edits them.
+#[derive(Clone, Debug, Default)]
+struct Batches {
+    held: imbl::Vector<(u32, Arc<IndexBatch>)>,
     retained_bytes: u64,
+}
+
+impl Stack<(u32, Arc<IndexBatch>)> for Batches {
+    fn count(&self) -> usize { self.held.len() }
+    fn at(&self, index: usize) -> &(u32, Arc<IndexBatch>) { &self.held[index] }
+    fn add(&mut self, item: (u32, Arc<IndexBatch>)) {
+        self.retained_bytes += item.1.retained_bytes();
+        self.held.push_back(item);
+    }
+    fn remove(&mut self) {
+        if let Some((_, batch)) = self.held.pop_back() { self.retained_bytes -= batch.retained_bytes(); }
+    }
+}
+
+impl Stack<u32> for Arc<Vec<u32>> {
+    fn count(&self) -> usize { self.len() }
+    fn at(&self, index: usize) -> &u32 { &self[index] }
+    fn add(&mut self, item: u32) { Arc::make_mut(self).push(item); }
+    fn remove(&mut self) { Arc::make_mut(self).pop(); }
+}
+
+/// The new level-0 batches from `from` on that are joined into one before they are put, and where they end. This avoids
+/// repeated joins of eight rows while a burst of groups commits.
+fn joined_run(incoming: &[(u32, Arc<IndexBatch>)], from: usize) -> Option<(usize, Arc<IndexBatch>)> {
+    let first = &incoming[from].1;
+    if first.packing_level != 0 || first.is_empty() || first.len() > MAX_PACKED_ROWS / 2 { return None; }
+    let mut end = from + 1;
+    let mut rows = first.len();
+    let mut bytes = first.arrow().get_array_memory_size();
+    while let Some((_, next)) = incoming.get(end) {
+        let next_bytes = next.arrow().get_array_memory_size();
+        if next.packing_level != 0 || next.is_empty() || rows + next.len() > MAX_PACKED_ROWS
+            || next.arrow().schema_ref() != first.arrow().schema_ref()
+            || bytes.saturating_add(next_bytes) > MAX_PACKED_LIVE_INPUT_BYTES
+        {
+            break;
+        }
+        rows += next.len();
+        bytes += next_bytes;
+        end += 1;
+    }
+    if end - from < FAN_IN { return None; }
+    let run: Vec<&IndexBatch> = incoming[from..end].iter().map(|(_, batch)| batch.as_ref()).collect();
+    Some((end, IndexBatch::try_join_live_run(&run)?))
 }
 
 impl LiveRelation {
     pub fn starts(&self) -> &[u32] { &self.starts }
 
-    pub fn retained_bytes(&self) -> u64 { self.retained_bytes }
+    pub fn retained_bytes(&self) -> u64 { self.batches.retained_bytes }
 
-    pub fn len(&self) -> usize { self.batches.len() }
-    pub fn is_empty(&self) -> bool { self.batches.is_empty() }
-    pub fn get(&self, index: usize) -> Option<&(u32, Arc<IndexBatch>)> { self.batches.get(index) }
-    pub fn first(&self) -> Option<&(u32, Arc<IndexBatch>)> { self.batches.front() }
+    pub fn len(&self) -> usize { self.batches.held.len() }
+    pub fn is_empty(&self) -> bool { self.batches.held.is_empty() }
+    pub fn get(&self, index: usize) -> Option<&(u32, Arc<IndexBatch>)> { self.batches.held.get(index) }
+    pub fn first(&self) -> Option<&(u32, Arc<IndexBatch>)> { self.batches.held.front() }
     pub fn iter(&self) -> impl DoubleEndedIterator<Item = &(u32, Arc<IndexBatch>)> + Clone + '_ {
-        self.batches.iter()
+        self.batches.held.iter()
     }
     fn partition_point(&self, mut pred: impl FnMut(&(u32, Arc<IndexBatch>)) -> bool) -> usize {
-        let mut focus = self.batches.focus();
+        let mut focus = self.batches.held.focus();
         let (mut low, mut high) = (0, focus.len());
         while low < high {
             let middle = low + (high - low) / 2;
@@ -506,109 +555,24 @@ impl LiveRelation {
     /// The batches holding `row` or any later row.
     pub fn from_row(&self, row: u32) -> impl Iterator<Item = &(u32, Arc<IndexBatch>)> + '_ {
         let first = self.partition_point(|(start, batch)| u64::from(*start) + batch.len() as u64 <= u64::from(row));
-        self.batches.focus().narrow(first..).into_iter()
+        self.batches.held.focus().narrow(first..).into_iter()
     }
     /// The last batch starting at or before `row`, and `row`'s offset in it.
     pub fn last_started(&self, row: u32) -> Option<(usize, u32)> {
-        let index = self.starts.partition_point(|start| *start <= row).checked_sub(1)?;
-        Some((index, row - self.starts[index]))
+        relation::locate(&self.starts, row)
     }
-    pub fn push(&mut self, start: u32, batch: Arc<IndexBatch>, pack: bool) {
-        self.push_back(start, batch);
-        while pack && self.pack_tail() {}
-    }
-    /// Appends a contiguous group of `(start_row, batch)` entries in one `starts` mutation,
-    /// coalescing compatible level-0 runs in one concatenation pass when `pack` is true.
+    /// Puts `incoming` after every row of the relation, each batch at the address after the rows before it. `pack` joins
+    /// small neighbours. No edit moves, drops or repeats a row ([`relation`]).
     pub fn push_group(&mut self, incoming: &[(u32, Arc<IndexBatch>)], pack: bool) {
-        if incoming.is_empty() { return; }
-        if !pack || incoming.len() == 1 {
-            let starts = Arc::make_mut(&mut self.starts);
-            starts.reserve(incoming.len());
-            for (start, batch) in incoming {
-                self.retained_bytes += batch.retained_bytes();
-                self.batches.push_back((*start, Arc::clone(batch)));
-                starts.push(*start);
-            }
-            while pack && self.pack_tail() {}
-            return;
-        }
-        // Coalesce contiguous compatible level-0 runs inside the incoming group into single level-1 batches
-        // before pushing, avoiding repeated 8-row concatenations during a burst group commit.
-        let mut cursor = 0usize;
-        while cursor < incoming.len() {
-            let first = &incoming[cursor];
-            if first.1.packing_level == 0 && !first.1.is_empty() && first.1.len() <= MAX_PACKED_LIVE_ROWS / 2 {
-                let mut end = cursor + 1;
-                let mut rows = first.1.len();
-                let mut bytes = first.1.arrow().get_array_memory_size();
-                while end < incoming.len() {
-                    let next = &incoming[end].1;
-                    if next.packing_level != 0 || next.is_empty()
-                        || rows + next.len() > MAX_PACKED_LIVE_ROWS
-                        || next.arrow().schema_ref() != first.1.arrow().schema_ref()
-                    {
-                        break;
-                    }
-                    let next_bytes = next.arrow().get_array_memory_size();
-                    if bytes.saturating_add(next_bytes) > MAX_PACKED_LIVE_INPUT_BYTES {
-                        break;
-                    }
-                    rows += next.len();
-                    bytes += next_bytes;
-                    end += 1;
-                }
-                if end - cursor >= PACK_FAN_IN {
-                    let run: Vec<&IndexBatch> = incoming[cursor..end].iter().map(|(_, b)| b.as_ref()).collect();
-                    if let Some(joined) = IndexBatch::try_join_live_run(&run) {
-                        self.push_back(first.0, joined);
-                        while self.pack_tail() {}
-                        cursor = end;
-                        continue;
-                    }
-                }
-            }
-            self.push_back(first.0, Arc::clone(&first.1));
-            while self.pack_tail() {}
-            cursor += 1;
-        }
-    }
-    fn push_back(&mut self, start: u32, batch: Arc<IndexBatch>) {
-        self.retained_bytes += batch.retained_bytes();
-        self.batches.push_back((start, batch));
-        Arc::make_mut(&mut self.starts).push(start);
-    }
-    fn pack_tail(&mut self) -> bool {
-        let Some((_, last)) = self.batches.back() else { return false; };
-        if last.is_empty() || last.len() > MAX_PACKED_LIVE_ROWS / 2 { return false; }
-
-        let mut rows = 0;
-        let mut largest = 0;
-        let mut fan_in = None;
-        for (index, (_, batch)) in self.batches.iter().rev().take(PACK_FAN_IN).enumerate() {
-            if batch.packing_level != last.packing_level || batch.len() > MAX_PACKED_LIVE_ROWS - rows { break; }
-            rows += batch.len();
-            largest = largest.max(batch.len());
-            let count = index + 1;
-            let target = (MAX_PACKED_LIVE_ROWS / largest).min(PACK_FAN_IN);
-            if count >= target && rows >= largest * 2 {
-                fan_in = Some(count);
-                break;
-            }
-        }
-        let Some(fan_in) = fan_in else { return false; };
-        let first = self.batches.len() - fan_in;
-        let mut run = [last.as_ref(); PACK_FAN_IN];
-        for ((_, batch), part) in self.batches.focus().narrow(first..).into_iter().zip(&mut run) {
-            *part = batch.as_ref();
-        }
-        let Some(joined) = IndexBatch::try_join_live_run(&run[..fan_in]) else { return false; };
-        let start = self.batches[first].0;
-        for _ in 0..fan_in {
-            if let Some((_, batch)) = self.batches.pop_back() { self.retained_bytes -= batch.retained_bytes(); }
-            Arc::make_mut(&mut self.starts).pop();
-        }
-        self.push_back(start, joined);
-        true
+        relation::add_group(&mut self.batches, &mut self.starts, incoming, pack, Packing {
+            weigh: |batch: &Arc<IndexBatch>| (batch.len(), batch.packing_level),
+            join: |batches: &Batches, first: usize| {
+                let run: Vec<&IndexBatch> = batches.held.focus().narrow(first..).into_iter().map(|(_, batch)| batch.as_ref()).collect();
+                IndexBatch::try_join_live_run(&run)
+            },
+            run: joined_run,
+            share: |batch: &Arc<IndexBatch>| Arc::clone(batch),
+        });
     }
 }
 

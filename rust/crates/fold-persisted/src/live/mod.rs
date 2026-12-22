@@ -4,6 +4,7 @@ mod event_revision;
 mod install;
 mod transaction;
 mod prepared_order;
+mod relation;
 mod rows;
 mod state;
 
