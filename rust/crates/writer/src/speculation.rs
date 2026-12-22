@@ -411,7 +411,7 @@ impl SpeculativeHead {
     }
 
     fn predecessor_meta(&self) -> &Arc<DbHead> {
-        self.in_flight.entries().back().map_or(&self.durable.head().meta, |last| &last.meta)
+        self.in_flight.entries().back().map_or(&*self.durable.head().meta, |last| &last.meta)
     }
 
     /// Folds what a control frame carries ([`rtdb_tx::transact::TransactState::fold_control`]) into the durable head

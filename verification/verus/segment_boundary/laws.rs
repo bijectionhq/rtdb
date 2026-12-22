@@ -849,18 +849,19 @@ pub fn opening(flushed: Option<TransactionKey>, end: Lsn, root: Version, frame: 
 // every position above a. It then loses no acknowledged or installed position, replays only retained positions, and
 // resumes on the cursor of h alone. The uninterrupted writer, which acknowledged through h itself, serves under the
 // same prefix whenever the successor does, so both begin at the same state on the same cut. The successor's fresh
-// pipeline decides through the row cut of the head it captured at h's version. That capture succeeds only when neither
-// the applied position nor the row cut is newer than h, so no durable decision lies beyond the head: the cursor
-// resumes at h + 1, and when the seat's fresh segment continues there, the boundary cut it owes is placed at h and is
-// the successor's first record.
+// pipeline decides through the row cut of the head it captured at h's version. That capture succeeds only when the
+// applied position is not newer than h, and a head's applied basis never lies below its row cut, so no durable decision
+// lies beyond the head: the cursor resumes at h + 1, and when the seat's fresh segment continues there, the boundary
+// cut it owes is placed at h and is the successor's first record.
 pub fn succession(
     acknowledged: u64, installed: Option<u64>, head: u64, writer_epoch: u64, prefix_epoch: u64, floor: u64,
-    current: u64, basis: crate::basis_head::BasisHead, row: u64, recorded: Option<crate::scoped_head::RecordedCut>,
+    current: u64, applied: crate::basis_head::AppliedBasis, recorded: Option<crate::scoped_head::RecordedCut>,
     base: Lsn, live: crate::live::Boundary,
 ) {
     let lost = crate::cursor::lost(acknowledged, installed, head);
     let serves = crate::cursor::serves(writer_epoch, prefix_epoch, acknowledged, floor);
-    let captured = basis.advance(Version(row)).capture(Version(current), recorded);
+    let row = applied.row_cut().0;
+    let captured = applied.capture(Version(current), recorded);
     let resumed = crate::cursor::after(head, current, row);
     let kept = crate::cursor::lost(head, None, head);
     assert(kept is None);

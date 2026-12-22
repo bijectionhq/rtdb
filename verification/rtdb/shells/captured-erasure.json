@@ -14,7 +14,7 @@
         "rust/crates/fold-persisted/src/head.rs"
       ],
       "require": {
-        "a captured head binds ledger masks when it changes snapshot or fold metadata": "Arc::new\\(IndexRows::new\\(snapshot\\.with_erase_history\\(&meta\\), catalog\\)\\)[\\s\\S]*?pub fn with_snapshot[\\s\\S]*?Self::new\\(snapshot, Arc::clone\\(self\\.catalog\\(\\)\\), self\\.meta\\)[\\s\\S]*?pub fn with_meta[\\s\\S]*?Self::new\\(self\\.snapshot\\(\\)\\.clone\\(\\), Arc::clone\\(self\\.catalog\\(\\)\\), meta\\)"
+        "a captured head binds ledger masks when it changes snapshot or fold metadata": "Arc::new\\(IndexRows::new\\(snapshot\\.with_erase_history\\(&meta\\), catalog\\)\\)[\\s\\S]*?pub fn with_snapshot[\\s\\S]*?Self::new\\(snapshot, Arc::clone\\(self\\.catalog\\(\\)\\), self\\.meta\\.0\\)[\\s\\S]*?pub fn with_meta[\\s\\S]*?Self::new\\(self\\.snapshot\\(\\)\\.clone\\(\\), Arc::clone\\(self\\.catalog\\(\\)\\), meta\\)"
       }
     },
     {

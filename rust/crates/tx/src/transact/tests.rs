@@ -1474,7 +1474,7 @@ fn ordered_erase_replay(
         corpus: CorpusDelta { documents: 1, length: 3, frequencies: BTreeMap::new() },
         ..PartitionDelta::default()
     }))).collect();
-    let mut meta = (*head.meta).clone();
+    let mut meta = (**head.meta).clone();
     meta.install_text_epochs(key.clone(), place.clone(), PlaceEpochs::from_sources(before, None, sources)?);
     let head = head.with_meta(Arc::new(meta));
     let record = ResolvedTransact {
@@ -1498,7 +1498,7 @@ fn ordered_erase_replay(
     };
     let record = TransactionRecord::Tx(decoded);
     if locality.is_some() {
-        let mut legacy = (*head.meta).clone();
+        let mut legacy = (**head.meta).clone();
         legacy.install_text_epochs(key.clone(), b"legacy".to_vec(), PlaceEpochs::from_corpus(Version(2),
             CorpusDelta { documents: 1, length: 1, frequencies: BTreeMap::new() })?);
         let legacy = TransactState::new(head.clone().with_meta(Arc::new(legacy)), Arc::clone(&memory));

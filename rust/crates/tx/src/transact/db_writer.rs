@@ -713,7 +713,7 @@ fn stage_over(
     let adapter_batch = adapter_frame.is_some();
     let addresses = rtdb_fold_persisted::history::Addresses::new(catalog, base.snapshot().lineage_keys());
     let mut buffer = TransactionBuffer::new(base.snapshot().clone(), tx_key(cut)?, Arc::clone(memory))?;
-    let before = &*base.meta;
+    let before = &**base.meta;
     let address_admitted = matches!(address_source, RecordRowAddresses::Author(_))
         && before.admitted_schemas().schemas().any(|(family, id)| family == RowAddresses::NAME && id == RowAddresses::ID);
     let receipt_keys = match address_source {

@@ -36,8 +36,9 @@
         "rust/crates/fold-persisted/src/head.rs"
       ],
       "require": {
-        "a replacement uses the later of its row position and the preserved read basis": "fn preserving\\(mut self, previous: BasisHead\\) -> Self \\{\\s*self\\.basis = previous\\.advance\\(self\\.applied_version\\(\\)\\);\\s*self\\s*\\}",
-        "a captured read retains only the checked basis": "pub fn captured_at\\(mut self, at: Version, cut: Option<rtdb_log::scoped_head::RecordedCut>\\) -> Option<Self> \\{\\s*self\\.basis = self\\.basis\\.advance\\(self\\.cut\\(\\)\\.basis\\.version\\(\\)\\)\\.capture\\(at, cut\\)\\?;\\s*Some\\(self\\)\\s*\\}\\s*pub fn basis_head\\(&self\\) -> BasisHead \\{ self\\.basis \\}"
+        "a replacement uses the later of its row position and the preserved read basis": "fn preserving\\(mut self, previous: AppliedBasis\\) -> Self \\{\\s*self\\.basis = previous\\.rebased\\(self\\.basis\\.row_cut\\(\\)\\);\\s*self\\s*\\}",
+        "every metadata the head installs carries its basis onto the metadata's row cut": "pub struct HeadState \\{\\s*rows: Arc<IndexRows>,\\s*pub meta: HeadMeta,\\s*basis: AppliedBasis,\\s*\\}[\\s\\S]*?pub struct HeadMeta\\(Arc<DbHead>\\);[\\s\\S]*?let basis = AppliedBasis::at_row\\(meta\\.head\\(\\)\\.basis\\.version\\(\\)\\);[\\s\\S]*?fn replacing_meta\\(mut self, meta: Arc<DbHead>\\) -> Self \\{\\s*self\\.basis = self\\.basis\\.rebased\\(meta\\.head\\(\\)\\.basis\\.version\\(\\)\\);\\s*self\\.meta = HeadMeta\\(meta\\);",
+        "a captured read retains only the checked basis": "pub fn captured_at\\(mut self, at: Version, cut: Option<rtdb_log::scoped_head::RecordedCut>\\) -> Option<Self> \\{\\s*self\\.basis = self\\.basis\\.capture\\(at, cut\\)\\?;\\s*Some\\(self\\)\\s*\\}\\s*pub fn basis_head\\(&self\\) -> BasisHead \\{ self\\.basis\\.head\\(\\) \\}"
       }
     },
     {

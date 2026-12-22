@@ -5245,7 +5245,7 @@ class TransactionShellTests(ShellCase):
               'state.transactions.fold_control(|head| head.with_edep_at(Version(1), fork.custody_edep))?;',
               'let first = state.stream.version(first_lsn)?;\n                let first = Version(1);\n                state.transactions.fold_control(|head| head.with_edep_at(first, fork.custody_edep))?;')),
             ('R123 a created database joins the optional cover at genesis',
-             'head.meta = Arc::new(meta.with_edep_at(Version(1), *custody_edep)?);', ('head.meta = Arc::new(meta);',)),
+             'let head = head.with_meta(Arc::new(meta.with_edep_at(Version(1), *custody_edep)?));', ('let head = head.with_meta(Arc::new(meta));',)),
             ('PO-1 the client-cover birth envelope is omitted when unenrolled',
              'let Some(dependency) = dependency else { return Ok(bytes) };', ('let dependency = dependency.unwrap_or_default();',)),
         ):

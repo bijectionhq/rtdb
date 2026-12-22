@@ -1017,7 +1017,7 @@ class WriterShellTests(ShellCase):
     def test_a_head_s_lineage_erasures_and_snapshot_replacement_keep_its_metadata(self):
         self.check_rejected_replacements(
             "funded-clock-range", "the lineage erasures keep a head's metadata",
-            "Self::new(snapshot, Arc::clone(self.catalog()), self.meta)",
+            "Self::new(snapshot, Arc::clone(self.catalog()), self.meta.0)",
             ("Self::new(snapshot, Arc::clone(self.catalog()), Arc::new(DbHead::genesis([0; 16])))",),
         )
 

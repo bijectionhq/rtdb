@@ -1672,3 +1672,16 @@ Written, not run (no cargo, no terraform under the owner rule):
   No production change. `checkpoint_readback` link run: equivalences and axiom audit pass and all 15 controls are
   rejected at their theorem (3 new for `link_opening`); the link selftest passes. Only the modules the link imports were
   built; the full RTDB Lean default target was not rebuilt after `CheckpointReadback.opening` and `opening_image` landed.
+
+- refactor(fold): keep a head's applied basis above its row cut as a type invariant.
+  `HeadState.meta` is now a `HeadMeta` only `HeadState` forms (read through `Deref`), and its basis is the Verus-checked
+  `AppliedBasis`, whose type invariant keeps the applied position at or above the metadata's row cut; the advance added to
+  `captured_at` is deleted. The direct `head.meta =` writes in `tx` `replay.rs` (cold genesis, schema admission, one test)
+  and `writer` `fork/import.rs` now go through `with_meta`, which also refreshes the snapshot's cold archives and erase
+  history; `with_census` and `with_edited_census` rebase through `replacing_meta`. Unbuilt: the `HeadMeta` deref coercions
+  at every reader (`(**head.meta)`, `&*head.meta` in `map_or`) and the `rtdb-fold-persisted`, `rtdb-tx` and
+  `rtdb-writer` tests remain unchecked by rustc. Verus `segment_boundary` baseline and the 15 `succession_*` controls
+  (4 new, 1 replaced) match; `own_cut` (which mounts `basis_head.rs`) baseline and its 42 controls ran. Five shell rules
+  were rebound (`hosted-history-basis`, `captured-erasure`, `edep-birth-stamp`, `funded-clock-range`,
+  `text-statistics-epoch`); the full manifest run shows no new failure against the parent and the touched shell test
+  methods pass.

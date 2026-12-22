@@ -849,12 +849,12 @@ impl Committed {
         use rtdb_fold_persisted::durable_roots::ColdRoot;
         match cold {
             ColdRoot::Empty { window, lost, census, custody_edep } => {
-                let mut head = rtdb_fold_persisted::catalog::roots::empty(database, catalogs);
+                let head = rtdb_fold_persisted::catalog::roots::empty(database, catalogs);
                 let mut meta = DbHead::clone(&head.meta).with_census_register(census.clone());
                 if let Some(lost) = lost {
                     meta = meta.succeeding_loss(*lost.as_bytes());
                 }
-                head.meta = Arc::new(meta.with_edep_at(Version(1), *custody_edep)?);
+                let head = head.with_meta(Arc::new(meta.with_edep_at(Version(1), *custody_edep)?));
                 let mut state = Self::over(head, catalogs, receipt_retention, Lsn(1), None).await?;
                 state.stream_fixed = true;
                 state.born_with_window(*window)?;
@@ -1747,9 +1747,9 @@ impl Committed {
             match section.family() {
                 <SchemaAdmitted as rtdb_value::schema::Schema>::NAME => {
                     let admission = admission.take().ok_or_else(|| invalid("Missing checked schema admission"))?;
-                    let mut head = self.transactions.head().clone();
-                    head.meta = Arc::new(head.meta.admit_schemas(admission, &self.readable_schemas)?);
-                    self.transactions.rebase(head)?;
+                    let head = self.transactions.head().clone();
+                    let meta = Arc::new(head.meta.admit_schemas(admission, &self.readable_schemas)?);
+                    self.transactions.rebase(head.with_meta(meta))?;
                 }
                 // The control sections: fork pins, their release and materialization, history pins and their release,
                 // and the history window, folded at the head's cut through the index's own routing.
@@ -2472,9 +2472,10 @@ mod schema_admission_tests {
         let enrolled = absent.apply(enrollment.clone(), &inventory)?;
         assert_eq!(enrolled.apply(enrollment.clone(), &inventory)?, absent.apply(enrollment.clone(), &inventory)?);
 
-        let mut head = rtdb_fold_persisted::catalog::roots::empty(db, &catalogs);
-        head.meta = Arc::new(head.meta.admit_schemas(SchemaAdmitted::from_single(TxBatch::NAME, TxBatch::ID), &inventory)?
+        let head = rtdb_fold_persisted::catalog::roots::empty(db, &catalogs);
+        let meta = Arc::new(head.meta.admit_schemas(SchemaAdmitted::from_single(TxBatch::NAME, TxBatch::ID), &inventory)?
             .admit_schemas(enrollment.clone(), &inventory)?);
+        let head = head.with_meta(meta);
         let root_publish = RootPublish {
             through: rtdb_value::coord::Lsn(10), frontier: Version(10), root: [1; 32], codec: 0,
             chain: [0; 32], fold: [2; 32], t_through: Timestamp::MIN,

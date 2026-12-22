@@ -99,6 +99,88 @@ impl BasisHead {
     }
 }
 
+/// A head's applied basis beside the row cut of the metadata it reads. The basis never names a position below the row
+/// cut, so a capture accepted at the journal's position holds neither an applied position nor a row cut beyond it.
+/// The head replaces its metadata only through [`AppliedBasis::rebased`], which carries the basis onto the new row cut.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(crate) struct AppliedBasis {
+    row: Version,
+    basis: BasisHead,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+    impl AppliedBasis {
+        pub(crate) closed spec fn row(self) -> Version { self.row }
+
+        pub(crate) closed spec fn basis(self) -> BasisHead { self.basis }
+
+        #[verifier::type_invariant]
+        closed spec fn covers_row(self) -> bool {
+            self.row.0 <= self.basis.position().0
+        }
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl AppliedBasis {
+    /// The basis of a head built from its metadata alone: it has applied exactly its row cut.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.row() == row && out.basis() == BasisHead::Applied(row),
+    ))]
+    pub(crate) fn at_row(row: Version) -> Self {
+        Self { row, basis: BasisHead::Applied(row) }
+    }
+
+    /// This basis carried onto metadata whose row cut is `row`: a newer row cut invalidates the recorded answer.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.row() == row,
+        out.basis() == if row.0 > self.basis().position().0 { BasisHead::Applied(row) } else { self.basis() },
+    ))]
+    pub(crate) fn rebased(self, row: Version) -> Self {
+        Self { row, basis: self.basis.advance(row) }
+    }
+
+    /// This basis having applied control records through `next`, over the same row cut.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.row() == self.row(),
+        out.basis() == if next.0 > self.basis().position().0 { BasisHead::Applied(next) } else { self.basis() },
+    ))]
+    pub(crate) fn advanced(self, next: Version) -> Self {
+        #[cfg(verus_keep_ghost)]
+        proof! { use_type_invariant(&self); }
+        Self { row: self.row, basis: self.basis.advance(next) }
+    }
+
+    /// The journal's answer captured at its own position `at`, refused when the head has already applied beyond it.
+    /// The row cut needs no check of its own: it lies at or below the applied position.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        (out is None) == (at.0 < self.basis().position().0),
+        out matches Some(o) ==> o.row() == self.row() && o.basis() == applied(at, cut) && self.row().0 <= at.0,
+    ))]
+    pub(crate) fn capture(self, at: Version, cut: Option<RecordedCut>) -> Option<Self> {
+        #[cfg(verus_keep_ghost)]
+        proof! { use_type_invariant(&self); }
+        let basis = self.basis.capture(at, cut)?;
+        Some(Self { row: self.row, basis })
+    }
+
+    /// The applied basis a read observes, never below the row cut.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == self.basis(), self.row().0 <= out.position().0,
+    ))]
+    pub(crate) fn head(self) -> BasisHead {
+        #[cfg(verus_keep_ghost)]
+        proof! { use_type_invariant(&self); }
+        self.basis
+    }
+
+    /// The row cut of the metadata this basis was carried onto.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.row()))]
+    pub(crate) fn row_cut(self) -> Version { self.row }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

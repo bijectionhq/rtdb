@@ -1363,7 +1363,7 @@ mod tests {
         let checkpoint = place_corpus(
             &defined, &target, b"home", before, [vec![previous.clone()]], base.snapshot().lineage_erasures(), base.snapshot(), None,
         )?;
-        let mut base_meta = (*base.meta).clone();
+        let mut base_meta = (**base.meta).clone();
         base_meta.install_text_epochs(key.clone(), b"home".to_vec(), checkpoint);
         let base = base.with_meta(Arc::new(base_meta));
         let definition = event(2, 1, StoredOperation::Put(rtdb_value::ordered::StructFields::from([

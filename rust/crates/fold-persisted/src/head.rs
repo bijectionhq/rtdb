@@ -17,7 +17,7 @@ use crate::catalog::{BoundedCatalog, PageCache, TableTries};
 use rtdb_catalog::CatalogEvent;
 use crate::catalog::CatalogRefusal;
 use crate::live::LiveIndex;
-use crate::persisted::BasisHead;
+use crate::persisted::{AppliedBasis, BasisHead};
 use rtdb_catalog::TableCatalog;
 use rtdb_value::coord::TimedCut as Cut;
 use crate::{history::DbHead, meta::HeadLimits};
@@ -35,11 +35,33 @@ use sketches::PublishedSketches;
 ///
 /// The snapshot's file view holds only the tables whose catalog leaves are resident: a read or decision first calls
 /// [`HeadState::make_resident`] for the tables it touches, so writer memory stays bounded by the page cache.
-#[derive(Clone, Debug)]
+///
+/// Its applied basis never names a position below the row cut of its metadata ([`AppliedBasis`]): every replacement
+/// of the metadata goes through this type's constructors, which carry the basis onto the new row cut.
+#[derive(Debug)]
 pub struct HeadState {
     rows: Arc<IndexRows>,
-    pub meta: Arc<DbHead>,
-    basis: BasisHead,
+    pub meta: HeadMeta,
+    basis: AppliedBasis,
+}
+
+impl Clone for HeadState {
+    fn clone(&self) -> Self {
+        Self { rows: Arc::clone(&self.rows), meta: HeadMeta(Arc::clone(&self.meta.0)), basis: self.basis }
+    }
+}
+
+/// A head's bounded metadata: readable as the shared [`DbHead`] it holds, but formed only by [`HeadState`], so no caller
+/// can replace it without carrying the applied basis onto its row cut.
+pub struct HeadMeta(Arc<DbHead>);
+
+impl std::ops::Deref for HeadMeta {
+    type Target = Arc<DbHead>;
+    fn deref(&self) -> &Arc<DbHead> { &self.0 }
+}
+
+impl std::fmt::Debug for HeadMeta {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { self.0.fmt(formatter) }
 }
 
 /// The rows an installed head reads: the live index over the resident files of its folded catalog, and that catalog.
@@ -75,9 +97,9 @@ pub enum CatalogApplyOutcome {
 impl HeadState {
     /// The head reading `snapshot` over `catalog` under `meta`.
     pub fn new(snapshot: Snapshot, catalog: Arc<BoundedCatalog>, meta: Arc<DbHead>) -> Self {
-        let basis = BasisHead::Applied(meta.head().basis.version());
+        let basis = AppliedBasis::at_row(meta.head().basis.version());
         let snapshot = attach_cold_archives(snapshot, &meta);
-        Self { rows: Arc::new(IndexRows::new(snapshot.with_erase_history(&meta), catalog)), meta, basis }
+        Self { rows: Arc::new(IndexRows::new(snapshot.with_erase_history(&meta), catalog)), meta: HeadMeta(meta), basis }
     }
 
     /// Returns `table`'s compact cold archive root from this head's metadata, if non-empty.
@@ -179,7 +201,7 @@ impl HeadState {
         Ok(self.clone().with_meta(meta))
     }
 
-    pub fn applied_version(&self) -> Version { self.basis.version() }
+    pub fn applied_version(&self) -> Version { self.basis.head().version() }
 
     /// The applied Home position, including control records beyond the row cut.
     pub fn ordering_position(&self) -> u64 { self.applied_version().0 }
@@ -187,28 +209,36 @@ impl HeadState {
     pub fn incarnation(&self) -> u64 { self.meta.incarnation_at(self.ordering_position()) }
 
     pub fn with_applied_version(mut self, version: Version) -> Self {
-        self.basis = self.basis.advance(version);
+        self.basis = self.basis.advanced(version);
         self
     }
 
     /// Carry a read basis across physical replacement. Advancing the row
     /// cut invalidates any timestamp belonging to the previous version.
-    fn preserving(mut self, previous: BasisHead) -> Self {
-        self.basis = previous.advance(self.applied_version());
+    fn preserving(mut self, previous: AppliedBasis) -> Self {
+        self.basis = previous.rebased(self.basis.row_cut());
+        self
+    }
+
+    /// This head under `meta`, keeping its rows: only for metadata that changes neither the cold archives nor the erase
+    /// history the rows read. The basis is carried onto `meta`'s row cut.
+    fn replacing_meta(mut self, meta: Arc<DbHead>) -> Self {
+        self.basis = self.basis.rebased(meta.head().basis.version());
+        self.meta = HeadMeta(meta);
         self
     }
 
     /// Capture the journal's answer at its own position, rejecting an
-    /// already newer head: newer applied position or newer row cut. A
-    /// captured head therefore holds no decision beyond `at`, which is what
-    /// lets a successor resume directly after its fresh head.
+    /// already newer applied position. The row cut lies at or below it, so a
+    /// captured head holds no decision beyond `at`, which is what lets a
+    /// successor resume directly after its fresh head.
     /// Full evidence stays with the journal.
     pub fn captured_at(mut self, at: Version, cut: Option<rtdb_log::scoped_head::RecordedCut>) -> Option<Self> {
-        self.basis = self.basis.advance(self.cut().basis.version()).capture(at, cut)?;
+        self.basis = self.basis.capture(at, cut)?;
         Some(self)
     }
 
-    pub fn basis_head(&self) -> BasisHead { self.basis }
+    pub fn basis_head(&self) -> BasisHead { self.basis.head() }
 
     /// The live index over the resident files of the catalog this head reads.
     pub fn snapshot(&self) -> &Snapshot { self.rows.snapshot() }
@@ -226,7 +256,7 @@ impl HeadState {
 
     /// This head reading `snapshot` instead, over the same catalog and metadata.
     pub fn with_snapshot(self, snapshot: Snapshot) -> Self {
-        Self::new(snapshot, Arc::clone(self.catalog()), self.meta)
+        Self::new(snapshot, Arc::clone(self.catalog()), self.meta.0)
             .preserving(self.basis)
     }
 
@@ -485,15 +515,15 @@ impl HeadState {
         Ok(self.with_meta(Arc::new(meta)))
     }
 
-    pub fn with_census(mut self, census: crate::census::CensusFold) -> Self {
-        self.meta = Arc::new(self.meta.as_ref().clone().with_census_fold(census));
-        self
+    pub fn with_census(self, census: crate::census::CensusFold) -> Self {
+        let meta = Arc::new(self.meta.as_ref().clone().with_census_fold(census));
+        self.replacing_meta(meta)
     }
 
-    pub fn with_edited_census(mut self, at: u64, census: crate::census::CensusFold) -> Self {
+    pub fn with_edited_census(self, at: u64, census: crate::census::CensusFold) -> Self {
         let floor = self.catalog().fold().read_floor();
-        self.meta = Arc::new(self.meta.as_ref().clone().with_edited_census(at, floor, census));
-        self
+        let meta = Arc::new(self.meta.as_ref().clone().with_edited_census(at, floor, census));
+        self.replacing_meta(meta)
     }
 
     /// The census of the rows whose cell `keep` holds (SHARD-v2 R57 §1): a row is kept or dropped by the cell its iid
@@ -1113,11 +1143,11 @@ mod tests {
     #[test]
     fn restore_requires_flushed_rows_and_caps_each_resident_table() {
         let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
-        let (mut first, mut both) = flushed_head(&store);
+        let (first, both) = flushed_head(&store);
         let head = Cut { basis: Basis::new([1; 16], 2), system_time: Timestamp(2) };
         let meta = Arc::new(both.meta.advance(head).unwrap());
-        first.meta = Arc::clone(&meta);
-        both.meta = meta;
+        let first = first.replacing_meta(Arc::clone(&meta));
+        let both = both.replacing_meta(meta);
         let restore = RestoreRecord { position: 1, cap: Timestamp(1), marker_commit: Some(Timestamp(1 + 1_000)), at: 5, through: 4, root: [9; 32], kept: None, scope_change: None, previous_marker: None };
 
         assert_eq!(first.restored(restore.clone()).unwrap_err().code, crate::errors::RESTORE_UNFLUSHED);
