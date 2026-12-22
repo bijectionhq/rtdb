@@ -179,7 +179,8 @@ structure Execution (H : ChainHash D (Database.Slot V)) (d0 : D) (W X : Type) wh
   born : ∃ root log0, keeper 0 = Sys.init root log0
   unreleased : floor 0 = 0
   /-- Either the keepers take one step under a standing floor, or the floor moves under standing
-  keepers, and then only up and only to a covered position. -/
+  keepers, and then only up and only to a covered position. A covered position need not have a stored
+  image (`StandingImage`). -/
   next : ∀ n,
     (Step H d0 (keeper n) (keeper (n + 1)) ∧ Framed (keeper n) (keeper (n + 1)) ∧
         floor (n + 1) = floor n) ∨

@@ -39,5 +39,6 @@ import RTDB.System.PresentedImage
 import RTDB.System.PublishedPoint
 import RTDB.System.RecoveredState
 import RTDB.System.RetentionSafety
+import RTDB.System.StandingImage
 import RTDB.System.SuccessorCut
 import RTDB.System.WriterReplacement

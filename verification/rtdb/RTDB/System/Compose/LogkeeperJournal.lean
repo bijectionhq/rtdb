@@ -43,6 +43,10 @@ the journal head after a declared loss. It only rises (`floor_mono`), every rele
 covered by a verified checkpoint of the run (`reclaimed`), and RTDB's reader serves a read-back
 only above it (`readBackAtPosition`).
 
+`CheckpointCovers` is weaker than its name. It holds of every sealed segment, whether or not anybody stored an image. So
+`reclaim` lets the floor rise more often than RTDB does, and `reclaimed` is no durability law. That a whole published root
+stands in for each record whose key went is `StandingImage.a_key_goes_on_an_image_that_stands`.
+
 **Head replies.** A head reply carries the register version. A sampled reply
 (`linearizable = false`) reports the installed journal head (`headSampled`). A linearizable
 reply (`linearizable = true`) reports the answer of a fresh read round (`FreshHead`): invoked,
@@ -481,8 +485,8 @@ theorem floor_mono (run : Run (machine (backend H d0 home others))) {i j : Nat} 
   | zero => exact Nat.le_refl _
   | succ k ih => exact Nat.le_trans ih (Moves.floor (Next.log_project (run.next (i + k))))
 
-/-- Every released floor is covered by a verified checkpoint of the run: reclaimed history is
-held by a checkpoint before any reader stops serving it. -/
+/-- Every released floor is covered by a verified checkpoint of the run: the history was sealed or
+committed that far before any reader stops serving it. This names no stored image (`StandingImage`). -/
 theorem reclaimed (run : Run (machine (backend H d0 home others))) (time : Nat) :
     (run.state time).log.floor = 0 ∨
       CheckpointCovers H d0 (run.state time).log.keeper (run.state time).log.floor := by

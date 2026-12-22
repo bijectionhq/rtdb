@@ -2954,7 +2954,7 @@ deployment's object store (`Compose.RecoveryStore`); NO-OTHER-HAND for keeper re
 4. Done, unchecked: the walked segment's end is the fenced one. `check_predecessor` returns `continuation_of`'s end,
    whose pure part is `segment_continuity/carried.rs` `carried_end` (Verus area `packet_cover`, law
    `carried_end_is_carried`); the held-seal and quorum checks around it stay call-site reading.
-5. The released floor implies `CheckpointCovers` (`TrimBasis`), and the transaction codec's round trip (`entry.rs`).
+5. The released floor implies `CheckpointCovers` (`TrimBasis`), and the transaction codec's round trip (`entry.rs`). `CheckpointCovers` promises no stored image. Lean `StandingImage` states what RTDB owes instead.
 6. The fold encoder number derived from the fold; the seat taking the opened base as evidence.
 7. `space` = `catalog::database_id` as a linked injection; the recovery store's decoders and page key from
    `NativeOpening.Codecs`. Done, unchecked: the `members_not_empty` `Drop` question is the read-only signed absence
@@ -3046,7 +3046,7 @@ A replaced writer's late write to its own old segment is a quiet step (`late_wri
 | --- | --- | --- |
 | Every change of the log is one ideal Logkeeper step from a database born cold | `verification/rtdb/RTDB/System/Compose/KeeperRun.lean` (`Execution.born`, `Execution.next`) | Logkeeper: its keeper, writer, seal and key-home code refines `Ideal.Step`. |
 | Every record written to the head's segment is an RTDB frame (`Framed`) | `rust/crates/log/src/segment_log/sealed.rs` (`SealedRecord::of_frame`), `rust/crates/writer/src/pipeline/restore.rs` (`commit_restore_frame`) | Rust's types carry it: `Seat::send_on` takes `Claimed` records, which come only from a `SealedRecord`, and production makes one only from an encoded `StoredFrame`. The encoded bytes decode as that frame: `StoredFrame::encode_pair` gives them out only when `canonical::decodes_to` answers for the reader's own decoder, and Verus `codec` `a_sealed_record_opens_as_its_frame` carries that through the envelope. It rests on the derived equality of `FrameOpening`. A restore hands its one sealed record to Logkeeper's writer itself. |
-| The released floor starts at zero and rises only to a covered checkpoint | `rust/crates/log/src/trim_basis.rs` (`TrimBasis`), `rust/crates/reclaim-ledger/src/collection/trim.rs` | RTDB: `TrimBasis` holds Logkeeper's `NamedCheckpoint`. What is owed is that its judgment implies the model's `CheckpointCovers`. |
+| The released floor starts at zero and rises only to a covered checkpoint | `rust/crates/log/src/trim_basis.rs` (`TrimBasis`), `rust/crates/reclaim-ledger/src/collection/trim.rs` | RTDB: `TrimBasis` holds Logkeeper's `NamedCheckpoint`. What is owed is that its judgment implies the model's `CheckpointCovers`. That is weak: it holds of every sealed segment, with or without a stored image. The duty that matters is Lean `RTDB.System.StandingImage.a_key_goes_on_an_image_that_stands`: the image folds to its certificate, was published and whole before the delete of the key left, and a whole published root holds its records at every later instant. Its premise `Presents` is `RootRegister::select` (Verus) for the register, and is read in the source for the order of the files. |
 
 ### What the replaced writer needs from RTDB
 

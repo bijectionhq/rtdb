@@ -3420,3 +3420,6 @@ Written, not run (no cargo, no terraform under the owner rule):
 - fix(reclaim-ledger): the last commit time of an evidence pack is refused when its newest frame is of an unknown kind. The frame was skipped, so an earlier time could end the retention of the pack too soon.
   Owes the build and tests of `rtdb-reclaim-ledger` (new: `a_frame_of_an_unknown_kind_hides_the_last_time_of_its_pack`) and the gate `restorable-floor`.
   No test runs a collection pass over a pack that holds such a frame.
+- proof(system): `RTDB.System.StandingImage` states the two duties that Logkeeper's closing theorem leaves to RTDB: the image behind each deleted key stands, and a child begins over its parent's records. The laws that end in `CheckpointCovers` now say that it promises no stored image. Nothing was elaborated.
+  Owes the elaboration of `RTDB`, with no `sorryAx` in the printed axioms of the module.
+  Open: that every data file landed before its root (`Presents.names`) and that `Heads::birth` writes exactly the image of `ColdImage::cut` are read in the source. The order between `Backed.images` and the deletions is not stated as an induction. At a Logkeeper pin with `AcknowledgedRecord`, its case `Stored.image` should be joined to this theorem.

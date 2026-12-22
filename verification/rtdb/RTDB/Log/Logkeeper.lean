@@ -323,7 +323,8 @@ theorem Timeline.cellWitness (line : Timeline H d0 key states) {i j S ti : Nat}
     authorized.enoughAnswers, (line.interval le).steps.keeps_installed installed⟩
 
 /-- Installed repair is sufficient. No writer fact, original quorum or
-online clock is reconstructed. The wipe budget starts at the repair round. -/
+online clock is reconstructed. The wipe budget starts at the repair round.
+The second case, `CheckpointCovers`, promises no stored image. -/
 theorem Timeline.repaired (line : Timeline H d0 key states) (inj : ChainInjective H)
     {i j S p : Nat} (le : i ≤ j) {«seal» : SealRec Nat}
     (sealedAt : (states i).sealed S = some «seal»)
@@ -944,8 +945,10 @@ theorem acknowledged_range_survives
 /-- Locate the evidence for an interior record without assuming a page was
 returned. A live segment needs a surviving untrimmed member and its key.
 Trim or key erasure can leave a verified checkpoint at an earlier cut.
-After erasure no bound on member wipes is required. Fetching the checkpoint
-or serving an RPC still requires retention and progress outside this model. -/
+After erasure no bound on member wipes is required.
+`CheckpointCovers` holds of every sealed segment, because the model builds the
+checkpoint from the log. So that case names no stored image. For the image
+see `System.StandingImage.a_key_goes_on_an_image_that_stands`. -/
 theorem acknowledged_range_readable
     (injective : ChainInjective H) {before later : Sys Nat W R X}
     {tenure : WriterFaithfulTenure before} {op : AppendOp D}
@@ -1929,7 +1932,8 @@ theorem Timeline.serviced_packet (line : Timeline H d0 key states)
 /-- At every continuation the original roster still defines durability.
 The writer acknowledges only the packet end. Every interior has its own
 sync quorum, even if a subsequent declaration cuts the packet in two.
-Physical access additionally requires the live failure bound. -/
+Physical access additionally requires the live failure bound. Where the answer
+is `CheckpointCovers`, no image is promised (`acknowledged_range_readable`). -/
 theorem Prefix.storage {a b : Sys Nat W R X} (origin : Prefix H d0 key a)
     (later : Prefix H d0 key b) (path : origin.Extends later)
     (inj : ChainInjective H)
