@@ -719,7 +719,9 @@ The named basis is the only one that is always safe, because a caller cannot see
 A basis is also safe when it is inside the readable window, not below the raised floor and not before the last erase or redaction of a selected row.
 A basis below the raised floor is refused for every guard, because compaction may have dropped the versions a change left behind.
 `EvidenceUnavailable` means that the evidence could not be gathered, and only then may the same request be sent again.
-`temporal_images` keeps the disjoint visible slices in order and visits, for each edit, those that end after the edit starts.
+`moved_images` keeps the disjoint visible slices in order and visits, for each edit, those that end after the edit starts.
+A table without valid time takes the same path: its row holds at every instant, so each edit meets the whole slice.
+The walk takes the events of the basis first and then the edits in the order of their positions, and any other order retires the basis (`judge_step::follows`).
 Its decision is [`moved`](../../rust/crates/index/src/derive/moves.rs): every slice shown at only one of the basis and the head is among its images, with its exact bounds (Verus `change_images`).
 A basis slice contributes its first removal, while each put and new edge contributes its creation.
 A later removal of an already recorded slice adds no new visibility obligation or earlier match for this read (`Core.ChangePosting.Summary.first_iff`).

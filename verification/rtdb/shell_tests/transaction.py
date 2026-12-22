@@ -18,7 +18,8 @@ class TransactionShellTests(ShellCase):
 
     def test_temporal_change_summary_mutants(self):
         posting = "indexed puts, deletes and erases lower mandatory entries independently of guard seeks"
-        edges = "temporal guards retain both new edges and reuse only recorded slices"
+        edges = "a guard's images hold both new edges of an edited slice and only its recorded slices"
+        condition = "a condition holds or fails as its guards do together"
         basis = "the hosted image pass resolves one basis and refuses an ambiguous or regressing edit"
         for law, original, mutant in (
             (posting, "index::put_entries(table, row, position)", "index::put_entries(table, row, 0)"),
@@ -27,7 +28,10 @@ class TransactionShellTests(ShellCase):
             (edges, "Source::Basis(index) => basis[index],", "Source::Basis(_) => return None,"),
             (edges, "puts: put.is_some()", "puts: true"),
             (basis, "None if event.system_from < basis.system_time", "None if event.system_from <= basis.system_time"),
-            (basis, "if at < previous", "if false"),
+            (basis, "if !judge_step::follows(previous, at.map(|at| at.0))", "if false"),
+            (basis, "previous = Some(at.0);", ""),
+            (basis, "if let Some(erased) = erased_since", "if let Some(erased) = None"),
+            (condition, "Err(Refusal::AssertFailed { .. }) => Ok(None)", "Err(_) => Ok(None)"),
             (basis, "before.retain(|row| row.live_at(after.0));", ""),
             (basis, "erased_since.is_some(), superseded)", "erased_since.is_some(), true)"),
         ):
@@ -4381,7 +4385,7 @@ class TransactionShellTests(ShellCase):
             ),
             (
                 "table_changes delegates readable-window basis retirement to judge_step::retired_basis",
-                "if rtdb_typed::judge::judge_step::retired_basis(since.0, after.0, head.system_time.0, window) {",
+                "if judge_step::retired_basis(since.0, after.0, head.system_time.0, window) {",
                 "if false {",
             ),
         ):

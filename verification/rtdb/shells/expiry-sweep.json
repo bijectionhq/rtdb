@@ -26,7 +26,7 @@
       ],
       "require": {
         "expiry entry ends lower to ordinary deletes over all valid time": "let end = \\|index, key: Vec<u8>, place: Vec<u8>\\| if placed \\{\\s+LoweredOp::Row\\(RowEffect::DeletePlaced \\{[\\s\\S]{1,215}?\\}\\)\\s+\\} else \\{\\s+LoweredOp::Row\\(RowEffect::Delete \\{\\s+table: index, ids: vec!\\[entity_id\\(&key\\)\\], valid: Some\\(ValidTime::Literal\\(rtdb_value::time::Interval::ALL\\)\\),\\s+\\}\\)\\s+\\};\\s+entry\\.lower\\(put_entry, erase, end\\)",
-        "a guard ignores before images already expired at its basis": "before\\.retain\\(\\|row\\|\\s*row\\.live_at\\(after\\.0\\)\\);[\\s\\S]*?changes\\.images\\.extend\\(before\\.into_iter\\(\\)\\.map\\(\\|row\\|\\s*\\(first,\\s*row\\)\\)\\);"
+        "a guard ignores before images already expired at its basis": "before\\.retain\\(\\|row\\|\\s*row\\.live_at\\(after\\.0\\)\\);[\\s\\S]*?moved_images\\(&mut\\s*changes,\\s*&before,\\s*&edits\\);[\\s\\S]*?changes\\.images\\.extend\\(before\\.into_iter\\(\\)\\.map\\(\\|row\\|\\s*\\(erased,\\s*row\\)\\)\\);"
       }
     },
     {

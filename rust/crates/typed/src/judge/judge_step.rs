@@ -643,6 +643,24 @@ pub fn fold_guards(checks: &[GuardCheck]) -> Result<(), GuardRefusal> {
     }
 }
 
+/// Whether an event may come next in one row's history, oldest first. `None` is the basis or earlier, and `held` is the
+/// position of the last event after the basis. So the events of the basis form a prefix, and the edits after it are in the
+/// order of their positions: the rows shown before the first edit are those of the basis.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match (held, next) {
+        (None, _) => true,
+        (Some(_), None) => false,
+        (Some(held), Some(next)) => held <= next,
+    }),
+))]
+pub fn follows(held: Option<u64>, next: Option<u64>) -> bool {
+    match (held, next) {
+        (None, _) => true,
+        (Some(_), None) => false,
+        (Some(held), Some(next)) => held <= next,
+    }
+}
+
 /// Whether a row the change index names after the basis is judged by its images: `edited` where an event after the basis
 /// changed it, `erased` where an erase after the basis reaches one of its versions. `Some(false)` drops it, and only a
 /// version from before the table's current generation, which no read shows, explains that. `None` means nothing read
@@ -788,6 +806,9 @@ mod tests {
         assert_eq!(image_in_window(3, 5, 3), Some(false));
         assert_eq!(image_in_window(3, 5, 5), Some(true));
         assert_eq!(image_in_window(3, 5, 6), None);
+
+        assert!(follows(None, None) && follows(None, Some(4)) && follows(Some(4), Some(4)) && follows(Some(4), Some(5)));
+        assert!(!follows(Some(4), None) && !follows(Some(4), Some(3)));
         assert_eq!(check_unchanged_basis(5, 5), Ok(()));
         assert_eq!(check_unchanged_basis(5, 4), Ok(()));
         assert_eq!(check_unchanged_basis(5, 6), Err(5));

@@ -45,6 +45,9 @@
     "proof::production::fold_guards": "rust/crates/typed/src/judge/judge_step.rs",
     "proof::production::retired_basis": "rust/crates/typed/src/judge/judge_step.rs",
     "proof::production::explained": "rust/crates/typed/src/judge/judge_step.rs",
+    "proof::production::follows": "rust/crates/typed/src/judge/judge_step.rs",
+    "proof::laws::a_condition_is_the_fold_of_its_guards": "verification/verus/adapter_submit_judge/laws.rs",
+    "proof::laws::a_walked_history_splits_at_the_basis": "verification/verus/adapter_submit_judge/laws.rs",
     "proof::laws::no_window_admits_every_time": "verification/verus/adapter_submit_judge/laws.rs",
     "proof::laws::a_time_below_not_before_is_early": "verification/verus/adapter_submit_judge/laws.rs",
     "proof::laws::a_time_at_or_past_before_is_late": "verification/verus/adapter_submit_judge/laws.rs",
@@ -554,6 +557,23 @@
           "file": "verification/verus/adapter_submit_judge/laws.rs",
           "function": "an_inverted_window_would_admit_no_time",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "an_event_of_the_basis_follows_an_edit": {
+      "defect": "An event at or before the basis is taken after an edit, so its row counts as shown at the basis.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/judge_step.rs",
+          "find": "        (Some(_), None) => false,\n        (Some(held), Some(next)) => held <= next,\n    }\n}\n",
+          "replace": "        (Some(_), None) => true,\n        (Some(held), Some(next)) => held <= next,\n    }\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/judge_step.rs",
+          "function": "follows",
+          "category": "postcondition not satisfied"
         }
       ]
     },
