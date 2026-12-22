@@ -12,13 +12,13 @@ use rtdb_typed::erase::binding::BindingRef;
 use rtdb_typed::fence::FenceIncarnation;
 use rtdb_typed::generation_floor::GenerationLease;
 use rtdb_typed::submit::{AdapterWriter, HistoryWindow, SubmitSeal};
-use rtdb_value::{admission::ClientAdmissionTag, coord::DatabaseId, error::Anomaly, hash::Digest, labels::DecisionVisibility, retry_identity::RetryIdentity, timestamp::Timestamp};
+use rtdb_value::{admission::ClientAdmissionTag, coord::DatabaseId, error::{Anomaly, Kind, NotFoundKind}, hash::Digest, labels::DecisionVisibility, retry_identity::RetryIdentity, timestamp::Timestamp};
 use rtdb_domain::{admission::WriteAdmission, cell::CellRange};
 use sha2::{Digest as _, Sha256};
 use tonic::Status;
 
 use crate::verbs::data;
-use super::{WriteCall, refusal_of, submit_grant};
+use super::{WriteCall, refusal_of, submit_grant, unsettled_write_reason};
 use crate::protocol::decode::data::database;
 use crate::protocol::{
     DataSubmitError, RefusalEffect, SubmitResult, Verb, WriterBinding,
@@ -259,6 +259,9 @@ impl WriteCall {
             Ok(published) => published,
             Err(error) => {
                 if error.prior_use_unknown() {
+                    if error.is(&Kind::NotFound(NotFoundKind::CutRetired)) {
+                        return Err(publish_refusal(unsettled_write_reason(writer.database, &error)));
+                    }
                     return Err(writer_refusal(Verb::Publish, error));
                 }
                 let effect = effect_for(Verb::Publish, &reason_for_anomaly(&error), true);

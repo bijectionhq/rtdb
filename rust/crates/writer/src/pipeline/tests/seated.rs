@@ -6573,6 +6573,17 @@ async fn a_keyed_retry_answers_from_the_checkpoint_after_its_record_is_dropped_a
     assert_eq!(super::visible_docs(&successor).await, 3);
 }
 
+/// A typed submit and the Exact evidence of its reply.
+async fn submitted_exactly(
+    writer: &mut WriterCore, request: &rtdb_typed::submit::Submit,
+) -> (Receipt, rtdb_value::error::Result<Option<rtdb_log::sealed_frame::SealedFrame>>) {
+    let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+    let receipt = writer.writes()
+        .adapter_submit(epoch, [4; 32], request.clone(), rtdb_value::labels::DecisionVisibility::unrestricted()).await.unwrap();
+    let sealed = writer.write_view().adapter_exact_seal(&receipt).await;
+    (receipt, sealed)
+}
+
 /// The typed reply under an Exact seal: its receipt, the frame it opens and the batch that frame is sealed in.
 #[tokio::test]
 async fn an_exact_retry_returns_the_whole_reply_after_its_segment_is_dropped_and_its_writer_replaced() {
@@ -6581,11 +6592,8 @@ async fn an_exact_retry_returns_the_whole_reply_after_its_segment_is_dropped_and
     async fn exact(
         writer: &mut WriterCore, request: &adapter::Submit,
     ) -> (Receipt, rtdb_log::sealed_frame::SealedFrame) {
-        let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
-        let receipt = writer.writes()
-            .adapter_submit(epoch, [4; 32], request.clone(), rtdb_value::labels::DecisionVisibility::unrestricted()).await.unwrap();
-        let sealed = writer.write_view().adapter_exact_seal(&receipt).await.unwrap().expect("the reply carries its frame");
-        (receipt, sealed)
+        let (receipt, sealed) = submitted_exactly(writer, request).await;
+        (receipt, sealed.unwrap().expect("the reply carries its frame"))
     }
 
     let cell = Cell::new();
@@ -6622,6 +6630,59 @@ async fn an_exact_retry_returns_the_whole_reply_after_its_segment_is_dropped_and
 
     let mut successor = n1_idle_floor_failover(&cell, &handle).await;
     require_same(exact(&mut successor, &request).await);
+}
+
+/// A raise ends the evidence of the cuts it passes at once and for good, and of no other cut.
+#[tokio::test]
+async fn an_exact_retry_below_a_raised_floor_is_refused_alike_before_and_after_its_frame_is_dropped() {
+    use rtdb_typed::submit as adapter;
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    let database_id = rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes();
+    let request = |retry: u8, ops| adapter::Submit {
+        fence_lineage: None, database_id,
+        retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([retry; 16]).unwrap(),
+        guards: vec![], ops, alternative: None, within: None,
+    };
+    let below = request(5, vec![adapter::Mutation::Define(adapter_definition()), adapter_put(b"subject", b"first", &[])]);
+    let at = request(6, vec![adapter_put(b"subject", b"second", &[])]);
+    let (passed, sealed) = submitted_exactly(&mut writer, &below).await;
+    sealed.unwrap().expect("the first reply carries its frame");
+    let (kept, sealed) = submitted_exactly(&mut writer, &at).await;
+    let original = sealed.unwrap().expect("the first reply carries its frame");
+    let raised = writer.raise_floor(kept.basis.position()).await.unwrap();
+    assert_eq!((raised.raised_to, raised.clamp), (kept.basis.position(), None));
+
+    let recorded_on = segment(&handle).await;
+    let (_, live) = submitted_exactly(&mut writer, &below).await;
+    let refused = live.unwrap_err();
+    assert_eq!(refused.code, rtdb_fold_persisted::errors::CUT_RETIRED);
+    assert_eq!(refused.context.get("position").and_then(|at| at.as_u64()), Some(passed.basis.position()));
+    assert!(refused.prior_use_unknown(), "the key's decision stands");
+
+    let parked = writer.seat_lifecycle().park_cold().await.unwrap();
+    let cold = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
+    drop(writer);
+    let mut serving = Some(wake(&cell, &handle, cold).await);
+    assert!(!log.holds_key(recorded_on.id), "neither frame is on the log");
+    for replaced in [false, true] {
+        if replaced {
+            drop(serving.take());
+            serving = Some(n1_idle_floor_failover(&cell, &handle).await);
+        }
+        let writer = serving.as_mut().unwrap();
+        let (receipt, answer) = submitted_exactly(writer, &below).await;
+        assert_eq!(receipt, Receipt { replayed: true, ..passed.clone() }, "replaced: {replaced}");
+        assert_eq!(answer.unwrap_err(), refused, "replaced: {replaced}");
+        let (receipt, answer) = submitted_exactly(writer, &at).await;
+        assert_eq!(receipt, Receipt { replayed: true, ..kept.clone() }, "replaced: {replaced}");
+        let sealed = answer.unwrap().expect("the floor keeps its own cut");
+        assert_eq!(sealed.frame, original.frame);
+        assert_same_batch_seal(&sealed.witness, &original.witness);
+    }
 }
 
 /// A scoped log over injected log faults, with the database's birth head.

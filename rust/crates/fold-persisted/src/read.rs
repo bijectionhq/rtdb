@@ -334,6 +334,16 @@ fn check_read_floor(head: &HeadState, cut: ReadCut) -> Result<()> {
     check_single_log_floor(&head.meta, cut.basis)
 }
 
+/// Refuses `rtdb.adapter/cut-retired` for a cut the history floor of `root` has passed: the floor of [`read`], for
+/// evidence that names a cut and reads no row at it.
+pub fn require_retained_cut(root: &HeadState, cut: TimedCut) -> Result<()> {
+    check_read_floor(root, ReadCut::row_fold(cut)).map_err(|_| {
+        Anomaly::from_code(crate::errors::CUT_RETIRED, "The cut is below the history floor")
+            .with_context("position", cut.basis.position().into())
+            .with_context("system-time", cut.system_time.0.into())
+    })
+}
+
 /// On a placed read the raised version gates the global selection.
 /// The owner batch contributing its rows may precede the global version.
 fn check_single_log_floor(meta: &DbHead, cut: Cut) -> Result<()> {

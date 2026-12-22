@@ -387,7 +387,9 @@ message Refusal {
   message SealUnavailable { Cut cut = 1; }
   // DEFINITE: the named cut is below the published history floor, after both
   // its history window and any protecting pin. No rows or evidence are
-  // returned. Resolve a newer cut before reading again.
+  // returned. Resolve a newer cut before reading again. On a Submit or Publish
+  // that asked for an Exact seal the cut is the one its key's decision
+  // committed at, and repeating the request returns this refusal again.
   message CutRetired { Cut cut = 1; }
   // DEFINITE: this position was never written in the database's log and
   // has no Exact batch seal. No rows or evidence are returned.

@@ -207,6 +207,8 @@ impl WriteView<'_> {
     /// A submit is one frame of a group's batch: the batch's seal holds its position, `previous_last < position <= last`,
     /// and the frame's inclusion proof opens it under that seal. It is the Exact evidence a read at the submit's cut
     /// returns ([`Self::original_home_frame`]), so a reply and a later read carry the same seal and frame.
+    /// A receipt can outlive its cut when a history floor is raised explicitly. Its evidence ends with the cut, so the
+    /// retry is refused `rtdb.adapter/cut-retired` from the fold that raised the floor on, as a read at that cut is.
     pub async fn adapter_exact_seal(&self, receipt: &Receipt) -> Result<Option<SealedFrame>> {
         if receipt.extension.is_some() || !matches!(receipt.adapter, Some(adapter::Evidence::Applied { .. })) {
             return Ok(None);
@@ -222,6 +224,11 @@ impl WriteView<'_> {
         if !receipt.adapter.as_ref().is_some_and(|answer| answer.matches_recorded_head(head)) {
             return Err(super::missing_receipt());
         }
+        // The archive drops what the floor passes at its own pace, so the floor decides and never what is still held.
+        rtdb_fold_persisted::read::require_retained_cut(
+            self.database.state().transactions.head(),
+            rtdb_value::coord::TimedCut { basis: receipt.basis, system_time: receipt.system_time },
+        ).map_err(Anomaly::with_prior_use_unknown)?;
         let seal = self.original_home_frame(receipt.basis, at, lookup, head.time).await
             .map_err(Anomaly::with_prior_use_unknown)?;
         if !receipt.replayed && seal.is_none() {

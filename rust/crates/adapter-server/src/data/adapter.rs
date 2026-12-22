@@ -1224,7 +1224,7 @@ impl WriteCall {
         decided: tokio::sync::oneshot::Sender<rtdb_typed::submit::Decided>,
         work: Option<SubmitWork>, fence_actor: Option<rtdb_typed::fence::FenceActor>,
     ) -> Outcome<SubmitResult> {
-        use crate::protocol::status::{indeterminate_submit, reason_for_anomaly};
+        use crate::protocol::status::indeterminate_submit;
 
         let basis_generation = order.basis;
         let expected_epochs = order.epochs;
@@ -1294,7 +1294,7 @@ impl WriteCall {
             Ok(answer) => answer,
             Err(error) => {
                 if error.prior_use_unknown() {
-                    return Ok(indeterminate_submit(reason_for_anomaly(&error)));
+                    return Ok(indeterminate_submit(unsettled_write_reason(writer.database, &error)));
                 }
                 if let Some((expected, mismatch)) = expected_epochs.as_ref()
                     .zip(rtdb_tx::adapter::EpochMismatch::of_anomaly(&error))
@@ -1734,6 +1734,20 @@ fn index_coverage_cursor_advances_with_a_catalog_publication_at_the_same_commit(
     assert_eq!(revision(8), revision(8));
 }
 
+/// Why a write whose key may hold a decision got no answer. A retained receipt whose cut the history floor has passed
+/// names that cut, the one its decision committed at.
+fn unsettled_write_reason(database: DatabaseId, error: &Anomaly) -> Reason {
+    if error.is(&Kind::NotFound(NotFoundKind::CutRetired))
+        && let Some(position) = error.context.get("position").and_then(|value| value.as_u64())
+    {
+        let time_micros = error.context.get("system-time").and_then(|value| value.as_i64());
+        return Reason::CutRetired(proto::refusal::CutRetired {
+            cut: Some(proto::Cut { database_id: to_wire(database), position, time_micros }),
+        });
+    }
+    crate::protocol::status::reason_for_anomaly(error)
+}
+
 fn read_cut_refusal(database: DatabaseId, at: Option<u64>, error: &Anomaly) -> Reason {
     let cut = |position| proto::Cut { database_id: to_wire(database), position, time_micros: None };
     if rtdb_database::errors::needs_cut_certificate(error) {
@@ -1788,6 +1802,18 @@ mod tests {
         assert_eq!(read_cut_refusal(database, None, &refused), Reason::CutRetired(proto::refusal::CutRetired {
             cut: Some(proto::Cut { database_id: to_wire(database), position: 7, time_micros: None }),
         }));
+    }
+
+    #[test]
+    fn a_write_whose_receipt_outlived_its_cut_names_that_cut() {
+        let database = DatabaseId([2; 16]);
+        let retired = Anomaly::from_code(rtdb_fold_persisted::errors::CUT_RETIRED, "The cut is below the history floor")
+            .with_context("position", 7u64.into()).with_context("system-time", 9i64.into()).with_prior_use_unknown();
+        assert_eq!(unsettled_write_reason(database, &retired), Reason::CutRetired(proto::refusal::CutRetired {
+            cut: Some(proto::Cut { database_id: to_wire(database), position: 7, time_micros: Some(9) }),
+        }));
+        let other = Anomaly::from_code(rtdb_database::errors::UNAVAILABLE, "stopped").with_prior_use_unknown();
+        assert_eq!(unsettled_write_reason(database, &other), crate::protocol::status::reason_for_anomaly(&other));
     }
 
     async fn call(writer_epoch: Option<u64>) -> Call<()> {

@@ -1879,7 +1879,6 @@ Written, not run (no cargo, no terraform under the owner rule):
   `a_keyed_retry_answers_from_the_checkpoint_after_its_record_is_dropped_and_its_writer_replaced`,
   `an_exact_retry_returns_the_whole_reply_after_its_segment_is_dropped_and_its_writer_replaced` and
   `an_exact_retry_and_tx_status_disclose_the_admission_committed_at_the_receipts_position`, and any frozen bytes that hold a `RootPublish` codec or a receipt row.
-  Open: an Exact retry whose cut an explicit floor raise passed has no archived seal once its segment goes (`cut_evidence.rs` `below_archive_floor`), so it answers `SealUnavailable` with prior use unknown.
 
 - test(log): cover a keeper build removal and an unread admission through the keeper directory.
   Owes `cargo test --locked -p rtdb-log --lib keeper::tier`: two new cases, and the wake cost, which now counts the seal's one admission read.
@@ -1921,3 +1920,9 @@ Written, not run (no cargo, no terraform under the owner rule):
   `cargo test --locked -p rtdb-cell --lib peer::`, `cargo test --locked -p rtdb-host --lib`, and `cargo test --locked -p rtdb-host --test sim --test cell`.
   No test covers `keep_for_reader`, a lost reply, a refusal by every node, or a follower that finds no node.
   No proof relates the lease to the claim: the claim is durable before the answer, so the lease bounds only how long one answer is used.
+
+
+- fix(writer): an Exact retry whose cut an explicit floor raise passed is refused `CutRetired` at once, never by what the archive still holds.
+  Owes `cargo test --locked -p rtdb-fold-persisted -p rtdb-writer -p rtdb-adapter-server`, including
+  `an_exact_retry_below_a_raised_floor_is_refused_alike_before_and_after_its_frame_is_dropped` and
+  `a_write_whose_receipt_outlived_its_cut_names_that_cut`, and regeneration of the committed descriptor of `rust/proto/data` (comments only).

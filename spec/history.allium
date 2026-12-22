@@ -575,6 +575,7 @@ entity RaisedFloor {
     -- A sealed database's pinned floor is the restorable floor its seal left, which the raise already moved.
     -- The act then raises the head annex's restorable floor and publishes a root at the head, which records that floor as its writer history floor; collection then reaps the roots, files and log segments below it, compaction drops the versions below it, and the Changes feed pushes one RestorableFloorsAdvanced for it (read.allium).
     -- The annex records the floor's version. The cold image must cover the physical position of its frame, with no pending deadline append at or below it.
+    -- A retained receipt is no holder: the raise ends its Exact evidence with the cut (transaction.allium), and the receipt stays.
     -- A raise never passes a cut something still reads.
     -- It goes to the lowest of the requested cut and the cut each holder keeps.
     -- A live history pin with a cursor holds that version.
