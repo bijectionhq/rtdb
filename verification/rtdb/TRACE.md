@@ -906,6 +906,18 @@ For a deterministic projection on the one stored error the answer is idempotent,
 Checking its error kind, boxing its payload and routing the answer through the database remain outside this Verus proof.
 The proof treats unread typed payloads as opaque.
 Projection from the validated wire image to those native payloads and selection of the correct receipt by outer callers remain open.
+
+[The sparse writer cursor](../../rust/crates/writer/src/pipeline/writer/stages/sparse.rs) accepts one retry key per step.
+It returns the entire receipt or a miss, including after exhaustion.
+In [the Verus proof](../verus/retained_watch_ack/delay.rs), `step` realizes the head and residual trace for every finite key sequence.
+`quotient` identifies two valid cursors exactly when the pending receipt sequences and initial gaps agree.
+Repeated probes of a row's key expose its first possible position. Strict version order then recovers each following row.
+The deque allocation, previous offset and final slot are invisible to this observation language.
+`delayed` realizes every possible gap on a one-row interval whenever its two extreme offsets fit.
+For an interval of n positions with a fixed receipt, `capacity_iff` gives n codes as necessary and sufficient for these replies.
+`delay_bits` shows that 64 bits suffice and 63 fail on positions 1 through `u64::MAX` at fixed version `i64::MAX`.
+This bound concerns the selector's typed input range. It makes no claim that the writer admits a burst of that size.
+
 A refusal requires a positive code in the signed enum range and exactly one details field.
 `retired` rules out the frozen JSON-only tag for every suffix.
 `receipt_injective` proves that equal canonical receipt bytes determine the same origin, choices, codes and nested payload bytes.

@@ -2514,6 +2514,15 @@ mod tests {
         assert_eq!(low.answer(&key.key), None);
         assert_eq!(low.answer(&key.key), Some(at_version(0)));
         assert_eq!(reply::unique(vec![at_version(0)], database, -2, 1, &key.key), None);
+        let mut holes = sparse::slots(VecDeque::from([at_version(5), at_version(9)]), 1, 50, database, 4);
+        assert_eq!(holes.answer(&other.key().key), None);
+        for _ in 0..3 {
+            assert_eq!(holes.answer(&key.key), None);
+        }
+        assert_eq!(holes.answer(&key.key), Some(at_version(9)));
+        for _ in 0..50 {
+            assert_eq!(holes.answer(&key.key), None);
+        }
         let mut high = sparse::slots(VecDeque::from([at_version(u64::MAX)]), u64::MAX - 1, u64::MAX, database, 1);
         assert_eq!(high.answer(&key.key), Some(at_version(u64::MAX)));
         assert_eq!(high.answer(&key.key), None);

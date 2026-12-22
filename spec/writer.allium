@@ -1557,6 +1557,10 @@ entity CensusFencedAppend {
 -- On an ordered batch each reply equals the serial lookup at that slot on the entire original list, independently
 -- of all earlier key probes. Signed translation may put one endpoint outside the version domain. Such slots
 -- are holes and cannot invalidate a representable neighbour.
+-- The sparse cursor exposes only a receipt or a miss for each key. It has no separate exhaustion signal.
+-- Its pending receipts in order and the number of misses before the next receipt determine every finite reply
+-- sequence. The gap vanishes with the last row. A row is revealed by a repeated probe of its own retry key.
+-- Thus unequal ordered rows or gaps distinguish these cursors. The physical end is needed only for admission.
 -- A burst may run full-pack seal archiving concurrently in an owned background task that coalesces newer pack boundaries, while rolls, flushes, parks and recovery archive synchronously from the first unarchived record.
 -- Writer recovery after a non-expired write failure rolls an unfenced forced-reseal capability in place onto a fresh segment in the same epoch, and withdraws a fenced capability without rolling in place.
 -- Recovery withdraws before catch-up if the fresh head falls below either the acknowledged head or the installed recovered end.

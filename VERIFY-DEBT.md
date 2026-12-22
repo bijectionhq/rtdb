@@ -1493,3 +1493,9 @@ Written, not run (no cargo, no terraform under the owner rule):
   Verus compares both production selectors on identical inputs. The vector to
   deque conversion, extraction of the confirmed interval from the database and
   asynchronous waiter notification remain outside the checked code.
+- refactor(writer): retain the exact delay to the next pending receipt.
+  The native interior-hole and post-exhaustion cases in
+  only_the_original_at_the_waiters_offset_can_answer_publication remain unexecuted.
+  The checked cursor quotient observes receipt replies and misses. It excludes
+  time, allocation and scheduling. The 64-bit lower bound uses the selector's
+  full signed offset range and does not presume such a writer configuration.

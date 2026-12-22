@@ -82,6 +82,7 @@ mod version_line;
 mod reply;
 #[path = "../../../rust/crates/writer/src/pipeline/writer/stages/sparse.rs"]
 mod sparse;
+mod delay;
 
 #[path = "../../../rust/crates/value/src/big_endian.rs"]
 mod big_endian;
@@ -369,22 +370,21 @@ fn sparse_waiter<W>(
     if !accepted.confirms(epoch, through, waiters.len()) { return; }
     let (first, end) = accepted.interval();
     let mut answers = sparse::slots(rows, first, end, database, offset);
-    let ghost expected = answers.items();
     let ghost valid = sparse::ordered(rows@, rows@.len() as int,
         database, first + offset, end + offset);
     let mut consumed = 0usize;
     while consumed < waiters.len()
         invariant
             consumed <= waiters.len(),
-            expected.len() == waiters.len(),
+            first as int + waiters.len() == end + 1,
             valid == sparse::ordered(rows@, rows@.len() as int, database, first + offset, end + offset),
             answers.valid(),
-            answers.items() == expected.skip(consumed as int),
-            forall|i: int| 0 <= i < expected.len() ==>
-                (#[trigger] expected[i]) == if valid { sparse::lookup(rows@, first + i + offset) } else { None },
+            forall|i: int| 0 <= i ==> #[trigger] answers.item(i) ==
+                if valid && consumed + i < waiters.len() { sparse::lookup(rows@, first + consumed + i + offset) } else { None },
         decreases waiters.len() - consumed,
     {
         let key = &waiters[consumed];
+        let ghost prior = answers;
         let answer = answers.answer(key);
         proof {
             let at = first + consumed + offset;
@@ -401,7 +401,10 @@ fn sparse_waiter<W>(
             assert(answer.is_some() == (valid && exists|i: int| #[trigger] matches(i)));
         }
         consumed += 1;
-        assert(answers.items() =~= expected.skip(consumed as int));
+        assert forall|i: int| 0 <= i implies #[trigger] answers.item(i) ==
+            if valid && consumed + i < waiters.len() { sparse::lookup(rows@, first + consumed + i + offset) } else { None } by {
+            assert(answers.item(i) == prior.item(i + 1));
+        }
     }
     let miss = answers.answer(extra);
     assert(miss.is_none());
@@ -439,23 +442,20 @@ fn dispatch_agreement(
     requires rows@ == queue@,
 {
     let mut answers = sparse::slots(queue, first, end, database, offset);
-    let ghost expected = answers.items();
+    let ghost start = answers;
     let mut n = 0usize;
     while n < prefix.len()
         invariant
             n <= prefix.len(),
             answers.valid(),
-            answers.items() == if n < expected.len() { expected.skip(n as int) } else { Seq::empty() },
+            forall|i: int| 0 <= i ==> #[trigger] answers.item(i) == start.item(n + i),
         decreases prefix.len() - n,
     {
+        let ghost prior = answers;
         let _ = answers.answer(&prefix[n]);
         n += 1;
-        proof {
-            if n < expected.len() {
-                assert(answers.items() =~= expected.skip(n as int));
-            } else {
-                assert(answers.items() =~= Seq::empty());
-            }
+        assert forall|i: int| 0 <= i implies #[trigger] answers.item(i) == start.item(n + i) by {
+            assert(answers.item(i) == prior.item(i + 1));
         }
     }
     let from_batch = answers.answer(requested);
@@ -464,7 +464,7 @@ fn dispatch_agreement(
     let serial = reply::unique(rows, database, offset, at, requested);
     proof {
         let valid = sparse::ordered(rows@, rows@.len() as int, database, first + offset, end + offset);
-        assert(from_batch == sparse::requested_row(expected[n as int], *requested));
+        assert(from_batch == sparse::requested_row(start.item(n as int), *requested));
         if valid {
             let eligible = reply::same_receipt(database, offset, at, *requested);
             sparse::lookup_exact(rows@, first + offset, end + offset, at + offset);
