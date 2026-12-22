@@ -633,7 +633,9 @@ message Receipt {
   optional Cut basis = 2;
   optional sint64 system_time = 3;
   optional Outcome outcome = 4;
-  optional bool replayed = 5;
+  // Replay is a property of the response to a lookup.
+  reserved 5;
+  reserved "replayed";
   optional sint64 erasure = 6;
   reserved 7;
   reserved "not_after";

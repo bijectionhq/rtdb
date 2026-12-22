@@ -147,11 +147,15 @@ fn receipt_origins_have_one_encoding_and_cannot_be_replaced() -> Result<()> {
             repeated.extend_from_slice(&extra);
             assert!(super::outcome::receipt_of(&repeated, None, &AlignedRecordFacts).is_err());
         }
-        let (_, replay) = rtdb_value::submessage::split(answer, 34).unwrap();
-        assert_eq!(replay[0], 40);
-        let mut ambiguous = expected.clone();
-        ambiguous[expected.len() - replay.len() + 1] = 2;
-        assert!(super::outcome::receipt_of(&ambiguous, None, &AlignedRecordFacts).is_err());
+        let (_, after) = rtdb_value::submessage::split(answer, 34).unwrap();
+        assert_eq!(after[0], 48);
+        for marker in [0, 1, 2] {
+            let mut flagged = expected.clone();
+            let boundary = expected.len() - after.len();
+            flagged.insert(boundary, 40);
+            flagged.insert(boundary + 1, marker);
+            assert!(super::outcome::receipt_of(&flagged, None, &AlignedRecordFacts).is_err());
+        }
         let mut redundant = expected;
         assert!(redundant[1] < 128);
         redundant[1] |= 128;
@@ -282,8 +286,8 @@ fn frozen_stored_receipt_bytes_always_carry_their_fingerprint() -> Result<()> {
     let mut original = stored(&[4; 16]);
     original.receipt.erasure = None;
     let frozen = hex_bytes(concat!(
-        "0a310a110004040404040404040404040404040404",
-        "12140a10070707070707070707070707070707071003183c22020a002800",
+        "0a2f0a110004040404040404040404040404040404",
+        "12140a10070707070707070707070707070707071003183c22020a00",
         "12200909090909090909090909090909090909090909090909090909090909090909",
         "1a200101010101010101010101010101010101010101010101010101010101010101",
     ));
@@ -292,6 +296,14 @@ fn frozen_stored_receipt_bytes_always_carry_their_fingerprint() -> Result<()> {
     let mut message = crate::family::proto::StoredReceipt::decode(frozen.as_slice()).unwrap();
     assert_eq!(message.receipt.as_ref().unwrap().key.as_deref(), Some(original.receipt.key.as_bytes()));
     assert_eq!(message.encode_to_vec(), frozen);
+    for marker in [0, 1] {
+        let mut flagged = frozen.clone();
+        let end = 2 + usize::from(flagged[1]);
+        flagged[1] += 2;
+        flagged.insert(end, 40);
+        flagged.insert(end + 1, marker);
+        assert!(StoredReceipt::decode(&flagged, original.anchor, &AlignedRecordFacts).is_err());
+    }
     let mut overlong = frozen.clone();
     overlong[1] |= 0x80;
     overlong.insert(2, 0);

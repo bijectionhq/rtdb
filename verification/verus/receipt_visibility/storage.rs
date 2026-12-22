@@ -160,7 +160,7 @@ fn recorded_refusal<C: PartialEq>(
     assert(consistent && !unknown);
     let value = Writer::<Vec<u8>, Vec<u8>, Vec<u8>> {
         outcome: Decision::Refused { error: (tag, details) },
-        replayed: false, erasure: None, adapter: None, cancelled_deadlines: Vec::new(),
+        erasure: None, adapter: None, cancelled_deadlines: Vec::new(),
     };
     let Some(wire) = stored(origin, fields, &value) else {
         assert(fields.intent is Some || tag <= 0 ||
@@ -188,10 +188,14 @@ fn recorded_refusal<C: PartialEq>(
 /// Both native projections use the same answer except that the record
 /// restores adapter evidence from its frame. Neither owner can change a
 /// failed guard, refusal code, cancellation payload or origin field.
-fn two_owners<'a, A: Nested, R: Nested, C: Nested>(
+fn two_owners<'a, A: Nested, R: Nested, C: Nested, G>(
     origin: recorded::Origin<'_>, fields: Fields, decision: &'a Decision<Vec<u8>, Vec<usize>>,
-    replayed: bool, erasure: Option<i64>, adapter: Option<Adapter<A, R>>, deadlines: Vec<C>, suffix: &[u8],
+    replayed: bool, guard: &Option<G>, transient: bool, erasure: Option<i64>,
+    adapter: Option<Adapter<A, R>>, deadlines: Vec<C>, suffix: &[u8],
 ) {
+    let local = crate::transaction::request_only(replayed, guard, transient);
+    assert(local == (replayed || guard.is_some() || transient));
+    if local { return; }
     if let Some(evidence) = &adapter {
         let borrowed = match evidence {
             Adapter::Applied(a) => Adapter::Applied(a),
@@ -225,7 +229,7 @@ fn two_owners<'a, A: Nested, R: Nested, C: Nested>(
             (!failed_guards::valid(failed@) || failed_guards::bytes(failed@).len() > usize::MAX));
         return;
     };
-    let value = Writer { outcome, replayed, erasure, adapter, cancelled_deadlines: deadlines };
+    let value = Writer { outcome, erasure, adapter, cancelled_deadlines: deadlines };
     let ghost f = value.fields();
     let row = stored(origin, fields, &value);
     let bare = Writer::<A, R, C> { adapter: None, ..value };
@@ -246,7 +250,7 @@ fn two_owners<'a, A: Nested, R: Nested, C: Nested>(
     assert(fp@ == outer.fingerprint@ && outer == fields && rest@ == suffix@);
     assert(stored_answer.fields() == f);
     assert(log_answer.fields() == answer::Fields { adapter: None, ..f });
-    assert(f.replayed == replayed && f.erasure == erasure);
+    assert(!replayed && guard.is_none() && !transient && f.erasure == erasure);
     assert(f.adapter == answer_writer::attached(adapter));
     assert(f.agrees());
     assert(f.cancelled_deadlines == answer_writer::images(deadlines@));

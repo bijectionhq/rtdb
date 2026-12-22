@@ -99,19 +99,18 @@ theorem project_recorded (d : Retained.Decision A) :
     project (native d) (evidence d) = some d := by cases d <;> rfl
 
 /-- Required scalar fields are optional on the message. Database identity
-    is fixed by the selected lineage. Replay flag is required even though
-    same_recorded_decision ignores its value. -/
+    is fixed by the selected lineage. A retry is a new observation
+    of the same original outcome, so the message carries no replay flag. -/
 structure Receipt (A : Type) where
   key : Option LedgerKey
   pos : Option Nat
   time : Option Core.Time
   outcome : Option Native
-  replayed : Option Bool
   adapter : Option (Evidence A)
 
 def receipt (tx : Retained.Tx A) (embedded : Option (Evidence A)) : Receipt A :=
   ⟨some (ledgerKey tx.request.slot), some tx.pos, some tx.time,
-    some (native tx.decision), some false, embedded⟩
+    some (native tx.decision), embedded⟩
 
 structure Frame (A : Type) where
   observed : Core.Time
@@ -157,7 +156,7 @@ def frameDecision (n : Native) (sample : Core.Time) (pos : Nat) (time : Core.Tim
 def decodeRecord (facts : Facts) (w : RecordFields A) :
     Option (Retained.Tx A × Core.Digest × Option Bytes) :=
   match w.request, w.admittedAt, w.fingerprint, w.receipt with
-  | some q, some sample, some fp, some ⟨some k, some p, some t, some n, some _, none⟩ =>
+  | some q, some sample, some fp, some ⟨some k, some p, some t, some n, none⟩ =>
     if facts.Splits w.extension ∧ k = ledgerKey q.slot ∧ w.receiptNamespace = q.slot.namespace then
       (frameDecision n sample p t w.frame).map fun d =>
         (⟨q, p, t, d, w.units, sample⟩, fp, w.extension)
@@ -196,7 +195,7 @@ def encodeStored (tx : Retained.Tx A) (fp : Core.Digest) (ext : Option Bytes)
 def readStored (facts : Facts) (slot : Retained.Slot) (pos : Nat) (time : Core.Time)
     (w : Stored A) : Option (Body A) :=
   match w.fingerprint, w.receipt with
-  | some fp, some ⟨some k, some p, some t, some n, some _, a⟩ =>
+  | some fp, some ⟨some k, some p, some t, some n, a⟩ =>
     if facts.Splits w.extension ∧ facts.Valid w.extension p ∧ k = ledgerKey slot ∧
         w.receiptNamespace = slot.namespace ∧ p = pos ∧ t = time then
       (project n a).map fun d => ⟨slot, p, t, fp, d, w.extension, w.publicationIntent⟩
@@ -398,7 +397,7 @@ def encodePlainRecord (tx : Retained.Tx Plain) (answer : Plain) (fp : Core.Diges
 def decodePlainRecord (facts : Facts) (w : RecordFields Plain) :
     Option (Retained.Tx Plain × Core.Digest × Option Bytes) :=
   match w.request, w.admittedAt, w.fingerprint, w.receipt, w.frame with
-  | some q, some sample, some fp, some ⟨some k, some p, some t, some n, some _, none⟩, none =>
+  | some q, some sample, some fp, some ⟨some k, some p, some t, some n, none⟩, none =>
     if facts.Splits w.extension ∧ k = ledgerKey q.slot ∧ w.receiptNamespace = q.slot.namespace ∧
         sample ≤ t then
       (plainAnswer n).map fun a => (⟨q, p, t, a.decision, w.units, sample⟩, fp, w.extension)
@@ -414,7 +413,7 @@ def encodePlainStored (tx : Retained.Tx Plain) (answer : Plain) (fp : Core.Diges
 def readPlainStored (facts : Facts) (slot : Retained.Slot) (w : Stored Plain) :
     Option (Body Plain) :=
   match w.fingerprint, w.receipt with
-  | some fp, some ⟨some k, some p, some t, some n, some _, none⟩ =>
+  | some fp, some ⟨some k, some p, some t, some n, none⟩ =>
     if facts.Splits w.extension ∧ facts.Valid w.extension p ∧ k = ledgerKey slot ∧
         w.receiptNamespace = slot.namespace then
       (plainAnswer n).map fun a => ⟨slot, p, t, fp, a.decision, w.extension, w.publicationIntent⟩

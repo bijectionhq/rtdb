@@ -214,7 +214,6 @@ fn adapter(input: &[u8]) -> Option<Adapter<&[u8]>> {
 
 pub(super) struct Answer<'a> {
     pub(super) outcome: Decision<&'a [u8], Vec<usize>>,
-    pub(super) replayed: bool,
     pub(super) erasure: Option<i64>,
     pub(super) adapter: Option<Adapter<&'a [u8]>>,
     pub(super) cancelled_deadlines: Vec<&'a [u8]>,
@@ -224,7 +223,6 @@ pub(super) struct Answer<'a> {
 verus! {
 pub(super) struct Fields {
     pub(super) outcome: Decision<Seq<u8>, Seq<usize>>,
-    pub(super) replayed: bool,
     pub(super) erasure: Option<i64>,
     pub(super) adapter: Option<Adapter<Seq<u8>>>,
     pub(super) cancelled_deadlines: Seq<Seq<u8>>,
@@ -246,7 +244,7 @@ pub(super) open spec fn optional_adapter(answer: Option<Adapter<&[u8]>>) -> Opti
 impl<'a> Answer<'a> {
     pub(super) open spec fn fields(self) -> Fields {
         Fields {
-            outcome: self.outcome.fields(), replayed: self.replayed, erasure: self.erasure,
+            outcome: self.outcome.fields(), erasure: self.erasure,
             adapter: optional_adapter(self.adapter),
             cancelled_deadlines: submessage::borrowed(self.cancelled_deadlines@),
         }
@@ -267,27 +265,15 @@ pub(super) open spec fn carried(value: Option<Adapter<Seq<u8>>>) -> Seq<u8> {
     }
 }
 
-pub(super) open spec fn bit(replayed: bool) -> Seq<u8> {
-    seq![40u8, if replayed { 1u8 } else { 0u8 }]
-}
-
 pub(super) closed spec fn bytes(f: Fields) -> Seq<u8> {
     submessage::bytes(34, decision_bytes(f.outcome)) +
-        (bit(f.replayed) +
-            (erased(f.erasure) + (carried(f.adapter) + submessage::rows(74, f.cancelled_deadlines))))
+        (erased(f.erasure) + (carried(f.adapter) + submessage::rows(74, f.cancelled_deadlines)))
 }
 
 pub(super) proof fn parts(f: Fields)
     ensures bytes(f) == submessage::bytes(34, decision_bytes(f.outcome)) +
-        (bit(f.replayed) +
-            (erased(f.erasure) + (carried(f.adapter) + submessage::rows(74, f.cancelled_deadlines)))),
+        (erased(f.erasure) + (carried(f.adapter) + submessage::rows(74, f.cancelled_deadlines))),
 {}
-
-spec fn flag(input: Seq<u8>) -> Option<(bool, Seq<u8>)> {
-    if input.len() >= 2 && input[0] == 40 && input[1] <= 1 {
-        Some((input[1] == 1, input.skip(2)))
-    } else { None }
-}
 
 spec fn time(input: Seq<u8>) -> Option<(Option<i64>, Seq<u8>)> {
     if input.len() == 0 || input[0] != 48 { Some((None, input)) }
@@ -331,15 +317,12 @@ spec fn first(input: Seq<u8>) -> Option<(Decision<Seq<u8>, Seq<usize>>, Seq<u8>)
 
 pub(super) closed spec fn parse(input: Seq<u8>) -> Option<Fields> {
     match first(input) {
-        Some((outcome, next)) => match flag(next) {
-            Some((replayed, after)) => match time(after) {
-                Some((erasure, rest)) => match attachment(rest) {
-                    Some((adapter, tail)) => match deadlines(tail) {
-                        Some(cancelled_deadlines) => Some(Fields {
-                            outcome, replayed, erasure, adapter, cancelled_deadlines,
-                        }),
-                        None => None,
-                    },
+        Some((outcome, next)) => match time(next) {
+            Some((erasure, rest)) => match attachment(rest) {
+                Some((adapter, tail)) => match deadlines(tail) {
+                    Some(cancelled_deadlines) => Some(Fields {
+                        outcome, erasure, adapter, cancelled_deadlines,
+                    }),
                     None => None,
                 },
                 None => None,
@@ -348,6 +331,33 @@ pub(super) closed spec fn parse(input: Seq<u8>) -> Option<Fields> {
         },
         None => None,
     }
+}
+
+/// A reply marker in field 5 after any canonical outcome invalidates the
+/// entire answer for every suffix, including an otherwise valid erasure.
+pub(super) proof fn no_replay_field(d: Decision<Seq<u8>, Seq<usize>>, suffix: Seq<u8>)
+    requires declared(d), decision_bytes(d).len() <= u64::MAX,
+    ensures parse(submessage::bytes(34, decision_bytes(d)) + (seq![40u8] + suffix)).is_none(),
+{
+    let rest = seq![40u8] + suffix;
+    recover_decision(d);
+    submessage::appended(34, decision_bytes(d), rest);
+    assert(rest[0] == 40);
+    assert(submessage::scan(74, rest, Seq::empty()) == Some((Seq::empty(), rest)));
+}
+
+/// Exact saving inside either nested answer. A surrounding length
+/// delimiter can shrink separately when the payload crosses a boundary.
+pub(super) proof fn marker_cost(f: Fields, marker: u8)
+    requires declared(f.outcome), bytes(f).len() <= u64::MAX,
+    ensures ({
+        let suffix = erased(f.erasure) + (carried(f.adapter) + submessage::rows(74, f.cancelled_deadlines));
+        let extra = submessage::bytes(34, decision_bytes(f.outcome)) + (seq![40u8] + (seq![marker] + suffix));
+        extra.len() == bytes(f).len() + 2 && parse(extra).is_none()
+    }),
+{
+    let suffix = erased(f.erasure) + (carried(f.adapter) + submessage::rows(74, f.cancelled_deadlines));
+    no_replay_field(f.outcome, seq![marker] + suffix);
 }
 }
 
@@ -359,19 +369,6 @@ pub(super) closed spec fn parse(input: Seq<u8>) -> Option<Fields> {
 fn open_decision(input: &[u8]) -> Option<(Decision<&[u8], Vec<usize>>, &[u8])> {
     let (branch, next) = submessage::split(input, 34)?;
     Some((outcome(branch)?, next))
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out.is_none() == flag(input@).is_none(),
-    out matches Some((replayed, rest)) ==> flag(input@) == Some((replayed, rest@)) &&
-        input@ == bit(replayed) + rest@,
-))]
-fn replay(input: &[u8]) -> Option<(bool, &[u8])> {
-    if input.len() < 2 || input[0] != 40 || input[1] > 1 { return None; }
-    let replayed = input[1] == 1;
-    #[cfg(verus_keep_ghost)]
-    proof! { assert(input@ =~= bit(replayed) + input@.skip(2)); }
-    Some((replayed, &input[2..]))
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
@@ -417,8 +414,7 @@ fn cancelled(input: &[u8]) -> Option<Vec<&[u8]>> {
     Some(rows)
 }
 
-/// Consume the entire suffix. A second origin, replay flag, adapter, or
-/// outcome cannot be accepted as part of the list of cancelled deadlines.
+/// Consume the entire suffix. Unexpected fields cannot hide in the deadline list.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out.is_none() == parse(input@).is_none(),
     out matches Some(a) ==> parse(input@) == Some(a.fields()) && input@ == bytes(a.fields()) &&
@@ -426,11 +422,10 @@ fn cancelled(input: &[u8]) -> Option<Vec<&[u8]>> {
 ))]
 pub(super) fn split(input: &[u8]) -> Option<Answer<'_>> {
     let (outcome, next) = open_decision(input)?;
-    let (replayed, after) = replay(next)?;
-    let (erasure, rest) = erasure(after)?;
+    let (erasure, rest) = erasure(next)?;
     let (adapter, tail) = attached(rest)?;
     let cancelled_deadlines = cancelled(tail)?;
-    Some(Answer { outcome, replayed, erasure, adapter, cancelled_deadlines })
+    Some(Answer { outcome, erasure, adapter, cancelled_deadlines })
 }
 
 #[cfg(verus_keep_ghost)]
@@ -479,14 +474,6 @@ proof fn recover_erasure(e: Option<i64>, rest: Seq<u8>)
     }
 }
 
-proof fn recover_replay(r: bool, rest: Seq<u8>)
-    ensures flag(bit(r) + rest) == Some((r, rest)),
-{
-    let replay = bit(r) + rest;
-    assert(replay[0] == 40 && replay[1] == if r { 1u8 } else { 0u8 });
-    assert(replay.skip(2) =~= rest);
-}
-
 /// Recover every choice, failed guard and occurrence in order. The refusal
 /// details, adapter payloads and cancelled deadlines are byte strings
 /// here. Their own interpreters can still reject them.
@@ -500,10 +487,8 @@ pub(super) proof fn recover(f: Fields)
     let tail = submessage::rows(74, rows);
     let rest = carried(f.adapter) + tail;
     let next = erased(f.erasure) + rest;
-    let replay = bit(f.replayed) + next;
-    submessage::appended(34, decision_bytes(f.outcome), replay);
+    submessage::appended(34, decision_bytes(f.outcome), next);
     recover_decision(f.outcome);
-    recover_replay(f.replayed, next);
     assert forall|i: int| 0 <= i < rows.len() implies #[trigger] rows[i].len() <= u64::MAX by {
         submessage::next_row(74, rows, i);
         submessage::prefix_bound(74, rows, i + 1);

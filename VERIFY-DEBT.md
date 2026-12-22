@@ -1438,3 +1438,10 @@ Written, not run (no cargo, no terraform under the owner rule):
   multi-replay, version-time and window-pending shell controls are unexecuted.
   Classification of the typed adapter variant and extraction of caller fields
   still require refinement to the checked request-only predicate.
+- refactor(tx): store only original answers in both canonical receipt forms.
+  Internal field 5 is reserved. The TxBatch descriptor and dependent identities
+  must move together at the next hard cutover. No generation or deployment ran.
+  Native frozen bytes, marker rejection and schema comparisons and the
+  receipt-extension shell controls are unexecuted. Projection from the native
+  evidence enum and derivation of the public replay flag from lookup remain
+  outside the checked answer codec and request-only predicate.

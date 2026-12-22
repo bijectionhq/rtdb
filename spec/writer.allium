@@ -1545,7 +1545,7 @@ entity CensusFencedAppend {
 -- the physical write position plus the signed stream offset. Unrelated receipts do not count.
 -- A missing or ambiguous match leaves prior use unknown even after publication.
 -- A burst may have missing fresh receipts after recovery. Validate every receipt against the database,
--- replay flag, signed position map, increasing physical order and confirmed interval before releasing any.
+-- absence of request-only evidence, signed position map, increasing physical order and confirmed interval before releasing any.
 -- If the list is malformed, no waiter receives a receipt. Otherwise each waiter receives only the row
 -- at its own position with its own key. Both paths compare the complete retry ledger word including its lifetime tag.
 -- The writer answers every waiter. A gap or a wrong key consumes that slot and leaves every later row in place.

@@ -45,7 +45,7 @@ pub(crate) fn matches_cut(cut: TimedCut, receipt: TimedCut, write: TransactionKe
 
 impl TxKey {
     /// The caller still owns its staged decision only at this exact cut,
-    /// with the same transaction key, receipt slot and original replay bit.
+    /// with the same transaction key, receipt slot and original evidence.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out == (!request_only && agrees(cut, receipt, write)
             && self.namespace == namespace && self.key.wire() == key.wire()),

@@ -226,7 +226,6 @@ pub(super) fn receipt_writer(
     check_adapter_receipt(receipt)?;
     let answer = answer_writer::Writer {
         outcome: decision(&receipt.outcome)?,
-        replayed: receipt.replayed,
         erasure: receipt.erasure.map(|time| time.0),
         adapter: if include_adapter { receipt.adapter.as_ref().map(adapter_message).transpose()? } else { None },
         cancelled_deadlines: receipt.cancelled_deadlines.iter().map(cancelled_deadline).collect(),
@@ -246,7 +245,6 @@ pub(super) fn receipt(receipt: &Receipt) -> Result<proto::Receipt> {
         basis: Some(family::cut(receipt.basis)),
         system_time: Some(receipt.system_time.0),
         outcome: Some(outcome(&receipt.outcome)?),
-        replayed: Some(receipt.replayed),
         erasure: receipt.erasure.map(|time| time.0),
         adapter: receipt.adapter.as_ref().map(evidence).transpose()?,
         cancelled_deadlines: receipt.cancelled_deadlines.iter().map(cancelled_deadline).collect(),
@@ -289,7 +287,7 @@ pub(super) fn receipt_of(bytes: &[u8], opening: Option<&[u8]>, facts: &dyn Recor
         basis,
         system_time,
         outcome: outcome_of(receipt.outcome)?,
-        replayed: receipt.replayed,
+        replayed: false,
         erasure: receipt.erasure.map(Timestamp),
         adapter: receipt.adapter.map(|evidence| evidence_of(evidence, head)).transpose()?,
         reservation_guard: None,

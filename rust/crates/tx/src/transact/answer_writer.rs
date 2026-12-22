@@ -268,20 +268,17 @@ fn append_deadlines<C: Nested>(out: &mut Vec<u8>, rows: &[C]) {
     proof! { assert(images(rows@).take(i as int) =~= images(rows@)); }
 }
 
-/// The replay bit is always present. An erasure time of zero still
-/// occupies its own field and differs from an absent time.
+/// An erasure time of zero still occupies its own field.
 #[cfg_attr(verus_keep_ghost, verus_spec(ensures
-    final(out)@ == old(out)@ + (answer::bit(replayed) + answer::erased(erasure)),
+    final(out)@ == old(out)@ + answer::erased(erasure),
 ))]
-fn append_status(out: &mut Vec<u8>, replayed: bool, erasure: Option<i64>) {
-    out.push(40);
-    out.push(replayed as u8);
+fn append_erasure(out: &mut Vec<u8>, erasure: Option<i64>) {
     if let Some(time) = erasure {
         out.push(48);
         varint::append(out, varint::zigzag(time));
     }
     #[cfg(verus_keep_ghost)]
-    proof! { assert(out@ =~= old(out)@ + (answer::bit(replayed) + answer::erased(erasure))); }
+    proof! { assert(out@ =~= old(out)@ + answer::erased(erasure)); }
 }
 
 /// The record omits adapter evidence. The retained row carries it.
@@ -289,7 +286,6 @@ fn append_status(out: &mut Vec<u8>, replayed: bool, erasure: Option<i64>) {
 /// uses the same canonical writer for both owners.
 pub(super) struct Writer<'a, A, R, C> {
     pub(super) outcome: Decision<Vec<u8>, Packed<'a>>,
-    pub(super) replayed: bool,
     pub(super) erasure: Option<i64>,
     pub(super) adapter: Option<Adapter<A, R>>,
     pub(super) cancelled_deadlines: Vec<C>,
@@ -300,7 +296,7 @@ verus! {
 impl<'a, A: Nested, R: Nested, C: Nested> Writer<'a, A, R, C> {
     pub(super) open spec fn fields(self) -> answer::Fields {
         answer::Fields {
-            outcome: self.outcome.value(), replayed: self.replayed, erasure: self.erasure,
+            outcome: self.outcome.value(), erasure: self.erasure,
             adapter: attached(self.adapter),
             cancelled_deadlines: images(self.cancelled_deadlines@),
         }
@@ -324,7 +320,7 @@ impl<'a, A: Nested, R: Nested, C: Nested> Writer<'a, A, R, C> {
     pub(super) fn receipt_len(&self, origin: recorded::Origin<'_>) -> Option<usize> {
         #[cfg(verus_keep_ghost)]
         proof! { answer::parts(self.fields()); }
-        let mut len = size(self.outcome.decision_size()?)?.checked_add(2)?;
+        let mut len = size(self.outcome.decision_size()?)?;
         if let Some(time) = self.erasure {
             len = len.checked_add(1 + varint::encoded_len(varint::zigzag(time)))?;
         }
@@ -344,7 +340,7 @@ impl<'a, A: Nested, R: Nested, C: Nested> Writer<'a, A, R, C> {
         proof! { answer::parts(self.fields()); }
         let mut out = bytes;
         self.outcome.append_decision(&mut out)?;
-        append_status(&mut out, self.replayed, self.erasure);
+        append_erasure(&mut out, self.erasure);
         append_adapter(&mut out, &self.adapter)?;
         append_deadlines(&mut out, self.cancelled_deadlines.as_slice());
         #[cfg(verus_keep_ghost)]
