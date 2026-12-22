@@ -282,7 +282,7 @@
     }
   },
   "trim_release": {
-    "rust/crates/log/src/trim_cut.rs": {
+    "rust/crates/log-release/src/trim_cut.rs": {
       "trim_limit": "RTDB.System.Compose.TrimRelease.limit"
     }
   },

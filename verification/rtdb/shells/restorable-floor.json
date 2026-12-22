@@ -142,7 +142,7 @@
       ],
       "require": {
         "a pack below the floor stays until every retry in it has expired": "pub async fn evidence_bound\\([^\\n]*\\{\\s*let \\(manifest, _\\) = self\\.manifest\\(\\)\\.await\\?;\\s*let mut passed = manifest\\.retired_through;\\s*(?://[^\\n]*\\n\\s*)*for pack in &manifest\\.packs\\[\\.\\.whole_prefix\\(&manifest\\.packs, passed, manifest\\.seek\\(floor\\)\\)\\] \\{\\s*let committed = self\\.last_time\\(pack\\.range\\)\\.await\\?;\\s*if let Some\\(time\\) = committed \\{\\s*if let lapse::Answering::Until\\(until\\) = lapse::answering\\(time, RECEIPT_RETENTION, lower\\) \\{\\s*return Ok\\(EvidenceBound \\{ before: pack\\.range\\.first, until, owed: None \\}\\);\\s*\\}\\s*\\}\\s*let segment = pack\\.range\\.segment;\\s*if owed\\.contains\\(&segment\\) \\{\\s*return Ok\\(EvidenceBound \\{ before: pack\\.range\\.first, until: None, owed: Some\\(OwedPack \\{ segment, committed \\}\\) \\}\\);\\s*\\}\\s*passed = pack\\.range\\.last;\\s*\\}[^;]*?before: floor\\.min\\(Lsn\\(passed\\.0\\.saturating_add\\(1\\)\\)\\), until: None, owed: None",
-        "a history is accounted for only through whole packs": "pub async fn accounted_below\\([^{]*\\{\\s*let \\(manifest, _\\) = self\\.manifest\\(\\)\\.await\\?;\\s*Ok\\(whole_through\\(&manifest\\.packs, manifest\\.retired_through, through\\)\\s*\\.then\\(\\|\\| rtdb_log::AccountedHistory::by_archive\\(self\\.database, through\\)\\)\\)",
+        "a history is accounted for only through whole packs": "pub async fn accounted_below\\([^{]*\\{\\s*let \\(manifest, _\\) = self\\.manifest\\(\\)\\.await\\?;\\s*Ok\\(whole_through\\(&manifest\\.packs, manifest\\.retired_through, through\\)\\s*\\.then\\(\\|\\| rtdb_log_release::account::by_archive\\(self\\.database, through\\)\\)\\)",
         "the retired mark passes no gap": "pub async fn forget_deleted\\([\\s\\S]*?let count = whole_prefix\\(&manifest\\.packs, manifest\\.retired_through, count\\);\\s*if count == 0 \\{ return Ok\\(\\(\\)\\); \\}\\s*manifest\\.retired_through = manifest\\.packs\\[count - 1\\]\\.range\\.last;\\s*manifest\\.packs\\.drain\\(\\.\\.count\\);",
         "every pack at the inclusive floor stays": "(?=[\\s\\S]*partition_point\\(\\|pack\\| pack\\.range\\.last < position\\))(?=[\\s\\S]*pub async fn retired\\([^\\n]*\\{\\s*if floor == Lsn\\(0\\) \\{ return Ok\\(Vec::new\\(\\)\\); \\}\\s*let \\(manifest, _\\) = self\\.manifest\\(\\)\\.await\\?;\\s*manifest\\.packs\\[\\.\\.manifest\\.seek\\(floor\\)\\]\\.iter\\(\\)\\.map\\(\\|pack\\| self\\.key\\(pack\\.range\\)\\)\\.collect\\(\\))"
       }
@@ -309,7 +309,7 @@
       ],
       "require": {
         "a stored ending is read back from its records, which must agree": "pub struct StoredEnding \\{\\s*database: Uuid,\\s*ending: DisposalEnd,\\s*\\}[\\s\\S]*?pub async fn stored_ending\\([\\s\\S]*?self\\.final_retirement\\(database\\)\\.await\\?[\\s\\S]*?self\\.tombstones\\(database\\)\\.await\\?;[\\s\\S]*?if endings\\.any\\(\\|other\\| other != ending\\) \\{\\s*return Err\\(malformed_disposal\\(\\)\\);",
-        "a released loss needs the stored record of a declared loss": "pub async fn released_loss\\([\\s\\S]*?self\\.stored_ending\\(lost\\.db\\(\\)\\)\\.await\\?[\\s\\S]*?DisposalEnd::DeclaredLoss => Ok\\(Some\\(HistoryGivenUp::recorded\\(stored\\.database, Lsn\\(lost\\.end\\(\\)\\)\\)\\)\\),\\s*DisposalEnd::Dropped \\{ \\.\\. \\} \\| DisposalEnd::UnsealedFork \\{ \\.\\. \\} \\| DisposalEnd::Unborn => Err\\(malformed_disposal\\(\\)\\),"
+        "a released loss needs the stored record of a declared loss": "pub async fn released_loss\\([\\s\\S]*?self\\.stored_ending\\(lost\\.db\\(\\)\\)\\.await\\?[\\s\\S]*?DisposalEnd::DeclaredLoss => Ok\\(Some\\(ending::recorded\\(stored\\.database, Lsn\\(lost\\.end\\(\\)\\)\\)\\)\\),\\s*DisposalEnd::Dropped \\{ \\.\\. \\} \\| DisposalEnd::UnsealedFork \\{ \\.\\. \\} \\| DisposalEnd::Unborn => Err\\(malformed_disposal\\(\\)\\),"
       }
     },
     {
@@ -323,22 +323,10 @@
     },
     {
       "paths": [
-        "rust/crates/*/src/**/*.rs"
-      ],
-      "exclude": [
-        "rust/crates/log/src/database_scope/dead_keys.rs",
-        "rust/crates/reclaim-ledger/src/collection/ending.rs"
-      ],
-      "forbid": {
-        "only the ledger's stored ending gives up a history": "\\bHistoryGivenUp::recorded\\b"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/log/src/trim_basis.rs"
       ],
       "require": {
-        "a trim basis joins the ledger's cut to the checkpoint Logkeeper names": "pub fn covers\\(&self, db: &DbRef, through: Lsn\\) -> bool \\{ self\\.cut\\.covers\\(db, through\\) \\}[\\s\\S]*?\\{\\s*if segment\\.consistent\\(\\) \\{ self\\.cut\\.release\\(segment\\.db\\(\\), at\\) \\} else \\{ None \\}\\s*\\}[\\s\\S]*?pub async fn confirm_trim\\([^{]*\\{\\s*let named = self\\.name_checkpoint\\(cut\\.checkpoint\\(\\), roots\\)\\.await\\?;\\s*Ok\\(TrimBasis \\{ cut, named \\}\\)"
+        "a trim basis joins the ledger's cut to the checkpoint Logkeeper names": "pub fn covers\\(&self, db: &DbRef, through: Lsn\\) -> bool \\{ self\\.cut\\.covers\\(db, through\\) \\}[\\s\\S]*?\\{\\s*if segment\\.consistent\\(\\) \\{ ReleasedRecord::of\\(&self\\.cut, segment\\.db\\(\\), at\\) \\} else \\{ None \\}\\s*\\}[\\s\\S]*?pub async fn confirm_trim\\([^{]*\\{\\s*let named = self\\.name_checkpoint\\(cut\\.checkpoint\\(\\), roots\\)\\.await\\?;\\s*Ok\\(TrimBasis \\{ cut, named \\}\\)"
       }
     },
     {
@@ -347,42 +335,6 @@
       ],
       "require": {
         "a pre-barrier key retirement ends at a cut its trim basis covers": "pub async fn authorize_pre_barrier_retirement\\([^{]*?basis: &crate::TrimBasis,[\\s\\S]*?\\|\\| barrier\\.end > drop_limit\\s*\\|\\| !basis\\.covers\\(&self\\.db, drop_limit\\)\\s*\\|\\| !accounted\\.covers\\(self\\.database\\(\\), barrier\\.end\\)\\s*\\{\\s*return Ok\\(None\\);[\\s\\S]*?admit_covered_keys\\([^;]*?&self\\.db, drop_limit, basis\\.named\\(\\),"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/*/src/**/*.rs"
-      ],
-      "exclude": [
-        "rust/crates/log/src/trim_cut.rs",
-        "rust/crates/reclaim-ledger/src/collection/basis.rs"
-      ],
-      "forbid": {
-        "only the ledger's register decision forms a trim cut": "\\bTrimCut::held\\b"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/*/src/**/*.rs"
-      ],
-      "exclude": [
-        "rust/crates/log/src/trim_basis.rs",
-        "rust/crates/reclaim-ledger/src/seal_archive.rs"
-      ],
-      "forbid": {
-        "only the archive's index accounts for a history": "\\bAccountedHistory::by_archive\\b"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/*/src/**/*.rs"
-      ],
-      "exclude": [
-        "rust/crates/reclaim-ledger/src/collection/trim.rs",
-        "rust/crates/log/src/trim_basis.rs"
-      ],
-      "forbid": {
-        "only the ledger's trim decision forms a trim basis": "\\bconfirm_trim\\b"
       }
     },
     {
@@ -399,22 +351,10 @@
     },
     {
       "paths": [
-        "rust/crates/log/src/trim_cut.rs"
+        "rust/crates/log/src/released_record.rs"
       ],
       "require": {
         "a released record without a cut exists in tests alone": "#\\[cfg\\(any\\(test, feature = \"test-fixtures\"\\)\\)\\]\\s*pub fn fixture\\(at: Lsn\\) -> Self"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/*/src/**/*.rs"
-      ],
-      "exclude": [
-        "rust/crates/reclaim-ledger/src/seal_archive.rs",
-        "rust/crates/reclaim-ledger/src/seal_archive/kept.rs"
-      ],
-      "forbid": {
-        "only the archive's index accounts for kept records": "\\bKeptRecords\\s*(?:::\\s*of\\b|\\{\\s*range)"
       }
     },
     {

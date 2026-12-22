@@ -489,12 +489,12 @@
     "proof::basis::never_released": "rust/crates/reclaim-ledger/src/collection/basis.rs",
     "proof::register::RootRegister::select": "rust/crates/reclaim-ledger/src/collection/basis.rs",
     "proof::basis::Selected::basis": "rust/crates/reclaim-ledger/src/collection/basis.rs",
-    "proof::trim_cut::TrimCut::held": "rust/crates/log/src/trim_cut.rs",
-    "proof::trim_cut::TrimCut::checkpoint": "rust/crates/log/src/trim_cut.rs",
-    "proof::trim_cut::TrimCut::covers": "rust/crates/log/src/trim_cut.rs",
-    "proof::trim_cut::TrimCut::limit": "rust/crates/log/src/trim_cut.rs",
-    "proof::trim_cut::TrimCut::release": "rust/crates/log/src/trim_cut.rs",
-    "proof::trim_cut::ReleasedRecord::at": "rust/crates/log/src/trim_cut.rs",
+    "proof::trim_cut::held": "rust/crates/log-release/src/trim_cut.rs",
+    "proof::trim_cut::TrimCut::checkpoint": "rust/crates/log-release/src/trim_cut.rs",
+    "proof::trim_cut::TrimCut::covers": "rust/crates/log-release/src/trim_cut.rs",
+    "proof::trim_cut::TrimCut::limit": "rust/crates/log-release/src/trim_cut.rs",
+    "proof::released_record::ReleasedRecord::of": "rust/crates/log/src/released_record.rs",
+    "proof::released_record::ReleasedRecord::at": "rust/crates/log/src/released_record.rs",
     "proof::kept::first_missing": "rust/crates/reclaim-ledger/src/seal_archive/kept.rs",
     "proof::kept::whole_prefix": "rust/crates/reclaim-ledger/src/seal_archive/kept.rs",
     "proof::kept::whole_through": "rust/crates/reclaim-ledger/src/seal_archive/kept.rs",
@@ -6842,14 +6842,14 @@
       "defect": "The basis stands on an object that holds another cut.",
       "mutate": [
         {
-          "file": "rust/crates/log/src/trim_cut.rs",
+          "file": "rust/crates/log-release/src/trim_cut.rs",
           "find": "if opened.0 != checkpoint.through.0 { return None; }",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/log/src/trim_cut.rs",
+          "file": "rust/crates/log-release/src/trim_cut.rs",
           "function": "held",
           "category": "postcondition not satisfied"
         }
@@ -6859,14 +6859,14 @@
       "defect": "A record past the basis may go.",
       "mutate": [
         {
-          "file": "rust/crates/log/src/trim_cut.rs",
+          "file": "rust/crates/log-release/src/trim_cut.rs",
           "find": "self.checkpoint.db.same_database(db) && through.0 <= self.checkpoint.through.0",
           "replace": "self.checkpoint.db.same_database(db)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/log/src/trim_cut.rs",
+          "file": "rust/crates/log-release/src/trim_cut.rs",
           "function": "covers",
           "category": "postcondition not satisfied"
         }
@@ -6876,14 +6876,14 @@
       "defect": "A basis of one database lets the records of another go.",
       "mutate": [
         {
-          "file": "rust/crates/log/src/trim_cut.rs",
+          "file": "rust/crates/log-release/src/trim_cut.rs",
           "find": "self.checkpoint.db.same_database(db) && through.0 <= self.checkpoint.through.0",
           "replace": "through.0 <= self.checkpoint.through.0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/log/src/trim_cut.rs",
+          "file": "rust/crates/log-release/src/trim_cut.rs",
           "function": "covers",
           "category": "postcondition not satisfied"
         }
@@ -6893,15 +6893,15 @@
       "defect": "A record that no cut covers is let go.",
       "mutate": [
         {
-          "file": "rust/crates/log/src/trim_cut.rs",
-          "find": "if self.covers(db, at) { Some(ReleasedRecord { at }) } else { None }",
-          "replace": "Some(ReleasedRecord { at })"
+          "file": "rust/crates/log/src/released_record.rs",
+          "find": "if cut.covers(db, at) { Some(Self { at }) } else { None }",
+          "replace": "Some(Self { at })"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/log/src/trim_cut.rs",
-          "function": "release",
+          "file": "rust/crates/log/src/released_record.rs",
+          "function": "of",
           "category": "postcondition not satisfied"
         }
       ]
@@ -6910,15 +6910,15 @@
       "defect": "The cut is checked at one position and the record of another goes.",
       "mutate": [
         {
-          "file": "rust/crates/log/src/trim_cut.rs",
-          "find": "Some(ReleasedRecord { at })",
-          "replace": "Some(ReleasedRecord { at: self.checkpoint.through })"
+          "file": "rust/crates/log/src/released_record.rs",
+          "find": "Some(Self { at })",
+          "replace": "Some(Self { at: cut.checkpoint().through })"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/log/src/trim_cut.rs",
-          "function": "release",
+          "file": "rust/crates/log/src/released_record.rs",
+          "function": "of",
           "category": "postcondition not satisfied"
         }
       ]
@@ -6927,14 +6927,14 @@
       "defect": "A sweep runs to its own limit and not to the end of the basis.",
       "mutate": [
         {
-          "file": "rust/crates/log/src/trim_cut.rs",
+          "file": "rust/crates/log-release/src/trim_cut.rs",
           "find": "if most.0 < self.checkpoint.through.0 { most } else { self.checkpoint.through }",
           "replace": "most"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/log/src/trim_cut.rs",
+          "file": "rust/crates/log-release/src/trim_cut.rs",
           "function": "limit",
           "category": "postcondition not satisfied"
         }

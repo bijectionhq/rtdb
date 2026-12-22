@@ -77,6 +77,7 @@ rtdb-maintenance = { path = "rust/crates/maintenance" }
 rtdb-writer = { path = "rust/crates/writer" }
 rtdb-erasure = { path = "rust/crates/erasure" }
 rtdb-log = { path = "rust/crates/log" }
+rtdb-log-release = { path = "rust/crates/log-release" }
 rtdb-session = { path = "rust/crates/session" }
 rtdb-s3 = { path = "rust/crates/s3" }
 rtdb-gcs = { path = "rust/crates/gcs" }

@@ -4381,6 +4381,7 @@ dependencies = [
  "rtdb-effects",
  "rtdb-format",
  "rtdb-history",
+ "rtdb-log-release",
  "rtdb-store",
  "rtdb-value",
  "serde",
@@ -4390,6 +4391,14 @@ dependencies = [
  "tracing",
  "uuid",
  "zstd",
+]
+
+[[package]]
+name = "rtdb-log-release"
+version = "0.1.0"
+dependencies = [
+ "logkeeper-contract",
+ "uuid",
 ]
 
 [[package]]
@@ -4763,6 +4772,7 @@ dependencies = [
  "rtdb-layout",
  "rtdb-lineage",
  "rtdb-log",
+ "rtdb-log-release",
  "rtdb-store",
  "rtdb-unit-store",
  "rtdb-value",

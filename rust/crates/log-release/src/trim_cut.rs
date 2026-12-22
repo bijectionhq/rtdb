@@ -1,0 +1,61 @@
+//! The cut that a database's log records may go through. Every call of the log
+//! that destroys one takes a value resting on it, and checks its own
+//! position, segment end or page against it.
+
+#![allow(unexpected_cfgs)]
+
+use logkeeper_contract::{Checkpoint, DbRef, Lsn};
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+/// A checkpoint that the root register selects and whose stored object holds exactly its cut.
+#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug))]
+pub struct TrimCut { checkpoint: Checkpoint }
+
+#[cfg(verus_keep_ghost)]
+verus! {
+/// The last position at or below `asked` that a checkpoint ending at `held` lets go.
+pub open spec fn trim_limit(asked: nat, held: nat) -> nat {
+    if asked < held { asked } else { held }
+}
+
+impl TrimCut {
+    pub closed spec fn named(self) -> Checkpoint { self.checkpoint }
+    pub open spec fn end(self) -> u64 { self.named().through.0 }
+}
+}
+
+/// `opened` is the cut that the checkpoint's stored object holds. Nothing past it can be recovered from there, so an
+/// object that holds another cut lets nothing go. The ledger's `collection::basis::Selected` calls this for a checkpoint
+/// that the register selects.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.is_some() == (opened.0 == checkpoint.through.0),
+    out matches Some(cut) ==> cut.named() == checkpoint,
+))]
+pub fn held(checkpoint: Checkpoint, opened: Lsn) -> Option<TrimCut> {
+    if opened.0 != checkpoint.through.0 { return None; }
+    Some(TrimCut { checkpoint })
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl TrimCut {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures *out == self.named()))]
+    pub fn checkpoint(&self) -> &Checkpoint { &self.checkpoint }
+
+    /// Whether `db`'s records through `through` may go.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == (self.named().db.database() == db.database() && through.0 <= self.end()),
+    ))]
+    pub fn covers(&self, db: &DbRef, through: Lsn) -> bool {
+        self.checkpoint.db.same_database(db) && through.0 <= self.checkpoint.through.0
+    }
+
+    /// The last position at or below `most` whose record may go.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.0 as nat == trim_limit(most.0 as nat, self.end() as nat),
+    ))]
+    pub fn limit(&self, most: Lsn) -> Lsn {
+        if most.0 < self.checkpoint.through.0 { most } else { self.checkpoint.through }
+    }
+}

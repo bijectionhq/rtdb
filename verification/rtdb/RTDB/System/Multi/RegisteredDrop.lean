@@ -83,7 +83,7 @@ also requires covered roots to ascend strictly by position, so it holds at most
 one for each cut. These results do not use that. `TrimBasis::covers` also
 requires the checkpoint to be of the log's database, which `Trim` leaves out
 because this model has one database. The object must hold exactly the
-checkpoint's cut (`TrimCut::held`), and here both are `ref.through`.
+checkpoint's cut (`trim_cut::held`), and here both are `ref.through`.
 That a logged entry's catalog and the checkpoint come from one image is
 supplied by `PublishedCheckpoint`. `Custody` supplies the readable object, its
 selection and the acknowledged cover. No reader census is consulted here or in

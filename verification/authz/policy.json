@@ -53,6 +53,7 @@
         "rtdb_layout": [],
         "rtdb_lineage": [],
         "rtdb_log": [],
+        "rtdb_log_release": [],
         "rtdb_maintenance": [],
         "rtdb_native_api": [],
         "rtdb_net": [],

@@ -22,7 +22,7 @@ An unlisted dependency is forbidden unless its exact edge is recorded under [Kno
 | `reclamation` | [reclamation.allium](../../spec/reclamation.allium) | `RTDB.Reclamation` | [reclamation.md](reclamation.md) | `rtdb-reclaim`, `rtdb-erasure`, `rtdb-erase-ledger` |
 | `control-plane` | [control-plane.allium](../../spec/control-plane.allium) | `RTDB.ControlPlane` | [control-plane.md](control-plane.md) | `rtdb-cell`, `rtdb-cell-records`, `rtdb-cell-membership`, `rtdb-cell-due`, `rtdb-pool-feed` |
 | `trust` | [trust.allium](../../spec/trust.allium) | `RTDB.Trust` | [trust.md](trust.md) | `rtdb-crypto`, `rtdb-trust`, `rtdb-auth`, `rtdb-identity`, `rtdb-identity-aws`, `rtdb-outbound` |
-| `log` | [log.allium](../../spec/log.allium) | `RTDB.Log` | [log.md](log.md) | `rtdb-log` |
+| `log` | [log.allium](../../spec/log.allium) | `RTDB.Log` | [log.md](log.md) | `rtdb-log`, `rtdb-log-release` |
 | `storage` | [storage.allium](../../spec/storage.allium) | `RTDB.Storage` | [storage.md](storage.md) | `rtdb-blob`, `rtdb-layout`, `rtdb-seal`, `rtdb-keys`, `rtdb-unit-store`, `rtdb-delivery`, `rtdb-lineage`, `rtdb-reclaim-ledger`, `rtdb-read-tiers`, `rtdb-scratch`, `rtdb-store`, `rtdb-store-fs`, `rtdb-s3`, `rtdb-azure`, `rtdb-gcs` |
 | `transaction` | [transaction.allium](../../spec/transaction.allium) | `RTDB.Transaction` | [transaction.md](transaction.md) | `rtdb-typed`, `rtdb-tx`, `rtdb-typed-memory`, `rtdb-session`, `rtdb-wire`, `rtdb-adapter-api`, `rtdb-adapter-server`, `rtdb-flight-sql`, `rtdb-native-api`, `rtdb-pgwire` |
 | `search` | [search.allium](../../spec/search.allium) | `RTDB.Search` | [search.md](search.md) | `rtdb-text`, `rtdb-lang`, `rtdb-sql-indexes` |
@@ -107,9 +107,9 @@ Observation recorders and exporters belong at the roots.
 
 The crate-graph check uses this numbered band for both layers.
 
-**Crates.** `rtdb-blob`, `rtdb-cow-tree`, `rtdb-delivery`, `rtdb-lineage`, `rtdb-reclaim-ledger`, `rtdb-identity`, `rtdb-identity-aws`, `rtdb-keys`, `rtdb-log`, `rtdb-net`, `rtdb-outbound`, `rtdb-read-tiers`, `rtdb-reclaim`, `rtdb-azure`, `rtdb-gcs`, `rtdb-s3`, `rtdb-scratch`, `rtdb-store`, `rtdb-store-fs`, `rtdb-trust`, `rtdb-unit-store`.
+**Crates.** `rtdb-blob`, `rtdb-cow-tree`, `rtdb-delivery`, `rtdb-lineage`, `rtdb-reclaim-ledger`, `rtdb-identity`, `rtdb-identity-aws`, `rtdb-keys`, `rtdb-log`, `rtdb-log-release`, `rtdb-net`, `rtdb-outbound`, `rtdb-read-tiers`, `rtdb-reclaim`, `rtdb-azure`, `rtdb-gcs`, `rtdb-s3`, `rtdb-scratch`, `rtdb-store`, `rtdb-store-fs`, `rtdb-trust`, `rtdb-unit-store`.
 
-**Layer crates.** `rtdb-blob`, `rtdb-cow-tree`, `rtdb-delivery`, `rtdb-lineage`, `rtdb-reclaim-ledger`, `rtdb-keys`, `rtdb-log`, `rtdb-read-tiers`, `rtdb-reclaim`, `rtdb-azure`, `rtdb-gcs`, `rtdb-s3`, `rtdb-scratch`, `rtdb-store`, `rtdb-store-fs`, `rtdb-unit-store`.
+**Layer crates.** `rtdb-blob`, `rtdb-cow-tree`, `rtdb-delivery`, `rtdb-lineage`, `rtdb-reclaim-ledger`, `rtdb-keys`, `rtdb-log`, `rtdb-log-release`, `rtdb-read-tiers`, `rtdb-reclaim`, `rtdb-azure`, `rtdb-gcs`, `rtdb-s3`, `rtdb-scratch`, `rtdb-store`, `rtdb-store-fs`, `rtdb-unit-store`.
 
 **Owns.** `rtdb-blob` owns the provider-neutral byte-storage contract (`BlobStore` with required methods only, `BlobRetirement`, `ProviderProfile` with sum-type dimensions carrying `VersionInventory`/`RetentionHolds`/`LocalFiles`, `NamespaceId`, `StorageRoot`, disjoint `UnitSpace`/`ImmutableSpace`/`RegisterSpace`/`LeaseSpace`/`RetirementHandle`, content-addressed `publish`, and `IoRegion`/`IoLane`/`ReadLease`/`ReadReservation`).
 `rtdb-cow-tree` owns copy-on-write page traversal and editing through separate page reader and store ports.
@@ -126,7 +126,9 @@ The filesystem uses an atomic no-clobber publication, compares bytes after a con
 `rtdb-reclaim` owns reachability and disposal decisions and mints a `CondemnedSeries` only on a `Gone` verdict.
 `rtdb-log` owns ordered database log operations, fencing, witnessed time, checked log-end witnesses and both halves of TERM-v1.
 It also owns sealed log wire records and verifies their evidence, using lineage values from `rtdb-history`.
-Its `database_scope` binds Logkeeper access to a pool and database.
+`rtdb-log-release` holds what the ledger states to the log about records it may destroy: `TrimCut`, `AccountedHistory` and `HistoryGivenUp`.
+What makes one is a free function, and `rtdb-log` re-exports the types alone, so only a crate with an edge to `rtdb-log-release` can make one.
+`rtdb-log`'s `database_scope` binds Logkeeper access to a pool and database.
 Its `segment_log` reads retained segments and appends through the writer seat.
 `rtdb-keys` owns `KeyService` (`GenerationState::{Live, Destroyed, Absent}`), `KeyRetirement`, the test-support fault decorator `FaultyKeyService` (`KeyRetirement::faulty`), dense per-database `DatabaseKeys` (`destroy_series` requires a `CondemnedSeries`), publication `UnitKeyrings`, `SecretVault`, lineage secret derivation, claims and protected-read token key custody.
 `rtdb-scratch` owns always-sealed local scratch storage over `rtdb-seal::Frames` under a process-only ephemeral key source.
@@ -152,6 +154,7 @@ Filesystem and cloud providers are leaves named only by Roots, including in test
 - `rtdb-unit-store -> rtdb-store` for conditional storage of sealed units.
 - `rtdb-lineage -> rtdb-blob`, `rtdb-keys`, `rtdb-store` and `rtdb-unit-store` for lineage custody and register access.
 - `rtdb-reclaim-ledger -> rtdb-blob`, `rtdb-keys`, `rtdb-lineage`, `rtdb-log`, `rtdb-store` and `rtdb-unit-store` for collection and receipt evidence, plus `logkeeper-law` to settle a root register write by its stored bytes.
+- `rtdb-log -> rtdb-log-release` and `rtdb-reclaim-ledger -> rtdb-log-release` for the statements that release log records. No other crate may have an edge to it, in tests either.
 - `rtdb-log` may use `rtdb-store` and `rtdb-blob` for terminal registers.
 - `rtdb-azure` and `rtdb-gcs` use `rtdb-blob` and `rtdb-outbound` for storage and transport.
 - `rtdb-s3` and `rtdb-store-fs` may use `rtdb-blob`, `rtdb-keys`, and `rtdb-store`, with no dependency on `rtdb-unit-store`.

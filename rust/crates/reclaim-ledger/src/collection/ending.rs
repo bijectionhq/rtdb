@@ -1,7 +1,8 @@
 //! The stored record that ends a database, as the evidence that its log and its root register may go.
 
 use logkeeper_contract::Lsn;
-use rtdb_log::{database_scope::HistoryGivenUp, lost_end::LostEnd};
+use rtdb_log::lost_end::LostEnd;
+use rtdb_log_release::{HistoryGivenUp, ending};
 use rtdb_value::error::Result;
 use uuid::Uuid;
 
@@ -33,7 +34,7 @@ impl StoredEnding {
 pub(super) fn given_up(tombstone: &Tombstone) -> Option<HistoryGivenUp> {
     match tombstone.ending() {
         DisposalEnd::Dropped { end } | DisposalEnd::UnsealedFork { end } => {
-            Some(HistoryGivenUp::recorded(tombstone.database, Lsn(end)))
+            Some(ending::recorded(tombstone.database, Lsn(end)))
         }
         DisposalEnd::Unborn | DisposalEnd::DeclaredLoss => None,
     }
@@ -58,7 +59,7 @@ impl CollectionRecords<'_> {
     pub async fn released_loss(&self, lost: LostEnd) -> Result<Option<HistoryGivenUp>> {
         let Some(stored) = self.stored_ending(lost.db()).await? else { return Ok(None) };
         match stored.ending {
-            DisposalEnd::DeclaredLoss => Ok(Some(HistoryGivenUp::recorded(stored.database, Lsn(lost.end())))),
+            DisposalEnd::DeclaredLoss => Ok(Some(ending::recorded(stored.database, Lsn(lost.end())))),
             DisposalEnd::Dropped { .. } | DisposalEnd::UnsealedFork { .. } | DisposalEnd::Unborn => Err(malformed_disposal()),
         }
     }

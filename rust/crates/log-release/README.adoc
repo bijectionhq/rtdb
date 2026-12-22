@@ -1,0 +1,5 @@
+= rtdb-log-release
+
+Holds the ledger's statements that let the log destroy records and keys.
+`rtdb-reclaim-ledger` makes them and `rtdb-log` consumes them.
+No other crate may depend on this one: `rtdb-log` re-exports the types without the functions that make them.

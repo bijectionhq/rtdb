@@ -30,7 +30,7 @@ use head_acts::Route;
 pub(crate) mod keeper_release;
 pub use keeper_release::{MemberReleased, RELEASE_CALL_TIMEOUT, RELEASE_CALLS_PER_MEMBER, SegmentKeepers};
 use keeper_release::OwnKeepers;
-pub use dead_keys::HistoryGivenUp;
+pub use rtdb_log_release::HistoryGivenUp;
 mod terminal_segments;
 pub use terminal_segments::{EndedLog, TerminalSegment, TerminalSegments};
 

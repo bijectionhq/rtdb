@@ -210,7 +210,7 @@ impl<'a> Archive<'a> {
     pub async fn accounted_below(&self, through: Lsn) -> Result<Option<rtdb_log::AccountedHistory>> {
         let (manifest, _) = self.manifest().await?;
         Ok(whole_through(&manifest.packs, manifest.retired_through, through)
-            .then(|| rtdb_log::AccountedHistory::by_archive(self.database, through)))
+            .then(|| rtdb_log_release::account::by_archive(self.database, through)))
     }
 
     /// Keeps `bytes` as the pack of `range`, or answers the pack an interrupted attempt already kept for it. A batch signed

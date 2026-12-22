@@ -1112,7 +1112,7 @@ class LogShellTests(ShellCase):
             ("a trim basis joins the ledger's cut to the checkpoint Logkeeper names",
              "{ self.cut.covers(db, through) }", "{ through <= self.named.checkpoint().through }"),
             ("a trim basis joins the ledger's cut to the checkpoint Logkeeper names",
-             "if segment.consistent() { self.cut.release(segment.db(), at) } else { None }", "self.cut.release(segment.db(), at)"),
+             "if segment.consistent() { ReleasedRecord::of(&self.cut, segment.db(), at) } else { None }", "ReleasedRecord::of(&self.cut, segment.db(), at)"),
             ("a released record without a cut exists in tests alone",
              "#[cfg(any(test, feature = \"test-fixtures\"))]\n    pub fn fixture(", "pub fn fixture("),
             ("a trim basis is a registered root that opens and reaches the cut", "register.select(evidence)", "Some(evidence)"),
@@ -1137,29 +1137,17 @@ class LogShellTests(ShellCase):
     def test_only_the_covered_log_calls_reach_a_destruction_of_records(self):
         drop = "log.drop_covered_segment(segment, Lsn(extent.end), basis).await"
         for law, original, replacement in (
-            ("only the ledger's register decision forms a trim cut",
-             "let mut next = segment.genesis.base;\n        while next <= through {",
-             "let cut = rtdb_log::TrimCut::held(basis.checkpoint().clone(), through);\n"
-             "        let mut next = segment.genesis.base;\n        while next <= through {"),
-            ("only the ledger's trim decision forms a trim basis", drop,
-             "log.drop_covered_segment(segment, Lsn(extent.end), &log.confirm_trim(cut, roots).await?).await"),
-            ("only the ledger's stored ending gives up a history",
-             "        let Some(given_up) = ending::given_up(ending) else { return Ok(false) };",
-             "        let given_up = HistoryGivenUp::recorded(ending.database, Lsn(0));"),
             ("a stored ending is read back from its records, which must agree",
              "if endings.any(|other| other != ending) {", "if false {"),
             ("a released loss needs the stored record of a declared loss",
              "| DisposalEnd::Unborn => Err(malformed_disposal()),",
-             "| DisposalEnd::Unborn => Ok(Some(HistoryGivenUp::recorded(stored.database, Lsn(lost.end())))),"),
+             "| DisposalEnd::Unborn => Ok(Some(ending::recorded(stored.database, Lsn(lost.end())))),"),
             ("a root register goes only with its database's stored ending",
              "delete_root_register(&self, ended: &StoredEnding,", "delete_root_register(&self, ended: &Tombstone,"),
             ("no production caller sends Logkeeper a trim or a drop past the covered drop", drop,
              "log.maintenance.drop_segment(segment, basis.named()).await"),
             ("no production caller sends Logkeeper a trim or a drop past the covered drop", drop,
              "log.maintenance.trim(segment, basis.named()).await"),
-            ("only the archive's index accounts for kept records",
-             ".kept(archive_range(segment, through)).await\n",
-             ".kept(archive_range(segment, through)).await.map(|_| KeptRecords::of(&[], through, archive_range(segment, through)))\n"),
         ):
             self.check_forbidden_replacements("restorable-floor", law, original, (replacement,))
 

@@ -13,7 +13,7 @@ memory = ["dep:rtdb-scratch"]
 # Virtual-clock keepers (`memory::in_process_simulated`) over `logkeeper_keeper::SimKeeperStore` and `SimDisk`.
 # Deterministic simulation and tests enable it; no production build does.
 sim = ["memory", "logkeeper-keeper/sim", "logkeeper/sim"]
-test-fixtures = ["memory", "logkeeper-keeper/sim"]
+test-fixtures = ["memory", "logkeeper-keeper/sim", "rtdb-log-release/test-fixtures"]
 
 [dependencies]
 serde.workspace = true
@@ -22,6 +22,7 @@ rtdb-blob.workspace = true
 rtdb-effects.workspace = true
 rtdb-format.workspace = true
 rtdb-history.workspace = true
+rtdb-log-release.workspace = true
 rtdb-scratch = { workspace = true, optional = true }
 rtdb-store.workspace = true
 rtdb-value.workspace = true
@@ -42,6 +43,7 @@ uuid.workspace = true
 zstd.workspace = true
 
 [dev-dependencies]
+rtdb-log-release = { workspace = true, features = ["test-fixtures"] }
 logkeeper-keeper = { workspace = true, features = ["sim"] }
 logkeeper-testkit.workspace = true
 tempfile.workspace = true

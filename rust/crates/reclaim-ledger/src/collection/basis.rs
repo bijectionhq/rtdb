@@ -7,9 +7,9 @@
 
 use logkeeper_contract::{Checkpoint, Lsn};
 #[cfg(not(verus_keep_ghost))]
-use rtdb_log::TrimCut;
+use rtdb_log_release::trim_cut::{self, TrimCut};
 #[cfg(verus_keep_ghost)]
-use crate::trim_cut::TrimCut;
+use crate::trim_cut::{self, TrimCut};
 
 use super::register::RootRegister;
 #[cfg(verus_keep_ghost)]
@@ -181,10 +181,10 @@ impl RootRegister {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Selected {
-    /// The one call of [`TrimCut::held`]. `opened` is the cut that the checkpoint's stored object holds.
+    /// The one call of [`trim_cut::held`]. `opened` is the cut that the checkpoint's stored object holds.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out.is_some() == (opened.0 == self.named().through.0),
         out matches Some(cut) ==> cut.named() == self.named(),
     ))]
-    pub(super) fn basis(self, opened: Lsn) -> Option<TrimCut> { TrimCut::held(self.checkpoint, opened) }
+    pub(super) fn basis(self, opened: Lsn) -> Option<TrimCut> { trim_cut::held(self.checkpoint, opened) }
 }

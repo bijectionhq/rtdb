@@ -1,7 +1,7 @@
 [
   {
     "name": "a_trim_past_the_checkpoint",
-    "file": "rust/crates/log/src/trim_cut.rs",
+    "file": "rust/crates/log-release/src/trim_cut.rs",
     "find": "if asked < held { asked } else { held }",
     "replace": "if asked < held { asked } else { asked }",
     "theorem": "link_trim_limit"

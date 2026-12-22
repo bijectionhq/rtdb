@@ -30,7 +30,7 @@ that from what RTDB's deletions carry. It works on files, because a collection d
 | `a_shared_file_is_free` | `Reclaim.SharedReach`. The walk that crosses gaps gives its premise by `Unreached.of_gap`. |
 | `Move.object` | The ranking of `rank_roots`, then the second reading of the register after the probe. |
 | `Move.edit` | `RootRegister::edited` (Verus): the newest covered cut never falls. |
-| `Move.trim` | `TrimCut::held` (Verus), from `RootRegister::select`. |
+| `Move.trim` | `trim_cut::held` (Verus), from `RootRegister::select`. |
 | `Move.put`, field `files` | The writer: each file is stored before the root object that names it. Read in the source. |
 
 `KeptRecords` is no part of this. A root holds rows and no frame. That the frames of a trimmed segment stay in a pack is

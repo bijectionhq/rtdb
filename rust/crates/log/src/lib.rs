@@ -36,8 +36,8 @@ pub mod terminal;
 pub mod terminal_register;
 pub mod time;
 mod parked_root;
+mod released_record;
 mod trim_basis;
-mod trim_cut;
 
 pub use database_scope::{
     CommittedRestore, DatabaseLog, HiddenBase, HiddenRestore, HistoryHolding, HistoryLoss, HistoryLossEvidence, HistoryRead, HistoryRelease,
@@ -52,8 +52,20 @@ pub use fresh::{FreshCut, FreshProbe, WeakFreshProbe};
 pub use refusal::{moving, checked_head, log_anomaly, no_head, no_writer, write_anomaly, fence_refused, log_error, register_denial, storage_denied, write_error};
 pub use signed_time::{FoldedWitness, LatestWitness, WitnessedTime};
 pub use parked_root::{ComparedEnd, KeptEnd, ParkedRoot, RecoveredEnd};
-pub use trim_basis::{AccountedHistory, TrimBasis};
-pub use trim_cut::{ReleasedRecord, TrimCut};
+pub use released_record::ReleasedRecord;
+pub use trim_basis::TrimBasis;
+/// The types alone. What makes one stays in `rtdb-log-release`, which only the ledger depends on beside this crate.
+///
+/// ```compile_fail,E0599
+/// let account = rtdb_log::AccountedHistory::by_archive(uuid::Uuid::nil(), logkeeper_contract::Lsn(1));
+/// ```
+///
+/// ```compile_fail,E0599
+/// fn cut(checkpoint: logkeeper_contract::Checkpoint) -> Option<rtdb_log::TrimCut> {
+///     rtdb_log::TrimCut::held(checkpoint, logkeeper_contract::Lsn(1))
+/// }
+/// ```
+pub use rtdb_log_release::{AccountedHistory, HistoryGivenUp, TrimCut};
 pub use time::{Due, KeeperTime, Witnessed, WitnessedDeadline};
 pub use logkeeper_contract::{
     BoundedInterval, ClockBounds, DeadlineVerdict, DurableTimeFact, EvidenceOrigin,

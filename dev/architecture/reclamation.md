@@ -475,8 +475,8 @@ A drop and its punctures also need the archive's account of the whole segment (`
 Lean `System.PublishedPoint` carries the register's decision into the log's execution: when the key of an installed segment goes, a covered root that was never released still answers for every record the segment had acknowledged.
 It lives in the log crate, whose `puncture_frame`, `drop_covered_segment` and `authorize_pre_barrier_retirement` take it and refuse a segment or position it does not cover.
 `puncture_frame` turns the covered position into a `ReleasedRecord`, which `RecordProtection::puncture` takes by value.
-Only `TrimCut::release` makes one, it is not `Clone`, and no other crate can call that function, so the compiler keeps every other caller from a record's key.
-Source rules, not the crate boundary, keep `TrimCut::held` and `DatabaseLog::confirm_trim` to the ledger's decision.
+Only `ReleasedRecord::of` makes one, it is not `Clone`, and no other crate can call that function, so the compiler keeps every other caller from a record's key.
+A crate boundary keeps both to the ledger: `held` is a function of `rtdb-log-release`, which only the log and the ledger may depend on, and `DatabaseLog::confirm_trim` takes the `TrimCut` that it makes.
 After a crash, a segment between the head and the checkpoint can be gone, and the head then cannot name the checkpoint again.
 Its records stay, and the writer owes one new root (`WriterCore::unnamed_root`), which lies in the head's own segment and so is always nameable.
 A parked probe that meets this, or whose root a newer one replaced, reports the segment undropped, and the segment goes under the newer root.

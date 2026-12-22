@@ -2262,7 +2262,8 @@ rust/crates/log/src/head_annex/control.rs	segment_collection	verus	keep	r-w3-rec
 rust/crates/log/src/restorable_floor.rs	segment_collection	verus	keep	r-w3-reclaim	Two clean collection passes separated by the retained key lease	design	active
 rust/crates/log/src/restorable_floor/release.rs	segment_collection	verus	keep	r-w3-reclaim	Two clean collection passes separated by the retained key lease	design	active
 rust/crates/log/src/scoped_head.rs	segment_collection	verus	keep	r-w3-reclaim	Exact annex successor and settlement under the same open head and nonce	design	active
-rust/crates/log/src/trim_cut.rs	segment_collection	verus	keep	r-w3-reclaim	The cut below which log records may go: one checkpoint whose opened object holds exactly its position, compared with each segment, page and key sweep	design	active
+rust/crates/log-release/src/trim_cut.rs	segment_collection	verus	keep	r-w3-reclaim	The cut below which log records may go: one checkpoint whose opened object holds exactly its position, compared with each segment, page and key sweep	design	active
+rust/crates/log/src/released_record.rs	segment_collection	verus	keep	r-w3-reclaim	The permission to destroy one log record: made for the asked position, only where the trim cut covers it	design	active
 rust/crates/log/src/scoped_head/annex_records.rs	segment_collection	verus	keep	r-w3-reclaim	Bounded control byte and original restore basis applied to stored preparation records	design	active
 rust/crates/log/src/scoped_head/annex_step.rs	segment_collection	verus	keep	r-w3-reclaim	Exact annex successor and settlement under the same open head and nonce	design	active
 rust/crates/log/src/scoped_head/evidence.rs	segment_collection	verus	keep	r-w3-reclaim	Physical scope stamping preserves exact epoch, predecessor, birth, restores and suffix	design	active

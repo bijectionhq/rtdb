@@ -16,7 +16,7 @@ TARGET = REPO / 'dev/architecture/README.md'
 
 BANDS = {
     'Foundation': 'budget columnar crypto domain effects format geometry history index index-witness layout observe pg-codec seal sql-ident sql-syntax text text-epochs typed value wire',
-    'Storage and log': 'azure gcs blob cow-tree delivery identity identity-aws keys lineage log net outbound read-tiers reclaim reclaim-ledger s3 scratch store store-fs trust unit-store',
+    'Storage and log': 'azure gcs blob cow-tree delivery identity identity-aws keys lineage log log-release net outbound read-tiers reclaim reclaim-ledger s3 scratch store store-fs trust unit-store',
     'Index': 'catalog erase-ledger fold-core fold-persisted row-deadlines',
     'Write path': 'erasure maintenance tx writer',
     'Query engine': 'eval lang plan query '
@@ -60,7 +60,7 @@ USES = {
     'identity': 'net store',
     'trust': 'identity',  # The relay feature consumes the admitted channel's sealed peer proof.
     'identity-aws': 'blob identity net outbound',
-    'log': 'blob scratch store',  # In-process keepers write to a temporary directory.
+    'log': 'blob log-release scratch store',  # In-process keepers write to a temporary directory.
     'outbound': 'net',
     'store': 'blob',
     'keys': 'blob reclaim',
@@ -69,7 +69,7 @@ USES = {
     'delivery': 'blob log',  # A release check returns the log's evidence that the cell's region still answers.
     'unit-store': 'blob keys read-tiers reclaim scratch store trust',
     'lineage': 'blob keys store unit-store',
-    'reclaim-ledger': 'blob keys lineage log store unit-store',
+    'reclaim-ledger': 'blob keys lineage log log-release store unit-store',
     'azure': 'blob outbound',
     'gcs': 'blob outbound',
     's3': 'blob keys outbound',
@@ -100,6 +100,11 @@ USES = {
     'cli': 'deploy host',
 }
 USES = {crate: set(deps.split()) for crate, deps in USES.items()}
+# A crate that only these crates may depend on, under every dependency kind. It holds functions that make a value which its
+# consumer trusts, so an edge from any other crate would let that crate make one too.
+EXCLUSIVE = {
+    'log-release': {'log', 'reclaim-ledger'},
+}
 PROTOCOL_SERVERS = set(BANDS['Protocols'].split()) - PROTOCOL_CONTRACTS
 
 # Edges forbidden under every dependency kind (normal, build and dev), to workspace and external crates alike.
@@ -165,6 +170,8 @@ def points_upward(src, dst):
 def permits(src_crate, dst_crate, kind):
     source, target = MAP[src_crate], MAP[dst_crate]
     src, dst = src_crate.removeprefix('rtdb-'), dst_crate.removeprefix('rtdb-')
+    if dst in EXCLUSIVE:
+        return src in EXCLUSIVE[dst]
     if dst in TEST_SUPPORT:
         return kind == 'dev'
     if points_upward(src_crate, dst_crate):

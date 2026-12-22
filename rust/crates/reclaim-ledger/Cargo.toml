@@ -22,6 +22,7 @@ rtdb-index.workspace = true
 rtdb-keys.workspace = true
 rtdb-lineage.workspace = true
 rtdb-log.workspace = true
+rtdb-log-release.workspace = true
 rtdb-layout.workspace = true
 rtdb-store.workspace = true
 rtdb-unit-store.workspace = true

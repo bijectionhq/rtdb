@@ -92,6 +92,19 @@ class Architecture(unittest.TestCase):
         self.assertFalse(ideal.permits('rtdb-log', 'rtdb-identity', 'normal'))
         self.assertFalse(ideal.permits('rtdb-identity', 'rtdb-log', 'normal'))
 
+    def test_only_the_ledger_and_the_log_reach_what_releases_log_records(self):
+        packages = {name: package() for name in ideal.MAP}
+        for src in ('log', 'reclaim-ledger'):
+            packages[f'rtdb-{src}'] = package([('log-release', None), ('log-release', 'dev')])
+        packages['rtdb-writer'] = package([('log-release', None)])
+        packages['rtdb-erasure'] = package([('log-release', 'dev')])
+        packages['rtdb-host'] = package([('log-release', 'build')])
+        self.assertEqual(ideal.inversions(packages), {
+            ('normal', 'rtdb-writer', 'rtdb-log-release'),
+            ('dev', 'rtdb-erasure', 'rtdb-log-release'),
+            ('build', 'rtdb-host', 'rtdb-log-release'),
+        })
+
     def test_only_a_dev_self_dependency_is_exempt_from_the_layer_rules(self):
         packages = {name: package() for name in ideal.MAP}
         packages['rtdb-host'] = package([('host', 'dev'), ('host', 'build'), ('host', None), ('cli', 'dev'), ('deploy', 'dev')])

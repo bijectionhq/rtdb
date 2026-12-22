@@ -3,7 +3,7 @@ use logkeeper_contract::{
 };
 
 use super::{
-    DatabaseLog, SegmentKeepers, dead_keys::HistoryGivenUp, keeper_release::{header_issued_ms, predecessor_issued_by_ms},
+    DatabaseLog, SegmentKeepers, HistoryGivenUp, keeper_release::{header_issued_ms, predecessor_issued_by_ms},
 };
 
 pub enum TerminalSegments {

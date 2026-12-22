@@ -4,10 +4,17 @@
 
 | Prior law of `restorable-floor` | What enforces it now |
 | --- | --- |
-| `only the log's covered puncture reaches the record protection` | `RecordProtection::puncture` takes a `ReleasedRecord` by value, and only `TrimCut::release`, private to the log crate, makes one. |
+| `only the log's covered puncture reaches the record protection` | `RecordProtection::puncture` takes a `ReleasedRecord` by value, and only `ReleasedRecord::of`, private to the log crate, makes one. |
 | `the puncture behind the basis stays private` | The functions behind `puncture_frame` take the same value. |
-| `a frame is punctured only at a position its trim basis covers` | The Verus contract of `TrimCut::release`. The law on `trim_basis.rs` still binds the segment's own check. |
+| `a frame is punctured only at a position its trim basis covers` | The Verus contract of `ReleasedRecord::of`. The law on `trim_basis.rs` still binds the segment's own check. |
 | `a puncture without a basis exists in tests alone` | `puncture_fixture` needs `ReleasedRecord::fixture`, whose test gate is the one law left. |
+| `only the ledger's register decision forms a trim cut` | `held` is a function of `rtdb-log-release`, which only `rtdb-log` and `rtdb-reclaim-ledger` may depend on (`EXCLUSIVE` in `tools/crate-graph/ideal.py`). Cargo refuses the name in any other crate. |
+| `only the archive's index accounts for a history` | The same, for `account::by_archive`. |
+| `only the ledger's stored ending gives up a history` | The same, for `ending::recorded`. |
+| `only the ledger's trim decision forms a trim basis` | `DatabaseLog::confirm_trim` takes a `TrimCut` by value. The ledger gives one to `CollectionRecords::trim_basis` alone. |
+| `only the archive's index accounts for kept records` | `KeptRecords::of` is `pub(super)` and its field is private, so only `seal_archive` can make one. |
+
+Between `rtdb-log` and `rtdb-reclaim-ledger` the edge does not separate modules: either crate could call these functions elsewhere in its own source.
 
 | Prior law of `disposal-tombstone` | What enforces it now |
 | --- | --- |

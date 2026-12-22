@@ -22,7 +22,7 @@ The key is the deciding event. A keeper drops records only after it reads that t
 | Premise | What supplies it |
 | --- | --- |
 | `Rested`, field `trim` | `TrimBasis` has private fields and one maker, `DatabaseLog::confirm_trim`. It takes a `TrimCut`, which only `Selected::basis` makes, from the register's own selection. `DatabaseLog::drop_covered_segment` and `authorize_pre_barrier_retirement` take the `TrimBasis`. So the checkpoint that Logkeeper gets is the one that the register selected. |
-| `Rested`, field `cut` | `TrimCut::held` (Verus): the stored object holds exactly the checkpoint's cut. |
+| `Rested`, field `cut` | `trim_cut::held` (Verus): the stored object holds exactly the checkpoint's cut. |
 | `Rested`, field `reach` | Logkeeper's admission. `reach_of_dead` derives it from `Dead`, which is what `admit_retirement` checks, and `reach_of_ceiling` from `UnderCeiling`, which is what `admit_covered_keys` checks before a barrier. |
 | `Kept` | The contract of `RootRegister::edited` for each edit (`RegisteredDrop.Move`), over the run of the register beside the log. |
 | `Performed`, `Backed` | As `LogCalls` says. |

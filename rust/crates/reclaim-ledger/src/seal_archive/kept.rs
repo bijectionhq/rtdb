@@ -28,6 +28,14 @@ pub(super) struct Entry {
 ///
 /// A root answers a recovery and holds rows. It holds no frame, so a receipt, a retry, a certificate and an export read
 /// this evidence once the segment is gone. A puncture and a segment drop therefore take this value beside their trim basis.
+///
+/// Only [`super::Archive::kept`] gives one out.
+///
+/// ```compile_fail,E0451
+/// use rtdb_reclaim_ledger::seal_archive::{KeptRecords, SegmentRange};
+/// fn kept(range: SegmentRange) -> KeptRecords { KeptRecords { range } }
+/// ```
+#[must_use]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug))]
 pub struct KeptRecords { range: SegmentRange }
 

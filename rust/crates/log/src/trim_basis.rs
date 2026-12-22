@@ -1,10 +1,9 @@
 //! The permission to destroy log records, held by every call of this crate that does.
 
 use logkeeper_contract::{Checkpoint, DbRef, Lsn, NamedCheckpoint, ReadResult, RootFetch, SegmentRef};
+use rtdb_log_release::TrimCut;
 
-use uuid::Uuid;
-
-use crate::{DatabaseLog, ReleasedRecord, TrimCut};
+use crate::{DatabaseLog, ReleasedRecord};
 
 /// The durable checkpoint that log records are let go below. It joins the ledger's decision ([`TrimCut`]) to Logkeeper's own
 /// permission to reclaim ([`NamedCheckpoint`]).
@@ -30,30 +29,17 @@ impl TrimBasis {
 
     /// Lets `segment`'s record at `at` go, if the segment's id is that of its genesis and the cut covers the record.
     pub(crate) fn release(&self, segment: &SegmentRef, at: Lsn) -> Option<ReleasedRecord> {
-        if segment.consistent() { self.cut.release(segment.db(), at) } else { None }
+        if segment.consistent() { ReleasedRecord::of(&self.cut, segment.db(), at) } else { None }
     }
 
     /// The last position at or below `most` whose record may go.
     pub fn limit(&self, most: Lsn) -> Lsn { self.cut.limit(most) }
 }
 
-/// The archive accounts for every record of `database`'s own log through a position, in whichever segment it lies.
-///
-/// This crate cannot see the archive's index, so [`Self::by_archive`] takes that on trust. Only the ledger's
-/// `Archive::accounted_below` calls it, and a source rule refuses any other caller. It stays good: a pack goes only once
-/// nothing needs its frames (Lean `System.DroppedRecord.account_lasts`).
-#[derive(Clone, Copy, Debug)]
-pub struct AccountedHistory { database: Uuid, through: Lsn }
-
-impl AccountedHistory {
-    pub fn by_archive(database: Uuid, through: Lsn) -> Self { Self { database, through } }
-
-    pub fn covers(&self, database: Uuid, through: Lsn) -> bool { self.database == database && through <= self.through }
-}
-
 impl DatabaseLog {
     /// Completes the ledger's decision: Logkeeper verifies the evidence and the stored root of `cut`'s checkpoint and finds
-    /// it on the chain that the public head names.
+    /// it on the chain that the public head names. Only the ledger can make a [`TrimCut`], and `TrimBasis` never gives its
+    /// own back, so no other caller has one to pass.
     pub async fn confirm_trim(&self, cut: TrimCut, roots: &dyn RootFetch) -> ReadResult<TrimBasis> {
         let named = self.name_checkpoint(cut.checkpoint(), roots).await?;
         Ok(TrimBasis { cut, named })

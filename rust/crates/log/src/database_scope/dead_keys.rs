@@ -5,33 +5,10 @@
 //! Both admissions read the public head register. A restore reads the head through a private view, which can be cancelled
 //! back to its base version, so a log bound to a restore authorizes no deletion.
 
-use logkeeper_contract::{DeadKey, ListedSegmentKey, Lsn, ReadResult, Refusal, SegmentId};
+use logkeeper_contract::{DeadKey, ListedSegmentKey, ReadResult, Refusal, SegmentId};
 use rtdb_value::error::Result;
-use uuid::Uuid;
 
 use super::{DatabaseLog, EndedLog, PreBarrierAuthorization, segment_key_error_to_anomaly};
-
-/// The host's stored record that gives up a database's whole history: its disposal, or the release of its declared loss.
-/// The host writes either one only after it checked that nothing holds the database.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct HistoryGivenUp {
-    db: Uuid,
-    end: Lsn,
-}
-
-impl HistoryGivenUp {
-    /// `end` is the ending the record names. This crate cannot see the record, so it takes that on trust. Only the ledger's
-    /// `collection::ending` calls this, on a record it read back from the store, and a source rule refuses any other caller.
-    pub fn recorded(db: Uuid, end: Lsn) -> Self { Self { db, end } }
-
-    /// An ending with no record, for tests of the log itself.
-    #[cfg(any(test, feature = "test-fixtures"))]
-    pub fn fixture(db: Uuid, end: Lsn) -> Self { Self { db, end } }
-
-    pub(super) fn db(&self) -> Uuid { self.db }
-
-    pub fn end(&self) -> Lsn { self.end }
-}
 
 impl EndedLog {
     /// The key of any segment of the ended database. No segment is installed after a final `End`.
