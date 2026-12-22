@@ -114,7 +114,7 @@ async fn the_same_workload_answers_the_same_before_and_after_reopen() {
         Default::default(), Arc::clone(&memory), settings.erase_ledger_bytes,
         Arc::clone(&settings.monotonic), Arc::new(rtdb_erasure::ProgressCoverage),
         rtdb_fold_core::erasure::ErasurePolicy::new(rtdb_fold_core::erasure::EraseInflight::DEFAULT),
-    ));
+    ).with_masking_marks(storage.masking_marks().cloned()));
     let buffers = storage.buffers();
     let store = Arc::clone(storage.store());
     let logs = CellLogs::new(storage, jobs, store);

@@ -918,7 +918,7 @@ impl ExactMasking for ExactMaskWitness {
             return Ok(!marks.marked_past(&self.mark).await?);
         }
         let chain = self.mark.0.iter().map(|(db, _)| Uuid::from_bytes(*db)).collect::<Vec<_>>();
-        Ok(!overtaken(ledger.store.as_ref(), &ledger.domain, &chain, &self.mark).await?)
+        Ok(!overtaken(ledger.store.as_ref(), &ledger.domain, None, &chain, &self.mark).await?)
     }
 }
 
@@ -1000,7 +1000,7 @@ impl ErasureReader {
         let mark = LedgerMark(ledgers.iter().map(|(db, ledger)| (*db.as_bytes(), ledger.newest())).collect());
         if let Some(marks) = &self.marks {
             if marks.marked_past(&mark).await? { return Ok(None); }
-        } else if overtaken(self.store.as_ref(), &self.domain, chain, &mark).await? {
+        } else if overtaken(self.store.as_ref(), &self.domain, None, chain, &mark).await? {
             return Ok(None);
         }
         for (db, ledger) in ledgers {
@@ -1263,27 +1263,43 @@ impl ErasureReader {
     }
 }
 
-/// The newest entry of each ledger of `chain` now.
-pub async fn mark(store: &UnitStore, domain: &str, chain: &[Uuid]) -> Result<LedgerMark> {
+/// The newest erase of each ledger of `chain` that counts now, for a rewrite as for a read ([`ErasureReader::refresh`]).
+/// `chain` starts with the database itself, whose own log holds its erases, so its ledger counts whole. Every other ledger
+/// counts through its database's masking mark in `marks`: an entry past it was never acknowledged, no read applies it, and
+/// after a declared loss nobody finishes it. Without `marks` every ledger counts whole.
+pub async fn mark(store: &UnitStore, domain: &str, marks: Option<&MaskingMarks>, chain: &[Uuid]) -> Result<LedgerMark> {
     let mut mark = Vec::with_capacity(chain.len());
-    for db in chain {
+    for (index, db) in chain.iter().enumerate() {
+        // The mark is read before the listing, so the listing holds every entry the mark covers.
+        let masked = match marks {
+            Some(marks) if index > 0 => Some(marks.fresh(*db).await?),
+            _ => None,
+        };
         let (retired, positions) = retained_positions(store, domain, *db).await?;
+        let positions = match masked {
+            None => positions,
+            Some(MaskingMark { erase: Some(through) }) => committed_prefix(positions, *db, through.max(retired.unwrap_or(0)), retired)?,
+            Some(MaskingMark { erase: None }) => Vec::new(),
+        };
         mark.push((*db.as_bytes(), positions.last().copied().max(retired)));
     }
     mark.sort_unstable();
     Ok(LedgerMark(mark))
 }
 
-/// Whether some ledger of `chain` holds an entry newer than `planned` records.
-pub async fn overtaken(store: &UnitStore, domain: &str, chain: &[Uuid], planned: &LedgerMark) -> Result<bool> {
+/// Whether what a job applied, `planned`, is no longer what counts of the ledgers of `chain` ([`mark`]): some ledger counts
+/// an erase the job did not apply, or the job applied an entry that does not count.
+pub async fn overtaken(
+    store: &UnitStore, domain: &str, marks: Option<&MaskingMarks>, chain: &[Uuid], planned: &LedgerMark,
+) -> Result<bool> {
     for db in chain {
         let retired = retirement::frontier(store, domain, *db).await?.map(|record| record.through);
         if retired > planned.newest(*db.as_bytes()) {
             return Err(retirement::erase_retired());
         }
     }
-    let current = mark(store, domain, chain).await?;
-    Ok(admit_publication(planned, &current) == PublicationAdmission::Overtaken)
+    let current = mark(store, domain, marks, chain).await?;
+    Ok(admit_publication(planned, &current) != PublicationAdmission::Admit)
 }
 
 /// The erases of every ledger of `chain`, read whole: what a job built against them applies.
@@ -1862,8 +1878,46 @@ mod tests {
         assert!(!chain.closes(&kept));
         let own = ErasureReader::new(Arc::clone(&store) as Arc<UnitStore>, "test".into(), root, Some(marks.clone()));
         assert!(own.refresh(&[root], 1024 * SUBJECT_BYTES, AncestorMarks::Fresh).await.unwrap().closes(&gone));
-        let planned = mark(store.as_ref(), "test", &[root]).await.unwrap();
+        let planned = mark(store.as_ref(), "test", Some(&marks), &[root]).await.unwrap();
         assert!(chain_erasures(store.as_ref(), "test", &[root], &planned, 1024 * SUBJECT_BYTES).await.unwrap().closes(&gone));
+    }
+
+    /// A lost database wrote an entry and never raised its mark over it. Its successor's reads do not apply the entry, so a
+    /// rewrite must not either: it would remove a row that every read had answered. The database's own ledger counts whole.
+    #[tokio::test]
+    async fn an_ancestors_entry_past_its_mark_counts_for_no_rewrite() {
+        let store = rtdb_unit_store::memory::writer();
+        let clock = Arc::new(rtdb_keys::memory::ManualLeaseClock::default());
+        let marks = MaskingMarks::new(Registers::in_memory(), "test".into(), clock);
+        let (lost, successor) = (Uuid::from_u128(90), Uuid::from_u128(91));
+        let (acknowledged, unfinished) = ([0xaa; 32], [0xbb; 32]);
+        let recorded = EraseInflight::recorded(Duration::from_secs(60 * 60)).unwrap();
+        write(store.as_ref(), "test", lost, 4, Timestamp(40), Timestamp(90), &[], &[], &[acknowledged], &[], &[lost, successor], None, recorded)
+            .await.unwrap();
+        marks.advance(lost, MaskingMark { erase: Some(4) }).await.unwrap();
+        write(store.as_ref(), "test", lost, 6, Timestamp(60), Timestamp(90), &[], &[], &[unfinished], &[], &[lost, successor], None, recorded)
+            .await.unwrap();
+
+        let (domain, limit, chain) = ("test", 1024 * SUBJECT_BYTES, [successor, lost]);
+        let reader = ErasureReader::new(Arc::clone(&store) as Arc<UnitStore>, domain.into(), successor, Some(marks.clone()));
+        let read = reader.refresh(&chain, limit, AncestorMarks::Fresh).await.unwrap();
+        assert!(read.closes(&acknowledged) && !read.closes(&unfinished));
+
+        let planned = mark(store.as_ref(), domain, Some(&marks), &chain).await.unwrap();
+        assert_eq!(planned, reader.mark(), "a rewrite plans under what the reads apply");
+        let rewritten = chain_erasures(store.as_ref(), domain, &chain, &planned, limit).await.unwrap();
+        assert!(rewritten.closes(&acknowledged) && !rewritten.closes(&unfinished));
+        assert!(!overtaken(store.as_ref(), domain, Some(&marks), &chain, &planned).await.unwrap());
+
+        let listed = mark(store.as_ref(), domain, None, &chain).await.unwrap();
+        assert_eq!(listed.newest(*lost.as_bytes()), Some(6));
+        assert!(overtaken(store.as_ref(), domain, Some(&marks), &chain, &listed).await.unwrap(),
+            "a job that applied the unfinished entry is refused");
+        assert_eq!(mark(store.as_ref(), domain, Some(&marks), &[lost]).await.unwrap().newest(*lost.as_bytes()), Some(6));
+
+        marks.advance(lost, MaskingMark { erase: Some(6) }).await.unwrap();
+        assert!(overtaken(store.as_ref(), domain, Some(&marks), &chain, &planned).await.unwrap(), "the raised mark overtakes the job");
+        assert!(!overtaken(store.as_ref(), domain, Some(&marks), &chain, &listed).await.unwrap());
     }
 
     /// The order an erase acknowledgement follows: entry, then masking mark, then the acknowledgement. Before the mark

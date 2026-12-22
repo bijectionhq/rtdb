@@ -574,7 +574,7 @@ impl HoldMarks for AncestorLedgers {
     async fn mark(&self, ancestor: Uuid) -> Result<Option<u64>> {
         match &self.marks {
             Some(marks) => Ok(marks.read(ancestor).await?.erase),
-            None => Ok(rtdb_erase_ledger::erase_ledger::mark(self.store.as_ref(), &self.domain, &[ancestor]).await?
+            None => Ok(rtdb_erase_ledger::erase_ledger::mark(self.store.as_ref(), &self.domain, None, &[ancestor]).await?
                 .newest(ancestor.into_bytes())),
         }
     }

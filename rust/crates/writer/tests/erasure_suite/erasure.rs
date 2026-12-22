@@ -520,7 +520,7 @@ async fn the_writer_refuses_at_publish_a_job_an_ancestor_erase_overtook_after_it
         .expect("the child's files offer a compaction");
     let Some(JobReply::Built(built)) = cell.jobs.build(&request, &tokio_util::sync::CancellationToken::new())
         .await.unwrap().map(JobReply::Built) else { panic!("the root offers the job") };
-    assert!(!rtdb_erase_ledger::erase_ledger::overtaken(cell.store.as_ref(), "test", &[CHILD, DATABASE], &request.ledger).await.unwrap(), "nothing overtook it when it came back");
+    assert!(!rtdb_erase_ledger::erase_ledger::overtaken(cell.store.as_ref(), "test", None, &[CHILD, DATABASE], &request.ledger).await.unwrap(), "nothing overtook it when it came back");
 
     cell.advance_by(1_000);
     parent.transact(erase(6, 2)).await.unwrap();

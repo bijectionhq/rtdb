@@ -129,6 +129,7 @@ pub struct DomainJobs {
     memory: Arc<MemoryBudget>,
     merge_config: MergeConfig,
     erase_ledger_bytes: u64,
+    masking_marks: Option<erase_ledger::MaskingMarks>,
     monotonic: Arc<dyn Monotonic>,
     removal: Removal,
     /// The erase job's evidence a cold manifest's erase settlement waits on.
@@ -273,6 +274,18 @@ impl DomainJobs {
     pub fn with_head_codec(mut self, codec: &'static dyn rtdb_fold_persisted::HeadExtension) -> Self {
         self.head_codec = codec;
         self
+    }
+
+    /// The masking marks that say which of an ancestor's erases count: every planner of a domain that keeps marks takes
+    /// them. A worker plans nothing and builds under the ledgers its request names.
+    pub fn with_masking_marks(mut self, marks: Option<erase_ledger::MaskingMarks>) -> Self {
+        self.masking_marks = marks;
+        self
+    }
+
+    /// What a job of `chain` planned now applies of its ledgers: the erases that reads apply, no more.
+    async fn counted_erases(&self, chain: &[Uuid]) -> Result<LedgerMark> {
+        erase_ledger::mark(self.store.as_ref(), self.domain.as_str(), self.masking_marks.as_ref(), chain).await
     }
 
     pub fn with_merge_config(mut self, config: MergeConfig) -> Self {
@@ -429,7 +442,7 @@ impl DomainJobs {
     ) -> Result<Vec<JobRequest>> {
         let Some(catalog) = self.root_catalog(db_id, root).await? else { return Ok(Vec::new()); };
         let chain = self.catalog_chain(db_id, &catalog).await?;
-        let ledger = erase_ledger::mark(self.store.as_ref(), self.domain.as_str(), &chain).await?;
+        let ledger = self.counted_erases(&chain).await?;
         let erased = Arc::new(erase_ledger::chain_erasures(
             self.store.as_ref(), self.domain.as_str(), &chain, &ledger, self.erase_ledger_bytes,
         ).await?);
@@ -457,7 +470,7 @@ impl DomainJobs {
         let meta = self.open_head(&catalog)?;
         let Some(now) = self.cold_promotion_now(meta.as_ref()) else { return Ok(Vec::new()); };
         let chain = self.catalog_chain(db_id, &catalog).await?;
-        let ledger = erase_ledger::mark(self.store.as_ref(), self.domain.as_str(), &chain).await?;
+        let ledger = self.counted_erases(&chain).await?;
         let erased = Arc::new(erase_ledger::chain_erasures(
             self.store.as_ref(), self.domain.as_str(), &chain, &ledger, self.erase_ledger_bytes,
         ).await?);
@@ -570,7 +583,7 @@ impl DomainJobs {
     /// Every erase of `db_id`'s lineage chain as the ledgers stand now: what a job's reads of `catalog` filter by.
     async fn chain_erasures_now(&self, db_id: Uuid, catalog: &BoundedCatalog) -> Result<Arc<LineageErasures>> {
         let chain = self.catalog_chain(db_id, catalog).await?;
-        let mark = erase_ledger::mark(self.store.as_ref(), self.domain.as_str(), &chain).await?;
+        let mark = self.counted_erases(&chain).await?;
         let erased = erase_ledger::chain_erasures(self.store.as_ref(), self.domain.as_str(), &chain, &mark, self.erase_ledger_bytes).await?;
         Ok(Arc::new(erased))
     }
@@ -773,7 +786,7 @@ impl DomainJobs {
     pub async fn artefact_requests(&self, db_id: Uuid, root: JobRoot, _cancellation: &CancellationToken) -> Result<Vec<JobRequest>> {
         let Some(catalog) = self.root_catalog(db_id, root).await? else { return Ok(Vec::new()); };
         let chain = self.catalog_chain(db_id, &catalog).await?;
-        let ledger = erase_ledger::mark(self.store.as_ref(), self.domain.as_str(), &chain).await?;
+        let ledger = self.counted_erases(&chain).await?;
         let Some(value) = self.root_partition(db_id, root, None).await? else { return Ok(Vec::new()); };
         let jobs = plan_derived_jobs(&value);
         Ok(jobs.iter().map(|job| JobRequest::derived(*db_id.as_bytes(), root, ledger.clone(), job)).collect())
@@ -789,7 +802,7 @@ impl DomainJobs {
         let head = value.head()?;
         let base = head.catalog().at();
         let chain = self.catalog_chain(db_id, head.catalog()).await?;
-        let ledger = erase_ledger::mark(self.store.as_ref(), self.domain.as_str(), &chain).await?;
+        let ledger = self.counted_erases(&chain).await?;
         let publisher = &Planned { writer: db_writer, root, planned: ledger };
         let mut retirements = uncovered_records(&value);
         for table in head.catalog().tables() {

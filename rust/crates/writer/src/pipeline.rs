@@ -1080,11 +1080,14 @@ impl WriterCore {
         rtdb_maintenance::jobs::lineage_chain(self.options.domain_objects.as_ref(), self.options.database, ancestors).await
     }
 
-    /// Whether some erase ledger of the database's lineage chain through `ancestors` holds an entry newer than
-    /// `planned`, so that a job planned against `planned` may carry versions that entry erases into a new object.
+    /// Whether a job planned against `planned` applied something else than what counts of the erase ledgers of the
+    /// database's lineage chain through `ancestors`: it may carry versions a newer erase hides into a new object, or have
+    /// left out rows for an ancestor's entry that no read applies.
     pub async fn ledger_overtaken(&self, ancestors: Vec<Uuid>, planned: &rtdb_fold_core::erasure::LedgerMark) -> Result<bool> {
         let chain = self.chain_of(ancestors).await?;
-        rtdb_erase_ledger::erase_ledger::overtaken(self.options.domain_objects.as_ref(), &self.options.domain, &chain, planned).await
+        rtdb_erase_ledger::erase_ledger::overtaken(
+            self.options.domain_objects.as_ref(), &self.options.domain, self.options.masking_marks.as_ref(), &chain, planned,
+        ).await
     }
 
     /// Reads this database's durable census read fence, if a census fence reader is attached.

@@ -223,7 +223,7 @@ impl FakeStorage {
                 settings.erase_ledger_bytes,
                 Arc::clone(&settings.monotonic), Arc::new(rtdb_erasure::ProgressCoverage),
             rtdb_fold_core::erasure::ErasurePolicy::new(rtdb_fold_core::erasure::EraseInflight::DEFAULT),
-            ));
+            ).with_masking_marks(opener.masking_marks().cloned()));
             let _ = self.roots.parent.set(opener.parent_roots());
             Arc::new(TestDatabases { opener, collection, jobs })
         }))

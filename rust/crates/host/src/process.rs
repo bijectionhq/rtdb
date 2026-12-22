@@ -150,6 +150,7 @@ pub fn node_domain(
         opened.settings.erase_ledger_bytes,
         Arc::clone(effects.monotonic()), Arc::new(rtdb_erasure::ProgressCoverage), removal,
     ).with_head_codec(runtime.head_codec())
+        .with_masking_marks(opener.masking_marks().cloned())
         .with_merge_config(merge_config)
         .with_removal_standing(Arc::clone(collection.erasure_behind_registry()), erasure_time));
     let qos = rtdb_budget::qos::SharedQosGovernor::new(

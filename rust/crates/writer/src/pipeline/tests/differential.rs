@@ -308,7 +308,7 @@ impl DifferentialCell {
             Default::default(), Arc::clone(&settings.memory), settings.erase_ledger_bytes,
             Arc::clone(&settings.monotonic), Arc::new(rtdb_erasure::ProgressCoverage),
             rtdb_fold_core::erasure::ErasurePolicy::new(rtdb_fold_core::erasure::EraseInflight::DEFAULT),
-        ));
+        ).with_masking_marks(storage.masking_marks().cloned()));
         let store = Arc::clone(storage.store());
         let logs = crate::test_support::cell_logs::CellLogs::new(storage, jobs, store).with_limits(CELL_LIMITS);
         logs.set_keeper_interval(0, 1);

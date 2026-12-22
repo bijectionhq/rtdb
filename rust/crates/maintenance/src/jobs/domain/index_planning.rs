@@ -5,7 +5,6 @@ use std::sync::Arc;
 use rtdb_budget::memory::MemoryBudget;
 use logkeeper_contract::effects::Monotonic;
 use rtdb_fold_core::erasure::ErasurePolicy;
-use rtdb_erase_ledger::erase_ledger;
 use rtdb_catalog::{Decision, Retirement, PublishRecord, derived_retirement};
 use rtdb_index::section::SectionKey;
 use rtdb_fold_persisted::{catalog::PageCache, derived_kinds::DerivedKinds, head::HeadState, index::{Maintained, unsectioned}};
@@ -40,7 +39,7 @@ impl DomainJobs {
         let removal = Removal { purge: UnitPurge::new(erasure), standing: None };
         Self {
             domain, head_codec: &rtdb_fold_persisted::BaseHead, units, store, page_cache, lineage_secrets, successors, derived_kinds, memory,
-            merge_config: MergeConfig::default(), erase_ledger_bytes, monotonic, removal, coverage,
+            merge_config: MergeConfig::default(), erase_ledger_bytes, masking_marks: None, monotonic, removal, coverage,
         }
     }
 
@@ -56,7 +55,7 @@ impl DomainJobs {
         let head = self.root_head(db_id, &catalog).await?;
         let Some(record) = self.stage_retirement(&head, table).await? else { return Ok(false); };
         let chain = self.catalog_chain(db_id, &catalog).await?;
-        let ledger = erase_ledger::mark(self.store.as_ref(), self.domain.as_str(), &chain).await?;
+        let ledger = self.counted_erases(&chain).await?;
         let decision = writer.publish_job(&root, record, ledger).await?;
         Ok(!matches!(decision, Decision::Applied | Decision::AlreadyApplied | Decision::TableRetired))
     }
@@ -110,7 +109,7 @@ impl DomainJobs {
     pub async fn section_requests(&self, db_id: Uuid, root: JobRoot) -> Result<SectionPlan> {
         let Some(catalog) = self.root_catalog(db_id, root).await? else { return Ok(SectionPlan::default()); };
         let chain = self.catalog_chain(db_id, &catalog).await?;
-        let ledger = erase_ledger::mark(self.store.as_ref(), self.domain.as_str(), &chain).await?;
+        let ledger = self.counted_erases(&chain).await?;
         let head = self.root_head(db_id, &catalog).await?;
         let storage = self.section_storage();
         let mut plan = SectionPlan::default();

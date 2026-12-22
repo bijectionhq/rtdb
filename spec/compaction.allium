@@ -141,6 +141,7 @@ rule ExecuteAndPublishCompaction {
     -- With exactly two eligible L0 inputs and no current root L1, a single current output requires that recency partitioning produce no historical run.
     -- The worker publishes the uploaded keys before the writer claims the successor tail, checks lease margin and rereads the issuer ledgers.
     -- A newer ledger end blocks append even when both input descriptors still match.
+    -- An ancestor's ledger ends at its masking mark (erasure.allium), and a job that applied an entry past that mark is refused too, since no read applies it.
     -- Closing the two input lifetimes neither disposes of their objects nor establishes a new covered root.
     -- In the ordinary clock projection, controls alone leave the last data write unchanged through installation.
     -- Opening the replacement requires its own registered header, table index and accessible output.
@@ -200,7 +201,7 @@ invariant TaintedInputRequiresErasureRewrite {
 -- Only enabled cycle drivers accept automatic signals, including follow-up signals.
 -- A worker installs the requested catalog once and builds against the lineage erasure view at the request's ledger mark.
 -- A derived publication witnesses its table's latest erase when no erase ledger entry is owed, so the ledger mark its build masked names that erase.
--- The writer appends it only while no ledger holds an entry newer than that mark, and the catalog then admits its derived files to tries admitted before the erase.
+-- The writer appends it only while that mark is exactly what counts of every ledger of the chain, and the catalog then admits its derived files to tries admitted before the erase.
 -- A derived witness that is not the table's latest erase, or not below the record's position, is refused as an invalid erasure witness.
 -- The writer resolves the units due in its deadline window through the removal pass's segment index, and a worker replans only the requested table against all closed units at the mark.
 -- A file holding a due unit is rewritten by the ordinary job already planned over it, which then carries the earliest rewrite deadline among its inputs, or otherwise, at level one or deeper, by a purge job of its own.
