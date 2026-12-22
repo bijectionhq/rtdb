@@ -1,0 +1,23 @@
+[
+  {
+    "name": "version_ignores_the_offset",
+    "file": "rust/crates/history/src/frame_header/version_line.rs",
+    "find": "    ensures out == (if 0 <= at + offset && at + offset <= u64::MAX { Some((at + offset) as u64) } else { None }),",
+    "replace": "    ensures out == (if 0 <= at + offset && at + offset <= u64::MAX { Some(at) } else { None }),",
+    "theorem": "link_version"
+  },
+  {
+    "name": "version_wraps_past_the_word",
+    "file": "rust/crates/history/src/frame_header/version_line.rs",
+    "find": "    ensures out == (if 0 <= at + offset && at + offset <= u64::MAX { Some((at + offset) as u64) } else { None }),",
+    "replace": "    ensures out == (if 0 <= at + offset { Some((at + offset) as u64) } else { None }),",
+    "theorem": "link_version"
+  },
+  {
+    "name": "alignment_admits_an_unrepresentable_offset",
+    "file": "rust/crates/history/src/frame_header/version_line.rs",
+    "find": "    ensures out == (if at <= version && version - at <= i64::MAX { Some((version - at) as i64) } else { None }),",
+    "replace": "    ensures out == (if at <= version { Some((version - at) as i64) } else { None }),",
+    "theorem": "link_alignment"
+  }
+]

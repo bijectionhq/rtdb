@@ -773,32 +773,40 @@ impl Committed {
     async fn apply_publication(&mut self, lsn: Lsn, publish: RootPublish) -> Result<()> {
         let through = Lsn(publish.through.0);
         let cut = self.cut.as_ref();
-        if !roots::positioned(lsn.0, through.0, publish.frontier.0, cut.map(|cut| cut.through())) {
-            return Err(invalid("The publication names a position other than the one its root covers"));
-        }
+        let positioned = roots::positioned(lsn.0, through.0, publish.frontier.0, cut.map(|cut| cut.through()));
         let head = self.transactions.head();
         // The writer publishes a complete root only. Over a live batch time the database still opens: every row is in a
-        // file, and the time is live here until the next cut writes it.
-        let cover = match head.coverage(publish.frontier)?.root {
-            Cover::Complete(covered) => RootCover::Complete(covered),
-            Cover::TimesLive => RootCover::TimesLive,
-            Cover::RowsLive => return Err(invalid("The published root covers live rows no file it names holds")),
-        };
+        // file, and the time is live here until the next cut writes it. An unpositioned publication is refused before
+        // its coverage is read.
+        let coverage = if positioned { Some(head.coverage(publish.frontier)?.root) } else { None };
         let meta = cut.map_or(head.meta.as_ref(), |cut| cut.meta.as_ref());
         let existing = self.publication_at(through);
-        if existing.is_some_and(|previous| previous != &publish) {
-            return Err(invalid("The publication changes the facts of an existing root"));
-        }
-        if self.catalog_dirty_since_root() && self.newest_root().is_some_and(|root| root.names_root_of(&publish)) {
-            return Err(invalid("The re-published root is not the applied catalog"));
-        }
-        if !cut.map_or(self.chain, |cut| cut.chain).is_some_and(|chain| chain.names(through.0, &publish.chain)) {
-            return Err(invalid("The publication names another frame chain than the one replayed through its cut"));
-        }
         let mismatch = || invalid("The publication names a catalog root other than the applied one");
-        if publish.t_through != meta.head().system_time {
-            return Err(mismatch());
+        // The step's admission (Lean `PublicationStep.factsAdmit`), each fact read off the applied head.
+        let refused = roots::refused(
+            positioned,
+            matches!(coverage, Some(Cover::RowsLive)),
+            existing.is_some_and(|previous| previous != &publish),
+            self.catalog_dirty_since_root() && self.newest_root().is_some_and(|root| root.names_root_of(&publish)),
+            cut.map_or(self.chain, |cut| cut.chain).is_some_and(|chain| chain.names(through.0, &publish.chain)),
+            publish.t_through == meta.head().system_time,
+        );
+        if let Some(refused) = refused {
+            return Err(match refused {
+                roots::Refused::Unpositioned => invalid("The publication names a position other than the one its root covers"),
+                roots::Refused::RowsLive => invalid("The published root covers live rows no file it names holds"),
+                roots::Refused::Conflicting => invalid("The publication changes the facts of an existing root"),
+                roots::Refused::RenamesDirty => invalid("The re-published root is not the applied catalog"),
+                roots::Refused::OtherChain => invalid("The publication names another frame chain than the one replayed through its cut"),
+                roots::Refused::TimeMismatch => mismatch(),
+            });
         }
+        // `roots::refused` admitted a positioned cover without live rows, so the coverage was read and is a root's.
+        let cover = match coverage {
+            Some(Cover::Complete(covered)) => RootCover::Complete(covered),
+            Some(Cover::TimesLive) => RootCover::TimesLive,
+            Some(Cover::RowsLive) | None => return Err(invalid("The published root covers live rows no file it names holds")),
+        };
         let mut image = match existing {
             Some(_) => {
                 let image = Arc::clone(head.catalog());
@@ -814,7 +822,7 @@ impl Committed {
         let window = meta.readable_window();
         let mut unpinned = image.fold().clone();
         unpinned.fold_publish(publish.t_through, window, None);
-        if publish.reader_lease_floor > unpinned.read_floor() {
+        if !roots::lease_within(publish.reader_lease_floor.0, unpinned.read_floor().0) {
             return Err(invalid("The published reader lease floor exceeds the history floor"));
         }
         let root = ObjectRef {

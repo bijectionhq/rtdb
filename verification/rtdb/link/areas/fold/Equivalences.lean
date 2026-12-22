@@ -127,6 +127,17 @@ theorem link_publication_on_stream (through applied frontier : Nat) (version : O
       RTDB.System.Multi.NativeOpening.onStream through applied frontier version = true := by
   cases version <;> simp [publication_on_stream, RTDB.System.Multi.NativeOpening.onStream]
 
+theorem link_publication_facts_admit (positioned rowsLive conflicting renamesDirty chainMatches timeMatches : Bool) :
+    publication_facts_admit positioned rowsLive conflicting renamesDirty chainMatches timeMatches ↔
+      RTDB.System.Multi.PublicationStep.factsAdmit positioned rowsLive conflicting renamesDirty chainMatches
+        timeMatches = true := by
+  cases positioned <;> cases rowsLive <;> cases conflicting <;> cases renamesDirty <;> cases chainMatches <;>
+    cases timeMatches <;> simp [publication_facts_admit, RTDB.System.Multi.PublicationStep.factsAdmit]
+
+theorem link_publication_lease_within (lease floor : Int) :
+    publication_lease_within lease floor ↔ RTDB.System.Multi.PublicationStep.leaseWithin lease floor = true := by
+  simp [publication_lease_within, RTDB.System.Multi.PublicationStep.leaseWithin]
+
 theorem link_admits_checkpoint (predecessor through : Nat) :
     admits_checkpoint predecessor through ↔
       RTDB.Recovery.Cover.admitsCheckpoint predecessor through = true := by

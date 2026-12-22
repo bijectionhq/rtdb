@@ -42,20 +42,46 @@ def Distinct {R N : Type} (name : R → N) : Option (Option R × R) → Prop
   | some (some older, newest) => name older ≠ name newest
   | _ => True
 
-/-- What `apply_publication` checks of the applied head before it installs a root. `positioned` is the carved
-decision; the others are read off production state: the head's coverage (`Cover::RowsLive` refused), an existing root
-at the same `through` with other facts, a re-published root over a changed catalog, the head's system time, and the
-reader lease floor against the history floor after the publication's fold. -/
+/-- Whether a publication's facts let replay install its root: it covers what replay folded, its cover holds no live
+rows, it changes no existing root's facts, it does not re-name the newest root over a changed catalog, it names the
+frame chain replayed through its cut, and its time is the applied head's. Production `replay/roots.rs` `publication_facts_admit`, the contract of `roots::refused` (link area
+`fold`, `link_publication_facts_admit`). -/
+def factsAdmit (positioned rowsLive conflicting renamesDirty chainMatches timeMatches : Bool) : Bool :=
+  positioned && !rowsLive && !conflicting && !renamesDirty && chainMatches && timeMatches
+
+/-- Whether a publication's reader lease floor lies within the history floor its fold leaves. Production
+`roots::lease_within` (`link_publication_lease_within`); times are the signed `Timestamp` values. -/
+def leaseWithin (lease floor : Int) : Bool := decide (lease ≤ floor)
+
+/-- What `apply_publication` checks of the applied head before it installs a root. Every field is what production
+hands its verified decisions: `positioned` is `roots::positioned`; `rowsLive`, `conflicting`, `renamesDirty`,
+`chainMatches` and `timeMatches` are the arguments of `roots::refused` (the head's `Cover::RowsLive`, an existing root
+at the same `through` with other facts, a re-published newest root over a changed catalog, the replayed frame chain
+naming the publication's chain at its cut, `t_through` against the head's system time); `leaseWithinFloor` is `roots::lease_within` of the reader lease floor and the fold's history floor. -/
 structure Admission where
   positioned : Bool
   rowsLive : Bool
   conflicting : Bool
   renamesDirty : Bool
+  chainMatches : Bool
   timeMatches : Bool
   leaseWithinFloor : Bool
 
 def Admission.admits (a : Admission) : Bool :=
-  a.positioned && !a.rowsLive && !a.conflicting && !a.renamesDirty && a.timeMatches && a.leaseWithinFloor
+  factsAdmit a.positioned a.rowsLive a.conflicting a.renamesDirty a.chainMatches a.timeMatches && a.leaseWithinFloor
+
+/-- The admission production reads: the six facts `roots::refused` decides and the lease floor against the history
+floor `roots::lease_within` decides. -/
+def Admission.read (positioned rowsLive conflicting renamesDirty chainMatches timeMatches : Bool) (lease floor : Int) :
+    Admission :=
+  ⟨positioned, rowsLive, conflicting, renamesDirty, chainMatches, timeMatches, leaseWithin lease floor⟩
+
+/-- Production admits exactly when `roots::refused` returns none and `roots::lease_within` holds. -/
+theorem Admission.read_admits (positioned rowsLive conflicting renamesDirty chainMatches timeMatches : Bool)
+    (lease floor : Int) :
+    (Admission.read positioned rowsLive conflicting renamesDirty chainMatches timeMatches lease floor).admits = true ↔
+      factsAdmit positioned rowsLive conflicting renamesDirty chainMatches timeMatches = true ∧ lease ≤ floor := by
+  simp [Admission.read, Admission.admits, leaseWithin]
 
 /-- The replay's publication state: the held roots, the open cut and whether a publication is still owed. -/
 structure State (R : Type) where
@@ -125,11 +151,27 @@ theorem step_distinct {N : Type} [DecidableEq N] (name : R → N)
 
 /-- Fault control: a publication that does not cover what replay folded is refused, whatever else holds. -/
 theorem unpositioned_refused (off : a.positioned = false) : step s a newest renames = none := by
-  simp [step, Admission.admits, off]
+  simp [step, Admission.admits, factsAdmit, off]
 
 /-- Fault control: a root over rows no file it names holds is refused. -/
 theorem rows_live_refused (live : a.rowsLive = true) : step s a newest renames = none := by
-  simp [step, Admission.admits, live]
+  simp [step, Admission.admits, factsAdmit, live]
+
+/-- Fault control: a root whose reader lease floor exceeds the history floor is refused, whatever its facts. -/
+theorem lease_above_floor_refused (positioned rowsLive conflicting renamesDirty chainMatches timeMatches : Bool)
+    {lease floor : Int} (above : floor < lease) :
+    step s (Admission.read positioned rowsLive conflicting renamesDirty chainMatches timeMatches lease floor) newest
+      renames = none := by
+  have within : ¬ lease ≤ floor := by omega
+  simp [step, Admission.admits, Admission.read, leaseWithin, within]
+
+/-- Fault control: a root that re-names the newest one over a changed catalog is refused. -/
+theorem dirty_rename_refused (dirty : a.renamesDirty = true) : step s a newest renames = none := by
+  simp [step, Admission.admits, factsAdmit, dirty]
+
+/-- Fault control: a root that names another frame chain than the one replayed through its cut is refused. -/
+theorem other_chain_refused (other : a.chainMatches = false) : step s a newest renames = none := by
+  simp [step, Admission.admits, factsAdmit, other]
 
 /-! ### The publication in the run -/
 

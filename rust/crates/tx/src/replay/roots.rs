@@ -12,7 +12,9 @@
 //! Replay applies a publication met at `applied` only where its root covers what replay folded ([`positioned`]): outside
 //! a cut, the record right before it (`through + 1 == applied`, the `RootPublish` lands after the record it covers);
 //! inside a cut, the cut's own position is the publication's frontier. Together with [`rotate`] this is the publication
-//! step of the replay run (Lean `PublicationStep.step`; link area `fold`, `link_publication_positioned`).
+//! step of the replay run (Lean `PublicationStep.step`; link area `fold`, `link_publication_positioned`). The rest of the
+//! step's admission is [`refused`] over the publication's facts and [`lease_within`] over its reader lease floor, linked
+//! to `PublicationStep.factsAdmit` and `leaseWithin` (`link_publication_facts_admit`, `link_publication_lease_within`).
 //!
 //! Reclamation keeps the objects of the roots a replay holds: `durable_roots::object_keys_at` lists the root objects at
 //! one `through`, and the top page of each is `catalog::root_name(database, through)`, so the placement a release names
@@ -58,6 +60,21 @@ pub open spec fn distinct<R>(held: Option<(Option<R>, R)>, name: spec_fn(R) -> (
         Some((Some(older), newest)) => name(older) != name(newest),
         _ => true,
     }
+}
+
+/// Whether a publication's facts let replay install its root (Lean `PublicationStep.factsAdmit`): it covers what replay
+/// folded, its cover holds no live rows, it changes no existing root's facts, it does not re-name the newest root over a
+/// changed catalog, it names the frame chain replayed through its cut, and its time is the applied head's.
+pub open spec fn publication_facts_admit(
+    positioned: bool, rows_live: bool, conflicting: bool, renames_dirty: bool, chain_matches: bool, time_matches: bool,
+) -> bool {
+    positioned && !rows_live && !conflicting && !renames_dirty && chain_matches && time_matches
+}
+
+/// Whether a publication's reader lease floor lies within the history floor its fold leaves (Lean
+/// `PublicationStep.leaseWithin`).
+pub open spec fn publication_lease_within(lease: i64, floor: i64) -> bool {
+    lease <= floor
 }
 
 } // verus!
@@ -126,4 +143,49 @@ pub(crate) fn keeps_older(applied_at: u64, floor: u64) -> bool {
 ))]
 pub(crate) fn journals(applied_at: u64, through: u64, head: u64, same: bool) -> bool {
     through < applied_at && applied_at <= head && same
+}
+
+/// Why replay refuses a publication's facts, in the order replay reports them.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(crate) enum Refused {
+    Unpositioned,
+    RowsLive,
+    Conflicting,
+    RenamesDirty,
+    OtherChain,
+    TimeMismatch,
+}
+
+/// The first refused fact of a publication, or none when its facts admit it ([`publication_facts_admit`]). The catalog
+/// match and the lease floor ([`lease_within`]) are checked once the root's image exists.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out.is_none() == publication_facts_admit(positioned, rows_live, conflicting, renames_dirty, chain_matches, time_matches),
+))]
+pub(crate) fn refused(
+    positioned: bool, rows_live: bool, conflicting: bool, renames_dirty: bool, chain_matches: bool, time_matches: bool,
+) -> Option<Refused> {
+    if !positioned {
+        Some(Refused::Unpositioned)
+    } else if rows_live {
+        Some(Refused::RowsLive)
+    } else if conflicting {
+        Some(Refused::Conflicting)
+    } else if renames_dirty {
+        Some(Refused::RenamesDirty)
+    } else if !chain_matches {
+        Some(Refused::OtherChain)
+    } else if !time_matches {
+        Some(Refused::TimeMismatch)
+    } else {
+        None
+    }
+}
+
+/// Whether a publication's reader lease floor lies within the history floor ([`publication_lease_within`]).
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == publication_lease_within(lease, floor),
+))]
+pub(crate) fn lease_within(lease: i64, floor: i64) -> bool {
+    lease <= floor
 }

@@ -6,10 +6,10 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// The version of the frame at log position `at` (Lean `StreamBasis.version` at a supported Home basis; link area
+/// `version_line`, `link_version`).
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out.is_some() == (0 <= at + offset <= u64::MAX),
-        out matches Some(v) ==> v as int == at + offset,
+    ensures out == (if 0 <= at + offset && at + offset <= u64::MAX { Some((at + offset) as u64) } else { None }),
 ))]
 pub(super) fn version(at: u64, offset: i64) -> Option<u64> {
     at.checked_add_signed(offset)
@@ -25,11 +25,10 @@ pub(super) fn position(version: u64, offset: i64) -> Option<u64> {
     if at < 0 || at > u64::MAX as i128 { None } else { Some(at as u64) }
 }
 
-/// A predecessor fixes a one-stream alignment only at a representable nonnegative offset.
+/// A predecessor fixes a one-stream alignment only at a representable nonnegative offset (Lean `StreamBasis.alignedAt`;
+/// link area `version_line`, `link_alignment`).
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out.is_some() == (0 <= version - at <= i64::MAX),
-        out matches Some(d) ==> d >= 0 && at + d == version as int,
+    ensures out == (if at <= version && version - at <= i64::MAX { Some((version - at) as i64) } else { None }),
 ))]
 pub(crate) fn alignment(at: u64, version: u64) -> Option<i64> {
     let offset = version.checked_sub(at)?;

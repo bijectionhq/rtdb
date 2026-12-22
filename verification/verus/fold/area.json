@@ -202,6 +202,8 @@
     "proof::roots::on_stream": "rust/crates/tx/src/replay/roots.rs",
     "proof::roots::keeps_older": "rust/crates/tx/src/replay/roots.rs",
     "proof::roots::journals": "rust/crates/tx/src/replay/roots.rs",
+    "proof::roots::refused": "rust/crates/tx/src/replay/roots.rs",
+    "proof::roots::lease_within": "rust/crates/tx/src/replay/roots.rs",
     "proof::root_rotation::applied_publication_keeps_two_distinct_roots": "verification/verus/fold/root_rotation.rs",
     "proof::root_rotation::a_later_equal_image_is_another_root": "verification/verus/fold/root_rotation.rs",
     "proof::root_rotation::trim_forgets_only_older_roots_below_the_floor": "verification/verus/fold/root_rotation.rs",
@@ -3027,6 +3029,40 @@
         {
           "file": "rust/crates/tx/src/replay/roots.rs",
           "function": "on_stream",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "roots_refused_admits_a_dirty_rename": {
+      "defect": "Replay installs a root that re-names the newest one over a catalog changed since it.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/roots.rs",
+          "find": "    } else if renames_dirty {\n        Some(Refused::RenamesDirty)\n",
+          "replace": "    } else if false {\n        Some(Refused::RenamesDirty)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/roots.rs",
+          "function": "refused",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "roots_lease_above_the_floor": {
+      "defect": "Replay installs a root whose reader lease floor exceeds the history floor its fold leaves.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/roots.rs",
+          "find": "pub(crate) fn lease_within(lease: i64, floor: i64) -> bool {\n    lease <= floor\n",
+          "replace": "pub(crate) fn lease_within(lease: i64, floor: i64) -> bool {\n    lease <= floor || floor == i64::MIN\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/roots.rs",
+          "function": "lease_within",
           "category": "postcondition not satisfied"
         }
       ]

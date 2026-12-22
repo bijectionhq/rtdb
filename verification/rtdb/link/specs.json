@@ -75,7 +75,9 @@
     },
     "rust/crates/tx/src/replay/roots.rs": {
       "publication_positioned": "RTDB.System.Multi.PublicationStep.positioned",
-      "publication_on_stream": "RTDB.System.Multi.NativeOpening.onStream"
+      "publication_on_stream": "RTDB.System.Multi.NativeOpening.onStream",
+      "publication_facts_admit": "RTDB.System.Multi.PublicationStep.factsAdmit",
+      "publication_lease_within": "RTDB.System.Multi.PublicationStep.leaseWithin"
     },
     "rust/crates/log/src/segment_log/replay_order.rs": {
       "following": "Logkeeper.Fold.Fold.following",
@@ -549,6 +551,12 @@
   "ordered_selection": {
     "rust/crates/value/src/index_key/comparison.rs": {
       "mirror_of": "RTDB.Query.Relational.RangeComparison.mirror"
+    }
+  },
+  "version_line": {
+    "rust/crates/history/src/frame_header/version_line.rs": {
+      "version": "RTDB.StreamBasis.version",
+      "alignment": "RTDB.StreamBasis.alignedAt"
     }
   }
 }
