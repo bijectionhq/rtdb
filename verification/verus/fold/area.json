@@ -1,5 +1,5 @@
 {
-  "summary": "Intake ordering, the SHARD-v1 acknowledgement and readiness models, signed frame coordinates, writer recovery position and the Multi journal replay cut, checkpoint scan, contiguity, exact byte charges and trim rules.",
+  "summary": "Intake ordering, the SHARD-v1 acknowledgement and readiness models, signed frame coordinates, writer recovery position and the Multi journal replay cut, checkpoint scan, contiguity, exact byte charges and trim rules. The asynchronous open's decision on a prepared scan refuses a gap for want of a basis before an incomplete extent, and otherwise installs exactly the scan's image, a later image's basis and the interruption flag. Composed with preparation: the newest publication at or below the target is the only image ever opened; if reclamation removed part of its suffix the open refuses instead of falling back; otherwise its cut lies between the retained predecessor and the target, and a complete replay keeps exactly the retained frames through the target, which contain the image's whole suffix.",
   "caller_sources": [
     "rust/crates/fold-persisted/src/catalog/pages.rs",
     "rust/crates/fold-persisted/src/catalog/pages/root.rs",
@@ -146,7 +146,10 @@
     "proof::laws::split_charges": "verification/verus/fold/laws.rs",
     "proof::laws::replay_charges": "verification/verus/fold/laws.rs",
     "proof::laws::retained_after_retry": "verification/verus/fold/laws.rs",
-    "proof::readback::top": "rust/crates/fold-persisted/src/catalog/readback.rs"
+    "proof::readback::top": "rust/crates/fold-persisted/src/catalog/readback.rs",
+    "proof::checkpoint::opening": "rust/crates/tx/src/replay/checkpoint.rs",
+    "proof::journal_checkpoint::installed_opening": "verification/verus/fold/journal_checkpoint.rs",
+    "proof::journal_checkpoint::newest_below_target": "verification/verus/fold/journal_checkpoint.rs"
   },
   "controls": {
     "cursor_unreserved": {
@@ -2605,6 +2608,96 @@
           "file": "rust/crates/log/src/segment_log/replay_order.rs",
           "function": "after_page",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "opening_ignores_gap": {
+      "defect": "A scan whose newest image lost its suffix to reclamation opens with no image.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/checkpoint.rs",
+          "find": "Scan::Gap(_) => return Err(Refused::NoBasis),",
+          "replace": "Scan::Gap(_) => (None, None),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/checkpoint.rs",
+          "function": "opening",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "opening_drops_basis": {
+      "defect": "A later image opens without its admission basis.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/checkpoint.rs",
+          "find": "Scan::Later(image, basis) => (Some(image), basis),",
+          "replace": "Scan::Later(image, _) => (Some(image), None),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/checkpoint.rs",
+          "function": "opening",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "opening_ignores_short_extent": {
+      "defect": "Retained frames that do not reach the target open as an interrupted replay.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/checkpoint.rs",
+          "find": "Extent::Gap => return Err(Refused::Unavailable),",
+          "replace": "Extent::Gap => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/checkpoint.rs",
+          "function": "opening",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "opening_interrupts_complete": {
+      "defect": "A complete replay is reported as stopped at an unsupported frame.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/checkpoint.rs",
+          "find": "Extent::Complete(_) => false,",
+          "replace": "Extent::Complete(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/checkpoint.rs",
+          "function": "opening",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "opening_contract_reclaimed_fallback": {
+      "defect": "Opening and its contract agree to replay from nothing when the newest image lost its suffix to reclamation.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/checkpoint.rs",
+          "find": "Scan::Gap(_) => return Err(Refused::NoBasis),",
+          "replace": "Scan::Gap(_) => (None, None),"
+        },
+        {
+          "file": "rust/crates/tx/src/replay/checkpoint.rs",
+          "find": "        Scan::Gap(_) => Err(Refused::NoBasis),\n",
+          "replace": "        Scan::Gap(_) => match extent {\n            Extent::Gap => Err(Refused::Unavailable),\n            _ => Ok(Opened { image: None, basis: None, interrupted: extent is Interrupted }),\n        },\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/fold/journal_checkpoint.rs",
+          "function": "installed_opening",
+          "category": "assertion failed"
         }
       ]
     }

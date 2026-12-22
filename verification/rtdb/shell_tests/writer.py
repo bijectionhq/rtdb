@@ -3416,7 +3416,7 @@ class WriterShellTests(ShellCase):
             (lookahead, "RetainedEnd::Extension { at, .. } => Some(at.0)", "RetainedEnd::Extension { .. } => None"),
             (lookahead, "checkpoint::prepare(&mut decoded, predecessor.0, end.0, extension, |frame|",
              "checkpoint::prepare(&mut decoded, predecessor.0, end.0, None, |frame|"),
-            (lookahead, "checkpoint::Extent::Interrupted => retained_end", "checkpoint::Extent::Interrupted => RetainedEnd::Complete"),
+            (lookahead, "if opened.interrupted { retained_end } else { RetainedEnd::Complete }", "RetainedEnd::Complete"),
             (release, "return state.finish_read(end, verify.is_some());", "return state.finish_read(end, false);"),
             (release, "let anchor = checkpoint.as_ref().map(|(_, _, _, publication)| publication.0);",
              "let anchor = None;"),

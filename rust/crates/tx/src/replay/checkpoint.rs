@@ -322,6 +322,58 @@ where
     Ok((scan, replay))
 }
 
+/// Why an opening refuses its prepared scan: the selected image's admission basis lies below the retained log, or the
+/// retained frames do not reach the target.
+pub(super) enum Refused {
+    NoBasis,
+    Unavailable,
+}
+
+/// What the asynchronous open installs from a prepared scan: the image to read, the admission basis of a later
+/// image, and whether replay stops at an unsupported frame still owed.
+pub(super) struct Opened<T> {
+    pub(super) image: Option<Image<T>>,
+    pub(super) basis: Option<T>,
+    pub(super) interrupted: bool,
+}
+
+/// The caller's decision on a prepared scan, in the order `Committed::open` takes it: a gap refuses for want of a
+/// basis before an incomplete extent refuses for want of frames.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match scan {
+        Scan::Gap(_) => Err(Refused::NoBasis),
+        _ => match extent {
+            Extent::Gap => Err(Refused::Unavailable),
+            _ => Ok(Opened {
+                image: match scan {
+                    Scan::Exact(image) => Some(image),
+                    Scan::Later(image, _) => Some(image),
+                    _ => None,
+                },
+                basis: match scan {
+                    Scan::Later(_, basis) => basis,
+                    _ => None,
+                },
+                interrupted: extent is Interrupted,
+            }),
+        },
+    },
+))]
+pub(super) fn opening<T>(scan: Scan<T>, extent: Extent) -> Result<Opened<T>, Refused> {
+    let (image, basis) = match scan {
+        Scan::Gap(_) => return Err(Refused::NoBasis),
+        Scan::Empty => (None, None),
+        Scan::Exact(image) => (Some(image), None),
+        Scan::Later(image, basis) => (Some(image), basis),
+    };
+    let interrupted = match extent {
+        Extent::Gap => return Err(Refused::Unavailable),
+        Extent::Complete(_) => false,
+        Extent::Interrupted => true,
+    };
+    Ok(Opened { image, basis, interrupted })
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;

@@ -1,4 +1,4 @@
-use crate::checkpoint::{Announcement, Extent, Image, Scan, last};
+use crate::checkpoint::{Announcement, Extent, Image, Opened, Projection, Refused, Scan, last};
 use crate::frame_index::{Admission, Backfill, Index, admit, empty, retain, window};
 use crate::packet;
 use crate::readback::{covered_head, names_publication, representable, same_image, sequence};
@@ -613,6 +613,73 @@ fn independent_admission_basis(basis: u64, selected: u64, stale: u64, future: u6
         Image { anchor: 25, before_publish: true, root: selected }, Some(basis),
     ), Extent::Complete(3))));
     assert(rows@ =~= seq![(24u64, 25u64, basis), (23, 26, stale), (23, 27, stale)]);
+}
+
+
+/// The newest eligible publication never lies above the target.
+proof fn newest_below_target<F, T, E>(frames: Seq<F>, project: Projection<F, T, E>, n: int, target: u64)
+    ensures last(frames, project, n, target, None) matches Some(b) ==> b.through <= target,
+    decreases n,
+{
+    reveal_with_fuel(last, 2);
+    if n > 0 {
+        newest_below_target(frames, project, n - 1, target);
+    }
+}
+
+// Recovery from a newly installed checkpoint after obsolete history was reclaimed, as `Committed::open` runs it:
+// prepare the retained frames above the predecessor of the retained floor, then open. The newest publication at or
+// below the target is the only image ever opened. If reclamation removed part of its suffix (its cut lies below the
+// predecessor), the open refuses for want of a basis and never falls back to an older image. Otherwise the image is
+// that publication, its cut lies between the predecessor and the target, and a complete replay keeps exactly the
+// retained frames through the target, which contain the image's whole suffix; an interrupted replay keeps every
+// frame and stops at an owed unsupported frame. These are the image answer and the clipped rows that
+// `CheckpointReadback.selected_replay` takes as premises.
+fn installed_opening<F, T, E, D>(
+    frames: &mut Vec<F>, predecessor: u64, target: u64, extension: Option<u64>, decode: D,
+    Ghost(project): Ghost<Projection<F, T, E>>,
+) where D: Fn(&F) -> Result<Option<Announcement<T>>, E>
+    requires
+        forall |frame: &F| #[trigger] decode.requires((frame,)),
+        forall |frame: &F, found: Result<Option<Announcement<T>>, E>|
+            #[trigger] decode.ensures((frame,), found) ==> found == project(*frame),
+{
+    let ghost original = old(frames)@;
+    let ghost newest = last(original, project, original.len() as int, target, None);
+    let prepared = #[verus_spec(with Ghost(project))]
+        crate::checkpoint::prepare(frames, predecessor, target, extension, decode);
+    if let Ok((scan, extent)) = prepared {
+        let ghost scanned = scan;
+        let ghost extended = extent;
+        let opened = crate::checkpoint::opening(scan, extent);
+        assert((newest matches Some(b) && b.through < predecessor) ==> opened == Err::<Opened<T>, Refused>(Refused::NoBasis));
+        assert(newest is None ==> scanned == Scan::<T>::Empty);
+        proof {
+            newest_below_target(original, project, original.len() as int, target);
+            if let Some(b) = newest {
+                let image = Image { anchor: if b.at > target { b.through } else { b.at }, before_publish: b.at > target, root: b.root };
+                if b.through == predecessor {
+                    assert(scanned == Scan::Exact(image));
+                } else if b.through > predecessor {
+                    assert(scanned matches Scan::Later(i, _) && i == image);
+                }
+            }
+        }
+        if let Ok(o) = opened {
+            assert(newest is None <==> o.image is None);
+            assert(o.image matches Some(image) ==> (newest matches Some(b)
+                && predecessor <= b.through && b.through <= target
+                && image.root == b.root
+                && image.anchor == (if b.at > target { b.through } else { b.at })
+                && image.before_publish == (b.at > target)));
+            assert(!o.interrupted ==> (extended matches Extent::Complete(n)
+                && predecessor + n == target && frames@ == original.take(n as int)
+                && (newest matches Some(b) ==> b.through - predecessor <= n)));
+            assert(o.interrupted ==> frames@ == original);
+            assert(o.interrupted ==> (extension matches Some(at)
+                && at <= target && at == predecessor + original.len() + 1));
+        }
+    }
 }
 
 }

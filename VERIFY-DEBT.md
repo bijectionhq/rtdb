@@ -1645,3 +1645,7 @@ Written, not run (no cargo, no terraform under the owner rule):
 - refactor(writer): decide writer succession guards in Verus.
   `recovery/cursor.rs` `lost` and `serves` and their calls in `recover_prefix` are unbuilt; the writer recovery tests remain unexecuted.
   The two `funded-clock-range` recovery rules now bind the calls; their regexes match the source and reject the five call-site mutants under a direct `re.search`, but the shell gate itself was not run.
+
+- refactor(replay): decide the checkpoint opening in Verus.
+  `checkpoint::opening` and its call in `Committed::open` are unbuilt; `cargo test --locked -p rtdb-tx --lib replay::checkpoint::tests` and the replay recovery cases remain unrun.
+  The `native-decisions` and `multi-replay` rules that read the open now name `opening`; their regexes match the source and reject the two revised mutants under a direct `re.search`, but the shell gate itself was not run.

@@ -1086,23 +1086,18 @@ impl Committed {
             }
             Ok(Some(checkpoint::Announcement { through: root.through.0, at: frame.at.0, root }))
         }).map_err(|error| ReplayError::failed(error, None))?;
-        let (selected, earlier) = match scan {
-            checkpoint::Scan::Empty => (None, None),
-            checkpoint::Scan::Gap(_) => return Err(ReplayError::failed(no_retained_admission_basis(), None)),
-            checkpoint::Scan::Exact(image) => (Some(image), None),
-            checkpoint::Scan::Later(image, basis) => (Some(image), basis),
-        };
+        let opened = checkpoint::opening(scan, extent).map_err(|refused| match refused {
+            checkpoint::Refused::NoBasis => ReplayError::failed(no_retained_admission_basis(), None),
+            checkpoint::Refused::Unavailable => ReplayError::failed(segment_log_error(SegmentLogError::Unavailable), None),
+        })?;
+        let (selected, earlier) = (opened.image, opened.basis);
         let before_publish = selected.as_ref().is_some_and(|image| image.before_publish);
         let root = selected.map(|image| RootPublished {
             at: Lsn(image.anchor),
             root: rtdb_fold_persisted::catalog::roots::root(db_log.database, &image.root),
             root_publish: image.root,
         });
-        let retained_end = match extent {
-            checkpoint::Extent::Gap => return Err(ReplayError::failed(segment_log_error(SegmentLogError::Unavailable), None)),
-            checkpoint::Extent::Complete(_) => RetainedEnd::Complete,
-            checkpoint::Extent::Interrupted => retained_end,
-        };
+        let retained_end = if opened.interrupted { retained_end } else { RetainedEnd::Complete };
         // A fork child with no root of its own opens from the parent root its first record pins: its log starts right
         // after that root's position.
         let forked = decoded.first().filter(|first| first.at == floor).and_then(|first| first.entry.entry.fork)
