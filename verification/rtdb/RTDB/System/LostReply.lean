@@ -19,7 +19,8 @@ There are two ways to settle the packet, and `Seat::recover_append` tries them i
 
 An admitted packet then satisfies `CommitStep.Answered`, so each of its slots answers from its own position.
 `one_answer` puts two answers side by side. `settlement_agrees` refuses the third case, an acknowledged
-packet that comes back as excluded. `replaced_reply` shows that this case cannot happen.
+packet that comes back as excluded (`Log.Settle.acknowledged_agrees`, the contract of its `judge`).
+`replaced_reply` shows that this case cannot happen.
 
 ## Where the premises come from
 

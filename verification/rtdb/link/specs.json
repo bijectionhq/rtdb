@@ -583,6 +583,24 @@
       ]
     }
   },
+  "append_settlement": {
+    "rust/crates/log/src/seat/settlement.rs": {
+      "judge_spec": "RTDB.Log.Settle.judgeClaim"
+    },
+    "types": {
+      "rust/crates/log/src/seat/settlement.rs": [
+        "Seen",
+        "Found",
+        "Judged"
+      ]
+    }
+  },
+  "decided_once": {
+    "verification/verus/decided_once/link_projection.rs": {
+      "remembers_log": "RTDB.System.CommitStep.Remembers",
+      "finds_nothing": "RTDB.System.CommitStep.Looked"
+    }
+  },
   "seat_ownership": {
     "rust/crates/cell/src/lifecycle/tenure.rs": {
       "admits": "RTDB.System.Multi.SeatOwnership.admits",

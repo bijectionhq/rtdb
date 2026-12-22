@@ -1,0 +1,16 @@
+[
+  {
+    "name": "receipt_never_hidden",
+    "file": "verification/verus/decided_once/link_projection.rs",
+    "find": "==> present(p) || due(held))",
+    "replace": "==> present(p))",
+    "theorem": "link_remembers_log"
+  },
+  {
+    "name": "expired_slot_is_fresh",
+    "file": "verification/verus/decided_once/link_projection.rs",
+    "find": "!due(slot) && (forall",
+    "replace": "true && (forall",
+    "theorem": "link_finds_nothing"
+  }
+]

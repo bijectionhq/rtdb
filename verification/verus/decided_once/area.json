@@ -79,7 +79,9 @@
     "proof::a_restore_to_its_end_does_not_go_back": "verification/verus/decided_once/proof.rs",
     "proof::row_step::RowStep::at": "rust/crates/tx/src/transact/row_step.rs",
     "proof::row_step::RowStep::after": "rust/crates/tx/src/transact/row_step.rs",
-    "proof::stages_each_row": "verification/verus/decided_once/proof.rs"
+    "proof::stages_each_row": "verification/verus/decided_once/proof.rs",
+    "proof::a_head_that_stands_remembers_its_log": "verification/verus/decided_once/proof.rs",
+    "proof::judged_projects_to_the_link": "verification/verus/decided_once/proof.rs"
   },
   "controls": {
     "a_decision_before_the_last_one": {
@@ -384,6 +386,23 @@
         {
           "file": "rust/crates/tx/src/transact/row_step.rs",
           "function": "after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_receipt_is_never_hidden": {
+      "defect": "The linked statement forgets that a bound may hide a receipt, so a head that compacted one no longer has it.",
+      "mutate": [
+        {
+          "file": "verification/verus/decided_once/link_projection.rs",
+          "find": "==> present(p) || due(held))",
+          "replace": "==> present(p))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/decided_once/proof.rs",
+          "function": "a_head_that_stands_remembers_its_log",
           "category": "postcondition not satisfied"
         }
       ]

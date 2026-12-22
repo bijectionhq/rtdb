@@ -1,0 +1,16 @@
+[
+  {
+    "name": "acknowledged_packet_excluded",
+    "file": "rust/crates/log/src/seat/settlement.rs",
+    "find": "Seen::Rolled => if acknowledged { Judged::Contradicts } else { Judged::Agrees },",
+    "replace": "Seen::Rolled => Judged::Agrees,",
+    "theorem": "link_judge_spec"
+  },
+  {
+    "name": "loss_continues",
+    "file": "rust/crates/log/src/seat/settlement.rs",
+    "find": "            Seen::Live { through } => if covered && through < last { Judged::Contradicts } else { Judged::Fenced },",
+    "replace": "            Seen::Live { through } => if covered && through < last { Judged::Contradicts } else { Judged::Agrees },",
+    "theorem": "link_judge_spec"
+  }
+]

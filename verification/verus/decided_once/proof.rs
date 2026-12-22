@@ -79,6 +79,8 @@ mod quiet;
 #[path = "../../../rust/crates/tx/src/transact/row_step.rs"]
 mod row_step;
 
+mod link_projection;
+
 use coord::{TimedCut, Version};
 use fork_cap::ForkCap;
 use ledger::RetryIdentity;
@@ -415,6 +417,31 @@ proof fn judged_is_unseen(log: Log, n: nat, present: spec_fn(nat) -> bool, floor
     requires judged(log, n, present, floor, slot),
     ensures forall|p: nat| 0 < p <= n ==> #[trigger] log(p) != Some(slot),
 {
+}
+
+/// The head of `stands` satisfies the statement that the link area `decided_once` ties to `CommitStep.Remembers`. `due`
+/// is the bound of that head.
+proof fn a_head_that_stands_remembers_its_log(s: State, image: Image, log: Log, due: spec_fn(Slot) -> bool)
+    requires
+        stands(s, image, log),
+        forall|slot: Slot| #[trigger] due(slot) == ledger::reached(horizon(slot), s.floor),
+    ensures
+        link_projection::remembers_log(log, due, s.present, image.cut.basis.version.0 as nat),
+{
+    assert forall|p: nat| 0 < p <= image.cut.basis.version.0 implies #[trigger] log(p) == (s.decided)(p) by {}
+}
+
+/// `judged` is the two linked statements together, which is `CommitStep.Judged` of one lookup.
+proof fn judged_projects_to_the_link(
+    log: Log, n: nat, present: spec_fn(nat) -> bool, floor: Option<Timestamp>, slot: Slot, due: spec_fn(Slot) -> bool,
+)
+    requires
+        forall|held: Slot| #[trigger] due(held) == ledger::reached(horizon(held), floor),
+    ensures
+        judged(log, n, present, floor, slot) <==> link_projection::remembers_log(log, due, present, n)
+            && link_projection::finds_nothing(log, due, present, n, slot),
+{
+    assert(due(slot) == ledger::reached(horizon(slot), floor));
 }
 
 /// `HeadState::keeping_witness_of`.

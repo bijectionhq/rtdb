@@ -26,8 +26,10 @@ mod held;
 mod owed;
 mod owned;
 mod selection;
+mod settlement;
 
 use owed::{OwedRows, Reply};
+use settlement::{Found, Judged, Seen};
 pub use {held::PacketsHeldNow, owed::NoneOwedNow, owned::HeadOwnedNow};
 
 /// The physical segment installed by the seal, as opened to the seat's registrar.
@@ -1729,45 +1731,35 @@ enum RecoveryEvidence<'a> {
     Rolled(logkeeper_contract::InstalledCut<'a>),
 }
 
-/// An inaccessible packet leaves custody on the unknown opening. A contradiction
-/// withdraws the capability. Loss never confers authority to continue writing.
+/// Reads the settlement of each claim and acts on what [`settlement::judge`] says of it. An inaccessible packet leaves
+/// custody on the unknown opening. A contradiction withdraws the capability. Loss never confers authority to continue
+/// writing.
 async fn settlement_agrees(
     log: &DatabaseLog, stand: &Stand, claims: &[RetainedClaim], evidence: RecoveryEvidence<'_>,
 ) -> WriteResult<bool> {
     for &entry in claims {
         let claim = entry.expectation();
-        let settled = match &evidence {
-            RecoveryEvidence::Live(_) => claim.settle(
+        let (seen, settled) = match &evidence {
+            RecoveryEvidence::Live(end) => (Seen::Live { through: end.0 }, claim.settle(
                 log.head_reads.as_ref(), log.segments.as_ref(), &stand.segment, log.verifier.as_ref(),
-            ).await,
-            RecoveryEvidence::Rolled(cut) => cut.settle(&claim, log.segments.as_ref()).await,
+            ).await),
+            RecoveryEvidence::Rolled(cut) => (Seen::Rolled, cut.settle(&claim, log.segments.as_ref()).await),
         };
-        match settled {
-            // InstalledCut::read already compared the first successor end with both endpoints
-            // and checked packet identity. Only a separate live frontier still needs comparison.
-            Ok(AppendSettlement::Admitted(_)) => {
-                if let RecoveryEvidence::Live(end) = &evidence
-                    && *end < claim.last()
-                {
-                    return Ok(false);
-                }
-            }
-            Ok(AppendSettlement::Excluded { .. }) => {
-                if !matches!((&evidence, entry), (RecoveryEvidence::Rolled(_), RetainedClaim::Uncertain(_))) {
-                    return Ok(false);
-                }
-            }
-            Ok(AppendSettlement::Lost(lost)) => {
-                // Only a head read can return a loss. A covered claim still constrains the live end.
-                let RecoveryEvidence::Live(end) = &evidence else { return Ok(false) };
-                if lost.covered && *end < claim.last() {
-                    return Ok(false);
-                }
+        let found = match settled {
+            Ok(AppendSettlement::Admitted(_)) => Found::Admitted,
+            Ok(AppendSettlement::Excluded { .. }) => Found::Excluded,
+            Ok(AppendSettlement::Lost(lost)) => Found::Lost { covered: lost.covered },
+            Err(Refusal::Corrupted | Refusal::Equivocated { .. }) => Found::Contradicted,
+            Ok(AppendSettlement::Undecided) | Err(_) => Found::Unread,
+        };
+        match settlement::judge(matches!(entry, RetainedClaim::Verified(_)), claim.last().0, seen, found) {
+            Judged::Agrees => {}
+            Judged::Contradicts => return Ok(false),
+            Judged::Fenced => {
                 stand.mark_fenced();
                 return Err(Refusal::Fenced.into());
             }
-            Err(Refusal::Corrupted | Refusal::Equivocated { .. }) => return Ok(false),
-            Ok(AppendSettlement::Undecided) | Err(_) => return Err(WriteError::unknown(UnknownCause::Append)),
+            Judged::Unsettled => return Err(WriteError::unknown(UnknownCause::Append)),
         }
     }
     Ok(true)

@@ -1,0 +1,74 @@
+{
+  "summary": "What a seat concludes for one retained append claim. An exclusion agrees only with the end that a successor recorded, and only for a packet that no quorum acknowledged. A live end must cover each admitted packet, and a declared loss never lets the seat continue.",
+  "caller_sources": [
+    "rust/crates/log/src/seat.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent",
+    "--verify-module",
+    "settlement",
+    "--verify-module",
+    "laws"
+  ],
+  "required_functions": {
+    "proof::settlement::judge": "rust/crates/log/src/seat/settlement.rs",
+    "proof::laws::an_acknowledged_packet_was_admitted": "verification/verus/append_settlement/laws.rs",
+    "proof::laws::a_short_live_end_agrees_with_no_packet": "verification/verus/append_settlement/laws.rs",
+    "proof::laws::a_loss_never_continues": "verification/verus/append_settlement/laws.rs"
+  },
+  "controls": {
+    "an_acknowledged_packet_is_excluded": {
+      "defect": "A packet that a quorum acknowledged is excluded, and the seat goes on.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seat/settlement.rs",
+          "find": "(Found::Excluded, Seen::Rolled) if !acknowledged => Judged::Agrees,",
+          "replace": "(Found::Excluded, Seen::Rolled) => Judged::Agrees,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seat/settlement.rs",
+          "function": "judge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_live_end_short_of_an_admission": {
+      "defect": "The seat goes on at an end below an admitted packet.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seat/settlement.rs",
+          "find": "(Found::Admitted, Seen::Live { through }) if through < last => Judged::Contradicts,\n        ",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seat/settlement.rs",
+          "function": "judge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_loss_continues": {
+      "defect": "The seat goes on after a declared loss.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seat/settlement.rs",
+          "find": "if covered && through < last { Judged::Contradicts } else { Judged::Fenced }\n        }\n        // Only",
+          "replace": "if covered && through < last { Judged::Contradicts } else { Judged::Agrees }\n        }\n        // Only"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seat/settlement.rs",
+          "function": "judge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

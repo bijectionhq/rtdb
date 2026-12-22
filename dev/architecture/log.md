@@ -22,6 +22,7 @@ The writer derives apply charges from those same records and checks settlement a
 The seat still needs authenticated packet settlement against the sending segment.
 `InstalledCut::settle` judges the packet against the first successor, including a split or a different packet below the same tip.
 `settlement_agrees` accepts its exclusion only for an uncertain claim.
+It reads each settlement and leaves the decision to `seat/settlement.rs` `judge`, which Verus area `append_settlement` checks.
 A live resumption has a separately observed frontier and must check coverage again.
 An inaccessible packet leaves the opening unresolved, even if a replacement already covers its position.
 The passive seat records each installed successor under the exclusive capability guard before any packet, authority or registration await.

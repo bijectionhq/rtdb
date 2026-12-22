@@ -304,7 +304,7 @@ theorem a_lost_reply_that_landed_settles_once (g : Append.Evidence) (hle : liveF
   revert hle hc
   rcases g with _ | (_ | _ | (_ | _)) | (_ | _ | _) <;> decide
 
-/-! ### The recovered end, judged over the verdict (`seat.rs` `settlement_agrees`) -/
+/-! ### The recovered end, judged over the verdict (`seat.rs` `settlement_agrees`, which asks `judgeClaim`) -/
 
 /-- A read's answer in the order; a read that reached no evidence (`none`) is pending, and a read
     that found contradicting evidence answers `some .corrupted`. -/
@@ -383,6 +383,121 @@ theorem installed_release (verified : Bool) (sent current first last end_ : Nat)
       retainedRelease, releases, endAgrees]
   cases own <;> simp [Append.CutEnd.read, before, split, Nat.le_of_not_lt split, Append.settle,
     Append.Settled.verdict, retainedRelease, releases, endAgrees]
+
+/-! ### The judgment of one retained claim (`log/src/seat/settlement.rs` `judge`) -/
+
+/-- What the settlement of one packet found. -/
+inductive Found where
+  | admitted
+  | excluded
+  | lost (covered : Bool)
+  | contradicted
+  | unread
+  deriving DecidableEq, Repr
+
+/-- Where it was read: beside a live end, or from the end that the first successor recorded. -/
+inductive Seen where
+  | live (through : Nat)
+  | rolled
+  deriving DecidableEq, Repr
+
+inductive Judged where
+  | agrees
+  | contradicts
+  | fenced
+  | unsettled
+  deriving DecidableEq, Repr
+
+/-- `judge_spec`, the contract of `judge`. Link area `append_settlement` ties the two. -/
+def judgeClaim (acknowledged : Bool) (last : Nat) (seen : Seen) (found : Found) : Judged :=
+  match found with
+  | .admitted => (match seen with
+    | .live through => if through < last then .contradicts else .agrees
+    | .rolled => .agrees)
+  | .excluded => (match seen with
+    | .live _ => .contradicts
+    | .rolled => if acknowledged = true then .contradicts else .agrees)
+  | .lost covered => (match seen with
+    | .live through => if covered = true ∧ through < last then .contradicts else .fenced
+    | .rolled => .contradicts)
+  | .contradicted => .contradicts
+  | .unread => .unsettled
+
+/-- How `settlement_agrees` reads an answer of Logkeeper. `covered` is `LostClaim::covered`. -/
+def foundOf (covered : Bool) : Append.Settled → Found
+  | .lost => .lost covered
+  | .excluded => .excluded
+  | .admitted => .admitted
+  | .undecided => .unread
+  | .corrupted => .contradicted
+
+/-- **An acknowledged packet that agrees was admitted**, and a live end covers it. The seat never goes on over an
+acknowledged packet that comes back as excluded. -/
+theorem acknowledged_agrees {last : Nat} {seen : Seen} {found : Found}
+    (ok : judgeClaim true last seen found = .agrees) :
+    found = .admitted ∧ ∀ through, seen = .live through → last ≤ through := by
+  cases found with
+  | admitted =>
+    cases seen with
+    | live at_ =>
+      by_cases short : at_ < last
+      · simp [judgeClaim, short] at ok
+      · refine ⟨rfl, ?_⟩
+        intro through same
+        cases same
+        exact Nat.not_lt.mp short
+    | rolled =>
+      refine ⟨rfl, ?_⟩
+      intro through same
+      cases same
+  | excluded => cases seen <;> simp [judgeClaim] at ok
+  | lost covered =>
+    cases seen with
+    | live at_ =>
+      simp only [judgeClaim] at ok
+      split at ok <;> cases ok
+    | rolled => simp [judgeClaim] at ok
+  | contradicted => simp [judgeClaim] at ok
+  | unread => simp [judgeClaim] at ok
+
+/-- Beside a live end, the claim agrees exactly when `releases` lets the packet go. -/
+theorem live_is_release (acknowledged covered : Bool) (at_ last end_ : Nat) (settled : Append.Settled) :
+    judgeClaim acknowledged last (.live end_) (foundOf covered settled) = .agrees ↔
+      releases end_ (at_, last, settled.verdict, none) = true := by
+  cases settled with
+  | lost =>
+    constructor
+    · intro ok
+      simp only [judgeClaim, foundOf] at ok
+      split at ok <;> cases ok
+    · intro ok
+      simp [releases, Append.Settled.verdict] at ok
+  | admitted =>
+    by_cases short : end_ < last
+    · simp [judgeClaim, foundOf, releases, endAgrees, Append.Settled.verdict, short, Nat.not_le.mpr short]
+    · simp [judgeClaim, foundOf, releases, endAgrees, Append.Settled.verdict, short, Nat.not_lt.mp short]
+  | excluded => simp [judgeClaim, foundOf, releases, endAgrees, Append.Settled.verdict]
+  | undecided => simp [judgeClaim, foundOf, releases, endAgrees, Append.Settled.verdict]
+  | corrupted => simp [judgeClaim, foundOf, releases, endAgrees, Append.Settled.verdict]
+
+/-- From the end of the first successor, the claim agrees exactly when `retainedRelease` lets the packet go. The seat
+settles on the stand that sent the packet, so the two epochs are one. -/
+theorem rolled_is_release (verified own covered : Bool) (sent first last end_ : Nat) :
+    judgeClaim verified last .rolled
+        (foundOf covered (Append.settle (.installed (.read end_ first last own)))) = .agrees ↔
+      retainedRelease verified true sent sent end_ first last
+        (Append.settle (.installed (.read end_ first last own))).verdict
+        (if Append.settle (.installed (.read end_ first last own)) = .excluded then some end_ else none) = true := by
+  have released : retainedRelease verified true sent sent end_ first last
+      (Append.settle (.installed (.read end_ first last own))).verdict
+      (if Append.settle (.installed (.read end_ first last own)) = .excluded then some end_ else none) =
+      (sent == sent && match Append.settle (.installed (.read end_ first last own)) with
+        | .admitted => true
+        | .excluded => !verified
+        | _ => false) := installed_release verified sent sent first last end_ own
+  rw [released]
+  generalize Append.settle (.installed (.read end_ first last own)) = settled
+  cases settled <;> cases verified <;> simp [judgeClaim, foundOf]
 
 /-- Project the Stand vector to one exact expectation on one opening.
 Each matching entry contributes its verified bit. Keep the tail so a
