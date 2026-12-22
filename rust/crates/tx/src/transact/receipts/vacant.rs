@@ -33,6 +33,13 @@ impl<'v> Slot<'v> {
     }
 }
 
+/// One decision looked its key up and found nothing. Only [`Vacant::spend`] makes it, and it is not `Clone`.
+///
+/// Each prepared append holds one, and a decision that moves to a later head takes its own along. So a decision is prepared
+/// from a lookup or from an earlier preparation, and from one of them once.
+#[must_use]
+pub(crate) struct LookedUp(());
+
 impl<R> Slot<'_, R> {
     pub(in crate::transact) fn taken(self) -> Option<R> {
         match self {
@@ -43,10 +50,11 @@ impl<R> Slot<'_, R> {
 }
 
 impl Vacant<'_> {
-    /// Whether `tx` writes its receipt into this slot.
-    pub(in crate::transact) fn is_slot_of(&self, tx: &ResolvedTransact) -> bool {
-        self.anchor == tx.anchor()
-            && same_slot(self.key.as_bytes(), self.namespace, tx.receipt.key.as_bytes(), tx.receipt_namespace)
+    /// Spends the lookup on the decision that `tx` records. `None` when `tx` writes its receipt into another slot.
+    pub(in crate::transact) fn spend(self, tx: &ResolvedTransact) -> Option<LookedUp> {
+        (self.anchor == tx.anchor()
+            && same_slot(self.key.as_bytes(), self.namespace, tx.receipt.key.as_bytes(), tx.receipt_namespace))
+            .then_some(LookedUp(()))
     }
 
     /// The slot of a record that a test builds without a decision.

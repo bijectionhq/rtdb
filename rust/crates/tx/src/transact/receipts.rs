@@ -16,7 +16,7 @@ mod status;
 mod vacant;
 pub(super) use query::require;
 pub(crate) use retained::Retained;
-pub(crate) use vacant::{Slot, Vacant};
+pub(crate) use vacant::{LookedUp, Slot, Vacant};
 pub(super) use retained::{from_read, same_row};
 
 use super::db_writer::{ReceiptRow, Reads};

@@ -4103,11 +4103,11 @@ class WriterShellTests(ShellCase):
             ("a slot is vacant only where a lookup of the view found nothing in it",
              "find_receipt_at(view.reads, anchor, key, namespace)?", ("find_receipt_at(view.reads, Place::Home, key, namespace)?",)),
             ("a vacant slot belongs to one view", "    view: PhantomData<fn(&'v ()) -> &'v ()>,", ("    view: PhantomData<&'v ()>,",)),
-            ("a vacant slot is compared with the slot that the record writes", "        self.anchor == tx.anchor()\n            && same_slot(",
-             ("        same_slot(",)),
+            ("a vacant slot is compared with the slot that the record writes", "        (self.anchor == tx.anchor()\n            && same_slot(",
+             ("        (same_slot(",)),
             ("only a test assumes a vacant slot", "    #[cfg(test)]\n    pub(in crate::transact) fn assumed(", ("    pub(in crate::transact) fn assumed(",)),
             ("a decision is staged over the head and the reads that its lookup used",
-             "            if !vacant.is_slot_of(&tx) { return Err(invalid_record()); }\n", ("",)),
+             "            let looked_up = vacant.spend(&tx).ok_or_else(invalid_record)?;\n", ("",)),
             ("a decision is staged over the head and the reads that its lookup used",
              "    fn decide<'v>(self, view: &View<'v>) -> Result<super::decide::Decision<'v>>;",
              ("    fn decide<'v>(self, view: &View<'_>) -> Result<super::decide::Decision<'v>>;",
@@ -4136,15 +4136,10 @@ class WriterShellTests(ShellCase):
              ("",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
-        decided = "            Ok(Resolved::Decided(PreparedAppend { judged, meta, sections }))"
         for law, original, mutants in (
             ("a lookup and a test are the only makers of a vacant slot", "impl Vacant<'_> {\n",
              ("impl Vacant<'_> {\n    pub(crate) fn of(anchor: Place, namespace: Option<[u8; 32]>, key: RetryIdentity) -> Self {\n"
               "        Self { anchor, namespace, key, view: PhantomData }\n    }\n\n",)),
-            ("a prepared append is made by prepare or by a rebind", decided, ("            let made = PreparedAppend { judged, meta, sections };",)),
-            ("a decision is prepared in one place", decided,
-             ("            if early { return Ok(Resolved::Decided(PreparedAppend { judged, meta, sections })); }\n" + decided,)),
-            ("a prepared append is rebound in two places", decided, ("            Ok((PreparedAppend { judged, meta, sections }, footprint))",)),
             ("a candidate comes from a decision at the head or from one of the two moves",
              "        self.unpublished(identity, context.frame, prepared, Some(footprint), Some(request)).map(Some)",
              ("        if kept { return self.unpublished(identity, context.frame, prepared, None, None).map(Some); }\n"

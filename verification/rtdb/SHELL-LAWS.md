@@ -29,6 +29,10 @@ Between `rtdb-log` and `rtdb-reclaim-ledger` the edge does not separate modules:
 | `a candidate is made in one place` | A candidate holds a `HeadDecision`, so nothing outside that module can build one. |
 | `an append that carries a decision is made only by stage_ordered` and `one place makes an append that carries a decision` | `stage_decided` takes the candidate by value and is what gives its `HeadDecision` out. It is not `Clone`. The laws that bind the call of `stage_decided` stay. |
 
+| Prior law of `decision-lookup` | What enforces it now |
+| --- | --- |
+| `a decision is prepared in one place`, `a prepared append is rebound in two places` and `a prepared append is made by prepare or by a rebind` | A `PreparedAppend` holds a `LookedUp`. `Vacant::spend` makes one from the lookup that found nothing, by value, and a rebind takes it out of the append that it moves. It is not `Clone`, and its field is private to `receipts/vacant.rs`. |
+
 ## Receipt rows after removal of placed handoff
 
 The former `retaining_places` filter was the only source of a missing receipt row or excluded deadline edits.

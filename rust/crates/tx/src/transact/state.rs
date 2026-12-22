@@ -43,6 +43,7 @@ pub struct PreparedAppend {
     meta: Arc<DbHead>,
     /// The owner sections of the record's metadata, as its staged write built them.
     sections: super::MetadataSections,
+    looked_up: super::receipts::LookedUp,
 }
 
 /// A resolver-certified batch (ordinary single-table put/delete or standard typed adapter submit) and its ledger entry.
@@ -976,7 +977,7 @@ impl RebindableAppend {
                 let any_valid_changed = resolved_valids.iter().zip(&rows)
                     .any(|(resolved, row)| *resolved != row.valid_time);
                 let updated_valids = any_valid_changed.then_some(resolved_valids.as_slice());
-                let PreparedAppend { judged, sections, .. } = prepared;
+                let PreparedAppend { judged, sections, looked_up, .. } = prepared;
                 let moved = judged.rebind(|mut record, write| {
                     let TransactionRecord::Tx(tx) = &mut record;
                     tx.rebind_order(cut, now, census_moment, updated_valids);
@@ -1020,7 +1021,7 @@ impl RebindableAppend {
                     }
                 }
                 footprint.rebind_position(cut.basis.position());
-                Ok(Some((PreparedAppend { judged, meta: Arc::new(next_meta), sections }, footprint)))
+                Ok(Some((PreparedAppend { judged, meta: Arc::new(next_meta), sections, looked_up }, footprint)))
             }
             RebindableKind::Adapter(adapter_state) => {
                 let Some(payload) = Self::rebind_adapter_body(
@@ -1161,7 +1162,7 @@ impl RebindableAppend {
                 }
             }
         }
-        let PreparedAppend { judged, meta, mut sections } = prepared;
+        let PreparedAppend { judged, meta, mut sections, looked_up } = prepared;
         let moved = judged.rebind(|mut record, write| {
             let TransactionRecord::Tx(tx) = &mut record;
             // Update tx (receipt, adapter_frame, effects, admitted_at, census_moment) first so StoredReceipt encodes the new receipt.
@@ -1298,6 +1299,7 @@ impl RebindableAppend {
         Ok(Some(ReboundAdapterPayload {
             judged,
             sections,
+            looked_up,
             footprint,
             rebound_addresses,
             census_ops,
@@ -1326,6 +1328,7 @@ enum ReboundCensusOp {
 pub struct ReboundAdapterPayload {
     judged: Judged<TransactionRecord, Arc<StagedWrite>>,
     sections: super::MetadataSections,
+    looked_up: super::receipts::LookedUp,
     footprint: rtdb_fold_persisted::persisted::ReadFootprint,
     rebound_addresses: Option<rtdb_fold_persisted::sections::RowAddresses>,
     census_ops: Vec<ReboundCensusOp>,
@@ -1364,7 +1367,10 @@ impl ReboundAdapterPayload {
         if let Some(addresses) = self.rebound_addresses {
             next_meta.record_row_addresses(addresses)?;
         }
-        Ok((PreparedAppend { judged: self.judged, meta: Arc::new(next_meta), sections: self.sections }, self.footprint))
+        let prepared = PreparedAppend {
+            judged: self.judged, meta: Arc::new(next_meta), sections: self.sections, looked_up: self.looked_up,
+        };
+        Ok((prepared, self.footprint))
     }
 }
 
@@ -2336,7 +2342,7 @@ pub(crate) fn prepare(
         super::decide::Decision::NotYet { retry_after } => Ok(Resolved::NotYet { retry_after }),
         super::decide::Decision::Append { mut tx, typed, author, vacant } => {
             // The lookup was of this view (`'v`). It must also be of the slot this record writes.
-            if !vacant.is_slot_of(&tx) { return Err(invalid_record()); }
+            let looked_up = vacant.spend(&tx).ok_or_else(invalid_record)?;
             let cut = tx.receipt.timed_cut();
             if tx.adapter_frame.is_none() {
                 let cancelled = super::adapter_resolve::cancelled_deadlines(&view, &tx.row_removals());
@@ -2398,7 +2404,7 @@ pub(crate) fn prepare(
                 return Ok(Resolved::NeedReads(misses));
             }
             let (judged, (meta, sections)) = judged?;
-            Ok(Resolved::Decided(PreparedAppend { judged, meta, sections }))
+            Ok(Resolved::Decided(PreparedAppend { judged, meta, sections, looked_up }))
         }
     }
 }
