@@ -488,6 +488,10 @@ rust/crates/value/src/varint.rs	entry	verus	keep	r-w2-fold	Shared minimal unsign
 rust/crates/value/src/submessage.rs	entry	verus	keep	r-w2-fold	Shared checked length-delimited fields and total consumption of the ordered body list	design	active
 rust/crates/history/src/entry.rs	entry	verus	keep	r-w2-fold	Caller supplies UTF-8 conversion, invokes admission and maps its typed errors	design	active
 rust/crates/tx/src/log_entry.rs	entry	verus	keep	r-w2-fold	Caller uses the shared canonical entry decoder for continuing records and genesis payloads	design	active
+rust/crates/fold-persisted/src/catalog/pages/head.rs	entry	verus	keep	r-w2-fold	Unique inline or child partition, exact object lengths, reconstruction budget and refusal without prefix change	design	active
+rust/crates/fold-persisted/src/catalog/pages.rs	entry	verus	keep	r-w2-fold	Caller checks each supplied register object against its parent digest and canonical child slot	design	active
+rust/crates/fold-persisted/src/catalog/pages/codec.rs	entry	verus	keep	r-w2-fold	Caller refuses an oversized inline entry and an empty or impossible child set	design	active
+rust/crates/fold-persisted/src/catalog/pages/read.rs	entry	verus	keep	r-w2-fold	Caller requests the complete object by its parent digest before checked register installation	design	active
 rust/crates/fold-persisted/src/catalog/pages/root.rs	entry	verus	keep	r-w2-fold	Caller splits head registers by family, encodes the two pages, decodes them and joins with placement checks	design	active
 rust/crates/value/src/schema/frame.rs	entry	verus	keep	r-w2-fold	Check the requested family before the exact schema and release all and only the stored payload	design	active
 rust/crates/value/src/schema.rs	entry	verus	keep	r-w2-fold	Caller selects the schema encoder or opens matching bytes for the requested family decoder	design	active
@@ -1893,6 +1897,10 @@ rust/crates/value/src/schema/frame.rs	own_cut	verus	keep	r-w2-fold	Catalog decod
 rust/crates/history/src/entry.rs	own_cut	verus	keep	r-w2-fold	Caller checks decoded families, maps refusals and requests typed section reads	design	active
 rust/crates/value/src/schema.rs	own_cut	verus	keep	r-w2-fold	Caller selects the descriptor for each typed checkpoint register and maps refusal	design	active
 rust/crates/fold-persisted/src/history.rs	own_cut	verus	keep	r-w2-fold	Caller supplies the named family set and catalog register among neighboring frames	design	active
+rust/crates/fold-persisted/src/catalog/pages/head.rs	own_cut	verus	keep	r-w2-fold	Unique inline or child partition, exact object lengths, reconstruction budget and refusal without prefix change	design	active
+rust/crates/fold-persisted/src/catalog/pages.rs	own_cut	verus	keep	r-w2-fold	Caller checks each supplied register object against its parent digest and canonical child slot	design	active
+rust/crates/fold-persisted/src/catalog/pages/codec.rs	own_cut	verus	keep	r-w2-fold	Caller refuses an oversized inline entry and an empty or impossible child set	design	active
+rust/crates/fold-persisted/src/catalog/pages/read.rs	own_cut	verus	keep	r-w2-fold	Caller requests the complete object by its parent digest before checked register installation	design	active
 rust/crates/fold-persisted/src/catalog/pages/root.rs	own_cut	verus	keep	r-w2-fold	Caller writes both entries and requires top registers before reading the pair	design	active
 rust/crates/tx/src/replay/evidence.rs	own_cut	verus	keep	r-w2-fold	Derive the physical extent and retained bytes from the same seal and reopen exactly those bytes	design	active
 rust/crates/tx/src/replay/cut.rs	own_cut	verus	keep	r-w2-fold	Apply the physical placement rule, sampled version and live head checks to pending own cuts	design	active

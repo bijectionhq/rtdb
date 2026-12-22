@@ -15,6 +15,8 @@ mod wire;
 mod placement;
 #[path = "../../../rust/crates/history/src/entry/validation.rs"]
 mod validation;
+#[path = "../../../rust/crates/fold-persisted/src/catalog/pages/head.rs"]
+mod head_pages;
 mod checkpoint;
 
 use placement::{Entry, admitted, admitted_join, admitted_side, concatenated, lookup, on_side};
@@ -148,7 +150,7 @@ fn reencode<F: Fn(&[u8]) -> Option<String>>(input: &[u8], text: F)
 fn reopen<F: Fn(&[u8]) -> Option<String>>(frames: &[Framed], text: F, index: usize)
     requires wire::utf8(text),
 {
-    let restored = checkpoint::readback(frames, text);
+    let restored = checkpoint::readback(frames, text, true);
     if index >= frames.len() { return; }
     let original = &frames[index];
     let actual = &restored[index];

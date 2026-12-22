@@ -15,7 +15,7 @@ use {
 use serde::Serialize;
 
 use super::{
-    BoundedCatalog, CatalogDelta, ColumnTypes, FoldImage, LEAF_PAGE_SEQ, LeafPage, MetaPage, PAGE_FORMAT, PageCache,
+    BoundedCatalog, CatalogDelta, ColumnTypes, FoldImage, LEAF_PAGE_SEQ, LeafPage, head, PAGE_FORMAT, PageCache,
     PageRef, PageStore, SchemaPage, SchemaTable, SketchImages, StatsPage, StatsTable, TablePage, encode_table,
     masks::{MaskPage, MergeImage},
     TopMeta, TopPage, decode_table,
@@ -58,8 +58,9 @@ pub(super) struct SchemaImage {
     registers: Arc<Vec<u8>>,
 }
 
-const INLINE_META_BYTES: usize = if cfg!(test) { 16 } else { 64 << 10 };
-const META_PAGE_BYTES: usize = if cfg!(test) { 32 } else { 256 << 10 };
+fn register_page(bytes: &[u8], slot: usize) -> Result<Vec<u8>> {
+    head::page(bytes, slot).ok_or_else(|| corrupt("The checkpoint register page is outside its entry"))
+}
 
 #[derive(Clone, Debug)]
 pub(super) struct RootImage {
@@ -105,10 +106,7 @@ impl RootImage {
     }
 
     pub(super) fn name_page<T: Serialize>(&mut self, page: &T) -> PageRef {
-        let name = ObjectName { space: self.database_id.into(), seq: LEAF_PAGE_SEQ | self.next_page };
-        self.next_page += 1;
-        let digest = sha256(&encode(page).expect("catalog pages are plain data and always encode"));
-        PageRef { name, digest }
+        self.name_bytes(&encode(page).expect("catalog pages are plain data and always encode"))
     }
 
     pub(super) fn ensure_schema(&mut self, schema: &TableCatalog) {
@@ -156,7 +154,7 @@ impl RootImage {
     }
 
     /// Records `head` as this image's head: its register snapshots that carry names go to the schema page, and every
-    /// other one to the top page, past `INLINE_META_BYTES` as pages under it. The census rows the live rows count go to
+    /// other one to the top page, past `head::INLINE` as pages under it. The census rows the live rows count go to
     /// the census pages, since the live rows' snapshot is their summary alone.
     /// A head awaiting its census recount takes no snapshot, so it is refused.
     fn record_head(
@@ -180,9 +178,11 @@ impl RootImage {
         let bytes = valueless.encode()?;
         self.census = self.census.clone().revised(head.census_fold().rows(), self)?;
         if *self.head.bytes == bytes { return Ok(()); }
-        let pages: Vec<PageRef> = if bytes.len() <= INLINE_META_BYTES { Vec::new() } else {
-            bytes.chunks(META_PAGE_BYTES).map(|chunk| self.name_page(&MetaPage { bytes: chunk.to_vec() })).collect()
-        };
+        let count = head::count(bytes.len());
+        let mut pages = Vec::with_capacity(count);
+        for slot in 0..count {
+            pages.push(self.name_bytes(&register_page(&bytes, slot)?));
+        }
         self.head = HeadImage { bytes: Arc::new(bytes), pages: pages.into() };
         Ok(())
     }
@@ -250,11 +250,12 @@ impl PageStore {
             TopMeta::Inline(bytes) => HeadImage { bytes: Arc::new(bytes.clone()), pages: Arc::default() },
             TopMeta::Paged(pages) => {
                 let mut bytes = Vec::new();
-                for page in pages {
+                for (slot, page) in pages.iter().enumerate() {
                     let raw = self.fetch(*page).await?;
                     weight = weight.saturating_add(raw.len());
-                    let MetaPage { bytes: chunk } = decode(&raw)?;
-                    bytes.extend_from_slice(&chunk);
+                    if !head::append(&mut bytes, &raw, slot, pages.len(), isize::MAX as usize) {
+                        return Err(corrupt("A checkpoint register page has a noncanonical extent"));
+                    }
                 }
                 HeadImage { bytes: Arc::new(bytes), pages: pages.as_slice().into() }
             }
@@ -517,7 +518,7 @@ impl BoundedCatalog {
     }
 
     /// The catalog recording `head` as its image's head: one snapshot section per register (Pass B §3.4), those that
-    /// carry names on the schema page and the rest on the top page, past `INLINE_META_BYTES` as pages under it.
+    /// carry names on the schema page and the rest on the top page, past `head::INLINE` as pages under it.
     pub fn with_head_image_with(
         &self, head: &DbHead, extension: &'static dyn HeadExtension, inventory: &SchemaInventory,
     ) -> Result<Self> {
@@ -594,8 +595,8 @@ impl BoundedCatalog {
         let mut pages = Vec::new();
         self.tables.write_pages(&since.tables, &fresh, &mut pages)?;
         self.root.census.write(&fresh, &mut pages);
-        for (chunk, page) in self.root.head.bytes.chunks(META_PAGE_BYTES).zip(self.root.head.pages.iter()).filter(|(_, page)| fresh(page)) {
-            pages.push((page.name, encode(&MetaPage { bytes: chunk.to_vec() })?));
+        for (slot, page) in self.root.head.pages.iter().enumerate().filter(|(_, page)| fresh(page)) {
+            pages.push((page.name, Bytes::from(register_page(&self.root.head.bytes, slot)?)));
         }
         if let Some(page) = self.root.schema_page.page.filter(|page| fresh(page)) {
             pages.push((page.name, self.root.schema_page.bytes.clone()));
@@ -682,6 +683,9 @@ impl BoundedCatalog {
         self.require_stationary()?;
         if self.holds_masked_files() {
             return Err(missing_admission());
+        }
+        if self.root.head.pages.len() != head::count(self.root.head.bytes.len()) {
+            return Err(corrupt("The checkpoint register entry has the wrong number of children"));
         }
         let top = TopPage {
             format: PAGE_FORMAT, database_id: self.root.database_id.0, version_line: self.root.version_line.0,

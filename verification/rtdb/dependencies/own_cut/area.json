@@ -1,5 +1,5 @@
 {
-  "summary": "Prove both cuts through catalog encoding, register placement, canonical history pages, re-admission, exact family lookup and Logkeeper seal recovery with an independently selected local clock.",
+  "summary": "Prove both cuts through catalog encoding, register placement, canonical physical children, re-admission, exact family lookup and Logkeeper seal recovery with an independently selected local clock.",
   "flags": [
     "--edition",
     "2024",
@@ -22,7 +22,10 @@
     "rust/crates/value/src/schema.rs",
     "rust/crates/history/src/entry.rs",
     "rust/crates/fold-persisted/src/catalog/pages/root.rs",
-    "rust/crates/fold-persisted/src/history.rs"
+    "rust/crates/fold-persisted/src/history.rs",
+    "rust/crates/fold-persisted/src/catalog/pages.rs",
+    "rust/crates/fold-persisted/src/catalog/pages/codec.rs",
+    "rust/crates/fold-persisted/src/catalog/pages/read.rs"
   ],
   "required_functions": {
     "proof::roundtrip": "verification/rtdb/dependencies/own_cut/proof.rs",
@@ -136,7 +139,15 @@
     "proof::checkpoint::inserted": "verification/verus/entry/checkpoint.rs",
     "proof::checkpoint::catalog": "verification/verus/entry/checkpoint.rs",
     "proof::checkpoint::payload": "verification/verus/entry/checkpoint.rs",
-    "proof::wire::descriptor": "rust/crates/history/src/entry/wire.rs"
+    "proof::wire::descriptor": "rust/crates/history/src/entry/wire.rs",
+    "proof::head_pages::bounds": "rust/crates/fold-persisted/src/catalog/pages/head.rs",
+    "proof::head_pages::count": "rust/crates/fold-persisted/src/catalog/pages/head.rs",
+    "proof::head_pages::length": "rust/crates/fold-persisted/src/catalog/pages/head.rs",
+    "proof::head_pages::page": "rust/crates/fold-persisted/src/catalog/pages/head.rs",
+    "proof::head_pages::decode": "rust/crates/fold-persisted/src/catalog/pages/head.rs",
+    "proof::head_pages::append": "rust/crates/fold-persisted/src/catalog/pages/head.rs",
+    "proof::checkpoint::installed_bytes": "verification/verus/entry/checkpoint.rs",
+    "proof::checkpoint::renamed": "verification/verus/entry/checkpoint.rs"
   },
   "controls": {
     "misroute": {
@@ -609,6 +620,23 @@
         {
           "file": "rust/crates/fold-persisted/src/sections/catalog/cut_wire.rs",
           "function": "read_payload",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "lost_child": {
+      "defect": "Omit the last register child during reassembly.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/head.rs",
+          "find": "prefix.extend_from_slice(bytes);",
+          "replace": "if slot + 1 != total { prefix.extend_from_slice(bytes); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/head.rs",
+          "function": "append",
           "category": "postcondition not satisfied"
         }
       ]

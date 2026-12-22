@@ -1,6 +1,7 @@
 //! Exact observations through both encoded checkpoint entries.
 
 use crate::{
+    head_pages,
     placement::{self, Entry, admitted, lookup, member, placed},
     schema::{Framed, SchemaId},
     validation::accepts,
@@ -66,13 +67,86 @@ proof fn same_side(a: Seq<Framed>, b: Seq<Framed>, names: Seq<&str>, side: bool)
     }
 }
 
+// The physical child cost excludes the descriptor in the top page.
+// The inline entry contributes its body directly and has no children.
+pub(super) fn installed_bytes(original: &[u8], limit: usize) -> (out: (Vec<u8>, Ghost<int>))
+    requires original@.len() <= limit,
+    ensures
+        out.0@ == original@,
+        out.1@ == original@.len() + 8 * head_pages::slots(original@.len() as int),
+{
+    let count = head_pages::count(original.len());
+    let mut bytes = Vec::new();
+    if count == 0 {
+        bytes.extend_from_slice(original);
+        return (bytes, Ghost(original@.len() as int));
+    }
+    proof { head_pages::bounds(original@.len() as int); }
+    let mut i: usize = 0;
+    let ghost mut cost: int = 0;
+    while i < count
+        invariant
+            count == head_pages::slots(original@.len() as int),
+            count > 0, i <= count,
+            head_pages::WIDTH == 262144,
+            (count - 1) * head_pages::WIDTH < original@.len() <= count * head_pages::WIDTH,
+            original@.len() <= limit,
+            bytes@ == if i == count { original@ } else { original@.take(i * head_pages::WIDTH) },
+            cost == bytes@.len() + 8 * i,
+        decreases count - i,
+    {
+        let wire = head_pages::page(original, i).unwrap();
+        let accepted = head_pages::append(&mut bytes, wire.as_slice(), i, count, limit);
+        assert(accepted);
+        proof {
+            cost = cost + wire@.len();
+            if i + 1 == count {
+                assert(bytes@ =~= original@);
+            } else {
+                assert(bytes@ =~= original@.take((i + 1) * head_pages::WIDTH));
+            }
+        }
+        i += 1;
+    }
+    (bytes, Ghost(cost))
+}
+
+// Reverse direction. The supplied bytes need not come from our writer.
+// Any admitted slot can be renamed and republished unchanged, independently
+// of earlier bytes or the contents of any later slots.
+pub(super) fn renamed(
+    mut prefix: Vec<u8>, raw: &[u8], slot: usize, total: usize, suffix: &[u8], limit: usize,
+) -> (out: Option<Vec<u8>>)
+    requires
+        slot + 1 == total ==> suffix@.len() == 0,
+        prefix@.len() + raw@.len() - 8 + suffix@.len() <= limit,
+    ensures
+        (out is Some) == (head_pages::valid(raw@, slot as int, total as int)
+            && prefix@.len() == slot * head_pages::WIDTH),
+        out matches Some(wire) ==> wire@ == raw@,
+{
+    if !head_pages::append(&mut prefix, raw, slot, total, limit) { return None; }
+    prefix.extend_from_slice(suffix);
+    proof {
+        head_pages::bounds(prefix@.len() as int);
+        assert(slot < head_pages::slots(prefix@.len() as int));
+        assert(head_pages::part(prefix@, slot as int) =~= raw@.skip(8));
+        assert(raw@ =~= head_pages::frame(raw@.skip(8)));
+    }
+    head_pages::page(prefix.as_slice(), slot)
+}
+
 // Encode once. The decoder's slot contract alone identifies every
 // returned frame, independent of vector identities and capacities.
-pub(super) fn readback<F: Fn(&[u8]) -> Option<String>>(frames: &[Framed], text: F) -> (out: Vec<Framed>)
+pub(super) fn readback<F: Fn(&[u8]) -> Option<String>>(frames: &[Framed], text: F, top: bool) -> (out: Vec<Framed>)
     requires wire::utf8(text),
     ensures same(frames@, out@),
 {
-    let bytes = wire::encode(frames);
+    let original = wire::encode(frames);
+    // Use the entry's exact length as the budget. The page proof above
+    // also applies at every larger limit, including the reader's limit
+    // for a representable Rust slice.
+    let bytes = if top { installed_bytes(original.as_slice(), original.len()).0 } else { original };
     proof {
         let raw = wire::bodies(frames@);
         assert((bytes@.len() == 0) == (frames@.len() == 0));
@@ -98,11 +172,11 @@ pub(super) fn readback<F: Fn(&[u8]) -> Option<String>>(frames: &[Framed], text: 
     decoded
 }
 
-pub(super) fn reload<F: Fn(&[u8]) -> Option<String>>(entry: Entry, text: F) -> (out: Entry)
+pub(super) fn reload<F: Fn(&[u8]) -> Option<String>>(entry: Entry, text: F, top: bool) -> (out: Entry)
     requires obeys_cmp::<&str>(), wire::utf8(text), admitted(entry.frames(), accepts()),
     ensures same(entry.frames(), out.frames()), admitted(out.frames(), accepts()),
 {
-    let decoded = readback(entry.sections(), text);
+    let decoded = readback(entry.sections(), text, top);
     proof { same_admission(entry.frames(), decoded@); }
     Entry::checked(decoded).ok().unwrap()
 }
@@ -129,8 +203,8 @@ pub(super) fn installed<F: Fn(&[u8]) -> Option<String> + Copy>(
         placement::admitted_side(entry.frames(), names@, false, accepts());
         placement::admitted_side(entry.frames(), names@, true, accepts());
     }
-    let top = reload(a, text);
-    let schema = reload(b, text);
+    let top = reload(a, text, true);
+    let schema = reload(b, text, false);
     proof {
         same_side(a.frames(), top.frames(), names@, false);
         same_side(b.frames(), schema.frames(), names@, true);

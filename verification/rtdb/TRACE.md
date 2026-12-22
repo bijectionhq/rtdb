@@ -1192,6 +1192,17 @@ It checks the cut on the original nested bytes and consumes the entire input.
 Given a fresh accepted catalog family assigned to the top page, `inserted` derives admission at every position among any other admitted frames.
 `installed` checks both stable page projections, the nonempty top, encoding, decoding, family re-admission, disjoint join and every family answer.
 The identity checked by `catalog` and `payload` includes the descriptor and full nested bytes.
+The [production register page codec](../../rust/crates/fold-persisted/src/catalog/pages/head.rs) keeps the entire entry inline through 65,536 bytes.
+Beyond that limit the number of child objects for n bytes is exactly 1 + floor((n − 1) / 262,144).
+`installed_bytes` executes every slot through the production emitter and checked append for any byte budget covering the entry.
+It recovers the original bytes with exactly eight additional bytes per child, excluding parent references and storage envelopes.
+The proof of `readback` supplies the exact entry length as its budget.
+The [installation caller](../../rust/crates/fold-persisted/src/catalog/pages/root.rs) uses the maximum Rust byte slice length.
+A gap, an incorrect length word, a short interior payload or a budget overflow leaves the prefix unchanged.
+`renamed` runs the converse on arbitrary accepted input.
+For every slot the regenerated child equals the complete supplied object even after unrelated surrounding bytes change.
+The proof uses only the supplied slot, prefix length and last-slot condition.
+The enclosing bincode top and schema decoders, transfer of object references, digest checks and choice of slot by the asynchronous caller remain separate obligations.
 `boundary_wire` follows that read through physical placement and the local clock decision.
 `roundtrip` follows it through exact keeper seal restoration.
 These results require the selected family, descriptor and page list from the caller, standard borrowed string ordering, precise UTF-8 conversion and unchanged page delivery.

@@ -89,6 +89,11 @@
 -- Even with a winning register and a surviving top, opening requires the full delivered reference, table index and named file.
 -- Installation and publication-delta checking authenticate the top's digest and physical catalog name.
 -- Format 27 retains its ordinary byte layout.
+-- The top stores its register entry inline through 64 KiB, otherwise in an ordered nonempty sequence of child references.
+-- Each child carries its exact eight-byte little-endian vector length and between 1 byte and 256 KiB of payload.
+-- Only the last child can be short and a sole child must exceed the inline limit.
+-- Installation and publication-delta checking refuse noncanonical extents even if the concatenated entry and all digests agree.
+-- A fork renaming a child reproduces the complete child object byte for byte.
 -- Format 29 and the retired placement reference layouts in formats 27 and 28 refuse as unsupported.
 -- An authenticated checkpoint with a retired lazy family refuses before any register opens.
 -- At first open, replay checks the readable inventory of a tail admission before folding it.

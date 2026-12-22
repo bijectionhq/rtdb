@@ -140,9 +140,6 @@ impl StatsTable {
 #[derive(Serialize, Deserialize)]
 pub(super) enum TopMeta { Inline(Vec<u8>), Paged(Vec<PageRef>) }
 
-#[derive(Serialize, Deserialize)]
-pub(super) struct MetaPage { pub(super) bytes: Vec<u8> }
-
 /// A table page contains its leaf references in prefix order.
 #[derive(Serialize, Deserialize)]
 pub(super) struct TablePage {
@@ -341,6 +338,13 @@ pub(super) fn decode_top(bytes: &[u8]) -> Result<TopPage> {
                 return Err(super::extension::retired_layout());
             }
         }
+    }
+    match &page.head {
+        TopMeta::Inline(bytes) if head::count(bytes.len()) != 0 =>
+            return Err(corrupt("An inline checkpoint register entry exceeds the inline limit")),
+        TopMeta::Paged(pages) if pages.is_empty() || pages.len() > head::count(isize::MAX as usize) =>
+            return Err(corrupt("A checkpoint register entry has an impossible child count")),
+        _ => {}
     }
     Ok(page)
 }

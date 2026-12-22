@@ -27,6 +27,8 @@ mod placement;
 mod validation;
 #[path = "../../../../rust/crates/history/src/entry/wire.rs"]
 mod wire;
+#[path = "../../../../rust/crates/fold-persisted/src/catalog/pages/head.rs"]
+mod head_pages;
 #[path = "../../../verus/entry/checkpoint.rs"]
 mod checkpoint;
 #[path = "../../../../rust/crates/fold-persisted/src/sections/catalog/cut_wire.rs"]

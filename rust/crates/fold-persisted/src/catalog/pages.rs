@@ -57,6 +57,7 @@ use rtdb_catalog::{SketchDrop, SketchGeneration, TableCatalog};
 pub mod publication_view;
 pub mod read;
 mod root;
+mod head;
 mod extension;
 mod census_pages;
 mod masks;
@@ -192,8 +193,10 @@ impl CatalogDelta {
         if let Some(census) = census {
             census_pages::CensusPages::life_edges(census, &pages, &mut edges)?;
         }
-        for page in meta {
-            if delta_page::<MetaPage>(&pages, page)?.is_some() {
+        for (slot, page) in meta.iter().enumerate() {
+            if let Some(raw) = delta_bytes(&pages, *page)? {
+                head::decode(raw, slot, meta.len())
+                    .ok_or_else(|| corrupt("A checkpoint register page has a noncanonical extent"))?;
                 edges.insert(page.name, Vec::new());
             }
         }

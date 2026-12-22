@@ -480,6 +480,82 @@ async fn catalog_delta_life_edges_follow_each_captured_roots_live_descriptors() 
 }
 
 #[test]
+fn register_pages_preserve_the_format_27_vector_and_refuse_changed_extents() -> Result<()> {
+    for size in [0, head::INLINE, head::INLINE + 1, head::WIDTH, head::WIDTH + 1, 2 * head::WIDTH] {
+        let bytes: Vec<u8> = (0..size).map(|i| i as u8).collect();
+        let total = head::count(size);
+        assert!(head::page(&bytes, total).is_none());
+        if size <= head::INLINE {
+            assert_eq!(total, 0);
+            continue;
+        }
+        let mut prefix = Vec::new();
+        for (slot, part) in bytes.chunks(head::WIDTH).enumerate() {
+            let raw = head::page(&bytes, slot).unwrap();
+            assert_eq!(raw.as_slice(), encode(&part.to_vec())?.as_ref());
+            assert_eq!(head::decode(&raw, slot, total), Some(part));
+            for cut in 0..raw.len() {
+                assert!(head::decode(&raw[..cut], slot, total).is_none());
+            }
+            let mut changed = raw.clone();
+            changed[0] ^= 1;
+            assert!(head::decode(&changed, slot, total).is_none());
+            let mut overlong = raw.clone();
+            overlong.push(0);
+            assert!(head::decode(&overlong, slot, total).is_none());
+            let earlier = prefix.clone();
+            assert!(!head::append(&mut prefix, &raw, slot, total, earlier.len() + part.len() - 1));
+            assert_eq!(prefix, earlier);
+            assert!(head::append(&mut prefix, &raw, slot, total, size));
+        }
+        assert_eq!(prefix, bytes);
+    }
+    let small = encode(&vec![1u8; head::INLINE])?;
+    assert!(head::decode(&small, 0, 1).is_none());
+    let last = encode(&vec![1u8; head::WIDTH - 1])?;
+    assert!(head::decode(&last, 0, 2).is_none());
+    assert!(!head::append(&mut Vec::new(), &last, 1, 2, usize::MAX));
+    Ok(())
+}
+
+#[tokio::test]
+async fn checkpoint_delta_and_install_refuse_reframing_even_when_the_entry_and_digests_agree() -> Result<()> {
+    let store = rtdb_unit_store::memory::writer();
+    let names = rtdb_keys::memory::object_name_key();
+    let cache = PageCache::new(MemoryBudget::new(0));
+    let empty = BoundedCatalog::empty(database_id(), registry(), Arc::clone(&store), names.clone(), Arc::clone(&cache));
+    let catalog = empty.with_head_image_with(&DbHead::genesis([1; 16]), &crate::BaseHead, &crate::catalog::roots::base_inventory())?;
+    let mut delta = catalog.write_delta(&empty, Lsn(1))?;
+    let mut top = decode_top(&delta.pages.last().unwrap().1)?;
+    let TopMeta::Paged(children) = &mut top.head else { panic!("expected a paged checkpoint") };
+    assert!(children.len() > 1);
+
+    // Move one byte from the first child to the second. Recompute the root
+    // and both child references so the only error is the partition.
+    let mut moved = None;
+    for (slot, child) in children.iter_mut().take(2).enumerate() {
+        let (_, raw) = delta.pages.iter_mut().find(|(name, _)| *name == child.name).unwrap();
+        let mut body = decode::<Vec<u8>>(raw)?;
+        if slot == 0 { moved = body.pop(); } else { body.insert(0, moved.unwrap()); }
+        *raw = encode(&body)?;
+        child.digest = sha256(raw);
+    }
+    let raw = encode_top(&top)?;
+    delta.top = sha256(&raw);
+    delta.pages.last_mut().unwrap().1 = raw;
+    assert_eq!(delta.life_edges().unwrap_err().code, crate::errors::CORRUPT_PAGE);
+    for (key, bytes) in delta.objects()? { put_unit(&store, &key, bytes).await; }
+    let error = BoundedCatalog::install(delta.root().unwrap(), store, names, cache, &crate::BaseHead).await.unwrap_err();
+    assert_eq!(error.code, crate::errors::CORRUPT_PAGE);
+
+    for malformed in [TopMeta::Inline(vec![0; head::INLINE + 1]), TopMeta::Paged(Vec::new())] {
+        top.head = malformed;
+        assert_eq!(decode_top(&encode_top(&top)?).err().unwrap().code, crate::errors::CORRUPT_PAGE);
+    }
+    Ok(())
+}
+
+#[test]
 fn catalog_delta_life_edges_retain_fold_metadata_pages_across_deltas() {
     let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
     let empty = BoundedCatalog::empty(database_id(), registry(), store.clone(), rtdb_keys::memory::object_name_key(), PageCache::new(MemoryBudget::new(0)));

@@ -111,6 +111,13 @@ The format-29 top binds the interpreter's critical section to the physical catal
 The section supplies owner roots and table mask references to the common walks.
 A table page names its ordinary leaf pages, and its mask associations come from the authenticated section.
 The writer retains format 27 and its positional encoding.
+The top page holds register entries up to 64 KiB inline and names one or more children for a larger entry.
+Every child starts with the eight-byte little-endian length of its payload.
+Each payload occupies 256 KiB except for a possibly shorter nonempty last payload.
+A sole child must exceed the inline bound.
+Installation checks these extents and delta validation checks each supplied child at its recorded slot.
+The stored child objects cost exactly the entry length plus eight bytes per child, excluding parent references and storage envelopes.
+The partition makes it possible to rename a child on a fork and regenerate the exact bytes that its digest covers.
 Readers refuse retired placed variants of format 27, format 28 and format 29 before using their graph.
 
 ## Hierarchical cold manifests
