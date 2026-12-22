@@ -1046,6 +1046,8 @@ class LogShellTests(ShellCase):
             ("only settled extents can prepare a whole-log disposal receipt",
              "retirements, |id| id.as_u128(), rtdb_log::WitnessedDeadline::as_micros,",
              "retirements, |id| id.as_u128(), |_| i64::MIN,"),
+            ("only an attempt that never bore its database is disposed of without the proof that its keys are gone",
+             "if tombstone.ending() == DisposalEnd::Unborn && retirements.is_empty()", "if retirements.is_empty()"),
             ("only settled segment identities reach the writer forget callback",
              "Ok(DropDisposition::Dropped) => dropped.push(id),", "Ok(_) => dropped.push(id),"),
             (resume, "return Ok(DropDisposition::Pending) };", "return Ok(DropDisposition::Dropped) };"),

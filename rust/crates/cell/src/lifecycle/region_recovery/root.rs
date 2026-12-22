@@ -275,7 +275,7 @@ pub(in crate::lifecycle) mod tests {
         let records = CollectionRecords::new(cell.store().as_ref());
         records.write_tombstone(spent, None, DisposalEnd::Unborn).await.unwrap();
         let tombstones = records.tombstones(spent).await.unwrap();
-        assert!(records.prepare_disposal_completion(&tombstones[0], true).await.unwrap());
+        assert!(records.prepare_disposal_completion(&tombstones[0]).await.unwrap());
         records.forget_tombstones(tombstones).await.unwrap();
         rtdb_lineage::lineage_secrets::inherit_birth(cell.store().as_ref(), spent, SOURCE, &regions).await.unwrap();
         assert_eq!(roots.bear(&birth(spent)).await.unwrap_err().code, rtdb_cell_records::errors::PLANNED_ENDED);

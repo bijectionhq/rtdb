@@ -1691,8 +1691,8 @@ impl<'a> CollectionRecords<'a> {
     }
 
     /// Retires only the exact local extents reached from a checked dropped ending.
-    pub async fn retire_terminal_segments(&self, log: &DatabaseLog, ending: &Tombstone) -> Result<bool> {
-        let Some(given_up) = ending::given_up(ending) else { return Ok(false) };
+    pub async fn retire_terminal_segments(&self, log: &DatabaseLog, ending: &Tombstone) -> Result<()> {
+        let Some(given_up) = ending::given_up(ending) else { return Ok(()) };
         if ending.database != log.database() {
             return Err(malformed_retirement());
         }
@@ -1701,7 +1701,7 @@ impl<'a> CollectionRecords<'a> {
 
     /// Drops the keys of every segment a released declared loss left, the lost one among them.
     pub async fn retire_lost_segments(&self, log: &DatabaseLog, released: &HistoryGivenUp) -> Result<()> {
-        self.retire_local_segments(log, released).await.map(drop)
+        self.retire_local_segments(log, released).await
     }
 
     /// Whether the drop journal accounts for the whole log that `head`, a declared loss, ended.
@@ -1724,13 +1724,14 @@ impl<'a> CollectionRecords<'a> {
         Ok(tiled.filter(|_| settled).map_or(LostLog::Held, LostLog::Settled))
     }
 
-    /// Whether the local log is proven empty. Every extent it opens is journalled before its key is deleted.
-    async fn retire_local_segments(&self, log: &DatabaseLog, given_up: &HistoryGivenUp) -> Result<bool> {
+    /// Retires the ended log and every key it can still have. Every extent it opens is journalled before its key is deleted.
+    /// A log without a segment of its own is listed too, since a restore that no head names can leave a key. The log is
+    /// settled once [`Self::log_keys_retired`] answers.
+    async fn retire_local_segments(&self, log: &DatabaseLog, given_up: &HistoryGivenUp) -> Result<()> {
         let end = given_up.end().0;
         self.recover_segment_leases(log).await?;
         let (local, ended) = match log.terminal_segments(given_up).await.map_err(rtdb_log::log_error)? {
-            TerminalSegments::Unconfirmed => return Ok(false),
-            TerminalSegments::Empty => return Ok(true),
+            TerminalSegments::Unconfirmed => return Ok(()),
             TerminalSegments::Local { segments, ended } => (segments, ended),
         };
         // The chain ends at the first segment that no keeper describes, while the installed record names every segment. The
@@ -1774,7 +1775,7 @@ impl<'a> CollectionRecords<'a> {
                 && let Some(lease_deadline) = tiled
             {
                 self.record_log_keys_retired(log.database(), LogKeysRetired { end, lease_deadline }).await?;
-                return Ok(false);
+                return Ok(());
             }
         }
         if whole.is_none() || !self.retired_key_leases(log.database()).await?.pending_segments.is_empty() {
@@ -1804,7 +1805,7 @@ impl<'a> CollectionRecords<'a> {
             };
             self.recover_segment_leases(log).await?;
             if !page.reconciliation_complete {
-                return Ok(false);
+                return Ok(());
             }
             let saw_work = prior_work || page.saw_work;
             if let Some(next_after) = page.next_after {
@@ -1855,7 +1856,7 @@ impl<'a> CollectionRecords<'a> {
                 self.clear_key_sweep_cursor(log.database(), tag).await?;
             }
         }
-        Ok(false)
+        Ok(())
     }
 
     pub async fn key_sweep_cursor(&self, database: Uuid) -> Result<Option<(KeySweepCursor, Tag)>> {
@@ -2429,7 +2430,7 @@ impl<'a> CollectionRecords<'a> {
     /// Preserves the settlement across a crash between removing the last tombstone and publishing the receipt.
     /// The caller has completed the object sweep and released the lineage's references.
     /// Retries are idempotent and monotonically advance `lease_deadline` if `RetiredKeyLeases` grew between passes.
-    pub async fn prepare_disposal_completion(&self, tombstone: &Tombstone, empty_log: bool) -> Result<bool> {
+    pub async fn prepare_disposal_completion(&self, tombstone: &Tombstone) -> Result<bool> {
         let database = tombstone.database;
         let end = match tombstone.ending() {
             DisposalEnd::Dropped { end } | DisposalEnd::UnsealedFork { end } => end,
@@ -2442,7 +2443,8 @@ impl<'a> CollectionRecords<'a> {
         if !key_leases.pending_segments.is_empty() {
             return Ok(false);
         }
-        let mut lease_deadline = if empty_log && retirements.is_empty() {
+        // An attempt that never bore its database has no log. Every other ending waits until its keys are proven gone.
+        let mut lease_deadline = if tombstone.ending() == DisposalEnd::Unborn && retirements.is_empty() {
             rtdb_log::WitnessedDeadline::from_micros(i64::MIN)
         } else {
             let Some(deadline) = whole.filter(|proof| proof.end == end).map(|proof| proof.lease_deadline) else { return Ok(false) };
@@ -3296,26 +3298,26 @@ mod tests {
         let last = WitnessedDeadline::from_micros(40);
         records.settle_segment_drop(db, beginnings, first_span, first).await.unwrap();
         records.settle_segment_drop(db, tail, last_span, last).await.unwrap();
-        assert!(!records.prepare_disposal_completion(&tombstone, false).await.unwrap());
+        assert!(!records.prepare_disposal_completion(&tombstone).await.unwrap());
 
         let span = SegmentExtent { base: 11, end: 11, begins_log: false, predecessor: Some(beginnings.as_u128()) };
         records.record_outstanding_segment_drop(db, middle, span).await.unwrap();
-        assert!(!records.prepare_disposal_completion(&tombstone, false).await.unwrap());
+        assert!(!records.prepare_disposal_completion(&tombstone).await.unwrap());
         let sent = records.edit_segment_drop(db, middle, DropEdit::Send(span, LiveDrop::Prepared)).await.unwrap().unwrap();
         assert_eq!(sent.state, SegmentRetirementState::First(0));
         records.edit_segment_drop(db, middle, DropEdit::Withdraw(0)).await.unwrap().unwrap();
         assert!(records.settle_segment_drop(db, middle, span, first).await.is_err());
-        assert!(!records.prepare_disposal_completion(&tombstone, false).await.unwrap());
+        assert!(!records.prepare_disposal_completion(&tombstone).await.unwrap());
         assert!(records.finish_disposal(db).await.unwrap().is_none());
         let sent = records.edit_segment_drop(db, middle, DropEdit::Send(span, LiveDrop::Prepared)).await.unwrap().unwrap();
         assert_eq!(sent.state, SegmentRetirementState::First(1));
         records.edit_segment_drop(db, middle, DropEdit::Withdraw(0)).await.unwrap().unwrap();
         assert_eq!(records.segment_drop(db, middle, span).await.unwrap(), Some(SegmentRetirementState::First(1)));
-        assert!(!records.prepare_disposal_completion(&tombstone, false).await.unwrap());
+        assert!(!records.prepare_disposal_completion(&tombstone).await.unwrap());
         records.settle_segment_drop(db, middle, span, first).await.unwrap();
-        assert!(!records.prepare_disposal_completion(&tombstone, false).await.unwrap());
+        assert!(!records.prepare_disposal_completion(&tombstone).await.unwrap());
         records.record_log_keys_retired(db, LogKeysRetired { end: 15, lease_deadline: last }).await.unwrap();
-        assert!(records.prepare_disposal_completion(&tombstone, false).await.unwrap());
+        assert!(records.prepare_disposal_completion(&tombstone).await.unwrap());
         assert!(records.finish_disposal(db).await.unwrap().is_none());
         records.delete_tombstone(tombstone).await.unwrap();
         assert!(records.disposal_settled(db).await.unwrap().is_none());
@@ -4774,20 +4776,20 @@ mod tests {
         records.record_outstanding_segment_drop(db, seg, extent).await.unwrap();
         records.settle_segment_drop(db, seg, extent, until(50)).await.unwrap();
 
-        assert!(!records.prepare_disposal_completion(&tombstone, false).await.unwrap());
+        assert!(!records.prepare_disposal_completion(&tombstone).await.unwrap());
         records.record_log_keys_retired(db, LogKeysRetired { end: 10, lease_deadline: until(50) }).await.unwrap();
 
         // First prepare records key lease 100.
         records.record_retired_key_leases(db, &[
             RetiredKeyLease { scope: LeaseScope::Unbounded, lease_deadline: until(100) },
         ], None).await.unwrap();
-        assert!(records.prepare_disposal_completion(&tombstone, false).await.unwrap());
+        assert!(records.prepare_disposal_completion(&tombstone).await.unwrap());
 
         // Retry after another key lease advances deadline to 200 succeeds and monotonically raises DisposalReady.
         records.record_retired_key_leases(db, &[
             RetiredKeyLease { scope: LeaseScope::Unbounded, lease_deadline: until(200) },
         ], None).await.unwrap();
-        assert!(records.prepare_disposal_completion(&tombstone, false).await.unwrap());
+        assert!(records.prepare_disposal_completion(&tombstone).await.unwrap());
 
         // Retry after RetiredKeyLeases prunes the expired entry (so max_deadline drops to 120) keeps 200 without failing.
         let pruned = RetiredKeyLeases {
@@ -4798,7 +4800,7 @@ mod tests {
         let (_, tag) = store.get_tagged(&leases_key).await.unwrap().unwrap();
         let bytes = Bytes::from(encode_envelope(LEASE_FORMAT, &LeaseRow::Open(pruned)).unwrap());
         assert!(matches!(store.replace(&leases_key, &tag, bytes).await.unwrap(), ReplaceOutcome::Replaced(_)));
-        assert!(records.prepare_disposal_completion(&tombstone, false).await.unwrap());
+        assert!(records.prepare_disposal_completion(&tombstone).await.unwrap());
 
         // One finisher reads Ready before the last registration. Another
         // can lose its response after sweeping every transient journal.

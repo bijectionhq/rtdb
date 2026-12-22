@@ -8,8 +8,6 @@ use super::{
 
 pub enum TerminalSegments {
     Unconfirmed,
-    /// Nobody answers this any more. The ledger still matches it, and both go together.
-    Empty,
     Local { segments: Vec<TerminalSegment>, ended: EndedLog },
 }
 

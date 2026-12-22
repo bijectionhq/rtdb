@@ -3265,14 +3265,10 @@ impl Reclamation<'_> {
             };
             collection.prepare_declared_loss_completion(db_id, end, log_deadline).await?;
         } else {
-            let empty_log = match (tombstone.ending(), log) {
-                (DisposalEnd::Unborn, _) => true,
-                (DisposalEnd::Dropped { .. } | DisposalEnd::UnsealedFork { .. }, Some(log)) => {
-                    disposed_log::retire(&collection, log, tombstone).await?
-                }
-                _ => false,
-            };
-            if !collection.prepare_disposal_completion(tombstone, empty_log).await? {
+            if let (DisposalEnd::Dropped { .. } | DisposalEnd::UnsealedFork { .. }, Some(log)) = (tombstone.ending(), log) {
+                disposed_log::retire(&collection, log, tombstone).await?;
+            }
+            if !collection.prepare_disposal_completion(tombstone).await? {
                 return Ok((deleted, DisposalProgress::Remaining { until: self.next_disposal_pass() }));
             }
         }

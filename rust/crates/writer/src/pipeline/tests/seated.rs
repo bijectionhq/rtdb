@@ -2039,6 +2039,33 @@ async fn residual_lease_reopens_by_identity_after_the_key_leaves_both_listings()
     assert!(recovered.segment_retirements(DATABASE).await.unwrap().is_empty());
 }
 
+/// A restore of a parked birth that was given up leaves a key that no head names. The ended log has no segment of its own,
+/// so only the complete key listing finds it, and the disposal waits until it is gone.
+#[tokio::test]
+async fn an_ended_log_without_a_segment_closes_only_once_the_key_of_a_given_up_restore_is_gone() {
+    use logkeeper_contract::{Key32, SealEnvelope};
+    use rtdb_reclaim_ledger::collection::{CollectionRecords, DisposalEnd};
+
+    let cell = Cell::new();
+    let world = Mem::new();
+    let (_, cold) = born(&cell, &world).await;
+    let reading = world.log(&cell, KEY, DATABASE);
+    let end = cold.value.recorded();
+    let left = SegmentId(77);
+    world.roles().0.plant(&reading.db, left, HeadVersion(1), &Key32::new([7; 32])).unwrap();
+    reading.heads.seal(SealEnvelope::new(&reading.db, cold.version, rtdb_log::terminal::drop_seal(end))).await.unwrap();
+
+    let records = CollectionRecords::new(cell.store.as_ref());
+    records.write_tombstone(DATABASE, None, DisposalEnd::Dropped { end: end.0 }).await.unwrap();
+    let ending = records.tombstones(DATABASE).await.unwrap().pop().unwrap();
+    assert!(!records.prepare_disposal_completion(&ending).await.unwrap(), "no segment is no proof that no key is left");
+
+    records.retire_terminal_segments(&reading, &ending).await.unwrap();
+    assert!(world.roles().0.is_deleted(left));
+    assert_eq!(records.log_keys_retired(DATABASE).await.unwrap().unwrap().end, end.0);
+    assert!(records.prepare_disposal_completion(&ending).await.unwrap());
+}
+
 /// P6-10-ended-log-keys: no keeper describes the last segment of an ended log, so the chain cannot name an older one
 /// whose key is still live. The complete key listing finds that key, and only its destruction closes the log.
 #[tokio::test]
@@ -2071,28 +2098,28 @@ async fn an_ended_log_closes_only_once_no_key_is_left_behind_an_unread_predecess
 
     // Without the key listing the named segment settles, and the log stays open: an older key may be live.
     let unlisted = DatabaseLog::over(rtdb_effects::system::monotonic(), Arc::new(world.handle(&cell, KEY)), keys, verifier, rtdb_log::CellLimits::TEST_DEFAULT, &scope(), DATABASE);
-    assert!(!records.retire_terminal_segments(&unlisted, &ending).await.unwrap());
+    records.retire_terminal_segments(&unlisted, &ending).await.unwrap();
     let rows = records.segment_retirements(DATABASE).await.unwrap();
     assert!(matches!(rows.as_slice(), [(id, row)] if *id == Uuid::from_u128(last.id.0)
         && matches!(row.state, SegmentRetirementState::Settled(_)) && !row.extent.begins_log));
     assert_eq!(records.log_keys_retired(DATABASE).await.unwrap(), None);
-    assert!(!records.prepare_disposal_completion(&ending, false).await.unwrap());
+    assert!(!records.prepare_disposal_completion(&ending).await.unwrap());
     assert!(world.roles().0.has_live(hidden));
 
     let missing = SegmentId(78);
     records.register_segment_lease(DATABASE, missing, Lsn(3), Lsn(5)).await.unwrap();
     records.register_segment_lease(DATABASE, hidden, Lsn(3), Lsn(5)).await.unwrap();
-    assert!(!records.prepare_disposal_completion(&ending, false).await.unwrap());
+    assert!(!records.prepare_disposal_completion(&ending).await.unwrap());
     records.retire_terminal_segments(&reading, &ending).await.unwrap();
     assert!(world.roles().0.is_deleted(hidden));
     assert_eq!(records.log_keys_retired(DATABASE).await.unwrap(), None);
-    assert!(!records.prepare_disposal_completion(&ending, false).await.unwrap());
+    assert!(!records.prepare_disposal_completion(&ending).await.unwrap());
     world.roles().0.plant(&reading.db, missing, HeadVersion(1), &Key32::new([8; 32])).unwrap();
     records.retire_terminal_segments(&reading, &ending).await.unwrap();
     assert!(world.roles().0.is_deleted(missing));
     assert!(records.retired_key_leases(DATABASE).await.unwrap().pending_segments.is_empty());
     assert_eq!(records.log_keys_retired(DATABASE).await.unwrap().unwrap().end, end.0);
-    assert!(records.prepare_disposal_completion(&ending, false).await.unwrap());
+    assert!(records.prepare_disposal_completion(&ending).await.unwrap());
 }
 
 /// C10-1: a live log names the open segment, a sealed one, and a gap no keeper describes as three different holds.
@@ -6879,7 +6906,7 @@ async fn live_s1_behind_purged_s2_retires_durably_without_collecting_reachable_h
     let ending = records.tombstones(DATABASE).await.unwrap().pop().unwrap();
     records.retire_terminal_segments(&handle, &ending).await.unwrap();
     assert_eq!(records.log_keys_retired(DATABASE).await.unwrap().unwrap().end, end.0);
-    assert!(records.prepare_disposal_completion(&ending, false).await.unwrap());
+    assert!(records.prepare_disposal_completion(&ending).await.unwrap());
     drop(w3);
 }
 

@@ -6,10 +6,10 @@ use rtdb_value::error::Result;
 /// of this node's pool again for the bytes they still owe.
 pub(super) async fn retire(
     records: &CollectionRecords<'_>, log: &DatabaseLog, ending: &Tombstone,
-) -> Result<bool> {
+) -> Result<()> {
     records.reconcile_segment_drops(log).await?;
-    let empty = records.retire_terminal_segments(log, ending).await?;
+    records.retire_terminal_segments(log, ending).await?;
     // The disposal ends only once the keepers owe nothing, so it asks them itself and does not wait for the pool's pass.
     records.settle_database_releases(log).await?;
-    Ok(empty)
+    Ok(())
 }
