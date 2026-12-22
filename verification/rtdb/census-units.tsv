@@ -1,93 +1,93 @@
-unit	tier	items	verified	linked	glue	trusted	open	out-of-scope	covered_pct
-.	out-of-scope	9	0	0	0	0	0	9	-
-bench/filesystem-observer	out-of-scope	98	0	0	0	0	0	98	-
-lang/rust	test	9	0	0	0	0	0	9	-
-rust/crates/acceptance	out-of-scope	160	0	0	0	0	0	160	-
-rust/crates/adapter-api	kernel	799	5	0	21	0	599	174	4.16
-rust/crates/adapter-server	kernel	2269	9	3	58	0	1286	913	5.16
-rust/crates/auth	kernel	300	0	0	15	0	180	105	7.69
-rust/crates/azure	out-of-scope	118	0	0	0	0	0	118	-
-rust/crates/blob	kernel+out-of-scope	556	22	0	32	0	355	147	13.20
-rust/crates/budget	kernel	251	0	0	30	0	170	51	15.00
-rust/crates/catalog	kernel	655	1	0	51	0	437	166	10.63
-rust/crates/cell	kernel+out-of-scope	2669	31	6	145	0	1436	1051	11.25
-rust/crates/cell-due	kernel	380	0	0	11	0	238	131	4.42
-rust/crates/cell-membership	kernel	300	12	1	28	0	166	93	19.81
-rust/crates/cell-records	kernel+out-of-scope	1076	5	0	65	0	699	307	9.10
-rust/crates/cli	kernel	46	0	0	1	0	34	11	2.86
-rust/crates/columnar	kernel	1227	0	0	53	0	935	239	5.36
-rust/crates/conformance	out-of-scope	205	0	0	0	0	0	205	-
-rust/crates/cow-tree	kernel	60	0	0	2	0	40	18	4.76
-rust/crates/crypto	kernel+out-of-scope	143	0	0	6	0	75	62	7.41
-rust/crates/database	kernel+out-of-scope	1155	5	1	95	0	868	186	10.42
-rust/crates/delivery	kernel	80	0	0	9	0	49	22	15.52
-rust/crates/deploy	kernel+out-of-scope	319	0	0	11	0	192	116	5.42
-rust/crates/domain	kernel	161	0	0	32	0	110	19	22.54
-rust/crates/effects	kernel	195	0	0	27	0	139	29	16.27
-rust/crates/erase-ledger	kernel	207	1	0	6	0	134	66	4.96
-rust/crates/erasure	kernel	750	16	0	46	0	460	228	11.88
-rust/crates/eval	kernel	288	0	0	8	0	239	41	3.24
-rust/crates/ffi	out-of-scope	248	0	0	0	0	0	248	-
-rust/crates/flight-sql	kernel	273	0	0	15	0	217	41	6.47
-rust/crates/fold-core	kernel	366	41	2	29	0	193	101	27.17
-rust/crates/fold-persisted	kernel	4052	136	6	278	0	2701	931	13.46
-rust/crates/format	kernel	2542	45	0	166	0	1809	522	10.45
-rust/crates/gcs	out-of-scope	112	0	0	0	0	0	112	-
-rust/crates/geometry	kernel	969	0	0	26	0	735	208	3.42
-rust/crates/grpc	kernel	184	0	0	14	0	92	78	13.21
-rust/crates/history	kernel	774	78	4	34	0	507	151	18.62
-rust/crates/host	kernel+out-of-scope	3314	0	0	73	0	641	2600	10.22
-rust/crates/identity	kernel	309	0	0	40	0	221	48	15.33
-rust/crates/identity-aws	kernel	118	0	0	4	0	60	54	6.25
-rust/crates/identity-issuer	kernel	6	0	0	0	0	5	1	0.00
-rust/crates/index	kernel	522	14	0	31	0	351	126	11.36
-rust/crates/index-witness	kernel	117	0	0	8	0	86	23	8.51
-rust/crates/keys	kernel+out-of-scope	1146	8	0	102	0	678	358	13.96
-rust/crates/lang	kernel	675	0	0	38	0	610	27	5.86
-rust/crates/layout	kernel	10	0	0	1	0	8	1	11.11
-rust/crates/lineage	kernel	274	0	0	6	0	210	58	2.78
-rust/crates/log	kernel+out-of-scope	2187	166	16	126	0	1065	814	22.43
-rust/crates/maintenance	kernel	651	15	0	46	0	333	257	15.48
-rust/crates/native-api	kernel	118	0	0	5	0	96	17	4.95
-rust/crates/net	kernel+out-of-scope	151	0	0	17	0	98	36	14.78
-rust/crates/observe	kernel	96	0	0	20	0	62	14	24.39
-rust/crates/outbound	kernel	136	0	0	14	0	107	15	11.57
-rust/crates/pg-codec	kernel	247	0	0	5	0	185	57	2.63
-rust/crates/pgwire	out-of-scope	304	0	0	0	0	0	304	-
-rust/crates/plan	kernel	739	1	0	43	0	490	205	8.24
-rust/crates/pool-feed	kernel	113	7	0	6	0	46	54	22.03
-rust/crates/query	kernel	1353	2	0	62	0	521	768	10.94
-rust/crates/query-operators	kernel	1640	5	0	71	0	1040	524	6.81
-rust/crates/query-scan	kernel	344	0	0	22	0	209	113	9.52
-rust/crates/read-tiers	kernel	168	0	0	16	0	128	24	11.11
-rust/crates/reclaim	kernel	176	29	0	6	0	61	80	36.46
-rust/crates/reclaim-ledger	kernel	563	117	0	18	0	273	155	33.09
-rust/crates/resolve	kernel	205	0	0	6	0	135	64	4.26
-rust/crates/row-deadlines	kernel	184	0	0	1	0	142	41	0.70
-rust/crates/s3	kernel	144	1	0	3	0	89	51	4.30
-rust/crates/scratch	kernel	57	0	0	6	0	43	8	12.24
-rust/crates/seal	kernel	85	0	0	10	0	61	14	14.08
-rust/crates/session	kernel	1148	16	0	107	0	826	199	12.96
-rust/crates/sql	kernel	1169	2	1	20	0	391	755	5.56
-rust/crates/sql-ident	kernel	16	2	0	0	0	8	6	20.00
-rust/crates/sql-indexes	kernel	137	0	0	16	0	95	26	14.41
-rust/crates/sql-syntax	kernel	225	0	0	11	0	203	11	5.14
-rust/crates/store	kernel	232	0	0	30	0	151	51	16.57
-rust/crates/store-fs	kernel	136	0	0	8	0	104	24	7.14
-rust/crates/text	kernel	132	0	0	10	0	92	30	9.80
-rust/crates/text-epochs	kernel	197	0	0	9	0	153	35	5.56
-rust/crates/trust	kernel	503	8	0	77	0	281	137	23.22
-rust/crates/tx	kernel	2666	175	4	155	0	1510	822	18.11
-rust/crates/typed	kernel	4073	126	5	306	0	2844	792	13.32
-rust/crates/typed-memory	kernel	809	0	0	24	0	417	368	5.44
-rust/crates/unit-store	kernel	911	28	0	54	0	510	319	13.85
-rust/crates/value	kernel	1548	115	13	112	1	1040	267	18.74
-rust/crates/wire	kernel	75	0	0	0	0	44	31	0.00
-rust/crates/writer	kernel	4061	141	6	134	0	1841	1939	13.24
-rust/crates/xtdb-wire	out-of-scope	202	0	0	0	0	0	202	-
-rust/crates/xtql	kernel	388	0	0	0	0	133	255	0.00
-rust/vendor/arrow-data	trusted	246	0	0	0	195	0	51	0.00
-rust/vendor/arrow-ipc	trusted	1191	0	0	0	998	0	193	0.00
-rust/vendor/rustls	trusted	2360	0	0	0	1905	0	455	0.00
-TOTAL	-	62582	1385	68	3193	3099	33792	21045	11.19
-# RTDB: covered 4646/41537 in scope = 11.19% (verified 1385, linked 68, glue 3193; trusted 3099, open 33792; out of scope 21045); kernel tier 4646/38439 = 12.09%; Verus-only twins 0
+unit	tier	items	verified	linked	glue	trusted	open	out-of-scope	type	covered_pct
+.	out-of-scope	9	0	0	0	0	0	9	0	-
+bench/filesystem-observer	out-of-scope	98	0	0	0	0	0	98	0	-
+lang/rust	test	9	0	0	0	0	0	9	0	-
+rust/crates/acceptance	out-of-scope	160	0	0	0	0	0	160	0	-
+rust/crates/adapter-api	kernel	801	4	0	21	0	584	174	18	4.11
+rust/crates/adapter-server	kernel	2270	7	3	58	0	1230	915	57	5.24
+rust/crates/auth	kernel	301	0	0	15	0	167	106	13	8.24
+rust/crates/azure	out-of-scope	118	0	0	0	0	0	118	0	-
+rust/crates/blob	kernel+out-of-scope	555	21	0	32	0	334	147	21	13.70
+rust/crates/budget	kernel	257	0	0	30	0	173	52	2	14.78
+rust/crates/catalog	kernel	659	1	0	51	0	429	166	12	10.81
+rust/crates/cell	kernel+out-of-scope	2703	16	11	152	0	1345	1066	113	11.75
+rust/crates/cell-due	kernel	380	0	0	13	0	221	131	15	5.56
+rust/crates/cell-membership	kernel	300	7	1	28	0	152	93	19	19.15
+rust/crates/cell-records	kernel+out-of-scope	1077	5	0	65	0	620	307	80	10.14
+rust/crates/cli	kernel	46	0	0	1	0	34	11	0	2.86
+rust/crates/columnar	kernel	1228	0	0	53	0	903	239	33	5.54
+rust/crates/conformance	out-of-scope	205	0	0	0	0	0	205	0	-
+rust/crates/cow-tree	kernel	60	0	0	2	0	37	18	3	5.13
+rust/crates/crypto	kernel+out-of-scope	143	0	0	6	0	71	62	4	7.79
+rust/crates/database	kernel+out-of-scope	1161	4	1	96	0	831	188	41	10.84
+rust/crates/delivery	kernel	80	0	0	9	0	49	22	0	15.52
+rust/crates/deploy	kernel+out-of-scope	319	0	0	11	0	175	116	17	5.91
+rust/crates/domain	kernel	161	0	0	32	0	104	19	6	23.53
+rust/crates/effects	kernel	196	0	0	28	0	131	29	8	17.61
+rust/crates/erase-ledger	kernel	217	1	0	9	0	135	69	3	6.90
+rust/crates/erasure	kernel	802	13	5	51	0	462	239	32	12.99
+rust/crates/eval	kernel	288	0	0	8	0	222	41	17	3.48
+rust/crates/ffi	out-of-scope	245	0	0	0	0	0	245	0	-
+rust/crates/flight-sql	kernel	273	0	0	15	0	206	41	11	6.79
+rust/crates/fold-core	kernel	366	37	2	29	0	185	101	12	26.88
+rust/crates/fold-persisted	kernel	4064	126	7	277	0	2645	933	76	13.42
+rust/crates/format	kernel	2561	48	0	166	0	1727	530	90	11.03
+rust/crates/gcs	out-of-scope	112	0	0	0	0	0	112	0	-
+rust/crates/geometry	kernel	969	0	0	26	0	680	208	55	3.68
+rust/crates/grpc	kernel	205	0	0	15	0	98	89	3	13.27
+rust/crates/history	kernel	774	74	4	34	0	470	151	41	19.24
+rust/crates/host	kernel+out-of-scope	3335	0	0	74	0	605	2619	37	10.90
+rust/crates/identity	kernel	310	0	0	40	0	212	48	10	15.87
+rust/crates/identity-aws	kernel	118	0	0	4	0	56	54	4	6.67
+rust/crates/identity-issuer	kernel	6	0	0	0	0	5	1	0	0.00
+rust/crates/index	kernel	528	16	0	31	0	326	128	27	12.60
+rust/crates/index-witness	kernel	117	0	0	8	0	80	23	6	9.09
+rust/crates/keys	kernel+out-of-scope	1147	4	0	102	0	635	359	47	14.30
+rust/crates/lang	kernel	675	0	0	38	0	572	27	38	6.23
+rust/crates/layout	kernel	10	0	0	1	0	7	1	1	12.50
+rust/crates/lineage	kernel	310	0	0	7	0	211	69	23	3.21
+rust/crates/log	kernel+out-of-scope	2284	163	16	144	0	1041	831	89	23.68
+rust/crates/maintenance	kernel	658	16	0	45	0	318	260	19	16.09
+rust/crates/native-api	kernel	118	0	0	5	0	95	17	1	5.00
+rust/crates/net	kernel+out-of-scope	157	0	0	17	0	95	42	3	15.18
+rust/crates/observe	kernel	96	0	0	20	0	55	14	7	26.67
+rust/crates/outbound	kernel	136	0	0	14	0	100	15	7	12.28
+rust/crates/pg-codec	kernel	251	0	0	6	0	180	58	7	3.23
+rust/crates/pgwire	out-of-scope	308	0	0	0	0	0	308	0	-
+rust/crates/plan	kernel	744	1	2	43	0	440	206	52	9.47
+rust/crates/pool-feed	kernel	113	6	0	6	0	33	54	14	26.67
+rust/crates/query	kernel	1361	2	0	62	0	503	776	18	11.29
+rust/crates/query-operators	kernel	1642	4	3	69	0	968	524	74	7.28
+rust/crates/query-scan	kernel	346	0	0	23	0	196	113	14	10.50
+rust/crates/read-tiers	kernel	168	0	0	16	0	126	24	2	11.27
+rust/crates/reclaim	kernel	188	24	0	7	0	46	84	27	40.26
+rust/crates/reclaim-ledger	kernel	575	111	0	27	0	259	157	21	34.76
+rust/crates/resolve	kernel	206	0	0	6	0	128	65	7	4.48
+rust/crates/row-deadlines	kernel	184	0	0	2	0	139	41	2	1.42
+rust/crates/s3	kernel	144	1	0	3	0	88	51	1	4.35
+rust/crates/scratch	kernel	67	0	0	6	0	48	12	1	11.11
+rust/crates/seal	kernel	85	3	0	10	0	57	13	2	18.57
+rust/crates/session	kernel	1150	14	0	109	0	786	199	42	13.53
+rust/crates/sql	kernel	1170	0	1	20	0	368	756	25	5.40
+rust/crates/sql-ident	kernel	26	11	0	0	0	7	7	1	61.11
+rust/crates/sql-indexes	kernel	137	0	0	16	0	92	26	3	14.81
+rust/crates/sql-syntax	kernel	230	0	0	12	0	158	13	47	7.06
+rust/crates/store	kernel	232	0	0	31	0	131	51	19	19.14
+rust/crates/store-fs	kernel	136	0	0	8	0	101	24	3	7.34
+rust/crates/text	kernel	132	0	0	10	0	87	30	5	10.31
+rust/crates/text-epochs	kernel	197	0	0	9	0	147	35	6	5.77
+rust/crates/trust	kernel	506	7	0	79	0	260	137	23	24.86
+rust/crates/tx	kernel	2694	184	4	152	0	1423	826	105	19.29
+rust/crates/typed	kernel	4101	137	5	310	0	2565	793	291	14.98
+rust/crates/typed-memory	kernel	816	0	0	24	0	407	371	14	5.57
+rust/crates/unit-store	kernel	905	26	0	54	0	479	320	26	14.31
+rust/crates/value	kernel	1555	108	13	112	1	967	267	87	19.40
+rust/crates/wire	kernel	75	0	0	0	0	44	31	0	0.00
+rust/crates/writer	kernel	4099	142	6	133	0	1736	1962	120	13.93
+rust/crates/xtdb-wire	out-of-scope	202	0	0	0	0	0	202	0	-
+rust/crates/xtql	kernel	388	0	0	0	0	123	255	10	0.00
+rust/vendor/arrow-data	trusted	246	0	0	0	193	0	51	2	0.00
+rust/vendor/arrow-ipc	trusted	1191	0	0	0	951	0	193	47	0.00
+rust/vendor/rustls	trusted	2360	0	0	0	1811	0	455	94	0.00
+TOTAL	-	63107	1344	84	3248	2956	31925	21217	2333	11.82
+# RTDB: covered 4676/39557 in scope = 11.82% (verified 1344, linked 84, glue 3248; trusted 2956, open 31925; out of scope 21217; types 2333); kernel tier 4676/36602 = 12.78%; Verus-only twins 0; unused links 0

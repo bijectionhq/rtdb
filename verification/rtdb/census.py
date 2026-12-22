@@ -43,7 +43,8 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-STATUSES = ("verified", "linked", "glue", "trusted", "open", "out-of-scope")
+# `type` declarations decide nothing: listed, but outside both numerator and denominator.
+STATUSES = ("verified", "linked", "glue", "trusted", "open", "out-of-scope", "type")
 MANUAL = {"glue", "trusted", "out-of-scope"}
 TIERS = {"kernel", "composition", "out-of-scope", "trusted"}
 TEST_DIRS = {"tests", "benches", "examples", "fuzz", "fuzz_targets", "testdata", "test_support"}
@@ -62,6 +63,7 @@ SHIPPED_ONLY = re.compile(r"#\s*\[\s*cfg\s*\(\s*not\s*\(\s*verus_keep_ghost\s*\)
                           r"|\bcfg!\s*\(\s*not\s*\(\s*verus_keep_ghost\s*\)\s*\)")
 # A contract whose Verus build checks a body the shipped build does not run.
 TWIN_BASIS = "contract checks a Verus-only body; the shipped body differs"
+UNUSED_LINK = "linked to an unused definition"
 UNCHECKED_BODY = re.compile(r"\bproof\s*\{[^{}]*(?<![.\w])(?:admit\s*\(\s*\)|assume\s*\()")
 PATH_ATTR = re.compile(r'#\s*\[\s*path\s*=\s*"([^"]+)"\s*\]')
 INCLUDE = re.compile(r'\binclude!\s*\(\s*"([^"]+)"\s*\)')
@@ -522,12 +524,14 @@ class Repo:
 
     def links(self) -> dict[tuple[str, str], str]:
         linked: dict[tuple[str, str], str] = {}
+        self.registrations: list[tuple[str, str]] = []
         for entry in self.scope.get("links", []):
             data = json.loads((self.root / entry).read_text())
             if "registrations" in data:  # Bijection Link registrations
                 for reg in data["registrations"]:
                     if reg.get("lean"):
                         linked[(reg["source"], reg["function"])] = reg["lean"]
+                        self.registrations.append((reg["source"], reg["function"]))
             else:  # RTDB specs.json: area -> file -> {rust function: lean}
                 for files in data.values():
                     for source, functions in files.items():
@@ -535,6 +539,38 @@ class Repo:
                             if lean:
                                 linked[(source, function)] = lean
         return linked
+
+    def unused_links(self, linked) -> set[tuple[str, str]]:
+        """Links whose Lean definition no theorem reaches, by the module named in `lean_reach`
+        (its `LeanIndex` and `lean_backing`: lexical reach from every non-link theorem)."""
+        entry = self.scope.get("lean_reach")
+        if not entry:
+            return set()
+        path = (self.root / entry).resolve()
+        sys.path.insert(0, str(path.parent))
+        try:
+            reach = __import__(path.stem)
+        finally:
+            sys.path.pop(0)
+        index = reach.LeanIndex()
+        guarantees = json.loads(reach.GUARANTEES.read_text())["guarantees"]
+        backing = reach.lean_backing(index, guarantees)
+        return {key for key, lean in linked.items() if backing.get(lean) is None}
+
+    def link_issues(self) -> tuple[list, list]:
+        """Registrations naming a function absent from its source, and registrations on Verus models."""
+        stale, models, texts = [], [], {}
+        for source, function in getattr(self, "registrations", []):
+            if source.startswith("verification/"):
+                models.append((source, function))
+                continue
+            if source not in texts:
+                file = self.root / source
+                texts[source] = blank(file.read_text(errors="replace")) if file.is_file() else None
+            name = function.rsplit("::", 1)[-1]
+            if texts[source] is None or not re.search(rf"\bfn\s+{re.escape(name)}\b", texts[source]):
+                stale.append((source, function))
+        return sorted(set(stale)), sorted(set(models))
 
     def manual(self) -> dict[tuple[str, str], tuple[str, str]]:
         path = HERE / "census-classified.tsv"
@@ -579,6 +615,8 @@ def census(repo: Repo):
     mounted = repo.mounts()
     controlled = repo.in_place_controlled()
     linked = repo.links()
+    # A link counts only when some theorem uses its Lean definition (scope `lean_reach`).
+    unused = repo.unused_links(linked)
     manual = repo.manual()
     used_manual: set[tuple[str, str]] = set()
     scanned = {}
@@ -616,6 +654,8 @@ def census(repo: Repo):
                 status, basis = "out-of-scope", "test code"
             elif rule["tier"] == "out-of-scope":
                 status, basis = "out-of-scope", rule["reason"]
+            elif item["kind"] == "enum":
+                status, basis = "type", "type declaration"
             elif rule["tier"] == "trusted":
                 status, basis = "trusted", rule["reason"]
             elif item["external"] or item["unchecked"] or gate == "external":
@@ -623,11 +663,17 @@ def census(repo: Repo):
                 basis = "admit/assume in body" if item["unchecked"] else "verifier external"
             elif item.get("divergent") and item["contract"]:
                 status, basis = "open", TWIN_BASIS
-            elif key in linked and item["kind"] == "fn":
+            elif key in linked and key not in unused and item["kind"] == "fn":
                 status, basis = "linked", linked[key]
-            elif (path, name + "_spec") in linked and item["contract"] and areas:
+            elif ((path, name + "_spec") in linked and (path, name + "_spec") not in unused
+                  and item["contract"] and areas):
                 # The exec function's contract equates it with the registered spec.
                 status, basis = "linked", linked[(path, name + "_spec")]
+            elif (key in unused and item["kind"] == "fn") or (
+                    (path, name + "_spec") in unused and item["contract"] and areas):
+                # Its contract or link equates it with a Lean definition no theorem uses:
+                # a transliteration that constrains nothing.
+                status, basis = "open", UNUSED_LINK
             elif areas and item["contract"]:
                 status, basis = "verified", ",".join(areas)
             elif item["contract"] and repo.crate_of(path) in controlled:
@@ -862,11 +908,11 @@ def tally(rows):
 def score(counts) -> tuple[int, int, float]:
     by = dict(zip(STATUSES, counts))
     covered = by["verified"] + by["linked"] + by["glue"]
-    in_scope = sum(counts) - by["out-of-scope"]
+    in_scope = sum(counts) - by["out-of-scope"] - by["type"]
     return covered, in_scope, (100.0 * covered / in_scope if in_scope else 0.0)
 
 
-def scoreboard(name: str, rows) -> str:
+def scoreboard(name: str, rows, issues=None) -> str:
     counts = tally(rows)
     covered, in_scope, pct = score(counts)
     by = dict(zip(STATUSES, counts))
@@ -874,12 +920,14 @@ def scoreboard(name: str, rows) -> str:
     kc, ki, kp = score(tally(kernel))
     return (f"{name}: covered {covered}/{in_scope} in scope = {pct:.2f}% "
             f"(verified {by['verified']}, linked {by['linked']}, glue {by['glue']}; "
-            f"trusted {by['trusted']}, open {by['open']}; out of scope {by['out-of-scope']}); "
-            f"kernel tier {kc}/{ki} = {kp:.2f}%; "
-            f"Verus-only twins {sum(r['basis'] == TWIN_BASIS for r in rows)}")
+            f"trusted {by['trusted']}, open {by['open']}; out of scope {by['out-of-scope']}; "
+            f"types {by['type']}); kernel tier {kc}/{ki} = {kp:.2f}%; "
+            f"Verus-only twins {sum(r['basis'] == TWIN_BASIS for r in rows)}; "
+            f"unused links {sum(r['basis'] == UNUSED_LINK for r in rows)}"
+            + (f"; stale Link registrations {len(issues[0])}, on Verus models {len(issues[1])}" if issues else ""))
 
 
-def render(rows, name: str) -> tuple[str, str]:
+def render(rows, name: str, issues=None) -> tuple[str, str]:
     header = ["path", "unit", "tier", "items"] + list(STATUSES) + ["areas"]
     by_file = defaultdict(list)
     for r in rows:
@@ -908,7 +956,7 @@ def render(rows, name: str) -> tuple[str, str]:
         w.writerow([unit, "+".join(tiers), len(rs), *tally(rs), f"{p:.2f}" if i else "-"])
     c, i, p = score(tally(rows))
     w.writerow(["TOTAL", "-", len(rows), *tally(rows), f"{p:.2f}"])
-    units.write(f"# {scoreboard(name, rows)}\n")
+    units.write(f"# {scoreboard(name, rows, issues)}\n")
     return out.getvalue(), units.getvalue()
 
 
@@ -924,6 +972,7 @@ def main(argv=None):
     repo = Repo(root, scope_path)
     rows, stale = census(repo)
     name = scope["name"]
+    issues = repo.link_issues() if repo.registrations else None
     if args.items is not None:
         w = csv.writer(sys.stdout, delimiter="\t", lineterminator="\n")
         w.writerow(["path", "line", "kind", "name", "unit", "tier", "status", "basis"])
@@ -931,13 +980,17 @@ def main(argv=None):
             if r["path"].startswith(args.items):
                 w.writerow([r[k] for k in ("path", "line", "kind", "name", "unit", "tier", "status", "basis")])
         return 0
-    files_tsv, units_tsv = render(rows, name)
+    files_tsv, units_tsv = render(rows, name, issues)
     if args.score:
-        print(scoreboard(name, rows))
+        print(scoreboard(name, rows, issues))
         return 0
     targets = {HERE / "census.tsv": files_tsv, HERE / "census-units.tsv": units_tsv}
     for entry in stale:
         print(f"stale classification (no open item matches): {entry[0]} {entry[1]}", file=sys.stderr)
+    for source, function in (issues or ([], []))[0]:
+        print(f"stale Link registration (no such function): {source} {function}", file=sys.stderr)
+    for source, function in (issues or ([], []))[1]:
+        print(f"Link registration on a Verus model, shipped binding owed: {source} {function}", file=sys.stderr)
     if args.check:
         bad = [str(p.relative_to(root)) for p, text in targets.items()
                if not p.is_file() or p.read_text() != text]
@@ -947,7 +1000,7 @@ def main(argv=None):
         return 0
     for p, text in targets.items():
         p.write_text(text)
-    print(scoreboard(name, rows))
+    print(scoreboard(name, rows, issues))
     return 0
 
 
