@@ -350,7 +350,8 @@ pub fn granted_cut_iff(last: u64, first: u64, cut: TimedCut, witness: Option<Tim
 // Start at the physical head and any previous decided frontier. The
 // nonnegative Home stream is reconstructed by the recovered cut.
 pub fn resumed_batch(head: u64, cut: TimedCut, offset: i64, witness: Option<Timestamp>,
-    restore: Option<Timestamp>, floor: Timestamp, count: usize, i: usize,
+    restore: Option<Timestamp>, floor: Timestamp, count: usize, i: usize, observed: Timestamp,
+    snapshot: Timestamp, before: Option<Timestamp>, census_floor: Timestamp, census: Timestamp,
 )
     requires offset >= 0, count > 0,
 {
@@ -389,6 +390,34 @@ pub fn resumed_batch(head: u64, cut: TimedCut, offset: i64, witness: Option<Time
     assert(position == Some((next + i) as u64));
     let logical = key.version();
     assert(logical == Some(grant.version));
+    if i == 0 {
+        let predecessor = cut.frontier(Version(current));
+        assert(predecessor.0 == end);
+        let assigned = grant.time.assigned().ok().unwrap();
+        assert(assigned == key.system_time && grant.time.predecessor == previous);
+        let frame = FrameOrder {
+            predecessor_position: predecessor, predecessor_time: decision,
+            position: grant.version, time: assigned, observed, assignment: Some(grant.time),
+        };
+        let wire = frame.fields();
+        let recovered = wire.open(false).unwrap();
+        assert(recovered == frame);
+        let receipt = TimedCut {
+            basis: Cut::new(cut.basis.database_id(), grant.version.0),
+            system_time: assigned,
+        };
+        let recorded = RecordOrder::check(cut, grant.version.0, receipt, false, census_floor, census);
+        assert((recorded is Some) == (census_floor.0 <= census.0 < i64::MAX));
+        if let Some(record) = recorded {
+            let accepts = record.accepts(recovered, true);
+            assert(accepts);
+        }
+        let reuse = grant.time.rebound(cut, grant.version, observed, snapshot, before);
+        assert(reuse == if through == end && snapshot.0 <= assigned.0
+                && !(before matches Some(t) && t.0 <= assigned.0) {
+            Ok(Some(frame))
+        } else { Ok(None) });
+    }
     seq.took(grant.version);
     let last = seq.last();
     assert(last == grant.version);

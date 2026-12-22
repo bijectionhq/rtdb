@@ -158,9 +158,9 @@ pub(super) fn change_keys(predicate: &Predicate, since: u64) -> Vec<ReadKey> {
 
 /// The adapter's view of the decision's head, including trailing control records after the last batch.
 pub(super) fn head(view: &View<'_>) -> Head {
-    let applied = view.head.applied_version().0.max(view.cut.basis.position());
+    let applied = view.cut.frontier(view.head.applied_version());
     Head {
-        cut: LogCut { log: LogId::of(view.cut.basis.database), through: Version(applied) },
+        cut: LogCut { log: LogId::of(view.cut.basis.database), through: applied },
         time: view.cut.predecessor_time(),
     }
 }

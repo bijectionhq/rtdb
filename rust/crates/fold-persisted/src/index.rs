@@ -101,7 +101,7 @@ pub fn require_read_owner(head: &HeadState, basis: rtdb_value::coord::Cut) -> Re
     if basis.database_id() != head.cut().basis.database_id() {
         return Err(Anomaly::from_code(crate::errors::FOREIGN_BASIS, "The section cut belongs to another database"));
     }
-    if basis.version() > head.applied_version().max(head.cut().basis.version()) {
+    if basis.version() > head.cut().frontier(head.applied_version()) {
         return Err(Anomaly::from_code(crate::errors::BASIS_AHEAD, "The section cut exceeds the held predecessor"));
     }
     head.meta.check_retained_version(basis.version())?;

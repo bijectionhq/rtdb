@@ -279,7 +279,7 @@ rust/crates/fold-persisted/src/live/boundary.rs	system_time	verus	keep	r-w6-tenu
 rust/crates/fold-persisted/src/sections/catalog/cut.rs	system_time	verus	keep	r-w6-tenure	Flush cut representation imported by the production boundary	design	active
 rust/crates/fold-persisted/src/meta/clock.rs	system_time	verus	keep	r-w6-tenure	Latest predecessor of optional decision, folded witness and committed restore clocks (latest, predecessor, granted_cut_iff, resumed_batch)	design	active
 rust/crates/value/src/coord/line.rs	system_time	verus	keep	r-w6-tenure	The typed logical version of each witnessed grant in mapped_batch	design	active
-rust/crates/value/src/coord/cut.rs	system_time	verus	keep	r-w6-tenure	Production database, logical cut and decision time for replay and rebind (new, database_id, version, position, is_at, predecessor_time)	design	active
+rust/crates/value/src/coord/cut.rs	system_time	verus	keep	r-w6-tenure	Production database, logical cut and decision time for replay and rebind (new, database_id, version, position, is_at, frontier, predecessor_time)	design	active
 rust/crates/history/src/frame_header/version_line.rs	system_time	verus	keep	r-w6-tenure	Every member of a witnessed batch maps to its own physical position (mapped_batch)	design	active
 rust/crates/writer/src/pipeline/writer/recovery/cursor.rs	system_time	verus	keep	r-w6-tenure	Exact batch capacity after resuming past outstanding decisions (resumed_batch)	design	active
 rust/crates/tx/src/system_time/trace_tests.rs	system_time	verus	keep	r-w4-temporal	RTDB.Core.History.Time assignment trace (8d181784b4)	design	active

@@ -38,7 +38,23 @@
         "rust/crates/tx/src/transact/adapter_resolve/predecessor.rs"
       ],
       "require": {
-        "a typed submit uses the decision time before trailing controls": "let applied = view\\.head\\.applied_version\\(\\)\\.0\\.max\\(view\\.cut\\.basis\\.position\\(\\)\\);\\s*Head \\{\\s*cut: LogCut \\{ log: LogId::of\\(view\\.cut\\.basis\\.database\\), through: Version\\(applied\\) \\},\\s*time: view\\.cut\\.predecessor_time\\(\\),"
+        "a typed submit uses the decision time before trailing controls": "let applied = view\\.cut\\.frontier\\(view\\.head\\.applied_version\\(\\)\\);\\s*Head \\{\\s*cut: LogCut \\{ log: LogId::of\\(view\\.cut\\.basis\\.database\\), through: applied \\},\\s*time: view\\.cut\\.predecessor_time\\(\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/speculation.rs"
+      ],
+      "require": {
+        "validation-only writes read through both cut and controls": "let position = self\\.durable\\.cut\\(\\)\\.frontier\\(self\\.durable\\.head\\(\\)\\.applied_version\\(\\)\\);\\s*context\\.frame = Frame::at\\(position\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/index.rs"
+      ],
+      "require": {
+        "a read owner compares the requested version with both cut and controls": "if basis\\.version\\(\\) > head\\.cut\\(\\)\\.frontier\\(head\\.applied_version\\(\\)\\) \\{"
       }
     },
     {

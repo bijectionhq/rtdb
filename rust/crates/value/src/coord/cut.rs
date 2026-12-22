@@ -75,6 +75,15 @@ pub struct TimedCut {
 }
 
 impl TimedCut {
+    /// A decision and any subsequent controls share one version line.
+    /// The latest applied control may lag a speculative decision.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.0 == if self.basis.version.0 < applied.0 { applied.0 } else { self.basis.version.0 },
+    ))]
+    pub fn frontier(self, applied: Version) -> Version {
+        Version(self.basis.position().max(applied.0))
+    }
+
     /// The genesis placeholder has no previous decision. A real decision
     /// at the minimum timestamp still has an observable predecessor time.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures

@@ -16,7 +16,9 @@
     "rust/crates/tx/src/transact/adapter_resolve/predecessor.rs",
     "rust/crates/value/src/coord.rs",
     "rust/crates/fold-persisted/src/meta/fold_meta.rs",
-    "rust/crates/writer/src/pipeline/restore.rs"
+    "rust/crates/writer/src/pipeline/restore.rs",
+    "rust/crates/tx/src/transact/adapter_resolve/witness.rs",
+    "rust/crates/fold-persisted/src/index.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -31,6 +33,7 @@
     "proof::cut::Cut::version": "rust/crates/value/src/coord/cut.rs",
     "proof::cut::Cut::is_at": "rust/crates/value/src/coord/cut.rs",
     "proof::cut::TimedCut::predecessor_time": "rust/crates/value/src/coord/cut.rs",
+    "proof::cut::TimedCut::frontier": "rust/crates/value/src/coord/cut.rs",
     "proof::line::Version::tx_id": "rust/crates/value/src/position/key.rs",
     "proof::line::Version::transaction_key": "rust/crates/value/src/position/key.rs",
     "proof::position::TransactionKey::version": "rust/crates/value/src/position/key.rs",
@@ -90,6 +93,130 @@
     "proof::laws::a_write_admitted_at_its_window_is_never_before_not_before": "verification/verus/system_time/laws.rs"
   },
   "controls": {
+    "frontier_ignores_controls": {
+      "defect": "Trailing controls disappear before the next write.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/coord/cut.rs",
+          "find": "Version(self.basis.position().max(applied.0))",
+          "replace": "self.basis.version()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/coord/cut.rs",
+          "function": "frontier",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "frontier_ignores_staging": {
+      "defect": "A staged decision ahead of the applied register is invisible.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/coord/cut.rs",
+          "find": "Version(self.basis.position().max(applied.0))",
+          "replace": "applied"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/coord/cut.rs",
+          "function": "frontier",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "frontier_weak_control": {
+      "defect": "Dropping the latest control together with the local postcondition still conflicts with recovery.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/coord/cut.rs",
+          "find": "Version(self.basis.position().max(applied.0))",
+          "replace": "self.basis.version()"
+        },
+        {
+          "file": "rust/crates/value/src/coord/cut.rs",
+          "find": "if self.basis.version.0 < applied.0 { applied.0 } else { self.basis.version.0 }",
+          "replace": "self.basis.version.0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/system_time/laws.rs",
+          "function": "resumed_batch",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "first_report_uses_witness": {
+      "defect": "The new application frame confuses the ordering clock with the row cut time.",
+      "mutate": [
+        {
+          "file": "verification/verus/system_time/laws.rs",
+          "find": "predecessor_position: predecessor, predecessor_time: decision,",
+          "replace": "predecessor_position: predecessor, predecessor_time: previous,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/system_time/laws.rs",
+          "function": "resumed_batch",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "reuse_ignores_gap": {
+      "defect": "Preflight forgets the decision must touch the actual receipt even after controls.",
+      "mutate": [
+        {
+          "file": "verification/verus/system_time/laws.rs",
+          "find": "if through == end && snapshot.0 <= assigned.0",
+          "replace": "if snapshot.0 <= assigned.0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/system_time/laws.rs",
+          "function": "resumed_batch",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "first_head_late": {
+      "defect": "A prepared write past the deadline is rebound.",
+      "mutate": [
+        {
+          "file": "verification/verus/system_time/laws.rs",
+          "find": "let reuse = grant.time.rebound(cut, grant.version, observed, snapshot, before);",
+          "replace": "let reuse = grant.time.rebound(cut, grant.version, observed, snapshot, None);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/system_time/laws.rs",
+          "function": "resumed_batch",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "first_wrong_receipt": {
+      "defect": "The first receipt after recovery uses the predecessor position.",
+      "mutate": [
+        {
+          "file": "verification/verus/system_time/laws.rs",
+          "find": "basis: Cut::new(cut.basis.database_id(), grant.version.0)",
+          "replace": "basis: Cut::new(cut.basis.database_id(), predecessor.0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/system_time/laws.rs",
+          "function": "resumed_batch",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "omit_idle": {
       "defect": "Later grants ignore a committed idle witness.",
       "mutate": [
@@ -1350,6 +1477,11 @@
         {
           "file": "verification/verus/system_time/laws.rs",
           "function": "rebound_order",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/system_time/laws.rs",
+          "function": "resumed_batch",
           "category": "assertion failed"
         },
         {

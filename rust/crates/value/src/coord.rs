@@ -208,6 +208,18 @@ mod tests {
     use super::{Coord, Cut, DatabaseId, LogId, SpaceId, Timestamp, Version};
 
     #[test]
+    fn control_records_change_the_frontier_and_keep_the_decision_time() {
+        let cut = |version| super::TimedCut { basis: Cut::new([1; 16], version), system_time: Timestamp(i64::MIN) };
+        assert_eq!(cut(0).frontier(Version(7)), Version(7));
+        assert_eq!(cut(0).predecessor_time(), None);
+        for (decision, applied, end) in [(1, 7, 7), (7, 7, 7), (8, 7, 8), (u64::MAX, 7, u64::MAX)] {
+            let at = cut(decision);
+            assert_eq!(at.frontier(Version(applied)), Version(end));
+            assert_eq!(at.predecessor_time(), Some(Timestamp(i64::MIN)));
+        }
+    }
+
+    #[test]
     fn cuts_are_ordered_only_on_one_databases_line() {
         let source = Cut::new([1; 16], 35);
         let replacement = Cut::new([2; 16], 23);

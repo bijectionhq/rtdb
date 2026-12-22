@@ -702,8 +702,8 @@ impl SpeculativeHead {
         if let Request::Write(write) = request
             && write.validates_only()
         {
-            let position = self.durable.head().applied_version().0.max(self.durable.cut().basis.position());
-            context.frame = Frame::at(Version(position));
+            let position = self.durable.cut().frontier(self.durable.head().applied_version());
+            context.frame = Frame::at(position);
             let head = self.durable_read()?;
             return match dispatch_request(&head, self.durable.memory(), reads, request, context, self.durable.record_facts())? {
                 Dispatched::Answered(receipt) => Ok(SpeculationDecision::Answer(receipt)),

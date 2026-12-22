@@ -1471,7 +1471,7 @@ impl View<'_> {
 
 pub(crate) fn exact(reads: &Reads<'_>, head: Cut, basis: Basis) -> Result<Cut> {
     let observed = reads.head();
-    let applied = observed.applied_version().max(head.basis.version());
+    let applied = head.frontier(observed.applied_version());
     if basis.database_id() != head.basis.database_id() || basis.version() > applied {
         return Err(Anomaly::from_code(rtdb_fold_persisted::errors::UNKNOWN_BASIS, "The basis is not an applied cut of this history"));
     }

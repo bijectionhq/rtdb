@@ -59,7 +59,7 @@ pub(super) fn witnessed_changes(
         None => WitnessCheck::Invalid,
         Some(part) => {
             let expiry = part.expiry();
-            let through = view.head.applied_version().max(view.cut.basis.version());
+            let through = view.cut.frontier(view.head.applied_version());
             let first = judge_unchanged_witness_parts(witness, vec![part], through)?;
             WitnessCheck::Checked { first, expiry }
         }
@@ -353,7 +353,7 @@ fn witness_part_at(
     let indexed = witness.footprint().memberships().next().is_some();
     let since = at.basis.position();
     let meta = view.meta();
-    let latest = view.head.applied_version().0.max(head.basis.position());
+    let latest = head.frontier(view.head.applied_version()).0;
     let incarnation = meta.incarnation_at(latest);
     let context = witness.check_context(head.basis.database_id(), incarnation, scope);
     if context.is_err()
@@ -889,7 +889,7 @@ pub async fn live_witness(
         use rtdb_index::read_token::TokenPayload;
         return Err(rtdb_index::read_token::DerivedReadToken::invalid());
     };
-    judge_witness_parts(witness, vec![part], head.applied_version().max(head.cut().basis.version()), now)
+    judge_witness_parts(witness, vec![part], head.cut().frontier(head.applied_version()), now)
 }
 
 /// An activation, taint or retirement can change the ranking without writing a signed row in the selected table.

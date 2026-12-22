@@ -1381,3 +1381,7 @@ Written, not run (no cargo, no terraform under the owner rule):
   and `n1-idle-floor`, `hosted-history-basis` and `witnessed-assignment` shell controls when authorized.
   The Verus proof covers the maximum of the supplied clocks, its effect on assignments and
   resumed capacity. Native clock extraction and shell checks remain unexecuted.
+- refactor(tx): run `control_records_change_the_frontier_and_keep_the_decision_time`,
+  witness and first-write-after-restart tests, and `version-time`, `funded-clock-range`
+  and `derived-read-footprint` shell controls when authorized. Verus proves the typed
+  frontier, first order and rebind conditions. Native callers remain unexecuted.
