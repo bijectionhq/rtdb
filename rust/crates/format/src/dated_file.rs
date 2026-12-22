@@ -10,10 +10,12 @@ verus! {
 
 /// The first coordinate at which no part of a version is current any more: its valid time ends at `valid_to`, or a
 /// later version closes it at `closed`.
+// lean-link: dated_file = RTDB.Read.DatedFile.Cell.lastEnd
 pub open spec fn last_end(valid_to: i64, closed: i64) -> i64 {
     if valid_to < closed { valid_to } else { closed }
 }
 
+// lean-link: dated_file = RTDB.Read.DatedFile.MayHold
 pub open spec fn holds(end: Option<i64>, floor: i64) -> bool {
     match end {
         Some(end) => floor < end,

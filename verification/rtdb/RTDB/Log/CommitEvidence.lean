@@ -79,7 +79,7 @@ theorem shown_in_journal (inj : ChainInjective H) (reach : Reachable H d0 a) {S 
     exact votes_need_no_writer inj reach installed votes reaches
 
 /-- What the production `attests` answers for a frame whose decision commitment no longer opens: nothing when the header
-commits to no decision, else whether signatures show the frame committed. -/
+commits to no decision, else whether signatures show the frame committed (link area `commit_evidence`). -/
 def attests {C : Type} (signed : Option C) (shown : Bool) : Option Bool :=
   signed.map fun _ => shown
 

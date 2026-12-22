@@ -12,5 +12,19 @@
     "find": "    stale || oldest_match <= newest\n}\n\n}",
     "replace": "    oldest_match <= newest\n}\n\n}",
     "theorem": "link_supersedes"
+  },
+  {
+    "name": "an_undated_file_is_skipped",
+    "file": "rust/crates/format/src/dated_file.rs",
+    "find": "        None => true,\n    }\n}\n\n/// A file",
+    "replace": "        None => false,\n    }\n}\n\n/// A file",
+    "theorem": "link_holds"
+  },
+  {
+    "name": "a_version_ends_at_its_later_end",
+    "file": "rust/crates/format/src/dated_file.rs",
+    "find": "    if valid_to < closed { valid_to } else { closed }",
+    "replace": "    if valid_to < closed { closed } else { valid_to }",
+    "theorem": "link_last_end"
   }
 ]

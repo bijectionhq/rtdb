@@ -23,6 +23,7 @@ pub struct Continuation {
 /// Whether signatures show a signed decision's batch committed.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+// lean-link: commit_evidence
 pub enum Standing {
     Committed,
     SignedOnly,
@@ -76,6 +77,15 @@ pub open spec fn connected(
     &&& linked(segment, seal, links)
     &&& (next matches Some(next) ==> continued(end_of(segment, seal, links, links.len() as int), next))
     &&& (held matches Some(held) ==> upheld(segment, seal, held))
+}
+
+/// What a frame shows whose decision commitment no longer opens.
+// lean-link: commit_evidence = RTDB.Log.CommitEvidence.attests
+pub open spec fn attested<C>(signed: Option<C>, committed: bool) -> Option<Standing> {
+    match signed {
+        Some(_) => Some(if committed { Standing::Committed } else { Standing::SignedOnly }),
+        None => None,
+    }
 }
 
 pub proof fn advances(segment: SegmentId, seal: BatchSeal, links: Seq<VerifiedSeal>, n: int)
@@ -186,11 +196,7 @@ pub fn settle(signed: Option<Digest32>, stated: &Digest32, shown: bool, replayed
 /// Nothing here names a key, a request or an outcome: the commitment no longer opens, so two decisions at one cut would
 /// give the same answer.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    (out is None) == (signed is None),
-    (out matches Some(Standing::Committed)) == (signed is Some && shown),
-    (out matches Some(Standing::SignedOnly)) == (signed is Some && !shown),
-))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == attested(signed, shown)))]
 pub fn attests(signed: Option<Digest32>, shown: bool) -> Option<Standing> {
     match signed {
         None => None,

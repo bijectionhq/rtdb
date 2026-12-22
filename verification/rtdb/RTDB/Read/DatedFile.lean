@@ -23,7 +23,7 @@ date computed with the hidden ones bounds nothing (`old_date_skips_a_current_row
 A rewrite under a cap therefore computes the date again from the versions the cap
 leaves (`partial_history_bounds`, with `all` the visible closers).
 
-`may_hold` in `rtdb-format`'s `dated_file.rs` is the test of `never_skipped`.
+`may_hold` in `rtdb-format`'s `dated_file.rs` is `MayHold`, and its `last_end` is `Cell.lastEnd` (link area `dated_file`).
 Verus `compaction_step` `a_dated_output_bounds_its_rows` gives `Bounds` for the
 date a merge writes: `fate_step::current_until` passes every cell of the row and
 `date_holds` admits the row to a file only when the file's date passes that. The
@@ -42,16 +42,29 @@ structure Cell where
 def Cell.CurrentAt (c : Cell) (valid system : Int) : Prop :=
   c.lo ≤ valid ∧ valid < c.hi ∧ system < c.closed
 
+/-- The first coordinate at which the cell is current no more. -/
+def Cell.lastEnd (c : Cell) : Int := min c.hi c.closed
+
 /-- The date passes the last coordinate at which each cell can be current. -/
 def Bounds (date : Int) (cells : List Cell) : Prop :=
-  ∀ c ∈ cells, min c.hi c.closed ≤ date
+  ∀ c ∈ cells, c.lastEnd ≤ date
+
+/-- A read whose times are all from `floor` on opens the file: its date passes the floor, or it has none. -/
+def MayHold (date : Option Int) (floor : Int) : Prop :=
+  ∀ d, date = some d → floor < d
 
 theorem never_skipped {date floor valid system : Int} {cells : List Cell} (bounds : Bounds date cells)
     (from_valid : floor ≤ valid) (from_system : floor ≤ system)
     {c : Cell} (member : c ∈ cells) (current : c.CurrentAt valid system) : floor < date := by
-  have := bounds c member
+  have : min c.hi c.closed ≤ date := bounds c member
   obtain ⟨_, before, opened⟩ := current
   omega
+
+/-- A file that the test skips holds no version that the read could show. -/
+theorem skipped_answers_nothing {date : Option Int} {floor valid system : Int} {cells : List Cell}
+    (bounds : ∀ d, date = some d → Bounds d cells) (skipped : ¬ MayHold date floor) (from_valid : floor ≤ valid)
+    (from_system : floor ≤ system) {c : Cell} (member : c ∈ cells) : ¬ c.CurrentAt valid system :=
+  fun current => skipped fun d dated => never_skipped (bounds d dated) from_valid from_system member current
 
 /-- When the closers `times` close a cell: the first of them, or `top` with none. -/
 def closing (top : Int) : List Int → Int
@@ -107,6 +120,7 @@ theorem old_date_skips_a_current_row :
   simp [Cell.CurrentAt, closing] <;> omega
 
 #print axioms never_skipped
+#print axioms skipped_answers_nothing
 #print axioms partial_history_bounds
 
 end RTDB.Read.DatedFile

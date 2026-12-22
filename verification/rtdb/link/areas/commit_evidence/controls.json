@@ -1,0 +1,9 @@
+[
+  {
+    "name": "a_signed_decision_reads_as_committed",
+    "file": "rust/crates/history/src/writer_evidence/commit.rs",
+    "find": "Some(if committed { Standing::Committed } else { Standing::SignedOnly })",
+    "replace": "Some(Standing::Committed)",
+    "theorem": "link_attested"
+  }
+]
