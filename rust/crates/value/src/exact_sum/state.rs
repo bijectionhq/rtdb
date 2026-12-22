@@ -198,18 +198,30 @@ impl LinearSum {
 
     pub closed spec fn counted(self) -> int { self.contributors as int }
 
-    pub closed spec fn doubles(self) -> int { self.floats as int }
-
     pub closed spec fn whole(self) -> int { self.integer as int }
 }
 
+/// Where every count fits, the sum holds the counts themselves.
+pub(super) proof fn a_sum_holds_its_totals(state: ExactSum, tally: Tally)
+    requires state.stands(tally), tally.fits(),
+    ensures state.nan == tally.nan, state.positive_infinity == tally.up, state.negative_infinity == tally.down,
+{
+    same_is_equal(state.nan as int, tally.nan, word());
+    same_is_equal(state.positive_infinity as int, tally.up, word());
+    same_is_equal(state.negative_infinity as int, tally.down, word());
+}
+
 /// Where every total fits, the state holds the totals themselves.
-pub proof fn a_state_holds_its_totals(state: LinearSum, tally: Tally)
+pub(super) proof fn a_state_holds_its_totals(state: LinearSum, tally: Tally)
     requires state.stands(tally), tally.fits(),
     ensures
+        state.contributors == tally.contributors,
+        state.floats == tally.floats,
+        state.integer == tally.integer,
         state.counted() == tally.contributors,
-        state.doubles() == tally.floats,
         state.whole() == tally.integer,
+        state.fraction matches Some(fraction) ==> fraction.stands(tally),
+        state.fraction is None ==> tally.floats == 0,
 {
     same_is_equal(state.contributors as int, tally.contributors, word());
     same_is_equal(state.floats as int, tally.floats, word());
@@ -217,12 +229,12 @@ pub proof fn a_state_holds_its_totals(state: LinearSum, tally: Tally)
 }
 
 /// The limbs as a two's complement number.
-spec fn signed(limbs: Seq<u64>) -> int {
+pub open spec fn signed(limbs: Seq<u64>) -> int {
     let whole = low(limbs, LIMBS as nat);
     if 2 * whole < place(LIMBS as nat) { whole } else { whole - place(LIMBS as nat) }
 }
 
-proof fn low_is_below_its_place(limbs: Seq<u64>, n: nat)
+pub proof fn low_is_below_its_place(limbs: Seq<u64>, n: nat)
     requires n <= limbs.len(),
     ensures 0 <= low(limbs, n) < place(n),
     decreases n,
@@ -237,7 +249,7 @@ proof fn low_is_below_its_place(limbs: Seq<u64>, n: nat)
 }
 
 /// Where the sum of the doubles fits, the limbs hold it exactly. Fewer than 2^64 contributors of a weight below 2^63 fit.
-proof fn the_limbs_hold_the_sum(state: ExactSum, tally: Tally)
+pub(super) proof fn the_limbs_hold_the_sum(state: ExactSum, tally: Tally)
     requires state.stands(tally), -place(LIMBS as nat) <= 2 * tally.sum < place(LIMBS as nat),
     ensures signed(state.limbs@) == tally.sum,
 {
@@ -251,7 +263,7 @@ proof fn the_limbs_hold_the_sum(state: ExactSum, tally: Tally)
             -place(all) <= 2 * tally.sum < place(all), place(all) > 0;
 }
 
-proof fn low_reads_its_limbs(left: Seq<u64>, right: Seq<u64>, n: nat)
+pub proof fn low_reads_its_limbs(left: Seq<u64>, right: Seq<u64>, n: nat)
     requires n <= left.len(), n <= right.len(), forall|i: int| 0 <= i < n ==> left[i] == right[i],
     ensures low(left, n) == low(right, n),
     decreases n,
@@ -279,7 +291,7 @@ proof fn empty_limbs(limbs: Seq<u64>, from: nat, n: nat)
     }
 }
 
-proof fn place_is_a_power(n: nat)
+pub proof fn place_is_a_power(n: nat)
     ensures place(n) == pow2(64 * n), place(n) > 0,
     decreases n,
 {
@@ -319,7 +331,7 @@ proof fn addend_is_shifted(words: Seq<u64>, start: nat)
 }
 
 /// One more limb of a sum. `sign` is 1 or -1, and the carry is a borrow where it is -1.
-proof fn one_more_limb(was: int, sum: int, limb: int, more: int, held: int, next: int, sign: int, unit: int, left: int, right: int)
+pub proof fn one_more_limb(was: int, sum: int, limb: int, more: int, held: int, next: int, sign: int, unit: int, left: int, right: int)
     requires
         was + sign * held * unit == left + sign * right,
         sum + sign * next * base() == limb + sign * more + sign * held,
@@ -353,7 +365,7 @@ fn add_limb(limb: u64, addend: u64, carry: bool) -> (u64, bool) {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out.0 - (if out.1 { base() } else { 0 }) == limb - less - (if borrow { 1int } else { 0 }),
 ))]
-fn take_limb(limb: u64, less: u64, borrow: bool) -> (u64, bool) {
+pub(super) fn take_limb(limb: u64, less: u64, borrow: bool) -> (u64, bool) {
     let wide = 0x1_0000_0000_0000_0000u128 + limb as u128 - less as u128 - if borrow { 1 } else { 0 };
     #[cfg(verus_keep_ghost)]
     proof! {
@@ -515,6 +527,11 @@ impl ExactSum {
             assert(wraps(0, 0, word(), 0));
         }
         out
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures forall|tally: Tally| #[trigger] self.stands(tally) ==> out.stands(tally)))]
+    pub(super) fn copied(&self) -> Self {
+        Self { limbs: self.limbs, nan: self.nan, positive_infinity: self.positive_infinity, negative_infinity: self.negative_infinity }
     }
 
     /// Adds `magnitude * 2^position` units, or takes them away.

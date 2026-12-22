@@ -17,13 +17,20 @@
 //! It is exact under any order, batching and retraction, and a surface narrows
 //! its [`Total`] once, at the end, never per addition.
 
+mod answer;
+mod digits;
+mod magnitude;
+mod nearest;
+mod ratio;
 mod state;
+mod wide;
+
 pub use state::{ExactSum, LinearSum};
+use answer::Chosen;
+use magnitude::negated;
 use state::{LIMBS, UNIT};
 
 use num_bigint::BigUint;
-use num_traits::{ToPrimitive, Zero};
-use std::cmp::Ordering;
 
 /// Limbs for [`DecimalSum`]: 384 signed two's-complement bits hold every sum of
 /// up to 2^63 38-digit decimals aligned to fixed scale 38 (`< 2^316`) with 67
@@ -31,7 +38,6 @@ use std::cmp::Ordering;
 const DEC_LIMBS: usize = 6;
 /// Fixed internal fractional scale of [`DecimalSum`] (matches max decimal scale).
 const DEC_SCALE: u8 = 38;
-const FRACTION: u64 = (1 << 52) - 1;
 
 /// The most bytes [`ExactSum::text`] holds: a sign, 16 digits a limb, and an exponent of at most four digits with its
 /// separator and sign. Also bounds [`DecimalSum::exact_text`] (at most 120 bytes).
@@ -50,88 +56,26 @@ impl ExactSum {
     pub fn add_float(&mut self, value: f64, weight: i64) { self.add_bits(value.to_bits(), weight); }
 
     /// The canonical double for the current multiset.
-    pub fn value(&self) -> f64 {
-        if self.nan > 0 || (self.positive_infinity > 0 && self.negative_infinity > 0) { return f64::NAN; }
-        if self.positive_infinity > 0 { return f64::INFINITY; }
-        if self.negative_infinity > 0 { return f64::NEG_INFINITY; }
-        let negative = self.limbs[LIMBS - 1] >> 63 == 1;
-        let magnitude = if negative { negate_limbs(self.limbs) } else { self.limbs };
-        let Some(top) = (0..LIMBS).rev().find(|&i| magnitude[i] != 0) else { return 0.0; };
-        let high = top * 64 + 63 - magnitude[top].leading_zeros() as usize;
-        let rounded = if high < 53 {
-            // Subnormals and the lowest normal binade are exact at this scale.
-            f64::from_bits(magnitude[0])
-        } else {
-            let shift = high - 52;
-            let mut mantissa = window(&magnitude, shift) & ((1 << 53) - 1);
-            let half = bit(&magnitude, shift - 1);
-            if half && (mantissa & 1 == 1 || any_below(&magnitude, shift - 1)) { mantissa += 1; }
-            let mut exponent = shift as u64 + 1;
-            if mantissa == 1 << 53 {
-                mantissa >>= 1;
-                exponent += 1;
-            }
-            if exponent >= 0x7ff { f64::INFINITY } else { f64::from_bits(exponent << 52 | (mantissa & FRACTION)) }
-        };
-        if negative { -rounded } else { rounded }
-    }
-
-    /// The exact quotient `self / divisor` for a positive integer `divisor`,
-    /// rounded once to the nearest binary64 with ties to even. Avoids double
-    /// rounding when `|self| > 2^53` and keeps finite means when `|self| > f64::MAX`.
-    pub fn divide_u128(&self, divisor: u128) -> f64 {
-        if divisor == 0 || self.nan > 0 || (self.positive_infinity > 0 && self.negative_infinity > 0) {
-            return f64::NAN;
-        }
-        if self.positive_infinity > 0 { return f64::INFINITY; }
-        if self.negative_infinity > 0 { return f64::NEG_INFINITY; }
-        let negative = self.limbs[LIMBS - 1] >> 63 == 1;
-        let magnitude = if negative { negate_limbs(self.limbs) } else { self.limbs };
-        if magnitude.iter().all(|&limb| limb == 0) { return 0.0; }
-        let numer = limbs_to_biguint(magnitude);
-        round_ratio_to_f64(&numer, &BigUint::from(divisor), -i64::from(UNIT), negative)
-    }
+    pub fn value(&self) -> f64 { f64::from_bits(self.bits()) }
 
     /// The canonical text of the exact sum: `nan`, `inf`, `-inf`, or `[-]<hex>@<exponent>` for the integer `<hex>` times
     /// `2^<exponent>`, the integer odd, or `0@0`. Two states that answer the same real sum have the same text, and a
     /// reader composes sums by adding these integers, so nothing rounds before the end. At most [`EXACT_TEXT_BYTES`].
     pub fn text(&self) -> String {
-        if self.nan > 0 || (self.positive_infinity > 0 && self.negative_infinity > 0) { return "nan".to_owned(); }
-        if self.positive_infinity > 0 { return "inf".to_owned(); }
-        if self.negative_infinity > 0 { return "-inf".to_owned(); }
-        let negative = self.limbs[LIMBS - 1] >> 63 == 1;
-        let magnitude = if negative { negate_limbs(self.limbs) } else { self.limbs };
-        let Some(bottom) = (0..LIMBS).find(|&i| magnitude[i] != 0) else { return "0@0".to_owned(); };
-        let low = bottom * 64 + magnitude[bottom].trailing_zeros() as usize;
-        let top = (0..LIMBS).rev().find(|&i| magnitude[i] != 0).expect("the lowest nonzero limb was just found");
-        let high = top * 64 + 63 - magnitude[top].leading_zeros() as usize;
+        if let Some(bits) = self.special() {
+            let special = f64::from_bits(bits);
+            return if special.is_nan() { "nan" } else if special > 0.0 { "inf" } else { "-inf" }.to_owned();
+        }
+        let (negative, size) = magnitude::magnitude(self.limbs);
+        let Some((digits, low)) = digits::odd_part(&size) else { return "0@0".to_owned(); };
         let mut text = if negative { "-".to_owned() } else { String::new() };
-        // Every window starts at or below the highest set bit, so it is in range.
-        let mut digits = (0..=(high - low) / 64).rev().map(|limb| window(&magnitude, low + limb * 64));
-        if let Some(first) = digits.next() { text.push_str(&format!("{first:x}")); }
-        for limb in digits { text.push_str(&format!("{limb:016x}")); }
-        text.push_str(&format!("@{}", low as i64 - i64::from(UNIT)));
+        if let Some((first, rest)) = digits.split_first() {
+            text.push_str(&format!("{first:x}"));
+            for digit in rest { text.push_str(&format!("{digit:016x}")); }
+        }
+        text.push_str(&format!("@{}", i64::from(low) - i64::from(UNIT)));
         text
     }
-}
-
-fn negate_limbs<const N: usize>(limbs: [u64; N]) -> [u64; N] {
-    let mut out = [0; N];
-    let mut carry = true;
-    for (out, limb) in out.iter_mut().zip(limbs) {
-        let (sum, next) = (!limb).overflowing_add(u64::from(carry));
-        *out = sum;
-        carry = next;
-    }
-    out
-}
-
-fn limbs_to_biguint<const N: usize>(limbs: [u64; N]) -> BigUint {
-    let mut bytes = Vec::with_capacity(N * 8);
-    for limb in limbs {
-        bytes.extend_from_slice(&limb.to_le_bytes());
-    }
-    BigUint::from_bytes_le(&bytes)
 }
 
 fn mul_u128(a: u128, b: u128) -> [u64; 4] {
@@ -144,77 +88,6 @@ fn mul_u128(a: u128, b: u128) -> [u64; 4] {
     let mid = (p00 >> 64) + (p01 as u64 as u128) + (p10 as u64 as u128);
     let hi = p11 + (p01 >> 64) + (p10 >> 64) + (mid >> 64);
     [p00 as u64, mid as u64, hi as u64, (hi >> 64) as u64]
-}
-
-/// Round `(-1)^negative * (numer / denom) * 2^exp` once to the nearest IEEE-754
-/// binary64 (ties to even), for positive `numer` and `denom`.
-pub fn round_ratio_to_f64(numer: &BigUint, denom: &BigUint, exp: i64, negative: bool) -> f64 {
-    if numer.is_zero() {
-        return 0.0;
-    }
-    let bp = numer.bits() as i64;
-    let bq = denom.bits() as i64;
-    let diff = bp - bq;
-    let ge = if diff >= 0 {
-        *numer >= (denom << (diff as usize))
-    } else {
-        (numer << ((-diff) as usize)) >= *denom
-    };
-    let k = if ge { diff } else { diff - 1 };
-    let e = exp + k;
-    if e > 1023 {
-        return if negative { f64::NEG_INFINITY } else { f64::INFINITY };
-    }
-    if e < -1075 {
-        return if negative { -0.0 } else { 0.0 };
-    }
-    let lowest = (e - 52).max(-1074);
-    if lowest > 971 {
-        return if negative { f64::NEG_INFINITY } else { f64::INFINITY };
-    }
-    let shift = exp - lowest;
-    let (quot, rem, den) = if shift >= 0 {
-        let shifted = numer << (shift as usize);
-        let q = &shifted / denom;
-        let r = &shifted % denom;
-        (q, r, denom.clone())
-    } else {
-        let shifted_den = denom << ((-shift) as usize);
-        let q = numer / &shifted_den;
-        let r = numer % &shifted_den;
-        (q, r, shifted_den)
-    };
-    let mut kept = quot.to_u64().expect("rounded binary64 significand fits in u64");
-    let twice_rem = &rem << 1usize;
-    match twice_rem.cmp(&den) {
-        Ordering::Greater => kept += 1,
-        Ordering::Equal if kept & 1 == 1 => kept += 1,
-        _ => {}
-    }
-    if kept == 0 {
-        return if negative { -0.0 } else { 0.0 };
-    }
-    let bits = (((lowest + 1074) as u64) << 52) + kept;
-    let rounded = f64::from_bits(bits);
-    if negative { -rounded } else { rounded }
-}
-
-/// The 64 bits starting at `position`.
-fn window(limbs: &[u64; LIMBS], position: usize) -> u64 {
-    let (index, offset) = (position / 64, position % 64);
-    let low = u128::from(limbs[index]);
-    let high = u128::from(limbs.get(index + 1).copied().unwrap_or(0));
-    ((high << 64 | low) >> offset) as u64
-}
-
-fn bit(limbs: &[u64; LIMBS], position: usize) -> bool {
-    limbs[position / 64] >> (position % 64) & 1 == 1
-}
-
-/// Whether any bit below `position` is set.
-fn any_below(limbs: &[u64; LIMBS], position: usize) -> bool {
-    let (index, offset) = (position / 64, position % 64);
-    limbs[..index].iter().any(|&limb| limb != 0) || (offset > 0 && limbs[index] & ((1 << offset) - 1) != 0)
 }
 
 /// A linear measure's exact value before its surface narrows it.
@@ -243,48 +116,31 @@ impl LinearSum {
     /// contributor, the exact sum of every contributor rounded once. The integer rule is verified
     /// `sum_total::integer_total` (Lean `Aggregates.measured`, `sum_measured`).
     pub fn total(&self) -> Total {
-        match &self.fraction {
-            // With no net floating contributor the retracted floats cancel exactly.
-            Some(fraction) if self.contributors != 0 && self.floats != 0 => {
-                let mut exact = (**fraction).clone();
-                exact.add_integer(self.integer);
-                Total::Float(exact.value())
-            }
-            _ => crate::sum_total::integer_total(self.contributors, self.integer).map_or(Total::Empty, Total::Integer),
+        match self.chosen() {
+            Chosen::Empty => Total::Empty,
+            Chosen::Integer(sum) => Total::Integer(sum),
+            Chosen::Exact(sum) => Total::Float(sum.value()),
         }
     }
 
     /// The canonical text of the exact sum of every contributor, integers included ([`ExactSum::text`]): `None` when empty.
     /// Unlike [`Self::total`] it never leaves the representable range.
     pub fn exact_text(&self) -> Option<String> {
-        if self.contributors == 0 { return None; }
-        let mut exact = self.fraction.as_deref().filter(|_| self.floats != 0).cloned().unwrap_or_default();
-        exact.add_integer(self.integer);
-        Some(exact.text())
+        match self.chosen() {
+            Chosen::Empty => None,
+            Chosen::Exact(sum) => Some(sum.text()),
+            Chosen::Integer(sum) => {
+                let mut exact = ExactSum::default();
+                exact.add_integer(sum);
+                Some(exact.text())
+            }
+        }
     }
 
     /// The exact average `sum / contributors`, rounded once to the nearest
     /// binary64 with ties to even: null when empty. Avoids double rounding when
     /// `|sum| > 2^53` and keeps finite means when `|sum| > f64::MAX`.
-    pub fn average(&self) -> Option<f64> {
-        if self.contributors == 0 { return None; }
-        let divisor = self.contributors.unsigned_abs();
-        let neg_divisor = self.contributors < 0;
-        match &self.fraction {
-            // With no net floating contributor the retracted floats cancel exactly.
-            Some(fraction) if self.floats != 0 => {
-                let mut exact = (**fraction).clone();
-                exact.add_integer(self.integer);
-                let q = exact.divide_u128(divisor);
-                Some(if neg_divisor { -q } else { q })
-            }
-            _ => {
-                if self.integer == 0 { return Some(0.0); }
-                let negative = (self.integer < 0) ^ neg_divisor;
-                Some(round_ratio_to_f64(&BigUint::from(self.integer.unsigned_abs()), &BigUint::from(divisor), 0, negative))
-            }
-        }
-    }
+    pub fn average(&self) -> Option<f64> { self.mean_bits().map(f64::from_bits) }
 
     /// Heap bytes held beyond the inline state.
     pub fn retained_bytes(&self) -> usize {
@@ -315,7 +171,7 @@ impl DecimalSum {
         let prod = mul_u128(unscaled.unsigned_abs(), factor);
         let mut addend = [prod[0], prod[1], prod[2], prod[3], 0, 0];
         if unscaled < 0 {
-            addend = negate_limbs(addend);
+            addend = negated(addend);
         }
         self.add_limbs(addend);
     }
@@ -346,11 +202,11 @@ impl DecimalSum {
     pub fn exact_text(&self) -> Option<String> {
         if self.contributors == 0 { return None; }
         let negative = self.limbs[DEC_LIMBS - 1] >> 63 == 1;
-        let magnitude = if negative { negate_limbs(self.limbs) } else { self.limbs };
+        let magnitude = if negative { negated(self.limbs) } else { self.limbs };
         if magnitude.iter().all(|&limb| limb == 0) {
             return Some("d:0".to_owned());
         }
-        let digits = limbs_to_biguint(magnitude).to_str_radix(10);
+        let digits = wide::of_limbs(&magnitude).to_str_radix(10);
         let scale = usize::from(DEC_SCALE);
         let padded = if digits.len() <= scale {
             format!("{}{digits}", "0".repeat(scale + 1 - digits.len()))
@@ -374,11 +230,11 @@ impl DecimalSum {
     pub fn to_decimal_128(&self) -> Option<(i128, u8)> {
         if self.contributors == 0 { return None; }
         let negative = self.limbs[DEC_LIMBS - 1] >> 63 == 1;
-        let magnitude = if negative { negate_limbs(self.limbs) } else { self.limbs };
+        let magnitude = if negative { negated(self.limbs) } else { self.limbs };
         if magnitude.iter().all(|&limb| limb == 0) {
             return Some((0, 0));
         }
-        let digits = limbs_to_biguint(magnitude).to_str_radix(10);
+        let digits = wide::of_limbs(&magnitude).to_str_radix(10);
         let trailing = digits.len() - digits.trim_end_matches('0').len();
         let removable = trailing.min(usize::from(DEC_SCALE));
         let reduced = &digits[..digits.len() - removable];
@@ -403,13 +259,13 @@ pub fn decimal_mean(sum: [u64; DEC_LIMBS], scale: u8, count: u64) -> Option<f64>
     debug_assert!(scale <= DEC_SCALE);
     if count == 0 { return None; }
     let negative = sum[DEC_LIMBS - 1] >> 63 == 1;
-    let magnitude = if negative { negate_limbs(sum) } else { sum };
+    let magnitude = if negative { negated(sum) } else { sum };
     if magnitude.iter().all(|&limb| limb == 0) {
         return Some(0.0);
     }
-    let numer = limbs_to_biguint(magnitude);
-    let denom = BigUint::from(count) * BigUint::from(10_u128.pow(u32::from(scale)));
-    Some(round_ratio_to_f64(&numer, &denom, 0, negative))
+    let denominator = BigUint::from(count) * BigUint::from(10_u128.pow(u32::from(scale)));
+    let near = ratio::rounded_ratio(&wide::of_limbs(&magnitude), &denominator, UNIT);
+    Some(f64::from_bits(answer::with_sign(negative, near)))
 }
 
 #[cfg(test)]
