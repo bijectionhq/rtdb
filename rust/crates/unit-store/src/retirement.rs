@@ -280,11 +280,9 @@ impl UnitStore {
             let page = self.list_page(&prefix, after.as_ref(), rtdb_blob::DEFAULT_LIST_PAGE_LIMIT).await?;
             cursors.observe(page.next.as_ref(), Some(&prefix))?;
             for row in page.entries {
-                let object = permanent::object(&row.key, &root, directory)
+                let object = permanent::project(&row.key, &root, directory)
+                    .map_err(|key| Error::UnsealedKeyFamily { key: key.to_string() })?
                     .ok_or_else(|| Error::InvalidKey(row.key.to_string()))?;
-                if !KeyFamily::of(&object)?.requires_close() {
-                    return Err(Error::InvalidKey(row.key.to_string()));
-                }
                 state = step(state, object);
             }
             after = page.next;
@@ -374,6 +372,21 @@ mod tests {
     use super::*;
     use crate::ephemeral::{WitnessChange, WitnessFence};
     use rtdb_blob::{BlobStore as _, StorageRoot, memory::MemoryBlobStore};
+
+    #[test]
+    fn listing_recovers_only_names_in_the_gate_and_the_requested_subtree() {
+        let root = ObjectKey::new(permanent::ADMISSION).unwrap();
+        let project = |raw: &str, directory: &str| {
+            let row = ObjectKey::new(format!("{}/{raw}", root.as_str())).unwrap();
+            permanent::project(&row, &root, &ObjectKey::new(directory).unwrap())
+        };
+        let page = ObjectKey::new("catalog/δ/1").unwrap();
+        assert_eq!(project(page.as_str(), "catalog/δ"), Ok(Some(page.clone())));
+        assert_eq!(project(page.as_str(), "catalog/δ2"), Ok(None));
+        assert_eq!(project("collection/plain", "collection"), Ok(None));
+        assert_eq!(project("keys/internal", "catalog"), Ok(None));
+        assert_eq!(project("other/name", "other"), Err(ObjectKey::new("other/name").unwrap()));
+    }
 
     #[tokio::test]
     async fn the_last_revision_stays_available_for_the_pending_reply() {

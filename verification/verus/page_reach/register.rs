@@ -1,7 +1,7 @@
 //! A permanent directory is selected by the register owner at both ends.
 //! Every qualified key is protected and reaches the durable register space.
 use crate::{
-    path::{self, ObjectKey}, permanent::{self, ADMISSION, FLOOR}, routing::{self, collection},
+    family::KeyFamily, path::{self, ObjectKey}, permanent::{self, ADMISSION, FLOOR}, routing::{self, collection},
 };
 use vstd::{prelude::*, string::{is_ascii_spec_bytes, StringSliceAdditionalSpecFns}};
 
@@ -62,6 +62,7 @@ pub(super) fn entry(root: &ObjectKey, page: &ObjectKey) -> (out: ObjectKey)
 // ordinary unit path without acquiring the register's raw-write exception.
 pub(super) fn catalog(key: &ObjectKey)
     requires routing::below(routing::catalog(), key.raw()),
+    ensures KeyFamily::family(key.raw()) == Some(KeyFamily::CatalogPage),
 {
     let kind = routing::route(key.as_str().as_bytes()).unwrap();
     proof {

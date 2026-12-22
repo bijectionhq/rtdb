@@ -179,9 +179,44 @@
     "proof::register::entry": "verification/verus/page_reach/register.rs",
     "proof::register::separation": "verification/verus/page_reach/register.rs",
     "proof::permanent::mutation": "rust/crates/unit-store/src/retirement/permanent.rs",
-    "proof::register::catalog": "verification/verus/page_reach/register.rs"
+    "proof::register::catalog": "verification/verus/page_reach/register.rs",
+    "proof::permanent::project": "rust/crates/unit-store/src/retirement/permanent.rs"
   },
   "controls": {
+    "unknown_admission": {
+      "defect": "Lose the unknown logical name on a rejected register.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/permanent.rs",
+          "find": "else { return Err(key); };",
+          "replace": "else { return Ok(None); };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/permanent.rs",
+          "function": "project",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ungated_row": {
+      "defect": "Allow a register for a family outside the closure protocol.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/permanent.rs",
+          "find": "if family.requires_close() { Ok(Some(key)) } else { Ok(None) }",
+          "replace": "Ok(Some(key))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/permanent.rs",
+          "function": "project",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "bypass_guard": {
       "defect": "Accept a recognized permanent name on the ordinary path.",
       "mutate": [
@@ -204,8 +239,8 @@
       "mutate": [
         {
           "file": "rust/crates/unit-store/src/retirement/permanent.rs",
-          "find": "else { return Ok(None); };",
-          "replace": "else { return Ok(Some(KeyFamily::CollectionOfNames)); };"
+          "find": "let Some(family) = KeyFamily::classify(key.as_str().as_bytes()) else { return Ok(None); };",
+          "replace": "let Some(family) = KeyFamily::classify(key.as_str().as_bytes()) else { return Ok(Some(KeyFamily::CollectionOfNames)); };"
         }
       ],
       "expect": [

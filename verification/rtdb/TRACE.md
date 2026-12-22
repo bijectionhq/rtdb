@@ -1684,6 +1684,8 @@ Both are durable collection registers inside the raw mutation guard.
 `register::entry` invokes that decision on every constructed admission and held-answer register.
 `register::catalog` shows that arbitrary catalog pages remain eligible for the unit path and require closure.
 The same strict path predicate checks the guard, listing scope and prefix removal.
+`permanent::project` admits precisely the in-scope logical names requiring closure, preserving every unknown logical name for the caller's separate family error.
+The projection excludes a reserved private prefix even if stripping the register directory exposes it.
 The write and listing mounts must agree, and the mount length plus 118 bytes must fit the addressable string budget.
 `flat` also covers an optional provider base outside those prefixes.
 With one, its length and one extra separator must fit as well.

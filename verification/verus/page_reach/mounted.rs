@@ -200,12 +200,8 @@ fn mounted(
     }
     assert(given@.take(72) =~= dir.raw());
     assert(given@[72] == 47);
-    let listed = permanent::object(&row, &root, &dir).unwrap();
+    let listed = permanent::project(&row, &root, &dir).ok().unwrap().unwrap();
     assert(listed.raw() =~= given@);
-
-    let kind = routing::route(listed.as_str().as_bytes()).unwrap();
-    let fenced = kind.requires_close();
-    assert(kind is CatalogPage && fenced);
     let mut next = address::observe(dir.as_str().as_bytes(), listed.as_str().as_bytes(), base);
     assert(0x8000_0000_0000_0000u64 + next as int > seq);
     if let Some(fresh) = readback::issue(&mut next) {

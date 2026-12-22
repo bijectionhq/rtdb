@@ -48,20 +48,48 @@ pub(super) fn mutation(key: &ObjectKey) -> Result<Option<KeyFamily>, ()> {
     Ok(Some(family))
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+    pub(super) open spec fn selected(row: Seq<u8>, root: Seq<u8>, directory: Seq<u8>) -> bool {
+        let suffix = row.skip(root.len() as int + 1);
+        child(root, row) && !private_root(suffix) &&
+            (suffix == directory || child(directory, suffix))
+    }
+
+    pub(super) open spec fn admitted(row: Seq<u8>, root: Seq<u8>, directory: Seq<u8>) -> bool {
+        let suffix = row.skip(root.len() as int + 1);
+        selected(row, root, directory) && (KeyFamily::family(suffix) matches Some(family) &&
+            (family.storage() is Unit || family is RootOfPositions))
+    }
+}
+
 /// Recover the logical name of one listed admission only inside the requested subtree.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out.is_some() == {
-            let suffix = row.raw().skip(root.raw().len() as int + 1);
-            child(root.raw(), row.raw()) && !private_root(suffix) &&
-                (suffix == directory.raw() || child(directory.raw(), suffix))
-        },
-        out matches Some(key) ==> row.raw() == root.raw().push(47u8) + key.raw() &&
-            (key.raw() == directory.raw() || child(directory.raw(), key.raw())),
+        out.is_some() == selected(row.raw(), root.raw(), directory.raw()),
+        out matches Some(key) ==> key.raw() == row.raw().skip(root.raw().len() as int + 1),
 ))]
-pub(super) fn object(row: &ObjectKey, root: &ObjectKey, directory: &ObjectKey) -> Option<ObjectKey> {
+fn object(row: &ObjectKey, root: &ObjectKey, directory: &ObjectKey) -> Option<ObjectKey> {
     let key = row.strip_prefix(root)?;
     #[cfg(verus_keep_ghost)]
     proof! { assert(row.raw().skip(root.raw().len() as int + 1) =~= key.raw()); }
     if key.is_under(directory) { Some(key) } else { None }
+}
+
+/// Reject a misplaced or ungated register. Preserve an unknown family's
+/// logical name so the caller can report it separately from the physical row.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        (out matches Ok(Some(_))) == admitted(row.raw(), root.raw(), directory.raw()),
+        out.is_err() == (selected(row.raw(), root.raw(), directory.raw()) &&
+            KeyFamily::family(row.raw().skip(root.raw().len() as int + 1)).is_none()),
+        out matches Ok(Some(key)) ==> key.raw() == row.raw().skip(root.raw().len() as int + 1),
+        out matches Err(key) ==> key.raw() == row.raw().skip(root.raw().len() as int + 1),
+))]
+pub(super) fn project(
+    row: &ObjectKey, root: &ObjectKey, directory: &ObjectKey,
+) -> Result<Option<ObjectKey>, ObjectKey> {
+    let Some(key) = object(row, root, directory) else { return Ok(None); };
+    let Some(family) = KeyFamily::classify(key.as_str().as_bytes()) else { return Err(key); };
+    if family.requires_close() { Ok(Some(key)) } else { Ok(None) }
 }
