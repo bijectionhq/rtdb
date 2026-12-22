@@ -61,8 +61,11 @@ with the same key: it answers the one outcome, for any operator, and never makes
 can take the whole wait again. The key refuses a changed statement. If the database has moved on, the call says so and\n\
 declares nothing: look at the database again, and use a new key only if it is still lost.\n\
 Do not declare a database lost only because it is slow. One that can still be read is not lost. The successor holds nothing\n\
-that was written after the surviving point, also when a legal hold covers it, and RTDB asks for no hold here. So check that\n\
-no legal hold stands on the database, or keep its bucket and its logs until the hold ends.\n\
+that was written after the surviving point. The declaration also ends the lost log for good: soon after the successor has\n\
+its first root, RTDB destroys the keys of that log. RTDB asks for no legal hold here, and a hold does not stop this. A copy\n\
+of the bucket or of a keeper's disk does not help, because it is encrypted and nobody can read it without those keys. So\n\
+look at the legal holds first. If one can cover the last commits, they must be saved as readable data before you declare the\n\
+loss. No RTDB command does that. If they are not saved, do not declare the loss before the owner of the holds has decided.\n\
 members prints every process advertised in the Cell's pools with the RTDB commit it was built from, as one JSON object.\n\
 A process whose lease lapsed is listed, because it may still run. One that is missing is not known to have stopped.\n\
 settle_member states that a lapsed process ended, by the pool, node and instance that members prints, and because says how\n\
