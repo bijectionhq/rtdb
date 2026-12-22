@@ -404,8 +404,8 @@
       "mutate": [
         {
           "file": "rust/crates/history/src/entry/wire.rs",
-          "find": "if !tail.is_empty() { return None; }\n    #[cfg(verus_keep_ghost)]",
-          "replace": "if tail.len() > 2 { return None; }\n    #[cfg(verus_keep_ghost)]"
+          "find": "let (parts, tail) = submessage::unpack(input, SECTION)?;\n    if !tail.is_empty() { return None; }",
+          "replace": "let (parts, tail) = submessage::unpack(input, SECTION)?;\n    if tail.len() > 2 { return None; }"
         }
       ],
       "expect": [
@@ -421,8 +421,8 @@
       "mutate": [
         {
           "file": "rust/crates/history/src/entry/wire.rs",
-          "find": "if !tail.is_empty() { return None; }\n    let mut id",
-          "replace": "if tail.len() > 2 { return None; }\n    let mut id"
+          "find": "let (payload, tail) = submessage::split(last, PAYLOAD)?;\n    if !tail.is_empty() { return None; }",
+          "replace": "let (payload, tail) = submessage::split(last, PAYLOAD)?;\n    if tail.len() > 2 { return None; }"
         }
       ],
       "expect": [
