@@ -3142,7 +3142,7 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes Verus `window_target` (+1 control), link `--area window_target` (+1 control), the rtdb-query-operators unit tests and SQL window tests.
 - fix(erasure): a root that names an archived run is never certified as collected. Nothing was compiled or run.
   Owes the build and tests of `rtdb-erasure` and `rtdb-fold-persisted`, and the shell gate `restorable-floor` with its mutants.
-  No test covers the archived run at `certify_history_collection`: it needs a raised floor beside an offloaded run. With `domainStorage.coldTier` enabled, a raise stays pending once a run is archived, since nothing removes a cold manifest.
+  Owes the new `rtdb-writer` test `a_raised_floor_beside_an_archived_run_is_never_certified_as_collected`, which runs the same passes with and without the archive. With `domainStorage.coldTier` enabled, a raise stays pending once a run is archived, since nothing removes a cold manifest.
 - verify(read): the pages of one cursor are the whole answer at its cut (`RTDB.Read.WholeAnswer`). No production code changed. Nothing was elaborated or run.
   Owes the Lean build of `RTDB.Read.WholeAnswer` and `RTDB`, and the census.
 - fix(query): one group has one hash, and a direct key comparison answers as SQL equality. Nothing was compiled, elaborated, proved or run.

@@ -609,6 +609,62 @@ async fn retained_floor_certifies_only_after_pruning_root_release_and_key_leases
     assert_eq!(read().await.collected_before, raised.floor.position);
 }
 
+/// The archive holds the version of row 1 that the raised floor retired, and no pruning rewrite replaces an archived
+/// run. So the same passes that certify the floor without the archive certify nothing beside it.
+#[tokio::test]
+async fn a_raised_floor_beside_an_archived_run_is_never_certified_as_collected() {
+    use rtdb_log::restorable_floor::RetainedHistory;
+
+    const DAY: i64 = 86_400_000_000;
+    for archived in [false, true] {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut writer = cell.writer(DATABASE, 1).await;
+        writer.set_history_window(Duration::from_secs(90 * 86_400)).await.unwrap();
+        cell.at(10 * DAY);
+        writer.apply_transaction(&put(1, 1, "v1")).await.unwrap();
+        cell.at(11 * DAY);
+        writer.apply_transaction(&put(2, 1, "v2")).await.unwrap();
+        writer.flush_writer().flush().await.unwrap().unwrap();
+        cell.at(40 * DAY);
+        let fresh = writer.apply_transaction(&put(3, 2, "fresh")).await.unwrap();
+        cell.at(40 * DAY + 120_000_000);
+        writer.flush_writer().flush().await.unwrap().unwrap();
+        if archived {
+            crate::pipeline::flush::publication_tests::archive_aged_runs(&cell, &mut writer).await;
+        }
+        assert_eq!(writer.head().cold_archive(&table()).is_some(), archived);
+
+        let raised = writer.raise_floor(fresh.basis.position()).await.unwrap();
+        assert_eq!(raised.floor.position, fresh.basis.position());
+        drop(writer);
+        let log = cell.logs.observer(DATABASE);
+        let mut successor = cell.writer(DATABASE, 2).await;
+        cell.logs.compact_all(DATABASE, &mut successor).await.unwrap();
+        assert_eq!(successor.head().cold_archive(&table()).is_some(), archived);
+        let active = successor.db_log.seat().unwrap().segment();
+        let parked = successor.seat_lifecycle().park_cold().await.unwrap();
+        let cold = successor.seat_lifecycle().seal_parked(parked).await.unwrap();
+        successor.write_view().drop_parked_history(&log, &active, cold.value.checkpoint().unwrap()).await.unwrap();
+        drop(successor);
+
+        let mut pending = 0;
+        for later in [200_000_000_000, 200_060_000_000] {
+            cell.at(40 * DAY + later);
+            pending = Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_db(&log).await.unwrap().pending;
+        }
+        let history = RetainedHistory::from_head(&log.observe_head().await.unwrap().head).unwrap();
+        assert_eq!(history.in_force, raised.floor);
+        if archived {
+            assert_eq!(history.collected_before, 0, "the archive still holds the retired version");
+            assert_ne!(pending, 0, "the raise stays owed");
+        } else {
+            assert_eq!(history.collected_before, raised.floor.position);
+            assert_eq!(pending, 0);
+        }
+    }
+}
+
 fn two_places() -> Vec<rtdb_format::log_record::scope::PlaceRange> {
     vec![rtdb_format::log_record::scope::PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }]
 }
