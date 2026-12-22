@@ -390,7 +390,7 @@ mod tests {
     }
 
     fn lineage(at: u64) -> ForkEdge {
-        ForkEdge { predecessor: SpaceId([1; 32]), through: Lsn(at), evidence: [7; 32] }
+        ForkEdge { predecessor: SpaceId([1; 32]), through: Lsn(at), frontier: Version(at), evidence: [7; 32] }
     }
 
     fn parent() -> Result<DbHead> {

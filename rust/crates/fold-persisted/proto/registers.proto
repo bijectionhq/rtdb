@@ -31,6 +31,7 @@ message ForkEdgeEntry {
   optional bytes predecessor = 1;
   optional uint64 through = 2;
   optional bytes evidence = 3;
+  optional uint64 frontier = 4;
 }
 
 message AncestorEntry {

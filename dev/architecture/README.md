@@ -43,7 +43,7 @@ External connectors submit data through RTDB's transaction surface and own upstr
 | `rtdb_value::coord::Cut` | Database ID and history version used as a read or receipt basis. |
 | `rtdb_writer::acknowledged::Cut` | Database ID, writer epoch and expected final log position of one append group, checked on acknowledgement. |
 | `rtdb_flight_sql::ticket::Cut` | Sealed ticket's choice of a snapshot token or database visibility times for a query. |
-| `rtdb_catalog::publish::ForkEdge` | Inherited catalog boundary with the predecessor's space, version and evidence digest. |
+| `rtdb_catalog::publish::ForkEdge` | Inherited catalog boundary with the predecessor's space, the log position and version of its root, and the evidence digest. |
 | `rtdb_lineage::lineage::ForkEdge` | Per-child lineage manifest entry that pins parent roots for collection while the fork is open. |
 
 ## Evidence types

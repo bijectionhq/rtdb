@@ -135,6 +135,9 @@ impl ForkCut {
 pub struct ForkRoot {
     pub parent: Uuid,
     pub at: u64,
+    /// The version the inherited root covers, which the child's own line of versions follows. `at` is the log position of
+    /// that root, which the child's log follows. The two differ where the parent descends from an import.
+    pub frontier: Version,
     pub root: Digest,
     pub cut: ForkCut,
     pub depth: u32,
@@ -218,6 +221,10 @@ impl ForkRoot {
     }
 
     fn check_catalog(&self) -> Result<()> {
+        let selected = self.cut.exact().map(|cut| cut.position).max(self.filtered.as_ref().map(|image| image.position));
+        if self.frontier.0 < self.at || selected.is_some_and(|position| position > self.frontier.0) {
+            return Err(malformed("a fork root's version lies below its log position or below the cut that the child reads"));
+        }
         if let ForkCut::DeclaredLoss { lost, inherited: Some(_) } = self.cut
             && (lost == self.parent || self.shared.is_some() || self.filtered.is_some())
         {
@@ -251,7 +258,8 @@ impl ForkRoot {
         let Some(image) = &self.filtered else { return Ok(None); };
         let root = ColdRoot::decode(&image.parent_root)?;
         if !parent.names(&image.parent_root)
-            || !matches!(&root, ColdRoot::Root(root) if root.root_publish.through.0 == self.at && root.root_publish.root == self.root)
+            || !matches!(&root, ColdRoot::Root(root) if root.root_publish.through.0 == self.at
+                && root.root_publish.frontier == self.frontier && root.root_publish.root == self.root)
         {
             return Err(malformed("a filtered fork's checkpoint names another parent root"));
         }
@@ -849,6 +857,7 @@ impl ColdRoot {
                 bytes.put_u64(crate::sections::FOLD_ENCODER);
                 bytes.put_slice(fork.parent.as_bytes());
                 bytes.put_u64(fork.at);
+                bytes.put_u64(fork.frontier.0);
                 bytes.put_slice(&fork.root);
                 bytes.put_u32(fork.depth);
                 bytes.put_u64(window_micros(fork.window)?);
@@ -971,12 +980,13 @@ impl ColdRoot {
             ROOT => RootRef::decode_body(bytes).map(Self::Root),
             IMPORTED => ImportedRoot::decode_body(bytes).map(Self::Imported),
             FORK => {
-                if bytes.remaining() < 16 + 8 + 32 + 4 + 8 + 8 + TERMS_BYTES + 1 {
+                if bytes.remaining() < 16 + 8 + 8 + 32 + 4 + 8 + 8 + TERMS_BYTES + 1 {
                     return Err(malformed("a fork root is truncated"));
                 }
                 let mut parent = [0; 16];
                 bytes.copy_to_slice(&mut parent);
                 let at = bytes.get_u64();
+                let frontier = Version(bytes.get_u64());
                 let mut root = [0; 32];
                 bytes.copy_to_slice(&mut root);
                 let depth = bytes.get_u32();
@@ -1055,7 +1065,7 @@ impl ColdRoot {
                     _ => return Err(malformed("a fork root's catalog image is malformed")),
                 };
                 let fork = ForkRoot {
-                    parent: Uuid::from_bytes(parent), at, root, cut, depth, window, birth_time, terms, filtered, shared,
+                    parent: Uuid::from_bytes(parent), at, frontier, root, cut, depth, window, birth_time, terms, filtered, shared,
                     owed: Vec::new(), custody_edep: None, witnessed_floor: None,
                 };
                 fork.check_catalog()?;
@@ -1946,6 +1956,9 @@ async fn registered_fork_version(store: &UnitStore, cold: &ColdImage, fork: &For
     if basis.into_coverage().decode()?.owed() != fork.owed.as_slice() {
         return Err(malformed("a fork changed the obligations of its parent checkpoint"));
     }
+    if fork.frontier != frontier {
+        return Err(malformed("a fork names another version than the one its parent root covers"));
+    }
     if let Some(image) = &fork.filtered && !matches!(fork.cut, ForkCut::DeclaredLoss { .. }) {
         return Ok(Version(image.position));
     }
@@ -2091,7 +2104,7 @@ pub(crate) mod tests {
         history.publish(8, (6, [2; 32])).unwrap();
         let root = ColdRoot::Root(RootRef { history: history.checkpoint(9, &BTreeSet::new()), root_publish: root_publish(9), through: Lsn(10), last_masking: Lsn(8), depth: 3, owed: Vec::new() });
         let fork = ForkRoot {
-            parent: Uuid::from_u128(2), at: 7, root: [1; 32], cut: ForkCut::Head,
+            parent: Uuid::from_u128(2), at: 7, frontier: Version(7), root: [1; 32], cut: ForkCut::Head,
             depth: 4, window: DAY, birth_time: Timestamp(42), terms: terms(), filtered: None, shared: None,
             owed: Vec::new(), custody_edep: None, witnessed_floor: None,
         };
@@ -2145,7 +2158,7 @@ pub(crate) mod tests {
     #[test]
     fn every_birth_root_carries_a_statement_and_a_root_without_one_is_refused() {
         let fork = ForkRoot {
-            parent: Uuid::from_u128(2), at: 7, root: [1; 32], cut: ForkCut::Head,
+            parent: Uuid::from_u128(2), at: 7, frontier: Version(7), root: [1; 32], cut: ForkCut::Head,
             depth: 4, window: DAY, birth_time: Timestamp(42), terms: terms(), filtered: None, shared: None,
             owed: Vec::new(), custody_edep: None, witnessed_floor: None,
         };
@@ -2160,11 +2173,28 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_fork_root_states_a_version_at_or_above_its_log_position_and_the_cut_it_reads() {
+        let fork = |frontier, position| ColdRoot::Fork(ForkRoot {
+            parent: Uuid::from_u128(2), at: 7, frontier: Version(frontier), root: [1; 32],
+            cut: ForkCut::Exact { position, time: Timestamp(5), cap: None, valid_time: None },
+            depth: 4, window: DAY, birth_time: Timestamp(42), terms: terms(), filtered: None, shared: None,
+            owed: Vec::new(), custody_edep: None, witnessed_floor: None,
+        });
+        for (frontier, position) in [(7, 7), (47, 8), (47, 47)] {
+            let root = fork(frontier, position);
+            assert_eq!(ColdRoot::decode(&root.encode().unwrap()).unwrap(), root);
+        }
+        for (frontier, position) in [(6, 6), (7, 8), (47, 48)] {
+            assert_eq!(fork(frontier, position).encode().unwrap_err().code, crate::errors::ROOT_MALFORMED);
+        }
+    }
+
+    #[test]
     fn a_genesis_cap_uses_only_the_recorded_time_even_after_loss() {
         let asked = Timestamp(6);
         for (time, signed) in [(Timestamp::MIN, None), (Timestamp(0), Some(Timestamp(0))), (Timestamp(5), Some(Timestamp(5)))] {
             let mut fork = ForkRoot {
-                parent: Uuid::from_u128(2), at: 7, root: [1; 32],
+                parent: Uuid::from_u128(2), at: 7, frontier: Version(7), root: [1; 32],
                 cut: ForkCut::Exact { position: 4, time, cap: Some(asked), valid_time: Some(Timestamp(77)) },
                 depth: 4, window: DAY, birth_time: Timestamp(42), terms: terms(), filtered: None, shared: None, owed: Vec::new(), custody_edep: None, witnessed_floor: None,
             };
@@ -2181,7 +2211,7 @@ pub(crate) mod tests {
     fn exact_loss_roots_require_a_complete_selection_and_the_original_parent_catalog() {
         let lost = Uuid::from_u128(9);
         let mut fork = ForkRoot {
-            parent: Uuid::from_u128(2), at: 7, root: [1; 32], cut: ForkCut::Head,
+            parent: Uuid::from_u128(2), at: 7, frontier: Version(7), root: [1; 32], cut: ForkCut::Head,
             depth: 4, window: DAY, birth_time: Timestamp(42), terms: terms(), filtered: None, shared: None, owed: Vec::new(), custody_edep: None, witnessed_floor: None,
         };
         for (cap, valid_time) in [(None, None), (Some(Timestamp(6)), None), (None, Some(Timestamp(0))), (Some(Timestamp(6)), Some(Timestamp(-1)))] {
@@ -2508,11 +2538,16 @@ pub(crate) mod tests {
             assert!(registered.open_checkpoint_basis(store.as_ref(), &wrong).await.unwrap_err()
                 .is(&rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::MissingObject)));
             let fork = ForkRoot {
-                parent, at: physical.0, root: [3; 32], cut: ForkCut::Head,
+                parent, at: physical.0, frontier: version, root: [3; 32], cut: ForkCut::Head,
                 depth: 1, window, birth_time: Timestamp(120), terms: terms(), filtered: None, shared: None,
                 owed: Vec::new(), custody_edep: None, witnessed_floor: None,
             };
             let basis = RootBasis::Fork { parent: Box::new(checkpoint), cap: physical };
+            for named in [physical.0, version.0 - 1, version.0 + 1] {
+                let wrong = ColdImage::of(&ColdRoot::Fork(ForkRoot { frontier: Version(named), ..fork.clone() }), basis.clone()).unwrap();
+                assert_eq!(put_birth_root(store.as_ref(), child, &wrong, None).await.unwrap_err().code, crate::errors::ROOT_MALFORMED,
+                    "the root covers version {version:?}, not {named}");
+            }
             let head = ColdImage::of(&ColdRoot::Fork(fork.clone()), basis.clone()).unwrap();
             put_birth_root(store.as_ref(), child, &head, None).await.unwrap();
             assert_eq!(lineage::child_birth(store.as_ref(), parent, child).await.unwrap(),
@@ -2686,7 +2721,7 @@ pub(crate) mod tests {
             let (image, _) = held.image(&store).await.unwrap();
             let RootBasis::Checkpoint(parent) = image.basis else { panic!("owned checkpoint") };
             let fork = ForkRoot {
-                parent: db, at: 7, root: [4; 32], cut: ForkCut::Head, depth: 1,
+                parent: db, at: 7, frontier: Version(7), root: [4; 32], cut: ForkCut::Head, depth: 1,
                 window: crate::meta::DEFAULT_HISTORY_WINDOW, birth_time: Timestamp(120), terms: terms(),
                 filtered: None, shared: None, owed: Vec::new(), custody_edep: None, witnessed_floor: None,
             };
@@ -2713,7 +2748,7 @@ pub(crate) mod tests {
             CollectionRecords::new(&store).write_root_register(db, 1, [(7, [3; 32])], None).await.unwrap();
             let parent = object_at(&store, db, Lsn(7), RootNamed::Checkpoint(&cp.reference())).await.unwrap();
             let mut fork = ForkRoot {
-                parent: db, at: 7, root: [3; 32], cut: ForkCut::Head, depth: 0,
+                parent: db, at: 7, frontier: Version(7), root: [3; 32], cut: ForkCut::Head, depth: 0,
                 window: crate::meta::DEFAULT_HISTORY_WINDOW, birth_time: Timestamp(120), terms: terms(),
                 filtered: Some(FilteredFork {
                     owner: child, digest: [6; 32], position: 7, time: Timestamp(113),
@@ -2749,7 +2784,7 @@ pub(crate) mod tests {
             publication::put_root(&store, db, 2, &later, certified(writer.as_ref(), &later)).await.unwrap();
             CollectionRecords::new(&store).write_root_register(db, 2, [(7, [3; 32])], None).await.unwrap();
             let mut fork = ForkRoot {
-                parent: db, at: 7, root: [3; 32], cut: ForkCut::Head, depth: 1,
+                parent: db, at: 7, frontier: Version(7), root: [3; 32], cut: ForkCut::Head, depth: 1,
                 window: crate::meta::DEFAULT_HISTORY_WINDOW, birth_time: Timestamp(120), terms: terms(),
                 filtered: None, shared: None, owed: later.owed, custody_edep: None, witnessed_floor: None,
             };
@@ -2797,7 +2832,7 @@ pub(crate) mod tests {
             assert_eq!(overtaken.pin_fork(&store, child, 10).await.unwrap_err().code, crate::errors::BASIS_RETIRED);
             assert!(rtdb_lineage::lineage::edges(&store, db).await.unwrap().is_empty());
             let borrowed = ColdRoot::Fork(ForkRoot {
-                parent: db, at: 7, root: [3; 32], cut: ForkCut::Head, depth: 1,
+                parent: db, at: 7, frontier: Version(7), root: [3; 32], cut: ForkCut::Head, depth: 1,
                 window: crate::meta::DEFAULT_HISTORY_WINDOW, birth_time: Timestamp(120), terms: terms(),
                 filtered: None, shared: None, owed: Vec::new(), custody_edep: None, witnessed_floor: None,
             });
@@ -3200,7 +3235,7 @@ pub(crate) mod tests {
             let basis = RootBasis::Fork { parent: Box::new(checkpoint), cap: Lsn(7) };
 
             let base_fork = ForkRoot {
-                parent, at: 7, root: [3; 32], cut: ForkCut::Head, depth: 1,
+                parent, at: 7, frontier: Version(7), root: [3; 32], cut: ForkCut::Head, depth: 1,
                 window: crate::meta::DEFAULT_HISTORY_WINDOW, birth_time: Timestamp(10), terms: terms(),
                 filtered: None, shared: None, owed: Vec::new(), custody_edep: None,
                 witnessed_floor: Some(Timestamp(10)),
@@ -3344,7 +3379,7 @@ pub(crate) mod tests {
         let debt = vec![owed(0x61, 3, 1), owed(0x62, 1, 3)];
         let root = RootRef { history: Default::default(), root_publish: root_publish(9), through: Lsn(10), last_masking: Lsn(8), depth: 0, owed: debt.clone() };
         let fork = ForkRoot {
-            parent: Uuid::from_u128(2), at: 7, root: [1; 32], cut: ForkCut::Head, depth: 1, window: DAY,
+            parent: Uuid::from_u128(2), at: 7, frontier: Version(7), root: [1; 32], cut: ForkCut::Head, depth: 1, window: DAY,
             birth_time: Timestamp(42), terms: terms(), filtered: None, shared: None, owed: debt.clone(), custody_edep: None, witnessed_floor: None,
         };
         let stamped = ForkRoot { custody_edep: Some(4), witnessed_floor: Some(Timestamp(999)), ..fork.clone() };

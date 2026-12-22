@@ -86,7 +86,7 @@ No shard runtime exists: `BaseHead` is the one installed `HeadExtension`.
 It refuses a checkpoint that carries a placement, purge or other placed family with `BehindSchema` before a register opens.
 The dedicated-turn journal retains its own section and byte budget.
 
-At a fork, `rtdb-fold-persisted` records the inherited catalog boundary in `catalog::publish::ForkEdge`, carrying the predecessor's space, version and evidence digest.
+At a fork, `rtdb-fold-persisted` records the inherited catalog boundary in `catalog::publish::ForkEdge`, carrying the predecessor's space, the log position and the version of the inherited root, and its evidence digest.
 `rtdb-unit-store` records the pending or opened fork's collection pins in `crypt::lineage::ForkEdge`, keyed by child name in the parent's lineage manifest.
 The child's lineage manifest records the inherited version through which its source history agrees with the parent.
 Manifest format 6 also records the keeper-witnessed upper bound at fork or declared-loss birth publication, which remains after the fork edge closes.

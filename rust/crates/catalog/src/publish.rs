@@ -12,11 +12,14 @@ use rtdb_domain::cell::{CellMask, CellRange};
 
 use rtdb_fold_core::publish::{attaches_tail, can_close_below, covers_cut, erase_since_plan, erase_witness_covers_input, input_available};
 
-/// The predecessor's catalog space and the physical checkpoint the fork pins.
+/// The predecessor's catalog space and the checkpoint the fork pins, by both of its coordinates: `through` is its log
+/// position, which the child's log follows, and `frontier` its version, which the child's line of versions follows. They
+/// differ where the predecessor descends from an import ([`RootPublish`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ForkEdge {
     pub predecessor: SpaceId,
     pub through: Lsn,
+    pub frontier: Version,
     pub evidence: Digest,
 }
 
@@ -1503,11 +1506,11 @@ mod fork_edge_tests {
     use super::*;
 
     #[test]
-    fn fork_edge_serde_bytes_are_unchanged() {
-        let edge = ForkEdge { predecessor: SpaceId([1; 32]), through: Lsn(2), evidence: [3; 32] };
-        let mut golden = b"\xa3\x6bpredecessor\x98\x20".to_vec();
+    fn fork_edge_serde_bytes_are_fixed() {
+        let edge = ForkEdge { predecessor: SpaceId([1; 32]), through: Lsn(2), frontier: Version(2), evidence: [3; 32] };
+        let mut golden = b"\xa4\x6bpredecessor\x98\x20".to_vec();
         golden.extend([1; 32]);
-        golden.extend_from_slice(b"\x67through\x02\x68evidence\x98\x20");
+        golden.extend_from_slice(b"\x67through\x02\x68frontier\x02\x68evidence\x98\x20");
         golden.extend([3; 32]);
         let mut bytes = Vec::new();
         ciborium::into_writer(&edge, &mut bytes).unwrap();

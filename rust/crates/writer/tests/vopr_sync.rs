@@ -134,7 +134,7 @@ impl Branch {
         let parent = self.state.cut().basis;
         let at = parent.position();
         let edge =
-            ForkEdge { predecessor: head.catalog().database_id(), through: Lsn(at), evidence: [child; 32] };
+            ForkEdge { predecessor: head.catalog().database_id(), through: Lsn(at), frontier: rtdb_value::coord::Version(at), evidence: [child; 32] };
         let meta = DbHead::fork_child(
             &head.meta,
             parent.database_id(),

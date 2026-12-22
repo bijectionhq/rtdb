@@ -406,7 +406,7 @@ async fn fork_adoption_reads_the_parent_head_on_a_single_thread_runtime() {
     let basis = RootBasis::Fork { parent: Box::new(checkpoint.clone()), cap: checkpoint.through };
     let deadlines = rtdb_log::deadline::RowDeadlineRoots { slots: Some([73; 32]), fired: None };
     let child_root = ColdRoot::Fork(ForkRoot {
-        parent: parent.database(), at: checkpoint.through.0, root: [7; 32], cut: ForkCut::Head,
+        parent: parent.database(), at: checkpoint.through.0, frontier: rtdb_value::coord::Version(end.0), root: [7; 32], cut: ForkCut::Head,
         depth: 1, window: rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW,
         birth_time: rtdb_value::timestamp::Timestamp(42), terms: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed),
         filtered: None, shared: None, owed: Vec::new(), custody_edep: None, witnessed_floor: None,

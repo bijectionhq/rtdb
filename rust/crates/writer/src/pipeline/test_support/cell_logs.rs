@@ -184,10 +184,12 @@ impl CellLogs {
         let RootBasis::Checkpoint(checkpoint) = inherited.basis.clone() else {
             return Err(Anomaly::from_code(rtdb_value::error::Code::new("rtdb.cell-logs/fork-at", rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid)), "A fork inherits a root its flush checkpointed"));
         };
+        let ColdRoot::Root(source) = inherited.decode()? else { panic!("a fork inherits a root that its parent published") };
+        let frontier = source.root_publish.frontier;
         let depth = inherited.depth()? + 1;
         let basis = RootBasis::Fork { cap: checkpoint.through, parent: checkpoint };
         let birth_time = self.keeper_time(parent).witness().await?.upper();
-        let fork = ForkRoot { parent, at, root, cut, depth, window: rtdb_fold_persisted::durable_roots::birth_window(window)?, birth_time, terms: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed), filtered: None, shared: None, owed: Vec::new(), custody_edep: None, witnessed_floor: None };
+        let fork = ForkRoot { parent, at, frontier, root, cut, depth, window: rtdb_fold_persisted::durable_roots::birth_window(window)?, birth_time, terms: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed), filtered: None, shared: None, owed: Vec::new(), custody_edep: None, witnessed_floor: None };
         let cold = ColdImage::of(&ColdRoot::Fork(fork), basis.clone())?;
         rtdb_fold_persisted::durable_roots::put_birth_root(self.store.as_ref(), child, &cold, None).await?;
         self.observer(child).adopt_fork(cold.root.clone(), basis).await.map_err(write_anomaly)?;

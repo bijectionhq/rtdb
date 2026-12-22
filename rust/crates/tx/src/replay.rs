@@ -2059,9 +2059,11 @@ impl Committed {
         if let Some(fork) = entry.fork {
             let parent = Uuid::from(fork.parent());
             let catalog = fork.catalog();
+            // The first frame stands at the version right after the one that the inherited root covers.
             let expected = ForkEdge {
                 predecessor: rtdb_fold_persisted::catalog::database_id(parent),
                 through: catalog.through,
+                frontier: Version(frame_version.0.checked_sub(1).ok_or_else(|| invalid("A fork genesis follows a version"))?),
                 evidence: catalog.root,
             };
             let meta = &self.transactions.head().meta;
@@ -3397,7 +3399,7 @@ mod stream_index_tests {
         rtdb_reclaim_ledger::collection::CollectionRecords::new(store)
             .write_root_register(parent, 1, [(root_lsn.0, root.digest)], None).await.unwrap();
         let cold = ColdRoot::Fork(ForkRoot {
-            parent, at: root_lsn.0, root: root.digest, cut: ForkCut::Head,
+            parent, at: root_lsn.0, frontier: parent_version, root: root.digest, cut: ForkCut::Head,
             depth: 1, window, birth_time: Timestamp(200), terms: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed),
             filtered: None, shared: None,
             owed: Vec::new(), custody_edep: None, witnessed_floor: None,

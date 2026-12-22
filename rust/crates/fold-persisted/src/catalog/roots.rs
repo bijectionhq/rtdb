@@ -271,7 +271,7 @@ async fn open_inherited_catalog(
     let catalog = parent_head.catalog().reincarnate(database_id(database), Version(pin.root_lsn.0))?
         .with_published(parent_meta.head().system_time, parent_meta.retention().readable_window(), None);
     let tx_id = Version(pin.root_lsn.0).tx_id().ok_or_else(|| refused(&"the fork position exceeds the transaction id range"))?;
-    let edge = ForkEdge { predecessor: database_id(parent), through: pin.root_lsn, evidence: pin.root };
+    let edge = ForkEdge { predecessor: database_id(parent), through: pin.root_lsn, frontier: publication.frontier, evidence: pin.root };
     let root = BirthRoot { version: publication.frontier, time: publication.t_through };
     let mut meta = DbHead::fork_child_at_root_with_valid_time(parent_meta, *parent.as_bytes(), *database.as_bytes(), pin.root_lsn, root, Some(cut), pin.cap.or(selected.effective_cap()), valid_time, edge, catalogs.fold_meta_limits)
         .map_err(|error| refused(&error))?;
@@ -298,6 +298,9 @@ pub async fn open_fork_birth(registered: &RegisteredForkBirth, catalogs: &Catalo
         let (_, root) = parent.image(&catalogs.store).await?;
         if root.owed != fork.owed {
             return Err(install_refused("The fork changed the obligations of its registered checkpoint"));
+        }
+        if root.root_publish.frontier != fork.frontier {
+            return Err(install_refused("The fork names another version than the one its registered root covers"));
         }
         open_inherited_catalog(database, parent.database(), root.root_publish, cap, exact, valid_time, fork.birth_time, catalogs).await?
     } else {
@@ -335,7 +338,7 @@ async fn open_projected_birth(database: Uuid, fork: &crate::durable_roots::ForkR
         fork.catalog_root(), catalogs.store.clone(), catalogs.lineage_keys.object_names().clone(), Arc::clone(&catalogs.cache), catalogs.head_codec(),
     ).await?;
     let mut meta = catalogs.open_image(&catalog)?.ok_or_else(|| refused("the fork root records no head"))?;
-    let edge = ForkEdge { predecessor: database_id(fork.parent), through: Lsn(fork.at), evidence: fork.root };
+    let edge = ForkEdge { predecessor: database_id(fork.parent), through: Lsn(fork.at), frontier: fork.frontier, evidence: fork.root };
     let depth = if fork.filtered.is_some() { 0 } else { fork.depth };
     if catalog.database_id() != database_id(owner)
         || meta.lineage().birth_edge() != Some(edge) || meta.lineage().fork_depth() != depth
@@ -864,7 +867,7 @@ mod tests {
         let image = catalogs.checkpoint(head.catalog(), &head.meta).unwrap();
         let (root, _) = write_root(&image, head.catalog(), pin.root_lsn, &catalogs.store).await.unwrap();
         let projected = |position| ColdRoot::Fork(ForkRoot {
-            parent: PARENT, at: pin.root_lsn.0, root: pin.root, cut: ForkCut::Exact { position, time, cap: Some(time), valid_time: None },
+            parent: PARENT, at: pin.root_lsn.0, frontier: parent.head().basis.version(), root: pin.root, cut: ForkCut::Exact { position, time, cap: Some(time), valid_time: None },
             depth: 1, window: parent.readable_window(), birth_time, terms: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed),
             filtered: None,
             shared: Some(CappedFork { owner: CHILD, digest: root.digest, time }),

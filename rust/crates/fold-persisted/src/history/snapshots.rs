@@ -162,6 +162,7 @@ impl Schema for Lineage {
             edge: self.edge.map(|edge| proto::ForkEdgeEntry {
                 predecessor: Some(edge.predecessor.0.to_vec()),
                 through: Some(edge.through.0),
+                frontier: Some(edge.frontier.0),
                 evidence: Some(edge.evidence.to_vec()),
             }),
             depth: Some(self.depth),
@@ -262,6 +263,7 @@ impl Schema for Lineage {
             edge: snapshot.edge.map(|edge| Ok::<_, Anomaly>(ForkEdge {
                 predecessor: SpaceId(id32(edge.predecessor, "a fork edge's predecessor")?),
                 through: Lsn(required(edge.through, "a fork edge's position")?),
+                frontier: Version(required(edge.frontier, "a fork edge's version")?),
                 evidence: id32(edge.evidence, "a fork edge's evidence")?,
             })).transpose()?,
             depth: required(snapshot.depth, "the fork depth")?,
@@ -1252,7 +1254,7 @@ mod tests {
     #[test]
     fn lineage_round_trips_its_edge_caps_pins_restores_and_kept_names() -> Result<()> {
         let mut lineage = Lineage::genesis([1; 16]);
-        lineage.edge = Some(ForkEdge { predecessor: SpaceId([3; 32]), through: Lsn(2), evidence: [4; 32] });
+        lineage.edge = Some(ForkEdge { predecessor: SpaceId([3; 32]), through: Lsn(2), frontier: Version(9), evidence: [4; 32] });
         lineage.depth = 1;
         lineage.ancestors.push(Ancestor { database_id: [5; 16], forked_at: 2 });
         lineage.restore(RestoreRecord {

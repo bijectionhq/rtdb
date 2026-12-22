@@ -295,7 +295,7 @@ mod tests {
             .with_cold_archive(table.clone(), archive)
             .unwrap();
 
-        let edge = ForkEdge { predecessor: SpaceId([9; 32]), through: Lsn(5), evidence: [7; 32] };
+        let edge = ForkEdge { predecessor: SpaceId([9; 32]), through: Lsn(5), frontier: Version(5), evidence: [7; 32] };
         let child_head = DbHead::fork_child_at_root_with_valid_time(
             &parent_birth_head,
             parent_bytes,

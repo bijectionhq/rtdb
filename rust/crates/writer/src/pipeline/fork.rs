@@ -64,6 +64,7 @@ struct ExactFork {
 /// A fork's cut over a registered parent root its edge now holds.
 struct PinnedFork {
     owner: EdgeOwner,
+    frontier: Version,
     parent: Checkpoint,
     owed: Vec<AppliedClosure>,
     selection: ForkSelection,
@@ -123,7 +124,7 @@ impl ChildBasis {
         let parent = Uuid::from_u128(self.parent.db.db.0);
         let point = &self.point;
         ForkRoot {
-            parent, at: point.at, root: point.root, cut, depth: point.depth, window, birth_time: self.birth_time, terms,
+            parent, at: point.at, frontier: point.frontier, root: point.root, cut, depth: point.depth, window, birth_time: self.birth_time, terms,
             filtered: None, shared: None, owed: self.owed.clone(), custody_edep: None, witnessed_floor: self.witnessed_floor,
         }
     }
@@ -372,20 +373,19 @@ impl Forks<'_> {
     /// [`ForkHistory::restorable_range`].
     pub async fn fork_point(&mut self, time: Timestamp) -> Result<PinnedRoot> {
         Box::pin(async move {
-            let (registered, cap) = self.local_fork_point(time).await?;
-            let (at, root) = registered.identity();
+            let (publish, cap) = self.local_fork_point(time).await?;
             let meta = &self.database.require_prefix()?.transactions.head().meta;
-            Ok(PinnedRoot { at: at.0, root, cap, depth: meta.fork_depth().saturating_add(1), window: meta.readable_window() })
+            Ok(PinnedRoot { at: publish.through.0, frontier: publish.frontier, root: publish.root, cap, depth: meta.fork_depth().saturating_add(1), window: meta.readable_window() })
         }).await
     }
 
-    pub(super) async fn local_fork_point(&mut self, time: Timestamp) -> Result<(RegisteredRetainedRoot, Option<Timestamp>)> {
+    async fn local_fork_point(&mut self, time: Timestamp) -> Result<(RootPublish, Option<Timestamp>)> {
         self.database.refresh().await?;
         let state = self.database.require_prefix()?;
         let frontier = state.stream.version(state.head)?;
-        let (root, _) = self.local_retained_root_covering(frontier).await?;
-        let ForkSelection { cap, .. } = self.fork_cut(root.clone(), ForkFrom::AsOf(time), Some(frontier)).await?;
-        Ok((root, cap))
+        let (root, publish) = self.local_retained_root_covering(frontier).await?;
+        let ForkSelection { cap, .. } = self.fork_cut(root, ForkFrom::AsOf(time), Some(frontier)).await?;
+        Ok((publish, cap))
     }
 
     /// Appends `ForkMaterialized` once the live head's files need no cap, mask or parent any more
@@ -566,12 +566,12 @@ impl Forks<'_> {
             };
             let (at, root) = registered.identity();
             let parent_witnessed = self.database.require_prefix()?.transactions.head().meta.witnessed_lo();
-            let PinnedFork { owner, parent, owed, selection: ForkSelection { cap, exact, window, .. } } = self.open_pinned_fork(registered, child, from, Some(frontier)).await?;
+            let PinnedFork { owner, frontier, parent, owed, selection: ForkSelection { cap, exact, window, .. } } = self.open_pinned_fork(registered, child, from, Some(frontier)).await?;
             let witnessed = self.database.keeper_time().await?;
             let birth_time = witnessed.upper();
             let witnessed_floor = inherited_bound(parent_witnessed, Some(witnessed.lower()));
             let exact = exact.map(|(version, time)| ExactFork { version, time, valid_time });
-            Ok(ChildBasis { child, owner, point: PinnedRoot { at: at.0, root, cap, depth, window }, parent, exact, birth_time, witnessed_floor, owed })
+            Ok(ChildBasis { child, owner, point: PinnedRoot { at: at.0, frontier, root, cap, depth, window }, parent, exact, birth_time, witnessed_floor, owed })
         }).await
     }
 
@@ -662,7 +662,7 @@ impl Forks<'_> {
         let point = (root.root_publish.through.0, root.root_publish.root);
         let pinned = self.open_pinned_fork(registered, child, from, None).await?;
         let ForkSelection { cap, window, .. } = pinned.selection;
-        Ok((PinnedRoot { at: point.0, root: point.1, cap, depth, window }, pinned))
+        Ok((PinnedRoot { at: point.0, frontier: pinned.frontier, root: point.1, cap, depth, window }, pinned))
     }
 
     async fn open_pinned_fork(
@@ -684,7 +684,7 @@ impl Forks<'_> {
         }
         let (parent, owed) = self.root_checkpoint(&registered).await?;
         let selection = self.fork_cut(registered.at_checkpoint(&parent)?, from, ceiling).await?;
-        Ok(PinnedFork { owner, parent, owed, selection })
+        Ok(PinnedFork { owner, frontier: source.root_publish.frontier, parent, owed, selection })
     }
 
     /// Resolve a past position to an exact cut even when it shares its timestamp with the head.
@@ -755,12 +755,14 @@ fn child_depth(meta: &rtdb_fold_persisted::history::DbHead) -> Result<u32> {
         .ok_or_else(rtdb_fold_persisted::history::fork_depth_overflow)
 }
 
-/// What a fork or restore at a system time pins: the root published at `at`, whose top-page digest is `root`, read as of
+/// What a fork or restore at a system time pins: the root published at the log position `at`, which covers the version
+/// `frontier` and whose top-page digest is `root`, read as of
 /// `cap` when the time is below the root's head. `depth` is the child's: the parent's plus one. `window` is the
 /// parent's history window in effect, from which the child's creator resolves the child's.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct PinnedRoot {
     pub at: u64,
+    pub frontier: Version,
     pub root: [u8; 32],
     pub cap: Option<Timestamp>,
     pub depth: u32,

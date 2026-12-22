@@ -422,7 +422,7 @@ mod tests {
             .unwrap();
 
         // Fork at cut (pos=3, system_time=180, valid_time=500) below parent root (pos=5, time=300).
-        let edge = ForkEdge { predecessor: SpaceId([9; 32]), through: Lsn(5), evidence: [7; 32] };
+        let edge = ForkEdge { predecessor: SpaceId([9; 32]), through: Lsn(5), frontier: Version(5), evidence: [7; 32] };
         let child_meta = DbHead::fork_child_at_root_with_valid_time(
             &parent_meta,
             parent_id,

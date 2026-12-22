@@ -1156,7 +1156,8 @@ impl SeatLifecycle<'_> {
                     None => rtdb_fold_persisted::durable_roots::object_at(self.database.store.as_ref(), fork.parent, parent.through, rtdb_fold_persisted::durable_roots::RootNamed::Checkpoint(&parent.reference())).await?,
                 };
                 let inherited = matches!(image.decode()?, ColdRoot::Root(root)
-                    if root.root_publish.through.0 == fork.at && root.root_publish.root == fork.root);
+                    if root.root_publish.through.0 == fork.at && root.root_publish.frontier == fork.frontier
+                        && root.root_publish.root == fork.root);
                 if !parent.names(&image.root) || !inherited {
                     return Err(Anomaly::from_code(crate::errors::FORK_BASIS, "A fork child's basis names another parent root than its ForkRoot"));
                 }
