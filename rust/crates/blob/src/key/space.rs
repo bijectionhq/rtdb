@@ -53,6 +53,13 @@ verus! {
             assert forall|i: int| 0 <= i < s.len() implies #[trigger] path::acceptable(s, i, true) by {}
         }
 
+        pub open spec fn address(self, root: Option<&ObjectKey>, key: Option<&ObjectKey>) -> Seq<u8> {
+            match key {
+                Some(object) => self.directory(root).push(47u8) + object.raw(),
+                None => self.directory(root),
+            }
+        }
+
         pub open spec fn directory(self, root: Option<&ObjectKey>) -> Seq<u8> {
             match root {
                 Some(base) => base.raw().push(47u8) + self.label(),
@@ -74,22 +81,6 @@ impl FamilySpace {
             Self::Immutable => "immutable",
             Self::Register => "registers",
             Self::Lease => "leases",
-        }
-    }
-
-    /// The fixed label is a legal public key. Only the combined extent can overflow.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        ensures
-            out.is_some() == (self.directory(root).len() <= isize::MAX),
-            out matches Some(key) ==> key.raw() == self.directory(root),
-    ))]
-    pub(crate) fn mounted(self, root: Option<&ObjectKey>) -> Option<ObjectKey> {
-        #[cfg(verus_keep_ghost)]
-        proof! { self.spelling(); }
-        let segment = ObjectKey::validated(self.prefix().to_owned()).ok()?;
-        match root {
-            Some(base) => base.joined(&segment),
-            None => Some(segment),
         }
     }
 
@@ -129,10 +120,7 @@ impl FamilySpace {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
             out as int == ({
-                let n = self.directory(root).len() + match key {
-                    Some(k) => 1 + k.raw().len(),
-                    None => 0nat,
-                };
+                let n = self.address(root, key).len();
                 if n <= usize::MAX { n as int } else { usize::MAX as int }
             }),
     ))]
@@ -146,15 +134,5 @@ impl FamilySpace {
             Some(k) => size.saturating_add(1).saturating_add(k.as_str().as_bytes().len()),
             None => size,
         }
-    }
-
-    /// The collector addresses exactly the object beneath the selected mount.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        ensures
-            out.is_some() == (self.directory(root).len() + 1 + key.raw().len() <= isize::MAX),
-            out matches Some(q) ==> q.raw() == self.directory(root).push(47u8) + key.raw(),
-    ))]
-    pub(crate) fn physical(self, root: Option<&ObjectKey>, key: &ObjectKey) -> Option<ObjectKey> {
-        self.mounted(root)?.joined(key)
     }
 }

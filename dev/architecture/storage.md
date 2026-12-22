@@ -10,7 +10,7 @@ The four components are `units`, `immutable`, `registers` and `leases`.
 A retirement handle retains just the storage root beside its provider authority.
 A register or lease prefix comparison checks the entire root in the same provider namespace.
 One erasure call qualifies the relative key under that root and the selected family space.
-Each deletion constructs its directory on demand.
+The same constructor writes a mount or the entire deletion address into one buffer requested at the exact byte extent.
 A record's family decides its custody (`rtdb_unit_store::unit_name::Custody`): durable records (Settlement facts) are written through a barrier, and records in ephemeral custody (read witnesses, Lease holdings) only through `EphemeralCustody::hold` into `LeaseSpace`, without one.
 The filesystem leaf mounts `LeaseSpace` over a handle that syncs neither the staged file nor its directories; object-store leaves mount it over themselves.
 A recording read samples the durable witness generation before opening its masks.

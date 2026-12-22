@@ -95,6 +95,12 @@ impl StorageRoot {
         self.prefix.as_ref()
     }
 
+    /// Construct a physical mount or its child using the exact byte extent.
+    pub(crate) fn space_key(&self, space: FamilySpace, key: Option<&ObjectKey>) -> Result<ObjectKey> {
+        ObjectKey::located(self.prefix(), space, key, String::with_capacity)
+            .map_err(|size| Error::MessageTooLarge { size, maximum: isize::MAX as usize })
+    }
+
     /// Qualifies `relative` under this storage root.
     pub fn qualify(&self, relative: &ObjectKey) -> Result<ObjectKey> {
         match &self.prefix {

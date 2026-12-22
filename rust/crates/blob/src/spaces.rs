@@ -19,13 +19,6 @@ use crate::{
     store::{BlobRetirement, BlobStore, DEFAULT_LIST_PAGE_LIMIT, list_all},
 };
 
-fn space_prefix(root: &StorageRoot, space: FamilySpace) -> Result<ObjectKey> {
-    space.mounted(root.prefix()).ok_or_else(|| Error::MessageTooLarge {
-        size: space.extent(root.prefix(), None),
-        maximum: isize::MAX as usize,
-    })
-}
-
 fn unqualify_meta(prefix: &ObjectKey, mut meta: BlobMeta) -> Option<BlobMeta> {
     meta.key = meta.key.strip_prefix(prefix)?;
     Some(meta)
@@ -196,7 +189,7 @@ impl ForkTransfer {
 
 impl UnitSpace {
     pub(crate) fn new(store: Arc<dyn BlobStore>, root: &StorageRoot) -> Result<Self> {
-        Ok(Self(MountedSpace { store, prefix: space_prefix(root, FamilySpace::Unit)? }))
+        Ok(Self(MountedSpace { store, prefix: root.space_key(FamilySpace::Unit, None)? }))
     }
 
     pub fn namespace(&self) -> &NamespaceId {
@@ -454,7 +447,7 @@ impl ImmutableSpace {
     pub fn fork_uploads(&self) -> ForkSpace<'_> { ForkSpace(&self.0) }
 
     pub(crate) fn new(store: Arc<dyn BlobStore>, root: &StorageRoot) -> Result<Self> {
-        Ok(Self(MountedSpace { store, prefix: space_prefix(root, FamilySpace::Immutable)? }))
+        Ok(Self(MountedSpace { store, prefix: root.space_key(FamilySpace::Immutable, None)? }))
     }
 
     pub fn namespace(&self) -> &NamespaceId {
@@ -558,7 +551,7 @@ pub struct LeaseSpace(MountedSpace);
 
 impl LeaseSpace {
     pub(crate) fn new(store: Arc<dyn BlobStore>, root: &StorageRoot) -> Result<Self> {
-        Ok(Self(MountedSpace { store, prefix: space_prefix(root, FamilySpace::Lease)? }))
+        Ok(Self(MountedSpace { store, prefix: root.space_key(FamilySpace::Lease, None)? }))
     }
 
     pub fn namespace(&self) -> &NamespaceId {
@@ -657,7 +650,7 @@ impl RegisterSpace {
 
     /// The provider prefix of the register mount under this storage root.
     pub fn physical_prefix(root: &StorageRoot) -> Result<ObjectKey> {
-        space_prefix(root, FamilySpace::Register)
+        root.space_key(FamilySpace::Register, None)
     }
 
     pub fn namespace(&self) -> &NamespaceId {
@@ -778,31 +771,24 @@ impl RetirementHandle {
             && FamilySpace::Lease.covers(self.root.prefix(), leases.prefix())
     }
 
-    fn qualify(&self, space: FamilySpace, key: &ObjectKey) -> Result<ObjectKey> {
-        space.physical(self.root.prefix(), key).ok_or_else(|| Error::MessageTooLarge {
-            size: space.extent(self.root.prefix(), Some(key)),
-            maximum: isize::MAX as usize,
-        })
-    }
-
     /// Exact all-versions erasure in the space selected by the key's family.
     /// Lease settlement includes fills racing revocation. No successor mount
     /// may restore a removed marker tag. A fresh head detects a surviving
     /// current body but cannot certify hidden versions.
     pub async fn erase(&self, space: FamilySpace, key: &ObjectKey) -> Result<EraseOutcome> {
-        let full = self.qualify(space, key)?;
+        let full = self.root.space_key(space, Some(key))?;
         self.retirement.erase(&full).await
     }
 
     /// Tagged removal of an immutable record (such as a settled conclusion entry).
     pub async fn remove_immutable_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<DeleteOutcome> {
-        let full = self.qualify(FamilySpace::Immutable, key)?;
+        let full = self.root.space_key(FamilySpace::Immutable, Some(key))?;
         self.retirement.delete_tagged(&full, tag).await
     }
 
     /// Tagged removal of a register entry.
     pub async fn remove_register_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<DeleteOutcome> {
-        let full = self.qualify(FamilySpace::Register, key)?;
+        let full = self.root.space_key(FamilySpace::Register, Some(key))?;
         self.retirement.delete_tagged(&full, tag).await
     }
 }
@@ -924,7 +910,7 @@ mod tests {
                 ("leases", opened.leases.prefix(), FamilySpace::Lease),
             ] {
                 assert_eq!(read.as_str(), format!("{parent}{label}"));
-                assert_eq!(read.join(&key).unwrap(), retirement.qualify(space, &key).unwrap());
+                assert_eq!(read.join(&key).unwrap(), retirement.root.space_key(space, Some(&key)).unwrap());
             }
             let sibling = StorageRoot::parse(&format!("{parent}other")).unwrap();
             let (_, unrelated) = store.open_with_retirement(&sibling).unwrap();

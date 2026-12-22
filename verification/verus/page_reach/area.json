@@ -191,14 +191,82 @@
     "proof::readback::top": "rust/crates/fold-persisted/src/catalog/readback.rs",
     "proof::space::FamilySpace::spelling": "rust/crates/blob/src/key/space.rs",
     "proof::space::FamilySpace::prefix": "rust/crates/blob/src/key/space.rs",
-    "proof::space::FamilySpace::mounted": "rust/crates/blob/src/key/space.rs",
     "proof::mounted::coordinate": "verification/verus/page_reach/mounted.rs",
     "proof::mounted::matched": "verification/verus/page_reach/mounted.rs",
-    "proof::space::FamilySpace::physical": "rust/crates/blob/src/key/space.rs",
     "proof::space::FamilySpace::covers": "rust/crates/blob/src/key/space.rs",
-    "proof::space::FamilySpace::extent": "rust/crates/blob/src/key/space.rs"
+    "proof::space::FamilySpace::extent": "rust/crates/blob/src/key/space.rs",
+    "proof::path::ObjectKey::located": "rust/crates/blob/src/key/path.rs",
+    "proof::mounted::addressed": "verification/verus/page_reach/mounted.rs"
   },
   "controls": {
+    "lost_mount": {
+      "defect": "Drop a configured provider root.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/key/path.rs",
+          "find": "path.push_str(text);",
+          "replace": "path.push_str(\"\");"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/key/path.rs",
+          "function": "located",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "lost_child": {
+      "defect": "Omit the item during physical address construction.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/key/path.rs",
+          "find": "path.push_str(name);",
+          "replace": "path.push_str(\"\");"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/key/path.rs",
+          "function": "located",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "stale_mount": {
+      "defect": "Preserve stale text before a mounted name.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/key/path.rs",
+          "find": "path.clear();",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/key/path.rs",
+          "function": "located",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "wrong_extent": {
+      "defect": "Request the buffer at a different extent than the checked total.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/key/path.rs",
+          "find": "let mut path = allocate(size);",
+          "replace": "let mut path = allocate(0);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/key/path.rs",
+          "function": "located",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
     "false_coverage": {
       "defect": "Accept any mount under a configured root.",
       "mutate": [
@@ -233,23 +301,6 @@
         }
       ]
     },
-    "erase_root": {
-      "defect": "Erase under the bucket root instead of the selected storage root.",
-      "mutate": [
-        {
-          "file": "rust/crates/blob/src/key/space.rs",
-          "find": "self.mounted(root)?.joined(key)",
-          "replace": "self.mounted(None)?.joined(key)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/blob/src/key/space.rs",
-          "function": "physical",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "aliased_space": {
       "defect": "Mount the register family under the sealed unit prefix.",
       "mutate": [
@@ -263,23 +314,6 @@
         {
           "file": "rust/crates/blob/src/key/space.rs",
           "function": "prefix",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "lost_mount": {
-      "defect": "Drop a configured provider root.",
-      "mutate": [
-        {
-          "file": "rust/crates/blob/src/key/space.rs",
-          "find": "Some(base) => base.joined(&segment),",
-          "replace": "Some(_) => Some(segment),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/blob/src/key/space.rs",
-          "function": "mounted",
           "category": "postcondition not satisfied"
         }
       ]

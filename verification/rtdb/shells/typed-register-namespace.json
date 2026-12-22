@@ -15,7 +15,7 @@
         "rust/crates/blob/src/spaces.rs"
       ],
       "require": {
-        "the physical register prefix is the prefix the open actually mounts": "prefix: Self::physical_prefix\\(root\\)\\? \\}\\)[\\s\\S]*?pub fn physical_prefix\\(root: &StorageRoot\\) -> Result<ObjectKey> \\{\\s*space_prefix\\(root, FamilySpace::Register\\)"
+        "the physical register prefix is the prefix the open actually mounts": "prefix: Self::physical_prefix\\(root\\)\\? \\}\\)[\\s\\S]*?pub fn physical_prefix\\(root: &StorageRoot\\) -> Result<ObjectKey> \\{\\s*root\\.space_key\\(FamilySpace::Register, None\\)"
       }
     },
     {

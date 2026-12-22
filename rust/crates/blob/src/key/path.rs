@@ -262,6 +262,57 @@ fn delimited(raw: String) -> String {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl ObjectKey {
+    /// Construct a mount or one of its objects in a single caller buffer.
+    /// No intermediate directory is allocated when retiring a physical name.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires space.address(root, key).len() <= isize::MAX ==>
+            allocate.requires((space.address(root, key).len() as usize,)),
+        ensures
+            out.is_ok() == (space.address(root, key).len() <= isize::MAX),
+            out matches Ok(q) ==> q.raw() == space.address(root, key),
+            out matches Err(n) ==> n as int == if space.address(root, key).len() <= usize::MAX {
+                space.address(root, key).len() as int
+            } else { usize::MAX as int },
+    ))]
+    pub(crate) fn located<A: FnOnce(usize) -> String>(
+        root: Option<&Self>, space: super::FamilySpace, key: Option<&Self>, allocate: A,
+    ) -> Result<Self, usize> {
+        let size = space.extent(root, key);
+        if size > isize::MAX as usize { return Err(size); }
+        let mut path = allocate(size);
+        path.clear();
+        let label = space.prefix();
+        #[cfg(verus_keep_ghost)]
+        proof! { space.spelling(); }
+        if let Some(base) = root {
+            let text = base.as_str();
+            path.push_str(text);
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(path@ =~= text@); }
+            path = delimited(path);
+            #[cfg(verus_keep_ghost)]
+            proof! { combine(base.raw(), space.label()); }
+        }
+        #[cfg(verus_keep_ghost)]
+        proof! { utf8::encode_utf8_concat(path@, label@); }
+        path.push_str(label);
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(utf8::encode_utf8(path@) =~= space.directory(root)); }
+        if let Some(item) = key {
+            path = delimited(path);
+            let name = item.as_str();
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                combine(space.directory(root), item.raw());
+                utf8::encode_utf8_concat(path@, name@);
+            }
+            path.push_str(name);
+        }
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(utf8::encode_utf8(path@) =~= space.address(root, key)); }
+        Ok(Self(path))
+    }
+
     /// Both operands have already been validated. Only the combined
     /// byte extent can prevent constructing the qualified key.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
