@@ -445,6 +445,10 @@ rule ReleaseAbandonedPublication {
 -- Stage classifies the key on the refreshed predecessor at root installation and again before acknowledging a same-body retry.
 -- Abandon can still release the held manifest after a recorded Publish refusal.
 -- A retry of Publish compares the receipt before opening the staging directory or checking its fresh order.
+-- A fork, a declared-loss successor and a regional replacement start with an empty staging directory and an empty release ledger, since a publication belongs to the database it was staged in.
+-- A publication abandoned in the source applied nothing, so its key under the successor's database id names a new publication.
+-- A Publish under the source's database id is refused before hand-off as a rebound birth with MAY_HAVE_APPLIED.
+-- A Publish at a declared-loss successor or a regional replacement that finds neither a receipt nor a staged part of its key returns RetryHistoryLost with MAY_HAVE_APPLIED, since the publication may have applied in the lost history.
 -- Current serving and disclosure authority cover a retained answer.
 -- A stale order after a miss or a gate that blocks classification or disclosure returns its typed reason with key-relative MAY_HAVE_APPLIED.
 -- Abandon records Abandoned with the exact manifest, released stock and original ordered cut in the same record as the directory release.

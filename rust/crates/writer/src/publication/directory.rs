@@ -330,6 +330,11 @@ impl<'a> Directory<'a> {
         Ok(parts)
     }
 
+    /// Whether any part of `id` is staged here.
+    pub(crate) async fn holds(&self, root: &StagingRoot, id: &PublicationId) -> Result<bool> {
+        Ok(!self.entries(root, id).await?.is_empty())
+    }
+
     async fn entries(&self, root: &StagingRoot, id: &PublicationId) -> Result<BTreeMap<PartKey, StagingPartRef>> {
         self.entries_for_key(root, id.receipt_key().as_bytes()).await
     }

@@ -62,18 +62,47 @@ impl DbHead {
     /// fence admissions the source's writers held. It keeps the undone intervals of those restores, which judge the
     /// receipts it carries, and the source's caps, which the projection reads the source's files under: the caller drops
     /// them ([`Self::materialized_through`]) from the fold it records once every file is rewritten.
+    /// It drops the source's staged publications, as a fork's birth does. Their pages are in no image, and a publication
+    /// belongs to the database it was staged in. One the source published at or below the cut keeps its receipt, a row.
     pub fn imported_birth(&self, database: [u8; 16], predecessor: [u8; 16]) -> Result<Self> {
         let mut next = self.rebase_fork_birth(database)?;
-        let index = next.index_mut();
-        index.lineage = Lineage {
-            id: index.lineage.id,
+        // A field that names an object is dropped here, or the image ships the object. A new field takes a side here.
+        let IndexHead {
+            cut: _, // rebased above, at the certified cut
+            witness: _, // kept: the source's witnessed floor
+            lineage, // rewritten: the same family, succeeding the loss
+            definitions: _, // kept, rebased above
+            retention, // kept but for the scoped holds, which the source's Cell granted
+            admitted: _, // kept
+            erasure: _, // kept: which erases the rows already reflect, and the counts of what they removed
+            grouped_expiry_carries: _, // kept: summaries of rows that are gone
+            total_clearance: _, // kept: derived from the sections above
+            text_epochs: _, // kept: the corpus is the same
+            row_addresses: _, // kept: versions go on in the source's line
+            staging, // dropped: it names pages no image ships
+            catalog: _, // kept: it names the source's root by digest, which nothing opens
+            generation_floors: _, // kept
+            global_generations: _, // kept
+            owner_counters: _, // kept
+            custody_edep: _, // kept
+            revocations: _, // kept
+            fence_floors: _, // the admissions were dropped above, the floors stay
+            live: _, // kept
+            limits: _, // kept: the opener sets its own
+            structural_epochs: _, // kept
+            cold_index: _, // kept: the projection reads the archive, whose objects the image must ship
+            instant_series: _, // kept: its blocks travel inside the head
+        } = next.index_mut();
+        *lineage = Lineage {
+            id: lineage.id,
             succeeds_loss: Some(predecessor),
-            inherited_undone: index.lineage.heritable_undone(),
-            restore_cap_count: index.lineage.restore_cap_count,
-            caps: std::mem::take(&mut index.lineage.caps),
+            inherited_undone: lineage.heritable_undone(),
+            restore_cap_count: lineage.restore_cap_count,
+            caps: std::mem::take(&mut lineage.caps),
             ..Lineage::genesis(database)
         };
-        index.retention.scoped = Map::new();
+        retention.scoped = Map::new();
+        *staging = super::StagingRoot::EMPTY;
         Ok(next)
     }
 
@@ -469,6 +498,23 @@ mod tests {
             position: 14, time: Timestamp(1_400), aggregate: restored.census_fold().aggregate().clone(),
         });
         assert_eq!(undone(&filtered), Vec::<u64>::new());
+        Ok(())
+    }
+
+    /// An image ships no staging page, so a replacement that named one could neither collect its objects nor erase a unit.
+    #[test]
+    fn a_replacement_names_no_staged_publication_of_its_source() -> Result<()> {
+        use rtdb_format::cow_page::{PageDigest, RootRef};
+        use rtdb_value::object::PhysicalObjectName;
+        use crate::history::StagingRoot;
+
+        let page = |sequence| RootRef {
+            address: PhysicalObjectName { database_id: uuid::Uuid::from_u128(0x00000000000040008000000000000002), sequence },
+            digest: PageDigest([4; 32]), length: 4096, height: 0, summary: vec![],
+        };
+        let mut source = parent()?;
+        source.index_mut().staging = StagingRoot::new(Some(page(3)), 2048, Some(page(4)), Some(page(5)))?;
+        assert_eq!(source.imported_birth([3; 16], PARENT)?.staging_root(), &StagingRoot::EMPTY);
         Ok(())
     }
 

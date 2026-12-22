@@ -459,6 +459,14 @@ impl WriterCore {
         self.erasure_work().refresh_ledgers_now().await.map_err(Anomaly::with_prior_use_unknown)?;
         let directory = crate::publication::Directory::new(&pages, &self.options.memory);
         let current = self.state().transactions.head().with_lineage_erasures(self.erasure_reader.current());
+        // A successor of a declared loss starts with no staged part. A publication it holds neither a receipt nor a part of
+        // may have been published in the history that was lost, so its absence does not say that nothing applied.
+        if current.meta.succeeds_loss().is_some()
+            && !directory.holds(current.meta.staging_root(), id).await.map_err(Anomaly::with_prior_use_unknown)?
+        {
+            return Err(Anomaly::from_code(Kind::Conflict(ConflictKind::RetryHistoryLost).code(),
+                "The database continues a lost history and holds no part or receipt of this publication").with_prior_use_unknown());
+        }
         let predecessor_position = self.state().stream.version(self.state().head)?.0;
         let holds = rtdb_reclaim_ledger::held_answers::HeldAnswers::new(self.buffers.object_store().ephemeral_custody(), self.options.database);
         let request = directory.prepare_publish(current.meta.staging_root(), id, manifest, tail, within, visibility, current.snapshot(), predecessor_position).await?

@@ -355,6 +355,7 @@ Its birth root is `ColdRoot::Imported` (`ImportedRoot`), opaque to Logkeeper: it
 It stages the base closure's plaintext in memory under the inherited lineage, so the source's pages and files read back by name and digest and no source object reaches this Cell's store.
 It opens the source's catalog from the base publication and applies the committed suffix at its own positions, checking each record's version and time against the image.
 It re-identifies the fold as the replacement's (`DbHead::imported_birth`): same lineage id, no fork edge, ancestors or caps, succeeding the source's loss.
+It drops the source's staging directory and release ledger, whose pages the image does not carry: a publication belongs to the database it was staged in (spec/writer.allium).
 Then it projects every row and version at the cut into new files sealed under the replacement's own publication and genesis upload tag, through the filtered fork's projection (`Projection::files` with `Selection::Whole`) and `write_root`.
 The base closure holds every file the suffix's catalog publications name besides the base root's, so the suffix fold reads a pending flush's files from the staged copy too.
 A closure's effect is a family erase by unit (`FamilyEraseEffect`, `rtdb-keys` `family_state.rs`, `rtdb/recovery/family-erase/v1`): the erase's admission time and recorded in-flight bound, its legal deadline and the digests of the units it closed, as the issuer's erase ledger entry records them; the closure link's issuer and position name it, as `Entry.resolves` names a family erase.
@@ -372,6 +373,7 @@ An in-Cell loss successor of a replacement that never flushed inherits its impor
 Exporting a replacement's image before its first root of its own stays refused, as for any database.
 An in-Cell loss succession authenticates its own birth with the existing signed Logkeeper birth frame.
 The source Cell's recovery key bucket and domain-key replica continue to settle source erasures until retirement.
+No function drives that retirement yet: the replacement's erase plan reads its own storage domain, so nothing makes the source's own files and staged parts unreadable after a regional replacement (VERIFY-DEBT.md).
 
 `KeyHomeRecoveryKeys` (`rtdb-keys` `family_head/recovery/witness/authority.rs`) is the production `RecoveryKeys`: the storage domain's `BucketKeyService` and lineage keys as opened in one region, whose primary medium is that region's key bucket under the domain key's regional replica.
 It opens only its own domain's buckets and only their two regional generations, never the escrow, and derives the bucket key from that generation's master bound to the exact bucket (`BucketKeyService::derived_key`), never the master itself.

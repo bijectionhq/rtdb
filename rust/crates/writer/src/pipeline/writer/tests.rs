@@ -261,6 +261,35 @@ async fn publish_refuses_a_foreign_database_before_key_classification() {
     assert_eq!(writer.head().cut(), head);
 }
 
+/// The publication may have been published in the lost suffix, above the root this successor was born on.
+#[tokio::test]
+async fn a_loss_successor_does_not_say_that_an_unknown_publication_was_not_applied() {
+    use crate::test_support::{CHILD, Cell, DATABASE};
+    use rtdb_tx::publication::PublicationId;
+    use rtdb_value::{coord::{DatabaseId, LogId}, error::ConflictKind};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, 1).await;
+    let (at, root) = parent.forks().retained_root(None).await.unwrap();
+    drop(parent);
+    cell.loss_successor(DATABASE, at, root).await;
+    let mut writer = cell.writer(CHILD, 1).await;
+    assert_eq!(writer.head().meta.succeeds_loss(), Some(DATABASE.into_bytes()));
+    let bound = writer.writes().adapter_writer().await.unwrap();
+    let admission = PublicationAdmission { writer: bound, grant: None, request: None };
+    let id = PublicationId {
+        database: LogId::of(DatabaseId(CHILD.into_bytes())), principal: [3; 32],
+        key: rtdb_value::retry_identity::RetryIdentity::perpetual([4; 16]).unwrap(),
+    };
+    let head = writer.head().cut();
+    let error = writer.publish_publication(admission, &id, [0; 32], None, None, DecisionVisibility::unrestricted())
+        .await.unwrap_err();
+    assert_eq!(error.kind, Kind::Conflict(ConflictKind::RetryHistoryLost));
+    assert_eq!(error.effect(), rtdb_value::error::OutcomeEffect::MayHaveApplied);
+    assert_eq!(writer.head().cut(), head);
+}
+
 #[tokio::test]
 async fn an_ordered_lease_lapse_at_equality_survives_reopen() {
     use crate::test_support::{Cell, DATABASE};
