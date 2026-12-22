@@ -1748,3 +1748,8 @@ Written, not run (no cargo, no terraform under the owner rule):
   `cursor::admits` replaces `cursor::lost` inside `kept`; link area `writer_recovery` proves `admits` and `serves` equal to
   `Schedule.recoveryAdmits` and `SeatRecovery.Recovery.prefixAdmits`; the lost-head withdrawal text rule is deleted.
   Owes: cargo check -p rtdb-writer; Verus segment_boundary (succession_*); link run --area writer_recovery; shell funded-clock-range tests.
+
+- fix(verify): name the Logkeeper owners the pinned source laws moved to.
+  The 28 stale patterns under `verification/rtdb/dependencies/` and the mutation controls in `shell_tests/logkeeper.py` that quoted the same text now
+  name source at Logkeeper b22b3c76. This was found by text search alone: neither
+  `verification/rtdb/shell_gate.py --logkeeper-root <checkout>` nor its `--selftest` was run, and no mutant was applied.

@@ -14,7 +14,7 @@
         "src/log/heads/seal.rs"
       ],
       "require": {
-        "the hot seal prepares its fresh segment and key before the register CAS": "(?s)let \\(current, tag\\) = self\\.heads\\.read_head_for\\(db, Some\\(envelope\\)\\)\\.await\\?\\.ok_or\\(Refusal::NotFound\\)\\?;\\s*let basis = self\\.heads\\.scope\\(\\)\\.predecessor\\(&current, envelope\\)\\?;\\s*if let Some\\(sealed\\) = self\\.seal_attempt\\(&current, tag, basis, envelope, sent\\)\\.await\\?.*?async fn seal_attempt\\b.*?Planned::Install \\{ base, last_allowed, predecessor, masking \\} => \\{(?:(?!\\.(?:put_head|cas_head)).)*?self\\s*\\.prepare\\(&target, &current\\.feed_key, current\\.version, base, last_allowed, \\*predecessor, masking\\)\\s*\\.await\\?;(?:(?!\\.(?:put_head|cas_head)).)*?self\\.heads\\.cas_head\\(&record, Condition::Matches\\(tag\\), envelope\\)\\.await",
+        "the hot seal prepares its fresh segment and key before the register CAS": "(?s)let \\(current, tag\\) = self\\.heads\\.read_head_for\\(db, Some\\(envelope\\)\\)\\.await\\?\\.ok_or\\(Refusal::NotFound\\)\\?;\\s*let basis = self\\.heads\\.scope\\(\\)\\.predecessor\\(&current, envelope\\)\\?;\\s*if let Some\\(sealed\\) = self\\.seal_attempt\\(&current, tag, basis, envelope, sent\\)\\.await\\?.*?async fn seal_attempt\\b.*?Planned::Install \\{ base, last_allowed, predecessor, masking \\} => \\{(?:(?!\\.(?:put_head|cas_head)).)*?self\\s*\\.prepare\\(&target, &current\\.feed_key, current\\.version, base, last_allowed, \\*predecessor, masking\\)\\s*\\.await\\?;(?:(?!\\.(?:put_head|cas_head)).)*?self\\.heads\\.put_head\\(&record, Condition::Matches\\(tag\\), Some\\(envelope\\)\\)\\.await",
         "a successful writer install follows the won CAS": "(?s)let won = after\\.install;\\s*if !won \\{.*?if let Some\\(\\(segment, signer, data_key\\)\\) = prepared\\s*&& law::installs\\(true, won\\)\\s*\\{.*?let writer = self\\.install\\(segment, signer, data_key, predecessors, head\\.clone\\(\\)\\);",
         "the losing CAS keeps the prepared key and returns head moved": "(?s)let basis = self\\.heads\\.scope\\(\\)\\.predecessor\\(&current, envelope\\)\\?;\\s*if let Some\\(sealed\\) = self\\.seal_attempt\\(&current, tag, basis, envelope, sent\\)\\.await\\? \\{\\s*return Ok\\(sealed\\);\\s*\\}.*?match self\\.heads\\.read_head_for\\(db, Some\\(envelope\\)\\)\\.await \\{\\s*Ok\\(Some\\(\\(now, _\\)\\)\\) => Err\\(lost_to\\(envelope\\.expected\\(\\), envelope\\.next\\(\\), now\\)\\.into\\(\\)\\),\\s*Ok\\(None\\) \\| Err\\(Refusal::Unreachable\\) => Err\\(WriteError::unknown\\(UnknownCause::Register\\)\\),.*?let \\(after, cas_error\\) =\\s*super::settlement::after_put\\(reply, WriteError::unknown\\(UnknownCause::Register\\)\\);\\s*if let Some\\(\\(segment, signer, _\\)\\) = &prepared\\s*&& after\\.fence_unused\\s*\\{\\s*self\\.fence_unused\\(segment, signer\\)\\.await;\\s*\\}.*?let won = after\\.install;\\s*if !won \\{\\s*return Ok\\(None\\);\\s*\\}",
         "seal checks scope before reading and validates the recorded pool again on retry": "(?s)let db = envelope\\.db\\(\\);.*?self\\.heads\\.scope\\(\\)\\.before_read\\(envelope\\)\\?;\\s*let view = self\\.heads\\.view_of\\(db\\);\\s*if !law::seal_register_input_admits\\(view\\.is_some\\(\\), envelope\\.register_input\\(\\) == view\\) \\{\\s*return Err\\(Refusal::InvalidBasis\\.into\\(\\)\\);\\s*\\}\\s*(?://[^\\n]*\\n\\s*)*let \\(current, tag\\) = self\\.heads\\.read_head_for\\(db, Some\\(envelope\\)\\)\\.await\\?\\.ok_or\\(Refusal::NotFound\\)\\?;\\s*let basis = self\\.heads\\.scope\\(\\)\\.predecessor\\(&current, envelope\\)\\?;"
@@ -69,8 +69,8 @@
         "src/log/maintenance/fence.rs"
       ],
       "require": {
-        "each attempt derives the recovered end from its own fenced quorum": "let\\s+quorum\\s+=\\s+self\\.reader\\.quorum\\(\\);(?s:.*?)if\\s+fenced\\.len\\(\\)\\s+<\\s+quorum\\s+\\{(?s:.*?)let certificate = FenceCertificate \\{\\s+replies: fenced\\.iter\\(\\)\\s+\\.map\\(\\|\\(member, state\\)\\| \\{\\s+let reply = state\\.signed_fenced\\(member\\.keeper\\)\\.ok_or\\(Refusal::InvalidFence\\)\\?;\\s+if let Some\\(batch\\) = held\\s+&& !logkeeper_law::held_fence_reply\\((?s:.*?)\\.collect::<ReadResult<Vec<_>>>\\(\\)\\?,\\s+\\};\\s+let verifier = self\\.reader\\.heads\\.verifier\\.as_ref\\(\\);\\s+let \\(end, chain, enough\\) = certificate\\.check\\(segment, verifier\\)\\?;\\s+if !enough \\{\\s+return Err\\(Refusal::InvalidFence\\);\\s+\\}",
-        "recovery verifies its certificate against the chosen segment chain and end": "(?s)let \\(end, chain, enough\\) = certificate\\.check\\(segment, verifier\\)\\?;.*?let seal = tip\\.ok_or\\(Refusal::Corrupted\\)\\?;\\s+if seal\\.last != end \\|\\| seal\\.chain != chain \\|\\| !seal\\.span_valid\\(segment\\.genesis\\.base\\)\\s+\\|\\| !seal_verifies\\(&segment\\.genesis, segment\\.id, &seal\\)\\s+\\{\\s+return Err\\(Refusal::Corrupted\\);"
+        "each attempt derives the recovered end from its own fenced quorum": "(?s)let\\s+quorum\\s+=\\s+self\\.reader\\.quorum\\(\\);.*?if\\s+fenced\\.len\\(\\)\\s+<\\s+quorum\\s+\\{.*?let\\s+replies\\s+=\\s+collect_fences\\(&fenced,\\s+requested\\)\\.ok_or\\(Refusal::InvalidFence\\)\\?;\\s+let\\s+certificate\\s+=\\s+FenceCertificate\\s+\\{\\s+replies\\s+\\};\\s+let\\s+verifier\\s+=\\s+self\\.reader\\.heads\\.verifier\\.as_ref\\(\\);\\s+let\\s+\\(end,\\s+chain,\\s+initial\\)\\s+=\\s+certificate\\.check_recovery\\(segment,\\s+verifier\\)\\?;",
+        "recovery verifies its certificate against the chosen segment chain and end": "(?s)let\\s+\\(end,\\s+chain,\\s+initial\\)\\s+=\\s+certificate\\.check_recovery\\(segment,\\s+verifier\\)\\?;.*?let\\s+\\(source,\\s+state\\)\\s+=\\s+fenced\\.get\\(initial\\.index\\)\\.copied\\(\\)\\.ok_or\\(Refusal::InvalidFence\\)\\?;.*?let\\s+seal\\s+=\\s+state\\.tip\\.ok_or\\(Refusal::Corrupted\\)\\?;\\s+if\\s+seal\\.last\\s+!=\\s+end\\s+\\|\\|\\s+!logkeeper_law::digest_eq\\(&seal\\.chain,\\s+&chain\\)\\s+\\|\\|\\s+!seal_verifies\\(&segment\\.genesis,\\s+segment\\.id,\\s+&seal\\)\\s+\\{\\s+return\\s+Err\\(Refusal::Corrupted\\);"
       }
     },
     {
@@ -78,7 +78,7 @@
         "src/writer/pipeline.rs"
       ],
       "require": {
-        "an append acknowledges only after a quorum has accepted its batch": "(?s)let policy = self\\.verifier\\.replication\\(\\);.*?let ready = match &mut front\\.stage \\{\\s*Stage::Sent\\(Some\\(sent\\)\\) if failed\\.is_none\\(\\) => \\{\\s*receipts::take\\(&mut sent\\.acks, policy\\)\\s*\\}.*?let covered = ready\\.map\\(\\|\\(stamps, top\\)\\| \\(stamps, covering_links\\(entries, Lsn\\(top\\)\\)\\)\\);.*?let Some\\(\\(stamps, links\\)\\) = covered else \\{.*?let candidate = receipts::appended\\(self\\.segment\\.id, sent\\.seal, stamps, links\\);\\s*if let Ok\\(verified\\) =\\s*candidate\\.verify\\(&self\\.segment, &front\\.expected, self\\.verifier\\.as_ref\\(\\)\\)\\s*\\{.*?\\*commit = \\(\\*commit\\)\\.max\\(front\\.expected\\.last\\(\\)\\);\\s*Ok\\(verified\\.into_reply\\(\\)\\)"
+        "an append acknowledges only after a quorum has accepted its batch": "(?s)let\\s+policy\\s+=\\s+self\\.verifier\\.replication\\(\\);\\s+let\\s+candidate\\s+=\\s+if\\s+failed\\.is_none\\(\\)\\s+\\{\\s+queue::candidate\\(entries,\\s+self\\.segment\\.id,\\s+policy\\)\\s+\\}\\s+else\\s+\\{\\s+None\\s+\\};.*?let\\s+Some\\(candidate\\)\\s+=\\s+candidate\\s+else\\s+\\{.*?if\\s+let\\s+Ok\\(verified\\)\\s+=\\s+candidate\\.verify\\(&self\\.segment,\\s+&front\\.expected,\\s+self\\.verifier\\.as_ref\\(\\)\\)\\s+\\{.*?\\*commit\\s+=\\s+\\(\\*commit\\)\\.max\\(front\\.expected\\.last\\(\\)\\);\\s+Ok\\(verified\\.into_reply\\(\\)\\)"
       }
     },
     {
@@ -88,14 +88,6 @@
       "require": {
         "a member's vote is kept once, at or above the batch end and within its ceiling": "(?s)pub\\(super\\) fn record<.*?\\) \\{\\s*if member >= slots\\.len\\(\\) \\|\\| slots\\[member\\]\\.is_some\\(\\) \\|\\| reply\\.0 < claim\\.0 \\{\\s*return;\\s*\\}\\s*if let Some\\(limit\\) = claim\\.1 \\{\\s*if reply\\.1 > limit \\{\\s*return;\\s*\\}\\s*\\}\\s*slots\\[member\\] = Some\\(copy\\(\\)\\);",
         "a writer takes no votes short of a nonzero quorum": "(?s)pub\\(super\\) fn take_quorum<.*?while i < slots\\.len\\(\\) \\{.*?if slots\\[i\\]\\.is_some\\(\\) \\{\\s*count \\+= 1;\\s*\\}\\s*i \\+= 1;\\s*\\}.*?if quorum == 0 \\|\\| count < quorum \\{\\s*return None;\\s*\\}"
-      }
-    },
-    {
-      "paths": [
-        "keeper/src/core/fence.rs"
-      ],
-      "require": {
-        "each fence response signs the keeper's accepted prefix for this segment": "(?s)let was = live\\.fenced;\\s*let after = match law::fence_transition\\(holder, was, silent, quiet_ms\\) \\{.*?let mut state = live\\.state\\(\\);\\s*state\\.fencing = Fencing::Fenced;\\s*let chain = live\\.chain_at\\(state\\.accepted\\)\\.expect\\(\"chain held\"\\);\\s*let stamp = match stamper\\.sign\\(live\\.id, &state, chain, ZERO_NONCE\\) \\{\\s*Ok\\(stamp\\) => stamp,\\s*Err\\(refusal\\) => return refused\\(refusal\\),\\s*\\};\\s*live\\.fenced = after;.*?state\\.stamp = Some\\(stamp\\);\\s*\\(SegReply::State\\(state\\), events\\)"
       }
     },
     {
@@ -111,7 +103,7 @@
         "src/writer/pipeline.rs"
       ],
       "require": {
-        "an append position matches the writer chain before the keeper can count toward its quorum": "(?s)if let Ok\\(SegReply::Accepted \\{ accepted, stamp \\}\\) = &answer \\{\\s*let \\(count, read\\) = ends::index\\(ends\\.as_ref\\(\\)\\);\\s*if !stamp\\.verifies_append_reply\\(\\s*&self\\.segment,\\s*member,\\s*\\*accepted,\\s*count,\\s*read,\\s*self\\.verifier\\.as_ref\\(\\),\\s*\\) \\{\\s*answer = Err\\(PortError::Unreachable\\);\\s*\\}\\s*\\}.*?if let Ok\\(SegReply::Accepted \\{ stamp, \\.\\. \\}\\) = &answer \\{\\s*pipeline\\.ack\\(member, stamp\\);\\s*\\}"
+        "an append position matches the writer chain before the keeper can count toward its quorum": "(?s)if\\s+let\\s+Ok\\(SegReply::Accepted\\s+\\{\\s+accepted,\\s+stamp\\s+\\}\\)\\s+=\\s+&answer\\s+\\{\\s+let\\s+\\(count,\\s+read\\)\\s+=\\s+ends::index\\(ends\\.as_ref\\(\\)\\);\\s+if\\s+!stamp\\.verifies_append_reply\\(\\s+&self\\.segment,\\s+member,\\s+\\*accepted,\\s+count,\\s+read,\\s+self\\.verifier\\.as_ref\\(\\),\\s+\\)\\s+\\{\\s+answer\\s+=\\s+Err\\(PortError::Unreachable\\);\\s+\\}\\s+\\}.*?queue::complete\\(.*?Ok\\(SegReply::Accepted\\s+\\{\\s+stamp,\\s+\\.\\.\\s+\\}\\)\\s+=>\\s+Some\\(stamp\\),\\s+_\\s+=>\\s+None,"
       }
     },
     {
@@ -123,9 +115,7 @@
       }
     },
     {
-      "paths": [
-        "contract/src/member_votes.rs"
-      ],
+      "paths": ["contract/src/member_votes.rs"],
       "require": {
         "signed member positions honor the requested nonce and the certified zone": "(?s)pub fn member_of<.*?if member\\.keeper\\.0 == self\\.keeper\\.0 && store_answer_counts\\(member\\.store\\.0, self\\.store\\.0\\) \\{\\s*return Some\\(member\\);.*?fn certified_member<.*?if base\\.0 == 0 \\|\\| self\\.accepted\\.0 < base\\.0 - 1 \\|\\| self\\.accepted\\.0 > cutoff\\.0 \\{\\s*return false;\\s*\\}\\s*if let Some\\(nonce\\) = nonce \\{\\s*if !digest_eq\\(&self\\.nonce, nonce\\) \\{\\s*return false;\\s*\\}\\s*\\}\\s*let Some\\(member\\) = self\\.member_of\\(members\\) else \\{ return false; \\};\\s*let Some\\(zone\\) = self\\.checked_zone\\(id, check\\) else \\{ return false; \\};\\s*member\\.zone\\.same\\(&zone\\)"
       }
@@ -176,6 +166,26 @@
       "paths": ["contract/src/member_votes.rs"],
       "require": {
         "an append accepts only an open signed endpoint from the addressed lane with zero nonce": "(?s)if lane >= members\\.len\\(\\) \\|\\| self\\.accepted\\.0 != observed\\.0 \\|\\| !matches!\\(self\\.state, PositionState::Open\\) \\{\\s*return false;\\s*\\}\\s*if !logkeeper_law::stamp_in_ends\\(\\s*self\\.accepted\\.0, &self\\.chain, count, read,\\s*#\\[cfg\\(verus_keep_ghost\\)\\] ends,\\s*\\) \\{\\s*return false;\\s*\\}\\s*let one = &members\\[lane\\.\\.lane\\+1\\];.*?self\\.certified_member\\(id, one, base, cutoff, Some\\(&ZERO_NONCE\\), check\\)"
+      }
+    },
+    {
+      "paths": ["src/writer/queue.rs"],
+      "require": {
+        "a candidate acknowledgement takes its front batch, quorum stamps and covering links": "let\\s+Some\\(\\(stamps,\\s+top\\)\\)\\s+=\\s+receipts::take\\(sent\\.acks\\.as_mut_slice\\(\\),\\s+policy\\)\\s+else\\s+\\{\\s+return\\s+None;\\s+\\};\\s+let\\s+links\\s+=\\s+covering_links\\(entries,\\s+Lsn\\(top\\)\\);\\s+let\\s+packet\\s+=\\s+receipts::appended\\(segment,\\s+seal,\\s+stamps,\\s+links\\);"
+      }
+    },
+    {
+      "paths": ["keeper/src/core/position_reply.rs"],
+      "require": {
+        "each fence response signs the keeper's accepted prefix for this segment": "(?s)let\\s+was\\s+=\\s+self\\.fenced\\(\\);\\s+let\\s+raw\\s+=\\s+match\\s+challenge\\s+\\{\\s+Some\\(nonce\\)\\s+=>\\s+self\\.attest\\(false,\\s+nonce,\\s+read,\\s+sign\\),\\s+None\\s+=>\\s+self\\.sign_fence\\(read,\\s+sign\\),\\s+\\};.*?Some\\(Ok\\(stamp\\)\\)\\s+=>\\s+\\{\\s+let\\s+mut\\s+state\\s+=\\s+self\\.state\\(\\);\\s+state\\.stamp\\s+=\\s+Some\\(stamp\\);\\s+let\\s+mut\\s+events\\s+=\\s+Vec::new\\(\\);\\s+if\\s+!was\\s+&&\\s+self\\.fenced\\(\\)\\s+\\{\\s+events\\.push\\(Event::Fenced\\s+\\{\\s+segment:\\s+self\\.id\\s+\\}\\);\\s+\\}\\s+\\(SegReply::State\\(state\\),\\s+events\\)"
+      }
+    },
+    {
+      "paths": [
+        "keeper/src/core/fence.rs"
+      ],
+      "require": {
+        "a position is answered from the live slot under its own writer key": "live\\.answer_position\\(\\s+request,\\s+writer,\\s+stamper\\.now_ms,\\s+quiet_ms,\\s+\\|genesis,\\s+id,\\s+proof\\|\\s+proof\\.verifies\\(id,\\s+&genesis\\.segment_key\\),\\s+Live::check_plain,\\s+\\|log,\\s+row\\|\\s+log\\.chain\\(row\\),\\s+stamper\\.position\\(\\),\\s+\\)"
       }
     }
   ]

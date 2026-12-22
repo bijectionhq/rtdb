@@ -25,15 +25,22 @@ class LogkeeperShellTests(ShellCase):
             (LOGKEEPER_FRAME_COMMITMENT, "masking pages advance from a valid floor without wrapping",
              "if at.0 != expected {", "if false {"),
             (LOGKEEPER_FRAME_COMMITMENT, "only authenticated nonempty references issue a request",
-             "self.verify_evidence(verifier)?;", ""),
+             "witness(self)?;", ""),
             (LOGKEEPER_FRAME_COMMITMENT, "only authenticated nonempty references issue a request",
-             "if self.root == NO_ROOT {", "if false {"),
+             "if !self.has_root() { return Err(unavailable); }", ""),
+            (LOGKEEPER_FRAME_COMMITMENT, "a root request authenticates the checkpoint evidence first",
+             "|candidate| candidate.verify_evidence(verifier), CheckpointError::RootUnavailable,",
+             "|_| Ok(()), CheckpointError::RootUnavailable,"),
             (LOGKEEPER_FRAME_COMMITMENT, "completion checks the requested reference and independent stored witness",
-             "if fetched.reference().as_ref() != Some(&key) {", "if fetched.through != key.through {"),
+             "!key.matches_parts(&cp.db, cp.through, &cp.chain, &cp.root, cp.last_masking)", "key.through != cp.through"),
             (LOGKEEPER_FRAME_COMMITMENT, "completion checks the requested reference and independent stored witness",
-             "&key.chain, key.last_masking, None, self.verifier,", "&key.chain, Lsn(0), None, self.verifier,"),
-            (LOGKEEPER_FRAME_COMMITMENT, "a stored loss requires the configured loss quorum",
-             "!evidence.names_lost_quorum(verifier.replication())", "false"),
+             "if !loss(certificate) { return false; }", ""),
+            (LOGKEEPER_FRAME_COMMITMENT, "completion supplies the original reference and both stored verifiers",
+             "|stored| stored.verify_evidence(self.verifier).is_ok(),", "|_| true,"),
+            (LOGKEEPER_FRAME_COMMITMENT, "a stored loss requires its loss certificate, whose attestation names the configured loss quorum",
+             "!self.evidence.covers_with_replication(&self.members, policy)", "false"),
+            (LOGKEEPER_FRAME_COMMITMENT, "a lost basis verifies its recorded certificate before its durable point",
+             "certificate.verify_recorded(verifier)?;", ""),
             (LOGKEEPER_FRAME_COMMITMENT, "split release checks the enclosing basis and resolves a successor-owned request",
              "match head.value.basis_request(successor, verifier)", "match Ok(None)"),
             (LOGKEEPER_FRAME_COMMITMENT, "split release checks the enclosing basis and resolves a successor-owned request",
@@ -45,7 +52,7 @@ class LogkeeperShellTests(ShellCase):
             (LOGKEEPER_FRAME_COMMITMENT, "verification resolves the request with its own lookup and separates misses from outages",
              "RootLookup::Absent => Err(CheckpointError::RootAbsent)", "RootLookup::Absent => Err(CheckpointError::RootUnavailable)"),
             (LOGKEEPER_FRAME_COMMITMENT, "the fetched reference comes from its own decoded checkpoint and root bytes",
-             "&& cp.names(&self.bytes)).then(|| cp.reference())", ").then(|| cp.reference())"),
+             "if !cp.names_with(&self.bytes, digest) { return None; }", ""),
             (LOGKEEPER_RESTORABLE_FLOOR, "only a followed covering revision yields a path receipt",
              "key.closed_through >= generation", "key.closed_through > 0"),
             (LOGKEEPER_RESTORABLE_FLOOR, "confirmation checks scope and follows advances even at the same floor",
@@ -53,7 +60,7 @@ class LogkeeperShellTests(ShellCase):
             (LOGKEEPER_RESTORABLE_FLOOR, "confirmation checks scope and follows advances even at the same floor",
              "if generation > *closed_through {", "if false {"),
             (LOGKEEPER_RESTORABLE_FLOOR, "confirmation checks scope and follows advances even at the same floor",
-             "if at == *revision {", "if at >= *revision {"),
+             "if at == *revision\n", "if at >= *revision\n"),
             (LOGKEEPER_RESTORABLE_FLOOR, "confirmation checks scope and follows advances even at the same floor",
              "self.follow(path, Some((&bytes, at))).await?;", ""),
             (LOGKEEPER_RESTORABLE_FLOOR, "closure includes the boundary generation",
@@ -61,11 +68,13 @@ class LogkeeperShellTests(ShellCase):
             (LOGKEEPER_RESTORABLE_FLOOR, "guarded replacement preserves the floor on its one primary base",
              "base, payload, Some(generation)", "base, payload, None"),
             (LOGKEEPER_RESTORABLE_FLOOR, "guarded replacement preserves the floor on its one primary base",
-             "envelope(revision, base.closed_through, payload)?", "envelope(revision, 0, payload)?"),
+             "envelope(revision, base.closed_through, payload, self.runtime.entropy.as_ref())?",
+             "envelope(revision, 0, payload, self.runtime.entropy.as_ref())?"),
             (LOGKEEPER_RESTORABLE_FLOOR, "closure follows the selected revision and retries only the current payload",
-             "envelope(next, generation, &live.payload)?", "envelope(next, generation, &old.payload)?"),
+             "envelope(next, generation, &live.payload, self.runtime.entropy.as_ref())?",
+             "envelope(next, generation, &old.payload, self.runtime.entropy.as_ref())?"),
             (LOGKEEPER_RESTORABLE_FLOOR, "closure follows the selected revision and retries only the current payload",
-             "self.follow(&path, target).await?;", ""),
+             "self.follow(&path, Some((&bytes, revision))).await?;", ""),
         ):
             self.check_rejected_replacements(
                 manifest.stem, law, original, (changed,), source=self.logkeeper, manifest=manifest,
@@ -76,9 +85,9 @@ class LogkeeperShellTests(ShellCase):
             self.skipTest("use --logkeeper-root to check the pinned Logkeeper source")
         law = "wake and handover references require a real root in the same database at the admitted cut"
         for original, changed in (
-            ("cp.root != NO_ROOT && cp.db.same_database(&self.db)", "cp.db.same_database(&self.db)"),
+            ("cp.has_root() && cp.db.same_database(&self.db)", "cp.db.same_database(&self.db)"),
             ("cp.last_masking == self.masking_base", "cp.last_masking <= self.masking_base"),
-            ("c.root != NO_ROOT && c.db.same_database(&self.db) && c.through <= *end", "c.through <= *end"),
+            ("c.has_root() && c.db.same_database(&self.db) && c.through <= *end", "c.through <= *end"),
             ("self.header().well_formed_with_replication(replication) && continues", "self.header().well_formed_with_replication(replication)"),
         ):
             self.check_rejected_replacements(
@@ -198,9 +207,9 @@ class LogkeeperShellTests(ShellCase):
             ("unborn retirement occupies the same head key by a create-only write",
              "HeadSlot::RetiredUnborn(prior) if prior == receipt => CasOutcome::Won(prior),",
              "HeadSlot::RetiredUnborn(prior) => CasOutcome::Won(prior),"),
-            ("the retirement receipt is derived from the child, feed key, reservation and decision at head version one",
-             "reservation: self.reservation, decision: self.decision, head_version: HeadVersion(1),",
-             "reservation: self.decision, decision: self.decision, head_version: HeadVersion(1),"),
+            ("the retirement receipt is derived from the child, feed key, reservation and decision alone",
+             "reservation: self.reservation, decision: self.decision,",
+             "reservation: self.decision, decision: self.decision,"),
         ):
             self.check_rejected_replacements(
                 "logkeeper-unborn-retirement", law, original, (replacement,),
@@ -212,23 +221,30 @@ class LogkeeperShellTests(ShellCase):
             self.skipTest("use --logkeeper-root to check the pinned Logkeeper source")
         for law, original, replacement in (
             ("trim moves the original commitment before advancing the base",
-             "inner.history.push_commit(plain_commit);", "inner.history.push_commit([0; 32]);"),
+             "|record| record.plain_commit", "|_| [0; 32]"),
+            ("a trim moves both intervals under the pin already held",
+             "source.trim(from, base,", "source.trim(base, base,"),
             ("trimmed and held commitments resolve at their original positions",
-             "Source::Incoming(index) => records.get(index),", "Source::Incoming(index) => records.first(),"),
+             "Source::Incoming(i) => incoming.get(i),", "Source::Incoming(_) => incoming.first(),"),
+            ("the keeper checks the captured commitments against the seal",
+             "if !seal.matches_plain_slice(&commits) {", "if false {"),
             ("the trimmed prefix indexes history from genesis and the suffix from the accepted frontier",
              "first - genesis.0", "first - history_base.0"),
             ("the suffix extends precisely the pinned cold prefix or refuses",
-             "self.plan_commits(batch.from, batch.prefix)?", "self.plan_commits(0, batch.prefix)?"),
+             "self.plan(batch.from, batch.prefix)", "self.plan(0, batch.prefix)"),
             ("an extension begins immediately after the accepted cut and covers every record",
              "|| !covered(at, count, seals)", "|| false"),
             ("live extension refuses incomplete ordered seal coverage",
              "self.check_batch(seal, records).err()", "None"),
-            ("point and ordered paths share the span checked tree",
-             "if digest != seal.plain_root {", "if false {"),
+            ("a tree is released only at the exact count and signed root",
+             "if !logkeeper_law::digest_eq(&root, &self.plain_root) {", "if false {"),
             ("point and ordered paths share the span checked tree",
              "self.path_at_index(self.seal.plain_index(at)?)", "self.path_at_index(0)"),
             ("the opening checks signature position and signed root",
-             "self.last > genesis.last_allowed", "false"),
+             "genesis.base, genesis.last_allowed, genesis.id(), &genesis.segment_key,",
+             "genesis.base, Lsn(u64::MAX), genesis.id(), &genesis.segment_key,"),
+            ("an opening folds from its exact position to the signed root",
+             "if path.index != index as u64 {", "if false {"),
             ("the signed leaf hashes the position and commitment",
              "hash.update(at.0.to_be_bytes());", ""),
             ("the opening checks signature position and signed root",
@@ -258,12 +274,14 @@ class LogkeeperShellTests(ShellCase):
             ("writer reseal admits at most sixteen envelopes",
              "pub const MAX_RESEAL_ATTEMPTS: usize = 16;", "pub const MAX_RESEAL_ATTEMPTS: usize = 17;"),
             ("each fence response signs the keeper's accepted prefix for this segment",
-             "stamper.sign(live.id, &state, chain, ZERO_NONCE)", "stamper.sign(live.id, &state, chain, nonce)"),
+             "None => self.sign_fence(read, sign),", "None => self.attest(true, ZERO_NONCE, read, sign),"),
+            ("a position is answered from the live slot under its own writer key",
+             "proof.verifies(id, &genesis.segment_key)", "true"),
             ("a roll must name the exact Hot predecessor segment",
              "-> bool {\n    match from {\n        None => true,\n        Some(from) => match current {\n            Some(segment) => segment == from,",
              "-> bool {\n    match from {\n        None => true,\n        Some(from) => match current {\n            Some(_) => true,"),
             ("seal checks scope before reading and validates the recorded pool again on retry",
-             "self.heads.scoped_record(&current, next)?;", ""),
+             "let basis = self.heads.scope().predecessor(&current, envelope)?;", ""),
         ):
             self.check_rejected_replacements(
                 "logkeeper-seat-roll", law, original, (changed,),
@@ -276,7 +294,7 @@ class LogkeeperShellTests(ShellCase):
         prepare = ("let (segment, signer, data_key) = self\n"
                    "                    .prepare(&target, &current.feed_key, current.version, base, last_allowed, *predecessor, masking)\n"
                    "                    .await?;")
-        cas = "self.heads.cas_head(&record, Condition::Matches(tag), envelope).await;"
+        cas = "self.heads.put_head(&record, Condition::Matches(tag), Some(envelope)).await;"
         self.check_rejected_replacements(
             "logkeeper-seat-roll", "the hot seal prepares its fresh segment and key before the register CAS",
             prepare, (f"{cas}\n                {prepare}",), source=self.logkeeper, manifest=LOGKEEPER_ROLL,
@@ -285,7 +303,7 @@ class LogkeeperShellTests(ShellCase):
     def test_logkeeper_competing_seals_must_use_the_expected_tag(self):
         if self.logkeeper is None:
             self.skipTest("Pass --logkeeper-root to exercise the pinned dependency")
-        cas = "self.heads.cas_head(&record, Condition::Matches(tag), envelope).await"
+        cas = "self.heads.put_head(&record, Condition::Matches(tag), Some(envelope)).await"
         self.check_rejected_replacements(
             "logkeeper-seat-roll", "the hot seal prepares its fresh segment and key before the register CAS",
             cas, (cas.replace("Condition::Matches(tag)", "Condition::Any"),),
@@ -316,14 +334,14 @@ class LogkeeperShellTests(ShellCase):
     def test_logkeeper_certifies_its_own_fence_end(self):
         if self.logkeeper is None:
             self.skipTest("Pass --logkeeper-root to exercise the pinned dependency")
-        end = "certificate.check(segment, verifier)?"
-        verifies = "seal.chain != chain || "
+        end = "certificate.check_recovery(segment, verifier)?"
+        verifies = "|| !logkeeper_law::digest_eq(&seal.chain, &chain)\n"
         certificate = "fence: r.certificate,\n                    checkpoint: checkpoint.map(Box::new),"
         move_certificate = "fence: r.certificate,\n                    checkpoint: None,"
         for law, original, changed in (
-            ("each attempt derives the recovered end from its own fenced quorum", end, "other.check(segment, verifier)?"),
-            ("each attempt derives the recovered end from its own fenced quorum", "let quorum = self.quorum();", "let quorum = 1;"),
-            ("recovery verifies its certificate against the chosen segment chain and end", verifies, ""),
+            ("each attempt derives the recovered end from its own fenced quorum", end, "other.check_recovery(segment, verifier)?"),
+            ("each attempt derives the recovered end from its own fenced quorum", "let quorum = self.reader.quorum();", "let quorum = 1;"),
+            ("recovery verifies its certificate against the chosen segment chain and end", verifies, "\n"),
             ("the hot successor carries this attempt's certificate for its predecessor", certificate, certificate.replace("r.certificate", "other_certificate")),
             ("the moved successor carries this attempt's certificate for its predecessor", move_certificate, move_certificate.replace("r.certificate", "other_certificate")),
         ):
@@ -339,7 +357,9 @@ class LogkeeperShellTests(ShellCase):
             ("prepare waits for the segment key before it can return ready",
              "replication.quorum(),", "1,"),
             ("an append acknowledges only after a quorum has accepted its batch",
-             "receipts::take(&mut sent.acks, policy)", "receipts::take(&mut sent.acks, other)"),
+             "queue::candidate(entries, self.segment.id, policy)", "queue::candidate(entries, self.segment.id, other)"),
+            ("a candidate acknowledgement takes its front batch, quorum stamps and covering links",
+             "receipts::take(sent.acks.as_mut_slice(), policy)", "receipts::take(sent.acks.as_mut_slice(), other)"),
             ("an acknowledgement takes the policy quorum from signed slots",
              "votes::take_quorum(slots, policy.quorum(), end,", "votes::take_quorum(slots, 1, end,"),
         ):
@@ -353,12 +373,16 @@ class LogkeeperShellTests(ShellCase):
             self.skipTest("Pass --logkeeper-root to exercise the pinned dependency")
         packet = "the signed path uses the original entire packet and exact position"
         cut = "an installed cut cannot split the packet or substitute a batch"
+        span = "an authentic packet spans exactly the claim under the segment key"
+        walk = "an installed cut reads no packet past its end and walks only linked seals"
         for law, original, changed in (
-            (packet, "seal.last != self.last()", "seal.last < self.last()"),
-            (packet, "batch.path(pos)", "batch.path(self.at())"),
+            (packet, "if !self.packet_matches(origin, batch) {", "if false {"),
+            (span, "seal.last.0 == self.last().0", "seal.last.0 >= self.last().0"),
+            (span, "seal.previous_last.0 == self.at().0 - 1", "true"),
             (packet, "batch.commit(pos)", "batch.commit(self.at())"),
-            (cut, "if *end < self.last() {", "if false {"),
-            (cut, "self.packet_position(origin, &batch, self.at(), replication)?;", ""),
+            (cut, "let Some(at) = claim.lookup(end) else {", "let Some(at) = Some(claim.at()) else {"),
+            (cut, "if !claim.packet_matches(origin, &batch) {", "if false {"),
+            (walk, "if end.0 < self.last().0 { None }", "if end.0 < self.at().0 { None }"),
         ):
             self.check_rejected_replacements(
                 "logkeeper-frame-commitment", law, original, (changed,),
