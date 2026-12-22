@@ -383,6 +383,171 @@ pub fn image_in_window(since: u64, through: u64, at: u64) -> Option<bool> {
     if at > through { None } else { Some(since < at) }
 }
 
+/// Whether some row matches. Every row is asked, also after a match, so a row the caller may not read refuses the
+/// decision wherever it lies.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires forall|i: int| 0 <= i < rows@.len() ==> #[trigger] call_requires(matches, (&rows@[i],)),
+    ensures
+        out == Ok::<bool, E>(false) ==> forall|i: int| 0 <= i < rows@.len()
+            ==> #[trigger] call_ensures(matches, (&rows@[i],), Ok::<bool, E>(false)),
+        out == Ok::<bool, E>(true) ==> exists|i: int| 0 <= i < rows@.len()
+            && #[trigger] call_ensures(matches, (&rows@[i],), Ok::<bool, E>(true)),
+))]
+pub fn any_matches<T, E, Matches: Fn(&T) -> Result<bool, E>>(rows: &[T], matches: Matches) -> Result<bool, E> {
+    let mut found = false;
+    let mut index: usize = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            index <= rows@.len(),
+            forall|i: int| 0 <= i < rows@.len() ==> #[trigger] call_requires(matches, (&rows@[i],)),
+            !found ==> forall|i: int| 0 <= i < index ==> #[trigger] call_ensures(matches, (&rows@[i],), Ok::<bool, E>(false)),
+            found ==> exists|i: int| 0 <= i < index && #[trigger] call_ensures(matches, (&rows@[i],), Ok::<bool, E>(true)),
+        decreases rows@.len() - index,
+    ))]
+    while index < rows.len() {
+        match matches(&rows[index]) {
+            Ok(true) => {
+                #[cfg(verus_keep_ghost)]
+                proof! { assert(call_ensures(matches, (&rows@[index as int],), Ok::<bool, E>(true))); }
+                found = true;
+            }
+            Ok(false) => {}
+            Err(refused) => return Err(refused),
+        }
+        index += 1;
+    }
+    Ok(found)
+}
+
+/// The first position in `(since, through]` at which an image the guard selects changed. Images at or before `since` are
+/// not asked. `Err(None)` when an image lies after `through`: the evidence is not of this predecessor.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires
+        positions@.len() == images@.len(),
+        forall|i: int| 0 <= i < images@.len() ==> #[trigger] call_requires(at, (&images@[i],)),
+        forall|i: int, reply: u64| 0 <= i < images@.len() && #[trigger] call_ensures(at, (&images@[i],), reply)
+            ==> reply == positions@[i],
+        forall|i: int| 0 <= i < images@.len() ==> #[trigger] call_requires(selects, (&images@[i],)),
+    ensures
+        out matches Ok(first) ==> forall|i: int| 0 <= i < images@.len() ==> (#[trigger] positions@[i]) <= through
+            && (since < positions@[i] && (first matches Some(first) ==> positions@[i] < first)
+                ==> call_ensures(selects, (&images@[i],), Ok::<bool, E>(false))),
+        out matches Ok(Some(first)) ==> since < first <= through && exists|i: int| 0 <= i < images@.len()
+            && (#[trigger] positions@[i]) == first && call_ensures(selects, (&images@[i],), Ok::<bool, E>(true)),
+))]
+pub fn first_change<T, E, At: Fn(&T) -> u64, Selects: Fn(&T) -> Result<bool, E>>(
+    images: &[T], since: u64, through: u64, at: At, selects: Selects,
+    #[cfg(verus_keep_ghost)] positions: Ghost<Seq<u64>>,
+) -> Result<Option<u64>, Option<E>> {
+    let mut first: Option<u64> = None;
+    let mut index: usize = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            index <= images@.len(),
+            positions@.len() == images@.len(),
+            forall|i: int| 0 <= i < images@.len() ==> #[trigger] call_requires(at, (&images@[i],)),
+            forall|i: int, reply: u64| 0 <= i < images@.len() && #[trigger] call_ensures(at, (&images@[i],), reply)
+                ==> reply == positions@[i],
+            forall|i: int| 0 <= i < images@.len() ==> #[trigger] call_requires(selects, (&images@[i],)),
+            forall|i: int| 0 <= i < index ==> (#[trigger] positions@[i]) <= through
+                && (since < positions@[i] && (first matches Some(first) ==> positions@[i] < first)
+                    ==> call_ensures(selects, (&images@[i],), Ok::<bool, E>(false))),
+            first matches Some(first) ==> since < first <= through && exists|i: int| 0 <= i < index
+                && (#[trigger] positions@[i]) == first && call_ensures(selects, (&images@[i],), Ok::<bool, E>(true)),
+        decreases images@.len() - index,
+    ))]
+    while index < images.len() {
+        let position = at(&images[index]);
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(position == positions@[index as int]); }
+        match image_in_window(since, through, position) {
+            None => return Err(None),
+            Some(false) => {}
+            Some(true) => match selects(&images[index]) {
+                Err(refused) => return Err(Some(refused)),
+                Ok(false) => {}
+                Ok(true) => {
+                    let earlier = match first {
+                        Some(first) => first <= position,
+                        None => false,
+                    };
+                    if !earlier { first = Some(position); }
+                }
+            },
+        }
+        index += 1;
+    }
+    Ok(first)
+}
+
+/// What an `unchanged` guard finds between its basis and the predecessor.
+#[derive(Clone, Copy)]
+pub struct Observed {
+    /// The first change of the registry that selects the guard's places.
+    pub registry: Option<u64>,
+    /// A change of the whole table: a drop, a restore or a schema change.
+    pub wholesale: Option<u64>,
+    /// An erase that removed a selected image.
+    pub redacted: Option<u64>,
+    /// The first change of a selected image ([`first_change`]).
+    pub image: Option<u64>,
+    /// A selected row of the basis expired by the commit's time.
+    pub expired: bool,
+    /// A selected row entered or left the present between the basis and the commit's time.
+    pub moved: bool,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+pub open spec fn none_after(at: Option<u64>, since: u64) -> bool { at matches Some(at) ==> at <= since }
+
+impl Observed {
+    pub open spec fn holds(self, since: u64) -> bool {
+        &&& self.registry is None && self.image is None
+        &&& none_after(self.wholesale, since) && none_after(self.redacted, since)
+        &&& !self.expired && !self.moved
+    }
+}
+
+}
+
+/// The earlier of two optional positions.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match (left, right) {
+        (Some(a), Some(b)) => Some(if b < a { b } else { a }),
+        (Some(a), None) => Some(a),
+        (None, right) => right,
+    }),
+))]
+fn earlier(left: Option<u64>, right: Option<u64>) -> Option<u64> {
+    match (left, right) {
+        (Some(a), Some(b)) => Some(if b < a { b } else { a }),
+        (Some(a), None) => Some(a),
+        (None, right) => right,
+    }
+}
+
+impl Observed {
+    /// The first conflict, or `None` exactly when nothing the guard names changed after `since`. A row that expired or
+    /// moved without a write conflicts at the predecessor.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out is None <==> self.holds(since),
+    ))]
+    pub fn first_conflict(self, since: u64, predecessor: u64) -> Option<u64> {
+        let wholesale = match self.wholesale {
+            Some(at) if since < at => Some(at),
+            _ => None,
+        };
+        let redacted = match self.redacted {
+            Some(at) if since < at => Some(at),
+            _ => None,
+        };
+        let unwritten = if self.expired || self.moved { Some(predecessor) } else { None };
+        earlier(earlier(earlier(self.image, wholesale), earlier(self.registry, redacted)), unwritten)
+    }
+}
+
 /// Combines one guard conflict `(at, index)` into the earliest conflict seen so far, breaking
 /// ties by lower guard index.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

@@ -152,7 +152,13 @@
     "proof::span::highest": "rust/crates/typed/src/bound/timeline/span.rs",
     "proof::laws::timeline_is_stored": "verification/verus/adapter_submit_judge/laws.rs",
     "proof::laws::one_timeline": "verification/verus/adapter_submit_judge/laws.rs",
-    "proof::laws::timeline_refusal": "verification/verus/adapter_submit_judge/laws.rs"
+    "proof::laws::timeline_refusal": "verification/verus/adapter_submit_judge/laws.rs",
+    "proof::production::any_matches": "rust/crates/typed/src/judge/judge_step.rs",
+    "proof::production::first_change": "rust/crates/typed/src/judge/judge_step.rs",
+    "proof::production::earlier": "rust/crates/typed/src/judge/judge_step.rs",
+    "proof::production::Observed::first_conflict": "rust/crates/typed/src/judge/judge_step.rs",
+    "proof::laws::an_unchanged_guard_without_conflict_saw_no_change": "verification/verus/adapter_submit_judge/laws.rs",
+    "proof::laws::an_admitted_batch_left_no_guard_in_conflict": "verification/verus/adapter_submit_judge/laws.rs"
   },
   "controls": {
     "fit_no_denials": {
@@ -1870,6 +1876,57 @@
         {
           "file": "rust/crates/typed/src/bound/timeline/span.rs",
           "function": "then",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "guard_erase_is_ignored": {
+      "defect": "An erase of a selected image after the basis passes an unchanged guard.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/judge_step.rs",
+          "find": "earlier(self.registry, redacted)",
+          "replace": "earlier(self.registry, None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/judge_step.rs",
+          "function": "first_conflict",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "guard_expiry_is_ignored": {
+      "defect": "A row that expired since the basis passes an unchanged guard.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/judge_step.rs",
+          "find": "if self.expired || self.moved {",
+          "replace": "if self.moved {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/judge_step.rs",
+          "function": "first_conflict",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "guard_drop_is_ignored": {
+      "defect": "A dropped table passes an unchanged guard.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/judge_step.rs",
+          "find": "earlier(self.image, wholesale)",
+          "replace": "earlier(self.image, None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/judge_step.rs",
+          "function": "first_conflict",
           "category": "postcondition not satisfied"
         }
       ]

@@ -206,11 +206,7 @@ impl<'v, V: Predecessor> AtCommit<'v, V> {
     /// Keep checking visibility after a match: an unreadable candidate refuses the whole decision.
     fn any_visible(&self, predicate: &Predicate, judged: &Predicate) -> Result<bool, Refusal> {
         let selected = self.guard_matcher(judged);
-        let mut found = false;
-        for row in self.view.visible(&predicate.table, predicate)? {
-            if row.live_at(self.time) { found |= selected(&row)?; }
-        }
-        Ok(found)
+        judge_step::any_matches(&self.view.visible(&predicate.table, predicate)?, |row| Ok(row.live_at(self.time) && selected(row)?))
     }
 
     /// Clears a guard's predicate before any row it names is read (trust.allium `DecisionClearance`): a restricted
@@ -259,24 +255,16 @@ impl<'v, V: Predecessor> AtCommit<'v, V> {
     fn moved_since(&self, predicate: &Predicate, judged: &Predicate) -> Result<bool, Refusal> {
         if !matches!(predicate.valid, ValidSelect::Present(_)) { return Ok(false); }
         let selected = self.guard_matcher(judged);
-        let mut moved = false;
-        for row in self.view.visible(&predicate.table, predicate)?.iter()
-            .filter(|row| row.live_at(self.time) && predicate.valid.moved(&row.valid, self.time))
-        {
-            moved |= selected(row)?;
-        }
-        Ok(moved)
+        judge_step::any_matches(&self.view.visible(&predicate.table, predicate)?, |row| {
+            Ok(row.live_at(self.time) && predicate.valid.moved(&row.valid, self.time) && selected(row)?)
+        })
     }
 
     /// Whether a version that was live at a guard's basis and that `predicate` matches has expired by the commit's
     /// time: the predicate's answer changed without a write.
     fn expired_since(&self, changes: &TableChanges, predicate: &Predicate) -> Result<bool, Refusal> {
         let selected = self.guard_matcher(predicate);
-        let mut expired = false;
-        for row in changes.expiring.iter().filter(|row| !row.live_at(self.time)) {
-            expired |= selected(row)?;
-        }
-        Ok(expired)
+        judge_step::any_matches(&changes.expiring, |row| Ok(!row.live_at(self.time) && selected(row)?))
     }
 }
 
@@ -370,25 +358,23 @@ fn guard_conflict<V: Predecessor>(
                 return Err(Refusal::EvidenceUnavailable);
             }
             let selected = view.guard_matcher(predicate);
-            let mut first = None;
-            for (at, row) in &changes.images {
-                let in_window = judge_step::image_in_window(since.0, predecessor.0, at.0)
-                    .ok_or(Refusal::EvidenceUnavailable)?;
-                if in_window && selected(row)? {
-                    first = first.into_iter().chain([*at]).min();
-                }
+            let image = judge_step::first_change(
+                &changes.images, since.0, predecessor.0, |(at, _)| at.0, |(_, row)| selected(row),
+            ).map_err(|refused| refused.unwrap_or(Refusal::EvidenceUnavailable))?;
+            let observed = judge_step::Observed {
+                registry: registry_changed.map(|at| at.0),
+                wholesale: changes.wholesale.map(|at| at.0),
+                redacted: changes.redacted.map(|at| at.0),
+                image,
+                expired: view.expired_since(changes, predicate)?,
+                moved: view.moved_since(read, predicate)?,
+            };
+            if changes.redacted.is_some_and(|at| since < at) {
+                view.visibility.require(view.view.label_column(&predicate.table).is_some(), None)
+                    .map_err(|_| Refusal::ProtectedRowUnreadable)?;
             }
-            let known = first.into_iter()
-                .chain(changes.wholesale.filter(|at| since < *at))
-                .chain(registry_changed)
-                .chain(view.expired_since(changes, predicate)?.then_some(predecessor))
-                .chain(view.moved_since(read, predicate)?.then_some(predecessor))
-                .min();
-            let Some(redacted) = changes.redacted.filter(|at| since < *at) else { return Ok(known); };
-            view.visibility.require(view.view.label_column(&predicate.table).is_some(), None)
-                .map_err(|_| Refusal::ProtectedRowUnreadable)?;
             // The erased image can no longer show whether a row filter selected it, so a filtered guard conflicts too.
-            Ok(known.into_iter().chain([redacted]).min())
+            Ok(observed.first_conflict(since.0, predecessor.0).map(Version))
         }
         Guard::Global { record, generation } => {
             if view.view.global_generation(record) != Some(*generation) {

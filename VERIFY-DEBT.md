@@ -2523,3 +2523,6 @@ Written, not run (no cargo, no terraform under the owner rule):
   Nothing was compiled or run. Owes the tests of `rtdb-database` and `rtdb-session`.
 - refactor(writer): the seat's `Ack` step reads its serving epoch off the occupant's credential (`Phase::serving_epoch`), which `acknowledge_publication` hands to `Confirmed::acknowledge` in place of the speculation's own writer epoch.
   Nothing was compiled or proved. Owes `cargo check -p rtdb-writer`, Verus `retained_watch_ack` baseline plus `seat_ack_off_the_credential`, shell rule `multi-replay` (rebound, direct regex match only).
+- refactor(typed): an absent or unchanged guard passes only on a verified composition of what the predecessor showed.
+  Owes Verus `adapter_submit_judge` (3 new controls; risk: the closure triggers in `any_matches` and `first_change`) and `receipt_visibility`, which mounts the same file, the shell gates `adapter-judge-step`, `row-expiry` and `decisions-refuse` with their mutants, and the unit tests of `rtdb-typed`, `rtdb-typed-memory` and `rtdb-tx`.
+  Nothing was compiled, proved or run.
