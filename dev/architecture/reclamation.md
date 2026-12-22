@@ -628,7 +628,7 @@ The committed family erase ledger names the largest purged generation by protect
 An existing descendant or loss successor uses that ledger at its ordered predecessor, so it cannot admit a lower generation merely because its own root predates the purge.
 The transaction stages its floor metadata with its other effects.
 A legal-hold put or capture keeps its original image.
-Its hold unit and exact generation attachments select the applicable purges, and its image generations do not enter new-wrapping admission.
+Its hold unit, held units and exact generation attachments select the applicable purges, and its image generations do not enter new-wrapping admission.
 
 ## Purge exactness across regions
 
@@ -757,7 +757,13 @@ A reseal replaces the whole row with the current wrapping generations.
 Closing a generation through family erasure selects every version wrapped under that exact generation, even when other protections also wrap it.
 Fork and restore preserve the original bytes and the inherited closure.
 The erase writes each selected source version's canonical image to sys.held before masking the source, and commits both in the same decision.
-A held copy stores its hold unit and the source version's exact generations that the decision leaves open.
+A held copy stores its hold unit, the held unit of each ordinary unit of its source and that version's exact generations that the decision leaves open.
+It can carry up to 64 held units beside its hold unit and its generations.
+An erase that names a unit and its held unit takes the copies from every hold and lets no later erase make one. An erase that names the unit alone leaves them.
+EraseStatus tells how many versions each hold lost to the erase: versions closed under a hold without a copy, and standing copies ended.
+A kind that is missing in `counted` was not counted, and `omitted` above zero means that a bound cut the list.
+The log record of the erase, its ledger entry and its stored receipt carry the counts. The commit's answer and the embedded surface do not.
+A hold's id in this list is for the service that erases. Never pass it to the caller of the commit or to an app.
 The canonical image retains every original unit.
 The judge, unit index, read masks and physical purge select held copies by their stored attachments.
 The ordered judge validates those attachments on every put, including puts emitted by adds in either a mutation or a condition.

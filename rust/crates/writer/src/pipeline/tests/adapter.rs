@@ -6967,6 +6967,44 @@ async fn a_restore_keeps_a_held_copy_until_its_release_and_brings_none_back() {
     assert!(stored_table_rows_at(&root, table, root.head().cut()).await.is_empty(), "a release is final");
 }
 
+/// Unrun. A row of two people, one held and one not: a commit that erases both leaves no copy of it, in either order of its
+/// erases, and is never refused for the copy. An erase that names the second person's plain unit alone leaves the copy.
+#[tokio::test]
+async fn a_commit_that_erases_a_held_and_an_unheld_person_leaves_no_copy_of_their_row() {
+    use rtdb_value::unit_digest::held_unit;
+
+    const OTHER: &[u8] = b"unit/other";
+    let taking = || adapter::Mutation::Erase(adapter::EraseUnits {
+        units: [OTHER.to_vec(), held_unit(OTHER)].into(), permit: [2; 32], hold: None,
+    });
+    for (erases, kept) in [
+        (vec![hold_unit_erase(), taking()], false),
+        (vec![taking(), hold_unit_erase()], false),
+        (vec![hold_unit_erase(), erase_unit(OTHER)], true),
+    ] {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let (mut root, epoch) = writer_with_history(&cell).await;
+        let mut shared = put_unit(b"shared", b"value", UNIT);
+        let adapter::Mutation::Put { row, .. } = &mut shared else { unreachable!("a put") };
+        row.units.insert(OTHER.to_vec());
+        let write = submission(&cell, &root, 1, vec![], vec![shared, put_unit(b"own", b"value", UNIT)]);
+        assert!(matches!(submit(&mut root, epoch, write).await.adapter, Some(Evidence::Applied { .. })));
+        let erase = submission(&cell, &root, 2, vec![], erases);
+        let receipt = submit(&mut root, epoch, erase).await;
+        assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })));
+        let entry = rtdb_erase_ledger::erase_ledger::entry(
+            root.store.as_ref(), &root.options.domain, DATABASE, receipt.basis.position(),
+        ).await.unwrap();
+        assert_eq!(entry.held_losses.keys().copied().collect::<std::collections::BTreeSet<_>>(), entry.erase_ordinals);
+        let lost: Vec<_> = entry.held_losses.values().flat_map(|losses| losses.lines()).map(|line| (line.kind, line.versions)).collect();
+        assert_eq!(lost, if kept { Vec::new() } else { vec![(rtdb_typed::held_losses::LossKind::NotCopied, 1)] });
+        let sources = legal_hold_sources(&root).await;
+        assert!(sources.contains(&Value::Binary(b"own".to_vec())), "the held person's own row keeps its copy");
+        assert_eq!(sources.contains(&Value::Binary(b"shared".to_vec())), kept);
+    }
+}
+
 async fn legal_hold_sources(root: &WriterCore) -> Vec<Value> {
     use rtdb_fold_persisted::persisted::{ReadKey, read_with_limit};
     use rtdb_format::event::StoredOperation;

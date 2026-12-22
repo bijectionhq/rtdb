@@ -891,6 +891,65 @@ fn a_hold_refuses_when_the_family_cut_is_unavailable() {
 }
 
 #[test]
+fn an_erase_counts_what_each_hold_loses_and_a_lift_counts_nothing() {
+    use rtdb_typed::held_losses::{HeldLosses, LossKind};
+    use rtdb_value::unit_digest::held_unit;
+
+    let erase = |units: &[Vec<u8>], hold: Option<&[u8]>| Mutation::Erase(EraseUnits {
+        units: units.iter().cloned().collect(), permit: [1; 32],
+        hold: hold.map(|id| Hold { id: id.to_vec(), at: rtdb_typed::submit::HoldAt::Source }),
+    });
+    let judged = |view: &View, ops: Vec<Mutation>| {
+        let BatchOutcome::Writes { writes, held_losses, .. } = outcome(view, &submit(ops)) else { panic!("writes") };
+        (writes, held_losses)
+    };
+    let lines = |losses: &HeldLosses| {
+        assert_eq!((losses.counted().iter().copied().collect::<Vec<_>>(), losses.omitted()), (LossKind::ALL.to_vec(), 0));
+        losses.lines().iter().map(|line| (line.kind, line.hold.as_bytes().to_vec(), line.versions)).collect::<Vec<_>>()
+    };
+    let (ada, bob) = (b"unit/ada".to_vec(), b"unit/bob".to_vec());
+    let held = |hold: &[u8]| erase(std::slice::from_ref(&ada), Some(hold));
+    let takes = erase(&[bob.clone(), held_unit(&bob)], None);
+    let mut view = defined();
+    for (id, units) in [(b"a", &[b"unit/ada".as_slice(), b"unit/bob"][..]), (b"b", &[b"unit/ada".as_slice()][..])] {
+        let source = row(id, "a row", units);
+        view.rows.insert((table(), source.key()), vec![source.clone()]);
+        view.unit_versions.push(carrying(source, 50));
+    }
+
+    let missed = (LossKind::NotCopied, b"hold".to_vec(), 1);
+    for (ops, holding) in [(vec![held(b"hold"), takes.clone()], 0), (vec![takes.clone(), held(b"hold")], 1)] {
+        let (_, losses) = judged(&view, ops);
+        assert_eq!(losses.keys().copied().collect::<Vec<_>>(), [0, 1], "every erase has its own counts");
+        assert_eq!((lines(&losses[&holding]), lines(&losses[&(1 - holding)])), (vec![missed.clone()], Vec::new()));
+    }
+
+    let mut standing = view;
+    let copies: Vec<_> = [b"first".as_slice(), b"second"].into_iter().flat_map(|hold| {
+        let (writes, losses) = judged(&standing, vec![held(hold)]);
+        assert!(lines(&losses[&0]).is_empty());
+        writes.into_iter().filter_map(|write| match write {
+            Write::Put { table, row } if table == legal_hold_definition().table => Some(row),
+            _ => None,
+        })
+    }).collect();
+    assert_eq!(copies.len(), 4);
+    standing.unit_versions.clear();
+    for copy in copies {
+        standing.rows.insert((legal_hold_definition().table, copy.key()), vec![copy.clone()]);
+        standing.unit_versions.push(UnitVersion { table: legal_hold_definition().table, ..carrying(copy, 60) });
+    }
+    let (_, losses) = judged(&standing, vec![takes.clone()]);
+    assert_eq!(lines(&losses[&0]), [(LossKind::Removed, b"first".to_vec(), 1), (LossKind::Removed, b"second".to_vec(), 1)]);
+    let lift = erase(&[rtdb_typed::erase::hold_unit(b"first")], None);
+    let (_, losses) = judged(&standing, vec![lift.clone()]);
+    assert!(lines(&losses[&0]).is_empty(), "a lift ends its own hold's copies");
+    let (_, losses) = judged(&standing, vec![takes, lift]);
+    assert_eq!(lines(&losses[&0]), [(LossKind::Removed, b"second".to_vec(), 1)]);
+    assert!(lines(&losses[&1]).is_empty());
+}
+
+#[test]
 fn a_source_place_hold_copies_each_erased_version_at_its_own_place() {
     let mut view = defined();
     for place in [b"alpha".as_slice(), b"beta".as_slice()] {
@@ -914,10 +973,74 @@ fn a_source_place_hold_copies_each_erased_version_at_its_own_place() {
         BTreeSet::from([b"alpha".as_slice(), b"beta".as_slice()]));
     for row in copies {
         assert_eq!(row.columns["source_place"], Value::Binary(row.place.clone()));
-        assert_eq!(row.units, BTreeSet::from([rtdb_typed::erase::hold_unit(b"hold")]));
+        assert_eq!(row.units, BTreeSet::from([
+            rtdb_typed::erase::hold_unit(b"hold"), rtdb_value::unit_digest::held_unit(b"unit/subject"),
+        ]));
         assert_eq!(row.expires, None);
     }
     assert_eq!(writes.iter().filter(|write| matches!(write, Write::Erase { .. })).count(), 2);
+}
+
+#[test]
+fn an_erase_that_names_a_held_unit_leaves_no_copy_of_its_versions_in_either_order() {
+    use rtdb_value::unit_digest::held_unit;
+
+    let mut view = defined();
+    let shared = row(b"a", "ada and bob", &[b"unit/ada", b"unit/bob"]);
+    let own = row(b"b", "ada", &[b"unit/ada"]);
+    for source in [&shared, &own] {
+        view.rows.insert((table(), source.key()), vec![source.clone()]);
+        view.unit_versions.push(carrying(source.clone(), 50));
+    }
+    let erase = |units: &[Vec<u8>], hold: Option<&[u8]>| Mutation::Erase(EraseUnits {
+        units: units.iter().cloned().collect(), permit: [1; 32],
+        hold: hold.map(|id| Hold { id: id.to_vec(), at: rtdb_typed::submit::HoldAt::Source }),
+    });
+    let (ada, bob) = (b"unit/ada".to_vec(), b"unit/bob".to_vec());
+    let copied = |view: &View, ops: Vec<Mutation>| {
+        let BatchOutcome::Writes { writes, .. } = outcome(view, &submit(ops)) else { panic!("writes") };
+        writes.into_iter().filter_map(|write| match write {
+            Write::Put { table, row } if table == legal_hold_definition().table => Some(row.columns["source_id"].clone()),
+            _ => None,
+        }).collect::<Vec<_>>()
+    };
+    let (both, one) = (vec![Value::Id(b"a".to_vec()), Value::Id(b"b".to_vec())], vec![Value::Id(b"b".to_vec())]);
+
+    // An erase of the other person that names the plain unit alone leaves the copy to the hold.
+    let held = erase(std::slice::from_ref(&ada), Some(b"hold"));
+    let leaves = erase(std::slice::from_ref(&bob), None);
+    assert_eq!(copied(&view, vec![held.clone()]), both);
+    assert_eq!(copied(&view, vec![held.clone(), leaves.clone()]), both);
+    assert_eq!(copied(&view, vec![leaves, held.clone()]), both);
+
+    // One that names the held unit too takes the shared version from the hold, and the held erase still goes on.
+    let takes = erase(&[bob.clone(), held_unit(&bob)], None);
+    assert_eq!(copied(&view, vec![held.clone(), takes.clone()]), one);
+    assert_eq!(copied(&view, vec![takes, held.clone()]), one);
+    view.erased.insert(held_unit(&bob));
+    assert_eq!(copied(&view, vec![held]), one, "the erase that took it came first");
+
+    let contradictory = erase(&[ada.clone(), held_unit(&ada)], Some(b"hold"));
+    let alone = erase(&[ada, held_unit(&bob)], None);
+    for refused in [contradictory, alone] {
+        assert_eq!(decide(&view, &submit(vec![refused])).unwrap_err(), Refusal::InvalidMutation { mutation: 0 });
+    }
+}
+
+#[test]
+fn a_copy_of_a_row_at_the_unit_limit_is_admitted_and_an_ordinary_row_carries_no_held_unit() {
+    use rtdb_typed::{judge::held_copy, model::MAX_ROW_UNITS};
+    use rtdb_value::unit_digest::held_unit;
+
+    let units: Vec<Vec<u8>> = (0..MAX_ROW_UNITS).map(|id| (id as u64).to_be_bytes().to_vec()).collect();
+    let source = row(b"a", "wide", &units.iter().map(Vec::as_slice).collect::<Vec<_>>());
+    let hold = Hold { id: b"hold".to_vec(), at: rtdb_typed::submit::HoldAt::Source };
+    let copy = held_copy(&hold, &carrying(source.clone(), 50), &source, &BTreeSet::new(), None);
+    assert_eq!(copy.units.len(), MAX_ROW_UNITS + 1);
+    copy.conforms(&legal_hold_definition()).unwrap();
+
+    let put = put_in(b"b", &[held_unit(b"unit/ada").as_slice()]);
+    assert_eq!(decide(&defined(), &submit(vec![put])).unwrap_err(), Refusal::InvalidMutation { mutation: 0 });
 }
 
 #[test]

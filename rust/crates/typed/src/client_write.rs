@@ -4,7 +4,7 @@
 //! what this module cleared: [`Admitted`] for a typed submission, [`Cleared`] for the effects of either kind. A new way
 //! in has no other source for them. The database's own writes carry a value of their own, which only the writer makes.
 
-use rtdb_value::{hash::Digest, id::TableRef, unit_digest::names_receipt_dependency};
+use rtdb_value::{hash::Digest, id::TableRef, unit_digest::{is_held_unit, names_receipt_dependency}};
 
 use crate::erase::binding::{BoundUnit, is_system_table};
 use crate::model::{SCHEMAS, TableName, typed_table};
@@ -133,7 +133,7 @@ pub fn clear_untyped<'t>(
     tables: impl IntoIterator<Item = &'t TableRef>, units: impl IntoIterator<Item = Vec<u8>>,
 ) -> Result<Cleared, Denied> {
     if !tables.into_iter().all(untyped_may_write) { return Err(Denied::Table); }
-    if !units.into_iter().all(|unit| may_name(UnitUse::Attach, unit_name(&unit))) { return Err(Denied::Unit); }
+    if !units.into_iter().all(|unit| may_name(UnitUse::Attach, unit_name(&unit)) && !is_held_unit(&unit)) { return Err(Denied::Unit); }
     Ok(Cleared(()))
 }
 

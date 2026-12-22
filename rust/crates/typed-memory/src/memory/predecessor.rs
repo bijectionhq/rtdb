@@ -83,7 +83,7 @@ impl<'a> PredecessorView<'a> {
             if rtdb_typed::bound::is_bound_table(table) {
                 self.folded.borrow_mut().note_ledger(row);
             }
-            units.extend(rtdb_typed::erase::row_units(table, row).iter().map(|unit| UnitDigest::of(unit)));
+            units.extend(row.units.iter().map(|unit| UnitDigest::of(unit)));
         }
     }
 
@@ -210,7 +210,7 @@ impl<'a> PredecessorView<'a> {
                 if rtdb_typed::bound::is_bound_table(table) {
                     self.folded.borrow_mut().note_ledger(row);
                 }
-                units.extend(rtdb_typed::erase::row_units(table, row).iter().map(|unit| UnitDigest::of(unit)));
+                units.extend(row.units.iter().map(|unit| UnitDigest::of(unit)));
             });
         };
         for predicate in guards.iter().filter_map(|guard| guard.predicate()) {

@@ -30,8 +30,8 @@
       ],
       "require": {
         "the erase judge selects held versions by the unit posting set": "view\\.unit_versions\\(\\)\\?\\.iter\\(\\)\\.filter\\(\\|version\\| !version\\.units\\.is_disjoint\\(&erase\\.units\\)\\)",
-        "a new held image retains the hold and the source generations that stay open": "image\\.units\\.difference\\(closing\\)\\s*\\.filter\\(\\|unit\\| GenerationUnit::from_unit\\(unit\\)\\.is_some\\(\\)\\)\\.cloned\\(\\)\\.collect\\(\\);\\s*units\\.insert\\(hold_unit\\(&hold\\.id\\)\\);",
-        "the erase writes the original image before applying source masks": "Value::Binary\\(held_image\\(image\\)\\)[\\s\\S]*?copies\\.push\\(held_copy\\(hold, source, image, &closing, None\\)\\);[\\s\\S]*?view\\.require_hold_destinations\\(copies\\.iter\\(\\)\\.map\\(Row::key\\)\\.collect\\(\\)\\)\\?;\\s*let table = legal_hold_definition\\(\\)\\.table;\\s*emitted\\.extend\\(copies\\.into_iter\\(\\)\\.map\\(\\|row\\| Write::Put \\{ table: table\\.clone\\(\\), row \\}\\)\\);[\\s\\S]*?emitted\\.push\\(Write::Erase"
+        "the erase writes the original image before applying source masks": "Value::Binary\\(held_image\\(image\\)\\)[\\s\\S]*?match kept_copy\\(view, hold, source, image, &closing, None\\)\\? \\{\\s*Some\\(copy\\) => copies\\.push\\(copy\\),\\s*None => losses\\.add\\(LossKind::NotCopied, &hold\\.id\\),\\s*\\}[\\s\\S]*?view\\.require_hold_destinations\\(copies\\.iter\\(\\)\\.map\\(Row::key\\)\\.collect\\(\\)\\)\\?;\\s*let table = legal_hold_definition\\(\\)\\.table;\\s*emitted\\.extend\\(copies\\.into_iter\\(\\)\\.map\\(\\|row\\| Write::Put \\{ table: table\\.clone\\(\\), row \\}\\)\\);[\\s\\S]*?emitted\\.push\\(Write::Erase",
+        "a new held image drops only the generations its decision closes": "let mut units = held_attachments\\(&hold\\.id, image\\);\\s*units\\.retain\\(\\|unit\\| GenerationUnit::from_unit\\(unit\\)\\.is_none\\(\\) \\|\\| !closing\\.contains\\(unit\\)\\);"
       }
     },
     {
@@ -103,7 +103,7 @@
         "rust/crates/typed/src/model.rs"
       ],
       "require": {
-        "a row has one generation per protection and bounds both attachment kinds": "if !protections\\.insert\\(generation\\.protection\\) \\{ return false; \\}[\\s\\S]*?protections\\.len\\(\\) <= MAX_ROW_UNITS && ordinary <= MAX_ROW_UNITS"
+        "a row has one generation per protection and bounds both attachment kinds": "if !protections\\.insert\\(generation\\.protection\\) \\{ return false; \\}[\\s\\S]*?protections\\.len\\(\\) <= MAX_ROW_UNITS && ordinary <= MAX_ROW_UNITS && held <= MAX_ROW_UNITS"
       }
     },
     {

@@ -128,7 +128,7 @@ struct TestBackend {
     first_refusal: Option<proto::refusal::Reason>,
     recorded_refusal: Option<(proto::Cut, proto::refusal::Reason)>,
     changed_read_cut: bool,
-    erase_status: Option<EraseStatus>,
+    erase_status: Option<EraseAnswer>,
     recorded_hold: proto::Cut,
     handed_off: proto::Handoff,
     writer_epoch: Arc<AtomicU64>,
@@ -278,7 +278,7 @@ impl TestBackend {
 }
 
 impl TestBackend {
-    async fn erase_status(&self, request: DecodedEraseStatus) -> Outcome<EraseStatus> {
+    async fn erase_status(&self, request: DecodedEraseStatus) -> Outcome<EraseAnswer> {
         assert_eq!(request.database, BOUND);
         self.erase_status.clone().ok_or(proto::refusal::Reason::NoDecision(proto::Empty {}))
     }
@@ -2768,9 +2768,18 @@ async fn adapter_erase_status_answers_pending_with_its_deadline_and_purged_with_
         erased: Some(cut(10)), target_micros: 86_400_000_051, erase_by_micros: 1_051, family_masked: true, replica_unavailable,
         evidence: Some(proto::AnswerEvidence { cut: Some(cut(12)), ..Default::default() }),
     };
-    backend.erase_status = Some(EraseStatus::Pending(pending.clone()));
+    let losses = proto::HeldLosses {
+        counted: vec![proto::held_losses::Kind::NotCopied as i32, proto::held_losses::Kind::Removed as i32],
+        losses: vec![proto::held_losses::Loss {
+            hold: Bytes::from_static(b"hold"), kind: proto::held_losses::Kind::Removed as i32, versions: 3,
+        }],
+        omitted: 0,
+    };
+    let answer = |status| Some(EraseAnswer { status, held_losses: Some(losses.clone()) });
+    backend.erase_status = answer(EraseStatus::Pending(pending.clone()));
     let reply = erase_status_reply(backend.clone(), erase_status_request(ERASURE)).await.unwrap();
     assert_eq!(reply.database_id, to_wire(BOUND));
+    assert_eq!(reply.held_losses.as_ref(), Some(&losses), "every status answers what the holds lost");
     assert_eq!(reply.outcome, Some(Outcome::Pending(pending)));
 
     let receipt = proto::PurgeReceipt {
@@ -2799,20 +2808,23 @@ async fn adapter_erase_status_answers_pending_with_its_deadline_and_purged_with_
         log_holds: Vec::new(),
         lost_regions: Vec::new(),
     };
-    backend.erase_status = Some(EraseStatus::Purged(receipt.clone()));
+    backend.erase_status = answer(EraseStatus::Purged(receipt.clone()));
     let reply = erase_status_reply(backend.clone(), erase_status_request(ERASURE)).await.unwrap();
+    assert_eq!(reply.held_losses.as_ref(), Some(&losses), "every status answers what the holds lost");
     assert_eq!(reply.outcome, Some(Outcome::Purged(receipt.clone())));
 
     let mut retired = receipt;
     retired.retired = Some(proto::purge_receipt::Retirement {
         floor: 11, digest: Bytes::from_static(&[11; 32]),
     });
-    backend.erase_status = Some(EraseStatus::Retired(retired.clone()));
+    backend.erase_status = answer(EraseStatus::Retired(retired.clone()));
     let reply = erase_status_reply(backend.clone(), erase_status_request(ERASURE)).await.unwrap();
+    assert_eq!(reply.held_losses.as_ref(), Some(&losses), "every status answers what the holds lost");
     assert_eq!(reply.outcome, Some(Outcome::Retired(retired)));
 
     backend.erase_status = None;
     let reply = erase_status_reply(backend, erase_status_request(ERASURE)).await.unwrap();
+    assert_eq!(reply.held_losses, None);
     assert!(matches!(reply.outcome, Some(Outcome::Refusal(proto::Refusal {
         reason: Some(proto::refusal::Reason::NoDecision(_)), ..
     }))));

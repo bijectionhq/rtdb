@@ -231,7 +231,7 @@
         "rust/crates/erase-ledger/src/erase_ledger.rs"
       ],
       "require": {
-        "an erase ledger entry names each unit its erase closed by digest alone (R5b)": "pub units: Vec<\\[u8; 32\\]>,[\\s\\S]*?let units = each_once\\(units\\);\\s+let resolves = each_once\\(resolves\\);\\s+ciborium::into_writer\\(\\&Entry \\{\\s+number, tables, t_e, erase_by, scope, recovery_bucket:\\s*sealing\\.recovery_bucket\\(\\)\\.map\\(str::to_owned\\),\\s*inflight_micros, units, resolves,\\s*erase_ordinals,\\s*kept_totals, purged_generations, custody_edep, page_set,\\s+\\}, \\&mut bytes\\)\\.map_err\\(corrupt\\)\\?;",
+        "an erase ledger entry names each unit its erase closed by digest alone (R5b)": "pub units: Vec<\\[u8; 32\\]>,[\\s\\S]*?let units = each_once\\(units\\);\\s+let resolves = each_once\\(resolves\\);\\s+ciborium::into_writer\\(\\&Entry \\{\\s+number, tables, t_e, erase_by, scope, recovery_bucket:\\s*sealing\\.recovery_bucket\\(\\)\\.map\\(str::to_owned\\),\\s*inflight_micros, units, resolves,\\s*erase_ordinals,\\s*kept_totals, purged_generations, custody_edep, page_set, held_losses,\\s+\\}, \\&mut bytes\\)\\.map_err\\(corrupt\\)\\?;",
         "a family member's read of its chain's ledgers closes every unit their entries name (R5b)": "entry\\.read_into\\(\\&mut ledger\\.masks, \\*db, position, \\&subjects\\)\\?;",
         "a remask past a moved ancestor's mark closes the units its new entries name (R5b)": "entry\\.read_into\\(\\&mut delta, db, position, \\&subjects\\)\\?;",
         "an entry read masks its versions, closes its units, and owes or resolves its family erase (R5c)": "fn\\s+read_into\\([\\s\\S]*?erased\\.close_units\\(self\\.units\\.iter\\(\\)\\.copied\\(\\),\\s+deadline\\);\\s+erased\\.close_generations\\(&self\\.purged_generations\\);[\\s\\S]*?if\\s+self\\.resolves\\.is_empty\\(\\)\\s+\\{\\s+erased\\.issue_family\\(\\*issuer\\.as_bytes\\(\\),\\s+position,\\s+self\\.units\\.iter\\(\\)\\.copied\\(\\)\\);\\s+\\}\\s+for\\s+\\(family,\\s+at\\)\\s+in\\s+&self\\.resolves\\s+\\{\\s+erased\\.resolve\\(\\*family,\\s+\\*at,\\s+Version\\(position\\)\\);\\s+\\}"
@@ -376,7 +376,7 @@
         "no transaction writes the xt schema, so only an erase by unit closes a unit": "owner_of\\(Named \\{\\s*engine: TableRef::engine_schema\\(schema\\) \\|\\| TableRef::retired_owned_schema\\(schema\\),",
         "no typed operation names an entry of a receipt as a unit": "if names_receipt_dependency\\(unit\\) \\{ return UnitName::Receipt; \\}[\\s\\S]*?table && supplied_units\\(op\\)\\.into_iter\\(\\)\\.flatten\\(\\)\\.all\\(\\|unit\\| may_name\\(used, unit_name\\(unit\\)\\)\\)",
         "no counter of a condition is created under an entry of a receipt": "\\|\\| !add\\.units_on_create\\.iter\\(\\)\\.all\\(\\|unit\\| may_name\\(UnitUse::Attach, unit_name\\(unit\\)\\)\\)",
-        "no untyped put carries an entry of a receipt as a unit": "if !units\\.into_iter\\(\\)\\.all\\(\\|unit\\| may_name\\(UnitUse::Attach, unit_name\\(&unit\\)\\)\\) \\{ return Err\\(Denied::Unit\\); \\}"
+        "no untyped put carries an entry of a receipt or a held unit as a unit": "if !units\\.into_iter\\(\\)\\.all\\(\\|unit\\| may_name\\(UnitUse::Attach, unit_name\\(&unit\\)\\) && !is_held_unit\\(&unit\\)\\) \\{ return Err\\(Denied::Unit\\); \\}"
       }
     },
     {

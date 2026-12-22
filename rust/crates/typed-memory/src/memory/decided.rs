@@ -353,7 +353,7 @@ impl MemoryDatabase {
             // An erase's own receipt keeps an answer that only acknowledges it, and any other is withheld from its first retry.
             let mut units = decided.units.clone();
             units.extend(decided.applied_writes().iter().filter_map(|write| match write {
-                Write::Put { table, row } => Some(rtdb_typed::erase::row_units(table, row).iter().map(|unit| UnitDigest::of(unit)).collect::<Vec<_>>()),
+                Write::Put { row, .. } => Some(row.units.iter().map(|unit| UnitDigest::of(unit)).collect::<Vec<_>>()),
                 Write::Delete { units, .. } => Some(units.iter().map(|unit| UnitDigest::of(unit)).collect()),
                 Write::InstantSeries(edit) => match &edit.op {
                     rtdb_typed::instant::Op::Put(sample) => Some(sample.units.iter().map(|unit| UnitDigest::of(unit)).collect()),

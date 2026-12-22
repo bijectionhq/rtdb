@@ -27,7 +27,7 @@ use crate::protocol::pages::{
 };
 use crate::verbs;
 use crate::protocol::{
-    ChangeFeedPort, DataSubmitError, database::to_wire, EraseStatus, FeedPage, FeedRead, Outcome, ReadStream,
+    ChangeFeedPort, DataSubmitError, database::to_wire, EraseAnswer, EraseStatus, FeedPage, FeedRead, Outcome, ReadStream,
     RowChangeResponse, SubmitAnswer, SubmitOrder, SubmitResult, WriterBinding, anomaly_refusal,
     proto::{self, refusal::Reason},
     receipt_submit,
@@ -1451,9 +1451,9 @@ impl WriteCall {
 
     /// The erasure id names the batch that recorded the erase, and the lifecycle port reads whether its erase job
     /// covered it.
-    async fn erase_status_bound(&self, request: DecodedEraseStatus) -> Outcome<EraseStatus> {
+    async fn erase_status_bound(&self, request: DecodedEraseStatus) -> Outcome<EraseAnswer> {
         let (position, ordinal) = request.operation.ok_or(Reason::InvalidRequest(proto::Empty {}))?;
-        let (state, read_at) = self.lifecycle()
+        let rtdb_database::serving::EraseStatusRead { state, held_losses, read_at } = self.lifecycle()
             .erase_status(position.0, ordinal, &self.cancellation).await
             .map_err(|error| {
                 // Only this code says that no erase is recorded. A missing object or a retired cut says nothing of it.
@@ -1464,7 +1464,8 @@ impl WriteCall {
             position: erased.basis.position(),
             time_micros: Some(erased.system_time.0),
         };
-        Ok(match state {
+        let held_losses = held_losses.map(held_losses_to_wire);
+        let status = match state {
             rtdb_typed::purge::ErasureState::Pending { erased, target, erase_by, family_masked, replica_unavailable_regions } => {
                 let replica_unavailable = (!replica_unavailable_regions.is_empty()).then(|| proto::erase_pending::ReplicaUnavailable {
                     regions: replica_unavailable_regions.into_iter().map(|(region, since)| proto::erase_pending::UnavailableRegion {
@@ -1493,7 +1494,8 @@ impl WriteCall {
                     EraseStatus::Purged(receipt)
                 }
             }
-        })
+        };
+        Ok(EraseAnswer { status, held_losses })
     }
 
     /// The evidence of an answer read at `cut`, before its pool statement. The writer signed a tip at or past the cut after
@@ -1577,7 +1579,7 @@ impl WriteCall {
 /// The data ports of a writer call: each checks the call's scope before it drives the catalog attachment.
 impl WriteCall {
     /// The status of an erase a typed submit recorded.
-    pub(crate) async fn erase_status(&self, request: DecodedEraseStatus) -> Outcome<EraseStatus> {
+    pub(crate) async fn erase_status(&self, request: DecodedEraseStatus) -> Outcome<EraseAnswer> {
         self.authorize_submit(RightSet::only(Right::Erase))?;
         self.bound_scope().await?;
         self.erase_status_bound(request).await
@@ -1760,6 +1762,21 @@ fn refusal_of(error: &Anomaly) -> Reason {
 }
 
 /// A capability's expiry and independently granted erasure authority for writer order.
+fn held_losses_to_wire(losses: rtdb_typed::held_losses::HeldLosses) -> proto::HeldLosses {
+    use rtdb_typed::held_losses::LossKind;
+    let kind = |kind: LossKind| match kind {
+        LossKind::NotCopied => proto::held_losses::Kind::NotCopied as i32,
+        LossKind::Removed => proto::held_losses::Kind::Removed as i32,
+    };
+    proto::HeldLosses {
+        counted: losses.counted().iter().copied().map(kind).collect(),
+        losses: losses.lines().iter().map(|line| proto::held_losses::Loss {
+            hold: bytes::Bytes::copy_from_slice(line.hold.as_bytes()), kind: kind(line.kind), versions: line.versions,
+        }).collect(),
+        omitted: losses.omitted(),
+    }
+}
+
 fn submit_grant(principal: &Principal) -> Option<rtdb_typed::submit::SubmitGrant> {
     principal.capability().map(|cap| rtdb_typed::submit::SubmitGrant {
         expiry: rtdb_value::timestamp::Timestamp(cap.expires_at().as_micros()),

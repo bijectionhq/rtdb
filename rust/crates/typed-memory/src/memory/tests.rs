@@ -2145,7 +2145,7 @@ fn a_held_erase_captures_distinct_fork_versions_and_a_dropped_tables_retained_ve
     assert_eq!(rows.iter().map(|(row, _)| row.columns[rtdb_typed::erase::HELD_IMAGE].clone()).collect::<BTreeSet<_>>(), images);
     for (row, _) in rows {
         assert_eq!(row.place.as_slice(), b"one");
-        assert_eq!(row.units, BTreeSet::from([hold_unit.clone()]));
+        assert_eq!(row.units, BTreeSet::from([hold_unit.clone(), rtdb_value::unit_digest::held_unit(b"unit/subject")]));
     }
 }
 
@@ -2316,6 +2316,47 @@ fn a_held_copy_survives_the_subject_erase_that_creates_it_and_disappears_on_hold
     assert!(child.state.tables[&legal_hold_definition().table].rows.values().flatten().all(|event| event.row().is_none()));
 }
 
+/// The erase of a second person of a row whose copy a hold of the first person keeps: naming the plain unit alone leaves
+/// the copy until the lift, and naming the held unit too leaves none, whichever erase comes first or in one commit.
+#[test]
+fn a_copy_outlasts_a_plain_erase_until_its_lift_and_no_copy_outlasts_an_erase_of_its_held_unit() {
+    use rtdb_typed::submit::{Hold, HoldAt};
+    use rtdb_value::unit_digest::held_unit;
+
+    let shared = || {
+        let Mutation::Put { table, mut row } = put(1, "shared", b"unit/ada") else { unreachable!() };
+        row.units.insert(b"unit/bob".to_vec());
+        Mutation::Put { table, row }
+    };
+    let erase = |units: Vec<Vec<u8>>, permit, hold: Option<&[u8]>| Mutation::Erase(EraseUnits {
+        units: units.into_iter().collect(), permit: [permit; 32],
+        hold: hold.map(|id| Hold { id: id.to_vec(), at: HoldAt::Source }),
+    });
+    let ada = || erase(vec![b"unit/ada".to_vec()], 1, Some(b"legal"));
+    let leaves = || erase(vec![b"unit/bob".to_vec()], 2, None);
+    let takes = || erase(vec![b"unit/bob".to_vec(), held_unit(b"unit/bob")], 2, None);
+    for (batches, kept) in [
+        (vec![vec![ada()], vec![leaves()]], 1),
+        (vec![vec![ada(), leaves()]], 1),
+        (vec![vec![ada()], vec![takes()]], 0),
+        (vec![vec![takes()], vec![ada()]], 0),
+        (vec![vec![ada(), takes()]], 0),
+        (vec![vec![takes(), ada()]], 0),
+    ] {
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        apply(&mut db, 1, vec![definition()]);
+        apply(&mut db, 2, vec![shared()]);
+        let mut request = 3;
+        for batch in batches {
+            apply(&mut db, request, batch);
+            request += 1;
+        }
+        assert_eq!(held_count(&db), Answer::Count(kept));
+        apply(&mut db, request, vec![erase(vec![rtdb_typed::erase::hold_unit(b"legal")], 3, None)]);
+        assert_eq!(held_count(&db), Answer::Count(0), "no copy outlives the lift");
+    }
+}
+
 #[test]
 fn a_generation_erase_keeps_the_exact_source_images_only_for_the_receiving_hold() {
     use rtdb_typed::filter::{Column, Filter};
@@ -2382,7 +2423,7 @@ fn a_generation_erase_keeps_the_exact_source_images_only_for_the_receiving_hold(
     assert_eq!(rows.len(), 2);
     assert_eq!(rows.iter().map(|(row, _)| row.columns[rtdb_typed::erase::HELD_IMAGE].clone()).collect::<BTreeSet<_>>(), images);
     for (row, _) in rows {
-        assert_eq!(row.units, BTreeSet::from([hold_unit.clone(), open.clone()]));
+        assert_eq!(row.units, BTreeSet::from([hold_unit.clone(), open.clone(), rtdb_value::unit_digest::held_unit(b"unit/subject")]));
     }
     let Answer::Rows { rows, .. } = read(&db, &previous, &scope(b"other-hold"), None) else { panic!("held rows") };
     assert!(rows.is_empty());
@@ -9664,7 +9705,7 @@ mod structural_epochs {
                 units: BTreeSet::new(),
             }],
             bindings: Vec::new(), adds: Vec::new(), condition_adds: Vec::new(), row_deadlines: Vec::new(), cancelled: Vec::new(),
-            erasures: Vec::new(), fit_denials: Vec::new(),
+            erasures: Vec::new(), held_losses: Default::default(), fit_denials: Vec::new(),
         }).unwrap();
         assert_eq!(held, rtdb_value::epochs::StructuralMask::ERASURE_ONLY);
     }
@@ -9705,7 +9746,7 @@ mod structural_epochs {
         };
         let mask_for = |writes: Vec<Write>| db.state.structural_change(&dummy_submit, &BatchOutcome::Writes {
             branch: Branch::Primary, writes, bindings: Vec::new(), adds: Vec::new(), condition_adds: Vec::new(),
-            row_deadlines: Vec::new(), cancelled: Vec::new(), erasures: Vec::new(), fit_denials: Vec::new(),
+            row_deadlines: Vec::new(), cancelled: Vec::new(), erasures: Vec::new(), held_losses: Default::default(), fit_denials: Vec::new(),
         }).unwrap();
 
         let binding_ref = BindingRef { place: place.clone(), subject, intent: BindingIntent::Propose(unit) };

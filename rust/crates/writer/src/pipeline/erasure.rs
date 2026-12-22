@@ -585,7 +585,7 @@ impl ErasureView<'_> {
     ) -> Result<u64> {
         let owed = self.owed_at(position)?;
         let issued = rtdb_erase_ledger::erase_ledger::Issued {
-            time: owed.t_e(), ordinals: owed.erase_ordinals(), units: owed.units(), resolves: owed.resolves(),
+            time: owed.t_e(), ordinals: owed.erase_ordinals(), held_losses: owed.held_losses(), units: owed.units(), resolves: owed.resolves(),
             rows: rtdb_erase_ledger::erase_ledger::Rows { erased: owed.erased(), versions: owed.versions(), places: owed.places() },
         };
         let store = self.database.store.as_ref();
@@ -652,7 +652,7 @@ impl ErasureView<'_> {
             return Err(Anomaly::from_code(rtdb_erase_ledger::errors::ERASE_LEDGER, format!("The erase at {position} has no open legal deadline")));
         };
         ledger.write_with_kept_totals(publication.store.as_ref(), rtdb_erase_ledger::erase_ledger::OwedEntry {
-            after: owed.after().map(|after| after.0), erase_ordinals: owed.erase_ordinals().clone(),
+            after: owed.after().map(|after| after.0), erase_ordinals: owed.erase_ordinals().clone(), held_losses: owed.held_losses().clone(),
             position, t_e: owed.t_e(), erase_by, erased: owed.erased(), versions: owed.versions(), places: owed.places(), units: owed.units(),
             resolves: owed.resolves(), scope,
             inflight: self.database.options.erase_inflight,

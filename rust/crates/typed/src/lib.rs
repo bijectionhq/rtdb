@@ -30,6 +30,7 @@ pub mod series_resample;
 pub mod read;
 pub mod recorded_answer;
 pub mod erase;
+pub mod held_losses;
 pub mod fence;
 pub mod generation_floor;
 pub mod judge;

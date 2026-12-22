@@ -1085,20 +1085,23 @@ impl Row {
     }
 }
 
-/// A row can attach one exact generation per wrapping protection, up to the unit cap.
+/// A row can attach one exact generation per wrapping protection, up to the unit cap. The held units of a copy have the
+/// cap of the units of its image, beside the unit of its hold.
 pub(crate) fn admitted_row_units(units: &BTreeSet<Vec<u8>>) -> bool {
-    use rtdb_value::unit_digest::GenerationUnit;
+    use rtdb_value::unit_digest::{GenerationUnit, is_held_unit};
 
     let mut protections = BTreeSet::new();
-    let mut ordinary = 0;
+    let (mut ordinary, mut held) = (0, 0);
     for unit in units {
         if let Some(generation) = GenerationUnit::from_unit(unit) {
             if !protections.insert(generation.protection) { return false; }
+        } else if is_held_unit(unit) {
+            held += 1;
         } else {
             ordinary += 1;
         }
     }
-    protections.len() <= MAX_ROW_UNITS && ordinary <= MAX_ROW_UNITS
+    protections.len() <= MAX_ROW_UNITS && ordinary <= MAX_ROW_UNITS && held <= MAX_ROW_UNITS
 }
 
 /// The table held copies live in.
@@ -1114,10 +1117,12 @@ pub fn legal_hold_definition() -> TableDef {
             column("origin", ColumnType::Int64),
             column("image", ColumnType::Binary),
         ],
-        indexes: vec![IndexDef {
-            name: "by_hold".to_owned(),
-            kind: IndexKind::Ordered { columns: vec!["hold".to_owned(), "source_table".to_owned(), "source_id".to_owned()] },
-        }],
+        // The copies of one record may name several tables, since a relation can be replaced, so its id comes first.
+        indexes: [("by_hold", ["hold", "source_table", "source_id"].as_slice()), ("by_source", ["source_id", "source_table"].as_slice())]
+            .map(|(name, columns)| IndexDef {
+                name: name.to_owned(),
+                kind: IndexKind::Ordered { columns: columns.iter().map(|&column| column.to_owned()).collect() },
+            }).into(),
         valid_mode: false.into(),
         expires: false,
         place_by: None,

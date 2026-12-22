@@ -606,7 +606,7 @@ mod tests {
         assert_eq!(restored, anchored);
     }
 
-    /// A held copy's registered units (legal-hold contract, final rule, R75): its hold's unit and its image's exact generation unit,
+    /// A held copy's registered units (legal-hold contract, final rule, R75): its hold's unit and its image's exact generation unit (its held units are registered the same way),
     /// by digest, each registered at the place of the copy's source row and no other, as a live write of the copy marks them.
     fn held_registered(source: Place) -> (UnitScopes, UnitAnchorKey, UnitAnchorKey, [u8; 32]) {
         use rtdb_value::unit_digest::{GenerationUnit, UnitDigest};

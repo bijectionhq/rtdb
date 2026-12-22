@@ -3295,12 +3295,12 @@ mod stream_index_tests {
         let coordinates = FrameCoordinates::aligned_at(lsn, Version(48))?;
         let ledger = EraseLedger::new(Arc::clone(&catalogs.store), catalogs.store.as_ref().clone(), "test".into(), issuer, Some(marks));
         ledger.write(&catalogs.store, OwedEntry {
-            after: None, erase_ordinals: Default::default(),
+            held_losses: Default::default(), after: None, erase_ordinals: Default::default(),
             position: 2, t_e: Timestamp(25), erase_by: Timestamp(100),
             erased: &[], versions: &[], places: &Default::default(), units: &[unit.0], resolves: &[],
             scope: vec![issuer, database], inflight: rtdb_fold_core::erasure::EraseInflight::DEFAULT,
         }).await?;
-        let issued = Issued { time: Timestamp(25), ordinals: &Default::default(), units: &[unit.0], resolves: &[], rows: rtdb_erase_ledger::erase_ledger::Rows::NONE };
+        let issued = Issued { held_losses: &Default::default(), time: Timestamp(25), ordinals: &Default::default(), units: &[unit.0], resolves: &[], rows: rtdb_erase_ledger::erase_ledger::Rows::NONE };
         ledger.publish_and_mark(2, None, issued).await?;
         let mask = LineageMask {
             erases: vec![(issuer.into(), Version(2))], rows: Vec::new(), subjects: Default::default(),

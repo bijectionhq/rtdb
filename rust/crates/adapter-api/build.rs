@@ -13,6 +13,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     config.protoc_executable(protoc_bin_vendored::protoc_bin_path()?);
     config.bytes([".rtdb.data", ".rtdb.cell"]);
     config.enable_type_names();
+    // Its handwritten Debug hides the hold.
+    config.skip_debug([".rtdb.data.v1.HeldLosses.Loss"]);
     config.skip_source_info();
     let out = std::path::PathBuf::from(std::env::var_os("OUT_DIR").ok_or("OUT_DIR is absent")?);
     config.file_descriptor_set_path(out.join("adapter-descriptor.bin"));

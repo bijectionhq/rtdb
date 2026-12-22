@@ -981,7 +981,8 @@ entity TypedRead {
     -- It applies the erasure mask to those indexed candidates at the admitted cut.
     -- For rows, counts and row aggregates, the unit seek is independent of broader queries in the same batch.
     -- A recorded answer of such a query also gathers its erasure dependencies through the unit seek.
-    -- The sys.held unit index supports seeks by hold unit and exact generation purge over the stored attachments.
+    -- The sys.held unit index supports seeks by hold unit, and purges by exact generation and by held unit, over the stored attachments.
+    -- Its ordered index by_source, over (source_id, source_table), finds the copies of one record under every hold and under every table that held it.
     -- The kernel governs sys.held by its intrinsic _place at every cut, including held copies at an empty place.
     -- Public readers cannot read sys.held.
     -- A scoped reader sees a copy only when its admitted read labels include the copy's hold ID.

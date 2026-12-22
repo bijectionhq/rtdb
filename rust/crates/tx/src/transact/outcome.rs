@@ -9,6 +9,7 @@ use prost::Message;
 use rtdb_value::{coord::{LogCut, LogId}, id::Iid};
 
 use {
+    rtdb_typed::held_losses::{HeldLosses, LossRecord},
     rtdb_typed::submit::{Evidence, Head},
     crate::family::{self, array, entity_id, entity_id_of, fields, fields_of, iid_of, interval, interval_of, placement, placement_of, proto, refusal::{adapter_refusal, adapter_refusal_of}, required, table_of, table_ref, timestamp_of, typed::{add_result, add_result_of, branch, branch_of, cancelled_deadline, cancelled_deadline_of, row_deadline, row_deadline_cancelled, row_deadline_cancelled_of, row_deadline_of}},
 };
@@ -75,6 +76,7 @@ impl TransactionRecord {
             return Err(invalid_record());
         }
         let ended_labels = message.ended_labels.into_iter().collect();
+        let held_losses = held_losses_of(message.held_losses)?;
         let tx = ResolvedTransact {
             fingerprint: required(fingerprint, "a record's fingerprint")?.try_into()
                 .map_err(|_| family::invalid("A tx outcome record's fingerprint is not 32 bytes"))?,
@@ -83,6 +85,7 @@ impl TransactionRecord {
             dated_units,
             receipt_units,
             ended_labels,
+            held_losses,
             effects: message.effects.into_iter().map(effect_of).collect::<Result<_>>()?,
             write_admission: None,
             reaction_retirements: None,
@@ -98,6 +101,26 @@ impl TransactionRecord {
         tx.check_unit_mints(tx.dated_units())?;
         Ok(Self::Tx(tx))
     }
+}
+
+fn held_losses_message(ordinal: u32, losses: &HeldLosses) -> proto::HeldErasureLosses {
+    let LossRecord { counted, lines, omitted } = losses.clone().into();
+    proto::HeldErasureLosses {
+        ordinal, counted, omitted,
+        lines: lines.into_iter().map(|(hold, kind, versions)| proto::held_erasure_losses::Line { hold, kind, versions }).collect(),
+    }
+}
+
+/// One encoding per map, as for the units: strictly ascending operations, each with its losses in their one form.
+fn held_losses_of(messages: Vec<proto::HeldErasureLosses>) -> Result<BTreeMap<u32, HeldLosses>> {
+    if !messages.windows(2).all(|pair| pair[0].ordinal < pair[1].ordinal) { return Err(invalid_record()); }
+    messages.into_iter().map(|message| {
+        let record = LossRecord {
+            counted: message.counted, omitted: message.omitted,
+            lines: message.lines.into_iter().map(|line| (line.hold, line.kind, line.versions)).collect(),
+        };
+        Ok((message.ordinal, HeldLosses::try_from(record).map_err(|_| invalid_record())?))
+    }).collect()
 }
 
 pub(super) fn trust_message(edit: &rtdb_fold_persisted::history::TrustRevocations) -> proto::TrustRevocations {
@@ -187,6 +210,7 @@ fn encode_tx(tx: &ResolvedTransact, include_metadata: bool) -> Result<Vec<u8>> {
         receipt_units: tx.receipt_units.iter().cloned().collect(),
         ended_labels: tx.ended_labels.iter().cloned().collect(),
         recorded_request: Some(request.as_bytes().to_vec()),
+        held_losses: tx.held_losses.iter().map(|(ordinal, losses)| held_losses_message(*ordinal, losses)).collect(),
     };
     recorded::encode_record(&tx.fingerprint, length, message.encoded_len(), write, |mut bytes| {
         message.encode(&mut bytes).ok()?;
@@ -877,7 +901,7 @@ mod tests {
                 reservation_guard: None, admission: None, decision: None,
                 cancelled_deadlines: Vec::new(),
             },
-            metadata, effects, receipt_units: Default::default(), ended_labels: Default::default(), dated_units: Vec::new(), receipt_namespace: Some([1; 32]), admitted_at: Timestamp(20), census_moment: Timestamp(30),
+            metadata, effects, receipt_units: Default::default(), ended_labels: Default::default(), held_losses: Default::default(), dated_units: Vec::new(), receipt_namespace: Some([1; 32]), admitted_at: Timestamp(20), census_moment: Timestamp(30),
             request: Some(request), adapter_frame: None, write_admission: None, reaction_retirements: None, kept_owner: None, opened: Default::default(), appended: None,
         }
     }

@@ -3,7 +3,7 @@
 use std::{borrow::Cow, collections::BTreeSet};
 
 use bincode::Options;
-use rtdb_value::{error::{Anomaly, Result}, id::TableRef, unit_digest::GenerationUnit};
+use rtdb_value::{error::{Anomaly, Result}, id::TableRef, unit_digest::{GenerationUnit, held_unit, is_held_unit}};
 
 use crate::model::{MAX_KEY_BYTES, Row, TableName, ValidTime, Value, admitted_row_units};
 
@@ -29,23 +29,46 @@ pub fn hold_unit(hold: &[u8]) -> Vec<u8> {
     [b"hold:".as_slice(), digest.as_slice()].concat()
 }
 
-/// The public unit membership of a row. A held copy belongs to its hold.
+/// The public unit membership of a row. A held copy belongs to its hold. What closes a copy, and what an answer about it
+/// depends on, is every unit it stores.
 pub fn row_units<'a>(table: &TableName, row: &'a Row) -> Cow<'a, BTreeSet<Vec<u8>>> {
     if !table.is_legal_hold() { return Cow::Borrowed(&row.units); }
     let Some(Value::Id(hold)) = row.columns.get(HOLD_ID) else { return Cow::Owned(BTreeSet::new()) };
     Cow::Owned([hold_unit(hold)].into())
 }
 
-/// A held put belongs to its hold and may carry exact generations from its canonical image.
+/// The units a copy of `image` under `hold` carries: its hold's unit, the exact generations of the image and the
+/// [`held_unit`] of every other unit of it.
+pub(crate) fn held_attachments(hold: &[u8], image: &Row) -> BTreeSet<Vec<u8>> {
+    let mut units: BTreeSet<_> = image.units.iter().map(|unit| match GenerationUnit::from_unit(unit) {
+        Some(_) => unit.clone(),
+        None => held_unit(unit),
+    }).collect();
+    units.insert(hold_unit(hold));
+    units
+}
+
+/// A held put carries every unit of [`held_attachments`]. It may leave out only a generation, which its erase or an
+/// earlier one closed.
 pub(crate) fn valid_held_attachments(row: &Row) -> bool {
     let (Some(Value::Id(hold)), Some(Value::Binary(image))) = (row.columns.get(HOLD_ID), row.columns.get(HELD_IMAGE)) else {
         return false;
     };
     let Ok(image) = decode_held_image(image) else { return false };
-    let owner = hold_unit(hold);
-    !hold.is_empty() && row.units.contains(&owner) && row.units.iter().all(|unit| {
-        unit == &owner || GenerationUnit::from_unit(unit).is_some() && image.units.contains(unit)
-    })
+    let expected = held_attachments(hold, &image);
+    !hold.is_empty() && row.units.is_subset(&expected)
+        && expected.difference(&row.units).all(|unit| GenerationUnit::from_unit(unit).is_some())
+}
+
+/// Whether `erase` names each held unit beside the unit it stands for, and names none under a hold. A held unit is a
+/// digest, so the erase that names it has to say which unit it means, even one that is closed already. No held unit is then
+/// closed before its unit, nor does the ledger keep it longer. A hold keeps what it covers and a held unit takes that
+/// from every hold, so no erase asks for both.
+pub(crate) fn names_its_held_units(erase: &crate::submit::EraseUnits) -> bool {
+    let mut held = erase.units.iter().filter(|unit| is_held_unit(unit)).peekable();
+    if held.peek().is_none() { return true; }
+    let named: BTreeSet<_> = erase.units.iter().filter(|unit| !is_held_unit(unit)).map(|unit| held_unit(unit)).collect();
+    erase.hold.is_none() && held.all(|unit| named.contains(unit))
 }
 
 /// The port the erased-unit rule reads: whether an erase ordered at or before the decision closed `unit`. A port that

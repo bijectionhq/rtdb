@@ -60,6 +60,22 @@ impl GenerationUnit {
     }
 }
 
+const HELD_UNIT: &[u8] = b"rtdb.held-unit.v1\0";
+
+/// The unit that a copy under a legal hold carries for the unit `unit` of its image. An erase that names `unit` alone
+/// leaves the copy to its hold, and an erase that names this unit as well takes the copy too. It keeps the first eight
+/// bytes of `unit`, so both have one anchor.
+pub fn held_unit(unit: &[u8]) -> Vec<u8> {
+    let anchor = unit.first_chunk::<8>().map_or(unit, |anchor| anchor.as_slice());
+    let digest = Sha256::new_with_prefix(HELD_UNIT).chain_update(unit).finalize();
+    [anchor, HELD_UNIT, digest.as_slice()].concat()
+}
+
+/// Whether `unit` has the form of a [`held_unit`]. Only a copy under a hold carries one.
+pub fn is_held_unit(unit: &[u8]) -> bool {
+    unit.get(8..).and_then(|rest| rest.strip_prefix(HELD_UNIT)).is_some_and(|digest| digest.len() == 32)
+}
+
 /// The prefix of the entries that a receipt row keeps beside raw units (`rtdb_fold_core::erasure::dependency`).
 pub const RECEIPT_DEPENDENCY: &[u8] = b"rtdb.receipt-dependency.v1\0";
 
@@ -202,6 +218,17 @@ mod tests {
         assert_ne!(old.to_unit(), successor.to_unit());
         assert_ne!(old.to_unit(), different_protection.to_unit());
         assert_eq!(GenerationUnit::from_unit(&old.to_unit()[..40]), None);
+    }
+
+    #[test]
+    fn a_held_unit_keeps_the_anchor_of_its_unit_and_is_no_unit_of_an_image() {
+        let (ada, bob) = (b"\0\0\0\0\0\0\0\x07ada".as_slice(), b"\0\0\0\0\0\0\0\x07bob".as_slice());
+        assert!(is_held_unit(&held_unit(ada)));
+        assert_ne!(held_unit(ada), held_unit(bob));
+        assert_eq!(unit_anchor_cell(&held_unit(ada)).unwrap(), unit_anchor_cell(ada).unwrap());
+        for other in [ada.to_vec(), GenerationUnit { protection: [9; 32], generation: 1 }.to_unit(), held_unit(ada)[..40].to_vec()] {
+            assert!(!is_held_unit(&other));
+        }
     }
 
     #[test]

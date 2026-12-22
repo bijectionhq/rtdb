@@ -37,7 +37,7 @@ use rtdb_typed::changes::WriterChangeCursor;
 use rtdb_value::{coord::{DatabaseId, Version, WriterEpoch}};
 
 use crate::protocol::{
-    APPEND_ENVELOPE, DecodedSubmit, EraseStatus, Outcome, PoolFeedSubscription,
+    APPEND_ENVELOPE, DecodedSubmit, EraseAnswer, EraseStatus, Outcome, PoolFeedSubscription,
     ReadStream, RefusalEffect, RowChangeResponse, SubmitAnswer, SubmitOrder, SubmitResult, Subscription,
     SuspensionRead, Verb, WriterBinding,
     change_feed::{ChangeFeedPort, FeedFrame, FeedPage, FeedRead, change_feed_bytes_refusal, changes_read_refusal},
@@ -1039,21 +1039,27 @@ pub async fn erase_status<F>(
     status: impl FnOnce(DecodedEraseStatus) -> F,
 ) -> Result<proto::EraseStatusReply, Status>
 where
-    F: Future<Output = Outcome<EraseStatus>>,
+    F: Future<Output = Outcome<EraseAnswer>>,
 {
     use proto::erase_status_reply::Outcome;
     let database_id = to_wire(request.database);
+    let mut held_losses = None;
     let outcome = if request.database == bound {
         match status(request).await {
-            Ok(EraseStatus::Pending(pending)) => Outcome::Pending(pending),
-            Ok(EraseStatus::Purged(receipt)) => Outcome::Purged(receipt),
-            Ok(EraseStatus::Retired(receipt)) => Outcome::Retired(receipt),
+            Ok(answer) => {
+                held_losses = answer.held_losses;
+                match answer.status {
+                    EraseStatus::Pending(pending) => Outcome::Pending(pending),
+                    EraseStatus::Purged(receipt) => Outcome::Purged(receipt),
+                    EraseStatus::Retired(receipt) => Outcome::Retired(receipt),
+                }
+            }
             Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::EraseStatus, reason, false)),
         }
     } else {
         Outcome::Refusal(proto::Refusal::for_verb(Verb::EraseStatus, rebound(bound), false))
     };
-    Ok(proto::EraseStatusReply { database_id, outcome: Some(outcome) })
+    Ok(proto::EraseStatusReply { database_id, outcome: Some(outcome), held_losses })
 }
 
 /// A raise of the bound database's history floor, which `raise` records and answers sealed: where it went, the floor in

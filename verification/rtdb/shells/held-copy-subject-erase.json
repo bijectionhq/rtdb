@@ -5,7 +5,10 @@
         "rust/crates/typed/src/judge.rs"
       ],
       "require": {
-        "every judged held put checks attachment membership before its unit closures": "fn unerased\\([^\\n]*\\n\\s*let Write::Put \\{ table, row \\} = write else \\{ return Ok\\(\\(\\)\\) \\};\\s*if table\\.is_legal_hold\\(\\) && !valid_held_attachments\\(row\\) \\{\\s*return Err\\(Refusal::InvalidMutation \\{ mutation \\}\\);\\s*\\}\\s*unclosed\\(view, closing, &row\\.units, mutation\\)"
+        "every judged held put checks attachment membership before its unit closures": "fn unerased\\([^\\n]*\\n\\s*let Write::Put \\{ table, row \\} = write else \\{ return Ok\\(\\(\\)\\) \\};\\s*let admitted = if table\\.is_legal_hold\\(\\) \\{ valid_held_attachments\\(row\\) \\} else \\{ !row\\.units\\.iter\\(\\)\\.any\\(\\|unit\\| is_held_unit\\(unit\\)\\) \\};\\s*if !admitted \\{ return Err\\(Refusal::InvalidMutation \\{ mutation \\}\\); \\}\\s*unclosed\\(view, closing, &row\\.units, mutation\\)",
+        "no copy is made of a version whose held unit an erase named, in its own batch or before it, and the erase goes on": "fn kept_copy\\([\\s\\S]*?for unit in copy\\.units\\.iter\\(\\)\\.filter\\(\\|unit\\| is_held_unit\\(unit\\)\\) \\{\\s*if closing\\.contains\\(unit\\) \\|\\| view\\.is_erased\\(unit\\)\\.map_err\\(\\|_\\| Refusal::EvidenceUnavailable\\)\\? \\{ return Ok\\(None\\); \\}\\s*\\}\\s*Ok\\(Some\\(copy\\)\\)",
+        "both copying paths of an erase take their copy from the one function": "match kept_copy\\(view, hold, source, image, &closing, None\\)\\? \\{\\s*Some\\(copy\\) => copies\\.push\\(copy\\),\\s*None => losses\\.add\\(LossKind::NotCopied, &hold\\.id\\),\\s*\\}[\\s\\S]*?match kept_copy\\(view, hold, source, image, &closing, Some\\(version\\.database\\)\\)\\? \\{\\s*Some\\(copy\\) => copies\\.push\\(copy\\),\\s*None => losses\\.add\\(LossKind::NotCopied, &hold\\.id\\),\\s*\\}",
+        "the judge refuses an erase whose held units do not stand beside their own units": "if view\\.has_open_ancestor\\(\\) \\|\\| !crate::erase::names_its_held_units\\(erase\\) \\|\\|"
       }
     },
     {
@@ -13,7 +16,8 @@
         "rust/crates/typed/src/erase.rs"
       ],
       "require": {
-        "held attachment membership requires the hold and permits only exact image generations alongside it": "let owner = hold_unit\\(hold\\);\\s*!hold\\.is_empty\\(\\) && row\\.units\\.contains\\(&owner\\) && row\\.units\\.iter\\(\\)\\.all\\(\\|unit\\| \\{\\s*unit == &owner \\|\\| GenerationUnit::from_unit\\(unit\\)\\.is_some\\(\\) && image\\.units\\.contains\\(unit\\)\\s*\\}\\)"
+        "a held put carries its hold's unit and the held unit of every plain unit of its image, and nothing but the image's generations beside them": "Some\\(_\\) => unit\\.clone\\(\\),\\s*None => held_unit\\(unit\\),\\s*\\}\\)\\.collect\\(\\);\\s*units\\.insert\\(hold_unit\\(hold\\)\\);[\\s\\S]*?let expected = held_attachments\\(hold, &image\\);\\s*!hold\\.is_empty\\(\\) && row\\.units\\.is_subset\\(&expected\\)\\s*&& expected\\.difference\\(&row\\.units\\)\\.all\\(\\|unit\\| GenerationUnit::from_unit\\(unit\\)\\.is_some\\(\\)\\)",
+        "an erase names each held unit beside its own unit, and none under a hold": "let named: BTreeSet<_> = erase\\.units\\.iter\\(\\)\\.filter\\(\\|unit\\| !is_held_unit\\(unit\\)\\)\\.map\\(\\|unit\\| held_unit\\(unit\\)\\)\\.collect\\(\\);\\s*erase\\.hold\\.is_none\\(\\) && held\\.all\\(\\|unit\\| named\\.contains\\(unit\\)\\)"
       }
     },
     {
@@ -63,6 +67,96 @@
       "require": {
         "a held copy is registered, indexed and selected by its hold's unit at its source row's cell, and held state that predates it is refused, never backfilled: a handoff carries a held copy's hold and generation units with its source place and no other place's": "fn a_held_copy_s_hold_and_generation_units_follow_its_source_place_through_a_handoff\\(\\)[\\s\\S]*?assert_eq!\\(away\\.markers, BTreeSet::from\\(\\[\\(subject, place\\(0x70\\)\\)\\]\\)",
         "a held copy is registered, indexed and selected by its hold's unit at its source row's cell, and held state that predates it is refused, never backfilled: a restore installs a hold's registrations as they stood at the cut": "fn a_restore_installs_a_hold_s_registrations_as_they_stood_at_the_cut\\(\\)[\\s\\S]*?assert_eq!\\(installed, at_cut,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/adapter_resolve/predecessor.rs"
+      ],
+      "require": {
+        "the evidence of a held erase covers every unit its copies would carry": "let held_attachments = predecessor\\.unit_versions\\.iter\\(\\)\\s*\\.chain\\(predecessor\\.hold_family[\\s\\S]*?Some\\(_\\) => unit\\.clone\\(\\),\\s*None => rtdb_value::unit_digest::held_unit\\(unit\\),\\s*\\}\\);[\\s\\S]*?\\.chain\\(held_attachments\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/judge.rs"
+      ],
+      "require": {
+        "an erase counts each standing copy it ends once under its hold, and a lift counts none": "if source\\.table\\.is_legal_hold\\(\\) && let Some\\(Value::Id\\(hold\\)\\) = source\\.row\\.as_ref\\(\\)\\.and_then\\(\\|copy\\| copy\\.columns\\.get\\(HOLD_ID\\)\\)\\s*&& !closing\\.contains\\(&hold_unit\\(hold\\)\\) && removed\\.insert\\(source\\.key\\.clone\\(\\)\\)\\s*\\{\\s*losses\\.add\\(LossKind::Removed, hold\\);[\\s\\S]*?held_losses\\.insert\\(ordinal, losses\\.finish\\(\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/held_losses.rs"
+      ],
+      "require": {
+        "a list of held losses that its bound cuts tells how many lines it left out, and no debug output prints a hold": "impl std::fmt::Debug for HoldName \\{\\s*fn fmt\\([^\\n]*f\\.write_str\\(\"HoldName\\(\\.\\.\\)\"\\) \\}[\\s\\S]*?HeldLosses \\{ counted: LossKind::ALL\\.into\\(\\), omitted: total - lines\\.len\\(\\) as u64, lines \\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/adapter_resolve/replay.rs"
+      ],
+      "require": {
+        "a replayed record names the held losses of each of its erases and of nothing else, and a missing copy only under that erase's hold": "(?s)!tx\\.held_losses\\.is_empty\\(\\)\\s*\\|\\| tx\\.effects.*?let \\(at, lost\\) = losses\\.next\\(\\)\\.ok_or_else\\(invalid_record\\)\\?;.*?\\*at as usize != ordinal \\|\\| lost\\.lines\\(\\)\\.iter\\(\\)\\.any\\(\\|line\\| line\\.kind == rtdb_typed::held_losses::LossKind::NotCopied\\s*&& erase\\.hold\\.as_ref\\(\\)\\.is_none_or\\(\\|hold\\| hold\\.id != line\\.hold\\.as_bytes\\(\\)\\)\\).*?!erased\\.is_empty\\(\\) \\|\\| losses\\.next\\(\\)\\.is_some\\(\\).*?!tx\\.metadata\\.is_empty\\(\\) \\|\\| !tx\\.held_losses\\.is_empty\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/erase-ledger/src/purge_archive.rs"
+      ],
+      "require": {
+        "the stored receipt repeats the held losses of its ledger entry": "&& self\\.held_losses == entry\\.held_losses &&"
+      }
+    },
+    {
+      "paths": [
+        "rust/proto/data/submit.proto",
+        "rust/proto/data/evidence.proto",
+        "rust/crates/typed-memory/src/memory/submissions.rs"
+      ],
+      "forbid": {
+        "no answer to a commit names what its erase took from a hold": "(?i)held_?loss"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/state.rs"
+      ],
+      "require": {
+        "the ledger notice of an erase repeats its record's held losses": "\\.with_held_losses\\(tx\\.held_losses\\.clone\\(\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-api/src/lib.rs"
+      ],
+      "require": {
+        "the wire reply of an erase prints no hold": "impl std::fmt::Debug for held_losses::Loss \\{\\s*fn fmt\\([^\\n]*\\n\\s*f\\.debug_struct\\(\"Loss\"\\)\\.field\\(\"kind\", &self\\.kind\\)\\.field\\(\"versions\", &self\\.versions\\)\\.finish_non_exhaustive\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/family.rs"
+      ],
+      "require": {
+        "the stored record of an erase prints no hold": "impl std::fmt::Debug for held_erasure_losses::Line \\{\\s*fn fmt\\([^\\n]*\\n\\s*f\\.debug_struct\\(\"Line\"\\)\\.field\\(\"kind\", &self\\.kind\\)\\.field\\(\"versions\", &self\\.versions\\)\\.finish_non_exhaustive\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-api/build.rs"
+      ],
+      "require": {
+        "the wire generator derives no Debug for a held loss": "config\\.skip_debug\\(\\[\"\\.rtdb\\.data\\.v1\\.HeldLosses\\.Loss\"\\]\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/build.rs"
+      ],
+      "require": {
+        "the record generator derives no Debug for a held loss": "config\\.skip_debug\\(\\[\"\\.rtdb\\.tx\\.HeldErasureLosses\\.Line\"\\]\\);"
       }
     }
   ]

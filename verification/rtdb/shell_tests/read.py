@@ -578,7 +578,7 @@ class ReadShellTests(ShellCase):
     def test_adapter_erase_cannot_bypass_lifecycle_admission(self):
         self.check_rejected_replacements(
             "view-cache", "adapter erase requires the lifecycle role before calling it",
-            "let (state, read_at) = self.lifecycle()", ("let (state, read_at) = self.attachment()",),
+            "held_losses, read_at } = self.lifecycle()", ("held_losses, read_at } = self.attachment()",),
         )
         self.check_rejected_replacements(
             "view-cache", "a typed erase is submitted only through an attachment with the lifecycle role",

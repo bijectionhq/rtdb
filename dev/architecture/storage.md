@@ -95,7 +95,7 @@ R97 unit ids start with the minter's eight-byte R57 cell number in big-endian or
 Submit and Stage refuse a shorter unit id before ordering, including when a counter creation or alternative arm supplies it.
 The SHA-256 closure digest identifies the entire unit, including its suffix.
 The unit key carries the closure digest alongside its logical cell.
-For a held copy those keys come from the stored hold and exact-generation attachments, while the markers follow the copy's source cell.
+For a held copy those keys come from the stored hold, held-unit and exact-generation attachments, while the markers follow the copy's source cell.
 
 
 The shared erase reader retains the admitted entry positions alongside each merged lineage mask.

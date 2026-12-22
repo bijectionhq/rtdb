@@ -588,6 +588,14 @@ impl HostedDatabase {
     pub fn health(&self) -> HealthPort<'_> { HealthPort(self) }
 }
 
+/// The state of one erase, what it took from the holds and the head it was read at.
+pub struct EraseStatusRead {
+    pub state: rtdb_typed::purge::ErasureState,
+    /// Absent where the erase's record counted nothing. For the service that erases, never for the caller or an app.
+    pub held_losses: Option<rtdb_typed::held_losses::HeldLosses>,
+    pub read_at: rtdb_value::coord::TimedCut,
+}
+
 #[derive(Clone, Copy)]
 pub struct LifecyclePort<'a>(&'a HostedDatabase);
 
@@ -639,11 +647,11 @@ impl AdapterLifecyclePort<'_> {
     }
 
     /// The state of the erase the batch at `position` recorded; a position not yet applied is refused not found.
-    /// The held-copy count is read from the erase's own batch.
+    /// The held-copy count is read from the erase's own batch, and the held losses from its ledger entry or stored receipt.
     /// The cut is the head the state was read at.
     pub async fn erase_status(
         &self, position: u64, ordinal: u32, cancellation: &CancellationToken,
-    ) -> Result<(rtdb_typed::purge::ErasureState, rtdb_value::coord::TimedCut)> {
+    ) -> Result<EraseStatusRead> {
         self.0.erase_status(position, ordinal, cancellation).await
     }
 }
@@ -2139,7 +2147,7 @@ impl HostedDatabase {
 
     async fn erase_status(
         &self, position: u64, ordinal: u32, _cancellation: &CancellationToken,
-    ) -> Result<(rtdb_typed::purge::ErasureState, rtdb_value::coord::TimedCut)> {
+    ) -> Result<EraseStatusRead> {
         self.serve(async {
             // An erase above this head is denied, so the head must cover every commit: a deposed writer refuses here.
             let head = self.handle.linearizable_head().await?;
@@ -2147,12 +2155,15 @@ impl HostedDatabase {
             if position == 0 || position > current.basis.position() {
                 return Err(Anomaly::from_code(crate::errors::UNKNOWN_ERASURE, "No erase is recorded at this position"));
             }
-            if let Some(retired) = self.handle.recorded_erase(position, ordinal).await? {
-                return Ok((retired, current));
+            let recorded = self.handle.recorded_erase(position, ordinal).await?;
+            let held_losses = recorded.held_losses;
+            if let Some(state) = recorded.retired {
+                return Ok(EraseStatusRead { state, held_losses, read_at: current });
             }
             let erased = rtdb_value::coord::Cut::new(current.basis.database_id(), position);
             let held = self.erase_held(head.registers(), position).await?;
-            Ok((self.handle.erase_status(erased, &head, held).await?, current))
+            let state = self.handle.erase_status(erased, &head, held).await?;
+            Ok(EraseStatusRead { state, held_losses, read_at: current })
         }).await
     }
 
@@ -2458,16 +2469,19 @@ pub fn columnar_submit_to_event_batch(
         }
         let mut protections = BTreeSet::new();
         let mut ordinary = 0usize;
+        let mut held = 0usize;
         for unit in &row_units {
             if let Some(generation) = GenerationUnit::from_unit(unit) {
                 if !protections.insert(generation.protection) {
                     return Err(invalid("row attaches duplicate generation protection"));
                 }
+            } else if rtdb_value::unit_digest::is_held_unit(unit) {
+                held += 1;
             } else {
                 ordinary += 1;
             }
         }
-        if protections.len() > MAX_ROW_UNITS || ordinary > MAX_ROW_UNITS {
+        if protections.len() > MAX_ROW_UNITS || ordinary > MAX_ROW_UNITS || held > MAX_ROW_UNITS {
             return Err(invalid("row exceeds admitted unit cap"));
         }
         for unit in row_units {

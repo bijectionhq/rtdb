@@ -10,8 +10,9 @@ use crate::client_write::{self, Admitted};
 use crate::generation_floor::{GenerationFloors, LiveGenerations};
 use rtdb_index::{lifecycle::{Preparation, SectionCoverage, StageLease, stage_live_at}, total::Overflow};
 use crate::submit::{ExpiredEvent, ScopedHolder, ScopedHolderRead, ScopedUnique, SubmitWork, UniqueCondition, UniqueRead};
-use crate::{erase::{HELD_IMAGE, HOLD_ID, held_image, hold_unit, valid_held_attachments}, filter::Predicate, model::{expiry_live_at, legal_hold_definition, ColumnType, Defined, Row, StagedIndex, TableDef, TableName, ValidTime, Value}};
-use rtdb_value::place::{row_key, with_row_key};
+use crate::held_losses::{LossKind, LossTally};
+use crate::{erase::{HELD_IMAGE, HOLD_ID, held_attachments, held_image, hold_unit, valid_held_attachments}, filter::Predicate, model::{expiry_live_at, legal_hold_definition, ColumnType, Defined, Row, StagedIndex, TableDef, TableName, ValidTime, Value}};
+use rtdb_value::{place::{row_key, with_row_key}, unit_digest::{GenerationUnit, is_held_unit}};
 use sha2::{Digest as _, Sha256};
 
 mod bounded_add;
@@ -34,6 +35,9 @@ pub enum BatchOutcome {
         /// The row deadlines its removals cancelled, in the order of the removals.
         cancelled: Vec<RowDeadlineCancelled>,
         erasures: Vec<[u8; 16]>,
+        /// What each erase took from the holds, by its operation. The transaction record keeps it beside the frame, and no
+        /// answer to the commit names it.
+        held_losses: BTreeMap<u32, crate::held_losses::HeldLosses>,
         fit_denials: Vec<crate::submit::BoundGroup>,
     },
     Refused(Refusal),
@@ -895,7 +899,6 @@ pub fn held_copy(
     hold: &crate::submit::Hold, source: &crate::submit::UnitVersion, image: &Row, closing: &BTreeSet<Vec<u8>>,
     source_database: Option<rtdb_value::coord::DatabaseId>,
 ) -> Row {
-    use rtdb_value::unit_digest::GenerationUnit;
     let mut digest = Sha256::new();
     digest.update(b"rtdb.typed.v2/held\0");
     for part in [hold.id.as_slice(), source.table.to_string().as_bytes(), &image.place, &image.id] {
@@ -911,9 +914,8 @@ pub fn held_copy(
     }
     let id: Digest = digest.finalize().into();
     // A generation closed in this decision stays in the source image, while the hold takes custody of the copy.
-    let mut units: BTreeSet<_> = image.units.difference(closing)
-        .filter(|unit| GenerationUnit::from_unit(unit).is_some()).cloned().collect();
-    units.insert(hold_unit(&hold.id));
+    let mut units = held_attachments(&hold.id, image);
+    units.retain(|unit| GenerationUnit::from_unit(unit).is_none() || !closing.contains(unit));
     Row {
         id: id.to_vec(),
         place: match &hold.at {
@@ -933,6 +935,19 @@ pub fn held_copy(
         ]
         .into(),
     }
+}
+
+/// The copy of one version that an erase under `hold` closes, or nothing where an erase named the held unit of one of
+/// its units, in this batch or before it: that erase takes the version from every hold, so no later copy brings it back.
+fn kept_copy(
+    view: &impl Predecessor, hold: &crate::submit::Hold, source: &crate::submit::UnitVersion, image: &Row,
+    closing: &BTreeSet<Vec<u8>>, source_database: Option<rtdb_value::coord::DatabaseId>,
+) -> Result<Option<Row>, Refusal> {
+    let copy = held_copy(hold, source, image, closing, source_database);
+    for unit in copy.units.iter().filter(|unit| is_held_unit(unit)) {
+        if closing.contains(unit) || view.is_erased(unit).map_err(|_| Refusal::EvidenceUnavailable)? { return Ok(None); }
+    }
+    Ok(Some(copy))
 }
 
 /// Updates the stage registry without changing the table's committed definition.
@@ -1085,9 +1100,8 @@ fn unclosed(view: &impl Predecessor, closing: &BTreeSet<Vec<u8>>, units: &BTreeS
 /// Refuses `Erased` for a unit this batch closes in either order, or that an earlier erase closed.
 fn unerased(view: &impl Predecessor, closing: &BTreeSet<Vec<u8>>, write: &Write, mutation: usize) -> Result<(), Refusal> {
     let Write::Put { table, row } = write else { return Ok(()) };
-    if table.is_legal_hold() && !valid_held_attachments(row) {
-        return Err(Refusal::InvalidMutation { mutation });
-    }
+    let admitted = if table.is_legal_hold() { valid_held_attachments(row) } else { !row.units.iter().any(|unit| is_held_unit(unit)) };
+    if !admitted { return Err(Refusal::InvalidMutation { mutation }); }
     unclosed(view, closing, &row.units, mutation)
 }
 
@@ -1409,6 +1423,7 @@ fn materialize<'v, V: Predecessor>(
     let mut adds = Vec::new();
     let mut row_deadlines = Vec::new();
     let mut erasures = Vec::new();
+    let mut held_losses = BTreeMap::new();
     let mut issued_bindings = BTreeMap::new();
     let mut binding_verdicts = Vec::new();
     for (mutation, op) in ops.iter().enumerate() {
@@ -1655,7 +1670,7 @@ fn materialize<'v, V: Predecessor>(
             }
             Mutation::Erase(erase) => {
                 // An erase is issued at the root of its fork family, whence its ledger entry reaches every descendant.
-                if view.has_open_ancestor() || erase.hold.as_ref().is_some_and(|hold| {
+                if view.has_open_ancestor() || !crate::erase::names_its_held_units(erase) || erase.hold.as_ref().is_some_and(|hold| {
                     hold.id.is_empty() || hold.id.len() > crate::model::MAX_KEY_BYTES
                 }) {
                     return Err(Refusal::InvalidMutation { mutation });
@@ -1666,6 +1681,8 @@ fn materialize<'v, V: Predecessor>(
                     .filter(|version| version.presence == crate::submit::CopyPresence::PresentLocal)
                     .map(|version| (version.source.table.clone(), version.source.key.clone(), version.source.version)).collect();
                 let mut copies = Vec::new();
+                let mut losses = LossTally::default();
+                let mut removed = BTreeSet::new();
                 // Exactly the versions that carry an erased unit are erased, each as a tombstone over its own valid-time
                 // slice; every other version of their rows stays as it was, history included.
                 let mut rows: BTreeMap<(TableName, Vec<u8>), (BTreeSet<VersionAt>, BTreeSet<Vec<u8>>)> = BTreeMap::new();
@@ -1675,8 +1692,17 @@ fn materialize<'v, V: Predecessor>(
                     if let Some(hold) = &erase.hold && let Some(image) = &source.row && !source.table.is_legal_hold() && !crate::erase::binding::is_system_table(&source.table) {
                         judged.require_visible(&source.table, image)?;
                         if !precopied.contains(&(source.table.clone(), source.key.clone(), source.version)) {
-                            copies.push(held_copy(hold, source, image, &closing, None));
+                            match kept_copy(view, hold, source, image, &closing, None)? {
+                                Some(copy) => copies.push(copy),
+                                None => losses.add(LossKind::NotCopied, &hold.id),
+                            }
                         }
+                    }
+                    // A lift ends its own hold's copies, which is no loss of the hold.
+                    if source.table.is_legal_hold() && let Some(Value::Id(hold)) = source.row.as_ref().and_then(|copy| copy.columns.get(HOLD_ID))
+                        && !closing.contains(&hold_unit(hold)) && removed.insert(source.key.clone())
+                    {
+                        losses.add(LossKind::Removed, hold);
                     }
                     let (versions, units) = rows.entry((source.table.clone(), source.key.clone())).or_default();
                     versions.insert(source.version);
@@ -1689,7 +1715,10 @@ fn materialize<'v, V: Predecessor>(
                         let Some(image) = &source.row else { continue; };
                         judged.require_label(version.label_column.as_deref(), image)?;
                         if version.presence != crate::submit::CopyPresence::Absent { continue; }
-                        copies.push(held_copy(hold, source, image, &closing, Some(version.database)));
+                        match kept_copy(view, hold, source, image, &closing, Some(version.database))? {
+                            Some(copy) => copies.push(copy),
+                            None => losses.add(LossKind::NotCopied, &hold.id),
+                        }
                     }
                 }
                 if !copies.is_empty() {
@@ -1708,6 +1737,7 @@ fn materialize<'v, V: Predecessor>(
                     });
                 }
                 erasures.push(erasure_id(identity.position, ordinal));
+                held_losses.insert(ordinal, losses.finish());
             }
             Mutation::RowDeadline(edit) => {
                 row_deadlines.push(row_deadline_receipt(edit, mutation, identity.fingerprint, identity.time, identity.position)?);
@@ -1863,7 +1893,7 @@ fn materialize<'v, V: Predecessor>(
     }
     Ok(Some(BatchOutcome::Writes {
         branch, writes, bindings: binding_verdicts, adds, condition_adds, row_deadlines,
-        cancelled: cancellations.cancelled, erasures, fit_denials: Vec::new(),
+        cancelled: cancellations.cancelled, erasures, held_losses, fit_denials: Vec::new(),
     }))
 }
 

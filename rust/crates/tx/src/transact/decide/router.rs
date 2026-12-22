@@ -197,7 +197,7 @@ fn append_router<'v>(
         erasure: None, adapter: None, reservation_guard: None, admission: None, decision: None, cancelled_deadlines: Vec::new(),
     };
     let tx = ResolvedTransact {
-        receipt_units: Default::default(), ended_labels: Default::default(), dated_units: Vec::new(),
+        receipt_units: Default::default(), ended_labels: Default::default(), held_losses: Default::default(), dated_units: Vec::new(),
         fingerprint, receipt, metadata: Metadata::default(), effects, receipt_namespace: Some(router_namespace()),
         admitted_at: now, census_moment, request: Some(RecordedRequest::order([ADMISSION_DOMAIN, &canonical].concat(), None)),
         adapter_frame: None, write_admission: None, reaction_retirements: None, kept_owner: None, opened: Default::default(), appended: None,

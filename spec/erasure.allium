@@ -179,6 +179,8 @@ entity EraseStatusAnswer {
     -- A cut without a committed erase entry answers NoDecision, including when a prepared entry lies beyond the live mark.
     -- NoDecision above the head needs a head confirmed after the request, so a deposed writer refuses the route instead.
     -- A missing object or a retired cut keeps its own refusal and never reads as NoDecision.
+    -- Beside a pending, purged or retired erase the answer tells what the erase took from the holds, the same at every read. The commit's own answer and its retry tell nothing of it.
+    -- A hold's id in that list is for the service that erases, never for the caller of the commit or an app.
     erased_at: history/Version
     covered: Boolean
     recovery_copies_punctured: Boolean
@@ -895,14 +897,22 @@ invariant ReplacedRegionIsOutstanding {
 -- Capture requires read authority over the source version.
 -- The canonical image preserves the original row, including all its units.
 -- A source-place hold places each copy at that version's own place in the history selected by the erase, including the restored cut when the erase is replayed after restore.
--- The held row's stored attachments are its hold unit and the source version's exact generations that this decision leaves open.
+-- The held row's stored attachments are its hold unit, the held unit of every ordinary unit of the source version, and that version's exact generations that this decision leaves open.
+-- The held unit of a unit is a digest of it that keeps its anchor. RTDB derives one for every ordinary unit of the image, whatever the unit stands for.
+-- Only a held copy carries held units: a put of any other row that names one is refused.
 -- R97 derives each attachment's anchor from that exact stored unit id.
 -- The held copy's source cell owns its attachment marker, and typed and storage operations use the same sys.held identity.
 -- Built-in visibility requires the copy's hold ID in the scoped reader's admitted labels.
 -- The image is a versioned encoding of the exact typed source row and is validated before admission.
--- Every put to sys.held, including one emitted by a mutation or a condition, requires its hold unit and admits only exact generation attachments from its image alongside it.
+-- Every put to sys.held, including one emitted by a mutation or a condition, requires its hold unit and the held unit of every ordinary unit of its image, and admits only that image's exact generations alongside them.
 -- Native transaction arms refuse row and catalog effects on sys.held and its backing indexes before materializing any effect.
--- A subject erase cannot mask, purge or refuse a held copy.
+-- An erase that names only a subject's own unit cannot mask, purge or refuse a held copy.
+-- An erase that names the subject's held unit too closes that unit for every hold. It removes each standing copy of a version that carries the subject, and no later erase makes one. The caller decides which of the two an erase names.
+-- Such an erase names each held unit beside the unit it is derived from and carries no hold, or it is refused. So no ledger forgets a unit before its held unit.
+-- An erase under a hold makes no copy of a version whose held unit is closed, whether an earlier erase or another erase of the same decision closed it, and in either order there. The erase itself goes on.
+-- Each erase counts, by hold, the versions that it closed under its hold without a copy and the standing copies that it ended. A lift ends its own hold's copies, which is no loss.
+-- The counts are fixed at the erase's own decision, and its log record, ledger entry and stored receipt carry them. Kinds that were not counted are told as such, and a list that the bound cut tells how many lines it left out.
+-- Where erases retire, a fork cut before an erase and a database restored to a cut before it forget both units together. A domain enables retirement only if its producers never use a unit again.
 -- The hold unit is derived from the hold ID in the RTDB legal-hold unit domain.
 -- Erasing the hold unit selects and removes every copy under that hold.
 -- An exact generation purge selects existing copies still attached to that generation.

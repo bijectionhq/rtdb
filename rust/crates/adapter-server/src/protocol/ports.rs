@@ -20,6 +20,15 @@ pub enum RowChangeResponse {
     },
 }
 
+/// The status of one erase and, beside it, what the erase took from the holds. Neither the receipt's seal nor the pending
+/// statement covers the losses.
+#[derive(Clone, Debug, PartialEq)]
+pub struct EraseAnswer {
+    pub status: EraseStatus,
+    /// Absent where the erase counted nothing.
+    pub held_losses: Option<proto::HeldLosses>,
+}
+
 /// What an erase's status is.
 #[derive(Clone, Debug, PartialEq)]
 pub enum EraseStatus {

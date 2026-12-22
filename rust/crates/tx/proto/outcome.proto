@@ -739,6 +739,28 @@ message TransactionRecord {
   // What the record keeps of its request: a `RecordedRequest` after the prefixes that name its anchor, custody dependency
   // and admission tag, or an order of the database's own.
   optional bytes recorded_request = 17;
+  // What each erase of the applied arm took from the legal holds, in strictly ascending order of its operation: one for
+  // every erase, also one that took nothing. Its ledger entry repeats them. The submit frame and the receipt do not.
+  repeated HeldErasureLosses held_losses = 18;
+}
+
+// The holds' losses by one erase (rtdb_typed::held_losses).
+message HeldErasureLosses {
+  message Line {
+    bytes hold = 1;
+    // 1: a version closed without a copy. 2: a standing copy ended. 3 is reserved and never recorded.
+    uint32 kind = 2;
+    // Above zero.
+    uint64 versions = 3;
+  }
+  // The erase's index in the applied arm.
+  uint32 ordinal = 1;
+  // The kinds the decision counted, strictly ascending. A missing kind was not counted.
+  repeated uint32 counted = 2;
+  // Strictly ascending by kind and hold.
+  repeated Line lines = 3;
+  // How many lines the bound left out.
+  uint64 omitted = 4;
 }
 
 // Original mint facts in the receipt's integrity-covered transaction batch.

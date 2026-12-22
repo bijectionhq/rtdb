@@ -1,10 +1,11 @@
 //! The one way to taint files for a rewrite: an erase steps a table's `last_erase`, which taints the files admitted
 //! before it. Its taints come with the erase ledger entry they owe.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_fold_core::erasure::EraseMark;
 use rtdb_index::kept_total::KeptTotalIdentity;
+use rtdb_typed::held_losses::HeldLosses;
 use rtdb_value::{id::{Iid, TableRef}, timestamp::Timestamp, coord::Version};
 
 use super::CatalogEvent;
@@ -39,6 +40,8 @@ pub struct OwedNotice {
     purged_generations: rtdb_value::unit_digest::PurgedGenerations,
     custody_edep: Option<u64>,
     erase_ordinals: BTreeSet<u32>,
+    /// What each of the record's erases took from the holds, by its operation.
+    held_losses: BTreeMap<u32, HeldLosses>,
     /// The place of each row the record's erases name, by its keyed digest.
     places: BTreeSet<(TableRef, Iid)>,
 }
@@ -48,6 +51,13 @@ impl OwedNotice {
 
     pub fn with_erase_ordinals(mut self, ordinals: BTreeSet<u32>) -> Self {
         self.erase_ordinals = ordinals;
+        self
+    }
+
+    pub fn held_losses(&self) -> &BTreeMap<u32, HeldLosses> { &self.held_losses }
+
+    pub fn with_held_losses(mut self, losses: BTreeMap<u32, HeldLosses>) -> Self {
+        self.held_losses = losses;
         self
     }
 
@@ -109,7 +119,7 @@ impl OwedNotice {
     }
 
     fn empty(at: Version, t_e: Timestamp) -> Self {
-        Self { at, after: None, t_e, erased: Vec::new(), versions: Vec::new(), units: Vec::new(), resolves: Vec::new(), kept_totals: BTreeSet::new(), purged_generations: Default::default(), custody_edep: None, erase_ordinals: BTreeSet::new(), places: BTreeSet::new() }
+        Self { at, after: None, t_e, erased: Vec::new(), versions: Vec::new(), units: Vec::new(), resolves: Vec::new(), kept_totals: BTreeSet::new(), purged_generations: Default::default(), custody_edep: None, erase_ordinals: BTreeSet::new(), held_losses: BTreeMap::new(), places: BTreeSet::new() }
     }
 
     /// `owed`, the notice of an erase at `at` admitted at `t_e`, owing an entry for the `units` an erase by unit closed

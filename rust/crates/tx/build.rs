@@ -11,6 +11,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("cargo:rerun-if-changed=../fold-persisted/proto");
     println!("cargo:rerun-if-changed=../catalog/proto");
     println!("cargo:rerun-if-changed=../format/proto/trie.proto");
+    // Its handwritten Debug hides the hold.
+    config.skip_debug([".rtdb.tx.HeldErasureLosses.Line"]);
     config.extern_path(".rtdb.fold", "::rtdb_fold_persisted::proto");
     config.extern_path(".rtdb.format.trie", "::rtdb_format::trie::proto");
     config.compile_protos(&["proto/outcome.proto"], &["proto", "../fold-persisted/proto", "../format/proto", "../catalog/proto"])?;

@@ -167,7 +167,7 @@ impl SubmitFrame {
             fingerprint: super::fingerprint::ordered_fingerprint(submission, &submission.submit, tag).map_err(|_| invalid_frame())?,
             outcome: BatchOutcome::Writes {
                 branch, writes: Vec::new(), bindings: Vec::new(), adds: Vec::new(), condition_adds: Vec::new(),
-                row_deadlines: Vec::new(), cancelled: Vec::new(), erasures: Vec::new(), fit_denials: Vec::new(),
+                row_deadlines: Vec::new(), cancelled: Vec::new(), erasures: Vec::new(), held_losses: Default::default(), fit_denials: Vec::new(),
             },
         })
     }
@@ -261,7 +261,7 @@ impl SubmitFrame {
                 {
                     return Err(invalid_frame());
                 }
-                BatchOutcome::Writes { branch, writes, bindings: Vec::new(), adds, condition_adds, row_deadlines, cancelled, erasures, fit_denials }
+                BatchOutcome::Writes { branch, writes, bindings: Vec::new(), adds, condition_adds, row_deadlines, cancelled, erasures, held_losses: Default::default(), fit_denials }
             }
             Outcome::Refused(refusal) => {
                 let refusal = match proto::TimeRefusal::try_from(refusal) {

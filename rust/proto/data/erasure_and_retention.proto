@@ -298,6 +298,37 @@ message EraseStatusReply {
     Refusal refusal = 3;
     PurgeReceipt retired = 4;
   }
+  // What the erase took from the legal holds. Beside pending, purged and retired alike, and the same at every read: the
+  // erase's own decision fixed it. Absent beside a refusal, and where the erase counted nothing.
+  // It is no part of the pending statement nor of the receipt's seal.
+  HeldLosses held_losses = 5;
+}
+
+// What one erase took from the legal holds. For the service that erases. A hold's id in it must never reach the caller of
+// the commit nor an app: it tells that a person is under a hold.
+message HeldLosses {
+  enum Kind {
+    KIND_UNSPECIFIED = 0;
+    // The erase closed the version under the hold without a copy, since an erase of a held unit takes it.
+    KIND_NOT_COPIED = 1;
+    // The erase ended a copy that stood under the hold. The lift of a hold ends its copies and is no loss.
+    KIND_REMOVED = 2;
+    // 3 is reserved: a copy that a hold still owed when its version went. It is not counted yet and never sent.
+    reserved 3;
+  }
+  message Loss {
+    // The hold as its erase named it.
+    bytes hold = 1;
+    Kind kind = 2;
+    // Above zero.
+    uint64 versions = 3;
+  }
+  // The kinds the erase counted, ascending. A kind missing here was NOT COUNTED, which is not the same as none.
+  repeated Kind counted = 1;
+  // Ascending by kind and hold, each pair once. A counted kind without a line lost nothing, where omitted is zero.
+  repeated Loss losses = 2;
+  // How many further lines a bound left out. The list is whole only at zero.
+  uint64 omitted = 3;
 }
 
 // Current recovery evidence for the exact database and writer generation.

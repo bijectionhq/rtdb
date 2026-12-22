@@ -42,6 +42,14 @@ fn purged(receipt: ArchivedPurge) -> ErasureState {
     ErasureState::Purged { erased, observed, target, erase_by, evidence }
 }
 
+/// What stays of an erase once retirement has collected its ledger entry.
+pub struct RetiredErase {
+    pub state: ErasureState,
+    pub erase_ordinals: BTreeSet<u32>,
+    /// What each erase took from the holds, by its operation.
+    pub held_losses: BTreeMap<u32, rtdb_typed::held_losses::HeldLosses>,
+}
+
 /// The durable erase records of one issuing database: its ledger entries, masking marks, retirement records, purge
 /// archive and erase progress records.
 pub struct ErasureRecords<'a> {
@@ -77,15 +85,16 @@ impl<'a> ErasureRecords<'a> {
     }
 
     /// The archived purged state of the erase at `position`, once retirement has collected its ledger entry.
-    pub async fn retired(&self, position: u64) -> Result<Option<(ErasureState, BTreeSet<u32>)>> {
+    pub async fn retired(&self, position: u64) -> Result<Option<RetiredErase>> {
         let Some(retired) = retirement::at(self.store, self.domain, self.issuer, position).await? else {
             return Ok(None);
         };
         let archive = self.purge_archive().ok_or_else(retirement::erase_retired)?;
         let mut archived = archive.read(self.issuer, position).await?.ok_or_else(retirement::erase_retired)?;
         archived.evidence.retired = Some(Retirement { floor: retired.floor, digest: retired.digest });
-        let ordinals = std::mem::take(&mut archived.erase_ordinals);
-        Ok(Some((purged(archived), ordinals)))
+        let erase_ordinals = std::mem::take(&mut archived.erase_ordinals);
+        let held_losses = std::mem::take(&mut archived.held_losses);
+        Ok(Some(RetiredErase { state: purged(archived), erase_ordinals, held_losses }))
     }
 
     /// The answer of the published receipt of `committed`, while its ledger entry stands. It is final: a person who was
@@ -214,6 +223,7 @@ impl<'a> ErasureRecords<'a> {
         }
         let receipt = ArchivedPurge {
             recovery_bucket: committed.entry().recovery_bucket.clone(), erase_ordinals: committed.entry().erase_ordinals.clone(),
+            held_losses: committed.entry().held_losses.clone(),
             erased, observed, target, erase_by, evidence,
         };
         let pending = ErasureState::Pending {

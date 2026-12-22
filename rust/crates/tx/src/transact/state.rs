@@ -2234,7 +2234,7 @@ fn taints(
         // The post-commit head would also include closes from unrelated earlier decisions.
         let purged = tx.metadata.generation_floors().map(|arm| arm.purged()).unwrap_or_default();
         Ok(notice.with_erase_ordinals(ordinals).with_purged_generations(purged).with_custody_edep(tx.custody_edep())
-            .with_places(erased_places(effects, keys)))
+            .with_held_losses(tx.held_losses.clone()).with_places(erased_places(effects, keys)))
     }).transpose()?;
     Ok((taints.into_iter().map(|event| (at, event)).collect(), owed))
 }

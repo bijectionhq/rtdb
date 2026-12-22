@@ -183,7 +183,7 @@ impl<'a> Candidate<'a> {
 
     /// The cell a put of `table`'s row `id` registers its units at (SHARD-v2 §5.1 K3): the cell of the row, except a held copy's,
     /// which lies at its source row's cell (R33, R57 §6), where its index entries and its owner's decision lie. A copy registers its
-    /// stored attachments (its hold's unit and the exact generation units the decision left open) at the place of its source row, so the family of its hold spans the owners of
+    /// stored attachments (its hold's unit, the exact generation units the decision left open and the held unit of every other unit) at the place of its source row, so the family of its hold spans the owners of
     /// the places its copies lie at, and a split, merge or seat transfer of a place carries the copies' markers with the place
     /// (K13). A copy naming no source row lies at the row's own cell, a home table's.
     fn registered_cell(&self, table: &TableRef, id: &EntityId, cells: &StructFields<Value>) -> Result<RowCell> {

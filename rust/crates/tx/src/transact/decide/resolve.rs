@@ -80,7 +80,7 @@ pub(crate) fn decide_resolution<'v>(view: &View<'v>, resolution: &FamilyResoluti
     };
     let request = canonical_resolution(resolution, dependency);
     let tx = ResolvedTransact {
-        receipt_units: Default::default(), ended_labels: Default::default(), dated_units: Vec::new(),
+        receipt_units: Default::default(), ended_labels: Default::default(), held_losses: Default::default(), dated_units: Vec::new(),
         fingerprint,
         receipt,
         metadata,
@@ -138,7 +138,7 @@ mod tests {
             },
             fingerprint, receipt_namespace: key.namespace, request: Some(canonical_resolution(&resolution, None)),
             effects: vec![Effect::FamilyErase { issuer: [1; 16], position: 5, units: vec![[3; 32]] }],
-            metadata: Metadata::default(), receipt_units: Default::default(), ended_labels: Default::default(), dated_units: Vec::new(),
+            metadata: Metadata::default(), receipt_units: Default::default(), ended_labels: Default::default(), held_losses: Default::default(), dated_units: Vec::new(),
             admitted_at: Timestamp(30), census_moment: Timestamp(30), adapter_frame: None, write_admission: None,
             reaction_retirements: None,
             kept_owner: None, opened: Default::default(), appended: None,

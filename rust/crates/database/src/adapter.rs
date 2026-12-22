@@ -3,7 +3,7 @@ use std::sync::Arc;
 use rtdb_erasure::settlement::ErasureRecords;
 use rtdb_log::sealed_frame::SealedFrame;
 use rtdb_tx::publication::{Part, PartKey, PublicationId};
-use rtdb_typed::submit::HistoryWindow;
+use rtdb_typed::{held_losses::HeldLosses, submit::HistoryWindow};
 use rtdb_value::{hash::Digest, labels::DecisionVisibility};
 use rtdb_tx::adapter::AdapterSubmitOptions;
 use rtdb_tx::transact::Receipt;
@@ -31,19 +31,30 @@ fn erasure_records(site: &rtdb_writer::EraseSite) -> ErasureRecords<'_> {
     ErasureRecords::new(&site.store, &site.domain, site.database, site.masking_marks())
 }
 
+/// One erase operation as its ledger entry records it, or as its stored receipt does once the entry is retired.
+pub(crate) struct RecordedErase {
+    /// Absent where the record counted nothing.
+    pub(crate) held_losses: Option<HeldLosses>,
+    /// The final state of a retired erase.
+    pub(crate) retired: Option<rtdb_typed::purge::ErasureState>,
+}
+
 impl DatabaseHandle {
-    /// Only a recorded typed operation may be signed. The immutable archive replaces the ledger at retirement.
-    pub(crate) async fn recorded_erase(&self, position: u64, ordinal: u32) -> Result<Option<rtdb_typed::purge::ErasureState>> {
+    /// Only a recorded typed operation may be signed. The immutable archive replaces the ledger at retirement, and either
+    /// one says what the operation took from the holds.
+    pub(crate) async fn recorded_erase(&self, position: u64, ordinal: u32) -> Result<RecordedErase> {
         let site = self.writes.erase_site().await?;
         let records = erasure_records(&site);
         let missing = || Anomaly::from_code(crate::errors::UNKNOWN_ERASURE, "No erase is recorded at this operation ordinal");
         match records.committed(position).await {
-            Ok(Some(erase)) if erase.entry().erase_ordinals.contains(&ordinal) => Ok(None),
+            Ok(Some(erase)) if erase.entry().erase_ordinals.contains(&ordinal) => Ok(RecordedErase {
+                held_losses: erase.entry().held_losses.get(&ordinal).cloned(), retired: None,
+            }),
             Ok(_) => Err(missing()),
             Err(error) if error.code == rtdb_erase_ledger::errors::ERASE_RETIRED => {
-                let (state, ordinals) = records.retired(position).await?.ok_or(error)?;
-                if !ordinals.contains(&ordinal) { return Err(missing()); }
-                Ok(Some(state))
+                let mut retired = records.retired(position).await?.ok_or(error)?;
+                if !retired.erase_ordinals.contains(&ordinal) { return Err(missing()); }
+                Ok(RecordedErase { held_losses: retired.held_losses.remove(&ordinal), retired: Some(retired.state) })
             }
             Err(error) => Err(error),
         }
@@ -210,12 +221,12 @@ impl DatabaseHandle {
         let site = self.writes.erase_site().await?;
         let records = erasure_records(&site);
         let position = erased.position();
-        if let Some((retired, _)) = records.retired(position).await? {
-            return Ok(retired);
+        if let Some(retired) = records.retired(position).await? {
+            return Ok(retired.state);
         }
         match Self::live_erase_status(&site, &records, erased, head, held).await {
             Err(error) if error.code == rtdb_erase_ledger::errors::ERASE_RETIRED => {
-                records.retired(position).await?.map(|(state, _)| state).ok_or(error)
+                records.retired(position).await?.map(|retired| retired.state).ok_or(error)
             }
             outcome => outcome,
         }

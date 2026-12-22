@@ -26,6 +26,7 @@ pub(in crate::transact) fn check_record(
         return if tx.receipt.adapter.is_some() || (tx.staging_settlement().is_some() && !tx.has_erasure_staging_release())
             || tx.metadata.generation_floors().is_some()
             || tx.metadata.fence_edits().is_some() || tx.metadata.sets_globals() || tx.metadata.owner_counter_edit().is_some()
+            || !tx.held_losses.is_empty()
             || tx.effects.iter().any(|effect| matches!(effect, Effect::LineageAttach(_)))
         { Err(invalid_record()) } else { Ok(()) };
     };
@@ -196,6 +197,7 @@ pub(in crate::transact) fn check_record(
             check_condition_adds(adapter.condition_adds(), condition_adds, writes, receipt.system_time)?;
             let mut adds = added.iter();
             let mut erased = erasures.as_slice();
+            let mut losses = tx.held_losses.iter();
             let mut deadlines = row_deadlines.iter();
             for (ordinal, op) in ops.iter().enumerate() {
                 if let adapter::Mutation::Add(spec) = op {
@@ -208,8 +210,15 @@ pub(in crate::transact) fn check_record(
                         return Err(invalid_record());
                     }
                 }
-                if matches!(op, adapter::Mutation::Erase(_)) {
+                if let adapter::Mutation::Erase(erase) = op {
                     erased = erasures::take(erased, applied.cut.through, ordinal).ok_or_else(invalid_record)?;
+                    let (at, lost) = losses.next().ok_or_else(invalid_record)?;
+                    // Only the erase's own hold can miss a copy, since no other hold of a version is asked for one.
+                    if *at as usize != ordinal || lost.lines().iter().any(|line| line.kind == rtdb_typed::held_losses::LossKind::NotCopied
+                        && erase.hold.as_ref().is_none_or(|hold| hold.id != line.hold.as_bytes()))
+                    {
+                        return Err(invalid_record());
+                    }
                 }
                 if let adapter::Mutation::RowDeadline(edit) = op {
                     let expected = rtdb_typed::judge::row_deadline_receipt(edit, ordinal, frame.fingerprint(), receipt.system_time, applied.cut.through)
@@ -217,7 +226,7 @@ pub(in crate::transact) fn check_record(
                     if deadlines.next() != Some(&expected) { return Err(invalid_record()); }
                 }
             }
-            if adds.next().is_some() || !erased.is_empty() || deadlines.next().is_some() {
+            if adds.next().is_some() || !erased.is_empty() || losses.next().is_some() || deadlines.next().is_some() {
                 return Err(invalid_record());
             }
             use rtdb_fold_persisted::history::CounterDecision;
@@ -550,7 +559,7 @@ pub(in crate::transact) fn check_record(
             if let Some(shard) = tx.kept_owner {
                 effects.retain(|effect| crate::typed::bound_places::effect_owner(view, effect) == Some(shard));
             }
-            if tx.effects != effects || !tx.metadata.is_empty()
+            if tx.effects != effects || !tx.metadata.is_empty() || !tx.held_losses.is_empty()
             {
                 return Err(invalid_record());
             }

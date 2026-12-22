@@ -25,7 +25,7 @@ The typed table, source-cell registration and first-split scan share the exact `
 Built-in read visibility uses that same identity and scopes reads of the stored copies by their `hold` label.
 Owner routing also uses that identity for the base table of held index entries, whose writes follow the copy's source cell.
 Native transaction arms reject row and catalog effects targeting the hold table or its backing indexes.
-The typed hold judge validates the outer hold unit and exact generation attachments before emitting the row and its derived entries.
+The typed hold judge validates the outer hold unit, held units and exact generation attachments before emitting the row and its derived entries.
 
 ## Retirement evidence
 
@@ -326,11 +326,15 @@ Startup returns `rtdb/format-unsupported` when either capability is missing.
 Both retirement setters and the retirement eligibility check require the checked authority.
 Retirement relies on landing adoption that proves unit liveness and a root erase-by-name scan that includes bindings issued in descendant databases.
 An enabled domain also requires producers to mint an unrepeatable incarnation and require a live-incarnation witness before using an existing unit.
+Do not enable retirement for a domain whose producers can use a unit again.
+A retired closure survives only in the marker row of the database that ordered the erase. A fork cut before the erase, or a database restored to a cut before it, has no such row and would admit the unit again.
+An erase that names a held unit names its own unit beside it, so both are in one marker decision and one ledger entry, and no database forgets the unit before its held unit.
 The deployment bounds must cover every witness and lease that could still reference a candidate erase, including those admitted under earlier settings.
 
 Once an erase retires, EraseStatus returns the family purge receipt with the minimum signed lineage floor and a digest committing to the retired ledger entries and closed-unit digests.
 The pool signature covers both values.
 Receipts issued before retirement retain their existing canonical encoding.
+What the erase took from the holds stands beside the receipt, outside its seal, and the stored receipt keeps it after retirement.
 An operation that requires retired erase evidence receives the retryable `EraseRetired` conflict, which asks the caller to re-plan at a current basis.
 
 ## How large an erase ledger may grow
