@@ -61,7 +61,6 @@ impl LifecycleActs {
                 if selected.order != order {
                     return Err(rtdb_cell_records::standing::StandingRefusal::ResumeBusy { fingerprint: selected.order.fingerprint }.into_anomaly());
                 }
-                current.require_unquarantined(db)?;
                 (current, view.version)
             }
             Standing::Live { service: Service::Suspended { identity, fence, verified_through, .. }, .. } => {
@@ -97,6 +96,8 @@ impl LifecycleActs {
                 }
             }
             Standing::Live { .. } | Standing::Ended(_) => {
+                // A quarantine retires a Resume that has not completed, so its retry finds no pending selection.
+                current.require_unquarantined(db)?;
                 return Err(Anomaly::from_code(STANDING_STATE, "Database is not suspended"));
             }
         };

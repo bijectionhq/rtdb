@@ -1417,8 +1417,9 @@ invariant NoAppendWhileQuarantined {
     -- A successor on another node that already serves when its head is marked reads the mark at its next standing read and releases its writer.
     -- That read is due every five seconds and runs on the next writer visit, or earlier on any wake or forwarded act, so the window is five seconds, one visit period and the time of the read.
     -- A visit that waits behind another database's work, or a read that fails, extends it: no wall-clock bound holds without a node that makes progress.
-    -- Until then it can still acknowledge. A resolution fences it first, so no write is acknowledged after the resolution's seal.
-    -- Clear keeps every write acknowledged in the window when the history continues the held batch. Drop discards them with the database.
+    -- Until then it can still append to the segment it holds. Nothing fences it: the keepers refuse to fence a writer they still hear.
+    -- A Clear of a history that continues the held batch installs nothing, so it keeps every one of those writes.
+    -- A Drop waits until that writer is silent, fences it, and discards those writes with the database. None is acknowledged after the End.
     for seat in SeatWriter:
         seat.log.quarantined implies seat.fenced or seat.standing_read_pending
 }

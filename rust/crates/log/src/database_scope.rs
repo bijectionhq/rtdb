@@ -1654,11 +1654,11 @@ impl DatabaseLog {
         registers.commit_exact_control(&self.db, observed, ControlBasis::Resuming, next).await
     }
 
-    /// Records a verified incident against the pending Resume without granting a writer.
+    /// Records an incident against the pending Resume and releases its selection, so that the quarantine can be resolved.
     pub async fn quarantine_resume(&self, observed: &HeadObservation, standing: Bytes) -> WriteResult<Versioned<Head>> {
         let registers = self.scoped_heads.as_ref().ok_or(Refusal::InvalidBasis)?;
-        let kind = if matches!(&observed.head.value, Head::Cold(_)) { ControlKind::Standing } else { ControlKind::Resume };
-        let next = registers.prepare_control(&self.db, kind, standing).await.map_err(crate::scoped_head::read_error)?;
+        let next = registers.prepare_control(&self.db, ControlKind::Standing, standing)
+            .await.map_err(crate::scoped_head::read_error)?;
         registers.commit_exact_control(&self.db, observed, ControlBasis::Resuming, next).await
     }
 

@@ -265,7 +265,7 @@ impl Seats {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use rtdb_cell_due::due_store::DueStore;
     use uuid::Uuid;
@@ -275,14 +275,14 @@ mod tests {
         test_support::hosted_cell::HostedCell,
     };
 
-    struct TestDatabases {
+    pub(in crate::lifecycle::seats) struct TestDatabases {
         opener: rtdb_writer::DatabaseOpener,
         collection: Arc<crate::erasure_bridge::DomainCollection>,
         jobs: Arc<rtdb_maintenance::jobs::DomainJobs>,
     }
 
     impl TestDatabases {
-        fn of(cell: &HostedCell) -> Self {
+        pub(in crate::lifecycle::seats) fn of(cell: &HostedCell) -> Self {
             Self {
                 opener: cell.storage().clone(),
                 collection: Arc::clone(cell.collection()),

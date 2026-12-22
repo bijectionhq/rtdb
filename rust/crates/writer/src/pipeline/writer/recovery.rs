@@ -476,7 +476,8 @@ impl Writes<'_> {
                             step = machine.advance(StepOutcome::AppendRecovered);
                         }
                         Ok(None) => return Err(no_writer()),
-                        Err(logkeeper_contract::WriteError::Unknown(Unknown { cause: UnknownCause::Equivocated { held, sent } })) => {
+                        Err(logkeeper_contract::WriteError::Definite(logkeeper_contract::Refusal::Equivocated { held, sent })
+                            | logkeeper_contract::WriteError::Unknown(Unknown { cause: UnknownCause::Equivocated { held, sent } })) => {
                             return Err(self.equivocated(held.map(|held| *held), *sent).await);
                         }
                         Err(logkeeper_contract::WriteError::Definite(
@@ -511,7 +512,8 @@ impl Writes<'_> {
                     ).await?;
                     let outcome = match seat.writer.roll(from, published.map(|published| published.into_checkpoint())).await {
                         Ok(_) => RollOutcome::Rolled,
-                        Err(logkeeper_contract::WriteError::Unknown(Unknown { cause: UnknownCause::Equivocated { held, sent } })) => {
+                        Err(logkeeper_contract::WriteError::Definite(logkeeper_contract::Refusal::Equivocated { held, sent })
+                            | logkeeper_contract::WriteError::Unknown(Unknown { cause: UnknownCause::Equivocated { held, sent } })) => {
                             return Err(self.equivocated(held.map(|held| *held), *sent).await);
                         }
                         Err(logkeeper_contract::WriteError::Unknown(_)) if seat.stand().unknown_seen() => {

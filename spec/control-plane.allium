@@ -1759,7 +1759,8 @@ rule ResumeDatabaseWithCas {
     -- A floor raise or an annex revision can advance the keeper revision at the same parked cut.
     -- BeginResume selects that newer keeper revision only when the observed position still agrees with the verified parked cut.
     -- Quarantining a pending Resume before the successor seats restores its parked suspension.
-    -- For a seated successor, verifying the incident retires that epoch and releases the pending Resume fence while preserving quarantine.
+    -- For a seated successor, the write that quarantines it retires that epoch and releases the pending Resume fence.
+    -- Every seal is refused while a Resume is selected, so a mark that kept the fence could not be dropped.
     -- Clearance then continues the verified history through its direct-roll successor.
     -- Completion keeps the original scope, cut, and seals available to its desk receipt.
     -- Ordinary head scope opens and deferred row deadlines become eligible only after completion.

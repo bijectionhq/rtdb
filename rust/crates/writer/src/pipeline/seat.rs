@@ -1202,7 +1202,8 @@ impl SeatLifecycle<'_> {
             }
             let published = rtdb_fold_persisted::durable_roots::publication::PublishedCheckpoint::newest_in(self.database.store.as_ref(), self.database.options.database, segment.id).await?;
             match seat.writer.roll_onward(segment.id, published.map(|published| published.into_checkpoint())).await {
-                Err(error @ WriteError::Unknown(Unknown { cause: UnknownCause::Equivocated { .. } })) => Err(error),
+                Err(error @ (WriteError::Definite(Refusal::Equivocated { .. })
+                    | WriteError::Unknown(Unknown { cause: UnknownCause::Equivocated { .. } }))) => Err(error),
                 Err(WriteError::Unknown(_)) if seat.stand().unknown_seen() => {
                     seat.writer.recover_append(&seat.log, segment.id, seat.epoch.0).await
                 }
@@ -1241,7 +1242,8 @@ impl SeatLifecycle<'_> {
             }
             Ok(None) => Ok(Roll::NotDue),
             // The fence of the segment read a fork. The act that rolled takes the report.
-            Err(WriteError::Unknown(Unknown { cause: UnknownCause::Equivocated { held, sent } })) => {
+            Err(WriteError::Definite(Refusal::Equivocated { held, sent })
+                | WriteError::Unknown(Unknown { cause: UnknownCause::Equivocated { held, sent } })) => {
                 Err(self.database.writes().equivocated(held.map(|held| *held), *sent).await)
             }
             Err(_) if !seat.writer.holds().await => Ok(Roll::Lost),

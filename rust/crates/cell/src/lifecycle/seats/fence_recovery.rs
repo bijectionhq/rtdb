@@ -31,26 +31,7 @@ impl Seats {
                 }
                 Ok(FenceRecoveryAnswer::Resumed)
             }
-            SealAbsent { database, epoch } => {
-                let db = Db(database.uuid());
-                let observed = self.observe(db).await?.ok_or_else(registers_unavailable)?;
-                if observed.writer_epoch != epoch { return Err(registers_unavailable()); }
-                // A quarantined head waits for its resolution. The seal refuses a mark that lands after this read,
-                // because it compares the control section of the head judged here.
-                Standing::read_live(&self.log(db), &observed.head).await?.require_unquarantined(db)?;
-                let subject = HotWriter::bound(&self.log(db), &observed.head).ok_or_else(registers_unavailable)?;
-                let deadline = &DispatchBudget::standard(self.own.monotonic());
-                let NamedWriter::Absent(absence) =
-                    Membership::exact_writer_standing(&self.records, &self.cell, self.pool(), subject, wall, deadline).await
-                else {
-                    return Err(registers_unavailable());
-                };
-                absence.trace_nomination();
-                let absent = Permit::Absent { version: absence.subject().version(), writer: absence.subject().writer() };
-                let over = self.seal_over(db, &observed.head, absent)?;
-                let sealed = self.seal_hot(db, over, &observed.head, None).await?.map_err(log_error)?.into_head();
-                Ok(FenceRecoveryAnswer::Through(sealed.value.recorded()))
-            }
+            SealAbsent { database, epoch } => Ok(FenceRecoveryAnswer::Through(self.seal_absent(Db(database.uuid()), epoch, wall).await?)),
             Ledger { database, namespace, through, after } => {
                 let (read, register) = self.read_fence_fold(Db(database.uuid()), Some(namespace)).await?;
                 if read < through { return Err(registers_unavailable()); }
@@ -71,6 +52,27 @@ impl Seats {
                 Ok(FenceRecoveryAnswer::Directory { ledgers, next })
             }
         }
+    }
+
+    /// Seals over the home of `db` at the writer `epoch`, once one exact read proves that writer gone. Answers what the head records.
+    async fn seal_absent(&self, db: Db, epoch: u64, wall: &dyn WallClock) -> Result<Lsn> {
+        let observed = self.observe(db).await?.ok_or_else(registers_unavailable)?;
+        if observed.writer_epoch != epoch { return Err(registers_unavailable()); }
+        // A quarantined head waits for its resolution. The seal refuses a mark that lands after this read,
+        // because it compares the control section of the head judged here.
+        Standing::read_live(&self.log(db), &observed.head).await?.require_unquarantined(db)?;
+        let subject = HotWriter::bound(&self.log(db), &observed.head).ok_or_else(registers_unavailable)?;
+        let deadline = &DispatchBudget::standard(self.own.monotonic());
+        let NamedWriter::Absent(absence) =
+            Membership::exact_writer_standing(&self.records, &self.cell, self.pool(), subject, wall, deadline).await
+        else {
+            return Err(registers_unavailable());
+        };
+        absence.trace_nomination();
+        let absent = Permit::Absent { version: absence.subject().version(), writer: absence.subject().writer() };
+        let over = self.seal_over(db, &observed.head, absent)?;
+        let sealed = self.seal_hot(db, over, &observed.head, None).await?.map_err(log_error)?.into_head();
+        Ok(sealed.value.recorded())
     }
 
     async fn read_fence_fold(&self, db: Db, marked: Option<FenceNamespace>) -> Result<(Lsn, FenceRegister)> {
@@ -95,4 +97,58 @@ fn scan_page(ordered: impl Iterator<Item = DatabaseId>, after: Option<DatabaseId
     let page: Vec<_> = ids.by_ref().take(SCAN_PAGE).collect();
     let next = ids.next().and_then(|_| page.last().copied());
     (page, next)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rtdb_cell_due::due_store::DueStore;
+    use rtdb_cell_records::standing::{Quarantine, StandingEvent};
+    use uuid::Uuid;
+    use crate::{residency::Residency, test_support::hosted_cell::HostedCell};
+    use super::super::movement::tests::TestDatabases;
+
+    /// The home's writer is gone and has no member record, so its absence is certain either way. Only the mark decides
+    /// whether the rebuild may seal over it.
+    #[tokio::test]
+    async fn seal_absent_leaves_a_quarantined_head_to_its_resolution() {
+        for marked in [false, true] {
+            let cell = HostedCell::new(Arc::new(|| rtdb_value::timestamp::Timestamp(10))).with_scoped_heads();
+            let db = Db(Uuid::from_u128(0x709));
+            cell.create(db.0).await;
+            drop(cell.writer(db.0, 1).await);
+            let log = cell.logs().observer(db.0);
+            let mut before = log.observe_head().await.unwrap();
+            if marked {
+                let mark = Quarantine { evidence_digest: [7; 32], verified_through: None };
+                let standing = Standing::read_live(&log, &before.head).await.unwrap()
+                    .step(StandingEvent::RecordQuarantine(mark)).unwrap();
+                log.compare_control_annex(before.head.clone(), standing.encode().unwrap()).await.unwrap();
+                before = log.observe_head().await.unwrap();
+            }
+            let seats = Seats::new(SeatsParts {
+                cell: Cell::new("cell"),
+                pool: Pool::new("pool"),
+                node: NodeId::new("node-2"),
+                me: [2; 32],
+                own: cell.logs().observer_pool(),
+                databases: Arc::new(TestDatabases::of(&cell)),
+                registers: DueStore::in_memory(),
+                residency: Arc::new(Residency::new(8, 4)),
+            });
+            let wall = rtdb_effects::system::wall();
+            if marked {
+                let refused = seats.seal_absent(db, before.writer_epoch, wall.as_ref()).await.err().expect("a marked head waits");
+                assert_eq!(refused.code.name, rtdb_value::error::WRITER_QUARANTINED);
+                assert_eq!(log.observe_head().await.unwrap().head, before.head, "the marked head is untouched");
+            } else {
+                tokio::time::timeout(Duration::from_secs(30), async {
+                    while seats.seal_absent(db, before.writer_epoch, wall.as_ref()).await.is_err() {
+                        tokio::time::sleep(Duration::from_millis(50)).await;
+                    }
+                }).await.expect("the same absence seals an unmarked head once its writer is silent");
+                assert!(log.observe_head().await.unwrap().head.version > before.head.version);
+            }
+        }
+    }
 }

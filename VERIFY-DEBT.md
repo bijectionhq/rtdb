@@ -2431,7 +2431,7 @@ Written, not run (no cargo, no terraform under the owner rule):
   No test drives a streaming feed under an open pool signer through `pool_page`, nor across a signer rotation.
 - fix(cell): record every equivocation before its writer is let go, quarantine a replaced writer's successor only if its history can hold the disputed batch, and make every quarantine resolvable. Nothing was compiled, proved or run.
   Owes Verus `quarantine_bound` (baseline + 11 controls; new `dispute` module and 2 laws), `cargo test --locked -p rtdb-cell -p rtdb-host`, and the `standing`, `terminal-successor`, `drop-deadline`, `route-journal`, `seal-evidence`, `due-report` and `membership` shell gates with their mutants, and a regenerated `census.tsv`.
-  No test drives a serving writer's equivocation through the residency tick, a live marked successor to its release, Clear over a Cold or an already continuing head, the Drop of a quarantined unnamed database, or `SealAbsent` over a quarantined head.
+  No test drives Clear over a Cold head or the Drop of a quarantined unnamed database.
   The Lean link area covers neither `excludes` nor its laws.
 - verify(recovery): a root object decodes only from its own encoding, and NativeOpening `Decoded` is the theorem `Decoded.ofCodecs` over the canonical decoders.
   `RootObject::decode` and `checked_root` end with the shared verified `catalog::is_encoding` (re-exported from `catalog/pages/canonical.rs`, no copy). Nothing was compiled or proved.
@@ -2655,3 +2655,8 @@ Written, not run (no cargo, no terraform under the owner rule):
   and `cargo test --locked -p rtdb-reclaim -p rtdb-log unread -p rtdb-lineage unread -p rtdb-erase-ledger masking_mark -p rtdb-erasure -p rtdb-cell -p rtdb-writer --test erasure_suite`.
   Premises: a keeper without a segment of an ended log does not get it back; `HoldDecision::NoneStands` and `Released` come from a complete list of holds.
   No hosted test covers a living relative with a silent keeper, a keeper that returns, or an owed erase in a range that still opens. No operator command reads the flags of a relative yet.
+- fix(cell-records,log,cell): a quarantine releases the selection of a Resume that has not completed. The register refuses every seal over a selected Resume, so such a database could not be dropped, and could not be cleared without a corroborated held batch. Nothing was compiled, proved or run.
+  Owes `cargo test --locked -p rtdb-cell-records standing`, `-p rtdb-log`, `-p rtdb-writer`, `-p rtdb-cell` and `-p rtdb-host --test cell`.
+  New tests: `a_resume_marked_before_it_completes_is_dropped_without_a_held_batch`, `a_mark_that_lands_during_a_roll_refuses_it_and_stays_resolvable`, `seal_absent_leaves_a_quarantined_head_to_its_resolution`,
+  `an_equivocating_writer_is_marked_before_it_answers_and_released_by_its_tick` and `a_live_successor_stops_at_its_next_standing_read_and_clear_keeps_what_it_acknowledged`.
+  Owes the `standing`, `suspension`, `tenure-fences`, `authz-read-release`, `group-commit` and `seat-roll` shell gates with their mutants.

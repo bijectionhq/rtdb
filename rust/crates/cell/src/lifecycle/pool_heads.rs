@@ -632,23 +632,7 @@ impl PoolHeads {
         }
         let log = self.log(db);
         let control = next.encode()?;
-        let change = if matches!(
-            (&committed.standing, next),
-            (
-                Standing::Live { service: rtdb_cell_records::standing::Service::Resuming { .. }, quarantine: Some(_) },
-                Standing::Live { service: rtdb_cell_records::standing::Service::Serving { .. }, quarantine: Some(mark) },
-            ) if mark.verified_through.is_some()
-        ) {
-            // Recovering a seated Resume releases its keeper fence before the quarantined segment can roll.
-            let observed = log.observe_head().await.map_err(log_error)?;
-            if observed.head != committed.head {
-                return Err(head_moved(db, "the quarantined Resume changed before verification"));
-            }
-            log.complete_resume(&observed, control).await
-        } else {
-            log.compare_control_annex(committed.head.clone(), control).await
-        };
-        match change {
+        match log.compare_control_annex(committed.head.clone(), control).await {
             Ok(head) => Ok(SealOutcome::Sealed {
                 version: head.version.0,
                 lsn: head.value.recorded().0,
@@ -1683,6 +1667,74 @@ mod tests {
         let version = log.head().await.unwrap().version;
         let Sealed::Hot { .. } = world.log(2).database(db.0).seal_hot_at(version).await.unwrap() else { panic!() };
         (world, db, log, segment, seals)
+    }
+
+    /// The writer that a Resume seated equivocates before the Resume completes, and no keeper reported a held batch, so
+    /// no Clear can verify one. The mark releases the Resume's selection of the head, and the Drop ends the database.
+    #[tokio::test(start_paused = true)]
+    async fn a_resume_marked_before_it_completes_is_dropped_without_a_held_batch() {
+        use rtdb_cell_records::records::ReceiptKey;
+        use rtdb_cell_records::standing::{ExpectedHead, ResumeOrder, ResumeSelection, Service, StandingEvent};
+        use rtdb_log::database_scope::ResumeSeat;
+
+        let world = World::new();
+        let db = Db(uuid::Uuid::from_u128(21));
+        let log = world.log(1).database(db.0);
+        let born = log.create(Bytes::new()).await.unwrap();
+        let cut = SuspensionCut { head_position: 0, head_version: born.version.0, time_micros: None, frame_digest: None };
+        let suspended = Standing::default()
+            .suspend_at(SuspensionId { database_id: db.0, writer_epoch: 0, retry_key: b"k".to_vec() }, cut).unwrap();
+        log.compare_control_annex(born, suspended.encode().unwrap()).await.unwrap();
+
+        let parked = log.observe_head().await.unwrap();
+        let version = parked.head.version.0;
+        let resuming = suspended.step(StandingEvent::BeginResume {
+            expected_head: ExpectedHead { position: 0, version },
+            retire_through: 0,
+            selected: Box::new(ResumeSelection {
+                order: ResumeOrder {
+                    key: ReceiptKey { issued_at_millis: 1, principal: "owner".into(), key: "resume".into() },
+                    fingerprint: [2; 32], retry_key: vec![3; 16],
+                },
+                pool: Pool::new("pool"), fence: cut, cut: SuspensionCut { head_version: version, ..cut },
+                verified_through: 0, successor_epoch: version + 2, fence_sealed: None, sealed: None,
+                due: rtdb_writer::due::DueSet::empty(),
+            }),
+        }).unwrap();
+        log.begin_resume(&parked, resuming.encode().unwrap()).await.unwrap();
+        let selected = log.observe_head().await.unwrap();
+        let ResumeSeat::Installed { writer, .. } = log.resume_seat_at(&selected).await.unwrap() else { panic!() };
+        let segment = writer.segment().clone();
+        let seals = commit_two_frames(writer.as_ref()).await;
+        drop(writer);
+
+        let disputed = Disputed::record(world, db, log, segment, seals[0].clone()).await;
+        let marked = disputed.heads(1).read(db).await.unwrap().unwrap().standing;
+        assert!(matches!(marked, Standing::Live {
+            service: Service::Serving { retired_through, resumed: None }, quarantine: Some(_),
+        } if retired_through == version + 2));
+
+        Disputed::silence().await;
+        disputed.heads(1).drop_selected(db, disputed.version, disputed.evidence(Disputed::drop_record(77))).await.unwrap();
+        assert!(matches!(disputed.log.head().await.unwrap().value, Head::End { .. }));
+    }
+
+    /// A mark lands after a roll was decided and before it seals. The register refuses the roll at the marked version, so
+    /// the disputed segment keeps its head, and the incident still resolves.
+    #[tokio::test(start_paused = true)]
+    async fn a_mark_that_lands_during_a_roll_refuses_it_and_stays_resolvable() {
+        let (world, db, log, writer) = hot().await;
+        let segment = writer.segment().clone();
+        let seals = commit_two_frames(writer.as_ref()).await;
+        let disputed = Disputed::report(world, db, log, segment, Some(seals[1].clone()), seals[0].clone()).await;
+        let marked = disputed.log.head().await.unwrap();
+
+        assert!(writer.reseal(None).await.is_err());
+        assert_eq!(disputed.log.head().await.unwrap(), marked);
+
+        Disputed::silence().await;
+        disputed.heads(2).drop_selected(db, disputed.version, disputed.evidence(Disputed::drop_record(77))).await.unwrap();
+        assert!(matches!(disputed.log.head().await.unwrap().value, Head::End { .. }));
     }
 
     /// The writer's recorder marks the head although the first reply of the head register is lost, and every node reads the

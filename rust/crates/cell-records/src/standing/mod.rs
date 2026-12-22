@@ -248,11 +248,13 @@ pub enum StandingEvent {
     BeginResume { expected_head: ExpectedHead, retire_through: u64, selected: Box<ResumeSelection> },
     /// Finish resuming once a successor writer epoch above `retired_through` is seated.
     CompleteResume { successor_epoch: u64, completion_version: u64 },
-    /// Record writer equivocation quarantine (withdraws writer; blocks terminal seal).
+    /// Record writer equivocation quarantine (withdraws writer; blocks terminal seal). It retires the seat of a Resume
+    /// that has not completed: the register refuses every seal while a Resume is selected, so a mark that kept it
+    /// could be neither dropped nor, without a corroborated held batch, cleared.
     RecordQuarantine(Quarantine),
     /// Quarantine a Resume whose successor has not seated, retaining the parked suspension.
     QuarantineUnseatedResume { mark: Quarantine, next_head_version: u64 },
-    /// Advance the verified recovery bound and retire any quarantined Resume seat.
+    /// Advance the verified recovery bound.
     VerifyQuarantine { verified_through: u64 },
     /// Operator-admitted clearance of quarantine.
     ClearQuarantine,
@@ -368,7 +370,6 @@ impl Standing {
             && !matches!(&event, StandingEvent::CompleteResume { .. }
                 | StandingEvent::RecordQuarantine(_)
                 | StandingEvent::QuarantineUnseatedResume { .. }
-                | StandingEvent::VerifyQuarantine { .. }
                 | StandingEvent::RaiseFloor { .. }
                 | StandingEvent::PoolMove { .. })
         {
@@ -522,7 +523,13 @@ impl Standing {
             }
 
             StandingEvent::RecordQuarantine(mark) => Ok(Self::Live {
-                service: service.clone(),
+                service: match service {
+                    Service::Resuming { selected, .. } => Service::Serving {
+                        retired_through: selected.successor_epoch,
+                        resumed: None,
+                    },
+                    _ => service.clone(),
+                },
                 quarantine: Some(quarantine.unwrap_or(mark)),
             }),
 
@@ -545,13 +552,7 @@ impl Standing {
 
             StandingEvent::VerifyQuarantine { verified_through } => match quarantine {
                 Some(existing) => Ok(Self::Live {
-                    service: match service {
-                        Service::Resuming { selected, .. } => Service::Serving {
-                            retired_through: selected.successor_epoch,
-                            resumed: None,
-                        },
-                        _ => service.clone(),
-                    },
+                    service: service.clone(),
                     quarantine: Some(Quarantine {
                         evidence_digest: existing.evidence_digest,
                         verified_through: Some(existing.verified_through.map_or(verified_through, |v| v.max(verified_through))),
@@ -660,8 +661,8 @@ impl Standing {
         let standing: Self = serde_json::from_slice(body)
             .map_err(|error| Anomaly::from_code(rtdb_store::errors::CODEC, error.to_string()))?;
         let ordered = match &standing {
-            Self::Live { service: Service::Resuming { identity, retired_through, selected }, .. } =>
-                selected.ordered(identity, *retired_through),
+            Self::Live { service: Service::Resuming { identity, retired_through, selected }, quarantine } =>
+                quarantine.is_none() && selected.ordered(identity, *retired_through),
             Self::Live { service: Service::Serving { resumed: Some(done), retired_through }, .. } =>
                 done.selected.ordered(&done.identity, *retired_through)
                     && done.selected.successor_epoch.checked_add(1) == Some(done.completion_version),
@@ -773,7 +774,7 @@ mod tests {
     }
 
     #[test]
-    fn a_quarantined_resume_retires_its_seat_on_verification_and_can_be_cleared() {
+    fn a_quarantine_retires_the_seat_of_an_uncompleted_resume_and_can_be_cleared() {
         let parked_cut = cut(10, 5);
         let suspended = Standing::default().suspend_at(id(), parked_cut).unwrap();
         let selected = ResumeSelection {
@@ -802,6 +803,13 @@ mod tests {
         } if identity == id() && fence == parked_cut && restored == cut(10, 9) && recorded == mark));
 
         let quarantined = resuming.step(StandingEvent::RecordQuarantine(mark)).unwrap();
+        assert_eq!(quarantined, Standing::Live {
+            service: Service::Serving { retired_through: 9, resumed: None }, quarantine: Some(mark),
+        });
+        assert_eq!(Standing::decode(&quarantined.encode().unwrap()).unwrap(), quarantined);
+        let Standing::Live { service: pending, .. } = &resuming else { unreachable!() };
+        let kept = Standing::Live { service: pending.clone(), quarantine: Some(mark) };
+        assert!(Standing::decode(&kept.encode().unwrap()).is_err(), "no head keeps a pending Resume under a mark");
         assert_eq!(
             quarantined.step(StandingEvent::CompleteResume { successor_epoch: 9, completion_version: 11 }),
             Err(StandingRefusal::Quarantined),

@@ -1550,6 +1550,179 @@ async fn a_wake_never_accepts_over_a_held_seat_whose_head_is_quarantined() {
     node.kill().await;
 }
 
+async fn standing(node: &Node, db: Db) -> rtdb_cell_records::standing::Standing {
+    let log = node.log().database(db.0);
+    let head = log.head().await.unwrap();
+    rtdb_cell_records::standing::Standing::read_live(&log, &head).await.unwrap()
+}
+
+/// Waits, without waking `db`, until `node` holds no writer of it.
+async fn released(node: &Node, db: Db) {
+    tokio::time::timeout(Duration::from_secs(30), async {
+        while node.seats().held(db).is_some() { tokio::time::sleep(Duration::from_millis(50)).await; }
+    }).await.expect("the writer tick releases the held writer");
+}
+
+/// Clears `db`'s quarantine at `held` once the keepers find its last writer silent.
+async fn cleared(node: &Node, db: Db, held: &[u8]) {
+    tokio::time::timeout(Duration::from_secs(60), async {
+        loop {
+            match node.acts().clear_quarantine(db, held).await {
+                Ok(outcome) => return assert_eq!(outcome, LifecycleOutcome::QuarantineCleared { database: db }),
+                Err(_) => tokio::time::sleep(Duration::from_millis(200)).await,
+            }
+        }
+    }).await.expect("the quarantine clears at the held batch");
+}
+
+// A second holder of the writer's key.
+// Setup: one node serves D. Two of D's three keepers take a batch the key's thief signed just before they see the
+// writer's own batch at the same positions.
+// Actions and assertions:
+// 1. Writes run until one is refused. At that answer the head is already marked and the evidence is stored.
+// 2. With no wake, the writer tick lets the writer go.
+// 3. The operator accepts the held batch. The register admits that one seal over the marked head, and D serves again
+//    with every acknowledged write.
+// Must NOT happen: an answered equivocation without its mark; a lost acknowledged write.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_equivocating_writer_is_marked_before_it_answers_and_released_by_its_tick() {
+    use rtdb_cell_records::standing::Standing;
+
+    let cell = Cell::new();
+    let node = cell.start_node().await.unwrap();
+    let db = cell.create("orders", &node).await.unwrap();
+    node.put(db, &[(1, "row")]).await.unwrap();
+    let segment = head(&node, db).await.segment().expect("a serving database");
+    let robbed: Vec<_> = segment_members(node.log(), db).await.unwrap().into_iter().take(2).collect();
+    cell.keepers().forge_appends(segment.id, cell.writer_key(&segment), &robbed);
+
+    // A keeper forges only before a batch of two records or more, so the writes of a round are sent together.
+    let mut acknowledged = docs(&[(1, "row")]);
+    let mut next = 2;
+    tokio::time::timeout(Duration::from_secs(60), async {
+        loop {
+            let ids: Vec<i64> = (next..next + 16).collect();
+            next += 16;
+            let answers = futures::future::join_all(ids.iter().map(|id| {
+                let node = &node;
+                async move { node.put_held(db, &[(*id, "row")]).await }
+            })).await;
+            let mut refused = false;
+            for (id, answer) in ids.into_iter().zip(answers) {
+                match answer {
+                    Ok(()) => { acknowledged.insert(id, "row".to_owned()); }
+                    Err(_) => refused = true,
+                }
+            }
+            if refused { return; }
+        }
+    }).await.expect("a batch of two records meets the forged one");
+
+    let Standing::Live { quarantine: Some(mark), .. } = standing(&node, db).await else { panic!("the answer came before the mark") };
+    let evidence = node.registers().control_records()
+        .read_quarantine_evidence(node.acts().cell(), db, &mark.evidence_digest).await.unwrap();
+    assert_eq!(evidence.genesis, segment.genesis.bytes());
+    released(&node, db).await;
+    assert!(standing(&node, db).await.is_quarantined(), "letting the writer go resolves nothing");
+
+    cleared(&node, db, &evidence.held.expect("the keepers' batch bounds what was acknowledged")).await;
+    node.put(db, &[(0, "after")]).await.unwrap();
+    let rows = node.session(db).await.unwrap().docs(None).await.unwrap();
+    for (id, value) in acknowledged {
+        assert_eq!(rows.get(&id), Some(&value), "row {id}");
+    }
+    node.kill().await;
+}
+
+// A mark over a live successor.
+// Setup: A serves D and dies. B takes over at A's last batch and serves. An incident of A then names that batch as the
+// one the keepers hold, so B's history continues it and B's head is marked. B is not told.
+// Actions and assertions:
+// 1. B's writer still acknowledges, until its own tick reads the mark and lets it go. No wake runs.
+// 2. A fork of D is refused: it would carry the disputed history on.
+// 3. Clear installs nothing, because B's genesis continues the held batch. Every write B acknowledged is kept.
+// 4. A second incident marks D again. The Drop waits for the writer's silence and ends D from its Hot head.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_live_successor_stops_at_its_next_standing_read_and_clear_keeps_what_it_acknowledged() {
+    use rtdb_cell::lifecycle::desk::DropScope;
+    use rtdb_cell_records::records::{DropHolds, DropRecord, QuarantineEvidenceRecord};
+    use rtdb_cell_records::standing::{Quarantine, Standing, StandingEvent, TerminalDecision};
+
+    let cell = Cell::new();
+    let first = cell.start_node().await.unwrap();
+    let second = cell.start_node().await.unwrap();
+    let db = cell.create("orders", &first).await.unwrap();
+    first.put(db, &[(1, "row")]).await.unwrap();
+    let segment = head(&first, db).await.segment().expect("a serving database");
+    first.kill().await;
+    let held = second.log().segments.latest_seal(&segment).await.unwrap().expect("a committed batch");
+    let mut acknowledged = docs(&[(1, "row"), (2, "row")]);
+    tokio::time::timeout(Duration::from_secs(60), async {
+        while second.put(db, &[(2, "row")]).await.is_err() { tokio::time::sleep(Duration::from_millis(200)).await; }
+    }).await.expect("the second node takes over");
+
+    let bytes = |seal: logkeeper_contract::BatchSeal| {
+        let mut bytes = Vec::new();
+        seal.put(&mut bytes);
+        bytes
+    };
+    let records = second.registers().control_records();
+    let mark = async |chain: [u8; 32]| {
+        let incident = QuarantineEvidenceRecord {
+            database: db, genesis: segment.genesis.bytes(), held: Some(bytes(held)),
+            sent: bytes(logkeeper_contract::BatchSeal { chain, ..held }),
+        };
+        let evidence_digest = incident.digest();
+        let key = records.quarantine_evidence_key(second.acts().cell(), db, &evidence_digest).unwrap();
+        records.quarantine_evidence().create(&key, &incident).await.unwrap().applied().unwrap();
+        // The annex write another node's report makes. A checkpoint of the live writer can move the head under it.
+        let log = second.log().database(db.0);
+        loop {
+            let judged = log.head().await.unwrap();
+            let marked = Standing::read_live(&log, &judged).await.unwrap()
+                .step(StandingEvent::RecordQuarantine(Quarantine { evidence_digest, verified_through: None })).unwrap();
+            if log.compare_control_annex(judged, marked.encode().unwrap()).await.is_ok() { return evidence_digest; }
+        }
+    };
+
+    mark([8; 32]).await;
+    let mut next = 3;
+    tokio::time::timeout(Duration::from_secs(30), async {
+        while second.put_held(db, &[(next, "row")]).await.is_ok() {
+            acknowledged.insert(next, "row".to_owned());
+            next += 1;
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    }).await.expect("the writer stops at its next standing read");
+    released(&second, db).await;
+    assert!(standing(&second, db).await.is_quarantined());
+
+    let refused = second.fork(db, "copy", None, None).await.unwrap_err();
+    assert_eq!(refused.code.name, rtdb_value::error::WRITER_QUARANTINED);
+
+    cleared(&second, db, &bytes(held)).await;
+    let rows = second.session(db).await.unwrap().docs(None).await.unwrap();
+    for (id, value) in &acknowledged {
+        assert_eq!(rows.get(id), Some(value), "row {id}");
+    }
+
+    let evidence_digest = mark([9; 32]).await;
+    tokio::time::timeout(Duration::from_secs(60), async {
+        loop {
+            let (_, version) = second.head_version(db).await.unwrap();
+            let record = DropRecord { unreadable_by_micros: now_micros() + 60_000_000, origin: Default::default(), holds: DropHolds::Unbound };
+            let scope = DropScope::Quarantined { version: version.0, evidence_digest };
+            match second.acts().drop_database(db, &DatabaseName::parse("orders").unwrap(), record, scope).await {
+                Ok(outcome) => return assert!(matches!(outcome, LifecycleOutcome::Dropped { database, .. } if database == db)),
+                Err(_) => tokio::time::sleep(Duration::from_millis(200)).await,
+            }
+        }
+    }).await.expect("the Drop ends the database once its writer is silent");
+    let (_, _, ended) = second.acts().heads().read_standing(db).await.unwrap();
+    assert!(matches!(ended, Standing::Ended(TerminalDecision::Dropped { .. })));
+    second.kill().await;
+}
+
 // PinExpiry on a parked database.
 // Setup: one cell, one node A. A founder F and a fork family {F, C1, C2} pinned until expiry T.
 // Actions and assertions:

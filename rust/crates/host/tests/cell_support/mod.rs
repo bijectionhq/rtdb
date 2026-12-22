@@ -256,6 +256,20 @@ pub struct Cell {
     head_cases: Arc<std::sync::Mutex<HeadCases>>,
     /// Every `K_S` any node of the cell asked the key home to create, with the data key it wraps.
     created_keys: Arc<std::sync::Mutex<Vec<SegmentKeyCreation>>>,
+    /// Every 32-byte draw of any node's log tier, which [`Cell::writer_key`] finds a segment's writer key among.
+    draws: Arc<RecordedDraws>,
+}
+
+/// The system's entropy, keeping every 32-byte draw.
+#[derive(Default)]
+struct RecordedDraws(std::sync::Mutex<Vec<[u8; 32]>>);
+
+impl logkeeper_contract::effects::Entropy for RecordedDraws {
+    fn fill_bytes(&self, dest: &mut [u8]) -> std::result::Result<(), logkeeper_contract::effects::EntropyFailed> {
+        rtdb_effects::system::effects().entropy().fill_bytes(dest)?;
+        if let Ok(draw) = <[u8; 32]>::try_from(&*dest) { self.0.lock().unwrap().push(draw); }
+        Ok(())
+    }
 }
 
 struct TestControl {
@@ -388,10 +402,18 @@ impl Cell {
             witness_ahead: std::sync::Mutex::new(0),
             head_cases: Arc::default(),
             created_keys: Arc::default(),
+            draws: Arc::default(),
         }
     }
 
     pub fn keepers(&self) -> &MemoryKeepers { &self.keepers }
+
+    /// The writer key of `segment`, as whoever stole it would hold it.
+    pub fn writer_key(&self, segment: &SegmentRef) -> Arc<logkeeper_contract::Signer> {
+        self.draws.0.lock().unwrap().iter().map(logkeeper_contract::Signer::from_seed)
+            .find(|signer| signer.public_key() == segment.genesis.segment_key)
+            .map(Arc::new).expect("a node of this cell drew the segment's writer key")
+    }
 
     pub fn shorten_successor_genesis(&self, predecessor: SegmentId, stopped: &logkeeper_contract::Member) -> Arc<OnceLock<SegmentId>> {
         let attempt = Arc::new(OnceLock::new());
@@ -624,10 +646,12 @@ impl Cell {
         // takes it at construction (API-v1: no `set_root_fetch`).
         let parent_roots = Arc::new(rtdb_fold_persisted::durable_roots::ParentRoots::cached());
         let (own, own_keepers) = (pool.clone(), Arc::clone(&port));
+        let mut log_ports = rtdb_log::keeper::node_ports(&rtdb_effects::system::effects());
+        log_ports.entropy = self.draws.clone();
         let tier = LogTier::new(
             rtdb_log::keeper::KeeperBoundary::standard(port, rtdb_log::keeper::Placement::Static(self.keepers.members())),
             self.head_registers(), cell.clone(), pool, LIMITS.quiet_ms(), config,
-            self.keepers.identities(), segment_keys, Arc::clone(&parent_roots) as Arc<dyn logkeeper_contract::RootFetch>, rtdb_log::keeper::node_ports(&rtdb_effects::system::effects()))
+            self.keepers.identities(), segment_keys, Arc::clone(&parent_roots) as Arc<dyn logkeeper_contract::RootFetch>, log_ports)
             .map_err(|error| Anomaly::from_code(LOG_TIER_2, error.to_string()))?
             .with_frame_facts(rtdb_host::database_runtime::install().frame_facts());
         let logs: Arc<dyn PoolLogs> = Arc::new(TierLogs { tier, own, own_keepers, cell, verifier: self.keepers.identities() });
@@ -1501,6 +1525,11 @@ impl Node {
     pub async fn put_recorded(&self, db: Db, rows: &[(i64, &str)]) -> Result<(u64, i64)> {
         let receipt = self.transact(db, put_op(rows), uuid::Uuid::new_v4().into_bytes()).await?;
         Ok((receipt.basis.position(), receipt.system_time.0))
+    }
+
+    /// [`Node::put`] on the serving region this node already holds: no wake, and so no read of the head.
+    pub async fn put_held(&self, db: Db, rows: &[(i64, &str)]) -> Result<()> {
+        self.transact_on(&catalog_name(DatabaseId::from(db.0)), put_op(rows), uuid::Uuid::new_v4().into_bytes(), Vec::new()).await.map(drop)
     }
 
     /// [`Node::put`] under the idempotency key `key`, as a client retrying one write sends it.
