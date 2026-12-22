@@ -4144,3 +4144,5 @@ Written, not run (no cargo, no terraform under the owner rule):
 - fix(cell-records, adapter-server): a hosted `DiscardFork` keeps its receipt under a key of its own, made from the fork's (`ForkRetryKey::discard_receipt_key`). The fork's receipt made a discard by the same caller a key conflict.
   Owes the build and tests of `rtdb-cell-records` (changed: `a_fork_reservation_names_exactly_one_retry_key`) and `rtdb-adapter-server` (new: `a_caller_discards_the_fork_that_it_ordered`), and the shell gate `lifecycle-receipts`.
   Not covered: a fork, its attach and its discard against a real pool.
+- fix(writer): a root that dropped sketches is recorded as covered only when each erase job of its chain is armed again. The debt was in the writer's memory only, so a writer that stopped then lost it. Nothing was compiled or run.
+  Owes the build and tests of `rtdb-writer` (new: `a_root_whose_erase_jobs_were_not_armed_again_is_withheld_from_its_successor`) and the shell `registered-retained-roots` with its new mutant.

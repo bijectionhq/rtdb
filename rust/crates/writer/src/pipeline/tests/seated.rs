@@ -5671,6 +5671,36 @@ async fn a_root_whose_erase_jobs_neither_ran_nor_were_armed_is_not_registered_as
     }
 }
 
+/// A root dropped sketches and no erase job of its chain could be armed. Only this writer's memory knows it, so the root
+/// stays withheld: a successor finds it so and runs the jobs itself.
+#[tokio::test]
+async fn a_root_whose_erase_jobs_were_not_armed_again_is_withheld_from_its_successor() {
+    struct Refused;
+    impl crate::due::DueReporter for Refused {
+        fn report<'a>(
+            &'a self, _: Uuid, _: crate::due::ReportPosition, _: &'a crate::due::DueSet,
+        ) -> futures::future::BoxFuture<'a, Result<()>> {
+            Box::pin(async { Err(Anomaly::from_code(crate::errors::PARKING, "the queue is unavailable")) })
+        }
+    }
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    writer.apply_transaction(&put(1, 1, "kept")).await.unwrap();
+    writer.options.due_reporter = Some(Arc::new(Refused));
+    writer.flush_cut.rerun_owed = true;
+    writer.flush_writer().flush().await.unwrap().expect("live rows are due");
+    let root = writer.withheld_root().expect("the root owes the jobs");
+    drop(writer);
+
+    let (second, _) = fail_over(&cell, &log, [2; 32]).await;
+    assert!(second.flush_cut.unrooted.is_none(), "the successor ran the jobs its predecessor owed");
+    let (point, _) = rtdb_fold_persisted::durable_roots::durable_point(cell.store.as_ref(), DATABASE)
+        .await.unwrap().expect("a durable point");
+    assert!(point.through().0 >= root.0, "a covered root replaces it");
+}
+
 /// F02-1: a writer publishes a flush's files, an erase's job runs, and the writer dies before any root names the files.
 /// The job passed them over, so the successor owes it to its first root: while no job can run that root stays withheld,
 /// and once one does no file opens on the erased row. The control dies after its root named the same files: the job

@@ -73,8 +73,9 @@ pub(crate) struct FlushCut {
     memory: Arc<MemoryBudget>,
     /// The oldest erase-ledger state under which versions still outside a published root were written.
     pub(super) unrooted: Option<rtdb_fold_core::erasure::LedgerMark>,
-    /// A root dropped sketches, and an erase job of the chain that has to cover it is not armed yet.
-    rerun_owed: bool,
+    /// A root dropped sketches, and an erase job of the chain that has to cover it is not armed yet. No `RootCovered` is
+    /// written meanwhile, so a successor that finds the root withheld runs the jobs itself.
+    pub(super) rerun_owed: bool,
     /// Holds each cut's upload until a test releases a permit.
     #[cfg(test)]
     pub(super) upload_gate: Option<Arc<tokio::sync::Semaphore>>,
@@ -1563,7 +1564,8 @@ impl FlushWriter<'_> {
         if dropped || self.database.flush_cut.rerun_owed {
             self.database.flush_cut.rerun_owed = !self.database.flush_read().rerun_erasures().await;
         }
-        if self.database.flush_cut.unrooted.is_none() {
+        // Without this record the root is withheld, for this writer's next root and for a successor alike.
+        if self.database.flush_cut.unrooted.is_none() && !self.database.flush_cut.rerun_owed {
             let covered = rtdb_fold_persisted::sections::RootCovered {
                 publication: root_published.0, through: root.0, root: root.1,
             };
