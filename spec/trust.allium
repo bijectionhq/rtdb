@@ -109,7 +109,7 @@ rule ChainUsesTheInstalledRoot {
     -- Each later link is signed by the prior delegate and can only narrow coverage, rights, access and expiry.
     when: ChainVerifiedAgainstRoots(chain, roots, connection, now, monotonic_now)
     requires: chain.cell == roots.cell_roots.cell and monotonic_now < roots.fresh_until
-    -- fresh_until is one refresh window after the root read began, less the time the host was suspended since (trust_roots.rs RootReadStart), because a root removed during a suspend must stop admitting at the wake.
+    -- fresh_until is one refresh window after the root read began, less the time the host was suspended since (effects/src/lib.rs HeldSince), because a root removed during a suspend must stop admitting at the wake.
     requires: chain.leaf.subject_key == connection.proved_key and now < chain.leaf.expires_at
     requires: (chain.root.kind == "operator" and roots.cell_roots.roots.any(root =>
         root.id == chain.root.operator_id and root.version == chain.root_version))
@@ -316,7 +316,7 @@ rule OidcConfersOnlyConfiguredAccess {
     -- The External grant refuses private addresses unless a development or test deployment opts in explicitly.
     -- OIDC startup requires a nonempty configured audience, and each login and renewal requires a matching UserInfo `aud`.
     -- An access token response requires a positive, representable `expires_in` in seconds.
-    -- Validity ends at equality with the monotonic token-request start plus `expires_in`, without any extension for clock skew.
+    -- Validity ends at equality with the monotonic token-request start plus `expires_in`, less any host suspend since that start, without any extension for clock skew.
     -- Login and renewal require the access token to be live both before sending it to UserInfo and after receiving the response.
     -- The configured issuer and UserInfo `sub` identify the account, and a renewal must return the same subject.
     -- An expired password or device credential without a refresh token fails without making a token request.

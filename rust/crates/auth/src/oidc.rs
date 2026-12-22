@@ -7,6 +7,7 @@ use std::time::Duration;
 use rtdb_outbound::{Destination, EgressPolicy, HostRule, HttpAuth, HttpExchange, HttpMethod, HttpRequest, NonZeroTimeout, TransportSecurity, TrustAnchors};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use logkeeper_contract::effects::{Monotonic, Tick, WallClock, WallTime};
+use rtdb_effects::HeldSince;
 use rtdb_value::error::{Anomaly, Result};
 use serde_json::Value;
 use tokio::sync::Mutex;
@@ -147,13 +148,14 @@ struct Token {
     access: Secret,
     refresh: Option<Secret>,
     expires_at: Tick,
-    started_at: Tick,
+    /// The clocks from before the request that returned this token: a host suspend since then spends its lifetime.
+    started_at: HeldSince,
     _reservation: Arc<MemoryReservation>,
 }
 
 impl Token {
-    fn parse(body: &Value, started_at: Tick, old_refresh: Option<&Secret>, memory: &Arc<MemoryBudget>) -> Result<Self> {
-        let expires_at = expires_at(body, started_at)?;
+    fn parse(body: &Value, started_at: HeldSince, old_refresh: Option<&Secret>, memory: &Arc<MemoryBudget>) -> Result<Self> {
+        let expires_at = expires_at(body, started_at.tick())?;
         let access = string(body, "access_token")?;
         let refresh = body.get("refresh_token").and_then(Value::as_str).or_else(|| old_refresh.map(Secret::expose));
         let bytes = access.len()
@@ -170,8 +172,8 @@ impl Token {
         })
     }
 
-    fn expired(&self, now: Tick) -> bool {
-        now >= self.expires_at
+    fn expired(&self, clock: &dyn Monotonic) -> bool {
+        self.started_at.until(self.expires_at.saturating_duration_since(self.started_at.tick()), clock).is_none()
     }
 }
 
@@ -189,7 +191,7 @@ pub(crate) struct Credentials {
 impl Credentials {
     pub async fn revalidate(&self, subject: &str) -> Result<()> {
         let mut token = self.token.lock().await;
-        if !token.expired(self.provider.monotonic.now()) {
+        if !token.expired(self.provider.monotonic.as_ref()) {
             return Ok(());
         }
         let fields = match &self.grant {
@@ -316,10 +318,10 @@ impl Provider {
         fields([("client_id", self.client_id.as_str()), ("client_secret", self.client_secret.expose())])
     }
 
-    async fn token(&self, fields: BTreeMap<String, Secret>) -> Result<(Tick, JsonResponse)> {
+    async fn token(&self, fields: BTreeMap<String, Secret>) -> Result<(HeldSince, JsonResponse)> {
         let mut body = self.base_fields();
         body.extend(fields);
-        let started_at = self.monotonic.now();
+        let started_at = HeldSince::now(&self.monotonic);
         let response = self.post_form(&self.token_endpoint, body, HttpAuth::None).await?;
         Ok((started_at, response))
     }
@@ -334,7 +336,7 @@ impl Provider {
     }
 
     fn require_live(&self, token: &Token) -> Result<()> {
-        if token.expired(self.monotonic.now()) {
+        if token.expired(self.monotonic.as_ref()) {
             return Err(Anomaly::from_code(crate::errors::FAILED, "OIDC access token has expired"));
         }
         Ok(())
@@ -391,7 +393,7 @@ impl Provider {
         }
         let subject = OidcSub::new(string(status, "sub")?)?;
         let wall = self.wall.now();
-        let proof_limit = token.started_at.saturating_add(self.max_proof_age);
+        let proof_limit = token.started_at.tick().saturating_add(self.max_proof_age);
         token.expires_at = token.expires_at.min(self.proof_deadline(status, now, wall, proof_limit)?);
         if let Some(claims) = jwt_claims {
             if string(&claims, "iss").ok() != Some(self.issuer.as_str())

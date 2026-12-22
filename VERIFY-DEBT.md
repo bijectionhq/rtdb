@@ -2013,3 +2013,14 @@ Written, not run (no cargo, no terraform under the owner rule):
 - fix(evidence): the signed birth binds the database class, ServingScope answers both, and reply evidence checks its writer against the cell authority.
   Owes `cargo` tests of rtdb-history, rtdb-fold-persisted, rtdb-tx, rtdb-writer, rtdb-cell, rtdb-adapter-api and rtdb-adapter-server, and the authz-read-release, founder-authority, frame-commitment, route-journal and shard-lifecycle-guard shell gates.
   The cold root format moved from 20 to 21 and the birth encoding gained its class, so an existing database does not open.
+
+  (every root install now passes `rtdb_effects::HeldSince`), and the `scoped-delivery` and `authz-root-observation-cell` shell gates with their controls.
+
+- fix(blob): a host suspend brings a read lease's provider cutoff nearer, and `ReleaseHold` carries that lease from admission. Unbuilt.
+  Owes `cargo test --locked -p rtdb-blob -p rtdb-delivery -p rtdb-database -p rtdb-query -p rtdb-session`, including
+  `a_suspend_brings_a_provider_cutoff_nearer_though_the_ticks_stopped`, and the `view-cache` and `change-feed` shell gates.
+
+- fix(auth): a host suspend spends an OIDC access token's lifetime (`rtdb_effects::HeldSince`), so a revoked account's session is asked again at the wake. Unbuilt.
+  Owes `cargo test --locked -p rtdb-auth --test oidc`, including `a_token_expires_during_a_host_suspend_though_the_ticks_did_not_move`, and the `oidc-validity` shell gate.
+- fix(database): a pool node's served claim lapses across a host suspend. Unbuilt.
+  Owes `cargo test --locked -p rtdb-effects -p rtdb-log -p rtdb-database`, including `a_pool_nodes_claim_is_asked_again_before_it_lapses_and_for_every_new_position`.

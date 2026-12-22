@@ -1931,7 +1931,7 @@ mod tests {
             rule: RootRule::Single { key: PublicKey::from_spki(operator.slot().key().spki()).unwrap() },
         }).await.unwrap();
         let roots = Arc::new(TrustRootFreshness::new(Arc::clone(&monotonic)));
-        roots.install(shared.observed(), rtdb_trust::trust_roots::RootReadStart::now(&monotonic));
+        roots.install(shared.observed(), rtdb_effects::HeldSince::now(&monotonic));
 
         let cell = CellName::try_from("cell".to_owned()).unwrap();
         let now = WallTime::from_micros(25);
@@ -2019,7 +2019,7 @@ mod tests {
         let shared = MemRegister::default();
         TrustRootAdmin::new(shared.clone()).activate_signer(1, &SeedCustody(1)).await.unwrap();
         let roots = Roots(Arc::new(TrustRootFreshness::new(Arc::clone(&monotonic))));
-        roots.0.install(shared.observed(), rtdb_trust::trust_roots::RootReadStart::now(&monotonic));
+        roots.0.install(shared.observed(), rtdb_effects::HeldSince::now(&monotonic));
         let chain = PoolSigner::new(1, &[1; 32]).issue(
             &CellName::try_from("cell".to_owned()).unwrap(), &PoolName::try_from("pool".to_owned()).unwrap(),
             [4; 16], vec![1], [7; 32], Timestamp(10),
@@ -2052,7 +2052,7 @@ mod tests {
         let admin = TrustRootAdmin::new(shared.clone());
         admin.activate_signer(1, &SeedCustody(1)).await.unwrap();
         let roots = Arc::new(TrustRootFreshness::new(Arc::clone(&monotonic)));
-        roots.install(shared.observed(), rtdb_trust::trust_roots::RootReadStart::now(&monotonic));
+        roots.install(shared.observed(), rtdb_effects::HeldSince::now(&monotonic));
 
         let cell = CellName::try_from("cell".to_owned()).unwrap();
         let pool = PoolName::try_from("pool".to_owned()).unwrap();
@@ -2123,7 +2123,7 @@ mod tests {
             "a ticket without a stable member and the account bearing a chain are different actors");
 
         admin.activate_signer(2, &SeedCustody(2)).await.unwrap();
-        roots.install(shared.observed(), rtdb_trust::trust_roots::RootReadStart::now(&monotonic));
+        roots.install(shared.observed(), rtdb_effects::HeldSince::now(&monotonic));
         let chain_v2 = PoolSigner::new(2, &[2; 32])
             .issue(&cell, &pool, db, birth_key.clone(), key, Timestamp(25))
             .unwrap();
@@ -2158,7 +2158,7 @@ mod tests {
             )
             .await
             .unwrap();
-        roots.install(shared.observed(), rtdb_trust::trust_roots::RootReadStart::now(&monotonic));
+        roots.install(shared.observed(), rtdb_effects::HeldSince::now(&monotonic));
         let leaf = Leaf {
             pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide,
             cell: cell.clone(),

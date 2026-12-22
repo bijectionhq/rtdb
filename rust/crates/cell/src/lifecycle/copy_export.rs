@@ -6,7 +6,7 @@ use rtdb_trust::{
     actor::{self, Purpose},
     capability::{Chain, PoolRoots, RootRegisterRead},
     copy_publication::CopyPublication,
-    trust_roots::{CapabilityProofClock, RootReadStart, TrustRootFreshness},
+    trust_roots::{CapabilityProofClock, TrustRootFreshness},
 };
 use rtdb_value::{error::{Anomaly, Result}};
 use rtdb_domain::admission::{WriteAdmission};
@@ -120,7 +120,7 @@ impl LifecycleDesk {
         let pool = records.read_route(cell, source.parent).await.map_err(|_| not_admitted())?
             .map(|route| route.value.pool).ok_or_else(not_admitted)?;
         let monotonic = Arc::clone(monotonic);
-        let observed_at = RootReadStart::now(&monotonic);
+        let observed_at = rtdb_effects::HeldSince::now(&monotonic);
         let roots = grant_roots.for_pool(pool.clone());
         let observed = roots.current().await.map_err(|_| not_admitted())?;
         let current = Arc::new(TrustRootFreshness::with_proof_clock(Arc::clone(proof_clock)));

@@ -505,7 +505,7 @@ mod tests {
             rule: RootRule::Single { key: operator.slot().key().clone() },
         }).unwrap();
         let monotonic = rtdb_effects::system::monotonic();
-        let started = rtdb_trust::trust_roots::RootReadStart::now(&monotonic);
+        let started = rtdb_effects::HeldSince::now(&monotonic);
         let freshness = Arc::new(TrustRootFreshness::new(monotonic));
         freshness.install(PoolRoots::new(cell, pool, roots, Some(signer.slot())), started);
         freshness

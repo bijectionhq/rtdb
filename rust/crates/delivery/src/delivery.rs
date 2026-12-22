@@ -36,22 +36,17 @@ pub trait PlaintextReleaseCheck: Send + Sync {
 /// Holds an admitted read through the next transport handoff (moved from `rtdb-keys::plaintext_delivery`).
 /// It is a consistency hold, not authority: it can only bring a delivery's deadline earlier and keep its guard alive.
 pub struct ReleaseHold {
-    deadline: Tick,
+    cutoff: Arc<ReadLease>,
     hold: Arc<dyn Send + Sync>,
-    monotonic: Arc<dyn Monotonic>,
 }
 
 impl ReleaseHold {
-    pub fn new(
-        deadline: Tick,
-        hold: impl Send + Sync + 'static,
-        monotonic: Arc<dyn Monotonic>,
-    ) -> Self {
-        Self { deadline, hold: Arc::new(hold), monotonic }
+    pub fn new(cutoff: ReadLease, hold: impl Send + Sync + 'static) -> Self {
+        Self { cutoff: Arc::new(cutoff), hold: Arc::new(hold) }
     }
 
-    pub fn into_parts(self) -> (Tick, Arc<dyn Send + Sync>, Arc<dyn Monotonic>) {
-        (self.deadline, self.hold, self.monotonic)
+    pub fn into_parts(self) -> (Arc<ReadLease>, Arc<dyn Send + Sync>) {
+        (self.cutoff, self.hold)
     }
 }
 
@@ -643,8 +638,8 @@ impl PlaintextDelivery {
     }
 
     pub fn with_release_hold(mut self, permit: ReleaseHold) -> Self {
-        let (deadline, hold, monotonic) = permit.into_parts();
-        self.limit(Arc::new(ReadLease::until(deadline, monotonic)));
+        let (cutoff, hold) = permit.into_parts();
+        self.limit(cutoff);
         self._holds.push(hold);
         self
     }
@@ -851,20 +846,13 @@ mod tests {
 
     #[test]
     fn the_release_hold_preserves_the_original_deadline_and_retains_its_hold() {
-        struct PanicMonotonic;
-        impl Monotonic for PanicMonotonic {
-            fn now(&self) -> Tick { panic!("a permit carries the admitted cutoff") }
-            fn sleep_until(&self, _: Tick) -> logkeeper_contract::effects::Pause<'_> { panic!("a permit carries the admitted cutoff") }
-            fn yield_now(&self) -> logkeeper_contract::effects::Pause<'_> { panic!("a permit carries the admitted cutoff") }
-            fn cooperate(&self) -> logkeeper_contract::effects::Pause<'_> { panic!("a permit carries the admitted cutoff") }
-        }
-
         let hold = Arc::new(());
         let retained = Arc::downgrade(&hold);
-        let deadline = rtdb_effects::system::monotonic().now();
-        let permit = ReleaseHold::new(deadline, hold, Arc::new(PanicMonotonic));
-        let (observed, held, _) = permit.into_parts();
-        assert_eq!(observed, deadline);
+        let monotonic = rtdb_effects::system::monotonic();
+        let deadline = monotonic.now();
+        let permit = ReleaseHold::new(ReadLease::until(deadline, monotonic), hold);
+        let (cutoff, held) = permit.into_parts();
+        assert!(cutoff.provider_cutoff().is_some_and(|observed| observed <= deadline) && cutoff.check().is_err());
         assert!(retained.upgrade().is_some());
         drop(held);
         assert!(retained.upgrade().is_none());

@@ -15,6 +15,8 @@ use tokio_util::sync::CancellationToken;
 struct TestClock {
     epoch: Tick,
     elapsed_micros: AtomicU64,
+    /// Host suspend, which neither the tick nor this test's wall clock shows.
+    suspended_micros: AtomicU64,
 }
 
 impl TestClock {
@@ -22,6 +24,7 @@ impl TestClock {
         Arc::new(Self {
             epoch: rtdb_effects::system::monotonic().now(),
             elapsed_micros: AtomicU64::new(0),
+            suspended_micros: AtomicU64::new(0),
         })
     }
 
@@ -45,6 +48,10 @@ impl Monotonic for TestClock {
 
     fn cooperate(&self) -> Pause<'_> {
         Box::pin(rtdb_effects::consume_budget())
+    }
+
+    fn through_suspend(&self) -> Option<Duration> {
+        Some(Duration::from_micros(self.elapsed_micros.load(Ordering::SeqCst) + self.suspended_micros.load(Ordering::SeqCst)))
     }
 }
 
@@ -233,6 +240,21 @@ async fn expired_password_token_without_a_refresh_token_refuses_before_http() {
     assert_eq!(script.refreshes.load(Ordering::SeqCst), 0);
 }
 
+#[tokio::test]
+async fn a_token_expires_during_a_host_suspend_though_the_ticks_did_not_move() {
+    let (auth, script, clock) = setup(vec![
+        (200, json!({"access_token":"access", "expires_in":1})),
+        (200, json!({"sub":"subject", "aud":"rtdb"})),
+    ], false).await;
+
+    let principal = auth.verify_password("login", "secret").await.unwrap();
+    clock.suspended_micros.store(999_999, Ordering::SeqCst);
+    principal.revalidate(Timestamp(0)).await.unwrap();
+    clock.suspended_micros.store(1_000_000, Ordering::SeqCst);
+    assert_eq!(principal.revalidate(Timestamp(0)).await.unwrap_err().code, errors::REFRESH_FAILED);
+    assert_eq!(script.refreshes.load(Ordering::SeqCst), 0);
+}
+
 #[test]
 fn private_oidc_addresses_require_explicit_opt_in() {
     let mut issuer = config(Some("rtdb".into()));
@@ -371,7 +393,7 @@ async fn login_outcomes_and_account_capabilities_keep_the_oidc_proof() {
     let cell = CellName::try_from("cell".to_owned()).unwrap();
     let signer = PoolSigner::new(1, &[7; 32]);
     let roots = Arc::new(TrustRootFreshness::new(clock.clone()));
-    roots.install(PoolRoots::new(cell.clone(), pool.clone(), RootSet::genesis(), Some(signer.slot())).in_stream(rtdb_trust::capability::RootStream::new([9; 32], [9; 16]).unwrap()), rtdb_trust::trust_roots::RootReadStart::now(clock.as_ref()));
+    roots.install(PoolRoots::new(cell.clone(), pool.clone(), RootSet::genesis(), Some(signer.slot())).in_stream(rtdb_trust::capability::RootStream::new([9; 32], [9; 16]).unwrap()), rtdb_effects::HeldSince::now(clock.as_ref()));
     let key = [8; 32];
     let chain = signer.issue(&cell, &pool, [1; 16], vec![7], key, Timestamp(1)).unwrap();
     let capability = auth.admit_capability_chain(
@@ -491,7 +513,7 @@ async fn chain_admission_revalidates_its_account_after_waiting_for_roots() {
     let pool = PoolName::try_from("pool".to_owned()).unwrap();
     let signer = PoolSigner::new(1, &[7; 32]);
     let roots = Arc::new(TrustRootFreshness::new(clock.clone()));
-    roots.install(PoolRoots::new(cell.clone(), pool.clone(), RootSet::genesis(), Some(signer.slot())).in_stream(rtdb_trust::capability::RootStream::new([9; 32], [9; 16]).unwrap()), rtdb_trust::trust_roots::RootReadStart::now(&clock));
+    roots.install(PoolRoots::new(cell.clone(), pool.clone(), RootSet::genesis(), Some(signer.slot())).in_stream(rtdb_trust::capability::RootStream::new([9; 32], [9; 16]).unwrap()), rtdb_effects::HeldSince::now(&clock));
     let key = [8; 32];
     let chain = signer.issue(&cell, &pool, [1; 16], vec![7], key, Timestamp(1)).unwrap();
     let error = auth.admit_capability_chain_with_lookup(

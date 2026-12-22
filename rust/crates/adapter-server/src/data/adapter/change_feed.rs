@@ -688,7 +688,7 @@ mod tenant_admission_tests {
         }).unwrap();
         let monotonic = Arc::clone(effects.monotonic());
         let freshness = Arc::new(TrustRootFreshness::new(Arc::clone(&monotonic)));
-        freshness.install(PoolRoots::new(cell.clone(), pool.clone(), roots, None), rtdb_trust::trust_roots::RootReadStart::now(&monotonic));
+        freshness.install(PoolRoots::new(cell.clone(), pool.clone(), roots, None), rtdb_effects::HeldSince::now(&monotonic));
         let authenticator = Authenticator::open(AuthConfig::Disabled, Arc::clone(&media.memory), Arc::clone(effects.monotonic()), None).await.unwrap();
         let chains = ChainAdmission::new(authenticator, Arc::new(Roots(freshness)));
         let proof = ConnectionProof::Keyed(connection_key);

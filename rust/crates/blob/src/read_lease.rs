@@ -1,6 +1,7 @@
 use std::{future::Future, sync::Arc, time::Duration};
 
 use logkeeper_contract::effects::{Monotonic, Tick};
+use rtdb_effects::HeldSince;
 
 use crate::error::{Error, LeaseCutoff, Result};
 
@@ -18,8 +19,16 @@ enum Cutoff {
     },
     Provider {
         deadline: Tick,
+        since: HeldSince,
         monotonic: Arc<dyn Monotonic>,
     },
+}
+
+/// The time left until `deadline`, set at `since`, and the tick it runs out at: no later than `since` once it has.
+fn provider_time_left(deadline: Tick, since: HeldSince, monotonic: &dyn Monotonic) -> (Duration, Tick) {
+    let window = deadline.saturating_duration_since(since.tick());
+    since.until(window, monotonic)
+        .map_or((Duration::ZERO, since.tick().min(deadline)), |until| (until.saturating_duration_since(monotonic.now()), until))
 }
 
 impl Cutoff {
@@ -28,10 +37,7 @@ impl Cutoff {
             Self::Clocked { deadline, clock } => Duration::from_micros(
                 u64::try_from(i128::from(*deadline) - i128::from(clock())).unwrap_or_default(),
             ),
-            Self::Provider {
-                deadline,
-                monotonic,
-            } => deadline.saturating_duration_since(monotonic.now()),
+            Self::Provider { deadline, since, monotonic } => provider_time_left(*deadline, *since, monotonic.as_ref()).0,
         }
     }
 
@@ -54,17 +60,13 @@ impl Cutoff {
                 *deadline = (*deadline).min(*other);
                 true
             }
-            (
-                Self::Provider {
-                    deadline,
-                    monotonic,
-                },
-                Self::Provider {
-                    deadline: other,
-                    monotonic: other_clock,
-                },
-            ) if Arc::ptr_eq(monotonic, other_clock) => {
-                *deadline = (*deadline).min(*other);
+            // Each keeps the suspend count of its own sample, so the one with less time left stays the earlier one.
+            (Self::Provider { monotonic, .. }, Self::Provider { monotonic: other_clock, .. })
+                if Arc::ptr_eq(monotonic, other_clock) =>
+            {
+                if other.remaining() < self.remaining() {
+                    *self = other.clone();
+                }
                 true
             }
             _ => false,
@@ -80,22 +82,22 @@ impl ReadLease {
         }
     }
 
-    /// A provider's monotonic cutoff can shorten a serving view across clock origins.
+    /// A provider's monotonic cutoff can shorten a serving view across clock origins. A host suspend from here on brings
+    /// it nearer by the suspended time.
     pub fn until(deadline: Tick, monotonic: Arc<dyn Monotonic>) -> Self {
+        let since = HeldSince::now(&monotonic);
         Self {
-            cutoffs: vec![Cutoff::Provider {
-                deadline,
-                monotonic,
-            }],
+            cutoffs: vec![Cutoff::Provider { deadline, since, monotonic }],
         }
     }
 
-    /// The original monotonic cutoff of the provider lease with the least time remaining.
+    /// The monotonic cutoff of the provider lease with the least time remaining: its original one, less any suspend.
     pub fn provider_cutoff(&self) -> Option<Tick> {
         self.cutoffs
             .iter()
             .filter_map(|cutoff| match cutoff {
-                Cutoff::Provider { deadline, .. } => Some((cutoff.remaining(), *deadline)),
+                Cutoff::Provider { deadline, since, monotonic } =>
+                    Some(provider_time_left(*deadline, *since, monotonic.as_ref())),
                 Cutoff::Clocked { .. } => None,
             })
             .min_by_key(|(remaining, _)| *remaining)
@@ -221,6 +223,35 @@ mod tests {
         fn cooperate(&self) -> logkeeper_contract::effects::Pause<'_> {
             self.yield_now()
         }
+    }
+
+    #[test]
+    fn a_suspend_brings_a_provider_cutoff_nearer_though_the_ticks_stopped() {
+        struct Suspended(Tick, AtomicI64);
+
+        impl Monotonic for Suspended {
+            fn now(&self) -> Tick { self.0 }
+            fn sleep_until(&self, _: Tick) -> logkeeper_contract::effects::Pause<'_> { Box::pin(std::future::pending()) }
+            fn yield_now(&self) -> logkeeper_contract::effects::Pause<'_> { Box::pin(std::future::ready(())) }
+            fn cooperate(&self) -> logkeeper_contract::effects::Pause<'_> { self.yield_now() }
+            fn through_suspend(&self) -> Option<Duration> { u64::try_from(self.1.load(Relaxed)).ok().map(Duration::from_secs) }
+        }
+
+        let second = Duration::from_secs(1);
+        let clock = Arc::new(Suspended(rtdb_effects::system::monotonic().now(), AtomicI64::new(5)));
+        let lease = Arc::new(ReadLease::until(clock.0 + 30 * second, clock.clone()));
+        assert_eq!(lease.remaining(), 30 * second);
+        clock.1.store(25, Relaxed);
+        assert_eq!(lease.remaining(), 10 * second);
+        assert_eq!(lease.provider_cutoff(), Some(clock.0 + 10 * second));
+        // A later lease with an earlier tick has more time left, so the suspended one still decides.
+        let later = Arc::new(ReadLease::until(clock.0 + 20 * second, clock.clone()));
+        let both = later.earlier(Arc::clone(&lease));
+        assert_eq!(both.remaining(), 10 * second);
+        clock.1.store(35, Relaxed);
+        assert!(lease.check().is_err() && both.check().is_err());
+        clock.1.store(-1, Relaxed);
+        assert!(both.check().is_err(), "a lost count leaves no time");
     }
 
     #[tokio::test(start_paused = true)]

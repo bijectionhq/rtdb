@@ -4,7 +4,7 @@ use logkeeper_contract::effects::Monotonic;
 use rtdb_value::error::Result;
 use tokio_util::sync::CancellationToken;
 
-use super::{READ_TIMEOUT, ROOT_SET_REFRESH, RootReadStart, TrustRootFreshness};
+use super::{READ_TIMEOUT, ROOT_SET_REFRESH, TrustRootFreshness};
 use crate::capability::{RootRegisterRead, SignerCustody};
 
 pub struct TrustRootFollower<R, C> {
@@ -63,7 +63,7 @@ impl<R: RootRegisterRead, C: SignerCustody> TrustRootFollower<R, C> {
     /// Refreshes the cached trust roots and attempts to open the pool signer.
     async fn refresh(&self, started: logkeeper_contract::effects::Tick, cancellation: &CancellationToken) -> RefreshOutcome {
         let deadline = started.saturating_add(READ_TIMEOUT);
-        let read_started = RootReadStart::now(&self.monotonic);
+        let read_started = rtdb_effects::HeldSince::now(&self.monotonic);
         let roots = tokio::select! {
             biased;
             _ = cancellation.cancelled() => return RefreshOutcome::Refreshed,

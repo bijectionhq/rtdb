@@ -1773,9 +1773,11 @@ class ProtocolsShellTests(ShellCase):
     def test_capability_proof_cutoff_mutants(self):
         for law, original, replacement in (
             ("capability proof lifetime advances from the retained monotonic wall sample",
-             "return (now, projected);", "return (now, wall);"),
-            ("an observed root set stays fresh for its refresh window of awake and suspended time",
-             "ROOT_SET_REFRESH.saturating_sub(suspended)", "ROOT_SET_REFRESH"),
+             "return (now.tick(), projected);", "return (now.tick(), wall);"),
+            ("a window held since both clocks were read ends by its ticks and the suspend on top of them",
+             "window.saturating_sub(suspended)", "window"),
+            ("a window held since both clocks were read ends by its ticks and the suspend on top of them",
+             "(now < until).then_some(until)", "(now <= until).then_some(until)"),
             ("capability proof lifetime advances from the retained monotonic wall sample",
              "chain.verify_member(&roots, proved_key, Timestamp(upper.as_micros()))?;",
              "chain.verify_member(&roots, proved_key, Timestamp(now.as_micros()))?;"),

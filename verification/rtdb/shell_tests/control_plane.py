@@ -520,8 +520,8 @@ class ControlPlaneShellTests(ShellCase):
             ("advancing one cell's observation cannot use another cell's higher version",
              "last.cell() != roots.cell() || last.pool() != roots.pool()", "last.pool() != roots.pool()"),
             ("issuing a due ticket takes the signer from the fresh exact cell and pool",
-             "set.cell() == cell && set.pool() == pool && started.fresh_until(&self.monotonic).is_some()",
-             "set.pool() == pool && started.fresh_until(&self.monotonic).is_some()"),
+             "set.cell() == cell && set.pool() == pool && started.until(ROOT_SET_REFRESH, &self.monotonic).is_some()",
+             "set.pool() == pool && started.until(ROOT_SET_REFRESH, &self.monotonic).is_some()"),
         ):
             self.check_rejected_replacements("authz-root-observation-cell", law, original, (mutant,))
 

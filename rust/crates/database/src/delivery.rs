@@ -34,7 +34,7 @@ where
 }
 
 pub(crate) fn release_hold(started: Tick, hold: impl Send + Sync + 'static, monotonic: Arc<dyn Monotonic>) -> ReleaseHold {
-    ReleaseHold::new(started.saturating_add(PLAINTEXT_DELIVERY_WINDOW), hold, monotonic)
+    ReleaseHold::new(ReadLease::until(started.saturating_add(PLAINTEXT_DELIVERY_WINDOW), monotonic), hold)
 }
 
 /// A transport cutoff under both the cell's scheduling and wall clocks.

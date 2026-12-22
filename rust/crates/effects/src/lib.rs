@@ -13,7 +13,7 @@ pub mod recent_counts;
 pub mod system;
 pub mod errors;
 
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 
 use logkeeper_contract::effects::{Entropy, Monotonic, Tick, WallClock, WallTime};
 use rtdb_value::instant_text::Instant as QueryInstant;
@@ -65,6 +65,42 @@ impl Effects {
     /// Converts a civil wall deadline into a monotonic [`Tick`] by reading both ports of this effects value.
     pub fn deadline_tick(&self, deadline: WallTime) -> Tick {
         logkeeper_contract::effects::deadline_tick(self.wall.as_ref(), self.monotonic.as_ref(), deadline)
+    }
+}
+
+/// Both clocks of one port, read when something bounded in time was asked for or taken. The tick stops while the host is
+/// suspended, so a lease, a freshness window or a cutoff that ends an authority is measured from here.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HeldSince {
+    tick: Tick,
+    counted: Option<Duration>,
+}
+
+impl HeldSince {
+    pub fn now(clock: &(impl Monotonic + ?Sized)) -> Self {
+        // The count is read second here and first below, so without a suspend it never passes the ticks.
+        let tick = clock.now();
+        Self { tick, counted: clock.through_suspend() }
+    }
+
+    pub fn tick(&self) -> Tick { self.tick }
+
+    /// How long ago this was on `clock`, the port it was read from: the longest there is once a suspend count that was
+    /// there is lost or runs back (`rtdb_value::lapse::held_for`).
+    pub fn elapsed(&self, clock: &(impl Monotonic + ?Sized)) -> Duration {
+        let counted = clock.through_suspend();
+        rtdb_value::lapse::held_for(clock.now().saturating_duration_since(self.tick), self.counted, counted)
+    }
+
+    /// The tick `window` from here ends at, less what the host was suspended for since. `None` once it has passed. A
+    /// suspend after this call is not in the tick, so every use asks again.
+    pub fn until(&self, window: Duration, clock: &(impl Monotonic + ?Sized)) -> Option<Tick> {
+        let counted = clock.through_suspend();
+        let now = clock.now();
+        let ticks = now.saturating_duration_since(self.tick);
+        let suspended = rtdb_value::lapse::held_for(ticks, self.counted, counted).saturating_sub(ticks);
+        let until = self.tick.saturating_add(window.saturating_sub(suspended));
+        (now < until).then_some(until)
     }
 }
 

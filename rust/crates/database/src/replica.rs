@@ -388,17 +388,17 @@ impl AppliedHead {
         }
     }
 
-    /// This head as a reader may see it at `now`: a lapsed claim withdraws the head and its opening, never the
+    /// This head as a reader may see it now on `clock`: a lapsed claim withdraws the head and its opening, never the
     /// position, the fault or the end the replica reached.
-    fn at(mut self, now: Tick) -> Self {
-        if self.standing.lapsed(now) {
+    fn at(mut self, clock: &dyn Monotonic) -> Self {
+        if self.standing.lapsed(clock) {
             self.head = None;
             self.opening = None;
         }
         self
     }
 
-    fn admits_at(&self, min_cut: u64, now: Tick) -> bool { self.admits(min_cut) && !self.standing.lapsed(now) }
+    fn admits_at(&self, min_cut: u64, clock: &dyn Monotonic) -> bool { self.admits(min_cut) && !self.standing.lapsed(clock) }
 
     /// The basis position of the applied head; zero before the follower loaded any root or record.
     pub fn cut_position(&self) -> u64 {
@@ -422,10 +422,10 @@ async fn wait_for_cut(
     let mut progress = applied.clone();
     tokio::select! {
         biased;
-        reached = progress.wait_for(|state| state.fault.is_some() || state.ended || state.admits_at(min_cut, clock.now())) => {
-            reached.map(|state| state.clone().at(clock.now())).map_err(|_| replica_closed())
+        reached = progress.wait_for(|state| state.fault.is_some() || state.ended || state.admits_at(min_cut, clock)) => {
+            reached.map(|state| state.clone().at(clock)).map_err(|_| replica_closed())
         }
-        () = clock.sleep_until(until) => Ok(applied.borrow().clone().at(clock.now())),
+        () = clock.sleep_until(until) => Ok(applied.borrow().clone().at(clock)),
     }
 }
 
@@ -472,8 +472,9 @@ impl Claimed {
     }
 
     /// Whether this claim still answers for `position`. The process's own ledger judges every publication itself.
-    fn covers(&self, position: Lsn, now: Tick) -> bool {
-        matches!(self.standing, ServedStanding::Until(_)) && self.position == position && now < self.renew_at
+    fn covers(&self, position: Lsn, clock: &dyn Monotonic) -> bool {
+        matches!(self.standing, ServedStanding::Asked(_)) && self.position == position
+            && clock.now() < self.renew_at && !self.standing.lapsed(clock)
     }
 }
 
@@ -488,7 +489,7 @@ impl Replica {
         // position; a claim that cannot be kept leaves the published head where it was, until its own claim lapses, and
         // the next turn publishes again.
         if !self.ended && snapshot.fault.is_none() && snapshot.head.is_some()
-            && !self.claimed.covers(snapshot.position, self.monotonic.now())
+            && !self.claimed.covers(snapshot.position, self.monotonic.as_ref())
         {
             match Claimed::keep(&self.observed, snapshot.position, self.monotonic.as_ref()).await {
                 Ok(claimed) => self.claimed = claimed,
@@ -736,7 +737,7 @@ impl ReplicaHandle {
     /// Lock-free snapshot of the replica's latest published [`AppliedHead`], without its head once its claim lapsed.
     pub fn applied(&self) -> AppliedHead {
         let applied = self.applied.borrow().clone();
-        applied.at(self.monotonic.now())
+        applied.at(self.monotonic.as_ref())
     }
 
     /// Conservative X-7 keeper clock uncertainty bounds (`policy_floor ∪ observed_clock_bounds`)
@@ -751,7 +752,7 @@ impl ReplicaHandle {
         if let Some(fault) = applied.fault {
             return Err(fault);
         }
-        applied.opening.ok_or_else(|| withheld(applied.standing, self.monotonic.now()))
+        applied.opening.ok_or_else(|| withheld(applied.standing, self.monotonic.as_ref()))
     }
 
     /// The replica's applied head now, refused with its sticky fault once it latched one.
@@ -760,7 +761,7 @@ impl ReplicaHandle {
         if let Some(fault) = applied.fault {
             return Err(fault);
         }
-        applied.head.ok_or_else(|| withheld(applied.standing, self.monotonic.now()))
+        applied.head.ok_or_else(|| withheld(applied.standing, self.monotonic.as_ref()))
     }
 
     /// The applied head a read that must see `min_cut` reads: the replica's head once it has applied `min_cut`,
@@ -772,7 +773,7 @@ impl ReplicaHandle {
         if let Some(fault) = state.fault {
             return Err(fault);
         }
-        if state.standing.lapsed(self.monotonic.now()) {
+        if state.standing.lapsed(self.monotonic.as_ref()) {
             return Err(claim_lapsed());
         }
         if !state.admits(min_cut) {
@@ -841,8 +842,8 @@ fn claim_lapsed() -> Anomaly {
     Anomaly::from_code(rtdb_value::errors::FOLLOWER_UNAVAILABLE, "No node of the pool keeps the follower's claim now")
 }
 
-fn withheld(standing: ServedStanding, now: Tick) -> Anomaly {
-    if standing.lapsed(now) { claim_lapsed() } else { replica_unloaded() }
+fn withheld(standing: ServedStanding, clock: &dyn Monotonic) -> Anomaly {
+    if standing.lapsed(clock) { claim_lapsed() } else { replica_unloaded() }
 }
 
 fn behind(min_cut: u64, applied: u64) -> Anomaly {
@@ -885,16 +886,34 @@ mod tests {
 
     #[test]
     fn a_pool_nodes_claim_is_asked_again_before_it_lapses_and_for_every_new_position() {
-        let now = rtdb_effects::system::monotonic().now();
-        let kept = Claimed { position: Lsn(4), standing: ServedStanding::Until(now + SERVED_CLAIM_LEASE), renew_at: now + CLAIM_RENEW_AFTER };
-        assert!(kept.covers(Lsn(4), now));
-        assert!(!kept.covers(Lsn(5), now));
-        assert!(!kept.covers(Lsn(4), now + CLAIM_RENEW_AFTER));
-        assert!(!kept.standing.lapsed(now + CLAIM_RENEW_AFTER));
-        assert!(kept.standing.lapsed(now + SERVED_CLAIM_LEASE));
+        /// The ticks passed since the claim was asked for, and the suspend on top of them.
+        struct After(Tick, Duration, Duration);
+        impl Monotonic for After {
+            fn now(&self) -> Tick { self.0 + self.1 }
+            fn sleep_until(&self, _: Tick) -> logkeeper_contract::effects::Pause<'_> { Box::pin(std::future::pending()) }
+            fn yield_now(&self) -> logkeeper_contract::effects::Pause<'_> { Box::pin(std::future::ready(())) }
+            fn cooperate(&self) -> logkeeper_contract::effects::Pause<'_> { self.yield_now() }
+            fn through_suspend(&self) -> Option<Duration> { Some(self.1 + self.2) }
+        }
+
+        let start = rtdb_effects::system::monotonic().now();
+        let after = |ticks, suspended| After(start, ticks, suspended);
+        let asked = after(Duration::ZERO, Duration::ZERO);
+        let kept = Claimed {
+            position: Lsn(4), standing: ServedStanding::Asked(rtdb_effects::HeldSince::now(&asked)), renew_at: start + CLAIM_RENEW_AFTER,
+        };
+        assert!(kept.covers(Lsn(4), &asked));
+        assert!(!kept.covers(Lsn(5), &asked));
+        let renewing = after(CLAIM_RENEW_AFTER, Duration::ZERO);
+        assert!(!kept.covers(Lsn(4), &renewing));
+        assert!(!kept.standing.lapsed(&renewing));
+        let lapsed = after(SERVED_CLAIM_LEASE, Duration::ZERO);
+        assert!(kept.standing.lapsed(&lapsed));
+        let woken = after(Duration::ZERO, SERVED_CLAIM_LEASE);
+        assert!(kept.standing.lapsed(&woken) && !kept.covers(Lsn(4), &woken), "a suspend ends the claim though no tick passed");
         let own = Claimed { standing: ServedStanding::Kept, ..kept };
-        assert!(!own.covers(Lsn(4), now), "the process's own ledger judges every publication");
-        assert!(!own.standing.lapsed(now + SERVED_CLAIM_LEASE));
+        assert!(!own.covers(Lsn(4), &asked), "the process's own ledger judges every publication");
+        assert!(!own.standing.lapsed(&woken));
     }
 
     #[tokio::test(start_paused = true)]

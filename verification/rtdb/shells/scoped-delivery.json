@@ -2,6 +2,14 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/effects/src/lib.rs"
+      ],
+      "require": {
+        "a window held since both clocks were read ends by its ticks and the suspend on top of them": "(?s)pub fn until\\(&self, window: Duration, clock: &\\(impl Monotonic \\+ \\?Sized\\)\\) -> Option<Tick> \\{\\s*let counted = clock\\.through_suspend\\(\\);\\s*let now = clock\\.now\\(\\);\\s*let ticks = now\\.saturating_duration_since\\(self\\.tick\\);\\s*let suspended = rtdb_value::lapse::held_for\\(ticks, self\\.counted, counted\\)\\.saturating_sub\\(ticks\\);\\s*let until = self\\.tick\\.saturating_add\\(window\\.saturating_sub\\(suspended\\)\\);\\s*\\(now < until\\)\\.then_some\\(until\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/session/src/admission.rs"
       ],
       "require": {
@@ -13,8 +21,8 @@
         "rust/crates/trust/src/trust_roots.rs"
       ],
       "require": {
-        "an observed root set stays fresh for its refresh window of awake and suspended time": "(?s)fn fresh_until\\(&self, clock: &\\(impl Monotonic \\+ \\?Sized\\)\\) -> Option<Tick> \\{\\s*let counted = clock\\.through_suspend\\(\\);\\s*let now = clock\\.now\\(\\);\\s*let ticks = now\\.saturating_duration_since\\(self\\.tick\\);\\s*let suspended = lapse::held_for\\(ticks, self\\.counted, counted\\)\\.saturating_sub\\(ticks\\);\\s*let until = self\\.tick\\.saturating_add\\(ROOT_SET_REFRESH\\.saturating_sub\\(suspended\\)\\);\\s*\\(now < until\\)\\.then_some\\(until\\).*?fn snapshot\\(&self\\).*?Observation::Fresh \\{ set, started, \\.\\. \\} => started\\.fresh_until\\(&self\\.monotonic\\)",
-        "capability proof lifetime advances from the retained monotonic wall sample": "(?s)fn proof_sample\\(.*?let elapsed = lapse::held_for\\(now\\.duration_since\\(sampled_at\\), counted_from, counted\\)\\.as_nanos\\(\\)\\.div_ceil\\(1_000\\);\\s*let projected_micros = i128::from\\(sampled_wall\\.as_micros\\(\\)\\) \\+ elapsed as i128;.*?if wall <= projected \\{\\s*return \\(now, projected\\);\\s*\\}\\s*\\}\\s*\\*clock = Some\\(\\(now, counted, wall\\)\\);.*?pub fn admit\\(.*?let \\(admitted_at, upper\\) = self\\.proof_clock\\.proof_sample\\(now\\);.*?chain\\.verify_member\\(&roots, proved_key, Timestamp\\(upper\\.as_micros\\(\\)\\)\\)\\?;.*?leaf\\.expires_at\\.0\\.checked_sub\\(upper\\.as_micros\\(\\)\\).*?let proof_until = admitted_at\\.checked_add\\(Duration::from_micros\\(remaining\\)\\)\\.ok_or_else\\(invalid_grant\\)\\?;",
+        "an observed root set stays fresh for its refresh window of awake and suspended time": "(?s)wait_for_version.*?started\\.until\\(ROOT_SET_REFRESH, &self\\.monotonic\\)\\.is_some\\(\\).*?fn snapshot\\(&self\\).*?Observation::Fresh \\{ set, started, \\.\\. \\} => started\\.until\\(ROOT_SET_REFRESH, &self\\.monotonic\\)",
+        "capability proof lifetime advances from the retained monotonic wall sample": "(?s)fn proof_sample\\(.*?let elapsed = sampled_at\\.elapsed\\(&self\\.monotonic\\)\\.as_nanos\\(\\)\\.div_ceil\\(1_000\\);\\s*let projected_micros = i128::from\\(sampled_wall\\.as_micros\\(\\)\\) \\+ elapsed as i128;.*?if wall <= projected \\{\\s*return \\(now\\.tick\\(\\), projected\\);\\s*\\}\\s*\\}\\s*\\*clock = Some\\(\\(now, wall\\)\\);.*?pub fn admit\\(.*?let \\(admitted_at, upper\\) = self\\.proof_clock\\.proof_sample\\(now\\);.*?chain\\.verify_member\\(&roots, proved_key, Timestamp\\(upper\\.as_micros\\(\\)\\)\\)\\?;.*?leaf\\.expires_at\\.0\\.checked_sub\\(upper\\.as_micros\\(\\)\\).*?let proof_until = admitted_at\\.checked_add\\(Duration::from_micros\\(remaining\\)\\)\\.ok_or_else\\(invalid_grant\\)\\?;",
         "one fresh snapshot supplies both root register positions and validates the leaf root": "pub fn observed_roots\\([\\s\\S]*?let \\(observed, fresh_until\\) = self\\.roots\\.snapshot\\(\\)[^;]+;\\s*let current = observed\\.root_version\\(root\\);\\s*let Some\\(root_version\\) = current\\.filter\\(\\|&root_version\\| \\{\\s*authorization::decision::root_live\\(root_version, version, upper\\.as_micros\\(\\), self\\.leaf\\.expires_at\\.0\\)\\s*\\}\\) else \\{\\s*return Err\\(root\\.refused\\(invalid_grant\\(\\), version, current\\)\\);\\s*\\};\\s*let fresh_until = fresh_until\\.min\\(self\\.proof_until\\);\\s*if sample >= fresh_until \\{\\s*return Err\\(root\\.refused\\(invalid_grant\\(\\), version, current\\)\\);\\s*\\}\\s*let position = observed\\.position\\(\\)\\.transpose\\(\\)\\.map_err\\(\\|error\\| root\\.refused\\(error, version, current\\)\\)\\?;\\s*Ok\\(CapabilityRootObservation \\{ capability: self, versions: observed\\.versions\\(\\), position, root_version, fresh_until \\}\\)"
       }
     },

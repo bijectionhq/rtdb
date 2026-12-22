@@ -2,7 +2,8 @@ use std::{sync::{Arc, Mutex}, time::Duration};
 
 use rtdb_crypto::{KeyDigest, signed::Signed};
 use logkeeper_contract::effects::{Monotonic, Tick, WallTime};
-use rtdb_value::{error::{Anomaly, Result}, lapse, timestamp::Timestamp};
+use rtdb_effects::HeldSince;
+use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 use rtdb_domain::admission::{AuthorityPosition};
 use rtdb_domain::{
     names::{CellName, PoolName},
@@ -24,36 +25,9 @@ pub mod follower;
 pub const ROOT_SET_REFRESH: Duration = Duration::from_secs(30);
 const READ_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// Both clocks of a process, read before a root read is sent. The tick stops while the host is suspended.
-#[derive(Clone, Copy, Debug)]
-pub struct RootReadStart {
-    tick: Tick,
-    counted: Option<Duration>,
-}
-
-impl RootReadStart {
-    pub fn now(clock: &(impl Monotonic + ?Sized)) -> Self {
-        // The count is read second here and first in `fresh_until`, so without a suspend it never passes the ticks.
-        let tick = clock.now();
-        Self { tick, counted: clock.through_suspend() }
-    }
-
-    /// The tick until which what this read returned is fresh: [`ROOT_SET_REFRESH`] after the read began, less what the
-    /// host was suspended for since. `None` once that time has passed. A suspend after this call is not in the tick, so
-    /// every use asks again.
-    fn fresh_until(&self, clock: &(impl Monotonic + ?Sized)) -> Option<Tick> {
-        let counted = clock.through_suspend();
-        let now = clock.now();
-        let ticks = now.saturating_duration_since(self.tick);
-        let suspended = lapse::held_for(ticks, self.counted, counted).saturating_sub(ticks);
-        let until = self.tick.saturating_add(ROOT_SET_REFRESH.saturating_sub(suspended));
-        (now < until).then_some(until)
-    }
-}
-
 enum Observation {
     Unobserved,
-    Fresh { set: Arc<PoolRoots>, started: RootReadStart, signer: Option<Arc<PoolSigner>> },
+    Fresh { set: Arc<PoolRoots>, started: HeldSince, signer: Option<Arc<PoolSigner>> },
     Stale { last: Option<Arc<PoolRoots>>, required: RootVersions },
 }
 
@@ -81,7 +55,7 @@ impl Observation {
 /// A process's monotonic clock and the trusted wall observation used to bound capability proof lifetime.
 pub struct CapabilityProofClock {
     monotonic: Arc<dyn Monotonic>,
-    wall_sample: Mutex<Option<(Tick, Option<Duration>, WallTime)>>,
+    wall_sample: Mutex<Option<(HeldSince, WallTime)>>,
 }
 
 impl CapabilityProofClock {
@@ -92,18 +66,17 @@ impl CapabilityProofClock {
     /// Bounds proof use after a rollback and makes verification of the same proof preserve its original cutoff.
     fn proof_sample(&self, wall: WallTime) -> (Tick, WallTime) {
         let mut clock = self.wall_sample.lock().expect("proof clock poisoned");
-        let counted = self.monotonic.through_suspend();
-        let now = self.monotonic.now();
-        if let Some((sampled_at, counted_from, sampled_wall)) = *clock {
-            let elapsed = lapse::held_for(now.duration_since(sampled_at), counted_from, counted).as_nanos().div_ceil(1_000);
+        let now = HeldSince::now(&self.monotonic);
+        if let Some((sampled_at, sampled_wall)) = *clock {
+            let elapsed = sampled_at.elapsed(&self.monotonic).as_nanos().div_ceil(1_000);
             let projected_micros = i128::from(sampled_wall.as_micros()) + elapsed as i128;
             let projected = WallTime::from_micros(i64::try_from(projected_micros).unwrap_or(i64::MAX));
             if wall <= projected {
-                return (now, projected);
+                return (now.tick(), projected);
             }
         }
-        *clock = Some((now, counted, wall));
-        (now, wall)
+        *clock = Some((now, wall));
+        (now.tick(), wall)
     }
 }
 
@@ -158,7 +131,7 @@ impl TrustRootFreshness {
         });
     }
 
-    pub fn install(&self, roots: PoolRoots, started: RootReadStart) {
+    pub fn install(&self, roots: PoolRoots, started: HeldSince) {
         self.observation.send_if_modified(|observation| {
             if !roots.versions().reach(observation.required())
                 || observation.last().is_some_and(|last| {
@@ -201,7 +174,7 @@ impl TrustRootFreshness {
             .subscribe()
             .wait_for(|observation| {
                 matches!(observation, Observation::Fresh { set, started, .. }
-                    if set.versions().reach(versions) && started.fresh_until(&self.monotonic).is_some())
+                    if set.versions().reach(versions) && started.until(ROOT_SET_REFRESH, &self.monotonic).is_some())
             })
             .await
             .map(drop)
@@ -214,7 +187,7 @@ impl TrustRootFreshness {
             let Observation::Fresh { set, started, signer } = observation else {
                 return false;
             };
-            if started.fresh_until(&self.monotonic).is_none() || set.pool_signer() != Some(&slot) {
+            if started.until(ROOT_SET_REFRESH, &self.monotonic).is_none() || set.pool_signer() != Some(&slot) {
                 return false;
             }
             *signer = Some(Arc::new(opened));
@@ -225,14 +198,14 @@ impl TrustRootFreshness {
 
     pub fn signer(&self) -> Option<Arc<PoolSigner>> {
         match &*self.observation.borrow() {
-            Observation::Fresh { started, signer, .. } if started.fresh_until(&self.monotonic).is_some() => signer.clone(),
+            Observation::Fresh { started, signer, .. } if started.until(ROOT_SET_REFRESH, &self.monotonic).is_some() => signer.clone(),
             _ => None,
         }
     }
 
     fn snapshot(&self) -> Result<(Arc<PoolRoots>, Tick)> {
         match &*self.observation.borrow() {
-            Observation::Fresh { set, started, .. } => started.fresh_until(&self.monotonic)
+            Observation::Fresh { set, started, .. } => started.until(ROOT_SET_REFRESH, &self.monotonic)
                 .map(|until| (Arc::clone(set), until)).ok_or_else(invalid_grant),
             _ => Err(invalid_grant()),
         }
@@ -249,7 +222,7 @@ impl TrustRootFreshness {
     ) -> Result<Chain> {
         let signer = match &*self.observation.borrow() {
             Observation::Fresh { set, started, signer: Some(signer) }
-                if set.cell() == cell && set.pool() == pool && started.fresh_until(&self.monotonic).is_some() => Arc::clone(signer),
+                if set.cell() == cell && set.pool() == pool && started.until(ROOT_SET_REFRESH, &self.monotonic).is_some() => Arc::clone(signer),
             _ => return Err(unavailable()),
         };
         signer.issue(cell, pool, database, birth_key, subject_key, Timestamp(now.as_micros()))
@@ -601,7 +574,7 @@ mod tests {
     }
 
     fn cached(monotonic: Arc<dyn Monotonic>) -> (Arc<TrustRootFreshness>, AdmittedCapability) {
-        let started = RootReadStart::now(&monotonic);
+        let started = HeldSince::now(&monotonic);
         let signer = PoolSigner::new(1, &[1; 32]);
         let cached = Arc::new(TrustRootFreshness::new(monotonic));
         cached.install(signed_by(&signer), started);
@@ -637,7 +610,7 @@ mod tests {
         let now = WallTime::from_micros(1);
         let operator = PoolSigner::new(9, &[9; 32]);
         let stream = crate::capability::RootStream::new([3; 32], [4; 16]).unwrap();
-        roots.install(with_operator(&PoolSigner::new(1, &[1; 32]), &operator).in_stream(stream), RootReadStart::now(&monotonic));
+        roots.install(with_operator(&PoolSigner::new(1, &[1; 32]), &operator).in_stream(stream), HeldSince::now(&monotonic));
         let leaf = Leaf {
             cell: cell(), pool_ceiling: crate::capability::PoolCeiling::CellWide,
             root: RootRef::Operator(root_id()), root_version: 1, parent_digest: [0; 32], subject_key: [2; 32],
@@ -677,7 +650,7 @@ mod tests {
         let now = WallTime::from_micros(1);
         let operator = PoolSigner::new(9, &[9; 32]);
         let sampled = monotonic.now();
-        roots.install(with_operator(&PoolSigner::new(1, &[1; 32]), &operator), RootReadStart::now(&monotonic));
+        roots.install(with_operator(&PoolSigner::new(1, &[1; 32]), &operator), HeldSince::now(&monotonic));
         let admit = |rights, labels| {
             let leaf = Leaf {
                 cell: cell(), pool_ceiling: crate::capability::PoolCeiling::CellWide,
@@ -716,7 +689,7 @@ mod tests {
         let now = WallTime::from_micros(1);
         let operator = PoolSigner::new(9, &[9; 32]);
         let stream = crate::capability::RootStream::new([3; 32], [4; 16]).unwrap();
-        roots.install(with_operator(&PoolSigner::new(1, &[1; 32]), &operator).in_stream(stream), RootReadStart::now(&monotonic));
+        roots.install(with_operator(&PoolSigner::new(1, &[1; 32]), &operator).in_stream(stream), HeldSince::now(&monotonic));
         let leaf = Leaf {
             cell: cell(), pool_ceiling: crate::capability::PoolCeiling::CellWide,
             root: RootRef::Operator(root_id()), root_version: 1, parent_digest: [0; 32], subject_key: [2; 32],
@@ -768,7 +741,7 @@ mod tests {
         let roots = Arc::new(TrustRootFreshness::new(Arc::clone(&monotonic)));
         let now = WallTime::from_micros(1);
         let operator = PoolSigner::new(9, &[9; 32]);
-        roots.install(with_operator(&PoolSigner::new(1, &[1; 32]), &operator), RootReadStart::now(&monotonic));
+        roots.install(with_operator(&PoolSigner::new(1, &[1; 32]), &operator), HeldSince::now(&monotonic));
         let leaf = Leaf {
             cell: cell(), pool_ceiling: crate::capability::PoolCeiling::CellWide,
             root: RootRef::Operator(root_id()), root_version: 1, parent_digest: [0; 32], subject_key: [2; 32],
@@ -805,7 +778,7 @@ mod tests {
 
         roots.observe_rotation(RootVersions { cell: 0, signer: 2 });
         assert!(permit.advance(&capability, "pool", [1; 16], &[0], now).is_err());
-        roots.install(signed_by(&PoolSigner::new(2, &[2; 32])), RootReadStart::now(&monotonic));
+        roots.install(signed_by(&PoolSigner::new(2, &[2; 32])), HeldSince::now(&monotonic));
         assert!(permit.advance(&capability, "pool", [1; 16], &[0], now).is_err());
 
         let (_, expiring) = cached(Arc::clone(&monotonic));
@@ -827,7 +800,7 @@ mod tests {
 
         cached.observe_rotation(RootVersions { cell: 0, signer: 2 });
         assert_eq!(live.check(now).unwrap_err().rejected_grant_root().unwrap().current_version, None);
-        cached.install(signed_by(&PoolSigner::new(2, &[2; 32])), RootReadStart::now(&monotonic));
+        cached.install(signed_by(&PoolSigner::new(2, &[2; 32])), HeldSince::now(&monotonic));
         let rejected = cached.admit(&chain, [2; 32], now).err().unwrap();
         assert_eq!(rejected.rejected_grant_root().unwrap().current_version, Some(2));
         assert_eq!(live.check(now).unwrap_err().rejected_grant_root().unwrap().current_version, Some(2));
@@ -841,9 +814,9 @@ mod tests {
         assert!(live.check(WallTime::from_micros(1)).is_ok());
         cached.observe_rotation(RootVersions { cell: 1, signer: 1 });
         assert!(live.check(WallTime::from_micros(1)).is_err());
-        cached.install(signed_by(&PoolSigner::new(1, &[1; 32])), RootReadStart::now(&monotonic));
+        cached.install(signed_by(&PoolSigner::new(1, &[1; 32])), HeldSince::now(&monotonic));
         assert!(live.check(WallTime::from_micros(1)).is_err(), "a read below the observed cell version is refused");
-        cached.install(with_operator(&PoolSigner::new(1, &[1; 32]), &PoolSigner::new(9, &[9; 32])), RootReadStart::now(&monotonic));
+        cached.install(with_operator(&PoolSigner::new(1, &[1; 32]), &PoolSigner::new(9, &[9; 32])), HeldSince::now(&monotonic));
         assert!(live.check(WallTime::from_micros(1)).is_ok());
         assert_eq!(cached.versions(), RootVersions { cell: 1, signer: 1 });
     }
@@ -861,7 +834,7 @@ mod tests {
             ceiling: RootCeiling { pool_ceiling: crate::capability::PoolCeiling::CellWide, coverage: Coverage::Cell, rights: RightSet::ALL },
             rule: RootRule::Single { key: signer.slot().key().clone() },
         }).unwrap();
-        roots.install(first, RootReadStart::now(&monotonic));
+        roots.install(first, HeldSince::now(&monotonic));
 
         let leaf = Leaf {
             pool_ceiling: crate::capability::PoolCeiling::CellWide,
@@ -882,7 +855,7 @@ mod tests {
         assert_eq!(before.versions(), RootVersions { cell: 1, signer: 1 });
         assert_eq!(before.capability().chain_digest(), chain.digest());
 
-        let second_read_started = RootReadStart::now(&monotonic);
+        let second_read_started = HeldSince::now(&monotonic);
         roots.install(PoolRoots::new(cell(), pool(), second.clone(), Some(signer.slot())), second_read_started);
         let after = admitted.observed_roots(now).unwrap();
         assert_eq!(after.root_version(), 1);
@@ -892,7 +865,7 @@ mod tests {
 
         roots.observe_rotation(RootVersions { cell: 3, signer: 1 });
         assert!(admitted.observed_roots(now).is_err());
-        roots.install(PoolRoots::new(cell(), pool(), second.apply(RootTransition::Remove { id: root_id() }).unwrap(), Some(signer.slot())), RootReadStart::now(&monotonic));
+        roots.install(PoolRoots::new(cell(), pool(), second.apply(RootTransition::Remove { id: root_id() }).unwrap(), Some(signer.slot())), HeldSince::now(&monotonic));
         assert!(admitted.observed_roots(now).is_err());
         assert_eq!(after.versions(), RootVersions { cell: 2, signer: 1 });
     }
@@ -939,7 +912,7 @@ mod tests {
             assert!(after <= before.checked_sub(Duration::from_secs(20)).unwrap(), "the suspend is spent from the window");
             clock.1.store(30, Ordering::SeqCst);
             assert!(live.check(now).is_err() && roots.observed().is_err() && roots.signer().is_none());
-            roots.install(signed_by(&PoolSigner::new(1, &[1; 32])), RootReadStart::now(&monotonic));
+            roots.install(signed_by(&PoolSigner::new(1, &[1; 32])), HeldSince::now(&monotonic));
             assert!(roots.observed().is_ok(), "the next read starts its own window");
         });
     }
@@ -955,10 +928,10 @@ mod tests {
             let accepted = roots.admit(&chain, [2; 32], WallTime::from_micros(expiry - 2_000_000)).unwrap();
             let cutoff = accepted.fresh_until();
             monotonic.sleep(Duration::from_secs(1)).await;
-            roots.install(signed_by(&PoolSigner::new(1, &[1; 32])), RootReadStart::now(&monotonic));
+            roots.install(signed_by(&PoolSigner::new(1, &[1; 32])), HeldSince::now(&monotonic));
             let rolled_back = WallTime::from_micros(1);
             let newer = Arc::new(TrustRootFreshness::with_proof_clock(Arc::clone(&roots.proof_clock)));
-            newer.install(signed_by(&PoolSigner::new(1, &[1; 32])), RootReadStart::now(&monotonic));
+            newer.install(signed_by(&PoolSigner::new(1, &[1; 32])), HeldSince::now(&monotonic));
             let reissued_handle = newer.admit(&chain, [2; 32], rolled_back).unwrap();
             assert_eq!(accepted.observed_roots(rolled_back).unwrap().fresh_until(), cutoff);
             assert_eq!(reissued_handle.fresh_until(), cutoff);
@@ -975,7 +948,7 @@ mod tests {
         let monotonic = Arc::clone(det.effects().monotonic());
         let (cached, _) = cached(Arc::clone(&monotonic));
         let other = PoolRoots::new(cell(), PoolName::try_from("other".to_owned()).unwrap(), RootSet::genesis(), Some(slot(2, 2)));
-        cached.install(other, RootReadStart::now(&monotonic));
+        cached.install(other, HeldSince::now(&monotonic));
         assert_eq!(cached.pool_signer_slot().unwrap(), Some(slot(1, 1)));
     }
 
@@ -986,7 +959,7 @@ mod tests {
         let (cached, live) = cached(Arc::clone(&monotonic));
         let other_cell = CellName::try_from("elsewhere".to_owned()).unwrap();
         let other = PoolRoots::new(other_cell, pool(), RootSet::genesis(), Some(slot(2, 2)));
-        cached.install(other, RootReadStart::now(&monotonic));
+        cached.install(other, HeldSince::now(&monotonic));
         let current = cached.observed().unwrap();
         assert_eq!(current.cell(), &cell());
         assert_eq!(current.pool_signer(), Some(&slot(1, 1)));
@@ -1000,7 +973,7 @@ mod tests {
         let roots = Arc::new(TrustRootFreshness::new(Arc::clone(&monotonic)));
         let first = PoolSigner::new(1, &[1; 32]);
         let second = PoolSigner::new(2, &[2; 32]);
-        roots.install(signed_by(&first), RootReadStart::now(&monotonic));
+        roots.install(signed_by(&first), HeldSince::now(&monotonic));
         let (db, subject_key, now) = ([1; 16], [2; 32], WallTime::from_micros(1));
         let birth_key = vec![0];
         let target = AccessTarget::Database { id: db, birth_key: &birth_key, labels: &LabelCoverage::All };
@@ -1012,7 +985,7 @@ mod tests {
         assert!(admitted.check(now).is_err());
         assert!(roots.admit(&chain, subject_key, now).is_err());
         let activated = SignerActivation::new(second.slot()).after(Some(&first.slot())).unwrap();
-        roots.install(PoolRoots::new(cell(), pool(), RootSet::genesis(), Some(activated)), RootReadStart::now(&monotonic));
+        roots.install(PoolRoots::new(cell(), pool(), RootSet::genesis(), Some(activated)), HeldSince::now(&monotonic));
         assert!(admitted.check(now).is_err());
         assert!(roots.admit(&chain, subject_key, now).is_err());
         let renewed = second.issue(&cell(), &pool(), db, birth_key, subject_key, Timestamp(now.as_micros())).unwrap();
@@ -1032,12 +1005,12 @@ mod tests {
         }).unwrap();
         let stream = crate::capability::RootStream::new([1; 32], [2; 16]).unwrap();
         let fresh = Arc::new(TrustRootFreshness::new(Arc::clone(&monotonic)));
-        fresh.install(PoolRoots::new(cell(), pool(), roots.clone(), None).in_stream(stream), RootReadStart::now(&monotonic));
+        fresh.install(PoolRoots::new(cell(), pool(), roots.clone(), None).in_stream(stream), HeldSince::now(&monotonic));
         let substituted = crate::capability::RootStream::new([1; 32], [3; 16]).unwrap();
-        fresh.install(PoolRoots::new(cell(), pool(), roots.clone(), None).in_stream(substituted), RootReadStart::now(&monotonic));
+        fresh.install(PoolRoots::new(cell(), pool(), roots.clone(), None).in_stream(substituted), HeldSince::now(&monotonic));
         assert_eq!(fresh.observed().unwrap().stream(), Some(stream));
         let closed = Arc::new(TrustRootFreshness::new(Arc::clone(&monotonic)));
-        closed.install(PoolRoots::new(cell(), pool(), roots, None), RootReadStart::now(&monotonic));
+        closed.install(PoolRoots::new(cell(), pool(), roots, None), HeldSince::now(&monotonic));
         let now = WallTime::from_micros(1);
         let source = [7; 16];
         let access = Access::READ.union(Access::SHAPE).union(Access::RECOVER).union(Access::EXPORT);
@@ -1098,7 +1071,7 @@ mod tests {
         }).unwrap();
         let fresh = Arc::new(TrustRootFreshness::new(Arc::clone(&monotonic)));
         let stream = crate::capability::RootStream::new([1; 32], [2; 16]).unwrap();
-        fresh.install(PoolRoots::new(cell(), pool(), roots, None).in_stream(stream), RootReadStart::now(&monotonic));
+        fresh.install(PoolRoots::new(cell(), pool(), roots, None).in_stream(stream), HeldSince::now(&monotonic));
         let now = WallTime::from_micros(1);
         let database = [7; 16];
         let rights = RightSet::DATABASE_ALL.with(Right::Erase).with(Right::Export);
@@ -1172,7 +1145,7 @@ mod tests {
             })
             .unwrap();
         let roots = Arc::new(TrustRootFreshness::new(Arc::clone(&monotonic)));
-        roots.install(PoolRoots::new(cell(), pool(), set, None), RootReadStart::now(&monotonic));
+        roots.install(PoolRoots::new(cell(), pool(), set, None), HeldSince::now(&monotonic));
         let now = WallTime::from_micros(1);
         let admit = |coverage: Coverage, access: Access| {
             let leaf = Leaf {
@@ -1246,7 +1219,7 @@ mod tests {
         let chain = Chain::single_leaf(cell(), leaf.root.clone(), 1, Signed::sign(&leaf, &key).unwrap()).unwrap();
         for pool in ["pool", "other"] {
             let roots = Arc::new(TrustRootFreshness::new(Arc::clone(&monotonic)));
-            roots.install(PoolRoots::new(cell(), PoolName::try_from(pool.to_owned()).unwrap(), set.clone(), None), RootReadStart::now(&monotonic));
+            roots.install(PoolRoots::new(cell(), PoolName::try_from(pool.to_owned()).unwrap(), set.clone(), None), HeldSince::now(&monotonic));
             let census = roots.admit(&chain, [4; 32], now).unwrap();
 
             for (id, birth_key) in [([1; 16], vec![4]), ([9; 16], vec![0xff, 1])] {
@@ -1281,7 +1254,7 @@ mod tests {
             })
             .unwrap();
         let roots = Arc::new(TrustRootFreshness::new(Arc::clone(&monotonic)));
-        roots.install(PoolRoots::new(cell(), pool(), set, None), RootReadStart::now(&monotonic));
+        roots.install(PoolRoots::new(cell(), pool(), set, None), HeldSince::now(&monotonic));
         let now = WallTime::from_micros(1);
         let leaf = Leaf {
             pool_ceiling: crate::capability::PoolCeiling::CellWide,
@@ -1316,20 +1289,20 @@ mod tests {
             let second = PoolSigner::new(2, &[2; 32]);
             let initial = signed_by(&first);
             let next = signed_by(&second);
-            monitor.install(initial.clone(), RootReadStart::now(&monotonic));
+            monitor.install(initial.clone(), HeldSince::now(&monotonic));
             assert!(monitor.install_signer(PoolSigner::new(1, &[9; 32])).is_err());
             assert_eq!(monitor.pool_signer_slot().unwrap(), Some(first.slot()));
             monitor.install_signer(first).unwrap();
             assert_eq!(monitor.signer().unwrap().version(), 1);
             monitor.observe_rotation(RootVersions { cell: 0, signer: 2 });
             assert!(monitor.signer().is_none());
-            monitor.install(initial, RootReadStart::now(&monotonic));
+            monitor.install(initial, HeldSince::now(&monotonic));
             assert!(monitor.pool_signer_slot().is_err());
 
             tokio::try_join!(
                 monitor.wait_for_version(RootVersions { cell: 0, signer: 2 }),
                 async {
-                    monitor.install(next, RootReadStart::now(&monotonic));
+                    monitor.install(next, HeldSince::now(&monotonic));
                     Ok(())
                 },
             )

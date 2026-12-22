@@ -1357,6 +1357,7 @@ Neither consumer mints an answer release.
 - The local pool desk reaches the shared seal implementation on its own admission, outside both peer consumers.
   Its client paths still require independent authorization evidence in the release graph.
 - A call's body passes every frame when the call admitted nothing, and `DeliveryIo` passes a write with no entered handoff: a body cannot tell an answer frame from a refusal, so the release-path checker, not the body, mediates that every answer is admitted.
+- A `ReadLease` provider cutoff comes nearer by any time the host was suspended, so a woken process begins no file read and releases no answer past its window.
 - `ReleaseHold` is a consistency hold (the attachment's writer work gate), not authority: it can only bring a delivery's deadline earlier and keep its guard alive, so its public constructor grants nothing.
   `rtdb-query`'s guard trait returns it, so it lives in `rtdb-delivery` with the delivery it limits.
 

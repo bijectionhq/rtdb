@@ -35,12 +35,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use logkeeper::served_log::{ServedLog, ServedLogError};
-use logkeeper_contract::effects::{Monotonic, Tick};
+use logkeeper_contract::effects::Monotonic;
 use logkeeper_contract::{
     BoxFuture, DbId, DbRef, Head, HeadReads, Heads, IdentityVerifier, Lsn, MAX_LINEAGE_WALK, Member, RevocationIncident, SegmentId, SegmentReads,
     ServedClaim, ServedLedger, ServedRecord, TailEnd,
 };
 use parking_lot::Mutex;
+use rtdb_effects::HeldSince;
 use rtdb_value::error::{Anomaly, Result};
 use tokio::sync::{Mutex as AsyncMutex, MutexGuard, Notify};
 use uuid::Uuid;
@@ -50,15 +51,16 @@ use uuid::Uuid;
 pub enum ServedStanding {
     /// This process keeps the claim itself, or the position needs none.
     Kept,
-    /// A pool node keeps the claim: the reader stops serving the position at this tick unless it asks again.
-    Until(Tick),
+    /// A pool node keeps the claim: the reader stops serving the position [`SERVED_CLAIM_LEASE`] after it asked, a
+    /// host suspend included, unless it asks again.
+    Asked(HeldSince),
 }
 
 impl ServedStanding {
-    pub fn lapsed(self, now: Tick) -> bool {
+    pub fn lapsed(self, clock: &dyn Monotonic) -> bool {
         match self {
             Self::Kept => false,
-            Self::Until(until) => now >= until,
+            Self::Asked(asked) => asked.until(SERVED_CLAIM_LEASE, clock).is_none(),
         }
     }
 }
@@ -91,9 +93,9 @@ impl ClaimKeeper {
         match self {
             Self::Own(revocations) => revocations.serve(db, segment, base, claim).await.map(|()| ServedStanding::Kept),
             Self::Pool(pool) => {
-                let asked = clock.now();
+                let asked = HeldSince::now(clock);
                 pool.keep(db, segment, claim.position).await?;
-                Ok(ServedStanding::Until(asked.saturating_add(SERVED_CLAIM_LEASE)))
+                Ok(ServedStanding::Asked(asked))
             }
         }
     }
