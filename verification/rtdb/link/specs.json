@@ -252,6 +252,11 @@
       "split_width": "RTDB.Repr.CowSplit.splitWidth"
     }
   },
+  "trim_release": {
+    "rust/crates/log/src/trim_cut.rs": {
+      "trim_limit": "RTDB.System.Compose.TrimRelease.limit"
+    }
+  },
   "page_summary": {
     "rust/crates/format/src/trie/summary_step.rs": {
       "minimum_bound": "RTDB.Repr.Summary.lowerBound",

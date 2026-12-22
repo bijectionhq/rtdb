@@ -17,6 +17,11 @@ pub struct TrimCut { checkpoint: Checkpoint }
 
 #[cfg(verus_keep_ghost)]
 verus! {
+/// The last position at or below `asked` that a checkpoint ending at `held` lets go.
+pub open spec fn trim_limit(asked: nat, held: nat) -> nat {
+    if asked < held { asked } else { held }
+}
+
 impl TrimCut {
     pub closed spec fn named(self) -> Checkpoint { self.checkpoint }
     pub open spec fn end(self) -> u64 { self.named().through.0 }
@@ -49,7 +54,7 @@ impl TrimCut {
 
     /// The last position at or below `most` whose record may go.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out.0 == if most.0 < self.end() { most.0 } else { self.end() },
+        out.0 as nat == trim_limit(most.0 as nat, self.end() as nat),
     ))]
     pub fn limit(&self, most: Lsn) -> Lsn {
         if most.0 < self.checkpoint.through.0 { most } else { self.checkpoint.through }

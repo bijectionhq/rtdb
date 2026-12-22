@@ -2947,7 +2947,10 @@ deployment's object store (`Compose.RecoveryStore`); NO-OTHER-HAND for keeper re
 `RootBasis` half of the codec row (Logkeeper `basis_codec`, `put` total and exact). Round 19 (unchecked):
 `KeeperRun.served_framed` with no keeper premise (inductive `Clean`); the read-only signed absence (row 7, third item, fa72c0d81e);
 `continuation_of`'s carried end (`carried_end`, row 4); `ack_step` linked beside `seat_step`; `advance_cut`'s typed
-`CutStep` (row 8).
+`CutStep` (row 8). Round 20 (unchecked): B1's RTDB halves of link gaps 1 (`Compose.Realization`) and 7
+(`KeyLog.served_client_log`); the page builder over `FileReach.File` and the checkpoint catalog as its pages
+(`Read.PageBuilder`); `Monotone` and `Stamps` from the writer's stamping (`Compose.StampedHistory`); the cow-tree
+split (`Repr.CowSplit`, link and Verus `cow_split`); row 5's floor (`Compose.TrimRelease`).
 
 **Still dischargeable by RTDB work** (rows below, in flagship order):
 1. Call sites bound by source patterns (`opening`, `bind_settled`, `install_committed`, `acknowledge`) and the
@@ -2959,7 +2962,9 @@ deployment's object store (`Compose.RecoveryStore`); NO-OTHER-HAND for keeper re
 4. Done, unchecked: the walked segment's end is the fenced one. `check_predecessor` returns `continuation_of`'s end,
    whose pure part is `segment_continuity/carried.rs` `carried_end` (Verus area `packet_cover`, law
    `carried_end_is_carried`); the held-seal and quorum checks around it stay call-site reading.
-5. The released floor implies `CheckpointCovers` (`TrimBasis`), and the transaction codec's round trip (`entry.rs`). `CheckpointCovers` promises no stored image. Lean `StandingImage` states what RTDB owes instead.
+5. Done, unchecked, first half: a floor released through the trim basis is covered (`Compose.TrimRelease.released_covered`,
+   `released_step` is `KeeperRun.Execution.next`'s floor arm; `TrimCut::limit` linked, area `trim_release`); that
+   `confirm_trim` is `Checkpoint.Verified` stays Logkeeper's. Open: the transaction codec's round trip (`entry.rs`). `CheckpointCovers` promises no stored image. Lean `StandingImage` states what RTDB owes instead.
 6. The fold encoder number derived from the fold; the seat taking the opened base as evidence.
 7. `space` = `catalog::database_id` as a linked injection; the recovery store's decoders and page key from
    `NativeOpening.Codecs`. Done, unchecked: the `members_not_empty` `Drop` question is the read-only signed absence
