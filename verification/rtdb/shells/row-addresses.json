@@ -101,7 +101,8 @@
         "rust/crates/database/src/feeds/adapter_changes.rs"
       ],
       "require": {
-        "a keyed page is refused from before the first signed version": "if\\s*!index\\.addresses_cover\\(first\\)\\s*\\{\\s*return\\s*Err\\(Anomaly::from_code\\(crate::errors::CHANGES_UNSIGNED,"
+        "a keyed page is refused from before the first signed version": "if\\s*coverage\\s*==\\s*AddressCoverage::Missing\\s*\\{\\s*return\\s*Err\\(Anomaly::from_code\\(crate::errors::CHANGES_UNSIGNED,",
+        "a keyed page looks for the erases that signed no address": "let page = read_keyed_lane_owner_page\\([^;]*;\\s*if coverage != AddressCoverage::Whole \\{\\s*check_unsigned_erases\\(head, storage, request, place, lane, page\\.through,[^;]*\\.await\\?;"
       }
     },
     {
@@ -117,7 +118,7 @@
         "rust/crates/database/src/read_progress.rs"
       ],
       "require": {
-        "a window from before the first signed version is judged from the rows": "\\|\\|\\s*!head\\.meta\\.index\\(\\)\\.addresses_cover\\(rtdb_value::coord::Version\\(after\\.saturating_add\\(1\\)\\)\\)"
+        "a window from before the first signed version is judged from the rows": "\\|\\|\\s*head\\.meta\\.index\\(\\)\\.address_coverage\\(rtdb_value::coord::Version\\(after\\.saturating_add\\(1\\)\\)\\) != AddressCoverage::Whole"
       }
     },
     {

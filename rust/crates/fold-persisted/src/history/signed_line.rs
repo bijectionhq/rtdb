@@ -2,7 +2,10 @@
 //!
 //! A reader that lists changes by their signed addresses sees nothing of a commit that signed none. A line holds such
 //! commits before its writer began to sign, and below the cut that a fork inherits. So a history keeps the first version
-//! that this cannot happen from, and a reader asks [`covers`] before it answers from the addresses alone.
+//! that this cannot happen from, and a reader asks before it answers from the addresses alone.
+//!
+//! A record that reflects another database's erase changes rows and is no commit: it signs nothing, at any version. So
+//! [`coverage`] also takes the last such record, and tells the reader to look for it.
 //!
 //! The Verus area `feed_delivery` mounts this file. Its law `a_covered_window_misses_no_commit` says what a reader has
 //! from [`covers`], and the laws beside it carry the premise through each step of a line.
@@ -44,6 +47,33 @@ pub(super) fn covers(from: Option<u64>, first: u64) -> bool {
     match from {
         Some(from) => from <= first,
         None => false,
+    }
+}
+
+/// What the addresses from a version on say about the rows that changed there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Coverage {
+    /// Some commit signed none, so the addresses may not be read alone.
+    Missing,
+    /// Every commit signed, and a record beside them that reflects an inherited erase changed rows without an address.
+    /// The reader has to look for those erases.
+    BesideErases,
+    /// The addresses name every changed row.
+    Whole,
+}
+
+/// The coverage from `first` on. `unsigned` is the last version whose record changed rows and signed none by its kind.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out == (if !(from is Some && from->Some_0 <= first) { Coverage::Missing }
+            else if unsigned is Some && first <= unsigned->Some_0 { Coverage::BesideErases }
+            else { Coverage::Whole }),
+))]
+pub(super) fn coverage(from: Option<u64>, unsigned: Option<u64>, first: u64) -> Coverage {
+    if !covers(from, first) { return Coverage::Missing; }
+    match unsigned {
+        Some(last) if first <= last => Coverage::BesideErases,
+        _ => Coverage::Whole,
     }
 }
 

@@ -369,7 +369,7 @@ mod tests {
     };
 
     use super::*;
-    use crate::meta::BranchTable;
+    use crate::{history::AddressCoverage, meta::BranchTable};
     use rtdb_catalog::ForkCap;
 
     const PARENT: [u8; 16] = [1; 16];
@@ -572,7 +572,10 @@ mod tests {
 
         let late = parent()?;
         assert_eq!(signatures(&late)?, (Some(3), vec![]), "versions 1 and 2 were committed before the admission");
-        assert!(!late.index().addresses_cover(Version(2)) && late.index().addresses_cover(Version(3)));
+        assert_eq!([2, 3].map(|first| late.index().address_coverage(Version(first))), [AddressCoverage::Missing, AddressCoverage::Whole]);
+        let reflected = late.record_lineage_masks(Version(3), &[([9; 16], 1)]);
+        assert_eq!([2, 3, 4].map(|first| reflected.index().address_coverage(Version(first))),
+            [AddressCoverage::Missing, AddressCoverage::BesideErases, AddressCoverage::Whole], "a mask record signs nothing");
         let again = signed(&late, 4)?.admit_schemas(admission, &inventory)?;
         assert_eq!(signatures(&again)?, (Some(3), vec![(PARENT, 4)]), "a repeated admission moves nothing");
         Ok(())
@@ -584,7 +587,7 @@ mod tests {
         let parent = signed(&parent()?, 4)?;
         let child = DbHead::fork_child(&parent, PARENT, CHILD, 4, None, lineage(4), HeadLimits::default())?;
         assert_eq!(signatures(&child)?, (Some(5), vec![]), "it holds none of what its parent signed");
-        assert!(!child.index().addresses_cover(Version(4)), "so it cannot list the changes it inherits");
+        assert_eq!(child.index().address_coverage(Version(4)), AddressCoverage::Missing, "so it cannot list the changes it inherits");
         let earlier = DbHead::fork_child(&parent, PARENT, CHILD, 4, Some(timed(3, 300)), lineage(4), HeadLimits::default())?;
         assert_eq!(signatures(&earlier)?, (Some(4), vec![]));
 
@@ -642,7 +645,7 @@ mod tests {
         let replacement = child.imported_birth([3; 16], CHILD)?.materialized_through(6);
         assert!(replacement.ancestors().is_empty());
         assert_eq!(signatures(&replacement)?, (Some(5), vec![(CHILD, 6)]));
-        assert!(!replacement.index().addresses_cover(Version(4)));
+        assert_eq!(replacement.index().address_coverage(Version(4)), AddressCoverage::Missing);
         Ok(())
     }
 

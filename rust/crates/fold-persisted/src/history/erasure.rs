@@ -530,6 +530,9 @@ impl Erasure {
         self.applied_lineage_erases.values().any(|at| at.0 > position)
     }
 
+    /// The last version whose record reflected an issuer's erase.
+    pub(crate) fn last_reflection(&self) -> Option<Version> { self.applied_lineage_erases.values().max().copied() }
+
     /// The receiving version that first reflected the issuer's erase.
     pub(crate) fn reflected_erase_at(&self, issuer: [u8; 16], position: u64) -> Option<Version> {
         self.applied_lineage_erases.range((issuer, position)..=(issuer, u64::MAX)).next()
@@ -573,6 +576,7 @@ mod tests {
         assert_eq!(erasure.reflected_erase_at(issuer, 5), Some(Version(14)));
         assert_eq!(erasure.reflected_erase_at(issuer, 7), Some(Version(16)));
         assert!(erasure.reflects_lineage_erase_above(15) && !erasure.reflects_lineage_erase_above(16));
+        assert_eq!(erasure.last_reflection(), Some(Version(16)));
     }
 
     fn erase(meta: &DbHead, position: u64, micros: i64) -> DbHead { erase_bounded(meta, position, micros, LEGAL_ERASURE_BOUND) }

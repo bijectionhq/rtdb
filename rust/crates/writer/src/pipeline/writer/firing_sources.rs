@@ -17,7 +17,7 @@ use std::{collections::BTreeMap, ops::Bound};
 
 use rtdb_domain::cell::{KeyHashRange, PLACE_CELLS};
 use rtdb_fold_core::erasure::LineageErasures;
-use rtdb_fold_persisted::{head::HeadState, history::{DbHead, IndexHead, KeyedRetirement, ReactionRetirements}};
+use rtdb_fold_persisted::{head::HeadState, history::{AddressCoverage, DbHead, IndexHead, KeyedRetirement, ReactionRetirements}};
 use rtdb_format::event::{is_writer_change_key, writer_change_ordinal};
 use rtdb_row_deadlines::RowDeadlineIndex;
 use rtdb_store::register::Db;
@@ -307,10 +307,13 @@ fn changed_commits(
 /// Refuses a range after `after` whose changes the signed line cannot all name: one that starts below the raised history
 /// floor, below the cut a fork inherits or before the writer signed, and one of an instant series, whose edits have no row
 /// address. Without this, history that is missing would read as a range without a change.
+///
+/// An inherited erase has no address either and does not refuse the range: it is no change that a firing consumes. The
+/// lane's feed ends for it (`read_adapter_keyed_changes`), and this commit is how the lane goes on after its rebuild.
 fn require_signed(head: &DbHead, table: &TableRef, after: WriterChangeCursor) -> Result<()> {
     let first = Version(after.version().0.saturating_add(u64::from(after.receipt().is_none())));
     head.check_retained_version(first)?;
-    if head.index().addresses_cover(first) && !head.instant_series().is_instant_series_table(table) { return Ok(()); }
+    if head.index().address_coverage(first) != AddressCoverage::Missing && !head.instant_series().is_instant_series_table(table) { return Ok(()); }
     Err(Anomaly::from_code(crate::errors::CHANGES_UNSIGNED, "The row addresses are not signed from the reaction's last consumed change"))
 }
 

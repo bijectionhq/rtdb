@@ -65,7 +65,8 @@ impl RowAddressHistory {
 
     pub(crate) fn signed_from(&self) -> Option<Version> { self.signed_from }
 
-    /// Whether every commit at or after `first` signed its addresses, so that these are all of its changes.
+    /// Whether every commit at or after `first` signed its addresses. A record that is no commit signs none:
+    /// `IndexHead::address_coverage` counts those too.
     pub(crate) fn covers(&self, first: Version) -> bool {
         signed_line::covers(self.signed_from.map(|from| from.0), first.0)
     }

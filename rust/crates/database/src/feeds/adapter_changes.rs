@@ -18,7 +18,7 @@ use std::{collections::{BTreeMap, BTreeSet}, ops::Bound, sync::Arc};
 
 use rtdb_format::event::{ChangeEventOrder, StoredEvent, StoredOperation, change_event_key, is_exact_image_change_key, is_writer_change_key, writer_change_key};
 use rtdb_fold_persisted::persisted::{feed_iid_bounds, feed_put_key};
-use rtdb_fold_persisted::{history::IndexHead, sections::{KeyedRowAddress, RowAddresses}};
+use rtdb_fold_persisted::{history::{AddressCoverage, IndexHead}, sections::{KeyedRowAddress, RowAddresses}};
 use super::{cursor_expired, events::{Access, EventPosition, Marker, admits_reader}};
 use rtdb_value::coord::Version;
 use rtdb_typed::{changes::{CHANGE_WINDOW, Keep, KeySelector, PriorImage, WriterChangeCursor, EraseNotice, ErasedRow, IntervalErase, PastRestore, change_before_images, erase_notice, keep, lanes::Lane, prior_images}, interest::{IndexedChangeWindow, IndexedSelection, RegistryHistory, RegistrySnapshot, indexed_change_window}, model::ValidTime};
@@ -115,11 +115,16 @@ impl AdapterChangesRequest {
         rtdb_typed::changes::owed(at, self.after, self.after_event.map(|after| receipt >= after))
     }
 
-    fn scan_after(&self, after: WriterChangeCursor) -> Bound<(Version, [u8; 32])> {
-        let transport = match self.after_event {
+    /// Where the request itself stands, beside any lane.
+    fn stands_at(&self) -> WriterChangeCursor {
+        match self.after_event {
             Some(receipt) => WriterChangeCursor::event(Version(self.after), receipt),
             None => WriterChangeCursor::commit(Version(self.after)),
-        };
+        }
+    }
+
+    fn scan_after(&self, after: WriterChangeCursor) -> Bound<(Version, [u8; 32])> {
+        let transport = self.stands_at();
         if transport > after && let Some(receipt) = transport.receipt() {
             Bound::Included((transport.version(), receipt))
         } else {
@@ -181,6 +186,9 @@ pub struct KeyedOwnerPage {
 
 /// Read a lane at the owner that certified its receipt window. `route` names the receipts this owner is responsible for
 /// projecting and supplies the original receipt's marker admission evidence.
+///
+/// The page holds what the signed addresses name. A record that signed none is not in it, and the caller looks for those
+/// ([`check_unsigned_erases`]).
 pub async fn read_keyed_lane_owner_page<Fut: Future<Output = Result<Timestamp>> + Send>(
     head: &CapturedHead, storage: &DatabaseFiles, request: &AdapterChangesRequest, budget: &mut ReadBudget,
     mut window: KeyedOwnerWindow, place: Iid, key: &KeySelector, lane: &Lane<WriterChangeCursor>,
@@ -221,6 +229,37 @@ pub async fn read_keyed_lane_owner_page<Fut: Future<Output = Result<Timestamp>> 
     }
     let (touches, markers) = read_keyed_owner_touches(head, storage, request, budget, window, receipts, time_at, order).await?;
     Ok(KeyedOwnerPage { through, touches, markers })
+}
+
+/// Ends a lane whose window through `through` holds an erase of a row that no signed address names: the page says nothing
+/// of it, and the reader may have read the row. The lane of the row is unknown, so every lane of the place that has yet to
+/// pass the record ends. Where the row's IID does not show its place either, the erase counts for every place of the table.
+#[allow(clippy::too_many_arguments)]
+async fn check_unsigned_erases<Fut: Future<Output = Result<Timestamp>> + Send>(
+    head: &CapturedHead, storage: &DatabaseFiles, request: &AdapterChangesRequest, place: &[u8],
+    lane: &Lane<WriterChangeCursor>, through: WriterChangeCursor, mut scratch: ReadBudget,
+    time_at: &(impl Fn(u64) -> Fut + Sync), order: &rtdb_fold_persisted::history::DbHead,
+) -> Result<()> {
+    let Some((lo, hi)) = place_key_range(place) else { return Ok(()); };
+    let after = lane.retained_after().max(request.stands_at());
+    let (table, scope, index) = (&request.table, &request.scope, order.index());
+    let row_iids = head.fold().snapshot().row_iids(table)?;
+    let erasures = RangeErasures::new(head, order, table);
+    let mut batches = BTreeMap::new();
+    for (_, at, line) in erasures.boundaries(feed_iid_bounds(&row_iids, &lo, hi.as_deref())) {
+        if at <= after.version().0 || at > through.version().0 || batches.contains_key(&at)
+            || index.row_addresses(Version(at)..=Version(at)).next().is_some()
+        {
+            continue;
+        }
+        let time = erase_time(&mut batches, &mut scratch, time_at, at).await?;
+        let reads = reads_range(head, table, scope, &lo, true, time, Some(at));
+        let may_read = reads
+            || may_have_read(head, storage, table, scope, &scratch, &mut batches, Some(&lo), time, (at, line)).await?;
+        let erased = ErasedRow { reads, may_read, named: false, starts_empty: after == WriterChangeCursor::commit(Version(0)) };
+        if erase_notice(erased) == EraseNotice::End { return Err(cursor_expired()); }
+    }
+    Ok(())
 }
 
 /// Project the selected receipts held by one owner after historical routing has certified the window.
@@ -411,10 +450,11 @@ pub(crate) async fn read_adapter_keyed_changes(
     let index = order.index();
     // No lane stands before the request, so this is the first version the page can answer for.
     let first = Version(request.after.saturating_add(u64::from(request.after_event.is_none())));
-    if !index.addresses_cover(first) {
+    let coverage = index.address_coverage(first);
+    if coverage == AddressCoverage::Missing {
         return Err(Anomaly::from_code(crate::errors::CHANGES_UNSIGNED, "The row addresses are not signed from the requested cursor"));
     }
-    let place = head.fold().snapshot().lineage_keys().change_place(&request.table, place);
+    let digest = head.fold().snapshot().lineage_keys().change_place(&request.table, place);
     let window = KeyedOwnerWindow {
         after_time,
         through: rtdb_value::coord::TimedCut { basis: Basis::new(current.basis.database_id(), through), system_time: through_time },
@@ -426,7 +466,14 @@ pub(crate) async fn read_adapter_keyed_changes(
         Ok(index.definition(&request.table, basis).filter(|definition| !definition.dropped)
             .map(|definition| Access { governed: definition.visibility.is_some() }))
     };
-    let page = match read_keyed_lane_owner_page(head, storage, request, &mut budget, window, place, key, lane, route, &time, order).await {
+    let page = async {
+        let page = read_keyed_lane_owner_page(head, storage, request, &mut budget, window, digest, key, lane, route, &time, order).await?;
+        if coverage != AddressCoverage::Whole {
+            check_unsigned_erases(head, storage, request, place, lane, page.through, budget.projection()?, &time, order).await?;
+        }
+        Ok::<_, Anomaly>(page)
+    }.await;
+    let page = match page {
         Err(error) if error.code == crate::errors::CURSOR_EXPIRED => return expired_floor(&FeedHistory::from_head(head), seen, &time).await,
         page => page?,
     };
@@ -2293,6 +2340,56 @@ mod tests {
             let budget = storage.read_budget().unwrap();
             assert_eq!(Nomination::signed(&head, &head, &request(after), 5, &budget).unwrap().is_some(), covered, "from {after}");
         }
+    }
+
+    /// The record of a parent's erase signs no address, so a lane's page over it would look complete.
+    #[tokio::test]
+    async fn a_lane_ends_at_an_erase_that_signed_no_address() {
+        use rtdb_fold_core::erasure::{ErasedSubjects, LineageErasures};
+        use rtdb_fold_persisted::{history::DbHead, sections::RowSlot};
+        use rtdb_typed::changes::lanes::{LaneCount, LaneProgress, Layout};
+
+        let (issuer, child) = ([1; 16], [2; 16]);
+        let table = TableRef::new("app", "jobs");
+        let cut = |at| rtdb_value::coord::TimedCut { basis: Basis::new(child, at), system_time: Timestamp(at as i64 * 10) };
+        let mut ledger = LineageErasures::default();
+        ledger.record_boundaries(issuer, &ErasedSubjects {
+            version: 5, t_e: Timestamp(30),
+            tables: BTreeMap::from([(table.clone(), BTreeMap::from([(Iid([7; 16]), 0)]))]),
+            versions: BTreeMap::new(),
+        });
+        let mut masks = LineageErasures::default();
+        masks.extend_inherited(&ledger);
+        let base = CapturedHead::empty_in_memory(child);
+        let meta = signing(&DbHead::genesis(child).with_ancestors(issuer, 4, &DbHead::genesis(issuer)))
+            .advance(cut(8)).unwrap().record_lineage_masks(Version(8), &[(issuer, 5)]);
+        assert_eq!([4, 5, 8, 9].map(|first| meta.index().address_coverage(Version(first))), [
+            AddressCoverage::Missing, AddressCoverage::BesideErases, AddressCoverage::BesideErases, AddressCoverage::Whole,
+        ]);
+        let mut signed = meta.clone();
+        signed.record_row_addresses(RowAddresses::from_local_slots(child, Version(8), vec![RowSlot {
+            table: table.clone(), writer_receipt: [8; 32],
+        }]).unwrap()).unwrap();
+        let storage = DatabaseFiles::from(Arc::new(rtdb_unit_store::cache::BufferPool::in_memory(
+            1 << 20, rtdb_effects::system::monotonic(),
+        )));
+        let layout = Layout { generation: Version(1), count: LaneCount::ONE };
+        let page = async |meta: &DbHead, after, stands, through| {
+            let head = CapturedHead::from(
+                base.fold().with_lineage_erasures(Arc::new(masks.clone())).with_meta(Arc::new(meta.clone())));
+            let request = AdapterChangesRequest {
+                columns: None, table: table.clone(), ranges: Vec::new(), after, after_event: None, pinned_rows: Default::default(),
+                scan_events: None, through: Some(8), scope: ReaderScope::Unrestricted,
+            };
+            let lane = LaneProgress::new(WriterChangeCursor::commit(Version(stands))).lane(layout, 0).unwrap();
+            check_unsigned_erases(&head, &storage, &request, b"site", &lane, WriterChangeCursor::commit(Version(through)),
+                storage.read_budget().unwrap(), &|at| async move { Ok(cut(at).system_time) }, meta).await
+        };
+        assert_eq!(page(&meta, 7, 7, 8).await.unwrap_err().code, crate::errors::CURSOR_EXPIRED);
+        page(&meta, 7, 7, 7).await.expect("the page ends before the record");
+        page(&meta, 7, 8, 8).await.expect("the lane passed the record");
+        page(&meta, 0, 0, 8).await.expect("no page gave this reader a row");
+        page(&signed, 7, 7, 8).await.expect("the page names what this version changed");
     }
 
     #[tokio::test]

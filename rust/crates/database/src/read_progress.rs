@@ -2,7 +2,7 @@ use std::{collections::{BTreeMap, BTreeSet}, future::Future, sync::{Arc, OnceLoc
 
 use logkeeper_contract::Lsn;
 use logkeeper_contract::effects::{Monotonic, Tick};
-use rtdb_fold_persisted::{HeadState};
+use rtdb_fold_persisted::{HeadState, history::AddressCoverage};
 use rtdb_fold_core::{erasure::LineageErasures};
 use rtdb_fold_core::erasure::{EraseBasis, require_within};
 use rtdb_log::{AppliedWatch, FreshProbe, QuorumHead};
@@ -287,7 +287,7 @@ pub(crate) fn activity_uncertain(head: &HeadState, after: u64) -> bool {
     head.has_erase_above(after)
         || head.meta.restores().last().is_some_and(|restore| restore.at > after)
         || head.meta.raised_floor().is_some_and(|floor| floor.position > after)
-        || !head.meta.index().addresses_cover(rtdb_value::coord::Version(after.saturating_add(1)))
+        || head.meta.index().address_coverage(rtdb_value::coord::Version(after.saturating_add(1))) != AddressCoverage::Whole
 }
 
 /// An applied touch without any row material.

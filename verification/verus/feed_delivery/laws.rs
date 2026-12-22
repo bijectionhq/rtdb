@@ -5,7 +5,7 @@ use crate::coverage::{Coverage, Interval, end_spec};
 use crate::scoped_number::scoped_number;
 use crate::delivery::{Keep, RestoreStep, examined, is_expired, is_owed, is_within, keep, owed, restore_step, stays_clear};
 use crate::position::{TransactionKey, rises};
-use crate::signed_line::{begun, covers, latest, possible, trimmed};
+use crate::signed_line::{Coverage as Addresses, begun, coverage, covers, latest, possible, trimmed};
 use vstd::prelude::*;
 
 verus! {
@@ -349,6 +349,33 @@ pub fn a_covered_window_misses_no_commit(
 {
     if covers(from, first) {
         assert(forall|at: u64| first <= at && #[trigger] written(at) ==> signed(at));
+    }
+}
+
+/// Every version from `from` on that changed rows without an address lies at or below `unsigned`. `changed` counts the
+/// records that are no commits too.
+pub open spec fn known(changed: Versions, signed: Versions, from: Option<u64>, unsigned: Option<u64>) -> bool {
+    from is Some ==> forall|at: u64| from->Some_0 <= at && #[trigger] changed(at) && !signed(at)
+        ==> unsigned is Some && at <= unsigned->Some_0
+}
+
+/// A record that reflects an inherited erase keeps the premise, since the line keeps the last of them.
+pub proof fn a_recorded_reflection_keeps_it(
+    changed: Versions, signed: Versions, from: Option<u64>, unsigned: Option<u64>, new: u64,
+)
+    requires known(changed, signed, from, unsigned), unsigned is Some ==> unsigned->Some_0 <= new,
+    ensures known(|at: u64| changed(at) || at == new, signed, from, Some(new)),
+{
+}
+
+/// A reader that is told `Whole` finds an address for every row change from `first` on, whatever kind of record made it.
+pub fn a_whole_window_misses_no_change(
+    from: Option<u64>, unsigned: Option<u64>, first: u64, Ghost(changed): Ghost<Versions>, Ghost(signed): Ghost<Versions>,
+)
+    requires known(changed, signed, from, unsigned),
+{
+    if let Addresses::Whole = coverage(from, unsigned, first) {
+        assert(forall|at: u64| first <= at && #[trigger] changed(at) ==> signed(at));
     }
 }
 

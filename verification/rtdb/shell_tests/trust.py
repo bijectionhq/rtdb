@@ -544,7 +544,7 @@ class TrustShellTests(ShellCase):
              "if through.receipt().is_some() || matches!(mutation.commit, LaneCommit::CheckFiring { .. }) {",
              "if matches!(mutation.commit, LaneCommit::CheckFiring { .. }) {"),
             ("missing history is refused and never reads as an empty range",
-             "if head.index().addresses_cover(first) && !head", "if !head"),
+             "if head.index().address_coverage(first) != AddressCoverage::Missing && !head", "if !head"),
             ("no reaction of a placed database is judged from the home's line alone",
              "if head.meta.placed() {", "if false {"),
             ("L15 a masked source is decided from its mask fact before its admission",

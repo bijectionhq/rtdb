@@ -88,6 +88,7 @@ pub(crate) use expiry_carries::GroupedExpiryCarries;
 pub use expiry_carries::{GroupedCarries, GroupedOrigin};
 pub use edits::{HoldChange, ScopedHoldEdit, TableDefinitions};
 pub use addresses::Addresses;
+pub use signed_line::Coverage as AddressCoverage;
 pub use fork_child::{BirthRoot, fork_depth_overflow};
 use rtdb_history::history_pin::HistoryPinState;
 pub use scoped_hold::scoped_publication_version;
@@ -476,8 +477,14 @@ impl IndexHead {
     /// The first version from which every commit of this line signed the addresses of its rows, once the schema is admitted.
     pub fn addresses_signed_from(&self) -> Option<Version> { self.row_addresses.signed_from() }
 
-    /// Whether the signed addresses name every row change at or after `first`.
-    pub fn addresses_cover(&self, first: Version) -> bool { self.row_addresses.covers(first) }
+    /// What the signed addresses at or after `first` say about the rows that changed there. Each commit of a transaction
+    /// signs its rows, an own erase among them. The record that reflects an ancestor's erase does not, and the erasure
+    /// register names its version. A new kind of record that changes rows signs their addresses or is named here.
+    pub fn address_coverage(&self, first: Version) -> AddressCoverage {
+        signed_line::coverage(
+            self.row_addresses.signed_from().map(|from| from.0), self.erasure.last_reflection().map(|at| at.0), first.0,
+        )
+    }
 
     fn admits_row_addresses(&self) -> bool {
         self.admitted.schemas().any(|(family, id)| family == RowAddresses::NAME && id == RowAddresses::ID)
