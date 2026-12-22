@@ -1076,7 +1076,7 @@ class WriterShellTests(ShellCase):
             ("the entry supplies its original page names for key publication",
              "!closes_the_record(&each_once(issued.units), &written.units) || ", ""),
             ("the mask publishes exactly the folded notice for this position",
-             "versions: owed.versions(), places: owed.places() }", "versions: &[], places: owed.places() }"),
+             "versions: owed.versions(), places: owed.places() },\n        };", "versions: &[], places: owed.places() },\n        };"),
             ("the entry supplies its original page names for key publication",
              "standing.entry(table.clone()).or_default();", "standing.entry(written.tables[0].0.clone()).or_default();"),
             ("the entry supplies its original page names for key publication",

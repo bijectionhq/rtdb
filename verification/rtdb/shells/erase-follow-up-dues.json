@@ -5,7 +5,7 @@
         "rust/crates/writer/src/pipeline/erasure.rs"
       ],
       "require": {
-        "a recovered ledger entry arms its follow-ups again before the masking mark passes the erase (SHARD-v2 R52, R53)": "pub\\(super\\)\\s+async\\s+fn\\s+ensure_owed_ledger_entry\\([\\s\\S]*?self\\.record_owed_entry\\(&ledger,\\s+self\\.seated_epoch\\(\\)\\?,\\s+position\\)\\.await\\?;\\s+self\\.publish_mask\\(&ledger,\\s+position\\)\\.await\\?;[\\s\\S]*?self\\.write_ledger_entry\\(ledger,\\s+epoch,\\s+position\\)\\.await\\?;\\s+self\\.arm_after_erase\\(position\\)\\.await\\s+\\}",
+        "a recovered ledger entry arms its follow-ups again before the masking mark passes the erase (SHARD-v2 R52, R53)": "pub\\(super\\)\\s+async\\s+fn\\s+ensure_owed_ledger_entry\\([\\s\\S]*?self\\.record_owed_entry\\(&ledger,\\s+self\\.seated_epoch\\(\\)\\?,\\s+position\\)\\.await\\?;\\s+self\\.publish_mask\\(&ledger,\\s+position\\)\\.await\\?;[\\s\\S]*?self\\.report_refused\\(position,\\s+self\\.write_ledger_entry\\(ledger,\\s+epoch,\\s+position\\)\\.await\\)\\?;\\s+self\\.arm_after_erase\\(position\\)\\.await\\s+\\}",
         "a written ledger entry arms its follow-ups before the masking mark passes the erase (SHARD-v2 R52, R53)": "pub\\(super\\)\\s+async\\s+fn\\s+write_owed_ledger_entry\\([\\s\\S]*?self\\.record_owed_entry\\(&ledger,\\s+self\\.seated_epoch\\(\\)\\?,\\s+position\\)\\.await\\?;\\s+self\\.publish_mask\\(&ledger,\\s+position\\)\\.await\\?;"
       }
     },
