@@ -40,13 +40,14 @@ use rtdb_format::trie::FileMeta;
 use {
     rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, ordered::StructFields, id::TableRef, timestamp::Timestamp, coord::{Lsn, Version}},
     rtdb_keys::lineage::ObjectNameKey,
-    rtdb_value::object::{ObjectName, ObjectRef}, rtdb_value::coord::SpaceId, rtdb_value::coord::Coord, rtdb_value::hash::Digest,
+    rtdb_value::object::{ObjectName, ObjectRef}, rtdb_value::coord::SpaceId, rtdb_value::hash::Digest,
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 
 use rtdb_catalog::{Decision, NoSuccessors, Successors};
 use super::{BoundedCatalogDecision, CatalogRefusal};
+use crate::history::HeadWitness;
 
 use rtdb_catalog::publish::{CatalogEvent, Leaf, Life, LiveFile, MergeFence, OwnedCells, TableCat, TableLeaves, TableRetirement};
 use rtdb_domain::cell::CellMask;
@@ -79,7 +80,7 @@ use tables::{Scalars, TableBody, TableSlot, TopTable, TopTables};
 pub use super::readback::LEAF_PAGE_SEQ;
 #[cfg(test)]
 use super::readback::TOP_PAGE_SEQ;
-const PAGE_FORMAT: u32 = 30;
+const PAGE_FORMAT: u32 = 31;
 const RETIRED_MASKED_FORMAT: u32 = 28;
 const RETIRED_EXTENSION_FORMAT: u32 = 29;
 
@@ -243,11 +244,10 @@ impl CatalogDelta {
 /// Fold metadata the top page carries beside the per-table catalog, and which `σ_cat` binds.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FoldImage {
-    /// The position of the last source batch folded.
-    pub intake_hw: u64,
-    pub history_floor: u64,
-    /// The system time of the last source batch folded.
-    pub t_through: i64,
+    /// The highest retry floor a folded merge reclaimed receipts under, in microseconds; `None` before any. It outlives
+    /// the merges' own records, which the log trims, so an image whose head folded a lower floor is always refused.
+    /// See [`FoldImage::reclaimed_within`].
+    reclaimed_through: Option<i64>,
     /// The history floor folded from the roots published before this image, in microseconds; `None` before any.
     /// See [`FoldImage::read_floor`].
     #[serde(default)]
@@ -305,8 +305,18 @@ impl FoldImage {
         self.advance_floor(time.0);
     }
 
-    /// The last source batch folded, at `(t_through, intake_hw)`.
-    pub fn folded(&self) -> Coord { Coord { t: Timestamp(self.t_through), ord: self.intake_hw } }
+    /// Folds a merge that reclaimed the receipts whose retries were over at `floor`.
+    pub(super) fn fold_reclaimed(&mut self, floor: Timestamp) {
+        let mut reclaimed = HeadWitness(self.reclaimed_through.map(Timestamp));
+        reclaimed.witness(floor);
+        self.reclaimed_through = reclaimed.0.map(|floor| floor.0);
+    }
+
+    /// Whether `retry_floor`, the bound a head folded, covers every floor a merge of this image reclaimed under. Below
+    /// one, the head would report a reclaimed key absent and could decide it a second time.
+    pub fn reclaimed_within(&self, retry_floor: Option<Timestamp>) -> bool {
+        HeadWitness(retry_floor).covers(HeadWitness(self.reclaimed_through.map(Timestamp)))
+    }
 }
 
 /// Bincode stores the object space, little-endian sequence and full digest inline.
@@ -713,6 +723,7 @@ impl BoundedCatalog {
                         ..scalars
                     });
                 }
+                if let Some(floor) = record.retry_floor() { next.root.fold.fold_reclaimed(floor); }
             }
             CatalogEvent::Removed(names) => {
                 let mut changed = Vec::new();

@@ -184,7 +184,7 @@ impl crate::CertifyPark for ParkExport {
         let tenure = image.evidence.verify(self.log.verifier.as_ref()).unwrap();
         assert_eq!(tenure.segment_key, image.signer.public_key());
         assert!(tenure.holds(image.root.through));
-        let exported = self.cell.export_park_image(image.database, image.root).await?;
+        let exported = self.cell.export_park_image(&self.log, image.root).await?;
         assert!(exported.suffix.is_empty());
         assert!(!exported.base.units.is_empty());
         assert_eq!(exported.base.position, image.root.through.0);

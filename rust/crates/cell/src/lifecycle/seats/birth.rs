@@ -89,7 +89,13 @@ impl Seats {
         let purpose = plan.purpose();
         let created = async {
             match basis {
-                RootBasis::Empty => Ok(log.create(root).await),
+                RootBasis::Empty => {
+                    let deadlines = match plan {
+                        BirthPlan::LossSuccessor { lost, .. } => self.unflushed_loss_deadlines(lost.db(), db, &root).await?,
+                        _ => rtdb_log::deadline::RowDeadlineRoots::default(),
+                    };
+                    Ok(log.create_with_deadlines(root, deadlines).await)
+                }
                 basis => {
                     let registered = self.registered_fork_image(db, &root, &basis).await?;
                     let folded = self.fold_fork_birth(&registered).await?;
@@ -180,14 +186,9 @@ impl Seats {
 
     pub(super) async fn born(&self, db: Db, observed: HeadObservation) -> Result<crate::lifecycle::acts::Born> {
         let log = self.log(db);
-        if matches!(&observed.head.value, Head::Cold(image) if matches!(image.basis, RootBasis::Fork { .. }))
-            && let rtdb_log::deadline::RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&observed.head).await.map_err(log_error)?
-            && roots.slots.is_some()
-        {
-            rtdb_cell_due::due_runner::row_deadlines::arm_fork(
-                &self.registers, &self.pool, db, roots, self.node.as_str(), &self.databases.opener().settings().memory,
-            ).await?;
-        }
+        crate::lifecycle::birth_deadlines::arm(
+            &self.registers, &log, &observed.head, self.node.as_str(), &self.databases.opener().settings().memory,
+        ).await?;
         let birth = log.birth_evidence(&observed.head.value).await?;
         let birth_bytes = birth.as_ref().map(|birth| birth.encode()).transpose()?.unwrap_or_default();
         Ok(crate::lifecycle::acts::Born {

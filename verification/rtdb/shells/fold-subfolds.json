@@ -2,6 +2,22 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/fold-persisted/src/catalog/pages.rs"
+      ],
+      "require": {
+        "a root keeps the highest retry floor its merges reclaimed under": "let mut reclaimed = HeadWitness\\(self\\.reclaimed_through\\.map\\(Timestamp\\)\\);\\s*reclaimed\\.witness\\(floor\\);\\s*self\\.reclaimed_through = reclaimed\\.0\\.map\\(\\|floor\\| floor\\.0\\);[\\s\\S]*?HeadWitness\\(retry_floor\\)\\.covers\\(HeadWitness\\(self\\.reclaimed_through\\.map\\(Timestamp\\)\\)\\)[\\s\\S]*?if let Some\\(floor\\) = record\\.retry_floor\\(\\) \\{ next\\.root\\.fold\\.fold_reclaimed\\(floor\\); \\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/catalog/pages/root.rs"
+      ],
+      "require": {
+        "no head opens below the retry floor its image reclaimed under": "if head\\.as_ref\\(\\)\\.is_some_and\\(\\|head\\| !self\\.root\\.fold\\.reclaimed_within\\(head\\.effective_retry_floor\\(\\)\\)\\) \\{\\s*return Err\\("
+      }
+    },
+    {
+      "paths": [
         "rust/crates/fold-persisted/src/history/erasure.rs"
       ],
       "require": {

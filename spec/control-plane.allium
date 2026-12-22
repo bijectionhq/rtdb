@@ -288,6 +288,9 @@
 -- The replacement Cell's Control registers first claim the replacement database for one source database, then record that source's import, which settles once with the signed receipt.
 -- A different fence, writer generation, replacement, covered position or certificate digest for an imported source database is refused as fenced, and starts no birth.
 -- An image whose cut disagrees with the certified database cut is refused before any claim.
+-- An image carries what its source's deadline slots hold at the certified version, and an image without it is refused.
+-- A replacement is born with every deadline live at that version, each under an event of its own, and arms them only once the source is fenced.
+-- The successor of a replacement lost before its first root takes those deadlines on.
 -- Settlement alone cannot make a replacement reachable.
 -- On first admission and retry, Control reopens the independent Cell view after settlement, requires the same head, latest manifest and retired writer, checks live coverage again and verifies the exact signed binding before creating the named record.
 -- The installed record retains only the signed binding and the replacement claim selects it during restore.

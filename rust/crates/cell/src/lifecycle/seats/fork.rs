@@ -398,8 +398,9 @@ impl Seats {
         let armings = storage.reader_state(registered.database()).await?.folded_birth_deadlines(registered).await?;
         let parent_pool = Pool::new(parent_log.db.pool.name.as_str());
         let source = RowDeadlineIndex::new(objects, memory, &parent_pool, parent);
+        let inherited = source.inherited(RowDeadlineRoots { slots, fired: None }, position).await?;
         target.stage_continued_birth(
-            &source, RowDeadlineRoots { slots, fired: None }, armings,
+            &inherited, armings,
             ChildBirth { child, root: logkeeper_contract::root_digest(&registered.image().root), at: position },
         ).await
     }

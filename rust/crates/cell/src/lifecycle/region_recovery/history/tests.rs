@@ -75,6 +75,7 @@ async fn image_of(class: ImageClass, access: ImageAccess, catalog_root: [u8; 32]
         retired_effects: Vec::new(),
         catalog_root,
         root_publish: b"publish".to_vec(),
+        deadlines: b"deadlines".to_vec().into(),
         units: Vec::new(),
         birth: ImageBirth { realm: realm("source"), class, access, statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap() },
         founder: CERTIFIED_BOUND,

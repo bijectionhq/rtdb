@@ -3,7 +3,7 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use bytes::Bytes;
 use rtdb_blob::key::ObjectKey;
-use rtdb_fold_core::digest::{CatalogMetadata, sigma_cat};
+use rtdb_fold_core::digest::sigma_cat;
 use rtdb_catalog::proto::publication;
 use rtdb_format::catalog::entry::TableEntry;
 use rtdb_format::table_keys::TableSlug;
@@ -622,11 +622,16 @@ impl BoundedCatalog {
         Ok(next)
     }
 
-    /// The head the installed image records, if one was recorded, restored from its register snapshots.
+    /// The head the installed image records, if one was recorded, restored from its register snapshots. Refused
+    /// where that head's retry floor is below one that a merge of this image reclaimed receipts under.
     pub fn head_image_with(
         &self, extension: &dyn HeadExtension, inventory: &SchemaInventory,
     ) -> Result<Option<DbHead>> {
-        self.root.head(extension, inventory)
+        let head = self.root.head(extension, inventory)?;
+        if head.as_ref().is_some_and(|head| !self.root.fold.reclaimed_within(head.effective_retry_floor())) {
+            return Err(corrupt("The image's merges reclaimed receipts above the retry floor its head records"));
+        }
+        Ok(head)
     }
 
     /// The staging directory recorded by the authenticated checkpoint.
@@ -649,8 +654,8 @@ impl BoundedCatalog {
         Ok(())
     }
 
-    /// `σ_cat`: what an `RootPublish` names as `fold`, binding the top page with the last batch folded and the history
-    /// floor, so replay to the same position reproduces it.
+    /// `σ_cat`: what an `RootPublish` names as `fold`, binding the top page and the fold image it holds,
+    /// so replay to the same position reproduces it.
     /// Refuses as [`BoundedCatalog::top_digest`] does.
     pub fn fold_digest(&self, through: Lsn) -> Result<Digest> {
         Ok(self.publication_digests(through)?.1)
@@ -658,10 +663,7 @@ impl BoundedCatalog {
 
     fn publication_digests(&self, through: Lsn) -> Result<(Digest, Digest)> {
         let catalog = self.top_digest(through)?;
-        let fold = sigma_cat(&CatalogMetadata {
-            catalog, folded: self.root.fold.folded(), history_floor: Version(self.root.fold.history_floor),
-        });
-        Ok((catalog, fold))
+        Ok((catalog, sigma_cat(catalog)))
     }
 
     /// Reconstruct the top page once. The fold must bind that same reconstruction.

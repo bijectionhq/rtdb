@@ -17,14 +17,16 @@ use rtdb_domain::names::CellName;
 use rtdb_fold_persisted::durable_roots::{ColdImage, ColdRoot, birth_object, put_birth_root};
 use rtdb_keys::family_head::recovery::image::{CertifiedImage, ImageBinding};
 use rtdb_reclaim_ledger::collection::CollectionRecords;
-use rtdb_store::register::Cell;
+use rtdb_store::register::{Cell, Db, Pool};
+use rtdb_cell_due::due_store::DueStore;
+use rtdb_row_deadlines::InheritedDeadlines;
 use uuid::Uuid;
 use rtdb_log::{PoolLog, log_error, write_error};
 use rtdb_value::error::{Anomaly, ConflictKind, IncorrectKind, Kind, Result};
 
 use super::history::ReplacementRoot;
 use super::installer::ReplacementBirth;
-use crate::databases::WriterDatabases;
+use crate::{databases::WriterDatabases, lifecycle::birth_deadlines};
 
 /// Passive Object over this Cell's writer storage domain and its pool's log.
 ///
@@ -35,12 +37,16 @@ pub struct ImportedRoots {
     cell: Cell,
     databases: Arc<dyn WriterDatabases>,
     log: PoolLog,
+    registers: DueStore,
+    /// The name this node arms timers under.
+    node: String,
 }
 
 impl ImportedRoots {
-    /// The replacements are born in `cell`, `databases` is the storage domain the replacement's writers open in, and `log` the pool log its head is created in.
-    pub fn new(cell: Cell, databases: Arc<dyn WriterDatabases>, log: PoolLog) -> Self {
-        Self { cell, databases, log }
+    /// The replacements are born in `cell`, `databases` is the storage domain the replacement's writers open in, `log` the
+    /// pool log its head is created in, and `registers` the pool's timers, which `node` arms.
+    pub fn new(cell: Cell, databases: Arc<dyn WriterDatabases>, log: PoolLog, registers: DueStore, node: String) -> Self {
+        Self { cell, databases, log, registers, node }
     }
 
     fn realm(&self) -> Result<CellName> {
@@ -95,17 +101,24 @@ impl ReplacementRoot for ImportedRoots {
                 }
             }
         };
+        let ColdRoot::Imported(imported) = cold.decode()? else { return Err(another_birth()) };
         let log = self.log.database(*replacement);
-        match log.create(cold.root.clone()).await {
-            Ok(_) => {}
+        let pool = Pool::new(log.db.pool.name.as_str());
+        let inherited = InheritedDeadlines::decode(&image.base().deadlines)?;
+        let deadlines = birth_deadlines::stage_imported(storage, &pool, Db(*replacement), &imported, &cold.root, &inherited).await?;
+        let head = match log.create_with_deadlines(cold.root.clone(), deadlines).await {
+            Ok(head) => head,
             Err(WriteError::Definite(Refusal::Exists)) => {
                 let observed = log.observe_head().await.map_err(log_error)?;
                 if ColdImage::of_cold_head(&observed.head.value).as_ref() != Some(&cold) {
                     return Err(another_birth());
                 }
+                observed.head
             }
             Err(error) => return Err(write_error(error)),
-        }
+        };
+        // The source is fenced before any birth, so no deadline fires on both sides.
+        birth_deadlines::arm(&self.registers, &log, &head, &self.node, &storage.settings().memory).await?;
         Ok(logkeeper_contract::root_digest(&cold.root))
     }
 }
@@ -115,7 +128,7 @@ fn another_birth() -> Anomaly {
 }
 
 #[cfg(test)]
-mod tests {
+pub(in crate::lifecycle) mod tests {
     use logkeeper_contract::Head;
     use std::num::NonZeroU64;
 
@@ -136,9 +149,9 @@ mod tests {
     use uuid::Uuid;
 
     use super::*;
-    use crate::test_support::hosted_cell::HostedCell;
+    use crate::test_support::{cell_logs::CellLogs, hosted_cell::HostedCell};
 
-    const SOURCE: Uuid = Uuid::from_u128(41);
+    pub(in crate::lifecycle) const SOURCE: Uuid = Uuid::from_u128(41);
     const REPLACEMENT: Uuid = Uuid::from_u128(42);
     const OTHER: Uuid = Uuid::from_u128(43);
 
@@ -159,11 +172,11 @@ mod tests {
     }
 
     /// The source's certified image at its committed head, as a replacement Cell opens it from the shipped objects.
-    async fn certified(cell: &HostedCell) -> CertifiedImage {
-        let storage = cell.storage();
-        let head = cell.logs().observer(SOURCE).head().await.unwrap();
-        let at = storage.committed_cut(cell.logs().observer(SOURCE), head.clone()).await.unwrap();
-        let exported = storage.export_image(cell.logs().observer(SOURCE), head, at).await.unwrap();
+    pub(in crate::lifecycle) async fn certified(logs: &CellLogs) -> CertifiedImage {
+        let storage = logs.storage();
+        let head = logs.observer(SOURCE).head().await.unwrap();
+        let at = storage.committed_cut(logs.observer(SOURCE), head.clone()).await.unwrap();
+        let exported = storage.export_image(logs.observer(SOURCE), head, at).await.unwrap();
         let base = ImageBase {
             database: SOURCE,
             position: exported.base.position,
@@ -172,6 +185,7 @@ mod tests {
             catalog_root: exported.base.catalog_root,
             root_publish: exported.base.root_publish.clone(),
             units: exported.base.units.clone(),
+            deadlines: exported.deadlines.clone(),
             birth: ImageBirth { realm: CellName::try_from("source".to_owned()).unwrap(), class: ImageClass::Data, access: ImageAccess::Open,
                 statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap() },
             founder: FounderBound::Declared(0),
@@ -225,7 +239,7 @@ mod tests {
         }.into()).await.unwrap();
         assert!(matches!(receipt.outcome, rtdb_tx::transaction_api::settlement::Outcome::Then));
         writer.retained_root(None).await.unwrap();
-        let mut image = certified(&cell).await;
+        let mut image = certified(cell.logs()).await;
         let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
         let lineage = LineageKey::new(SOURCE, rtdb_keys::keyrings::Key32::new([6; 32]));
         cell.storage().units().keys().lineages().adopt_recovered(&lineage).await.unwrap();
@@ -234,7 +248,7 @@ mod tests {
         rtdb_lineage::lineage_secrets::inherit_birth(cell.store().as_ref(), REPLACEMENT, SOURCE, &regions).await.unwrap();
         let roots = ImportedRoots::new(Cell::new("cell"), Arc::new(Databases {
             opener: cell.storage().clone(), collection: Arc::clone(cell.collection()), jobs: Arc::clone(cell.logs().jobs()),
-        }), cell.logs().observer_pool());
+        }), cell.logs().observer_pool(), DueStore::in_memory(), "node-1".into());
         let binding = image.binding([9; 32]);
         let birth = |replacement| ReplacementBirth {
             source: SOURCE, lost: &lost, replacement, point: ForkPoint { cut: image.cut().1, filter: None }, binding,

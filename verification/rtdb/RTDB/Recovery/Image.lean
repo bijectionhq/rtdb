@@ -2,21 +2,9 @@ import RTDB.Core.History
 
 namespace RTDB.Recovery.Image
 
-structure CatalogMetadata where
-  catalog : Core.Digest
-  historyFloor : Core.Pos
-  intake : List (Core.Src × Core.Coord)
-
-private def wordBytes (number : Nat) : List UInt8 :=
-  (List.range 8).map (fun index => UInt8.ofNat (number / 256 ^ (7 - index)))
-
-private def mapBytes (entries : List E) (encode : E → List UInt8) : List UInt8 :=
-  wordBytes entries.length ++ entries.flatMap encode
-
-def catalogBytes (metadata : CatalogMetadata) : List UInt8 :=
-  "rtdb.fold.catalog.v2".toUTF8.toList ++ metadata.catalog.toList ++ wordBytes metadata.historyFloor ++
-    mapBytes metadata.intake (fun (_, coord) =>
-      [0] ++ wordBytes (coord.t % (2 ^ 64)).toNat ++ wordBytes coord.ord)
+/-- What `sigma_cat` hashes (`fold-core/src/digest.rs`): its domain, then the digest of the catalog page. -/
+def catalogBytes (catalog : Core.Digest) : List UInt8 :=
+  "rtdb.fold.catalog.v3".toUTF8.toList ++ catalog.toList
 
 def supported (current observed : Nat) : Bool :=
   decide (observed = current ∨ observed + 1 = current)

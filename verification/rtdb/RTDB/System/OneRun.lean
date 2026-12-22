@@ -53,8 +53,9 @@ nothing.
 
 `OneDecision.lapsed_stays_refused` applies to what `Holds.recovered` gives. It is not a field here, because it has one
 more premise: the root's own retry floor is right (owner: recovery). Replay checks the floor of each merge record that
-it reads. A wrong root whose merge record was already trimmed stays unnoticed until the root keeps the highest floor
-that was reclaimed.
+it reads. The root also keeps the highest floor that its merges reclaimed under, and no root opens whose head records a
+lower one (`fold-persisted/src/catalog/pages/root.rs`, `head_image_with`). So a floor that is too low is found after the
+merge record was trimmed as well.
 
 ## What this does not cover
 

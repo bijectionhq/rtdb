@@ -4212,7 +4212,7 @@ class TransactionShellTests(ShellCase):
             self.check_rejected_replacements("row-deadline-head", law, original, mutants)
 
     def test_a_fork_inherits_slots_through_its_create_only_head_put(self):
-        law = "a fork birth installs its prospective slots against the exact child root before the create-only put (R73)"
+        law = "a birth installs its prospective slots against the exact child root before the create-only put (R73)"
         self.check_rejected_replacements(
             "row-deadline-head", law,
             "self.fork_birth_roots(&next.db, logkeeper_contract::root_digest(&image.root))",

@@ -39,6 +39,7 @@ const ROW_DEADLINE_SLOT_FORMAT: u32 = 5;
 const EXPIRY_DEADLINE_FORMAT: u32 = 6;
 const FOLDED_ROW_DEADLINE_FORMAT: u32 = 7;
 const BIRTH_FORMAT: u32 = 10;
+const INHERITED_FORMAT: u32 = 11;
 
 /// One automatic expiry of a typed row. Multiple valid-time slices can share a deadline.
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
@@ -265,6 +266,40 @@ pub struct DeadlineBirth {
     /// Every arming written at or below this version belongs to a database this one branched from. The ordered history
     /// still holds it, so a restore or a continuing child must drop it rather than arm it here.
     pub ended_through: Option<Version>,
+}
+
+/// What the slots of a database hold for a child that continues it at one version, beyond the armings that the child's own
+/// image folds. A child in another Cell takes it from the certified image, since it never reads the slots themselves.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct InheritedDeadlines {
+    at: Version,
+    ended_through: Option<Version>,
+    /// The events that an erase of the lineage ended. The folded armings can still name them.
+    masked: BTreeSet<Uuid>,
+    reactions: Vec<InheritedReaction>,
+}
+
+/// One enrollment at the last reaction checkpoint through the inherited version, with the slots its child projects.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct InheritedReaction {
+    enrollment: enrollments::ReactionEnrollment,
+    slots: Vec<(RowAddress, Slots)>,
+}
+
+impl InheritedDeadlines {
+    /// What a database without a slot root holds.
+    pub fn none(at: Version) -> Self {
+        Self { at, ended_through: None, masked: BTreeSet::new(), reactions: Vec::new() }
+    }
+
+    /// The inherited version.
+    pub fn at(&self) -> Version { self.at }
+
+    pub fn encode(&self) -> Result<Vec<u8>> { encode_value(INHERITED_FORMAT, self) }
+
+    pub fn decode(bytes: &[u8]) -> Result<Self> { decode_value(INHERITED_FORMAT, bytes) }
 }
 
 /// The child a birth stages slots for: its id, the digest of its registered root and its inherited version.
@@ -704,22 +739,34 @@ impl<'a> RowDeadlineIndex<'a> {
         self.stage_birth(RowDeadlineRoots::default(), DeadlineBirth { purpose: ForkPurpose::Branch, ended_through: Some(at) }, TreeEdits::new()).await
     }
 
-    /// The first slot root of a child that continues `parent`, whose slots at the inherited cut are `roots`.
+    /// What a child that continues this database at `at` takes of the slots at `roots`, which stand at or above `at`.
+    pub async fn inherited(&self, roots: RowDeadlineRoots, at: Version) -> Result<InheritedDeadlines> {
+        Ok(InheritedDeadlines {
+            at,
+            ended_through: self.birth(roots).await?.and_then(|birth| birth.ended_through),
+            masked: self.masked_armings(roots).await?,
+            reactions: self.inherited_reactions(roots, at).await?,
+        })
+    }
+
+    /// The first slot root of a child that continues `parent`.
     ///
     /// `folded` holds the armings the child's own registered image leaves live. The parent's slots add only what no
     /// arming says: which armings a branch or an erase already ended, and the reaction checkpoint.
     pub async fn stage_continued_birth(
-        &self, parent: &Self, roots: RowDeadlineRoots, mut folded: WrittenArmings, birth: ChildBirth,
+        &self, parent: &InheritedDeadlines, mut folded: WrittenArmings, birth: ChildBirth,
     ) -> Result<RowDeadlineRoots> {
-        let child = self.stage_fork_reactions(parent, roots, birth.at, birth.root).await?;
-        let ended_through = parent.birth(roots).await?.and_then(|birth| birth.ended_through);
+        if parent.at != birth.at { return Err(invalid("The inherited deadlines were taken at another version than the child's")); }
+        let child = self.stage_fork_reactions(parent, birth.root).await?;
+        let ended_through = parent.ended_through;
         if let Some(ended) = ended_through { folded.retain_above(ended); }
         let mut folded = folded.rows;
         folded.retain(|row, _| ReactionAddress::parts(&row.row_key).is_none());
-        parent.drop_masked_armings(roots, &mut folded).await?;
+        for roles in folded.values_mut() { roles.retain(|_, armed| !parent.masked.contains(&armed.event_id)); }
         let child = self.stage_rows(child, continued_slots(folded, birth.child.0, birth.root, birth.at.0)).await?;
         let record = DeadlineBirth { purpose: ForkPurpose::Continue, ended_through };
-        self.stage_birth(child, record, parent.masked_armings(roots).await?).await
+        let masks = parent.masked.iter().map(|event| (masked_arming_key(*event), Some(Vec::new()))).collect();
+        self.stage_birth(child, record, masks).await
     }
 
     async fn stage_birth(&self, child: RowDeadlineRoots, birth: DeadlineBirth, mut edits: TreeEdits) -> Result<RowDeadlineRoots> {
@@ -729,11 +776,14 @@ impl<'a> RowDeadlineIndex<'a> {
         Ok(RowDeadlineRoots { slots, ..child })
     }
 
-    /// The marks of every arming an inherited lineage mask ended in `roots`.
-    async fn masked_armings(&self, roots: RowDeadlineRoots) -> Result<TreeEdits> {
-        let Some(root) = self.pages.root(roots.slots).await? else { return Ok(TreeEdits::new()) };
+    /// The event of every arming an inherited lineage mask ended in `roots`.
+    async fn masked_armings(&self, roots: RowDeadlineRoots) -> Result<BTreeSet<Uuid>> {
+        let Some(root) = self.pages.root(roots.slots).await? else { return Ok(BTreeSet::new()) };
         let rows = rtdb_cow_tree::scan(&self.pages, &root, prefix_keys(KeyNamespace::MaskedArming.key()), self.memory).await?;
-        Ok(rows.into_iter().map(|row| (row.key, Some(row.value))).collect())
+        rows.iter().map(|row| {
+            row.key.strip_prefix(&[KeyNamespace::MaskedArming.byte()]).and_then(|event| Uuid::from_slice(event).ok())
+                .ok_or_else(|| invalid("Invalid masked arming key"))
+        }).collect()
     }
 
     pub async fn stage_fire(&self, roots: RowDeadlineRoots, row: RowAddress, role: &str, event_id: Uuid, witnessed_micros: i64)
@@ -1405,6 +1455,14 @@ mod tests {
         Slot::Armed(Armed { event_id, ..armed(event) })
     }
 
+    /// What `parent` holds at `roots`, as a child in another Cell reads it from an image.
+    async fn carried(parent: &RowDeadlineIndex<'_>, roots: RowDeadlineRoots, at: Version) -> InheritedDeadlines {
+        let inherited = parent.inherited(roots, at).await.unwrap();
+        let decoded = InheritedDeadlines::decode(&inherited.encode().unwrap()).unwrap();
+        assert_eq!(decoded, inherited);
+        decoded
+    }
+
     #[tokio::test]
     async fn a_continuing_child_owns_every_deadline_live_at_the_cut_and_no_other() {
         let objects = RegisterStore::in_memory();
@@ -1420,7 +1478,7 @@ mod tests {
             (row(b"armed"), slots_of(1)), (row(b"fired"), fired), (row(b"removed"), slots_of(5)), (row(b"later"), slots_of(6)),
         ])).await.unwrap();
         let live = folded(&[(b"armed", 1, 2), (b"fired", 2, 3), (b"handled-later", 7, 4)]);
-        let born = child.stage_continued_birth(&parent, roots, live, BORN).await.unwrap();
+        let born = child.stage_continued_birth(&carried(&parent, roots, BORN.at).await, live, BORN).await.unwrap();
 
         let slots = child.all_slots(born).await.unwrap();
         assert_eq!(slots.keys().cloned().collect::<Vec<_>>(), [row(b"armed"), row(b"fired"), row(b"handled-later")]);
@@ -1468,7 +1526,11 @@ mod tests {
         let pool = Pool::new("pool");
         let parent = RowDeadlineIndex::new(&objects, &memory, &pool, PARENT);
         let child = RowDeadlineIndex::new(&objects, &memory, &pool, CHILD);
-        let born = child.stage_continued_birth(&parent, RowDeadlineRoots::default(), folded(&[(b"armed", 1, 2)]), BORN).await.unwrap();
+        assert_eq!(parent.inherited(RowDeadlineRoots::default(), BORN.at).await.unwrap(), InheritedDeadlines::none(BORN.at));
+        let elsewhere = InheritedDeadlines::none(Version(BORN.at.0 + 1));
+        assert!(child.stage_continued_birth(&elsewhere, folded(&[(b"armed", 1, 2)]), BORN).await.is_err(),
+            "slots taken at another version are not the child's");
+        let born = child.stage_continued_birth(&InheritedDeadlines::none(BORN.at), folded(&[(b"armed", 1, 2)]), BORN).await.unwrap();
         assert_eq!(child.slots(born, &row(b"armed")).await.unwrap().get("due"), Some(inherited(1, BORN)));
     }
 
@@ -1494,7 +1556,7 @@ mod tests {
         assert_eq!(branch.birth(rewound).await.unwrap(), branch.birth(born).await.unwrap());
 
         let birth = ChildBirth { child: GRANDCHILD, root: [8; 32], at: Version(7) };
-        let succeeded = successor.stage_continued_birth(&branch, rewound, live(), birth).await.unwrap();
+        let succeeded = successor.stage_continued_birth(&carried(&branch, rewound, birth.at).await, live(), birth).await.unwrap();
         assert_eq!(successor.all_slots(succeeded).await.unwrap().into_keys().collect::<Vec<_>>(), [row(b"own")]);
         assert_eq!(successor.birth(succeeded).await.unwrap(),
             Some(DeadlineBirth { purpose: ForkPurpose::Continue, ended_through: Some(BORN.at) }));
@@ -1512,7 +1574,7 @@ mod tests {
             roots, BTreeMap::from([(row(b"masked"), Slots::default())]), DeadlineTransition::LineageMask,
         ).await.unwrap();
         let live = || folded(&[(b"masked", 1, 2)]);
-        let born = child.stage_continued_birth(&parent, masked, live(), BORN).await.unwrap();
+        let born = child.stage_continued_birth(&carried(&parent, masked, BORN.at).await, live(), BORN).await.unwrap();
         assert!(child.all_slots(born).await.unwrap().is_empty());
         let cut = rtdb_value::coord::TimedCut { basis: rtdb_value::coord::Cut::new([2; 16], 5), system_time: Timestamp(5) };
         let (_, restored) = child.stage_rewind(born, RestoredDeadlines {

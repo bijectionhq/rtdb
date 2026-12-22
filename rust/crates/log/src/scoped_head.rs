@@ -91,7 +91,7 @@ enum HeadWrite<'a> {
     Seal(&'a SealEnvelope),
 }
 
-/// Releases a fork birth's row-deadline binding when dropped.
+/// Releases a birth's row-deadline binding when dropped.
 pub struct ForkBirthGuard {
     births: Arc<Mutex<ForkBirths>>,
     id: u64,
@@ -1920,8 +1920,7 @@ impl ScopedHeadRegisters {
                 }
             }
             let fork_evidence = match &next.head {
-                Head::Cold(image) if condition == Condition::Absent
-                    && matches!(image.basis, logkeeper_contract::RootBasis::Fork { .. }) =>
+                Head::Cold(image) if condition == Condition::Absent =>
                     self.fork_birth_roots(&next.db, logkeeper_contract::root_digest(&image.root)),
                 _ => None,
             };

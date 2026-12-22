@@ -154,7 +154,22 @@ impl WriterCore {
     pub async fn folded_birth_deadlines(
         &self, birth: &RegisteredForkBirth,
     ) -> Result<rtdb_history::row_deadline::armings::WrittenArmings> {
-        let opened = self.opened_fork_birth(birth).await?;
+        self.live_armings(&self.opened_fork_birth(birth).await?).await
+    }
+
+    /// [`Self::folded_birth_deadlines`] for a child born on an `Imported` root, whose files already leave out every erase
+    /// that the root owes.
+    pub async fn imported_birth_deadlines(
+        &self, imported: &rtdb_fold_persisted::durable_roots::ImportedRoot,
+    ) -> Result<rtdb_history::row_deadline::armings::WrittenArmings> {
+        self.live_armings(&rtdb_tx::replay::Committed::from_cold(
+            self.options.database, &self.catalogs, self.options.adapter_receipt_retention, &ColdRoot::Imported(imported.clone()),
+        ).await?).await
+    }
+
+    async fn live_armings(
+        &self, opened: &rtdb_tx::replay::Committed,
+    ) -> Result<rtdb_history::row_deadline::armings::WrittenArmings> {
         let head = opened.transactions.head();
         let chain = self.chain_of(head.meta.descent()).await?;
         self.erasure_reader.refresh(

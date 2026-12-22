@@ -835,7 +835,7 @@ mod tests {
         let roots = source.record_reaction_cut(roots, Version(2)).await.unwrap();
 
         let version = fork.meta.inherited_birth_version().unwrap();
-        let inherited = target.stage_fork_reactions(&source, roots, version, [2; 32]).await.unwrap();
+        let inherited = target.stage_fork_reactions(&source.inherited(roots, version).await.unwrap(), [2; 32]).await.unwrap();
         assert!(target.reaction_enrollment(inherited, id).await.unwrap().is_some());
         assert!(target.reaction_cut(inherited, Version(1)).await.unwrap().is_none());
         assert_eq!(target.reaction_cut(inherited, Version(2)).await.unwrap().unwrap().0, Version(2));

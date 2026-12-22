@@ -142,6 +142,26 @@ impl Seats {
         Ok(())
     }
 
+    /// The deadline roots of a successor born on the birth root of a `lost` that never published one of its own. A
+    /// regional replacement began with the deadlines its image carried, so its successor takes them on. One created empty
+    /// had none. The child of a fork is born on that fork's basis and takes them there.
+    pub(super) async fn unflushed_loss_deadlines(
+        &self, lost: Db, successor: Db, root: &Bytes,
+    ) -> Result<rtdb_log::deadline::RowDeadlineRoots> {
+        use rtdb_log::deadline::RowDeadlineRoots;
+
+        let ColdRoot::Imported(imported) = ColdRoot::decode(root)? else { return Ok(RowDeadlineRoots::default()) };
+        let storage = self.databases.opener();
+        let Some(objects) = storage.row_deadline_store() else { return Ok(RowDeadlineRoots::default()) };
+        let log = self.log(lost);
+        let observed = log.head().await.map_err(log_error)?;
+        let slots = log.lost_deadline_slots(&observed, None).await.map_err(log_error)?;
+        let pool = Pool::new(log.db.pool.name.as_str());
+        let inherited = rtdb_row_deadlines::RowDeadlineIndex::new(objects, &storage.settings().memory, &pool, lost)
+            .inherited(RowDeadlineRoots { slots, fired: None }, imported.birth_version()).await?;
+        crate::lifecycle::birth_deadlines::stage_imported(storage, &self.pool, successor, &imported, root, &inherited).await
+    }
+
     /// The declared-loss successor inherits the lost database's newest durable checkpoint or its birth root, which
     /// reaches every position a quorum sealed, recovered without a writer when none published it
     /// ([`Self::loss_durable`]). The hot segment above that cut can be unavailable.

@@ -6,7 +6,7 @@ use rtdb_log::deadline::RowDeadlineRoots;
 use rtdb_store::value_envelope::{decode_value, encode_value};
 use rtdb_value::{coord::Version, error::Result, timestamp::Timestamp};
 
-use super::{KeyNamespace, RootRef, RowDeadlineIndex, TreeEdits, invalid, prefix_keys, strictly_after};
+use super::{InheritedDeadlines, InheritedReaction, KeyNamespace, RootRef, RowDeadlineIndex, TreeEdits, invalid, prefix_keys, strictly_after};
 
 const FORMAT: u32 = 8;
 
@@ -77,26 +77,34 @@ impl RowDeadlineIndex<'_> {
         Ok(checkpoints)
     }
 
-    /// Projects the registered fork's exact inherited checkpoint into the child's fresh deadline root.
-    /// Only a child that continues its parent inherits any, and it takes them all: a filtered fork is a branch.
-    pub async fn stage_fork_reactions(
-        &self, parent: &Self, roots: RowDeadlineRoots, position: Version, birth: [u8; 32],
-    ) -> Result<RowDeadlineRoots> {
-        let mut child = RowDeadlineRoots::default();
-        let Some((_, source)) = parent.reaction_cut(roots, position).await? else { return Ok(child); };
-        let mut slots = BTreeMap::new();
-        for mut entry in parent.reaction_enrollments(source).await? {
-            let keyed = entry.layout().is_some();
-            entry.reopen(position);
-            child = self.stage_admitted_reaction(child, entry.clone()).await?;
+    /// Every reaction at the last checkpoint of `roots` through `position`.
+    pub(super) async fn inherited_reactions(&self, roots: RowDeadlineRoots, position: Version) -> Result<Vec<InheritedReaction>> {
+        let Some((_, source)) = self.reaction_cut(roots, position).await? else { return Ok(Vec::new()); };
+        let mut reactions = Vec::new();
+        for enrollment in self.reaction_enrollments(source).await? {
             // No parent receipt can be delivered on the child's keyed receipt line.
-            if keyed { continue; }
-            for (row, archived) in parent.reaction_slots(source, &entry).await? {
+            let slots = if enrollment.layout().is_some() { BTreeMap::new() } else { self.reaction_slots(source, &enrollment).await? };
+            reactions.push(InheritedReaction { enrollment, slots: slots.into_iter().collect() });
+        }
+        Ok(reactions)
+    }
+
+    /// Projects the parent's exact inherited checkpoint into the child's fresh deadline root.
+    /// Only a child that continues its parent inherits any, and it takes them all: a filtered fork is a branch.
+    pub async fn stage_fork_reactions(&self, parent: &InheritedDeadlines, birth: [u8; 32]) -> Result<RowDeadlineRoots> {
+        let position = parent.at;
+        let mut child = RowDeadlineRoots::default();
+        let mut slots = BTreeMap::new();
+        for InheritedReaction { enrollment, slots: inherited } in &parent.reactions {
+            let mut entry = enrollment.clone();
+            entry.reopen(position);
+            child = self.stage_admitted_reaction(child, entry).await?;
+            for (row, archived) in inherited {
                 let forked = archived.fork_reaction(birth);
                 if forked.arming_events().count() != usize::from(forked.get(REACTION_PURPOSE).is_some()) {
                     return Err(invalid("The fork reaction projection contains another deadline purpose"));
                 }
-                if !self.slots(child, &row).await?.is_empty() || slots.insert(row, forked).is_some() {
+                if !self.slots(child, row).await?.is_empty() || slots.insert(row.clone(), forked).is_some() {
                     return Err(invalid("The fork reaction address is already present in the child"));
                 }
             }
@@ -295,7 +303,7 @@ mod tests {
         assert!(trimmed_objects.len() < full_objects.len());
         assert!(trimmed_copy.pages.root(initial.slots).await.is_err());
         assert_eq!(trimmed_copy.reaction_cut(trimmed, Version(5)).await.unwrap(), Some((Version(4), checkpoints[1])));
-        let at_floor = trimmed_copy.stage_fork_reactions(&source, trimmed, Version(5), [2; 32]).await.unwrap();
+        let at_floor = trimmed_copy.stage_fork_reactions(&source.inherited(trimmed, Version(5)).await.unwrap(), [2; 32]).await.unwrap();
         assert!(trimmed_copy.reaction_enrollment(at_floor, id).await.unwrap().is_some());
 
         let latest = source.trim_reaction_cuts_below(roots, Version(8)).await.unwrap();
@@ -329,8 +337,8 @@ mod tests {
         let roots = parent.stage_rows(roots, BTreeMap::from([(selected.clone(), later)])).await.unwrap();
         let roots = parent.record_reaction_cut(roots, Version(5)).await.unwrap();
         let birth = [2; 32];
-        let inherited = child.stage_fork_reactions(&parent, roots, Version(4), birth).await.unwrap();
-        assert_eq!(child.stage_fork_reactions(&parent, roots, Version(2), birth).await.unwrap(),
+        let inherited = child.stage_fork_reactions(&parent.inherited(roots, Version(4)).await.unwrap(), birth).await.unwrap();
+        assert_eq!(child.stage_fork_reactions(&parent.inherited(roots, Version(2)).await.unwrap(), birth).await.unwrap(),
             RowDeadlineRoots::default());
 
         let expected = capped_slot.fork_reaction(birth);

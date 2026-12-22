@@ -551,7 +551,7 @@ mod tests {
 
         let child = f.index(4);
         for (cut, count) in [(Version(3), LaneCount::try_from(2).unwrap()), (Version(4), LaneCount::ONE)] {
-            let born = child.stage_fork_reactions(&index, parent, cut, [4; 32]).await.unwrap();
+            let born = child.stage_fork_reactions(&index.inherited(parent, cut).await.unwrap(), [4; 32]).await.unwrap();
             let layout = child.reaction_layout(born, f.interest.id, OWNER).await.unwrap();
             assert_eq!(layout, Layout { generation: cut, count });
             let guard = LaneGuard { start: 0, revised_at: cut, layout_generation: cut };

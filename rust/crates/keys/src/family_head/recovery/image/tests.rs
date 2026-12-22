@@ -33,6 +33,7 @@ fn base() -> ImageBase {
             ImageUnit { name: "data/0001".into(), sealed_digest: [2; 32], bytes: Zeroizing::new(b"rows".to_vec()) },
         ],
         root_publish: b"publish".to_vec(),
+        deadlines: Zeroizing::new(b"deadlines".to_vec()),
         birth: birth(),
         founder: FounderBound::Declared(30),
         replaced: ReplacedRegions::default(),
@@ -128,6 +129,8 @@ fn the_base_carries_the_source_birth_facts_exactly_and_refuses_a_ceiling_outside
     let narrower = TenantSelectors::try_from(std::collections::BTreeSet::from([
         TenantSelector::Local { realm: realm("source"), subject: "operator".into(), incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]) },
     ])).unwrap();
+    let slotless = ImageBase { deadlines: Zeroizing::new(Vec::new()), ..base() };
+    assert!(slotless.encode().is_err(), "an image without the source's deadline slots is refused");
     let mut outside = base();
     outside.birth.access = ImageAccess::Restricted { identities: narrower, ceilings };
     assert!(outside.encode().is_err());

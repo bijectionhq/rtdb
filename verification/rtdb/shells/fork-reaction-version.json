@@ -3,7 +3,7 @@
     {
       "paths": ["rust/crates/cell/src/lifecycle/seats/fork.rs"],
       "require": {
-        "single stream fork reactions select the inherited version of the registered image": "let position = folded\\.inherited_birth_version\\(\\)\\.ok_or_else\\([\\s\\S]*?target\\.stage_continued_birth\\(\\s*&source, RowDeadlineRoots \\{ slots, fired: None \\}, armings,\\s*ChildBirth \\{ child, root: logkeeper_contract::root_digest\\(&registered\\.image\\(\\)\\.root\\), at: position \\},",
+        "single stream fork reactions select the inherited version of the registered image": "let position = folded\\.inherited_birth_version\\(\\)\\.ok_or_else\\([\\s\\S]*?let inherited = source\\.inherited\\(RowDeadlineRoots \\{ slots, fired: None \\}, position\\)\\.await\\?;\\s*target\\.stage_continued_birth\\(\\s*&inherited, armings,\\s*ChildBirth \\{ child, root: logkeeper_contract::root_digest\\(&registered\\.image\\(\\)\\.root\\), at: position \\},",
         "cell reads the fold of the same registered fork before staging its reactions": "fn fold_fork_birth\\([\\s\\S]*?registered: &RegisteredForkBirth,[\\s\\S]*?self\\.databases\\.opener\\(\\)\\.reader_state\\(registered\\.database\\(\\)\\)\\.await\\?\\.folded_fork_birth\\(registered\\)\\.await"
       }
     },
@@ -18,7 +18,7 @@
         "rust/crates/row-deadlines/src/reaction_cuts.rs"
       ],
       "require": {
-        "the child opens only the last reaction checkpoint through the inherited version": "let mut child = RowDeadlineRoots::default\\(\\);\\s*let Some\\(\\(_, source\\)\\) = parent\\.reaction_cut\\(roots, position\\)\\.await\\? else \\{ return Ok\\(child\\); \\};[\\s\\S]*?for mut entry in parent\\.reaction_enrollments\\(source\\)\\.await\\?"
+        "the child opens only the last reaction checkpoint through the inherited version": "let Some\\(\\(_, source\\)\\) = self\\.reaction_cut\\(roots, position\\)\\.await\\? else \\{ return Ok\\(Vec::new\\(\\)\\); \\};[\\s\\S]*?for enrollment in self\\.reaction_enrollments\\(source\\)\\.await\\?"
       }
     }
   ]

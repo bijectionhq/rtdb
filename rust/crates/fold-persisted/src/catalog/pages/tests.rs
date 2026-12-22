@@ -1769,13 +1769,37 @@ async fn census_snapshot_roundtrips_multi_page_folds_and_refuses_unknown_formats
     Ok(())
 }
 
+/// The merge that reclaimed the receipts can have left the log, so only the image can tell that the head's floor is wrong.
+#[tokio::test]
+async fn an_image_keeps_its_highest_reclaimed_floor_and_refuses_a_head_below_it() {
+    let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
+    let cache = || PageCache::new(MemoryBudget::new(1 << 20));
+    let inventory = crate::catalog::roots::base_inventory();
+    let empty = BoundedCatalog::empty(database_id(), registry(), store.clone(), rtdb_keys::memory::object_name_key(), cache());
+    let mut fold = FoldImage::default();
+    assert!(fold.reclaimed_within(None), "an image that reclaimed nothing takes any head");
+    for floor in [7, 4] { fold.fold_reclaimed(Timestamp(floor)); }
+    assert!(!fold.reclaimed_within(None));
+
+    let stepped = empty.step(Version(2), &flush(0, 1, 100)).unwrap().with_fold(fold);
+    let genesis = DbHead::genesis([1; 16]);
+    for (head, opens) in [
+        (genesis.clone(), false), (genesis.witnessed(Timestamp(6)), false),
+        (genesis.witnessed(Timestamp(7)), true), (genesis.witnessed(Timestamp(8)), true),
+    ] {
+        let image = stepped.with_head_image_with(&head, &crate::BaseHead, &inventory).unwrap();
+        let root = written(&image, &empty, &store).await;
+        let installed = BoundedCatalog::install(root, store.clone(), rtdb_keys::memory::object_name_key(), cache(), &crate::BaseHead).await.unwrap();
+        assert_eq!(installed.head_image_with(&crate::BaseHead, &inventory).is_ok(), opens, "{:?}", head.effective_retry_floor());
+    }
+}
+
 #[tokio::test]
 async fn fold_metadata_and_sigma_cat_are_restored_by_install() {
     let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
     let empty = BoundedCatalog::empty(database_id(), registry(), store.clone(), rtdb_keys::memory::object_name_key(), PageCache::new(MemoryBudget::new(1 << 20)));
     let meta = DbHead::genesis([1; 16]);
-    let fold = FoldImage { intake_hw: 2, history_floor: 0, t_through: 5,
-        readable_from: Some(4), ..FoldImage::default() };
+    let fold = FoldImage { readable_from: Some(4), ..FoldImage::default() };
     let first = empty.step(Version(2), &flush(0, 1, 100)).unwrap()
         .with_fold(fold).with_head_image_with(&meta, &crate::BaseHead, &crate::catalog::roots::base_inventory()).unwrap();
     assert!(first.root.head.pages.len() > 1, "metadata past the inline bound is a subtree of pages");
@@ -1789,7 +1813,7 @@ async fn fold_metadata_and_sigma_cat_are_restored_by_install() {
     assert_eq!(installed.fold(), first.fold());
     assert_eq!(installed.fold_digest(rtdb_value::coord::Lsn(0)).unwrap(), first.fold_digest(rtdb_value::coord::Lsn(0)).unwrap(), "replay to the same image reproduces sigma_cat");
     assert_ne!(first.fold_digest(rtdb_value::coord::Lsn(0)).unwrap(), first.top_digest(rtdb_value::coord::Lsn(0)).unwrap());
-    let raised = first.with_fold(FoldImage { history_floor: 1, ..first.fold().clone() });
+    let raised = first.with_fold(FoldImage { readable_from: Some(5), ..first.fold().clone() });
     assert_ne!(raised.fold_digest(rtdb_value::coord::Lsn(0)).unwrap(), first.fold_digest(rtdb_value::coord::Lsn(0)).unwrap());
 }
 

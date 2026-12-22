@@ -79,6 +79,7 @@ async fn image_objects(
         catalog_root: exported.base.catalog_root,
         root_publish: exported.base.root_publish.clone(),
         units: exported.base.units.clone(),
+        deadlines: exported.deadlines.clone(),
         founder: FounderBound::Unregistered,
         replaced: Default::default(),
         birth: ImageBirth { realm: CellName::try_from("source".to_owned()).unwrap(), class: ImageClass::Data, access: ImageAccess::Open,

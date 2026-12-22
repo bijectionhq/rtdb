@@ -2242,8 +2242,26 @@ impl DatabaseLog {
     }
 
     pub async fn create(&self, root: Bytes) -> WriteResult<Versioned<Head>> {
+        self.create_with_deadlines(root, crate::deadline::RowDeadlineRoots::default()).await
+    }
+
+    /// Creates a database on a root that no checkpoint of this pool covers but that continues another database's deadlines.
+    /// Its slot roots and the Cold birth become visible in the same create-only head put.
+    pub async fn create_with_deadlines(
+        &self, root: Bytes, roots: crate::deadline::RowDeadlineRoots,
+    ) -> WriteResult<Versioned<Head>> {
+        let _deadlines = self.bind_birth_deadlines(&root, roots)?;
         let birth = Birth { feed_key: self.birth_feed_key().await?, ..Birth::empty(self.db.db, root) };
         self.heads.birth(&self.db, birth).await
+    }
+
+    /// Binds the deadline roots of a birth on `root` until its head put, or nothing where it takes none.
+    fn bind_birth_deadlines(
+        &self, root: &Bytes, roots: crate::deadline::RowDeadlineRoots,
+    ) -> ReadResult<Option<crate::scoped_head::ForkBirthGuard>> {
+        if roots == crate::deadline::RowDeadlineRoots::default() { return Ok(None); }
+        let registers = self.scoped_heads.as_ref().ok_or(Refusal::Unreachable)?;
+        Ok(Some(registers.bind_fork_birth(self.db.clone(), logkeeper_contract::root_digest(root), roots)))
     }
 
     /// Creates a fork child or declared-loss successor as Cold at its parent checkpoint's cap.
@@ -2264,12 +2282,7 @@ impl DatabaseLog {
         &self, root: Bytes, basis: RootBasis, roots: crate::deadline::RowDeadlineRoots, feed_key: FeedKey,
     ) -> WriteResult<Versioned<Head>> {
         let RootBasis::Fork { parent, cap } = &basis else { return Err(Refusal::InvalidBasis.into()) };
-        let _adoption = if roots == crate::deadline::RowDeadlineRoots::default() {
-            None
-        } else {
-            let registers = self.scoped_heads.as_ref().ok_or(Refusal::Unreachable)?;
-            Some(registers.bind_fork_birth(self.db.clone(), logkeeper_contract::root_digest(&root), roots))
-        };
+        let _adoption = self.bind_birth_deadlines(&root, roots)?;
         let cut = fork_child(parent, *cap);
         let birth = Birth { image: ColdImage { root, cut, basis }, feed_key };
         self.heads.birth(&self.db, birth).await

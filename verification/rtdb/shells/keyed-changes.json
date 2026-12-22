@@ -358,7 +358,7 @@
         "rust/crates/row-deadlines/src/reaction_cuts.rs"
       ],
       "require": {
-        "fork reopens the selected keyed layout at birth without parent receipt wakes": "let keyed = entry\\.layout\\(\\)\\.is_some\\(\\);\\s*entry\\.reopen\\(position\\);\\s*child = self\\.stage_admitted_reaction\\(child, entry\\.clone\\(\\)\\)\\.await\\?;\\s*// No parent receipt can be delivered on the child\\x27s keyed receipt line\\.\\s*if keyed \\{ continue; \\}\\s*for \\(row, archived\\) in parent\\.reaction_slots\\(source, &entry\\)"
+        "fork reopens the selected keyed layout at birth without parent receipt wakes": "let slots = if enrollment\\.layout\\(\\)\\.is_some\\(\\) \\{ BTreeMap::new\\(\\) \\} else \\{ self\\.reaction_slots\\(source, &enrollment\\)\\.await\\? \\};[\\s\\S]*?let mut entry = enrollment\\.clone\\(\\);\\s*entry\\.reopen\\(position\\);\\s*child = self\\.stage_admitted_reaction\\(child, entry\\)\\.await\\?;\\s*for \\(row, archived\\) in inherited \\{"
       }
     }
   ]

@@ -47,7 +47,7 @@ use super::{
 use super::family_state::FamilyEraseEffect;
 use crate::family_head::FamilyHead;
 
-const BASE_DOMAIN: &str = "rtdb/recovery/image-base/v7";
+const BASE_DOMAIN: &str = "rtdb/recovery/image-base/v8";
 const SUFFIX_DOMAIN: &str = "rtdb/recovery/image-suffix/v1";
 const BINDING_DOMAIN: &str = "rtdb/recovery/image-binding/v1";
 
@@ -146,6 +146,9 @@ pub struct ImageBase {
     /// Every page and file the catalog root reaches, and every file a catalog publication of the suffix names, so the
     /// suffix folds over these units alone. Strictly ordered by name.
     pub units: Vec<ImageUnit>,
+    /// What the source's deadline slots hold for its replacement at the certified cut, which lies at or above this
+    /// closure's, as `rtdb-row-deadlines` encodes it. No unit holds it, so an image without it is refused.
+    pub deadlines: Zeroizing<Vec<u8>>,
     pub birth: ImageBirth,
     /// The family founder's stale-work bound in the source Cell at capture.
     pub founder: FounderBound,
@@ -230,6 +233,7 @@ impl ImageBase {
             || !self.units.windows(2).all(|pair| pair[0].name < pair[1].name)
             || self.units.iter().any(|unit| unit.name.is_empty())
             || self.root_publish.is_empty()
+            || self.deadlines.is_empty()
             || !self.birth.check()
         {
             return Err(fault("Recovery image base has invalid coordinates or ordering"));
@@ -238,7 +242,7 @@ impl ImageBase {
     }
 
     fn write(&self, out: &mut Cbor) -> std::result::Result<(), Error<Infallible>> {
-        out.array(11)?
+        out.array(12)?
             .str(BASE_DOMAIN)?
             .bytes(self.database.as_bytes())?
             .u64(self.position)?;
@@ -251,13 +255,14 @@ impl ImageBase {
         for unit in &self.units {
             out.array(3)?.str(&unit.name)?.bytes(&unit.sealed_digest)?.bytes(&unit.bytes)?;
         }
+        out.bytes(&self.deadlines)?;
         write_birth(out, &self.birth)?;
         write_founder(out, self.founder)?;
         self.replaced.write(out)
     }
 
     fn read(input: &mut Decoder<'_>) -> Option<Self> {
-        array(input, 11)?;
+        array(input, 12)?;
         (input.str().ok()? == BASE_DOMAIN).then_some(())?;
         Some(Self {
             database: uuid(input)?,
@@ -274,6 +279,7 @@ impl ImageBase {
                     bytes: Zeroizing::new(input.bytes().ok()?.to_vec()),
                 })
             })?,
+            deadlines: Zeroizing::new(input.bytes().ok()?.to_vec()),
             birth: read_birth(input)?,
             founder: read_founder(input)?,
             replaced: ReplacedRegions::read(input)?,

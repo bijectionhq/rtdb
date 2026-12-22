@@ -148,7 +148,7 @@ impl WriterImageSource {
         let authority = self.binding.bind(self.cell.as_str(), database, None).await?;
         keeper.record(&self.binding.domain, database, epoch, root.through.0, &evidence).await?;
         let writer = Arc::new(WriterTenureSigner::new(signer)?);
-        let history = self.databases.opener().export_park_image(database, root).await?;
+        let history = self.databases.opener().export_park_image(&self.logs.database(database), root).await?;
         if history.through().0 != root.through.0 {
             return Err(fault("A park image disagrees with the final position of its tenure"));
         }
@@ -158,7 +158,7 @@ impl WriterImageSource {
     async fn assemble(
         &self, writer_epoch: NonZeroU64, history: ExportedHistory, authority: CaptureAuthority, writer: Arc<dyn Signer>,
     ) -> Result<SourceCapture> {
-        let ExportedHistory { base, suffix } = history;
+        let ExportedHistory { base, suffix, deadlines } = history;
         let CaptureAuthority { family, bucket, bucket_time, certified, retired_effects } = authority;
         let birth = self.birth(bucket.database).await?;
         let founder = self.founder(bucket.founder).await?;
@@ -171,6 +171,7 @@ impl WriterImageSource {
             catalog_root: base.catalog_root,
             root_publish: base.root_publish,
             units: base.units,
+            deadlines,
             birth,
             founder,
             replaced,

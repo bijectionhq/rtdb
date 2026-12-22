@@ -22,7 +22,7 @@ use rtdb_blob::key::ObjectKey;
 use rtdb_log::{DatabaseLog, segment_log::{ScanError, SegmentLog}};
 use rtdb_unit_store::unit_name::UnitName;
 use rtdb_value::{
-    coord::{Cut, Lsn as RootLsn, TimedCut, WriterEpoch},
+    coord::{Cut, Lsn as RootLsn, TimedCut, Version, WriterEpoch},
     error::{Anomaly, Result},
     object::ObjectRef,
     schema::Schema,
@@ -59,6 +59,8 @@ pub struct ExportedBase {
 pub struct ExportedHistory {
     pub base: ExportedBase,
     pub suffix: Vec<ImageSuffix>,
+    /// The source's deadline slots at exactly the cut, encoded for [`rtdb_keys::family_head::recovery::image::ImageBase`].
+    pub deadlines: Zeroizing<Vec<u8>>,
 }
 
 impl ExportedHistory {
@@ -80,7 +82,7 @@ impl DatabaseOpener {
             return Err(unrooted("The recovery cut lies below the database's first root of its own"));
         };
         let publish = &root.root_publish;
-        let reader = self.reader_state_at_head(log, head, self.store().as_ref()).await?;
+        let reader = self.reader_state_at_head(log.clone(), head.clone(), self.store().as_ref()).await?;
         let db_log = reader.segment_log();
         let committed = db_log.head().await.map_err(rtdb_log::segment_log::segment_log_error)?;
         if committed < at.position {
@@ -93,6 +95,7 @@ impl DatabaseOpener {
         let mut roots = BTreeSet::from([(publish.through, publish.root)]);
         let mut cut_epoch = None;
         let mut time = publish.t_through;
+        let mut version = publish.frontier;
         let mut scan = db_log.records_for_replay(Lsn(publish.through.0 + 1).min(at.position)..=at.position);
         while let Some(record) = scan.next().await {
             let (lsn, bytes) = record.map_err(unreachable_cut)?;
@@ -106,14 +109,16 @@ impl DatabaseOpener {
             collect_publications(db_log, lsn, &bytes, &mut published, &mut roots)?;
             // An untimed frame (a beacon) keeps the time the cut already reached.
             time = header.system_time()?.unwrap_or(time);
+            version = coordinates.version(lsn)?;
             records.push(ImageRecord {
-                position: lsn.0, version: coordinates.version(lsn)?.0, system_time: time,
+                position: lsn.0, version: version.0, system_time: time,
                 batch: Zeroizing::new(bytes.to_vec()),
             });
         }
 
         let base = self.export_base(database, &root, published, roots).await?;
-        let history = ExportedHistory { base, suffix: split(database, records) };
+        let deadlines = self.export_deadlines(&log, &head, version).await?;
+        let history = ExportedHistory { base, suffix: split(database, records), deadlines };
         if history.through() != (at.position.0, at.recorded_time) {
             return Err(unreachable_cut(ScanError::Gap));
         }
@@ -129,12 +134,36 @@ impl DatabaseOpener {
     /// The exact Park root is already cut while the writer still owns its tenure and has stopped admitting appends.
     /// Its durable catalog closes the entire image at that cut, so there is no suffix.
     pub async fn export_park_image(
-        &self, database: Uuid, root: &rtdb_fold_persisted::durable_roots::RootRef,
+        &self, log: &DatabaseLog, root: &rtdb_fold_persisted::durable_roots::RootRef,
     ) -> Result<ExportedHistory> {
+        let database = log.database();
         let publish = &root.root_publish;
         let roots = BTreeSet::from([(publish.through, publish.root)]);
         let base = self.export_base(database, root, Published::default(), roots).await?;
-        Ok(ExportedHistory { base, suffix: Vec::new() })
+        let head = log.head().await.map_err(rtdb_log::log_error)?;
+        let deadlines = self.export_deadlines(log, &head, publish.frontier).await?;
+        Ok(ExportedHistory { base, suffix: Vec::new(), deadlines })
+    }
+
+    /// What `log`'s slots at the observed `head` hold for a replacement born at `at`. The head was observed at or after
+    /// the cut, and its slots keep the reaction checkpoint of every version a restore can select.
+    async fn export_deadlines(&self, log: &DatabaseLog, head: &Versioned<Head>, at: Version) -> Result<Zeroizing<Vec<u8>>> {
+        use rtdb_row_deadlines::{InheritedDeadlines, RowDeadlineIndex};
+        use rtdb_store::register::{Db, Pool};
+
+        let slots = log.retained_deadline_slots(head).await.map_err(rtdb_log::log_error)?;
+        let inherited = match self.row_deadline_store() {
+            Some(objects) => {
+                let pool = Pool::new(log.db.pool.name.as_str());
+                RowDeadlineIndex::new(objects, &self.settings().memory, &pool, Db(log.database()))
+                    .inherited(rtdb_log::deadline::RowDeadlineRoots { slots, fired: None }, at).await?
+            }
+            None if slots.is_none() => InheritedDeadlines::none(at),
+            None => return Err(Anomaly::from_code(
+                crate::errors::RECOVERY_UNROOTED, "The database has deadline slots that this node has no store to read",
+            )),
+        };
+        Ok(Zeroizing::new(inherited.encode()?))
     }
 
     async fn export_base(
