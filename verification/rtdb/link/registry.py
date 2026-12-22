@@ -25,6 +25,8 @@ FOREIGN = "logkeeper/"
 RUST_ROOTS = ("rust", "verification")
 WORD = "lean-link"
 NAME = r"[A-Za-z_][A-Za-z_0-9]*"
+# A comment that starts with the word must be a marker. Doc text and string literals may name it.
+INTENDED = re.compile(rf"\s*//\s*{WORD}\b")
 MARKER = re.compile(rf"[ \t]*// {WORD}: (?P<area>[a-z][a-z_0-9]*)(?: = (?P<lean>\S+))?")
 ITEM = re.compile(
     rf"[ \t]*(?:#\[[^\]\n]*\][ \t]*)*(?:[a-z][a-z_]*(?:\((?:in )?[\w:]+\))?[ \t]+)*"
@@ -40,7 +42,7 @@ def file_registrations(path, source):
     """Yield each marker of one file as (line, area, item kind, name, Lean reference)."""
     pending = []
     for number, line in enumerate(source.splitlines(), 1):
-        if WORD in line:
+        if INTENDED.match(line):
             marker = MARKER.fullmatch(line.rstrip())
             if not marker:
                 raise RegistryError(f"{path}:{number}: expected `// {WORD}: <area>[ = <Lean name>]`")
@@ -63,14 +65,18 @@ def marked_files(root, roots):
     present = [name for name in roots if (root / name).is_dir()]
     if not present:
         return []
-    scope = ["--untracked"] if (root / ".git").exists() else ["--no-index"]
-    found = subprocess.run(
-        ["git", "grep", *scope, "-l", "-z", "-F", "-e", WORD, "--", *(f"{name}/*.rs" for name in present)],
-        cwd=root, capture_output=True, text=True, check=False,
-    )
-    if found.returncode not in (0, 1):
-        raise RegistryError(f"could not search {root} for Link markers: {found.stderr.strip()}")
-    return sorted(filter(None, found.stdout.split("\0")))
+    # `--untracked` skips every ignored path, a tracked one too, so tracked files are searched by themselves.
+    scopes = ([], ["--untracked"]) if (root / ".git").exists() else (["--no-index"],)
+    files = set()
+    for scope in scopes:
+        found = subprocess.run(
+            ["git", "grep", *scope, "-l", "-z", "-F", "-e", WORD, "--", *(f"{name}/*.rs" for name in present)],
+            cwd=root, capture_output=True, text=True, check=False,
+        )
+        if found.returncode not in (0, 1):
+            raise RegistryError(f"could not search {root} for Link markers: {found.stderr.strip()}")
+        files.update(filter(None, found.stdout.split("\0")))
+    return sorted(files)
 
 
 def load_specs(root=ROOT, *, selftest=False):
