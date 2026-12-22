@@ -753,11 +753,6 @@ message Refusal {
     // NOT_APPLIED: a declared loss gave up the restore of this retry key. It undid nothing and never will, and every repeat
     // under the key gets this answer. Order the restore again under a new key.
     Empty restore_given_up = 165;
-    // NOT_APPLIED: the erase that a legal hold keeps is not decided, and this attempt stored a further part of the held
-    // copies. The next attempt has less to do. Repeat it at once, and start any count of attempts and any growing pause
-    // again. An attempt that stored nothing is refused with another reason. Only a submit whose one erase names a hold
-    // gets it.
-    Empty erase_advanced = 166;
   }
   reserved 139;
   reserved "edep_floor_unwitnessed";
