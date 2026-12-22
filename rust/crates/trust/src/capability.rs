@@ -149,6 +149,14 @@ impl Coverage {
         }
     }
 
+    pub(crate) fn reach(&self) -> crate::access::Reach {
+        match self {
+            Self::Cell => crate::access::Reach::Cell,
+            Self::KeyRanges { .. } => crate::access::Reach::Range,
+            Self::Database { .. } => crate::access::Reach::Database,
+        }
+    }
+
     pub fn admits(&self, target: AccessTarget<'_>) -> bool {
         match target {
             AccessTarget::Pool | AccessTarget::Cell => matches!(self, Self::Cell),

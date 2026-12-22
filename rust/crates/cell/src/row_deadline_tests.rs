@@ -635,7 +635,7 @@ async fn a_due_row_deadline_does_not_advance_a_suspended_parked_head() {
     arm(&registers, &pool, db, &ready, "test").await.unwrap();
     let marker = DueMarker::of_row_deadline(pool.clone(), db, &ready);
 
-    let identity = SuspensionId { database_id: db.0, writer_epoch: parked.version.0, retry_key: vec![9; 16], began_by: "owner".into() };
+    let identity = SuspensionId { database_id: db.0, writer_epoch: parked.version.0, retry_key: vec![9; 16], began_by: rtdb_cell_records::standing::SuspensionParty::caller("owner") };
     let cut = SuspensionCut { head_position: 0, head_version: parked.version.0 + 1, time_micros: None, frame_digest: None };
     let standing = Standing::default().suspend_at(identity, cut, None).unwrap();
     let parked = log.compare_control_annex(parked, standing.encode().unwrap()).await.unwrap();
@@ -909,7 +909,7 @@ fn a_due_row_deadline_is_deferred_while_suspended_reported_by_pending_row_dues_a
     log.compare_row_deadline_roots(parked, roots).await.unwrap();
     assert!(fire(&registers, &pool_log, &DueMarker::of_row_deadline(pool.clone(), db, &earlier_fired)).await.unwrap());
     let observed = log.observe_head().await.unwrap();
-    let identity = SuspensionId { database_id: db.0, writer_epoch: epoch, retry_key: vec![9; 16], began_by: "owner".into() };
+    let identity = SuspensionId { database_id: db.0, writer_epoch: epoch, retry_key: vec![9; 16], began_by: rtdb_cell_records::standing::SuspensionParty::caller("owner") };
     let cut = SuspensionCut {
         head_position: observed.head.value.recorded().0, head_version: observed.head.version.0 + 1,
         time_micros: observed.cut.time_micros, frame_digest: observed.cut.frame_digest,

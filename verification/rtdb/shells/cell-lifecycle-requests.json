@@ -13,7 +13,7 @@
         "rust/crates/adapter-server/src/cell/lifecycle/hosted.rs"
       ],
       "require": {
-        "drop records the caller label and admitted writer epoch": "Request::Drop\\(req\\) => \\{[\\s\\S]*?self\\.desk\\.admit_scoped_drop\\(\\s*caller, &key, now, self\\.pool\\.clone\\(\\), req\\.scope\\.database_id,\\s*req\\.scope\\.writer_epoch, req\\.caller_label\\.to_vec\\(\\), req\\.holds,"
+        "drop records the caller label and admitted writer epoch": "Request::Drop\\(req\\) => \\{[\\s\\S]*?self\\.desk\\.admit_scoped_drop\\(\\s*caller, &key, now, self\\.pool\\.clone\\(\\), database,\\s*req\\.scope\\.writer_epoch, req\\.caller_label\\.to_vec\\(\\), req\\.holds,"
       }
     },
     {

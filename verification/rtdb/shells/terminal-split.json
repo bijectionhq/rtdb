@@ -46,7 +46,7 @@
         "rust/crates/adapter-server/src/cell/lifecycle/hosted.rs"
       ],
       "require": {
-        "a dropped terminal database replays through its retained decision": "if\\s+mode\\s+==\\s+proto::LifecycleMode::ReplayOnly\\s+\\{\\s*let\\s+read_req\\s+=\\s+LifecycleReadRequest\\s+\\{[\\s\\S]*?read:\\s+LifecycleRead::ReplayTerminal\\s+\\{\\s+db\\s+\\},\\s*\\};\\s*return\\s+match\\s+self\\.desk\\.read\\(caller,\\s+read_req\\)\\.await\\s+\\{\\s*Ok\\(LifecycleReadAnswer::Terminal\\(replay\\)\\)\\s+=>\\s+\\{\\s*render_terminal_replay\\(db,\\s+&replay\\)"
+        "a dropped terminal database replays through its retained decision": "if\\s+mode\\s+==\\s+proto::LifecycleMode::ReplayOnly\\s+\\{\\s*let\\s+name\\s+=\\s+self\\.resolve_name_for_db\\(db\\)[^;]*;\\s*let\\s+read_req\\s+=\\s+LifecycleReadRequest\\s+\\{[\\s\\S]*?read:\\s+LifecycleRead::ReplayTerminal\\s+\\{\\s+db\\s+\\},\\s*\\};\\s*return\\s+match\\s+self\\.desk\\.read\\(caller,\\s+read_req\\)\\.await\\s+\\{\\s*Ok\\(LifecycleReadAnswer::Terminal\\(replay\\)\\)\\s+=>\\s+\\{\\s*render_terminal_replay\\(db,\\s+&replay\\)"
       }
     },
     {

@@ -154,6 +154,10 @@ Cell.Restore decodes the suspended scope, same-database target, retry key, the s
 A restore undoes commits, and a legal hold is a commit.
 The caller therefore suspends the database, looks at its holds, and orders the restore for exactly that suspension.
 [`admit_restore`](../../rust/crates/cell-records/src/records/restore_step.rs) compares the whole suspension under the database's turn, before the kept fork and before the record, and only its token reaches the seal.
+It also asks who began the suspension, because an operator freezes a database to look at something and Control freezes one for a fence rebuild.
+A hosted caller restores under neither. It restores under the suspension of any hosted caller, because the service that freezes a database and reads its holds need not be the one that restores it.
+The configured operator restores under any.
+A `Drop` has no such rule: a legal hold is the means to stop a deletion, and a freeze is not.
 RTDB cannot check the decision itself, since it keeps no record of the holds in force. It checks that nothing was committed after it.
 An order that arrives after a `Resume` is refused `WriterEpochStale`, one that meets another suspension is refused `Suspended`, and neither undoes anything.
 A refused restore leaves the suspension. The register write that shows the restored head ends it, and retires every epoch through the replaced head.
@@ -672,16 +676,29 @@ The adapter decodes `Suspend`, `ReadSuspension` and `Resume` into typed scope an
 The hosted lifecycle desk receives those values and the adapter checks receipts against the caller's original scope and cut.
 
 A receipt says that the order applied, and only ReadSuspension says whether the suspension still stands.
-These three verbs serve a Drop, a Restore or the return to service, so a hosted caller needs Recover over the cell and a place in the database's audience for each.
-The audience is checked before anything of the database is read.
+These three verbs serve a Drop, a Restore or the return to service, so a hosted caller needs Recover and a place in the database's audience for each.
+The grant covers the cell or that one database, and a grant over one database is compared by the id and the birth key, never by a name.
+Both are checked before anything of the database is read, for these verbs and for Drop, Restore, Fork, DiscardFork and a Split.
+
+| Verb | Grant over the cell | Grant over one database |
+| --- | --- | --- |
+| Suspend, ReadSuspension, Resume, Restore, Drop | Recover | Recover |
+| Fork, DiscardFork, Attach | Shape or Recover | Recover, and only for a child of that database |
+| Fork and DiscardFork for a copy | Shape or Recover | also Read, Shape and Export, with the Export right at the source |
+| Attach with a fresh audience | Read, Shape and Export, with the Export right at the source | the same |
+| Create; Split | Recover; Shape | never |
+
+A grant that only copies must not carry Recover, because Recover over the source also ends it.
 
 | Call | Answer |
 | --- | --- |
-| any of the three without Recover, or outside the audience, or for an unattached, unknown or disposed database | `Forbidden`; the order did nothing |
+| without Recover, or for a database that the grant does not cover | `Forbidden`, which tells of the grant alone and says nothing about an earlier attempt |
+| outside the audience, or for an unattached, unknown or disposed database | the receipt of the caller's own order; else `KeyExpired` once the pool's watermark has passed the key; else `Forbidden`, and the order did nothing under this key in this pool |
 | an exact repeat of Suspend or Resume, also after a lost answer | the first receipt while the key is kept, also after a later resume or the disposal; then `KeyExpired` |
 | Suspend of a database that another order froze, or another caller under the same key | `Suspended` with the epoch and fence that stand |
 | Suspend under a retired epoch, or one above the head's | `Gone`, or `Fenced` |
 | Resume by the epoch and key of the caller's own suspension | the receipt with the successor epoch |
+| Resume of the caller's own suspension after a Drop was ordered over it, or once a fence rebuild relies on it | `Suspended` with the epoch and fence that stand |
 | Resume of a freeze that another order, another caller, an operator or Control began, or of an epoch that nothing retired | `Suspended` with the epoch and fence that stand |
 | Resume of a retired epoch while a later suspension stands | `Gone` |
 | Resume while nothing is suspended, or of a quarantined database | `NoDecision`, or `WriterQuarantined` |
@@ -691,6 +708,14 @@ The principal is made from the first delegated key and the account, so a renewed
 [`admit_resume`](../../rust/crates/cell-records/src/records/restore_step.rs) compares it with the principal of the Resume, together with the epoch and the retry key (`ResumeRequest.suspension_retry_key`).
 The epoch and the key alone would not do, because ReadSuspension tells them to every member of the audience.
 The configured operator presents no capability and lifts any suspension that it names.
+[`admit_restore`](../../rust/crates/cell-records/src/records/restore_step.rs) asks a hosted `Restore` only for the kind of the beginner: a hosted caller, and not the operator or Control.
+
+No Resume and no Restore of a hosted caller ends a suspension on which a Drop or a fence rebuild relies (`Service::Suspended.relied_on`).
+A freeze alone relies on none. The caller reads the legal holds after it, and gives the database back if one stands.
+A Drop is judged first, against the head, the writer epoch and the fence of its hold decision, and only then marks the suspension (`PoolHeads::rely_for_drop`), before it parks or ends anything.
+So a Drop that is refused leaves the caller able to resume, and one that was judged is not outrun by a Resume.
+Control's own freeze carries the mark from the start, and Control marks a suspension that it finds.
+If the caller of a judged Drop never repeats it, the database stays stopped until any Drop ends it or the operator resumes it.
 `RTDB.Cell.HostedSuspension` states these rules.
 SealTerminal with a single successor stays refused for everybody: it ends a database without a decision about its legal holds, and a Drop carries one.
 
@@ -718,6 +743,7 @@ It is a superset of the heads' pending fired slots, never a subset, ordered arou
 `NoDeadlineOutlivesItsRow` binds both deadline roots to the append removing a row, including a table drop and the fork-family resolution of an erase by unit.
 A parked restore arms its timers, its reaction conversions and its first row expiry after its receipt is stored and before its head is public (`stage_restored_row_deadlines`).
 A declared loss gives up only a restore without a receipt, so none of them outlives a restore that was given up.
+Every repeat of a restore that was given up is refused `RestoreGivenUp` (`rtdb/restore-given-up`). The refusal is final for that retry key: the restore undid nothing, and only an order under a new key can restore the database.
 What the restore undid is withdrawn after that. A restore that stops in between leaves timers whose fire finds no slot, and fired entries, which the pool's list may show beyond what the heads hold.
 The writer folds deadline changes over preceding changes within a keeper append, reserves both roots against the append's exact authenticated commitments, and arms the surviving timers before sending.
 A write can cancel an arming made earlier in the same append, and the pool clears ended invitations and fired entries once the append settles.

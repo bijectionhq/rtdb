@@ -15,7 +15,7 @@ impl LifecycleActs {
     /// and carries the recorded [`RestoreReceipt`] (with cut proof and marker seal) in the outcome.
     /// A restore left pending by an earlier call is ended first. When that was this order's, its receipt answers.
     /// The order is judged under the turn, before anything is written: what it says of the legal holds must fit the head
-    /// it would undo ([`RestoreStatement::admit`]).
+    /// it would undo, and a hosted caller must have begun the suspension that it ends ([`RestoreStatement::admit`]).
     pub async fn restore(&self, db: Db, order: RestoreOrder) -> Result<LifecycleOutcome> {
         if order.keep_as.as_ref().is_some_and(|(_, child)| *child == db) {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK, "A preserved pre-restore fork requires a distinct child database"));
@@ -62,7 +62,7 @@ impl LifecycleActs {
     }
 
     async fn restore_locked(&self, tenancy: &Tenancy, db: Db, order: RestoreOrder) -> Result<LifecycleOutcome> {
-        let RestoreOrder { target, statement, keep_as, window, retry_digest, custody_edep } = order;
+        let RestoreOrder { target, statement, sender, keep_as, window, retry_digest, custody_edep } = order;
         let target_position = Version(target.position);
         if let Some(mut done) = self.restored_by(db, retry_digest).await? {
             if let LifecycleOutcome::Restored { kept: kept @ None, .. } = &mut done {
@@ -81,7 +81,7 @@ impl LifecycleActs {
         let RestoreFrontier { version: frontier, writer_epoch, last_commit } = recorded;
         let admitted = statement.admit(&ServingScope {
             r#ref: ScopeRef { database_id: db, writer_epoch: head_epoch }, pool: self.pool.clone(), cell: self.cell.clone(),
-        }, &current, last_commit)?;
+        }, &current, last_commit, &sender)?;
         if target_position > frontier {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::RESTORE_TARGET, format!("{db} cannot restore to version {target_position}, past its head at {frontier}")));
         }

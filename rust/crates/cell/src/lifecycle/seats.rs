@@ -584,7 +584,7 @@ mod tests {
     use rtdb_cell_records::standing::{Quarantine, StandingEvent, SuspensionCut, SuspensionId, TerminalDecision};
 
     fn suspended() -> Standing {
-        let identity = SuspensionId { database_id: uuid::Uuid::from_u128(1), writer_epoch: 4, retry_key: b"k".to_vec(), began_by: "owner".into() };
+        let identity = SuspensionId { database_id: uuid::Uuid::from_u128(1), writer_epoch: 4, retry_key: b"k".to_vec(), began_by: rtdb_cell_records::standing::SuspensionParty::caller("owner") };
         let cut = SuspensionCut { head_position: 9, head_version: 5, time_micros: None, frame_digest: None };
         Standing::default()
             .step(StandingEvent::BeginSuspend { identity: identity.clone(), cut })
@@ -643,7 +643,7 @@ mod tests {
 
     #[test]
     fn a_resuming_standing_seats_a_serving_writer_that_retires_the_suspended_epochs() {
-        let identity = SuspensionId { database_id: uuid::Uuid::from_u128(1), writer_epoch: 4, retry_key: vec![6; 16], began_by: "owner".into() };
+        let identity = SuspensionId { database_id: uuid::Uuid::from_u128(1), writer_epoch: 4, retry_key: vec![6; 16], began_by: rtdb_cell_records::standing::SuspensionParty::caller("owner") };
         let cut = SuspensionCut { head_version: 6, head_position: 0, time_micros: None, frame_digest: None };
         let standing = Standing::Live {
             service: Service::Resuming {

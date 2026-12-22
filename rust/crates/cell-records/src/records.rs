@@ -67,7 +67,7 @@ mod rebuildable;
 pub use rebuildable::Rebuildable;
 mod restore;
 pub(crate) mod restore_step;
-pub use restore_step::AdmittedRestore;
+pub use restore_step::{AdmittedRestore, SuspensionOrder};
 mod reservation_limits;
 pub use reservation_limits::{ReservationLimitEdit, ReservationLimitRecord};
 mod store_admission;

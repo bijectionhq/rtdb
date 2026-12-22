@@ -13,6 +13,7 @@ use serde::Serialize;
 
 use rtdb_cell_records::fences::{FenceEnrollment, FenceEnrollments, FenceLineages, invalid_record, registers_unavailable};
 use rtdb_cell_records::records::HoldStatement;
+use rtdb_cell_records::standing::{SuspensionId, SuspensionParty};
 use rtdb_cell_records::fences::census::{
     CensusMember, CensusPage, DisposalKind, DisposalReceipt, DisposalStep, FenceCensus, FenceRebuildIdentity, MemberDisposal,
     MemberStanding,
@@ -201,8 +202,8 @@ impl ControlPlane {
         let key = ReceiptKey {
             issued_at_millis: now_millis, principal: principal.clone(), key: format!("freeze-{}-{writer_epoch}", database.hex()),
         };
-        self.desk.freeze_for_drop(&caller, &key, now_millis, pool, rtdb_cell_records::standing::SuspensionId {
-            database_id: database.uuid(), writer_epoch, retry_key: rebuild.as_bytes().to_vec(), began_by: principal,
+        self.desk.freeze_for_drop(&caller, &key, now_millis, pool, SuspensionId {
+            database_id: database.uuid(), writer_epoch, retry_key: rebuild.as_bytes().to_vec(), began_by: SuspensionParty::Control { principal },
         }).await
     }
 

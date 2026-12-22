@@ -11,9 +11,23 @@ import "data/types.proto";
 import "rtdb.admission.v1.proto";
 
 // The hosted pool listener admits database lifecycle actions under a current
-// TLS-key-bound assignment capability covering the cell.
-// Recover admits Create, Restore and Drop. Shape or Recover admits Fork,
-// DiscardFork and Attach. Shape admits the range-split form of SealTerminal.
+// TLS-key-bound assignment capability covering the cell or one database.
+// Over the cell, Recover admits Create, Restore, Drop, Suspend, ReadSuspension
+// and Resume. Shape or Recover admits Fork, DiscardFork and Attach. Shape
+// admits the range-split form of SealTerminal.
+// Over one database, compared by its id and birth key and never by a name,
+// Recover admits the same verbs on that database and its children, except
+// Create and SealTerminal. Read, Shape and Export without Recover admit a copy
+// of it: Fork, DiscardFork and a fresh Attach.
+// Every verb on an existing database also needs the caller in its audience.
+// Another tenant's database, one outside the grant and an unknown one are
+// refused alike.
+// A repeat of the caller's own order is answered from its receipt, also after
+// the database was disposed of. Without a receipt the refusal is KeyExpired
+// once the key expired. Forbidden for a caller that still has its right and
+// coverage means that the order did nothing under this key in this pool. A
+// caller that lost either is refused Forbidden before any receipt is read,
+// which says nothing about an earlier attempt.
 // Ordered actions use a 16- to 64-byte retry key scoped to the grant subject.
 // Its first 8 bytes are the time the caller made it, in Unix milliseconds and
 // big-endian. A key without a time after 1970, such as a digest, or with one
@@ -420,6 +434,11 @@ message KeepUndone {
 // suspended database only: scope, suspension_retry_key and fence_cut name the suspension under which the caller looked at
 // the holds. RTDB compares all of them with the standing suspension before it undoes or records anything. Any other
 // standing is refused, with Suspended or WriterEpochStale, and changes nothing. A suspended database stays suspended.
+// A caller that presents a capability restores under the suspension of any such caller, and not only under its own. The
+// freeze of the operator or of Control is refused Suspended and stands, and so is one on which an ordered Drop or a fence
+// rebuild relies. The configured operator restores under any.
+// A restore that a declared loss of keepers gave up is refused RestoreGivenUp on every repeat. It undid nothing and never
+// will, so the caller orders again under a new key.
 // A restore that undoes commits ends the suspension in the write that shows the restored head, and retires every epoch
 // through the one it replaces. A restore to the head undoes nothing and leaves the suspension for a Resume.
 // The scope identifies the writer epoch that was suspended, and to names an exact committed, surviving cut of the same database.
@@ -618,9 +637,7 @@ message SealTerminalReply {
 // A newer epoch is refused Fenced, and one that a resume retired is Gone.
 // Whatever epoch is named, the suspension freezes the database as it is now, serving or parked.
 // Suspend, ReadSuspension and Resume need the right of the acts that a
-// suspension serves, Drop and Restore: Recover over the cell. The caller must
-// be in the database's audience. Another tenant's database, an unattached
-// one, an unknown one and one that was disposed of get the same Forbidden.
+// suspension serves, Drop and Restore: Recover over the cell or the database.
 
 message SuspendRequest {
   rtdb.data.v1.ScopeRef scope = 1;
@@ -681,7 +698,10 @@ message ReadSuspensionReply {
 // scope it names one suspension for good. A caller with a capability lifts
 // only a suspension that its own order began. One that another caller, an
 // operator or Control began, or another key or a later scope, is refused
-// Suspended with the epoch and fence that stand, and stays as it is. A scope
+// Suspended with the epoch and fence that stand, and stays as it is. So is
+// the caller's own suspension once a Drop was ordered over it or a fence
+// rebuild relies on it. A freeze alone and a refused Drop leave it to be
+// resumed, for a caller that finds a legal hold. A scope
 // that a resume or a restore retired is refused Gone while a later suspension
 // stands. A quarantined database is refused WriterQuarantined. The
 // configured operator lifts any suspension that it names. expected_head is

@@ -110,7 +110,7 @@
         "rust/crates/cell-records/src/records/restore.rs"
       ],
       "require": {
-        "the order of a restore is judged by the database and the whole suspension that its hold decision names": "RestoreBasis::NoneStands\\s+\\{\\s+writer_epoch,\\s+retry_key,\\s+fence\\s+\\}\\s+=>\\s+Ground::Suspension\\(Frozen\\s+\\{\\s+epoch:\\s+\\*writer_epoch,\\s+retry_key,\\s+position:\\s+fence\\.position,\\s+time_micros:\\s+fence\\.time_micros,\\s+\\}\\),\\s+RestoreBasis::NoInstallation\\s+\\{\\s+last_commit\\s+\\}\\s+\\|\\s+RestoreBasis::Released\\s+\\{\\s+last_commit,\\s+\\.\\.\\s+\\}\\s+=>\\s+\\{\\s+Ground::Operator\\s+\\{\\s+last_commit:\\s+\\*last_commit\\s+\\}\\s+\\}\\s+\\};[\\s\\S]*?Stand::Suspended\\(Frozen\\s+\\{\\s+epoch:\\s+identity\\.writer_epoch,\\s+retry_key:\\s+\\&identity\\.retry_key,\\s+position:\\s+fence\\.head_position,\\s+time_micros:\\s+fence\\.time_micros,\\s+\\}\\)[\\s\\S]*?admit_restore\\(self\\.restored\\.0\\.as_u128\\(\\),\\s+id\\.0\\.as_u128\\(\\),\\s+ground,\\s+stand\\)"
+        "the order of a restore is judged by the database and the whole suspension that its hold decision names": "RestoreBasis::NoneStands\\s+\\{\\s+writer_epoch,\\s+retry_key,\\s+fence\\s+\\}\\s+=>\\s+Ground::Suspension\\s+\\{\\s+named:\\s+Frozen\\s+\\{\\s+epoch:\\s+\\*writer_epoch,\\s+retry_key,\\s+position:\\s+fence\\.position,\\s+time_micros:\\s+fence\\.time_micros\\s+\\},\\s+by:\\s+sender\\.judged\\(\\),\\s+\\},\\s+RestoreBasis::NoInstallation\\s+\\{\\s+last_commit\\s+\\}\\s+\\|\\s+RestoreBasis::Released\\s+\\{\\s+last_commit,\\s+\\.\\.\\s+\\}\\s+=>\\s+\\{\\s+Ground::Operator\\s+\\{\\s+last_commit:\\s+\\*last_commit\\s+\\}\\s+\\}\\s+\\};[\\s\\S]*?Stand::Suspended\\s+\\{\\s+standing:\\s+Frozen\\s+\\{\\s+epoch:\\s+identity\\.writer_epoch,\\s+retry_key:\\s+\\&identity\\.retry_key,\\s+position:\\s+fence\\.head_position,\\s+time_micros:\\s+fence\\.time_micros,\\s+\\},\\s+began_by:\\s+identity\\.began_by\\.judged\\(\\),\\s+relied_on:\\s+\\*relied_on,\\s+\\}[\\s\\S]*?admit_restore\\(self\\.restored\\.0\\.as_u128\\(\\),\\s+id\\.0\\.as_u128\\(\\),\\s+ground,\\s+stand\\)"
       }
     },
     {
@@ -118,7 +118,7 @@
         "rust/crates/cell/src/lifecycle/desk.rs"
       ],
       "require": {
-        "a restore order is recorded under its own retry key, so another order for the same cut is another restore": "let\\s+Self::Restore\\s+\\{\\s+db,\\s+target,\\s+statement,\\s+keep_as,\\s+history_window,\\s+custody_edep,\\s+name:\\s+_,\\s+pool:\\s+_\\s+\\}\\s+=\\s+self\\s+else\\s+\\{[\\s\\S]*?serde_json::to_vec\\(\\&\\(key,\\s+db,\\s+target,\\s+statement,\\s+keep_as,\\s+history_window,\\s+custody_edep\\)\\)"
+        "a restore order is recorded under its own retry key, so another order for the same cut is another restore": "let\\s+Self::Restore\\s+\\{\\s+db,\\s+target,\\s+statement,\\s+keep_as,\\s+history_window,\\s+custody_edep,\\s+name:\\s+_,\\s+pool:\\s+_,\\s+sender:\\s+_\\s+\\}\\s+=\\s+self\\s+else\\s+\\{[\\s\\S]*?serde_json::to_vec\\(\\&\\(key,\\s+db,\\s+target,\\s+statement,\\s+keep_as,\\s+history_window,\\s+custody_edep\\)\\)"
       }
     },
     {

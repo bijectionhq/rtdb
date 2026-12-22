@@ -194,7 +194,7 @@ async fn a_lost_dispatch_reply_reopens_the_matching_original_receipt() {
     let fingerprint = [7; 32];
     let expected = LifecycleOutcome::PoolRetired { pool: pool.clone(), position: rtdb_cell_records::records::RoutePosition(1) };
 
-    let answer = desk.with_receipt(&pool, &key, 1_000, fingerprint, ReceiptClaim::Ordinary(None), |_, _, _| async {
+    let answer = desk.with_receipt(&pool, &key, 1_000, fingerprint, ReceiptClaim::Ordinary(None), |_, _| async {
         desk.complete_receipt(&pool, &key, 1_000, fingerprint, expected.clone()).await.unwrap();
         Err(crate::lifecycle::dispatch_unavailable().with_prior_use_unknown())
     }).await.unwrap();
@@ -642,7 +642,7 @@ async fn expiry_while_finalizing_a_missing_lifecycle_receipt_is_indeterminate() 
     let dispatched = AtomicUsize::new(0);
     let fingerprint = [1; 32];
 
-    let error = desk.with_receipt(&pool, &receipt, 4_000, fingerprint, ReceiptClaim::Ordinary(None), |fresh, _, _| {
+    let error = desk.with_receipt(&pool, &receipt, 4_000, fingerprint, ReceiptClaim::Ordinary(None), |fresh, _| {
         assert!(fresh);
         async {
             dispatched.fetch_add(1, Ordering::SeqCst);
@@ -954,7 +954,7 @@ async fn a_desk_refuses_a_fork_restore_or_declared_loss_of_a_ledger_before_any_r
         pool: Pool::new("p1"),
         db: ledger,
         target: TerminalCut { position: 4, time_micros: None },
-        statement: no_installation(ledger),
+        statement: no_installation(ledger), sender: rtdb_cell_records::standing::SuspensionParty::operator("operator"),
         keep_as: None,
         history_window: None,
     };
@@ -1250,7 +1250,7 @@ fn a_restore_order_is_known_by_its_key_and_not_by_its_pool() {
     let db = Db(Uuid::from_u128(72));
     let order = |pool: &str, time_micros| LifecycleRequest::Restore {
         custody_edep: None, name: None, pool: Pool::new(pool), db, target: TerminalCut { position: 15, time_micros },
-        statement: no_installation(db), keep_as: None, history_window: None,
+        statement: no_installation(db), sender: rtdb_cell_records::standing::SuspensionParty::operator("operator"), keep_as: None, history_window: None,
     };
     let key = |key: &str| ReceiptKey { issued_at_millis: 10, principal: "alice".into(), key: key.into() };
     let first = order("p1", None).restore_digest(&key("first")).unwrap();
@@ -1260,7 +1260,7 @@ fn a_restore_order_is_known_by_its_key_and_not_by_its_pool() {
     assert_ne!(order("p1", None).fingerprint().unwrap(), order("p1", Some(5)).fingerprint().unwrap());
     let elsewhere = LifecycleRequest::Restore {
         custody_edep: None, name: None, pool: Pool::new("p1"), db, target: TerminalCut { position: 15, time_micros: None },
-        statement: no_installation(Db(Uuid::from_u128(73))), keep_as: None, history_window: None,
+        statement: no_installation(Db(Uuid::from_u128(73))), sender: rtdb_cell_records::standing::SuspensionParty::operator("operator"), keep_as: None, history_window: None,
     };
     assert_ne!(order("p1", None).fingerprint().unwrap(), elsewhere.fingerprint().unwrap());
 }
@@ -1318,7 +1318,7 @@ async fn restore_and_prepare_fork_reuse_the_durable_plan_after_an_unsettled_disp
     let parent = Db(Uuid::from_u128(70));
     let restore = LifecycleRequest::Restore {
         custody_edep: None, name: None, pool: pool.clone(), db: parent, target: TerminalCut { position: 15, time_micros: None },
-        statement: no_installation(parent),
+        statement: no_installation(parent), sender: rtdb_cell_records::standing::SuspensionParty::operator("operator"),
         keep_as: Some(DatabaseName::parse("before-restore").unwrap()), history_window: None,
     };
     let restore_key = ReceiptKey { issued_at_millis: 10, principal: "alice".into(), key: "restore".into() };

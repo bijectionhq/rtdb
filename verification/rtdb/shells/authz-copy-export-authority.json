@@ -13,7 +13,7 @@
         "rust/crates/trust/src/access.rs"
       ],
       "require": {
-        "Copy export checks every required assignment bit": "(?s)pub const EXPORT: Self = Self\\(0x20\\);.*?fn admits_copy_export\\(self\\) -> bool \\{\\s*self.contains\\(Self::READ.union\\(Self::SHAPE\\).union\\(Self::RECOVER\\).union\\(Self::EXPORT\\)\\)"
+        "Copy export checks every required assignment bit": "(?s)pub const EXPORT: Self = Self\\(0x20\\);.*?fn admits_copy_export\\(self\\) -> bool \\{\\s*self.contains\\(Self::READ.union\\(Self::SHAPE\\).union\\(Self::EXPORT\\)\\)"
       }
     },
     {

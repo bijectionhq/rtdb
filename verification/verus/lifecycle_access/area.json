@@ -1,19 +1,75 @@
 {
-  "summary": "Which access bit of an assigned chain admits which lifecycle verb. Suspend, ReadSuspension and Resume need Recover, the right of the Drop and the Restore that a suspension serves.",
+  "summary": "Which access bit of an assigned chain admits which lifecycle verb. Suspend, ReadSuspension and Resume need Recover, the right of the Drop and the Restore that a suspension serves. A chain over one database gets, with Recover, only the acts on a database that exists, and never a Create or a Split. A chain over key ranges gets none.",
   "caller_sources": [
     "rust/crates/trust/src/access.rs",
+    "rust/crates/trust/src/capability.rs",
     "rust/crates/trust/src/trust_roots.rs",
-    "rust/crates/adapter-server/src/cell/lifecycle.rs"
+    "rust/crates/adapter-server/src/cell/lifecycle.rs",
+    "rust/crates/adapter-server/src/cell/lifecycle/hosted.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
     "proof::access_step::admits": "rust/crates/trust/src/access_step.rs",
+    "proof::access_step::lifecycle_admits": "rust/crates/trust/src/access_step.rs",
     "proof::laws::only_recover_stops_a_database": "verification/verus/lifecycle_access/laws.rs",
-    "proof::laws::who_may_drop_may_suspend": "verification/verus/lifecycle_access/laws.rs"
+    "proof::laws::who_may_drop_may_suspend": "verification/verus/lifecycle_access/laws.rs",
+    "proof::laws::a_narrower_chain_gets_no_more": "verification/verus/lifecycle_access/laws.rs",
+    "proof::laws::a_chain_over_one_database_makes_none": "verification/verus/lifecycle_access/laws.rs"
   },
   "controls": {
+    "a_chain_over_one_database_creates_another": {
+      "defect": "A chain over one database is checked like one over the cell for a Create, so it makes databases that it does not name.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/access_step.rs",
+          "find": "            AccessVerb::Read | AccessVerb::Write | AccessVerb::Feed | AccessVerb::Create | AccessVerb::Split => false,",
+          "replace": "            AccessVerb::Read | AccessVerb::Write | AccessVerb::Feed | AccessVerb::Split => false,\n            AccessVerb::Create => bits & RECOVER != 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/access_step.rs",
+          "function": "lifecycle_admits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_chain_over_a_range_stops_the_database": {
+      "defect": "A chain over key ranges stops the whole database.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/access_step.rs",
+          "find": "        },\n        Reach::Range => false,\n    }",
+          "replace": "        },\n        Reach::Range => admits(bits, verb),\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/access_step.rs",
+          "function": "lifecycle_admits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "shape_alone_forks_the_database": {
+      "defect": "A chain over one database forks it with Shape alone, without the Export right.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/access_step.rs",
+          "find": "            | AccessVerb::ReadSuspension | AccessVerb::Resume => bits & RECOVER != 0,",
+          "replace": "            | AccessVerb::ReadSuspension | AccessVerb::Resume => bits & RECOVER != 0 || bits & SHAPE != 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/access_step.rs",
+          "function": "lifecycle_admits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_reader_stops_a_database": {
       "defect": "A chain that may only read stops the commits of a customer's database.",
       "mutate": [

@@ -1,5 +1,5 @@
 {
-  "summary": "An order from outside the cell may undo commits only while exactly the suspension stands that its hold decision names: the same writer epoch, retry key and fence. An operator's order runs only over a database that serves and whose last commit is the one the operator saw, also when the writer parks after the order was admitted. A decision about another database is refused. A Resume lifts a suspension only by the epoch and the retry key of the order that began it, and a caller of a hosted cell only one that it began itself.",
+  "summary": "An order from outside the cell may undo commits only while exactly the suspension stands that its hold decision names: the same writer epoch, retry key and fence. An operator's order runs only over a database that serves and whose last commit is the one the operator saw, also when the writer parks after the order was admitted. A decision about another database is refused. A caller of a hosted cell resumes only the suspension that its own order began, by its epoch and retry key, and restores only under one that a hosted caller began, so never under the freeze of an operator or of Control. Once a judged Drop or a fence rebuild relies on a suspension, no hosted caller ends it. A freeze alone relies on none, so a caller that finds a legal hold gives the database back.",
   "caller_sources": [
     "rust/crates/cell-records/src/records/restore.rs",
     "rust/crates/cell-records/src/records.rs",
@@ -10,7 +10,8 @@
     "rust/crates/cell/src/lifecycle/seats/fork.rs",
     "rust/crates/cell/src/lifecycle/seats/restore.rs",
     "rust/crates/cell-records/src/standing/mod.rs",
-    "rust/crates/cell/src/lifecycle/acts/suspension.rs"
+    "rust/crates/cell/src/lifecycle/acts/suspension.rs",
+    "rust/crates/cell/src/lifecycle/pool_heads.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -23,7 +24,10 @@
     "proof::restore_step::same": "rust/crates/cell-records/src/records/restore_step.rs",
     "proof::restore_step::admit_restore": "rust/crates/cell-records/src/records/restore_step.rs",
     "proof::restore_step::AdmittedRestore::covers": "rust/crates/cell-records/src/records/restore_step.rs",
-    "proof::restore_step::admit_resume": "rust/crates/cell-records/src/records/restore_step.rs"
+    "proof::restore_step::admit_resume": "rust/crates/cell-records/src/records/restore_step.rs",
+    "proof::restore_step::lifts": "rust/crates/cell-records/src/records/restore_step.rs",
+    "proof::restore_step::undoes": "rust/crates/cell-records/src/records/restore_step.rs",
+    "proof::restore_step::relies": "rust/crates/cell-records/src/records/restore_step.rs"
   },
   "controls": {
     "delayed_order_undoes_later_commits": {
@@ -48,8 +52,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell-records/src/records/restore_step.rs",
-          "find": "            if same(named, standing) {",
-          "replace": "            if true {"
+          "find": "            if same(named, standing) && undoes(by, began_by, relied_on) {",
+          "replace": "            if undoes(by, began_by, relied_on) {"
         }
       ],
       "expect": [
@@ -146,18 +150,18 @@
       ]
     },
     "a_caller_lifts_a_freeze_it_did_not_begin": {
-      "defect": "A caller lifts the freeze of an operator, of Control or of another caller, whose epoch and retry key it read.",
+      "defect": "A caller lifts the freeze of another caller, whose epoch and retry key it read.",
       "mutate": [
         {
           "file": "rust/crates/cell-records/src/records/restore_step.rs",
-          "find": "        Lifter::Caller(principal) => same_bytes(principal, began_by),",
-          "replace": "        Lifter::Caller(_) => true,"
+          "find": "        (Party::Caller(asks), Party::Caller(began)) => !relied_on && same_bytes(asks, began),",
+          "replace": "        (Party::Caller(_), Party::Caller(_)) => !relied_on,"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/cell-records/src/records/restore_step.rs",
-          "function": "admit_resume",
+          "function": "lifts",
           "category": "postcondition not satisfied"
         }
       ]
@@ -184,8 +188,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell-records/src/records/restore_step.rs",
-          "find": " && same_bytes(named.retry_key, held.retry_key) {",
-          "replace": " {"
+          "find": "\n        && same_bytes(named.retry_key, held.retry_key)\n",
+          "replace": "\n"
         }
       ],
       "expect": [
@@ -209,6 +213,91 @@
         {
           "file": "rust/crates/cell-records/src/records/restore_step.rs",
           "function": "admit_resume",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_restore_runs_under_any_freeze": {
+      "defect": "A caller's restore undoes commits under a freeze that an operator or Control began.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/restore_step.rs",
+          "find": "            if same(named, standing) && undoes(by, began_by, relied_on) {",
+          "replace": "            if same(named, standing) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/restore_step.rs",
+          "function": "admit_restore",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_freeze_of_an_operator_counts_as_hosted": {
+      "defect": "A caller's restore ends the freeze under which an operator looks at the database.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/restore_step.rs",
+          "find": "        (Party::Caller(_), Party::Caller(_)) => !relied_on,\n        (Party::Caller(_), Party::Cell) => false,",
+          "replace": "        (Party::Caller(_), _) => !relied_on,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/restore_step.rs",
+          "function": "undoes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_resume_delays_an_ordered_drop": {
+      "defect": "A caller resumes the database while an ordered Drop or a rebuild relies on the suspension that it began.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/restore_step.rs",
+          "find": " => !relied_on && same_bytes(asks, began),",
+          "replace": " => same_bytes(asks, began),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/restore_step.rs",
+          "function": "lifts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_freeze_is_never_given_back": {
+      "defect": "A freeze counts as relied on at once, so a caller that then finds a legal hold leaves the database stopped for ever.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/restore_step.rs",
+          "find": "        SuspensionOrder::Freeze => false,",
+          "replace": "        SuspensionOrder::Freeze => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/restore_step.rs",
+          "function": "relies",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_judged_drop_relies_on_nothing": {
+      "defect": "A caller resumes the database under a Drop that was judged and is about to end it.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/restore_step.rs",
+          "find": "        SuspensionOrder::Drop => true,",
+          "replace": "        SuspensionOrder::Drop => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/restore_step.rs",
+          "function": "relies",
           "category": "postcondition not satisfied"
         }
       ]

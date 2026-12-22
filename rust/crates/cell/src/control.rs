@@ -970,6 +970,7 @@ impl ControlPlane {
                             db,
                             target: to,
                             statement: holds,
+                            sender: rtdb_cell_records::standing::SuspensionParty::operator(&key.principal),
                             keep_as,
                             history_window: None,
                         },

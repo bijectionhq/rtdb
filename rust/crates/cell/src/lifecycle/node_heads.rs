@@ -143,6 +143,11 @@ impl HeadAuthority for NodeHeads {
                 })
             }
             SealOp::Drop { expected_version, standing, evidence } => {
+                let (expected_version, standing) = if standing.is_quarantined() {
+                    (expected_version, standing)
+                } else {
+                    self.heads.rely_for_drop(db, expected_version, &evidence).await?
+                };
                 // A quarantined database has no writer that could drain its instances. Its disposal removes them, once the
                 // End is checked and the masking mark is closed.
                 if !standing.is_quarantined() {

@@ -3,7 +3,7 @@
 // confirming watermark re-read and `finish_receipt_step` after `finish_receipt`, as `shells/lifecycle-receipts.json`
 // binds; `RTDB.Cell.ReceiptRace` interleaves them with the store steps (`admitStep`, `finishStep`).
 use crate::production::{
-    ExistingReceipt, FinishReceiptStep, ReceiptAdmissionStep, admit_receipt_step, finish_receipt_step,
+    ExistingReceipt, FinishReceiptStep, ReceiptAdmissionStep, admit_receipt_step, finish_receipt_step, outsider_step,
 };
 use vstd::prelude::*;
 
@@ -92,6 +92,15 @@ pub fn a_lost_finish_without_a_recorded_outcome_is_unavailable(dispatched: u64, 
     let recorded = if held { Some(&record) } else { None };
     let step = finish_receipt_step(dispatched, false, recorded);
     assert(step is Unavailable);
+}
+
+// `RTDB.Cell.HostedSuspension.never_means_that_nothing_was_done`. `acted`: an order under the key was admitted, which wrote
+// its receipt. A receipt is deleted only once the watermark has passed its key.
+pub fn never_admitted_means_that_no_receipt_was_deleted(held: bool, issued_at: i64, watermark: i64, acted: Ghost<bool>)
+    requires acted@ ==> held || issued_at <= watermark,
+{
+    let step = outsider_step(held, issued_at, watermark);
+    assert(step is NeverAdmitted ==> !acted@);
 }
 
 }

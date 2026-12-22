@@ -12,6 +12,9 @@ impl LifecycleActs {
     ///
     /// It freezes a serving database and a parked one. A restore that another caller left is settled first. A database that
     /// no writer has opened yet is seated once, because its suspension keeps the seal of a batch and it has none.
+    ///
+    /// Control's freeze for a fence rebuild may find the suspension of another caller. It relies on that one from then on,
+    /// before its refusal tells it the fence, so a caller that keeps resuming cannot keep the rebuild from its end.
     pub async fn suspend(
         &self,
         db: Db,
@@ -28,11 +31,14 @@ impl LifecycleActs {
             return Ok(LifecycleOutcome::Suspended { identity, cut: *cut, sealed: fence_sealed.clone() });
         }
         if let Standing::Live { service: Service::Suspended { identity: held, fence, retired_through, .. }, .. } = &current {
-            return Err(if identity.writer_epoch <= *retired_through {
-                Anomaly::gone("A resume retired the writer epoch that the suspension names")
-            } else {
-                Anomaly::suspended(*held.database_id.as_bytes(), held.writer_epoch, Some((fence.head_position, fence.time_micros)))
-            });
+            if identity.writer_epoch <= *retired_through {
+                return Err(Anomaly::gone("A resume retired the writer epoch that the suspension names"));
+            }
+            let next_version = version.checked_add(1).ok_or_else(|| rtdb_log::log_error(logkeeper_contract::Refusal::Exhausted))?;
+            if let Some(next_standing) = current.relied_on_by(identity.began_by.freeze(), next_version)? {
+                self.heads.apply_seal(db, SealOp::CommitStanding { expected_version: version, next_standing }).await?;
+            }
+            return Err(Anomaly::suspended(*held.database_id.as_bytes(), held.writer_epoch, Some((fence.head_position, fence.time_micros))));
         }
         current.require_not_resuming()?;
         self.retain_completed_resume(db, &current).await?;
@@ -86,13 +92,13 @@ impl LifecycleActs {
                 }
                 (current, view.version)
             }
-            Standing::Live { service: Service::Suspended { identity, fence, verified_through, fence_sealed, .. }, .. } => {
+            Standing::Live { service: Service::Suspended { identity, fence, verified_through, fence_sealed, relied_on, .. }, .. } => {
                 current.require_unquarantined(db)?;
                 let retired_through = match &current {
                     Standing::Live { service, .. } => service.retired_through(),
                     Standing::Ended(_) => unreachable!(),
                 };
-                identity.admit_resume(db, suspension, &order, retired_through, fence)?;
+                identity.admit_resume(db, suspension, *relied_on, retired_through, fence)?;
                 if expected_cut != (TerminalCut { position: view.position, time_micros: view.time_micros }) {
                     return Err(rtdb_cell_records::standing::StandingRefusal::HeadMismatch {
                         current_head: view.position, current_version: view.version, suspension_identity: identity.clone(),

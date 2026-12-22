@@ -1503,6 +1503,7 @@ impl Node {
         match self.acts().restore(db, RestoreOrder {
             target: TerminalCut { position: target_position, time_micros: None },
             statement: RestoreStatement { restored: db, basis: RestoreBasis::NoInstallation { last_commit } },
+            sender: rtdb_cell_records::standing::SuspensionParty::operator("operator"),
             keep_as: None, window: rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, retry_digest: digest, custody_edep: None,
         }).await? {
             LifecycleOutcome::Restored { receipt, .. } => Ok(receipt.map(|r| *r)),

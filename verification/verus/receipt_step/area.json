@@ -1,5 +1,5 @@
 {
-  "summary": "Pass C3 receipt steps: expiry at the pool watermark, then the skew ceiling, then the receipt the admission began on; a lost finish answers the recorded winner and never records its own outcome.",
+  "summary": "Pass C3 receipt steps: expiry at the pool watermark, then the skew ceiling, then the receipt the admission began on; a lost finish answers the recorded winner and never records its own outcome. A caller outside the audience of its database gets its own receipt, else learns that the key is expired, and only a key above the watermark is told that the order was never admitted.",
   "flags": [
     "--no-external-by-default",
     "--triggers-mode",
@@ -14,6 +14,8 @@
   "required_functions": {
     "proof::production::admit_receipt_step": "rust/crates/cell/src/lifecycle/receipt_step.rs",
     "proof::production::finish_receipt_step": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+    "proof::production::outsider_step": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+    "proof::laws::never_admitted_means_that_no_receipt_was_deleted": "verification/verus/receipt_step/laws.rs",
     "proof::laws::a_key_at_or_below_the_watermark_is_expired": "verification/verus/receipt_step/laws.rs",
     "proof::laws::a_key_past_the_skew_ceiling_is_refused": "verification/verus/receipt_step/laws.rs",
     "proof::laws::dispatch_only_above_the_watermark_on_an_unfinished_receipt_of_the_request": "verification/verus/receipt_step/laws.rs",
@@ -28,6 +30,23 @@
     "proof::link_projection::receipt_finish_projects_to_the_link": "verification/verus/receipt_step/link_projection.rs"
   },
   "controls": {
+    "a_deleted_receipt_says_never": {
+      "defect": "A caller whose receipt expired is told that its order did nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+          "find": "        return OutsiderStep::Expired;",
+          "replace": "        return OutsiderStep::NeverAdmitted;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+          "function": "outsider_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "expired_key_dispatches": {
       "defect": "A key at or below the pool's expired_through watermark is dispatched.",
       "mutate": [

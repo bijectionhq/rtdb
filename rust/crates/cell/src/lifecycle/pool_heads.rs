@@ -516,35 +516,62 @@ impl PoolHeads {
         Ok(self.read(db).await?.is_some_and(|committed| committed.version() == version && only_ends(&committed.head)))
     }
 
+    /// Judges a Drop of `db` over the head at `version`, and marks the suspension it was judged over as relied on. From then
+    /// on no hosted caller resumes the database or restores it, so nobody can keep an ordered Drop from its end. It answers
+    /// the head version and the standing that the Drop goes on from.
+    ///
+    /// A Drop that is refused here leaves no mark. Its caller can still resume a database whose legal hold it found after the
+    /// freeze. The mark is made after every refusal that is final, so a Drop that left one is refused later only if an
+    /// operator ended the suspension, and the mark with it. A quarantined head takes no Resume, and one that [`only_ends`] has
+    /// no version left for a mark.
+    pub(super) async fn rely_for_drop(&self, db: Db, version: u64, evidence: &DropEvidence) -> Result<(u64, Standing)> {
+        let committed = self.expect(db, version).await?;
+        self.judge_drop(db, version, &committed, evidence)?;
+        if committed.standing.is_quarantined() || only_ends(&committed.head) { return Ok((version, committed.standing)); }
+        let next_version = version.checked_add(1).ok_or_else(|| log_error(Refusal::Exhausted))?;
+        let Some(next) = committed.standing.relied_on_by(rtdb_cell_records::records::SuspensionOrder::Drop, next_version)? else {
+            return Ok((version, committed.standing));
+        };
+        match self.commit_standing(db, version, &next).await? {
+            SealOutcome::Sealed { version, .. } => Ok((version, next)),
+            SealOutcome::Equivocated(_) => Err(rtdb_cell_records::standing::quarantined(db)),
+        }
+    }
+
+    /// Refuses a Drop whose order was not made over the suspension that stands on `committed`.
+    fn judge_drop(&self, db: Db, version: u64, committed: &Committed, evidence: &DropEvidence) -> Result<()> {
+        let DropEvidence::Named { record, scope, .. } = evidence else { return Ok(()) };
+        if *scope != DropScope::observed(version, &committed.standing) { return Err(rtdb_cell_records::standing::quarantined(db)); }
+        let (suspended, fence) = match committed.standing.writer_admission() {
+            WriterAdmission::Suspended { scope, fence, .. } => (Some(scope.writer_epoch), fence.map(|cut| cut.position)),
+            WriterAdmission::Serving { .. } => (None, None),
+        };
+        let barred = committed.standing.is_quarantined() || only_ends(&committed.head);
+        if record.origin.scope_epoch.is_some_and(|named| !drop_writer_step(named, committed.writer_epoch, suspended, barred)) {
+            return Err(rtdb_writer::errors::writer_epoch_stale(
+                &self.log(db).db, suspended.unwrap_or(committed.writer_epoch),
+                format!("The drop of {db} names a writer epoch that is not frozen, or that has moved. Suspend the database, look at \
+                    its legal holds again and order the drop with the suspended epoch"),
+            ));
+        }
+        if record.holds.fence_told().is_some_and(|told| !drop_fence_step(told.fence, told.read, fence, barred)) {
+            return Err(rtdb_writer::errors::writer_epoch_stale(
+                &self.log(db).db, suspended.unwrap_or(committed.writer_epoch),
+                format!("The hold decision for the drop of {db} was not taken over the suspension that stands. Read its legal \
+                    holds now, and carry the position of the suspension's fence in the decision"),
+            ));
+        }
+        Ok(())
+    }
+
     /// Seals `db`'s Drop over its parked head. A quarantined head, and one that [`only_ends`], ends straight from `Hot`:
     /// at the incident's held batch if a keeper quorum corroborates it on the current segment, else at the end the
     /// keepers' fence recovers. So a quarantined database can always be dropped once its keepers answer, also when a
     /// successor replaced the disputed segment, no quorum holds the held batch, or no operator can name the database.
     pub(super) async fn drop_selected(&self, db: Db, version: u64, evidence: super::acts::DropEvidence) -> Result<SealOutcome> {
         let committed = self.expect(db, version).await?;
+        self.judge_drop(db, version, &committed, &evidence)?;
         let selected = DropScope::observed(version, &committed.standing);
-        if let DropEvidence::Named { record, scope, .. } = &evidence {
-            if *scope != selected { return Err(rtdb_cell_records::standing::quarantined(db)); }
-            let (suspended, fence) = match committed.standing.writer_admission() {
-                WriterAdmission::Suspended { scope, fence, .. } => (Some(scope.writer_epoch), fence.map(|cut| cut.position)),
-                WriterAdmission::Serving { .. } => (None, None),
-            };
-            let barred = committed.standing.is_quarantined() || only_ends(&committed.head);
-            if record.origin.scope_epoch.is_some_and(|named| !drop_writer_step(named, committed.writer_epoch, suspended, barred)) {
-                return Err(rtdb_writer::errors::writer_epoch_stale(
-                    &self.log(db).db, suspended.unwrap_or(committed.writer_epoch),
-                    format!("The drop of {db} names a writer epoch that is not frozen, or that has moved. Suspend the database, look at \
-                        its legal holds again and order the drop with the suspended epoch"),
-                ));
-            }
-            if record.holds.fence_told().is_some_and(|told| !drop_fence_step(told.fence, told.read, fence, barred)) {
-                return Err(rtdb_writer::errors::writer_epoch_stale(
-                    &self.log(db).db, suspended.unwrap_or(committed.writer_epoch),
-                    format!("The hold decision for the drop of {db} was not taken over the suspension that stands. Read its legal \
-                        holds now, and carry the position of the suspension's fence in the decision"),
-                ));
-            }
-        }
         let log = self.log(db);
         let route = end_route(
             crate::decide::stage(&committed.head.value), matches!(&selected, DropScope::Quarantined { .. }), only_ends(&committed.head),
@@ -1028,7 +1055,7 @@ mod tests {
     use rtdb_cell_records::standing::{SuspensionCut, SuspensionId};
 
     fn suspended() -> Standing {
-        let id = SuspensionId { database_id: uuid::Uuid::from_u128(1), writer_epoch: 4, retry_key: b"k".to_vec(), began_by: "owner".into() };
+        let id = SuspensionId { database_id: uuid::Uuid::from_u128(1), writer_epoch: 4, retry_key: b"k".to_vec(), began_by: rtdb_cell_records::standing::SuspensionParty::caller("owner") };
         let cut = SuspensionCut { head_position: 9, head_version: 5, time_micros: None, frame_digest: None };
         Standing::default()
             .step(rtdb_cell_records::standing::StandingEvent::BeginSuspend { identity: id.clone(), cut })
@@ -1835,7 +1862,7 @@ mod tests {
         let born = log.create(Bytes::new()).await.unwrap();
         let cut = SuspensionCut { head_position: 0, head_version: born.version.0, time_micros: None, frame_digest: None };
         let suspended = Standing::default()
-            .suspend_at(SuspensionId { database_id: db.0, writer_epoch: 0, retry_key: b"k".to_vec(), began_by: "owner".into() }, cut, None).unwrap();
+            .suspend_at(SuspensionId { database_id: db.0, writer_epoch: 0, retry_key: b"k".to_vec(), began_by: rtdb_cell_records::standing::SuspensionParty::caller("owner") }, cut, None).unwrap();
         log.compare_control_annex(born, suspended.encode().unwrap()).await.unwrap();
         let records = rtdb_cell_records::registers::Registers::in_memory().control_records();
         let heads = PoolHeads::new(Cell::new("cell"), Pool::new("pool"), log.pool(), Arc::new(Local(log.pool())), records);
@@ -1866,9 +1893,27 @@ mod tests {
         for fence in [None, Some(1)] {
             let stale = heads.drop_selected(db, parked.version(), decided(fence)).await.unwrap_err();
             assert_eq!(stale.code, rtdb_writer::errors::WRITER_EPOCH_STALE);
+            assert!(heads.rely_for_drop(db, parked.version(), &decided(fence)).await.is_err());
         }
-        heads.drop_selected(db, parked.version(), decided(Some(0))).await.unwrap();
-        assert_eq!(heads.selected_drop(db, parked.version() + 1).await.unwrap(), decided(Some(0)));
+        // A refused Drop leaves the suspension to the caller that began it. One that was judged keeps it, before the end is
+        // sealed, so a Resume cannot come between.
+        let resumable = |standing: &Standing| {
+            use rtdb_cell_records::standing::{ResumeTarget, Service, SuspensionParty};
+            let Standing::Live { service: Service::Suspended { identity, relied_on, .. }, .. } = standing else { panic!("suspended") };
+            identity.admit_resume(db, &ResumeTarget {
+                writer_epoch: 0, retry_key: b"k".to_vec(), by: SuspensionParty::caller("owner"),
+            }, *relied_on, 0, &cut).is_ok()
+        };
+        let refused = heads.read(db).await.unwrap().unwrap();
+        assert_eq!(refused.version(), parked.version(), "a refused Drop writes nothing");
+        assert!(resumable(&refused.standing));
+        let (version, standing) = heads.rely_for_drop(db, parked.version(), &decided(Some(0))).await.unwrap();
+        assert_eq!(version, parked.version() + 1);
+        assert!(!resumable(&standing));
+        assert_eq!(heads.read(db).await.unwrap().unwrap().standing, standing);
+        assert_eq!(heads.rely_for_drop(db, version, &decided(Some(0))).await.unwrap(), (version, standing), "a repeat writes nothing");
+        heads.drop_selected(db, version, decided(Some(0))).await.unwrap();
+        assert_eq!(heads.selected_drop(db, version + 1).await.unwrap(), decided(Some(0)));
     }
 
     /// Node 2 seals over node 1's silent writer, which had committed positions 1 and 2.
@@ -1897,7 +1942,7 @@ mod tests {
         let born = log.create(Bytes::new()).await.unwrap();
         let cut = SuspensionCut { head_position: 0, head_version: born.version.0, time_micros: None, frame_digest: None };
         let suspended = Standing::default()
-            .suspend_at(SuspensionId { database_id: db.0, writer_epoch: 0, retry_key: b"k".to_vec(), began_by: "owner".into() }, cut, None).unwrap();
+            .suspend_at(SuspensionId { database_id: db.0, writer_epoch: 0, retry_key: b"k".to_vec(), began_by: rtdb_cell_records::standing::SuspensionParty::caller("owner") }, cut, None).unwrap();
         log.compare_control_annex(born, suspended.encode().unwrap()).await.unwrap();
 
         let parked = log.observe_head().await.unwrap();

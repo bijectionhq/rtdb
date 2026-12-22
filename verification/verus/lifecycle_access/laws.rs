@@ -1,6 +1,6 @@
 use vstd::prelude::*;
 
-use crate::access_step::{AccessVerb, admitted};
+use crate::access_step::{AccessVerb, Reach, admitted, lifecycle_admitted};
 
 verus! {
 
@@ -26,6 +26,23 @@ pub proof fn who_may_drop_may_suspend(bits: u8)
         admitted(bits, AccessVerb::Suspend),
         admitted(bits, AccessVerb::ReadSuspension),
         admitted(bits, AccessVerb::Resume),
+{
+}
+
+/// A chain over one database or over ranges admits no lifecycle verb that the same bits over the cell do not.
+pub proof fn a_narrower_chain_gets_no_more(reach: Reach, bits: u8, verb: AccessVerb)
+    requires
+        lifecycle_admitted(reach, bits, verb),
+    ensures
+        lifecycle_admitted(Reach::Cell, bits, verb),
+{
+}
+
+/// A chain over one database neither creates a database nor splits one, whatever bits it holds.
+pub proof fn a_chain_over_one_database_makes_none(bits: u8)
+    ensures
+        !lifecycle_admitted(Reach::Database, bits, AccessVerb::Create),
+        !lifecycle_admitted(Reach::Database, bits, AccessVerb::Split),
 {
 }
 

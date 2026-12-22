@@ -76,6 +76,7 @@ impl TryFrom<String> for AssignmentRoot {
 pub struct Access(u8);
 
 pub use crate::access_step::AccessVerb;
+pub(crate) use crate::access_step::Reach;
 
 impl Access {
     pub const READ: Self = Self(access_step::READ);
@@ -115,9 +116,15 @@ impl Access {
         access_step::admits(self.0, verb)
     }
 
-    /// A fresh audience uses source Read and the inherited-history shape and recovery entitlement.
+    /// Whether this access admits the lifecycle `verb` for a chain of this `reach`.
+    pub(crate) const fn admits_lifecycle(self, reach: Reach, verb: AccessVerb) -> bool {
+        access_step::lifecycle_admits(reach, self.0, verb)
+    }
+
+    /// A fresh audience uses source Read, and Shape for the history that the copy inherits. It never needs Recover, which
+    /// admits the Drop of the source, so a copy grant does not have to carry it.
     pub const fn admits_copy_export(self) -> bool {
-        self.contains(Self::READ.union(Self::SHAPE).union(Self::RECOVER).union(Self::EXPORT))
+        self.contains(Self::READ.union(Self::SHAPE).union(Self::EXPORT))
     }
 
     /// Data rights are limited by the matching signed access bit.
@@ -210,10 +217,13 @@ mod tests {
     #[test]
     fn copy_export_requires_each_of_its_assignment_bits() {
         let export = RightSet::only(Right::Export);
-        let copy = Access::READ.union(Access::SHAPE).union(Access::RECOVER).union(Access::EXPORT);
+        let copy = Access::READ.union(Access::SHAPE).union(Access::EXPORT);
         let bits = copy.bits();
         assert!(copy.admits_copy_export());
-        for missing in [Access::READ, Access::SHAPE, Access::RECOVER, Access::EXPORT] {
+        for verb in [AccessVerb::Drop, AccessVerb::Restore, AccessVerb::Suspend, AccessVerb::Resume] {
+            assert!(!copy.admits_lifecycle(Reach::Database, verb), "a copy grant never needs the right of {verb:?}");
+        }
+        for missing in [Access::READ, Access::SHAPE, Access::EXPORT] {
             assert!(!Access::from_bits(bits & !missing.bits()).unwrap().admits_copy_export());
         }
         assert_eq!(Access::EXPORT.database_rights(export), export);

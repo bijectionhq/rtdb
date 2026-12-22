@@ -24,6 +24,16 @@ impl ReceiptClaim {
     }
 }
 
+/// The order that a caller says it gave under its receipt key.
+#[derive(Clone, Copy, Debug)]
+pub enum OwnOrder<'a> {
+    Request(&'a LifecycleRequest),
+    /// Any Drop of this database: its receipt keeps the name and the hold decision of the first one.
+    Drop(Db),
+    /// The fork whose reservation the key holds.
+    Fork { parent: Db, child: Db },
+}
+
 impl LifecycleDesk {
     pub(crate) async fn raise_stale_work_bound(
         &self, caller: &CallerScope, founder: Db, request: rtdb_cell_records::records::FounderRaise,
@@ -39,17 +49,24 @@ impl LifecycleDesk {
         ).await
     }
 
-    /// Whether `receipt_key` holds a Drop of `database`. A receipt is written only for an order that was admitted.
-    pub async fn ordered_drop(&self, pool: &Pool, receipt_key: &ReceiptKey, database: Db) -> Result<bool> {
-        let receipt = self.records.receipts().read(&self.records.receipt_key(pool, receipt_key)?).await?;
-        Ok(receipt.and_then(|record| record.value.drop_plan).is_some_and(|plan| plan.database == database))
+    /// What the receipt of `order` tells its caller, whom the audience of the database does not admit. A receipt is written
+    /// only for an order that was admitted. It is read before the watermark, which passes a key before its receipt is deleted.
+    pub async fn outsider(&self, pool: &Pool, receipt_key: &ReceiptKey, order: OwnOrder<'_>) -> Result<OutsiderStep> {
+        let receipt = self.records.receipts().read(&self.records.receipt_key(pool, receipt_key)?).await?.map(|record| record.value);
+        let held = match (receipt, order) {
+            (None, _) => false,
+            (Some(receipt), OwnOrder::Request(request)) => receipt.request_fingerprint == request.fingerprint()?,
+            (Some(receipt), OwnOrder::Drop(database)) => receipt.drop_plan.is_some_and(|plan| plan.database == database),
+            (Some(receipt), OwnOrder::Fork { parent, child }) => matches!(receipt.outcome,
+                Some(LifecycleOutcome::Forked { child: forked, parent: from, .. }) if forked == child && from == parent),
+        };
+        Ok(outsider_step(held, receipt_key.issued_at_millis, self.expired_through(pool).await?))
     }
 
-    /// Whether `receipt_key` holds exactly `request`. A receipt is written only for an order that was admitted.
-    pub async fn ordered(&self, receipt_key: &ReceiptKey, request: &LifecycleRequest) -> Result<bool> {
-        let receipt = self.records.receipts().read(&self.records.receipt_key(request.pool(), receipt_key)?).await?;
-        let fingerprint = request.fingerprint()?;
-        Ok(receipt.is_some_and(|record| record.value.request_fingerprint == fingerprint))
+    /// The issue time up to which receipts of `pool` may have been deleted.
+    pub(super) async fn expired_through(&self, pool: &Pool) -> Result<i64> {
+        Ok(self.records.receipt_watermarks().read(&self.records.receipt_watermark_key(pool)?).await?
+            .map_or(i64::MIN, |watermark| watermark.value))
     }
 
     /// Opens an authenticated scope's original Drop before resolving a fresh name or deadline. A replay keeps the
@@ -93,7 +110,7 @@ impl LifecycleDesk {
 
     /// Suspends `identity`'s database before the owner of its legal holds looks at them, and answers the writer epoch that
     /// the Drop must name and the position of the fence that its hold decision must carry. A database that another caller has
-    /// suspended is frozen already, and its suspension is answered: if that caller resumes it, the Drop is refused.
+    /// suspended is frozen already, and its suspension is answered. It carries the mark that keeps that caller from resuming it.
     pub(crate) async fn freeze_for_drop(
         &self, caller: &CallerScope, receipt_key: &ReceiptKey, now_millis: i64, pool: Pool,
         identity: rtdb_cell_records::standing::SuspensionId,
@@ -246,7 +263,7 @@ impl LifecycleDesk {
             }
             let window = self.policy.resolve(*history_window)?;
             return self.with_receipt(pool_ref, receipt_key, now_millis, fingerprint, ReceiptClaim::Ordinary(planned),
-                |_, _, _| async move {
+                |_, _| async move {
                     let expires_at = self.prepare_fork_expiry(pool_ref, receipt_key, fingerprint, budget).await?;
                     self.dispatch(pool_ref, LifecycleAct::PrepareFork {
                         custody_edep: *custody_edep,
@@ -265,11 +282,11 @@ impl LifecycleDesk {
                 },
             ).await;
         }
-        if let LifecycleRequest::Restore { db, target, statement, keep_as, history_window, custody_edep, .. } = &request {
+        if let LifecycleRequest::Restore { db, target, statement, sender, keep_as, history_window, custody_edep, .. } = &request {
             let retry_digest = request.restore_digest(receipt_key)?;
             let window = self.policy.resolve(*history_window)?;
             return self.with_receipt(pool_ref, receipt_key, now_millis, fingerprint, ReceiptClaim::Ordinary(planned),
-                |_, _, selected| async move {
+                |_, selected| async move {
                     let keep_as = match (keep_as, selected) {
                         (None, None) => None,
                         (Some(name), Some(child)) => Some((name.clone(), child)),
@@ -280,6 +297,7 @@ impl LifecycleDesk {
                         db: *db,
                         target: *target,
                         statement: statement.clone(),
+                        sender: sender.clone(),
                         keep_as,
                         window,
                         retry_digest,
@@ -297,7 +315,7 @@ impl LifecycleDesk {
             ));
             let plan = rtdb_cell_records::records::DropPlan { database: *db, name: name.clone(), record: selected };
             return self.with_receipt(pool_ref, receipt_key, now_millis, fingerprint, ReceiptClaim::Drop(plan),
-                |_, _, _| async move {
+                |_, _| async move {
                     let key = self.records.receipt_key(pool_ref, receipt_key)?;
                     let plan = self.records.receipts().read(&key).await?
                         .filter(|record| record.value.request_fingerprint == fingerprint)
@@ -384,7 +402,7 @@ impl LifecycleDesk {
             LifecycleRequest::ClearQuarantine { name, db, seal, .. } => {
                 LifecycleAct::ClearQuarantine { name: name.clone(), db: *db, seal: seal.clone() }
             }
-            LifecycleRequest::SealTerminal { name, db, evidence, .. } => {
+            LifecycleRequest::SealTerminal { db, evidence, .. } => {
                 if evidence.database != *db {
                     return Err(Anomaly::from_code(rtdb_cell_records::errors::TERMINAL_EVIDENCE, "Terminal-seal evidence names another database"));
                 }
@@ -395,7 +413,7 @@ impl LifecycleDesk {
                             self.policy.max_window.as_secs()
                         )));
                 }
-                LifecycleAct::SealTerminal { name: name.clone(), db: *db, evidence: evidence.clone() }
+                LifecycleAct::SealTerminal { db: *db, evidence: evidence.clone() }
             }
             LifecycleRequest::EditCensusRegister { name, db, declaration, .. } => {
                 LifecycleAct::EditCensusRegister { name: name.clone(), db: *db, declaration: declaration.clone() }
@@ -404,7 +422,7 @@ impl LifecycleDesk {
         };
 
         let request_ref = &request;
-        self.with_receipt(pool_ref, receipt_key, now_millis, fingerprint, ReceiptClaim::Ordinary(planned), move |created_fresh, watermark, _| async move {
+        self.with_receipt(pool_ref, receipt_key, now_millis, fingerprint, ReceiptClaim::Ordinary(planned), move |created_fresh, _| async move {
             if matches!(request_ref, LifecycleRequest::Create { .. } | LifecycleRequest::Fork { .. }) {
                 self.records.require_open_route_pool(&self.cell, pool_ref).await?;
             }
@@ -442,7 +460,7 @@ impl LifecycleDesk {
 
             let act = if created_fresh { act } else { act.retried() };
             if let LifecycleRequest::Attach { child, name, placement, reservation_receipt, audience, ceilings, .. } = request_ref {
-                self.claim_attach(caller, pool_ref, *child, name.as_ref(), reservation_receipt, audience, ceilings, placement, export, watermark).await?;
+                self.claim_attach(caller, pool_ref, *child, name.as_ref(), reservation_receipt, audience, ceilings, placement, export).await?;
                 return self.complete_attach(pool_ref, *child, budget).await;
             }
             self.dispatch(pool_ref, act, budget).await
@@ -461,7 +479,7 @@ impl LifecycleDesk {
         hash.update(pool.as_str().as_bytes());
         let fingerprint = hash.finalize().into();
         let pool_ref = &pool;
-        self.with_receipt(pool_ref, receipt_key, now_millis, fingerprint, ReceiptClaim::Ordinary(None), move |_, _, _| async move {
+        self.with_receipt(pool_ref, receipt_key, now_millis, fingerprint, ReceiptClaim::Ordinary(None), move |_, _| async move {
             self.dispatch(pool_ref, LifecycleAct::RetirePool { pool: pool_ref.clone(), mode }, budget).await
         }).await
     }
@@ -476,7 +494,7 @@ impl LifecycleDesk {
         work: F,
     ) -> Result<LifecycleOutcome>
     where
-        F: FnOnce(bool, i64, Option<Db>) -> Fut,
+        F: FnOnce(bool, Option<Db>) -> Fut,
         Fut: std::future::Future<Output = Result<LifecycleOutcome>> + Send,
     {
         // Check receipt key against the single per-pool `expired_through` watermark and skew (T37).
@@ -549,7 +567,7 @@ impl LifecycleDesk {
         }
         // A concurrent retry may win completion, in which case return the recorded outcome.
         let selected = existing.as_ref().map_or(initial.planned, |record| record.planned);
-        let attempted = work(created_fresh, confirmed_watermark, selected).await;
+        let attempted = work(created_fresh, selected).await;
         if attempted.as_ref().is_err_and(Anomaly::prior_use_unknown) {
             let key = self.records.receipt_key(pool, receipt_key)?;
             if let Ok(Some(settled)) = self.records.receipts().read(&key).await

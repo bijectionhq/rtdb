@@ -24,6 +24,7 @@ use rtdb_writer::{ScopeRef, WriterAdmission};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use crate::records::restore_step::{SuspensionOrder, relies};
 use rtdb_log::head_annex::STANDING_TAG;
 
 /// Identity of a held suspension, preserved across pool moves and returned on CAS mismatches
@@ -34,9 +35,9 @@ pub struct SuspensionId {
     pub database_id: Uuid,
     pub writer_epoch: u64,
     pub retry_key: Vec<u8>,
-    /// The lifecycle principal whose order began the suspension. The order's receipt expires after a day and a suspension
-    /// does not, so the suspension itself keeps who may lift it.
-    pub began_by: String,
+    /// Whose order began the suspension. The order's receipt expires after a day and a suspension does not, so the suspension
+    /// itself keeps who may end it.
+    pub began_by: SuspensionParty,
 }
 
 /// The suspension that a Resume lifts, by the epoch and the retry key of the order that began it.
@@ -45,35 +46,57 @@ pub struct SuspensionId {
 pub struct ResumeTarget {
     pub writer_epoch: u64,
     pub retry_key: Vec<u8>,
-    pub by: ResumedBy,
+    pub by: SuspensionParty,
 }
 
-/// What lets the sender of a Resume lift the suspension.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ResumedBy {
-    /// Its own order began it. A caller of a hosted cell lifts no other.
-    Beginner,
-    /// The configured operator of the cell lifts any.
-    Operator,
+/// Who orders a suspension, or the Resume or Restore that ends one.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum SuspensionParty {
+    /// A caller of a hosted cell, by its lifecycle principal. It resumes only what its own order froze, and restores only
+    /// under the freeze of a hosted caller.
+    Caller { principal: String },
+    /// The configured operator of the cell. It ends any suspension.
+    Operator { principal: String },
+    /// Control, for a fence rebuild.
+    Control { principal: String },
+}
+
+impl SuspensionParty {
+    pub fn caller(principal: &str) -> Self { Self::Caller { principal: principal.to_owned() } }
+
+    pub fn operator(principal: &str) -> Self { Self::Operator { principal: principal.to_owned() } }
+
+    pub(crate) fn judged(&self) -> crate::records::restore_step::Party<'_> {
+        use crate::records::restore_step::Party;
+
+        match self {
+            Self::Caller { principal } => Party::Caller(principal.as_bytes()),
+            Self::Operator { .. } | Self::Control { .. } => Party::Cell,
+        }
+    }
+
+    /// What this party's order to suspend is.
+    pub fn freeze(&self) -> SuspensionOrder {
+        match self {
+            Self::Caller { .. } | Self::Operator { .. } => SuspensionOrder::Freeze,
+            Self::Control { .. } => SuspensionOrder::Rebuild,
+        }
+    }
 }
 
 impl SuspensionId {
-    /// Admits the Resume `order` of `target`, or refuses it and leaves the suspension as it is. An epoch that a resume or a
+    /// Admits the Resume of `target`, or refuses it and leaves the suspension as it is. An epoch that a resume or a
     /// restore retired is Gone. Every other refusal is Suspended with the epoch and fence that stand, also when another
     /// caller, an operator or Control began the suspension.
     pub fn admit_resume(
-        &self, database: Db, target: &ResumeTarget, order: &ResumeOrder, retired_through: u64, fence: &SuspensionCut,
+        &self, database: Db, target: &ResumeTarget, relied_on: bool, retired_through: u64, fence: &SuspensionCut,
     ) -> Result<()> {
-        use crate::records::restore_step::{Lifter, Named, ResumeRefusal, admit_resume};
+        use crate::records::restore_step::{Named, ResumeRefusal, admit_resume};
 
         let held = Named { database: self.database_id.as_u128(), epoch: self.writer_epoch, retry_key: &self.retry_key };
         let named = Named { database: database.0.as_u128(), epoch: target.writer_epoch, retry_key: &target.retry_key };
-        let lifter = match target.by {
-            ResumedBy::Beginner => Lifter::Caller(order.key.principal.as_bytes()),
-            ResumedBy::Operator => Lifter::Operator,
-        };
-        admit_resume(held, self.began_by.as_bytes(), named, lifter, retired_through).map_err(|refusal| match refusal {
+        admit_resume(held, self.began_by.judged(), relied_on, named, target.by.judged(), retired_through).map_err(|refusal| match refusal {
             ResumeRefusal::Retired => Anomaly::gone("A resume or a restore retired the suspension that this resume names"),
             ResumeRefusal::OtherOrder => Anomaly::suspended(
                 *self.database_id.as_bytes(), self.writer_epoch, Some((fence.head_position, fence.time_micros)),
@@ -217,6 +240,9 @@ pub enum Service {
         /// The exact seal of the batch holding `fence`, taken before the head parked. Absent only at position zero.
         /// Erases move the head and release the segment the fence is in, so every later answer reads this one.
         fence_sealed: Option<Vec<u8>>,
+        /// A Drop or a fence rebuild goes on from this suspension, so only the operator or that act ends it
+        /// ([`Standing::relied_on_by`]).
+        relied_on: bool,
     },
     /// Resuming: retires every epoch up to `retired_through`; once a successor epoch seats above
     /// `retired_through`, transitions to [`Service::Serving`].
@@ -418,6 +444,16 @@ impl Standing {
         suspending.step(StandingEvent::CompleteSuspend { identity, cut, fence_sealed }).map_err(StandingRefusal::into_anomaly)
     }
 
+    /// This standing once `order` relies on its suspension, at the head version `next_head_version`. `None` when that changes
+    /// nothing: the order relies on none ([`relies`]), or an act relied on this one already. The mark ends with the suspension.
+    pub fn relied_on_by(&self, order: SuspensionOrder, next_head_version: u64) -> Result<Option<Self>> {
+        let Self::Live { service: Service::Suspended { relied_on: false, .. }, .. } = self else { return Ok(None) };
+        if !relies(order) { return Ok(None); }
+        let mut next = self.step(StandingEvent::RaiseFloor { next_head_version }).map_err(StandingRefusal::into_anomaly)?;
+        if let Self::Live { service: Service::Suspended { relied_on, .. }, .. } = &mut next { *relied_on = true; }
+        Ok(Some(next))
+    }
+
     pub fn require_annex_preserves_suspension(&self, next: &Self) -> Result<()> {
         let allowed = match next {
             Self::Live { service: Service::Suspending { .. }, .. } => false,
@@ -463,6 +499,7 @@ impl Standing {
 
             StandingEvent::CompleteSuspend { identity, cut, fence_sealed } => match service {
                 Service::Suspending { identity: existing, retired_through, .. } if *existing == identity => {
+                    let relied_on = relies(identity.began_by.freeze());
                     Ok(Self::Live {
                         service: Service::Suspended {
                             identity,
@@ -472,6 +509,7 @@ impl Standing {
                             non_erase_at: None,
                             retired_through: *retired_through,
                             fence_sealed,
+                            relied_on,
                         },
                         quarantine: *quarantine,
                         retired_move: *retired_move,
@@ -482,7 +520,7 @@ impl Standing {
             },
 
             StandingEvent::EraseWhileSuspended { expected_head, next_cut, writer_epoch, non_erase_at } => match service {
-                Service::Suspended { identity, fence, cut, verified_through, non_erase_at: existing_non_erase, retired_through, fence_sealed } => {
+                Service::Suspended { identity, fence, cut, verified_through, non_erase_at: existing_non_erase, retired_through, fence_sealed, relied_on } => {
                     if expected_head.position != cut.head_position || expected_head.version != cut.head_version {
                         return Err(StandingRefusal::HeadMismatch {
                             current_head: cut.head_position,
@@ -510,6 +548,7 @@ impl Standing {
                             non_erase_at: merged_non_erase,
                             retired_through: (*retired_through).max(writer_epoch),
                             fence_sealed: fence_sealed.clone(),
+                            relied_on: *relied_on,
                         },
                         quarantine: *quarantine,
                         retired_move: *retired_move,
@@ -527,7 +566,7 @@ impl Standing {
                         cut: SuspensionCut { head_version: next_head_version, ..*cut },
                         retired_through: *retired_through,
                     },
-                    Service::Suspended { identity, fence, cut, verified_through, non_erase_at, retired_through, fence_sealed } => {
+                    Service::Suspended { identity, fence, cut, verified_through, non_erase_at, retired_through, fence_sealed, relied_on } => {
                         Service::Suspended {
                             identity: identity.clone(),
                             fence: *fence,
@@ -536,6 +575,7 @@ impl Standing {
                             non_erase_at: *non_erase_at,
                             retired_through: *retired_through,
                             fence_sealed: fence_sealed.clone(),
+                            relied_on: *relied_on,
                         }
                     }
                     Service::Resuming { selected, .. } => {
@@ -559,7 +599,7 @@ impl Standing {
                 if quarantine.is_some() {
                     return Err(StandingRefusal::Quarantined);
                 }
-                let Service::Suspended { identity, fence, cut, verified_through, non_erase_at, retired_through, fence_sealed } = service else {
+                let Service::Suspended { identity, fence, cut, verified_through, non_erase_at, retired_through, fence_sealed, relied_on: _ } = service else {
                     return Err(StandingRefusal::InvalidState { expected: "suspended" });
                 };
                 if let Some(position) = *non_erase_at {
@@ -643,6 +683,8 @@ impl Standing {
                         non_erase_at: None,
                         retired_through: *retired_through,
                         fence_sealed: selected.fence_sealed.clone(),
+                        // An admitted Resume ended what relied on the suspension.
+                        relied_on: false,
                     },
                     quarantine: Some(quarantine.unwrap_or(mark)),
                     retired_move: *retired_move,
@@ -802,7 +844,7 @@ mod tests {
     use super::*;
 
     fn id() -> SuspensionId {
-        SuspensionId { database_id: Uuid::from_u128(1), writer_epoch: 5, retry_key: b"suspend-1".to_vec(), began_by: "owner".into() }
+        SuspensionId { database_id: Uuid::from_u128(1), writer_epoch: 5, retry_key: b"suspend-1".to_vec(), began_by: SuspensionParty::caller("owner") }
     }
 
     fn cut(position: u64, version: u64) -> SuspensionCut {

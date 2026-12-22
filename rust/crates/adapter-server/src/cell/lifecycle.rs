@@ -125,18 +125,14 @@ impl BoundLifecycle {
         let Some(capability) = &self.capability else {
             return Ok(());
         };
-        // The fork names its parent here. Only Control can resolve a fresh Attach's prepared parent.
-        if verb == Verb::CopyAttach || (matches!(verb, Verb::Fork | Verb::DiscardFork)
-            && !matches!(capability.coverage(), rtdb_auth::Coverage::Cell))
-        {
-            capability.check(self.wall.now()).map_err(|error| refusal(&error))?;
-            if !capability.access().is_some_and(|access| access.admits(needed)) {
-                return Err(Reason::Forbidden(Empty {}));
-            }
-            return Ok(());
-        }
         match capability.admits_lifecycle(needed, self.wall.now()) {
             Ok(true) => Ok(()),
+            // Shape alone copies a database that the grant covers, under the Export right. `run` checks that right at the parent
+            // which the fork names. Only Control can resolve the prepared parent of a fresh Attach.
+            Ok(false) if matches!(verb, Verb::Fork | Verb::DiscardFork | Verb::CopyAttach)
+                && capability.access().is_some_and(|access| access.admits(needed)) => Ok(()),
+            // This tells of the grant alone. The caller may have lost Recover after it gave the order, so it says nothing about
+            // an earlier attempt.
             Ok(false) => Err(Reason::Forbidden(Empty {})),
             Err(error) => Err(refusal(&error)),
         }
@@ -146,7 +142,7 @@ impl BoundLifecycle {
         self.admit(request.verb())?;
         if let Some(capability) = &self.capability {
             if let Request::Fork(fork) | Request::DiscardFork(fork) = &request {
-                if !matches!(capability.coverage(), rtdb_auth::Coverage::Cell) {
+                if !capability.admits_lifecycle(AccessVerb::Fork, self.wall.now()).map_err(|error| refusal(&error))? {
                     self.api.authorize_copy_parent(capability, &self.creator, fork.parent).await?;
                 }
             }

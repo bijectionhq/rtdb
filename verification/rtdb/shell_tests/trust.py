@@ -628,8 +628,8 @@ class TrustShellTests(ShellCase):
     def test_copy_export_authority_mutants(self):
         for law, original, mutant in (
             ("Export is explicit and aggregate rights exclude it", "pub const ALL: Self = Self(0x7f);", "pub const ALL: Self = Self(0x47f);"),
-            ("Copy export checks every required assignment bit", "self.contains(Self::READ.union(Self::SHAPE).union(Self::RECOVER).union(Self::EXPORT))",
-             "self.contains(Self::READ.union(Self::SHAPE).union(Self::RECOVER))"),
+            ("Copy export checks every required assignment bit", "self.contains(Self::READ.union(Self::SHAPE).union(Self::EXPORT))",
+             "self.contains(Self::READ.union(Self::SHAPE))"),
             ("Export requires unrestricted raw scope and signed access", " || self.label_coverage() != &LabelCoverage::All", ""),
             ("Export requires unrestricted raw scope and signed access", "!self.access().is_some_and(Access::admits_copy_export) || ", ""),
             ("Export uses exact birth admission and both full-read rights", "RightSet::only(Right::Read).with(Right::ReadProtected).with(Right::Export);",

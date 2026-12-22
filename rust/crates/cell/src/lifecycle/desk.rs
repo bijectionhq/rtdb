@@ -42,9 +42,9 @@ use rtdb_cell_records::records::{
 use rtdb_format::census::CensusRegister;
 use rtdb_history::fork_filter::ForkFilter;
 use crate::decide::LossEvidence;
-use rtdb_cell_records::standing::{ResumeTarget, SuspensionId};
+use rtdb_cell_records::standing::{ResumeTarget, SuspensionId, SuspensionParty};
 pub use super::receipt_step::{
-    ExistingReceipt, FinishReceiptStep, ReceiptAdmissionStep, admit_receipt_step, finish_receipt_step,
+    ExistingReceipt, FinishReceiptStep, OutsiderStep, ReceiptAdmissionStep, admit_receipt_step, finish_receipt_step, outsider_step,
 };
 
 /// Typed caller scope admitted by [`LifecycleDesk`] (replaces synthetic control pool, I05-09).
@@ -225,6 +225,8 @@ pub enum LifecycleRequest {
         target: TerminalCut,
         /// What was decided about the legal holds, and the suspension it was decided under.
         statement: RestoreStatement,
+        /// Who sends the order. The receipt key names the same caller, so a repeat needs no comparison of its own.
+        sender: SuspensionParty,
         keep_as: Option<DatabaseName>,
         history_window: Option<Duration>,
     },
@@ -262,7 +264,6 @@ pub enum LifecycleRequest {
         seal: Vec<u8>,
     },
     SealTerminal {
-        name: DatabaseName,
         pool: Pool,
         db: Db,
         evidence: TerminalSealEvidenceRecord,
@@ -284,10 +285,9 @@ impl LifecycleRequest {
             | Self::Drop { name, .. }
             | Self::EditHistoryWindow { name, .. }
             | Self::ClearQuarantine { name, .. }
-            | Self::SealTerminal { name, .. }
             | Self::EditCensusRegister { name, .. }
             | Self::Extension { name, .. } => LifecycleTarget::Name(name),
-            Self::Suspend { db, .. } | Self::Resume { db, .. } => LifecycleTarget::Database(*db),
+            Self::Suspend { db, .. } | Self::Resume { db, .. } | Self::SealTerminal { db, .. } => LifecycleTarget::Database(*db),
             Self::PrepareFork { parent: Some(name), .. } | Self::Restore { name: Some(name), .. } => LifecycleTarget::Name(name),
             Self::PrepareFork { parent_db, .. } => LifecycleTarget::Database(*parent_db),
             Self::Restore { db, .. } => LifecycleTarget::Database(*db),
@@ -550,7 +550,7 @@ impl LifecycleRequest {
     /// for the same cut and each is a restore of its own. It leaves the pool out, so a repeat after a pool move finds its
     /// record. Refused for any other request.
     pub(super) fn restore_digest(&self, key: &ReceiptKey) -> Result<[u8; 32]> {
-        let Self::Restore { db, target, statement, keep_as, history_window, custody_edep, name: _, pool: _ } = self else {
+        let Self::Restore { db, target, statement, keep_as, history_window, custody_edep, name: _, pool: _, sender: _ } = self else {
             return Err(rtdb_cell_records::extension::unsupported());
         };
         let order = serde_json::to_vec(&(key, db, target, statement, keep_as, history_window, custody_edep))
@@ -624,6 +624,7 @@ pub enum LifecycleAct {
         db: Db,
         target: TerminalCut,
         statement: RestoreStatement,
+        sender: SuspensionParty,
         keep_as: Option<(DatabaseName, Db)>,
         window: Duration,
         retry_digest: [u8; 32],
@@ -641,7 +642,7 @@ pub enum LifecycleAct {
     EditHistoryWindow { name: DatabaseName, db: Db, window: Duration },
     /// Accepts the history bounded by the held batch's `seal` and clears the quarantine.
     ClearQuarantine { name: DatabaseName, db: Db, seal: Vec<u8> },
-    SealTerminal { name: DatabaseName, db: Db, evidence: TerminalSealEvidenceRecord },
+    SealTerminal { db: Db, evidence: TerminalSealEvidenceRecord },
     DeclareLost {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         custody_edep: Option<u64>,
@@ -949,6 +950,7 @@ impl LifecycleDesk {
 mod admission;
 mod loss;
 mod operations;
+pub use admission::OwnOrder;
 pub(crate) use loss::LossDeclaration;
 
 #[cfg(test)]

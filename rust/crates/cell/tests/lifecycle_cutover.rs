@@ -932,7 +932,7 @@ async fn split_terminal_seals_ordered_children_and_replay_terminal_reads_standin
             &caller,
             &bad_key,
             3_000,
-            LifecycleRequest::SealTerminal { name: DatabaseName::parse("orders").unwrap(), pool: Pool::new("p1"), db: parent, evidence: bad_split },
+            LifecycleRequest::SealTerminal { pool: Pool::new("p1"), db: parent, evidence: bad_split },
         )
         .await
         .unwrap_err();
@@ -959,7 +959,7 @@ async fn split_terminal_seals_ordered_children_and_replay_terminal_reads_standin
             &caller,
             &ret_key,
             3_005,
-            LifecycleRequest::SealTerminal { name: DatabaseName::parse("orders").unwrap(), pool: pool.clone(), db: parent, evidence: over_retained },
+            LifecycleRequest::SealTerminal { pool: pool.clone(), db: parent, evidence: over_retained },
         )
         .await
         .unwrap_err();
@@ -988,7 +988,6 @@ async fn split_terminal_seals_ordered_children_and_replay_terminal_reads_standin
             &split_key,
             3_010,
             LifecycleRequest::SealTerminal {
-                name: DatabaseName::parse("orders").unwrap(),
                 pool: Pool::new("p1"),
                 db: parent,
                 evidence: split.clone(),
@@ -1076,6 +1075,7 @@ async fn restore_returns_cut_proof_receipt_handles_at_head_and_ends_only_the_sus
                 db,
                 target: TerminalCut { position: 15, time_micros: None },
                 statement: RestoreStatement { restored: db, basis: RestoreBasis::NoInstallation { last_commit: 15 } },
+                sender: rtdb_cell_records::standing::SuspensionParty::operator("operator"),
                 keep_as: None,
                 history_window: None,
             },
@@ -1103,6 +1103,7 @@ async fn restore_returns_cut_proof_receipt_handles_at_head_and_ends_only_the_sus
                 db,
                 target: TerminalCut { position: 8, time_micros: None },
                 statement: RestoreStatement { restored: db, basis: RestoreBasis::NoInstallation { last_commit: 15 } },
+                sender: rtdb_cell_records::standing::SuspensionParty::operator("operator"),
                 keep_as: None,
                 history_window: None,
             },
@@ -1123,7 +1124,7 @@ async fn restore_returns_cut_proof_receipt_handles_at_head_and_ends_only_the_sus
 
     // A suspended database takes only the restore that names its suspension.
     let suspended_db = Db(Uuid::from_u128(401));
-    let id = rtdb_cell_records::standing::SuspensionId { database_id: suspended_db.0, writer_epoch: 1, retry_key: b"s".to_vec(), began_by: "owner".into() };
+    let id = rtdb_cell_records::standing::SuspensionId { database_id: suspended_db.0, writer_epoch: 1, retry_key: b"s".to_vec(), began_by: rtdb_cell_records::standing::SuspensionParty::caller("owner") };
     let cut = rtdb_cell_records::standing::SuspensionCut { head_position: 5, head_version: 2, time_micros: None, frame_digest: None };
     let standing = Standing::default()
         .step(rtdb_cell_records::standing::StandingEvent::BeginSuspend { identity: id.clone(), cut })
@@ -1139,6 +1140,7 @@ async fn restore_returns_cut_proof_receipt_handles_at_head_and_ends_only_the_sus
         db: suspended_db,
         target: TerminalCut { position: 2, time_micros: None },
         statement: RestoreStatement { restored: suspended_db, basis },
+        sender: rtdb_cell_records::standing::SuspensionParty::operator("operator"),
         keep_as: None,
         history_window: None,
     };
@@ -1175,6 +1177,7 @@ async fn an_applied_restore_replays_its_unfinished_receipt_after_suspension() {
         db,
         target: TerminalCut { position: 8, time_micros: None },
         statement: RestoreStatement { restored: db, basis: RestoreBasis::NoInstallation { last_commit: 15 } },
+        sender: rtdb_cell_records::standing::SuspensionParty::operator("operator"),
         keep_as: None,
         history_window: None,
     };
@@ -1189,7 +1192,7 @@ async fn an_applied_restore_replays_its_unfinished_receipt_after_suspension() {
     let recorded = desk.replay_restore(&caller, &key, &request).await.unwrap();
     assert!(matches!(recorded, Some(LifecycleOutcome::Restored { writer_epoch: 4, .. })), "the record answers a repeat whose reply was lost");
 
-    let id = SuspensionId { database_id: db.0, writer_epoch: 4, retry_key: b"suspend".to_vec(), began_by: "owner".into() };
+    let id = SuspensionId { database_id: db.0, writer_epoch: 4, retry_key: b"suspend".to_vec(), began_by: rtdb_cell_records::standing::SuspensionParty::caller("owner") };
     assert!(matches!(acts.suspend(db, id, DueSet::empty()).await.unwrap(), LifecycleOutcome::Suspended { .. }));
     let suspended_head = heads.heads.lock()[&db].clone();
     let replayed = desk.admit(&caller, &key, 4_001, request).await.unwrap();
@@ -1645,7 +1648,7 @@ async fn node_due_executor_classifies_heads_and_defers_suspended_rows() {
     heads.insert_live(hot_db, 2, 10, 1);
     heads.hot_dbs.lock().insert(hot_db);
 
-    let id = SuspensionId { database_id: susp_db.0, writer_epoch: 1, retry_key: b"s".to_vec(), began_by: "owner".into() };
+    let id = SuspensionId { database_id: susp_db.0, writer_epoch: 1, retry_key: b"s".to_vec(), began_by: rtdb_cell_records::standing::SuspensionParty::caller("owner") };
     let cut = SuspensionCut { head_position: 10, head_version: 2, time_micros: None, frame_digest: None };
     let suspended = Standing::default()
         .step(StandingEvent::BeginSuspend { identity: id.clone(), cut })

@@ -54,6 +54,14 @@ impl ForkDisposition {
         }
     }
 
+    /// The publication that an attach claimed.
+    pub fn binding(&self) -> Option<&ForkPublication> {
+        match self {
+            Self::Attaching { binding } | Self::Attached { binding, .. } => Some(binding),
+            Self::Expired | Self::Discarding { .. } | Self::Discarded { .. } => None,
+        }
+    }
+
     /// Whether `next` repeats this claim.
     fn keeps(&self, next: &Self) -> bool {
         match (self, next) {

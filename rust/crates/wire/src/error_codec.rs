@@ -95,6 +95,7 @@ pub fn wire_kind(kind: &Kind) -> ErrorKind {
         Kind::Conflict(ConflictKind::ForkAttachSelected) => ErrorKind::ConflictForkAttachSelected,
         Kind::Conflict(ConflictKind::ForkDiscardSelected) => ErrorKind::ConflictForkDiscardSelected,
         Kind::Conflict(ConflictKind::ForkIdSpent) => ErrorKind::ConflictForkIdSpent,
+        Kind::Conflict(ConflictKind::RestoreGivenUp) => ErrorKind::ConflictRestoreGivenUp,
         Kind::Busy(BusyKind::Busy) => ErrorKind::Busy,
         Kind::Busy(BusyKind::Overloaded(_)) => ErrorKind::BusyOverloaded,
         Kind::Busy(BusyKind::ResourceExhausted) => ErrorKind::BusyResourceExhausted,
@@ -506,6 +507,7 @@ pub fn decode_anomaly(wire: &Error) -> Anomaly {
         ErrorKind::ConflictForkAttachSelected => Kind::Conflict(ConflictKind::ForkAttachSelected),
         ErrorKind::ConflictForkDiscardSelected => Kind::Conflict(ConflictKind::ForkDiscardSelected),
         ErrorKind::ConflictForkIdSpent => Kind::Conflict(ConflictKind::ForkIdSpent),
+        ErrorKind::ConflictRestoreGivenUp => Kind::Conflict(ConflictKind::RestoreGivenUp),
         ErrorKind::Busy => Kind::Busy(BusyKind::Busy),
         // An overload names its dimension; one without a known dimension is a plain, later-retried Busy.
         ErrorKind::BusyOverloaded => wire
@@ -956,6 +958,7 @@ mod tests {
             (Kind::Conflict(ConflictKind::ForkAttachSelected), ErrorKind::ConflictForkAttachSelected),
             (Kind::Conflict(ConflictKind::ForkDiscardSelected), ErrorKind::ConflictForkDiscardSelected),
             (Kind::Conflict(ConflictKind::ForkIdSpent), ErrorKind::ConflictForkIdSpent),
+            (Kind::Conflict(ConflictKind::RestoreGivenUp), ErrorKind::ConflictRestoreGivenUp),
             (Kind::Fault(FaultKind::KeyLost), ErrorKind::FaultKeyLost),
             (Kind::Fault(FaultKind::Regressed), ErrorKind::FaultRegressed),
             (Kind::Interrupted(InterruptedKind::Equivocated), ErrorKind::InterruptedEquivocated),

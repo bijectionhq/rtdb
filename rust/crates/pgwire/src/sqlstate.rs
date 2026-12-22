@@ -131,6 +131,7 @@ pub const fn sqlstate(kind: &Kind) -> SqlState {
             | ConflictKind::ForkAttachSelected
             | ConflictKind::ForkDiscardSelected
             | ConflictKind::ForkIdSpent
+            | ConflictKind::RestoreGivenUp
             | ConflictKind::ReadFenceAdvanced
             | ConflictKind::LedgerOvertaken
             | ConflictKind::ClockRefused
@@ -301,6 +302,7 @@ mod tests {
             ConflictKind::Fenced, ConflictKind::WriterEpochStale, ConflictKind::Quarantined, ConflictKind::NameTaken,
             ConflictKind::ForkNeverAdmitted, ConflictKind::ForkAttachSelected, ConflictKind::ForkDiscardSelected,
             ConflictKind::ForkIdSpent,
+            ConflictKind::RestoreGivenUp,
             ConflictKind::ReadFenceAdvanced, ConflictKind::LedgerOvertaken,
             ConflictKind::ClockRefused, ConflictKind::SuccessorMoved, ConflictKind::LossRefuted, ConflictKind::StandingState,
             ConflictKind::Erased { unit: b"u".to_vec() },

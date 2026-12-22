@@ -414,11 +414,26 @@ impl AdmittedCapability {
         self.leaf.access
     }
 
-    /// Whether this capability admits a lifecycle `verb` across the pool that admitted it: only an assigned chain with
-    /// cell coverage whose access admits it does.
+    /// Whether this capability may order the lifecycle `verb` at all. Only an assigned chain does, over the cell or over one
+    /// database. This does not say which database: the caller compares it with [`Self::covers_database`].
     pub fn admits_lifecycle(&self, verb: AccessVerb, now: WallTime) -> Result<bool> {
         self.check(now)?;
-        Ok(matches!(self.leaf.coverage, Coverage::Cell) && self.leaf.access.is_some_and(|access| access.admits(verb)))
+        Ok(self.leaf.access.is_some_and(|access| access.admits_lifecycle(self.leaf.coverage.reach(), verb)))
+    }
+
+    /// Whether the leaf covers the whole database `id` that was born with `birth_key`. The name of a database is never
+    /// compared, since a later database can take it.
+    pub fn covers_database(&self, id: [u8; 16], birth_key: &[u8]) -> bool {
+        self.leaf.coverage.admits(AccessTarget::Database { id, birth_key, labels: &crate::capability::LabelCoverage::All })
+    }
+
+    /// Whether the leaf can cover the database `id` under some birth key. An id is never used again, so this is all that can
+    /// be compared once disposal has deleted the birth record.
+    pub fn may_cover_database(&self, id: [u8; 16]) -> bool {
+        match &self.leaf.coverage {
+            Coverage::Database { id: covered, .. } => *covered == id,
+            Coverage::Cell | Coverage::KeyRanges { .. } => true,
+        }
     }
 
     pub fn chain_digest(&self) -> [u8; 32] {
@@ -1068,7 +1083,7 @@ mod tests {
             admit(LabelCoverage::All, no_export, access),
             admit(LabelCoverage::All, no_protected, access),
             admit(scoped, rights, access),
-            admit(LabelCoverage::All, rights, Access::READ.union(Access::SHAPE).union(Access::RECOVER)),
+            admit(LabelCoverage::All, rights, Access::READ.union(Access::SHAPE)),
         ] {
             assert!(refused.authorize_copy_export("pool", source, &[9], &rtdb_domain::tenant::ExplicitCeilings::NONE, actor.clone(), now).is_err());
         }
@@ -1117,7 +1132,15 @@ mod tests {
         ).unwrap();
         let export_only = declare(key(member), false, true);
         let copy = |id, ceilings| admitted.authorize_copy_export("pool", id, &[9], ceilings, key(member), now);
-        assert!(!admitted.admits_lifecycle(AccessVerb::Fork, now).unwrap());
+        for verb in [AccessVerb::Fork, AccessVerb::Restore, AccessVerb::Drop, AccessVerb::Suspend, AccessVerb::ReadSuspension, AccessVerb::Resume] {
+            assert!(admitted.admits_lifecycle(verb, now).unwrap(), "{verb:?} of the covered database");
+        }
+        for verb in [AccessVerb::Create, AccessVerb::Split] {
+            assert!(!admitted.admits_lifecycle(verb, now).unwrap(), "{verb:?} needs the whole cell");
+        }
+        assert!(admitted.covers_database(database, &[9]) && admitted.may_cover_database(database));
+        assert!(!admitted.covers_database(database, &[8]), "another birth");
+        assert!(!admitted.covers_database([6; 16], &[9]) && !admitted.may_cover_database([6; 16]), "another database");
         assert!(copy(database, &export_only).unwrap().record_copy_export().is_ok());
         assert_eq!(copy([6; 16], &export_only).err().unwrap().code, crate::errors::WORKLOAD_GRANT);
         assert!(copy(database, &none).is_err());

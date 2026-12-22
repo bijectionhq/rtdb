@@ -111,7 +111,7 @@ impl LifecycleDesk {
         let name_ref = &name;
         let settlement = self.with_receipt(
             pool, receipt, now_millis, fingerprint, ReceiptClaim::Move(database),
-            |_, _, _| async move {
+            |_, _| async move {
                 match self.records.reserve_route_move(
                     &self.cell, pool, to, database, generation, order,
                     MoveAdmission::Order { name: name_ref.as_ref().map(DatabaseName::as_str) },
@@ -271,9 +271,9 @@ impl LifecycleDesk {
     }
 
     /// Claims `ForkDisposition::Attaching { binding }` for `child` after verifying that the
-    /// `reservation_receipt` belongs to `caller`, has not expired past `watermark`, and admits
-    /// attaching `child`. The claim records `placement` before the attach changes anything. A retry that names another one
-    /// follows the recorded one.
+    /// `reservation_receipt` belongs to `caller`, has not expired, and admits attaching `child`. A child that this
+    /// reservation did not fork is refused as one that never was, whatever became of it. The claim records `placement`
+    /// before the attach changes anything. A retry that names another one follows the recorded one.
     #[allow(clippy::too_many_arguments)]
     pub(super) async fn claim_attach(
         &self,
@@ -286,7 +286,6 @@ impl LifecycleDesk {
         declared: &rtdb_domain::tenant::ExplicitCeilings,
         placement: &Pool,
         copy: Option<crate::lifecycle::copy_export::CopyAttachPermit>,
-        watermark: i64,
     ) -> Result<()> {
         if reservation_receipt.principal != caller.principal() {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::ACCESS_DENIED, "Caller does not own this fork reservation"));
@@ -294,26 +293,24 @@ impl LifecycleDesk {
         let route_name = name.map(DatabaseName::as_str);
         let copy_identity = copy.as_ref().map(|permit| permit.source(child, name, reservation_receipt, audience, declared))
             .transpose()?.map(|export| (export.source, export.birth_key.clone()));
-        let state = match self.records.fork_disposition(pool, child).await? {
-            Some(existing) => existing.value,
-            None => {
+        let claimed = self.records.fork_disposition(pool, child).await?.map(|existing| existing.value);
+        let forked = self.records.receipts().read(&self.records.receipt_key(pool, reservation_receipt)?).await?
+            .map(|tagged| tagged.value)
+            .filter(|record| record.planned == Some(child)
+                && record.outcome.as_ref().is_some_and(|outcome| outcome.admits_fork(child)))
+            .and_then(|record| record.outcome);
+        let state = match claimed {
+            Some(state) if forked.is_some() || state.binding().is_some_and(|binding| binding.owner == *reservation_receipt) => state,
+            _ => {
+                // Read after the receipt, which is deleted only once the watermark has passed its key.
+                let watermark = self.expired_through(pool).await?;
                 if reservation_receipt.issued_at_millis <= watermark {
                     return Err(rtdb_cell_records::errors::receipt_expired());
                 }
-                self.require_fork_placement(pool, placement).await?;
-                let receipt = self
-                    .records
-                    .receipts()
-                    .read(&self.records.receipt_key(pool, reservation_receipt)?)
-                    .await?
-                    .map(|tagged| tagged.value);
-                let Some(LifecycleOutcome::Forked { birth_bytes, .. }) = receipt
-                    .filter(|record| record.planned == Some(child)
-                        && record.outcome.as_ref().is_some_and(|outcome| outcome.admits_fork(child)))
-                    .and_then(|record| record.outcome)
-                else {
+                let Some(LifecycleOutcome::Forked { birth_bytes, .. }) = forked else {
                     return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK_NEVER_ADMITTED, "Fork reservation has no admitted fork receipt for this child"));
                 };
+                self.require_fork_placement(pool, placement).await?;
                 let child_birth = self.records.named(&self.cell, child).await?.map(|birth| birth.value)
                     .ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::FORK_NEVER_ADMITTED, "The child has no prepared source"))?;
                 let prepared = child_birth.fork_source

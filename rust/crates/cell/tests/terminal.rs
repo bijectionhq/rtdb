@@ -231,7 +231,7 @@ async fn terminal_retention_cannot_exceed_the_policy_cap() {
         retain_until_micros: None,
     };
     let err = desk
-        .admit(&caller, &key2, 11, LifecycleRequest::SealTerminal { name, pool: Pool::new("p"), db, evidence })
+        .admit(&caller, &key2, 11, LifecycleRequest::SealTerminal { pool: Pool::new("p"), db, evidence })
         .await
         .unwrap_err();
     assert_eq!(err.code.name, "rtdb.multi/terminal-retention");
@@ -294,7 +294,7 @@ async fn a_plain_drop_refuses_a_terminal_seal_without_creating_evidence() {
         retain_until_micros: None,
     };
     let err = desk
-        .admit(&caller, &key3, 12, LifecycleRequest::SealTerminal { name, pool: Pool::new("p"), db, evidence })
+        .admit(&caller, &key3, 12, LifecycleRequest::SealTerminal { pool: Pool::new("p"), db, evidence })
         .await
         .unwrap_err();
     assert_eq!(err.code.name, "rtdb.multi/standing-state");

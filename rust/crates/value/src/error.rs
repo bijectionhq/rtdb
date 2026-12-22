@@ -294,6 +294,8 @@ pub enum ConflictKind {
     ForkDiscardSelected,
     /// The child id of a fork is spent: no fork exists under it and none ever will. The caller plans another id.
     ForkIdSpent,
+    /// A declared loss gave up this restore. It undid nothing and never will. The caller restores under a new key.
+    RestoreGivenUp,
     /// The census read fence advanced past a batch's commit time: the writer resolves the batch again.
     ReadFenceAdvanced,
     /// A derived publication was planned before an entry an erase ledger of its lineage chain now holds: it is planned
@@ -573,6 +575,7 @@ impl Kind {
                 | ConflictKind::ForkAttachSelected
                 | ConflictKind::ForkDiscardSelected
                 | ConflictKind::ForkIdSpent
+                | ConflictKind::RestoreGivenUp
                 | ConflictKind::ReadFenceAdvanced
                 | ConflictKind::LedgerOvertaken
                 | ConflictKind::ClockRefused
@@ -782,6 +785,7 @@ impl Kind {
             Self::Conflict(ConflictKind::ForkAttachSelected) => "rtdb.error/conflict-fork-attach-selected",
             Self::Conflict(ConflictKind::ForkDiscardSelected) => "rtdb.error/conflict-fork-discard-selected",
             Self::Conflict(ConflictKind::ForkIdSpent) => "rtdb.error/conflict-fork-id-spent",
+            Self::Conflict(ConflictKind::RestoreGivenUp) => "rtdb.error/conflict-restore-given-up",
             Self::Conflict(ConflictKind::ReadFenceAdvanced) => "rtdb.error/conflict-read-fence-advanced",
             Self::Conflict(ConflictKind::LedgerOvertaken) => "rtdb.error/conflict-ledger-overtaken",
             Self::Conflict(ConflictKind::ClockRefused) => "rtdb.error/conflict-clock-refused",
@@ -1418,6 +1422,7 @@ mod tests {
             Kind::Conflict(ConflictKind::ForkAttachSelected),
             Kind::Conflict(ConflictKind::ForkDiscardSelected),
             Kind::Conflict(ConflictKind::ForkIdSpent),
+            Kind::Conflict(ConflictKind::RestoreGivenUp),
             Kind::Unsupported(UnsupportedKind::BehindSchema),
         ];
         for leaf in leaves {

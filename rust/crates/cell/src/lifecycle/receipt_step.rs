@@ -54,6 +54,18 @@ pub open spec fn admits<O: Clone>(
     }
 }
 
+/// What a caller outside the audience of a database learns of its own order: its receipt answers it, a key past the
+/// watermark may have had one, and otherwise the order was never admitted.
+pub open spec fn outsider_learns(held: bool, issued_at: i64, watermark: i64, step: OutsiderStep) -> bool {
+    if held {
+        step is Replay
+    } else if receipt_expired(issued_at as int, watermark as int) {
+        step is Expired
+    } else {
+        step is NeverAdmitted
+    }
+}
+
 /// `finishStep`: an applied finish records its own outcome; a lost one answers from the receipt it reads back.
 pub open spec fn finishes<O: Clone>(
     dispatched: O,
@@ -134,6 +146,34 @@ pub fn admit_receipt_step<O: Clone>(
     ReceiptAdmissionStep::Dispatch
 }
 
+/// What the receipts tell of an order whose caller is outside the audience of its database, also since disposal deleted
+/// the birth record.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum OutsiderStep {
+    /// The caller's own admitted order. Its receipt answers it.
+    Replay,
+    /// The key is at or below the watermark, so its receipt may have been deleted. Nothing tells whether the order acted.
+    Expired,
+    /// No receipt was found for a key whose receipt would still be kept. The order did nothing under this key.
+    NeverAdmitted,
+}
+
+/// `held`: the key's receipt holds this order. `watermark_millis` was read after the receipt, because a receipt is deleted
+/// only once the watermark has passed its key.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures outsider_learns(held, issued_at_millis, watermark_millis, out),
+))]
+pub fn outsider_step(held: bool, issued_at_millis: i64, watermark_millis: i64) -> OutsiderStep {
+    if held {
+        return OutsiderStep::Replay;
+    }
+    if issued_at_millis <= watermark_millis {
+        return OutsiderStep::Expired;
+    }
+    OutsiderStep::NeverAdmitted
+}
+
 /// Pure decision after attempting `finish_receipt` CAS (Pass C3).
 #[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, PartialEq, Eq))]
 pub enum FinishReceiptStep<O> {
@@ -191,6 +231,14 @@ mod tests {
         assert_eq!(finish_receipt_step(7, false, Some(&other)), FinishReceiptStep::Conflict);
         assert_eq!(finish_receipt_step(7, false, Some(&pending)), FinishReceiptStep::Unavailable);
         assert_eq!(finish_receipt_step(7, false, None), FinishReceiptStep::Unavailable);
+    }
+
+    #[test]
+    fn an_outsider_gets_its_receipt_or_learns_whether_one_can_have_existed() {
+        assert_eq!(outsider_step(true, 100, 100), OutsiderStep::Replay);
+        assert_eq!(outsider_step(false, 100, 100), OutsiderStep::Expired);
+        assert_eq!(outsider_step(false, 101, 100), OutsiderStep::NeverAdmitted);
+        assert_eq!(outsider_step(false, i64::MIN, i64::MIN), OutsiderStep::Expired);
     }
 
     #[test]

@@ -3696,7 +3696,7 @@ async fn a_suspended_parent_replays_a_prepared_fork_and_refuses_a_fresh_fork() {
     let session = node.session(parent).await.unwrap();
     node.put(parent, &[(2, "parent only")]).await.unwrap();
     let epoch = node.serving_scope(parent).await.unwrap().r#ref.writer_epoch;
-    let id = SuspensionId { database_id: parent.0, writer_epoch: epoch, retry_key: vec![7; 16], began_by: "owner".into() };
+    let id = SuspensionId { database_id: parent.0, writer_epoch: epoch, retry_key: vec![7; 16], began_by: rtdb_cell_records::standing::SuspensionParty::caller("owner") };
     assert!(matches!(node.suspend(parent, id).await.unwrap(), LifecycleOutcome::Suspended { .. }));
     drop(session);
 
@@ -3728,10 +3728,10 @@ async fn a_parked_database_is_suspended_with_the_epoch_it_was_served_at() {
     let parked = node.seats().observe(db).await.unwrap().unwrap();
     assert!(parked.writer_epoch > served, "the park sealed an epoch of its own");
 
-    let newer = SuspensionId { database_id: db.0, writer_epoch: parked.writer_epoch + 1, retry_key: vec![6; 16], began_by: "owner".into() };
+    let newer = SuspensionId { database_id: db.0, writer_epoch: parked.writer_epoch + 1, retry_key: vec![6; 16], began_by: rtdb_cell_records::standing::SuspensionParty::caller("owner") };
     assert_eq!(node.suspend(db, newer).await.unwrap_err().code, rtdb_writer::errors::FENCED);
 
-    let identity = SuspensionId { database_id: db.0, writer_epoch: served, retry_key: vec![7; 16], began_by: "owner".into() };
+    let identity = SuspensionId { database_id: db.0, writer_epoch: served, retry_key: vec![7; 16], began_by: rtdb_cell_records::standing::SuspensionParty::caller("owner") };
     let suspended = node.suspend(db, identity.clone()).await.unwrap();
     let LifecycleOutcome::Suspended { cut, sealed, .. } = &suspended else { panic!("expected a suspension") };
     assert!(cut.head_position >= position);
@@ -3794,7 +3794,7 @@ async fn a_family_erase_purges_idle_members_without_waking_or_resolving_them() {
     node.park(parked).await.unwrap();
     drop(parked_session);
     let epoch = node.serving_scope(suspended).await.unwrap().r#ref.writer_epoch;
-    let suspension = SuspensionId { database_id: suspended.0, writer_epoch: epoch, retry_key: vec![9; 16], began_by: "owner".into() };
+    let suspension = SuspensionId { database_id: suspended.0, writer_epoch: epoch, retry_key: vec![9; 16], began_by: rtdb_cell_records::standing::SuspensionParty::caller("owner") };
     assert!(matches!(node.suspend(suspended, suspension).await.unwrap(), LifecycleOutcome::Suspended { .. }));
     drop(suspended_session);
     assert!(matches!(head(&node, parked).await, Head::Cold(..)));
@@ -3893,7 +3893,7 @@ async fn two_erase_only_submits_back_to_back_on_a_parked_suspended_database_both
     }, None, DecisionVisibility::unrestricted()).await.unwrap();
     assert!(matches!(seeded.adapter, Some(Evidence::Applied { .. })), "the three seeded rows apply");
     let writer_epoch = node.serving_scope(db).await.unwrap().r#ref.writer_epoch;
-    let identity = SuspensionId { database_id: db.0, writer_epoch, retry_key: vec![9; 16], began_by: "owner".into() };
+    let identity = SuspensionId { database_id: db.0, writer_epoch, retry_key: vec![9; 16], began_by: rtdb_cell_records::standing::SuspensionParty::caller("owner") };
     let suspended = node.suspend(db, identity).await.unwrap();
     drop(hold);
     assert!(matches!(suspended, LifecycleOutcome::Suspended { .. }));
