@@ -2155,3 +2155,5 @@ Written, not run (no cargo, no terraform under the owner rule):
 - verify(lean): decode a control suffix with any number of tables and no claim row. Unelaborated.
   Owes the Lean build of `RTDB.System.Multi.SecondDecode` and `RTDB.System.Multi.FourthDecode` (risks: the `simp` steps over `placed` rows,
   and the metavariables of `decode_settlement` and `decode_opening` when they are given a list tail).
+- verify(compose): LogkeeperWitness.headRequest is the successor's issuable inquiry (seen 0, applied 0); head_answers/head_observed restated on it, successor_learns_version added.
+  Owes Lean `RTDB.System.Compose.LogkeeperWitness` and its importers.

@@ -17,12 +17,16 @@ The trace (`states`, `acts`, `moves`, `initial`):
 | 5 | `wake` | the writer's claim, `claimRequest` (`claim_held`: cover = genesis base - 1 = 0) |
 | 6 to 9 | `write`, `accept` x2, `commit` | first transaction, `firstAppend`, committed at 1 |
 | 10 to 13 | `write`, `accept` x2, `commit` | second transaction, `secondAppend`, committed at 2 |
-| 14 to 17 | `invoke`, `respond` x2, `answerQuorum` | one fresh read round for `headRequest`, answered 2 (`fresh_head`, `head_answers`); the journal observes that reply (`head_observed`) and it covers both acknowledged appends (`head_covers`) |
+| 14 to 17 | `invoke`, `respond` x2, `answerQuorum` | one fresh read round for `headRequest`, the successor's head inquiry, answered 2 (`fresh_head`, `head_answers`); the journal observes that reply (`head_observed`), it covers both acknowledged appends (`head_covers`), and it gives the successor register version 1, which its claim proposes (`successor_learns_version`) |
 | 18 to 21 | `createKey`, `genesis`, `fence` x2 | the successor's segment 2 prepared, segment 1 fenced |
 | 22 | `sealTo` | writer replacement through `Heads::seal`: the successor's claim `successorClaim` (`successor_held`: cover 2, `sealed_one`) |
 | 23 | `reclaim 2` | RTDB releases its floor to 2 over the sealed checkpoint (`checkpoint_verified`, `checkpoint_covers`) |
 | 24, 25 | `trim` x2 | keepers 1 and 2 trim segment 1 through 2 under that checkpoint |
 | 26 on | `idle` | |
+
+Every request is issuable by its session. The head inquiry is the successor's (seen 0, applied 0):
+the writer cannot issue the lost-ack inquiry itself, since once it claims its session has seen
+epoch 1, and the successor cannot claim epoch 2 without first observing register version 1.
 
 The frames, the database, and the two sessions are the caller's (`Scene`). `floor_mono` and
 `reclaimed` apply to any deployment run whose log component follows this trace.
@@ -209,7 +213,8 @@ def k25 : Keeper V := trimAt (k24 c) 2 1 2
 def claimRequest : Request := ⟨c.home, c.writer, .claim 1 Writer.Guard.none 0⟩
 def firstAppend : Request := ⟨c.home, c.writer, .append 1 1 0 c.first.stored.digest⟩
 def secondAppend : Request := ⟨c.home, c.writer, .append 1 2 0 c.second.stored.digest⟩
-def headRequest : Request := ⟨c.home, c.writer, .head 0 2 0⟩
+/-- The successor's head inquiry: seen 0, applied 0, invocation 0. -/
+def headRequest : Request := ⟨c.home, c.successor, .head 0 0 0⟩
 def successorClaim : Request := ⟨c.home, c.successor, .claim 2 Writer.Guard.none 1⟩
 
 /-- The checkpoint the seal makes verifiable: segment 1 through its recovered end 2. -/
@@ -286,7 +291,7 @@ theorem step13 : Step hash [] (k13 c) (k14 c) :=
     (by decide) (by decide)
 
 theorem served14 : Serves hash [] (headRequest c) (k14 c) (k15 c) :=
-  Serves.head c.home c.writer 0 2 0 _ 0 rfl
+  Serves.head c.home c.successor 0 0 0 _ 0 rfl
 
 theorem step15 : Step hash [] (k15 c) (k16 c) :=
   Step.respond _ 0 1 1 genesis1 14 rfl rfl (by decide) ⟨rfl, rfl⟩
@@ -484,17 +489,17 @@ theorem committed_two : (k14 c).wcommit 1 = 2 := rfl
 /-- The head round 0 was invoked for `headRequest` at time 14 and answered 2 at time 17. -/
 theorem fresh_head : FreshHead (k18 c) 0 2 := ⟨14, 17, rfl, rfl⟩
 
-/-- Round 0 answers the writer's head inquiry, from the round's invocation on. -/
-theorem head_answers : HeadAnswers (sv18 c) c.writer 2 0 0 := ⟨c.home, 0, rfl⟩
+/-- Round 0 answers the successor's head inquiry, from the round's invocation on. -/
+theorem head_answers : HeadAnswers (sv18 c) c.successor 0 0 0 := ⟨c.home, 0, rfl⟩
 
 /-- **The lost-ack inquiry, observed.** At time 18 the home database's journal observes the
-writer's linearizable head reply to `headRequest` (applied 2, invocation 0): register version
+successor's linearizable head reply to `headRequest` (applied 0, invocation 0): register version
 `(k18 c).ver`, position 2, the answer of the fresh round 0 invoked for that inquiry. -/
 theorem head_observed (others : Keeper V → SessionId → Database.Observation → Prop) :
-    (journalFor hash [] c.home others (states c 18) c.home).observed c.writer
-      (.head (k18 c).ver 2 2 true 0) := by
+    (journalFor hash [] c.home others (states c 18) c.home).observed c.successor
+      (.head (k18 c).ver 2 0 true 0) := by
   rw [journalFor_home rfl]
-  show ∃ round, HeadAnswers (sv18 c) c.writer 2 0 round ∧ HeadReply (k18 c) round (k18 c).ver 2 true
+  show ∃ round, HeadAnswers (sv18 c) c.successor 0 0 round ∧ HeadReply (k18 c) round (k18 c).ver 2 true
   exact ⟨0, head_answers c, rfl, Or.inr ⟨rfl, fresh_head c⟩⟩
 
 /-- **The head reply covers both appends.** The answered position 2 is at or past every position
@@ -510,6 +515,9 @@ theorem head_covers :
         (rfl : (k18 c).inv 0 = some 14) acked before,
     ⟨_, ⟨_, List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _)), rfl, rfl, rfl, rfl⟩, by decide⟩,
     ⟨_, ⟨_, List.Mem.tail _ (List.Mem.head _), rfl, rfl, rfl, rfl⟩, by decide⟩, rfl, rfl⟩
+
+/-- The head reply gives the successor register version 1, the proposal of `successorClaim`. -/
+theorem successor_learns_version : (k18 c).ver = 1 := rfl
 
 /-- The writer replacement: segment 1 sealed at its recovered end 2 by keepers 1 and 2. -/
 theorem sealed_one : (k23 c).sealed 1 = some ⟨2, votes, 22⟩ := rfl
