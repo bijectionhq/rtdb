@@ -14,6 +14,9 @@ mod submessage;
 #[path = "../../../rust/crates/tx/src/transact/receipts/body.rs"]
 mod body;
 
+#[path = "../../../rust/crates/tx/src/transact/recorded.rs"]
+mod recorded;
+
 #[path = "../../../rust/crates/tx/src/transact/extension.rs"]
 mod extension;
 

@@ -3604,9 +3604,15 @@ class TransactionShellTests(ShellCase):
              "extension::split(bytes, || facts.require_extension())", "extension::split(bytes, || Ok(()))"),
             ("the interpreter validates the exact opening at the receipt basis for both callers",
              "extension::admit(opening, basis.position(),", "extension::admit(opening, 0,"),
+            ("the interpreter validates the exact opening at the receipt basis for both callers",
+             "Basis::new(origin.database, origin.position)", "Basis::new(origin.database, 0)"),
+            ("the interpreter validates the exact opening at the receipt basis for both callers",
+             "receipt.key.is_some() || receipt.basis.is_some() || receipt.system_time.is_some()", "false"),
+            ("the installed interpreter can deny the extension before the record opens",
+             "message.fingerprint.is_some() || message.receipt.is_some()", "false"),
             ("stored rows use the same opening and receipt decoder as transaction records",
-             "super::outcome::receipt_of(Some(crate::family::decode(payload)?), extension, facts)",
-             "super::outcome::receipt_of(Some(crate::family::decode(payload)?), None, facts)"),
+             "super::outcome::receipt_of(payload, extension, facts)",
+             "super::outcome::receipt_of(payload, None, facts)"),
         ):
             self.check_rejected_replacements("receipt-extension", law, original, (mutant,))
 

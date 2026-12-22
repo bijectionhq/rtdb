@@ -68,6 +68,40 @@ fn a_stored_receipt_survives_its_row_encoding() {
 }
 
 #[test]
+fn receipt_origins_have_one_encoding_and_cannot_be_replaced() -> Result<()> {
+    use rtdb_format::log_record::AlignedRecordFacts;
+
+    let mut row = stored(&[4; 16]);
+    for (position, micros) in [(0, i64::MIN), (127, -1), (128, 0), (u64::MAX, i64::MAX)] {
+        row.receipt.basis = Basis::new([7; 16], position);
+        row.receipt.system_time = Timestamp(micros);
+        let expected = super::outcome::receipt(&row.receipt)?.encode_to_vec();
+        let (length, write) = super::outcome::receipt_writer(&row.receipt, true)?;
+        assert_eq!(length, expected.len());
+        assert_eq!(write(Vec::new()).unwrap(), expected);
+        let (origin, answer) = super::recorded::Origin::split(&expected).unwrap();
+        assert_eq!(origin.key, row.receipt.key.as_bytes());
+        assert_eq!((origin.database, origin.position, origin.time), ([7; 16], position, micros));
+        for n in 0..expected.len() - answer.len() {
+            assert!(super::recorded::Origin::split(&expected[..n]).is_none());
+        }
+        let reopened = StoredReceipt::decode(&row.encode()?, row.anchor, &AlignedRecordFacts)?;
+        assert_eq!(reopened.receipt, row.receipt);
+        for extra in [[10, 0], [18, 0], [24, 0]] {
+            let mut repeated = expected.clone();
+            repeated.extend_from_slice(&extra);
+            assert!(super::outcome::receipt_of(&repeated, None, &AlignedRecordFacts).is_err());
+        }
+        let mut redundant = expected;
+        assert!(redundant[1] < 128);
+        redundant[1] |= 128;
+        redundant.insert(2, 0);
+        assert!(super::outcome::receipt_of(&redundant, None, &AlignedRecordFacts).is_err());
+    }
+    Ok(())
+}
+
+#[test]
 fn each_receipt_body_has_the_single_outer_encoding_written_by_its_schema() -> Result<()> {
     use rtdb_format::log_record::AlignedRecordFacts;
 

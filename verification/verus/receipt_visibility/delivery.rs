@@ -1,6 +1,6 @@
 //! Lift a selected adapter receipt through both validation steps, the
-//! canonical StoredReceipt decoder and publication judge. The inner
-//! Receipt decoder and restore lookup supply the remaining projections.
+//! canonical receipt origin and publication judge. The answer after
+//! that origin and the restore lookup supply the remaining projections.
 
 use super::*;
 use judge_step::ReceiptStep;
@@ -90,12 +90,8 @@ pub(super) struct Recorded<R> {
     pub(super) column_key: Vec<u8>,
     pub(super) column_namespace: Option<[u8; 32]>,
     pub(super) wire: Vec<u8>,
-    /// Bytes for which the inner decoder supplies these projections.
-    pub(super) payload: Vec<u8>,
-    pub(super) key: Vec<u8>,
-    pub(super) issuer: [u8; 16],
-    pub(super) position: u64,
-    pub(super) time: Timestamp,
+    /// Only the bytes after the origin are interpreted by the answer decoder.
+    pub(super) answer_wire: Vec<u8>,
     pub(super) frameless: bool,
     pub(super) answer: R,
 }
@@ -109,10 +105,14 @@ struct Opened<'a, R> {
 }
 
 impl<R> Recorded<R> {
+    pub(super) open spec fn origin(&self) -> recorded::Stamp {
+        recorded::parse(body::parse(self.wire@).unwrap().0).unwrap().0
+    }
+
     spec fn opened(&self) -> Opened<'_, R> {
         Opened {
             fields: body::parse(self.wire@).unwrap().1,
-            position: self.position, time: self.time, frameless: self.frameless,
+            position: self.origin().position, time: Timestamp(self.origin().time), frameless: self.frameless,
             answer: &self.answer,
         }
     }
@@ -130,13 +130,14 @@ pub(super) struct Scope<'a> {
 
 impl<'a> Scope<'a> {
     pub(super) open spec fn identifies<R>(self, key: Seq<u8>, body: Recorded<R>) -> bool {
+        let stamp = body.origin();
         &&& body.id@ == address::wire(body.digest, self.anchor)
         &&& body.column_key@ == key
         &&& body.column_namespace == self.namespace
-        &&& body.key@ == key
+        &&& stamp.key == key
         &&& body::parse(body.wire@) matches Some((payload, fields)) &&
-            payload == body.payload@ && fields.namespace == self.namespace
-        &&& self.local == body.issuer || ancestry::inherited(self.ancestors@, body.issuer, body.position)
+            recorded::parse(payload) == Some((stamp, body.answer_wire@)) && fields.namespace == self.namespace
+        &&& self.local == stamp.database || ancestry::inherited(self.ancestors@, stamp.database, stamp.position)
     }
 
     fn accepts<'b, R>(self, key: &[u8], body: &'b Recorded<R>) -> (out: Option<Opened<'b, R>>)
@@ -150,14 +151,15 @@ impl<'a> Scope<'a> {
         proof { body::first_tag(body.wire@); }
         let ordinary = framing::aligned(body.wire.as_slice())?;
         let (payload, fields) = body::decode(ordinary)?;
-        let known = payload == body.payload.as_slice();
-        proof { if known { assert(payload@ =~= body.payload@); } }
-        if !known || !retained::same_slot(key, self.namespace, body.key.as_slice(), fields.namespace)
-            || !ancestry::Ancestor::contains_origin(self.ancestors, self.local, body.issuer, body.position) {
+        let (origin, answer) = recorded::Origin::split(payload)?;
+        let known = answer == body.answer_wire.as_slice();
+        proof { if known { assert(answer@ =~= body.answer_wire@); } }
+        if !known || !retained::same_slot(key, self.namespace, origin.key, fields.namespace)
+            || !ancestry::Ancestor::contains_origin(self.ancestors, self.local, origin.database, origin.position) {
             return None;
         }
         Some(Opened {
-            fields, position: body.position, time: body.time, frameless: body.frameless,
+            fields, position: origin.position, time: Timestamp(origin.time), frameless: body.frameless,
             answer: &body.answer,
         })
     }
@@ -180,9 +182,9 @@ pub(super) open spec fn expected<'a, R>(
         Some(ReceiptVersion::Body { cells, position, system_time }) =>
             if !scope.identifies(key, *cells) {
                 Err(Invalid::Identity)
-            } else if cells.position != position || cells.time != system_time {
+            } else if cells.origin().position != position || Timestamp(cells.origin().time) != system_time {
                 Err(Invalid::Origin)
-            } else if mask(cells.position) {
+            } else if mask(cells.origin().position) {
                 Ok(ReceiptStep::RetryUnverifiable { position })
             } else if body::parse(cells.wire@).unwrap().1.intent == Some(intent) {
                 Ok(ReceiptStep::Replay(&cells.answer))

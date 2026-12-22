@@ -1,5 +1,5 @@
 {
-  "summary": "Compose RTDB's deadline, checkpoint, compaction and reclamation rules with the actual Logkeeper grant and settlement at the shared Cargo and Lake revision. Replay the selected receipt through validation, undo, retention and intent comparison. Prove exact expiry after row reclamation. The production restore validator and interval search compute the mask at the selected position, including eviction and inheritance. Derive when an additional restore changes a retry. Time validity, duration projection, row ordering, inner receipt decoding, field projections and physical authority over the restore records remain caller obligations. Verify the full retry identity and namespace and locate inherited origins through every intervening fork. Decode the exact binary row address, then require the selected anchor, both key words and both namespaces. Digest calculation and projection from the column container are inputs. Under the standard ordered-map and set laws, an unfetched slot produces its exact repair key and every outstanding read suppresses provisional results. One successful prefetch installs the requested history. A live key needs one slot observation at an ordinary valid instant. An already expired key needs none. The exact reuse summary of arbitrary read rounds retains only the strongest effective valid-time bound and the addressable byte total. An empty receipt slot contributes its fixed entry size and the owned key length. Decode the canonical StoredReceipt envelope before comparing its actual namespace and publication intent. The inner Receipt codec and authentication of the complete row are inputs. Truncation succeeds exactly at complete field boundaries after the mandatory fingerprint. Critical extensions use one checked length before the ordinary body. Prove a unique split, denial without the interpreter and exact validation at the receipt position. The aligned delivery proof refuses every extended body.",
+  "summary": "Compose RTDB's deadline, checkpoint, compaction and reclamation rules with the actual Logkeeper grant and settlement at the shared Cargo and Lake revision. Replay the selected receipt through validation, undo, retention and intent comparison. Prove exact expiry after row reclamation. The production restore validator and interval search compute the mask at the selected position, including eviction and inheritance. Derive when an additional restore changes a retry. Time validity, duration projection, row ordering, inner receipt decoding, field projections and physical authority over the restore records remain caller obligations. Verify the full retry identity and namespace and locate inherited origins through every intervening fork. Decode the exact binary row address, then require the selected anchor, both key words and both namespaces. Digest calculation and projection from the column container are inputs. Under the standard ordered-map and set laws, an unfetched slot produces its exact repair key and every outstanding read suppresses provisional results. One successful prefetch installs the requested history. A live key needs one slot observation at an ordinary valid instant. An already expired key needs none. The exact reuse summary of arbitrary read rounds retains only the strongest effective valid-time bound and the addressable byte total. An empty receipt slot contributes its fixed entry size and the owned key length. Decode the canonical StoredReceipt envelope before comparing its actual namespace and publication intent. Authentication of the complete row is an input. Truncation succeeds exactly at complete field boundaries after the mandatory fingerprint. Critical extensions use one checked length before the ordinary body. Prove a unique split, denial without the interpreter and exact validation at the receipt position. The aligned delivery proof refuses every extended body. Both durable forms restore a single key, issuer, position and signed time before the opaque answer. The encoded sizes are exact, a strict prefix cannot replace the origin and separate lengths bound the two transaction writers. The reader derives its key, issuer and coordinates only from those bytes. The answer decoder and native caller bindings remain external.",
   "flags": [
     "--edition",
     "2024",
@@ -191,7 +191,28 @@
     "proof::framing::raw_ambiguity": "verification/verus/receipt_visibility/framing.rs",
     "proof::framing::write": "verification/verus/receipt_visibility/framing.rs",
     "proof::framing::unframe": "verification/verus/receipt_visibility/framing.rs",
-    "proof::framing::aligned": "verification/verus/receipt_visibility/framing.rs"
+    "proof::framing::aligned": "verification/verus/receipt_visibility/framing.rs",
+    "proof::recorded::exact_word": "rust/crates/tx/src/transact/recorded.rs",
+    "proof::recorded::with_number": "rust/crates/tx/src/transact/recorded.rs",
+    "proof::recorded::cut_size": "rust/crates/tx/src/transact/recorded.rs",
+    "proof::recorded::recover": "rust/crates/tx/src/transact/recorded.rs",
+    "proof::recorded::read": "rust/crates/tx/src/transact/recorded.rs",
+    "proof::recorded::read_cut": "rust/crates/tx/src/transact/recorded.rs",
+    "proof::recorded::Origin::len": "rust/crates/tx/src/transact/recorded.rs",
+    "proof::recorded::Origin::append": "rust/crates/tx/src/transact/recorded.rs",
+    "proof::recorded::Origin::split": "rust/crates/tx/src/transact/recorded.rs",
+    "proof::recorded::recover_record": "rust/crates/tx/src/transact/recorded.rs",
+    "proof::recorded::optional": "rust/crates/tx/src/transact/recorded.rs",
+    "proof::recorded::split_record": "rust/crates/tx/src/transact/recorded.rs",
+    "proof::recorded::encode_record": "rust/crates/tx/src/transact/recorded.rs",
+    "proof::storage::kept": "verification/verus/receipt_visibility/storage.rs",
+    "proof::storage::two_owners": "verification/verus/receipt_visibility/storage.rs",
+    "proof::storage::origin_is_unique": "verification/verus/receipt_visibility/storage.rs",
+    "proof::storage::interrupted": "verification/verus/receipt_visibility/storage.rs",
+    "proof::varint::signed_width": "rust/crates/value/src/varint.rs",
+    "proof::varint::signed_reencode": "rust/crates/value/src/varint.rs",
+    "proof::varint::zigzag": "rust/crates/value/src/varint.rs",
+    "proof::varint::unzigzag": "rust/crates/value/src/varint.rs"
   },
   "controls": {
     "truncate": {
@@ -646,7 +667,7 @@
       "mutate": [
         {
           "file": "verification/verus/receipt_visibility/delivery.rs",
-          "find": "|| !ancestry::Ancestor::contains_origin(self.ancestors, self.local, body.issuer, body.position)",
+          "find": "|| !ancestry::Ancestor::contains_origin(self.ancestors, self.local, origin.database, origin.position)",
           "replace": "|| false"
         }
       ],
@@ -1355,6 +1376,252 @@
           "file": "rust/crates/tx/src/transact/extension.rs",
           "function": "admit",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "wrong_key_tag": {
+      "defect": "Write the retry key as another message field.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/recorded.rs",
+          "find": "submessage::append(out, 10, self.key);",
+          "replace": "submessage::append(out, 18, self.key);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/recorded.rs",
+          "function": "append",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "time_sign": {
+      "defect": "Treat signed microseconds as an unsigned word.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/recorded.rs",
+          "find": "time: varint::unzigzag(code)",
+          "replace": "time: code as i64"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/recorded.rs",
+          "function": "split",
+          "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/tx/src/transact/recorded.rs",
+          "function": "split",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "basis_tail": {
+      "defect": "Allow bytes beyond the position in the nested cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/recorded.rs",
+          "find": "if !tail.is_empty() { return None; }",
+          "replace": "if false { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/recorded.rs",
+          "function": "read_cut",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "wrong_database_width": {
+      "defect": "Admit only fifteen bytes of the issuer.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/recorded.rs",
+          "find": "if bytes.len() != 16",
+          "replace": "if bytes.len() != 15"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/recorded.rs",
+          "function": "read_cut",
+          "category": "precondition not satisfied"
+        },
+        {
+          "file": "rust/crates/tx/src/transact/recorded.rs",
+          "function": "read_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "misplaced_position": {
+      "defect": "Write the transaction version with the timestamp tag.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/recorded.rs",
+          "find": "out.push(16);",
+          "replace": "out.push(24);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/recorded.rs",
+          "function": "append",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "lost_position": {
+      "defect": "Erase the recorded transaction position.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/recorded.rs",
+          "find": "Self { key, database, position, time:",
+          "replace": "Self { key, database, position: 0, time:"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/recorded.rs",
+          "function": "split",
+          "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/tx/src/transact/recorded.rs",
+          "function": "split",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "crossed_identity": {
+      "defect": "Use the time bytes as the retry key.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/recorded.rs",
+          "find": "Self { key, database, position, time:",
+          "replace": "Self { key: next, database, position, time:"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/recorded.rs",
+          "function": "split",
+          "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/tx/src/transact/recorded.rs",
+          "function": "split",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tiny_cut": {
+      "defect": "Declare one byte less than the nested cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/recorded.rs",
+          "find": "out.push(19 + varint::encoded_len(self.position) as u8);",
+          "replace": "out.push(18 + varint::encoded_len(self.position) as u8);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/recorded.rs",
+          "function": "append",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "origin_charge": {
+      "defect": "Omit the signed time tag from the size.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/recorded.rs",
+          "find": "checked_add(23 +",
+          "replace": "checked_add(22 +"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/recorded.rs",
+          "function": "len",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "misread_receipt": {
+      "defect": "Read the log receipt as a fingerprint.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/recorded.rs",
+          "find": "optional(rest, 18)?",
+          "replace": "optional(rest, 10)?"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/recorded.rs",
+          "function": "split_record",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "erase_fingerprint": {
+      "defect": "Hide a parsed transaction fingerprint.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/recorded.rs",
+          "find": "    Some((fingerprint, receipt, tail))\n}",
+          "replace": "    Some((None, receipt, tail))\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/recorded.rs",
+          "function": "split_record",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unchecked_receipt": {
+      "defect": "Allow an answer writer to consume space reserved for the transaction.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/recorded.rs",
+          "find": "if bytes.len() != 35 + width + length",
+          "replace": "if false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/recorded.rs",
+          "function": "encode_record",
+          "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/tx/src/transact/recorded.rs",
+          "function": "encode_record",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unchecked_record": {
+      "defect": "An incorrect transaction suffix charge is accepted.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/recorded.rs",
+          "find": "if bytes.len() != size as usize",
+          "replace": "if false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/recorded.rs",
+          "function": "encode_record",
+          "category": "postcondition not satisfied"
         }
       ]
     }

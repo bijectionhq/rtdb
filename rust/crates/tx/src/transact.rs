@@ -50,6 +50,7 @@ mod candidate;
 mod fences;
 mod extension;
 mod outcome;
+mod recorded;
 pub(crate) mod decide;
 pub(crate) mod entry;
 mod dated_work;

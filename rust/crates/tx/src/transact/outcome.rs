@@ -12,7 +12,7 @@ use rtdb_value::{coord::{LogCut, LogId}, id::Iid};
 
 use {
     rtdb_typed::submit::{Evidence, Head},
-    crate::family::{self, array, cut, cut_of, entity_id, entity_id_of, fields, fields_of, iid_of, index, interval, interval_of, placement, placement_of, proto, refusal::{adapter_refusal, adapter_refusal_of}, required, table_of, table_ref, timestamp_of, typed::{add_result, add_result_of, branch, branch_of, cancelled_deadline, cancelled_deadline_of, row_deadline, row_deadline_cancelled, row_deadline_cancelled_of, row_deadline_of}},
+    crate::family::{self, array, entity_id, entity_id_of, fields, fields_of, iid_of, index, interval, interval_of, placement, placement_of, proto, refusal::{adapter_refusal, adapter_refusal_of}, required, table_of, table_ref, timestamp_of, typed::{add_result, add_result_of, branch, branch_of, cancelled_deadline, cancelled_deadline_of, row_deadline, row_deadline_cancelled, row_deadline_cancelled_of, row_deadline_of}},
 };
 
 use super::*;
@@ -32,7 +32,9 @@ impl TransactionRecord {
     /// refusing one whose canonical request does not bind its receipt's key and admission time.
     pub fn decode(bytes: &[u8], facts: &dyn RecordFacts) -> Result<Self> {
         let (extension, bytes) = split_extension(bytes, facts)?;
-        let message: proto::TransactionRecord = family::decode(bytes)?;
+        let (fingerprint, payload, tail) = recorded::split_record(bytes)
+            .ok_or_else(|| family::invalid("Malformed transaction fingerprint or receipt field"))?;
+        let message: proto::TransactionRecord = family::decode(tail)?;
         use proto::effect::Kind;
         if message.text_erase.is_some() || message.row_addresses.is_some()
             || message.receipt_namespace.as_deref() == Some(crate::anchors::anchor_namespace().as_slice())
@@ -44,8 +46,11 @@ impl TransactionRecord {
         if message.authority.is_some() {
             return Err(invalid_record());
         }
+        if message.fingerprint.is_some() || message.receipt.is_some() {
+            return Err(family::invalid("Repeated or out-of-order transaction fingerprint or receipt"));
+        }
         let mut metadata = message.metadata.map(Metadata::of_message).transpose()?.unwrap_or_default();
-        let mut receipt = receipt_of(message.receipt, extension, facts)?;
+        let mut receipt = receipt_of(required(payload, "a receipt")?, extension, facts)?;
         if receipt.adapter.is_some() {
             return Err(invalid_record());
         }
@@ -73,7 +78,8 @@ impl TransactionRecord {
         }
         let receipt_units = message.receipt_units.into_iter().collect();
         let tx = ResolvedTransact {
-            fingerprint: array(required(message.fingerprint, "a record's fingerprint")?, "fingerprint")?,
+            fingerprint: required(fingerprint, "a record's fingerprint")?.try_into()
+                .map_err(|_| family::invalid("A tx outcome record's fingerprint is not 32 bytes"))?,
             receipt,
             metadata,
             dated_units,
@@ -175,9 +181,9 @@ fn encode_tx(tx: &ResolvedTransact, include_metadata: bool) -> Result<Vec<u8>> {
         return Err(Anomaly::from_code(crate::errors::RECORD_ENCODING, "An admitted transaction needs its canonical request"));
     };
     tx.check_unit_mints(tx.dated_units())?;
+    let (length, write) = receipt_writer(&tx.receipt, false)?;
     let message = proto::TransactionRecord {
-        fingerprint: Some(tx.fingerprint.to_vec()),
-        receipt: Some(receipt_with_adapter(&tx.receipt, false)?),
+        fingerprint: None, receipt: None,
         metadata: if include_metadata { tx.metadata.message()? } else { None },
         effects: tx.effects.iter().map(effect).collect(),
         receipt_namespace: tx.receipt_namespace.map(|namespace| namespace.to_vec()),
@@ -192,12 +198,44 @@ fn encode_tx(tx: &ResolvedTransact, include_metadata: bool) -> Result<Vec<u8>> {
         dated_units: tx.dated_units().iter().map(dated_work::unit_message).collect(),
         receipt_units: tx.receipt_units.iter().cloned().collect(),
     };
-    with_extension(&tx.receipt, message.encode_to_vec())
+    let encoded = recorded::encode_record(&tx.fingerprint, length, message.encoded_len(), write, |mut bytes| {
+        message.encode(&mut bytes).ok()?;
+        Some(bytes)
+    }).ok_or_else(|| Anomaly::from_code(crate::errors::RECORD_ENCODING, "Cannot encode the declared transaction length"))?;
+    with_extension(&tx.receipt, encoded)
 }
 
-/// `receipt` as the family carries it, its adapter evidence included where it has some.
+/// Lay out the identity once for both owners, borrowing the original retry key.
+/// The generated encoder receives only fields after the authenticated origin.
+pub(super) fn receipt_writer(
+    receipt: &Receipt, include_adapter: bool,
+) -> Result<(usize, impl Fn(Vec<u8>) -> Option<Vec<u8>> + '_)> {
+    let origin = recorded::Origin {
+        key: receipt.key.as_bytes(),
+        database: receipt.basis.database_id(),
+        position: receipt.basis.position(),
+        time: receipt.system_time.0,
+    };
+    let answer = answer_message(receipt, include_adapter)?;
+    let length = origin.len().and_then(|len| len.checked_add(answer.encoded_len())).ok_or_else(|| {
+        Anomaly::from_code(crate::errors::RECORD_ENCODING, "The receipt exceeds this platform's size limit")
+    })?;
+    Ok((length, move |mut bytes| {
+        origin.append(&mut bytes);
+        answer.encode(&mut bytes).ok()?;
+        Some(bytes)
+    }))
+}
+
+/// Independent schema encoding for byte comparisons in the regression suite.
+#[cfg(test)]
 pub(super) fn receipt(receipt: &Receipt) -> Result<proto::Receipt> {
-    receipt_with_adapter(receipt, true)
+    Ok(proto::Receipt {
+        key: Some(receipt.key.as_bytes().to_vec()),
+        basis: Some(family::cut(receipt.basis)),
+        system_time: Some(receipt.system_time.0),
+        ..answer_message(receipt, true)?
+    })
 }
 
 // A stored row and a frame reconstructed during replay must tell one
@@ -216,12 +254,10 @@ pub(super) fn check_adapter_receipt(receipt: &Receipt) -> Result<()> {
     }
 }
 
-fn receipt_with_adapter(receipt: &Receipt, include_adapter: bool) -> Result<proto::Receipt> {
+fn answer_message(receipt: &Receipt, include_adapter: bool) -> Result<proto::Receipt> {
     check_adapter_receipt(receipt)?;
     Ok(proto::Receipt {
-        key: Some(receipt.key.as_bytes().to_vec()),
-        basis: Some(cut(receipt.basis)),
-        system_time: Some(receipt.system_time.0),
+        key: None, basis: None, system_time: None,
         outcome: Some(outcome(&receipt.outcome)?),
         replayed: Some(receipt.replayed),
         erasure: receipt.erasure.map(|time| time.0),
@@ -230,17 +266,21 @@ fn receipt_with_adapter(receipt: &Receipt, include_adapter: bool) -> Result<prot
     })
 }
 
-/// The receipt [`receipt`] carried.
-pub(super) fn receipt_of(receipt: Option<proto::Receipt>, opening: Option<&[u8]>, facts: &dyn RecordFacts) -> Result<Receipt> {
-    let receipt = required(receipt, "a receipt")?;
-    let basis = cut_of(receipt.basis)?;
+/// Open the exact origin once. A second key, basis or timestamp cannot replace it.
+pub(super) fn receipt_of(bytes: &[u8], opening: Option<&[u8]>, facts: &dyn RecordFacts) -> Result<Receipt> {
+    let (origin, answer) = recorded::Origin::split(bytes).ok_or_else(|| family::invalid("Malformed receipt origin"))?;
+    let receipt: proto::Receipt = family::decode(answer)?;
+    if receipt.key.is_some() || receipt.basis.is_some() || receipt.system_time.is_some() {
+        return Err(family::invalid("Repeated receipt origin"));
+    }
+    let basis = Basis::new(origin.database, origin.position);
     let extension = extension::admit(opening, basis.position(), |data, position| {
         facts.validate_receipt_extension(data, position)
     })?;
-    let system_time = timestamp_of(receipt.system_time, "a receipt's system time")?;
+    let system_time = Timestamp(origin.time);
     let head = evidence_head(Cut { basis, system_time });
     let decoded = Receipt {
-        key: rtdb_value::retry_identity::RetryIdentity::decode_ledger_bytes(&required(receipt.key, "a receipt's key")?)
+        key: rtdb_value::retry_identity::RetryIdentity::decode_ledger_bytes(origin.key)
             .map_err(|_| crate::errors::invalid_record())?,
         basis,
         system_time,
@@ -1039,6 +1079,19 @@ mod tests {
     }
 
     #[test]
+    fn a_record_cannot_replace_its_fingerprint_or_receipt_after_the_body() {
+        let bytes = TransactionRecord::Tx(record(Vec::new(), Metadata::default())).encode().unwrap();
+        let schema = proto::TransactionRecord::decode(bytes.clone()).unwrap();
+        assert_eq!(schema.encode_to_vec().as_slice(), bytes.as_ref());
+        for extra in [[10, 0], [18, 0]] {
+            let mut repeated = bytes.to_vec();
+            repeated.extend_from_slice(&extra);
+            assert_eq!(TransactionRecord::decode(&repeated, &rtdb_format::log_record::AlignedRecordFacts).unwrap_err().code,
+                crate::errors::INVALID_FAMILY_RECORD);
+        }
+    }
+
+    #[test]
     fn a_record_without_its_request_or_binding_another_key_is_refused() {
         let unrequested = ResolvedTransact { request: None, ..record(Vec::new(), Metadata::default()) };
         assert_eq!(TransactionRecord::Tx(unrequested).encode().unwrap_err().code.name, "rtdb.tx/record-encoding");
@@ -1068,7 +1121,7 @@ mod tests {
             address: RowDeadlineAddress { key: Key { table: TableRef::new("app", "t"), bytes: Bytes::from_static(b"gone") }, role: "owner".into() },
             armed: rtdb_history::row_deadline::Armed { at_micros: 7, event_id: uuid::Uuid::from_u128(6) },
         });
-        assert_eq!(receipt_of(Some(receipt(&stored).unwrap()), None, &rtdb_format::log_record::AlignedRecordFacts).unwrap(), stored);
+        assert_eq!(receipt_of(&receipt(&stored).unwrap().encode_to_vec(), None, &rtdb_format::log_record::AlignedRecordFacts).unwrap(), stored);
     }
 
     #[test]
@@ -1130,13 +1183,13 @@ mod tests {
             let stored = Receipt { outcome, adapter: Some(adapter), ..record(Vec::new(), Metadata::default()).receipt };
             let mut contradictory = receipt(&stored).unwrap();
             contradictory.outcome = Some(super::outcome(&Outcome::Otherwise { failed: vec![0] }).unwrap());
-            assert!(receipt_of(Some(contradictory), None, &rtdb_format::log_record::AlignedRecordFacts).is_err());
+            assert!(receipt_of(&contradictory.encode_to_vec(), None, &rtdb_format::log_record::AlignedRecordFacts).is_err());
             if matches!(stored.adapter, Some(Evidence::Applied { .. })) {
                 let mut changed = stored.clone();
                 changed.system_time = Timestamp(31);
                 assert!(receipt(&changed).is_err());
             }
-            assert_eq!(receipt_of(Some(receipt(&stored).unwrap()), None, &rtdb_format::log_record::AlignedRecordFacts).unwrap(), stored);
+            assert_eq!(receipt_of(&receipt(&stored).unwrap().encode_to_vec(), None, &rtdb_format::log_record::AlignedRecordFacts).unwrap(), stored);
         }
         assert!(evidence(&Evidence::Unrecorded(Refusal::KeyConflict)).is_err(), "an unrecorded refusal is never stored");
     }

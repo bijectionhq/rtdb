@@ -12,6 +12,9 @@ mod submessage;
 #[path = "../../../../rust/crates/tx/src/transact/receipts/body.rs"]
 mod body;
 
+#[path = "../../../../rust/crates/tx/src/transact/recorded.rs"]
+mod recorded;
+
 #[path = "../../../../rust/crates/tx/src/transact/extension.rs"]
 mod extension;
 
@@ -288,11 +291,11 @@ fn retry_after_reopen<'a, R, U>(
         deadline::expired_deadline(time, span, restored.0)
     };
     if let Some(horizon) = key.expired_horizon(restored.0) {
-        let row: Retained<&'a Recorded<R>> = Retained::Expired { horizon };
-        let current = row.at_deadline(key.horizon(), |body: &&'a Recorded<R>| body.time, expiry);
+        let row: Retained<(&'a R, Timestamp)> = Retained::Expired { horizon };
+        let current = row.at_deadline(key.horizon(), |body: &(&'a R, Timestamp)| body.1, expiry);
         assert(current == Retained::Expired { horizon });
-        let result = retained::publication(Some(current), intent, |body: &'a Recorded<R>| {
-            (None, &body.answer)
+        let result = retained::publication(Some(current), intent, |body: (&'a R, Timestamp)| {
+            (None, body.0)
         });
         return Ok(result);
     }
@@ -360,16 +363,17 @@ fn one_decision<R>(
 )
     requires key.valid(), recorded.valid(), restores.admitted(),
 {
-    let mut encoded = Vec::new();
-    encoded.extend_from_slice(recorded.as_bytes());
-    assert(encoded@ =~= recorded.wire());
+    let origin = recorded::Origin {
+        key: recorded.as_bytes(), database: issuer, position: claimed.0, time: claimed.1.0,
+    };
+    assert(origin.stamp().key == recorded.wire());
     let id = address::encode(digest, place);
     let recovered = address::decode(digest, id.as_slice());
     assert(recovered == Some(place));
     assert(id@ == address::wire(digest, scope.anchor) <==> scope.anchor == place);
     let fields = body::Fields { fingerprint, namespace: owner, intent };
-    let Some(wire) = storage::record(payload.as_slice(), payload.len(), fields) else {
-        assert(body::size(payload@.len() as u64, fields) > isize::MAX);
+    let Some(wire) = storage::kept(origin, payload.as_slice(), fields) else {
+        assert(!storage::fits(origin.stamp(), payload@, fields));
         return;
     };
     proof { body::first_tag(wire@); }
@@ -378,8 +382,7 @@ fn one_decision<R>(
         Event {
             op: Operation::Put(Recorded {
                 id, digest, column_key, column_namespace,
-                key: encoded, issuer, wire, payload,
-                position: claimed.0, time: claimed.1, frameless, answer,
+                wire, answer_wire: payload, frameless, answer,
             }),
             position, system_time: time, lower: i64::MIN, upper: i64::MAX,
         },
@@ -418,7 +421,7 @@ spec fn comparable<R, U>(
     event: Event<Recorded<R>, U>, horizon: Option<Timestamp>, floor: Option<Timestamp>, span: (u64, u32),
 ) -> bool {
     &&& event.op matches Operation::Put(body) && scope.identifies(key, body)
-        && body.position == event.position && body.time == event.system_time
+        && body.origin().position == event.position && Timestamp(body.origin().time) == event.system_time
     &&& !ledger::reached(horizon, floor)
     &&& horizon is Some || deadline::due(event.system_time, span, floor) is None
 }
@@ -445,7 +448,8 @@ fn exact_mask_observation<'a, R, U>(
             let event = rows@[i];
             match event.op {
                 Operation::Put(body) => {
-                    if scope.identifies(key.wire(), body) && body.position == event.position && body.time == event.system_time {
+                    if scope.identifies(key.wire(), body) && body.origin().position == event.position &&
+                        Timestamp(body.origin().time) == event.system_time {
                         assert(event.presentation() is Some);
                     }
                 },
