@@ -697,6 +697,9 @@ class TrustShellTests(ShellCase):
              "Renaming::Drops => None,", "Renaming::Drops => Some(self.clone()),"),
             ("an audience that admitted no one is closed at the replacement",
              "None => ImageAccess::Closed,", "None => ImageAccess::Open,"),
+            ("a fork's binding is written only by the checked step",
+             "if !may_follow(prior.map(|prior| prior.value.phase()), disposition.phase(), keeps) {", "if false {"),
+            ("a published binding is the claimed one", "=> binding == published,", "=> true,"),
         ):
             self.check_rejected_replacements("birth-audience", law, original, (mutant,))
 

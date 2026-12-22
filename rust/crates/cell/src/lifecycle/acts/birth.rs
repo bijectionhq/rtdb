@@ -424,7 +424,7 @@ impl LifecycleActs {
         }
 
         let observed = self.records.fork_disposition(&self.pool, child).await?;
-        let prior_tag = match observed.as_ref().map(|tagged| &tagged.value) {
+        let prior = match observed.as_ref().map(|tagged| &tagged.value) {
             Some(ForkDisposition::Attaching { .. } | ForkDisposition::Attached { .. }) => {
                 return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK_ATTACH_SELECTED, "Attach owns the reserved fork"));
             }
@@ -442,7 +442,7 @@ impl LifecycleActs {
             }
             Some(ForkDisposition::Discarding { order: recorded, target: original })
                 if *recorded == order && original == target => {
-                observed.as_ref().map(|t| t.tag.clone())
+                observed.clone()
             }
             Some(ForkDisposition::Expired | ForkDisposition::Discarded { .. } | ForkDisposition::Discarding { .. }) => {
                 return Err(conflict());
@@ -450,7 +450,7 @@ impl LifecycleActs {
             None => {
                 let claim = ForkDisposition::Discarding { order, target: target.clone() };
                 match self.records.put_fork_disposition(&self.pool, child, None, &claim).await? {
-                    CasOutcome::Applied(tag) => Some(tag),
+                    CasOutcome::Applied(tag) => Some(rtdb_store::register::Tagged { value: claim, tag }),
                     CasOutcome::Conflict => {
                         return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK_DISPOSITION_MOVED, format!("{child}'s fork disposition moved under the discard; retry")));
                     }
@@ -514,7 +514,7 @@ impl LifecycleActs {
             self.heads.arm_unborn_disposal(child).await?;
         }
         let finished = ForkDisposition::Discarded { order, target: target.clone(), fence: fence.clone() };
-        match self.records.put_fork_disposition(&self.pool, child, prior_tag.as_ref(), &finished).await? {
+        match self.records.put_fork_disposition(&self.pool, child, prior.as_ref(), &finished).await? {
             CasOutcome::Applied(_) => {}
             CasOutcome::Conflict => {
                 let latest = self.records.fork_disposition(&self.pool, child).await?.map(|t| t.value);

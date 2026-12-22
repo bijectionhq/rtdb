@@ -426,17 +426,17 @@ impl LifecycleDesk {
         let current = self.records.fork_disposition(pool, child).await?.ok_or_else(|| {
             Anomaly::from_code(rtdb_store::errors::OUTCOME_UNKNOWN, "Fork disposition vanished during attach; retry")
         })?;
-        match current.value {
-            ForkDisposition::Attaching { binding: held } if held == binding => {
+        match &current.value {
+            ForkDisposition::Attaching { binding: held } if *held == binding => {
                 let next = ForkDisposition::Attached { binding, pool: created_pool.clone(), writer_epoch };
-                if self.records.put_fork_disposition(pool, child, Some(&current.tag), &next).await? == CasOutcome::Conflict {
+                if self.records.put_fork_disposition(pool, child, Some(&current), &next).await? == CasOutcome::Conflict {
                     return Err(Anomaly::from_code(rtdb_store::errors::OUTCOME_UNKNOWN, "Fork disposition moved while finalizing attach; retry"));
                 }
             }
             ForkDisposition::Attached { binding: held, pool: recorded_pool, writer_epoch: recorded_epoch }
-                if held == binding && recorded_pool == created_pool =>
+                if *held == binding && *recorded_pool == created_pool =>
             {
-                writer_epoch = recorded_epoch;
+                writer_epoch = *recorded_epoch;
             }
             _ => {
                 return Err(Anomaly::from_code(rtdb_cell_records::errors::RETRY_CONFLICT, "Fork disposition changed under attach"));

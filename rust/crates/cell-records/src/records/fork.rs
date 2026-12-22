@@ -1,6 +1,6 @@
 //! Fork attachment and discard state transitions.
 
-use super::*;
+use super::{*, fork_step::{Phase, may_follow}};
 
 /// The reserved fork's parent, cut, optional filter and birth feed key checked by `DiscardFork`
 /// against the reservation before retiring or dropping the child.
@@ -43,6 +43,28 @@ pub enum ForkDisposition {
     Discarded { order: ForkDiscard, target: ForkDiscardTarget, fence: ForkDiscardFence },
 }
 
+impl ForkDisposition {
+    fn phase(&self) -> Phase {
+        match self {
+            Self::Attaching { .. } => Phase::Attaching,
+            Self::Attached { .. } => Phase::Attached,
+            Self::Expired => Phase::Expired,
+            Self::Discarding { .. } => Phase::Discarding,
+            Self::Discarded { .. } => Phase::Discarded,
+        }
+    }
+
+    /// Whether `next` repeats this claim.
+    fn keeps(&self, next: &Self) -> bool {
+        match (self, next) {
+            (Self::Attaching { binding }, Self::Attached { binding: published, .. }) => binding == published,
+            (Self::Discarding { order, target }, Self::Discarded { order: ended, target: named, .. }) =>
+                order == ended && target == named,
+            _ => false,
+        }
+    }
+}
+
 impl ControlRecords {
     pub fn fork_dispositions(&self) -> Register<ForkDisposition> { self.store.family(ControlFamily::ForkDisposition.declaration()) }
 
@@ -54,14 +76,20 @@ impl ControlRecords {
         self.fork_dispositions().read(&self.fork_disposition_key(pool, db)?).await
     }
 
+    /// Claims a disposition for `db`, or completes the claim `prior` with the same binding or discard ([`may_follow`]).
     pub async fn put_fork_disposition(
         &self,
         pool: &Pool,
         db: Db,
-        prior: Option<&Tag>,
+        prior: Option<&Tagged<ForkDisposition>>,
         disposition: &ForkDisposition,
     ) -> Result<CasOutcome> {
-        self.fork_dispositions().cas(&self.fork_disposition_key(pool, db)?, prior, disposition).await
+        let keeps = prior.is_some_and(|prior| prior.value.keeps(disposition));
+        if !may_follow(prior.map(|prior| prior.value.phase()), disposition.phase(), keeps) {
+            return Err(Anomaly::from_code(crate::errors::STANDING_STEP,
+                format!("{db}'s fork disposition is written once and only its own claim completes it")));
+        }
+        self.fork_dispositions().cas(&self.fork_disposition_key(pool, db)?, prior.map(|prior| &prior.tag), disposition).await
     }
 
     /// Forgets the attach of `db`, a fork that ended. An attach that never published holds a placement and maybe a name,

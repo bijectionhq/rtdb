@@ -3504,3 +3504,6 @@ Written, not run (no cargo, no terraform under the owner rule):
 - fix(recovery): a regional replacement drops a selector that already named its Cell, which the lost Cell had refused.
   Nothing was compiled, tested, proved or generated.
   Owes `cargo test --locked -p rtdb-domain -p rtdb-keys -p rtdb-fold-persisted -p rtdb-writer -p rtdb-cell` (new: `a_rebuilt_cell_admits_no_selector_that_the_lost_cell_refused`), Verus area `audience_renaming` with its three controls, Lean `RTDB.Cell.FixedAudience` (new: `moved_iff`, `replacement_admits`, `replacement_rights`) and the shell test `test_birth_audience_mutants`.
+- feat(records): a reserved fork's disposition is replaced only by the completion of its own claim, so an attach publishes the binding it claimed.
+  Nothing was compiled, tested, proved or generated.
+  Owes `cargo test --locked -p rtdb-cell-records -p rtdb-cell` (new: `a_fork_binding_is_written_once`), Verus area `fork_step` with its three controls and the shell test `test_birth_audience_mutants`.

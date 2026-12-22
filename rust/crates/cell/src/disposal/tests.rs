@@ -162,21 +162,23 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
     for location in [&former, &pool] {
         registers.control_records().index_name(&cell, db, location, name).await.unwrap();
         registers.control_records().put_name(location, name, None, &NameRecord::bound(db)).await.unwrap();
-        registers.control_records().put_fork_disposition(location, db, None, &ForkDisposition::Attached {
-            binding: ForkPublication {
-                name: Some(name.into()),
-                audience: rtdb_domain::tenant::TenantSelectors::provision(rtdb_domain::tenant::TenantSelector::Local {
-                    realm: rtdb_domain::names::CellName::try_from(cell.to_string()).unwrap(), subject: "user".into(),
-                    incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]),
-                }, None).unwrap(),
-                ceilings: Default::default(),
-                owner: rtdb_cell_records::standing::ReceiptKey { issued_at_millis: 1, principal: "user".into(), key: "fork".into() },
-                birth_bytes: Vec::new(),
-                export: None,
-            },
-            pool: (*location).clone(),
-            writer_epoch: 1,
-        }).await.unwrap();
+        let binding = ForkPublication {
+            name: Some(name.into()),
+            audience: rtdb_domain::tenant::TenantSelectors::provision(rtdb_domain::tenant::TenantSelector::Local {
+                realm: rtdb_domain::names::CellName::try_from(cell.to_string()).unwrap(), subject: "user".into(),
+                incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]),
+            }, None).unwrap(),
+            ceilings: Default::default(),
+            owner: rtdb_cell_records::standing::ReceiptKey { issued_at_millis: 1, principal: "user".into(), key: "fork".into() },
+            birth_bytes: Vec::new(),
+            export: None,
+        };
+        let records = registers.control_records();
+        records.put_fork_disposition(location, db, None, &ForkDisposition::Attaching { binding: binding.clone() }).await.unwrap();
+        let claimed = records.fork_disposition(location, db).await.unwrap().unwrap();
+        records.put_fork_disposition(location, db, Some(&claimed), &ForkDisposition::Attached {
+            binding, pool: (*location).clone(), writer_epoch: 1,
+        }).await.unwrap().applied().unwrap();
         let marker = DueMarker::of_db(location.clone(), 50, DueKind::Sweep, db);
         registers.timers().arm(&marker, "node").await.unwrap();
     }

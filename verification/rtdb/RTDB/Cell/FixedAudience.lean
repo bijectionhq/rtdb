@@ -13,6 +13,7 @@ where no receipt of the first attempt is kept and be applied twice.
 Production correspondence:
 - `World.record`: the create-only `NamedRecord` with the write-once `ForkDisposition::Attached` binding.
   `cell/src/lifecycle/acts/birth.rs` writes the record, and `desk/operations.rs::claim_attach` writes the binding.
+  `ControlRecords::put_fork_disposition` refuses to replace it (`fork_step::may_follow`, Verus area `fork_step`).
 - `World.ended`: `disposal_admitted`, a tombstone followed by the disposal completion, which nothing deletes.
 - `states`: `BirthTerms::fork` in `history/src/lineage/statement.rs`, whose Verus contract is `may_state`. The desk
   judges it before it writes the fork's birth.

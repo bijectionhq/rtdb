@@ -40,6 +40,7 @@ mod authority_cut;
 pub use authority_cut::AuthorityEpoch;
 mod drop;
 mod fork;
+mod fork_step;
 mod founder_authority;
 pub use founder_authority::{FounderRaise, OpenedFounder};
 mod keeper_release;

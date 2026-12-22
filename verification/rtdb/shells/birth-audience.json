@@ -67,6 +67,15 @@
       "require": {
         "an audience that admitted no one is closed at the replacement": "match\\s+identities\\.rebased\\(\\&self\\.realm,\\s+to\\)\\s+\\{\\s+None\\s+=>\\s+ImageAccess::Closed,"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/cell-records/src/records/fork.rs"
+      ],
+      "require": {
+        "a fork's binding is written only by the checked step": "let\\s+keeps\\s+=\\s+prior\\.is_some_and\\(\\|prior\\|\\s+prior\\.value\\.keeps\\(disposition\\)\\);\\s+if\\s+!may_follow\\(prior\\.map\\(\\|prior\\|\\s+prior\\.value\\.phase\\(\\)\\),\\s+disposition\\.phase\\(\\),\\s+keeps\\)\\s+\\{",
+        "a published binding is the claimed one": "\\(Self::Attaching\\s+\\{\\s+binding\\s+\\},\\s+Self::Attached\\s+\\{\\s+binding:\\s+published,\\s+\\.\\.\\s+\\}\\)\\s+=>\\s+binding\\s+==\\s+published,"
+      }
     }
   ]
 }

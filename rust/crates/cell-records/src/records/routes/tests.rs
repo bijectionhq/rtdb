@@ -244,6 +244,37 @@ async fn a_reserved_birth_is_hidden_and_can_publish_once_after_drain_starts() {
     assert_eq!(changes(&page[2..]), [(child, RouteChange::Claimed { pool: destination }, RouteGeneration::FIRST)]);
 }
 
+#[tokio::test]
+async fn a_fork_binding_is_written_once() {
+    use crate::records::{ForkDisposition, ForkPublication};
+    let (records, _) = records();
+    let (pool, child, other) = (Pool::new("reservation"), db(1), db(2));
+    let binding = |subject: &str| ForkPublication {
+        name: None, birth_bytes: Vec::new(), export: None, ceilings: Default::default(),
+        owner: ReceiptKey { issued_at_millis: 1, principal: "owner".into(), key: "fork".into() },
+        audience: rtdb_domain::tenant::TenantSelectors::for_local(
+            "cell".to_owned().try_into().unwrap(), subject, rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None,
+        ).unwrap(),
+    };
+    let attached = |subject| ForkDisposition::Attached { binding: binding(subject), pool: pool.clone(), writer_epoch: 1 };
+    let refused = |outcome: Result<rtdb_store::register::CasOutcome>| assert_eq!(outcome.unwrap_err().code, crate::errors::STANDING_STEP);
+
+    refused(records.put_fork_disposition(&pool, child, None, &attached("owner")).await);
+    records.put_fork_disposition(&pool, child, None, &ForkDisposition::Attaching { binding: binding("owner") }).await.unwrap()
+        .applied().unwrap();
+    let claimed = records.fork_disposition(&pool, child).await.unwrap().unwrap();
+    refused(records.put_fork_disposition(&pool, child, Some(&claimed), &attached("stranger")).await);
+    refused(records.put_fork_disposition(&pool, child, Some(&claimed), &ForkDisposition::Expired).await);
+    records.put_fork_disposition(&pool, child, Some(&claimed), &attached("owner")).await.unwrap().applied().unwrap();
+    let published = records.fork_disposition(&pool, child).await.unwrap().unwrap();
+    refused(records.put_fork_disposition(&pool, child, Some(&published), &attached("stranger")).await);
+    assert_eq!(records.fork_disposition(&pool, child).await.unwrap(), Some(published));
+
+    records.put_fork_disposition(&pool, other, None, &ForkDisposition::Expired).await.unwrap().applied().unwrap();
+    let expired = records.fork_disposition(&pool, other).await.unwrap().unwrap();
+    refused(records.put_fork_disposition(&pool, other, Some(&expired), &ForkDisposition::Attaching { binding: binding("owner") }).await);
+}
+
 /// The attach chose a pool and a name, the fork ended by its expiry, and nobody asks for the attach again.
 #[tokio::test]
 async fn the_disposal_of_a_fork_gives_up_what_its_unanswered_attach_held() {

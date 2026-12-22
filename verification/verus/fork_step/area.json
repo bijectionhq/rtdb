@@ -1,0 +1,68 @@
+{
+  "summary": "What may replace a reserved fork's disposition. An attach publishes exactly the binding it claimed, and a fork is attached or discarded, never both.",
+  "caller_sources": [
+    "rust/crates/cell-records/src/records/fork.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--verify-module",
+    "production"
+  ],
+  "required_functions": {
+    "proof::production::may_follow": "rust/crates/cell-records/src/records/fork_step.rs",
+    "proof::production::a_binding_is_written_once": "rust/crates/cell-records/src/records/fork_step.rs"
+  },
+  "controls": {
+    "an_attach_publishes_another_binding": {
+      "defect": "An attach publishes an audience other than the one it claimed.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/fork_step.rs",
+          "find": "(Some(Phase::Attaching), Phase::Attached) => keeps,",
+          "replace": "(Some(Phase::Attaching), Phase::Attached) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/fork_step.rs",
+          "function": "may_follow",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_published_binding_is_replaced": {
+      "defect": "A published fork's audience is written again.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/fork_step.rs",
+          "find": "(Some(Phase::Attaching), Phase::Attached) => keeps,",
+          "replace": "(Some(Phase::Attaching | Phase::Attached), Phase::Attached) => keeps,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/fork_step.rs",
+          "function": "may_follow",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_claimed_attach_is_discarded": {
+      "defect": "A fork whose attach chose its audience is discarded.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/fork_step.rs",
+          "find": "(None, Phase::Attaching | Phase::Expired | Phase::Discarding) => true,",
+          "replace": "(None | Some(Phase::Attaching), Phase::Attaching | Phase::Expired | Phase::Discarding) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/fork_step.rs",
+          "function": "may_follow",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
