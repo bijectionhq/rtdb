@@ -34,6 +34,8 @@ impl Iid {
 mod place;
 pub use place::Place;
 mod placed;
+mod placing;
+pub use placing::{Keyed, Locality, PlacedBy, keyed, locality};
 
 /// The refusal of a placement declaration that changes a table's class: a class, `Home` included, never changes once
 /// the table holds a declaration or a row.
@@ -91,8 +93,16 @@ impl PlacementClass {
         }
     }
 
+    pub fn placed_by(&self) -> PlacedBy {
+        match self.column() {
+            None => PlacedBy::Home,
+            Some("_id") => PlacedBy::Id,
+            Some(_) => PlacedBy::Column,
+        }
+    }
+
     /// Whether a row's place follows from its `_id` alone, so a delete or erase by id can address it.
-    pub fn placed_by_id(&self) -> bool { self.column() == Some("_id") }
+    pub fn placed_by_id(&self) -> bool { matches!(self.placed_by(), PlacedBy::Id) }
 
     /// Whether a typed table's rows are placed by the place their keys carry (SHARD-v2): the catalog's own declaration for
     /// a typed table that is placed, which no client names. A typed definition's `place_by` is a presence marker that
@@ -558,10 +568,10 @@ impl RowIids {
     /// The iid of the row `id` whose locality value is `locality`. `None` only where the table is placed by another
     /// column and `locality` is `None`; a home table and a table placed by id ignore `locality`.
     pub fn of(&self, id: &EntityId, locality: Option<&EntityId>) -> Option<Iid> {
-        match self.class.column() {
-            None => Some(self.iids.of(id)),
-            Some("_id") => Some(self.iids.at(self.iids.place_of(&self.class, id), id)),
-            Some(_) => locality.map(|locality| self.iids.at(self.iids.place_of(&self.class, locality), id)),
+        match placing::locality(self.class.placed_by(), id, locality) {
+            Locality::Home => Some(self.iids.of(id)),
+            Locality::At(value) => Some(self.iids.at(self.iids.place_of(&self.class, value), id)),
+            Locality::Missing => None,
         }
     }
 }

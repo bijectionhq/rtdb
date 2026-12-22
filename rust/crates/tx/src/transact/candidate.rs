@@ -3,6 +3,7 @@
 use rtdb_value::{coord::TimedCut as Cut, labels::DecisionVisibility};
 use super::db_writer::{DbHead, Reads, Version, visible};
 use super::keyed_row::PlacedWrite;
+use rtdb_value::id::Keyed;
 use crate::record_effect::{Effect, KeptCount};
 use super::decide::author::{Author, ClearedArm};
 use super::state::{Rows, View, current_generation};
@@ -209,10 +210,11 @@ impl<'a> Candidate<'a> {
     /// column: its effect names the row by `_id`, from which staging cannot take the row's place.
     fn key_placed(&mut self, table: &TableRef, id: &EntityId, cells: Option<&StructFields<Value>>) -> Result<()> {
         let class = self.placement(table);
-        if class.is_home() { return Ok(()); }
-        if cells.is_none() && !class.placed_by_id() {
-            return Err(Anomaly::from_code(rtdb_fold_persisted::errors::PLACEMENT_LOCALITY,
-                format!("A delete or erase of {table} by _id alone names no locality value")));
+        match rtdb_value::id::keyed(class.placed_by(), cells.is_some()) {
+            Keyed::Nothing => return Ok(()),
+            Keyed::Refused => return Err(Anomaly::from_code(rtdb_fold_persisted::errors::PLACEMENT_LOCALITY,
+                format!("A delete or erase of {table} by _id alone names no locality value"))),
+            Keyed::Row => {}
         }
         let iid = rtdb_fold_persisted::live::row_iid(self.view.head.snapshot().lineage_keys(), table, &class, id, cells)?;
         let write = if cells.is_some() { PlacedWrite::Put } else { PlacedWrite::Other };

@@ -2238,7 +2238,9 @@ class TransactionShellTests(ShellCase):
             ("staging declares a Place effect's placement before the effects after it",
              "buffer.declare_placement(table.clone(), placement.clone())?;", ""),
             ("key_placed notes nothing for a home row, refuses a delete by _id alone of a column-placed table and notes row_iid otherwise",
-             "if cells.is_none() && !class.placed_by_id() {", "if false {"),
+             "Keyed::Refused => return Err(", "Keyed::Refused if false => return Err("),
+            ("locality_value is none at Home, the id where placed by _id, else the put's locality column value",
+             "match locality(by, Cow::Borrowed(id), held) {", "match locality(PlacedBy::Id, Cow::Borrowed(id), held) {"),
             ("staging writes puts and deletes by their _id and a placed delete at its iid",
              "buffer.put(table.clone(), cells.clone(), *valid)?;", "buffer.delete(table.clone(), &EntityId::Null, *valid)?;"),
             ("staging writes puts and deletes by their _id and a placed delete at its iid",
@@ -2260,7 +2262,7 @@ class TransactionShellTests(ShellCase):
         shell = "placed-row-keys"
         for law, original, replacement in (
             ("a row's iid at its locality value is the table's iid at that value's place",
-             "self.iids.at(self.iids.place_of(&self.class, locality), id)",
+             "self.iids.at(self.iids.place_of(&self.class, value), id)",
              "self.iids.of(id)"),
             ("a column-placed row is erased at the iid the decision keyed it at, every other row by its _id",
              'Some(column) if column != "_id" => Effect::EraseIid { table: table.clone(), id: id.clone(), iid: self.view.reads.entity_iid(table, id)? },',

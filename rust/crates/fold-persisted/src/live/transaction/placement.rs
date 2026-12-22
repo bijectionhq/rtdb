@@ -1,5 +1,8 @@
 use super::*;
 
+use rtdb_value::id::{Locality, PlacedBy, locality};
+use std::borrow::Cow;
+
 /// The iid a row of `table`, placed by `class`, is keyed under (SHARD-v1 §7): its 16-byte iid at `Home`, otherwise
 /// its place, taken from its locality value, then twelve bytes of its entity digest. A row placed by `_id` takes its
 /// locality value from `id`; any other row from its put's `document`.
@@ -21,13 +24,19 @@ pub fn row_iid(
 pub(super) fn locality_value(
     table: &TableRef, class: &PlacementClass, id: &EntityId, document: Option<&StructFields<Value>>,
 ) -> Result<Option<EntityId>> {
-    let Some(column) = class.column() else { return Ok(None); };
-    if column == "_id" { return Ok(Some(id.clone())); }
-    let missing = || Anomaly::from_code(crate::errors::PLACEMENT_LOCALITY, format!("A write to {table} needs its locality column {column}"));
-    let value = document.and_then(|document| document.get(column))
-        .filter(|value| !matches!(value, Value::Null | Value::Undefined)).ok_or_else(missing)?;
-    value.owned_entity_id().map(Some).map_err(|_| Anomaly::from_code(crate::errors::PLACEMENT_LOCALITY,
-        format!("The locality column {column} of {table} holds a value no id takes")))
+    let by = class.placed_by();
+    let column = class.column().unwrap_or_default();
+    let held = document.filter(|_| matches!(by, PlacedBy::Column)).and_then(|document| document.get(column))
+        .filter(|value| !matches!(value, Value::Null | Value::Undefined))
+        .map(|value| value.owned_entity_id().map(Cow::Owned)).transpose()
+        .map_err(|_| Anomaly::from_code(crate::errors::PLACEMENT_LOCALITY,
+            format!("The locality column {column} of {table} holds a value no id takes")))?;
+    match locality(by, Cow::Borrowed(id), held) {
+        Locality::Home => Ok(None),
+        Locality::At(value) => Ok(Some(value.into_owned())),
+        Locality::Missing => Err(Anomaly::from_code(crate::errors::PLACEMENT_LOCALITY,
+            format!("A write to {table} needs its locality column {column}"))),
+    }
 }
 
 /// A SQL row's canonical place key: empty at Home, otherwise the handle of the same locality value its IID uses.

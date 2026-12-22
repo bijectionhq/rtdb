@@ -16,6 +16,8 @@ Source, bound in `shells/placed-row-keys.json`:
   accepts; `Reads::entity_iid` reads the noted iid, else `row_iid` under the head catalog's class with no cells; and
   `stage_over` declares an `Effect::Place`'s placement on the buffer, and stages a `DeletePlaced` at its own iid.
 
+The link area `row_placing` binds `rowIid` and `keyPlaced` to `value/src/id/placing.rs`, which both derivations call.
+
 Ids, places and iids are opaque; a table's iid derivation is a pair of functions.
 -/
 

@@ -1,0 +1,16 @@
+[
+  {
+    "name": "a_missing_value_places_by_id",
+    "file": "rust/crates/value/src/id/placing.rs",
+    "find": "            Some(value) => Locality::At(value),\n            None => Locality::Missing,\n        },\n    }\n}\n\n/// `cells`",
+    "replace": "            Some(value) => Locality::At(value),\n            None => Locality::At(id),\n        },\n    }\n}\n\n/// `cells`",
+    "theorem": "link_placing"
+  },
+  {
+    "name": "a_delete_by_id_alone_is_keyed",
+    "file": "rust/crates/value/src/id/placing.rs",
+    "find": "-> Keyed {\n    match by {\n        PlacedBy::Home => Keyed::Nothing,\n        PlacedBy::Id => Keyed::Row,\n        PlacedBy::Column => if cells { Keyed::Row } else { Keyed::Refused },\n    }\n}\n\n} // verus!",
+    "replace": "-> Keyed {\n    match by {\n        PlacedBy::Home => Keyed::Nothing,\n        PlacedBy::Id => Keyed::Row,\n        PlacedBy::Column => Keyed::Row,\n    }\n}\n\n} // verus!",
+    "theorem": "link_keying"
+  }
+]
