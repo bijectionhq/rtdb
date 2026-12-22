@@ -1077,15 +1077,6 @@ impl Head<HostRegisters> {
         Arc::make_mut(&mut self.index).record_row_addresses(record)
     }
 
-    /// Composes the giver's retained signed address shares when the receiver installs the moved files.
-    pub(crate) fn with_merged_row_addresses(&self, giver: &Self, moved: &rtdb_domain::cell::CellMask, place: Version) -> Result<Self> {
-        let cut = self.head().basis;
-        let floor = Version(self.raised_floor().map_or(0, |raised| raised.position));
-        let mut next = self.clone();
-        next.index_mut().row_addresses.readmit(&giver.index.row_addresses, cut.database_id(), moved, floor, place)?;
-        Ok(next)
-    }
-
     pub fn staging_root(&self) -> &StagingRoot { &self.index.staging }
 
 

@@ -2231,8 +2231,8 @@ Written, not run (no cargo, no terraform under the owner rule):
 - fix(erasure): bound a member's covered log frames only by a root that reflects the erase.
   Nothing was compiled, proved or run. Owes Verus `frame_bound` with its three controls, `lake build RTDB.Erase.FrameBound`, `cargo test --locked -p rtdb-erasure frame_bound`,
   and `cargo test --locked -p rtdb-writer --test erasure_suite`, first `a_member_that_wrote_before_it_resolved_a_unit_erase_keeps_its_log_line_owed`, which moves the fixture's keeper clock back once to stand for a leading member.
-- fix(writer): a rebuilt root keeps each table's latest erase, and a shard merge refuses a giver with live rows.
-  Unbuilt. Owes `cargo test --locked -p rtdb-fold-persisted -p rtdb-writer`, first `a_rebuilt_catalog_keeps_the_latest_erase_of_a_table_with_or_without_a_file`, `a_merge_refuses_a_giver_that_still_holds_a_live_row` and `a_recovered_boundary_root_holds_no_row_an_erase_below_the_sealed_end_removed`, and the shell gate `inherited-restore`.
+- fix(writer): a rebuilt root keeps each table's latest erase.
+  Unbuilt. Owes `cargo test --locked -p rtdb-fold-persisted -p rtdb-writer`, first `a_rebuilt_catalog_keeps_the_latest_erase_of_a_table_with_or_without_a_file`, `a_recovered_boundary_root_holds_no_row_an_erase_below_the_sealed_end_removed`, and the shell gate `inherited-restore`.
 - fix(recovery): replay only from a root the register still supplies, and refuse to hold a released one again.
   Owes `cargo test --locked -p rtdb-reclaim-ledger -p rtdb-fold-persisted -p rtdb-writer`, first `a_failover_skips_a_released_root_whose_object_is_still_listed`,
   `an_open_from_a_root_released_since_the_walk_is_refused_and_the_next_recovery_skips_it` and `an_open_cannot_hold_again_a_root_the_register_released`,
@@ -2288,3 +2288,5 @@ Written, not run (no cargo, no terraform under the owner rule):
   `reservation-order`, `retained-trust-predecessor`, `speculative-submit-settlement`, `unit-binding-retirement` and `window-pending`. The census is not regenerated.
 - fix(writer): a filtered fork takes over no erase position of its parent, whose version line is not the child's.
   Nothing was compiled or run. Owes `cargo test --locked -p rtdb-writer`, first `a_filtered_fork_of_an_imported_parent_is_born_below_the_parents_last_erase`, and the shell gate `inherited-restore`.
+- refactor(fold): the head-level shard composition is gone, with the address and counter carriage only it used.
+  Nothing was compiled or run. Owes a workspace build with warnings denied, the `keyed-merge-carriage` shell gate and its mutant.

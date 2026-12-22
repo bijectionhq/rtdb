@@ -17,7 +17,7 @@ use crate::catalog::{BoundedCatalog, PageCache, TableTries};
 use rtdb_catalog::CatalogEvent;
 use crate::catalog::CatalogRefusal;
 use crate::live::LiveIndex;
-use crate::live::coverage::{Cover, Coverage, Covered, Extent, decide, rebuilt};
+use crate::live::coverage::{Coverage, Covered, Extent, decide, rebuilt};
 use crate::persisted::{AppliedBasis, BasisHead};
 use rtdb_catalog::TableCatalog;
 use rtdb_value::coord::TimedCut as Cut;
@@ -678,61 +678,6 @@ impl HeadState {
         let mut census = crate::persisted::rebuild_census(self, buffers, memory, cut, declaration).await?;
         census.start_moments(at.max(self.meta.census_fold().moment_time()));
         Ok(census)
-    }
-
-    /// Compose one aligned candidate. No wire interpreter supplies distributed adoption authority.
-    pub async fn composed(&self, place: Version, at: Version, giver: &HeadState) -> Result<Self> {
-        if self.catalog().merge_composed(place, at) {
-            return Ok(self.clone());
-        }
-        // The composition reads the giver's files and keeps this head's live index, so what the giver holds live, at any
-        // position, has no other way across.
-        if !matches!(giver.coverage(Version(i64::MAX as u64))?.root, Cover::Complete(_)) {
-            return Err(Anomaly::from_code(crate::errors::MERGE_COMPOSE, "The giver still holds a live row or batch time that its files lack"));
-        }
-        let mut census = self.meta.census_fold().clone();
-        census.readmit(giver.meta.census_fold())?;
-        if self.cut() != giver.cut() || self.applied_version() != giver.applied_version() {
-            return Err(Anomaly::from_code(crate::errors::MERGE_COMPOSE, "The candidate heads disagree on their predecessor"));
-        }
-        let given_tables: Vec<TableRef> = giver.catalog().tables()
-            .filter(|table| giver.catalog().retirement(table).is_none()).cloned().collect();
-        let tables: Vec<TableRef> = self.catalog().tables().cloned().chain(given_tables.iter().cloned())
-            .collect::<BTreeSet<_>>().into_iter().collect();
-        let own = self.make_resident(&tables).await?;
-        let given = giver.make_resident(&given_tables).await?;
-        let mut catalog = own.with_staged_allocations()?;
-        let mut snapshot = own.snapshot().clone();
-        let missing: Vec<TableRef> = given_tables.iter()
-            .filter(|table| catalog.table_catalog().entry(table).is_none())
-            .cloned().collect();
-        if !missing.is_empty() {
-            let schema = Arc::new(snapshot.table_catalog().with_entries_for(missing)?);
-            snapshot = snapshot.with_table_catalog(Arc::clone(&schema));
-            catalog = catalog.with_allocations_of(&schema)?;
-        }
-        let catalog = catalog.compose_merge(at, place, given.catalog()).map_err(|CatalogRefusal(decision)| Anomaly::from_code(
-            crate::errors::MERGE_COMPOSE,
-            format!("The catalog cannot compose the merge whose Place is at version {}: {decision:?}", place.0),
-        ))?;
-        let mut view = TrieCatalog::default().with_cataloged_retirements(catalog.retired_tables());
-        for table in catalog.tables() {
-            if catalog.retirement(table).is_some() { continue; }
-            if let Some(tries) = catalog.resident_tries(table) {
-                view = view.with_live_tries(table.clone(), scan_tries(&tries, &own.meta)?)?;
-            }
-        }
-        let snapshot = snapshot.with_trie_catalog(Arc::new(view));
-        let moved = own.catalog().pending_merges().get(&place).ok_or_else(|| Anomaly::from_code(
-            crate::errors::MERGE_COMPOSE, "A composition requires the moved cells of its pending Place",
-        ))?;
-        let meta = own.meta.with_merged_row_addresses(&given.meta, moved, place)?
-            .inherit_owner_counters(&given.meta, place)?.with_census_fold(census);
-        Ok(Self::new(snapshot, Arc::new(catalog), Arc::new(meta)))
-    }
-
-    pub fn with_pending_merge(&self, place: Version) -> Result<Self> {
-        Ok(self.clone().with_catalog(Arc::new(self.catalog().with_pending_merge(place)?)))
     }
 
     /// The tables whose leaves `step` needs resident to fold `event`.
@@ -1603,18 +1548,4 @@ mod tests {
         assert_eq!(held.cut().basis, flushed.cut().basis);
         assert!(flushed.catalog().require_stationary().is_ok());
     }
-
-    #[tokio::test]
-    async fn a_merge_refuses_a_giver_that_still_holds_a_live_row() {
-        let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
-        let (_, flushed) = flushed_head(&store);
-        let live = put(flushed.live(), &other(), 3, &MemoryBudget::new(1 << 20));
-        let segments = BTreeMap::from([(other(), Arc::clone(live.tables().get(&other()).unwrap()))]);
-        let snapshot = flushed.snapshot().with_transaction_segments(live.latest_completed_tx().unwrap(), &segments).unwrap();
-        let giver = flushed.clone().with_snapshot(snapshot);
-        let refused = flushed.composed(Version(5), Version(6), &giver).await.unwrap_err();
-        assert_eq!(refused.message.as_deref(), Some("The giver still holds a live row or batch time that its files lack"));
-    }
-
-
 }

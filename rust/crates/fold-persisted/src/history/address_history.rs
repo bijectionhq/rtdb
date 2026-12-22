@@ -6,7 +6,7 @@ use rtdb_typed::changes::{KeySelector, WriterChangeCursor, lanes::Lane};
 use rtdb_value::{ coord::{Cut, Version}, error::Result, id::{Iid, TableRef}, schema::{Schema, SchemaId},
 };
 use rtdb_domain::{
-    cell::{CellMask, KeyHashRange},
+    cell::KeyHashRange,
 };
 
 use crate::{
@@ -43,25 +43,6 @@ impl RowAddressHistory {
 
     pub(crate) fn range(&self, versions: RangeInclusive<Version>) -> impl Iterator<Item = &RowAddresses> {
         self.commits.range(versions).map(|(_, addresses)| addresses.as_ref())
-    }
-
-    /// Re-admits the signed checkpoint shares of the moved cells, preserving the receiver's shares of the same decisions.
-    pub(crate) fn readmit(
-        &mut self, giver: &Self, database: [u8; 16], moved: &CellMask, floor: Version, place: Version,
-    ) -> Result<()> {
-        if floor >= place { return Ok(()); }
-        for (_, addresses) in giver.commits.range(floor..place) {
-            let Some(carried) = addresses.retaining(|row| moved.holds(row.cell)) else { continue; };
-            if carried.database() != database {
-                return Err(super::invalid("A merge carries row addresses from another database"));
-            }
-            let joined = match self.commits.get(&carried.version()) {
-                Some(held) => held.join_routed(&carried)?,
-                None => carried,
-            };
-            self.record(joined);
-        }
-        Ok(())
     }
 
     pub(crate) fn keyed(

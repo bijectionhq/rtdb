@@ -447,49 +447,6 @@ impl DbHead {
         Ok(next)
     }
 
-    /// The giver's stream has ended. Its original addresses travel with the
-    /// entire range to the sole owner that can still settle them.
-    pub fn inherit_owner_counters(&self, giver: &Self, through: Version) -> Result<Self> {
-        let inherited = &giver.index.owner_counters.0.histories;
-        if inherited.is_empty() {
-            return Ok(self.clone());
-        }
-        let mut next = self.clone();
-        let index = next.index_mut();
-        let inventory = crate::catalog::roots::base_inventory();
-        for (family, id) in [
-            (OwnerCounterEdit::NAME, OwnerCounterEdit::ID),
-            (OwnerCounterSnapshot::NAME, OwnerCounterSnapshot::ID),
-        ] {
-            if !index.admitted.schemas().any(|entry| entry == (family, id)) {
-                index.admitted = index
-                    .admitted
-                    .apply(SchemaAdmitted::from_single(family, id), &inventory)?;
-            }
-        }
-        let counters = Arc::make_mut(&mut index.owner_counters.0);
-        for (address, history) in inherited {
-            let count = history
-                .images
-                .partition_point(|(version, _)| *version <= through);
-            if count == 0 {
-                continue;
-            }
-            if counters.histories.contains_key(address) {
-                return Err(invalid("Two live owners carry the same counter address"));
-            }
-            counters.histories.insert(
-                address.clone(),
-                History {
-                    close_at_micros: history.close_at_micros,
-                    images: history.images[..count].to_vec(),
-                },
-            );
-        }
-        counters.reindex();
-        Ok(next)
-    }
-
     pub fn owner_counter_due(&self, serving: Tenure) -> Option<i64> {
         let counters = &self.index.owner_counters.0;
         if counters
