@@ -756,7 +756,7 @@ fn census_fence_advanced() -> Anomaly {
 /// What the installed replay prefix supplies to the writer after the evidence barriers.
 enum Publication {
     Reload(SpeculativeHead),
-    Applied { transactions: TransactState, folded: HeadState, receipts: Vec<Receipt> },
+    Applied { transactions: TransactState, receipts: Vec<Receipt> },
     Anchored { anchors: Vec<Anchor>, folded: HeadState },
 }
 
@@ -952,16 +952,15 @@ impl Writes<'_> {
         let stream = state.stream;
         let publication = if reload {
             Publication::Reload(self.database.write_view().new_pipeline()?)
+        } else if receipts.len() == group_size && witnessed_only {
+            let transactions = TransactState::captured(state)?;
+            if state.head != through {
+                return Err(order_error("The applied transaction group must end at the acknowledged head"));
+            }
+            Publication::Applied { transactions, receipts }
         } else {
             let folded = state.capture_basis(state.transactions.head().clone())?;
-            if receipts.len() == group_size && witnessed_only {
-                if state.head != through {
-                    return Err(order_error("The applied transaction group must end at the acknowledged head"));
-                }
-                Publication::Applied { transactions: state.transactions.clone(), folded, receipts }
-            } else {
-                Publication::Anchored { anchors, folded }
-            }
+            Publication::Anchored { anchors, folded }
         };
         let runtime = Arc::clone(&self.database.options.monotonic);
         let writer = self.database.seat.phase
@@ -974,8 +973,8 @@ impl Writes<'_> {
                 writer.pipeline = pipeline;
                 Ok(Vec::new())
             }
-            Publication::Applied { transactions, folded, receipts } => {
-                writer.pipeline.acknowledge_applied(stream.version(through)?, transactions, folded, receipts, runtime.as_ref())
+            Publication::Applied { transactions, receipts } => {
+                writer.pipeline.acknowledge_applied(stream.version(through)?, transactions, receipts, runtime.as_ref())
             }
             Publication::Anchored { anchors, folded } => {
                 for anchor in anchors {

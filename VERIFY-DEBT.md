@@ -1514,12 +1514,15 @@ Written, not run (no cargo, no terraform under the owner rule):
   Unexecuted source guards include `python3.14 -B verification/rtdb/shell_gate.py registered-retained-roots first-split-live-scan` and `python3.14 -B verification/rtdb/shell_gate.py --selftest`.
   Verus checks the in-memory transitions and the reader after replay at an unchanged installation. Decoding, cloning, tagged writes, ambiguous provider outcomes and authentication of the checkpoint remain separate obligations.
 - refactor(writer): retire applied records only after a checked installation.
-  The native changed-extension, replay, reorder, short, empty, stale and rebase
+  The native changed-extension, replay, reorder, short, empty, stale and policy
   cases in applied_group_checks_every_receipt_before_retiring_the_prefix and
   caller controls for window-pending, group-commit and multi-replay remain
-  unexecuted. The proof takes the staged projection, full receipt equality
-  and rebase result as inputs. Installing the successor, conflict bookkeeping
-  and updating the remaining witness metadata need separate caller proofs.
+  unexecuted. The proof takes the staged and head projections and full receipt
+  equality as inputs. Durable replacement is checked. Deriving its successor
+  catalog and erasure policy, conflict bookkeeping and updating remaining
+  witness metadata need separate caller proofs. Native
+  decide_group_and_apply_staged_group_fast_promotes_typed_adapter_writes
+  and erasure-removal caller controls also remain unexecuted.
 - `refactor(recovery): verify register validation with one key per entry`.
   Unexecuted native scenarios include `cargo test --locked -p rtdb-reclaim-ledger register_validation_keeps_every_pending_catalog_byte_and_the_physical_position`
   and `cargo test --locked -p rtdb-reclaim-ledger a_malformed_inventory_cannot_nominate_a_winner_or_supply_a_cas_predecessor`.

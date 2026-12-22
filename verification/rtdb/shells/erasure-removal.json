@@ -289,7 +289,7 @@
         "rust/crates/writer/src/pipeline/writer.rs"
       ],
       "require": {
-        "a database's decisions stamp its configured legal erasure bound (K11)": "state\\.transactions\\.clone\\(\\)\\.with_legal_erasure_bound\\(self\\.database\\.options\\.legal_erasure_bound\\);"
+        "a database's decisions stamp its configured legal erasure bound (K11)": "TransactState::captured\\(state\\)\\?\\.with_legal_erasure_bound\\(self\\.database\\.options\\.legal_erasure_bound\\);"
       }
     },
     {

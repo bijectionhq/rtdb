@@ -2480,6 +2480,7 @@ class WriterShellTests(ShellCase):
     def test_publication_requires_checked_application_before_receipt_release(self):
         publication = "committed receipts are projected and acknowledged after successful application"
         prefix = "the applied head and every staged receipt match before retiring the ordered prefix"
+        capture = "one captured transaction state retains the new evidence and the writer policy"
         for law, original, mutant in (
             (publication, "if let Err(error) = indexed {", "if false {"),
             (publication, "state.index_frame(at, exact)", "Ok(())"),
@@ -2490,19 +2491,22 @@ class WriterShellTests(ShellCase):
             (publication, "Box::pin(self.database.write_view().keep_full_evidence_packs(writer_epoch, through)).await?;", ""),
             (publication, "receipts.len() == group_size", "!receipts.is_empty()"),
             (publication, "if state.head != through {", "if state.head < through {"),
-            (publication, "writer.pipeline.acknowledge_applied(stream.version(through)?, transactions, folded, receipts, runtime.as_ref())",
+            (publication, "let transactions = TransactState::captured(state)?;", "let transactions = state.transactions.clone();"),
+            (publication, "writer.pipeline.acknowledge_applied(stream.version(through)?, transactions, receipts, runtime.as_ref())",
              "Ok(receipts)"),
             (publication, "writer.pipeline.acknowledge(stream.version(through)?.0)", "Ok(Vec::new())"),
+            (capture, "state.head = committed.capture_basis(state.head)?;", ""),
+            (capture, "self.head = self.head.keeping_successors_of(&previous.head);", ""),
+            (capture, "self.legal_erasure_bound = previous.legal_erasure_bound;", ""),
             (prefix, "pending.position() != version.0", "false"),
             (prefix, " || !pending.owns_original(InFlight::opening) {", " {"),
             (prefix, "order::prefix(&self.in_flight, count, through).is_none()", "false"),
             (prefix, "&mut self.in_flight, &receipts, through,", "&mut self.in_flight, &[], through,"),
-            (prefix, "through, folded.applied_version(), folded.cut(),", "through, through, folded.cut(),"),
-            (prefix, "self.durable.head().snapshot().tx_basis(), folded.snapshot().tx_basis(),",
-             "folded.snapshot().tx_basis(), self.durable.head().snapshot().tx_basis(),"),
+            (prefix, "let next = applied.succeeding_writer(&self.durable);", "let next = applied;"),
+            (prefix, "through, &mut self.durable, next,", "through, &mut self.durable.clone(), next,"),
+            (prefix, "state.head().applied_version(), state.cut(),", "through, state.cut(),"),
+            (prefix, "state.cut(), state.head().snapshot().tx_basis()", "state.cut(), None"),
             (prefix, "InFlight::opening, |decided, receipt| decided == receipt,", "InFlight::opening, |_, _| true,"),
-            (prefix, "applied.rebase(folded.keeping_successors_of(self.durable.head()))?;", ""),
-            (prefix, "applied::Failure::Install(error) => error,", "applied::Failure::Install(_) => invalid_record(),"),
             (prefix, "for entry in &drained {\n            self.conflicts.retire_deciding(&entry.key);",
              "for entry in &drained {"),
             (prefix, "entry.meta = Arc::new(entry.meta.witnessed(lo));", ""),

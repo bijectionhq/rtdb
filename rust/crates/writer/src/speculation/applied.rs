@@ -12,7 +12,9 @@ use std::collections::VecDeque;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-pub(super) enum Failure<R> { Receipt, Predecessor, Install(R) }
+pub(super) enum Failure { Receipt, Predecessor }
+
+pub(super) type Head = (Version, TimedCut, Option<TransactionKey>);
 
 pub(super) type Opening<'a> = (Option<TransactionKey>, TransactionKey, &'a Receipt, Option<[u8; 32]>);
 
@@ -34,17 +36,21 @@ verus! {
     /// The transaction batch, staged write and nested receipt payloads
     /// are opaque here. Record their projection and the exact relation used
     /// to compare the original decision with the returned receipt.
-    pub(super) struct Observation {
+    #[verifier::reject_recursive_types(D)]
+    pub(super) struct Observation<D> {
+        pub head: spec_fn(D) -> Head,
         pub rows: Seq<(Option<TransactionKey>, TransactionKey, Receipt, Option<[u8; 32]>)>,
         pub equal: spec_fn(Receipt, Receipt) -> bool,
     }
 
-    impl Observation {
-        pub(super) open spec fn describes<B, W, M, F, E>(
-            self, q: Seq<Pending<B, W, M>>, inspect: F, same: E,
+    impl<D> Observation<D> {
+        pub(super) open spec fn describes<B, W, M, F, E, H>(
+            self, q: Seq<Pending<B, W, M>>, inspect: F, same: E, view: H,
         ) -> bool
-            where F: Fn(&Pending<B, W, M>) -> Opening<'_>, E: Fn(&Receipt, &Receipt) -> bool,
+            where F: Fn(&Pending<B, W, M>) -> Opening<'_>, E: Fn(&Receipt, &Receipt) -> bool, H: Fn(&D) -> Head,
         {
+            &&& forall|d: D| #[trigger] call_requires(view, (&d,))
+            &&& forall|d: D, h: Head| #[trigger] call_ensures(view, (&d,), h) ==> h == (self.head)(d)
             &&& self.rows.len() == q.len()
             &&& forall|i: int| 0 <= i < q.len() ==> #[trigger] call_requires(inspect, (&q[i],))
             &&& forall|i: int, r: Opening| 0 <= i < q.len() && #[trigger] call_ensures(inspect, (&q[i],), r)
@@ -98,39 +104,40 @@ verus! {
 
 /// A stale predecessor takes priority over a malformed receipt at the
 /// same position. An earlier failure always wins, including a bad endpoint.
-/// Only a full match authorizes installation. A failed installation
-/// leaves the entire pending queue available.
+/// The same value supplies the endpoint and replaces the durable state.
+/// On failure neither the durable state nor the pending queue changes.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires
-        obs@.describes(old(q)@, inspect, same),
-        obs@.accepts(old(q)@, receipts@, through, applied, folded, before, after) ==> call_requires(install, ()),
+    requires obs@.describes(old(q)@, inspect, same, view),
     ensures
-        (out.is_ok() || out matches Err(Failure::Install(_))) ==
-            obs@.accepts(old(q)@, receipts@, through, applied, folded, before, after),
-        (out == Err(Failure::Predecessor)) ==
-            (ready(old(q)@, receipts@.len() as int, through, applied, folded)
-                && exists|i: int| #[trigger] obs@.stale_at(old(q)@, receipts@, before, i)),
-        out matches Err(Failure::Install(e)) ==> call_ensures(install, (), Err(e)),
-        out.is_err() ==> final(q)@ == old(q)@,
+        ({
+            let (applied, folded, after) = (obs@.head)(next);
+            let before = (obs@.head)(*old(durable)).2;
+            &&& out.is_ok() == obs@.accepts(old(q)@, receipts@, through, applied, folded, before, after)
+            &&& (out == Err(Failure::Predecessor)) ==
+                (ready(old(q)@, receipts@.len() as int, through, applied, folded)
+                    && exists|i: int| #[trigger] obs@.stale_at(old(q)@, receipts@, before, i))
+        }),
+        out.is_err() ==> final(q)@ == old(q)@ && *final(durable) == *old(durable),
         out matches Ok(drained) ==> {
-            &&& exists|r: Result<(), R>| #[trigger] call_ensures(install, (), r) && r.is_ok()
+            &&& *final(durable) == next
             &&& drained@ == old(q)@.take(receipts@.len() as int)
             &&& final(q)@ == old(q)@.skip(receipts@.len() as int)
             &&& order::ordered(old(q)@) ==> order::ordered(final(q)@)
                 && order::ordered(drained@) && order::exact(old(q)@, receipts@.len() as int, through)
         },
 ))]
-pub(super) fn commit<B, W, M, F, E, I, R>(
+pub(super) fn commit<B, W, M, F, E, D, H>(
     q: &mut VecDeque<Pending<B, W, M>>, receipts: &[Receipt], through: Version,
-    applied: Version, folded: TimedCut, before: Option<TransactionKey>, after: Option<TransactionKey>,
-    inspect: F, same: E, install: I,
-    #[cfg(verus_keep_ghost)] obs: Ghost<Observation>,
-) -> Result<Vec<Pending<B, W, M>>, Failure<R>>
+    durable: &mut D, next: D, view: H, inspect: F, same: E,
+    #[cfg(verus_keep_ghost)] obs: Ghost<Observation<D>>,
+) -> Result<Vec<Pending<B, W, M>>, Failure>
 where
     F: Fn(&Pending<B, W, M>) -> Opening<'_>,
     E: Fn(&Receipt, &Receipt) -> bool,
-    I: FnOnce() -> Result<(), R>,
+    H: Fn(&D) -> Head,
 {
+    let (applied, folded, after) = view(&next);
+    let before = view(durable).2;
     if applied.0 != through.0 { return Err(Failure::Receipt); }
     let Some(last) = prefix(q, receipts.len(), through) else { return Err(Failure::Receipt); };
     if !last.basis.is_at(folded.basis.database_id(), folded.basis.position())
@@ -143,9 +150,12 @@ where
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             q@ == old(q)@,
+            *durable == *old(durable),
+            before == (obs@.head)(*old(durable)).2,
+            (applied, folded, after) == (obs@.head)(next),
             ready(q@, receipts@.len() as int, through, applied, folded),
             order::ordered(q@) ==> order::exact(q@, receipts@.len() as int, through),
-            obs@.describes(q@, inspect, same),
+            obs@.describes(q@, inspect, same, view),
             i <= receipts@.len(),
             predecessor == obs@.source(before, i as int),
             obs@.matched(q@, receipts@, before, i as int),
@@ -172,9 +182,6 @@ where
         i += 1;
     }
     if !same_tx_basis(predecessor, after) { return Err(Failure::Receipt); }
-    let installed = install();
-    #[cfg(verus_keep_ghost)]
-    proof! { assert(call_ensures(install, (), installed)); }
-    if let Err(error) = installed { return Err(Failure::Install(error)); }
+    *durable = next;
     Ok(order::retire(q, receipts.len()))
 }

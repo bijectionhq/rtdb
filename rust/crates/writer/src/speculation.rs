@@ -830,24 +830,18 @@ impl SpeculativeHead {
     /// The committed fold applied every frame in this transaction group.
     /// Compare complete, unmodified receipts before retiring any key.
     pub(crate) fn acknowledge_applied(
-        &mut self, through: Version, mut applied: TransactState, folded: HeadState, receipts: Vec<Receipt>,
+        &mut self, through: Version, applied: TransactState, receipts: Vec<Receipt>,
         runtime: &dyn logkeeper_contract::effects::Monotonic,
     ) -> Result<Vec<Receipt>> {
-        let witnessed = folded.meta.witnessed_lo();
+        let next = applied.succeeding_writer(&self.durable);
         let drained = applied::commit(
-            &mut self.in_flight, &receipts, through, folded.applied_version(), folded.cut(),
-            self.durable.head().snapshot().tx_basis(), folded.snapshot().tx_basis(),
+            &mut self.in_flight, &receipts, through, &mut self.durable, next,
+            |state| (state.head().applied_version(), state.cut(), state.head().snapshot().tx_basis()),
             InFlight::opening, |decided, receipt| decided == receipt,
-            || -> Result<()> {
-                applied.rebase(folded.keeping_successors_of(self.durable.head()))?;
-                self.durable = applied.with_legal_erasure_bound(self.durable.legal_erasure_bound());
-                Ok(())
-            },
         ).map_err(|why| match why {
             applied::Failure::Receipt => invalid_record(),
             applied::Failure::Predecessor => Anomaly::from_code(rtdb_fold_persisted::errors::OVERLAY_ORDER,
                 "A committed write does not follow the snapshot basis"),
-            applied::Failure::Install(error) => error,
         })?;
         for entry in &drained {
             self.conflicts.retire_deciding(&entry.key);
@@ -856,7 +850,7 @@ impl SpeculativeHead {
             logkeeper_contract::effects::release(runtime, drained);
         }
         // The applied fold already includes every keeper witness. Only later decisions still need its bound.
-        if let Some(lo) = witnessed {
+        if let Some(lo) = self.durable.head().meta.witnessed_lo() {
             for entry in &mut self.in_flight {
                 if entry.meta.witnessed_lo() < Some(lo) {
                     entry.meta = Arc::new(entry.meta.witnessed(lo));
@@ -1416,13 +1410,13 @@ mod tests {
         let folded = applied.head().clone();
         let mut wrong = receipts.clone();
         wrong[1].key = wrong[0].key.clone();
-        assert_eq!(head.acknowledge_applied(Version(2), applied.clone(), folded.clone(), wrong, &*rtdb_effects::system::monotonic()).unwrap_err().code,
+        assert_eq!(head.acknowledge_applied(Version(2), applied.clone(), wrong, &*rtdb_effects::system::monotonic()).unwrap_err().code,
             rtdb_tx::errors::INVALID_RESOLVED_TRANSACTION);
         let mut local = receipts.clone();
         local[1].reservation_guard = Some(rtdb_typed::submit::Guard::Global {
             record: rtdb_typed::submit::GlobalRef::Named(vec![1]), generation: Version(2),
         });
-        assert_eq!(head.acknowledge_applied(Version(2), applied.clone(), folded.clone(), local, &*rtdb_effects::system::monotonic()).unwrap_err().code,
+        assert_eq!(head.acknowledge_applied(Version(2), applied.clone(), local, &*rtdb_effects::system::monotonic()).unwrap_err().code,
             rtdb_tx::errors::INVALID_RESOLVED_TRANSACTION);
         let mut replayed = receipts.clone();
         replayed[1].replayed = true;
@@ -1431,29 +1425,29 @@ mod tests {
         let mut reversed = receipts.clone();
         reversed.reverse();
         for invalid in [replayed, changed, reversed, receipts[..1].to_vec(), Vec::new()] {
-            assert_eq!(head.acknowledge_applied(Version(2), applied.clone(), folded.clone(), invalid,
+            assert_eq!(head.acknowledge_applied(Version(2), applied.clone(), invalid,
                 &*rtdb_effects::system::monotonic()).unwrap_err().code, rtdb_tx::errors::INVALID_RESOLVED_TRANSACTION);
         }
-        let parent = head.durable.head().snapshot().tx_basis();
-        let end = folded.snapshot().tx_basis();
-        assert_ne!(parent, end);
+        assert_ne!(head.durable.head().snapshot().tx_basis(), folded.snapshot().tx_basis());
+        let mut advanced = folded.clone();
         let stale = applied::commit(
-            &mut head.in_flight, &receipts, Version(2), folded.applied_version(), folded.cut(),
-            end, end, InFlight::opening, |_, _| false, || -> Result<()> { panic!("stale group reached rebase") },
+            &mut head.in_flight, &receipts, Version(2), &mut advanced, folded.clone(),
+            |state| (state.applied_version(), state.cut(), state.snapshot().tx_basis()),
+            InFlight::opening, |_, _| false,
         );
         assert!(matches!(stale, Err(applied::Failure::Predecessor)));
-        let refused = applied::commit(
-            &mut head.in_flight, &receipts, Version(2), folded.applied_version(), folded.cut(),
-            parent, end, InFlight::opening, PartialEq::eq, || Err(17_u8),
-        );
-        assert!(matches!(refused, Err(applied::Failure::Install(17))));
-        let later = folded.clone().with_applied_version(Version(3));
-        assert!(head.acknowledge_applied(Version(2), applied.clone(), later, receipts.clone(), &*rtdb_effects::system::monotonic()).is_err());
+        let mut later = applied.clone();
+        later.rebase(folded.clone().with_applied_version(Version(3)))?;
+        assert!(head.acknowledge_applied(Version(2), later, receipts.clone(), &*rtdb_effects::system::monotonic()).is_err());
         assert_eq!(head.in_flight(), 3);
         assert!(head.in_flight.iter().all(|entry| head.is_deciding(&entry.key)));
         assert_eq!(head.durable().cut(), before.durable.cut());
 
-        assert_eq!(head.acknowledge_applied(Version(2), applied, folded.clone(), receipts.clone(), &*rtdb_effects::system::monotonic())?, receipts);
+        let bound = head.durable().legal_erasure_bound();
+        let changed = if bound.is_zero() { std::time::Duration::from_secs(1) } else { std::time::Duration::ZERO };
+        let applied = applied.with_legal_erasure_bound(changed);
+        assert_eq!(head.acknowledge_applied(Version(2), applied, receipts.clone(), &*rtdb_effects::system::monotonic())?, receipts);
+        assert_eq!(head.durable().legal_erasure_bound(), bound);
         assert!(Arc::ptr_eq(&head.durable().head().meta, &folded.meta));
         assert_eq!(head.in_flight(), 1);
         assert_eq!(head.conflicts.deciding_len(), 1);

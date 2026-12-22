@@ -328,7 +328,7 @@ rust/crates/tx/src/model/identity.rs	retained_watch_ack	verus	keep	r-w2-fold	RTD
 rust/crates/tx/src/model/receipt.rs	retained_watch_ack	verus	keep	r-w2-fold	RTDB.Writer.Outcome typed original receipt, request-local evidence and idempotent answer projection commuting with replay	design	active
 rust/crates/typed/src/submit/evidence.rs	retained_watch_ack	verus	keep	r-w2-fold	RTDB.Writer.Outcome typed original receipt and request-only evidence at the staged cut	design	active
 rust/crates/tx/src/transaction_api/settlement.rs	retained_watch_ack	verus	keep	r-w2-fold	RTDB.Writer.Outcome request-local responses cannot bind an original frame	design	active
-rust/crates/writer/src/speculation/applied.rs	retained_watch_ack	verus	keep	r-w2-fold	RTDB.Writer.Outcome full pending ownership, first predecessor error and ordered retirement conditional on successful installation (commit, installed)	design	active
+rust/crates/writer/src/speculation/applied.rs	retained_watch_ack	verus	keep	r-w2-fold	RTDB.Writer.Outcome full pending ownership, first predecessor error and exact durable replacement and ordered retirement (commit, installed)	design	active
 rust/crates/writer/src/speculation/order.rs	retained_watch_ack	verus	keep	r-w2-fold	RTDB.Writer.Outcome staged placement and ownership, exact prefix lookup, ordered retirement and withdrawal over arbitrary histories	design	active
 rust/crates/writer/src/pipeline/writer/stages/sparse.rs	retained_watch_ack	verus	keep	r-w2-fold	RTDB.Writer.Outcome one slot per waiter, pending rows and one exact gap after arbitrary earlier requests	design	active
 rust/crates/writer/src/multi/store_hold/admission.rs	retained_store_delivery	verus	retire	eg-multi-holder	input deleted at c0402e70a5; was: client store adapter	design	retired
@@ -1215,8 +1215,8 @@ verification/verus/retained_store_watch/proof.rs	-	verus	retire	r-w9-retire-docs
 verification/verus/retained_store_watch/proof.rs	retained_store_watch	verus	retire	r-w9-retire-docs	area retained_store_watch deleted at cfe4648e61; was: client store adapter	design	retired
 verification/verus/retained_watch_ack/area.json	-	verus	merge	r-w2-fold	fold	design	active
 verification/verus/retained_watch_ack/area.json	retained_watch_ack	verus	merge	r-w2-fold	fold	design	active
-verification/verus/retained_watch_ack/apply.rs	-	verus	keep	r-w2-fold	Signed endpoint, fresh receipt ownership and no premature release across any folded rebase result (installed)	design	active
-verification/verus/retained_watch_ack/apply.rs	retained_watch_ack	verus	keep	r-w2-fold	Signed endpoint, fresh receipt ownership and no premature release across any folded rebase result (installed)	design	active
+verification/verus/retained_watch_ack/apply.rs	-	verus	keep	r-w2-fold	Signed endpoint, fresh receipt ownership and preservation on failure for every proposed durable replacement (installed)	design	active
+verification/verus/retained_watch_ack/apply.rs	retained_watch_ack	verus	keep	r-w2-fold	Signed endpoint, fresh receipt ownership and preservation on failure for every proposed durable replacement (installed)	design	active
 verification/verus/retained_watch_ack/delay.rs	-	verus	keep	r-w2-fold	Typed writer dispatch after arbitrary finite probes, cursor quotient and exact signed interval delay capacity	design	active
 verification/verus/retained_watch_ack/delay.rs	retained_watch_ack	verus	keep	r-w2-fold	Typed writer dispatch after arbitrary finite probes, cursor quotient and exact signed interval delay capacity	design	active
 verification/verus/retained_watch_ack/proof.rs	-	verus	merge	r-w2-fold	fold	design	active

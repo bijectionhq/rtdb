@@ -1827,6 +1827,22 @@ impl TransactState {
 
     pub fn head(&self) -> &HeadState { &self.head }
 
+    /// Take one state at the journal's observed version. Capture changes
+    /// only the read basis of that state's own head.
+    pub fn captured(committed: &crate::replay::Committed) -> Result<Self> {
+        let mut state = committed.transactions.clone();
+        state.head = committed.capture_basis(state.head)?;
+        Ok(state)
+    }
+
+    /// Carry forward the writer's erasure policy. A replacement with
+    /// no successor catalog of its own follows the prior writer's catalog.
+    pub fn succeeding_writer(mut self, previous: &Self) -> Self {
+        self.head = self.head.keeping_successors_of(&previous.head);
+        self.legal_erasure_bound = previous.legal_erasure_bound;
+        self
+    }
+
     /// Folds what a control frame carries, which no transaction does, into the head's metadata through `fold`: its
     /// keeper witness ([`DbHead::witnessed`]), a control section ([`DbHead::fold_control`]) or a SHARD-v1 record
     /// The cut is unchanged.

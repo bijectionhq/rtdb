@@ -1,39 +1,38 @@
 //! What a writer can conclude from the production installation result.
 
-use super::{applied, cut::TimedCut, line::Version, order, position::TransactionKey, receipt::Receipt};
+use super::{applied, line::Version, order, receipt::Receipt};
 use std::collections::VecDeque;
 use vstd::prelude::*;
 
 verus! {
 
-/// Supply any outcome of rebase. Neither the order of the returned receipts
-/// nor a successful install nor the identity of the last live key is assumed.
-fn installed<B, W, M, F, E, R>(
+/// Use any state type, including every opaque policy and successor field.
+/// The batch, initial durable state, replacement and returning receipts
+/// may disagree at any position.
+fn installed<B, W, M, F, E, D, H>(
     q: &mut VecDeque<order::Pending<B, W, M>>, receipts: &[Receipt], through: Version,
-    applied: Version, folded: TimedCut, before: Option<TransactionKey>, after: Option<TransactionKey>,
-    inspect: F, same: E, rebase: Result<(), R>, obs: Ghost<applied::Observation>,
+    durable: &mut D, next: D, view: H, inspect: F, same: E, obs: Ghost<applied::Observation<D>>,
 )
     where F: Fn(&order::Pending<B, W, M>) -> applied::Opening<'_>, E: Fn(&Receipt, &Receipt) -> bool,
-    requires order::ordered(old(q)@), obs@.describes(old(q)@, inspect, same),
+        H: Fn(&D) -> applied::Head,
+    requires order::ordered(old(q)@), obs@.describes(old(q)@, inspect, same, view),
     ensures order::ordered(final(q)@),
 {
     let ghost pending = q@;
     let ghost n = receipts@.len() as int;
-    let ghost accept = obs@.accepts(pending, receipts@, through, applied, folded, before, after);
-    let install = move || -> (r: Result<(), R>)
-        requires accept,
-        ensures r == rebase,
-    { rebase };
-    let result = applied::commit(q, receipts, through, applied, folded, before, after, inspect, same, install, obs);
-    assert(result.is_ok() == (accept && rebase.is_ok()));
-    assert(result matches Err(applied::Failure::Install(error)) ==> rebase == Err(error));
+    let ghost prior = *durable;
+    let ghost before = (obs@.head)(prior).2;
+    let ghost (applied, folded, after) = (obs@.head)(next);
+    let result = applied::commit(q, receipts, through, durable, next, view, inspect, same, obs);
+    assert(result.is_ok() == obs@.accepts(pending, receipts@, through, applied, folded, before, after));
     assert((result == Err(applied::Failure::Predecessor)) ==
         (applied::ready(pending, n, through, applied, folded) &&
             exists|i: int| #[trigger] obs@.stale_at(pending, receipts@, before, i)));
     let Ok(released) = result else {
-        assert(q@ == pending);
+        assert(q@ == pending && *durable == prior);
         return;
     };
+    assert(*durable == next && (obs@.head)(*durable).0 == through);
     assert(released@ + q@ == pending);
     assert(0 < n && n == released@.len());
     assert(applied == through && released@.last().cut_value() == folded);

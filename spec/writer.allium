@@ -1529,7 +1529,9 @@ entity CensusFencedAppend {
 -- The applied version and final timed cut must match the pending endpoint. Starting from the durable
 -- live key, check each staged predecessor before its own receipt. A stale predecessor at the first
 -- failed position reports overlay order. The last staged key must equal the folded live key.
--- Rebase runs only after a full match. Any validation or rebase error retains every pending entry.
+-- The installed state is the one checked. Capture the old writer's successor view when the new
+-- head has none and preserve the writer's erasure bound. Any mismatch retains both the previous
+-- durable state and every pending entry. The same capture supplies a newly opened pipeline.
 -- Neither staging nor release borrows a failed reservation guard from the request.
 -- Before binding a waiter, read the database, version, retry word, replay status, guard and typed evidence from the very same staged receipt.
 -- A validation or unrecorded refusal is request-local even without a guard and even at the expected cut.

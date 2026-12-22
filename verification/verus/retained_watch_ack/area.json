@@ -1,5 +1,5 @@
 {
-  "summary": "The pending deque stays strictly ordered across arbitrary staging, withheld applications, retirement and withdrawal. One indexed boundary lookup selects exactly the eligible prefix. Its timed cut determines the conflict position, signed live-index key and physical receipt origin. Each confirmed frame binds the complete request and retry slot to its waiter. Replays, reservation guards and transient adapter answers are excluded from staging and original-frame release. Directly check the native Receipt, typed Evidence variants and original-at-cut test. Payloads copied through without inspection have separate opaque carriers. A lookup consumes its original receipt and sets the replay flag while preserving every other field. Distinct originals stay distinct, repeated replay is idempotent and no replay is eligible at any new cut. A deterministic retirement projection commutes with replay and preserves request locality. Serial and sparse dispatch inspect the typed receipt directly. They agree after any earlier requests on a valid batch. Malformed batches and exhausted cursors withhold every reply. A sparse cursor consists of the pending receipt sequence and the gap before its first member. This state is the exact quotient for all finite key probes. A fixed one-row family needs one code per possible gap, with a 64-bit worst case on the standalone selector's signed input range. The applied writer checks every pending predecessor and owner against the returned receipts, with exact first-failure attribution. The checked function calls installation only under the full acceptance condition and retires only on success. Typed projection of the staged write and batch, equality of nested receipt values and the effect of rebase are parameters.",
+  "summary": "The pending deque stays strictly ordered across arbitrary staging, withheld applications, retirement and withdrawal. One indexed boundary lookup selects exactly the eligible prefix. Its timed cut determines the conflict position, signed live-index key and physical receipt origin. Each confirmed frame binds the complete request and retry slot to its waiter. Replays, reservation guards and transient adapter answers are excluded from staging and original-frame release. Directly check the native Receipt, typed Evidence variants and original-at-cut test. Payloads copied through without inspection have separate opaque carriers. A lookup consumes its original receipt and sets the replay flag while preserving every other field. Distinct originals stay distinct, repeated replay is idempotent and no replay is eligible at any new cut. A deterministic retirement projection commutes with replay and preserves request locality. Serial and sparse dispatch inspect the typed receipt directly. They agree after any earlier requests on a valid batch. Malformed batches and exhausted cursors withhold every reply. A sparse cursor consists of the pending receipt sequence and the gap before its first member. This state is the exact quotient for all finite key probes. A fixed one-row family needs one code per possible gap, with a 64-bit worst case on the standalone selector's signed input range. The applied writer checks every pending predecessor and owner against the returned receipts, with exact first-failure attribution. The same replacement supplies the observed endpoint and becomes the entire durable state on success. Any failure leaves both the durable state and the pending queue intact. Typed projections of the heads, staged write and batch, and equality of nested receipt values are parameters.",
   "caller_sources": [
     "rust/crates/writer/src/pipeline/writer/append.rs",
     "rust/crates/writer/src/pipeline/writer/row_deadlines.rs",
@@ -2283,34 +2283,6 @@
       "expect": [{
         "file": "rust/crates/writer/src/speculation/applied.rs",
         "function": "commit",
-        "category": "Call to non-static function fails to satisfy `callee.requires(args)`"
-      }, {
-        "file": "rust/crates/writer/src/speculation/applied.rs",
-        "function": "commit",
-        "category": "postcondition not satisfied"
-      }]
-    },
-    "applied_install_retire_failure": {
-      "mutate": [{
-        "file": "rust/crates/writer/src/speculation/applied.rs",
-        "find": "if let Err(error) = installed {",
-        "replace": "if let Err(error) = installed { let _ = order::retire(q, receipts.len());"
-      }],
-      "expect": [{
-        "file": "rust/crates/writer/src/speculation/applied.rs",
-        "function": "commit",
-        "category": "postcondition not satisfied"
-      }]
-    },
-    "applied_swallow_error": {
-      "mutate": [{
-        "file": "rust/crates/writer/src/speculation/applied.rs",
-        "find": "return Err(Failure::Install(error));",
-        "replace": "return Err(Failure::Receipt);"
-      }],
-      "expect": [{
-        "file": "rust/crates/writer/src/speculation/applied.rs",
-        "function": "commit",
         "category": "postcondition not satisfied"
       }]
     },
@@ -2324,18 +2296,6 @@
         "file": "rust/crates/writer/src/speculation/applied.rs",
         "function": "commit",
         "category": "postcondition not satisfied"
-      }]
-    },
-    "applied_early_install": {
-      "mutate": [{
-        "file": "rust/crates/writer/src/speculation/applied.rs",
-        "find": "if !same_tx_basis(predecessor, after) { return Err(Failure::Receipt); }\n    let installed = install();",
-        "replace": "let installed = install();\n    if !same_tx_basis(predecessor, after) { return Err(Failure::Receipt); }"
-      }],
-      "expect": [{
-        "file": "rust/crates/writer/src/speculation/applied.rs",
-        "function": "commit",
-        "category": "Call to non-static function fails to satisfy `callee.requires(args)`"
       }]
     },
     "staged_original_namespace": {
@@ -2372,30 +2332,6 @@
         "file": "rust/crates/value/src/position/key.rs",
         "function": "same_tx_basis",
         "category": "postcondition not satisfied"
-      }]
-    },
-    "applied_forced_install": {
-      "mutate": [{
-        "file": "verification/verus/retained_watch_ack/apply.rs",
-        "find": "    { rebase };",
-        "replace": "    { Ok(()) };"
-      }],
-      "expect": [{
-        "file": "verification/verus/retained_watch_ack/apply.rs",
-        "function": "installed",
-        "category": "unable to prove post-condition of closure"
-      }]
-    },
-    "applied_omit_final_basis": {
-      "mutate": [{
-        "file": "verification/verus/retained_watch_ack/apply.rs",
-        "find": "applied, folded, before, after, inspect, same, install, obs);",
-        "replace": "applied, folded, before, None, inspect, same, install, obs);"
-      }],
-      "expect": [{
-        "file": "verification/verus/retained_watch_ack/apply.rs",
-        "function": "installed",
-        "category": "assertion failed"
       }]
     },
     "applied_nonempty": {
@@ -2471,6 +2407,94 @@
         "file": "verification/verus/retained_watch_ack/apply.rs",
         "find": "applied::commit(q, receipts, through,",
         "replace": "applied::commit(q, &[], through,"
+      }],
+      "expect": [{
+        "file": "verification/verus/retained_watch_ack/apply.rs",
+        "function": "installed",
+        "category": "assertion failed"
+      }]
+    },
+    "applied_retire_on_error": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/speculation/applied.rs",
+        "find": "if !same_tx_basis(predecessor, after) { return Err(Failure::Receipt); }",
+        "replace": "if !same_tx_basis(predecessor, after) { let _ = order::retire(q, receipts.len()); return Err(Failure::Receipt); }"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/speculation/applied.rs",
+        "function": "commit",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "applied_skip_install": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/speculation/applied.rs",
+        "find": "*durable = next;",
+        "replace": ""
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/speculation/applied.rs",
+        "function": "commit",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "applied_early_install": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/speculation/applied.rs",
+        "find": "if !same_tx_basis(predecessor, after) { return Err(Failure::Receipt); }\n    *durable = next;",
+        "replace": "*durable = next;\n    if !same_tx_basis(predecessor, after) { return Err(Failure::Receipt); }"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/speculation/applied.rs",
+        "function": "commit",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "applied_forced_install": {
+      "mutate": [{
+        "file": "verification/verus/retained_watch_ack/apply.rs",
+        "find": "assert(q@ == pending && *durable == prior);",
+        "replace": "assert(q@ == pending && *durable == next);"
+      }],
+      "expect": [{
+        "file": "verification/verus/retained_watch_ack/apply.rs",
+        "function": "installed",
+        "category": "assertion failed"
+      }]
+    },
+    "applied_omits_next": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/speculation/applied.rs",
+        "find": "let (applied, folded, after) = view(&next);",
+        "replace": "let (applied, folded, after) = view(durable);"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/speculation/applied.rs",
+        "function": "commit",
+        "category": "invariant not satisfied before loop"
+      }, {
+        "file": "rust/crates/writer/src/speculation/applied.rs",
+        "function": "commit",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "applied_omits_initial": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/speculation/applied.rs",
+        "find": "let before = view(durable).2;",
+        "replace": "let before = view(&next).2;"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/speculation/applied.rs",
+        "function": "commit",
+        "category": "invariant not satisfied before loop"
+      }]
+    },
+    "applied_wrong_result": {
+      "mutate": [{
+        "file": "verification/verus/retained_watch_ack/apply.rs",
+        "find": "assert(*durable == next && (obs@.head)(*durable).0 == through);",
+        "replace": "assert(*durable == prior && (obs@.head)(*durable).0 == through);"
       }],
       "expect": [{
         "file": "verification/verus/retained_watch_ack/apply.rs",

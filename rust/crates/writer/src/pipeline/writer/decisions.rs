@@ -2502,10 +2502,11 @@ pub(super) mod tests {
         db.install_committed(fast_state, observed).await.unwrap();
         db.seat.phase.reoccupy(occupant);
         let state = db.state();
-        let folded = state.capture_basis(state.transactions.head().clone()).unwrap();
-        let transactions = state.transactions.clone();
+        let transactions = TransactState::captured(state).unwrap();
+        assert_eq!(transactions.cut(), state.transactions.cut());
+        assert_eq!(transactions.head().applied_version(), through);
         let writer = db.seat.phase.serving_mut().unwrap();
-        let acked = writer.pipeline.acknowledge_applied(through, transactions, folded, receipts, &*rtdb_effects::system::monotonic()).unwrap();
+        let acked = writer.pipeline.acknowledge_applied(through, transactions, receipts, &*rtdb_effects::system::monotonic()).unwrap();
         assert_eq!(acked.len(), 8);
     }
 
