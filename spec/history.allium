@@ -183,6 +183,9 @@
 -- A matching wake genesis restores its installed seal even when catch-up has already folded a racing hot answer. The register resumes installed seals by the same replacement.
 -- Applying that installed seal before replay or resuming it after the hot suffix selects the same identity.
 -- Where the hot identity already occupies the projected position a later competing seal attempt supplies no observation.
+-- An admitted boundary retry returns the register incumbent and leaves that incumbent's entire object constraint intact, even for an equal catalog.
+-- Staging a competing catalog protects its bytes without publishing it. A newer covered position refuses both staging and promotion.
+-- The installed wake path can restore a predecessor without a prior stage. A proposed writerless boundary requires the exact same-epoch incumbent or pending identity.
 -- Pending uploads and the first-split scan protect bytes without adding evidence.
 -- Keep same-epoch pending boundary attempts and discard the scan on takeover.
 -- A parked head replaces the hot inventory with its own single sealed observation after its root object is stored.

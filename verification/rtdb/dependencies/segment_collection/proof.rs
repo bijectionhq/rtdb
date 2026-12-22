@@ -77,6 +77,9 @@ mod frontier;
 #[path = "../../../../rust/crates/reclaim-ledger/src/collection/register.rs"]
 mod register;
 
+#[path = "../../../../rust/crates/reclaim-ledger/src/collection/boundary.rs"]
+mod boundary;
+
 #[path = "../../../../rust/crates/fold-persisted/src/durable_roots/retained/selection.rs"]
 mod selection;
 
@@ -146,6 +149,52 @@ fn publication_restart(
         }
     }
     publication::refers_to(&restored, wanted)
+}
+
+/// Stage an identity, promote its verified seal and lose the reply. A
+/// retry on the same installed register must select the very same root
+/// without changing any hold or publication. A racing incumbent retains
+/// its own object constraint, even if its catalog equals the upload.
+fn boundary_retry(
+    register: &mut register::RootRegister, epoch: u64,
+    root: RegisteredRoot, offered: [u8; 32], candidate: [u8; 32],
+) -> (out: Option<(RegisteredRoot, bool)>)
+    requires old(register).consistent(),
+    ensures
+        final(register).consistent(),
+        out.is_some() == (old(register).epoch <= epoch && !old(register).newer(root.0)),
+        out.is_none() ==> *final(register) == *old(register),
+        out.is_some() ==> final(register).epoch == epoch,
+        out matches Some((winner, _)) ==> winner == old(register).answer(root),
+        out matches Some((winner, _)) ==> final(register).withheld(root) == (winner != root),
+        out matches Some((winner, _)) ==> final(register).occupant(root.0) == Some(winner),
+        out matches Some((_, accepted)) ==> accepted == match old(register).occupant(root.0) {
+            Some(held) => register::allows(old(register).lookup(held), candidate),
+            None => candidate == offered,
+        },
+{
+    if !register.permits(epoch) { return None; }
+    let staged = register.stage(epoch, root)?;
+    let ghost protected = *register;
+    proof { old(register).stage_consistent(&protected, epoch, root); }
+    let record = CoveredRoot { root, evidence: Coverage::Seal { object: offered } };
+    let installed = register.boundary(epoch, record, true).unwrap();
+    let ghost landed = *register;
+    proof {
+        protected.promotion_consistent(&landed, epoch, record);
+        protected.may_retry(&landed, epoch, record);
+        assert(installed == staged);
+    }
+    let reply = register.boundary(epoch, record, true).unwrap();
+    proof {
+        landed.promotion_consistent(register, epoch, record);
+        landed.may_retry(register, epoch, record);
+        landed.retry_preserves(register, epoch, record);
+        assert(installed == reply);
+    }
+    let mut inspected = Ghost(0nat);
+    let admitted = register.published_image(reply, &candidate, &mut inspected).is_some();
+    Some((reply, admitted))
 }
 
 /// Checkpoint replay can meet a competing installed predecessor either

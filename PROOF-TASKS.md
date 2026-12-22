@@ -3196,7 +3196,10 @@ Model reseal as replacement by an injective generation unit and prove that closi
   This also proves a unique shortest ordered list for those queries.
 - `segment_collection::successor_coverage` checks frozen coverage and replays a competing control across an installed predecessor.
   It preserves the exact installed seal and every other covered position. Trimming retains every basis from the opening onward and at least the newest available one.
-  The choice of required positions, authority for the installation, log delivery and the register write still require composition.
+  The choice of required positions, authority for the installation and log delivery still require composition.
+- `segment_collection::boundary_retry` stages the proposed identity, promotes its sealed image, retries after a lost reply and checks a reader's object.
+  A competing covered catalog keeps its original image constraint and the losing upload remains pending.
+  The proof starts with a structurally valid register and an admitted seal. Its retry sees the same installed register. Envelope decoding, CAS delivery and intervening edits require further refinement.
 - mutation-controls (to register, not run): return `some` for a pending root in `of` (fails `a_drop_rests_on_the_published_root_not_a_newer_unpublished_one`); match by catalog digest instead of the publication in `of` (an overtaken twin answers, same test); hand over `newest_checkpoint` in `roll` (fails `a_self_roll_after_an_uncommitted_catalog_only_root_retires_its_segment`); drop before the register promotes the root (coverage is `none` and the segment stays, `an_idle_self_roll_publishes_its_empty_boundary_root_and_retires_the_old_segment_at_once`).
 - maps-to: `spec/reclamation.allium` `SegmentRetirement.DropRestsOnAPublishedRoot`; Logkeeper CONTRACT §4 "Certified is not published".
 - [Seat roll](verification/rtdb/shells/seat-roll.json) guards the `PublishedCheckpoint::newest_in` call.

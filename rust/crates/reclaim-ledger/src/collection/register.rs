@@ -83,6 +83,33 @@ impl RootRegister {
         assert(i == j);
     }
 
+    pub(super) proof fn publication_at(&self, i: int)
+        requires
+            0 <= i < self.covered@.len(),
+            forall|j: int| 0 <= j < i ==> self.covered@[j].root.0 != self.covered@[i].root.0,
+        ensures self.lookup(self.covered@[i].root) == Some(match self.covered@[i].evidence {
+            Coverage::Seal { object } => Some(object),
+            _ => None,
+        }),
+    {
+        self.found(self.covered@[i].root, i);
+    }
+
+    pub(super) proof fn same_publications(&self, other: &Self, root: RegisteredRoot)
+        requires self.covered@ == other.covered@,
+        ensures self.lookup(root) == other.lookup(root),
+    {
+        if exists|i: int| self.first(root, i) {
+            let i = choose|i: int| self.first(root, i);
+            self.found(root, i);
+            other.found(root, i);
+        } else {
+            assert forall|i: int| !other.first(root, i) by {
+                if other.first(root, i) { assert(self.first(root, i)); }
+            }
+        }
+    }
+
     proof fn earliest(&self, root: RegisteredRoot, i: int)
         requires 0 <= i < self.covered@.len(), self.covered@[i].root == root,
         ensures self.lookup(root).is_some(),

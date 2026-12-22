@@ -1508,3 +1508,8 @@ Written, not run (no cargo, no terraform under the owner rule):
   and `cargo test --locked -p rtdb-reclaim-ledger sparse_and_full_cuts_agree_across_late_coverage_and_replacement`.
   Unexecuted source guards include `python3.14 -B verification/rtdb/shell_gate.py registered-retained-roots` and `python3.14 -B verification/rtdb/shell_gate.py --selftest`.
   The Verus composition assumes ordered publications and an authorized installed predecessor. It checks the presented coverage records and leaves their selection, persistence, authentication and asynchronous register dispatch open.
+- `refactor(recovery): verify register staging and promotion across retries`.
+  Unexecuted native scenarios include `cargo test --locked -p rtdb-reclaim-ledger boundary_retry_distinguishes_the_incumbent_a_staged_loser_and_a_newer_cut`
+  and `cargo test --locked -p rtdb-reclaim-ledger a_matching_catalog_retry_cannot_replace_the_installed_object`.
+  Unexecuted source guards include `python3.14 -B verification/rtdb/shell_gate.py registered-retained-roots first-split-live-scan` and `python3.14 -B verification/rtdb/shell_gate.py --selftest`.
+  Verus checks the in-memory transitions and the reader after replay at an unchanged installation. Decoding, cloning, tagged writes, ambiguous provider outcomes and authentication of the checkpoint remain separate obligations.

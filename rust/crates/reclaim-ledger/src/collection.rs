@@ -50,6 +50,7 @@ pub const RETIRED_PREFIX: &str = "collection/retired";
 pub const COLLECTION_FORMAT: u8 = 1;
 
 
+mod boundary;
 mod register;
 pub use register::{PublishedRoot, RegisteredRoot, RootRegister};
 pub(crate) use register::{Coverage, CoveredRoot};
@@ -418,36 +419,6 @@ impl RootRegister {
 
     pub fn pending(&self) -> &[RegisteredRoot] { &self.pending }
 
-    /// Coverage is unique by position. A different catalog at the same position
-    /// stays pending even though the incumbent wins the register read.
-    fn protect(&mut self, root: RegisteredRoot) -> Option<RegisteredRoot> {
-        let winner = self.root_published().find(|held| held.0 == root.0);
-        if winner != Some(root) && !self.pending.contains(&root) {
-            self.pending.push(root);
-        }
-        winner
-    }
-
-    /// One scan of this CAS predecessor decides both supersession and the
-    /// incumbent. Covered positions are unique, but need not be sorted.
-    fn boundary(&self, epoch: u64, record: CoveredRoot, requires_stage: bool) -> (Self, Option<RegisteredRoot>) {
-        let mut incumbent = None;
-        for held in self.root_published() {
-            if held.0 > record.root.0 { return (self.clone(), None); }
-            if held.0 == record.root.0 && incumbent.is_none() { incumbent = Some(held); }
-        }
-        if requires_stage && (self.epoch != epoch
-            || (incumbent != Some(record.root) && !self.pending.contains(&record.root)))
-        {
-            return (self.clone(), None);
-        }
-        let mut next = Self::successor(self, epoch, self.covered.clone(), self.pending.clone());
-        if let Some(winner) = incumbent { return (next, Some(winner)); }
-        next.pending.retain(|held| *held != record.root);
-        next.covered.push(record);
-        (next, Some(record.root))
-    }
-
     fn for_writer(
         &self, epoch: u64, history: &RootHistory, newest: Option<RegisteredRoot>,
         staging: Option<RegisteredRoot>, required: &BTreeSet<u64>,
@@ -469,15 +440,6 @@ impl RootRegister {
         let winner = newest.and_then(|root| next.protect(root));
         if let Some(root) = staging { let _ = next.protect(root); }
         (next, winner)
-    }
-
-    fn successor(
-        current: &Self, epoch: u64, covered: Vec<CoveredRoot>, pending: Vec<RegisteredRoot>,
-    ) -> Self {
-        Self {
-            epoch, covered, pending,
-            first_split_scan: (current.epoch == epoch).then_some(current.first_split_scan).flatten(),
-        }
     }
 
     fn validate(&self) -> Result<()> {
@@ -540,17 +502,6 @@ async fn observe_root(store: &UnitStore, key: &ObjectKey) -> Result<Option<Obser
     let Some((bytes, tag)) = store.get_tagged(key).await? else { return Ok(None) };
     let (register, write) = RootRegister::decode(&bytes)?;
     Ok(Some(ObservedRoot { register, tag, write }))
-}
-
-fn root_register_at(database: Uuid, epoch: u64, observed: Option<&ObservedRoot>) -> Result<RootRegister> {
-    let current = observed.map(|held| held.register.clone()).unwrap_or_default();
-    if current.epoch > epoch {
-        return Err(Anomaly::from_code(
-            crate::errors::WRITER_FENCED,
-            format!("Root register for {database} is at writer epoch {}, refusing stale epoch {epoch}", current.epoch),
-        ));
-    }
-    Ok(current)
 }
 
 /// A pass can acknowledge only the exact retirement revision whose seals it settled.
@@ -1097,12 +1048,7 @@ impl<'a> CollectionRecords<'a> {
     // --- RootRegister (writer-epoch fenced) ---
 
     pub async fn stage_boundary(&self, database: Uuid, epoch: u64, root: RegisteredRoot) -> Result<Option<RegisteredRoot>> {
-        self.edit_roots(database, epoch, |current| {
-            if current.root_published().any(|held| held.0 > root.0) { return Ok((current.clone(), None)); }
-            let mut next = RootRegister::successor(current, epoch, current.covered.clone(), current.pending.clone());
-            let held = next.protect(root).unwrap_or(root);
-            Ok((next, Some(held)))
-        }).await
+        self.edit_roots(database, epoch, |next| Ok(next.stage(epoch, root))).await
     }
 
     /// The predecessor's certified complete object binds this observation to a cut.
@@ -1122,7 +1068,7 @@ impl<'a> CollectionRecords<'a> {
     async fn observe_boundary(
         &self, database: Uuid, epoch: u64, record: CoveredRoot, requires_stage: bool,
     ) -> Result<Option<RegisteredRoot>> {
-        self.edit_roots(database, epoch, |current| Ok(current.boundary(epoch, record, requires_stage))).await
+        self.edit_roots(database, epoch, |next| Ok(next.boundary(epoch, record, requires_stage))).await
     }
 
     /// The one durable root-register command. Each pass reads the register once, computes the edit from that
@@ -1138,10 +1084,11 @@ impl<'a> CollectionRecords<'a> {
     ///   the send in flight and surfaces `OUTCOME_UNKNOWN` to the caller, whose retry schedules another identity
     ///   under the same predecessor, of which at most one lands.
     async fn edit_roots<T>(
-        &self, database: Uuid, epoch: u64, edit: impl Fn(&RootRegister) -> Result<(RootRegister, T)>,
+        &self, database: Uuid, epoch: u64, edit: impl Fn(&mut RootRegister) -> Result<T>,
     ) -> Result<T> {
         let key = CollectionKey::RootRegister { database }.encode()?;
         let mut backoff = self.store.cas_backoff();
+        let empty = RootRegister::default();
         let mut in_doubt: Option<(RootWrite, T)> = None;
         loop {
             backoff.wait().await;
@@ -1166,9 +1113,16 @@ impl<'a> CollectionRecords<'a> {
                     TaggedSettlement::Lost | TaggedSettlement::Superseded => {}
                 }
             }
-            let current = root_register_at(database, epoch, observed.as_ref())?;
-            let (next, answer) = edit(&current)?;
-            if next == current { return Ok(answer); }
+            let current = observed.as_ref().map_or(&empty, |held| &held.register);
+            if !current.permits(epoch) {
+                return Err(Anomaly::from_code(
+                    crate::errors::WRITER_FENCED,
+                    format!("Root register for {database} is at writer epoch {}, refusing stale epoch {epoch}", current.epoch),
+                ));
+            }
+            let mut next = current.clone();
+            let answer = edit(&mut next)?;
+            if &next == current { return Ok(answer); }
             let write = RootWrite::schedule(&next, observed.as_ref())?;
             match write.send(self.store, &key).await? {
                 RootSend::Applied => return Ok(answer),
@@ -1182,7 +1136,11 @@ impl<'a> CollectionRecords<'a> {
         &self, database: Uuid, epoch: u64, history: &RootHistory, newest: Option<RegisteredRoot>,
         staging: Option<RegisteredRoot>, required: &BTreeSet<u64>,
     ) -> Result<Option<RegisteredRoot>> {
-        self.edit_roots(database, epoch, |current| Ok(current.for_writer(epoch, history, newest, staging, required))).await
+        self.edit_roots(database, epoch, |current| {
+            let (next, answer) = current.for_writer(epoch, history, newest, staging, required);
+            *current = next;
+            Ok(answer)
+        }).await
     }
 
     pub async fn park_checkpoint(
@@ -1196,7 +1154,8 @@ impl<'a> CollectionRecords<'a> {
         &self, database: Uuid, epoch: u64, covered: Vec<CoveredRoot>, pending: Vec<RegisteredRoot>,
     ) -> Result<()> {
         self.edit_roots(database, epoch, |current| {
-            Ok((RootRegister::successor(current, epoch, covered.clone(), pending.clone()), ()))
+            *current = RootRegister::successor(current, epoch, covered.clone(), pending.clone());
+            Ok(())
         }).await
     }
 
@@ -1226,17 +1185,10 @@ impl<'a> CollectionRecords<'a> {
         &self, database: Uuid, epoch: u64, expected: Option<RegisteredRoot>, next: Option<RegisteredRoot>,
     ) -> Result<()> {
         self.edit_roots(database, epoch, |current| {
-            let held = (current.epoch == epoch).then_some(current.first_split_scan).flatten();
-            if held == next {
-                return Ok((current.clone(), ()));
-            }
-            if expected.is_some() && held != expected {
+            if !current.edit_scan(epoch, expected, next) {
                 return Err(Anomaly::from_code(crate::errors::ROOT_REGISTRY, "The root register holds a different first-split scan"));
             }
-            let mut edited = current.clone();
-            edited.epoch = epoch;
-            edited.first_split_scan = next;
-            Ok((edited, ()))
+            Ok(())
         }).await
     }
 
@@ -3599,20 +3551,44 @@ mod tests {
     }
 
     #[test]
+    fn a_matching_catalog_retry_cannot_replace_the_installed_object() {
+        let root = (7, [1; 32]);
+        let first = CoveredRoot { root, evidence: Coverage::Seal { object: [2; 32] } };
+        let twin = CoveredRoot { root, evidence: Coverage::Seal { object: [3; 32] } };
+        let mut register = RootRegister::default();
+        assert_eq!(register.stage(1, root), Some(root));
+        assert!(register.published_image(root, &[2; 32]).is_none());
+        assert_eq!(register.boundary(1, first, true), Some(root));
+        let installed = register.clone();
+        assert_eq!(register.stage(1, root), Some(root));
+        assert_eq!(register.boundary(1, twin, true), Some(root));
+        assert_eq!(register, installed);
+        assert!(register.published_image(root, &[2; 32]).is_some());
+        assert!(register.published_image(root, &[3; 32]).is_none());
+        assert!(!register.permits(0));
+    }
+
+    #[test]
     fn boundary_retry_distinguishes_the_incumbent_a_staged_loser_and_a_newer_cut() {
         let (a, b, later) = ((7, [1; 32]), (7, [2; 32]), (9, [3; 32]));
-        let mut staged = RootRegister { epoch: 5, pending: vec![a, b], ..RootRegister::default() };
-        let (won, answer) = staged.boundary(5, test_seal(a), true);
-        assert_eq!(answer, Some(a));
-        assert_eq!(won.pending(), &[b]);
-        assert_eq!(won.boundary(5, test_seal(a), true), (won.clone(), Some(a)));
-        assert_eq!(won.boundary(5, test_seal(b), true), (won.clone(), Some(a)));
-        assert_eq!(won.boundary(6, test_seal(b), true), (won.clone(), None));
-        staged = won;
-        staged.covered.push(test_seal(later));
-        assert_eq!(staged.boundary(5, test_seal(a), true), (staged.clone(), None));
-        staged.covered.reverse();
-        assert_eq!(staged.boundary(5, test_seal(b), true), (staged.clone(), None));
+        let mut register = RootRegister { epoch: 5, pending: vec![a, b], ..RootRegister::default() };
+        assert_eq!(register.boundary(5, test_seal(a), true), Some(a));
+        assert_eq!(register.pending(), &[b]);
+        let won = register.clone();
+        assert_eq!(register.boundary(5, test_seal(a), true), Some(a));
+        assert_eq!(register, won);
+        assert_eq!(register.boundary(5, test_seal(b), true), Some(a));
+        assert_eq!(register, won);
+        assert_eq!(register.boundary(6, test_seal(b), true), None);
+        assert_eq!(register, won);
+        register.covered.push(test_seal(later));
+        let advanced = register.clone();
+        assert_eq!(register.boundary(5, test_seal(a), true), None);
+        assert_eq!(register, advanced);
+        register.covered.reverse();
+        let reversed = register.clone();
+        assert_eq!(register.boundary(5, test_seal(b), true), None);
+        assert_eq!(register, reversed);
     }
 
     #[tokio::test]
