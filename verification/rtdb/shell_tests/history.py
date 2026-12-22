@@ -3652,7 +3652,8 @@ class HistoryShellTests(ShellCase):
         for original, mutant in (
             ("if marker < floor.position {", "if marker <= floor.position {"),
             ("if marker < Version(floor.position) {", "if marker <= Version(floor.position) {"),
-            ("entry.marker_position() >= newer", "entry.marker_position() > newer"),
+            ("entry.opening.fields.backlink(newer)", "entry.opening.fields.backlink(None)"),
+            ("current = newer.as_ref().map(|b| Version(b.marker()));", "current = None;"),
         ):
             self.check_rejected_replacements("restore-chain", walk, original, (mutant,))
         self.check_rejected_replacements(

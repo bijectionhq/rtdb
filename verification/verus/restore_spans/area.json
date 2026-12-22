@@ -1,5 +1,5 @@
 {
-  "summary": "Mount production restore marks, authenticated links, interval search, successor checks and cursor advancement. Compare a compact prefix and full suffix at every eviction boundary. Inherited intervals affect occupancy but cannot reach a child above their markers. The observable quotient for an isolated receipt mask differs from a named chain predecessor. Mount the production checkpoint stack validator on arbitrary projected compact and full records. Characterize acceptance by the live writer's successor and strict-cap tests at every prefix. Compact cap timestamps survive the live marker projection exactly. Stamp a scope carrying the sealed restore, explicit count and prior history, then prove byte identity at the authentication boundary and the exact lookup. The scoped head stores one mark in two or three words. Every counted marker body reopens exactly when it is ordered and satisfies the signed predecessor and cap boundary. Check the exact aggregate cost and reject every proper suffix loss or isolated count change. Strict endpoint order signals a following instant and decoding preserves an arbitrary suffix. Prove matching worst-case byte bounds for every encoding that answers the same fixed hidden-version query in the presence of two fixed successors. For the acceptance bit on arbitrary projected restore attempts, prove the exact equivalence class of every prefix and a one-command distinguisher for every inequivalent pair. The temporary validator stores a canonical vector of disjoint nonempty intervals and a single previous link. Every prefix retains at most one span per restore with a nonempty interior. Addressable marker times alone require 2^64 - 2 states in the projected admission language.",
+  "summary": "Mount production restore marks, authenticated links, interval search, successor checks and cursor advancement. Compare a compact prefix and full suffix at every eviction boundary. Inherited intervals affect occupancy but cannot reach a child above their markers. The observable quotient for an isolated receipt mask differs from a named chain predecessor. Mount the production checkpoint stack validator on arbitrary projected compact and full records. Characterize acceptance by the live writer's successor and strict-cap tests at every prefix. Compact cap timestamps survive the live marker projection exactly. Stamp a scope carrying the sealed restore, explicit count and prior history, then prove byte identity at the authentication boundary and the exact lookup. The scoped head stores one mark in two or three words. Every counted marker body reopens exactly when it is ordered and satisfies the signed predecessor and cap boundary. Check the exact aggregate cost and reject every proper suffix loss or isolated count change. Strict endpoint order signals a following instant and decoding preserves an arbitrary suffix. Prove matching worst-case byte bounds for every encoding that answers the same fixed hidden-version query in the presence of two fixed successors. For the acceptance bit on arbitrary projected restore attempts, prove the exact equivalence class of every prefix and a one-command distinguisher for every inequivalent pair. The temporary validator stores a canonical vector of disjoint nonempty intervals and a single previous link. Every prefix retains at most one span per restore with a nonempty interior. Addressable marker times alone require 2^64 - 2 states in the projected admission language. Read opened markers in the reverse direction using only unresolved positive caps and strict physical and time bounds. At every full history split, the two slices checked in reverse agree with forward admission plus physical order.",
   "flags": [
     "--edition",
     "2024",
@@ -22,6 +22,8 @@
     "rust/crates/cell/src/head_access/row_deadlines.rs",
     "rust/crates/database/src/serving/owner_counters.rs",
     "rust/crates/adapter-server/src/data/service/owner_counters.rs",
+    "rust/crates/cell-records/src/seal_history.rs",
+    "rust/crates/adapter-server/src/protocol/seal_evidence.rs",
     "rust/crates/adapter-server/src/protocol/pages.rs",
     "rust/crates/adapter-server/src/cell/heads/route/seal_history.rs"
   ],
@@ -107,6 +109,17 @@
     "proof::interval::RestoreLink::mark": "rust/crates/history/src/basis/interval.rs",
     "proof::interval::RestoreLink::checked_time": "rust/crates/history/src/basis/interval.rs",
     "proof::interval::RestoreLink::follows": "rust/crates/history/src/basis/interval.rs",
+    "proof::reverse::partition": "rust/crates/history/src/basis/reverse.rs",
+    "proof::reverse::retain": "rust/crates/history/src/basis/reverse.rs",
+    "proof::reverse::greatest": "rust/crates/history/src/basis/reverse.rs",
+    "proof::reverse::advance": "rust/crates/history/src/basis/reverse.rs",
+    "proof::reverse::RestoreBoundary::marker": "rust/crates/history/src/basis/reverse.rs",
+    "proof::reverse::RestoreBoundary::step": "rust/crates/history/src/basis/reverse.rs",
+    "proof::pages::directions": "verification/verus/restore_spans/pages.rs",
+    "proof::pages::boundary": "verification/verus/restore_spans/pages.rs",
+    "proof::pages::suffix": "verification/verus/restore_spans/pages.rs",
+    "proof::pages::visit": "verification/verus/restore_spans/pages.rs",
+    "proof::pages::split": "verification/verus/restore_spans/pages.rs",
     "proof::chain::subsumed": "rust/crates/fold-persisted/src/history/restore/chain.rs",
     "proof::chain::extend": "rust/crates/fold-persisted/src/history/restore/chain.rs",
     "proof::chain::prefix": "rust/crates/fold-persisted/src/history/restore/chain.rs",
@@ -135,6 +148,242 @@
     "proof::chain::extension": "rust/crates/fold-persisted/src/history/restore/chain.rs"
   },
   "controls": {
+    "reverse_slot": {
+      "defect": "Allow an older restore at the same physical position.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/basis/reverse.rs",
+          "find": "slot >= b.slot",
+          "replace": "slot > b.slot"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/basis/reverse.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reverse_clock": {
+      "defect": "Allow equal commit instants across a page boundary.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/basis/reverse.rs",
+          "find": "time.0 >= b.clock",
+          "replace": "time.0 > b.clock"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/basis/reverse.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reverse_marker": {
+      "defect": "Accept a different marker at the named predecessor.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/basis/reverse.rs",
+          "find": "entry.marker.0 != b.marker || slot",
+          "replace": "slot"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/basis/reverse.rs",
+          "function": "step",
+          "category": "precondition not satisfied"
+        },
+        {
+          "file": "rust/crates/history/src/basis/reverse.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reverse_birth": {
+      "defect": "Lose a genuine birth after satisfying every newer cap.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/basis/reverse.rs",
+          "find": "let Some(marker) = named else { return RestoreStep::Birth };",
+          "replace": "let Some(marker) = named else { return RestoreStep::Discontinuous };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/basis/reverse.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reverse_obstruct": {
+      "defect": "Reject a newer cap on the lower endpoint.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/basis/reverse.rs",
+          "find": "caps[caps.len() - 1] > entry.cap.0",
+          "replace": "caps[caps.len() - 1] >= entry.cap.0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/basis/reverse.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reverse_latest": {
+      "defect": "Check only the smallest unresolved cap.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/basis/reverse.rs",
+          "find": "caps[caps.len() - 1] > entry.cap.0",
+          "replace": "caps[0] > entry.cap.0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/basis/reverse.rs",
+          "function": "step",
+          "category": "precondition not satisfied"
+        },
+        {
+          "file": "rust/crates/history/src/basis/reverse.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reverse_equal": {
+      "defect": "Retain a cap at the upcoming marker.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/basis/reverse.rs",
+          "find": "caps[keep - 1] < marker { break; }",
+          "replace": "caps[keep - 1] <= marker { break; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/basis/reverse.rs",
+          "function": "retain",
+          "category": "loop invariant not satisfied"
+        }
+      ]
+    },
+    "reverse_drop": {
+      "defect": "Omit the newest distinct cap.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/basis/reverse.rs",
+          "find": "if add { caps.push(cap); }",
+          "replace": "if false && add { caps.push(cap); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/basis/reverse.rs",
+          "function": "retain",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reverse_repeat": {
+      "defect": "Append a duplicate when the cap is unchanged.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/basis/reverse.rs",
+          "find": "keep == 0 || caps[keep - 1] != cap",
+          "replace": "keep == 0 || caps[keep - 1] == cap"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/basis/reverse.rs",
+          "function": "retain",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "reverse_erase": {
+      "defect": "Forget every still-live cap after a step.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/basis/reverse.rs",
+          "find": "caps.truncate(keep);",
+          "replace": "caps.truncate(0);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/basis/reverse.rs",
+          "function": "retain",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reverse_emit": {
+      "defect": "Expose the last physical slot as the requested marker.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/basis/reverse.rs",
+          "find": "pub fn marker(&self) -> u64 { self.marker }",
+          "replace": "pub fn marker(&self) -> u64 { self.slot }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/basis/reverse.rs",
+          "function": "marker",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reverse_both": {
+      "defect": "Permit equal physical positions in both the executable comparison and its contract.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/basis/reverse.rs",
+          "find": "slot >= b.slot",
+          "replace": "slot > b.slot"
+        },
+        {
+          "file": "rust/crates/history/src/basis/reverse.rs",
+          "find": "slot < b.bounds().1",
+          "replace": "slot <= b.bounds().1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/restore_spans/pages.rs",
+          "function": "boundary",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reverse_reset": {
+      "defect": "Forget the issued cursor when reading the older page.",
+      "mutate": [
+        {
+          "file": "verification/verus/restore_spans/pages.rs",
+          "find": "visit(older, early, true, Some(next),",
+          "replace": "visit(older, early, true, None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/restore_spans/pages.rs",
+          "function": "split",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
     "hide_cap": {
       "defect": "A surviving cap is treated as undone.",
       "mutate": [

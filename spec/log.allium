@@ -334,6 +334,8 @@
 -- A first restore has no signed predecessor.
 -- Each subsequent publication names the installed marker version and advances the physical position, logical version and marker commit instant.
 -- A later physical position grants no exception to the logical clock order, even after the preceding interval is subsumed.
+-- Reverse verification checks the same predecessor, clock order and cap visibility even across a page break.
+-- The client resumes under the same database using the prior page's boundary while only the marker crosses the wire.
 -- Every retained rollback ends at or below the next cap, including the signed tip's cap.
 -- A cap strictly inside any older rollback is refused on publication and reload even if both endpoints increase.
 -- A cap equal to an older marker preserves that interval, while a cap at or below its start subsumes it.

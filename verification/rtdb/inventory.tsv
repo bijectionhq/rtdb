@@ -956,6 +956,7 @@ rust/crates/log/src/scoped_head/revision.rs	restore_spans	verus	keep	r-w1-core	R
 rust/crates/log/src/sealed_frame.rs	restore_spans	verus	keep	r-w1-core	Restore boundary and exact lookup after installing a scope revision [N-T, A9]	design	active
 rust/crates/log/src/scoped_head/marks.rs	restore_spans	verus	keep	r-w1-core	Ordered restore marker bytes preserve the exact cap, marker and optional cap instant [N-T, A9]	design	active
 rust/crates/value/src/big_endian.rs	restore_spans	verus	keep	r-w1-core	Ordered restore marker bytes preserve the exact cap, marker and optional cap instant [N-T, A9]	design	active
+rust/crates/history/src/basis/reverse.rs	restore_spans	verus	keep	r-w1-core	A reverse restore continuation keeps exactly the unresolved newer caps [N-T, A9]	design	active
 rust/crates/history/src/basis/interval.rs	restore_spans	verus	keep	r-w1-core	Restore membership, inherited receipt status and chronology [N-T, A9]	design	active
 rust/crates/fold-persisted/src/history/restore/chain.rs	restore_spans	verus	keep	r-w1-core	Checkpoint restore acceptance equals full-history admission [N-T, A9]	design	active
 rust/crates/value/src/varint.rs	staged_payload	verus	keep	r-w1-core	Measure optional publication messages with exactly the bytes the wire encoder appends [P7-05]	design	active
@@ -1013,6 +1014,8 @@ rust/crates/cell/src/lifecycle/seats/fork.rs	restore_spans	verus	keep	r-w1-core	
 rust/crates/cell/src/head_access/row_deadlines.rs	restore_spans	verus	keep	r-w1-core	Restore membership, inherited receipt status and chronology [N-T, A9]	design	active
 rust/crates/database/src/serving/owner_counters.rs	restore_spans	verus	keep	r-w1-core	Restore cap projection for owner counter pages and cursor expiry [N-T, A9]	design	active
 rust/crates/adapter-server/src/data/service/owner_counters.rs	restore_spans	verus	keep	r-w1-core	Restore cap projection for owner counter pages and cursor expiry [N-T, A9]	design	active
+rust/crates/cell-records/src/seal_history.rs	restore_spans	verus	keep	r-w1-core	Restore pages check signed links on every step and resume through the issued boundary [N-T, A9]	design	active
+rust/crates/adapter-server/src/protocol/seal_evidence.rs	restore_spans	verus	keep	r-w1-core	Restore pages check signed links on every step and resume through the issued boundary [N-T, A9]	design	active
 rust/crates/adapter-server/src/protocol/pages.rs	restore_spans	verus	keep	r-w1-core	Restore cap projection for owner counter pages and cursor expiry [N-T, A9]	design	active
 rust/crates/adapter-server/src/cell/heads/route/seal_history.rs	restore_spans	verus	keep	r-w1-core	Restore membership, inherited receipt status and chronology [N-T, A9]	design	active
 rust/crates/value/src/coord/line.rs	restore_spans	verus	keep	r-w1-core	Restore membership, inherited receipt status and chronology [N-T, A9]	design	active
@@ -1021,6 +1024,8 @@ verification/verus/restore_spans/admission.rs	-	verus	keep	r-w1-core	Exact obser
 verification/verus/restore_spans/admission.rs	restore_spans	verus	keep	r-w1-core	Exact observational equivalence for arbitrary restore admissions [N-T, A9]	design	active
 verification/verus/restore_spans/lookup.rs	-	verus	keep	r-w1-core	Restore masks from evicted and live records [N-T, A9]	design	active
 verification/verus/restore_spans/lookup.rs	restore_spans	verus	keep	r-w1-core	Restore masks from evicted and live records [N-T, A9]	design	active
+verification/verus/restore_spans/pages.rs	-	verus	keep	r-w1-core	Reverse pages agree with forward admission and physical order at every split [N-T, A9]	design	active
+verification/verus/restore_spans/pages.rs	restore_spans	verus	keep	r-w1-core	Reverse pages agree with forward admission and physical order at every split [N-T, A9]	design	active
 verification/verus/restore_spans/storage.rs	-	verus	keep	r-w1-core	Minimum worst-case marker bytes under a fixed hidden-version query [N-T, A9]	design	active
 verification/verus/restore_spans/storage.rs	restore_spans	verus	keep	r-w1-core	Minimum worst-case marker bytes under a fixed hidden-version query [N-T, A9]	design	active
 verification/verus/restore_spans/area.json	-	verus	keep	r-w1-core	Restore membership, inherited receipt status and chronology [N-T, A9]	design	active

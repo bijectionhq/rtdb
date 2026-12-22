@@ -5,6 +5,7 @@ use logkeeper_contract::{BatchSeal, Digest32, Lsn, SegmentGenesis, SegmentId, ch
 use rtdb_reclaim_ledger::seal_archive::Archive;
 use rtdb_log::{DatabaseLog, log_error, segment_continuity::SegmentContinuation};
 use rtdb_value::coord::Version;
+use rtdb_history::basis::RestoreStep;
 use rtdb_history::writer_evidence::VerifiedSeal;
 use rtdb_fold_persisted::history::evidence::{archived_birth, archived_frame, live_frame};
 use {rtdb_value::error::Anomaly, rtdb_log::{sealed_frame::{SealedBirth, SealedFrame, SealedFrames, SealedRestore}, writer_seal::WriterSeal}};
@@ -141,11 +142,12 @@ impl SealHistory {
             } else {
                 self.predecessor(log, marker).await?
             };
-            if newer.is_some_and(|newer| entry.marker_position() >= newer) {
-                return Err(HistoryError::Discontinuous);
-            }
-            newer = Some(entry.marker_position());
-            current = entry.previous_marker();
+            newer = match entry.opening.fields.backlink(newer) {
+                RestoreStep::Discontinuous => return Err(HistoryError::Discontinuous),
+                RestoreStep::Birth => None,
+                RestoreStep::Earlier(boundary) => Some(boundary),
+            };
+            current = newer.as_ref().map(|b| Version(b.marker()));
             entries.push(entry);
         }
         Ok(RestoreChainPage { entries, end: ChainEnd::Birth })

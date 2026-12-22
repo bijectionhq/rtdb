@@ -552,7 +552,28 @@ Hence all `m - 1` bits are necessary in the worst case, even with no requirement
 This is a projected observation bound for `m ≥ 2` and enough earlier slots and instants.
 The construction fits the native scalar ranges when `2m` is below the reserved upper timestamp.
 It assumes no limit on the number of records already divided into pages.
-Issuer reachability, wire pagination and matching these bounds in a client remain separate obligations.
+Issuer reachability and wire delivery remain separate obligations.
+
+The production [restore boundary](../../rust/crates/history/src/basis/reverse.rs) keeps the required version, exclusive physical slot and commit instant, and a sorted vector of unresolved caps.
+Each accepted step compares the largest remaining cap against the new one.
+On success it drops the suffix at or above the next marker and appends the new cap only if still at risk and distinct.
+Each pushed cap can be popped once along a walk.
+Over `n` records from an empty boundary the loop inspects at most `2n` vector entries, counting the final surviving entry in each suffix search.
+The vector uses one word per live cap and may retain unused allocation from an earlier step.
+This sparse representation does not attain the dense worst-case bit bound.
+
+A [page verifier](../../rust/crates/adapter-server/src/protocol/seal_evidence.rs) returns `More(next)` only on progress.
+Use `next.marker()` as `from_marker` and `RestoreChainStart::Continue(next)` to check the reply.
+This binds the database and carries the order and cap obligations over the page break.
+A bare `FromMarker` starts a fresh query.
+Retain a copy before verifying a reply if a refusal must leave a retry possible.
+The server uses the same step for each record it reads within a page.
+
+The [Verus comparison](../../verification/verus/restore_spans/pages.rs) checks two disjoint slices of an arbitrary history split at any index.
+The second slice receives the issued boundary.
+Reading back to birth accepts exactly the histories admitted by forward checkpoint validation's `legal` predicate and strict physical order.
+This comparison assumes opened records and their projected fields.
+Authentication, async reads, the outer pagination code and authenticated early floors are outside this proof.
 
 ## Whole packet observations
 

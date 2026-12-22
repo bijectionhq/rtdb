@@ -516,6 +516,70 @@ fn restore_chain_refuses_entry_after_birth_terminated_link() {
 }
 
 #[test]
+fn reverse_pages_remember_nonadjacent_caps_and_commit_order() {
+    use proto::restore_chain_page::End;
+    use rtdb_history::{frame_facts::AlignedFacts, frame_header::RestoredControlFields};
+    use rtdb_value::coord::Version;
+
+    let writer = Signer::generate().unwrap();
+    let seg = genesis(&writer, 1, Predecessor::Empty);
+    let id = seg.db.db.0.to_be_bytes();
+    let fields = |marker, cap, previous: Option<u64>, time| RestoredControlFields {
+        marker_position: Lsn(marker),
+        marker_version: Version(marker),
+        cap_position: Version(cap),
+        cap_time_micros: None,
+        previous_marker: previous.map(Version),
+        restore_time_micros: Some(time),
+    };
+    let entry = |record, tag| sealed_aligned_restore_entry(&writer, &seg, record, [tag; 32]);
+    let start = |cap| {
+        let last = fields(12, cap, Some(10), 12);
+        let page = proto::RestoreChainPage {
+            entries: vec![entry(last, 12), entry(fields(10, 8, Some(7), 10), 10)],
+            end: Some(End::NextMarker(7)),
+        };
+        let (_, end) = verify_restore_chain_page(
+            &id, RestoreChainStart::FromHead(Some(&last)), &page, &AlignedFacts,
+        ).unwrap();
+        let VerifiedChainEnd::More(next) = end else { panic!("missing continuation") };
+        assert_eq!(next.marker(), 7);
+        next
+    };
+    let older = |time| proto::RestoreChainPage {
+        entries: vec![entry(fields(7, 3, None, time), 7)],
+        end: Some(End::Birth(proto::Empty {})),
+    };
+    let tail = older(7);
+    let read = |next, page: &proto::RestoreChainPage| {
+        verify_restore_chain_page(&id, RestoreChainStart::Continue(next), page, &AlignedFacts)
+    };
+
+    // Both adjacent pairs pass. The oldest interval hides 5 from the first page.
+    assert!(verify_restore_chain_page(
+        &id, RestoreChainStart::FromMarker(7), &tail, &AlignedFacts,
+    ).is_ok());
+    assert_eq!(read(start(5), &tail), Err(SealRefused::Discontinuous));
+    let next = start(3);
+    assert_eq!(read(next.clone(), &tail), Ok((vec![fields(7, 3, None, 7)], VerifiedChainEnd::Birth)));
+    assert_eq!(read(next.clone(), &older(10)), Err(SealRefused::Discontinuous));
+    let mut other = id;
+    other[0] ^= 1;
+    assert_eq!(
+        verify_restore_chain_page(&other, RestoreChainStart::Continue(next.clone()), &tail, &AlignedFacts),
+        Err(SealRefused::Discontinuous),
+    );
+    let floor = |at| proto::RestoreChainPage {
+        entries: Vec::new(),
+        end: Some(End::Floor(exact_floor_evidence(&writer, &seg, at))),
+    };
+    assert_eq!(read(next.clone(), &floor(7)), Err(SealRefused::Discontinuous));
+    assert_eq!(read(next.clone(), &floor(8)), Ok((Vec::new(), VerifiedChainEnd::Floor(8))));
+    let stalled = proto::RestoreChainPage { entries: Vec::new(), end: Some(End::NextMarker(7)) };
+    assert_eq!(read(next, &stalled), Err(SealRefused::Discontinuous));
+}
+
+#[test]
 fn restore_chain_from_head_refuses_first_entry_differing_from_last_restore() {
     use proto::restore_chain_page::End;
     use rtdb_history::frame_header::RestoredControlFields;
@@ -538,7 +602,7 @@ fn restore_chain_from_head_refuses_first_entry_differing_from_last_restore() {
         cap_position: rtdb_value::coord::Version(1),
         cap_time_micros: Some(1),
         previous_marker: Some(rtdb_value::coord::Version(4)),
-        restore_time_micros: Some(501),
+        restore_time_micros: Some(505),
     };
     let first_entry = sealed_aligned_restore_entry(&writer, &seg, first_fields, [0xc1; 32]);
     let second_entry = sealed_aligned_restore_entry(&writer, &seg, second_fields, [0xc2; 32]);

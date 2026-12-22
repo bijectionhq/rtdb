@@ -49,6 +49,13 @@ impl RestoredControlFields {
             && self.link().checked_time(self.previous_marker.map(|p| p.0)).is_some()
     }
 
+    /// Check this opened record against every newer record read so far.
+    pub fn backlink(&self, newer: Option<crate::basis::RestoreBoundary>) -> crate::basis::RestoreStep {
+        crate::basis::RestoreBoundary::step(
+            newer, self.link(), self.previous_marker.map(|p| p.0), self.marker_position.0,
+        )
+    }
+
     /// Closed canonical encoding of `{marker_position, marker_version, cap, previous_marker, restore_time}`: no other fields,
     /// no padding, no tenant-derived bytes.
     pub fn encode_canonical(&self) -> Result<Vec<u8>> {

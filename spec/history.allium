@@ -1089,6 +1089,11 @@ rule RecordInPlaceRestore {
     -- Both signed timestamp endpoints are reserved for marker commits.
     -- RestoreChain admits a typed database and an optional positive starting marker.
     -- A page's signed entries, continuation and end are checked against that admitted chain start.
+    -- A reverse walk compares every opened record with the next named version and the exclusive newer physical and commit bounds.
+    -- No older open rollback interval may hide a cap from any newer page.
+    -- At the next marker m, retain only distinct newer caps strictly above zero and below m.
+    -- A continuation carries this state and the database through the page break.
+    -- Its marker alone starts a fresh lookup and cannot establish continuity with a preceding page.
     -- An in-place restore records a RestoreLink chaining to the previous restore head so cuts strictly inside (cap, marker) are refused Undone.
     -- A restore's cap survives: the fold refuses a restore whose cap lies strictly inside an earlier link's undone interval, kept or evicted, with restore-chain, as History's exact opening refuses it for the writer's selection.
     -- In-place restore is the succession of a line by itself; fork and declared loss are births of another line.

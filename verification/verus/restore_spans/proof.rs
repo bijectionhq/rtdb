@@ -9,6 +9,9 @@ mod coord;
 #[path = "../../../rust/crates/value/src/timestamp.rs"]
 mod timestamp;
 
+#[path = "../../../rust/crates/history/src/basis/reverse.rs"]
+mod reverse;
+
 #[path = "../../../rust/crates/history/src/basis/interval.rs"]
 mod interval;
 
@@ -37,6 +40,7 @@ mod chain;
 
 mod admission;
 mod lookup;
+mod pages;
 mod storage;
 
 use lookup::{spans, split};
