@@ -300,6 +300,64 @@ theorem page_record_committed [DecidableEq K]
   exact p1_proof_walk_sound injective reachable response.verified (by omega) (by omega)
     previous response.records[i] extension walk
 
+/-- Reconstruct the individual proof walks from a certified interval.
+This is a logical witness. Fetching the interval still needs a source
+that retains and serves its bytes. -/
+def VerifiedPage.ofHistory [DecidableEq K]
+    (inj : ChainInjective H) (reach : Reachable H d0 s)
+    {cp : Checkpoint D R} (verified : cp.Verified H d0 s)
+    {after : Nat} {records : List R} (available : after + records.length ≤ cp.through)
+    (matchesLog : ∀ i (hi : i < records.length), history s (after + i + 1) = records[i]) :
+    VerifiedPage H d0 s where
+  checkpoint := cp
+  verified := verified
+  after := after
+  records := records
+  available := available
+  proofAt := by
+    intro i hi
+    refine ⟨chainTo H d0 (history s) (after + i), history s, ?_⟩
+    rw [← matchesLog i hi]
+    have walk := chainTo_eq_extend H d0 (history s) (after + i + 1)
+      (cp.through - (after + i + 1))
+    rw [Nat.add_sub_of_le (by omega : after + i + 1 ≤ cp.through)] at walk
+    exact walk.symm.trans ((reachable_inv inj reach).verified_history verified).1
+
+/-- A fixed checkpoint admits a page exactly for an in-range slice
+of the committed history. This includes empty and short pages. -/
+theorem VerifiedPage.exists_iff [DecidableEq K]
+    (inj : ChainInjective H) (reach : Reachable H d0 s)
+    (cp : Checkpoint D R) (after : Nat) (records : List R) :
+    (∃ p : VerifiedPage H d0 s, p.checkpoint = cp ∧ p.after = after ∧ p.records = records) ↔
+      cp.Verified H d0 s ∧ after + records.length ≤ cp.through ∧
+        ∀ i (hi : i < records.length), history s (after + i + 1) = records[i] := by
+  constructor
+  · rintro ⟨p, rfl, rfl, rfl⟩
+    exact ⟨p.verified, p.available, fun i hi => (page_record_committed inj reach p i hi).1⟩
+  · rintro ⟨verified, available, matchesLog⟩
+    exact ⟨.ofHistory inj reach verified available matchesLog, rfl, rfl, rfl⟩
+
+/-- The checkpoint and two offsets determine the entire authenticated
+page, including which bytes are returned, on a fixed reachable history. -/
+theorem VerifiedPage.eq_iff [DecidableEq K]
+    (inj : ChainInjective H) (reach : Reachable H d0 s) (p q : VerifiedPage H d0 s) :
+    p = q ↔ p.checkpoint = q.checkpoint ∧ p.after = q.after ∧
+      p.records.length = q.records.length := by
+  refine ⟨by rintro rfl; exact ⟨rfl, rfl, rfl⟩, ?_⟩
+  rintro ⟨cert, start, size⟩
+  have same : p.records = q.records := by
+    apply List.ext_getElem size
+    intro i hi hj
+    rw [← (page_record_committed inj reach p i hi).1,
+      ← (page_record_committed inj reach q i hj).1, start]
+  cases p
+  cases q
+  simp only at cert start same
+  cases cert
+  cases start
+  cases same
+  rfl
+
 /-- The checkpoint bounds the proof walk. Only the returned extent
 locates a record, even when the checkpoint covers a longer prefix. -/
 theorem VerifiedPage.record_iff [DecidableEq K] (page : VerifiedPage H d0 s)
