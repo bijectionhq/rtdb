@@ -491,6 +491,7 @@
     "proof::trim_cut::TrimCut::limit": "rust/crates/log/src/trim_cut.rs",
     "proof::kept::first_missing": "rust/crates/reclaim-ledger/src/seal_archive/kept.rs",
     "proof::kept::whole_prefix": "rust/crates/reclaim-ledger/src/seal_archive/kept.rs",
+    "proof::kept::whole_through": "rust/crates/reclaim-ledger/src/seal_archive/kept.rs",
     "proof::kept::KeptRecords::of": "rust/crates/reclaim-ledger/src/seal_archive/kept.rs",
     "proof::kept::KeptRecords::covers": "rust/crates/reclaim-ledger/src/seal_archive/kept.rs",
     "proof::register::RootRegister::selects_seal": "rust/crates/reclaim-ledger/src/collection/register.rs",
@@ -522,6 +523,23 @@
     "proof::annex_step::installs": "rust/crates/log/src/scoped_head/annex_step.rs"
   },
   "controls": {
+    "a_history_is_accounted_past_a_gap": {
+      "defect": "The last pack answers for a history that a gap cuts.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive/kept.rs",
+          "find": "through.0 <= packs[count - 1].range.last.0;",
+          "replace": "through.0 <= packs[packs.len() - 1].range.last.0;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive/kept.rs",
+          "function": "whole_through",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "collection_passes_a_gap": {
       "defect": "Collection counts a pack past a missing one.",
       "mutate": [

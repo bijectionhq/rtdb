@@ -2,6 +2,8 @@
 
 use logkeeper_contract::{Checkpoint, DbRef, Lsn, NamedCheckpoint, ReadResult, RootFetch};
 
+use uuid::Uuid;
+
 use crate::{DatabaseLog, TrimCut};
 
 /// The durable checkpoint that log records are let go below. It joins the ledger's decision ([`TrimCut`]) to Logkeeper's own
@@ -28,6 +30,20 @@ impl TrimBasis {
 
     /// The last position at or below `most` whose record may go.
     pub fn limit(&self, most: Lsn) -> Lsn { self.cut.limit(most) }
+}
+
+/// The archive accounts for every record of `database`'s own log through a position, in whichever segment it lies.
+///
+/// This crate cannot see the archive's index, so [`Self::by_archive`] takes that on trust. Only the ledger's
+/// `Archive::accounted_below` calls it, and a source rule refuses any other caller. It stays good: a pack goes only once
+/// nothing needs its frames (Lean `System.DroppedRecord.account_lasts`).
+#[derive(Clone, Copy, Debug)]
+pub struct AccountedHistory { database: Uuid, through: Lsn }
+
+impl AccountedHistory {
+    pub fn by_archive(database: Uuid, through: Lsn) -> Self { Self { database, through } }
+
+    pub fn covers(&self, database: Uuid, through: Lsn) -> bool { self.database == database && through <= self.through }
 }
 
 impl DatabaseLog {

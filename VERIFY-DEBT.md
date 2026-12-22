@@ -3222,3 +3222,6 @@ Written, not run (no cargo, no terraform under the owner rule):
   No test drives a restore that undoes a claim, a fork that inherits a pending fire, or the refusal of a parked restore over a log without scoped heads.
 - fix(log): the question whether a member stores nothing is Logkeeper's read-only `Absence`. Nothing was compiled, proved or run.
   Owes the tests of `rtdb-log` and `rtdb-host` (`--test cell`), shell `disposal-tombstone` with its changed mutants, and the Lean build of `RTDB.System.LogCalls`.
+- fix(log,reclaim-ledger,writer)!: the key sweep before a purged segment needs the archive's account of the whole history below it (`AccountedHistory`). Nothing was compiled, elaborated, proved or run.
+  Owes the tests of `rtdb-log`, `rtdb-reclaim-ledger` (new: `a_history_is_accounted_for_only_up_to_its_first_gap`) and `rtdb-writer`, Verus `segment_collection` with control `a_history_is_accounted_past_a_gap`, `lake build RTDB.System.DroppedRecord` (comments only), and the shell gate `restorable-floor` with its mutants.
+  No test drives the sweep of a writer over an archive that misses a pack.

@@ -2111,10 +2111,21 @@ impl FlushWriter<'_> {
                             })
                             .map(|(segment_uuid, _)| SegmentId(segment_uuid.as_u128()))
                             .collect();
-                        if let Some(auth) = log
+                        let options = &database.options;
+                        let accounted = rtdb_reclaim_ledger::seal_archive::Archive::new(
+                            database.store.as_ref(), &options.domain, options.database, log.verifier.replication(),
+                        ).accounted_below(barrier_end).await?;
+                        if accounted.is_none() {
+                            tracing::error!(database = %options.database, barrier = barrier_end.0,
+                                code = %crate::errors::PARK_TAIL_RETAINED.name,
+                                "The archive misses a record below a purged segment, so no older key goes");
+                        }
+                        if let Some(accounted) = accounted
+                            && let Some(auth) = log
                             .authorize_pre_barrier_retirement(
                                 observed,
                                 basis,
+                                &accounted,
                                 published_reference.as_ref(),
                                 drop_limit,
                                 &walked_live,

@@ -1199,12 +1199,17 @@ impl DatabaseLog {
     /// 4. `barrier.end <= drop_limit`, and `basis` covers `drop_limit`, and
     /// 5. `birth`, `last_restore`, checkpoint segments, every walked live and tombstoned segment,
     ///    the barrier segment, and all `held_segments` are inserted into `protected`, and
-    /// 6. Logkeeper's `admit_covered_keys` reads the public head itself and finds the live key of every segment the
+    /// 6. `accounted` covers `barrier.end`. This pass runs where the drop journal does not show that every older segment
+    ///    settled, and the keys that it deletes name segments it cannot place. One of them can be an installed segment whose
+    ///    drop was never decided, so no other drop's account speaks for its records. Everything that this pass can delete of
+    ///    the installed chain ends at or below the barrier, and there each record has a pack or is past every need, and
+    /// 7. Logkeeper's `admit_covered_keys` reads the public head itself and finds the live key of every segment the
     ///    head needs above `drop_limit`. It alone decides which keys are older.
     pub async fn authorize_pre_barrier_retirement(
         &self,
         observed: HeadObservation,
         basis: &crate::TrimBasis,
+        accounted: &crate::AccountedHistory,
         published_reference: Option<&logkeeper_contract::RootReference>,
         drop_limit: Lsn,
         walked_live: &[SegmentRef],
@@ -1266,6 +1271,7 @@ impl DatabaseLog {
             || barrier.end.0.saturating_add(1) < barrier.base.0
             || barrier.end > drop_limit
             || !basis.covers(&self.db, drop_limit)
+            || !accounted.covers(self.database(), barrier.end)
         {
             return Ok(None);
         }

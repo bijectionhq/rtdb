@@ -713,6 +713,8 @@ class LogShellTests(ShellCase):
              "before: floor.min(Lsn(passed.0.saturating_add(1)))", "before: floor"),
             ("a pack below the floor stays until every retry in it has expired",
              "whole_prefix(&manifest.packs, passed, manifest.seek(floor))", "manifest.seek(floor)"),
+            ("a history is accounted for only through whole packs",
+             "whole_through(&manifest.packs, manifest.retired_through, through)", "true"),
             ("the retired mark passes no gap",
              "            let count = whole_prefix(&manifest.packs, manifest.retired_through, count);\n", ""),
         ):
@@ -1027,6 +1029,8 @@ class LogShellTests(ShellCase):
             ("live key deletion uses the full Logkeeper operation",
              "!segment.db().same_database(&self.db) || !basis.covers(segment.db(), end)", "!segment.db().same_database(&self.db)"),
             ("a pre-barrier key retirement ends at a cut its trim basis covers", "|| !basis.covers(&self.db, drop_limit)", ""),
+            ("a pre-barrier key retirement ends at a cut its trim basis covers",
+             "            || !accounted.covers(self.database(), barrier.end)\n", ""),
             ("a frame is punctured only at a position its trim basis covers",
              "if !segment.consistent() || !basis.covers(segment.db(), at) {", "if !segment.consistent() {"),
             ("a trim basis joins the ledger's cut to the checkpoint Logkeeper names",

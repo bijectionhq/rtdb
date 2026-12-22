@@ -21,8 +21,10 @@ retry that it answers have passed.**
 | `reads` of `Passed` | Commit times never fall along the log, and `Archive::last_time` reads the last one of the pack. |
 
 After the host gave up the whole history, its packs go without these conditions, and nothing is stated.
-The key sweep before a barrier (`authorize_pre_barrier_retirement`) reads no account. `Accounts` is a premise
-there, and the source does not check it.
+The key sweep before a barrier (`authorize_pre_barrier_retirement`) cannot name the segment of a key. It takes
+`AccountedHistory`, which `whole_through` gives only if packs hold every position through the barrier. That the pack at
+a position of the installed chain comes from the installed segment there is read from the source: only a seated writer
+files packs, of batches that its quorum sealed, and the index refuses a second pack at one position.
 
 Lean was not run on this file.
 -/

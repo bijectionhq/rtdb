@@ -140,6 +140,33 @@ pub(super) fn whole_prefix(packs: &[Entry], retired: Lsn, limit: usize) -> usize
     limit
 }
 
+/// Whether the index accounts for every record from the start of the log through `through`, in whichever segment. A key
+/// sweep that cannot name a segment's range asks this in place of [`KeptRecords`].
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out && through.0 > retired.0 ==> packs@.len() > 0
+        && (retired.0 == 0 ==> packs@[0].birth || packs@[0].range.first.0 <= 1)
+        && forall|at: u64| (if retired.0 == 0 { packs@[0].range.first.0 <= at } else { retired.0 < at })
+            && at <= through.0 ==> #[trigger] held(packs@, packs@.len() as int, at),
+))]
+pub(super) fn whole_through(packs: &[Entry], retired: Lsn, through: Lsn) -> bool {
+    if through.0 <= retired.0 { return true; }
+    let count = whole_prefix(packs, retired, packs.len());
+    let out = count > 0 && through.0 <= packs[count - 1].range.last.0;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        if out {
+            assert forall|at: u64| (if retired.0 == 0 { packs@[0].range.first.0 <= at } else { retired.0 < at })
+                && at <= through.0 implies #[trigger] held(packs@, packs@.len() as int, at) by {
+                assert(held(packs@, count as int, at));
+                let j = choose|j: int| 0 <= j < count && (#[trigger] packs@[j]).range.first.0 <= at && at <= packs@[j].range.last.0;
+                assert(packs@[j].range.first.0 <= at);
+            }
+        }
+    }
+    out
+}
+
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl KeptRecords {
     /// `None` when the index does not account for some record of `range`. An empty range has none to lose.
@@ -197,6 +224,15 @@ mod tests {
         // A child's log starts past its birth cut. Only a first pack that holds the birth shows that nothing precedes it.
         assert_eq!(whole(&packs[1..], 0), 0);
         assert_eq!(whole(&[Entry { birth: true, ..pack(5, 9, 7) }], 0), 1);
+    }
+
+    #[test]
+    fn a_history_is_accounted_for_only_up_to_its_first_gap() {
+        let packs = [pack(1, 4, 7), pack(5, 9, 8), pack(12, 13, 9)];
+        assert!(whole_through(&packs, Lsn(0), Lsn(9)), "the packs of two segments follow each other");
+        assert!(!whole_through(&packs, Lsn(0), Lsn(10)) && !whole_through(&packs, Lsn(0), Lsn(13)));
+        assert!(whole_through(&packs[1..], Lsn(4), Lsn(9)) && !whole_through(&packs[1..], Lsn(3), Lsn(9)));
+        assert!(whole_through(&[], Lsn(9), Lsn(9)) && !whole_through(&[], Lsn(9), Lsn(10)));
     }
 
     #[test]

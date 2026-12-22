@@ -140,6 +140,7 @@
       ],
       "require": {
         "a pack below the floor stays until every retry in it has expired": "pub async fn evidence_bound\\([^\\n]*\\{\\s*let \\(manifest, _\\) = self\\.manifest\\(\\)\\.await\\?;\\s*let mut passed = manifest\\.retired_through;\\s*(?://[^\\n]*\\n\\s*)*for pack in &manifest\\.packs\\[\\.\\.whole_prefix\\(&manifest\\.packs, passed, manifest\\.seek\\(floor\\)\\)\\] \\{\\s*if let Some\\(time\\) = self\\.last_time\\(pack\\.range\\)\\.await\\? \\{\\s*if let lapse::Answering::Until\\(until\\) = lapse::answering\\(time, RECEIPT_RETENTION, lower\\) \\{\\s*return Ok\\(EvidenceBound \\{ before: pack\\.range\\.first, until \\}\\);\\s*\\}\\s*\\}\\s*passed = pack\\.range\\.last;\\s*\\}[^;]*?before: floor\\.min\\(Lsn\\(passed\\.0\\.saturating_add\\(1\\)\\)\\), until: None",
+        "a history is accounted for only through whole packs": "pub async fn accounted_below\\([^{]*\\{\\s*let \\(manifest, _\\) = self\\.manifest\\(\\)\\.await\\?;\\s*Ok\\(whole_through\\(&manifest\\.packs, manifest\\.retired_through, through\\)\\s*\\.then\\(\\|\\| rtdb_log::AccountedHistory::by_archive\\(self\\.database, through\\)\\)\\)",
         "the retired mark passes no gap": "pub async fn forget_deleted\\([\\s\\S]*?let count = whole_prefix\\(&manifest\\.packs, manifest\\.retired_through, count\\);\\s*if count == 0 \\{ return Ok\\(\\(\\)\\); \\}\\s*manifest\\.retired_through = manifest\\.packs\\[count - 1\\]\\.range\\.last;\\s*manifest\\.packs\\.drain\\(\\.\\.count\\);",
         "every pack at the inclusive floor stays": "(?=[\\s\\S]*partition_point\\(\\|pack\\| pack\\.range\\.last < position\\))(?=[\\s\\S]*pub async fn retired\\([^\\n]*\\{\\s*if floor == Lsn\\(0\\) \\{ return Ok\\(Vec::new\\(\\)\\); \\}\\s*let \\(manifest, _\\) = self\\.manifest\\(\\)\\.await\\?;\\s*manifest\\.packs\\[\\.\\.manifest\\.seek\\(floor\\)\\]\\.iter\\(\\)\\.map\\(\\|pack\\| self\\.key\\(pack\\.range\\)\\)\\.collect\\(\\))"
       }
@@ -339,7 +340,7 @@
         "rust/crates/log/src/database_scope.rs"
       ],
       "require": {
-        "a pre-barrier key retirement ends at a cut its trim basis covers": "pub async fn authorize_pre_barrier_retirement\\([^{]*?basis: &crate::TrimBasis,[\\s\\S]*?\\|\\| barrier\\.end > drop_limit\\s*\\|\\| !basis\\.covers\\(&self\\.db, drop_limit\\)\\s*\\{\\s*return Ok\\(None\\);[\\s\\S]*?admit_covered_keys\\([^;]*?&self\\.db, drop_limit, basis\\.named\\(\\),"
+        "a pre-barrier key retirement ends at a cut its trim basis covers": "pub async fn authorize_pre_barrier_retirement\\([^{]*?basis: &crate::TrimBasis,[\\s\\S]*?\\|\\| barrier\\.end > drop_limit\\s*\\|\\| !basis\\.covers\\(&self\\.db, drop_limit\\)\\s*\\|\\| !accounted\\.covers\\(self\\.database\\(\\), barrier\\.end\\)\\s*\\{\\s*return Ok\\(None\\);[\\s\\S]*?admit_covered_keys\\([^;]*?&self\\.db, drop_limit, basis\\.named\\(\\),"
       }
     },
     {
@@ -352,6 +353,18 @@
       ],
       "forbid": {
         "only the ledger's register decision forms a trim cut": "\\bTrimCut::held\\b"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/*/src/**/*.rs"
+      ],
+      "exclude": [
+        "rust/crates/log/src/trim_basis.rs",
+        "rust/crates/reclaim-ledger/src/seal_archive.rs"
+      ],
+      "forbid": {
+        "only the archive's index accounts for a history": "\\bAccountedHistory::by_archive\\b"
       }
     },
     {

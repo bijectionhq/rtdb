@@ -19,7 +19,7 @@ use super::receipt_seals;
 
 mod kept;
 pub use kept::{KeptRecords, SegmentRange};
-use kept::{Entry, first_missing, whole_prefix};
+use kept::{Entry, first_missing, whole_prefix, whole_through};
 
 pub struct Archive<'a> {
     store: &'a UnitStore,
@@ -182,6 +182,14 @@ impl<'a> Archive<'a> {
     pub async fn kept(&self, range: SegmentRange) -> Result<Option<KeptRecords>> {
         let (manifest, _) = self.manifest().await?;
         Ok(KeptRecords::of(&manifest.packs, manifest.retired_through, range))
+    }
+
+    /// The account that lets a key sweep below a barrier delete keys whose segments it cannot place, or `None` while the
+    /// index misses a record at or below `through`.
+    pub async fn accounted_below(&self, through: Lsn) -> Result<Option<rtdb_log::AccountedHistory>> {
+        let (manifest, _) = self.manifest().await?;
+        Ok(whole_through(&manifest.packs, manifest.retired_through, through)
+            .then(|| rtdb_log::AccountedHistory::by_archive(self.database, through)))
     }
 
     /// Keeps `bytes` as the pack of `range`, or answers the pack an interrupted attempt already kept for it. A batch signed
@@ -505,7 +513,11 @@ mod tests {
         let all = archive.retired(Lsn(20)).await.unwrap();
         archive.forget_deleted(&all.iter().collect()).await.unwrap();
         assert_eq!(archive.certified_ranges().await.unwrap(), (Lsn(4), vec![(Lsn(8), Lsn(9))]));
+        assert!(archive.accounted_below(Lsn(4)).await.unwrap().is_some_and(|kept| kept.covers(Uuid::nil(), Lsn(4))
+            && !kept.covers(Uuid::nil(), Lsn(5)) && !kept.covers(Uuid::from_u128(1), Lsn(4))));
+        assert!(archive.accounted_below(Lsn(9)).await.unwrap().is_none());
         archive.index(pack(5, 7)).await.unwrap();
+        assert!(archive.accounted_below(Lsn(9)).await.unwrap().is_some());
         assert_eq!(archive.evidence_bound(Lsn(20), None).await.unwrap().before, Lsn(10));
     }
 

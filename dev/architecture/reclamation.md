@@ -231,9 +231,11 @@ Families that close no admission, such as registers and leases, have no probe an
 
 Collection of packs stops at a gap in the index (`whole_prefix`, `whole` of `DroppedRecord.Filed`), because its mark answers for every record below it. A pack that never arrives keeps all later packs of its database.
 
-One thing is still read from the source and not proved:
+The key sweep before a barrier (`authorize_pre_barrier_retirement`) runs where the drop journal does not show that every older segment settled.
+It deletes keys whose segments it cannot place, so one of them can belong to an installed segment that no decision dropped. The order of the earlier drops was all that kept its records.
+The sweep now also takes an `AccountedHistory`: packs hold every record from the start of the log through the barrier, or collection let them go. If the archive misses one, the sweep and all later drops of that log wait, and the writer reports it.
 
-- The key sweep before a barrier (`authorize_pre_barrier_retirement`). It takes the trim basis and reads no account of the archive.
+One thing is still read from the source and not proved: the pack at a position comes from the segment that was installed there.
 
 ### Collection and custody
 

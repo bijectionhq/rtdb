@@ -48,7 +48,7 @@ pub use limits::{CellLimits, ROLL_LEAD, backstop, roll_lead, roll_bytes};
 pub use fresh::{FreshCut, FreshProbe, WeakFreshProbe};
 pub use refusal::{moving, checked_head, log_anomaly, no_writer, write_anomaly, fence_refused, log_error, register_denial, storage_denied, write_error};
 pub use signed_time::{FoldedWitness, LatestWitness, WitnessedTime};
-pub use trim_basis::TrimBasis;
+pub use trim_basis::{AccountedHistory, TrimBasis};
 pub use trim_cut::TrimCut;
 pub use time::{Due, KeeperTime, Witnessed, WitnessedDeadline};
 pub use logkeeper_contract::{
