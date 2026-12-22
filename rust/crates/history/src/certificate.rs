@@ -561,7 +561,7 @@ mod tests {
             genesis.id(),
             at,
             Lsn(at.0 - 1),
-            [0x55; 32],
+            if at == genesis.base { logkeeper_contract::chain_base(genesis.id()) } else { [0x55; 32] },
             [0x66; 32],
             root,
             at,

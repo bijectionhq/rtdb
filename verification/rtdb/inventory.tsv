@@ -1908,6 +1908,11 @@ rust/release/build.py	segment_collection	verus	keep	r-w3-reclaim	Expiry of certi
 rust/release/manifest.py	segment_collection	verus	keep	r-w3-reclaim	Expiry of certified journal ranges and terminal tiles at the witnessed keeper floor	design	active
 verification/verus/reclaim_kernel/laws.rs	segment_collection	verus	keep	r-w3-reclaim	Expiry of certified journal ranges and terminal tiles at the witnessed keeper floor	design	active
 rust/crates/adapter-server/src/protocol/seal_evidence.rs	packet_cover	verus	keep	r-w1-log-link	RTDB.Log.PacketCover bounded signed seal admission and exact path residual	design	active
+rust/crates/adapter-server/src/protocol/fields.rs	packet_cover	verus	keep	r-w1-log-link	RTDB.Log.PacketCover bounded signed seal admission and exact path residual	design	active
+rust/crates/cell/src/head_access.rs	packet_cover	verus	keep	r-w1-log-link	RTDB.Log.PacketCover bounded signed seal admission and exact path residual	design	active
+rust/crates/cell/src/head_evidence.rs	packet_cover	verus	keep	r-w1-log-link	RTDB.Log.PacketCover bounded signed seal admission and exact path residual	design	active
+rust/crates/cell/src/lifecycle/seats/fork.rs	packet_cover	verus	keep	r-w1-log-link	RTDB.Log.PacketCover bounded signed seal admission and exact path residual	design	active
+rust/crates/log/src/deadline.rs	packet_cover	verus	keep	r-w1-log-link	RTDB.Log.PacketCover bounded signed seal admission and exact path residual	design	active
 rust/crates/history/src/writer_evidence.rs	packet_cover	verus	keep	r-w1-log-link	RTDB.Log.PacketCover bounded signed seal admission and exact path residual	design	active
 rust/crates/history/src/writer_evidence/path.rs	packet_cover	verus	keep	r-w1-log-link	RTDB.Log.PacketCover bounded signed seal admission and exact path residual	design	active
 rust/crates/log/src/database_scope.rs	packet_cover	verus	keep	r-w1-log-link	RTDB.Log.PacketCover bounded signed seal admission and exact path residual	design	active

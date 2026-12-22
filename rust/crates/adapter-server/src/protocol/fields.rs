@@ -83,7 +83,7 @@ pub fn sealed(sealed: Option<&proto::SealEvidence>, covers: u64) -> Result<(), S
     let (genesis, seal) = crate::protocol::seal_evidence::decode(sealed, None).map_err(|_| invalid())?;
     let exact = sealed.kind() == proto::SealKind::Exact;
     let valid = match seal {
-        Some(seal) if !seal.span_valid(genesis.base) => false,
+        Some(seal) if VerifiedSeal::verify(&genesis, &seal).is_err() => false,
         Some(seal) if exact => seal.holds(logkeeper_contract::Lsn(covers)),
         Some(seal) => seal.last.0 >= covers,
         None => !exact && genesis.predecessor_end().0 >= covers,

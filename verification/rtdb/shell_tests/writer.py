@@ -1189,8 +1189,10 @@ class WriterShellTests(ShellCase):
             self.check_rejected_replacements("group-commit", law, original, (replacement,))
         for original, replacement in (
             ("crate::HistoryRead::Lost(loss) => return Err(loss.into_refusal()),", "crate::HistoryRead::Lost(_) => return Err(Refusal::Busy),"),
-            ("batch.seal().last == append.at && commitment == append.commitment", "commitment == append.commitment"),
-            ("else { batch.seal().plain_root }", "else { commit }"),
+            ("seal.last == append.at && commitment == append.commitment", "commitment == append.commitment"),
+            ("else { seal.plain_root }", "else { commit }"),
+            ("|| segment_end.is_some_and(|end| seal.last > end)", ""),
+            ("|| VerifiedSeal::verify(&segment.genesis, &seal).is_err()", ""),
         ):
             self.check_rejected_replacements(
                 "row-deadline-head", "settling a row append verifies the end and whole authenticated group before selecting new roots",

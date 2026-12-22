@@ -18,6 +18,7 @@ use rtdb_history::frame_header::{
     ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, FrameOpening, HeaderCommitment,
     HeaderInput, RestoredRecordOpening,
 };
+use rtdb_history::writer_evidence::VerifiedSeal;
 use rtdb_value::{coord::WriterEpoch, error::{Anomaly, AnomalyCategory, FaultKind, Kind, Result}};
 use uuid::Uuid;
 
@@ -997,7 +998,7 @@ impl SegmentLog {
                 Some(chain) => *chain,
                 None => {
                     let seal = seat.writer.committed_seal(stamp.accepted).await.map_err(crate::time::unwitnessed)?;
-                    if seal.last != stamp.accepted || !seal.verifies_batch(&segment.genesis.header()) {
+                    if seal.last != stamp.accepted || VerifiedSeal::verify(&segment.genesis, &seal).is_err() {
                         return Err(invalid_entry());
                     }
                     chains.insert(stamp.accepted, seal.chain);

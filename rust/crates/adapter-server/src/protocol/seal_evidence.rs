@@ -111,8 +111,7 @@ pub enum SealRefused {
     OtherSegment,
     /// The seal does not verify under the genesis's writer key.
     BadSignature,
-    /// The seal's batch is not one of its segment's: it starts below the segment's base, or it is empty past the point
-    /// before the first batch.
+    /// The signed span, initial chain or commit claim violates the segment's bounds.
     BadSpan,
     /// A roll's predecessor end is not the one its seal, or its empty segment, ends at.
     Discontinuous,

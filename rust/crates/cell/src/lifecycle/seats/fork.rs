@@ -11,6 +11,7 @@ use rtdb_fold_persisted::persisted::history::ForkFrom;
 use rtdb_fold_persisted::durable_roots::{ColdImage as RootImage, ColdRoot};
 use rtdb_fold_persisted::durable_roots::retained::RegisteredForkBirth;
 use rtdb_history::fork_filter::ForkFilter;
+use rtdb_history::writer_evidence::VerifiedSeal;
 use rtdb_log::restorable_floor::RestorableFloor;
 use rtdb_log::writer_seal::WriterSeal;
 use rtdb_log::{DatabaseLog, log_error, write_error};
@@ -524,12 +525,13 @@ impl Seats {
         };
         // The keeper-selected history or its retained archive establishes commitment. Its
         // original signed batch can carry the commit frontier from before that batch landed.
-        let header = exact.genesis.header();
-        if exact.genesis != asked.genesis
+        let genesis = &exact.genesis;
+        if genesis != &asked.genesis
             || !matches!((exact.seal, asked.seal), (Some(exact), Some(asked))
                 if exact.holds(at)
-                    && asked.verifies_batch(&header)
-                    && exact.reseals(&asked))
+                    && exact.reseals(&asked)
+                    && VerifiedSeal::verify(genesis, &asked).is_ok()
+                    && (exact == asked || VerifiedSeal::verify(genesis, &exact).is_ok()))
         {
             return Err(evidence_mismatch());
         }
@@ -609,11 +611,11 @@ impl Seats {
     /// The exact seal of the batch holding `at` that `head`, parked or ended, still carries.
     pub(crate) async fn parked_seal_at(&self, db: Db, head: &Head, at: Lsn) -> Result<Option<WriterSeal>> {
         let Some(checkpoint) = head.checkpoint() else { return Ok(None) };
-        let CheckpointEvidence::Committed { genesis: _, batch_seal } = &checkpoint.evidence else { return Ok(None) };
+        let CheckpointEvidence::Committed { batch_seal, .. } = &checkpoint.evidence else { return Ok(None) };
         if let Some(ParkedSeal::Exact { sealed, .. }) = self.records.parked_seal(&self.cell, db).await? {
             let kept = WriterSeal::decode(&sealed)
                 .ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::PARKED_SEAL, "A kept parked seal does not decode"))?;
-            if kept.seal.is_some_and(|seal| seal.holds(at) && seal.last == checkpoint.through && seal.chain == checkpoint.chain) {
+            if kept.opens_checkpoint(checkpoint, at) {
                 return Ok(Some(kept));
             }
         }
@@ -623,7 +625,9 @@ impl Seats {
         let Some(segment) = self.log(db).checkpoint_genesis(checkpoint, at).await.map_err(log_error)?.into_option_or_loss()? else {
             return Ok(None);
         };
-        Ok(Some(WriterSeal { genesis: segment.genesis, seal: Some(*batch_seal) }))
+        let witness = WriterSeal { genesis: segment.genesis, seal: Some(*batch_seal) };
+        if !witness.opens_checkpoint(checkpoint, at) { return Err(evidence_mismatch()); }
+        Ok(Some(witness))
     }
 
     async fn open_fork_runtime(

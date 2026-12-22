@@ -109,7 +109,7 @@
         "rust/crates/adapter-server/src/protocol/fields.rs"
       ],
       "require": {
-        "the exact seal's batch holds the requested cut, every seal's span is valid, and the covering seal reaches at least it": "let\\s+exact\\s+=\\s+sealed\\.kind\\(\\)\\s+==\\s+proto::SealKind::Exact;\\s+let\\s+valid\\s+=\\s+match\\s+seal\\s+\\{\\s+Some\\(seal\\)\\s+if\\s+!seal\\.span_valid\\(genesis\\.base\\)\\s+=>\\s+false,\\s+Some\\(seal\\)\\s+if\\s+exact\\s+=>\\s+seal\\.holds\\(logkeeper_contract::Lsn\\(covers\\)\\),\\s+Some\\(seal\\)\\s+=>\\s+seal\\.last\\.0\\s+>=\\s+covers,\\s+None\\s+=>\\s+!exact\\s+\\&\\&\\s+genesis\\.predecessor_end\\(\\)\\.0\\s+>=\\s+covers,\\s+\\};",
+        "the exact seal's batch holds the requested cut, every seal's span is valid, and the covering seal reaches at least it": "let\\s+exact\\s+=\\s+sealed\\.kind\\(\\)\\s+==\\s+proto::SealKind::Exact;\\s+let\\s+valid\\s+=\\s+match\\s+seal\\s+\\{\\s+Some\\(seal\\)\\s+if\\s+VerifiedSeal::verify\\(&genesis, &seal\\)\\.is_err\\(\\)\\s+=>\\s+false,\\s+Some\\(seal\\)\\s+if\\s+exact\\s+=>\\s+seal\\.holds\\(logkeeper_contract::Lsn\\(covers\\)\\),\\s+Some\\(seal\\)\\s+=>\\s+seal\\.last\\.0\\s+>=\\s+covers,\\s+None\\s+=>\\s+!exact\\s+\\&\\&\\s+genesis\\.predecessor_end\\(\\)\\.0\\s+>=\\s+covers,\\s+\\};",
         "an exact request requires an inline genesis with an exact seal": "let\\s+valid\\s+=\\s+match\\s+asked\\s+\\{\\s+proto::SealKind::Exact\\s+=>\\s+sealed\\.is_some_and\\(\\|sealed\\|\\s+sealed\\.kind\\(\\)\\s+==\\s+proto::SealKind::Exact\\s+\\&\\&\\s+!sealed\\.genesis\\.is_empty\\(\\)\\),\\s+proto::SealKind::Covering\\s+=>\\s+sealed\\.is_none_or\\(\\|sealed\\|\\s+sealed\\.kind\\(\\)\\s+==\\s+proto::SealKind::Covering\\),\\s+\\};",
         "the shared exact seal verifier authenticates an inline exact seal": "fn verified_exact_seal\\(sealed: &proto::SealEvidence\\) -> Result<\\(WriterSeal, VerifiedSeal\\), Status> \\{\\s*seal_kind\\(Some\\(sealed\\), proto::SealKind::Exact\\)\\?;\\s*let invalid = [^\\n]*;\\s*let \\(genesis, seal\\) = seal_evidence::decode\\(sealed, None\\)\\.map_err\\(\\|_\\| invalid\\(\\)\\)\\?;\\s*let seal = seal\\.ok_or_else\\(invalid\\)\\?;\\s*let verified = VerifiedSeal::verify\\(&genesis, &seal\\)\\.map_err\\(\\|_\\| invalid\\(\\)\\)\\?;\\s*Ok\\(\\(WriterSeal \\{ genesis, seal: Some\\(seal\\) \\}, verified\\)\\)\\s*\\}"
       }
@@ -263,7 +263,7 @@
         "rust/crates/cell/src/lifecycle/seats/fork.rs"
       ],
       "require": {
-        "a parked seal must match the committed checkpoint and hold the cut": "let\\s+CheckpointEvidence::Committed\\s+\\{\\s+genesis:\\s+header,\\s+batch_seal\\s+\\}\\s+=\\s+\\&checkpoint\\.evidence\\s+else\\s+\\{\\s+return\\s+Ok\\(None\\)\\s+\\};[\\s\\S]*?kept\\.seal\\.is_some_and\\(\\|seal\\|\\s+seal\\.holds\\(at\\)\\s+\\&\\&\\s+seal\\.last\\s+==\\s+checkpoint\\.through\\s+\\&\\&\\s+seal\\.chain\\s+==\\s+checkpoint\\.chain\\)[\\s\\S]*?if\\s+!batch_seal\\.holds\\(at\\)\\s+\\{\\s+return\\s+Ok\\(None\\);\\s+\\}",
+        "a parked seal must match the committed checkpoint and hold the cut": "(?s)let CheckpointEvidence::Committed \\{ batch_seal, \\.\\. \\} = &checkpoint\\.evidence else \\{ return Ok\\(None\\) \\};.*?if kept\\.opens_checkpoint\\(checkpoint, at\\) \\{\\s+return Ok\\(Some\\(kept\\)\\);.*?if !batch_seal\\.holds\\(at\\) \\{\\s+return Ok\\(None\\);\\s+\\}.*?let witness = WriterSeal \\{ genesis: segment\\.genesis, seal: Some\\(\\*batch_seal\\) \\};\\s+if !witness\\.opens_checkpoint\\(checkpoint, at\\) \\{ return Err\\(evidence_mismatch\\(\\)\\); \\}",
         "a fork uses the parent parked seal if the keepers no longer hold it": "if\\s+let\\s+Some\\(\\(genesis,\\s+seal\\)\\)\\s+=\\s+log\\.seal_holding_from\\(observed, at\\)\\.await\\.map_err\\(log_error\\)\\?\\.into_option_or_loss\\(\\)\\? \\{\\s+return Ok\\(Some\\(WriterSeal \\{ genesis, seal: Some\\(seal\\) \\}\\)\\);\\s+\\}\\s+if let Some\\(seal\\) = self\\.parked_seal_at\\(db,\\s+\\&observed\\.head\\.value,\\s+at\\)\\.await"
       }
     },
@@ -340,7 +340,7 @@
     {
       "paths": ["rust/crates/log/src/sealed_frame.rs"],
       "require": {
-        "whole packets compare every opening with the shared commitment tree": "(?s)fn from_validated\\(.*?witness\\.seal != Some\\(seal\\).*?seal\\.last > genesis\\.last_allowed.*?!seal\\.verifies_batch\\(&genesis\\.header\\(\\)\\) \\|\\| openings\\.len\\(\\) != batch\\.commits\\(\\)\\.len\\(\\).*?openings\\.into_iter\\(\\)\\.zip\\(batch\\.paths\\(\\)\\)\\.zip\\(batch\\.commits\\(\\)\\)\\.enumerate\\(\\).*?if path\\.index != index as u64 \\|\\| opening\\.header\\.segment\\(\\) != segment\\s*\\|\\| opening\\.batch_position\\(genesis, &seal, path\\.index\\)\\.is_none\\(\\) \\|\\| opening\\.commitment\\(\\)\\? != \\*commit\\s*\\{\\s*return Err\\(malformed\\(\\)\\);.*?if frames\\.len\\(\\) != batch\\.commits\\(\\)\\.len\\(\\) \\{ return Err\\(malformed\\(\\)\\); \\}",
+        "whole packets compare every opening with the shared commitment tree": "(?s)fn from_validated\\(.*?witness\\.seal != Some\\(seal\\) \\|\\| !genesis\\.well_formed_with_replication\\(replication\\)\\s+\\|\\| VerifiedSeal::verify\\(genesis, &seal\\)\\.is_err\\(\\) \\|\\| openings\\.len\\(\\) != batch\\.commits\\(\\)\\.len\\(\\).*?openings\\.into_iter\\(\\)\\.zip\\(batch\\.paths\\(\\)\\)\\.zip\\(batch\\.commits\\(\\)\\)\\.enumerate\\(\\).*?if path\\.index != index as u64 \\|\\| opening\\.header\\.segment\\(\\) != segment\\s*\\|\\| opening\\.batch_position\\(genesis, &seal, path\\.index\\)\\.is_none\\(\\) \\|\\| opening\\.commitment\\(\\)\\? != \\*commit\\s*\\{\\s*return Err\\(malformed\\(\\)\\);.*?if frames\\.len\\(\\) != batch\\.commits\\(\\)\\.len\\(\\) \\{ return Err\\(malformed\\(\\)\\); \\}",
         "only the packet constructor can pair the signed witness with its ordered paths": "pub struct SealedFrames \\{\\s*witness: WriterSeal,\\s*frames: Vec<FrameProof>,\\s*\\}",
         "the archived point verifies its own indexed opening": "(?s)pub fn from_pack\\(.*?let batch = pack_batch\\(&witness, &openings\\)\\?;\\s+let path = batch\\.path\\(at\\)\\.ok_or_else\\(malformed\\)\\?;.*?FrameProof::new\\(openings\\.swap_remove\\(index\\), path, replication\\);\\s+frame\\.verify\\(&witness, at\\)\\?;"
       }
@@ -501,6 +501,42 @@
       "paths": ["rust/crates/log/src/database_scope.rs"],
       "require": {
         "a recovered fence uses the consistent segment and its own append limit": "(?s)pub fn fenced_end\\([^{]*\\) -> Result<\\(Lsn, Digest32\\)> \\{\\s+let refused = [^;]*;\\s+if !segment\\.genesis\\.well_formed_with_replication\\(verifier\\.replication\\(\\)\\)\\s+\\|\\| !segment\\.genesis\\.verify_writer_binding\\(verifier\\)\\s+\\{\\s+return Err\\(refused\\(\\)\\);\\s+\\}\\s+match certificate\\.check\\(segment, verifier\\) \\{\\s+Ok\\(\\(end, chain, true\\)\\) => Ok\\(\\(end, chain\\)\\),\\s+Ok\\(\\(_, _, false\\)\\) \\| Err\\(_\\) => Err\\(refused\\(\\)\\),\\s+\\}"
+      }
+    },
+    {
+      "paths": ["rust/crates/log/src/writer_seal.rs"],
+      "require": {
+        "a kept checkpoint seal binds the same header and signed cut": "(?s)pub fn opens_checkpoint\\(.*?if &self\\.genesis\\.header\\(\\) != checkpoint\\.genesis\\(\\) \\{ return false; \\}.*?CheckpointEvidence::Committed \\{ batch_seal, \\.\\. \\} => Some\\(batch_seal\\),\\s+CheckpointEvidence::Sealed \\{ \\.\\. \\} => None,.*?VerifiedSeal::verify\\(&self\\.genesis, seal\\)\\.is_ok_and\\(\\|verified\\| \\{\\s+verified\\.opens_checkpoint\\(at, checkpoint\\.through, &checkpoint\\.chain, committed\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/cell/src/head_evidence.rs"],
+      "require": {
+        "parked evidence authenticates the exact checkpoint before returning it": "(?s)if checkpoint\\.through == \\*through && checkpoint\\.chain == \\*chain && observed\\.cut\\.frame_digest\\.is_some\\(\\).*?&& kept\\.opens_checkpoint\\(checkpoint, \\*through\\)\\s+\\{\\s+return Ok\\(Some\\(ParkedEvidence::Exact\\(kept\\)\\)\\);"
+      }
+    },
+    {
+      "paths": ["rust/crates/cell/src/head_access.rs"],
+      "require": {
+        "a detached head seal authenticates the database and exact position": "(?s)fn verified_exact\\(.*?witness\\.genesis\\.db\\.same_database\\(&log\\.db\\)\\s+&& VerifiedSeal::verify\\(&witness\\.genesis, seal\\)\\.is_ok_and\\(\\|verified\\| verified\\.holds\\(at\\)\\)\\)\\s+\\.then_some\\(witness\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/cell/src/lifecycle/seats/fork.rs"],
+      "require": {
+        "a fork authenticates both terminal batches when their commit claims differ": "(?s)let genesis = &exact\\.genesis;\\s+if genesis != &asked\\.genesis.*?if exact\\.holds\\(at\\)\\s+&& exact\\.reseals\\(&asked\\)\\s+&& VerifiedSeal::verify\\(genesis, &asked\\)\\.is_ok\\(\\)\\s+&& \\(exact == asked \\|\\| VerifiedSeal::verify\\(genesis, &exact\\)\\.is_ok\\(\\)\\)\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/log/src/segment_log.rs"],
+      "require": {
+        "a time round binds each distinct accepted end to its signed packet": "(?s)let seal = seat\\.writer\\.committed_seal\\(stamp\\.accepted\\).*?if seal\\.last != stamp\\.accepted \\|\\| VerifiedSeal::verify\\(&segment\\.genesis, &seal\\)\\.is_err\\(\\) \\{\\s+return Err\\(invalid_entry\\(\\)\\);"
+      }
+    },
+    {
+      "paths": ["rust/crates/writer/src/pipeline/restore.rs"],
+      "require": {
+        "the restore beacon and saved singleton marker stay authenticated": "(?s)if seal\\.previous_last != through \\|\\| seal\\.last != at \\|\\| seal\\.chain != keeper_chain\\s+\\|\\| VerifiedSeal::verify\\(&segment\\.genesis, &seal\\)\\.is_err\\(\\).*?let sealed_restore = rtdb_log::sealed_frame::SealedRestore::decode_with_replication\\(&recorded\\.sealed_restore, facts, replication\\)\\.map_err\\(restore_proof_error\\)\\?;.*?\\|\\| sealed_restore\\.sealed != seal\\s+\\|\\| !seal\\.seal\\.is_some_and\\(\\|batch\\| batch\\.last == at\\)"
       }
     }
   ]

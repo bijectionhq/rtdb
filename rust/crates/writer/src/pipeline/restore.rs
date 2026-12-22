@@ -11,6 +11,7 @@ use rtdb_format::log_record::ContinuingRecord as Record;
 use rtdb_fold_persisted::history::Restore;
 use rtdb_reclaim_ledger::receipt_seals;
 use rtdb_history::frame_header::RestoredRecordOpening;
+use rtdb_history::writer_evidence::VerifiedSeal;
 use rtdb_history::lineage::restore::{ExactRestoreCut, RestoreCutProof, RestoreScopeChange, RestoredCutSeal};
 use rtdb_fold_persisted::persisted::{BasisHead, BasisRequest, open_basis, surviving_data_time};
 use rtdb_log::sealed_frame::{SealedBirth, SealedRestore};
@@ -461,14 +462,13 @@ impl Forks<'_> {
             None => Self::commit_restore_frame(log, private.ok_or_else(invalid_restore)?, at, frame, hold_gate.as_deref()).await?,
         };
         let seal = log.segments.seal_holding(&segment, at).await.map_err(log_anomaly)?;
-        if seal.previous_last != parked.through || seal.last != at || seal.chain != keeper_chain
-            || !seal.verifies_batch(&segment.genesis.header())
-        {
+        if seal.previous_last != parked.through || seal.last != at || seal.chain != keeper_chain {
             return Err(invalid_restore());
         }
         let marker = WriterSeal { genesis: segment.genesis.clone(), seal: Some(seal) };
         let frame_opening = rtdb_log::segment_log::commitment::StoredFrame::opening(&accepted)?;
-        let sealed_batch = rtdb_log::sealed_frame::SealedFrames::open(marker.clone(), vec![frame_opening.clone()], log.verifier.replication())?;
+        let sealed_batch = rtdb_log::sealed_frame::SealedFrames::open(marker.clone(), vec![frame_opening.clone()], log.verifier.replication())
+            .map_err(restore_proof_error)?;
         let [frame_proof] = <[rtdb_log::sealed_frame::FrameProof; 1]>::try_from(sealed_batch.into_parts().1).map_err(|_| invalid_restore())?;
         let sealed_restore = rtdb_log::sealed_frame::SealedRestore {
             sealed: marker.clone(),
@@ -677,7 +677,7 @@ impl Forks<'_> {
         };
         let seal = log.segments.seal_holding(&segment, at).await.map_err(log_anomaly)?;
         if seal.previous_last != through || seal.last != at || seal.chain != keeper_chain
-            || !seal.verifies_batch(&segment.genesis.header())
+            || VerifiedSeal::verify(&segment.genesis, &seal).is_err()
         {
             return Err(invalid_restore());
         }
@@ -1082,8 +1082,8 @@ impl RecordedRestore {
         if !input.is_empty() || scope.database != database.into_bytes() || scope.retry_digest != retry
             || rtdb_log::log_address::database(&seal.genesis.db) != database || seal.genesis.base != at
             || next(Lsn(recorded.restore.through)).map_err(|_| invalid_restore())? != at
-            || !seal.seal.is_some_and(|batch| batch.last == at && batch.span_valid(at) && batch.verifies_batch(&seal.genesis.header()))
             || sealed_restore.sealed != seal
+            || !seal.seal.is_some_and(|batch| batch.last == at)
             || sealed_restore.marker_version().0 != recorded.restore.at
             || sealed_restore.cap_position().0 != recorded.restore.position
             || sealed_restore.cap_time_micros() != expected_cap_time

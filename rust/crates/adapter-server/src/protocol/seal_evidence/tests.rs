@@ -88,6 +88,26 @@ fn without_genesis(mut evidence: proto::SealEvidence) -> proto::SealEvidence {
 }
 
 #[test]
+fn backend_seals_are_signed_and_do_not_widen_their_segment() {
+    let writer = Signer::generate().unwrap();
+    let other = Signer::generate().unwrap();
+    let segment = genesis(&writer, 1, Predecessor::Empty);
+    let seed = chain_base(segment.id());
+    let limit = segment.last_allowed.0;
+    for kind in [proto::SealKind::Exact, proto::SealKind::Covering] {
+        let accepted = |signer, previous, commit| {
+            let batch = seal(signer, &segment, 0, 2, previous, [7; 32], commit);
+            let answer = seal_evidence(&segment, Some(&batch), kind);
+            crate::protocol::fields::sealed(Some(&answer), 2).is_ok()
+        };
+        assert!(accepted(&writer, seed, limit));
+        assert!(!accepted(&writer, seed, limit + 1));
+        assert!(!accepted(&writer, [9; 32], 2));
+        assert!(!accepted(&other, seed, 2));
+    }
+}
+
+#[test]
 fn a_client_verifies_a_chain_of_seals_across_two_batches_and_a_segment_roll() {
     let first_writer = Signer::generate().unwrap();
     let first = genesis(&first_writer, 1, Predecessor::Empty);

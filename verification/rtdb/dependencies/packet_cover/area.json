@@ -1,5 +1,5 @@
 {
-  "summary": "Check packet overlap against the selected Logkeeper expectation and re-signature operations. The ordered settlement loop rejects the first incompatible pair, retires outstanding predecessor paths at rolls and preserves the longer unspent suffix. The streaming selector refines the same history for every prefix. Each incoming link is charged once to a comparison, a roll or the final path on success. Compose the production selector and roll traversal from two verified replies. Handle identity, authentication, opening and custody projections and binding those operations to the asynchronous caller remain external. The signed batch end and its reported commit must each fit the same inclusive segment cutoff. A re-signature can advance a commit beyond the batch end without widening that cutoff. Given the signed verdict, the path checker proves admission and refusal, exact endpoint equality, first mismatched link and the number of links visited. For nonempty batches, acceptance of every suffix and target requires exactly the batch span, segment, chains and plain root. Genesis extraction and signature verification stay external. The keeper's in_segment combines the exclusive upper successor, initial seed and stable empty beacon. For deterministic seed callbacks the RTDB verdict is exact. The same source closure checks full segment fencing and the original signed recovery source. The public native wrapper and actual identity, key and seed operations remain external. The complete genesis and signed batch determine the kept seal uniquely and cost exactly their combined length. The production encoder and parser compose with any genesis decoder accepting the given language and recovering the submitted genesis. Prefix freedom of nonempty genesis words is necessary and sufficient for rejecting all proper truncations and extensions. The concrete genesis decoder remains external. Replaying the two held nonempty seals decides all same-segment classifier replies. The extra distinction over path acceptance is exactly the commit point. Given a stable authentication verdict, replay traverses the unique valid prefix or rejects at the first incorrect edge. Splitting a reply before the target preserves its answer, cursor and total number of inspected batches. Feed addressing, native verification and the asynchronous request loop remain external.",
+  "summary": "Check packet overlap against the selected Logkeeper expectation and re-signature operations. The ordered settlement loop rejects the first incompatible pair, retires outstanding predecessor paths at rolls and preserves the longer unspent suffix. The streaming selector refines the same history for every prefix. Each incoming link is charged once to a comparison, a roll or the final path on success. Compose the production selector and roll traversal from two verified replies. Handle identity, authentication, opening and custody projections and binding those operations to the asynchronous caller remain external. The signed batch end and its reported commit must each fit the same inclusive segment cutoff. A re-signature can advance a commit beyond the batch end without widening that cutoff. Given the signed verdict, the path checker proves admission and refusal, exact endpoint equality, first mismatched link and the number of links visited. For nonempty batches, acceptance of every suffix and target requires exactly the batch span, segment, chains and plain root. Genesis extraction and signature verification stay external. The keeper's in_segment combines the exclusive upper successor, initial seed and stable empty beacon. For deterministic seed callbacks the RTDB verdict is exact. The same source closure checks full segment fencing and the original signed recovery source. The public native wrapper and actual identity, key and seed operations remain external. The complete genesis and signed batch determine the kept seal uniquely and cost exactly their combined length. The production encoder and parser compose with any genesis decoder accepting the given language and recovering the submitted genesis. Prefix freedom of nonempty genesis words is necessary and sufficient for rejecting all proper truncations and extensions. The concrete genesis decoder remains external. Replaying the two held nonempty seals decides all same-segment classifier replies. The extra distinction over path acceptance is exactly the commit point. Given a stable authentication verdict, replay traverses the unique valid prefix or rejects at the first incorrect edge. Splitting a reply before the target preserves its answer, cursor and total number of inspected batches. Feed addressing, native verification and the asynchronous request loop remain external. For a checked committed checkpoint, an exact kept seal admitted at any held position under the same header is interchangeable for every later path decision, and conversely. A fenced checkpoint checks only position and chain. Header identity and checkpoint verification are native inputs.",
   "flags": [
     "--edition",
     "2024",
@@ -51,7 +51,12 @@
     "rust/crates/tx/src/restore_proof.rs",
     "rust/crates/writer/src/pipeline/restore.rs",
     "rust/crates/pool-feed/src/lib.rs",
-    "rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs"
+    "rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs",
+    "rust/crates/adapter-server/src/protocol/fields.rs",
+    "rust/crates/cell/src/head_access.rs",
+    "rust/crates/cell/src/head_evidence.rs",
+    "rust/crates/cell/src/lifecycle/seats/fork.rs",
+    "rust/crates/log/src/deadline.rs"
   ],
   "required_functions": {
     "proof::handoff::receive": "verification/rtdb/dependencies/packet_cover/handoff.rs",
@@ -126,7 +131,9 @@
     "proof::advance::split_page": "rust/crates/pool-feed/src/advance.rs",
     "proof::handoff::retry_equivalence": "verification/rtdb/dependencies/packet_cover/handoff.rs",
     "proof::batch_wire::BatchSeal::links_after": "verification/rtdb/dependencies/packet_cover/batch_seal.rs",
-    "proof::lineage::SegmentRef::check_watermarks": "verification/rtdb/dependencies/packet_cover/installation.rs"
+    "proof::lineage::SegmentRef::check_watermarks": "verification/rtdb/dependencies/packet_cover/installation.rs",
+    "proof::path::checkpoint_path": "rust/crates/history/src/writer_evidence/path.rs",
+    "proof::path::VerifiedSeal::opens_checkpoint": "rust/crates/history/src/writer_evidence/path.rs"
   },
   "controls": {
     "skip_older_path": {
@@ -1131,6 +1138,108 @@
         {
           "file": "rust/crates/history/src/writer_evidence/path.rs",
           "function": "checked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "checkpoint_wrong_end": {
+      "defect": "Allow a same-chain batch ending past the parked cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "find": "self.seal.last.0 == through.0 && self.seal.chain == *chain",
+          "replace": "self.seal.last.0 >= through.0 && self.seal.chain == *chain"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "function": "opens_checkpoint",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "checkpoint_any_tip": {
+      "defect": "Trust a held position without binding its terminal chain.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "find": "exact && self.holds(at) && match committed",
+          "replace": "self.holds(at) && match committed"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "function": "opens_checkpoint",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "checkpoint_other_batch": {
+      "defect": "Accept any re-signature at the checkpoint irrespective of its span or root.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "find": "c.commit.0 >= through.0 && self.seal.reseals(c)",
+          "replace": "c.commit.0 >= through.0 && c.last.0 == through.0 && self.seal.chain == c.chain"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "function": "opens_checkpoint",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "checkpoint_early": {
+      "defect": "Use the kept packet's own commit as the checkpoint authority.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "find": "c.commit.0 >= through.0 && self.seal.reseals(c)",
+          "replace": "self.committed() && self.seal.reseals(c)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "function": "opens_checkpoint",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "checkpoint_outside": {
+      "defect": "Answer from the terminal batch even for a request before it.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "find": "exact && self.holds(at) && match committed",
+          "replace": "exact && at.0 <= through.0 && match committed"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "function": "opens_checkpoint",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "checkpoint_no_fence": {
+      "defect": "Require committed evidence even for an authenticated fenced checkpoint.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "find": "None => true,\n            Some(c) => c.commit.0",
+          "replace": "None => false,\n            Some(c) => c.commit.0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "function": "opens_checkpoint",
           "category": "postcondition not satisfied"
         }
       ]

@@ -5,6 +5,7 @@ use logkeeper_contract::{PlainBatch, PlainCommitmentPath, Replication};
 
 use rtdb_history::lineage::{Birth, ForkPoint, ForkedBirth, RestoreMark};
 use rtdb_history::frame_facts::{FrameFacts, VerifiedOpening};
+use rtdb_history::writer_evidence::VerifiedSeal;
 use rtdb_value::coord::{Cut, DatabaseId, Version, WriterEpoch};
 
 use {rtdb_value::error::Result, rtdb_history::frame_header::{FrameOpening, RestoredRecordOpening}, crate::{seal_pack::malformed, writer_seal::WriterSeal}};
@@ -86,8 +87,7 @@ impl SealedFrames {
         let seal = batch.seal();
         let genesis = &witness.genesis;
         if witness.seal != Some(seal) || !genesis.well_formed_with_replication(replication)
-            || !seal.span_valid(genesis.base) || seal.last > genesis.last_allowed
-            || !seal.verifies_batch(&genesis.header()) || openings.len() != batch.commits().len()
+            || VerifiedSeal::verify(genesis, &seal).is_err() || openings.len() != batch.commits().len()
         {
             return Err(malformed());
         }
@@ -657,6 +657,31 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_parked_cut_accepts_the_original_signature_only_for_the_committed_batch() {
+        use logkeeper_contract::{Checkpoint, CheckpointEvidence};
+
+        let signer = Signer::generate().unwrap();
+        let genesis = test_genesis(&signer, Lsn(1));
+        let sign = |root, commit| BatchSeal::sign_batch(
+            &signer, genesis.id(), Lsn(3), Lsn(0), chain_base(genesis.id()), [8; 32], root, commit,
+        );
+        let checkpoint = Checkpoint {
+            db: genesis.db.clone(), through: Lsn(3), chain: [8; 32], root: [6; 32], last_masking: Lsn(0),
+            evidence: CheckpointEvidence::Committed { genesis: genesis.header(), batch_seal: sign([7; 32], Lsn(3)) },
+        };
+        let mut kept = WriterSeal { genesis: genesis.clone(), seal: Some(sign([7; 32], Lsn(0))) };
+        assert!(kept.opens_checkpoint(&checkpoint, Lsn(1)));
+        assert!(kept.opens_checkpoint(&checkpoint, Lsn(3)));
+        assert!(!kept.opens_checkpoint(&checkpoint, Lsn(0)));
+        assert!(!kept.opens_checkpoint(&checkpoint, Lsn(4)));
+        kept.seal = Some(sign([9; 32], Lsn(3)));
+        assert!(!kept.opens_checkpoint(&checkpoint, Lsn(3)));
+        kept.seal = Some(sign([7; 32], Lsn(3)));
+        kept.genesis.nonce += 1;
+        assert!(!kept.opens_checkpoint(&checkpoint, Lsn(3)));
+    }
+
+    #[test]
     fn one_archived_path_agrees_with_seal_history_and_keeps_the_actual_signature() {
         use logkeeper_contract::{MAX_APPEND_RECORDS, Replication};
 
@@ -680,6 +705,13 @@ pub(crate) mod tests {
             let all = SealedFrames::open(witness.clone(), openings.clone(), policy).unwrap();
             assert_eq!(all.frames().len(), count as usize);
             if count == 5 {
+                let at_limit = WriterSeal { genesis: genesis.clone(), seal: Some(sign(genesis.last_allowed)) };
+                assert!(SealedFrames::open(at_limit, openings.clone(), policy).is_ok());
+                let past_limit = WriterSeal { genesis: genesis.clone(), seal: Some(sign(Lsn(genesis.last_allowed.0 + 1))) };
+                assert!(SealedFrames::open(past_limit, openings.clone(), policy).is_err());
+                let wrong_seed = BatchSeal::sign_batch(&signer, segment, last, Lsn(0), [7; 32], [9; 32], root, last);
+                let unanchored = WriterSeal { genesis: genesis.clone(), seal: Some(wrong_seed) };
+                assert!(SealedFrames::open(unanchored, openings.clone(), policy).is_err());
                 for indices in [vec![], vec![0, 1, 3, 4], vec![0, 1, 1, 3, 4], vec![0, 2, 1, 3, 4], vec![0, 1, 2, 3, 4, 4]] {
                     let changed = indices.into_iter().map(|i: usize| openings[i].clone()).collect();
                     assert!(SealedFrames::open(witness.clone(), changed, policy).is_err());

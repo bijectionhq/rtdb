@@ -529,7 +529,7 @@ class ProtocolsShellTests(ShellCase):
 
     def test_exact_seal_cannot_cover_a_different_cut_or_omit_its_kind(self):
         bound = "Some(seal) if exact => seal.holds(logkeeper_contract::Lsn(covers)),"
-        span = "Some(seal) if !seal.span_valid(genesis.base) => false,"
+        span = "Some(seal) if VerifiedSeal::verify(&genesis, &seal).is_err() => false,"
         kind = "sealed.is_some_and(|sealed| sealed.kind() == proto::SealKind::Exact && !sealed.genesis.is_empty())"
         law = "the exact seal's batch holds the requested cut, every seal's span is valid, and the covering seal reaches at least it"
         self.check_rejected_replacements(
@@ -817,6 +817,8 @@ class ProtocolsShellTests(ShellCase):
             ("the live point binds the selected packet and original record under the authorized genesis",
              "if !seal.holds(at) || end.is_some_and(|end| seal.last > end)", "if !seal.holds(at)"),
             ("whole packets compare every opening with the shared commitment tree",
+             "VerifiedSeal::verify(genesis, &seal).is_err() || ", ""),
+            ("whole packets compare every opening with the shared commitment tree",
              " || opening.commitment()? != *commit", ""),
             ("whole packets compare every opening with the shared commitment tree",
              "path.index != index as u64 || ", ""),
@@ -871,8 +873,25 @@ class ProtocolsShellTests(ShellCase):
             ("a park keeps Exact or FenceBacked evidence before dropping the segment",
              "keep_parked_fence(&self.registers, &self.cell, &self.log(db), &head, head.version.0).await?,", "(),"),
             ("a parked seal must match the committed checkpoint and hold the cut",
-             "seal.holds(at) && seal.last == checkpoint.through && seal.chain == checkpoint.chain",
-             "seal.holds(at) && seal.last == checkpoint.through"),
+             "kept.opens_checkpoint(checkpoint, at)", "true"),
+            ("a parked seal must match the committed checkpoint and hold the cut",
+             "if !witness.opens_checkpoint(checkpoint, at) { return Err(evidence_mismatch()); }", ""),
+            ("a kept checkpoint seal binds the same header and signed cut",
+             "if &self.genesis.header() != checkpoint.genesis() { return false; }", ""),
+            ("a kept checkpoint seal binds the same header and signed cut",
+             "Some(batch_seal),", "None,"),
+            ("a kept checkpoint seal binds the same header and signed cut",
+             "verified.opens_checkpoint(at, checkpoint.through, &checkpoint.chain, committed)", "verified.holds(at)"),
+            ("parked evidence authenticates the exact checkpoint before returning it",
+             "&& kept.opens_checkpoint(checkpoint, *through)", ""),
+            ("a detached head seal authenticates the database and exact position",
+             "VerifiedSeal::verify(&witness.genesis, seal).is_ok_and(|verified| verified.holds(at))", "seal.holds(at)"),
+            ("a fork authenticates both terminal batches when their commit claims differ",
+             "&& (exact == asked || VerifiedSeal::verify(genesis, &exact).is_ok())", ""),
+            ("a time round binds each distinct accepted end to its signed packet",
+             "|| VerifiedSeal::verify(&segment.genesis, &seal).is_err()", ""),
+            ("the restore beacon and saved singleton marker stay authenticated",
+             "|| sealed_restore.sealed != seal", ""),
         ):
             self.check_rejected_replacements("seal-evidence", law, original, (replacement,))
 

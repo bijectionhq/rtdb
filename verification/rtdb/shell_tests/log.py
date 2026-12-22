@@ -544,7 +544,7 @@ class LogShellTests(ShellCase):
              ("seal, &self.path, logkeeper_contract::Replication::Standard)",
               f"seal, &self.path, {local})")),
             ("row-deadline-head", "settling a row append verifies the end and whole authenticated group before selecting new roots",
-             "append.at, &commit, &path, replication)", (f"append.at, &commit, &path, {local})",)),
+             "!segment.genesis.well_formed_with_replication(replication)", (f"!segment.genesis.well_formed_with_replication({local})",)),
             ("restorable-floor", "the terminal entry checks its ending and the identity of each local predecessor",
              "!current.genesis.well_formed_with_replication(self.verifier.replication())",
              (f"!current.genesis.well_formed_with_replication({local})",)),

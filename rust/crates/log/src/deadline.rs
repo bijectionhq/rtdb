@@ -1,4 +1,5 @@
 use logkeeper_contract::{Digest32, EndCause, Head, Lsn, ReadResult, Record, Refusal, SegmentReads, Versioned, WriteResult, plain_root};
+use rtdb_history::writer_evidence::VerifiedSeal;
 
 use crate::{DatabaseLog, head_annex::HeadAnnex};
 
@@ -209,13 +210,11 @@ pub(crate) async fn decided_row_deadline_roots(
     // PlainBatch::new checked the complete ordered vector against this
     // seal. A path built from that same vector adds no evidence. Authenticate
     // the seal independently, including for alternate SegmentReads providers.
-    let header = segment.genesis.header();
     let seal = batch.seal();
     let commit = batch.commit(append.at).ok_or(Refusal::Corrupted)?;
-    if !header.well_formed_with_replication(replication)
-        || seal.last > header.last_allowed
-        || !seal.span_valid(header.base)
-        || !seal.verifies_batch(&header)
+    if !segment.genesis.well_formed_with_replication(replication)
+        || segment_end.is_some_and(|end| seal.last > end)
+        || VerifiedSeal::verify(&segment.genesis, &seal).is_err()
     {
         return Err(Refusal::Corrupted);
     }

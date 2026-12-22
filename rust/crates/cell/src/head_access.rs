@@ -9,6 +9,7 @@ use rtdb_database::serving::AttachmentAccess;
 use rtdb_cell_due::due_store::DueStore;
 use {rtdb_value::error::{Anomaly, Result}, rtdb_log::sealed_frame::SealedFrames};
 use rtdb_history::lineage::ForkFilterOpening;
+use rtdb_history::writer_evidence::VerifiedSeal;
 use rtdb_writer::DatabaseOpener;
 use rtdb_value::{coord::{DatabaseId, Version}, timestamp::Timestamp};
 use uuid::Uuid;
@@ -202,9 +203,7 @@ fn verified_exact(log: &DatabaseLog, witness: WriterSeal, position: u64) -> Opti
     let at = Lsn(position);
     let seal = witness.seal.as_ref()?;
     (witness.genesis.db.same_database(&log.db)
-        && seal.holds(at)
-        && seal.span_valid(witness.genesis.base)
-        && seal.verifies_batch(&witness.genesis.header()))
+        && VerifiedSeal::verify(&witness.genesis, seal).is_ok_and(|verified| verified.holds(at)))
         .then_some(witness)
 }
 #[derive(Clone, Debug, Eq, PartialEq)]

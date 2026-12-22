@@ -154,6 +154,10 @@
 -- A signed quorum cannot raise the append cutoff, even when every member names the same chain above it.
 -- Both the batch end and its signed commit frontier stay at or below the segment cutoff.
 -- A re-signed batch or an empty beacon may carry a later commit only within that limit.
+-- Whole packets, restored markers, time witnesses, deadline decisions and adapter replies use this same signed segment check.
+-- A pending deadline decision cannot use a batch extending beyond the held end of a sealed or fenced segment.
+-- The exact seal retained for a parked cut carries the checkpoint's segment header, holds the requested position and ends at the checked position and chain.
+-- A committed checkpoint also binds the span, previous chain and plaintext root. Its retained signature may predate commitment.
 -- A rolling writer whose final seal is the first batch of its segment must link that batch to the original chain seed.
 -- A durable loss checkpoint carries the available signed positions at its checkpoint cut and uses them to floor the successor's keeper time.
 -- Every physical group of a bounded append carries the same inclusive keeper wall ceiling, including deferred groups.

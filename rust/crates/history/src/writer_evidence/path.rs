@@ -81,6 +81,47 @@ pub open spec fn same_batch(a: VerifiedSeal, b: VerifiedSeal) -> bool {
     &&& a.value().plain_root == b.value().plain_root
 }
 
+// A fence names a cut, whereas a committed checkpoint also names the
+// batch at that cut. The kept copy may precede the writer's commit.
+pub open spec fn at_checkpoint(
+    kept: VerifiedSeal, at: Lsn, through: Lsn, chain: Digest32, committed: Option<&BatchSeal>,
+) -> bool {
+    let b = kept.value();
+    &&& b.previous_last.0 < at.0 <= through.0
+    &&& b.last == through && b.chain == chain
+    &&& match committed {
+        None => true,
+        Some(c) => {
+            &&& c.commit.0 >= through.0
+            &&& c.last == through && c.chain == chain
+            &&& c.previous_last == b.previous_last && c.previous == b.previous
+            &&& c.plain_root == b.plain_root
+        },
+    }
+}
+
+// For an authenticated committed checkpoint, agreement at any position
+// in its batch is exactly interchangeability under all path observations.
+pub proof fn checkpoint_path(held: VerifiedSeal, kept: VerifiedSeal, at: Lsn)
+    requires
+        held.value().previous_last.0 < at.0 <= held.value().last.0,
+        held.value().commit.0 >= held.value().last.0,
+    ensures
+        (held.tip().segment == kept.tip().segment &&
+            at_checkpoint(kept, at, held.value().last, held.value().chain, Some(&held.value())))
+        == (forall|tail: Seq<VerifiedSeal>, target: BatchEnd|
+            #[trigger] from_held(held, tail, target) == from_held(kept, tail, target)),
+{
+    if kept.seal.previous_last.0 < kept.seal.last.0 {
+        path_residual(held, kept);
+    } else {
+        assert(from_held(held, seq![], held.tip()));
+        let start = BatchEnd { segment: kept.segment, last: kept.seal.previous_last, chain: kept.seal.previous };
+        assert(!step(start, seq![kept] + seq![], 0));
+        assert(!from_held(kept, seq![], held.tip()));
+    }
+}
+
 proof fn same_answers(a: VerifiedSeal, b: VerifiedSeal, tail: Seq<VerifiedSeal>, target: BatchEnd)
     requires same_batch(a, b), from_held(a, tail, target),
     ensures from_held(b, tail, target),
@@ -189,6 +230,23 @@ impl VerifiedSeal {
     ))]
     pub fn holds(&self, at: Lsn) -> bool {
         self.seal.holds(at)
+    }
+
+    /// Check the kept seal against the cut and optional committed batch
+    /// of an authenticated checkpoint under this same segment header.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == at_checkpoint(*self, at, through, *chain, committed)
+    ))]
+    pub fn opens_checkpoint(
+        &self, at: Lsn, through: Lsn, chain: &Digest32, committed: Option<&BatchSeal>,
+    ) -> bool {
+        let exact = self.seal.last.0 == through.0 && self.seal.chain == *chain;
+        #[cfg(verus_keep_ghost)]
+        proof! { if exact { assert(self.seal.chain =~= *chain); } }
+        exact && self.holds(at) && match committed {
+            None => true,
+            Some(c) => c.commit.0 >= through.0 && self.seal.reseals(c),
+        }
     }
 
     /// Conflicting seals under the same segment include inconsistent re-signatures and overlapping batches.

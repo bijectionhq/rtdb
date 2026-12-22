@@ -44,18 +44,10 @@ pub async fn parked(
     let Some(checkpoint) = observed.head.value.checkpoint() else { return Ok(None) };
     let log = pool.database(db.0);
     if !checkpoint.db.same_database(&log.db) { return Ok(None); }
-    let header = checkpoint.genesis();
-    if *through >= header.base && observed.cut.frame_digest.is_some()
+    if checkpoint.through == *through && checkpoint.chain == *chain && observed.cut.frame_digest.is_some()
         && let Some(ParkedSeal::Exact { sealed, .. }) = registers.control_records().parked_seal(cell, db).await?
         && let Some(kept) = WriterSeal::decode(&sealed)
-        && &kept.genesis.header() == header && kept.seal.is_some_and(|seal| {
-            seal.holds(*through) && seal.last == *through && seal.chain == *chain
-                && seal.span_valid(header.base) && seal.verifies_batch(header)
-                && match &checkpoint.evidence {
-                    CheckpointEvidence::Committed { batch_seal, .. } => seal.reseals(batch_seal),
-                    CheckpointEvidence::Sealed { .. } => true,
-                }
-        })
+        && kept.opens_checkpoint(checkpoint, *through)
     {
         return Ok(Some(ParkedEvidence::Exact(kept)));
     }
