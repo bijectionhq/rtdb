@@ -10,7 +10,7 @@ the `plaintextDrained` premise of `RTDB.Erase.Physical` for the places whose rul
 | Place | Today | What ends the copy |
 | --- | --- | --- |
 | `telemetry` | never | log lines, spans and panic text carry codes, not text that can quote a row (shell `plaintext-egress`) |
-| `coreDump` | never | `process_runtime::harden_process_memory` in the `rtdb` program; an embedded engine lives in the user's process |
+| `coreDump` | never | `rtdb_effects::core_dumps::disable` in every command of the `rtdb` program (shell `plaintext-egress`); an embedded engine lives in the user's process |
 | `deadFile` | never | a scratch, spool or spill file is sealed under a key that only its process had (`rtdb-scratch`), and the next start sweeps it |
 | `leaseCache` | within | the unit cache and the decoded section caches drop an entry when the lease of its keyring ends (`L_KEY`) |
 | `follower` | within | one that follows masks each head it publishes and drops the rows with the root that settles the Log line; one that ended, or read nothing for `UNREAD_FOR`, owns its rows and drops them with its task (`Replica::let_go`) |

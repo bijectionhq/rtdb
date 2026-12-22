@@ -60,6 +60,11 @@ fn runtime_client() -> reqwest::Result<reqwest::Client> {
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> ExitCode {
     rtdb_effects::panics::withhold_panic_values();
+    // The function holds the session credentials of the role that asks the cell's CA for certificates (X-6).
+    if let Err(error) = rtdb_effects::core_dumps::disable() {
+        eprintln!("Could not turn off core dumps: {error}");
+        return ExitCode::FAILURE;
+    }
     let Ok(api) = std::env::var("AWS_LAMBDA_RUNTIME_API") else {
         eprintln!("AWS_LAMBDA_RUNTIME_API is not set: this binary runs only inside AWS Lambda");
         return ExitCode::FAILURE;

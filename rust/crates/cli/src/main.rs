@@ -37,6 +37,11 @@ static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 fn main() -> std::process::ExitCode {
     rtdb_effects::panics::withhold_panic_values();
     use std::process::ExitCode;
+    // Every command, because an operator's holds a private key or credentials too (X-6).
+    if let Err(error) = rtdb_effects::core_dumps::disable() {
+        eprintln!("Could not turn off core dumps: {error}");
+        return ExitCode::FAILURE;
+    }
     let runtime = match tokio::runtime::Builder::new_multi_thread().thread_stack_size(rtdb_host::process_runtime::WORKER_STACK_BYTES).enable_all().build() {
         Ok(runtime) => runtime,
         Err(error) => { eprintln!("{error}"); return ExitCode::FAILURE; }
@@ -134,11 +139,6 @@ async fn run(arguments: Vec<String>) -> Result<()> {
 
 /// `run`: the process the document names, on the deployment it names.
 async fn run_process(arguments: &Arguments, effects: rtdb_effects::Effects) -> Result<()> {
-    // Disable core dumps and (on Linux) unprivileged ptrace / `/proc/<pid>/mem`
-    // before loading segment keys, KMS credentials, or serving (X-6).
-    rtdb_host::process_runtime::harden_process_memory().map_err(|error| {
-        Anomaly::from_code(errors::DRIVER, format!("Could not harden process memory: {error}"))
-    })?;
     let config = arguments.config()?;
     let ready = local_ready_file(arguments, &config)?;
     install_process_logging(&config)?;

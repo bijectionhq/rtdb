@@ -5,6 +5,7 @@
 //! This crate defines no clock, timer or randomness port of its own.
 
 pub mod buggify;
+pub mod core_dumps;
 pub mod cpu;
 pub mod deterministic;
 pub mod entropy;

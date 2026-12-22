@@ -112,7 +112,8 @@
         "rust/crates/acceptance/src/main.rs"
       ],
       "forbid": {
-        "every binary withholds panic text in the first statement of its main": "fn main\\(\\)[^{]*\\{(?!\\s*rtdb_effects::panics::withhold_panic_values\\(\\);)"
+        "every binary withholds panic text in the first statement of its main": "fn main\\(\\)[^{]*\\{(?!\\s*rtdb_effects::panics::withhold_panic_values\\(\\);)",
+        "every binary turns off core dumps before it does anything else": "fn main\\(\\)[^{]*\\{(?!\\s*rtdb_effects::panics::withhold_panic_values\\(\\);\\s*(?:use std::process::ExitCode;\\s*)?(?://[^\\n]*\\s*)*if let Err\\(error\\) = rtdb_effects::core_dumps::disable\\(\\) \\{\\s*eprintln!\\([^\\n]*\\);\\s*return ExitCode::FAILURE;\\s*\\})"
       }
     },
     {

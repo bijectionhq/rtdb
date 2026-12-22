@@ -349,4 +349,4 @@ Some ends of a process never reach the hook, and print this:
 - A failed allocation prints its size, and a stack overflow prints the name of the thread.
 - A second panic during an unwind reaches the hook and then aborts. A panic inside the hook itself prints its own text, and the hook formats only the place, the thread and the stack.
 - The C code of `aws-lc`, `ring`, `zstd` and `mimalloc`, and the C library, can abort with a message of their own. A C assertion prints its source text, file and line, and an allocator an address or a size. Their sources were not read for this.
-- A core dump would hold everything. `rtdb run` disables it before it loads a key, and the other commands do not.
+- A core dump would hold everything. Every `rtdb` command and the identity issuer turn it off before they read an argument (`rtdb_effects::core_dumps`), and stop if they cannot. An embedded engine leaves the setting to its program, unless the plaintext cache is on.

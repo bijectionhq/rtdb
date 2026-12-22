@@ -77,23 +77,6 @@ impl PageLock for SystemPageLock {
     fn unlock(&self, _: &[u8]) {}
 }
 
-/// Turns off core dumps for this process: `RLIMIT_CORE` to zero, and on Linux `PR_SET_DUMPABLE` to zero, which also
-/// keeps other processes of the same user from attaching to it.
-pub(crate) fn disable_core_dumps() -> std::io::Result<()> {
-    #[cfg(any(target_os = "linux", target_vendor = "apple"))]
-    {
-        let none = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
-        // SAFETY: `none` is a valid rlimit for the duration of the call.
-        if unsafe { libc::setrlimit(libc::RLIMIT_CORE, &none) } != 0 { return Err(std::io::Error::last_os_error()); }
-    }
-    #[cfg(target_os = "linux")]
-    {
-        // SAFETY: PR_SET_DUMPABLE takes its flag by value and touches no memory of ours.
-        if unsafe { libc::prctl(libc::PR_SET_DUMPABLE, 0, 0, 0, 0) } != 0 { return Err(std::io::Error::last_os_error()); }
-    }
-    Ok(())
-}
-
 /// The allocation and its budget charge travel together when a caller clones or slices the bytes.
 struct Plaintext {
     allocation: PlaintextAllocation,
@@ -340,7 +323,7 @@ impl PlaintextCache {
     /// or a page cannot be locked against paging and the swap is not declared encrypted. A spill directory is
     /// emptied, since whatever a previous process left there is sealed under a key that died with it.
     pub(crate) fn enable(config: &PlaintextCacheConfig, memory: Arc<MemoryBudget>, lock: Arc<dyn PageLock>) -> Result<Option<Arc<Self>>> {
-        if let Err(error) = disable_core_dumps() {
+        if let Err(error) = rtdb_effects::core_dumps::disable() {
             tracing::warn!(%error, "Core dumps cannot be turned off; the plaintext cache stays off");
             return Ok(None);
         }
