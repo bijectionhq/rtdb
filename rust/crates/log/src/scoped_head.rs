@@ -103,9 +103,34 @@ impl Drop for ForkBirthGuard {
     }
 }
 
+/// A private claim is tied to the exact wrapper read or installed by
+/// this caller. Reusing the same retry after cancellation creates a new
+/// tag. Releasing this claim never reads a newer one into its place.
+pub struct RestoreClaim<'a> {
+    registers: &'a ScopedHeadRegisters,
+    key: String,
+    stored: Bytes,
+    tag: Tag,
+}
+
+impl RestoreClaim<'_> {
+    pub async fn cancel_unstarted(&self) -> ReadResult<()> {
+        let base = restore::unstarted(&self.stored).ok_or(Refusal::Busy)?;
+        self.registers.write_head(&self.key, &self.stored, self.tag.clone(), self.stored.slice_ref(base))
+            .await.map_err(read_error)?;
+        Ok(())
+    }
+}
+
 impl PendingRestore<'_> {
     fn encode(&self) -> Result<Bytes, RegisterError> {
         restore::encode([0; HEADER_SIZE], self).map(Bytes::from).ok_or_else(malformed)
+    }
+
+    fn heads(&self, db: &DbRef) -> ReadResult<(Versioned<Head>, Versioned<Head>)> {
+        let base = self.base(db).ok_or(Refusal::Corrupted)?;
+        let (working, ..) = decode(self.working).filter(|(head, ..)| head.db == *db).ok_or(Refusal::Corrupted)?;
+        Ok((base.into(), working.into()))
     }
 
     fn base(&self, db: &DbRef) -> Option<HeadRecord> {
@@ -810,7 +835,7 @@ impl ScopedHeadRegisters {
         }
     }
 
-    async fn write_head(&self, key: &str, before: &[u8], tag: Tag, bytes: Bytes) -> Result<Tag, RegisterError> {
+    async fn write_head(&self, key: &str, before: &[u8], tag: Tag, bytes: Bytes) -> Result<(Bytes, Tag), RegisterError> {
         let (base, _) = restore::select(before, true).ok_or_else(malformed)?;
         let (head, _, _, raw, _) = decode(base).ok_or_else(malformed)?;
         self.require_unfenced_write(&head).await?;
@@ -831,7 +856,7 @@ impl ScopedHeadRegisters {
 
     /// The revision comes from the complete object named by the condition.
     /// The selected restore view can have a much older version and header.
-    async fn commit_head(&self, key: &str, held: Option<(&[u8], &Tag)>, bytes: Bytes) -> Result<Tag, RegisterError> {
+    async fn commit_head(&self, key: &str, held: Option<(&[u8], &Tag)>, bytes: Bytes) -> Result<(Bytes, Tag), RegisterError> {
         let mut next = bytes::BytesMut::from(bytes);
         revision::stamp(held.map(|(raw, _)| raw), &mut next).map_err(|error| match error {
             revision::Failure::Short => malformed(),
@@ -841,7 +866,9 @@ impl ScopedHeadRegisters {
             },
         })?;
         let condition = held.map_or(Condition::Absent, |(_, tag)| Condition::Matches(tag.clone()));
-        put_if_exact(self.store.as_ref(), key, next.freeze(), condition).await
+        let submitted = next.freeze();
+        let tag = put_if_exact(self.store.as_ref(), key, submitted.clone(), condition).await?;
+        Ok((submitted, tag))
     }
 
     pub async fn birth(&self, db: &DbRef) -> ReadResult<Option<crate::sealed_frame::SealedBirth>> {
@@ -945,26 +972,30 @@ impl ScopedHeadRegisters {
     }
 
     pub async fn restore_state(&self, db: &DbRef, retry: [u8; 32], predecessor_epoch: u64)
-        -> ReadResult<Option<(Versioned<Head>, Versioned<Head>)>>
+        -> ReadResult<Option<(Versioned<Head>, Versioned<Head>, RestoreClaim<'_>)>>
     {
-        self.staged(db, Some((retry, predecessor_epoch))).await.map(|staged| staged.map(|(base, working, _)| (base, working)))
+        let key = head_key(db);
+        let Some((stored, tag)) = self.store.get(&key).await.map_err(read_error)? else { return Ok(None) };
+        if !restore::marked(&stored) { return Ok(None); }
+        let pending = restore::decode(&stored).ok_or(Refusal::Corrupted)?;
+        if (pending.retry, pending.predecessor_epoch) != (retry, predecessor_epoch) { return Ok(None); }
+        let (base, working) = pending.heads(db)?;
+        Ok(Some((base, working, RestoreClaim { registers: self, key, stored, tag })))
     }
 
     /// Fix the current annex and version for a private rewind. A cold
     /// collector can raise the floor before this claim wins or after exposure.
     pub async fn begin_restore(&self, db: &DbRef, expected: HeadVersion, retry: [u8; 32], predecessor_epoch: u64)
-        -> ReadResult<(Versioned<Head>, Versioned<Head>)>
+        -> ReadResult<(Versioned<Head>, Versioned<Head>, RestoreClaim<'_>)>
     {
         let key = head_key(db);
         for _ in 0..MAX_HEAD_CAS_ATTEMPTS {
             let (bytes, tag) = self.store.get(&key).await.map_err(read_error)?.ok_or(Refusal::NotFound)?;
             if let Some(pending) = restore::decode(&bytes) {
                 if (pending.retry, pending.predecessor_epoch) != (retry, predecessor_epoch) { return Err(Refusal::Busy); }
-                let base = pending.base(db).ok_or(Refusal::Corrupted)?;
-                let (working, _, _, _, _) = decode(pending.working).ok_or(Refusal::Corrupted)?;
-                if working.db != *db { return Err(Refusal::Corrupted); }
+                let (base, working) = pending.heads(db)?;
                 HeadAnnex::decode(&base.annex).ok_or(Refusal::Corrupted)?;
-                return Ok((base.into(), working.into()));
+                return Ok((base, working, RestoreClaim { registers: self, key, stored: bytes, tag }));
             }
             let (base, epoch, _, _, last_seal) = decode(&bytes).ok_or(Refusal::Corrupted)?;
             if base.db != *db { return Err(Refusal::Corrupted); }
@@ -974,7 +1005,7 @@ impl ScopedHeadRegisters {
             HeadAnnex::decode(&base.annex).ok_or(Refusal::Corrupted)?;
             let staged = PendingRestore { retry, predecessor_epoch, base: &bytes, working: &bytes }.encode().map_err(read_error)?;
             match self.write_head(&key, &bytes, tag, staged).await {
-                Ok(_) => return Ok((base.clone().into(), base.into())),
+                Ok((stored, tag)) => return Ok((base.clone().into(), base.into(), RestoreClaim { registers: self, key, stored, tag })),
                 Err(RegisterError::Lost) => continue,
                 Err(error) => return Err(read_error(error)),
             }
@@ -985,34 +1016,11 @@ impl ScopedHeadRegisters {
     /// A pending private rewind as the register holds it, whoever restores: `(base, working, predecessor_epoch)`. The
     /// eraser settles the member's stream by it (§2.10-H.19 G11).
     pub async fn pending_restore(&self, db: &DbRef) -> ReadResult<Option<(Versioned<Head>, Versioned<Head>, u64)>> {
-        self.staged(db, None).await
-    }
-
-    async fn staged(&self, db: &DbRef, identity: Option<([u8; 32], u64)>) -> ReadResult<Option<(Versioned<Head>, Versioned<Head>, u64)>> {
         let Some((bytes, _)) = self.store.get(&head_key(db)).await.map_err(read_error)? else { return Ok(None) };
         if !restore::marked(&bytes) { return Ok(None); }
         let pending = restore::decode(&bytes).ok_or(Refusal::Corrupted)?;
-        if identity.is_some_and(|identity| identity != (pending.retry, pending.predecessor_epoch)) { return Ok(None); }
-        let base = pending.base(db).ok_or(Refusal::Corrupted)?;
-        let (working, _, _, _, _) = decode(pending.working).filter(|(head, _, _, _, _)| head.db == *db).ok_or(Refusal::Corrupted)?;
-        Ok(Some((base.into(), working.into(), pending.predecessor_epoch)))
-    }
-
-    /// Releases the parked predecessor if validation declined the rewind before installing a segment.
-    ///
-    /// The base returns with its original version and epoch under the
-    /// revision after the wrapper's. A claim, seal or cancellation still
-    /// in flight cannot use an earlier tag, even on a content-tagged store.
-    pub async fn cancel_unstarted_restore(&self, db: &DbRef, retry: [u8; 32]) -> ReadResult<()> {
-        let key = head_key(db);
-        let Some((bytes, tag)) = self.store.get(&key).await.map_err(read_error)? else { return Ok(()) };
-        if let Some(pending) = restore::decode(&bytes)
-            && pending.retry == retry && pending.base == pending.working
-        {
-            pending.base(db).ok_or(Refusal::Corrupted)?;
-            self.write_head(&key, &bytes, tag, bytes.slice_ref(pending.base)).await.map_err(read_error)?;
-        }
-        Ok(())
+        let (base, working) = pending.heads(db)?;
+        Ok(Some((base, working, pending.predecessor_epoch)))
     }
 
     /// The caller can be delayed before this read, even across cancellation,
@@ -1840,7 +1848,7 @@ impl ScopedHeadRegisters {
                     return Err(malformed());
                 }
                 let annex = encode_with_birth(*epoch, *cut, &bytes, birth, *last_seal)?;
-                return self.commit_head(key, held, annex).await;
+                return self.commit_head(key, held, annex).await.map(|(_, tag)| tag);
             }
             let roll_epoch = match (roll, before.as_ref(), &next.head) {
                 (
@@ -2002,7 +2010,7 @@ impl ScopedHeadRegisters {
                     }.encode()).transpose()?
                 };
                 if let Some(staged) = staged {
-                    return self.commit_head(key, held, staged).await;
+                    return self.commit_head(key, held, staged).await.map(|(_, tag)| tag);
                 }
             }
             let (epoch, birth) = match roll_epoch {
@@ -2010,7 +2018,7 @@ impl ScopedHeadRegisters {
                 None => (next.version.0, birth.after_seal(&next.head, next.version.0)),
             };
             let encoded = encode_with_birth(epoch, cut, &bytes, birth, next.version)?;
-            let tag = self.commit_head(key, held, encoded).await?;
+            let (_, tag) = self.commit_head(key, held, encoded).await?;
             if let Some((predecessor, ..)) = before {
                 self.retire_seal_preparations(&next.db, predecessor.version).await;
             }
@@ -2251,7 +2259,7 @@ mod tests {
             (Err(RegisterError::Busy), Err(RegisterError::Ambiguous)),
         ] {
             let registers = ScopedHeadRegisters::new(Arc::new(UnacknowledgedHead { observed }));
-            assert_eq!(registers.commit_head("head", None, next.clone()).await, expected);
+            assert_eq!(registers.commit_head("head", None, next.clone()).await.map(|(_, tag)| tag), expected);
         }
     }
 
@@ -3009,7 +3017,7 @@ mod tests {
         };
         store.put_if(&head_key(&db), encode(1, RecordedCut::default(), &record.bytes()), Condition::Absent).await.unwrap();
 
-        let error = registers.begin_restore(&db, record.version, [9; 32], 1).await.unwrap_err();
+        let error = registers.begin_restore(&db, record.version, [9; 32], 1).await.err().unwrap();
         assert_eq!(error, Refusal::Corrupted);
         assert_eq!(registers.read(&db, None).await.unwrap().head, record.into());
         assert!(registers.pending_restore(&db).await.unwrap().is_none());
@@ -3083,12 +3091,13 @@ mod tests {
         let base = encode(1, RecordedCut::default(), &record.bytes());
         let parked = store.put_if(&key, base.clone(), Condition::Absent).await.unwrap();
 
-        registers.begin_restore(&db, HeadVersion(1), [9; 32], 1).await.unwrap();
+        let (_, _, delayed) = registers.begin_restore(&db, HeadVersion(1), [9; 32], 1).await.unwrap();
         let (claim, private) = store.get(&key).await.unwrap().unwrap();
         let stamp = PREFIX..PREFIX + HEADER_SIZE;
         assert_eq!(&claim[stamp.clone()], &1u128.to_be_bytes());
         let reopened = ScopedHeadRegisters::new(store.clone());
-        reopened.cancel_unstarted_restore(&db, [9; 32]).await.unwrap();
+        let (_, _, recovered) = reopened.restore_state(&db, [9; 32], 1).await.unwrap().unwrap();
+        recovered.cancel_unstarted().await.unwrap();
         let (after, _) = store.get(&key).await.unwrap().unwrap();
         assert_eq!(&after[stamp.clone()], &2u128.to_be_bytes());
         assert_eq!(&after[..PREFIX], &base[..PREFIX]);
@@ -3101,6 +3110,9 @@ mod tests {
         registers.begin_restore(&db, HeadVersion(1), [9; 32], 1).await.unwrap();
         let (again, _) = store.get(&key).await.unwrap().unwrap();
         assert_eq!(&again[stamp], &3u128.to_be_bytes());
+        assert_eq!(delayed.cancel_unstarted().await, Err(Refusal::Busy));
+        assert_eq!(recovered.cancel_unstarted().await, Err(Refusal::Busy));
+        assert_eq!(store.get(&key).await.unwrap().unwrap().0, again);
         assert_eq!(store.put_if(&key, base.clone(), Condition::Matches(private)).await, Err(RegisterError::Lost),
             "the same retry claims again under a tag of its own");
 
@@ -3126,7 +3138,8 @@ mod tests {
 
         let (base, working, epoch) = registers.pending_restore(&db).await.unwrap().unwrap();
         assert_eq!((base.version, working.version, epoch), (HeadVersion(1), HeadVersion(1), 1));
-        registers.cancel_unstarted_restore(&db, [8; 32]).await.unwrap();
+        assert!(registers.restore_state(&db, [8; 32], 1).await.unwrap().is_none());
+        assert!(registers.restore_state(&db, [9; 32], 2).await.unwrap().is_none());
         assert!(registers.pending_restore(&db).await.unwrap().is_some(), "another retry's rewind is left alone");
     }
 

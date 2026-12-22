@@ -879,10 +879,18 @@ class LogShellTests(ShellCase):
              "revision::stamp(held.map(|(raw, _)| raw), &mut next)",
              "revision::stamp(None, &mut next)"),
             ("writes without events go directly to the per-database register",
-             "put_if_exact(self.store.as_ref(), key, next.freeze(), condition).await",
-             "put_if_exact(self.store.as_ref(), key, next.freeze(), Condition::Absent).await"),
+             "put_if_exact(self.store.as_ref(), key, submitted.clone(), condition).await",
+             "put_if_exact(self.store.as_ref(), key, submitted.clone(), Condition::Absent).await"),
         ):
             self.check_rejected_replacements("restorable-floor", law, original, (replacement,))
+
+    def test_unstarted_release_requires_the_claimed_bytes(self):
+        law = "only the original claim can release an unstarted restore"
+        for original, replacement in (
+            ("let base = restore::unstarted(&self.stored)", "let base = Some(self.stored.as_ref())"),
+            ("&self.stored, self.tag.clone(), self.stored.slice_ref(base)", "base, self.tag.clone(), self.stored.slice_ref(base)"),
+        ):
+            self.check_rejected_replacements("scoped-head-cas", law, original, (replacement,))
 
     def test_withdrawn_drop_holds_collection_until_readmitted_and_key_settled(self):
         state = "the same journal CAS installs observed authority and extent"

@@ -3115,7 +3115,7 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 - status: todo
 - note: Phase 6 lane 06, 13 C06-5 and Q6-1. Verus checked pending frame separation, the typed empty-fence gate and physical revision advance. Authentication, caller field projection and provider implementation remain open.
-- files: `rust/crates/log/src/scoped_head.rs` (`PendingRestore::encode`, `encode_with_birth`, `begin_restore`, `cancel_unstarted_restore`, `cancel_fenced_empty_restore`, `visible`).
+- files: `rust/crates/log/src/scoped_head.rs` (`PendingRestore::encode`, `encode_with_birth`, `begin_restore`, `RestoreClaim::cancel_unstarted`, `cancel_fenced_empty_restore`, `visible`).
 - model: the outer header contains a checked 128-bit revision derived from the exact predecessor. `tag` is a function of the bytes (S3) or a write counter (others). A version `v` may occur once in a discarded working head and once in the history after the cancel.
 - obligation:
   1. **No crossing.** If a conditional put was sent under tag `g` before the cancel landed, it does not land after the cancel.
@@ -3127,6 +3127,7 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: `P5-02-annex-settlement` (limit).
 - Verus `segment_collection` checked `restore_readback`, `cancel_original` and `two_restore_segments`. The latter separates an empty fence arriving before cancellation from the same observation after a fresh segment replaces it. The `cancel_position_only` control removes segment identity in code and contract and fails both cancellation proofs.
 - Verus `revision::stamp` refuses short inputs and overflow before mutation. `rollback::prepare` and `extend` derive admissibility for each production update after arbitrary delay. `no_crossing` rules out a stale delivery after any successful change. `readback` identifies a single intervening installation, even when equivalent senders propose the same bytes. `claim_and_cancel` carries the encoded base through a private claim, readback and release.
+- Verus `unstarted` and `untouched` characterize full base equality. `delayed_release` separates the original claim from a later one. Reacquiring a comparison tag at release time allows an earlier caller to remove a new claim even with the same retry and epoch.
 
 ## P5-06-published-evidence Only a root the register records as published covers a drop or is handed over
 

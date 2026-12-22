@@ -461,6 +461,8 @@ async fn a_delayed_empty_fence_cannot_cancel_a_retried_private_segment_at_the_sa
         else { panic!("expected the original private segment"); };
     let first = writer.segment().clone();
     drop(writer);
+    let (_, _, started) = registers.restore_state(&log.db, turn.retry, epoch).await.unwrap().unwrap();
+    assert_eq!(started.cancel_unstarted().await, Err(Refusal::Busy));
     let fence = private.fence_restore(&first).await.unwrap();
     assert!(fence.is_empty());
     fence.cancel_empty().await.unwrap();

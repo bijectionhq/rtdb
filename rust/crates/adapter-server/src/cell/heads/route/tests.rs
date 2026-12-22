@@ -494,7 +494,7 @@ async fn private_restore_retry() {
     assert!(store.after.lock().unwrap().is_none(), "the restore failed before publication: {failed:?}");
     drop(restorer);
     assert_eq!(log.head_with_epoch().await, Err(Refusal::Busy));
-    let (_, prepared) = registers.restore_state(&log.db, retry, change.predecessor_epoch).await.unwrap().unwrap();
+    let (_, prepared, _) = registers.restore_state(&log.db, retry, change.predecessor_epoch).await.unwrap().unwrap();
     assert!(prepared.version > predecessor.version && matches!(prepared.value, Head::Cold(_)));
 
     let other = connect(2);

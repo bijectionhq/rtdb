@@ -227,6 +227,11 @@ All three integers use big-endian order.
 The working head occupies the remaining bytes.
 A marked object with a truncated header or an impossible length cannot be opened as a public value.
 The owner check compares the database, retry identity and epoch even when the two heads have identical bytes.
+The [claim](../../rust/crates/log/src/scoped_head.rs) retains the exact wrapper and provider tag from recovery or successful installation.
+An unstarted release uses those same bytes and tag without reading the current register again.
+It requires the working bytes to equal the entire parked base.
+`delayed_release` exhibits two successive claims for the same retry and epoch.
+Refreshing the old caller's tag lets that caller release the later claim even under a strictly increasing revision.
 A retry can replace a cancelled working segment at the same epoch, head version and log position.
 The [restore fence](../../rust/crates/log/src/database_scope.rs) keeps the segment, restoring turn and verified end together.
 On a refused rewind, the [register](../../rust/crates/log/src/scoped_head.rs) compares that segment's id, genesis, writer and base with the working head read under the tag of the conditional write.

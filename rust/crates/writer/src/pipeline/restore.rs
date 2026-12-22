@@ -258,24 +258,19 @@ impl Forks<'_> {
         let retry = scope.retry_digest;
         let mut saved = self.database.fork_history().recorded_restore(retry).await?;
         let saved_head = self.database.fork_history().recorded_stamped_head(retry).await?;
-        let pending = match log.scoped_heads.as_ref() {
-            Some(registers) => registers.restore_state(&log.db, retry, scope.predecessor_epoch).await.map_err(log_anomaly)?,
-            None => None,
-        };
-        let (base, working) = match pending {
-            Some(heads) => heads,
-            None => {
-                if saved.is_some() || saved_head.is_some() { return Ok((log.head().await.map_err(log_anomaly)?, saved)); }
-                match &log.scoped_heads {
-                    Some(registers) => registers.begin_restore(&log.db, expected, retry, scope.predecessor_epoch)
-                        .await.map_err(log_anomaly)?,
-                    None => {
-                        let head = log.head().await.map_err(log_anomaly)?;
-                        if head.version != expected { return Err(head_moved()); }
-                        (head.clone(), head)
-                    }
-                }
-            }
+        let (base, working, claim) = if let Some(registers) = &log.scoped_heads {
+            let pending = registers.restore_state(&log.db, retry, scope.predecessor_epoch).await.map_err(log_anomaly)?;
+            let (base, working, claim) = match pending {
+                Some(heads) => heads,
+                None if saved.is_some() || saved_head.is_some() => return Ok((log.head().await.map_err(log_anomaly)?, saved)),
+                None => registers.begin_restore(&log.db, expected, retry, scope.predecessor_epoch).await.map_err(log_anomaly)?,
+            };
+            (base, working, Some(claim))
+        } else {
+            let head = log.head().await.map_err(log_anomaly)?;
+            if saved.is_some() || saved_head.is_some() { return Ok((head, saved)); }
+            if head.version != expected { return Err(head_moved()); }
+            (head.clone(), head, None)
         };
         rtdb_log::head_annex::HeadAnnex::decode(&base.annex).ok_or_else(|| log_anomaly(Refusal::Corrupted))?;
         if working.version > base.version && matches!(working.value, Head::Cold(..)) {
@@ -296,9 +291,9 @@ impl Forks<'_> {
         if opened.is_ok() && self.database.fork_history().at_restore_head(Version(to.position)) && let Some(cover) = custody_edep {
             let exact = self.database.fork_history().exact_restore_cut(log, to).await;
             if exact.as_ref().is_err_and(|error| matches!(error.category(), AnomalyCategory::NotFound | AnomalyCategory::Incorrect))
-                && let Some(registers) = &log.scoped_heads
+                && let Some(claim) = &claim
             {
-                registers.cancel_unstarted_restore(&log.db, retry).await.map_err(log_anomaly)?;
+                claim.cancel_unstarted().await.map_err(log_anomaly)?;
             }
             let (time, _) = exact?;
             let head = self.append_stamped_head(log, &base, working, opened?.as_ref(), &scope, Version(to.position), time, cover.clone()).await?;
@@ -308,17 +303,17 @@ impl Forks<'_> {
             Ok(Some(parked)) => parked,
             Ok(None) => {
                 let exact = self.database.fork_history().exact_restore_cut(log, to).await;
-                if let Some(registers) = &log.scoped_heads {
-                    registers.cancel_unstarted_restore(&log.db, retry).await.map_err(log_anomaly)?;
+                if let Some(claim) = &claim {
+                    claim.cancel_unstarted().await.map_err(log_anomaly)?;
                 }
                 exact?;
                 return Ok((base, None));
             }
             Err(error) => {
                 if matches!(error.category(), AnomalyCategory::Unsupported | AnomalyCategory::Incorrect)
-                    && let Some(registers) = &log.scoped_heads
+                    && let Some(claim) = &claim
                 {
-                    registers.cancel_unstarted_restore(&log.db, retry).await.map_err(log_anomaly)?;
+                    claim.cancel_unstarted().await.map_err(log_anomaly)?;
                 }
                 return Err(error);
             }
@@ -347,10 +342,10 @@ impl Forks<'_> {
                 }.await;
                 let unchanged = history.at_restore_head(Version(to.position));
                 if exact.is_err() || unchanged {
-                    if let Some(registers) = &log.scoped_heads
+                    if let Some(claim) = &claim
                         && (unchanged || exact.as_ref().is_err_and(|error| matches!(error.category(), AnomalyCategory::NotFound | AnomalyCategory::Incorrect)))
                     {
-                        registers.cancel_unstarted_restore(&log.db, retry).await.map_err(log_anomaly)?;
+                        claim.cancel_unstarted().await.map_err(log_anomaly)?;
                     }
                     exact?;
                     return Ok((working, None));

@@ -256,3 +256,25 @@ pub(super) fn cancels(
 ) -> bool {
     held.0 == fenced.0 && held.1 == fenced.1 && empty(fenced.1, end) && same_genesis && same_writer
 }
+
+/// Releasing without a fence is permitted only while the working head
+/// is byte-for-byte identical to its parked base.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> fits(bytes@)
+            && bytes@.skip(81).take(length(bytes@.skip(77)) as int)
+                == bytes@.skip(81).skip(length(bytes@.skip(77)) as int),
+        out matches Some(base) ==> base@ == bytes@.skip(81).take(length(bytes@.skip(77)) as int),
+))]
+pub(super) fn unstarted(bytes: &[u8]) -> Option<&[u8]> {
+    let pending = decode(bytes)?;
+    let unchanged = pending.base == pending.working;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        if unchanged { assert(pending.base@ =~= pending.working@); }
+        if pending.base@ == pending.working@ {
+            assert(unchanged);
+        }
+    }
+    if unchanged { Some(pending.base) } else { None }
+}

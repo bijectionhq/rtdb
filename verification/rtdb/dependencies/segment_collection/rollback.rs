@@ -264,6 +264,41 @@ proof fn frame_after_stamp(
     };
 }
 
+/// A complete claim and release is possible with exactly two revisions
+/// left. All public fields except the physical generation survive.
+fn claim_round(base: &[u8], retry: [u8; 32], epoch: u64) -> (out: (Vec<u8>, Vec<u8>))
+    requires
+        37 <= base@.len() <= u32::MAX, 81 + 2 * base@.len() <= isize::MAX,
+        !restore::wrapped(base@), revision::number(base@) + 2 <= u128::MAX,
+    ensures
+        offered(Some(base@), out.0@), offered(Some(out.0@), out.1@),
+        out.1@.len() == base@.len(), !restore::wrapped(out.1@),
+        out.1@.take(21) == base@.take(21), out.1@.skip(37) == base@.skip(37),
+        revision::number(out.1@) == revision::number(base@) + 2,
+{
+    let pending = restore::PendingRestore { retry, predecessor_epoch: epoch, base, working: base };
+    let empty = [0u8; 16];
+    let Some(mut staged) = restore::encode(empty, &pending) else {
+        assert(false); return (Vec::new(), Vec::new());
+    };
+    let ghost draft = staged@;
+    let Ok(()) = revision::stamp(Some(base), &mut staged) else { assert(false); return (staged, Vec::new()); };
+    proof {
+        frame_after_stamp(draft, staged@, retry@, epoch, base@, base@, empty@);
+    }
+    let Some(current) = restore::decode(&staged) else { assert(false); return (staged, Vec::new()); };
+    assert(current.base@ == current.working@);
+    assert(current.retry@ == retry@);
+    assert(current.predecessor_epoch == epoch);
+    let Some(untouched) = restore::unstarted(&staged) else { assert(false); return (staged, Vec::new()); };
+    let mut released = Vec::new();
+    released.extend_from_slice(untouched);
+    assert(released@ =~= base@);
+    let Ok(()) = revision::stamp(Some(&staged), &mut released) else { assert(false); return (staged, released); };
+    assert(restore::RESTORE_TAG@.len() == 21);
+    (staged, released)
+}
+
 /// Exercise the production encoders, revision update, pending reader
 /// and exact base copy for every well-sized public object and turn.
 fn claim_and_cancel(base: &[u8], retry: [u8; 32], epoch: u64) -> (released: Vec<u8>)
@@ -279,32 +314,71 @@ fn claim_and_cancel(base: &[u8], retry: [u8; 32], epoch: u64) -> (released: Vec<
     initial.extend_from_slice(base);
     assert(initial@ =~= base@);
     let Ok(()) = revision::stamp(None, &mut initial) else { assert(false); return initial; };
-    assert(initial@.take(21) == base@.take(21));
-    let pending = restore::PendingRestore {
-        retry, predecessor_epoch: epoch, base: &initial, working: &initial,
-    };
-    let empty = [0u8; 16];
-    let Some(mut staged) = restore::encode(empty, &pending) else { assert(false); return initial; };
-    let ghost draft = staged@;
-    let Ok(()) = revision::stamp(Some(&initial), &mut staged) else { assert(false); return initial; };
-    proof {
-        frame_after_stamp(draft, staged@, retry@, epoch, initial@, initial@, empty@);
-    }
-    let Some(current) = restore::decode(&staged) else { assert(false); return initial; };
-    assert(current.base@ == current.working@);
-    assert(current.retry@ == retry@);
-    assert(current.predecessor_epoch == epoch);
-    let mut released = Vec::new();
-    released.extend_from_slice(current.base);
-    assert(released@ =~= initial@);
-    let Ok(()) = revision::stamp(Some(&staged), &mut released) else { assert(false); return initial; };
+    assert(restore::RESTORE_TAG@.len() == 21);
+    let (staged, released) = claim_round(&initial, retry, epoch);
+    let (again, rebound) = claim_round(&released, retry, epoch);
     proof {
         delayed_claim(initial@, staged@, released@);
-        assert(restore::RESTORE_TAG@.len() == 21);
-        assert(released@.take(21) == initial@.take(21));
-        assert(!restore::wrapped(released@));
+        delayed_release(initial@, staged@, released@, again@, rebound@);
     }
     released
+}
+
+/// A release observed under the original tag remains ineffective after
+/// a second claim, even when both retry and predecessor epoch repeat.
+proof fn delayed_release(
+    base: Seq<u8>, claim: Seq<u8>, released: Seq<u8>, again: Seq<u8>, rebound: Seq<u8>,
+)
+    requires
+        offered(None, base), offered(Some(base), claim), offered(Some(claim), released),
+        offered(Some(released), again), offered(Some(again), rebound),
+{
+    let birth = attempt(0, None, base);
+    let acquire = attempt(1, Some(base), claim);
+    let cancel = attempt(2, Some(claim), released);
+    let retry = attempt(3, Some(released), again);
+    let h = seq![birth, acquire, cancel, retry, cancel];
+    reveal_with_fuel(replay, 6);
+    assert(replay(h, 4) == Some(again));
+    assert(well_formed(h)) by {
+        assert forall|i: int| 0 <= i < h.len() implies #[trigger] issued(h, i) by {
+            assert(i == 0 || i == 1 || i == 2 || i == 3 || i == 4);
+        };
+    };
+    no_crossing(h, 2, 4);
+    assert(!won(h, 4));
+    assert(replay(h, 5) == Some(again));
+    // Re-reading a fresh tag for the old caller makes even a completely
+    // valid, monotone comparison erase the new registration.
+    let reloaded = attempt(4, Some(again), rebound);
+    let wrong = seq![birth, acquire, cancel, retry, reloaded];
+    assert(well_formed(wrong)) by {
+        assert forall|i: int| 0 <= i < wrong.len() implies #[trigger] issued(wrong, i) by {
+            assert(i == 0 || i == 1 || i == 2 || i == 3 || i == 4);
+        };
+    };
+    assert(won(wrong, 4));
+    assert(replay(wrong, 5) == Some(rebound));
+    assert(replay(h, 5) != replay(wrong, 5));
+}
+
+/// The release gate reads the same byte ranges as the working and
+/// public selectors. Even equal-length heads need full comparison.
+fn untouched(write: [u8; 16], pending: &restore::PendingRestore<'_>) -> (out: Option<bool>)
+    ensures
+        out is Some <==> pending.base@.len() <= u32::MAX
+            && 81 + pending.base@.len() + pending.working@.len() <= isize::MAX,
+        out matches Some(allowed) ==> allowed == (pending.base@ == pending.working@),
+{
+    let stored = restore::encode(write, pending)?;
+    proof {
+        restore::recover(write@, pending.retry@, pending.predecessor_epoch, pending.base@, pending.working@);
+    }
+    let base = restore::unstarted(&stored);
+    if let Some(selected) = base {
+        assert(selected@ == pending.base@);
+    }
+    Some(base.is_some())
 }
 
 } // verus!
