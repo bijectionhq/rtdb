@@ -2312,22 +2312,14 @@ class WriterShellTests(ShellCase):
 
     def test_retained_replay_requires_every_evidenced_position(self):
         for original, mutant in (
-            ("Span::Through(n) => self.records_for_replay(Lsn(from)..=Lsn(n)),", "Span::Through(_) => self.probe_for_replay(Lsn(from)),"),
-            ("replay_order::retained_span(pass, from, newest)", "replay_order::retained_span(pass, from, Some(1))"),
-            ("let last = decoded.last().map_or(before, |last| last.at.0);",
-             "let last = before;"),
-            ("pass, last, target.0, trimmed.0, records.head().map(|seen| seen.0),",
-             "pass, last, target.0, trimmed.0, None,"),
-            ("pass, last, target.0, trimmed.0, records.head().map(|seen| seen.0),",
-             "pass, before, target.0, trimmed.0, records.head().map(|seen| seen.0),"),
-            ("pass = Pass::Target(required);", "pass = Pass::Target(target.0);"),
-            ("replay_order::following(before)", "replay_order::following(floor.0)"),
-            ("replay_order::retained_next(pass, from, end, records.head().map(|seen| seen.0), newest)",
-             "replay_order::retained_next(pass, from, end, None, newest)"),
-            ("Continuation::Gap => return Err(segment_log_error(SegmentLogError::Unavailable)),",
-             "Continuation::Gap => return Ok((floor, decoded, RetainedEnd::Complete)),"),
-            ("Err(ScanError::Gap) => return Err(segment_log_error(SegmentLogError::Unavailable)),",
-             "Err(ScanError::Gap) => return Ok((floor, decoded, RetainedEnd::Complete)),"),
+            ("Span::Through(n) => self.records_for_replay(from..=Lsn(n)),", "Span::Through(_) => self.probe_for_replay(from),"),
+            ("reading.span(newest)", "reading.span(Some(1))"),
+            ("reading.trimmed(trimmed.0, records.head().map(|seen| seen.0))", "reading.trimmed(trimmed.0, None)"),
+            ("reading = next;", "reading = Reading::of(target.0);"),
+            ("reading.settle(records.head().map(|seen| seen.0), newest)", "reading.settle(None, newest)"),
+            ("reading = reading.take(lsn.0, frame).ok_or_else(gap)?;",
+             "reading = reading.take(reading.from(), frame).ok_or_else(gap)?;"),
+            ("Err(ScanError::Gap) => return Err(gap()),", "Err(ScanError::Gap) => break,"),
         ):
             self.check_rejected_replacements(
                 "multi-replay", "retained replay requires the entire evidenced range and sealed predecessors",

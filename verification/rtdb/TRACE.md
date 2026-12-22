@@ -2257,8 +2257,10 @@ Logkeeper checks emptiness, end position, chain and packet adjacency.
 The selection proof assumes faithful projection of owned predecessor links.
 The asynchronous opening, actual keeper certificates and binding to each incoming packet remain separate obligations.
 
-`SegmentLog::read_retained_prefix` derives the next position from the actual decoded prefix.
-The `Pass` value carries the required cut directly.
+`SegmentLog::read_retained_prefix` holds everything it has taken in one `Reading`, and only a `Reading` can end the read.
+Its Verus contracts take each frame at the next position alone, restart at the floor a trim left still owing the target, and end with an unbroken range that reaches the target or stops right before an unreadable frame.
+`journal_pages::any_answers` drives it over any answers in any order and shows that `clip` then finds no hole.
+`RTDB.Recovery.Tail.loaded_of_covers` turns such a range at the head of the log into the `loaded` premise of `CheckpointReadback.selected_replay`.
 The `fold` Verus harness composes `retained_span`, `retained_next` and `retained_retry` with the production page and record decisions over arbitrary finite replies.
 `retained_range` characterizes accepted runs by exact length and page coverage, with an explicit empty active probe.
 `retained_retry_covers_partial_read` proves that a trimmed partial read retains the maximum of the earlier obligation and every head of a reply that supplied a record.

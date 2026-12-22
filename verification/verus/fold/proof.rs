@@ -13,6 +13,9 @@ mod ready;
 #[path = "../../../rust/crates/log/src/segment_log/replay_order.rs"]
 mod replay_order;
 
+#[path = "../../../rust/crates/log/src/segment_log/retained/reading.rs"]
+mod reading;
+
 #[path = "../../../rust/crates/log/src/segment_log/packet.rs"]
 mod packet;
 

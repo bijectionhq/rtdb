@@ -4,6 +4,7 @@ use crate::replay_order::{
     observed_head, page_limit, page_start, refusal, resume, retained_next, retained_retry, retained_span,
 };
 use crate::checkpoint::{Extent, clip, resumable};
+use crate::reading::{Reading, Settled, reaches};
 use vstd::prelude::*;
 
 verus! {
@@ -223,6 +224,68 @@ fn retained_retry_covers_partial_read(
             else { return None; };
         retained_retry(pass, last, target, trimmed, head)
     }
+}
+
+enum Answer {
+    Frame(u64),
+    Trimmed(u64, Option<u64>),
+    Extension(u64),
+    Ended(Option<u64>, Option<u64>),
+}
+
+// Drive the production read over any answers in any order, as `read_retained_prefix` does. Each frame is its own
+// position. A read that ends holds exactly the positions from its floor on, through the target or up to a frame it
+// cannot read, and its floor leaves nothing below the target unserved. These are the clauses of
+// `RTDB.Recovery.Tail.retained_range`. `clip` then never finds a hole.
+fn any_answers(target: u64, answers: &[Answer]) -> (out: Option<(u64, Vec<u64>, Extent)>)
+    ensures
+        out matches Some((floor, frames, extent)) ==> {
+            &&& 0 < floor <= target + 1
+            &&& forall|i: int| 0 <= i < frames@.len() ==> #[trigger] frames@[i] == floor + i
+            &&& !(extent is Gap)
+            &&& extent is Complete ==> floor - 1 + frames@.len() == target
+        },
+{
+    let mut reading = Reading::<u64>::of(target);
+    let mut next = 0usize;
+    while next < answers.len()
+        invariant
+            next <= answers.len(),
+            reading.target() == target,
+            0 < reading.floor(),
+            reading.last() == reading.floor() - 1 + reading.frames().len(),
+            forall|i: int| 0 <= i < reading.frames().len() ==> #[trigger] reading.frames()[i] == reading.floor() + i,
+        decreases answers.len() - next,
+    {
+        match &answers[next] {
+            Answer::Frame(at) => match reading.take(*at, *at) {
+                Some(taken) => reading = taken,
+                None => return None,
+            },
+            Answer::Trimmed(floor, head) => match reading.trimmed(*floor, *head) {
+                Some(restarted) => reading = restarted,
+                None => return None,
+            },
+            Answer::Extension(at) => {
+                let Some((floor, frames)) = reading.stopped(*at) else { return None; };
+                let mut frames = frames;
+                let extent = clip(&mut frames, floor - 1, target, Some(*at));
+                return Some((floor, frames, extent));
+            }
+            Answer::Ended(head, newest) => match reading.settle(*head, *newest) {
+                Settled::Gap => return None,
+                Settled::More(more) => reading = more,
+                Settled::Complete(floor, frames) => {
+                    assert(reaches(floor, frames@, target));
+                    let mut frames = frames;
+                    let extent = clip(&mut frames, floor - 1, target, None);
+                    return Some((floor, frames, extent));
+                }
+            },
+        }
+        next += 1;
+    }
+    None
 }
 
 // On an arbitrary sequence of page deliveries, comparing the original

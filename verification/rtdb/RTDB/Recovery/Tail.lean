@@ -1005,6 +1005,110 @@ theorem retained_range {target limit floor last : Nat} {pages : List (Reply log)
   simp only [List.length_map, List.length_range'] at size
   rw [decoded, parts, List.flatMap_append, List.length_append, size]
 
+private theorem readPass_covers {limit bound top : Nat} (pages : List (Reply log)) :
+    ∀ (prior last : Nat) (head : Option Nat), covers prior last pages →
+      (∀ p ∈ pages, p.page.through - p.page.after ≤ limit) → last ≤ bound →
+      (∀ p ∈ pages, p.view.head ≤ top) → (∀ h, head = some h → h ≤ top) → pages ≠ [] →
+      ∃ seen, readPass limit bound prior head pages = some (last, some seen) ∧ last ≤ seen ∧ seen ≤ top := by
+  induction pages with
+  | nil => intro _ _ _ _ _ _ _ _ some; exact absurd rfl some
+  | cons p rest ih =>
+    intro prior last head cover bounded within heads capped _
+    obtain ⟨rfl, tail⟩ := cover
+    have cap := bounded p (by simp)
+    have available : p.page.through ≤ p.view.head := p.page.available
+    have reach := (covered_range _ _ limit rest tail
+      (fun q mem => bounded q (List.mem_cons_of_mem _ mem))).1
+    have capped' : Log.Page.observedHead head p.view.head ≤ top := by
+      unfold Log.Page.observedHead
+      refine Nat.max_le.mpr ⟨?_, heads p (by simp)⟩
+      cases head with
+      | none => exact Nat.zero_le _
+      | some old => exact capped old rfl
+    rw [readPass, if_pos ⟨rfl, cap, by omega⟩]
+    cases rest with
+    | nil =>
+      have same : p.page.through = last := tail
+      subst same
+      exact ⟨Log.Page.observedHead head p.view.head, rfl,
+        Nat.le_trans available (Nat.le_max_right _ _), capped'⟩
+    | cons q more =>
+      exact ih _ _ _ tail (fun a mem => bounded a (List.mem_cons_of_mem _ mem)) within
+        (fun a mem => heads a (List.mem_cons_of_mem _ mem))
+        (fun h same => by cases same; exact capped') (by simp)
+
+/-- What the production read proves is enough. `Reading` (Verus area `fold`, `journal_pages::any_answers`) ends with an
+unbroken range from a floor at most one past the target through the target. Every such range at the head of the log is
+the answer of some run of the retained reader, so `loaded` is not a separate assumption about production. -/
+theorem loaded_of_covers {target limit floor : Nat} {pages : List (Reply log)}
+    (positive : 0 < limit) (low : 1 ≤ floor) (serves : floor ≤ target + 1) (whole : log.length ≤ target)
+    (cover : covers (floor - 1) target pages)
+    (bounded : ∀ p ∈ pages, p.page.through - p.page.after ≤ limit) :
+    ∃ passes, readRetained target limit 1 0 (.target target) [] passes = some (floor, target, pages, none) := by
+  have heads : ∀ p ∈ pages, p.view.head ≤ target := fun p _ => Nat.le_trans p.prefixOf.length_le whole
+  obtain ⟨finish, done⟩ : ∃ finish,
+      readRetained target limit floor (floor - 1) (.target target) [] finish = some (floor, target, pages, none) := by
+    cases pages with
+    | nil =>
+      have same : floor - 1 = target := cover
+      have rest := (empty_pass_iff (log := log) target limit floor target .probe [] (some 0) 1 0 0).mpr
+        ⟨positive, by omega, by omega, by omega, rfl, ⟨0, rfl, by omega⟩, by omega, by omega⟩
+      refine ⟨[⟨[], some 0, .drained⟩, ⟨[], some 0, .empty 1 0 0⟩], ?_⟩
+      rw [same, readRetained]
+      simpa [PassReply.accepts, PassReply.extension, PassReply.trimmed, readPass, Log.Retained.advance] using rest
+    | cons p tail =>
+      have advances := p.progress
+      have start : p.page.after = floor - 1 := cover.1
+      have reach := (covered_range _ _ limit tail cover.2
+        (fun q mem => bounded q (List.mem_cons_of_mem _ mem))).1
+      obtain ⟨seen, read, atLeast, atMost⟩ := readPass_covers (bound := target) (p :: tail) _ _ none cover
+        bounded (Nat.le_refl _) heads (by simp) (by simp)
+      have exactly : seen = target := by omega
+      rw [exactly] at read
+      have step : Log.Retained.advance (.target target) (floor - 1 + 1) target (some target) (some 0) = .complete := by
+        have order : floor - 1 + 1 ≤ target := by omega
+        simp [Log.Retained.advance, Log.Retained.promise, order]
+      refine ⟨[⟨p :: tail, some 0, .drained⟩], ?_⟩
+      rw [readRetained]
+      simp [PassReply.accepts, PassReply.extension, PassReply.trimmed, Log.Retained.promise, read, step]
+  rcases Nat.eq_or_lt_of_le low with first | above
+  · subst first
+    exact ⟨finish, done⟩
+  · have restart : Log.Retained.retry (.target target) 0 target floor none = some target :=
+      Log.Retained.retry_iff.mpr ⟨target, rfl, by omega, serves, by simp⟩
+    refine ⟨⟨[], some 0, .trimmed floor⟩ :: finish, ?_⟩
+    rw [readRetained]
+    simpa [PassReply.accepts, PassReply.extension, PassReply.trimmed, readPass, restart] using done
+
+/-- From any retained floor, the read at the head of the log delivers each remaining record at its own position. -/
+theorem retained_at_head (log : List E) {floor : Nat} (low : 1 ≤ floor) (serves : floor ≤ log.length + 1) :
+    ∃ (pages : List (Reply log)) (passes : List (PassReply log)),
+      readRetained log.length (log.length + 1) 1 0 (.target log.length) [] passes =
+        some (floor, log.length, pages, none) ∧
+      (pages.flatMap Reply.reads).map (fun r => (r.position, r.entry)) =
+        ((log.drop (floor - 1)).zipIdx floor).map Prod.swap := by
+  rcases Nat.eq_or_lt_of_le serves with done | due
+  · obtain ⟨passes, loaded⟩ := loaded_of_covers (log := log) (target := log.length) (limit := log.length + 1)
+      (pages := []) (by omega) low serves (Nat.le_refl _) (show floor - 1 = log.length by omega) (by simp)
+    have none : log.drop (floor - 1) = [] := List.drop_eq_nil_of_le (by omega)
+    exact ⟨[], passes, loaded, by simp [none]⟩
+  · let view : Log.View E := ⟨log, floor - 1, by omega⟩
+    let page : Reply log := ⟨view, ⟨floor - 1, log.length, Nat.le_refl _, by omega, Nat.le_refl _⟩,
+      List.prefix_refl _, by change floor - 1 < log.length; omega⟩
+    obtain ⟨passes, loaded⟩ := loaded_of_covers (log := log) (target := log.length) (limit := log.length + 1)
+      (pages := [page]) (by omega) low serves (Nat.le_refl _) ⟨rfl, rfl⟩ (by
+        intro p mem
+        obtain rfl := List.mem_singleton.mp mem
+        change log.length - (floor - 1) ≤ log.length + 1
+        omega)
+    have records : page.page.records = log.drop (floor - 1) := by
+      change (log.drop (floor - 1)).take (log.length - (floor - 1)) = _
+      exact List.take_of_length_le (by simp)
+    have start : page.page.after + 1 = floor := by change floor - 1 + 1 = floor; omega
+    refine ⟨[page], passes, loaded, ?_⟩
+    simp only [List.flatMap_cons, List.flatMap_nil, List.append_nil, Reply.reads, records, start, List.map_map]
+    rfl
+
 /-- A reported extension is always adjacent to the retained prefix.
 It can hide required input or only unused lookahead. The same read
 determines both clipping and whether a partial state can be resumed. -/

@@ -1,5 +1,5 @@
 {
-  "summary": "Intake ordering, the SHARD-v1 acknowledgement and readiness models, signed frame coordinates, writer recovery position and the Multi journal replay cut, checkpoint scan, contiguity, exact byte charges and trim rules. The asynchronous open's decision on a prepared scan refuses a gap for want of a basis before an incomplete extent, and otherwise installs exactly the scan's image, a later image's basis and the interruption flag. Composed with preparation: the newest publication at or below the target is the only image ever opened; if reclamation removed part of its suffix the open refuses instead of falling back; otherwise its cut lies between the retained predecessor and the target, and a complete replay keeps exactly the retained frames through the target, which contain the image's whole suffix. Every prefix the replay builds steps one production visit, which admits only the next position under no older epoch, so a finished replay visited each position from its opening through its head once. When each step folds the log's record there and the image is the fold through its cut, the state is the fold of the whole log through the head.",
+  "summary": "Intake ordering, the SHARD-v1 acknowledgement and readiness models, signed frame coordinates, writer recovery position and the Multi journal replay cut, checkpoint scan, contiguity, exact byte charges and trim rules. The asynchronous open's decision on a prepared scan refuses a gap for want of a basis before an incomplete extent, and otherwise installs exactly the scan's image, a later image's basis and the interruption flag. Composed with preparation: the newest publication at or below the target is the only image ever opened; if reclamation removed part of its suffix the open refuses instead of falling back; otherwise its cut lies between the retained predecessor and the target, and a complete replay keeps exactly the retained frames through the target, which contain the image's whole suffix. Every prefix the replay builds steps one production visit, which admits only the next position under no older epoch, so a finished replay visited each position from its opening through its head once. When each step folds the log's record there and the image is the fold through its cut, the state is the fold of the whole log through the head. The retained read itself is one value that takes each frame at the next position only, restarts at a trimmed floor still owing its target, and ends only with an unbroken range from its floor through the target or up to a frame it cannot read.",
   "caller_sources": [
     "rust/crates/fold-persisted/src/catalog/pages.rs",
     "rust/crates/fold-persisted/src/catalog/pages/root.rs",
@@ -186,7 +186,15 @@
     "proof::ends::SettledEnd::segment": "rust/crates/log/src/ends.rs",
     "proof::ends::SettledEnd::end": "rust/crates/log/src/ends.rs",
     "proof::cursor::Serving::segment": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-    "proof::cursor::Serving::settled": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs"
+    "proof::cursor::Serving::settled": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+    "proof::reading::Reading::of": "rust/crates/log/src/segment_log/retained/reading.rs",
+    "proof::reading::Reading::from": "rust/crates/log/src/segment_log/retained/reading.rs",
+    "proof::reading::Reading::span": "rust/crates/log/src/segment_log/retained/reading.rs",
+    "proof::reading::Reading::take": "rust/crates/log/src/segment_log/retained/reading.rs",
+    "proof::reading::Reading::trimmed": "rust/crates/log/src/segment_log/retained/reading.rs",
+    "proof::reading::Reading::stopped": "rust/crates/log/src/segment_log/retained/reading.rs",
+    "proof::reading::Reading::settle": "rust/crates/log/src/segment_log/retained/reading.rs",
+    "proof::journal_pages::any_answers": "verification/verus/fold/journal_pages.rs"
   },
   "controls": {
     "cursor_unreserved": {
@@ -2905,6 +2913,57 @@
         {
           "file": "verification/verus/fold/laws.rs",
           "function": "visited_fold",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "retained_take_skips": {
+      "defect": "Take a frame past the next position, so a hole in the log passes for a contiguous read.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/retained/reading.rs",
+          "find": "if replay_order::following(self.last) != Some(at) { return None; }\n        let mut frames",
+          "replace": "if at <= self.last { return None; }\n        let mut frames"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/retained/reading.rs",
+          "function": "take",
+          "category": "constructed value may fail to meet its declared type invariant"
+        }
+      ]
+    },
+    "retained_restart_owes_nothing": {
+      "defect": "Restart after a trim with a probe, which owes no record, so the read can end below its target.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/retained/reading.rs",
+          "find": "pass: Pass::Target(required),",
+          "replace": "pass: Pass::Probe,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/retained/reading.rs",
+          "function": "trimmed",
+          "category": "constructed value may fail to meet its declared type invariant"
+        }
+      ]
+    },
+    "retained_gap_completes": {
+      "defect": "End a read whose answers left a hole as if it were complete.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/retained/reading.rs",
+          "find": "Continuation::Gap => Settled::Gap,",
+          "replace": "Continuation::Gap => Settled::Complete(self.floor, self.frames),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/retained/reading.rs",
+          "function": "settle",
           "category": "postcondition not satisfied"
         }
       ]

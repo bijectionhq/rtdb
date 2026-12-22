@@ -2364,3 +2364,7 @@ Written, not run (no cargo, no terraform under the owner rule):
   Nothing was compiled, proved or run. Owes the unit tests of `rtdb-catalog` (first `a_file_with_an_unnamed_object_is_refused_rather_than_named_in_part`), `rtdb-erasure` and `rtdb-writer` (`pipeline::fork`).
 - refactor(query): word IN, constant truths and boolean columns go through verified truth::within_words, constant_words and compared_words (Relational within_membership, link_membership); SQL name resolution decides each scope through verified rtdb_sql::scoping::scoping (Lean RTDB.Query.Scoping resolve_innermost, link sql_scoping).
   Owes Verus `three_valued` (+2 controls) and new `sql_scoping` (2 controls), link `--area three_valued` (link_membership, +1 control) and `--area sql_scoping` (1 control), Lean build of `RTDB.Query.Relational` and `RTDB.Query.Scoping` (risks: `show` unfolding in `within_present`, `simp only` match reduction in `found_named`), `cargo test --locked -p rtdb-value truth -p rtdb-query-operators vectorized -p rtdb-sql`. Nothing was compiled or run.
+- refactor(log): a retained read is one verified value that can only end with an unbroken range (`segment_log/retained/reading.rs`).
+  Nothing was compiled, proved or run. Owes `cargo test --locked -p rtdb-log -p rtdb-tx`, `run_area.py fold` with the controls `retained_take_skips`,
+  `retained_restart_owes_nothing` and `retained_gap_completes`, `lake build RTDB.Recovery.Tail` (`loaded_of_covers`, `retained_at_head`),
+  and the shell gate `multi-replay` with its mutants in `shell_tests/writer.py`.
