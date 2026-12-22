@@ -9,7 +9,7 @@
     {
       "paths": ["rust/crates/writer/src/pipeline/erasure.rs"],
       "require": {
-        "seal the historical closure under the commissioned medium": "(?s)fn write_ledger_entry[(].*?require_recovery_bucket[(]publication[.]store[.]as_ref[(][)], database[)][.]await[?];.*?let Some[(]scope[)] = ledger[.]scope_to_seal[(]position[)][.]await[?] else [{] return Ok[(][(][)][)] [}];.*?ledger[.]write_with_kept_totals"
+        "seal the historical closure under the commissioned medium": "(?s)fn write_ledger_entry[(].*?require_recovery_bucket[(]publication[.]store[.]as_ref[(][)], database[)][.]await[?];.*?let Some[(]scope[)] = ledger[.]scope_to_seal[(]position[)][.]await[?] else [{]\\s*let rows = [^;]*;\\s*return ledger[.]put_lost_pages_back[(]publication[.]store[.]as_ref[(][)], position, rows[)][.]await;\\s*[}];.*?ledger[.]write_with_kept_totals"
       }
     },
     {

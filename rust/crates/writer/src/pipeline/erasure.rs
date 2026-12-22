@@ -504,8 +504,21 @@ impl ErasureView<'_> {
     async fn record_owed_entry(
         &self, ledger: &rtdb_erase_ledger::erase_ledger::EraseLedger, epoch: AppendAuthority, position: u64,
     ) -> Result<()> {
-        self.write_ledger_entry(ledger, epoch, position).await?;
+        self.report_refused(position, self.write_ledger_entry(ledger, epoch, position).await)?;
         self.arm_after_erase(position).await
+    }
+
+    /// Tells an operator of each attempt to publish the erase at `position` that its own ledger refused. A retry does not end
+    /// such a refusal by itself, and until it ends no writer of the database opens.
+    fn report_refused<T>(&self, position: u64, published: Result<T>) -> Result<T> {
+        if let Err(refused) = &published && refused.code == rtdb_erase_ledger::errors::ERASE_LEDGER {
+            self.database.options.incidents.record(rtdb_observe::Incident::new(
+                crate::incidents::OWED_ERASE_REFUSED_TOTAL, refused.code.name,
+                format!("The committed erase at {position} cannot be published, and no writer opens the database until it is: {refused}. The \
+                    section \"An owed erase that its ledger refuses\" of dev/architecture/erasure.md says what to do"),
+            ).with_database(self.database.options.database.to_string()));
+        }
+        published
     }
 
     fn seated_epoch(&self) -> Result<AppendAuthority> {
@@ -547,7 +560,7 @@ impl ErasureView<'_> {
         let instance = fence.open_publication(store, Vec::new()).await?;
         self.database.family_capture().settle_subtree(issuer, &instance).await?;
         if let Some(hot) = hot { hot.require_standing().await?; }
-        let marked = ledger.publish_and_mark(position, owed.after().map(|after| after.0), issued).await?;
+        let marked = self.report_refused(position, ledger.publish_and_mark(position, owed.after().map(|after| after.0), issued).await)?;
         if marked < position {
             // H.19 U5: a publication is never removed unpublished.
             return Err(rtdb_lineage::lineage::hold_fence::fenced());
@@ -597,7 +610,10 @@ impl ErasureView<'_> {
         let database = self.database.options.database;
         let publication = self.database.flush_read().publications_under(epoch)?.publication();
         rtdb_lineage::lineage_secrets::require_recovery_bucket(publication.store.as_ref(), database).await?;
-        let Some(scope) = ledger.scope_to_seal(position).await? else { return Ok(()) };
+        let Some(scope) = ledger.scope_to_seal(position).await? else {
+            let rows = rtdb_erase_ledger::erase_ledger::Rows { erased: owed.erased(), versions: owed.versions(), places: owed.places() };
+            return ledger.put_lost_pages_back(publication.store.as_ref(), position, rows).await;
+        };
         let Some(erase_by) = rtdb_reclaim::open_deadline(self.database.require_prefix()?.transactions.head().meta.erase_by(position)) else {
             return Err(Anomaly::from_code(rtdb_erase_ledger::errors::ERASE_LEDGER, format!("The erase at {position} has no open legal deadline")));
         };

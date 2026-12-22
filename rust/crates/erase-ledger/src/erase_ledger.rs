@@ -128,6 +128,9 @@ pub struct Entry {
     /// The custody dependency in the authenticated mask.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub custody_edep: Option<u64>,
+    /// The set of names that holds the pages: the first, unless a page that says something else stood there already.
+    #[serde(default, skip_serializing_if = "is_first_set")]
+    pub page_set: u32,
     /// The family erases this entry resolves, each by its issuer and its position in the issuer's log: an entry of a
     /// fork family member, not of the erase's issuer, naming the versions of the member's own history that carry one of
     /// the erase's units. Empty for an erase the database issued itself, which every other member of its family owes
@@ -137,6 +140,8 @@ pub struct Entry {
     #[serde(default)]
     pub kept_totals: BTreeSet<rtdb_index::kept_total::KeptTotalIdentity>,
 }
+
+fn is_first_set(set: &u32) -> bool { *set == 0 }
 
 impl Entry {
     /// Projects only the effect other members owe from an issuer's erase by unit.
@@ -587,9 +592,11 @@ pub(super) fn entry_key(domain: &str, issuer: Uuid, position: u64) -> Result<Obj
     Ok(ObjectKey::new(format!("{}/{position:016x}", entries(domain, issuer)))?)
 }
 
-/// Pages live outside the entry directory, so that a listing of it names only entries.
-pub fn page_key(domain: &str, issuer: Uuid, position: u64, table: usize, page: u32) -> Result<ObjectKey> {
-    Ok(page_prefix(domain, issuer, position)?.join(&ObjectKey::new(format!("{table:08x}.{page:08x}"))?)?)
+/// Pages live outside the entry directory, so that a listing of it names only entries. All sets of an entry's position lie
+/// under one prefix, so its retirement removes also the pages that no entry names.
+pub fn page_key(domain: &str, issuer: Uuid, position: u64, set: u32, table: usize, page: u32) -> Result<ObjectKey> {
+    let name = if is_first_set(&set) { format!("{table:08x}.{page:08x}") } else { format!("{table:08x}.{page:08x}.{set:08x}") };
+    Ok(page_prefix(domain, issuer, position)?.join(&ObjectKey::new(name)?)?)
 }
 
 pub(super) fn page_prefix(domain: &str, issuer: Uuid, position: u64) -> Result<ObjectKey> {
@@ -869,11 +876,12 @@ async fn publish_entry_keys(
     for (index, (table, pages)) in written.tables.iter().enumerate() {
         let (whole, exact, places) = standing.entry(table.clone()).or_default();
         for number in 0..*pages {
-            let read = page(units, domain, issuer, position, index, number).await?;
+            let key = page_key(domain, issuer, position, written.page_set, index, number)?;
+            let read = open_page(&units.read_object(&key, ObjectRead::Whole).await.map_err(unopened_page)?)?;
             whole.extend(read.whole);
             exact.extend(read.exact);
             places.extend(read.places);
-            keys.push(page_key(domain, issuer, position, index, number)?);
+            keys.push(key);
         }
     }
     if !closes_the_record(&table_digests(&rows_by_table(issued.rows)), &table_digests(&standing)) {
@@ -926,9 +934,23 @@ pub async fn written_entry(store: &UnitStore, domain: &str, issuer: Uuid, positi
 }
 
 /// One page of an entry's subjects, each with its erase's event ordinal, and its exact versions.
-async fn page(store: &UnitStore, domain: &str, issuer: Uuid, position: u64, table: usize, page: u32) -> Result<PageSubjects> {
-    let bytes = store.read_object(&page_key(domain, issuer, position, table, page)?, ObjectRead::Whole).await?;
-    let Page { subjects, versions, places } = ciborium::from_reader(bytes.as_ref()).map_err(corrupt)?;
+async fn page(store: &UnitStore, domain: &str, issuer: Uuid, position: u64, set: u32, table: usize, page: u32) -> Result<PageSubjects> {
+    open_page(&store.read_object(&page_key(domain, issuer, position, set, table, page)?, ObjectRead::Whole).await?)
+}
+
+/// A page that is lost or damaged is a fault of the ledger, which no retry ends. Any other error keeps its own code.
+fn unopened_page(error: rtdb_blob::error::Error) -> Anomaly {
+    use rtdb_blob::error::Error;
+    match error {
+        Error::MissingObject(_) | Error::CorruptUnit { .. } | Error::KeyPunctured { .. } | Error::UnitKeyMissing { .. } => {
+            corrupt(format!("A page of the sealed erase does not open: {error}"))
+        }
+        error => error.into(),
+    }
+}
+
+fn open_page(bytes: &[u8]) -> Result<PageSubjects> {
+    let Page { subjects, versions, places } = ciborium::from_reader(bytes).map_err(corrupt)?;
     Ok(PageSubjects {
         whole: subjects.into_iter().map(|(iid, ordinal)| (Iid(iid), ordinal)).collect(),
         exact: versions.into_iter().map(|(iid, time, version, ordinal)| (Iid(iid), EraseMark { time: Timestamp(time), version, ordinal })).collect(),
@@ -945,7 +967,7 @@ pub async fn places(store: &UnitStore, domain: &str, issuer: Uuid, position: u64
         let mut places = BTreeSet::new();
         for (index, (table, pages)) in entry.tables.iter().enumerate() {
             for number in 0..*pages {
-                let page = page(store, domain, issuer, position, index, number).await?;
+                let page = page(store, domain, issuer, position, entry.page_set, index, number).await?;
                 places.extend(page.places.into_iter().map(|place| (table.clone(), place)));
             }
         }
@@ -971,7 +993,7 @@ async fn open_subjects(store: &UnitStore, domain: &str, issuer: Uuid, position: 
     let mut versions: BTreeMap<TableRef, BTreeMap<Iid, BTreeSet<EraseMark>>> = BTreeMap::new();
     for (index, (table, pages)) in entry.tables.iter().enumerate() {
         for number in 0..*pages {
-            let PageSubjects { whole, exact, .. } = page(store, domain, issuer, position, index, number).await?;
+            let PageSubjects { whole, exact, .. } = page(store, domain, issuer, position, entry.page_set, index, number).await?;
             if !whole.is_empty() { tables.entry(table.clone()).or_default().extend(whole); }
             for (iid, version) in exact {
                 versions.entry(table.clone()).or_default().entry(iid).or_default().insert(version);
@@ -1030,7 +1052,7 @@ pub fn family_mask_digest(issuer: Uuid, units: &[[u8; 32]], subjects: &ErasedSub
 }
 
 /// Writes `issuer`'s entry for its erase at `position` through `sealing`, a writer under a publication keyring of the
-/// issuer's fork family; the pages go first, so that a listed entry is complete. A retry rewrites the same bytes, and a
+/// issuer's fork family; the pages go first, so that a listed entry is complete. A retry of one program rewrites the same bytes, and a
 /// writer that races another to the entry adopts the one sealed first, its own bound and scope unwritten.
 /// `erased` names each subject with its erase's event ordinal; a subject erased twice in the transaction keeps the
 /// later. `versions` names each version an erase by unit erased exactly, by its system time and event ordinal.
@@ -1048,18 +1070,17 @@ async fn write(
     ).await
 }
 
-/// Writes the exact entry and its subject pages.
-#[allow(clippy::too_many_arguments)]
-async fn write_entry(
-    sealing: &UnitStore, domain: &str, issuer: Uuid, position: u64, number: u64, t_e: Timestamp, erase_by: Timestamp,
-    erased: &[(TableRef, Iid, u64)], versions: &[(TableRef, Iid, EraseMark)], places: &BTreeSet<(TableRef, Iid)>, units: &[[u8; 32]],
-    resolves: &[([u8; 16], u64)], scope: &[Uuid], inflight: EraseInflight,
-    kept_totals: BTreeSet<rtdb_index::kept_total::KeptTotalIdentity>,
-    purged_generations: rtdb_value::unit_digest::PurgedGenerations,
-    custody_edep: Option<u64>, erase_ordinals: BTreeSet<u32>,
-) -> Result<()> {
-    let mut tables = Vec::new();
-    for (index, (table, (subjects, exact, places))) in rows_by_table(Rows { erased, versions, places }).into_iter().enumerate() {
+/// The pages of one entry as this program splits, orders and encodes them.
+struct FormedPages {
+    /// Each table with the number of its pages, as the entry names them.
+    tables: Vec<(TableRef, u32)>,
+    /// Each page by the index of its table and its number there.
+    pages: Vec<(usize, u32, Bytes)>,
+}
+
+fn form_pages(rows: Rows<'_>) -> Result<FormedPages> {
+    let mut formed = FormedPages { tables: Vec::new(), pages: Vec::new() };
+    for (index, (table, (subjects, exact, places))) in rows_by_table(rows).into_iter().enumerate() {
         let subjects: Vec<([u8; 16], u64)> = subjects.into_iter().map(|(iid, ordinal)| (iid.0, ordinal)).collect();
         let exact: Vec<([u8; 16], i64, u64, u64)> = exact.into_iter().map(|(iid, version)| (iid.0, version.time.0, version.version, version.ordinal)).collect();
         let places: Vec<[u8; 16]> = places.into_iter().map(|place| place.0).collect();
@@ -1072,10 +1093,48 @@ async fn write_entry(
         for (number, page) in (0..count).zip(pages) {
             let mut bytes = Vec::new();
             ciborium::into_writer(&page, &mut bytes).map_err(corrupt)?;
-            put_unit(sealing, page_key(domain, issuer, position, index, number)?, Bytes::from(bytes)).await?;
+            formed.pages.push((index, number, Bytes::from(bytes)));
         }
-        tables.push((table, count));
+        formed.tables.push((table, count));
     }
+    Ok(formed)
+}
+
+/// Stores `pages` in the first set of names that holds no other page, and answers that set. A page without an entry belongs
+/// to nobody: a writer that stopped before its entry left it, and a program that forms pages in another way finds it. Its name
+/// is create-only, so this writer takes the next set and leaves it. Each set that is passed over holds a stored page, so the
+/// search ends.
+async fn store_pages(sealing: &UnitStore, domain: &str, issuer: Uuid, position: u64, pages: &[(usize, u32, Bytes)]) -> Result<u32> {
+    use rtdb_blob::error::Error;
+
+    let mut set = 0u32;
+    'sets: loop {
+        for (table, page, bytes) in pages {
+            match put_unit(sealing, page_key(domain, issuer, position, set, *table, *page)?, bytes.clone()).await {
+                Ok(()) => {}
+                Err(Error::ConflictingObject(_) | Error::CorruptUnit { .. }) => {
+                    set = set.checked_add(1).ok_or_else(|| corrupt("The erase has no free set of page names"))?;
+                    continue 'sets;
+                }
+                Err(error) => return Err(error.into()),
+            }
+        }
+        return Ok(set);
+    }
+}
+
+/// Writes the exact entry and its subject pages.
+#[allow(clippy::too_many_arguments)]
+async fn write_entry(
+    sealing: &UnitStore, domain: &str, issuer: Uuid, position: u64, number: u64, t_e: Timestamp, erase_by: Timestamp,
+    erased: &[(TableRef, Iid, u64)], versions: &[(TableRef, Iid, EraseMark)], places: &BTreeSet<(TableRef, Iid)>, units: &[[u8; 32]],
+    resolves: &[([u8; 16], u64)], scope: &[Uuid], inflight: EraseInflight,
+    kept_totals: BTreeSet<rtdb_index::kept_total::KeptTotalIdentity>,
+    purged_generations: rtdb_value::unit_digest::PurgedGenerations,
+    custody_edep: Option<u64>, erase_ordinals: BTreeSet<u32>,
+) -> Result<()> {
+    let FormedPages { tables, pages } = form_pages(Rows { erased, versions, places })?;
+    let page_set = store_pages(sealing, domain, issuer, position, &pages).await?;
     let mut bytes = Vec::new();
     let scope = scope.iter().map(|database| *database.as_bytes()).collect();
     let inflight_micros = u64::try_from(inflight.duration().as_micros()).map_err(corrupt)?;
@@ -1083,7 +1142,7 @@ async fn write_entry(
     let resolves = each_once(resolves);
     ciborium::into_writer(&Entry {
         number, tables, t_e, erase_by, scope, recovery_bucket: sealing.recovery_bucket().map(str::to_owned), inflight_micros, units, resolves, erase_ordinals,
-        kept_totals, purged_generations, custody_edep,
+        kept_totals, purged_generations, custody_edep, page_set,
     }, &mut bytes).map_err(corrupt)?;
     match put_unit(sealing, entry_key(domain, issuer, position)?, Bytes::from(bytes)).await {
         // The entry is create-only: one a racing writer sealed first stands, and every read takes its bound and scope.
@@ -1217,6 +1276,30 @@ impl EraseLedger {
             sealing, &self.domain, self.database, owed.position, number, owed.t_e, owed.erase_by, owed.erased, owed.versions, owed.places, owed.units,
             owed.resolves, &owed.scope, owed.inflight, kept_totals, purged_generations, custody_edep, owed.erase_ordinals,
         ).await
+    }
+
+    /// Puts back each page that the standing entry at `position` names and the store lost, while the erase still owes its mark
+    /// and its record is at hand. Only where this program forms the pages as the entry's writer did: another page in the
+    /// place of the lost one would stand in the way of its own copy.
+    pub async fn put_lost_pages_back(&self, sealing: &UnitStore, position: u64, rows: Rows<'_>) -> Result<()> {
+        let standing = entry(&self.store, &self.domain, self.database, position).await?;
+        let formed = form_pages(rows)?;
+        if formed.tables != standing.tables { return Ok(()); }
+        let mut lost = Vec::new();
+        for (table, page, bytes) in formed.pages {
+            let key = page_key(&self.domain, self.database, position, standing.page_set, table, page)?;
+            match self.store.read_object(&key, ObjectRead::Fresh).await {
+                Ok(stored) if stored == bytes => {}
+                Ok(_) => return Ok(()),
+                Err(rtdb_blob::error::Error::MissingObject(_)) => lost.push((key, bytes)),
+                Err(error) => return Err(unopened_page(error)),
+            }
+        }
+        for (key, bytes) in lost {
+            tracing::warn!(database = %self.database, position, page = %key, "A page of an erase that is not marked yet was lost, and its writer puts it back");
+            put_unit(sealing, key, bytes).await?;
+        }
+        Ok(())
     }
 
     /// The standing entry must say what the record of the folded erase says, even if another publisher sealed it.
@@ -1756,12 +1839,12 @@ mod tests {
         }
         let mut page = Vec::new();
         ciborium::into_writer(&Unordered { iids: vec![[1; 16]] }, &mut page).unwrap();
-        put_unit(store.as_ref(), page_key("test", issuer, 8, 0, 0).unwrap(), Bytes::from(page)).await.unwrap();
+        put_unit(store.as_ref(), page_key("test", issuer, 8, 0, 0, 0).unwrap(), Bytes::from(page)).await.unwrap();
         let entry = Entry {
             number: 1, erase_ordinals: BTreeSet::new(), tables: vec![(docs, 1)], t_e: Timestamp(30), erase_by: Timestamp(40), scope: vec![*issuer.as_bytes()], recovery_bucket: None,
             inflight_micros: 3_600_000_000, units: Vec::new(), resolves: Vec::new(),
             kept_totals: BTreeSet::new(), purged_generations: Default::default(),
-            custody_edep: None,
+            custody_edep: None, page_set: 0,
         };
         let mut bytes = Vec::new();
         ciborium::into_writer(&entry, &mut bytes).unwrap();
@@ -1916,12 +1999,12 @@ mod tests {
         ];
         for (number, page) in (0..).zip(&pages) {
             let bytes = cbor(&|out| ciborium::into_writer(page, out).unwrap());
-            put_unit(sealing.as_ref(), page_key("test", issuer, 9, 0, number).unwrap(), bytes).await.unwrap();
+            put_unit(sealing.as_ref(), page_key("test", issuer, 9, 0, 0, number).unwrap(), bytes).await.unwrap();
         }
         let standing = Entry {
             number: 1, erase_ordinals: BTreeSet::new(), tables: vec![(docs.clone(), 3)], t_e: Timestamp(60), erase_by: Timestamp(95), scope: vec![*issuer.as_bytes()], recovery_bucket: None,
             inflight_micros: 3_600_000_000, units: Vec::new(), purged_generations: Default::default(),
-            custody_edep: None, resolves: Vec::new(), kept_totals: BTreeSet::new(),
+            custody_edep: None, page_set: 0, resolves: Vec::new(), kept_totals: BTreeSet::new(),
         };
         let bytes = cbor(&|out| ciborium::into_writer(&standing, out).unwrap());
         put_unit(sealing.as_ref(), entry_key("test", issuer, 9).unwrap(), bytes).await.unwrap();
@@ -1931,6 +2014,69 @@ mod tests {
         let issued = Issued {
             time: Timestamp(60), ordinals: &BTreeSet::new(), units: &[], resolves: &[], rows: Rows { erased: &erased, versions: &[], places: &places },
         };
+        assert_eq!(ledger.publish_and_mark(9, None, issued).await.unwrap(), 9);
+    }
+
+    /// A writer stopped after a page and before its entry, and its program formed pages in another way. The next writer stores
+    /// its own beside it, the entry names those, and a repeat adopts them. The page left over goes with the entry's prefix.
+    #[tokio::test]
+    async fn a_page_of_another_form_without_an_entry_does_not_stop_the_erase() {
+        let (_raw, units) = sealed_store().await;
+        let issuer = Uuid::from_u128(115);
+        let marks = MaskingMarks::new(Registers::in_memory(), "test".into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()));
+        let ledger = EraseLedger::new(Arc::clone(&units) as Arc<UnitStore>, units.as_ref().clone(), "test".into(), issuer, Some(marks));
+        let docs = TableRef::new("public", "docs");
+        let erased = [(docs.clone(), Iid([1; 16]), 0), (docs.clone(), Iid([2; 16]), 0)];
+        let places = BTreeSet::from([(docs.clone(), Iid([4; 16]))]);
+        let mut left = Vec::new();
+        ciborium::into_writer(&Page { subjects: vec![([1; 16], 0)], versions: Vec::new(), places: Vec::new() }, &mut left).unwrap();
+        let (_, stopped) = sealing_handle(&units, issuer).await;
+        put_unit(stopped.as_ref(), page_key("test", issuer, 9, 0, 0, 0).unwrap(), Bytes::from(left)).await.unwrap();
+
+        for _ in 0..2 {
+            let (_, sealing) = sealing_handle(&units, issuer).await;
+            ledger.write(sealing.as_ref(), OwedEntry {
+                after: None, erase_ordinals: BTreeSet::new(), position: 9, t_e: Timestamp(60), erase_by: Timestamp(95), erased: &erased, versions: &[], places: &places,
+                units: &[], resolves: &[], scope: vec![issuer], inflight: EraseInflight::DEFAULT,
+            }).await.unwrap();
+        }
+        let issued = Issued {
+            time: Timestamp(60), ordinals: &BTreeSet::new(), units: &[], resolves: &[], rows: Rows { erased: &erased, versions: &[], places: &places },
+        };
+        assert_eq!(ledger.publish_and_mark(9, None, issued).await.unwrap(), 9);
+        let (entry, subjects) = subjects(units.as_ref(), "test", issuer, 9).await.unwrap();
+        assert_eq!(entry.page_set, 1);
+        assert_eq!(subjects.of(&docs), Some(&BTreeMap::from([(Iid([1; 16]), 0), (Iid([2; 16]), 0)])));
+        assert_eq!(units.list(Some(&page_prefix("test", issuer, 9).unwrap())).await.unwrap().len(), 3);
+    }
+
+    /// A page of a standing entry is gone before the mark. The mark is refused with the ledger's own fault, and the writer,
+    /// which still has the record, puts the page back.
+    #[tokio::test]
+    async fn a_page_lost_before_the_mark_is_put_back_from_the_record() {
+        let (raw, units) = sealed_store().await;
+        let issuer = Uuid::from_u128(116);
+        let marks = MaskingMarks::new(Registers::in_memory(), "test".into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()));
+        let ledger = EraseLedger::new(Arc::clone(&units) as Arc<UnitStore>, units.as_ref().clone(), "test".into(), issuer, Some(marks));
+        let docs = TableRef::new("public", "docs");
+        let erased = [(docs.clone(), Iid([1; 16]), 0)];
+        let places = BTreeSet::from([(docs.clone(), Iid([4; 16]))]);
+        let (_, sealing) = sealing_handle(&units, issuer).await;
+        ledger.write(sealing.as_ref(), OwedEntry {
+            after: None, erase_ordinals: BTreeSet::new(), position: 9, t_e: Timestamp(60), erase_by: Timestamp(95), erased: &erased, versions: &[], places: &places,
+            units: &[], resolves: &[], scope: vec![issuer], inflight: EraseInflight::DEFAULT,
+        }).await.unwrap();
+        raw.remove(&page_key("test", issuer, 9, 0, 0, 1).unwrap()).await;
+
+        let rows = Rows { erased: &erased, versions: &[], places: &places };
+        let issued = Issued { time: Timestamp(60), ordinals: &BTreeSet::new(), units: &[], resolves: &[], rows };
+        assert_eq!(ledger.publish_and_mark(9, None, issued).await.unwrap_err().code, crate::errors::ERASE_LEDGER);
+        let further = [(docs.clone(), Iid([1; 16]), 0), (docs, Iid([3; 16]), 0)];
+        let (_, sealing) = sealing_handle(&units, issuer).await;
+        ledger.put_lost_pages_back(sealing.as_ref(), 9, Rows { erased: &further, ..rows }).await.unwrap();
+        assert_eq!(ledger.publish_and_mark(9, None, issued).await.unwrap_err().code, crate::errors::ERASE_LEDGER,
+            "a writer that forms other pages puts nothing in the place of the lost one");
+        ledger.put_lost_pages_back(sealing.as_ref(), 9, rows).await.unwrap();
         assert_eq!(ledger.publish_and_mark(9, None, issued).await.unwrap(), 9);
     }
 
@@ -2041,7 +2187,7 @@ mod tests {
         let base = Entry {
             number: 1, erase_ordinals: BTreeSet::new(), tables: Vec::new(), t_e: Timestamp(60), erase_by: Timestamp(95), scope: vec![*issuer.as_bytes()], recovery_bucket: None,
             inflight_micros: 3_600_000_000, units: vec![[9; 32]], purged_generations: Default::default(),
-            custody_edep: None, resolves: Vec::new(), kept_totals: BTreeSet::new(),
+            custody_edep: None, page_set: 0, resolves: Vec::new(), kept_totals: BTreeSet::new(),
         };
         use ciborium::value::Value;
         for (index, field) in ["shards", "anchors", "scoped_partitions", "confirmed_kept_totals"].into_iter().enumerate() {
@@ -2224,7 +2370,7 @@ mod tests {
         assert_eq!(initial_mark, mark);
         assert!(reader.confirmed_masks(&[child]).await.unwrap().is_none());
         let first_key = Raw::at(&entry_key("test", parent, 1).unwrap());
-        let first_page = Raw::at(&page_key("test", parent, 1, 0, 0).unwrap());
+        let first_page = Raw::at(&page_key("test", parent, 1, 0, 0, 0).unwrap());
         let entry_reads = probe.reads_under(&first_key);
         let page_reads = probe.reads_under(&first_page);
         assert!(entry_reads > 0 && page_reads > 0);
@@ -2237,7 +2383,7 @@ mod tests {
         assert!(reader.confirmed_masks(&chain).await.unwrap().is_none());
         assert_eq!(reader.mark(), initial_mark);
         let new_key = Raw::at(&entry_key("test", parent, 4).unwrap());
-        let new_page = Raw::at(&page_key("test", parent, 4, 0, 0).unwrap());
+        let new_page = Raw::at(&page_key("test", parent, 4, 0, 0, 0).unwrap());
         let parent_head = ObjectKey::new(format!("{}/lineage/{}/erase-retirement/test/head", rtdb_blob::FamilySpace::Register.prefix(), parent.simple())).unwrap();
         let limit = 2 * initial.subjects() as u64 * SUBJECT_BYTES;
         assert!(reader.refresh(&chain, limit, AncestorMarks::Fresh).await.is_err());

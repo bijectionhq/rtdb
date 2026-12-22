@@ -179,7 +179,7 @@
         "rust/crates/writer/src/pipeline/erasure.rs"
       ],
       "require": {
-        "the entry captures admission time scope and configured bound": "(?s)self[.]database[.]flush_read[(][)][.]publications_under[(]epoch[)][?][.]publication[(][)];.*?let Some[(]scope[)] = ledger[.]scope_to_seal[(]position[)][.]await[?] else [{] return Ok[(][(][)][)] [}];.*?let Some[(]erase_by[)] = rtdb_reclaim::open_deadline[(]self[.]database[.]require_prefix[(][)][?][.]transactions[.]head[(][)][.]meta[.]erase_by[(]position[)][)] else [{].*?position,\\s+t_e:\\s+owed\\.t_e\\(\\),\\s+erase_by,\\s+erased:\\s+owed\\.erased\\(\\),\\s+versions:\\s+owed\\.versions\\(\\),\\s+places:\\s+owed\\.places\\(\\),\\s+units:\\s+owed\\.units\\(\\),\\s+resolves:\\s+owed\\.resolves\\(\\),\\s+scope,\\s+inflight:\\s+self\\.database\\.options\\.erase_inflight,"
+        "the entry captures admission time scope and configured bound": "(?s)self[.]database[.]flush_read[(][)][.]publications_under[(]epoch[)][?][.]publication[(][)];.*?let Some[(]scope[)] = ledger[.]scope_to_seal[(]position[)][.]await[?] else [{]\\s*let rows = [^;]*;\\s*return ledger[.]put_lost_pages_back[(]publication[.]store[.]as_ref[(][)], position, rows[)][.]await;\\s*[}];.*?let Some[(]erase_by[)] = rtdb_reclaim::open_deadline[(]self[.]database[.]require_prefix[(][)][?][.]transactions[.]head[(][)][.]meta[.]erase_by[(]position[)][)] else [{].*?position,\\s+t_e:\\s+owed\\.t_e\\(\\),\\s+erase_by,\\s+erased:\\s+owed\\.erased\\(\\),\\s+versions:\\s+owed\\.versions\\(\\),\\s+places:\\s+owed\\.places\\(\\),\\s+units:\\s+owed\\.units\\(\\),\\s+resolves:\\s+owed\\.resolves\\(\\),\\s+scope,\\s+inflight:\\s+self\\.database\\.options\\.erase_inflight,"
       }
     }
   ]

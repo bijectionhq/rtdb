@@ -249,6 +249,10 @@ A sparse checkout can hide `monitoring/`, so a search of the working tree finds 
 |`rtdb_masking_mark_lost_total`
 |The writer of a database found that the masking mark of its erase ledger was lost.
 |`RtdbMaskingMarkLost`
+
+|`rtdb_owed_erase_refused_total`
+|The ledger refused to publish a committed erase, because its stored entry or a page is lost, damaged or differs from the log. Counted at each attempt. The section "An owed erase that its ledger refuses" of `dev/architecture/erasure.md` says what to do.
+|`RtdbOwedEraseRefused`
 |===
 
 == Erasure incidents

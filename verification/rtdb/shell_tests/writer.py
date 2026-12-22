@@ -1033,8 +1033,8 @@ class WriterShellTests(ShellCase):
              "self.record_owed_entry(&ledger, self.seated_epoch()?, position).await?;\n            self.publish_mask(&ledger, position).await?;",
              "self.publish_mask(&ledger, position).await?;\n            self.record_owed_entry(&ledger, self.seated_epoch()?, position).await?;"),
             ("a masking mark is published inside the settled exclusive publication fence (REDESIGNED \u00a72.10-H.16.1, HG6: a Publishing instance in the family slot, settled by every subtree lease)",
-             "self.database.family_capture().settle_subtree(issuer, &instance).await?;\n        if let Some(hot) = hot { hot.require_standing().await?; }\n        let marked = ledger.publish_and_mark(position, owed.after().map(|after| after.0), issued).await?;",
-             "let marked = ledger.publish_and_mark(position, owed.after().map(|after| after.0), issued).await?;\n        self.database.family_capture().settle_subtree(issuer, &instance).await?;"),
+             "self.database.family_capture().settle_subtree(issuer, &instance).await?;\n        if let Some(hot) = hot { hot.require_standing().await?; }\n        let marked = self.report_refused(position, ledger.publish_and_mark(position, owed.after().map(|after| after.0), issued).await)?;",
+             "let marked = self.report_refused(position, ledger.publish_and_mark(position, owed.after().map(|after| after.0), issued).await)?;\n        self.database.family_capture().settle_subtree(issuer, &instance).await?;"),
             ("a masking mark is published inside the settled exclusive publication fence (REDESIGNED \u00a72.10-H.16.1, HG6: a Publishing instance in the family slot, settled by every subtree lease)",
              "fence.close(store).await?;\n        Ok(marked)", "Ok(marked)"),
             ("the mask publishes exactly the folded notice for this position",
@@ -1123,8 +1123,10 @@ class WriterShellTests(ShellCase):
     def test_erase_entry_publishes_all_original_closure_names(self):
         law = "the entry supplies its original page names for key publication"
         for original, replacement in (
-            ("keys.push(page_key(domain, issuer, position, index, number)?);",
-             "keys.push(page_key(domain, issuer, position, index, 0)?);"),
+            ("let key = page_key(domain, issuer, position, written.page_set, index, number)?;",
+             "let key = page_key(domain, issuer, position, written.page_set, index, 0)?;"),
+            ("let key = page_key(domain, issuer, position, written.page_set, index, number)?;",
+             "let key = page_key(domain, issuer, position, 0, index, number)?;"),
             ("let mut keys = vec![entry_key(domain, issuer, position)?];", ""),
             ("units.publish_erase_closure(keys).await?;", ""),
         ):
@@ -1168,6 +1170,17 @@ class WriterShellTests(ShellCase):
             "match self.family_receipt(position, entry, &evidence).await? {",
             ("match Ok(Default::default()) {",),
         )
+
+    def test_a_page_without_an_entry_never_stops_an_erase(self):
+        law = "a page that no entry names never stops an erase, and the entry names the set that holds its own pages"
+        for original, replacement in (
+            ("Err(Error::ConflictingObject(_) | Error::CorruptUnit { .. }) => {", "Err(Error::CorruptUnit { .. }) => {"),
+            ("continue 'sets;", "continue;"),
+            ("page_key(domain, issuer, position, set, *table, *page)?, bytes.clone()", "page_key(domain, issuer, position, 0, *table, *page)?, bytes.clone()"),
+            ("let page_set = store_pages(sealing, domain, issuer, position, &pages).await?;",
+             "store_pages(sealing, domain, issuer, position, &pages).await?;\n    let page_set = 0;"),
+        ):
+            self.check_rejected_replacements("placed-erase-receipt", law, original, (replacement,))
 
     def test_a_racing_erase_record_write_adopts_the_winner(self):
         law = "an erase's sealed ledger entry is create only and preserves a racing winner"
@@ -2196,7 +2209,7 @@ class WriterShellTests(ShellCase):
     def test_a_recovered_erase_re_drives_key_publication_and_its_masking_mark(self):
         law = "a recovered erase writes any missing entry and always re-drives key publication and its masking mark"
         for original, replacement in (
-            ("self.write_ledger_entry(ledger, epoch, position).await?;", ""),
+            ("self.report_refused(position, self.write_ledger_entry(ledger, epoch, position).await)?;", ""),
             ("self.record_owed_entry(&ledger, self.seated_epoch()?, position).await?;\n        self.publish_mask(&ledger, position).await?;", ""),
             ("self.arm_after_erase(position).await\n    }", "Ok(())\n    }"),
         ):

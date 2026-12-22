@@ -401,6 +401,9 @@ rule RootDigestHidesItsPage {
 -- The mark is raised over a standing entry only when it says what the erase's record says: its time, its operations, its units, the family erases it resolves and every row it names, whoever sealed it.
 -- Its pages are read back before the mark moves, so a lost page or another row refuses the erase and no descendant takes a short erase as the whole one.
 -- Only what the pages say is compared and never their split, order or encoding, so an erase that an older program stored can still be marked.
+-- Pages that no entry names belong to nobody. A writer that forms the same pages takes them, and one that forms others stores its own under the next set of names, which its entry names.
+-- While the mark is owed, a lost page is put back from the record by a writer that forms the pages as the entry's writer did.
+-- What is refused after that is counted at each attempt, and an operator ends it (rtdb_owed_erase_refused_total).
     -- The pages of whole subjects, exact versions and places are not compared: they are derived from the state that the record was folded on.
 -- The mark moves to an erase only once it reached the erase before it in the log, so every erase through the mark has its entry.
 -- A reader takes the entries through the mark and no other, and refuses a ledger that lacks any of them.

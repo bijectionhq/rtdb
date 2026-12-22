@@ -3018,7 +3018,7 @@ async fn a_pass_that_cannot_load_a_later_erase_still_pages_the_unfinished_one_be
         panic!("the issuer records its erase's deadline")
     };
     assert!(matches!(writer.applied_head().await.unwrap().meta.erase_by(*first), rtdb_value::coord::EraseBy::Due(earlier) if earlier <= deadline));
-    let page = rtdb_erase_ledger::erase_ledger::page_key("test", DATABASE, *second, 0, 0).unwrap();
+    let page = rtdb_erase_ledger::erase_ledger::page_key("test", DATABASE, *second, 0, 0, 0).unwrap();
     cell.lose(&page).await;
     let paging_from = deadline.0 - i64::try_from(rtdb_erasure::DEADLINE_MARGIN.as_micros()).unwrap();
     let spent = cell.erasure_auditing(0);
