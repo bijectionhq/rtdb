@@ -18,5 +18,6 @@ import RTDB.System.Compose.PacketDelivery
 import RTDB.System.Compose.LogkeeperJournal
 import RTDB.System.Compose.KeeperRun
 import RTDB.System.Compose.SignedLog
+import RTDB.System.Compose.ReplacedWriter
 import RTDB.System.Compose.LogkeeperWitness
 import RTDB.System.Compose.Lifecycle

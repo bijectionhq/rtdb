@@ -145,6 +145,24 @@ theorem Run.one_in {K V R : Type} {horizon : K → Option Int} {s : State K} (ru
   · rw [reads j hj hjn, hb, same]
     rfl
 
+/-- What the head of a run shows when its writer decides `k`, in the terms of the log it ends. It is the check that the
+flagship asks for at each write. The run need not contain the new decision, so this assumes nothing about it. -/
+theorem Run.judged {K V R : Type} {horizon : K → Option Int} {s : State K} (run : Run horizon s)
+    (records : V → Option R) (asked : R → K) (f : Nat → V) (n : Nat)
+    (reads : ∀ i, 0 < i → i ≤ n → s.decided i = (records (f i)).map asked) {k : K}
+    (absent : ∀ p, s.present p → s.decided p ≠ some k) (live : ¬ Reached (horizon k) s.floor) :
+    ∃ (present : Nat → Prop) (floor : Option Int),
+      (∀ i a, 0 < i → i ≤ n → records (f i) = some a → present i ∨ Reached (horizon (asked a)) floor) ∧
+      (∀ i a, 0 < i → i ≤ n → records (f i) = some a → present i → asked a ≠ k) ∧
+      ¬ Reached (horizon k) floor :=
+  ⟨s.present, s.floor,
+    fun i a pos within found =>
+      run.sound.kept i (asked a) ((reads i pos within).trans (congrArg (Option.map asked) found)),
+    fun i _ pos within found shown same =>
+      absent i shown ((reads i pos within).trans
+        ((congrArg (Option.map asked) found).trans (congrArg some same))),
+    live⟩
+
 /-- The bound is needed. After a compaction drops an expired receipt, the same head without its bound would pass both
 tests and decide the key a second time. -/
 theorem a_forgotten_floor_decides_twice :

@@ -2733,3 +2733,5 @@ Written, not run (no cargo, no terraform under the owner rule):
 - proof(lifecycle): the lifecycle of a store's databases as one law over the lineage registers, `RTDB.System.Compose.Lifecycle`, with the contracts of `lineage/membership.rs`. `refuse_birth` admits an id that something links to, and `lineage::remove` spends the id itself.
   Nothing was compiled, elaborated, proved or run. Owes `lake build RTDB`, Verus `lineage_membership` with its 8 controls, link `--area lineage_membership` with its 3 controls, the shell gates of the entry before, `cargo test --locked -p rtdb-lineage`, and a regenerated `census.tsv`.
   Not in the law: that a fork reads its parent at the cut, that masks reach a child, and that objects outlive their readers. Those are `RTDB.Reclaim`, `RTDB.Erase` and `RTDB.System.Compose.CapSettlement`.
+- verify(compose): `System/Compose/ReplacedWriter.lean` derives the `Register` and `ImageFolds` premises of Logkeeper's `replaced_writer`, and `DecidedOnce.Run.judged` gives the check at each keyed write. Lean was not run.
+  Owes `lake build RTDB.System.Compose RTDB.Core.DecidedOnce` and the inventory check.

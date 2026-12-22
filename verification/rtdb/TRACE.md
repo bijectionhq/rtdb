@@ -2641,6 +2641,19 @@ A replaced writer's late write to its own old segment is a quiet step (`late_wri
 | Every record written to the head's segment is an RTDB frame (`Framed`) | `rust/crates/log/src/segment_log/sealed.rs` (`SealedRecord::of_frame`), `rust/crates/writer/src/pipeline/restore.rs` (`commit_restore_frame`) | Rust's types carry it: `Seat::send_on` takes `Claimed` records, which come only from a `SealedRecord`, and production makes one only from an encoded `StoredFrame`. What is owed is that the encoded bytes decode as that frame, which the `codec` area proves for the envelope. A restore hands its one sealed record to Logkeeper's writer itself. |
 | The released floor starts at zero and rises only to a covered checkpoint | `rust/crates/log/src/trim_basis.rs` (`TrimBasis`), `rust/crates/reclaim-ledger/src/collection/trim.rs` | RTDB: `TrimBasis` holds Logkeeper's `NamedCheckpoint`. What is owed is that its judgment implies the model's `CheckpointCovers`. |
 
+### What the replaced writer needs from RTDB
+
+Logkeeper's `replaced_writer` and Bijection's flagship take the head CAS and the checkpoint image as premises.
+`RTDB.System.Compose.ReplacedWriter.register_of_moves` reads the first from any run that contains the CAS, and `image_folds` derives the second from how RTDB writes a root.
+`RTDB.Core.DecidedOnce.Run.judged` gives the check that the flagship asks for at each keyed write, from the head the writer held.
+
+| Trusted | Where | What would discharge it |
+| --- | --- | --- |
+| The CAS replaced a head that named the segment, under a live key | The guards of the step in `KeeperRun.Execution.next` | The first row of the table above: production refines `Ideal.Step`, over a linearizable register and key home. |
+| A root's digest links the frames since the root before it (`Roots`) | `rust/crates/writer/src/pipeline/flush/resident.rs` (`FrameChain`), `rust/crates/writer/src/pipeline/flush.rs` (`FlushRead::chain_at`) | Verus `linked` states it. That the pair given to `FrameChain::anchored` is the earlier root's own rests on reading. |
+| The image holds the log's records through its cut | The fold's replay laws | A link from the replay law to the record function of Logkeeper's `Checkpoint`. |
+| Each writer's head is the end of a run of decision steps that agrees with its log (`reads`) | Verus `decided_once` | A proof that production's heads take only those steps and remember their log's decisions. |
+
 ### What a signature says of the log
 
 Bijection's lost-reply theorem assumes `Faithful`: every signed header names the decision recorded at its position, in the signer's own log.
