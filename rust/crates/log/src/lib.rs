@@ -3,6 +3,9 @@
 //! It is also where a database's id becomes the address Logkeeper knows it by ([`address`]), and where Logkeeper's
 //! refusals become RTDB's anomalies ([`refusal`]).
 
+// The scoped head and its annex share the same integer codec.
+use rtdb_value::big_endian as head_word;
+
 pub mod append_capacity;
 pub mod errors;
 mod fresh;

@@ -3,7 +3,7 @@
 //! tag must identify the bytes captured at the original read. No liveness,
 //! tag generation rule, request order or reply delivery is assumed.
 
-use super::{big_endian, restore, revision};
+use super::{head_word as big_endian, restore, revision};
 use vstd::prelude::*;
 
 verus! {

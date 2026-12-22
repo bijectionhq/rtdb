@@ -3,7 +3,8 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::big_endian;
+use crate::head_word as big_endian;
+use logkeeper_contract::BatchSeal;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -272,6 +273,70 @@ pub(super) fn owns(
             equal
         }
         _ => false,
+    }
+}
+
+/// A private append is either an ordinary dependency stamp or a
+/// masking restore. Both add exactly one physical position. The
+/// parked image determines which evidence is required.
+#[derive(Clone, Copy)]
+pub(super) struct Parked {
+    pub version: u64,
+    pub through: u64,
+    pub masking: u64,
+    pub chain: [u8; 32],
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+pub(super) open spec fn publishable(
+    base: Parked, next: Parked, predecessor: u64, writer: u64, seal: u64, marker: Option<(u64, u64, &BatchSeal)>,
+) -> bool {
+    &&& 0 < predecessor <= base.version
+    &&& writer == base.version + 1
+    &&& writer < next.version && next.version == seal
+    &&& base.masking <= base.through
+    &&& next.through == base.through + 1
+    &&& match marker {
+        None => next.masking == base.masking,
+        Some((at, first, batch)) => {
+            &&& next.masking == next.through && at == next.through && first == at
+            &&& batch.previous_last.0 == base.through && batch.last.0 == at
+            &&& batch.chain@ == next.chain@
+        },
+    }
+}
+}
+
+/// A dependency stamp retains the old serving epoch. A restore
+/// installs the writer epoch of its first private seal.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> publishable(base, next, predecessor, writer, seal, marker),
+        out matches Some(epoch) ==> {
+            &&& (epoch == predecessor) == (next.masking == base.masking)
+            &&& (epoch == writer) == (next.masking == next.through)
+            &&& epoch == if marker is Some { writer } else { predecessor }
+        },
+))]
+pub(super) fn serving_epoch(
+    base: Parked, next: Parked, predecessor: u64, writer: u64, seal: u64, marker: Option<(u64, u64, &BatchSeal)>,
+) -> Option<u64> {
+    if predecessor == 0 || predecessor > base.version
+        || base.version.checked_add(1) != Some(writer) || next.version <= writer || next.version != seal
+        || base.masking > base.through || base.through.checked_add(1) != Some(next.through)
+    {
+        return None;
+    }
+    match marker {
+        None if next.masking == base.masking => Some(predecessor),
+        Some((at, first, batch)) if next.masking == next.through && at == next.through && first == at
+            && batch.previous_last.0 == base.through && batch.last.0 == at && batch.chain == next.chain => {
+                #[cfg(verus_keep_ghost)]
+                proof! { assert(batch.chain@ =~= next.chain@); }
+                Some(writer)
+            }
+        _ => None,
     }
 }
 

@@ -390,6 +390,12 @@
 -- That input contains the retry identity, predecessor epoch and physical revision of the stored parked base. Private rolls retain it.
 -- Cancellation invalidates this input even if a later claim repeats the retry identity and epoch. A malformed wrapper is never public.
 -- A private read or seal cannot use a public head, including a public Resume. Private seals always update the existing wrapper.
+-- The same turn authorizes a private birth under the working genesis and publication of its matched parked image.
+-- A private publication appends one physical position and uses the last seal at the parked successor version.
+-- With an unchanged last masking position, a dependency stamp retains the predecessor epoch.
+-- A rewind masks the new position and exposes the first private seal epoch, the original base version plus one.
+-- Its singleton batch begins at that position, covers it from the previous parked through and ends at the new parked chain.
+-- The recorded cut must agree with the cap time and frame digest in the verified opening.
 -- Declining validation before the first private seal releases only the captured claim under its original tag.
 -- Recovery can capture a claim again for the exact retry and predecessor epoch. Release uses that snapshot without a second read.
 -- A different working head requires a fence even when its encoding has the same length as the base.

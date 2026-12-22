@@ -11,6 +11,11 @@ mod settlement;
 mod acceptance;
 mod head;
 mod head_record;
+mod big_endian;
+mod batch_wire;
+mod positions;
+pub type Digest32 = [u8; 32];
+pub use batch_wire::BatchSeal;
 pub use head::{HeadShape, Refusal, prepare_annex, settle_annex, settled_write, settle_unknown_seal, annex_status};
 pub use segment::CasDecision;
 use head_record::{HeadRecord, HeadVersion};
@@ -40,7 +45,7 @@ mod annex_step;
 mod timestamp;
 
 #[path = "../../../../rust/crates/value/src/big_endian.rs"]
-mod big_endian;
+mod head_word;
 
 #[path = "../../../../rust/crates/log/src/head_annex/control.rs"]
 mod control;
@@ -150,6 +155,72 @@ fn two_restore_segments<I>(
     let earlier = restore::cancels((first, base), (first, base), end, true, true);
     let later = restore::cancels((second, base), (first, base), end, false, true);
     (numeric, earlier, later)
+}
+
+/// The persisted signed batch survives the Logkeeper wire unchanged.
+/// The two calls are the only publication choices on a parked image.
+fn parked_receipt(
+    base: restore::Parked, next: restore::Parked, predecessor: u64, writer: u64, seal: u64,
+    marker: u64, first: u64, batch: &BatchSeal,
+) -> (out: (Option<u64>, Option<u64>))
+    ensures
+        out.0 is None || out.1 is None,
+        out.0 is Some <==> {
+            &&& 0 < predecessor <= base.version && writer == base.version + 1
+            &&& writer < seal && seal == next.version
+            &&& base.masking <= base.through && base.through + 1 == next.through
+            &&& next.masking == base.masking
+        },
+        out.0 matches Some(epoch) ==> epoch == predecessor,
+        out.1 is Some <==> {
+            &&& 0 < predecessor <= base.version && writer == base.version + 1
+            &&& writer < seal && seal == next.version
+            &&& base.masking <= base.through && base.through + 1 == marker
+            &&& next.masking == marker && next.through == marker && first == marker
+            &&& batch.previous_last.0 == base.through && batch.last.0 == marker
+            &&& batch.chain@ == next.chain@
+        },
+        out.1 matches Some(epoch) ==> epoch == writer,
+{
+    proof { batch_wire::sizes(); }
+    let bytes = batch.bytes();
+    let Some(held) = BatchSeal::decode(&bytes) else {
+        assert(false);
+        return (None, None);
+    };
+    proof { batch.same_encoding(&held); }
+    let stamp = restore::serving_epoch(base, next, predecessor, writer, seal, None);
+    let rewind = restore::serving_epoch(base, next, predecessor, writer, seal, Some((marker, first, &held)));
+    (stamp, rewind)
+}
+
+/// Hold every projection except the last masking position fixed.
+/// Even the single question of publishing without a rewind separates
+/// the two images. The opposite publication has the opposite result.
+fn masking_witness<I>(
+    prior: u64, batch: &BatchSeal,
+    Ghost(project): Ghost<spec_fn(u64) -> I>,
+    Ghost(answer): Ghost<spec_fn(I) -> Option<u64>>,
+) -> (out: ((Option<u64>, Option<u64>), (Option<u64>, Option<u64>)))
+    requires
+        prior <= batch.previous_last.0,
+        batch.previous_last.0 + 1 == batch.last.0,
+    ensures
+        out.0 == (Some(1u64), None),
+        out.1 == (None, Some(2u64)),
+        answer(project(prior)) == out.0.0 && answer(project(batch.last.0)) == out.1.0
+            ==> project(prior) != project(batch.last.0),
+{
+    let marker = batch.last.0;
+    let base = restore::Parked {
+        version: 1, through: batch.previous_last.0, masking: prior, chain: batch.previous,
+    };
+    let next = restore::Parked { version: 3, through: marker, masking: prior, chain: batch.chain };
+    let masked = restore::Parked { masking: marker, ..next };
+    (
+        parked_receipt(base, next, 1, 2, 3, marker, marker, batch),
+        parked_receipt(base, masked, 1, 2, 3, marker, marker, batch),
+    )
 }
 
 /// The kind octet in a bounded annex and in its control record

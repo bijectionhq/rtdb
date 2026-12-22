@@ -1577,20 +1577,33 @@ impl DatabaseLog {
         Scope { cell: self.db.cell.clone(), pool: self.db.pool.clone() }
     }
 
+    fn restore_owner(&self) -> ReadResult<(&ScopedHeadRegisters, &RestoreTurn)> {
+        let registers = self.scoped_heads.as_deref().ok_or(Refusal::InvalidBasis)?;
+        let turn = self.restore.as_ref().filter(|turn| turn.db == self.db).ok_or(Refusal::InvalidBasis)?;
+        Ok((registers, turn))
+    }
+
+    pub async fn publish_private_birth(&self, birth: &crate::sealed_frame::SealedBirth) -> ReadResult<()> {
+        let (registers, turn) = self.restore_owner()?;
+        registers.publish_birth_for(birth, Some(turn)).await
+    }
+
+    /// The same claim must authorize the writer, park and final exposure.
+    pub async fn expose_restore(
+        &self, retry: [u8; 32], expected: &Versioned<Head>, evidence: RecordedCut,
+        rewind: Option<&crate::scoped_head::LastRestoreEvidence>,
+    ) -> Result<()> {
+        let (registers, turn) = self.restore_owner().map_err(crate::log_error)?;
+        registers.expose_restore(turn, retry, expected, evidence, rewind).await
+    }
+
     /// Fence one restore attempt. A scoped cancellation always carries
     /// the authenticated segment and the initiating turn through readback.
     pub async fn fence_restore<'a>(&'a self, segment: &'a SegmentRef) -> Result<RestoreFence<'a>> {
         if !segment.consistent() || segment.db() != &self.db {
             return Err(crate::log_anomaly(Refusal::Corrupted));
         }
-        let owner = match &self.scoped_heads {
-            Some(registers) => {
-                let turn = self.restore.as_ref().filter(|turn| turn.db == self.db)
-                    .ok_or_else(|| crate::log_anomaly(Refusal::InvalidBasis))?;
-                Some((registers.as_ref(), turn))
-            }
-            None => None,
-        };
+        let owner = self.scoped_heads.as_ref().map(|_| self.restore_owner()).transpose().map_err(crate::log_anomaly)?;
         let certificate = self.maintenance.fence(segment).await.map_err(crate::write_anomaly)?;
         let (end, chain) = fenced_end(self.verifier.as_ref(), segment, certificate)?;
         Ok(RestoreFence { owner, segment, end, chain })

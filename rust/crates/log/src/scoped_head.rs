@@ -886,11 +886,7 @@ impl ScopedHeadRegisters {
         self.publish_birth_for(birth, None).await
     }
 
-    pub async fn publish_private_birth(&self, birth: &SealedBirth, retry: [u8; 32]) -> ReadResult<()> {
-        self.publish_birth_for(birth, Some(retry)).await
-    }
-
-    async fn publish_birth_for(&self, birth: &SealedBirth, retry: Option<[u8; 32]>) -> ReadResult<()> {
+    pub(crate) async fn publish_birth_for(&self, birth: &SealedBirth, turn: Option<&RestoreTurn>) -> ReadResult<()> {
         if !birth.is_created() && !birth.is_forked() {
             return Err(Refusal::Corrupted);
         }
@@ -899,18 +895,19 @@ impl ScopedHeadRegisters {
         let key = head_key(db);
         for _ in 0..MAX_HEAD_CAS_ATTEMPTS {
             let (bytes, tag) = self.store.get(&key).await.map_err(read_error)?.ok_or(Refusal::NotFound)?;
-            let pending = restore::decode(&bytes);
-            let visible = match (pending.as_ref(), retry) {
-                (Some(pending), Some(retry)) if pending.retry == retry => pending.working,
-                (None, None) => bytes.as_ref(),
-                _ => return Err(Refusal::Busy),
-            };
+            let (visible, pending) = restore::select(&bytes, false).ok_or(Refusal::Corrupted)?;
+            if !restore::owns(pending.as_ref(), turn.map(|t| t.input.as_ref()), turn.is_none_or(|t| t.db == *db)) {
+                return Err(Refusal::Busy);
+            }
             let (prior, _) = split_birth(visible).ok_or(Refusal::Corrupted)?;
             if !prior.birth.is_empty() {
                 return if prior.birth == evidence.as_slice() { Ok(()) } else { Err(Refusal::Corrupted) };
             }
             let (head, epoch, cut, raw, last_seal) = decode(visible).ok_or(Refusal::Corrupted)?;
-            if !matches!(&head.head, Head::Hot { .. }) || head.db != *db || head.feed_key != birth.witness.genesis.feed_key {
+            let Head::Hot { genesis, .. } = &head.head else { return Err(Refusal::Busy); };
+            if head.db != *db || head.feed_key != birth.witness.genesis.feed_key
+                || turn.is_some() && genesis != &birth.witness.genesis
+            {
                 return Err(Refusal::Busy);
             }
             let next = encode_with_birth(epoch, cut, raw, BirthEvidence { birth: &evidence, ..prior }, last_seal).map_err(read_error)?;
@@ -1049,63 +1046,60 @@ impl ScopedHeadRegisters {
         Ok(())
     }
 
-    /// Exposes the parked successor after the writer saved its root and retry receipt.
-    pub async fn expose_restore(
-        &self, db: &DbRef, retry: [u8; 32], expected: HeadVersion, evidence: RecordedCut,
-        last_restore: &LastRestoreEvidence, _restored: &[u8],
+    /// Publish exactly the parked image selected by the writer. Recovery
+    /// after an already exposed result uses the durable receipt. A public
+    /// version alone cannot show that this private claim was installed.
+    pub(crate) async fn expose_restore(
+        &self, turn: &RestoreTurn, retry: [u8; 32], expected: &Versioned<Head>, evidence: RecordedCut,
+        rewind: Option<&LastRestoreEvidence>,
     ) -> rtdb_value::error::Result<()> {
+        let corrupt = || crate::log_error(Refusal::Corrupted);
+        let busy = || crate::log_error(Refusal::Busy);
+        let db = &turn.db;
         let key = head_key(db);
-        let (bytes, tag) = self.store.get(&key).await.map_err(read_error).map_err(crate::log_error)?.ok_or_else(|| crate::log_error(Refusal::NotFound))?;
-        if !restore::marked(&bytes) {
-            let (head, _, _, _, _) = decode(&bytes).ok_or_else(|| crate::log_error(Refusal::Corrupted))?;
-            return if head.version >= expected { Ok(()) } else { Err(crate::log_error(Refusal::Busy)) };
-        }
-        let pending = restore::decode(&bytes).ok_or_else(|| crate::log_error(Refusal::Corrupted))?;
-        let base = pending.base(db).ok_or_else(|| crate::log_error(Refusal::Corrupted))?;
-        let (working, epoch, cut, raw, last_seal) = decode(pending.working).ok_or_else(|| crate::log_error(Refusal::Corrupted))?;
-        if pending.retry != retry || working.db != *db || working.version != expected
-            || working.version <= base.version || !matches!(working.head, Head::Cold(..))
+        let (bytes, tag) = self.store.get(&key).await.map_err(read_error).map_err(crate::log_error)?
+            .ok_or_else(|| crate::log_error(Refusal::NotFound))?;
+        if !restore::marked(&bytes) { return Err(busy()); }
+        let pending = restore::decode(&bytes).ok_or_else(corrupt)?;
+        let base = pending.base(db).ok_or_else(corrupt)?;
+        let (working, writer, cut, raw, last_seal) = decode(pending.working).ok_or_else(corrupt)?;
+        if !restore::owns(Some(&pending), Some(&turn.input), working.db == *db)
+            || pending.retry != retry || working.version != expected.version || working.db.pool != expected.pool
+            || working.head != expected.value || working.annex != expected.annex
         {
-            return Err(crate::log_error(Refusal::Busy));
+            return Err(busy());
         }
-        if base.version.0.checked_add(1) != Some(epoch) || cut != evidence {
-            return Err(crate::log_error(Refusal::Corrupted));
-        }
-        let prior = split_birth(pending.working).ok_or_else(|| crate::log_error(Refusal::Corrupted))?.0;
-        let next_restores = encode_restores(prior.restores, db, last_restore, self.facts, self.replication)?;
-        self.write_head(
-            &key, &bytes, tag,
-            encode_with_birth(epoch, cut, raw, BirthEvidence { restores: &next_restores, ..prior }, last_seal)
-                .map_err(read_error).map_err(crate::log_error)?,
-        ).await.map_err(read_error).map_err(crate::log_error)?;
-        self.retire_seal_preparations(db, HeadVersion(last_seal.0 - 1)).await;
-        Ok(())
-    }
-
-    /// Exposes a parked checkpoint that added a dependency without rewinding the serving scope.
-    pub async fn expose_stamped_head(
-        &self, db: &DbRef, retry: [u8; 32], expected: HeadVersion, evidence: RecordedCut,
-    ) -> ReadResult<()> {
-        let key = head_key(db);
-        let (bytes, tag) = self.store.get(&key).await.map_err(read_error)?.ok_or(Refusal::NotFound)?;
-        let Some(pending) = restore::decode(&bytes) else {
-            let (head, _, _, _, _) = decode(&bytes).ok_or(Refusal::Corrupted)?;
-            return if head.version >= expected { Ok(()) } else { Err(Refusal::Busy) };
+        let (Head::Cold(before), Head::Cold(after)) = (&base.head, &working.head) else { return Err(busy()); };
+        if cut != evidence { return Err(corrupt()); }
+        let at = |version: HeadVersion, image: &logkeeper_contract::ColdImage| restore::Parked {
+            version: version.0, through: image.cut.through.0, masking: image.cut.last_masking.0, chain: image.cut.chain,
         };
-        let base = pending.base(db).ok_or(Refusal::Corrupted)?;
-        let (working, epoch, cut, raw, last_seal) = decode(pending.working).ok_or(Refusal::Corrupted)?;
-        let (Head::Cold(before), Head::Cold(after)) = (&base.head, &working.head) else { return Err(Refusal::Busy) };
-        if pending.retry != retry || working.db != *db || working.version != expected || working.version <= base.version {
-            return Err(Refusal::Busy);
-        }
-        if base.version.0.checked_add(1) != Some(epoch) || cut != evidence
-            || before.cut.through.0.checked_add(1) != Some(after.cut.through.0)
-            || before.cut.last_masking != after.cut.last_masking
-        {
-            return Err(Refusal::Corrupted);
-        }
-        let birth = split_birth(pending.working).ok_or(Refusal::Corrupted)?.0;
-        self.write_head(&key, &bytes, tag, encode_with_birth(pending.predecessor_epoch, cut, raw, birth, last_seal).map_err(read_error)?).await.map_err(read_error)?;
+        let batch = if let Some(marker) = rewind {
+            if marker.sealed.genesis.db != *db
+                || cut != RecordedCut::parked(marker.cap_time_micros(), marker.frame.opening.header.digest())
+            {
+                return Err(corrupt());
+            }
+            let seal = marker.sealed.seal.as_ref().ok_or_else(corrupt)?;
+            Some((marker.marker_position().0, marker.sealed.genesis.base.0, seal))
+        } else {
+            None
+        };
+        let epoch = restore::serving_epoch(
+            at(base.version, before), at(working.version, after), pending.predecessor_epoch, writer,
+            last_seal.0, batch,
+        ).ok_or_else(corrupt)?;
+        let prior = split_birth(pending.working).ok_or_else(corrupt)?.0;
+        let chain;
+        let birth = if let Some(marker) = rewind {
+            chain = encode_restores(prior.restores, db, marker, self.facts, self.replication)?;
+            BirthEvidence { restores: &chain, ..prior }
+        } else {
+            prior
+        };
+        let published = encode_with_birth(epoch, cut, raw, birth, last_seal)
+            .map_err(read_error).map_err(crate::log_error)?;
+        self.write_head(&key, &bytes, tag, published).await.map_err(read_error).map_err(crate::log_error)?;
         self.retire_seal_preparations(db, HeadVersion(last_seal.0 - 1)).await;
         Ok(())
     }

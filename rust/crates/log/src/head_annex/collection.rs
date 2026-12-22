@@ -5,7 +5,7 @@
 #![allow(unexpected_cfgs)]
 
 use crate::WitnessedDeadline;
-use rtdb_value::big_endian;
+use crate::head_word as big_endian;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

@@ -273,8 +273,12 @@ impl Forks<'_> {
         let bound = claim.as_ref().map(|held| log.for_restore(held)).transpose().map_err(log_anomaly)?;
         let log = bound.as_ref().unwrap_or(ordinary_log);
         rtdb_log::head_annex::HeadAnnex::decode(&base.annex).ok_or_else(|| log_anomaly(Refusal::Corrupted))?;
+        let scope = RestoreScopeChange { successor_epoch: successor_epoch(base.version)?, ..scope };
         if working.version > base.version && matches!(working.value, Head::Cold(..)) {
             if let Some(recorded) = &saved_head {
+                if recorded.publication_epoch != scope.successor_epoch || recorded.serving_epoch != scope.predecessor_epoch {
+                    return Err(invalid_restore());
+                }
                 self.expose_stamped_head(log, &working, recorded).await?;
                 return Ok((working, None));
             }
@@ -282,10 +286,11 @@ impl Forks<'_> {
                 saved = self.database.fork_history().recorded_restore(retry).await?;
             }
             let recorded = saved.as_ref().ok_or_else(invalid_restore)?;
+            let bound = recorded.restore.scope_change.as_ref().ok_or_else(invalid_restore)?;
+            if !matches_restore(&scope, to, recorded.restore.position, bound) { return Err(invalid_restore()); }
             self.expose_restore(log, &working, recorded).await?;
             return Ok((working, saved));
         }
-        let scope = RestoreScopeChange { successor_epoch: successor_epoch(base.version)?, ..scope };
 
         let opened = self.open_restore_base(log, &base).await;
         if opened.is_ok() && self.database.fork_history().at_restore_head(Version(to.position)) && let Some(cover) = custody_edep {
@@ -439,12 +444,8 @@ impl Forks<'_> {
         let rtdb_history::lineage::Restored { position, at: through, root, scope_change: Some(bound), kept: None, previous_marker, .. } = restored_section.decode()? else {
             return Err(invalid_restore());
         };
-        if !frame.masking || position.0 != to.position || through != parked.root_publish.through || root != parked.root_publish.root
-            || previous_marker != expected_previous
-            || bound.database != scope.database || bound.retry_digest != retry || bound.predecessor_epoch != scope.predecessor_epoch
-            || bound.successor_epoch != scope.successor_epoch || bound.pool != scope.pool || bound.cell != scope.cell
-            || to.time_micros.is_some_and(|time| Some(time) != bound.cut_time_micros)
-            || scope.kept_database.is_some_and(|kept| Some(kept) != bound.kept_database)
+        if !frame.masking || through != parked.root_publish.through || root != parked.root_publish.root
+            || previous_marker != expected_previous || !matches_restore(&scope, to, position.0, &bound)
         {
             return Err(invalid_restore());
         }
@@ -700,11 +701,11 @@ impl Forks<'_> {
             publication.keys.publish().await?;
             archive.publish(pack).await?;
         }
-        if opening.header.is_genesis() && let Some(registers) = &log.scoped_heads {
+        if opening.header.is_genesis() && log.scoped_heads.is_some() {
             let witness = WriterSeal { genesis: segment.genesis, seal: Some(seal) };
             let batch = rtdb_log::sealed_frame::SealedFrames::open(witness, vec![opening], log.verifier.replication())?;
             let birth = SealedBirth::from_batch(batch)?;
-            registers.publish_private_birth(&birth, scope.retry_digest).await.map_err(log_anomaly)?;
+            log.publish_private_birth(&birth).await.map_err(log_anomaly)?;
         }
         let recorded = RecordedHeadRestore {
             database: *log.database().as_bytes(), retry: scope.retry_digest, at: at.0,
@@ -728,8 +729,8 @@ impl Forks<'_> {
         ).await?;
         let epoch = AppendAuthority { epoch: WriterEpoch(recorded.publication_epoch) };
         self.database.flush_read().register_parked_root(epoch, head).await?;
-        if let Some(registers) = &log.scoped_heads {
-            registers.expose_stamped_head(&log.db, recorded.retry, head.version, recorded.cut()).await.map_err(log_anomaly)?;
+        if log.scoped_heads.is_some() {
+            log.expose_restore(recorded.retry, head, recorded.cut(), None).await?;
         }
         Ok(())
     }
@@ -968,9 +969,8 @@ impl Forks<'_> {
         rtdb_fold_persisted::durable_roots::publication::put_cold_if_missing(self.database.store.as_ref(), log.database(), scope.successor_epoch, &image).await?;
         let epoch = AppendAuthority { epoch: WriterEpoch(scope.successor_epoch) };
         self.database.flush_read().register_parked_root(epoch, head).await?;
-        if let Some(registers) = &log.scoped_heads {
-            registers.expose_restore(&log.db, scope.retry_digest, head.version, evidence, &last_restore, &recorded.encode()?)
-                .await?;
+        if log.scoped_heads.is_some() {
+            log.expose_restore(scope.retry_digest, head, evidence, Some(&last_restore)).await?;
         }
         Ok(())
     }
@@ -1081,7 +1081,7 @@ impl RecordedRestore {
         if !input.is_empty() || scope.database != database.into_bytes() || scope.retry_digest != retry
             || rtdb_log::log_address::database(&seal.genesis.db) != database || seal.genesis.base != at
             || next(Lsn(recorded.restore.through)).map_err(|_| invalid_restore())? != at
-            || sealed_restore.sealed != seal
+            || sealed_restore.sealed != seal || sealed_restore.frame.opening.header.digest() != recorded.marker.frame_digest
             || !seal.seal.is_some_and(|batch| batch.last == at)
             || sealed_restore.marker_version().0 != recorded.restore.at
             || sealed_restore.cap_position().0 != recorded.restore.position
@@ -1097,6 +1097,16 @@ impl RecordedRestore {
         ).map_err(restore_proof_error)?;
         Ok(recorded)
     }
+}
+
+/// A saved private receipt and a recovered marker must answer the
+/// same request before either can publish a successor.
+fn matches_restore(scope: &RestoreScopeChange, to: TerminalCut, position: u64, bound: &RestoreScopeChange) -> bool {
+    position == to.position && bound.database == scope.database && bound.retry_digest == scope.retry_digest
+        && bound.predecessor_epoch == scope.predecessor_epoch && bound.successor_epoch == scope.successor_epoch
+        && bound.pool == scope.pool && bound.cell == scope.cell
+        && to.time_micros.is_none_or(|time| Some(time) == bound.cut_time_micros)
+        && scope.kept_database.is_none_or(|kept| Some(kept) == bound.kept_database)
 }
 
 fn successor_epoch(version: HeadVersion) -> Result<u64> {

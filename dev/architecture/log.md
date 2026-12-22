@@ -233,6 +233,19 @@ Changing the outer revision after cancellation changes the revision in the next 
 The owner check compares the full input and database before a private read or seal.
 A delayed private request cannot fall back to a public head or use a subsequent claim.
 A selected public Resume stays public. Its control already fences restore admission, and its installation and replay use the ordinary handle.
+The same claim supplies authority for a private birth and exposure.
+A new birth must open the working segment's genesis.
+At exposure, the current working head must match the writer's pool, version, value and annex.
+The private writer used the immediate successor of the parked base version as its epoch.
+The parked seal names a later version, after adding exactly one physical position.
+A dependency stamp preserves both the last masking position and the predecessor's serving epoch.
+A rewind masks the new position and exposes the private writer's epoch.
+Its authenticated singleton batch starts at the new position and names the old position as its predecessor.
+The old parked chain need not be the batch's initial digest, which derives from the new segment.
+The batch's final chain must be the new parked chain.
+The stored cap time and frame digest must match the verified opening.
+A public head with a later version cannot by itself acknowledge a private publication.
+A retry consults its durable receipt.
 The [claim](../../rust/crates/log/src/scoped_head.rs) retains the exact wrapper and provider tag from recovery or successful installation.
 An unstarted release uses those same bytes and tag without reading the current register again.
 It requires the working bytes to equal the entire parked base.

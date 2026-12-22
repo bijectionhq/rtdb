@@ -3129,6 +3129,9 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - Verus `revision::stamp` refuses short inputs and overflow before mutation. `rollback::prepare` and `extend` derive admissibility for each production update after arbitrary delay. `no_crossing` rules out a stale delivery after any successful change. `readback` identifies a single intervening installation, even when equivalent senders propose the same bytes. `claim_and_cancel` carries the encoded base through a private claim, readback and release.
 - Verus `rollback::binding` recovers the retry, predecessor epoch and parked physical generation from the issued input. `reservation` distinguishes equal retries and epochs over different generations. `no_rebinding` rules out any common turn for two bases separated by a successful change. The working values of different private claims can repeat a logical version and must be qualified by the claim. Proving caller authentication and the privileged eraser's separate authority remains open.
 - Verus `unstarted` and `untouched` characterize full base equality. `delayed_release` separates the original claim from a later one. Reacquiring a comparison tag at release time allows an earlier caller to remove a new claim even with the same retry and epoch.
+- Verus `parked_receipt` checks both exposed epochs over the pinned batch encoding.
+  `masking_witness` distinguishes a stamp from a rewind by the final masking position.
+  Birth, saved scope, root publication, caller authentication and delivery still require refinement.
 
 ## P5-06-published-evidence Only a root the register records as published covers a drop or is handed over
 
