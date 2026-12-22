@@ -207,6 +207,12 @@ The [control comparison](../../rust/crates/log/src/scoped_head.rs) retains the f
 During a restore, the administrative reader uses the original head and the restore owner uses the working head.
 Each reads its own evidence.
 Both retain the private wrapper as the object matched by the tag, so neither view can authorize a public edit.
+The [restore wrapper](../../rust/crates/log/src/scoped_head/restore.rs) adds 81 bytes to the two encoded heads.
+Its 21-byte prefix precedes a 16-byte write tag, 32-byte retry identity, eight-byte predecessor epoch and four-byte base length.
+The two integers use big-endian order.
+The working head occupies the remaining bytes.
+A marked object with a truncated header or an impossible length cannot be opened as a public value.
+The owner check compares the database, retry identity and epoch even when the two heads have identical bytes.
 The observed pool, head, annex, version, writer epoch, cut and last seal must still match the decoded object.
 The edit takes the prior control, birth and restore evidence from those same bytes.
 

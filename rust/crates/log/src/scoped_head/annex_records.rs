@@ -135,7 +135,7 @@ impl ScopedHeadRegisters {
         let published = match self.store.get(&head_key(db)).await? {
             None => return Err(RegisterError::unprovisioned(head_key(db))),
             Some((bytes, _)) => {
-                let base = PendingRestore::decode(&bytes).map_or(bytes.as_ref(), |restore| restore.base);
+                let (base, _) = restore::select(&bytes, true).ok_or_else(malformed)?;
                 let (_, _, _, _, last_seal) = decode(base).ok_or_else(malformed)?;
                 HeadVersion(last_seal.0.checked_sub(1).ok_or_else(malformed)?)
             }

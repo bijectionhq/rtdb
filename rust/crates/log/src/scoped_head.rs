@@ -1,5 +1,9 @@
 mod annex_records;
 mod annex_step;
+mod restore;
+use restore::{HEADER_SIZE, PendingRestore};
+#[cfg(test)]
+use restore::RESTORE_TAG;
 pub(crate) use annex_step::ControlBasis;
 pub use annex_records::{checked_control_body, control_record_key};
 
@@ -33,10 +37,6 @@ const TAG: &[u8] = b"rtdb/head-scope/v13\0";
 #[cfg(test)]
 const TAG_R79: &[u8] = b"rtdb/head-scope/v14\0";
 const TAG_EPOCH_PREDECESSOR: &[u8] = b"rtdb/head-scope/v15\0";
-
-const RESTORE_TAG: &[u8] = b"rtdb/head-restore/v8\0";
-
-const HEADER_SIZE: usize = 16;
 
 fn write_tag(entropy: &dyn Entropy) -> Result<[u8; HEADER_SIZE], RegisterError> {
     rtdb_effects::entropy::uuid_from(entropy).map_err(rtdb_effects::entropy_failed).map_err(cut_refusal)
@@ -105,40 +105,15 @@ impl Drop for ForkBirthGuard {
     }
 }
 
-struct PendingRestore<'a> {
-    retry: [u8; 32],
-    predecessor_epoch: u64,
-    base: &'a [u8],
-    working: &'a [u8],
-}
-
-impl<'a> PendingRestore<'a> {
-    fn decode(bytes: &'a [u8]) -> Option<Self> {
-        let (_, bytes) = bytes.strip_prefix(RESTORE_TAG)?.split_first_chunk::<HEADER_SIZE>()?;
-        let (retry, bytes) = bytes.split_first_chunk::<32>()?;
-        let (epoch, bytes) = bytes.split_first_chunk::<8>()?;
-        let (length, bytes) = bytes.split_first_chunk::<4>()?;
-        let (base, working) = bytes.split_at_checked(u32::from_be_bytes(*length) as usize)?;
-        Some(Self { retry: *retry, predecessor_epoch: u64::from_be_bytes(*epoch), base, working })
-    }
-
+impl PendingRestore<'_> {
     fn encode(&self, entropy: &dyn Entropy) -> Result<Bytes, RegisterError> {
-        let length = u32::try_from(self.base.len()).map_err(|_| malformed())?;
-        let mut bytes = Vec::with_capacity(RESTORE_TAG.len() + HEADER_SIZE + 44 + self.base.len() + self.working.len());
-        bytes.extend_from_slice(RESTORE_TAG);
-        bytes.extend_from_slice(&write_tag(entropy)?);
-        bytes.extend_from_slice(&self.retry);
-        bytes.extend_from_slice(&self.predecessor_epoch.to_be_bytes());
-        bytes.extend_from_slice(&length.to_be_bytes());
-        bytes.extend_from_slice(self.base);
-        bytes.extend_from_slice(self.working);
-        Ok(bytes.into())
+        restore::encode(write_tag(entropy)?, self).map(Bytes::from).ok_or_else(malformed)
     }
 
     fn base(&self, db: &DbRef) -> Option<HeadRecord> {
         let (head, _, _, _, _) = decode(self.base)?;
-        (head.db == *db && matches!(head.head, Head::Cold(..))
-            && self.predecessor_epoch > 0 && self.predecessor_epoch <= head.version.0).then_some(head)
+        restore::basis(head.db == *db, matches!(head.head, Head::Cold(..)), self.predecessor_epoch, head.version.0)
+            .then_some(head)
     }
 }
 
@@ -235,7 +210,7 @@ impl RestoreHeadEvidence {
 #[derive(Clone, Copy)]
 enum HeadView<'a> {
     Current(Option<&'a RestoreTurn>),
-    RestoreBasis,
+    RestoreBasis(&'a DbRef),
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -252,9 +227,7 @@ struct ObservedRegister {
 
 impl ObservedRegister {
     fn evidence(&self) -> ReadResult<BirthEvidence<'_>> {
-        let visible = PendingRestore::decode(&self.stored).map_or(self.stored.as_ref(), |pending| {
-            if self.reads_base { pending.base } else { pending.working }
-        });
+        let (visible, _) = restore::select(&self.stored, self.reads_base).ok_or(Refusal::Corrupted)?;
         split_birth(visible).map(|(birth, _)| birth).ok_or(Refusal::Corrupted)
     }
 }
@@ -281,7 +254,7 @@ impl HeadObservation {
     /// and a caller-edited projection cannot authorize a public write.
     fn public_record(&self) -> ReadResult<(&ObservedRegister, HeadRecord)> {
         let register = self.register.as_ref().ok_or(Refusal::InvalidBasis)?;
-        if register.stored.starts_with(RESTORE_TAG) {
+        if restore::marked(&register.stored) {
             return Err(Refusal::Busy);
         }
         let (record, epoch, cut, _, last_seal) = decode(&register.stored).ok_or(Refusal::Corrupted)?;
@@ -537,7 +510,7 @@ impl HeadCensus {
         let (bytes, tag) = self.bucket.get(key).await.map_err(read_error)?.ok_or(Refusal::NotFound)?;
         let db = match UnbornFenceReceipt::decode(&bytes) {
             Some(receipt) => receipt.child,
-            None => visible(&bytes, None).map_err(|error| match error {
+            None => visible(&bytes, HeadView::Current(None)).map_err(|error| match error {
                 RegisterError::Busy => Refusal::Busy,
                 _ => Refusal::Corrupted,
             })?.0.db,
@@ -841,12 +814,12 @@ impl ScopedHeadRegisters {
     }
 
     async fn write_head(&self, key: &str, before: &[u8], tag: Tag, bytes: Bytes) -> Result<Tag, RegisterError> {
-        let base = PendingRestore::decode(before).map_or(before, |pending| pending.base);
+        let (base, _) = restore::select(before, true).ok_or_else(malformed)?;
         let (head, _, _, raw, _) = decode(base).ok_or_else(malformed)?;
         self.require_unfenced_write(&head).await?;
         // A private working head is invisible until exposure. Evidence
         // changes and cancellation keep the public head byte-for-byte.
-        let visible = PendingRestore::decode(&bytes).map_or(bytes.as_ref(), |pending| pending.base);
+        let (visible, _) = restore::select(&bytes, true).ok_or_else(malformed)?;
         let (next, _, _, published, _) = decode(visible).ok_or_else(malformed)?;
         if raw != published {
             if !annex_step::exposes(
@@ -865,7 +838,7 @@ impl ScopedHeadRegisters {
 
     pub async fn birth(&self, db: &DbRef) -> ReadResult<Option<crate::sealed_frame::SealedBirth>> {
         let Some((bytes, _)) = self.store.get(&head_key(db)).await.map_err(read_error)? else { return Ok(None); };
-        let births = if let Some(pending) = PendingRestore::decode(&bytes) { pending.base } else { &bytes };
+        let (births, _) = restore::select(&bytes, true).ok_or(Refusal::Corrupted)?;
         let (birth, _) = split_birth(births).ok_or(Refusal::Corrupted)?;
         decode_birth(db, birth.birth, self.replication)
     }
@@ -891,7 +864,7 @@ impl ScopedHeadRegisters {
         let key = head_key(db);
         for _ in 0..MAX_HEAD_CAS_ATTEMPTS {
             let (bytes, tag) = self.store.get(&key).await.map_err(read_error)?.ok_or(Refusal::NotFound)?;
-            let pending = PendingRestore::decode(&bytes);
+            let pending = restore::decode(&bytes);
             let visible = match (pending.as_ref(), retry) {
                 (Some(pending), Some(retry)) if pending.retry == retry => pending.working,
                 (None, None) => bytes.as_ref(),
@@ -934,7 +907,7 @@ impl ScopedHeadRegisters {
     /// The administrative time lookup can read the original history
     /// while the new head is private. Both views keep the wrapper tag.
     pub async fn observe_restore_basis(&self, db: &DbRef) -> ReadResult<HeadObservation> {
-        self.read_view(db, HeadView::RestoreBasis).await
+        self.read_view(db, HeadView::RestoreBasis(db)).await
     }
 
     async fn read_view(&self, db: &DbRef, view: HeadView<'_>) -> ReadResult<HeadObservation> {
@@ -953,17 +926,8 @@ impl ScopedHeadRegisters {
             if !receipt.child.same_database(db) { return Err(Refusal::Corrupted); }
             return Err(Refusal::RetiredUnborn { receipt: Box::new(receipt) });
         }
-        let (selected, restore, reads_base) = match view {
-            HeadView::Current(turn) => (bytes.as_ref(), turn, false),
-            HeadView::RestoreBasis => match PendingRestore::decode(&bytes) {
-                Some(pending) => {
-                    pending.base(db).ok_or(Refusal::Corrupted)?;
-                    (pending.base, None, true)
-                }
-                None => (bytes.as_ref(), None, false),
-            },
-        };
-        let (record, writer_epoch, cut, raw, last_seal) = visible(selected, restore).map_err(|error| match error {
+        let reads_base = matches!(view, HeadView::RestoreBasis(_)) && restore::marked(&bytes);
+        let (record, writer_epoch, cut, raw, last_seal) = visible(&bytes, view).map_err(|error| match error {
             RegisterError::Busy => Refusal::Busy,
             _ => Refusal::Corrupted,
         })?;
@@ -986,7 +950,7 @@ impl ScopedHeadRegisters {
         let key = head_key(db);
         for _ in 0..MAX_HEAD_CAS_ATTEMPTS {
             let (bytes, tag) = self.store.get(&key).await.map_err(read_error)?.ok_or(Refusal::NotFound)?;
-            if let Some(pending) = PendingRestore::decode(&bytes) {
+            if let Some(pending) = restore::decode(&bytes) {
                 if (pending.retry, pending.predecessor_epoch) != (retry, predecessor_epoch) { return Err(Refusal::Busy); }
                 let base = pending.base(db).ok_or(Refusal::Corrupted)?;
                 let (working, _, _, _, _) = decode(pending.working).ok_or(Refusal::Corrupted)?;
@@ -1018,8 +982,8 @@ impl ScopedHeadRegisters {
 
     async fn staged(&self, db: &DbRef, identity: Option<([u8; 32], u64)>) -> ReadResult<Option<(Versioned<Head>, Versioned<Head>, u64)>> {
         let Some((bytes, _)) = self.store.get(&head_key(db)).await.map_err(read_error)? else { return Ok(None) };
-        if !bytes.starts_with(RESTORE_TAG) { return Ok(None); }
-        let pending = PendingRestore::decode(&bytes).ok_or(Refusal::Corrupted)?;
+        if !restore::marked(&bytes) { return Ok(None); }
+        let pending = restore::decode(&bytes).ok_or(Refusal::Corrupted)?;
         if identity.is_some_and(|identity| identity != (pending.retry, pending.predecessor_epoch)) { return Ok(None); }
         let base = pending.base(db).ok_or(Refusal::Corrupted)?;
         let (working, _, _, _, _) = decode(pending.working).filter(|(head, _, _, _, _)| head.db == *db).ok_or(Refusal::Corrupted)?;
@@ -1036,7 +1000,7 @@ impl ScopedHeadRegisters {
     pub async fn cancel_unstarted_restore(&self, db: &DbRef, retry: [u8; 32]) -> ReadResult<()> {
         let key = head_key(db);
         let Some((bytes, tag)) = self.store.get(&key).await.map_err(read_error)? else { return Ok(()) };
-        if let Some(pending) = PendingRestore::decode(&bytes)
+        if let Some(pending) = restore::decode(&bytes)
             && pending.retry == retry && pending.base == pending.working
         {
             pending.base(db).ok_or(Refusal::Corrupted)?;
@@ -1053,7 +1017,7 @@ impl ScopedHeadRegisters {
         if fenced_end.0.checked_add(1) != Some(at.0) { return Err(Refusal::Corrupted); }
         let key = head_key(db);
         let Some((bytes, tag)) = self.store.get(&key).await.map_err(read_error)? else { return Ok(()) };
-        let Some(pending) = PendingRestore::decode(&bytes) else { return Ok(()) };
+        let Some(pending) = restore::decode(&bytes) else { return Ok(()) };
         if pending.retry != retry { return Ok(()); }
         let (working, _, _, _, _) = decode(pending.working).ok_or(Refusal::Corrupted)?;
         let Head::Hot { genesis, .. } = &working.head else { return Err(Refusal::Corrupted) };
@@ -1071,11 +1035,11 @@ impl ScopedHeadRegisters {
     ) -> rtdb_value::error::Result<()> {
         let key = head_key(db);
         let (bytes, tag) = self.store.get(&key).await.map_err(read_error).map_err(crate::log_error)?.ok_or_else(|| crate::log_error(Refusal::NotFound))?;
-        if !bytes.starts_with(RESTORE_TAG) {
+        if !restore::marked(&bytes) {
             let (head, _, _, _, _) = decode(&bytes).ok_or_else(|| crate::log_error(Refusal::Corrupted))?;
             return if head.version >= expected { Ok(()) } else { Err(crate::log_error(Refusal::Busy)) };
         }
-        let pending = PendingRestore::decode(&bytes).ok_or_else(|| crate::log_error(Refusal::Corrupted))?;
+        let pending = restore::decode(&bytes).ok_or_else(|| crate::log_error(Refusal::Corrupted))?;
         let base = pending.base(db).ok_or_else(|| crate::log_error(Refusal::Corrupted))?;
         let (working, epoch, cut, raw, last_seal) = decode(pending.working).ok_or_else(|| crate::log_error(Refusal::Corrupted))?;
         if pending.retry != retry || working.db != *db || working.version != expected
@@ -1103,7 +1067,7 @@ impl ScopedHeadRegisters {
     ) -> ReadResult<()> {
         let key = head_key(db);
         let (bytes, tag) = self.store.get(&key).await.map_err(read_error)?.ok_or(Refusal::NotFound)?;
-        let Some(pending) = PendingRestore::decode(&bytes) else {
+        let Some(pending) = restore::decode(&bytes) else {
             let (head, _, _, _, _) = decode(&bytes).ok_or(Refusal::Corrupted)?;
             return if head.version >= expected { Ok(()) } else { Err(Refusal::Busy) };
         };
@@ -1130,7 +1094,7 @@ impl ScopedHeadRegisters {
         let key = head_key(db);
         for _ in 0..MAX_HEAD_CAS_ATTEMPTS {
             let (bytes, tag) = self.store.get(&key).await.map_err(read_error).map_err(crate::log_error)?.ok_or_else(|| crate::log_error(Refusal::NotFound))?;
-            if bytes.starts_with(RESTORE_TAG) {
+            if restore::marked(&bytes) {
                 return Err(crate::log_error(Refusal::Busy));
             }
             let (prior, _) = split_birth(&bytes).ok_or_else(|| crate::log_error(Refusal::Corrupted))?;
@@ -1194,14 +1158,25 @@ pub(crate) fn decode(bytes: &[u8]) -> Option<(HeadRecord, u64, RecordedCut, &[u8
     valid.then_some((head, epoch, cut, record, last_seal))
 }
 
-fn visible<'a>(bytes: &'a [u8], restore: Option<&RestoreTurn>) -> Result<(HeadRecord, u64, RecordedCut, &'a [u8], HeadVersion), RegisterError> {
-    if !bytes.starts_with(RESTORE_TAG) {
-        return decode(bytes).ok_or_else(malformed);
-    }
-    let pending = PendingRestore::decode(bytes).ok_or_else(malformed)?;
-    let observed = decode(pending.working).ok_or_else(malformed)?;
-    if !restore.is_some_and(|turn| turn.db == observed.0.db && (turn.retry, turn.predecessor_epoch) == (pending.retry, pending.predecessor_epoch)) {
-        return Err(RegisterError::Busy);
+fn visible<'a>(bytes: &'a [u8], view: HeadView<'_>) -> Result<(HeadRecord, u64, RecordedCut, &'a [u8], HeadVersion), RegisterError> {
+    let (selected, private) = restore::select(bytes, matches!(view, HeadView::RestoreBasis(_))).ok_or_else(malformed)?;
+    let observed = decode(selected).ok_or_else(malformed)?;
+    if let Some((retry, epoch)) = private {
+        let head = &observed.0;
+        match view {
+            HeadView::RestoreBasis(db) => {
+                if !restore::basis(head.db == *db, matches!(head.head, Head::Cold(..)), epoch, head.version.0) {
+                    return Err(malformed());
+                }
+            }
+            HeadView::Current(turn) => {
+                if !turn.is_some_and(|turn| restore::owns(
+                    retry, epoch, turn.retry, turn.predecessor_epoch, turn.db == head.db,
+                )) {
+                    return Err(RegisterError::Busy);
+                }
+            }
+        }
     }
     Ok(observed)
 }
@@ -1212,8 +1187,8 @@ pub fn decode_head_record(bytes: &[u8]) -> Option<HeadRecord> {
 
 #[cfg(feature = "test-fixtures")]
 pub fn decode_private_restore_head(bytes: &[u8]) -> Option<HeadRecord> {
-    let pending = PendingRestore::decode(bytes)?;
-    decode_head_record(pending.working)
+    let (working, Some(_)) = restore::select(bytes, false)? else { return None; };
+    decode_head_record(working)
 }
 
 fn put_option(out: &mut Vec<u8>, present: bool) {
@@ -1735,7 +1710,7 @@ impl ScopedHeadRegisters {
             if key != head_key(&receipt.child) { return Err(malformed()); }
             return Ok(Some((bytes, tag)));
         }
-        let (_, _, _, raw, _) = visible(&bytes, turn)?;
+        let (_, _, _, raw, _) = visible(&bytes, HeadView::Current(turn))?;
         Ok(Some((Bytes::copy_from_slice(raw), tag)))
     }
 
@@ -1779,7 +1754,7 @@ impl ScopedHeadRegisters {
                 _ => None,
             };
             let before = prior.as_deref().map(|bytes| {
-                let (head, epoch, cut, _, last_seal) = visible(bytes, turn.as_ref())?;
+                let (head, epoch, cut, _, last_seal) = visible(bytes, HeadView::Current(turn.as_ref()))?;
                 if !head.db.same_database(&next.db) { return Err(malformed()); }
                 if envelope.is_some_and(|seal| head.version != seal.expected()) { return Err(RegisterError::Lost); }
                 if envelope.is_some() && !annex_step::successor(
@@ -1829,7 +1804,7 @@ impl ScopedHeadRegisters {
                 None
             };
             let birth = if let Some(prior) = prior.as_deref() {
-                let working = PendingRestore::decode(prior).map_or(prior, |pending| pending.working);
+                let (working, _) = restore::select(prior, false).ok_or_else(malformed)?;
                 split_birth(working).ok_or_else(malformed)?.0
             } else { BirthEvidence::default() };
             // The sender chooses the operation. Never reinterpret
@@ -1845,7 +1820,7 @@ impl ScopedHeadRegisters {
                 ) {
                     return Err(malformed());
                 }
-                if prior.as_deref().is_some_and(|prior| prior.starts_with(RESTORE_TAG)) {
+                if prior.as_deref().is_some_and(restore::marked) {
                     return Err(RegisterError::Busy);
                 }
                 let old = self.require_unfenced_write(current).await?;
@@ -1881,7 +1856,7 @@ impl ScopedHeadRegisters {
             };
             if matches!(&next.head, Head::End { .. }) {
                 let (current, ..) = before.as_ref().ok_or_else(malformed)?;
-                if prior.as_deref().is_some_and(|bytes| bytes.starts_with(RESTORE_TAG))
+                if prior.as_deref().is_some_and(restore::marked)
                     || current.db != next.db
                     || (matches!(&next.head, Head::End { cause: EndCause::Lost { .. }, .. })
                         && !matches!(&current.head, Head::Hot { .. }))
@@ -1988,7 +1963,7 @@ impl ScopedHeadRegisters {
             if !resumed && prepared.is_none()
                 && let Some((current, ..)) = before.as_ref()
             {
-                if let Some(pending) = prior.as_deref().and_then(PendingRestore::decode) {
+                if let Some(pending) = prior.as_deref().and_then(restore::decode) {
                     let (base, ..) = decode(pending.base).ok_or_else(malformed)?;
                     self.require_unfenced_write(&base).await?;
                 } else {
@@ -1996,7 +1971,7 @@ impl ScopedHeadRegisters {
                 }
             }
             if let Some((turn, prior)) = turn.zip(prior.as_deref()) {
-                let staged = if let Some(pending) = PendingRestore::decode(prior) {
+                let staged = if let Some(pending) = restore::decode(prior) {
                     let base = pending.base(&next.db).ok_or_else(malformed)?;
                     let restore_epoch = base.version.0.checked_add(1).ok_or_else(malformed)?;
                     let (epoch, birth) = match roll_epoch {
@@ -2176,6 +2151,28 @@ mod tests {
             assert_eq!(crate::write_error(error).code, crate::errors::RECORD_OPENING);
             assert_eq!(registers.read(&db, None).await.unwrap().head, head);
         });
+    }
+
+    #[test]
+    fn private_headers_preserve_both_views_and_reject_truncated_or_overstated_bases() {
+        let pending = PendingRestore {
+            retry: [7; 32], predecessor_epoch: 0x0102_0304_0506_0708, base: b"original", working: b"working",
+        };
+        let mut bytes = restore::encode([9; HEADER_SIZE], &pending).unwrap();
+        assert_eq!(&bytes[..21], b"rtdb/head-restore/v8\0");
+        assert_eq!(&bytes[21..37], &[9; 16]);
+        assert_eq!(&bytes[37..69], &[7; 32]);
+        assert_eq!(&bytes[69..77], &pending.predecessor_epoch.to_be_bytes());
+        assert_eq!(&bytes[77..81], &8u32.to_be_bytes());
+        let turn = Some((pending.retry, pending.predecessor_epoch));
+        assert_eq!(restore::select(&bytes, true), Some((pending.base, turn)));
+        assert_eq!(restore::select(&bytes, false), Some((pending.working, turn)));
+        for len in 21..89 {
+            assert_eq!(restore::select(&bytes[..len], false), None);
+        }
+        bytes[77..81].copy_from_slice(&u32::MAX.to_be_bytes());
+        assert_eq!(restore::select(&bytes, true), None);
+        assert!(restore::marked(&bytes));
     }
 
     #[test]
@@ -2879,7 +2876,7 @@ mod tests {
         legacy.extend_from_slice(&pending[RESTORE_TAG.len()..RESTORE_TAG.len() + HEADER_SIZE]);
         legacy.extend_from_slice(&[0u8; 24]);
         legacy.extend_from_slice(&pending[RESTORE_TAG.len() + HEADER_SIZE..]);
-        assert!(PendingRestore::decode(&legacy).is_none());
+        assert!(restore::decode(&legacy).is_none());
     }
 
     #[test]
@@ -2899,7 +2896,7 @@ mod tests {
         let mut legacy = b"rtdb/head-restore/v4\0".to_vec();
         legacy.extend_from_slice(&pending[RESTORE_TAG.len()..RESTORE_TAG.len() + 16]);
         legacy.extend_from_slice(&pending[RESTORE_TAG.len() + HEADER_SIZE..]);
-        assert!(PendingRestore::decode(&legacy).is_none());
+        assert!(restore::decode(&legacy).is_none());
     }
 
     #[test]
@@ -2933,7 +2930,7 @@ mod tests {
         let pending = PendingRestore { retry: [4; 32], predecessor_epoch: 1, base: &current, working: &current }.encode(rtdb_effects::system::entropy().as_ref()).unwrap();
         let mut legacy_restore = b"rtdb/head-restore/v6\0".to_vec();
         legacy_restore.extend_from_slice(&pending[RESTORE_TAG.len()..]);
-        assert!(PendingRestore::decode(&legacy_restore).is_none());
+        assert!(restore::decode(&legacy_restore).is_none());
     }
 
     #[tokio::test]

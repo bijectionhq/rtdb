@@ -117,7 +117,18 @@
     "proof::annex_step::birth": "rust/crates/log/src/scoped_head/annex_step.rs",
     "proof::annex_step::exposes": "rust/crates/log/src/scoped_head/annex_step.rs",
     "proof::deliveries::initial": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
-    "proof::deliveries::replacement": "verification/rtdb/dependencies/segment_collection/deliveries.rs"
+    "proof::deliveries::replacement": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
+    "proof::restore::marked": "rust/crates/log/src/scoped_head/restore.rs",
+    "proof::restore::length_width": "rust/crates/log/src/scoped_head/restore.rs",
+    "proof::restore::width_length": "rust/crates/log/src/scoped_head/restore.rs",
+    "proof::restore::split_length": "rust/crates/log/src/scoped_head/restore.rs",
+    "proof::restore::encode": "rust/crates/log/src/scoped_head/restore.rs",
+    "proof::restore::decode": "rust/crates/log/src/scoped_head/restore.rs",
+    "proof::restore::recover": "rust/crates/log/src/scoped_head/restore.rs",
+    "proof::restore::select": "rust/crates/log/src/scoped_head/restore.rs",
+    "proof::restore::owns": "rust/crates/log/src/scoped_head/restore.rs",
+    "proof::restore::basis": "rust/crates/log/src/scoped_head/restore.rs",
+    "proof::restore_readback": "verification/rtdb/dependencies/segment_collection/proof.rs"
   },
   "controls": {
     "strict": {
@@ -1182,11 +1193,153 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "restore_swap": {
+      "defect": "Present the working bytes to the administrative reader.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/restore.rs",
+          "find": "if base { pending.base } else { pending.working }",
+          "replace": "pending.working"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/restore.rs",
+          "function": "select",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "restore_public": {
+      "defect": "Treat a truncated private wrapper as an ordinary public head.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/restore.rs",
+          "find": "    yes\n}\n\n#[cfg_attr(verus_keep_ghost, verus_spec(out =>\n    ensures\n        out is Some <==> bytes@.len() >= 4,",
+          "replace": "    yes && bytes.len() >= FIXED\n}\n\n#[cfg_attr(verus_keep_ghost, verus_spec(out =>\n    ensures\n        out is Some <==> bytes@.len() >= 4,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/restore.rs",
+          "function": "marked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "restore_owner": {
+      "defect": "Accept an otherwise matching turn from a different database.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/restore.rs",
+          "find": "let yes = same_database && epoch == expected",
+          "replace": "let yes = epoch == expected"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/restore.rs",
+          "function": "owns",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "restore_width": {
+      "defect": "Lose the low byte of a base length.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/restore.rs",
+          "find": "<< 8 | bytes[3] as u32;",
+          "replace": "<< 8;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/restore.rs",
+          "function": "split_length",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "restore_base": {
+      "defect": "Accept an epoch from beyond the base.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/restore.rs",
+          "find": "epoch > 0 && epoch <= version",
+          "replace": "epoch > 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/restore.rs",
+          "function": "basis",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "restore_invalid": {
+      "defect": "Read a malformed private frame as a public head.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/restore.rs",
+          "find": "let pending = decode(bytes)?;",
+          "replace": "let Some(pending) = decode(bytes) else { return Some((bytes, None)); };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/restore.rs",
+          "function": "select",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "restore_bytes": {
+      "defect": "Reverse the stored base and private working head.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/restore.rs",
+          "find": "bytes.extend_from_slice(pending.base);\n    bytes.extend_from_slice(pending.working);",
+          "replace": "bytes.extend_from_slice(pending.working);\n    bytes.extend_from_slice(pending.base);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/restore.rs",
+          "function": "encode",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "restore_owner_both": {
+      "defect": "Remove the epoch check from both the turn comparison and its contract.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/restore.rs",
+          "find": "same_database && retry@ == requested@ && epoch == expected",
+          "replace": "same_database && retry@ == requested@"
+        },
+        {
+          "file": "rust/crates/log/src/scoped_head/restore.rs",
+          "find": "let yes = same_database && epoch == expected",
+          "replace": "let yes = same_database"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "function": "restore_readback",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   },
   "caller_sources": [
     "rust/crates/log/src/time.rs",
     "rust/crates/log/src/scoped_head.rs",
+    "rust/crates/log/src/scoped_head/annex_records.rs",
     "rust/crates/log/src/database_scope.rs",
     "rust/crates/log/src/restorable_floor.rs",
     "rust/crates/log/src/head_annex.rs",

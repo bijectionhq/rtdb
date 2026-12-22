@@ -23,6 +23,9 @@ mod lapse_deadline;
 #[path = "../../../../rust/crates/log/src/restorable_floor/release.rs"]
 mod release;
 
+#[path = "../../../../rust/crates/log/src/scoped_head/restore.rs"]
+mod restore;
+
 #[path = "../../../../rust/crates/log/src/scoped_head/annex_step.rs"]
 mod annex_step;
 
@@ -65,6 +68,36 @@ use timestamp::Timestamp;
 use vstd::prelude::*;
 
 verus! {
+
+/// An administrative basis and a working view differ only in which
+/// recorded bytes are selected. Both remain private. Any submitted turn
+/// is judged against the captured retry and epoch, even if the two views
+/// happen to have identical bytes. The write tag has no effect on access.
+fn restore_readback(
+    write: [u8; 16], pending: &restore::PendingRestore<'_>, base: bool,
+    requested: [u8; 32], expected: u64, same_database: bool,
+) -> (result: Option<bool>)
+    ensures
+        result is Some <==> pending.base@.len() <= u32::MAX
+            && 81 + pending.base@.len() + pending.working@.len() <= isize::MAX,
+        result matches Some(allowed) ==> allowed == (same_database && requested@ == pending.retry@
+            && expected == pending.predecessor_epoch),
+{
+    let bytes = restore::encode(write, pending)?;
+    proof {
+        restore::recover(write@, pending.retry@, pending.predecessor_epoch, pending.base@, pending.working@);
+    }
+    let private = restore::marked(&bytes);
+    assert(private);
+    let Some((selected, Some((retry, epoch)))) = restore::select(&bytes, base) else {
+        assert(false);
+        return None;
+    };
+    assert(selected@ == if base { pending.base@ } else { pending.working@ });
+    assert(retry@ == pending.retry@);
+    assert(epoch == pending.predecessor_epoch);
+    Some(restore::owns(retry, epoch, requested, expected, same_database))
+}
 
 /// The kind octet in a bounded annex and in its control record
 /// determines exactly which preparation the register must check.

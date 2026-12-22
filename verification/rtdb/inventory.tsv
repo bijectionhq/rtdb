@@ -1872,7 +1872,9 @@ rust/crates/log/src/head_annex/control.rs	segment_collection	verus	keep	r-w3-rec
 rust/crates/log/src/restorable_floor.rs	segment_collection	verus	keep	r-w3-reclaim	Two clean collection passes separated by the retained key lease	design	active
 rust/crates/log/src/restorable_floor/release.rs	segment_collection	verus	keep	r-w3-reclaim	Two clean collection passes separated by the retained key lease	design	active
 rust/crates/log/src/scoped_head.rs	segment_collection	verus	keep	r-w3-reclaim	Exact annex successor and settlement under the same open head and nonce	design	active
+rust/crates/log/src/scoped_head/annex_records.rs	segment_collection	verus	keep	r-w3-reclaim	Bounded control byte and original restore basis applied to stored preparation records	design	active
 rust/crates/log/src/scoped_head/annex_step.rs	segment_collection	verus	keep	r-w3-reclaim	Exact annex successor and settlement under the same open head and nonce	design	active
+rust/crates/log/src/scoped_head/restore.rs	segment_collection	verus	keep	r-w3-reclaim	Private restore framing, original and working byte selection, public write exclusion	design	active
 rust/crates/log/src/time.rs	segment_collection	verus	keep	r-w3-reclaim	Expiry of certified journal ranges and terminal tiles at the witnessed keeper floor	design	active
 rust/crates/log/src/time/deadline.rs	segment_collection	verus	keep	r-w3-reclaim	Expiry of certified journal ranges and terminal tiles at the witnessed keeper floor	design	active
 rust/crates/reclaim-ledger/Cargo.toml	segment_collection	verus	keep	r-w3-reclaim	Expiry of certified journal ranges and terminal tiles at the witnessed keeper floor	design	active

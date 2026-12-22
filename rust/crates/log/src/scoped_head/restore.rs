@@ -1,0 +1,236 @@
+//! A pending restore stores a public base and a private working head
+//! under a single tag. Every read selects one of those two byte ranges.
+
+#![allow(unexpected_cfgs)]
+
+use rtdb_value::big_endian;
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+pub(super) const RESTORE_TAG: &[u8; 21] = b"rtdb/head-restore/v8\0";
+pub(super) const HEADER_SIZE: usize = 16;
+// Metadata preceding the base and working byte strings.
+const FIXED: usize = 21 + HEADER_SIZE + 32 + 8 + 4;
+
+pub(super) struct PendingRestore<'a> {
+    pub(super) retry: [u8; 32],
+    pub(super) predecessor_epoch: u64,
+    pub(super) base: &'a [u8],
+    pub(super) working: &'a [u8],
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+pub(super) open spec fn width(n: u32) -> Seq<u8> {
+    seq![(n >> 24u32) as u8, (n >> 16u32) as u8, (n >> 8u32) as u8, n as u8]
+}
+
+pub(super) open spec fn length(raw: Seq<u8>) -> u32
+    recommends raw.len() >= 4,
+{
+    ((raw[0] as u32) << 24u32) | ((raw[1] as u32) << 16u32)
+        | ((raw[2] as u32) << 8u32) | (raw[3] as u32)
+}
+
+proof fn length_width(n: u32)
+    ensures length(width(n)) == n,
+{
+    assert(((((n >> 24u32) as u8 as u32) << 24u32)
+        | (((n >> 16u32) as u8 as u32) << 16u32)
+        | (((n >> 8u32) as u8 as u32) << 8u32)
+        | (n as u8 as u32)) == n) by (bit_vector);
+}
+
+proof fn width_length(raw: Seq<u8>)
+    requires raw.len() >= 4,
+    ensures width(length(raw)) == raw.take(4),
+{
+    let n = length(raw);
+    let a = raw[0];
+    let b = raw[1];
+    let c = raw[2];
+    let d = raw[3];
+    assert((n >> 24u32) as u8 == a
+        && (n >> 16u32) as u8 == b
+        && (n >> 8u32) as u8 == c
+        && n as u8 == d) by (bit_vector)
+        requires n == (((a as u32) << 24u32) | ((b as u32) << 16u32) | ((c as u32) << 8u32) | d as u32);
+    assert(width(n) =~= raw.take(4));
+}
+
+pub(super) open spec fn frame(
+    write: Seq<u8>, retry: Seq<u8>, epoch: u64, base: Seq<u8>, working: Seq<u8>,
+) -> Seq<u8> {
+    RESTORE_TAG@ + write + retry + big_endian::bytes(epoch) + width(base.len() as u32) + base + working
+}
+
+pub(super) open spec fn fits(raw: Seq<u8>) -> bool {
+    raw.len() >= 81 && wrapped(raw)
+        && 81 + length(raw.skip(77)) <= raw.len()
+}
+
+pub(super) open spec fn wrapped(raw: Seq<u8>) -> bool {
+    raw.len() >= RESTORE_TAG@.len() && raw.take(RESTORE_TAG@.len() as int) == RESTORE_TAG@
+}
+
+pub(super) proof fn recover(
+    write: Seq<u8>, retry: Seq<u8>, epoch: u64, base: Seq<u8>, working: Seq<u8>,
+)
+    requires write.len() == 16, retry.len() == 32, base.len() <= u32::MAX,
+    ensures ({
+        let raw = frame(write, retry, epoch, base, working);
+        &&& wrapped(raw)
+        &&& fits(raw)
+        &&& raw.len() == 81 + base.len() + working.len()
+        &&& raw.subrange(21, 37) == write
+        &&& raw.subrange(37, 69) == retry
+        &&& big_endian::value(raw.skip(69)) == epoch
+        &&& raw.skip(81).take(length(raw.skip(77)) as int) == base
+        &&& raw.skip(81).skip(length(raw.skip(77)) as int) == working
+    }),
+{
+    let raw = frame(write, retry, epoch, base, working);
+    big_endian::value_bytes(epoch);
+    length_width(base.len() as u32);
+    assert(raw.take(21) =~= RESTORE_TAG@);
+    assert(raw.subrange(21, 37) =~= write);
+    assert(raw.subrange(37, 69) =~= retry);
+    assert(raw.skip(69).take(8) =~= big_endian::bytes(epoch));
+    assert(raw.skip(77).take(4) =~= width(base.len() as u32));
+    assert(length(raw.skip(77)) == base.len());
+    assert(raw.skip(81).take(base.len() as int) =~= base);
+    assert(raw.skip(81).skip(base.len() as int) =~= working);
+}
+
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == wrapped(bytes@),
+))]
+pub(super) fn marked(bytes: &[u8]) -> bool {
+    let yes = bytes.starts_with(RESTORE_TAG);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(RESTORE_TAG@.len() == 21);
+        if yes {
+            assert(bytes@.take(21) =~= RESTORE_TAG@);
+        }
+        if wrapped(bytes@) {
+            assert forall|i: int| 0 <= i < RESTORE_TAG@.len() implies bytes@[i] == RESTORE_TAG@[i] by {
+                assert(bytes@.take(21)[i] == bytes@[i]);
+            };
+        }
+    }
+    yes
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> bytes@.len() >= 4,
+        out matches Some((n, rest)) ==> n == length(bytes@) && rest@ == bytes@.skip(4)
+            && bytes@ == width(n) + rest@,
+))]
+fn split_length(bytes: &[u8]) -> Option<(u32, &[u8])> {
+    if bytes.len() < 4 { return None; }
+    let n = (bytes[0] as u32) << 24 | (bytes[1] as u32) << 16
+        | (bytes[2] as u32) << 8 | bytes[3] as u32;
+    #[cfg(verus_keep_ghost)]
+    proof! { width_length(bytes@); };
+    Some((n, &bytes[4..]))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> pending.base@.len() <= u32::MAX
+            && 81 + pending.base@.len() + pending.working@.len() <= isize::MAX,
+        out matches Some(bytes) ==> bytes@ == frame(
+            write@, pending.retry@, pending.predecessor_epoch, pending.base@, pending.working@,
+        ) && bytes@.len() == 81 + pending.base@.len() + pending.working@.len(),
+))]
+pub(super) fn encode(write: [u8; HEADER_SIZE], pending: &PendingRestore<'_>) -> Option<Vec<u8>> {
+    if pending.base.len() > u32::MAX as usize { return None; }
+    let size = FIXED.checked_add(pending.base.len())?.checked_add(pending.working.len())?;
+    if size > isize::MAX as usize { return None; }
+    let n = pending.base.len() as u32;
+    let length = [(n >> 24) as u8, (n >> 16) as u8, (n >> 8) as u8, n as u8];
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(length@ =~= width(n)); };
+    let mut bytes = Vec::with_capacity(size);
+    bytes.extend_from_slice(RESTORE_TAG);
+    bytes.extend_from_slice(&write);
+    bytes.extend_from_slice(&pending.retry);
+    bytes.extend_from_slice(&big_endian::encode(pending.predecessor_epoch));
+    bytes.extend_from_slice(&length);
+    bytes.extend_from_slice(pending.base);
+    bytes.extend_from_slice(pending.working);
+    Some(bytes)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> fits(bytes@),
+        out matches Some(pending) ==> bytes@ == frame(bytes@.subrange(21, 37),
+            pending.retry@, pending.predecessor_epoch, pending.base@, pending.working@),
+        out matches Some(pending) ==> pending.retry@ == bytes@.subrange(37, 69)
+            && pending.predecessor_epoch == big_endian::value(bytes@.skip(69))
+            && pending.base@ == bytes@.skip(81).take(length(bytes@.skip(77)) as int)
+            && pending.working@ == bytes@.skip(81).skip(length(bytes@.skip(77)) as int),
+))]
+pub(super) fn decode(bytes: &[u8]) -> Option<PendingRestore<'_>> {
+    if !marked(bytes) || bytes.len() < FIXED { return None; }
+    let offset = RESTORE_TAG.len() + HEADER_SIZE;
+    let mut retry = [0u8; 32];
+    retry.copy_from_slice(&bytes[offset..offset + 32]);
+    let (predecessor_epoch, rest) = big_endian::split(&bytes[offset + 32..])?;
+    let (length, rest) = split_length(rest)?;
+    let (base, working) = rest.split_at_checked(length as usize)?;
+    Some(PendingRestore { retry, predecessor_epoch, base, working })
+}
+
+/// A private object has two evidence views. Neither is the public
+/// value matched by the tag. A malformed wrapper is never public.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> !wrapped(bytes@) || fits(bytes@),
+        out matches Some((_, None)) <==> !wrapped(bytes@),
+        out matches Some((selected, None)) ==> selected@ == bytes@,
+        out matches Some((selected, Some((retry, epoch)))) ==> fits(bytes@)
+            && bytes@.subrange(37, 69) == retry@
+            && big_endian::value(bytes@.skip(69)) == epoch
+            && selected@ == if base {
+                bytes@.skip(81).take(length(bytes@.skip(77)) as int)
+            } else {
+                bytes@.skip(81).skip(length(bytes@.skip(77)) as int)
+            },
+))]
+pub(super) fn select(bytes: &[u8], base: bool) -> Option<(&[u8], Option<([u8; 32], u64)>)> {
+    if !marked(bytes) { return Some((bytes, None)); }
+    let pending = decode(bytes)?;
+    let selected = if base { pending.base } else { pending.working };
+    Some((selected, Some((pending.retry, pending.predecessor_epoch))))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (same_database && retry@ == requested@ && epoch == expected),
+))]
+pub(super) fn owns(
+    retry: [u8; 32], epoch: u64, requested: [u8; 32], expected: u64, same_database: bool,
+) -> bool {
+    let yes = same_database && epoch == expected && retry == requested;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        if yes {
+            assert(retry@ =~= requested@);
+        }
+    }
+    yes
+}
+
+/// The parked base bounds the recorded predecessor epoch. Admission
+/// separately checks which turn selected it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (same_owner && cold && 0 < epoch <= version),
+))]
+pub(super) fn basis(same_owner: bool, cold: bool, epoch: u64, version: u64) -> bool {
+    same_owner && cold && epoch > 0 && epoch <= version
+}
