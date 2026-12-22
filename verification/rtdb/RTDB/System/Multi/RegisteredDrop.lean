@@ -12,8 +12,10 @@ replacement's object must open as this database's root. `Trim` is the
 `TrimBasis` it returns, the only value `drop_journalled_segment` takes.
 `Trim.retires` is the refinement: when the basis covers the sealed end, the
 premise `sr.E ≤ p.id.through` of `Custody.retire` follows and the segment
-retires. The object the decision opened holds the publication's contents. That
-is a fact of the store it read, not of the store after the deletion.
+retires. The registration is recorded in `Trim` and is not used by `retires`;
+`Custody` supplies the selection. The object the decision opened holds the
+publication's contents. That is a fact of the store it read, not of the store
+after the deletion.
 
 Neither half of the decision gives the other. The register can name a
 replacement whose object is gone (`unopened`). An object that opens can lack
