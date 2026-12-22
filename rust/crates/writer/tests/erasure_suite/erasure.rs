@@ -126,6 +126,43 @@ async fn a_fork_reads_its_acknowledged_write_after_an_erase_stamped_ahead_of_its
     assert_eq!(visible_docs(&child).await, 2, "the write acknowledged after the erase is read");
 }
 
+/// A parked fork restores over an erase its parent stamped ahead of the keepers it reads.
+/// Negative controls: a marker timed from the fork's own clocks orders below the erase it holds, and a census rebuilt
+/// from the unmasked head counts the erased row again.
+#[tokio::test]
+async fn a_parked_fork_restores_after_an_inherited_erase_and_counts_no_erased_row() {
+    let cell = Cell::new();
+    cell.at(1_000);
+    cell.create(DATABASE).await;
+    let parent = cell.writer(DATABASE, 1).await;
+    parent.transact(put(1, 1, "inherited, then erased")).await.unwrap();
+    parent.transact(put(2, 2, "kept")).await.unwrap();
+    let (at, root) = parent.retained_root(None).await.unwrap();
+    parent.fork_at(rtdb_value::coord::DatabaseId::from(CHILD), at).await.unwrap();
+    cell.child(DATABASE, at, root).await;
+    let child = cell.writer(CHILD, 1).await;
+    cell.at(2_000);
+    child.transact(put(3, 3, "the child's own")).await.unwrap();
+    let kept = child.applied_head().await.unwrap().cut();
+    child.transact(put(4, 4, "undone")).await.unwrap();
+    let parked = child.park_cold().await.unwrap();
+    let parked = child.seal_parked(parked).await.unwrap();
+    drop(child);
+    cell.at(3_000);
+    parent.transact(erase(4, 1)).await.unwrap();
+    parent.retained_root(None).await.unwrap();
+    let position = rtdb_erase_ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
+    let t_e = rtdb_erase_ledger::erase_ledger::subjects(cell.units().as_ref(), "test", DATABASE, position).await.unwrap().0.t_e;
+
+    cell.at(t_e.0 - 5);
+    cell.reader(CHILD).await.restore_cold(&cell.logs.observer(CHILD), kept.system_time, parked.version).await.unwrap();
+    let restored = cell.reader(CHILD).await;
+    let meta = restored.applied_head().await.unwrap().meta.clone();
+    assert!(meta.last_restore_commit().unwrap() > t_e, "the marker follows the erase the fork reads under");
+    assert_eq!(visible_docs(&restored).await, 2, "the kept row and the child's own");
+    assert_eq!(meta.census_aggregate().ungrouped().values()[0], 2, "the census the marker names counts no erased row");
+}
+
 /// The erase's `erase_by − rate-adjusted key lease`, by which its punctures land.
 async fn puncture_deadline(cell: &Cell) -> i64 {
     let position = rtdb_erase_ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];

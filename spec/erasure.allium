@@ -288,6 +288,7 @@ rule LedgerCarriesExactVersions {
     -- A later reflection cannot change that version.
     -- An inherited erase carries its issuer's keeper ceiling, which the receiving database's own clock may still read below.
     -- Every write decided under inherited masks therefore takes a time strictly after the latest admission time they hold, so no whole-subject mask covers a write acknowledged after it.
+    -- A restore reads every ancestor's masking afresh under its family party. Its marker takes a time after those erases, awake or parked, and the census and row deadlines it rebuilds count no row they mask.
     -- The reflected prefixes survive checkpoint and retain the prefix already applied below a raised version floor.
     when: UnitEraseCommitted(erase)
     ensures:

@@ -2495,3 +2495,5 @@ Written, not run (no cargo, no terraform under the owner rule):
   `RTDB.System.Multi.SeatOwnership` does not state these decisions: Logkeeper's seal order carries the pool-move and End steps.
 - refactor(cell): `require_rebuildable` gives out `Rebuildable`, which a fork, a prepared fork, a restore and a declared loss need for their first effect; a declared loss now checks the class before it settles an earlier resume.
   Owes Verus `rebuildable` (new area, 2 controls), `cargo test --locked -p rtdb-cell-records -p rtdb-cell -p rtdb-host`, and the shell gate suspension. Nothing was compiled or run.
+- fix(writer): a parked restore's marker follows every inherited erase, and either restore rebuilds its census and row deadlines under the lineage masks.
+  Nothing was compiled or run. Owes the shell gate `hosted-history-basis` with its mutants and the `rtdb-writer` erasure suite.

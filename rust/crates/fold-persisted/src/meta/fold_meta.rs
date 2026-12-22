@@ -363,9 +363,9 @@ impl DbHead {
 
     pub fn census_fold(&self) -> &crate::census::CensusFold { self.index.live.census() }
 
-    /// Strict predecessor for a decision on top of this durable prefix.
-    /// The decision may be speculative, while the two control clocks are durable.
-    pub fn ordering_predecessor(&self, decision: Option<Timestamp>) -> Option<Timestamp> {
+    /// The latest clock of this durable prefix and `decision`, which may be speculative.
+    /// Private: a grant also follows the erases it reads under, so it takes [`Self::grant_predecessor`].
+    fn ordering_predecessor(&self, decision: Option<Timestamp>) -> Option<Timestamp> {
         super::clock::predecessor(decision, self.witnessed_lo(), self.last_restore_commit())
     }
 

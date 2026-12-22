@@ -270,6 +270,7 @@ impl Forks<'_> {
             let previous_marker = point.head.meta.last_restore_marker();
             let at_lsn = self.database.seat.phase.writer().ok_or_else(rtdb_log::no_writer)?.next;
             let at_version = self.database.state().stream.version(at_lsn)?;
+            self.database.erasure_work().refresh_ledgers_now().await?;
             let previous = self.database.seat.phase.writer().ok_or_else(rtdb_log::no_writer)?
                 .pipeline.grant_predecessor_time();
             let time = assign_restore_commit(previous, self.database.census_moment().await?)?;
@@ -278,7 +279,8 @@ impl Forks<'_> {
                 kept: None, scope_change: None,
                 previous_marker: previous_marker.map(|marker| marker.0),
             };
-            let census = point.head.census_at_restore(&restore, time, &self.database.buffers, &self.database.options.memory).await?;
+            let census = self.database.erasure().masked(&point.head)
+                .census_at_restore(&restore, time, &self.database.buffers, &self.database.options.memory).await?;
             let stored_census = self.database.persist_census_snapshot(writer_epoch, at_lsn, &census).await?;
             let restored_section = rtdb_history::lineage::Restored {
                 cap: point.cap.0, position: rtdb_value::coord::Version(position), at: through, root, kept: None, scope_change: None,
@@ -524,7 +526,10 @@ impl Forks<'_> {
                 let record_scope = RestoreScopeChange { cut_time_micros: time.map(|time| time.0), proof: Some(proof), ..scope.clone() };
                 let cap_time = cap.unwrap_or(Timestamp::MIN);
                 let version = self.database.state().stream.version(at)?;
-                let head = self.database.state().transactions.head();
+                // The family party held here admits no new erase, so this reading covers every erase the restore follows.
+                self.database.erasure_work().refresh_ledgers_now().await?;
+                let erased = self.database.erasure_reader.current().latest_inherited();
+                let head = self.database.erasure().masked(self.database.state().transactions.head());
                 let previous_marker = head.meta.last_restore_marker();
                 let fence = match self.database.options.census_fence_reader.as_ref() {
                     Some(reader) => reader
@@ -532,7 +537,7 @@ impl Forks<'_> {
                         .map_or(Timestamp::MIN, Timestamp),
                     None => Timestamp::MIN,
                 };
-                let previous = head.meta.ordering_predecessor(Some(head.cut().system_time));
+                let previous = head.meta.grant_predecessor(Some(head.cut().system_time), erased);
                 let observed = rtdb_log::KeeperTime::new(log).witness().await?.upper()
                     .max(fence).max(head.meta.census_fold().moment_time());
                 let time = assign_restore_commit(previous, observed)?;
@@ -971,7 +976,8 @@ impl Forks<'_> {
             system_time: cap,
         };
         let folded = rtdb_fold_persisted::persisted::folded_row_deadlines(
-            self.database.state().transactions.head(), &self.database.buffers, &self.database.options.memory, cut,
+            &self.database.erasure().masked(self.database.state().transactions.head()),
+            &self.database.buffers, &self.database.options.memory, cut,
         ).await?;
         Ok(Some(rtdb_row_deadlines::RestoredDeadlines { folded, cut, marker, witnessed_upper }))
     }
