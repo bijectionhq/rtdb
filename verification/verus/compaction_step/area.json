@@ -1,5 +1,5 @@
 {
-  "summary": "The ordered compaction predicates reject duplicate and inverted keys, elide erase markers only through an admitted bound, and send retained erase markers to the current file. A row keeps its source's date only from a source no cap covers. A rewrite settles an input only when every row it read is kept or left out for a granted reason. A merge leaves a version out only when no read from the horizon on finds it current, keeps the newest version of every instant, and dates a kept one by a time that passes all its cells.",
+  "summary": "The ordered compaction predicates reject duplicate and inverted keys, elide erase markers only through an admitted bound, and send retained erase markers to the current file. A row keeps its source's date only from a source no cap covers. A rewrite settles an input only when every row it read is kept or left out for a granted reason. A merge leaves a version out only when no read from the horizon on finds it current, keeps the newest version of every instant, and dates a kept one by a time that passes all its cells. A version behind an erase is left out and the erase stays. A row of one time loses an instant only to a newer row of that time. A masked version reads alike under every later mask, and a rewrite publishes only where the ledgers count exactly what it applied.",
   "flags": [
     "--no-external-by-default",
     "--verify-module",
@@ -14,6 +14,10 @@
     "fate_step",
     "--verify-module",
     "account",
+    "--verify-module",
+    "same_time_step",
+    "--verify-module",
+    "mask_step",
     "--rlimit",
     "40"
   ],
@@ -39,7 +43,14 @@
     "proof::fate_step::CellsSeen::current_until": "rust/crates/maintenance/src/compact/fate_step.rs",
     "proof::fate_step::date_holds": "rust/crates/maintenance/src/compact/fate_step.rs",
     "proof::laws::a_dated_output_bounds_its_rows": "verification/verus/compaction_step/laws.rs",
-    "proof::laws::a_merge_keeps_the_newest": "verification/verus/compaction_step/laws.rs"
+    "proof::laws::a_merge_keeps_the_newest": "verification/verus/compaction_step/laws.rs",
+    "proof::same_time_step::stays_whole": "rust/crates/maintenance/src/compact/same_time_step.rs",
+    "proof::same_time_step::part_stays": "rust/crates/maintenance/src/compact/same_time_step.rs",
+    "proof::mask_step::EventMask::of": "rust/crates/fold-core/src/erasure/mask_step.rs",
+    "proof::mask_step::admits": "rust/crates/fold-core/src/erasure/mask_step.rs",
+    "proof::laws::a_merge_loses_only_what_an_erase_hides": "verification/verus/compaction_step/laws.rs",
+    "proof::laws::a_same_time_row_goes_only_where_a_newer_one_decides": "verification/verus/compaction_step/laws.rs",
+    "proof::laws::a_masked_version_never_comes_back": "verification/verus/compaction_step/laws.rs"
   },
   "controls": {
     "copy_a_capped_date": {
@@ -311,6 +322,125 @@
           "file": "verification/verus/compaction_step/laws.rs",
           "function": "a_merge_keeps_the_newest",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "a_named_erase_drops_the_version": {
+      "defect": "An erase that names one version drops it, so the older version it overlaid is current again.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/mask_step.rs",
+          "find": "(EventOp::Put, Some(Slot::Tombstone)) => EventMask::Redact,",
+          "replace": "(EventOp::Put, Some(Slot::Tombstone)) => EventMask::Erase,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/mask_step.rs",
+          "function": "of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_closed_unit_keeps_its_payload": {
+      "defect": "A version that carries a closed unit keeps its payload.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/mask_step.rs",
+          "find": "(EventOp::Put, None) => if closed { EventMask::Redact } else { EventMask::Retain },",
+          "replace": "(EventOp::Put, None) => EventMask::Retain,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/mask_step.rs",
+          "function": "of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_overtaken_rewrite_publishes": {
+      "defect": "A rewrite publishes although an erase it did not apply landed since.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/mask_step.rs",
+          "find": "(None, Some(_)) => PublicationAdmission::Overtaken,",
+          "replace": "(None, Some(_)) => PublicationAdmission::Admit,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/mask_step.rs",
+          "function": "admits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_positioned_row_is_split": {
+      "defect": "A row with a position loses what a newer position of its time covers, so a cut between them shows nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/same_time_step.rs",
+          "find": "    positioned || commit_position != 0 || redacted\n",
+          "replace": "    commit_position != 0 || redacted\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/same_time_step.rs",
+          "function": "stays_whole",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_overwritten_part_stays": {
+      "defect": "A part that a newer row of the same time replaced stays.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/same_time_step.rs",
+          "find": "    system_from < system_to\n",
+          "replace": "    system_from <= system_to\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/same_time_step.rs",
+          "function": "part_stays",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_cut_splits_an_unplaced_time": {
+      "defect": "A row without a position gives way to a newer row of its time that the cut does not admit.",
+      "mutate": [
+        {
+          "file": "verification/verus/compaction_step/laws.rs",
+          "find": "        !whole(index) ==> forall|newer: int| 0 <= newer < index && #[trigger] times[newer] == times[index]\n            ==> versions[newer].3 <= cut,\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/compaction_step/laws.rs",
+          "function": "a_same_time_row_goes_only_where_a_newer_one_decides",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_later_mask_forgets_an_erase": {
+      "defect": "A later mask no longer holds an erase that a rewrite applied.",
+      "mutate": [
+        {
+          "file": "verification/verus/compaction_step/laws.rs",
+          "find": "    requires grown(slot, later), closed ==> later_closed,\n",
+          "replace": "    requires closed ==> later_closed,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/compaction_step/laws.rs",
+          "function": "a_masked_version_never_comes_back",
+          "category": "postcondition not satisfied"
         }
       ]
     }

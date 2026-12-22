@@ -2,6 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::mask_step::{PublicationAdmission, admits};
+
 /// The newest entry of each erase ledger of a lineage chain, by issuer, ascending; `None` for a
 /// ledger with no entry. Absent never defaults: callers construct a mark explicitly from observed
 /// ledgers or [`Self::empty`] when a chain has no issuers.
@@ -36,16 +38,6 @@ impl LedgerMark {
     }
 }
 
-/// Whether a compaction or rewrite job planned under a [`LedgerMark`] may publish against the
-/// current chain's [`LedgerMark`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PublicationAdmission {
-    Admit,
-    Overtaken,
-    /// The job applied an entry of an issuer that does not count now: one its database never acknowledged.
-    Uncounted,
-}
-
 /// Pure admission decision for a rewrite publication planned under `planned` against the current
 /// chain mark `current`. Any issuer in `current` whose newest entry advanced past `planned` (or
 /// any issuer carrying an entry that `planned` did not record) overtakes the publication. An issuer
@@ -53,11 +45,9 @@ pub enum PublicationAdmission {
 /// an erase that no read applies.
 pub fn admit_publication(planned: &LedgerMark, current: &LedgerMark) -> PublicationAdmission {
     for (issuer, newest) in &current.0 {
-        if *newest > planned.newest(*issuer) {
-            return PublicationAdmission::Overtaken;
-        }
-        if *newest < planned.newest(*issuer) {
-            return PublicationAdmission::Uncounted;
+        match admits(planned.newest(*issuer), *newest) {
+            PublicationAdmission::Admit => {}
+            refused => return refused,
         }
     }
     PublicationAdmission::Admit

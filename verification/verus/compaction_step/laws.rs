@@ -2,7 +2,9 @@ use crate::account::{Accounted, Grants, Tally, granted};
 use crate::decision_step::{Key, KeyAdvance, advance, before};
 use crate::fate_step::{all_closed, date_holds, end_of, CellsSeen};
 use crate::horizon_step::cell_closed_by_horizon;
+use crate::mask_step::{Slot, grown, reads};
 use crate::page_statement::{defined_by, keeps_newest, newest};
+use crate::time::EventOp;
 use vstd::prelude::*;
 
 verus! {
@@ -133,6 +135,114 @@ proof fn a_merge_keeps_the_newest(
             }
         }
     }
+}
+
+/// A newer erase is among the versions, whatever its position. A reader applies an erase at every cut
+/// (`event_step::admit`), so it shows no version behind one.
+pub open spec fn behind(versions: Seq<(i64, i64, bool, u64)>, index: int) -> bool {
+    exists|newer: int| 0 <= newer && newer < index && (#[trigger] versions[newer]).2
+}
+
+/// [`cells_tell`] for the versions a merge still reads the cells of: those no erase it met covers.
+pub open spec fn cells_tell_ahead(
+    versions: Seq<(i64, i64, bool, u64)>, times: Seq<i64>, cells: spec_fn(int) -> Seq<(i64, i64, i64)>,
+) -> bool {
+    forall|index: int, at: int| 0 <= index && index < versions.len() && !versions[index].2 && !behind(versions, index)
+        && #[trigger] defined_by(versions[index], at) ==> cell_tells(versions, times, cells(index), index, at)
+}
+
+/// The newest version of every instant is kept, unless an erase hides it from every reader. This is `keeps_newest` for an
+/// erase after the cut as well, and `RTDB.Read.Removal.KeepsShown` in Lean.
+pub open spec fn keeps_shown(
+    versions: Seq<(i64, i64, bool, u64)>, cut: u64, kept: spec_fn(int) -> bool, from: int, to: int,
+) -> bool {
+    forall|index: int, at: int| from <= at && at < to && #[trigger] newest(versions, cut, index, at) && !behind(versions, index)
+        ==> kept(index)
+}
+
+/// A merge leaves a version out behind an erase it read, or because nothing of it is current from the horizon on. No read
+/// loses a version it would show, and the erase itself stays, so what it hides stays hidden when an older file joins later.
+proof fn a_merge_loses_only_what_an_erase_hides(
+    versions: Seq<(i64, i64, bool, u64)>, times: Seq<i64>, cells: spec_fn(int) -> Seq<(i64, i64, i64)>,
+    kept: spec_fn(int) -> bool, last_prunable: Option<i64>, cut: u64, from: int, to: int,
+)
+    requires
+        cells_tell_ahead(versions, times, cells),
+        last_prunable is Some ==> forall|i: int| 0 <= i < versions.len() && #[trigger] times[i] <= last_prunable->0
+            ==> versions[i].3 <= cut,
+        forall|i: int| 0 <= i < versions.len() && !#[trigger] kept(i)
+            ==> behind(versions, i) || (!versions[i].2 && all_closed(cells(i), last_prunable)),
+    ensures
+        keeps_shown(versions, cut, kept, from, to),
+        forall|i: int| 0 <= i < versions.len() && (#[trigger] versions[i]).2 && !behind(versions, i) ==> kept(i),
+{
+    assert forall|index: int, at: int| from <= at && at < to && #[trigger] newest(versions, cut, index, at)
+        && !behind(versions, index) implies kept(index) by {
+        if !kept(index) {
+            assert(defined_by(versions[index], at));
+            assert(cell_tells(versions, times, cells(index), index, at));
+            let c = choose|c: int| 0 <= c && c < cells(index).len() && (#[trigger] cells(index)[c]).0 <= at && at < cells(index)[c].1
+                && (cells(index)[c].2 < i64::MAX ==> closed_by(versions, times, index, at, cells(index)[c].2));
+            let cell = cells(index)[c];
+            assert(cell_closed_by_horizon(cell.0 as int, cell.1 as int, cell.2 as int, last_prunable->0 as int));
+            assert(closed_by(versions, times, index, at, cell.2));
+            let newer = choose|newer: int| 0 <= newer && newer < index && defined_by(#[trigger] versions[newer], at) && times[newer] == cell.2;
+            assert(times[newer] <= last_prunable->0);
+            assert(versions[newer].3 <= cut);
+        }
+    }
+}
+
+/// The parts [`crate::same_time_step::part_stays`] keeps cover the instant.
+pub open spec fn part_left(cells: Seq<(i64, i64, i64)>, time: i64, at: int) -> bool {
+    exists|c: int| 0 <= c && c < cells.len() && (#[trigger] cells[c]).0 <= at && at < cells[c].1 && time < cells[c].2
+}
+
+/// A row of a level-0 file loses an instant only to a newer row of its own time that every cut admits with it. `whole` is
+/// [`crate::same_time_step::stays_whole`]: the rows that lose nothing. `cells` are a row's parts against the rows of its own
+/// time, and the rows of one key come newest first.
+proof fn a_same_time_row_goes_only_where_a_newer_one_decides(
+    versions: Seq<(i64, i64, bool, u64)>, times: Seq<i64>, cells: spec_fn(int) -> Seq<(i64, i64, i64)>,
+    whole: spec_fn(int) -> bool, cut: u64, index: int, at: int,
+)
+    requires
+        cells_tell_ahead(versions, times, cells),
+        times.len() == versions.len(),
+        forall|i: int, j: int| 0 <= i && i < j && j < times.len() ==> #[trigger] times[j] <= #[trigger] times[i],
+        !whole(index) ==> forall|newer: int| 0 <= newer < index && #[trigger] times[newer] == times[index]
+            ==> versions[newer].3 <= cut,
+        newest(versions, cut, index, at),
+        !versions[index].2,
+        !behind(versions, index),
+        times[index] < i64::MAX,
+    ensures whole(index) || part_left(cells(index), times[index], at),
+{
+    if !whole(index) {
+        assert(defined_by(versions[index], at));
+        assert(cell_tells(versions, times, cells(index), index, at));
+        let c = choose|c: int| 0 <= c && c < cells(index).len() && (#[trigger] cells(index)[c]).0 <= at && at < cells(index)[c].1
+            && (cells(index)[c].2 < i64::MAX ==> closed_by(versions, times, index, at, cells(index)[c].2));
+        let end = cells(index)[c].2;
+        if end <= times[index] {
+            assert(closed_by(versions, times, index, at, end));
+            let newer = choose|newer: int| 0 <= newer && newer < index && defined_by(#[trigger] versions[newer], at) && times[newer] == end;
+            assert(times[index] <= times[newer]);
+            assert(versions[newer].3 <= cut);
+            assert(false);
+        }
+        assert(part_left(cells(index), times[index], at));
+    }
+}
+
+/// A version stored under one mask reads, under any later one, as the version it replaced would. What an erase took is
+/// gone for good: no later mask gives a payload back.
+proof fn a_masked_version_never_comes_back(op: EventOp, slot: Option<Slot>, closed: bool, later: Option<Slot>, later_closed: bool)
+    requires grown(slot, later), closed ==> later_closed,
+    ensures
+        reads(op, slot, closed) matches Some(stored) ==> reads(stored, later, later_closed) == reads(op, later, later_closed),
+        reads(op, slot, closed) is None ==> reads(op, later, later_closed) is None,
+        (slot is Some || closed) ==> !(reads(op, later, later_closed) matches Some(shown) && shown is Put),
+{
 }
 
 }

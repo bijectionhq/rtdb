@@ -1,5 +1,17 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_value;
+
+/// The operations `mask_step.rs` matches. Its exhaustive match compiles against this declaration and the crate's.
+pub mod time {
+    use vstd::prelude::*;
+
+    verus! {
+    #[derive(Clone, Copy)]
+    pub enum EventOp { Put, Delete, Erase, Redacted }
+    }
+}
+
 #[path = "../../../rust/crates/maintenance/src/compact/decision_step.rs"]
 mod decision_step;
 
@@ -8,6 +20,12 @@ mod horizon_step;
 
 #[path = "../../../rust/crates/maintenance/src/compact/fate_step.rs"]
 mod fate_step;
+
+#[path = "../../../rust/crates/maintenance/src/compact/same_time_step.rs"]
+mod same_time_step;
+
+#[path = "../../../rust/crates/fold-core/src/erasure/mask_step.rs"]
+mod mask_step;
 
 #[path = "../primary_walk/page_statement.rs"]
 mod page_statement;

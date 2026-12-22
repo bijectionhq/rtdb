@@ -55,6 +55,8 @@ The catalog persists the resulting per-table horizon in its root and stops offer
 Collection still has to settle the superseded copies and the log.
 Ordinary compaction never picks an input admitted before the table's latest erase; erasure rewrites apply recorded erase masks and witness the latest erase.
 Reads, frozen flushes and compaction use one event mask for direct unit closures.
+`fold-core/src/erasure/mask_step.rs` decides it, and a version stored under one mask reads the same under every later mask.
+A merge applies only closures that last: a family erase the member has not resolved withholds receipts from reads, and the merge keeps their bodies until the resolution says which tables it reached.
 The redaction retains any existing position or origin and its valid-time slice, and carries no put payload.
 Earlier compactions that wrote closed-unit puts as deletes already discarded the distinction between an erased assertion and an ordinary delete.
 The physical erasure planner evaluates deadlines and throttle standing from the keeper-witnessed lower bound for the catalog's owning database.

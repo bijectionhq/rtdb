@@ -5,7 +5,7 @@ use rtdb_format::event::{EncodedEvent, PageEvent};
 use rtdb_fold_core::temporal::AdmittedPolygonCalculator;
 use rtdb_value::{time::{EventOp, Interval}, id::Iid, error::Result, timestamp::Timestamp};
 
-use super::{account::Tally, decision_step::{Disposition, emission}, fate_step::CellsSeen};
+use super::{account::Tally, decision_step::{Disposition, emission}, fate_step::CellsSeen, same_time_step::{part_stays, stays_whole}};
 use crate::merge::row_bytes;
 
 /// What a merge does with one event.
@@ -134,10 +134,7 @@ pub(crate) fn resolve_same_time(
         }
         let before = result.len();
         state.calculator.visit(&header, |polygon| {
-            if header.position.is_some()
-                || header.commit_position != 0
-                || header.op == EventOp::Redacted
-            {
+            if stays_whole(header.position.is_some(), header.commit_position, header.op == EventOp::Redacted) {
                 charges.push(
                     memory.reserve(
                         row_bytes(event)?
@@ -149,7 +146,7 @@ pub(crate) fn resolve_same_time(
                 return Ok(());
             }
             for (valid_from, valid_to, system_to) in polygon.ranges() {
-                if system_to > event.system_from {
+                if part_stays(event.system_from.0, system_to.0) {
                     charges.push(
                         memory.reserve(
                             row_bytes(event)?.checked_mul(2).ok_or_else(|| {

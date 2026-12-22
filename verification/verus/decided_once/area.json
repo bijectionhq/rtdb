@@ -64,7 +64,8 @@
     "proof::applies_in_turn": "verification/verus/decided_once/proof.rs",
     "proof::quiet::reaches_its_decision": "rust/crates/tx/src/replay/quiet.rs",
     "proof::folds_a_record": "verification/verus/decided_once/proof.rs",
-    "proof::decides_at_its_own_head": "verification/verus/decided_once/proof.rs"
+    "proof::decides_at_its_own_head": "verification/verus/decided_once/proof.rs",
+    "proof::fork_cap::ForkCap::clip": "rust/crates/catalog/src/fork_cap.rs"
   },
   "controls": {
     "an_image_that_lost_a_decision": {
@@ -250,6 +251,23 @@
         {
           "file": "rust/crates/tx/src/transact/held.rs",
           "function": "then",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_cap_hides_its_last_instant": {
+      "defect": "A birth hides the instant of its own valid-time bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/fork_cap.rs",
+          "find": "{ i64::MAX } else { limit.0 + 1 };",
+          "replace": "{ i64::MAX } else { limit.0 };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/fork_cap.rs",
+          "function": "clip",
           "category": "postcondition not satisfied"
         }
       ]

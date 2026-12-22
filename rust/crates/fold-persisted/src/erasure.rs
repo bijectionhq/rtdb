@@ -1,5 +1,5 @@
 use rtdb_format::event::{EncodedEvent, PageEvent, StoredEvent, StoredOperation};
-use rtdb_fold_core::{erasure::{LineageErasures, Slot}, temporal::time_map::is_receipts_table};
+use rtdb_fold_core::{erasure::{EventMask, LineageErasures, Slot}, temporal::time_map::is_receipts_table};
 use rtdb_index::projection::VersionId;
 use rtdb_typed::erase::unit_columns;
 use rtdb_value::{error::{Anomaly, Result}, id::{Iid, TableRef}, labels::RowAccess, timestamp::Timestamp, time::{EventHeader, EventOp}, unit_digest::UnitDigest};
@@ -31,39 +31,20 @@ pub fn unit_mask_columns(masks: &LineageErasures, table: &TableRef) -> &'static 
     }
 }
 
-#[derive(Clone, Copy)]
-pub(crate) enum EventMask {
-    Retain,
-    Erase,
-    Delete,
-    Redact,
-}
-
 fn event_mask<E>(
     masks: &LineageErasures, table: &TableRef, header: EventHeader,
     attached_unit_closed: impl FnOnce(&[&str]) -> std::result::Result<bool, E>,
 ) -> std::result::Result<EventMask, E> {
-    if header.op == EventOp::Erase { return Ok(EventMask::Retain); }
     let version = header.version();
-    let mark = (version.transaction_version().0, version.ordinal());
-    if header.op == EventOp::Delete && masks.slot(table, header.iid, header.system_from, mark.0, mark.1).is_none() {
+    let slot = masks.slot(table, header.iid, header.system_from, version.transaction_version().0, version.ordinal());
+    let columns = unit_mask_columns(masks, table);
+    let closed = match header.op {
+        EventOp::Put if slot.is_none() && !columns.is_empty() => attached_unit_closed(columns)?,
         // A delete's units lie outside the table's attachment columns, and closing one never undoes the delete.
-        let closed = masks.has_closed_units() && attached_unit_closed(&[])?;
-        return Ok(if closed { EventMask::Delete } else { EventMask::Retain });
-    }
-    Ok(match masks.slot(table, header.iid, header.system_from, version.transaction_version().0, version.ordinal()) {
-        Some(Slot::Erased) => EventMask::Erase,
-        Some(Slot::Tombstone) if matches!(header.op, EventOp::Put | EventOp::Redacted) => EventMask::Redact,
-        Some(Slot::Tombstone) => EventMask::Delete,
-        None => {
-            let columns = unit_mask_columns(masks, table);
-            if header.op == EventOp::Put && !columns.is_empty() && attached_unit_closed(columns)? {
-                EventMask::Redact
-            } else {
-                EventMask::Retain
-            }
-        }
-    })
+        EventOp::Delete if slot.is_none() && masks.has_closed_units() => attached_unit_closed(&[])?,
+        _ => false,
+    };
+    Ok(EventMask::of(header.op, slot, closed))
 }
 
 /// Whether `masks` close an attachment of the event at `header`: one of its units, or, for a receipt, anything its

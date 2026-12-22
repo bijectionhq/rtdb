@@ -90,6 +90,26 @@ impl ForkCap {
         time.0 < self.system_time.0 || (time.0 == self.system_time.0 && position <= self.position)
     }
 
+    /// What the valid-time bound leaves of `[lower, upper)`, or `None` where it leaves nothing. An upper bound at the last
+    /// timestamp stands for no end.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        self.valid_time is None ==> out == Some((lower, upper)),
+        out matches Some(kept) ==> forall|at: int| (kept.0 <= at && at < kept.1)
+            <==> (lower <= at && at < upper && #[trigger] self.reaches(at)),
+        out is None ==> forall|at: int| lower <= at && at < upper ==> !#[trigger] self.reaches(at),
+        out matches Some(kept) ==> self.valid_time is Some ==> kept.0 < kept.1,
+    ))]
+    pub fn clip(self, lower: i64, upper: i64) -> Option<(i64, i64)> {
+        match self.valid_time {
+            None => Some((lower, upper)),
+            Some(limit) => {
+                let end = if limit.0 == i64::MAX { i64::MAX } else { limit.0 + 1 };
+                let end = if upper < end { upper } else { end };
+                if lower < end { Some((lower, end)) } else { None }
+            }
+        }
+    }
+
     /// The cap that admits what both admit.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         forall|time: Timestamp, position: u64| #[trigger] out.admits(time, position)

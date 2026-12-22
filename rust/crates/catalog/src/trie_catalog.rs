@@ -20,18 +20,13 @@ impl ForkCap {
 
     /// Whether an inherited event with `valid_time` overlaps this fork's valid-time cap.
     pub fn includes_valid(self, valid_time: rtdb_value::time::Interval) -> bool {
-        match self.valid_cap_interval() {
-            Some(cap) => valid_time.intersects(cap),
-            None => true,
-        }
+        self.clip(valid_time.lower().0, valid_time.upper().0).is_some()
     }
 
     /// Clips an inherited event's valid interval to this fork's valid-time cap, returning `None` if disjoint.
     pub fn clip_valid_time(self, valid_time: rtdb_value::time::Interval) -> Option<rtdb_value::time::Interval> {
-        match self.valid_cap_interval() {
-            Some(cap) => valid_time.intersection(cap),
-            None => Some(valid_time),
-        }
+        let (lower, upper) = self.clip(valid_time.lower().0, valid_time.upper().0)?;
+        Some(rtdb_value::time::Interval::from_micros(lower, upper).expect("a clipped interval keeps its order"))
     }
 
     /// Clips an inherited event header against this cap's `(valid_time, system_time)` coordinates, returning `None`

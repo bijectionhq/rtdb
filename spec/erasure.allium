@@ -533,6 +533,8 @@ rule FamilyReadAdmitsCommittedErase {
 -- An erase closes each subject it names, whole or by exact version, the aggregate of each table it names a row of, and the lineage-wide entry, for the receipts below its version on the receiving history (fold-core LineageErasures closes_dependency).
 -- An exact version beyond the prefix a member shares with the issuer names no row of the member.
 -- An inherited erase is ordered at the member's reflection of it, and closes every unresolved entry of the member until its resolution.
+-- That closure ends, so a read applies it and a rewrite of a receipt file does not (fold-core LineageErasures lasting).
+-- A rewritten receipt otherwise stays redacted after a resolution that names no row of its tables.
 -- The receipt of the erase itself is ReceiptOfAnErase, and every later receipt stays, since its decision read masked rows.
 -- A redaction through an aggregate discloses that an erase reached the table and never which row it named.
 -- The set over-approximates: an erase can redact a receipt whose outcome did not depend on the erased row, never the reverse.

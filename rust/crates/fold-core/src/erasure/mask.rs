@@ -21,7 +21,7 @@ use std::{borrow::Cow, collections::{BTreeMap, BTreeSet}, sync::Arc};
 use rtdb_value::{coord::Version, id::{Iid, TableRef}, time::Interval, timestamp::Timestamp};
 
 use crate::ancestry::Ancestor;
-use super::dependency;
+use super::{dependency, mask_step::Slot};
 
 /// The subjects of one erase: per table, the `iid`s it erased, each with the event ordinal its erase took at the
 /// admission time `t_e`, and the exact versions it erased. Every version of a subject ordered at or below
@@ -32,16 +32,6 @@ pub struct ErasedSubjects {
     pub version: u64,
     pub tables: BTreeMap<TableRef, BTreeMap<Iid, u64>>,
     pub versions: BTreeMap<TableRef, BTreeMap<Iid, BTreeSet<EraseMark>>>,
-}
-
-/// What a physical pass leaves in place of an erased version, so the page keeps its row count and every address into it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Slot {
-    /// A payload-free erase over all valid time: the version's whole entity is erased through it.
-    Erased,
-    /// A payload-free delete over the version's own valid-time slice: the version alone is erased, and what it overlaid
-    /// stays overlaid.
-    Tombstone,
 }
 
 impl ErasedSubjects {
@@ -535,6 +525,16 @@ impl LineageErasures {
         masks
     }
 
+    /// The masks a rewrite makes permanent. An unresolved family erase closes every fold a receipt depends on, but only
+    /// until this member resolves it and names the tables it reached. A read withholds those receipts meanwhile. A file
+    /// written under the closure would lose the ones the resolution opens again.
+    pub fn lasting(&self) -> Cow<'_, Self> {
+        if !self.has_unresolved() { return Cow::Borrowed(self); }
+        let mut masks = self.clone();
+        masks.family.clear();
+        Cow::Owned(masks)
+    }
+
     pub fn has_closed_units(&self) -> bool { !self.closed.is_empty() }
 
     pub fn closed_units(&self) -> impl Iterator<Item = [u8; 32]> + '_ { self.closed.keys().copied() }
@@ -920,6 +920,9 @@ mod tests {
         let mut member = inherit(names(3));
         let marker = dependency::unresolved_digest();
         assert!(member.closes_dependency(&marker, 12), "an unresolved family erase closes every aggregate");
+        assert!(!member.lasting().closes_dependency(&marker, 12), "a rewrite keeps what the resolution may open again");
+        assert!(member.lasting().closes(&[7; 32]) && member.lasting().closes_dependency(&dependency::any_digest(), 7),
+            "a rewrite applies what stays closed");
         member.resolve([1; 16], 8, Version(10));
         assert!(!member.closes_dependency(&marker, 12));
         let bound = member.on_history([2; 16], |_| Some(5), |_, _| Some(Version(10)));

@@ -362,7 +362,12 @@ pub(crate) async fn plan_catalog_tables<'a>(
             Some(std::borrow::Cow::Owned(projected)) => Some(Arc::new(projected)),
             _ => None,
         };
-        projected.unwrap_or(mask)
+        let projected = projected.unwrap_or(mask);
+        let lasting = match projected.lasting() {
+            std::borrow::Cow::Owned(lasting) => Some(Arc::new(lasting)),
+            std::borrow::Cow::Borrowed(_) => None,
+        };
+        lasting.unwrap_or(projected)
     });
     let ancestors = meta.as_ref().map(|meta| meta.ancestors()).unwrap_or(&[]);
     let pruning = meta.as_ref().and_then(DbHead::raised_floor)
