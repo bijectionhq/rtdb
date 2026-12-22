@@ -613,6 +613,18 @@ async fn an_archived_erase_receipt_arms_the_existing_collection_chain() {
 }
 
 #[tokio::test]
+async fn a_restores_row_expiry_wakes_its_database_no_earlier_than_the_expiry() {
+    let (registers, _) = runner(Arc::new(MockExecutor::default()));
+    let (pool, database) = (Pool::new("p"), Db(Uuid::from_u128(91)));
+    let reporter = CellDueReporter::new(registers.clone(), pool.clone(), "node");
+    reporter.arm_row_expiry(database.0, 10_001).await.unwrap();
+    assert_eq!(
+        registers.timers().markers_of(&pool, &database.to_string()).await.unwrap(),
+        vec![DueMarker::of_db(pool, 11, DueKind::RowExpiry, database)],
+    );
+}
+
+#[tokio::test]
 async fn consumed_collect_and_interrupted_archive_claim_leave_exact_work_on_restart() {
     use crate::due::AfterErase;
     let (registers, first) = runner(Arc::new(MockExecutor::default()));

@@ -1414,6 +1414,19 @@ class ControlPlaneShellTests(ShellCase):
             "deadline-copies", "an ended deadline is judged by a head read after its timers were listed",
             "if !named.contains(event) { timers.clear_listed(listed).await?; }", ("timers.clear_listed(listed).await?;",),
         )
+        for original, replacement in (
+            ("for (enrollment, generation) in index.reaction_conversions_due(next).await? {", "for (enrollment, generation) in index.reaction_conversions_due(pre_roots).await? {"),
+            ("if let Some(at_micros) = index.next_automatic_expiry(next).await? {", "if let Some(at_micros) = index.next_automatic_expiry(pre_roots).await? {"),
+            ("reporter.arm_row_expiry(self.database.options.database, at_micros).await?;", "let _ = at_micros;"),
+        ):
+            self.check_rejected_replacements(
+                "deadline-copies", "a parked restore arms its conversions and its first row expiry from the roots it returns, before the head names them",
+                original, (replacement,),
+            )
+        self.check_rejected_replacements(
+            "deadline-copies", "a parked restore arms its dues after its receipt and before its private park",
+            "self.expose_restore(log, epoch, &sealed, &recorded, admission).await?;", ("",),
+        )
         self.check_rejected_replacements(
             "deadline-copies", "a parked restore arms its deadlines before the head names them",
             "for timer in rtdb_row_deadlines::rearmed_timers(&held, &restored) {", ("for timer in [] {",),

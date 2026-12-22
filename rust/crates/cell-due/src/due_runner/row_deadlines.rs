@@ -18,17 +18,6 @@ pub async fn arm(registers: &DueStore, pool: &Pool, db: Db, row: &RowDeadlineTim
     registers.timers().arm_named(&DueMarker::of_row_deadline(pool.clone(), db, row), armed_by, Some(&payload)).await
 }
 
-/// Rebuilds the sweep invitations from the committed layouts and the durable fired index.
-async fn arm_conversion_sweeps(
-    registers: &DueStore, pool: &Pool, db: Db, index: &RowDeadlineIndex<'_>, roots: RowDeadlineRoots, armed_by: &str,
-) -> Result<()> {
-    for (enrollment, generation) in index.reaction_conversions_due(roots).await? {
-        let marker = DueMarker::reaction_conversion(pool.clone(), db, enrollment, generation);
-        registers.timers().arm(&marker, armed_by).await?;
-    }
-    Ok(())
-}
-
 /// The timers and fired entries a pool stores for one database, listed before its head is read. What the head does not
 /// name had then ended when it was listed. An empty one lets nothing be cleared.
 #[derive(Default)]
@@ -73,7 +62,8 @@ pub(super) async fn reconcile_timers(
     Ok(())
 }
 
-/// Brings the pool in step with `roots` after a restore. `stored` was listed before the head that holds `roots` was read.
+/// Brings the pool in step with `roots` after a restore, which armed all that `roots` owes before they were public
+/// ([`rtdb_writer::due::DueReporter`]). What the restore undid goes here. `stored` was listed before the head that holds `roots` was read.
 pub async fn reconcile_restored(
     registers: &DueStore, pool: &Pool, db: Db, stored: &StoredCopies, roots: RowDeadlineRoots, armed_by: &str, memory: &Arc<MemoryBudget>,
 ) -> Result<()> {
@@ -82,7 +72,6 @@ pub async fn reconcile_restored(
     let armed = rtdb_row_deadlines::armed_timers(&slots);
     reconcile_timers(registers, pool, db, &stored.timers, &armed, armed_by).await?;
     let pending = rtdb_row_deadlines::pending_timers(&slots);
-    arm_conversion_sweeps(registers, pool, db, &index, roots, armed_by).await?;
     registers.fired_dues().reconcile(pool, db, &stored.fired, &pending, &armed).await
 }
 

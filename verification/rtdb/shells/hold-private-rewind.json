@@ -145,6 +145,14 @@
       "require": {
         "a suspended parent keeps its undone head only for the restore that its suspension admitted": "let\\s+keeps\\s+=\\s+kept_by\\.is_some_and\\(\\|restore\\|\\s+restore\\.ends_suspension\\(\\)\\s+\\&\\&\\s+restore\\.database\\(\\)\\s+==\\s+log\\.database\\(\\)\\.as_u128\\(\\)\\);\\s+if\\s+!keeps\\s+\\{\\s+standing\\.writer_admission\\(\\)\\.require_unsuspended\\(\\&log\\.db\\)\\?;\\s+\\}"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/node_dues.rs"
+      ],
+      "require": {
+        "a due finishes the restore that hides its head before it reads the head": "async\\s+fn\\s+classify_head\\(\\&self,\\s+db:\\s+Db\\)\\s+->\\s+Result<HeadFireState>\\s+\\{\\s+self\\.acts\\.settle_hidden_restore\\(db\\)\\.await\\?;\\s+let\\s+place\\s+=\\s+self\\.acts\\.heads\\(\\)\\.locate\\(db\\)\\.await\\?;"
+      }
     }
   ]
 }

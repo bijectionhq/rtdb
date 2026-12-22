@@ -680,7 +680,10 @@ impl NodeDueExecutor {
         }
     }
 
+    /// A restore that its caller left pending hides the head, and nobody else may come: the due finishes it under the turn
+    /// that a caller's retry takes. While it cannot be finished, the error gives this due its growing wait.
     async fn classify_head(&self, db: Db) -> Result<HeadFireState> {
+        self.acts.settle_hidden_restore(db).await?;
         let place = self.acts.heads().locate(db).await?;
         if matches!(&place, Some((_, Place::Ended { moved: Some(_) }))) {
             return Ok(HeadFireState::EndMoved);

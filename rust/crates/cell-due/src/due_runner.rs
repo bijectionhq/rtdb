@@ -903,6 +903,13 @@ impl DueReporter for CellDueReporter {
         })
     }
 
+    fn arm_row_expiry(&self, database: Uuid, at_micros: i64) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
+        Box::pin(async move {
+            let marker = DueMarker::of_db(self.pool.clone(), crate::due_queue::pacing_millis(at_micros), DueKind::RowExpiry, Db(database));
+            self.registers.timers().arm(&marker, &self.armed_by).await
+        })
+    }
+
     fn arm_after_erase(&self, issuer: Uuid, after: crate::due::AfterErase) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
         Box::pin(async move { arm_after_erase(&self.registers, &self.pool, Db(issuer), &after, &self.armed_by).await })
     }

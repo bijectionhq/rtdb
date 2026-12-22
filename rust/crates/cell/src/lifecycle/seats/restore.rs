@@ -99,7 +99,6 @@ impl Seats {
         let (head, restored) = reader.restore_cold_cut(&log, to, HeadVersion(version), scope_change, custody_edep, standing).await?;
         if restored.is_some() {
             self.reconcile_restored_row_deadlines(db).await?;
-            self.arm_restored_row_expiry(db).await?;
         }
         let after = self.observe(db).await?.ok_or_else(no_head)?;
         Ok(SealOutcome::Sealed { version: head.version.0, lsn: head.value.recorded().0, writer_epoch: after.writer_epoch })
@@ -119,7 +118,6 @@ impl Seats {
         let reader = self.databases.reader_database(DatabaseId::from(db.0)).await?;
         if reader.settle_standing_restore(&log, standing).await?.is_some() {
             self.reconcile_restored_row_deadlines(db).await?;
-            self.arm_restored_row_expiry(db).await?;
         }
         Ok(())
     }
@@ -188,7 +186,6 @@ impl Seats {
         };
         if serves {
             self.reconcile_restored_row_deadlines(db).await?;
-            self.arm_restored_row_expiry(db).await?;
         }
         let restore = recorded.restore;
         let scope = restore
@@ -246,19 +243,6 @@ impl Seats {
                 &self.databases.opener().settings().memory,
             )
             .await?;
-        }
-        Ok(())
-    }
-
-    async fn arm_restored_row_expiry(&self, db: Db) -> Result<()> {
-        let due = self.derive(db, Disposition::Parked).await?;
-        self.arm_row_expiry(db, &due).await
-    }
-
-    pub(super) async fn arm_row_expiry(&self, db: Db, set: &DueSet) -> Result<()> {
-        if let Some(expiry) = rtdb_cell_due::due::due_commit(set).into_iter().find(|due| due.kind == DueKind::RowExpiry) {
-            let marker = DueMarker::of_db(self.pool.clone(), expiry.at, DueKind::RowExpiry, db);
-            self.registers.timers().arm(&marker, self.node.as_str()).await?;
         }
         Ok(())
     }

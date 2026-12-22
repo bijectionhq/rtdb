@@ -191,6 +191,8 @@ If the lost head is at another version, the key declares nothing any more, and a
 A call that stops between the seal and the name record leaves the rest to any later caller, because the End selects the whole order (`LifecycleActs::finish_sealed_loss`).
 A repeat, a declaration under another key and the unbound timer of the successor all finish it, and a new key plans the sealed successor instead of a second one.
 A declared loss and a pool move end a restore that another caller left pending before they judge the head (`HeadAuthority::settle_standing_restore`).
+A due that reads the head ends such a restore first, under the same turn (`NodeDueExecutor::classify_head`), so a restored deadline waits for no caller.
+A restore that cannot be ended yet fails the due, which waits longer each time.
 If the restore's own segment lost its keepers, no act can end it, and an erase that needs the head stays owed and says so.
 A declared loss whose evidence names those keepers gives the restore up (`HeadAuthority::give_up_lost_restore`), answers `rtdb.multi/loss-refuted` because no database was lost, and leaves the database as it was before the restore.
 The operator finds those keepers in the refusal of a declaration that names others.
@@ -658,6 +660,9 @@ The pool's fired index (`rtdb_cell_due::fired_dues::FiredDues`, register family 
 During a pool move, fired-deadline discovery hides the fenced source and admitted destination entries while retaining both projections until the destination route is published.
 It is a superset of the heads' pending fired slots, never a subset, ordered around the head CAS that is the only commit: a fire records its entry before the CAS that publishes it, a write that claims, re-arms or moves a fired slot or deletes its row forgets the entry after its append settled (`DueReporter::row_deadlines_ended`), a restore or pool move re-indexes the database's pending fires (`FiredDues::reconcile`), and register disposal forgets a disposed database's entries.
 `NoDeadlineOutlivesItsRow` binds both deadline roots to the append removing a row, including a table drop and the fork-family resolution of an erase by unit.
+A parked restore arms its timers, its reaction conversions and its first row expiry after its receipt is stored and before its head is public (`stage_restored_row_deadlines`).
+A declared loss gives up only a restore without a receipt, so none of them outlives a restore that was given up.
+What the restore undid is withdrawn after that. A restore that stops in between leaves timers whose fire finds no slot, and fired entries, which the pool's list may show beyond what the heads hold.
 The writer folds deadline changes over preceding changes within a keeper append, reserves both roots against the append's exact authenticated commitments, and arms the surviving timers before sending.
 A write can cancel an arming made earlier in the same append, and the pool clears ended invitations and fired entries once the append settles.
 An append that confirms only a prefix of a writer group exposes the roots of the keeper packets actually committed.

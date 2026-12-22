@@ -59,6 +59,8 @@ struct FakeHeads {
     heads: Mutex<std::collections::BTreeMap<Db, (u64, u64, u64, Standing)>>,
     hot_dbs: Mutex<BTreeSet<Db>>,
     moved_dbs: Mutex<BTreeSet<Db>>,
+    /// Databases whose head a restore hides, with whether the keepers that must settle it answer.
+    hidden_dbs: Mutex<BTreeMap<Db, bool>>,
     births: Mutex<std::collections::BTreeMap<Db, Vec<u8>>>,
     end_on_second_head_view: Mutex<Option<Db>>,
     restores: Mutex<std::collections::BTreeMap<(Db, [u8; 32]), (Option<Db>, RestoreReceipt)>>,
@@ -77,6 +79,13 @@ struct FakeHeads {
 impl FakeHeads {
     fn insert_live(&self, db: Db, version: u64, lsn: u64, epoch: u64) {
         self.heads.lock().insert(db, (version, lsn, epoch, Standing::default()));
+    }
+
+    fn require_shown(&self, db: Db) -> Result<()> {
+        if self.hidden_dbs.lock().contains_key(&db) {
+            return Err(Anomaly::from_code(rtdb_log::errors::REFUSED_BUSY, "A restore hides the head"));
+        }
+        Ok(())
     }
 }
 
@@ -98,10 +107,18 @@ impl DueReporter for FakeHeads {
 #[async_trait]
 impl HeadAuthority for FakeHeads {
     async fn read_standing(&self, db: Db) -> Result<(u64, u64, Standing)> {
+        self.require_shown(db)?;
         Ok(self.heads.lock().get(&db).map_or((0, 0, Standing::default()), |(v, l, _, s)| (*v, *l, s.clone())))
     }
 
-    async fn settle_standing_restore(&self, _: Db) -> Result<()> { Ok(()) }
+    async fn settle_standing_restore(&self, db: Db) -> Result<()> {
+        let mut hidden = self.hidden_dbs.lock();
+        if hidden.get(&db) == Some(&false) {
+            return Err(Anomaly::from_code(rtdb_cell_records::errors::ACT_OUTCOME, "The keepers of the restore do not answer"));
+        }
+        hidden.remove(&db);
+        Ok(())
+    }
     async fn give_up_lost_restore(&self, _: Db, _: &rtdb_cell::decide::LossEvidence) -> Result<bool> { Ok(false) }
     async fn restore_frontier(&self, db: Db, expected: logkeeper_contract::HeadVersion) -> Result<RestoreFrontier> {
         let heads = self.heads.lock();
@@ -111,6 +128,7 @@ impl HeadAuthority for FakeHeads {
     }
 
     async fn locate(&self, db: Db) -> Result<Option<(u64, Place)>> {
+        self.require_shown(db)?;
         if self.moved_dbs.lock().contains(&db) {
             return Ok(Some((3, Place::Ended { moved: Some(Pool::new("p2")) })));
         }
@@ -1557,6 +1575,31 @@ fn due_harness_on(registers: rtdb_cell_due::due_store::DueStore) -> DueHarness {
         ownership: Arc::new(EveryShard),
     }));
     (records, heads, acts, work, executor, runner)
+}
+
+/// The caller that began a restore is gone. The next due of the database finishes it, and a restore that cannot be finished
+/// yet fails the due, which then waits longer each time.
+#[tokio::test]
+async fn a_due_finishes_the_restore_that_hides_its_head() {
+    use rtdb_cell_due::due::DuePurpose;
+    use rtdb_cell_due::due_runner::{DueExecutor, FireOutcome, HeadFireState};
+
+    let (_records, heads, _acts, _work, executor, runner) = due_harness();
+    let [waited, left] = [609, 610].map(|id| Db(Uuid::from_u128(id)));
+    for db in [waited, left] { heads.insert_live(db, 2, 10, 1); }
+
+    heads.hidden_dbs.lock().insert(waited, false);
+    let refused = executor.head_state(waited).await.unwrap_err();
+    assert_eq!(refused.code, rtdb_cell_records::errors::ACT_OUTCOME);
+    assert!(heads.hidden_dbs.lock().contains_key(&waited), "nothing is guessed while the keepers are silent");
+    heads.hidden_dbs.lock().insert(waited, true);
+    assert_eq!(executor.head_state(waited).await.unwrap(), HeadFireState::Cold);
+    assert!(heads.hidden_dbs.lock().is_empty());
+
+    heads.hidden_dbs.lock().insert(left, true);
+    let expiry = DuePurpose::RowExpiry { at_micros: 0 };
+    assert_eq!(runner.fire_purpose(left, &expiry).await.unwrap(), FireOutcome::Done);
+    assert_eq!(*heads.wakes.lock(), [left], "the expiry wakes the restored database");
 }
 
 #[tokio::test]

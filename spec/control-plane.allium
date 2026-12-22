@@ -2541,7 +2541,7 @@ value DueInvitation {
 -- A row expiry invitation for a parked database is armed from its settled root before the Cold head is exposed.
 -- A fire before the park seals keeps the invitation, and a suspension defers it.
 -- A live Cold head wakes its writer to resume expiry inspection, and an ended head settles the invitation without a wake.
--- A restore derives the invitation again from the restored head.
+-- A restore arms the invitation that its restored slots owe before the restored head is public.
 
 -- ReviewArchive binds the issuer and exact erase cut and follows its database without a writer wake.
 -- Its claim increments a wrapping 64-bit turn in the payload in the same generation CAS before any visit.
@@ -3378,6 +3378,8 @@ invariant NoDeadlineOutlivesItsRow {
     -- An append that was not written takes back the timers it armed, and a fire that found its event ended takes back its fired entry.
     -- Every deadline that the live head names has a timer, in every order of events and after any crash.
     -- A publication arms the timer before the head names the deadline, a parked restore included.
+    -- The same holds for the conversions of superseded reaction firings and for the first automatic expiry. They are armed once the restore's receipt is stored, so no declared loss gives that restore up afterwards.
+    -- A restore that its caller left pending hides the head. The next due of the database finishes it before it reads the head, so no deadline waits for a caller.
     -- A parked restore is answered only after the pool's timers and fired entries were reconciled with the restored head; if that head cannot be read, the restore fails and its retry reconciles them.
     -- Every arm writes the timer's register, also where the timer already stands.
     -- A timer is cleared only at the write it was listed at, for a head that was read after the listing and does not name the deadline.

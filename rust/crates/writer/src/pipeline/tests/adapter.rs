@@ -5025,6 +5025,72 @@ use rtdb_row_deadlines::{RowDeadlineIndex};
     assert_eq!(index.slots(roots(log.head().await.unwrap()), &row(b"kept")).await.unwrap().armed().count(), 1);
 }
 
+/// The first automatic expiry of the restored head lies before the one that the parked base had armed. A restore that stops
+/// before its head is public has armed it, so whoever shows that head later owes no timer.
+#[tokio::test]
+async fn a_parked_restore_arms_its_first_row_expiry_before_its_head_is_public() {
+    use crate::due::{DueKey, DuePurpose, DueReporter, DueSet, ReportPosition};
+    use rtdb_history::lineage::restore::RestoreScopeChange;
+    use rtdb_log::deadline::RowDeadlineHead;
+    use rtdb_row_deadlines::RowDeadlineIndex;
+    use rtdb_store::register::{Db, Pool};
+    use rtdb_value::coord::TerminalCut;
+
+    #[derive(Default)]
+    struct Expiries(std::sync::Mutex<Vec<i64>>);
+    impl DueReporter for Expiries {
+        fn report<'a>(&'a self, _: Uuid, _: ReportPosition, set: &'a DueSet) -> futures::future::BoxFuture<'a, Result<()>> {
+            if let Some(DuePurpose::RowExpiry { at_micros }) = set.by_key().get(&DueKey::RowExpiry) {
+                self.0.lock().unwrap().push(*at_micros);
+            }
+            Box::pin(async { Ok(()) })
+        }
+    }
+
+    let cell = Cell::new();
+    let (log, mut writer, _) = super::seated::restorable(&cell).await;
+    let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+    cell.at(1_000);
+    let mut definition = adapter_definition();
+    definition.expires = true;
+    let request = submission(&cell, &writer, 1, vec![], vec![
+        adapter::Mutation::Define(definition), expiring_put(ADAPTER_PLACE, b"seat", 2_000),
+    ]);
+    let kept = submit(&mut writer, epoch, request).await;
+    assert!(matches!(kept.adapter, Some(Evidence::Applied { .. })));
+    cell.at(1_100);
+    let request = submission(&cell, &writer, 2, vec![], vec![expiring_put(ADAPTER_PLACE, b"seat", 9_000)]);
+    assert!(matches!(submit(&mut writer, epoch, request).await.adapter, Some(Evidence::Applied { .. })));
+    let parked = writer.seat_lifecycle().park_cold().await.unwrap();
+    let base = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
+    drop(writer);
+
+    let observed = log.observe_head().await.unwrap();
+    let scope = RestoreScopeChange {
+        database: DATABASE.into_bytes(), retry_digest: [7; 32], kept_database: None,
+        predecessor_epoch: observed.writer_epoch, successor_epoch: base.version.0 + 1,
+        pool: log.db.pool.name.as_str().into(), cell: log.db.cell.as_str().into(), cut_time_micros: None, proof: None,
+    };
+    let to = TerminalCut { position: kept.basis.position(), time_micros: Some(kept.system_time.0) };
+    let armed = Arc::new(Expiries::default());
+    let mut restorer = cell.storage.recorded_reader_state_at_head(log.clone(), base.clone()).await.unwrap();
+    restorer.options.due_reporter = Some(armed.clone());
+    // The parked root's object is written between the private park and the exposure.
+    cell.faults.fail_next_write(&format!("db/{DATABASE}/roots/"));
+    restorer.forks().restore_cold_cut(&log, to, base.version, scope, None, None).await.unwrap_err();
+    drop(restorer);
+    assert!(log.head().await.is_err(), "the restored head is still hidden");
+    assert_eq!(*armed.0.lock().unwrap(), [2_000]);
+
+    let mut later = cell.storage.reader_state(DATABASE).await.unwrap();
+    assert!(later.forks().settle_standing_restore(&log, None).await.unwrap().is_some());
+    let shown = log.head().await.unwrap();
+    let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&shown).await.unwrap() else { panic!("expected an open head"); };
+    let pool = Pool::new(log.db.pool.name.as_str());
+    let index = RowDeadlineIndex::new(later.options.row_deadline_store.as_ref().unwrap(), &later.options.memory, &pool, Db(DATABASE));
+    assert_eq!(index.next_automatic_expiry(roots).await.unwrap(), Some(2_000), "the timer that stands is the one the head owes");
+}
+
 /// The record of a restore and its rewound row deadlines settle together, so a writer lost right after the record leaves
 /// no deadline of the undone history armed.
 #[tokio::test]

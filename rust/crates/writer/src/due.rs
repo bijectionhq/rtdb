@@ -771,6 +771,12 @@ pub trait DueReporter: Send + Sync {
         })
     }
 
+    /// Arms the wake for the first automatic expiry that a parked head owes, before that head is public.
+    fn arm_row_expiry(&self, database: Uuid, at_micros: i64) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
+        let set = DueSet::from_iter([DuePurpose::RowExpiry { at_micros }]);
+        Box::pin(async move { self.report(database, ReportPosition::cover(0), &set).await })
+    }
+
     /// Names a fired slot in the pool before the head does: a restore brings back a fire whose claim it undoes.
     fn record_fired_row_deadline<'a>(
         &'a self,

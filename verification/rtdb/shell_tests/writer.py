@@ -185,6 +185,8 @@ class WriterShellTests(ShellCase):
              'serde_json::to_vec(&(key, db, target,', ('serde_json::to_vec(&(db, target,',)),
             ('hold-private-rewind', 'a suspension is read after the restore that may have ended it is finished',
              '                self.settle_hidden_restore(db).await?;\n', ('',)),
+            ('hold-private-rewind', 'a due finishes the restore that hides its head before it reads the head',
+             '        self.acts.settle_hidden_restore(db).await?;\n', ('', '        let _ = self.acts.settle_hidden_restore(db).await;\n')),
             ('hold-private-rewind', 'the commits are judged again on the parked head that the restore replaces, because the writer committed until its park',
              'if !admitted.covers(db.0.as_u128(), standing.is_some(), last_commit.0) {', ('if false {',)),
             ('hold-private-rewind', 'the restored head ends the suspension that admitted it, and every finisher derives that from the parked base alone',

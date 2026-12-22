@@ -719,7 +719,8 @@ impl Forks<'_> {
     /// its exposure is finished here, and nobody is asked again whether it may happen. Whatever may refuse a restore
     /// therefore stands before its record.
     ///
-    /// Answers the rewind this call finished. Its caller owes the timers of the restored row deadlines, as the first caller did.
+    /// Answers the rewind this call finished. The timers of the restored head stand before that head is public. Its caller
+    /// withdraws those that the restore undid, as the first caller did.
     pub async fn settle_standing_restore(&mut self, log: &DatabaseLog, standing: Option<bytes::Bytes>) -> Result<Option<RecordedRestore>> {
         let Some(committed) = log.end_unrecorded_restore().await? else { return Ok(None) };
         let party = self.database.take_restore_hold_party().await?;
@@ -1459,9 +1460,11 @@ impl Forks<'_> {
         Ok(after)
     }
 
-    /// Stages the slots a parked restore returns the row deadlines to, and arms their timers before the head that names
-    /// them is public. A crash after that head leaves no deadline without a timer. The claim keeps every other reader from
-    /// the head meanwhile, so no review judges a timer armed here ([`crate::due::HeadRead`]).
+    /// Stages the slots a parked restore returns the row deadlines to, and arms what they owe before the head that names
+    /// them is public: the timers, the conversions of superseded reaction firings and the wake for the first automatic
+    /// expiry. A crash after that head leaves nothing for a later caller to arm. The restore's receipt is stored, so no
+    /// declared loss gives this restore up and none of these outlives it. The claim keeps every other reader from the head
+    /// meanwhile, so no review judges a timer armed here ([`crate::due::HeadRead`]).
     async fn stage_restored_row_deadlines(
         &self, log: &DatabaseLog, base: &Versioned<Head>, position: u64, cap: Timestamp, restore_at: u64,
     ) -> Result<Option<rtdb_log::deadline::RowDeadlineRoots>> {
@@ -1494,6 +1497,14 @@ impl Forks<'_> {
             }
         }
         let next = self.database.seed_automatic_expiry(head, &index, next, restored_cut, restore_at).await?;
+        if let Some(reporter) = &self.database.options.due_reporter {
+            for (enrollment, generation) in index.reaction_conversions_due(next).await? {
+                reporter.arm_reaction_conversion(self.database.options.database, enrollment, generation).await?;
+            }
+            if let Some(at_micros) = index.next_automatic_expiry(next).await? {
+                reporter.arm_row_expiry(self.database.options.database, at_micros).await?;
+            }
+        }
         Ok(Some(next))
     }
 

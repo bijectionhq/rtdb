@@ -31,7 +31,7 @@ impl LifecycleActs {
 
     /// Ends a restore that hides the head of `db`, for a caller that does not hold the database's turn. It takes the turn
     /// only when a restore is pending, because a turn is not re-entrant and a wake can hold it for long.
-    pub(super) async fn settle_hidden_restore(&self, db: Db) -> Result<()> {
+    pub(crate) async fn settle_hidden_restore(&self, db: Db) -> Result<()> {
         match self.heads.read_standing(db).await {
             Err(error) if error.code == rtdb_log::errors::REFUSED_BUSY => {
                 let tenancy = self.residency.tenancy(db);
