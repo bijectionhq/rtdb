@@ -449,5 +449,12 @@
         "SeatEpochs"
       ]
     }
+  },
+  "join_push": {
+    "rust/crates/plan/src/join_push.rs": {
+      "null_extended": null,
+      "null_extends": "RTDB.Query.OuterJoin.nullExtends",
+      "pushes_into": "RTDB.Query.OuterJoin.pushesInto"
+    }
   }
 }

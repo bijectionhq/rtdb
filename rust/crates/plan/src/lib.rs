@@ -35,6 +35,7 @@ pub use side_index::{AccessClaim, ClaimContext, ClaimProvider, ClaimShape, attac
 pub use explain::{ExplainMode, ExplainPlan, explain_analyze_schema};
 
 mod decorrelate;
+mod join_push;
 mod optimize;
 pub mod pushdown;
 mod rewrite;

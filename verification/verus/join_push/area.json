@@ -1,0 +1,68 @@
+{
+  "summary": "A selection on one side moves below a join exactly when the join never extends that side with NULL: pushes_into is the negation of null_extends, which follows the sides the join keeps whole.",
+  "caller_sources": [
+    "rust/crates/plan/src/optimize.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--verify-module",
+    "production"
+  ],
+  "required_functions": {
+    "proof::production::null_extends": "rust/crates/plan/src/join_push.rs",
+    "proof::production::pushes_into": "rust/crates/plan/src/join_push.rs"
+  },
+  "controls": {
+    "left_join_extends_left": {
+      "defect": "A left join is taken to extend its left side, so a selection on it stays above the join.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/join_push.rs",
+          "find": "pub fn null_extends(preserved: Preserved, left: bool) -> bool {\n    match preserved {\n        Preserved::Neither => false,\n        Preserved::Left => !left,",
+          "replace": "pub fn null_extends(preserved: Preserved, left: bool) -> bool {\n    match preserved {\n        Preserved::Neither => false,\n        Preserved::Left => left,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/join_push.rs",
+          "function": "null_extends",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "full_join_extends_nothing": {
+      "defect": "A full join is taken to extend neither side, so a selection on a nullable side moves below it.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/join_push.rs",
+          "find": "        Preserved::Right => left,\n        Preserved::Both => true,\n    }\n}\n\n/// Whether a selection",
+          "replace": "        Preserved::Right => left,\n        Preserved::Both => false,\n    }\n}\n\n/// Whether a selection"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/join_push.rs",
+          "function": "null_extends",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "pushes_onto_the_extended_side": {
+      "defect": "A selection moves onto the side the join extends with NULL.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/join_push.rs",
+          "find": "    !null_extends(preserved, left)\n}",
+          "replace": "    null_extends(preserved, left)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/join_push.rs",
+          "function": "pushes_into",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

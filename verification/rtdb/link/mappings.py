@@ -50,6 +50,9 @@ ENUMS = {
         "Neither": (".neither", ()), "Left": (".left", ()), "Right": (".right", ()), "Both": (".both", ()),
         "Probe": (".probe", ()),
     }),
+    "Preserved": ("RTDB.Query.OuterJoin.Preserved", (), {
+        "Neither": (".neither", ()), "Left": (".left", ()), "Right": (".right", ()), "Both": (".both", ()),
+    }),
     "Relation": ("RTDB.Query.Relational.Comparison", (), {
         "Eq": (".eq", ()), "NotEq": (".ne", ()), "Lt": (".lt", ()), "LtEq": (".le", ()),
         "Gt": (".gt", ()), "GtEq": (".ge", ()),

@@ -159,6 +159,66 @@ theorem moving_nullable_side_where_can_create_a_row :
         (fun pair => accepts (isNull pair.2)) := by
   decide
 
+/-! ## Moving a selection below a join
+
+A selection that reads one side's columns moves below a join when the join never extends that side with NULL
+(`pushesInto`). Every such join emits, for each row of the side, pairs carrying that row, and a selection on the side
+commutes with any join of that shape (`select_pushes_into_carried`). A left join is one (`left_join_carries`); so are
+inner joins (`Relational.select_pushes_into_join`) and semi, anti and single-row joins, which emit a row, or a row with
+one match, per left row. On a NULL-extended side the move is unsound (`moving_nullable_side_where_can_create_a_row`).
+Rust: `rtdb-plan` `join_push` (Verus area and link area `join_push`), called by the optimizer's selection rule. -/
+
+/-- The sides a join keeps whole. -/
+inductive Preserved where
+  | neither
+  | left
+  | right
+  | both
+  deriving DecidableEq
+
+/-- Whether the join extends the left side (`true`) or the right side with NULL: the other side is kept whole. -/
+def nullExtends : Preserved → Bool → Bool
+  | .neither, _ => false
+  | .left, left => !left
+  | .right, left => left
+  | .both, _ => true
+
+/-- Whether a selection on the left side (`true`) or on the right side moves below the join. -/
+def pushesInto (preserved : Preserved) (left : Bool) : Bool := !nullExtends preserved left
+
+/-- A selection on the left side moves below exactly the joins that never extend the left side. -/
+theorem pushes_into_left (preserved : Preserved) :
+    pushesInto preserved true = true ↔ (preserved = .neither ∨ preserved = .left) := by
+  cases preserved <;> simp [pushesInto, nullExtends]
+
+/-- Pairs that all carry one row are kept whole or dropped whole by a selection on that row. -/
+theorem carried_filter {Left X : Type} (predicate : Left → Truth) (row : Left) :
+    ∀ (rows : List (Left × X)), (∀ pair ∈ rows, pair.1 = row) →
+      rows.filter (fun pair => accepts (predicate pair.1)) = if accepts (predicate row) then rows else []
+  | [], _ => by cases accepts (predicate row) <;> rfl
+  | pair :: rest, carries => by
+    have first : pair.1 = row := carries pair (by simp)
+    have ih := carried_filter predicate row rest (fun other found => carries other (by simp [found]))
+    cases accepted : accepts (predicate row) <;> simp [List.filter_cons, first, accepted] at ih ⊢ <;> simp [ih]
+
+/-- A selection on a side commutes with any join that emits, for each row of the side, pairs carrying that row. -/
+theorem select_pushes_into_carried {Left X : Type} (predicate : Left → Truth) (emit : Left → List (Left × X))
+    (carries : ∀ row, ∀ pair ∈ emit row, pair.1 = row) (left : List Left) :
+    (left.flatMap emit).filter (fun pair => accepts (predicate pair.1)) =
+      (left.filter fun row => accepts (predicate row)).flatMap emit := by
+  induction left with
+  | nil => rfl
+  | cons row rest ih =>
+    rw [List.flatMap_cons, List.filter_append, carried_filter predicate row (emit row) (carries row), ih]
+    cases accepted : accepts (predicate row) <;> simp [accepted]
+
+/-- A left join emits, for each left row, pairs carrying it. -/
+theorem left_join_carries {Left Right : Type} (on : Left → Right → Truth) (right : List Right) (row : Left) :
+    ∀ pair ∈ (matchFor on row right).map (fun matched => (row, matched)), pair.1 = row := by
+  intro pair found
+  obtain ⟨matched, _, rfl⟩ := List.mem_map.mp found
+  rfl
+
 #print axioms accepts_conjunction
 #print axioms an_unknown_predicate_does_not_accept
 #print axioms preserved_side_where_filters_before_left_join
@@ -166,5 +226,8 @@ theorem moving_nullable_side_where_can_create_a_row :
 #print axioms moving_nullable_side_where_can_create_a_row
 #print axioms probe_output_is_match
 #print axioms left_probe_is_left_join
+#print axioms pushes_into_left
+#print axioms select_pushes_into_carried
+#print axioms left_join_carries
 
 end RTDB.Query.OuterJoin

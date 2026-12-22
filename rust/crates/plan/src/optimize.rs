@@ -3,6 +3,7 @@ use crate::{AggregateFunction, BinaryOp, ColumnId, Expr, JoinBuildReason, JoinKi
 use rtdb_value::{logical::{LogicalType, ScalarType}, error::Result, value::Value};
 
 use crate::{Ids, PhysicalNode, Scan, ScanPath, decorrelate, with_children};
+use crate::join_push::{self, Preserved};
 
 pub fn prepare(relation: Arc<Relation>, decorrelates: bool) -> Result<Arc<Relation>> {
     let mut ids = Ids::after(&relation)?;
@@ -660,11 +661,12 @@ fn select_at(input: Arc<Relation>, predicate: Expr) -> Result<Arc<Relation>> {
                 return Ok(Arc::new(Relation::new(input.schema().clone(),
                     RelationNode::Join { left, right, kind: *kind, condition: Some(condition.clone()) })?));
             }
-            if in_left && matches!(kind, JoinKind::Inner | JoinKind::Cross | JoinKind::Left | JoinKind::Semi | JoinKind::Anti | JoinKind::Single) {
+            // A selection on one side moves below the join when the join never extends that side with NULL.
+            if in_left && join_push::pushes_into(preserved(*kind), true) {
                 let left = select(Arc::clone(left), predicate)?;
                 return Ok(Arc::new(Relation::new(input.schema().clone(), RelationNode::Join { left, right: Arc::clone(right), kind: *kind, condition: condition.clone() })?));
             }
-            if in_right && matches!(kind, JoinKind::Inner | JoinKind::Cross | JoinKind::Right) {
+            if in_right && join_push::pushes_into(preserved(*kind), false) {
                 let right = select(Arc::clone(right), predicate)?;
                 return Ok(Arc::new(Relation::new(input.schema().clone(), RelationNode::Join { left: Arc::clone(left), right, kind: *kind, condition: condition.clone() })?));
             }
@@ -697,6 +699,17 @@ fn select_at(input: Arc<Relation>, predicate: Expr) -> Result<Arc<Relation>> {
             Ok(Arc::new(Relation::scan(scan)?))
         }
         _ => filter(input, predicate),
+    }
+}
+
+/// The sides a join keeps whole. Semi, anti and single-row joins emit left rows, or left rows with one right row,
+/// and never extend the left side with NULL.
+fn preserved(kind: JoinKind) -> Preserved {
+    match kind {
+        JoinKind::Inner | JoinKind::Cross | JoinKind::Semi | JoinKind::Anti => Preserved::Neither,
+        JoinKind::Left | JoinKind::Single => Preserved::Left,
+        JoinKind::Right => Preserved::Right,
+        JoinKind::Full => Preserved::Both,
     }
 }
 
