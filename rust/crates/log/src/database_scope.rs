@@ -889,6 +889,35 @@ pub struct DatabaseLog {
     revocations: Arc<crate::served::Revocations>,
 }
 
+/// A restore fence keeps the segment and its verified quorum end together.
+/// The restoring turn and register come from the same database handle.
+pub struct RestoreFence<'a> {
+    owner: Option<(&'a ScopedHeadRegisters, &'a RestoreTurn)>,
+    segment: &'a SegmentRef,
+    end: Lsn,
+    chain: Digest32,
+}
+
+impl RestoreFence<'_> {
+    pub fn recovered(&self) -> (Lsn, Digest32) { (self.end, self.chain) }
+
+    pub fn is_empty(&self) -> bool {
+        crate::scoped_head::empty_restore(self.segment.genesis.base.0, self.end.0)
+    }
+
+    pub(crate) fn segment(&self) -> &SegmentRef { self.segment }
+
+    /// Roll back only a refused, still-empty private attempt. A later
+    /// working segment may already occupy the same position.
+    pub async fn cancel_empty(&self) -> ReadResult<()> {
+        if !self.is_empty() { return Err(Refusal::Corrupted); }
+        if let Some((registers, turn)) = self.owner {
+            registers.cancel_fenced_empty_restore(turn, self).await?;
+        }
+        Ok(())
+    }
+}
+
 impl DatabaseLog {
     pub fn monotonic(&self) -> &Arc<dyn logkeeper_contract::effects::Monotonic> { &self.monotonic }
 
@@ -1546,6 +1575,25 @@ impl DatabaseLog {
 
     pub fn scope(&self) -> Scope {
         Scope { cell: self.db.cell.clone(), pool: self.db.pool.clone() }
+    }
+
+    /// Fence one restore attempt. A scoped cancellation always carries
+    /// the authenticated segment and the initiating turn through readback.
+    pub async fn fence_restore<'a>(&'a self, segment: &'a SegmentRef) -> Result<RestoreFence<'a>> {
+        if !segment.consistent() || segment.db() != &self.db {
+            return Err(crate::log_anomaly(Refusal::Corrupted));
+        }
+        let owner = match &self.scoped_heads {
+            Some(registers) => {
+                let turn = self.restore.as_ref().filter(|turn| !turn.parking && turn.db == self.db)
+                    .ok_or_else(|| crate::log_anomaly(Refusal::InvalidBasis))?;
+                Some((registers.as_ref(), turn))
+            }
+            None => None,
+        };
+        let certificate = self.maintenance.fence(segment).await.map_err(crate::write_anomaly)?;
+        let (end, chain) = fenced_end(self.verifier.as_ref(), segment, certificate)?;
+        Ok(RestoreFence { owner, segment, end, chain })
     }
 
     /// Returns a handle authorized to read and seal this database's private restore.

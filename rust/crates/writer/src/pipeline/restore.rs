@@ -6,7 +6,7 @@
 
 use rtdb_fold_persisted::durable_roots::{ColdImage, ColdRoot};
 use rtdb_fold_persisted::durable_roots::retained::RegisteredRetainedRoot;
-use rtdb_log::{checked_head, fenced_end, log_anomaly, restorable_floor::RestorableFloor, write_anomaly};
+use rtdb_log::{checked_head, log_anomaly, restorable_floor::RestorableFloor, write_anomaly};
 use rtdb_format::log_record::ContinuingRecord as Record;
 use rtdb_fold_persisted::history::Restore;
 use rtdb_reclaim_ledger::receipt_seals;
@@ -325,21 +325,7 @@ impl Forks<'_> {
         };
         let at = next(parked.through)?;
         let hold_gate = self.database.family_hold_gate(log.database(), scope.successor_epoch, parked.through);
-        let recovered = Self::recover_restore_frame(log, &working, at).await?;
-        // §2.10-H.19 G11 step 4: a working segment fenced empty is gated again before the rewind is sent again. Under a
-        // standing instance the register returns to its base and the retry is answered `ErasureFenced`; a fenced
-        // segment that holds the frame is exposed below, which no gate judges (H.1.1).
-        if recovered.is_none() && working.value.segment().is_some() && let Some(gate) = hold_gate.as_deref() {
-            match rewind_ticket(gate, at).await {
-                Ok(ticket) => ticket.unsent(),
-                Err(error) => {
-                    if let Some(registers) = &log.scoped_heads {
-                        registers.cancel_fenced_empty_restore(&log.db, retry, at, Lsn(at.0 - 1)).await.map_err(log_anomaly)?;
-                    }
-                    return Err(error);
-                }
-            }
-        }
+        let recovered = Self::recover_restore_frame(log, &working, at, hold_gate.as_deref()).await?;
         let mut private = None;
         let (frame, accepted, restore_opening) = match &recovered {
             Some((segment, _, frame)) => {
@@ -477,7 +463,7 @@ impl Forks<'_> {
                 self.drop_parked_restore_segment(log, &base).await?;
                 (working, segment, chain)
             }
-            None => Self::commit_restore_frame(log, private.ok_or_else(invalid_restore)?, at, frame, hold_gate.as_deref(), retry).await?,
+            None => Self::commit_restore_frame(log, private.ok_or_else(invalid_restore)?, at, frame, hold_gate.as_deref()).await?,
         };
         let seal = log.segments.seal_holding(&segment, at).await.map_err(log_anomaly)?;
         if seal.previous_last != parked.through || seal.last != at || seal.chain != keeper_chain
@@ -646,19 +632,8 @@ impl Forks<'_> {
         );
         let marker = EdepHeadRestore { cut, retry_digest: scope.retry_digest };
         let sections = marker.entry(cover.clone())?;
-        let recovered = Self::recover_restore_frame(log, &working, at).await?;
         let gate = self.database.family_hold_gate(log.database(), scope.successor_epoch, through);
-        if recovered.is_none() && working.value.segment().is_some() && let Some(gate) = gate.as_deref() {
-            match rewind_ticket(gate, at).await {
-                Ok(ticket) => ticket.unsent(),
-                Err(error) => {
-                    if let Some(registers) = &log.scoped_heads {
-                        registers.cancel_fenced_empty_restore(&log.db, scope.retry_digest, at, through).await.map_err(log_anomaly)?;
-                    }
-                    return Err(error);
-                }
-            }
-        }
+        let recovered = Self::recover_restore_frame(log, &working, at, gate.as_deref()).await?;
         let mut private = None;
         let (frame, accepted) = if let Some((segment, _, frame)) = &recovered {
             let batch = log.segments.plain_batch(segment, at).await.map_err(log_anomaly)?;
@@ -703,7 +678,7 @@ impl Forks<'_> {
                 self.drop_parked_restore_segment(log, base).await?;
                 (working, segment, chain)
             }
-            None => Self::commit_restore_frame(log, private.ok_or_else(invalid_restore)?, at, frame, gate.as_deref(), scope.retry_digest).await?,
+            None => Self::commit_restore_frame(log, private.ok_or_else(invalid_restore)?, at, frame, gate.as_deref()).await?,
         };
         let seal = log.segments.seal_holding(&segment, at).await.map_err(log_anomaly)?;
         if seal.previous_last != through || seal.last != at || seal.chain != keeper_chain
@@ -895,14 +870,28 @@ impl Forks<'_> {
         Ok(Some(parked))
     }
 
+    /// §2.10-H.19 G11 step 4. Gate the resend of an empty segment.
+    /// A frame already recovered from that segment must be exposed.
     async fn recover_restore_frame(
         log: &DatabaseLog, working: &Versioned<Head>, at: Lsn,
+        hold_gate: Option<&rtdb_lineage::lineage::hold_fence::HoldGate>,
     ) -> Result<Option<(SegmentRef, [u8; 32], logkeeper_contract::Record)>> {
         let Some(segment) = working.value.segment() else { return Ok(None) };
         if segment.genesis.base != at { return Err(invalid_restore()); }
-        let (end, chain) = fenced_end(log.verifier.as_ref(), &segment,
-            log.maintenance.fence(&segment).await.map_err(write_anomaly)?)?;
-        if end.0.checked_add(1) == Some(at.0) { return Ok(None); }
+        let fence = log.fence_restore(&segment).await?;
+        if fence.is_empty() {
+            if let Some(gate) = hold_gate {
+                match rewind_ticket(gate, at).await {
+                    Ok(ticket) => ticket.unsent(),
+                    Err(error) => {
+                        fence.cancel_empty().await.map_err(log_anomaly)?;
+                        return Err(error);
+                    }
+                }
+            }
+            return Ok(None);
+        }
+        let (end, chain) = fence.recovered();
         if end != at { return Err(invalid_restore()); }
         let page = log.segments.read(&segment, at, 1).await.map_err(log_anomaly)?;
         let mut records = page.records.into_iter();
@@ -941,7 +930,7 @@ impl Forks<'_> {
     async fn commit_restore_frame(
         log: &DatabaseLog, (head, writer): (Versioned<Head>, Box<dyn logkeeper_contract::Writer>),
         at: Lsn, frame: logkeeper_contract::Record,
-        hold_gate: Option<&rtdb_lineage::lineage::hold_fence::HoldGate>, retry: [u8; 32],
+        hold_gate: Option<&rtdb_lineage::lineage::hold_fence::HoldGate>,
     ) -> Result<(Versioned<Head>, SegmentRef, [u8; 32])> {
         let segment = writer.segment().clone();
         // A parked predecessor alone cannot settle a rewind that has already started: the gate is checked on the new
@@ -951,13 +940,7 @@ impl Forks<'_> {
             Some(gate) => match rewind_ticket(gate, at).await {
                 Ok(ticket) => Some(ticket),
                 Err(error) => {
-                    let (end, _) = {
-                        fenced_end(log.verifier.as_ref(), &segment,
-                            log.maintenance.fence(&segment).await.map_err(write_anomaly)?)?
-                    };
-                    if let Some(registers) = &log.scoped_heads {
-                        registers.cancel_fenced_empty_restore(&log.db, retry, at, end).await.map_err(log_anomaly)?;
-                    }
+                    log.fence_restore(&segment).await?.cancel_empty().await.map_err(log_anomaly)?;
                     return Err(error);
                 }
             },
@@ -976,8 +959,7 @@ impl Forks<'_> {
         })?;
         log.check_cell_writer().await.map_err(|error| log_anomaly(error).with_prior_use_unknown())?;
         drop(ticket);
-        let (end, chain) = fenced_end(log.verifier.as_ref(), &segment,
-            log.maintenance.fence(&segment).await.map_err(write_anomaly)?)?;
+        let (end, chain) = log.fence_restore(&segment).await?.recovered();
         if verified.end() != at || end != at || verified.chain() != chain { return Err(invalid_restore()); }
         Ok((head, segment, chain))
     }

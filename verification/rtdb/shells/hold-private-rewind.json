@@ -5,8 +5,8 @@
         "rust/crates/writer/src/pipeline/restore.rs"
       ],
       "require": {
-        "G11 a rewind is gated after its seal, and a refused one returns the register to its base (§2.10-H.19 G11 steps 1 and 4)": "let Sealed::Hot \\{ head, writer \\} = log\\.seal\\([\\s\\S]*?let ticket = match hold_gate \\{\\s*Some\\(gate\\) => match rewind_ticket\\(gate, at\\)\\.await \\{\\s*Ok\\(ticket\\) => Some\\(ticket\\),\\s*Err\\(error\\) => \\{\\s*let \\(end, _\\) = \\{\\s*fenced_end\\([\\s\\S]*?registers\\.cancel_fenced_empty_restore\\(&log\\.db, retry, at, end\\)\\.await",
-        "G11 a recovered empty rewind is gated again before it is resent, and cancelled when refused (§2.10-H.19 G11 step 4)": "if recovered\\.is_none\\(\\) && working\\.value\\.segment\\(\\)\\.is_some\\(\\) && let Some\\(gate\\) = hold_gate\\.as_deref\\(\\) \\{\\s*match rewind_ticket\\(gate, at\\)\\.await \\{\\s*Ok\\(ticket\\) => ticket\\.unsent\\(\\),\\s*Err\\(error\\) => \\{\\s*if let Some\\(registers\\) = &log\\.scoped_heads \\{\\s*registers\\.cancel_fenced_empty_restore\\("
+        "G11 a rewind is gated after its seal, and a refused one returns the register to its base (§2.10-H.19 G11 steps 1 and 4)": "let Sealed::Hot \\{ head, writer \\} = log\\.seal\\([\\s\\S]*?let ticket = match hold_gate \\{\\s*Some\\(gate\\) => match rewind_ticket\\(gate, at\\)\\.await \\{\\s*Ok\\(ticket\\) => Some\\(ticket\\),\\s*Err\\(error\\) => \\{\\s*log\\.fence_restore\\(\\&segment\\)\\.await\\?\\.cancel_empty\\(\\)\\.await\\.map_err\\(log_anomaly\\)\\?;",
+        "G11 a recovered empty rewind is gated again before it is resent, and cancelled when refused (§2.10-H.19 G11 step 4)": "Self::recover_restore_frame\\(log,\\s+\\&working,\\s+at,\\s+hold_gate\\.as_deref\\(\\)\\)\\.await\\?;[\\s\\S]*?Self::recover_restore_frame\\(log,\\s+\\&working,\\s+at,\\s+gate\\.as_deref\\(\\)\\)\\.await\\?;[\\s\\S]*?let\\s+fence\\s+=\\s+log\\.fence_restore\\(\\&segment\\)\\.await\\?;\\s+if\\s+fence\\.is_empty\\(\\)\\s+\\{\\s+if\\s+let\\s+Some\\(gate\\)\\s+=\\s+hold_gate\\s+\\{\\s+match\\s+rewind_ticket\\(gate,\\s+at\\)\\.await\\s+\\{\\s+Ok\\(ticket\\)\\s+=>\\s+ticket\\.unsent\\(\\),\\s+Err\\(error\\)\\s+=>\\s+\\{\\s+fence\\.cancel_empty\\(\\)\\.await\\.map_err\\(log_anomaly\\)\\?;"
       }
     },
     {
@@ -14,7 +14,15 @@
         "rust/crates/log/src/scoped_head.rs"
       ],
       "require": {
-        "G11 only a segment fenced empty at the rewind cancels it; a landed rewind is exposed (§2.10-H.19 G11 step 4)": "if fenced_end\\.0\\.checked_add\\(1\\) != Some\\(at\\.0\\) \\{ return Err\\(Refusal::Corrupted\\); \\}[\\s\\S]*?let Head::Hot \\{ genesis, \\.\\. \\} = &working\\.head else \\{ return Err\\(Refusal::Corrupted\\) \\};\\s*if genesis\\.base != at \\{ return Err\\(Refusal::Corrupted\\); \\}"
+        "G11 only a segment fenced empty at the rewind cancels it; a landed rewind is exposed (§2.10-H.19 G11 step 4)": "let\\s+Head::Hot\\s+\\{\\s+segment,\\s+writer,\\s+genesis\\s+\\}\\s+=\\s+\\&working\\.head\\s+else\\s+\\{\\s+return\\s+Err\\(Refusal::Busy\\)\\s+\\};\\s+let\\s+named\\s+=\\s+fence\\.segment\\(\\);\\s+let\\s+\\(end,\\s+_\\)\\s+=\\s+fence\\.recovered\\(\\);\\s+if\\s+!restore::owns\\(pending\\.retry,\\s+pending\\.predecessor_epoch,\\s+turn\\.retry,\\s+turn\\.predecessor_epoch,\\s+working\\.db\\s+==\\s+\\*db\\s+\\&\\&\\s+named\\.db\\(\\)\\s+==\\s+db\\)\\s+\\|\\|\\s+!restore::cancels\\(\\s+\\(segment\\.0,\\s+genesis\\.base\\.0\\),\\s+\\(named\\.id\\.0,\\s+named\\.genesis\\.base\\.0\\),\\s+end\\.0,\\s+genesis\\s+==\\s+\\&named\\.genesis,\\s+\\*writer\\s+==\\s+genesis\\.writer,\\s+\\)\\s+\\{\\s+return\\s+Err\\(Refusal::Busy\\);\\s+\\}[\\s\\S]*?self\\.write_head\\(\\&key,\\s+\\&bytes,\\s+tag,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/database_scope.rs"
+      ],
+      "require": {
+        "G11 the restore fence keeps the segment and its authenticated quorum end together (§2.10-H.19 G11 step 4)": "if\\s+!self\\.is_empty\\(\\)\\s+\\{\\s+return\\s+Err\\(Refusal::Corrupted\\);\\s+\\}\\s+if\\s+let\\s+Some\\(\\(registers,\\s+turn\\)\\)\\s+=\\s+self\\.owner\\s+\\{\\s+registers\\.cancel_fenced_empty_restore\\(turn,\\s+self\\)\\.await\\?;[\\s\\S]*?let\\s+certificate\\s+=\\s+self\\.maintenance\\.fence\\(segment\\)\\.await\\.map_err\\(crate::write_anomaly\\)\\?;\\s+let\\s+\\(end,\\s+chain\\)\\s+=\\s+fenced_end\\(self\\.verifier\\.as_ref\\(\\),\\s+segment,\\s+certificate\\)\\?;\\s+Ok\\(RestoreFence\\s+\\{\\s+owner,\\s+segment,\\s+end,\\s+chain\\s+\\}\\)"
       }
     },
     {

@@ -374,6 +374,9 @@
 -- The administrative reader selects the restore base for evidence. Neither the base nor the working view confers public write authority.
 -- The private wrapper stores the original and working heads in that order. Its 81-byte header includes a four-byte big-endian base length.
 -- A reader of the working head must match the database, 32-byte retry identity and predecessor epoch. A malformed wrapper is never public.
+-- A cancelled private rewind either installed no segment or has a quorum fence ending exactly one position below the working base.
+-- A fence can release only its own working segment under the same database, retry and predecessor epoch.
+-- The working id, genesis, writer and base are checked on the register bytes matched by the cancellation write.
 -- Only an unfenced parked head may select a new move or resume. An active move requires its identity and a parked head.
 -- A pending resume permits its own edit on a parked or installed head. It excludes a move on either one.
 -- A direct raise preserves the claim and its exact deadline. A changed pair can release only a previously held position at a fixed floor.

@@ -59,14 +59,16 @@ class WriterShellTests(ShellCase):
             ('hold-stream-takeover', 'G6 the takeover is the pool\'s failover wake, due now (\u00a72.10-H.19 G6)',
              'DuePurpose::Awake { at_micros: 0 }', ('DuePurpose::Sweep { at_micros: 0 }',)),
             ('hold-private-rewind', 'G11 a rewind is gated after its seal, and a refused one returns the register to its base (\u00a72.10-H.19 G11 steps 1 and 4)',
-             'registers.cancel_fenced_empty_restore(&log.db, retry, at, end).await', ('futures::future::ready(Ok::<(), Refusal>(()))',)),
+             'log.fence_restore(&segment).await?.cancel_empty().await', ('futures::future::ready(Ok::<(), Refusal>(()))',)),
             ('hold-private-rewind', 'G11 a recovered empty rewind is gated again before it is resent, and cancelled when refused (\u00a72.10-H.19 G11 step 4)',
-             'hold_gate.as_deref() {\n            match rewind_ticket(gate, at).await {\n                Ok(ticket) => ticket.unsent(),',
-             ('hold_gate.as_deref() {\n            match rewind_ticket(gate, at).await {\n                Ok(ticket) => drop(ticket),',)),
+             'if let Some(gate) = hold_gate {\n                match rewind_ticket(gate, at).await {\n                    Ok(ticket) => ticket.unsent(),',
+             ('if let Some(gate) = hold_gate {\n                match rewind_ticket(gate, at).await {\n                    Ok(ticket) => drop(ticket),',)),
             ('hold-stream-takeover', 'G6 the settle is bounded by HOLD_ARM_WAIT plus one takeover, then TakeoverBlocked (\u00a72.10-H.19 G6, HC3\u2032)',
              '() = monotonic.sleep_until(give_up) => Err(takeover_blocked()),', ('() = std::future::pending::<()>() => Err(takeover_blocked()),',)),
             ('hold-private-rewind', 'G11 only a segment fenced empty at the rewind cancels it; a landed rewind is exposed (\u00a72.10-H.19 G11 step 4)',
-             'if fenced_end.0.checked_add(1) != Some(at.0) { return Err(Refusal::Corrupted); }', ('',)),
+             '(named.id.0, named.genesis.base.0), end.0,', ('(segment.0, named.genesis.base.0), end.0,',)),
+            ('hold-private-rewind', 'G11 the restore fence keeps the segment and its authenticated quorum end together (§2.10-H.19 G11 step 4)',
+             'if !self.is_empty() { return Err(Refusal::Corrupted); }', ('',)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 

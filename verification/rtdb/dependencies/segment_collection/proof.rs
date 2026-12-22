@@ -99,6 +99,51 @@ fn restore_readback(
     Some(restore::owns(retry, epoch, requested, expected, same_database))
 }
 
+/// The private frame and a checked empty fence must name one turn and
+/// one segment. Held fields come from the working head under the tag of
+/// the conditional write. The two projections still require authentic
+/// Logkeeper decoding, signature verification and a matched storage tag.
+fn cancel_original(
+    write: [u8; 16], pending: &restore::PendingRestore<'_>, requested: [u8; 32],
+    expected: u64, same_database: bool, held: (u128, u64), fenced: (u128, u64),
+    end: u64, same_genesis: bool, same_writer: bool,
+) -> (result: Option<bool>)
+    ensures
+        result is Some <==> pending.base@.len() <= u32::MAX
+            && 81 + pending.base@.len() + pending.working@.len() <= isize::MAX,
+        result matches Some(allowed) ==> allowed == (
+            same_database && requested@ == pending.retry@ && expected == pending.predecessor_epoch
+            && held.0 == fenced.0 && held.1 == fenced.1 && end as int + 1 == held.1
+            && same_genesis && same_writer
+        ),
+{
+    let owned = restore_readback(write, pending, false, requested, expected, same_database)?;
+    Some(owned && restore::cancels(held, fenced, end, same_genesis, same_writer))
+}
+
+/// Keep the database, retry, epoch and positive base fixed. A caller has
+/// an empty fence for first. It can arrive before cancellation or after
+/// the same retry installed second with a different genesis. The numeric
+/// empty test accepts both. Any state representation answering just that
+/// one cancellation correctly must distinguish the two working segments.
+fn two_restore_segments<I>(
+    first: u128, second: u128, base: u64,
+    Ghost(project): Ghost<spec_fn(u128) -> I>,
+    Ghost(answer): Ghost<spec_fn(I, u128) -> bool>,
+) -> (observed: (bool, bool, bool))
+    requires first != second, 0 < base,
+    ensures
+        observed.0 && observed.1 && !observed.2,
+        answer(project(first), first) == observed.1 && answer(project(second), first) == observed.2
+            ==> project(first) != project(second),
+{
+    let end = base - 1;
+    let numeric = restore::empty(base, end);
+    let earlier = restore::cancels((first, base), (first, base), end, true, true);
+    let later = restore::cancels((second, base), (first, base), end, false, true);
+    (numeric, earlier, later)
+}
+
 /// The kind octet in a bounded annex and in its control record
 /// determines exactly which preparation the register must check.
 fn control_octet(

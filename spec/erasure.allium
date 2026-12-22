@@ -635,6 +635,7 @@ entity ReceiptOfAnErase {
 -- A member whose register holds a pending private rewind is settled by fencing its Hot working segment, or by its Cold image, never by the restorer, and the eraser never sends the rewind.
 -- A rewind is gated after its seal.
 -- A refused rewind whose segment is fenced empty restores the base register and answers ErasureFenced, and a landed rewind is exposed.
+-- A superseded cancellation reports contention so recovery can observe whether a later attempt has already landed.
 -- A fork joins the registry before its first slot read and is never refused by an instance.
 -- One registry walk after instance creation settles and captures the members it finds, while a later-discovered birth reads the new slot and inherits captured parent versions.
 

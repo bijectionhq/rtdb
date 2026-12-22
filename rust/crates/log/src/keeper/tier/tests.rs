@@ -439,6 +439,56 @@ async fn a_private_restore_seals_and_rolls_under_its_own_turn() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_delayed_empty_fence_cannot_cancel_a_retried_private_segment_at_the_same_position() {
+    use crate::scoped_head::RestoreTurn;
+    use logkeeper_contract::Record;
+
+    let cell = CellId::new("cell").unwrap();
+    let pool = logkeeper_testkit::test_pool("pool");
+    let keepers = MemoryKeepers::new(3, 3, 1000).in_cell(cell.clone()).unwrap();
+    let tier = tier(&keepers, &cell, &pool, &cell);
+    let registers = tier.scoped_heads();
+    let log = crate::PoolLog::new(tier.log().unwrap(), keepers.identities(), crate::CellLimits::TEST_DEFAULT, Scope { cell, pool })
+        .with_scoped_heads(registers.clone()).database(uuid::Uuid::from_u128(78));
+    let cold = log.create(Bytes::from_static(b"root")).await.unwrap();
+    let epoch = log.observe_head().await.unwrap().writer_epoch;
+    let turn = RestoreTurn { db: log.db.clone(), retry: [9; 32], predecessor_epoch: epoch, parking: false };
+    let private = log.for_restore(turn.clone()).unwrap();
+    let wake = Next::Hot { checkpoint: None, last_allowed: None };
+
+    registers.begin_restore(&log.db, cold.version, turn.retry, epoch).await.unwrap();
+    let Sealed::Hot { head: earlier, writer } = private.seal(cold.version, wake.clone()).await.unwrap()
+        else { panic!("expected the original private segment"); };
+    let first = writer.segment().clone();
+    drop(writer);
+    let fence = private.fence_restore(&first).await.unwrap();
+    assert!(fence.is_empty());
+    fence.cancel_empty().await.unwrap();
+    assert_eq!(log.head().await.unwrap(), cold);
+    assert_eq!(fence.cancel_empty().await, Err(Refusal::Busy));
+
+    // Reopen the same request at the original epoch and base.
+    let reopened = log.for_restore(turn.clone()).unwrap();
+    registers.begin_restore(&log.db, cold.version, turn.retry, epoch).await.unwrap();
+    let Sealed::Hot { head, writer } = reopened.seal(cold.version, wake).await.unwrap()
+        else { panic!("expected the replacement private segment"); };
+    let second = writer.segment().clone();
+    assert_eq!(head.version, earlier.version);
+    assert_eq!(first.genesis.base, second.genesis.base);
+    assert_ne!(first.id, second.id);
+    let at = second.genesis.base;
+    writer.send(at, vec![Record::plain(Bytes::from_static(b"private"), [3; 32])]).unwrap().await.unwrap();
+
+    assert_eq!(fence.cancel_empty().await, Err(Refusal::Busy));
+    let recorded = reopened.fence_restore(&second).await.unwrap();
+    assert_eq!(recorded.recovered().0, at);
+    assert_eq!(recorded.cancel_empty().await, Err(Refusal::Corrupted));
+    assert_eq!(reopened.head().await.unwrap(), head);
+    assert_eq!(log.head().await, Err(Refusal::Busy));
+    assert_eq!(reopened.segments.seal_holding(&second, at).await.unwrap().last, at);
+}
+
+#[tokio::test(start_paused = true)]
 async fn resume_seat_reopens_the_preparation_bound_to_the_restore_input() {
     use crate::{database_scope::ResumeSeat, scoped_head::RestoreTurn};
 

@@ -234,3 +234,25 @@ pub(super) fn owns(
 pub(super) fn basis(same_owner: bool, cold: bool, epoch: u64, version: u64) -> bool {
     same_owner && cold && epoch > 0 && epoch <= version
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (end as int + 1 == base),
+))]
+pub(crate) fn empty(base: u64, end: u64) -> bool {
+    end.checked_add(1) == Some(base)
+}
+
+/// A retry can install a different private segment at exactly the
+/// same base. A fence covers only the segment its quorum named.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (
+        held.0 == fenced.0 && held.1 == fenced.1 && end as int + 1 == held.1
+        && same_genesis && same_writer
+    ),
+))]
+pub(super) fn cancels(
+    held: (u128, u64), fenced: (u128, u64), end: u64,
+    same_genesis: bool, same_writer: bool,
+) -> bool {
+    held.0 == fenced.0 && held.1 == fenced.1 && empty(fenced.1, end) && same_genesis && same_writer
+}

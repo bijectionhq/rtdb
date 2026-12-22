@@ -213,6 +213,10 @@ The two integers use big-endian order.
 The working head occupies the remaining bytes.
 A marked object with a truncated header or an impossible length cannot be opened as a public value.
 The owner check compares the database, retry identity and epoch even when the two heads have identical bytes.
+A retry can replace a cancelled working segment at the same epoch, head version and log position.
+The [restore fence](../../rust/crates/log/src/database_scope.rs) keeps the segment, restoring turn and verified end together.
+On a refused rewind, the [register](../../rust/crates/log/src/scoped_head.rs) compares that segment's id, genesis, writer and base with the working head read under the tag of the conditional write.
+A signed empty end for the old segment cannot release its replacement, even if cancellation arrives after the retry has appended a frame.
 The observed pool, head, annex, version, writer epoch, cut and last seal must still match the decoded object.
 The edit takes the prior control, birth and restore evidence from those same bytes.
 

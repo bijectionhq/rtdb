@@ -1895,6 +1895,7 @@ rust/crates/value/src/big_endian.rs	segment_collection	verus	keep	r-w3-reclaim	E
 rust/crates/value/src/lapse.rs	segment_collection	verus	keep	r-w3-reclaim	Two clean collection passes separated by the retained key lease	design	active
 rust/crates/value/src/lapse/deadline.rs	segment_collection	verus	keep	r-w3-reclaim	Two clean collection passes separated by the retained key lease	design	active
 rust/crates/value/src/timestamp.rs	segment_collection	verus	keep	r-w3-reclaim	Expiry of certified journal ranges and terminal tiles at the witnessed keeper floor	design	active
+rust/crates/writer/src/pipeline/restore.rs	segment_collection	verus	keep	r-w3-reclaim	A delayed empty fence cancels only the same private restore segment	design	active
 rust/release/build.py	segment_collection	verus	keep	r-w3-reclaim	Expiry of certified journal ranges and terminal tiles at the witnessed keeper floor	design	active
 rust/release/manifest.py	segment_collection	verus	keep	r-w3-reclaim	Expiry of certified journal ranges and terminal tiles at the witnessed keeper floor	design	active
 verification/verus/reclaim_kernel/laws.rs	segment_collection	verus	keep	r-w3-reclaim	Expiry of certified journal ranges and terminal tiles at the witnessed keeper floor	design	active

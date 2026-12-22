@@ -3112,7 +3112,7 @@ Model reseal as replacement by an injective generation unit and prove that closi
 ## P6-06-cancelled-restore No write sent before a cancelled private restore lands after it
 
 - status: todo
-- note: Phase 6 lane 06, 13 C06-5 and Q6-1. Source only; nothing was proved, run or checked.
+- note: Phase 6 lane 06, 13 C06-5 and Q6-1. Verus checked pending frame separation and the typed empty-fence gate. Authentication, caller field projection, storage tags and the unstarted path remain open.
 - files: `rust/crates/log/src/scoped_head.rs` (`PendingRestore::encode`, `encode_with_birth`, `begin_restore`, `cancel_unstarted_restore`, `cancel_fenced_empty_restore`, `visible`).
 - model: the register holds bytes whose header contains a nonce drawn for each write. `tag` is a function of the bytes (S3) or a write counter (others). A version `v` may occur once in a discarded working head and once in the history after the cancel.
 - obligation:
@@ -3123,7 +3123,7 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - negative controls: a deterministic header must break (1) on a content-tagged store, since the cancel would restore the base's old tag and admit a delayed claim; a cancel without `fenced_end + 1 = at` must break (3).
 - regression source (authored, not run): `rtdb-log` `a_write_sent_before_a_cancelled_restore_never_lands_after_it`.
 - maps-to: `P5-02-annex-settlement` (limit).
-- Verify: none yet.
+- Verus `segment_collection` checked `restore_readback`, `cancel_original` and `two_restore_segments`. The latter separates an empty fence arriving before cancellation from the same observation after a fresh segment replaces it. The `cancel_position_only` control removes segment identity in code and contract and fails both cancellation proofs.
 
 ## P5-06-published-evidence Only a root the register records as published covers a drop or is handed over
 
