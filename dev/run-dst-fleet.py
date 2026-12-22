@@ -19,8 +19,11 @@ The fleet always uses its CLI seed ranges.
 from __future__ import annotations
 
 import argparse
+import gzip
+import hashlib
 import json
 import os
+import platform
 import re
 import shutil
 import subprocess
@@ -107,6 +110,125 @@ def apply_sccache_env(env: dict[str, str], *, use_sccache: bool) -> None:
         env["CARGO_INCREMENTAL"] = "0"
 
 
+def _s3_bin_cache_config(env: dict[str, str]):
+    if env.get("RTDB_DST_NO_BIN_CACHE") == "1":
+        return None
+    bucket = (env.get("RTDB_DST_BIN_CACHE_BUCKET") or env.get("SCCACHE_BUCKET") or "").strip()
+    if not bucket:
+        return None
+    aws_bin = shutil.which("aws")
+    if not aws_bin:
+        return None
+    region = (env.get("RTDB_DST_BIN_CACHE_REGION") or env.get("SCCACHE_REGION") or "eu-north-1").strip()
+    rw_mode = (env.get("RTDB_DST_BIN_CACHE_RW_MODE") or env.get("SCCACHE_S3_RW_MODE") or "READ_WRITE").strip().upper()
+    return bucket, region, rw_mode != "READ_ONLY", aws_bin
+
+
+def _rust_inputs_digest(paths: tuple[str, ...]) -> str | None:
+    h = hashlib.sha256()
+    try:
+        trees = subprocess.run(
+            ["git", "rev-parse", *(f"HEAD:{p}" for p in paths)],
+            cwd=ROOT, capture_output=True, text=True, timeout=15, check=False,
+        )
+        if trees.returncode != 0:
+            return None
+        h.update(trees.stdout.encode("utf-8"))
+        status = subprocess.run(
+            ["git", "status", "--porcelain", "--", *paths],
+            cwd=ROOT, capture_output=True, text=True, timeout=15, check=False,
+        )
+        if status.returncode != 0:
+            return None
+        for line in sorted(status.stdout.splitlines()):
+            rel = line[3:].split(" -> ")[-1].strip().strip('"')
+            h.update(line.encode("utf-8"))
+            p = ROOT / rel
+            if p.is_file():
+                h.update(hashlib.sha256(p.read_bytes()).hexdigest().encode("utf-8"))
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return h.hexdigest()
+
+
+def _dst_binary_cache_key(profile: str, buggify: bool, fast_crypto: bool, targets: tuple[str, ...], env: dict[str, str]) -> str | None:
+    tree_sha = _rust_inputs_digest(("Cargo.toml", "Cargo.lock", "rust", ".cargo"))
+    if not tree_sha:
+        return None
+    rustc = subprocess.run(["rustc", "--version"], cwd=ROOT, env=env, capture_output=True, text=True, timeout=15, check=False)
+    rustc_ver = rustc.stdout.strip() if rustc.returncode == 0 else "unknown"
+    payload = {
+        "schema": "dst-bin-v1",
+        "repo": "rtdb",
+        "platform": f"{sys.platform}-{platform.machine().lower()}",
+        "rustc": rustc_ver,
+        "profile": profile,
+        "buggify": buggify,
+        "fast_crypto": fast_crypto,
+        "targets": sorted(targets),
+        "rustflags": env.get("CARGO_ENCODED_RUSTFLAGS") or env.get("RUSTFLAGS", ""),
+        "tree_sha256": tree_sha,
+    }
+    return hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+
+
+def _try_restore_dst_binaries(targets: tuple[str, ...], key: str, cfg) -> dict[str, Path] | None:
+    bucket, region, _, aws_bin = cfg
+    plat = f"{sys.platform}-{platform.machine().lower()}"
+    dest_dir = ROOT / "target" / "dst-bin-cache" / key
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    binaries: dict[str, Path] = {}
+    for target in sorted(targets):
+        dest = dest_dir / target
+        if dest.is_file() and os.access(dest, os.X_OK):
+            binaries[target] = dest
+            continue
+        gz_path = dest_dir / f"{target}.gz.tmp"
+        s3_uri = f"s3://{bucket}/dst-bin-v1/rtdb/{plat}/{key}/{target}.gz"
+        try:
+            res = subprocess.run(
+                [aws_bin, "--region", region, "s3", "cp", s3_uri, str(gz_path), "--only-show-errors"],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=180, check=False,
+            )
+            if res.returncode != 0 or not gz_path.is_file():
+                gz_path.unlink(missing_ok=True)
+                return None
+            tmp_bin = dest_dir / f"{target}.tmp"
+            with gzip.open(gz_path, "rb") as src, tmp_bin.open("wb") as dst:
+                shutil.copyfileobj(src, dst)
+            gz_path.unlink(missing_ok=True)
+            tmp_bin.chmod(0o755)
+            tmp_bin.replace(dest)
+            binaries[target] = dest
+        except (OSError, subprocess.TimeoutExpired):
+            gz_path.unlink(missing_ok=True)
+            return None
+    return binaries
+
+
+def _try_store_dst_binaries(binaries: dict[str, Path], key: str, cfg) -> None:
+    bucket, region, read_write, aws_bin = cfg
+    if not read_write:
+        return
+    plat = f"{sys.platform}-{platform.machine().lower()}"
+    with tempfile.TemporaryDirectory(prefix="rtdb-dst-bin-store-") as tmp:
+        tmp_dir = Path(tmp)
+        for target, exe_path in sorted(binaries.items()):
+            if not exe_path.is_file():
+                continue
+            gz_path = tmp_dir / f"{target}.gz"
+            s3_uri = f"s3://{bucket}/dst-bin-v1/rtdb/{plat}/{key}/{target}.gz"
+            try:
+                with exe_path.open("rb") as src, gzip.open(gz_path, "wb", compresslevel=3) as dst:
+                    shutil.copyfileobj(src, dst)
+                subprocess.run(
+                    [aws_bin, "--region", region, "s3", "cp", str(gz_path), s3_uri, "--only-show-errors"],
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=240, check=False,
+                )
+            except (OSError, subprocess.TimeoutExpired):
+                pass
+
+
 def build_test_binaries(
     profile: str,
     buggify: bool,
@@ -141,6 +263,14 @@ def build_test_binaries(
     if build_jobs is not None:
         env["CARGO_BUILD_JOBS"] = str(build_jobs)
 
+    cfg = _s3_bin_cache_config(env)
+    cache_key = _dst_binary_cache_key(profile, buggify, fast_crypto, targets, env) if cfg else None
+    if cfg and cache_key:
+        restored = _try_restore_dst_binaries(targets, cache_key, cfg)
+        if restored is not None:
+            print(f"[dst-fleet] restored {len(restored)} DST binaries from S3 cache ({cache_key[:12]})", flush=True)
+            return restored
+
     print(f"[dst-fleet] building binaries: {' '.join(cmd)}", flush=True)
     t0 = time.monotonic()
     proc = subprocess.run(
@@ -172,6 +302,8 @@ def build_test_binaries(
     missing = wanted - binaries.keys()
     if missing:
         raise RuntimeError(f"failed to locate compiled test binaries: {sorted(missing)}")
+    if cfg and cache_key:
+        _try_store_dst_binaries(binaries, cache_key, cfg)
     print(f"[dst-fleet] built {len(binaries)} DST binaries in {time.monotonic() - t0:.2f}s", flush=True)
     return binaries
 
