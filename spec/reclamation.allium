@@ -844,9 +844,11 @@ rule CollectUnreachableObjects {
     -- Interrupted or unknown sends block close through reopen and independent retries.
     -- Rank, orphan, final and disposed sweeps sample the gate before rechecking protections.
     -- A stale close defers removal. Deletion never takes a replacement sample after those reads.
-    -- No file of a live database is deleted while a root object that its register neither holds nor supersedes is listed, or while an upload of one can still land.
+    -- A root is withdrawn while its object is listed, or an upload of it can still land, and the register neither holds nor supersedes it. No file of a live database that a withdrawn root names is deleted.
+    -- The name of a root object gives the root's position and catalog, so an object that cannot be read or decoded still says which root is withdrawn. Such an object is deleted by its name once its upload claim ends, and it stops no pass and no recovery.
+    -- A withdrawn root whose catalog cannot be read could name any file. Collection reports it, and files wait until its object goes, which is at the end of its upload claim.
     -- An upload claims its root object, then writes it only while the register holds the root under no later epoch.
-    -- A released root therefore loses its object before its files, and a root staged again after a release has all of them.
+    -- A released root therefore loses its object before the files it names, and a root staged again after a release has all of them.
     -- The upload claims and retirement records name the files, so a pass still finds them once the object is gone.
     -- Close precedes retirement and fresh absence of the root descriptor.
     -- A closed local admission authorizes no recovery deletion, even at an identical name on a mounted bucket.

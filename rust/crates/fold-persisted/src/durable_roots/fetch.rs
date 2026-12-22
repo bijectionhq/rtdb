@@ -325,7 +325,7 @@ mod tests {
         let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
         for (publisher, image) in [(1, &flushed), (2, &image)] {
             let encoded = image.object().encode().unwrap();
-            root_object(Uuid::from_u128(db.db.0), through, publisher, &encoded).unwrap()
+            root_object(Uuid::from_u128(db.db.0), through, publisher, image.catalog().unwrap(), &encoded).unwrap()
                 .write(store.as_ref(), encoded).await.unwrap();
         }
         let reopened = ParentRoots::cached();

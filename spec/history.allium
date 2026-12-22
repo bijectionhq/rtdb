@@ -212,7 +212,7 @@
 -- A writer whose replayed log published files that neither the opened root nor a later RootPublish names owes the chain's erase jobs from the start of every ledger to its next root (WriterCore::owe_erases_over_replayed_files): the mark those files were masked under was lost with the writer that published them, and a job that ran before passed them over.
 -- A boundary cut that froze nothing publishes its root before the claim returns; a failure leaves it pending for the flush loop and the claim still serves.
 -- A roll in place publishes its boundary root at once, uploading what the cut froze, since an idle writer starts no flush and the next forced roll would supersede it.
--- A writer root is immutable at roots/<through>/<writer epoch>/<digest of the encoded root and basis>.
+-- A writer root is immutable at roots/<through>/<writer epoch>/<catalog digest>-<digest of the encoded root and basis>.
 -- A catalog-only publication interrupted before its append and the same writer's boundary publication can share the inner root but carry different checkpoint evidence.
 -- At equal position and publisher the sealed fence takes precedence over the earlier committed checkpoint.
 -- A by-position lookup still matches the digest its Checkpoint or RootPublish names.

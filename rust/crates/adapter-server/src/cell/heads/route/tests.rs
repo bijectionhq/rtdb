@@ -1913,6 +1913,7 @@ async fn footprint_counts_the_birth_root_and_preserves_a_quarantined_entry() {
         footprint_inventory: Some(FootprintInventory::new(cell.storage().clone())), ..Default::default()
     });
     let blank = fixture.bind("blank", 1).await;
+    let blank_db = blank;
     let birth = ColdImage::empty(DEFAULT_HISTORY_WINDOW).unwrap();
     put_birth_root(cell.storage().store().as_ref(), blank.0, &birth, None).await.unwrap();
     fixture.log.birth(&address(blank), logkeeper_contract::Birth::empty(address(blank).db, birth.root.clone())).await.unwrap();
@@ -1933,7 +1934,7 @@ async fn footprint_counts_the_birth_root_and_preserves_a_quarantined_entry() {
     let Some(Outcome::Footprint(blank)) = &blank.outcome else { panic!("{blank:?}") };
     assert_eq!(blank.cut.as_ref().unwrap().position, 0);
     assert_eq!(blank.restorable_floor.as_ref().unwrap().position, 0);
-    assert_eq!(blank.retained_bytes.as_ref().unwrap().bound, Some(Bound::Exact(birth.object().encode().unwrap().len() as u64)));
+    assert_eq!(blank.retained_bytes.as_ref().unwrap().bound, Some(Bound::Exact(birth.stored_bytes(blank_db.0).unwrap().len() as u64)));
     assert!(fixture.take().0.is_empty());
 }
 
@@ -1975,8 +1976,8 @@ async fn footprint_counts_only_confirmed_catalog_storage_at_a_parked_cut() {
     let parked = log.seal_parked(hot.version, Next::Park { root, through: end.end(), chain: end.chain(), last_masking: Lsn(0) },
         RecordedCut::parked(Some(9), digest)).await.unwrap();
     let image = ColdImage::of_cold_head(&parked.value).unwrap();
-    let stored = image.object().encode().unwrap();
-    root_object(db.0, image.through, hot.version.0, &stored).unwrap().write(cell.storage().store().as_ref(), stored.clone()).await.unwrap();
+    let stored = image.stored_bytes(db.0).unwrap();
+    root_object(db.0, image.through, hot.version.0, image.catalog().unwrap(), &stored).unwrap().write(cell.storage().store().as_ref(), stored.clone()).await.unwrap();
     fixture.take();
 
     let route = fixture.heads.clone();

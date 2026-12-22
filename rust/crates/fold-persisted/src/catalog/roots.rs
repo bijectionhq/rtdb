@@ -786,7 +786,7 @@ mod tests {
             },
         ).await;
         let bytes = image.object().encode().unwrap();
-        crate::durable_roots::root_object(PARENT, through, 1, &bytes).unwrap()
+        crate::durable_roots::root_object(PARENT, through, 1, root.digest, &bytes).unwrap()
             .write(catalogs.store.as_ref(), bytes).await.unwrap();
         rtdb_reclaim_ledger::collection::CollectionRecords::new(catalogs.store.as_ref())
             .write_root_register(PARENT, 1, [(root_lsn.0, root.digest)], None).await.unwrap();

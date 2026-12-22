@@ -291,12 +291,17 @@ class ReclamationShellTests(ShellCase):
 
         for law, original, replacement in (
             (law, "        probed.sort_by_key(|(key, ..)| durable_roots::root_key_position(db, key).is_none());\n", ""),
-            (law, "                    pending = 1;\n                    break;\n", "                    pending = 1;\n"),
-            ("no file goes before the object of a released root", "                probed.clear();\n", ""),
+            (law, "                pending += 1;\n                continue;\n", "                pending += 1;\n"),
+            (law, "if withdrawn.is_none() && !names_root {", "if false {"),
+            ("no file goes before the object of a released root", "RemovalDecision::Delete if withdrawn.hold(&family.probes, &key).await => left = true,\n", ""),
             ("no file goes before the object of a released root",
-             "            if self.withdrawn_root_remains(family, db).await? { return Ok(0); }\n", ""),
+             "                if withdrawn.hold(&family.probes, &key).await { continue; }\n", ""),
             ("no file goes before the object of a released root",
-             "register.supplies(history_floor::root_identity(&root))", "true"),
+             "is_some_and(|register| register.supplies(root)) {", "is_some_and(|_| true) {"),
+            ("no file goes before the object of a released root",
+             "                    self.unreadable.insert(root);\n                    return true;\n", "                    self.unreadable.insert(root);\n"),
+            ("no file goes before the object of a released root",
+             "&& matches!(store.retirement_state(&key).await, Ok(RetirementState::Settled))", ""),
         ):
             self.check_rejected_replacements("reclaim-wiring", law, original, (replacement,))
 
@@ -340,7 +345,7 @@ class ReclamationShellTests(ShellCase):
             (custody, "for &(at, digest) in family.root_set.published.iter().rev() {", "for &(at, digest) in candidates.iter() {"),
             (custody, "if candidates.remove(&key) { rooted.insert(key); }", "rooted.insert(key);"),
             (custody, "self.storage.units().keys().cover(&sealed).await?;", ""),
-            ("an exact object the same record adds stays out of collection", "if !revision.reserve(probe).await? {", "if false {"),
+            ("an exact object the same record adds stays out of collection", "if !revision.reserve_objects(&keys).await? {", "if false {"),
             (revision, "if merged.added.iter().any(|object| merged.reserved.contains(object.key())) {", "if false {"),
             (revision, "store.head_fresh(object.key()).await?;", ""),
             (revision, "if &current != observed { return Ok(None); }", ""),

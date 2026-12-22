@@ -8,7 +8,7 @@ pub use cell::{CHILD, Cell, DATABASE, Marks, OTHER, SIBLING, collect_all, open_l
 pub async fn root_object_at(store: &rtdb_unit_store::unit_store::UnitStore, db: uuid::Uuid, through: logkeeper_contract::Lsn) -> rtdb_fold_persisted::durable_roots::ColdImage {
     let key = root_object_key_at(store, db, through).await;
     let bytes = store.read_object(&key, rtdb_store::ObjectRead::Whole).await.expect("a root object at the position");
-    rtdb_fold_persisted::durable_roots::RootObject::decode(&bytes).unwrap().image().unwrap()
+    rtdb_fold_persisted::durable_roots::RootObject::stored(db, &key, &bytes).unwrap()
 }
 
 /// The key of the newest publisher's root object of `db` at `through`.

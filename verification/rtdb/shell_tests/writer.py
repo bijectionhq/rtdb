@@ -1586,7 +1586,7 @@ class WriterShellTests(ShellCase):
             shell, journal, "self.edit_segment_drop(log.database(), id, DropEdit::Send(extent, request))",
             ("self.edit_segment_drop(log.database(), id, DropEdit::Observe(extent))",))
         self.check_rejected_replacements(
-            shell, journal, "let _ = self.edit_segment_drop(log.database(), id, DropEdit::Withdraw(owner))",
+            shell, journal, "let _ = self.edit_segment_drop(log.database(), id, DropEdit::Withdraw(generation))",
             ("",))
         self.check_rejected_replacements(
             shell, journal, "self.acknowledge_segment_drop(log, extent, acknowledgement).await.map_err(DropCoveredError::Evidence)?;",

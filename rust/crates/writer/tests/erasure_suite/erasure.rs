@@ -75,7 +75,7 @@ async fn physical_erasure_prunes_a_sibling_without_a_sharing_edge() {
     cell.child(DATABASE, at, root).await;
 
     lineage::record_child(cell.store.as_ref(), DATABASE, SIBLING, lineage::Birth::Fork { at, as_of: None }, None).await.unwrap();
-    let key = rtdb_fold_persisted::durable_roots::root_key(SIBLING, logkeeper_contract::Lsn(at), 1, b"fixture").unwrap();
+    let key = rtdb_fold_persisted::durable_roots::root_key(SIBLING, logkeeper_contract::Lsn(at), 1, [0; 32], b"fixture").unwrap();
     cell.plant(&key, bytes::Bytes::from_static(b"bad independent root")).await;
 
     let mut child = cell.writer(CHILD, 1).await;
@@ -324,7 +324,7 @@ async fn an_erase_pass_reads_only_its_issuers_lineage_tree() {
     drop(parent);
     // A root object no node could read, for each database outside the family: a domain-wide pass would refuse on it.
     for n in 0..32u128 {
-        let root = rtdb_fold_persisted::durable_roots::root_key(Uuid::from_u128(0x9000 + n), logkeeper_contract::Lsn(1), 1, b"fixture").unwrap();
+        let root = rtdb_fold_persisted::durable_roots::root_key(Uuid::from_u128(0x9000 + n), logkeeper_contract::Lsn(1), 1, [0; 32], b"fixture").unwrap();
         cell.plant(&root, bytes::Bytes::from_static(b"not a root")).await;
     }
 

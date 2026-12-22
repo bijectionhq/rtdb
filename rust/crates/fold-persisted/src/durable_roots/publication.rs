@@ -19,7 +19,7 @@ use logkeeper_contract::{Checkpoint, Lsn, RootBasis, SegmentId, root_digest};
 use rtdb_catalog::publish::RootPublish;
 use rtdb_reclaim_ledger::collection::{CollectionRecords, ParkedObject, PublishedRoot, RegisteredRoot, RootRegister, TrimEvidence};
 use rtdb_reclaim_ledger::errors::ROOT_RELEASED;
-use super::{ColdImage, ColdRoot, RootNamed, RootRef, carried_checkpoint, malformed, object_at, object_keys_at, root_object, select_image};
+use super::{ColdImage, ColdRoot, RootNamed, RootRef, carried_checkpoint, malformed, object_at, object_keys_at, select_image};
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
@@ -130,7 +130,7 @@ pub async fn put_cold(store: &UnitStore, db: Uuid, epoch: u64, image: &ColdImage
         return Err(malformed("a parked root object requires a Checkpoint basis"));
     };
     image.require_owner(db)?;
-    let (object, bytes) = image.named_object(db, |bytes| root_object(db, image.through, epoch, bytes))?;
+    let (object, bytes) = image.named_object(db, Some(epoch))?;
     CollectionRecords::new(store).store_parked(db, epoch, checkpoint, &object, bytes).await
 }
 
@@ -152,7 +152,7 @@ async fn put_object(
     store: &UnitStore, db: Uuid, epoch: u64, expires: u64, image: &ColdImage, held: RegisteredRoot,
 ) -> Result<()> {
     image.require_owner(db)?;
-    let (root, bytes) = image.named_object(db, |bytes| root_object(db, image.through, epoch, bytes))?;
+    let (root, bytes) = image.named_object(db, Some(epoch))?;
     let records = CollectionRecords::new(store);
     records.claim(db, rtdb_unit_store::publication::claims::Claimant::WriterEpoch { epoch, projected: 0, expires }, None, root.key().clone()).await?;
     if records.read_root_register(db).await?.is_some_and(|register| register.epoch > epoch || !register.supplies(held)) {

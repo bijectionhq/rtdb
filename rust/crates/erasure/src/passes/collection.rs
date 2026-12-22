@@ -1033,6 +1033,35 @@ impl BirthEdges for BranchProbes<'_> {
     }
 }
 
+/// The roots of [`Reclamation::withdrawn_roots`] and those of them whose catalog could not be read in this pass.
+#[derive(Default)]
+struct WithdrawnRoots {
+    roots: BTreeSet<CatalogRoot>,
+    unreadable: BTreeSet<CatalogRoot>,
+}
+
+impl WithdrawnRoots {
+    /// Whether `key` must wait for the object of one of these roots. A root whose catalog cannot be read could name any
+    /// file, so every file waits for it. The wait ends with the upload claim of its object: the collector takes the
+    /// object by its name and needs no catalog for it.
+    async fn hold(&mut self, probes: &BranchProbes<'_>, key: &ObjectKey) -> bool {
+        for &root in &self.roots {
+            if self.unreadable.contains(&root) { return true; }
+            match probes.catalog_contains(root, false, key).await {
+                Ok(false) => {}
+                Ok(true) => return true,
+                Err(error) => {
+                    tracing::warn!(database = %root.0, position = root.1, code = %error.code.name,
+                        "Keeping files because the catalog of a released root cannot be read");
+                    self.unreadable.insert(root);
+                    return true;
+                }
+            }
+        }
+        false
+    }
+}
+
 fn admit_entries(held: usize, additional: usize, limit: usize) -> Result<usize> {
     held.checked_add(additional).filter(|count| *count <= limit).ok_or_else(reach_limit)
 }
@@ -1134,8 +1163,18 @@ impl RootInventory {
                 }
                 Err(error) => return Err(error.into()),
             };
-            let image = durable_roots::RootObject::stored(member, &key, &bytes)?;
-            let decoded = image.decode()?;
+            let opened = durable_roots::RootObject::stored(member, &key, &bytes).and_then(|image| Ok((image.decode()?, image)));
+            let (decoded, image) = match opened {
+                Ok(opened) => opened,
+                // A released root owns nothing and is no base. Its claim retires the object by its name.
+                Err(error) if durable_roots::root_key_identity(member, &key).is_some_and(|root| !register.supplies(root)) => {
+                    tracing::warn!(database = %member, object = %key, code = %error.code.name,
+                        "Passing over a damaged object of a released root");
+                    inventory.missing.push(key);
+                    continue;
+                }
+                Err(error) => return Err(error),
+            };
             if let durable_roots::ColdRoot::Root(root) = &decoded
                 && Some(history_floor::root_identity(root)) == target
                 && registered_image(register, root, &image).is_some()
@@ -1731,10 +1770,7 @@ impl Reclamation<'_> {
             // holds without O(N^2) claim listings or per-candidate reachability cache wipes.
             let current_claims = CollectionRecords::new(store).claims(db).await?;
             family.refresh(db).await?;
-            if self.withdrawn_root_remains(family, db).await? {
-                left = true;
-                probed.clear();
-            }
+            let mut withdrawn = self.withdrawn_roots(family, db).await?;
             let mut decided = Vec::new();
             for (key, probe) in probed {
                 if current_claims.get(&key).is_some_and(|current| {
@@ -1745,6 +1781,7 @@ impl Reclamation<'_> {
                     continue;
                 }
                 match family.decide(db, &key, at, &no_claims, false, readers).await? {
+                    RemovalDecision::Delete if withdrawn.hold(&family.probes, &key).await => left = true,
                     RemovalDecision::Delete => decided.push((key, probe)),
                     RemovalDecision::Keep(KeepReason::UnsettledRetirement | KeepReason::UnknownCoverage) => {
                         left = true;
@@ -2117,15 +2154,12 @@ impl Reclamation<'_> {
         // The claims name each file, so a root object can go before the files it reaches: they stay candidates
         // without it, in this pass and in one that follows a crash.
         probed.sort_by_key(|(key, ..)| durable_roots::root_key_position(db, key).is_none());
-        let mut roots_settled = false;
+        let mut withdrawn: Option<WithdrawnRoots> = None;
         let mut pending = 0;
         for (key, claims_of_key, probe) in probed {
-            if !roots_settled && durable_roots::root_key_position(db, key).is_none() {
-                if self.withdrawn_root_remains(family, db).await? {
-                    pending = 1;
-                    break;
-                }
-                roots_settled = true;
+            let names_root = durable_roots::root_key_position(db, key).is_some();
+            if withdrawn.is_none() && !names_root {
+                withdrawn = Some(self.withdrawn_roots(family, db).await?);
             }
             if probe.is_some()
                 && rechecked_claims.as_ref().and_then(|current| current.get(key))
@@ -2190,6 +2224,10 @@ impl Reclamation<'_> {
                 if first_error.is_none() { first_error = Some(error); }
                 continue;
             }
+            if !names_root && let Some(withdrawn) = &mut withdrawn && withdrawn.hold(&family.probes, key).await {
+                pending += 1;
+                continue;
+            }
             if let Some(probe) = probe
                 && (!probe.close(store).await? || self.seal_of(key).await? != seal)
             {
@@ -2219,39 +2257,35 @@ impl Reclamation<'_> {
         Ok(Collected { deleted: count, pending, revisit: kept.until })
     }
 
-    /// Whether a root object of `db` that its register neither holds nor supersedes may still be listed. A writer that
-    /// stages the same root again would make it the newest base of a recovery, so no file goes before it does.
+    /// The roots of `db` whose object may still be listed while its register neither holds nor supersedes them. A writer
+    /// that stages one again makes it the newest base of a recovery, so no file it names goes before its object does.
     ///
     /// Call it after the refresh that the deletions rest on. A root released since then is still held by that evidence,
     /// and one released before then is seen here. A claim comes before its object and the object is written only while
     /// the register holds the root, so a claim or a listed object shows every upload that can still land.
+    /// Each name gives the root ([`durable_roots::root_key_identity`]), so an object that cannot be read hides nothing.
     /// An ended database has no recovery to protect.
-    async fn withdrawn_root_remains(&self, family: &Reachability<'_>, db: Uuid) -> Result<bool> {
+    async fn withdrawn_roots(&self, family: &Reachability<'_>, db: Uuid) -> Result<WithdrawnRoots> {
         let store = self.storage.store().as_ref();
         let records = CollectionRecords::new(store);
-        if family.disposed || records.has_final_retirement(db).await? { return Ok(false); }
+        let mut withdrawn = WithdrawnRoots::default();
+        if family.disposed || records.has_final_retirement(db).await? { return Ok(withdrawn); }
         let mut keys: BTreeSet<ObjectKey> = records.claims(db).await?.into_keys().collect();
         keys.extend(store.list(Some(&durable_roots::roots_prefix_key(db)?)).await?.into_iter().map(|object| object.key));
         // The register is read last: a writer registers a root before it claims the object.
         let register = records.read_root_register(db).await?;
-        let covered = register.as_ref().and_then(|register| register.root_published().map(|root| root.0).max());
         for key in keys {
-            let Some(position) = durable_roots::root_key_position(db, &key) else { continue };
-            if position.0 == 0 || covered.is_some_and(|covered| position.0 < covered) { continue; }
-            let bytes = match store.read_object(&key, ObjectRead::Fresh).await {
-                Ok(bytes) => bytes,
-                Err(StorageError::MissingObject(_)) => {
-                    if store.retirement_state(&key).await? == RetirementState::Settled { continue; }
-                    return Ok(true);
-                }
-                Err(error) => return Err(error.into()),
-            };
-            let durable_roots::ColdRoot::Root(root) = durable_roots::RootObject::stored(db, &key, &bytes)?.decode()? else { continue };
-            if !register.as_ref().is_some_and(|register| register.supplies(history_floor::root_identity(&root))) {
-                return Ok(true);
+            let Some(root) = durable_roots::root_key_identity(db, &key) else { continue };
+            if register.as_ref().is_some_and(|register| register.supplies(root)) { continue; }
+            // Only a settled name can never hold an object again. Every other answer keeps the root.
+            if matches!(store.head_fresh(&key).await, Err(StorageError::MissingObject(_)))
+                && matches!(store.retirement_state(&key).await, Ok(RetirementState::Settled))
+            {
+                continue;
             }
+            withdrawn.roots.insert((db, root.0, root.1));
         }
-        Ok(false)
+        Ok(withdrawn)
     }
 
     /// Reclaims late-completed ciphertext catalog pages under `catalog/<db_hex>` whose upload keyring was already
@@ -2332,7 +2366,7 @@ impl Reclamation<'_> {
         if !probed.is_empty() {
             let current_claims = collection.claims(db).await?;
             family.refresh(db).await?;
-            if self.withdrawn_root_remains(family, db).await? { return Ok(0); }
+            let mut withdrawn = self.withdrawn_roots(family, db).await?;
             for (key, seal, probe) in probed {
                 if current_claims.contains_key(&key) { continue; }
                 match family.decide(db, &key, None, &no_claims, ended, ReachReaders::Any).await {
@@ -2344,6 +2378,7 @@ impl Reclamation<'_> {
                         continue;
                     }
                 }
+                if withdrawn.hold(&family.probes, &key).await { continue; }
                 if !probe.close(store).await? || self.seal_of(&key).await? != Some(seal) { continue; }
                 // These keyrings were already settled in both regions. Only the page is deleted.
                 leases.prepare(self, &[LeaseScope::Unbounded]).await?;
@@ -2386,6 +2421,12 @@ impl Reclamation<'_> {
     /// Keep the tag on a provisional object so fencing its writer leaves an orphan candidate.
     async fn root_custody(&self, family: &Reachability<'_>, db: Uuid, key: &ObjectKey) -> Result<RootCustody> {
         if !key.as_str().starts_with(&format!("db/{db}/roots/")) {
+            return Ok(RootCustody::Unheld);
+        }
+        // The name says which root this is. An object of a root that nothing holds goes even when it cannot be read.
+        if let Some((at, catalog)) = durable_roots::root_key_identity(db, key)
+            && !family.root_set.published.contains(&(at, catalog)) && !family.root_set.live.contains(&(db, at, catalog))
+        {
             return Ok(RootCustody::Unheld);
         }
         let bytes = match self.storage.store().read_object(key, ObjectRead::Fresh).await {

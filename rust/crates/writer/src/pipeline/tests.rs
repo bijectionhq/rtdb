@@ -5145,7 +5145,7 @@ async fn a_root_no_later_cut_supersedes_keeps_its_tags_below_the_newest_root() {
     publish_root(&mut writer, 1).await;
     let landed = writer.state().root_publishes.clone().unwrap().1.root_publish.through.0;
     // A cut whose `RootPublish` never landed: its record and its tagged root object are written, then nothing names it.
-    let unlanded = rtdb_fold_persisted::durable_roots::root_key(DATABASE, Lsn(landed + 1), writer.authority().unwrap().epoch.0, b"fixture").unwrap();
+    let unlanded = rtdb_fold_persisted::durable_roots::root_key(DATABASE, Lsn(landed + 1), writer.authority().unwrap().epoch.0, [0; 32], b"fixture").unwrap();
     let collection = rtdb_reclaim_ledger::collection::CollectionRecords::new(cell.store.as_ref());
     collection.claim(DATABASE, rtdb_unit_store::publication::claims::Claimant::WriterEpoch { epoch: writer.authority().unwrap().epoch.0, projected: 0, expires: 0 }, None, unlanded.clone()).await.unwrap();
     let record = rtdb_reclaim_ledger::collection::Retirement::from_keys(landed + 1, [9; 32], [], [unlanded.clone()]).unwrap();
@@ -5158,6 +5158,46 @@ async fn a_root_no_later_cut_supersedes_keeps_its_tags_below_the_newest_root() {
     assert!(tags.contains_key(&unlanded), "the unlanded root's object leaves through its writer epoch's claim");
     assert!(!tags.contains_key(&crate::pipeline::test_support::root_object_key_at(cell.store.as_ref(), DATABASE, Lsn(landed)).await),
         "the landed root a later cut superseded is governed by reachability");
+}
+
+/// Only the files a released root names wait for its object. Every other file goes in the same pass, so a live upload
+/// claim on the object delays no unrelated deletion.
+#[tokio::test]
+async fn a_released_root_holds_only_the_files_it_names() {
+    use rtdb_unit_store::publication::claims::Claimant;
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    publish_root(&mut writer, 1).await;
+    let publish = writer.state().root_publishes.clone().unwrap().1.root_publish;
+    let epoch = writer.authority().unwrap().epoch.0;
+    let root = rtdb_value::object::ObjectRef {
+        name: rtdb_fold_persisted::catalog::root_name(rtdb_fold_persisted::catalog::database_id(DATABASE), publish.through),
+        digest: publish.root,
+    };
+    let top = rtdb_fold_persisted::catalog::root_key(&root, &cell.passes.object_names(DATABASE).await.unwrap()).unwrap();
+    let object = crate::pipeline::test_support::root_object_key_at(cell.store.as_ref(), DATABASE, Lsn(publish.through.0)).await;
+    let unrelated = rtdb_blob::key::ObjectKey::new(format!("~objects/{}/unrelated", DATABASE.simple())).unwrap();
+    let store = cell.units();
+    let tag = rtdb_unit_store::publication::UploadTag::writer(std::sync::Arc::clone(&store), DATABASE, rtdb_value::coord::WriterEpoch::new(epoch));
+    let (keys, publication) = store.as_ref().clone().confined_to(rtdb_keys::names::LineageId(*DATABASE.as_bytes())).publication(tag);
+    publication.put_unit(&rtdb_unit_store::unit_name::UnitName::new(unrelated.clone()).unwrap(), &rtdb_layout::FIXED, bytes::Bytes::from_static(b"file")).await.unwrap();
+    keys.publish().await.unwrap();
+
+    let records = rtdb_reclaim_ledger::collection::CollectionRecords::new(cell.store.as_ref());
+    // The writer gave the root up. The upload of its object is still under a live claim, and both files are retired.
+    records.write_root_register(DATABASE, epoch, [], None).await.unwrap();
+    for claims in records.claims(DATABASE).await.unwrap().into_values() {
+        for claim in claims { records.release_claim_key(claim.claim_key()).await.unwrap(); }
+    }
+    records.claim(DATABASE, Claimant::WriterEpoch { epoch, projected: 0, expires: u64::MAX >> 1 }, None, object.clone()).await.unwrap();
+    let record = rtdb_reclaim_ledger::collection::Retirement::from_keys(publish.through.0 + 1, [9; 32], [top.clone(), unrelated.clone()], []).unwrap();
+    records.write_retirement(DATABASE, &record).await.unwrap();
+
+    let collected = Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_db(&cell.logs.observer(DATABASE)).await.unwrap();
+    assert!(collected.pending > 0, "the named file is still owed");
+    assert!(cell.stored(&top).await && cell.stored(&object).await);
+    assert!(!cell.stored(&unrelated).await, "a file no released root names does not wait");
 }
 
 #[tokio::test]
@@ -5189,7 +5229,7 @@ async fn a_pass_and_an_audit_over_one_database_read_none_of_the_idle_ones() {
         let idle = Uuid::from_u128(0x9000 + n);
         let record = rtdb_blob::key::ObjectKey::new(format!("collection/retired/{}/{:020}-00", idle.simple(), 1)).unwrap();
         cell.plant(&record, bytes::Bytes::from_static(b"not a record")).await;
-        let root = rtdb_fold_persisted::durable_roots::root_key(idle, Lsn(1), 1, b"fixture").unwrap();
+        let root = rtdb_fold_persisted::durable_roots::root_key(idle, Lsn(1), 1, [0; 32], b"fixture").unwrap();
         cell.plant(&root, bytes::Bytes::from_static(b"not a root")).await;
     }
 

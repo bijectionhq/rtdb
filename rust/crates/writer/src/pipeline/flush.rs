@@ -2618,7 +2618,7 @@ impl FlushRead<'_> {
         ).await
     }
 
-    /// Writes the root `publish` names as `db/<db>/roots/<through>/<writer epoch>/<object digest>`, exact at its cut's tip, the record its
+    /// Writes the root `publish` names as `db/<db>/roots/<through>/<writer epoch>/<catalog digest>-<object digest>`, exact at its cut's tip, the record its
     /// `FlushCut` follows, with the newest masking position at or below it and the fork depth the fold carries, before
     /// the `RootPublish` is appended. The root object carries the checkpoint at `through` as its basis: one checkpoint
     /// per root. A boundary root's is the sealed segment's fence over its end ([`boundary_checkpoint`]); every other

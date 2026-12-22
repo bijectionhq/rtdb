@@ -2517,7 +2517,8 @@ Written, not run (no cargo, no terraform under the owner rule):
   A column that holds both lists and sets pruned pages by its lists alone. It now prunes nothing (`a_column_of_lists_and_sets_has_no_one_element_summary`).
 - verify(recovery): the step a recovery walk takes is one function under contract, and a root object is read back before it is stored. Unexecuted.
   Owes the `recovery_tail` area with `a_root_below_the_walk_is_opened`, the `compaction_step` area with `a_closed_cell_is_never_read`, and `cargo test -p rtdb-writer recovery`, `-p rtdb-fold-persisted durable_roots` and `-p rtdb-maintenance route`.
-  A birth root object has no digest of its own. A changed empty birth that still decodes is not detected.
+  A birth root object ends with a digest over its database, root and basis. It detects damage and a foreign birth. A
+  replacement by someone who can write the bucket and computes the digest again is not detected and stays under X-8.
 - fix(typed-memory): an embedded member's purge refunds the bounds of its own erased rows.
   Nothing was compiled or run. Owes the `rtdb-typed-memory` suite with `vopr_tree`.
 - fix(tx)!: a log that starts at its first position with no published root opens only from its stored birth root; an absent one is refused, and an empty birth's window, census and lost predecessor are kept on that path.

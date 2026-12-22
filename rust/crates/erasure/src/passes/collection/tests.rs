@@ -687,7 +687,7 @@ async fn a_listed_root_the_register_does_not_publish_discharges_no_log_tail() {
     let cold = ColdRoot::Root(root);
     let cp = writer.checkpoint(Lsn(7), root_digest(&cold.encode().unwrap()), Lsn(0)).unwrap();
     let bytes = ColdImage::of(&cold, RootBasis::Checkpoint(Box::new(cp.clone()))).unwrap().object().encode().unwrap();
-    let object = root_object(CHILD, Lsn(7), 1, &bytes).unwrap();
+    let object = root_object(CHILD, Lsn(7), 1, [1; 32], &bytes).unwrap();
     let key = object.key().clone();
     object.write(store.as_ref(), bytes).await.unwrap();
     let records = CollectionRecords::new(store.as_ref());
@@ -704,7 +704,7 @@ async fn a_listed_root_the_register_does_not_publish_discharges_no_log_tail() {
     assert!(matches!(pass.root_custody(&family, CHILD, &key).await.unwrap(), super::RootCustody::Covered));
     let competing = writer.checkpoint(Lsn(7), root_digest(&twin.encode().unwrap()), Lsn(0)).unwrap();
     let bytes = ColdImage::of(&twin, RootBasis::Checkpoint(Box::new(competing))).unwrap().object().encode().unwrap();
-    let other = root_object(CHILD, Lsn(7), 2, &bytes).unwrap();
+    let other = root_object(CHILD, Lsn(7), 2, [1; 32], &bytes).unwrap();
     let other_key = other.key().clone();
     other.write(store.as_ref(), bytes).await.unwrap();
     let register = records.read_root_register(CHILD).await.unwrap().unwrap();
@@ -731,7 +731,7 @@ async fn a_listed_root_the_register_does_not_publish_discharges_no_log_tail() {
     ).unwrap()));
     assert!(uncertain.retire(&store, &key).await.is_err());
     let after = super::RootInventory::read(&store, CHILD, &register).await.unwrap();
-    let paused = root_object(CHILD, Lsn(7), 3, b"paused").unwrap().key().clone();
+    let paused = root_object(CHILD, Lsn(7), 3, [1; 32], b"paused").unwrap().key().clone();
     store.admit_object(&paused).await.unwrap();
     assert!(super::RootInventory::reconcile(
         &store, CHILD, &register, target, vec![paused.clone()], [paused.clone()].into_iter().collect(),
@@ -843,7 +843,7 @@ async fn one_lost_erase_reply_does_not_block_an_independent_closed_name() {
     let (cell, store) = fixture();
     cell.create(CHILD).await;
     let names = [1, 2, 3].map(|publisher| {
-        rtdb_fold_persisted::durable_roots::root_object(CHILD, logkeeper_contract::Lsn(7), publisher, b"root")
+        rtdb_fold_persisted::durable_roots::root_object(CHILD, logkeeper_contract::Lsn(7), publisher, [1; 32], b"root")
             .unwrap().key().clone()
     });
     for key in &names {
@@ -871,7 +871,7 @@ async fn one_lost_erase_reply_does_not_block_an_independent_closed_name() {
     assert!(remaining.contains(&names[2]));
     store.admit_object(&names[2]).await.unwrap();
     assert!(store.admit_object(&names[0]).await.is_err());
-    let missing = rtdb_fold_persisted::durable_roots::root_object(CHILD, logkeeper_contract::Lsn(7), 4, b"root")
+    let missing = rtdb_fold_persisted::durable_roots::root_object(CHILD, logkeeper_contract::Lsn(7), 4, [1; 32], b"root")
         .unwrap().key().clone();
     assert!(uncertain.resume_if_owed(&store, &missing).await.is_err());
     assert!(store.retirement_state(&missing).await.is_err());
@@ -980,13 +980,14 @@ async fn withdrawn_root(cell: &Fixture, store: &UnitStore) -> ObjectKey {
     writer.send(Lsn(1), (0..7).map(|_| Record::plain(Bytes::from_static(b"record"), [0; 32])).collect()).unwrap().await.unwrap();
     let checkpoint = writer.checkpoint(Lsn(7), root_digest(&root.encode().unwrap()), Lsn(0)).unwrap();
     let bytes = ColdImage::of(&root, RootBasis::Checkpoint(Box::new(checkpoint))).unwrap().object().encode().unwrap();
-    let object = root_object(CHILD, Lsn(7), 1, &bytes).unwrap();
+    let object = root_object(CHILD, Lsn(7), 1, [1; 32], &bytes).unwrap();
     object.write(store, bytes).await.unwrap();
     object.key().clone()
 }
 
 /// A root that lost its files while its object stayed listed would open no database once a writer staged it again.
-/// So no orphaned or retired file goes while the object remains, and the files are still found once it is gone.
+/// So no file it may name goes while the object remains, and the files are still found once it is gone. This root's
+/// catalog was never written, so it could name any file. The writer suite covers a catalog that can be read.
 #[tokio::test]
 async fn no_file_goes_before_the_object_of_a_released_root() {
     use rtdb_unit_store::publication::claims::Claimant;
@@ -1018,6 +1019,39 @@ async fn no_file_goes_before_the_object_of_a_released_root() {
     assert!(!cell.raw.holds(&page).await && !cell.raw.holds(&retired).await, "the files are found without the root");
     let claims = records.claims(CHILD).await.unwrap();
     assert!(!claims.contains_key(&page) && !claims.contains_key(&root));
+}
+
+/// The name of a root object says which root it holds, so damage to the object of a released root stops neither the pass
+/// nor its own deletion. A registered root's object must still open.
+#[tokio::test]
+async fn a_damaged_object_of_a_released_root_stops_no_pass() {
+    use rtdb_unit_store::publication::claims::Claimant;
+
+    let (cell, store) = fixture();
+    cell.create(CHILD).await;
+    let damaged = rtdb_fold_persisted::durable_roots::root_key(CHILD, logkeeper_contract::Lsn(9), 1, [6; 32], b"whole").unwrap();
+    store.admit_object(&damaged).await.unwrap();
+    store.put(&damaged, Bytes::from_static(b"damaged")).await.unwrap();
+    let page = ObjectKey::new(format!("~objects/{}/page", CHILD.simple())).unwrap();
+    cell.publish_unit(CHILD, CHILD, &page, Bytes::from_static(b"file")).await;
+    let records = CollectionRecords::new(store.as_ref());
+    records.write_root_register(CHILD, 1, [], None).await.unwrap();
+    let register = records.read_root_register(CHILD).await.unwrap().unwrap();
+    let inventory = super::RootInventory::read(&store, CHILD, &register).await.unwrap();
+    assert!(inventory.objects.iter().all(|(key, _)| key != &damaged) && inventory.missing.contains(&damaged));
+    for key in [&page, &damaged] {
+        records.claim(CHILD, Claimant::WriterEpoch { epoch: 1, projected: 0, expires: 5 }, None, key.clone()).await.unwrap();
+    }
+    let collected = Reclamation::over(&cell.erasure, cell.keeper_time(CHILD)).collect_after_head(CHILD, false, None, None).await.unwrap();
+    assert_eq!((collected.deleted, collected.pending), (2, 0));
+    assert!(!cell.raw.holds(&page).await);
+
+    let held = rtdb_fold_persisted::durable_roots::root_key(CHILD, logkeeper_contract::Lsn(9), 2, [7; 32], b"whole").unwrap();
+    store.admit_object(&held).await.unwrap();
+    store.put(&held, Bytes::from_static(b"damaged")).await.unwrap();
+    records.write_root_register(CHILD, 1, [], Some((9, [7; 32]))).await.unwrap();
+    let register = records.read_root_register(CHILD).await.unwrap().unwrap();
+    assert!(super::RootInventory::read(&store, CHILD, &register).await.is_err(), "a root the register holds is refused, not passed over");
 }
 
 #[tokio::test]
@@ -1170,7 +1204,7 @@ async fn collection_does_not_open_an_unshared_siblings_catalog() {
     let birth = lineage::Birth::Fork { at: 1, as_of: None };
     lineage::record_child(store.as_ref(), DATABASE, CHILD, birth, None).await.unwrap();
     lineage::record_child(store.as_ref(), DATABASE, sibling, birth, None).await.unwrap();
-    let corrupt = rtdb_fold_persisted::durable_roots::root_key(sibling, logkeeper_contract::Lsn(1), 1, b"fixture").unwrap();
+    let corrupt = rtdb_fold_persisted::durable_roots::root_key(sibling, logkeeper_contract::Lsn(1), 1, [0; 32], b"fixture").unwrap();
     store.put(&corrupt, Bytes::from_static(b"bad root")).await.unwrap();
 
     let collection = CollectionRecords::new(store.as_ref());
@@ -1344,7 +1378,7 @@ async fn settle_retired_objects_refuses_foreign_database_records_and_objects() {
     cell.create(DATABASE).await;
     cell.create(CHILD).await;
     let store_ref = store.as_ref();
-    let foreign_root = rtdb_fold_persisted::durable_roots::root_key(DATABASE, logkeeper_contract::Lsn(1), 1, b"fixture").unwrap();
+    let foreign_root = rtdb_fold_persisted::durable_roots::root_key(DATABASE, logkeeper_contract::Lsn(1), 1, [0; 32], b"fixture").unwrap();
     store_ref.put(&foreign_root, Bytes::from_static(b"parent-root")).await.unwrap();
 
     let reclamation = Reclamation::over(&cell.erasure, cell.keeper_time(DATABASE));

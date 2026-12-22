@@ -5119,8 +5119,9 @@ async fn a_boundary_root_is_recovered_from_the_sealed_predecessor_with_no_writer
     witness.root = root_digest(&rival.encode().unwrap());
     witness.last_masking = opened.through;
     witness.verify_evidence(handle.verifier.as_ref()).unwrap();
-    let bytes = ColdImage::of(&rival, RootBasis::Checkpoint(witness)).unwrap().object().encode().unwrap();
-    root_object(DATABASE, opened.through, observed.writer_epoch, &bytes).unwrap()
+    let rival = ColdImage::of(&rival, RootBasis::Checkpoint(witness)).unwrap();
+    let bytes = rival.stored_bytes(DATABASE).unwrap();
+    root_object(DATABASE, opened.through, observed.writer_epoch, rival.catalog().unwrap(), &bytes).unwrap()
         .write(cell.store.as_ref(), bytes).await.unwrap();
     assert_eq!(newest_object(cell.store.as_ref(), DATABASE).await.unwrap().unwrap().last_masking, opened.through);
 
@@ -5231,11 +5232,12 @@ async fn a_listed_replay_base_needs_its_own_valid_checkpoint_even_with_a_matchin
     let original = image.basis.checkpoint().unwrap().clone();
     let predecessor = Predecessor::Checkpoint(Box::new(original));
     assert_eq!(crate::recovery::names(&predecessor, &image), Some(true));
+    let catalog = image.catalog().unwrap();
     let RootBasis::Checkpoint(cp) = &mut image.basis else { panic!("a checkpoint") };
     cp.chain[0] ^= 1;
     assert_eq!(crate::recovery::names(&predecessor, &image), Some(false));
     let bytes = image.object().encode().unwrap();
-    root_object(DATABASE, image.through, u64::MAX, &bytes).unwrap().write(store, bytes).await.unwrap();
+    root_object(DATABASE, image.through, u64::MAX, catalog, &bytes).unwrap().write(store, bytes).await.unwrap();
     assert_eq!(crate::recovery::walk_for_read(&handle, store, &current).await.unwrap_err().code, crate::errors::PREDECESSOR_UNSIGNED);
 }
 

@@ -15,10 +15,11 @@ the fold of every acknowledged record.
   (`flush.rs::stage_prepared_root`). `Faithful` is what a complete cut gives (`CutCoverage.rootable_iff`).
 * `edit`: one write of `CollectionRecords::edit_roots`. `kept` and `newest` are the contract of
   `RootRegister::edited`, stated as in `Multi.RegisteredDrop`. It may stage a root again after a release.
-* `damage` and `remove`: collection deletes one file only `r` reaches, or the object of `r`. Both need `r`
-  neither pending nor published (`reclaim::removal_step`). Collection may stop between the two. Under `ordered`,
-  `damage` also needs every listed root to be one the register supplies
-  (`Reclamation::withdrawn_root_remains`): a released root loses its object before any file goes.
+* `damage` and `remove`: collection deletes one file, which the catalogs of `names` name, or the object of `r`. Both
+  need every such root neither pending nor published (`reclaim::removal_step`). Collection may stop between the two.
+  Under `ordered`, `damage` also needs every listed root of `names` to be one the register supplies
+  (`WithdrawnRoots::hold`): a released root loses its object before any file it names. A root whose catalog cannot be
+  read counts as one that names the file.
 * `trim`: a log prefix goes below a published cut (`RootRegister::select`, `TrimCut`).
 
 `Supplied` is `RootRegister::supplied`, the Verus contract of `RootRegister::supplies`. `Base` is what
@@ -32,7 +33,7 @@ newest listed root has lost a file, and `old_order_opens_no_database` stages tha
 it, a recovery takes it as its base, and the base cannot open.
 
 Not proved here, and premises of a use: that the keepers return every record above `floor`, that the store returns what
-was put, that `withdrawn_root_remains` sees every object that can still land (a claim precedes the object, and
+was put, that `withdrawn_roots` sees every object that can still land (a claim precedes the object, and
 `put_object` reads the register between them), and that replay equals `foldl step`. No link area ties these definitions
 to the Rust contracts.
 -/
@@ -72,9 +73,10 @@ inductive Step (ordered : Prop) (image : Image S R) (step : S → E → S) (init
       (newest : ∃ t, published t ∧ (∀ x, published x → image.cut x ≤ image.cut t) ∧
         (d.published t ∨ (d.pending t ∧ d.listed t))) :
       Step ordered image step init d { d with pending := pending, published := published }
-  | damage {d : Disk E R} (r : R) (free : ¬ d.pending r) (unpublished : ¬ d.published r)
-      (objects_first : ordered → ∀ x, d.listed x → Supplied image d x) :
-      Step ordered image step init d { d with whole := fun x => d.whole x ∧ x ≠ r }
+  | damage {d : Disk E R} (names : R → Prop) (free : ∀ r, names r → ¬ d.pending r)
+      (unpublished : ∀ r, names r → ¬ d.published r)
+      (objects_first : ordered → ∀ r, names r → d.listed r → Supplied image d r) :
+      Step ordered image step init d { d with whole := fun x => d.whole x ∧ ¬ names x }
   | remove {d : Disk E R} (r : R) (free : ¬ d.pending r) (unpublished : ¬ d.published r) :
       Step ordered image step init d { d with listed := fun x => d.listed x ∧ x ≠ r }
   | trim {d : Disk E R} (n : Nat) (c : R) (named : d.published c) (below : n ≤ image.cut c) :
@@ -194,15 +196,14 @@ theorem step_inv {image : Image S R} {step : S → E → S} {init : S} {d d' : D
       apply Nat.le_of_not_lt
       intro lower
       exact lost (Or.inr (Or.inr ⟨n, named, Nat.lt_of_lt_of_le lower above⟩))
-  | damage r free unpublished objects_first =>
+  | damage names free unpublished objects_first =>
     refine ⟨faithful, single,
-      ⟨t, ⟨top.published, top.listed, ⟨top.whole, ?_⟩, top.newest, ?_, top.floor⟩⟩, ?_⟩
-    · intro same
-      exact unpublished (same ▸ top.published)
+      ⟨t, ⟨top.published, top.listed, ⟨top.whole, fun named => unpublished t named top.published⟩, top.newest, ?_,
+        top.floor⟩⟩, ?_⟩
     · intro x held listed above
-      exact ⟨top.pending x held listed above, fun same => free (same ▸ held)⟩
+      exact ⟨top.pending x held listed above, fun named => free x named held⟩
     · intro x listed lost
-      exact absurd (objects_first trivial x listed) lost
+      exact ⟨released x listed lost, fun named => lost (objects_first trivial x named listed)⟩
   | remove r free unpublished =>
     refine ⟨fun x listed => faithful x listed.1, single,
       ⟨t, ⟨top.published, ⟨top.listed, ?_⟩, top.whole, top.newest, ?_, top.floor⟩⟩,
@@ -300,7 +301,7 @@ def stored : Disk Unit Bool :=
 def released : Disk Unit Bool :=
   { stored with pending := fun _ => False, published := fun x => x = false }
 
-def crashed : Disk Unit Bool := { released with whole := fun x => released.whole x ∧ x ≠ true }
+def crashed : Disk Unit Bool := { released with whole := fun x => released.whole x ∧ ¬ x = true }
 
 theorem birth_only (x : Bool) (named : x = false) : image.cut x ≤ image.cut false := by
   rw [named]
@@ -320,9 +321,10 @@ theorem reached : Reach False image count 0 false crashed := by
     · exact fun _ _ first second _ => Eq.trans first (Eq.symm second)
     · exact fun r named => ⟨r, named, Nat.le_refl _⟩
     · exact ⟨false, rfl, birth_only, Or.inl rfl⟩
-  refine .write four (.damage true (fun no => no) (fun named => ?_) (fun no => False.elim no))
-  have same : true = false := named
-  exact absurd same (by decide)
+  refine .write four (.damage (fun x => x = true) (fun _ _ no => no) (fun r named published => ?_) (fun no => False.elim no))
+  have first : r = true := named
+  have second : r = false := published
+  exact absurd (first.symm.trans second) (by decide)
 
 /-- The newest listed root has lost a file. The birth root and the log hold everything. -/
 theorem newest_listed_is_broken :

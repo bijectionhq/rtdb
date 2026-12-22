@@ -91,7 +91,7 @@ impl FootprintInventory {
 
 /// The size of the root object at `position` that holds exactly `image`, whichever writer published it.
 async fn root_bytes(store: &UnitStore, database: Uuid, position: Lsn, image: &ColdImage) -> Result<Option<u64>> {
-    let expected = image.object().encode()?;
+    let expected = image.stored_bytes(database)?;
     for key in durable_roots::object_keys_at(store, database, position).await? {
         let size = match store.head_fresh(&key).await {
             Ok(object) => object.size,
