@@ -110,7 +110,7 @@ theorem balancedSize_within (n M p : Nat) :
     split <;> omega
   have nonzero : pageTotal n M ≠ 0 := by omega
   unfold balancedSize splitWidth ceilDiv
-  simp only [nonzero, if_false]
+  simp only [nonzero, ite_false]
   generalize n / pageTotal n M = q
   generalize n % pageTotal n M = r
   split <;> split <;> omega
