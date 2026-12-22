@@ -46,7 +46,7 @@
       ],
       "require": {
         "a rebuilt root visits every listed or live table and the batch times": "let\\s+tables:\\s+BTreeSet<_>\\s+=\\s+head\\.catalog\\(\\)\\.tables\\(\\)\\.chain\\(head\\.live\\(\\)\\.table_names\\(\\)\\)\\.chain\\(\\[&batches\\]\\)\\.cloned\\(\\)\\.collect\\(\\);[\\s\\S]*?for\\s+table\\s+in\\s+&tables\\s*\\{[\\s\\S]*?let\\s+rows\\s+=\\s+self\\.rows\\(head,\\s+table,\\s+filter,\\s+cut\\)\\.await\\?;[\\s\\S]*?Some\\(filter\\)\\s+=>\\s+filtered_fork_rows\\(head,\\s+self\\.buffers,\\s+self\\.memory,\\s+table,\\s+filter,\\s+position,\\s+time\\)\\.await,",
-        "a rebuilt root is refused while a live table or batch time has no file": "let\\s+covered\\s+=\\s+head\\.rebuilt\\(cut\\.basis\\.version\\(\\),\\s+&written,\\s+&times\\)\\.ok_or_else\\([\\s\\S]*?ROOT_COVERS_UNFLUSHED[\\s\\S]*?\\)\\)\\?;\\s+let\\s+catalog\\s+=\\s+catalog\\.with_erases_of\\(head\\.catalog\\(\\),\\s+head\\.meta\\.cold_index\\(\\)\\)\\?;\\s+Ok\\(Rebuilt\\s+\\{\\s+empty,\\s+catalog,\\s+covered,\\s+units:\\s+self\\.units,\\s+tag:\\s+self\\.tag\\s+\\}\\)"
+        "a rebuilt root is refused while a live table or batch time has no file": "let\\s+covered\\s+=\\s+head\\.rebuilt\\(cut\\.basis\\.version\\(\\),\\s+&written,\\s+&times\\)\\.ok_or_else\\([\\s\\S]*?ROOT_COVERS_UNFLUSHED[\\s\\S]*?\\)\\)\\?;\\s+let\\s+catalog\\s+=\\s+match\\s+filter\\s+\\{\\s+None\\s+=>\\s+catalog\\.with_erases_of\\(head\\.catalog\\(\\),\\s+head\\.meta\\.cold_index\\(\\)\\)\\?,\\s+Some\\(_\\)\\s+=>\\s+catalog,\\s+\\};\\s+Ok\\(Rebuilt\\s+\\{\\s+empty,\\s+catalog,\\s+covered,\\s+units:\\s+self\\.units,\\s+tag:\\s+self\\.tag\\s+\\}\\)"
       }
     },
     {

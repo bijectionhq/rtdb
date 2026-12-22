@@ -718,6 +718,63 @@ async fn a_replacement_imported_into_a_partner_domain_reads_equal_the_image_and_
     }).await, expected, "the partner's own root keeps the imported history at the cut");
 }
 
+/// An imported database's versions run ahead of its log positions, and a filtered child is born at a log position. The
+/// parent's erase stands above that position, and must neither refuse the birth nor reach the child's catalog.
+#[tokio::test]
+async fn a_filtered_fork_of_an_imported_parent_is_born_below_the_parents_last_erase() {
+    use rtdb_fold_persisted::{durable_roots::put_birth_root, persisted::history::ForkFrom};
+    use rtdb_history::fork_filter::{ForkFilter, ForkFilterEntry};
+    use rtdb_value::place::{Selector, row_key};
+    use crate::test_support::CHILD;
+
+    let stored = |id: u8| row_key(b"left", &[id]);
+    let keyed = |key: u8, id: u8| GuardedWrite {
+        then: Effects::from(RowEffect::Put {
+            table: docs(),
+            rows: vec![Row {
+                id: EntityId::Binary(stored(id)), valid: None,
+                cells: StructFields::from([("text".into(), TxCell::Value(Value::Utf8("kept".into())))]),
+            }],
+            if_absent: false,
+        }),
+        ..put(key, 0, "")
+    };
+    let source_cell = Cell::new();
+    source_cell.create(DATABASE).await;
+    let mut writer = source_cell.writer(DATABASE, 1).await;
+    for key in 1..=40 {
+        writer.apply_transaction(&keyed(key, key)).await.unwrap();
+    }
+    writer.flush_writer().flush().await.unwrap().expect("live rows are due");
+    let image = certified(&source_cell, committed_cut(&source_cell).await).await;
+
+    let cell = partner().await;
+    let cold = cell.storage.import_image(REPLACEMENT, &image, &image.binding([9; 32])).await.unwrap();
+    cell.logs.bear(REPLACEMENT, &cold).await.unwrap();
+    let mut parent = cell.writer(REPLACEMENT, 1).await;
+    let erase = RowEffect::Erase { table: docs(), ids: vec![EntityId::Binary(stored(1))], permit_digest: None };
+    parent.apply_transaction(&GuardedWrite { then: Effects::from(erase), ..put(41, 0, "") }).await.unwrap();
+    let erased = parent.head().catalog().last_erase(&docs()).expect("the erase is recorded on the table");
+    let last = parent.apply_transaction(&keyed(42, 42)).await.unwrap();
+    let cut = TimedCut { basis: last.basis, system_time: last.system_time };
+    parent.flush_writer().park().await.unwrap();
+
+    let mut parked = cell.storage.reader_state(REPLACEMENT).await.unwrap();
+    let origin = parked.forks().cold_fork_point(CHILD, ForkFrom::Position(cut.basis.position())).await.unwrap();
+    let filter = ForkFilter::new(vec![ForkFilterEntry::new(docs(), Selector::Family(b"left".to_vec()), None).unwrap()]).unwrap();
+    let birth = parked.forks()
+        .filtered_birth(CHILD, &origin, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, &filter, cut, None).await.unwrap();
+    let ColdRoot::Fork(fork) = birth.decode().unwrap() else { panic!("a fork birth") };
+    assert!(erased.0 > fork.at, "the erase at {} stands above the child's birth at {}", erased.0, fork.at);
+    put_birth_root(cell.store.as_ref(), CHILD, &birth, None).await.unwrap();
+    cell.logs.observer(CHILD).adopt_fork(birth.root.clone(), birth.basis.clone()).await.unwrap();
+
+    let child = cell.reader(CHILD).await;
+    assert_eq!(child.head().catalog().last_erase(&docs()), None);
+    let rows = rows_at(&child, docs(), child.head().cut()).await;
+    assert_eq!(rows.len(), 40, "every row but the erased one");
+}
+
 struct SealAdmission;
 
 #[async_trait::async_trait]

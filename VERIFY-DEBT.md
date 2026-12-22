@@ -2286,3 +2286,5 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes Verus `retained_watch_ack` (baseline and all controls, 16 of them new; risks: the closure models of `acknowledged::stored` and `staged::bound`, `spec` reads through the mutable borrow in `StagedFrame`, array equality in `same_commit`),
   and the shell gate with `adapter-erase`, `append-witness`, `erased-units`, `group-commit`, `multi-replay`, `native-decisions`, `owner-seal-archive`,
   `reservation-order`, `retained-trust-predecessor`, `speculative-submit-settlement`, `unit-binding-retirement` and `window-pending`. The census is not regenerated.
+- fix(writer): a filtered fork takes over no erase position of its parent, whose version line is not the child's.
+  Nothing was compiled or run. Owes `cargo test --locked -p rtdb-writer`, first `a_filtered_fork_of_an_imported_parent_is_born_below_the_parents_last_erase`, and the shell gate `inherited-restore`.

@@ -270,7 +270,8 @@
 -- One decision names the files a cut owes, what leaves the live state and whether a root may claim the cut, for the writer and for every replay (RTDB.System.Compose.CutCoverage.rootable_iff).
 -- A root rebuilt from a whole state (a filtered fork's birth, a replacement's birth, a writerless boundary) writes every table that the catalog lists or that has a live row, and every batch time through its cut.
 -- The same decision refuses that root while one live table or batch time is in no file of its own, so a table no flush ever wrote cannot be left out.
--- A rebuilt root keeps each table's latest erase, with or without a file of the table, so a cold manifest that erase has not settled still waits for its settlement and plans no index section (erasure.allium SettleColdErasure).
+-- A replacement's birth and a writerless boundary keep each table's latest erase, with or without a file of the table, so a cold manifest that erase has not settled still waits for its settlement and plans no index section (erasure.allium SettleColdErasure).
+-- A filtered fork's birth takes over none: it starts its own version line at a log position, below versions that an imported parent already used.
 -- A replay that meets a published root over such a kept batch time opens over it, and releases no log segment for that root.
 -- A root is appended only from a value formed after its object was put, and only while the claim on that object outlives the commit margin.
 -- A parked root is registered only from a value formed after its object was written or found, and until then the Cold head is its image.
