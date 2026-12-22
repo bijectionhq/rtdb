@@ -75,6 +75,8 @@ fn receipt_origins_have_one_encoding_and_cannot_be_replaced() -> Result<()> {
     for (position, micros) in [(0, i64::MIN), (127, -1), (128, 0), (u64::MAX, i64::MAX)] {
         row.receipt.basis = Basis::new([7; 16], position);
         row.receipt.system_time = Timestamp(micros);
+        row.receipt.erasure = Some(Timestamp(micros));
+        row.receipt.replayed = position >= 128;
         let expected = super::outcome::receipt(&row.receipt)?.encode_to_vec();
         let (length, write) = super::outcome::receipt_writer(&row.receipt, true)?;
         assert_eq!(length, expected.len());
@@ -87,11 +89,16 @@ fn receipt_origins_have_one_encoding_and_cannot_be_replaced() -> Result<()> {
         }
         let reopened = StoredReceipt::decode(&row.encode()?, row.anchor, &AlignedRecordFacts)?;
         assert_eq!(reopened.receipt, row.receipt);
-        for extra in [[10, 0], [18, 0], [24, 0]] {
+        for extra in [[10, 0], [18, 0], [24, 0], [34, 0], [40, 0], [48, 0], [74, 1]] {
             let mut repeated = expected.clone();
             repeated.extend_from_slice(&extra);
             assert!(super::outcome::receipt_of(&repeated, None, &AlignedRecordFacts).is_err());
         }
+        let (_, replay) = rtdb_value::submessage::split(answer, 34).unwrap();
+        assert_eq!(replay[0], 40);
+        let mut ambiguous = expected.clone();
+        ambiguous[expected.len() - replay.len() + 1] = 2;
+        assert!(super::outcome::receipt_of(&ambiguous, None, &AlignedRecordFacts).is_err());
         let mut redundant = expected;
         assert!(redundant[1] < 128);
         redundant[1] |= 128;

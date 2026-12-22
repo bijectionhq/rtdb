@@ -452,7 +452,7 @@ message Outcome {
   oneof kind {
     Empty then = 1;
     Otherwise otherwise = 2;
-    bytes refused = 3; // Read existing JSON receipts only.
+    bytes refused = 3; // Frozen descriptor. Readers reject this branch even if another field follows.
     RecordedRefusal recorded_refusal = 4;
   }
 }

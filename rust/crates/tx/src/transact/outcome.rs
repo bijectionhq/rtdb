@@ -269,10 +269,7 @@ fn answer_message(receipt: &Receipt, include_adapter: bool) -> Result<proto::Rec
 /// Open the exact origin once. A second key, basis or timestamp cannot replace it.
 pub(super) fn receipt_of(bytes: &[u8], opening: Option<&[u8]>, facts: &dyn RecordFacts) -> Result<Receipt> {
     let (origin, answer) = recorded::Origin::split(bytes).ok_or_else(|| family::invalid("Malformed receipt origin"))?;
-    let receipt: proto::Receipt = family::decode(answer)?;
-    if receipt.key.is_some() || receipt.basis.is_some() || receipt.system_time.is_some() {
-        return Err(family::invalid("Repeated receipt origin"));
-    }
+    let receipt = answer::split(answer).ok_or_else(|| family::invalid("Malformed receipt answer"))?;
     let basis = Basis::new(origin.database, origin.position);
     let extension = extension::admit(opening, basis.position(), |data, position| {
         facts.validate_receipt_extension(data, position)
@@ -285,12 +282,13 @@ pub(super) fn receipt_of(bytes: &[u8], opening: Option<&[u8]>, facts: &dyn Recor
         basis,
         system_time,
         outcome: outcome_of(receipt.outcome)?,
-        replayed: required(receipt.replayed, "whether a receipt was replayed")?,
+        replayed: receipt.replayed,
         erasure: receipt.erasure.map(Timestamp),
         adapter: receipt.adapter.map(|evidence| evidence_of(evidence, head)).transpose()?,
         reservation_guard: None,
         extension, admission: None,
-        cancelled_deadlines: receipt.cancelled_deadlines.into_iter().map(cancelled_deadline_of).collect::<Result<_>>()?,
+        cancelled_deadlines: receipt.cancelled_deadlines.into_iter()
+            .map(|bytes| cancelled_deadline_of(family::decode(bytes)?)).collect::<Result<_>>()?,
     };
     check_adapter_receipt(&decoded)?;
     Ok(decoded)
@@ -340,7 +338,7 @@ const REFUSAL_CODES: &[(proto::RecordedRefusalCode, rtdb_value::error::Code)] = 
     (proto::RecordedRefusalCode::UndeclaredColumn, rtdb_fold_persisted::errors::UNDECLARED_COLUMN),
 ];
 
-fn encode_refusal(error: &Anomaly) -> Result<proto::RecordedRefusal> {
+fn encode_refusal(error: &Anomaly) -> Result<(i32, Vec<u8>)> {
     let code = REFUSAL_CODES.iter().find(|(_, code)| *code == error.code).map(|(wire, _)| *wire)
         .or_else(|| {
             (error.erased_unit().is_some() && error.code.name == rtdb_value::error::ERASED_UNIT)
@@ -351,14 +349,12 @@ fn encode_refusal(error: &Anomaly) -> Result<proto::RecordedRefusal> {
         .ok_or_else(|| Anomaly::from_code(crate::errors::RECORD_ENCODING, "Only a definite recorded refusal may enter a receipt"))?;
     let details = serde_json::to_vec(error)
         .map_err(|error| Anomaly::from_code(crate::errors::RECORD_ENCODING, error.to_string()))?;
-    Ok(proto::RecordedRefusal { code: Some(code as i32), details: Some(details) })
+    Ok((code as i32, details))
 }
 
-fn decode_refusal(wire: proto::RecordedRefusal) -> Result<Anomaly> {
-    let wire_code = proto::RecordedRefusalCode::try_from(required(wire.code, "a recorded refusal's code")?)
-        .map_err(|_| invalid_record())?;
-    let mut error: Anomaly = serde_json::from_slice(&required(wire.details, "a recorded refusal's details")?)
-        .map_err(|_| invalid_record())?;
+fn decode_refusal(code: i32, details: &[u8]) -> Result<Anomaly> {
+    let wire_code = proto::RecordedRefusalCode::try_from(code).map_err(|_| invalid_record())?;
+    let mut error: Anomaly = serde_json::from_slice(details).map_err(|_| invalid_record())?;
     if error.prior_use_unknown() {
         return Err(invalid_record());
     }
@@ -376,7 +372,8 @@ fn decode_refusal(wire: proto::RecordedRefusal) -> Result<Anomaly> {
 }
 
 pub(super) fn record_plain_refusal(error: &Anomaly) -> Result<Outcome> {
-    Ok(Outcome::Refused { error: decode_refusal(encode_refusal(error)?)? })
+    let (code, details) = encode_refusal(error)?;
+    Ok(Outcome::Refused { error: decode_refusal(code, &details)? })
 }
 
 fn outcome(outcome: &Outcome) -> Result<proto::Outcome> {
@@ -386,22 +383,23 @@ fn outcome(outcome: &Outcome) -> Result<proto::Outcome> {
         Outcome::Otherwise { failed } => Kind::Otherwise(proto::outcome::Otherwise {
             failed: failed.iter().map(|&guard| guard as u64).collect(),
         }),
-        Outcome::Refused { error } => Kind::RecordedRefusal(encode_refusal(error)?),
+        Outcome::Refused { error } => {
+            let (code, details) = encode_refusal(error)?;
+            Kind::RecordedRefusal(proto::RecordedRefusal { code: Some(code), details: Some(details) })
+        }
     };
     Ok(proto::Outcome { kind: Some(kind) })
 }
 
-fn outcome_of(outcome: Option<proto::Outcome>) -> Result<Outcome> {
-    use proto::outcome::Kind;
-    Ok(match required(required(outcome, "an outcome")?.kind, "an outcome's kind")? {
-        Kind::Then(_) => Outcome::Then,
-        Kind::Otherwise(otherwise) => Outcome::Otherwise {
-            failed: otherwise.failed.into_iter().map(|guard| index(guard, "failed guard")).collect::<Result<_>>()?,
+fn outcome_of(outcome: answer::Decision<&[u8]>) -> Result<Outcome> {
+    use answer::Decision;
+    Ok(match outcome {
+        Decision::Then => Outcome::Then,
+        Decision::Otherwise(body) => Outcome::Otherwise {
+            failed: family::decode::<proto::outcome::Otherwise>(body)?.failed.into_iter()
+                .map(|guard| index(guard, "failed guard")).collect::<Result<_>>()?,
         },
-        Kind::RecordedRefusal(refused) => Outcome::Refused { error: decode_refusal(refused)? },
-        Kind::Refused(error) => Outcome::Refused {
-            error: serde_json::from_slice(&error).map_err(|error| family::invalid(error.to_string()))?,
-        },
+        Decision::Refused { code, details } => Outcome::Refused { error: decode_refusal(code, details)? },
     })
 }
 
@@ -436,22 +434,23 @@ pub(super) fn evidence_head(Cut { basis, system_time }: Cut) -> Head {
     }
 }
 
-fn evidence_of(evidence: proto::AdapterEvidence, head: Head) -> Result<Evidence> {
-    use proto::adapter_evidence::Kind;
-    Ok(match required(evidence.kind, "adapter evidence's kind")? {
-        Kind::Applied(applied) => Evidence::Applied {
-            head,
-            branch: branch_of(applied.branch)?,
-            fit_denials: applied.fit_denials.into_iter().map(family::typed::bound_group_of).collect::<Result<_>>()?,
-            batch_digest: array(required(applied.batch_digest, "an applied batch's digest")?, "batch digest")?,
-            adds: applied.adds.into_iter().map(add_result_of).collect::<Result<_>>()?,
-            condition_adds: applied.condition_adds.into_iter().map(add_result_of).collect::<Result<_>>()?,
-            row_deadlines: applied.row_deadlines.into_iter().map(row_deadline_of).collect::<Result<_>>()?,
-            cancelled: applied.cancelled.into_iter().map(row_deadline_cancelled_of).collect::<Result<_>>()?,
-            erasures: applied.erasures.into_iter().map(|id| array(id, "erasure id")).collect::<Result<_>>()?,
-            fences: applied.fences.into_iter().map(family::fences::state_of).collect::<Result<_>>()?,
-        },
-        Kind::Refused(refusal) => Evidence::Refused(adapter_refusal_of(refusal)?),
+fn evidence_of(evidence: answer::Adapter<&[u8]>, head: Head) -> Result<Evidence> {
+    let bytes = match evidence {
+        answer::Adapter::Applied(bytes) => bytes,
+        answer::Adapter::Refused(bytes) => return Ok(Evidence::Refused(adapter_refusal_of(family::decode(bytes)?)?)),
+    };
+    let applied: proto::adapter_evidence::Applied = family::decode(bytes)?;
+    Ok(Evidence::Applied {
+        head,
+        branch: branch_of(applied.branch)?,
+        fit_denials: applied.fit_denials.into_iter().map(family::typed::bound_group_of).collect::<Result<_>>()?,
+        batch_digest: array(required(applied.batch_digest, "an applied batch's digest")?, "batch digest")?,
+        adds: applied.adds.into_iter().map(add_result_of).collect::<Result<_>>()?,
+        condition_adds: applied.condition_adds.into_iter().map(add_result_of).collect::<Result<_>>()?,
+        row_deadlines: applied.row_deadlines.into_iter().map(row_deadline_of).collect::<Result<_>>()?,
+        cancelled: applied.cancelled.into_iter().map(row_deadline_cancelled_of).collect::<Result<_>>()?,
+        erasures: applied.erasures.into_iter().map(|id| array(id, "erasure id")).collect::<Result<_>>()?,
+        fences: applied.fences.into_iter().map(family::fences::state_of).collect::<Result<_>>()?,
     })
 }
 
@@ -705,9 +704,48 @@ mod tests {
             let original = Outcome::Refused { error: error.clone() };
             let stored = outcome(&original).unwrap();
             assert!(matches!(stored.kind, Some(proto::outcome::Kind::RecordedRefusal(_))));
-            assert_eq!(outcome_of(Some(stored)).unwrap(), original);
+            assert_eq!(outcome_of(answer::outcome(&stored.encode_to_vec()).unwrap()).unwrap(), original);
             assert!(encode_refusal(&error.with_prior_use_unknown()).is_err());
         }
+    }
+
+    #[test]
+    fn a_retired_or_uncertain_refusal_never_becomes_a_retry_answer() {
+        use rtdb_format::log_record::AlignedRecordFacts;
+        use rtdb_value::submessage;
+
+        let error = Anomaly::from_code(crate::errors::WINDOW_EXPIRED, "window closed");
+        let mut row = record(Vec::new(), Metadata::default()).receipt;
+        row.outcome = Outcome::Refused { error: error.clone() };
+        let bytes = receipt(&row).unwrap().encode_to_vec();
+        assert_eq!(receipt_of(&bytes, None, &AlignedRecordFacts).unwrap(), row);
+        let (_, suffix) = recorded::Origin::split(&bytes).unwrap();
+        let (typed, rest) = submessage::split(suffix, 34).unwrap();
+        let invalid = |branch: &[u8]| {
+            let mut damaged = bytes[..bytes.len() - suffix.len()].to_vec();
+            submessage::append(&mut damaged, 34, branch);
+            damaged.extend_from_slice(rest);
+            assert!(receipt_of(&damaged, None, &AlignedRecordFacts).is_err());
+        };
+        for refusal in [error.clone(), error.with_prior_use_unknown()] {
+            let json = serde_json::to_vec(&refusal).unwrap();
+            let mut retired = Vec::new();
+            submessage::append(&mut retired, 26, &json);
+            invalid(&retired);
+            invalid(&[retired.as_slice(), typed].concat());
+            invalid(&[typed, retired.as_slice()].concat());
+            if refusal.prior_use_unknown() {
+                let mut denied = Vec::new();
+                let body = proto::RecordedRefusal {
+                    code: Some(proto::RecordedRefusalCode::WindowExpired as i32), details: Some(json),
+                };
+                submessage::append(&mut denied, 34, &body.encode_to_vec());
+                invalid(&denied);
+            }
+        }
+        invalid(&[typed, typed].concat());
+        invalid(&[10, 0, 18, 0]);
+        invalid(&[10, 1, 0]);
     }
 
     #[test]

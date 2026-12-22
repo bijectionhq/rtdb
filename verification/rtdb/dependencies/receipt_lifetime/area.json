@@ -1,5 +1,5 @@
 {
-  "summary": "Compose RTDB's deadline, checkpoint, compaction and reclamation rules with the actual Logkeeper grant and settlement at the shared Cargo and Lake revision. Replay the selected receipt through validation, undo, retention and intent comparison. Prove exact expiry after row reclamation. The production restore validator and interval search compute the mask at the selected position, including eviction and inheritance. Derive when an additional restore changes a retry. Time validity, duration projection, row ordering, inner receipt decoding, field projections and physical authority over the restore records remain caller obligations. Verify the full retry identity and namespace and locate inherited origins through every intervening fork. Decode the exact binary row address, then require the selected anchor, both key words and both namespaces. Digest calculation and projection from the column container are inputs. Under the standard ordered-map and set laws, an unfetched slot produces its exact repair key and every outstanding read suppresses provisional results. One successful prefetch installs the requested history. A live key needs one slot observation at an ordinary valid instant. An already expired key needs none. The exact reuse summary of arbitrary read rounds retains only the strongest effective valid-time bound and the addressable byte total. An empty receipt slot contributes its fixed entry size and the owned key length. Decode the canonical StoredReceipt envelope before comparing its actual namespace and publication intent. Authentication of the complete row is an input. Truncation succeeds exactly at complete field boundaries after the mandatory fingerprint. Critical extensions use one checked length before the ordinary body. Prove a unique split, denial without the interpreter and exact validation at the receipt position. The aligned delivery proof refuses every extended body. Both durable forms restore a single key, issuer, position and signed time before the opaque answer. The encoded sizes are exact, a strict prefix cannot replace the origin and separate lengths bound the two transaction writers. The reader derives its key, issuer and coordinates only from those bytes. The answer decoder and native caller bindings remain external.",
+  "summary": "Compose RTDB's deadline, checkpoint, compaction and reclamation rules with the actual Logkeeper grant and settlement at the shared Cargo and Lake revision. Replay the selected receipt through validation, undo, retention and intent comparison. Prove exact expiry after row reclamation. The production restore validator and interval search compute the mask at the selected position, including eviction and inheritance. Derive when an additional restore changes a retry. Time validity, duration projection, row ordering, inner receipt decoding, field projections and physical authority over the restore records remain caller obligations. Verify the full retry identity and namespace and locate inherited origins through every intervening fork. Decode the exact binary row address, then require the selected anchor, both key words and both namespaces. Digest calculation and projection from the column container are inputs. Under the standard ordered-map and set laws, an unfetched slot produces its exact repair key and every outstanding read suppresses provisional results. One successful prefetch installs the requested history. A live key needs one slot observation at an ordinary valid instant. An already expired key needs none. The exact reuse summary of arbitrary read rounds retains only the strongest effective valid-time bound and the addressable byte total. An empty receipt slot contributes its fixed entry size and the owned key length. Decode the canonical StoredReceipt envelope before comparing its actual namespace and publication intent. Authentication of the complete row is an input. Truncation succeeds exactly at complete field boundaries after the mandatory fingerprint. Critical extensions use one checked length before the ordinary body. Prove a unique split, denial without the interpreter and exact validation at the receipt position. The aligned delivery proof refuses every extended body. Both durable forms restore a single key, issuer, position and signed time before the opaque answer. The encoded sizes are exact, a strict prefix cannot replace the origin and separate lengths bound the two transaction writers. The reader derives its key, issuer and coordinates only from those bytes. The answer decoder and native caller bindings remain external. Canonical answer decoding binds each outcome, typed refusal code and details, replay bit, optional erasure time, adapter choice and ordered deadline payload to exactly one wire image.",
   "flags": [
     "--edition",
     "2024",
@@ -212,7 +212,26 @@
     "proof::varint::signed_width": "rust/crates/value/src/varint.rs",
     "proof::varint::signed_reencode": "rust/crates/value/src/varint.rs",
     "proof::varint::zigzag": "rust/crates/value/src/varint.rs",
-    "proof::varint::unzigzag": "rust/crates/value/src/varint.rs"
+    "proof::varint::unzigzag": "rust/crates/value/src/varint.rs",
+    "proof::answer::one_field": "rust/crates/tx/src/transact/answer.rs",
+    "proof::answer::no_second_field": "rust/crates/tx/src/transact/answer.rs",
+    "proof::answer::retired": "rust/crates/tx/src/transact/answer.rs",
+    "proof::answer::recover_decision": "rust/crates/tx/src/transact/answer.rs",
+    "proof::answer::recover_evidence": "rust/crates/tx/src/transact/answer.rs",
+    "proof::answer::single": "rust/crates/tx/src/transact/answer.rs",
+    "proof::answer::outcome": "rust/crates/tx/src/transact/answer.rs",
+    "proof::answer::adapter": "rust/crates/tx/src/transact/answer.rs",
+    "proof::answer::replay": "rust/crates/tx/src/transact/answer.rs",
+    "proof::answer::erasure": "rust/crates/tx/src/transact/answer.rs",
+    "proof::answer::attached": "rust/crates/tx/src/transact/answer.rs",
+    "proof::answer::cancelled": "rust/crates/tx/src/transact/answer.rs",
+    "proof::answer::split": "rust/crates/tx/src/transact/answer.rs",
+    "proof::answer::recover_deadlines": "rust/crates/tx/src/transact/answer.rs",
+    "proof::answer::recover_attachment": "rust/crates/tx/src/transact/answer.rs",
+    "proof::answer::recover_erasure": "rust/crates/tx/src/transact/answer.rs",
+    "proof::answer::recover_replay": "rust/crates/tx/src/transact/answer.rs",
+    "proof::answer::recover": "rust/crates/tx/src/transact/answer.rs",
+    "proof::answer::receipt_injective": "rust/crates/tx/src/transact/answer.rs"
   },
   "controls": {
     "truncate": {
@@ -1621,6 +1640,210 @@
         {
           "file": "rust/crates/tx/src/transact/recorded.rs",
           "function": "encode_record",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "merge_answers": {
+      "defect": "A later choice can replace the selected outcome or adapter answer.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/answer.rs",
+          "find": "if !rest.is_empty() { return None; }",
+          "replace": "if false { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/answer.rs",
+          "function": "single",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "json_refusal": {
+      "defect": "A retired JSON-only refusal is accepted as a typed answer.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/answer.rs",
+          "find": "(18, body) => Some(Decision::Otherwise(body)),",
+          "replace": "(26, body) => Some(Decision::Refused { code: 1, details: body }),\n        (18, body) => Some(Decision::Otherwise(body)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/answer.rs",
+          "function": "outcome",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "empty_then": {
+      "defect": "A nonempty success payload is ignored.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/answer.rs",
+          "find": "(10, empty) if empty.is_empty() => {",
+          "replace": "(10, empty) => {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/answer.rs",
+          "function": "outcome",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "refusal_width": {
+      "defect": "A code outside the signed descriptor range aliases a declared refusal.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/answer.rs",
+          "find": "if code == 0 || code > i32::MAX as u64",
+          "replace": "if code == 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/answer.rs",
+          "function": "outcome",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "refusal_tag": {
+      "defect": "A repeated code can substitute for the refusal details.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/answer.rs",
+          "find": "let (18, details) = single(rest)?",
+          "replace": "let (_, details) = single(rest)?"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/answer.rs",
+          "function": "outcome",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reverse_adapter": {
+      "defect": "A refused adapter answer becomes an application.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/answer.rs",
+          "find": "(18, body) => Some(Adapter::Refused(body)),",
+          "replace": "(18, body) => Some(Adapter::Applied(body)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/answer.rs",
+          "function": "adapter",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "erasure_time": {
+      "defect": "The answer decoder discards the original erasure time.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/answer.rs",
+          "find": "Some((Some(varint::unzigzag(code)), rest))",
+          "replace": "Some((Some(0), rest))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/answer.rs",
+          "function": "erasure",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ignore_evidence": {
+      "defect": "A carried adapter answer disappears.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/answer.rs",
+          "find": "Some((Some(adapter(body)?), rest))",
+          "replace": "Some((None, rest))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/answer.rs",
+          "function": "attached",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "replay_truth": {
+      "defect": "A replayed answer appears fresh.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/answer.rs",
+          "find": "let replayed = input[1] == 1;",
+          "replace": "let replayed = false;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/answer.rs",
+          "function": "replay",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "replay_two": {
+      "defect": "A noncanonical second representation of true is accepted.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/answer.rs",
+          "find": "input[0] != 40 || input[1] > 1",
+          "replace": "input[0] != 40 || input[1] > 2"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/answer.rs",
+          "function": "replay",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "second_answer": {
+      "defect": "An extra outcome after the cancellation list replaces the original decision.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/answer.rs",
+          "find": "if !end.is_empty() { return None; }",
+          "replace": "if false { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/answer.rs",
+          "function": "cancelled",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "branch_tag": {
+      "defect": "An unexpected origin field is used as the result.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/answer.rs",
+          "find": "let (branch, next) = submessage::split(input, 34)?;",
+          "replace": "let (branch, next) = submessage::split(input, 10)?;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/answer.rs",
+          "function": "split",
           "category": "postcondition not satisfied"
         }
       ]

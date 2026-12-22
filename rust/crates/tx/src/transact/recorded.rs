@@ -58,7 +58,7 @@ proof fn exact_word(input: Seq<u8>, db: [u8; 16])
     assert(word(input) =~= db);
 }
 
-spec fn integer(input: Seq<u8>, tag: u8) -> Option<(u64, Seq<u8>)> {
+pub(super) open spec fn integer(input: Seq<u8>, tag: u8) -> Option<(u64, Seq<u8>)> {
     if input.len() == 0 || input[0] != tag { None }
     else {
         match varint::parse(input.skip(1), u64::MAX) {
@@ -92,7 +92,7 @@ pub(super) closed spec fn parse(input: Seq<u8>) -> Option<(Stamp, Seq<u8>)> {
     }
 }
 
-proof fn with_number(tag: u8, value: u64, tail: Seq<u8>)
+pub(super) proof fn with_number(tag: u8, value: u64, tail: Seq<u8>)
     ensures integer(number(tag, value) + tail, tag) == Some((value, tail)),
 {
     let input = number(tag, value) + tail;
@@ -142,7 +142,7 @@ pub(super) proof fn recover(stamp: Stamp, answer: Seq<u8>)
         input@ == number(tag, value) + rest@,
     out.is_none() ==> integer(input@, tag).is_none(),
 ))]
-fn read(input: &[u8], tag: u8) -> Option<(u64, &[u8])> {
+pub(super) fn read(input: &[u8], tag: u8) -> Option<(u64, &[u8])> {
     if input.is_empty() || input[0] != tag { return None; }
     let following = &input[1..];
     let Ok((value, rest)) = varint::split(following) else { return None; };
