@@ -110,6 +110,12 @@ pub fn writer_change_key(table: &TableRef, header: EventHeader) -> [u8; 32] {
     change_event_key(table, ChangeEventOrder::Writer(header.ordinal()), &[&header.iid.0])
 }
 
+/// The ordinal that a writer's change key of `iid` states, or `None` for another table's or row's key and another phase.
+pub fn writer_change_ordinal(table: &TableRef, iid: &Iid, key: &[u8; 32]) -> Option<u64> {
+    let ordinal = u64::from_be_bytes(*key[1..].first_chunk().expect("a change key holds its ordinal"));
+    (change_event_key(table, ChangeEventOrder::Writer(ordinal), &[&iid.0]) == *key).then_some(ordinal)
+}
+
 /// The opaque change identity under a writer receipt. Its byte order is the event order.
 pub fn change_event_key(table: &TableRef, order: ChangeEventOrder, fields: &[&[u8]]) -> [u8; 32] {
     use sha2::{Digest, Sha256};
@@ -701,6 +707,19 @@ pub(crate) fn event_size() -> Anomaly { invalid("Event batch allocation exceeds 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_writer_change_key_states_its_ordinal() {
+        let (table, iid) = (TableRef::new("public", "orders"), Iid([7; 16]));
+        for ordinal in [0, 1, 1 << 40, u64::MAX] {
+            let key = change_event_key(&table, ChangeEventOrder::Writer(ordinal), &[&iid.0]);
+            assert_eq!(writer_change_ordinal(&table, &iid, &key), Some(ordinal));
+            assert_eq!(writer_change_ordinal(&table, &Iid([8; 16]), &key), None);
+        }
+        for order in [ChangeEventOrder::Ledger, ChangeEventOrder::RangeErase, ChangeEventOrder::ExactImage] {
+            assert_eq!(writer_change_ordinal(&table, &iid, &change_event_key(&table, order, &[&iid.0])), None);
+        }
+    }
 
     #[test]
     fn written_basis_reads_the_protected_system_column() {

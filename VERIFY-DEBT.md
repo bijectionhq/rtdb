@@ -3091,3 +3091,5 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes the builds of `rtdb-adapter-api`, `rtdb-adapter-server`, `rtdb-conformance`, `rtdb-fold-persisted` and `rtdb-typed`, the manifest test in `persisted/timeseries_store.rs` that forgets each zone map field, and the reaction debt test in `host/tests/sealed_changes.rs`.
 - verify(plan): new Lean `RTDB.Query.Decorrelate` (rule 9: `matched_of_left_join`, `filtered_rejected`, `rule9`, `unmatched_aggregates_empty`, `present_absent`, `count_absent`, `sum_absent`, `Controls.unfiltered_count_star_counts_the_extension`), cited by `decorrelate::empty_group_safe`/`reflexive_key`. Nothing was elaborated.
   Owes the Lean build of `RTDB.Query.Decorrelate` and `RTDB.Query.All`.
+- fix(writer, format): the firing gate reads a source's ordinal from its change key and refuses a key it cannot place. Nothing was compiled or run.
+  Owes the builds of `rtdb-format` and `rtdb-writer`, the test `a_writer_change_key_states_its_ordinal`, the firing gate tests, and shell `authz-firing-gate` with its new mutant.

@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 
 use rtdb_fold_core::erasure::LineageErasures;
 use rtdb_fold_persisted::{head::HeadState, history::{KeyedRetirement, ReactionRetirements}};
-use rtdb_format::event::{ChangeEventOrder, change_event_key};
+use rtdb_format::event::{is_writer_change_key, writer_change_ordinal};
 use rtdb_row_deadlines::RowDeadlineIndex;
 use rtdb_store::register::{Db, Pool};
 use rtdb_tx::{record_effect::Effect, transact::{FiringRefusal, GuardedWrite, ResolvedTransact}};
@@ -223,9 +223,9 @@ impl WriterCore {
                     let Some(addresses) = tx.row_addresses() else { return Ok(SourceEvidence::Absent) };
                     for (table, row) in addresses.keyed_rows() {
                         if *table != source.table || row.place_digest != *place
-                            || !rtdb_format::event::is_writer_change_key(&row.writer_receipt) { continue; }
+                            || !is_writer_change_key(&row.writer_receipt) { continue; }
                         let event = KeyedEvent { iid: row.iid, writer_receipt: row.writer_receipt, row_hash: row.row_hash };
-                        let ordinal = writer_ordinal(tx, table, &event).ok_or_else(invalid_posting)?;
+                        let ordinal = writer_ordinal(table, &event)?.ok_or_else(invalid_posting)?;
                         if masks.slot(table, row.iid, tx.receipt().system_time, source.version.0, ordinal).is_some() {
                             return Ok(SourceEvidence::Masked);
                         }
@@ -234,7 +234,7 @@ impl WriterCore {
                 None
             }
         };
-        let ordinal = keyed.and_then(|event| writer_ordinal(tx, &source.table, event));
+        let ordinal = keyed.map(|event| writer_ordinal(&source.table, event)).transpose()?.flatten();
         if let (Some(event), Some(ordinal)) = (keyed, ordinal)
             && masks.slot(&source.table, event.iid, tx.receipt().system_time, source.version.0, ordinal).is_some()
         {
@@ -308,11 +308,11 @@ fn owner_order(tx: &ResolvedTransact) -> Result<Option<OwnerOrder>> {
     })
 }
 
-/// The writer ordinal of a keyed posting's event within its committed transaction, found by its signed change key; `None`
-/// for an erase ledger or repair posting, which is never masked.
-fn writer_ordinal(tx: &ResolvedTransact, table: &TableRef, event: &KeyedEvent) -> Option<u64> {
-    let bound = (tx.effects().len() as u64).saturating_mul(4).saturating_add(16);
-    (0..bound).find(|&ordinal| change_event_key(table, ChangeEventOrder::Writer(ordinal), &[&event.iid.0]) == event.writer_receipt)
+/// The writer ordinal that a keyed posting's change key states; `None` for an erase ledger or repair posting, which is
+/// never masked. A writer key that does not name its own event is refused, because its mask cannot be looked up.
+fn writer_ordinal(table: &TableRef, event: &KeyedEvent) -> Result<Option<u64>> {
+    if !is_writer_change_key(&event.writer_receipt) { return Ok(None); }
+    writer_change_ordinal(table, &event.iid, &event.writer_receipt).map(Some).ok_or_else(invalid_posting)
 }
 
 fn authority_unavailable() -> Anomaly {
