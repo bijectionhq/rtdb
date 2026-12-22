@@ -114,7 +114,7 @@ pub enum GateVerdict<C> {
 /// Retire, and only an all-Live prefix judges the arm. The authority is consulted at most once.
 ///
 /// `sources` are all that the arm consumes. The caller passes none only for a range that signed history shows to hold
-/// none. Such an arm still needs the authority's observation, as one over the writer's own orders alone does.
+/// none, or that the arm gives up as lost. Such an arm still needs the authority's observation, as one over the writer's own orders alone does.
 pub async fn gate<C: Clone + Send + Sync>(
     sources: Vec<GatedSource<C>>, target: FiringTarget<'_>, authority: &dyn FiringAuthority,
 ) -> Result<GateVerdict<C>> {

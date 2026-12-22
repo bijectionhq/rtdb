@@ -1,7 +1,7 @@
 //! Admission codecs for the positioned keyed Changes wire and ordered lane edits.
 
 use rtdb_typed::{
-    changes::{KeySelector, WriterChangeCursor, lanes::{Lane, LaneCommit, LaneCount, LaneGuard}},
+    changes::{KeySelector, LossReason, LostHistory, WriterChangeCursor, lanes::{Lane, LaneCommit, LaneCount, LaneGuard}},
     interest::{ChangeProjection, Selection},
     model::{MAX_KEY_BYTES, declared_identifier},
     submit::reaction::{ReactionFiring, ReactionLaneLookup, ReactionLaneMutation, reaction_id},
@@ -120,6 +120,27 @@ fn change_cursor_to_wire(cursor: WriterChangeCursor, interest: u64) -> proto::Ch
     }
 }
 
+pub fn lost_history(wire: &proto::LostHistory) -> Result<LostHistory, Status> {
+    Ok(LostHistory {
+        through: Version(wire.through.ok_or_else(|| invalid("A loss names the last version given up"))?),
+        reason: match proto::LossReason::try_from(wire.reason) {
+            Ok(proto::LossReason::BelowFloor) => LossReason::BelowFloor,
+            Ok(proto::LossReason::Inherited) => LossReason::Inherited,
+            Ok(proto::LossReason::Unsigned) => LossReason::Unsigned,
+            Ok(proto::LossReason::Unspecified) | Err(_) => return Err(invalid("A loss names a known reason")),
+        },
+    })
+}
+
+pub fn lost_history_to_wire(lost: LostHistory) -> proto::LostHistory {
+    let reason = match lost.reason {
+        LossReason::BelowFloor => proto::LossReason::BelowFloor,
+        LossReason::Inherited => proto::LossReason::Inherited,
+        LossReason::Unsigned => proto::LossReason::Unsigned,
+    };
+    proto::LostHistory { through: Some(lost.through.0), reason: reason.into() }
+}
+
 pub fn lane_edit(wire: &proto::ReactionLaneEdit) -> Result<ReactionLaneMutation, Status> {
     use proto::reaction_lane_edit::Edit;
     let reaction = reaction_id(&wire.reaction).ok_or_else(|| invalid("A lane edit requires its reaction id"))?;
@@ -131,6 +152,7 @@ pub fn lane_edit(wire: &proto::ReactionLaneEdit) -> Result<ReactionLaneMutation,
             lane: lane_guard(advance.lane.as_ref())?,
             firing: reaction_id(&advance.event_id).ok_or_else(|| invalid("A lane advance requires the pending firing"))?,
             through: change_cursor(advance.through.as_ref())?,
+            lost: advance.lost.as_ref().map(lost_history).transpose()?,
         },
         Edit::CheckFiring(check) => LaneCommit::CheckFiring {
             lane: lane_guard(check.lane.as_ref())?,
@@ -145,9 +167,9 @@ pub fn lane_edit_to_wire(edit: &ReactionLaneMutation) -> proto::ReactionLaneEdit
     use proto::reaction_lane_edit::{Advance, CheckFiring, Edit};
     let guard = |lane| Some(lane_guard_to_wire(lane));
     let encoded = match edit.commit {
-        LaneCommit::Advance { lane, firing, through } => Edit::Advance(Advance {
+        LaneCommit::Advance { lane, firing, through, lost } => Edit::Advance(Advance {
             lane: guard(lane), event_id: firing.as_bytes().to_vec().into(),
-            through: Some(change_cursor_to_wire(through, 0)),
+            through: Some(change_cursor_to_wire(through, 0)), lost: lost.map(lost_history_to_wire),
         }),
         LaneCommit::CheckFiring { lane, firing, through } => Edit::CheckFiring(CheckFiring {
             lane: guard(lane), event_id: firing.as_bytes().to_vec().into(),

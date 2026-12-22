@@ -481,7 +481,7 @@ mod tests {
         let (roots, _) = index.stage_fire(roots, left.lane_address().row().clone(), REACTION_PURPOSE, left.event(), 100).await.unwrap().unwrap();
         let through = WriterChangeCursor::commit(Version(95));
         let progress = index.stage_reaction_lane(roots, &f.address, OWNER, LaneCommit::Advance {
-            lane: LaneGuard { start: 0, layout_generation: Version(2), revised_at: Version(2) }, firing: left.event(), through,
+            lane: LaneGuard { start: 0, layout_generation: Version(2), revised_at: Version(2) }, firing: left.event(), through, lost: None,
         }, Version(96), DueTarget::Unsharded, |_, _, _| Ok(()), |_, _| Ok(None)).await.unwrap();
         let old_left = Uuid::from_u128(8);
         let (roots, left) = f.arm(&index, progress.roots, Version(2), 0, Version(97), old_left).await;

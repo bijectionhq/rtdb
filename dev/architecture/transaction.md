@@ -904,7 +904,18 @@ For a longer range the caller sends one Submit for each part, with an earlier `t
 A non-keyed part that spans at most 4,096 versions always fits.
 A keyed part ends at a commit cursor, or at an event cursor of a keyed Changes page when one commit alone holds more events of the lane.
 After a part commits, the change it left uncovered is armed under a new event at once, and the next part names that event.
-A range that starts below the history floor or before the signed line is refused, because it cannot be told from one without a change.
+A range can start with changes that the writer cannot name, and a firing over it is refused, because the gap cannot be told from a range without a change.
+There are three reasons, and a version has the first that holds: it is below the raised history floor, a fork inherits it from its parent, or it was committed before the line signed its row addresses.
+The caller has one way on: it gives those changes up and says so in `lost` of the Advance (`firing_sources::Judgeable::lost`).
+The value holds the last lost version, at most the version of `through`, and the reason of that version.
+The refusal names it. On the wire it is `HistoryLost`; in process it is `rtdb.adapter/cut-retired` with the current floor or `rtdb/changes-unsigned`, and `LostHistory::of_anomaly` reads the value from either.
+A caller therefore sends the firing without a statement first, and states only what RTDB answered.
+Any other statement is refused, also one over history that the writer can name.
+The changes after the loss are judged as always, and only they count against the 4,096. The recorded request keeps the statement.
+Only an Advance beside an effect can state a loss.
+In a fork, the first firing of each inherited place of a non-keyed reaction needs one, because the place starts at its enrollment. A keyed reaction starts at the birth cut and needs none.
+The ordinary Changes feed may still show the rows of an inherited or unsigned range. The statement says that the gate judged no source there, so a handler that wants those rows reads them and still gives the range up.
+An instant series table signs no row address for its edits, so a firing over a judged part of it stays refused.
 The enroller can withdraw its interest through the same Submit route.
 
 ### Native retries after a name rebind

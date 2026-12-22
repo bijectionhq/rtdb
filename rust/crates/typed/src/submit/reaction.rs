@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::{
-    changes::{DeclaredReactionKey, KeySelector, WriterChangeCursor, lanes::{Lane, LaneCommit, LaneCount, LaneCursor, LaneProgress, Layout, stale_layout}},
+    changes::{DeclaredReactionKey, KeySelector, LostHistory, WriterChangeCursor, lanes::{Lane, LaneCommit, LaneCount, LaneCursor, LaneProgress, Layout, stale_layout}},
     model::{MAX_KEY_BYTES, TableDef, TableName, declared_identifier},
 };
 
@@ -534,7 +534,15 @@ fn firing_not_pending() -> Anomaly {
 pub enum ReactionMutation {
     Enroll(ReactionInterest),
     Withdraw(Uuid),
-    Advance { interest: Uuid, place: Vec<u8>, event: Uuid, through: Version },
+    Advance {
+        interest: Uuid,
+        place: Vec<u8>,
+        event: Uuid,
+        through: Version,
+        /// What the caller gives up at the start of the range. The rest is consumed and judged. `None` claims the whole
+        /// range as consumed.
+        lost: Option<LostHistory>,
+    },
     Lane(ReactionLaneMutation),
     Repartition { id: Uuid, expected_generation: Version, lane_count: LaneCount },
 }
@@ -555,13 +563,23 @@ impl ReactionMutation {
         }
     }
 
+    /// What this edit gives up at the start of its range.
+    pub fn lost(&self) -> Option<LostHistory> {
+        match self {
+            Self::Advance { lost, .. } => *lost,
+            Self::Lane(lane) => lane.commit.lost(),
+            Self::Enroll(_) | Self::Withdraw(_) | Self::Repartition { .. } => None,
+        }
+    }
+
     pub fn check(&self) -> Result<()> {
         let valid = match self {
             Self::Enroll(interest) => return interest.check(),
             Self::Withdraw(id) => !id.is_nil(),
             Self::Repartition { id, expected_generation, .. } => !id.is_nil() && *expected_generation != Version(0),
-            Self::Advance { interest, place, event, .. } =>
-                !interest.is_nil() && !event.is_nil() && !place.is_empty() && place.len() <= MAX_KEY_BYTES,
+            Self::Advance { interest, place, event, through, lost } =>
+                !interest.is_nil() && !event.is_nil() && !place.is_empty() && place.len() <= MAX_KEY_BYTES
+                    && lost.is_none_or(|lost| lost.through <= *through),
             Self::Lane(edit) => {
                 let (lane, firing) = edit.commit.firing();
                 let through = edit.commit.through();
@@ -569,6 +587,7 @@ impl ReactionMutation {
                 !edit.reaction.is_nil() && !edit.place.is_empty() && edit.place.len() <= MAX_KEY_BYTES
                     && lane.layout_generation != Version(0) && lane.revised_at >= lane.layout_generation
                     && !firing.is_nil() && cursor_valid
+                    && edit.commit.lost().is_none_or(|lost| WriterChangeCursor::commit(lost.through) <= through)
             }
         };
         if !valid {
@@ -595,7 +614,7 @@ pub fn require_admission<'a>(ops: impl IntoIterator<Item = &'a super::Mutation>,
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SourceConsume<'a> {
     Keyed(&'a ReactionLaneMutation),
-    Member { interest: Uuid, place: &'a [u8], event: Uuid, through: Version },
+    Member { interest: Uuid, place: &'a [u8], event: Uuid, through: Version, lost: Option<LostHistory> },
 }
 
 /// The source-consuming edits the firing gate must re-authorize in one arm: present exactly when the arm carries at
@@ -609,8 +628,10 @@ pub fn gated_consumes(ops: &[super::Mutation]) -> Option<Vec<SourceConsume<'_>>>
     for op in ops {
         match op {
             Mutation::Reaction(ReactionMutation::Lane(edit)) => consumes.push(SourceConsume::Keyed(edit)),
-            Mutation::Reaction(ReactionMutation::Advance { interest, place, event, through }) => {
-                consumes.push(SourceConsume::Member { interest: *interest, place, event: *event, through: *through });
+            Mutation::Reaction(ReactionMutation::Advance { interest, place, event, through, lost }) => {
+                consumes.push(SourceConsume::Member {
+                    interest: *interest, place, event: *event, through: *through, lost: *lost,
+                });
             }
             Mutation::Observe(_) | Mutation::RequireUnique(_) => {}
             _ => effects = true,
@@ -626,7 +647,7 @@ mod gated_tests {
 
     fn advance() -> Mutation {
         Mutation::Reaction(ReactionMutation::Advance {
-            interest: Uuid::from_u128(1), place: b"p".to_vec(), event: Uuid::from_u128(2), through: Version(3),
+            interest: Uuid::from_u128(1), place: b"p".to_vec(), event: Uuid::from_u128(2), through: Version(3), lost: None,
         })
     }
 
@@ -636,6 +657,25 @@ mod gated_tests {
             firing: Uuid::from_u128(4), through: WriterChangeCursor::commit(Version(2)),
         };
         Mutation::Reaction(ReactionMutation::Lane(ReactionLaneMutation { reaction: Uuid::from_u128(1), place: b"p".to_vec(), commit }))
+    }
+
+    #[test]
+    fn a_loss_never_reaches_past_the_cursor_that_states_it() {
+        let given_up = |through| Some(LostHistory { through: Version(through), reason: crate::changes::LossReason::Inherited });
+        let member = |lost| ReactionMutation::Advance {
+            interest: Uuid::from_u128(1), place: b"p".to_vec(), event: Uuid::from_u128(2), through: Version(3), lost: given_up(lost),
+        };
+        let keyed = |lost, through| ReactionMutation::Lane(ReactionLaneMutation {
+            reaction: Uuid::from_u128(1), place: b"p".to_vec(),
+            commit: LaneCommit::Advance {
+                lane: crate::changes::lanes::LaneGuard { start: 0, layout_generation: Version(1), revised_at: Version(1) },
+                firing: Uuid::from_u128(4), through, lost: given_up(lost),
+            },
+        });
+        assert!(member(3).check().is_ok() && member(4).check().is_err());
+        assert!(keyed(3, WriterChangeCursor::commit(Version(3))).check().is_ok());
+        assert!(keyed(3, WriterChangeCursor::event(Version(3), [1; 32])).check().is_err(), "the commit is lost only as a whole");
+        assert_eq!([member(2).lost(), keyed(2, WriterChangeCursor::commit(Version(3))).lost()], [given_up(2); 2]);
     }
 
     #[test]

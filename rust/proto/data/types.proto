@@ -629,6 +629,25 @@ message SuspensionIdentity {
   ServingScope scope = 2;
 }
 
+// Why the writer cannot name the changes of a version. A version has one reason, the first of these that holds.
+enum LossReason {
+  LOSS_REASON_UNSPECIFIED = 0;
+  // It is below the raised history floor.
+  LOSS_REASON_BELOW_FLOOR = 1;
+  // The database inherits it from the parent it was forked from, whose line signed it.
+  LOSS_REASON_INHERITED = 2;
+  // It was committed before this line began to sign its row addresses.
+  LOSS_REASON_UNSIGNED = 3;
+}
+
+// The changes at the start of its range that a firing gives up, because the writer cannot name them.
+message LostHistory {
+  // The last version given up, never past the firing's own cursor.
+  optional uint64 through = 1;
+  // The reason of that version.
+  LossReason reason = 2;
+}
+
 message FeedKeyInterval {
   bytes start = 1;
   optional bytes end = 2;

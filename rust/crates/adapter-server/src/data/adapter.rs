@@ -1843,6 +1843,9 @@ fn erased_evidence(
 }
 
 fn unsettled_write_reason(database: DatabaseId, error: &Anomaly) -> Reason {
+    if let Some(lost) = rtdb_typed::changes::LostHistory::of_anomaly(error) {
+        return Reason::HistoryLost(typed_wire::changes::keyed::lost_history_to_wire(lost));
+    }
     if error.is(&Kind::NotFound(NotFoundKind::CutRetired))
         && let Some(position) = error.context.get("position").and_then(|value| value.as_u64())
     {
@@ -1921,6 +1924,13 @@ mod tests {
         assert_eq!(unsettled_write_reason(database, &retired), Reason::CutRetired(proto::refusal::CutRetired {
             cut: Some(proto::Cut { database_id: to_wire(database), position: 7, time_micros: Some(9) }),
         }));
+        for reason in [rtdb_typed::changes::LossReason::BelowFloor, rtdb_typed::changes::LossReason::Inherited] {
+            let lost = rtdb_typed::changes::LostHistory { through: rtdb_value::coord::Version(6), reason };
+            let Reason::HistoryLost(wire) = unsettled_write_reason(database, &lost.named_in(retired.clone())) else {
+                panic!("a firing that has to give up history learns what");
+            };
+            assert_eq!(typed_wire::changes::keyed::lost_history(&wire).unwrap(), lost);
+        }
         let other = Anomaly::from_code(rtdb_database::errors::UNAVAILABLE, "stopped").with_prior_use_unknown();
         assert_eq!(unsettled_write_reason(database, &other), crate::protocol::status::reason_for_anomaly(&other));
     }

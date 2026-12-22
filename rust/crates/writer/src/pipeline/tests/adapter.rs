@@ -7302,7 +7302,7 @@ async fn staged_reaction_edits_settle_only_at_publish() {
     log.publish_row_deadline_fire(head, roots).await.unwrap();
 
     let advance = |event| adapter::Mutation::Reaction(ReactionMutation::Advance {
-        interest: id, place: ADAPTER_PLACE.to_vec(), event, through: receipt.basis.version(),
+        interest: id, place: ADAPTER_PLACE.to_vec(), event, through: receipt.basis.version(), lost: None,
     });
     let stale = stage(2, vec![put_value(b"refused", b"value"), advance(Uuid::from_u128(1))]).await;
     cell.reach(200);
@@ -7373,7 +7373,7 @@ async fn a_gated_non_keyed_firing_is_refused_recorded_over_a_refused_source_and_
     log.publish_row_deadline_fire(observed, roots).await.unwrap();
 
     let advance = adapter::Mutation::Reaction(ReactionMutation::Advance {
-        interest: id, place: ADAPTER_PLACE.to_vec(), event: armed.event_id, through: first,
+        interest: id, place: ADAPTER_PLACE.to_vec(), event: armed.event_id, through: first, lost: None,
     });
     let realm = CellName::try_from("cell".to_owned()).unwrap();
     let provenance = PermitProvenance::recorded(&realm, PermitProvenance::VERSION,
@@ -7484,7 +7484,7 @@ async fn non_keyed_firing(erase_source: bool) {
     let (roots, _) = index.stage_fire(roots, address.row().clone(), REACTION_PURPOSE, armed.event_id, 10_000).await.unwrap().unwrap();
     log.publish_row_deadline_fire(observed, roots).await.unwrap();
     let advance = adapter::Mutation::Reaction(ReactionMutation::Advance {
-        interest: id, place: ADAPTER_PLACE.to_vec(), event: armed.event_id, through: first,
+        interest: id, place: ADAPTER_PLACE.to_vec(), event: armed.event_id, through: first, lost: None,
     });
 
     writer.options.firing_authority = Some(Arc::new(Answering(SourceClass::Withhold)));
@@ -7612,7 +7612,7 @@ impl FollowedPlace {
         let adapter::Mutation::Put { row, .. } = &mut effect else { panic!("a put") };
         row.place = b"derived".to_vec();
         let advance = rtdb_typed::submit::reaction::ReactionMutation::Advance {
-            interest: Self::REACTION, place: ADAPTER_PLACE.to_vec(), event, through,
+            interest: Self::REACTION, place: ADAPTER_PLACE.to_vec(), event, through, lost: None,
         };
         self.write(vec![effect, adapter::Mutation::Reaction(advance)]).await
     }
@@ -7739,7 +7739,7 @@ async fn a_reaction_cursor_commit_rearms_backlog_and_refuses_a_stale_event_with_
     log.publish_row_deadline_fire(observed, roots).await.unwrap();
 
     let advance = |event, through| adapter::Mutation::Reaction(ReactionMutation::Advance {
-        interest: id, place: ADAPTER_PLACE.to_vec(), event, through,
+        interest: id, place: ADAPTER_PLACE.to_vec(), event, through, lost: None,
     });
     let cursor = submission(&cell, &writer, 76, vec![], vec![advance(armed.event_id, first)]);
     assert!(matches!(submit(&mut writer, epoch, cursor).await.adapter, Some(Evidence::Applied { .. })));

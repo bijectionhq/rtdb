@@ -890,9 +890,9 @@ fn reaction(edit: &rtdb_typed::submit::reaction::ReactionMutation) -> proto::Rea
             }
         }
         ReactionMutation::Withdraw(id) => Edit::Withdraw(Withdraw { id: Some(id.as_bytes().to_vec()) }),
-        ReactionMutation::Advance { interest, place, event, through } => Edit::Advance(Advance {
+        ReactionMutation::Advance { interest, place, event, through, lost } => Edit::Advance(Advance {
             id: Some(interest.as_bytes().to_vec()), place: Some(place.clone()),
-            event_id: Some(event.as_bytes().to_vec()), through: Some(through.0),
+            event_id: Some(event.as_bytes().to_vec()), through: Some(through.0), lost: lost.map(lost_history),
         }),
         ReactionMutation::Repartition { id, expected_generation, lane_count } => Edit::Repartition(Repartition {
             id: Some(id.as_bytes().to_vec()), expected_generation: Some(expected_generation.0), lane_count: Some(lane_count.get()),
@@ -937,6 +937,7 @@ fn reaction_of(wire: proto::ReactionEdit) -> Result<rtdb_typed::submit::reaction
         Edit::Advance(advance) => ReactionMutation::Advance {
             interest: id(advance.id)?, place: required(advance.place, "a reaction member place")?,
             event: id(advance.event_id)?, through: Version(required(advance.through, "a reaction cursor position")?),
+            lost: advance.lost.map(lost_history_of).transpose()?,
         },
         Edit::Repartition(repartition) => ReactionMutation::Repartition {
             id: id(repartition.id)?,
@@ -947,6 +948,33 @@ fn reaction_of(wire: proto::ReactionEdit) -> Result<rtdb_typed::submit::reaction
     };
     edit.check()?;
     Ok(edit)
+}
+
+fn lost_history(lost: rtdb_typed::changes::LostHistory) -> proto::reaction_edit::LostHistory {
+    use proto::reaction_edit::lost_history::Reason;
+    use rtdb_typed::changes::LossReason;
+    proto::reaction_edit::LostHistory {
+        through: Some(lost.through.0),
+        reason: Some(match lost.reason {
+            LossReason::BelowFloor => Reason::BelowFloor,
+            LossReason::Inherited => Reason::Inherited,
+            LossReason::Unsigned => Reason::Unsigned,
+        } as i32),
+    }
+}
+
+fn lost_history_of(wire: proto::reaction_edit::LostHistory) -> Result<rtdb_typed::changes::LostHistory> {
+    use proto::reaction_edit::lost_history::Reason;
+    use rtdb_typed::changes::{LossReason, LostHistory};
+    Ok(LostHistory {
+        through: rtdb_value::coord::Version(required(wire.through, "the last version given up")?),
+        reason: match Reason::try_from(required(wire.reason, "the reason of a loss")?) {
+            Ok(Reason::BelowFloor) => LossReason::BelowFloor,
+            Ok(Reason::Inherited) => LossReason::Inherited,
+            Ok(Reason::Unsigned) => LossReason::Unsigned,
+            Ok(Reason::Unspecified) | Err(_) => return Err(invalid("A loss names a known reason")),
+        },
+    })
 }
 
 fn reaction_lane(edit: &rtdb_typed::submit::reaction::ReactionLaneMutation) -> proto::reaction_edit::Lane {
@@ -960,8 +988,9 @@ fn reaction_lane(edit: &rtdb_typed::submit::reaction::ReactionLaneMutation) -> p
         version: Some(through.version().0), receipt: through.receipt().map(|receipt| receipt.to_vec()),
     });
     let encoded = match edit.commit {
-        LaneCommit::Advance { lane, firing, through } => Edit::Advance(Advance {
+        LaneCommit::Advance { lane, firing, through, lost } => Edit::Advance(Advance {
             lane: guard(lane), event_id: Some(firing.as_bytes().to_vec()), through: cursor(through),
+            lost: lost.map(lost_history),
         }),
         LaneCommit::CheckFiring { lane, firing, through } => Edit::CheckFiring(CheckFiring {
             lane: guard(lane), event_id: Some(firing.as_bytes().to_vec()), through: cursor(through),
@@ -995,6 +1024,7 @@ fn reaction_lane_of(wire: proto::reaction_edit::Lane) -> Result<rtdb_typed::subm
     let commit = match required(wire.edit, "lane edit")? {
         Edit::Advance(advance) => LaneCommit::Advance {
             lane: guard(advance.lane)?, firing: id(advance.event_id)?, through: cursor(advance.through)?,
+            lost: advance.lost.map(lost_history_of).transpose()?,
         },
         Edit::CheckFiring(check) => LaneCommit::CheckFiring {
             lane: guard(check.lane)?, firing: id(check.event_id)?, through: cursor(check.through)?,
@@ -1007,7 +1037,7 @@ fn reaction_lane_of(wire: proto::reaction_edit::Lane) -> Result<rtdb_typed::subm
 #[test]
 fn canonical_lane_edits_keep_the_guard_firing_and_receipt() {
     use rtdb_typed::{
-        changes::{WriterChangeCursor, lanes::{LaneCommit, LaneGuard}},
+        changes::{LossReason, LostHistory, WriterChangeCursor, lanes::{LaneCommit, LaneGuard}},
         submit::reaction::{ReactionLaneMutation, ReactionMutation},
     };
     use rtdb_value::coord::Version;
@@ -1015,7 +1045,10 @@ fn canonical_lane_edits_keep_the_guard_firing_and_receipt() {
     let lane = LaneGuard { start: 17, layout_generation: Version(1), revised_at: Version(2) };
     let firing = uuid::Uuid::from_u128(3);
     let through = WriterChangeCursor::event(Version(4), [5; 32]);
-    for commit in [LaneCommit::Advance { lane, firing, through }, LaneCommit::CheckFiring { lane, firing, through }] {
+    for commit in [LaneCommit::Advance { lane, firing, through, lost: None },
+        LaneCommit::Advance { lane, firing, through, lost: Some(LostHistory { through: Version(2), reason: LossReason::BelowFloor }) },
+        LaneCommit::Advance { lane, firing, through, lost: Some(LostHistory { through: Version(2), reason: LossReason::Inherited }) },
+        LaneCommit::CheckFiring { lane, firing, through }] {
         let edit = ReactionMutation::Lane(ReactionLaneMutation {
             reaction: uuid::Uuid::from_u128(1), place: b"queue".to_vec(), commit,
         });
@@ -2180,7 +2213,8 @@ mod tests {
                 LaneCount::try_from(16).unwrap()).unwrap()),
             ReactionMutation::Repartition { id, expected_generation: Version(3), lane_count: LaneCount::ONE },
             ReactionMutation::Withdraw(id),
-            ReactionMutation::Advance { interest: id, place: b"one".to_vec(), event: uuid::Uuid::from_u128(2), through: Version(8) },
+            ReactionMutation::Advance { interest: id, place: b"one".to_vec(), event: uuid::Uuid::from_u128(2), through: Version(8),
+                lost: Some(rtdb_typed::changes::LostHistory { through: Version(5), reason: rtdb_typed::changes::LossReason::Unsigned }) },
         ];
         for edit in edits {
             let input = Mutation::Reaction(edit);

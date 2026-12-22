@@ -86,6 +86,54 @@ impl PartialOrd for ChangeCursor {
     fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> { Some(self.cmp(other)) }
 }
 
+/// The changes at the start of its range that a firing gives up, because the writer cannot name them. Whoever states it
+/// never consumed them, and the record of the firing keeps the statement.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
+pub struct LostHistory {
+    /// The last version given up.
+    pub through: Version,
+    /// Why the writer cannot name the changes of that version.
+    pub reason: LossReason,
+}
+
+/// Why a writer cannot name the changes of a version. A version has one reason, the first of these that holds.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
+pub enum LossReason {
+    /// It is below the raised history floor.
+    BelowFloor,
+    /// The database inherits it from the parent it was forked from, whose line signed it.
+    Inherited,
+    /// It was committed before this line began to sign its row addresses.
+    Unsigned,
+}
+
+impl LossReason {
+    const ALL: [Self; 3] = [Self::BelowFloor, Self::Inherited, Self::Unsigned];
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::BelowFloor => "below-floor",
+            Self::Inherited => "inherited",
+            Self::Unsigned => "unsigned",
+        }
+    }
+}
+
+impl LostHistory {
+    /// Names in a refusal what the caller has to give up to get past it.
+    pub fn named_in(self, refusal: Anomaly) -> Anomaly {
+        refusal.with_context("lost-through", self.through.0.into()).with_context("lost-reason", self.reason.as_str().into())
+    }
+
+    pub fn of_anomaly(refusal: &Anomaly) -> Option<Self> {
+        let reason = refusal.context.get("lost-reason")?.as_str()?;
+        Some(Self {
+            through: Version(refusal.context.get("lost-through")?.as_u64()?),
+            reason: LossReason::ALL.into_iter().find(|known| known.as_str() == reason)?,
+        })
+    }
+}
+
 /// A hosted lane's exclusive cursor in the writer's signed receipt order.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, serde::Deserialize, serde::Serialize)]
 pub struct WriterChangeCursor {

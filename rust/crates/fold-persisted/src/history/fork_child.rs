@@ -26,6 +26,16 @@ impl DbHead {
         self.index.lineage.ancestors().first().map(|parent| Version(parent.forked_at))
     }
 
+    /// The last version of this line that its birth took from the parent, zero for a line of its own. A filtered birth numbers
+    /// its line from its own log.
+    pub fn inherited_through(&self) -> Version {
+        match self.birth_edge() {
+            Some(edge) if self.filtered_birth_census().is_some() => Version(edge.through.0),
+            Some(_) => self.inherited_birth_version().unwrap_or(Version(0)),
+            None => Version(0),
+        }
+    }
+
     /// Whether `version` is that of the root this fork started from, while the fork reads only an earlier cut of its parent.
     /// The batch of that version is not in the fork's history, so its time is not the time of the version here.
     pub fn starts_below_root(&self, version: Version) -> bool {
@@ -590,6 +600,7 @@ mod tests {
         assert_eq!(child.index().address_coverage(Version(4)), AddressCoverage::Missing, "so it cannot list the changes it inherits");
         let earlier = DbHead::fork_child(&parent, PARENT, CHILD, 4, Some(timed(3, 300)), lineage(4), HeadLimits::default())?;
         assert_eq!(signatures(&earlier)?, (Some(4), vec![]));
+        assert_eq!([&parent, &child, &earlier].map(DbHead::inherited_through), [Version(0), Version(4), Version(3)]);
 
         let child = signed(&child, 6)?;
         assert_eq!(signatures(&child)?, (Some(5), vec![(CHILD, 6)]));
@@ -613,6 +624,7 @@ mod tests {
             position: 14, time: Timestamp(1_400), aggregate: parent.census_fold().aggregate().clone(),
         });
         assert_eq!(filtered.index().addresses_signed_from(), Some(Version(4)), "its line goes on from position 3");
+        assert_eq!(filtered.inherited_through(), Version(3));
         Ok(())
     }
 

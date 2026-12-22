@@ -83,7 +83,7 @@ impl ReactionRegistry {
                         principal, id: *id, expected_generation: *expected_generation, lane_count: *lane_count,
                     });
                 }
-                ReactionMutation::Advance { interest, place, event, through } => {
+                ReactionMutation::Advance { interest, place, event, through, lost: _ } => {
                     if registry_edits.contains(interest) {
                         return Err(invalid("A cursor cannot advance in an edit of its enrollment"));
                     }

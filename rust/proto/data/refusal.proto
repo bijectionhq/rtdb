@@ -761,6 +761,9 @@ message Refusal {
     // NOT_APPLIED: a declared loss gave up the restore of this retry key. It undid nothing and never will, and every repeat
     // under the key gets this answer. Order the restore again under a new key.
     Empty restore_given_up = 165;
+    // NOT_APPLIED: the firing's range starts with changes that the writer cannot name, and its Advance did not give up
+    // exactly those. Nobody can consume them. To go on, send the firing again with this value in the Advance's lost field.
+    LostHistory history_lost = 166;
   }
   reserved 139;
   reserved "edep_floor_unwitnessed";

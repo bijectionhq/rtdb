@@ -483,7 +483,8 @@ impl State {
             let slot = self.deadlines.get(lane_address.row()).and_then(|slots| slots.get(REACTION_PURPOSE));
             LanePublication::pending_lane(layout, &progress, guard, firing, slot)?;
             let commit = match edit.commit {
-                LaneCommit::Advance { through, .. } => LaneCommit::Advance { lane: guard, firing, through: db.embedded_cursor(through)? },
+                LaneCommit::Advance { through, lost, .. } =>
+                    LaneCommit::Advance { lane: guard, firing, through: db.embedded_cursor(through)?, lost },
                 LaneCommit::CheckFiring { through, .. } =>
                     LaneCommit::CheckFiring { lane: guard, firing, through: db.embedded_cursor(through)? },
             };

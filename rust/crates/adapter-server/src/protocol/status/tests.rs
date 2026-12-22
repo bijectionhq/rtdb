@@ -256,6 +256,7 @@ fn all_reasons() -> Vec<Reason> {
         Reason::NoStableActor(Empty {}),
         Reason::ConfigurationDrift(Empty {}),
         Reason::ReactionSourcesRetired(Empty {}),
+        Reason::HistoryLost(Default::default()),
         Reason::VectorUncalibrated(refusal::VectorUncalibrated { expected_calibration_bound: Some(0.25) }),
         Reason::VectorWork(refusal::VectorWork { expected_calibration_bound: Some(0.25) }),
         Reason::Internal(Empty {}),

@@ -306,6 +306,10 @@ message ReactionEdit {
     bytes event_id = 3;
     // The consumed database version, at or after enrollment and below the cursor commit.
     optional uint64 through = 4;
+    // What the caller gives up at the start of the range, where the writer cannot name every change. Only an arm with
+    // effects states it, and only exactly: any other value is refused with history_lost, which names the value to state.
+    // Absent, the caller claims to have consumed the whole range, which is refused where part of it is lost.
+    LostHistory lost = 5;
   }
   message EnrollKeyed {
     Enroll enrollment = 1;
@@ -368,6 +372,8 @@ message ReactionLaneEdit {
     ReactionLaneGuard lane = 1;
     bytes event_id = 2;
     ChangeCursor through = 3;
+    // As in ReactionEdit.Advance.
+    LostHistory lost = 4;
   }
   message CheckFiring {
     ReactionLaneGuard lane = 1;

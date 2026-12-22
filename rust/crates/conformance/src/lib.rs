@@ -1008,6 +1008,7 @@ pub async fn run(runner: &mut impl Runner, vector: &Vector) -> Result<()> {
                     commit: LaneCommit::Advance {
                         lane: observed.lanes[lane], firing: due.event,
                         through: WriterChangeCursor::commit(Version(observed.position(through))),
+                        lost: None,
                     },
                 })));
                 observed.decision(runner.submit(&batch).await?, expected);

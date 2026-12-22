@@ -924,7 +924,10 @@ impl DeadlineEdits {
                 lane.commit, lane.at, self.target, |key, current, through| {
                     let through_version = through.version();
                     lane.predecessor.check_not_undone(through_version.0)?;
-                    lane.predecessor.check_retained_version(through_version)?;
+                    // The firing gate judged the statement, so an advance that gives up its whole range names no change.
+                    if lane.commit.lost().is_none_or(|lost| lost.through < through_version) {
+                        lane.predecessor.check_retained_version(through_version)?;
+                    }
                     if matches!(lane.commit, LaneCommit::CheckFiring { .. }) {
                         let oldest = current.retained_after().version();
                         lane.predecessor.check_not_undone(oldest.0)?;

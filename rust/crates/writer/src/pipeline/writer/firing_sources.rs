@@ -12,6 +12,10 @@
 //!
 //! A range without a source is admitted only where the signed line covers it whole. The line names every row that a write
 //! or an exact erase changed. A family erase that names no row of the place is not in it, and is the owner's own order.
+//!
+//! A range can start with changes that this writer cannot name: below the raised history floor, in what a fork inherits, or
+//! before the line signed its addresses. No caller can claim to have consumed them. The caller states instead that it gives
+//! them up, exactly those and for the reason that holds, and the rest is judged.
 
 use std::{collections::BTreeMap, ops::Bound};
 
@@ -23,8 +27,8 @@ use rtdb_row_deadlines::RowDeadlineIndex;
 use rtdb_store::register::Db;
 use rtdb_tx::{record_effect::Effect, transact::{FiringRefusal, GuardedWrite, ResolvedTransact}};
 use rtdb_typed::{
-    changes::{ChangeLimits, KeySelector, WriterChangeCursor, lanes::{LaneCommit, LaneRetirement}},
-    submit::{SWEEP_PRINCIPAL, Submit, reaction::{SourceConsume, gated_consumes}},
+    changes::{ChangeLimits, KeySelector, LossReason, LostHistory, WriterChangeCursor, lanes::{LaneCommit, LaneRetirement}},
+    submit::{Mutation, SWEEP_PRINCIPAL, Submit, reaction::{SourceConsume, gated_consumes}},
 };
 use rtdb_value::{
     coord::Version,
@@ -115,7 +119,6 @@ impl WriterCore {
                     let place = keys.change_place(&table, &mutation.place);
                     let through = mutation.commit.through();
                     head.meta.check_not_undone(through.version().0)?;
-                    head.meta.check_retained_version(through.version())?;
                     if matches!(mutation.commit, LaneCommit::CheckFiring { .. })
                         && (gated.lane.is_retired(through)
                             || !receipts.contains_keyed_firing_cursor(&table, place, &gated.key, &gated.lane, through))
@@ -123,8 +126,10 @@ impl WriterCore {
                         return Err(unbound());
                     }
                     let (guard, firing) = mutation.commit.firing();
+                    let judged = judged_after(&head.meta, gated.lane.retained_after(), through.version(), mutation.commit.lost())?;
+                    let all_lost = mutation.commit.lost().is_some_and(|lost| lost.through == through.version());
                     let windows = gated.lane.windows().filter(|(_, after)| *after < through)
-                        .map(|(range, after)| (range, after.unconsumed())).collect::<Vec<_>>();
+                        .map(|(range, after)| (range, after.max(judged).unconsumed())).collect::<Vec<_>>();
                     let earlier = prefix.len();
                     for (version, row) in receipts.keyed_lane_row_addresses(&table, place, &gated.key, windows, through) {
                         let cursor = WriterChangeCursor::event(version, row.writer_receipt);
@@ -142,11 +147,11 @@ impl WriterCore {
                         if through.receipt().is_some() || matches!(mutation.commit, LaneCommit::CheckFiring { .. }) {
                             return Err(unbound());
                         }
-                        require_signed(&head.meta, &table, gated.lane.retained_after())?;
+                        if !all_lost { require_signed(&head.meta, &table, judged)?; }
                     }
                     keyed.insert(edit, KeyedEdit { address: gated.address, lane: guard, firing });
                 }
-                SourceConsume::Member { interest, place, event, through } => {
+                SourceConsume::Member { interest, place, event, through, lost } => {
                     let (address, entry, progress) = index.gated_member(roots, *interest, place, *principal, *event).await?;
                     let (after, through) = progress.sealed(*through).map_err(|_| unbound())?;
                     if through > at {
@@ -156,6 +161,8 @@ impl WriterCore {
                     head.meta.check_not_undone(through.0)?;
                     let matcher = ReactionInterests::from_durable(std::slice::from_ref(&entry))?;
                     let table = entry.interest.table.table_ref();
+                    let after = judged_after(&head.meta, WriterChangeCursor::commit(after), through, *lost)?.version();
+                    if after == through { continue; }
                     // Every commit that the matcher selects changed a row of the place and signed its address.
                     require_signed(&head.meta, &table, WriterChangeCursor::commit(after))?;
                     let digest = keys.change_place(&table, place);
@@ -304,6 +311,63 @@ fn changed_commits(
     Ok(commits)
 }
 
+/// Where the writer can name every change of its line from, and why it cannot below that.
+#[derive(Clone, Copy)]
+struct Judgeable {
+    /// The raised history floor, zero while none is raised.
+    floor: Version,
+    /// The last version taken from a parent, zero for none.
+    inherited: Version,
+    /// The start of the signed line. None names no change at all.
+    signed_from: Option<Version>,
+}
+
+impl Judgeable {
+    fn of(head: &DbHead) -> Self {
+        Self {
+            floor: Version(head.raised_floor().map_or(0, |floor| floor.position)),
+            inherited: head.inherited_through(),
+            signed_from: head.index().addresses_signed_from(),
+        }
+    }
+
+    /// What the range `(after, through]` holds at its start that nobody can name: exactly what its firing gives up.
+    fn lost(self, after: WriterChangeCursor, through: Version) -> Option<LostHistory> {
+        let first = first_version(after);
+        let from = self.signed_from.map(|signed| signed.max(self.floor));
+        if first > through || from.is_some_and(|from| from <= first) { return None; }
+        let last = from.map_or(through, |from| Version(from.0 - 1).min(through));
+        let reason = if last < self.floor {
+            LossReason::BelowFloor
+        } else if last <= self.inherited {
+            LossReason::Inherited
+        } else {
+            LossReason::Unsigned
+        };
+        Some(LostHistory { through: last, reason })
+    }
+}
+
+/// Where the judged part of the range `(after, through]` starts. Only a caller that states exactly what the range lost gets
+/// past it: a loss that nobody states, one stated short, long or for another reason, and one stated where nothing is lost
+/// are refused. The refusal names the loss, so the caller can state it.
+fn judged_after(
+    head: &DbHead, after: WriterChangeCursor, through: Version, stated: Option<LostHistory>,
+) -> Result<WriterChangeCursor> {
+    let lost = Judgeable::of(head).lost(after, through);
+    if lost == stated { return Ok(lost.map_or(after, |lost| WriterChangeCursor::commit(lost.through))); }
+    let Some(lost) = lost else {
+        return Err(Anomaly::from_code(crate::errors::ROW_DEADLINE_EDIT, "The firing gives up history that is not lost"));
+    };
+    head.check_retained_version(first_version(after)).map_err(|refusal| lost.named_in(refusal))?;
+    Err(lost.named_in(unsigned()))
+}
+
+/// The first version that a range after `after` can hold a change of.
+fn first_version(after: WriterChangeCursor) -> Version {
+    Version(after.version().0.saturating_add(u64::from(after.receipt().is_none())))
+}
+
 /// Refuses a range after `after` whose changes the signed line cannot all name: one that starts below the raised history
 /// floor, below the cut a fork inherits or before the writer signed, and one of an instant series, whose edits have no row
 /// address. Without this, history that is missing would read as a range without a change.
@@ -311,16 +375,26 @@ fn changed_commits(
 /// An inherited erase has no address either and does not refuse the range: it is no change that a firing consumes. The
 /// lane's feed ends for it (`read_adapter_keyed_changes`), and this commit is how the lane goes on after its rebuild.
 fn require_signed(head: &DbHead, table: &TableRef, after: WriterChangeCursor) -> Result<()> {
-    let first = Version(after.version().0.saturating_add(u64::from(after.receipt().is_none())));
+    let first = first_version(after);
     head.check_retained_version(first)?;
     if head.index().address_coverage(first) != AddressCoverage::Missing && !head.instant_series().is_instant_series_table(table) { return Ok(()); }
-    Err(Anomaly::from_code(crate::errors::CHANGES_UNSIGNED, "The row addresses are not signed from the reaction's last consumed change"))
+    Err(unsigned())
+}
+
+fn unsigned() -> Anomaly {
+    Anomaly::from_code(crate::errors::CHANGES_UNSIGNED, "The row addresses are not signed from the reaction's last consumed change")
 }
 
 /// The source-consuming edits of every gated arm of `submit`, each once: an arm is gated when it consumes a source and
 /// bears an effect, and a Submit consumes one reaction place at most once across its arms.
 fn gated_edits(submit: &Submit) -> Result<Vec<SourceConsume<'_>>> {
     let arms = [Some(submit.ops.as_slice()), submit.alternative.as_ref().map(|alternative| alternative.on_false.as_slice())];
+    // A bare consume is not judged, so its record would hold a statement that nobody checked.
+    let states_loss = |ops: &[Mutation]| ops.iter().any(|op| matches!(op, Mutation::Reaction(edit) if edit.lost().is_some()));
+    if arms.into_iter().flatten().any(|ops| states_loss(ops) && gated_consumes(ops).is_none()) {
+        return Err(Anomaly::from_code(Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid).code(),
+            "Only a firing with effects gives up history"));
+    }
     let mut edits = Vec::<SourceConsume<'_>>::new();
     for consume in arms.into_iter().flatten().filter_map(gated_consumes).flatten() {
         match edits.iter().find(|edit| consume_place(edit) == consume_place(&consume)) {
@@ -441,6 +515,73 @@ mod tests {
         assert_eq!(commits(&head, 1, 1 << 20).unwrap(), [1 << 20], "the place was quiet for a million versions");
         assert_eq!(commits(&head, 0, 1 << 20).unwrap(), [1, 1 << 20], "the start is excluded and the end included");
         assert!(commits(&head, 1, (1 << 20) - 1).unwrap().is_empty(), "a full window can hold no change of the place");
+    }
+
+    fn at(version: u64) -> WriterChangeCursor { WriterChangeCursor::commit(Version(version)) }
+
+    fn lost(through: u64, reason: LossReason) -> Option<LostHistory> { Some(LostHistory { through: Version(through), reason }) }
+
+    #[test]
+    fn a_range_loses_exactly_what_nobody_can_name_and_for_one_reason() {
+        use LossReason::{BelowFloor, Inherited, Unsigned};
+        let line = |floor, inherited, signed_from: Option<u64>| Judgeable {
+            floor: Version(floor), inherited: Version(inherited), signed_from: signed_from.map(Version),
+        };
+        let within = WriterChangeCursor::event(Version(5), [1; 32]);
+        for (line, after, through, expected) in [
+            (line(0, 0, Some(1)), at(0), 9, None),
+            // A raised floor, which the signed line follows.
+            (line(6, 0, Some(6)), at(1), 9, lost(5, BelowFloor)),
+            (line(6, 0, Some(6)), at(1), 4, lost(4, BelowFloor)),
+            (line(6, 0, Some(6)), at(5), 9, None),
+            (line(6, 0, Some(6)), within, 9, lost(5, BelowFloor)),
+            // A fork, signed from the version after its cut.
+            (line(0, 5, Some(6)), at(1), 9, lost(5, Inherited)),
+            (line(0, 5, Some(6)), at(1), 3, lost(3, Inherited)),
+            (line(0, 5, Some(6)), at(5), 9, None),
+            // A line that signed late, or never.
+            (line(0, 0, Some(6)), at(1), 9, lost(5, Unsigned)),
+            (line(0, 0, None), at(1), 9, lost(9, Unsigned)),
+            // The last version given up decides between two reasons.
+            (line(4, 5, Some(6)), at(1), 9, lost(5, Inherited)),
+            (line(4, 5, Some(6)), at(1), 3, lost(3, BelowFloor)),
+            (line(0, 3, Some(6)), at(1), 9, lost(5, Unsigned)),
+            // An empty range loses nothing.
+            (line(6, 0, Some(6)), at(3), 3, None),
+        ] {
+            assert_eq!(line.lost(after, Version(through)), expected, "after {after:?} through {through}");
+        }
+    }
+
+    #[test]
+    fn only_the_exact_statement_passes_a_loss_and_the_refusal_names_it() {
+        let head = signed(4, [(7, PLACE)], 9);
+        let judged = |after, stated| judged_after(&head, at(after), Version(9), stated);
+        let owed = lost(4, LossReason::Unsigned);
+        for stated in [None, lost(3, LossReason::Unsigned), lost(5, LossReason::Unsigned), lost(4, LossReason::BelowFloor), lost(4, LossReason::Inherited)] {
+            let refused = judged(1, stated).unwrap_err();
+            assert_eq!((refused.code, LostHistory::of_anomaly(&refused)), (crate::errors::CHANGES_UNSIGNED, owed), "{stated:?}");
+        }
+        assert_eq!(judged(1, owed).unwrap(), at(4), "a change after the loss is judged");
+        assert_eq!(judged(4, None).unwrap(), at(4));
+        let refused = judged(4, owed).unwrap_err();
+        assert_eq!((refused.code, LostHistory::of_anomaly(&refused)), (crate::errors::ROW_DEADLINE_EDIT, None),
+            "history that can be judged is never given up");
+    }
+
+    #[test]
+    fn a_loss_is_stated_only_beside_an_effect() {
+        let submit = |ops| Submit {
+            database_id: [7; 32], retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap(), guards: vec![], ops,
+            alternative: None, within: None, fence_lineage: None, blinding: None,
+        };
+        let advance = Mutation::Reaction(rtdb_typed::submit::reaction::ReactionMutation::Advance {
+            interest: uuid::Uuid::from_u128(1), place: b"p".to_vec(), event: uuid::Uuid::from_u128(2), through: Version(3),
+            lost: lost(2, LossReason::Inherited),
+        });
+        let effect = Mutation::Reaction(rtdb_typed::submit::reaction::ReactionMutation::Withdraw(uuid::Uuid::from_u128(9)));
+        assert!(gated_edits(&submit(vec![advance.clone()])).is_err());
+        assert_eq!(gated_edits(&submit(vec![advance, effect])).unwrap().len(), 1);
     }
 
     #[test]

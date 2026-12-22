@@ -13,7 +13,7 @@ use rtdb_domain::{
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::{ChangeCursor, WriterChangeCursor};
+use super::{ChangeCursor, LostHistory, WriterChangeCursor};
 
 const DOMAIN_END: u64 = 1 << 32;
 const GRID_WIDTH: u64 = DOMAIN_END / 256;
@@ -297,11 +297,25 @@ fn push_run<C: Copy + Ord>(frontiers: &mut Vec<(KeyHashRange, C)>, range: KeyHas
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
 pub enum LaneCommit<C> {
-    Advance { lane: LaneGuard, firing: Uuid, through: C },
+    Advance {
+        lane: LaneGuard,
+        firing: Uuid,
+        through: C,
+        /// What the caller gives up at the start of the range. The rest is consumed and judged. `None` claims the whole
+        /// range as consumed.
+        lost: Option<LostHistory>,
+    },
     CheckFiring { lane: LaneGuard, firing: Uuid, through: C },
 }
 
 impl<C: Copy> LaneCommit<C> {
+    pub fn lost(self) -> Option<LostHistory> {
+        match self {
+            Self::Advance { lost, .. } => lost,
+            Self::CheckFiring { .. } => None,
+        }
+    }
+
     pub fn firing(self) -> (LaneGuard, Uuid) {
         match self {
             Self::Advance { lane, firing, .. } | Self::CheckFiring { lane, firing, .. } => (lane, firing),

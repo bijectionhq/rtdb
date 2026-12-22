@@ -852,7 +852,7 @@ mod tests {
             Some(Selector::Places([b"member".to_vec()].into())), KeyHashRange::new(0, 1 << 32)).unwrap();
         let ops = vec![
             tx::Mutation::Reaction(ReactionMutation::Enroll(enroll)),
-            tx::Mutation::Reaction(ReactionMutation::Advance { interest: id, place: b"member".to_vec(), event, through: Version(9) }),
+            tx::Mutation::Reaction(ReactionMutation::Advance { interest: id, place: b"member".to_vec(), event, through: Version(9), lost: None }),
             tx::Mutation::Reaction(ReactionMutation::Withdraw(id)),
         ];
         let submit = tx::Submit {

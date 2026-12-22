@@ -6615,7 +6615,7 @@ fn memory_reaction_edits_share_the_decision_and_deadline_slots() {
     assert_eq!(fired[0].role, REACTION_PURPOSE);
     let event = fired[0].slot.armed.event_id;
 
-    let advance = |event, through| Mutation::Reaction(ReactionMutation::Advance { interest: id, place: b"one".to_vec(), event, through });
+    let advance = |event, through| Mutation::Reaction(ReactionMutation::Advance { interest: id, place: b"one".to_vec(), event, through, lost: None });
     let handler = request(3, vec![advance(event, first), put(3, "handler write", b"fixture/u")]);
     let foreign = db.submit(&handler, [5; 32], &visibility, Timestamp(3));
     assert!(matches!(foreign, Err(Refusal::Reaction(error)) if error.is(&Kind::Forbidden(ForbiddenKind::PermissionDenied))));
@@ -7120,7 +7120,7 @@ fn embedded_fixed_fanout_checks_exact_firings_and_reopens_the_restored_generatio
     assert!(matches!(apply(&mut db, 4, vec![edit(LaneCommit::CheckFiring { lane: guard, firing: event, through })]), Evidence::Applied { .. }));
     assert_eq!(dues(&db)[0].slot.armed.event_id, event);
     assert_eq!(db.open_reaction_lane([4; 32], reaction, &selection, guard).unwrap(), lookup.lane);
-    assert!(matches!(apply(&mut db, 5, vec![edit(LaneCommit::Advance { lane: guard, firing: event, through })]), Evidence::Applied { .. }));
+    assert!(matches!(apply(&mut db, 5, vec![edit(LaneCommit::Advance { lane: guard, firing: event, through, lost: None })]), Evidence::Applied { .. }));
     assert_eq!(db.reaction_lane_for_firing(&firing, [4; 32], &scope).unwrap_err().kind,
         Kind::Conflict(ConflictKind::ReactionFiringNotPending));
     assert!(dues(&db).is_empty());
@@ -7190,7 +7190,7 @@ fn embedded_fixed_fanout_converts_idle_armed_and_pending_wakes() {
             assert_eq!(posting.change.id, [id]);
             let through = db.writer_change_cursor(posting.receipt.cursor()).unwrap();
             let advance = ReactionLaneMutation { reaction, place: b"one".to_vec(),
-                commit: LaneCommit::Advance { lane: lane.guard(), firing: successor, through } };
+                commit: LaneCommit::Advance { lane: lane.guard(), firing: successor, through, lost: None } };
             assert!(matches!(apply(&mut db, time, vec![Mutation::Reaction(ReactionMutation::Lane(advance))]), Evidence::Applied { .. }));
         }
         db.fire_due_deadlines(Timestamp(6)).unwrap();
@@ -7361,6 +7361,7 @@ fn keyed_reaction_frontier_holds_reclaim_until_advance_or_withdrawal() {
         lane: LaneGuard { start: 0, layout_generation: Version(2), revised_at: Version(2) },
         firing: due[0].slot.armed.event_id,
         through: WriterChangeCursor::commit(Version(2)),
+        lost: None,
     };
     assert!(matches!(apply(&mut db, 3, vec![Mutation::Reaction(ReactionMutation::Lane(ReactionLaneMutation {
         reaction, place, commit: advance,

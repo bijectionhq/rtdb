@@ -75,9 +75,10 @@ fn reaction_to_wire(edit: &ReactionMutation) -> Result<proto::ReactionEdit, Stat
             }
         }
         ReactionMutation::Withdraw(interest) => Edit::Withdraw(Withdraw { id: Bytes::copy_from_slice(interest.as_bytes()) }),
-        ReactionMutation::Advance { interest, place, event, through } => Edit::Advance(Advance {
+        ReactionMutation::Advance { interest, place, event, through, lost } => Edit::Advance(Advance {
             id: Bytes::copy_from_slice(interest.as_bytes()), place: Bytes::copy_from_slice(place),
             event_id: Bytes::copy_from_slice(event.as_bytes()), through: Some(through.0),
+            lost: lost.map(super::changes::keyed::lost_history_to_wire),
         }),
         ReactionMutation::Repartition { id, expected_generation, lane_count } => Edit::Repartition(Repartition {
             id: Bytes::copy_from_slice(id.as_bytes()), expected_generation: Some(expected_generation.0), lane_count: Some(lane_count.get()),
@@ -111,6 +112,7 @@ pub fn reaction_from_wire(wire: &proto::ReactionEdit) -> Result<ReactionMutation
         Edit::Advance(advance) => ReactionMutation::Advance {
             interest: id(&advance.id)?, place: advance.place.to_vec(), event: id(&advance.event_id)?,
             through: Version(advance.through.ok_or_else(|| invalid("missing consumed reaction position"))?),
+            lost: advance.lost.as_ref().map(super::changes::keyed::lost_history).transpose()?,
         },
         Edit::EnrollKeyed(enroll) => {
             let ordinary = enroll.enrollment.as_ref().ok_or_else(|| invalid("missing keyed enrollment"))?;

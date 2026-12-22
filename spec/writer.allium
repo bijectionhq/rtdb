@@ -1573,7 +1573,15 @@ invariant SpeculativeReadObservesDecided {
 -- A non-keyed reaction's member progress is reaction-cut state: every consume passes it in the consuming commit, a fresh slot starts it at the commit that created it, a restore takes it from the selected cut, a fork resets it and a withdrawal removes it.
 -- A gated Advance over a range without a source is admitted when the signed row addresses cover the whole range, under the same one observation as a range that only the writer's own orders changed.
 -- The signed addresses name every row that a write or an exact erase changed. A family erase that names no row of the place is not among them, and is the owner's own order.
--- A non-keyed range that starts below the raised history floor is refused as a retired cut, and one that starts before the signed line as `rtdb/changes-unsigned`, whether or not it holds a source. A keyed range without a source is refused alike.
+-- A range can start with changes that the writer cannot name: below the raised history floor, in the history that a fork inherits, or before the line signed its row addresses. No caller can claim to have consumed them, whether or not the rest of the range holds a source.
+-- A gated Advance over such a range states in `lost` what it gives up: the last such version, at most its own cursor, and the reason of that version. A version has one reason, the first that holds of below-floor, inherited and unsigned. The rest of the range is judged as every range is.
+-- The writer derives that value from its own head and admits only an exact match. A loss that is not stated, or stated short, long or for another reason, is refused: as a retired cut with the current floor where the range starts below the floor, and as `rtdb/changes-unsigned` elsewhere. The refusal names the value to state, on the wire as HistoryLost.
+-- A statement where the writer can name every change is refused, and so is one in an arm without effects. So no caller gives up a change that the gate could have judged, and none gives one up unrecorded.
+-- A place of a non-keyed reaction has no progress of its own in a fork, so its first range there starts in the inherited history. A keyed reaction starts at the birth cut, so it inherits no range to give up.
+-- The ordinary Changes feed can still show rows of an inherited or unsigned range, because it reads whole places. The gate cannot: neither their sources nor their admissions are in its log. `lost` says that the gate judged nothing there, not that nobody could read it.
+-- The recorded request keeps `lost`. One statement covers its loss whatever the length, and only the judged part counts against the limit.
+-- A CheckFiring cannot state a loss. A lane that starts in one first takes an Advance that states it.
+-- The embedded database has no gate: it records the statement and does not judge it.
 -- A cursor at or below the consumed one, a keyed event cursor or CheckFiring without an owed event, and a non-keyed cursor inside the versions a restore undid are refused.
 -- A gated firing of a placed database is refused as incomplete, because the home's line does not name what another owner committed.
 -- No retired cursor appears in a later sealed prefix, keyed feed page, due conversion or successor wake of its lane, and a firing cursor naming one is refused.
