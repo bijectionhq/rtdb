@@ -14,24 +14,64 @@ def Acknowledges {V : Type} {b : Backend V} (s : State b) (a : Action b)
     a = .replica db node command ∧ s.nodes node = .running boot replicas ∧
       Writer.Session.Effect.ack through ∈ command.effects (replicas db)
 
+theorem Database.Command.ack_iff {command : Database.Command} {replica : Database.Replica} {through : Nat} :
+    Writer.Session.Effect.ack through ∈ command.effects replica ↔
+    ∃ epoch digest cover, command = .reply (.readBack epoch through digest true) ∧
+      replica.writer.phase = .writable epoch cover ∧ 0 < through ∧ through ≤ replica.writer.applied := by
+  constructor
+  · intro ack
+    unfold Database.Command.effects at ack
+    cases event : command.event with
+    | none => simp [event] at ack
+    | some delivered =>
+      simp only [event, Option.elim_some] at ack
+      obtain ⟨epoch, cover, phase, rfl, applied⟩ :=
+        Writer.Safety.ack_only_committed_applied_own replica.writer delivered through ack
+      have positive : 0 < through := by
+        simp [Writer.Session.step, phase, Writer.Session.ackIfApplied, Read.Ack.ack_gate] at ack
+        grind
+      cases command <;> simp [Database.Command.event] at event
+      case reply observation =>
+        cases observation <;> simp [Database.Observation.event] at event
+        case readBack observedEpoch observedThrough digest own =>
+          obtain ⟨rfl, rfl, rfl⟩ := event
+          exact ⟨_, digest, cover, rfl, phase, positive, applied⟩
+  · rintro ⟨epoch, digest, cover, rfl, phase, positive, applied⟩
+    simp [Database.Command.effects, Database.Command.event, Database.Observation.event,
+      Writer.Session.step, phase, Writer.Session.ackIfApplied, Read.Ack.ack_gate, positive, applied]
+
 theorem Database.Command.ack_source {command : Database.Command} {replica : Database.Replica} {through : Nat}
     (ack : Writer.Session.Effect.ack through ∈ command.effects replica) :
     ∃ epoch digest, command = .reply (.readBack epoch through digest true) ∧
       through ≤ replica.writer.applied := by
-  unfold Database.Command.effects at ack
-  cases event : command.event with
-  | none => simp [event] at ack
-  | some delivered =>
-    simp only [event, Option.elim_some] at ack
-    obtain ⟨epoch, _, _, readBack, applied⟩ :=
-      Writer.Safety.ack_only_committed_applied_own replica.writer delivered through ack
-    rw [readBack] at event
-    cases command <;> simp [Database.Command.event] at event
-    case reply observation =>
-      cases observation <;> simp [Database.Observation.event] at event
-      case readBack observedEpoch observedThrough digest own =>
-        obtain ⟨rfl, rfl, rfl⟩ := event
-        exact ⟨_, digest, rfl, applied⟩
+  obtain ⟨e, d, _, event, _, _, applied⟩ := ack_iff.mp ack
+  exact ⟨e, d, event, applied⟩
+
+/-- Only the writable boot can acknowledge a positive, already applied
+    position. Whether the journal permits this action is separate. -/
+theorem Acknowledges.iff {V : Type} {b : Backend V} {s : State b} {a : Action b}
+    {db : DatabaseId} {through : Nat} :
+    Acknowledges s a db through ↔
+    ∃ node boot rs epoch digest cover,
+      a = .replica db node (.reply (.readBack epoch through digest true)) ∧
+      s.nodes node = .running boot rs ∧ (rs db).writer.phase = .writable epoch cover ∧
+      0 < through ∧ through ≤ (rs db).writer.applied := by
+  constructor
+  · rintro ⟨n, command, k, rs, rfl, live, ack⟩
+    obtain ⟨e, d, c, rfl, phase, positive, applied⟩ := Database.Command.ack_iff.mp ack
+    exact ⟨n, k, rs, e, d, c, rfl, live, phase, positive, applied⟩
+  · rintro ⟨n, k, rs, e, d, c, rfl, live, phase, positive, applied⟩
+    exact ⟨n, _, k, rs, rfl, live, Database.Command.ack_iff.mpr ⟨e, d, c, rfl, phase, positive, applied⟩⟩
+
+/-- A single action determines its database and position even when the
+    same action is legal more than once. -/
+theorem Acknowledges.unique {V : Type} {b : Backend V} {s : State b} {a : Action b}
+    {db db' : DatabaseId} {p q : Nat} (left : Acknowledges s a db p) (right : Acknowledges s a db' q) :
+    db = db' ∧ p = q := by
+  obtain ⟨_, _, _, _, _, _, rfl, _⟩ := Acknowledges.iff.mp left
+  obtain ⟨_, _, _, _, _, _, equal, _⟩ := Acknowledges.iff.mp right
+  cases equal
+  exact ⟨rfl, rfl⟩
 
 theorem Next.replica_permits {Value : Type} {backend : Backend Value}
     {before after : State backend}
@@ -44,6 +84,99 @@ theorem Next.replica_permits {Value : Type} {backend : Backend Value}
     rw [running] at runningHere
     cases runningHere
     exact allowed
+
+/-- Readback can emit an acknowledgement. It changes no replica field
+    and sends no log request, even on a mismatch. -/
+theorem Database.Command.readback_step (r : Database.Replica) (epoch p proposal : Nat)
+    (digest : Core.Digest) (same : Bool) :
+    (Database.Command.reply (.readBack epoch p digest same)).step r proposal = (r, []) := by
+  cases phase : r.writer.phase <;>
+    simp [Database.Command.step, Database.Command.event, Database.Observation.event,
+      Writer.Session.step, phase, Database.Command.logRequest]
+  split <;> simp [List.filterMap_cons, Database.Command.logRequest]
+
+theorem Next.readback_iff {V : Type} {b : Backend V} {s t : State b}
+    {db : DatabaseId} {node : NodeId} {boot epoch p : Nat} {digest : Core.Digest} {same : Bool}
+    {rs : DatabaseId → Database.Replica} (live : s.nodes node = .running boot rs) :
+    Next s (.replica db node (.reply (.readBack epoch p digest same))) t ↔
+      t = s ∧ (epoch, digest) ∈ (rs db).writes ∧
+        (b.journal s.log db).observed ⟨node, boot⟩ (.readBack epoch p digest same) := by
+  have stay :
+      s.applyCommand db ⟨node, boot⟩ rs (.reply (.readBack epoch p digest same)) = s := by
+    simp [State.applyCommand, Database.Command.readback_step, ← live]
+  constructor
+  · intro step
+    refine ⟨?_, step.replica_permits live⟩
+    cases step with
+    | replica running =>
+      rw [live] at running
+      cases running
+      exact stay
+  · rintro ⟨eq, written, observed⟩
+    subst t
+    have result : Next s (.replica db node (.reply (.readBack epoch p digest same)))
+        (s.applyCommand db ⟨node, boot⟩ rs (.reply (.readBack epoch p digest same))) :=
+      Next.replica live ⟨written, observed⟩ (by simp [Database.Command.readback_step])
+    rwa [stay] at result
+
+/-- A legal acknowledgment can be repeated immediately. A client
+    delivery count cannot be reconstructed by inspecting these states. -/
+theorem Acknowledges.unchanged {V : Type} {b : Backend V} {s t : State b} {a : Action b}
+    {db : DatabaseId} {through : Nat} (ack : Acknowledges s a db through) (step : Next s a t) :
+    t = s := by
+  obtain ⟨_, _, _, _, _, _, rfl, live, _⟩ := Acknowledges.iff.mp ack
+  exact ((Next.readback_iff live).mp step).1
+
+/-- A classifier that sees only the before and after deployment states
+    cannot distinguish this emitted effect from an idle turn. -/
+theorem Acknowledges.state_insufficient {V : Type} {b : Backend V} {s t : State b} {a : Action b}
+    {db : DatabaseId} {through : Nat} (ack : Acknowledges s a db through) (step : Next s a t) :
+    ¬ ∃ classify : State b → State b → Prop, ∀ {u v : State b} {x : Action b},
+        Next u x v → (classify u v ↔ Acknowledges u x db through) := by
+  rintro ⟨classify, decides⟩
+  have yes := (decides step).mpr ack
+  rw [ack.unchanged step] at yes
+  obtain ⟨_, _, _, _, impossible, _⟩ := (decides (Next.idle s)).mp yes
+  cases impossible
+
+/-- From any reachable acknowledgment, all patterns of re-emission and
+    silence are legal on the same state trace. No fairness or external
+    delivery assumption is part of the deployment machine. -/
+theorem Acknowledges.schedules {V : Type} {b : Backend V} {run : Run (machine b)}
+    {db : DatabaseId} {through k : Nat}
+    (ack : Acknowledges (run.state k) (run.action k) db through) (emit : Nat → Bool) :
+    ∃ other : Run (machine b),
+      (∀ i, other.state i = run.state (min i k)) ∧
+      (∀ i < k, other.action i = run.action i) ∧
+      (∀ i, other.action (k + i) = if emit i then run.action k else .idle) ∧
+      ∀ i, Acknowledges (other.state (k + i)) (other.action (k + i)) db through ↔ emit i = true := by
+  have fixed : Next (run.state k) (run.action k) (run.state k) := by
+    have step : Next (run.state k) (run.action k) (run.state (k + 1)) := run.next k
+    rwa [ack.unchanged step] at step
+  let label := fun i => if i < k then run.action i else if emit (i - k) then run.action k else .idle
+  have next (i : Nat) :
+      Next (run.state (min i k)) (label i) (run.state (min (i + 1) k)) := by
+    by_cases earlier : i < k
+    · simp only [label, ite_eq_left earlier, Nat.min_eq_left (Nat.le_of_lt earlier),
+        Nat.min_eq_left (show i + 1 ≤ k by omega)]
+      exact run.next i
+    · simp only [label, ite_eq_right earlier, Nat.min_eq_right (Nat.le_of_not_gt earlier),
+        Nat.min_eq_right (show k ≤ i + 1 by omega)]
+      split
+      · exact fixed
+      · exact Next.idle _
+  let other : Run (machine b) :=
+    ⟨fun i => run.state (min i k), label, by simpa using run.initial, next⟩
+  have atTail (i : Nat) : other.action (k + i) = if emit i then run.action k else .idle := by
+    simp [other, label, show ¬ k + i < k by omega]
+  refine ⟨other, fun _ => rfl, fun i h => ite_eq_left h, atTail, ?_⟩
+  intro i
+  rw [atTail]
+  have same : other.state (k + i) = run.state k := by simp [other]
+  rw [same]
+  cases sample : emit i
+  · simp [Acknowledges]
+  · simp [ack]
 
 /-- Acknowledgments require both the earlier write in this replica and
 the journal's own readback of that digest. The read position cannot
@@ -59,6 +192,13 @@ theorem Acknowledges.source {V : Type} {b : Backend V} {s t : State b} {a : Acti
   obtain ⟨e, d, rfl, applied⟩ := Database.Command.ack_source emitted
   exact ⟨n, k, rs, e, d, rfl, running, applied, step.replica_permits running⟩
 
+#print axioms Database.Command.ack_iff
+#print axioms Acknowledges.iff
+#print axioms Acknowledges.unique
+#print axioms Next.readback_iff
+#print axioms Acknowledges.unchanged
+#print axioms Acknowledges.state_insufficient
+#print axioms Acknowledges.schedules
 #print axioms Database.Command.ack_source
 #print axioms Next.replica_permits
 #print axioms Acknowledges.source

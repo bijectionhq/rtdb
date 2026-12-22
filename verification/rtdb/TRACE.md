@@ -1476,6 +1476,10 @@ The checkpoint certificate, correspondence of the supplied page, and refinement 
 `Database.Command.ack_source` identifies an own readback covered by the applied position.
 `Next.replica_permits` and `Acknowledges.source` recover the epoch and digest in the replica's write set and the journal observation for that boot.
 `PacketDelivery.Receipt.ack` uses that effect directly.
+The write-set and journal facts in `Receipt.issued` and `Receipt.observed` are derived from the run.
+`Acknowledges.iff` requires the matching writable epoch and a positive position at or below the cursor.
+`Next.readback_iff` proves that every permitted readback leaves the deployment state unchanged.
+`Acknowledges.schedules` constructs arbitrary patterns of repeated acknowledgments and idle turns over the same state trace after an acknowledgment becomes possible.
 Receipt by the external caller is a separate observation.
 
 The [ordinary page selector](../../rust/crates/log/src/segment_log/replay_order.rs) also handles the one-record unchanged-tip read.

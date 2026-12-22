@@ -119,10 +119,24 @@ structure Receipt {t : Nat} (page : Log.Logkeeper.VerifiedPage Multi.HistoryA.ha
   journal : (backend.journal (run.state t).log db).view.history[basis]? = some (some f)
   action : run.action t = .replica db node (SuccessorAppend.reply 1 basis f)
   live : (run.state t).nodes node = .running boot replicas
-  issued : (1, f.stored.digest) ∈ (replicas db).writes
-  observed : (backend.journal (run.state t).log db).observed ⟨node, boot⟩
-    (.readBack 1 (basis + 1) f.stored.digest true)
   ack : Acknowledges (run.state t) (run.action t) db (basis + 1)
+
+section
+variable {slots f run db node boot replicas} {t basis : Nat}
+  {page : Log.Logkeeper.VerifiedPage Multi.HistoryA.hash [] (states slots t)}
+
+/-- Both permissions follow from the action in the run. Neither needs
+    to be supplied as an independent receipt field. -/
+theorem Receipt.issued (r : Receipt slots f run db node boot replicas page basis) :
+    (1, f.stored.digest) ∈ (replicas db).writes :=
+  (permitted run db node boot t 1 (basis + 1) replicas f.stored.digest r.action r.live).1
+
+theorem Receipt.observed (r : Receipt slots f run db node boot replicas page basis) :
+    (backend.journal (run.state t).log db).observed ⟨node, boot⟩
+      (.readBack 1 (basis + 1) f.stored.digest true) :=
+  (permitted run db node boot t 1 (basis + 1) replicas f.stored.digest r.action r.live).2
+
+end
 
 /-- At the log turn require the particular append, not just an equal digest
 somewhere in the boot's writes. Fresh demand pins the submit turn and
@@ -167,13 +181,10 @@ private theorem fromPage {t basis : Nat}
     (position : f.pos = basis + 1)
     (journal : (backend.journal (run.state t).log db).view.history[basis]? = some (some f)) :
     Receipt slots f run db node boot replicas page basis := by
-  obtain ⟨issued, observed⟩ := permitted run db node boot t 1 (basis + 1) replicas
-    f.stored.digest action live
   refine ⟨selected, epoch, Nat.le_trans (Nat.le_of_eq start) (Nat.zero_le _), ?_, position, journal,
-    action, live, issued, observed, node, SuccessorAppend.reply 1 basis f, boot, replicas, action, live, ?_⟩
-  · rw [start, Nat.sub_zero, read, opened]
-  · rw [(SuccessorAppend.readback (replicas db) 1 1 basis f phase).1, ite_eq_left applied]
-    exact List.mem_singleton.mpr rfl
+    action, live, Acknowledges.iff.mpr ⟨node, boot, replicas, 1, f.stored.digest, 1, action, live,
+      phase, Nat.zero_lt_succ _, applied⟩⟩
+  rw [start, Nat.sub_zero, read, opened]
 
 theorem receiptA (opened : slots 2 = some f)
     (action : run.action 9 = .replica db node (SuccessorAppend.reply 1 1 f))

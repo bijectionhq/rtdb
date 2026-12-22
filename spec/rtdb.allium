@@ -1413,6 +1413,8 @@ guarantee SerialHistory {
     -- RootCovered names the applied publication and its root after unrooted work clears, allowing intervening punctures (writer/src/pipeline/flush.rs).
     -- An observed matching readback can arrive before application but emits the session acknowledgement only after the cursor covers that position.
     -- Compose.Acknowledges.source recovers the boot, write-set entry and matching journal observation for that writer action.
+    -- The writer must still be writable at the matching epoch and the position must be positive.
+    -- A permitted readback changes no deployment state and can emit repeatedly on the same recorded evidence.
     -- The writer effect records no claim that the external caller received the acknowledgment.
     -- A current read needs a post-invocation round or an unfenced lease at service (writer/src/pipeline/fresh.rs confirm_cut and confirm_leased).
     -- A historical read orders in its own interval while ExactCut still refers to its named prefix.
