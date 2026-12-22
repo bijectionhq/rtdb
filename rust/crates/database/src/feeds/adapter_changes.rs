@@ -10,8 +10,9 @@
 //! label-scoped reader may hold ends that reader's feed as an expired cursor. Otherwise it admits only the
 //! touches the rtdb.v1 feed would show it, and custody withholds every touch from it while the database holds custody
 //! groups. A cursor at or inside a restore's undone interval reads the restore's marker, and a page stops at the next
-//! restore's position, as `Lineage::feed_bound` decides. A cursor below the retained history reads the floor and the
-//! newest restore whose record lies at or below it, as `Lineage::restore_coverage` decides.
+//! restore's position, as `Lineage::feed_bound` decides. At the cap the reader goes on without a rebuild, so there the
+//! marker is given only if no erase of the interval removed a row it may hold ([`PastRestore`]): otherwise the cursor
+//! expires. A cursor below the retained history reads the floor and the newest restore whose record lies at or below it, as `Lineage::restore_coverage` decides.
 
 use std::{collections::{BTreeMap, BTreeSet}, ops::Bound, sync::Arc};
 
@@ -20,7 +21,7 @@ use rtdb_fold_persisted::persisted::{feed_iid_bounds, feed_put_key};
 use rtdb_fold_persisted::{history::IndexHead, sections::{KeyedRowAddress, RowAddresses}};
 use super::{cursor_expired, events::{Access, EventPosition, Marker, admits_reader}};
 use rtdb_value::coord::Version;
-use rtdb_typed::{changes::{CHANGE_WINDOW, Keep, KeySelector, PriorImage, WriterChangeCursor, EraseNotice, ErasedRow, change_before_images, erase_notice, keep, lanes::Lane, prior_images}, interest::{IndexedChangeWindow, IndexedSelection, RegistryHistory, RegistrySnapshot, indexed_change_window}, model::ValidTime};
+use rtdb_typed::{changes::{CHANGE_WINDOW, Keep, KeySelector, PriorImage, WriterChangeCursor, EraseNotice, ErasedRow, IntervalErase, PastRestore, change_before_images, erase_notice, keep, lanes::Lane, prior_images}, interest::{IndexedChangeWindow, IndexedSelection, RegistryHistory, RegistrySnapshot, indexed_change_window}, model::ValidTime};
 use crate::read_capture::CapturedHead;
 use crate::retained_batches::FeedHistory;
 use crate::ordered_reads::{RangeErasures, SeenRangeErase};
@@ -310,10 +311,11 @@ pub struct ExpiredRestore {
 #[derive(Debug)]
 pub enum AdapterChanges {
     /// The cursor is at or inside the undone interval `[cap, at)` of a restore; `cap_time` is the batch time at `cap`.
-    Restored { cap: u64, at: u64, cap_time: Option<Timestamp> },
+    Restored { past: PastRestore, cap_time: Option<Timestamp> },
     /// The cursor precedes the retained history, whose oldest position is `floor`, at batch time `floor_time` while
     /// that batch still reads. `last_restore` is the newest restore whose record lies at or below the floor, or none
-    /// where the database never folded one. A feed that an erase ends answers this with the applied head as the floor.
+    /// where the database never folded one. A feed that an erase ends answers this with the applied head as the floor, also where
+    /// a restore undid the batch of the erase.
     Expired { floor: u64, floor_time: Option<Timestamp>, last_restore: Option<ExpiredRestore> },
     /// The touches in `(after, through]`, ascending by position, with the batch time of every position a page can
     /// end at. `seen` is the applied head.
@@ -337,7 +339,7 @@ pub async fn read_adapter_changes_from_floor(
     head: &CapturedHead, storage: &DatabaseFiles, request: &AdapterChangesRequest, min_floor: u64,
 ) -> Result<AdapterChanges> {
     let (after, through) = (request.after, request.through);
-    let (after_time, mut through, mut through_time) = match change_window(head, storage, after, request.after_event.is_some(), through, min_floor, None).await? {
+    let (after_time, mut through, mut through_time) = match change_window(head, storage, after, request.after_event.is_some(), through, min_floor, None, Follows::Rows(request)).await? {
         ChangeWindow::Stopped(stopped) => return Ok(stopped),
         ChangeWindow::Open { after_time, through, through_time } => (after_time, through, through_time),
     };
@@ -374,7 +376,7 @@ pub(crate) async fn read_adapter_keyed_changes(
         return Err(Anomaly::from_code(rtdb_writer::errors::INCOMPLETE, "Keyed Changes requires certified historical owner coverage"));
     }
     let (after_time, through, through_time) = match change_window(
-        head, storage, request.after, request.after_event.is_some(), request.through, min_floor, None,
+        head, storage, request.after, request.after_event.is_some(), request.through, min_floor, None, Follows::Rows(request),
     ).await? {
         ChangeWindow::Stopped(stopped) => return Ok(stopped),
         ChangeWindow::Open { after_time, through, through_time } => (after_time, through, through_time),
@@ -439,7 +441,7 @@ pub async fn read_sealed_registry_window(
     selections: &BTreeMap<u64, IndexedSelection>, scope: &ReaderScope, expected: Option<[u8; 32]>,
 ) -> Result<std::result::Result<(IndexedChangeWindow, ReadBudget), AdapterChanges>> {
     certify_home_history(head)?;
-    let through = match change_window(head, storage, after, false, Some(through), min_floor, None).await? {
+    let through = match change_window(head, storage, after, false, Some(through), min_floor, None, Follows::Every(&[scope])).await? {
         ChangeWindow::Stopped(stopped) => return Ok(Err(stopped)),
         ChangeWindow::Open { through, .. } => through,
     };
@@ -531,8 +533,11 @@ pub async fn read_adapter_owner_changes(
     let restore = history.restore(after, upper.max(after));
     let finishes_cap = request.after_event.is_some() && restore.is_some_and(|mark| mark.position == after);
     if let Some(mark) = restore.filter(|_| !finishes_cap) {
+        let Some(past) = past_restore(owner, home.fold(), storage, after, mark, Follows::Rows(request), cells).await? else {
+            return expired_floor(&history, complete.max(mark.at), &time).await;
+        };
         let cap_time = if mark.position == 0 { None } else { Some(time(mark.position).await?) };
-        return Ok(AdapterChanges::Restored { cap: mark.position, at: mark.at, cap_time });
+        return Ok(AdapterChanges::Restored { past, cap_time });
     }
     let after_time = time(after).await?;
     if cursor_expired(home, storage, after, min_floor, after_time, floor_time).await? {
@@ -937,13 +942,8 @@ async fn collect_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
             let position = Some(at);
             let latest_erasure = Some(at).filter(|position| *position <= through);
             let range_end = hi.as_deref().unwrap_or_default();
-            let within_one_place = split_key(lo).and_then(|(place, _)| place_key_range(place)).is_some_and(|(_, place_end)| {
-                place_end.as_deref().is_none_or(|end| hi.as_deref().is_some_and(|hi| !hi.is_empty() && hi <= end))
-            });
-            let visible = match scope {
-                ReaderScope::Scoped { .. } => within_one_place && readable_address(head, table, lo, t_e, position, scope),
-                _ => scope.for_table(visibility_at_change(head, table, t_e, position).is_some()) == RowAccess::All,
-            };
+            let within_one_place = within_one_place(lo, hi.as_deref());
+            let visible = reads_range(head, table, scope, lo, within_one_place, t_e, position);
             let receipt = change_event_key(table, ChangeEventOrder::RangeErase, &[lo, range_end]);
             if request.retains_event(at, receipt) && within_frontier(at, receipt) {
                 let place = lo.as_slice();
@@ -1247,9 +1247,84 @@ fn applied_cut(head: &CapturedHead) -> rtdb_value::coord::TimedCut {
     }
 }
 
+/// The rows whose erase a feed's reader must hear of.
+#[derive(Clone, Copy)]
+enum Follows<'a> {
+    /// The rows that the request selects.
+    Rows(&'a AdapterChangesRequest),
+    /// Any row: the feed names none here, but what it certified can depend on every table that one of the scopes reads.
+    Every(&'a [&'a ReaderScope]),
+}
+
+/// The restore as a marker for a cursor in `[cap, at)`, or none for a reader at the cap who may hold a row that an erase
+/// of the interval removed. The restore undid the batch of that erase but not the erase, and the feed that goes on after
+/// the marker never tells of it. `head` holds the rows and `order` places the erases on the line.
+async fn past_restore(
+    head: &CapturedHead, order: &rtdb_fold_persisted::HeadState, storage: &DatabaseFiles, after: u64,
+    mark: rtdb_history::lineage::RestoreMark, follows: Follows<'_>, cells: Option<rtdb_domain::cell::CellRange>,
+) -> Result<Option<PastRestore>> {
+    let cap = mark.position;
+    let mut erases = Vec::new();
+    let mut starts_empty = after == 0;
+    // A cursor above the cap rebuilds from the cap, so no erase of the interval can escape it.
+    if after == cap {
+        let masks = head.fold().snapshot().lineage_erasures();
+        let selected;
+        let requests: Vec<(&TableRef, &[(Vec<u8>, Option<Vec<u8>>)], &ReaderScope)> = match follows {
+            Follows::Rows(request) => {
+                starts_empty &= request.after_event.is_none();
+                vec![(&request.table, request.ranges.as_slice(), &request.scope)]
+            }
+            Follows::Every(scopes) => {
+                // The masks name every table with an applied erase, and the catalog each one with an erase they lack yet.
+                let pending = head.fold().catalog().tables()
+                    .filter(|table| head.fold().catalog().last_erase(table).is_some_and(|erase| erase.0 > cap));
+                selected = masks.erased_tables().chain(pending).chain(order.meta.instant_series().registered_tables.keys())
+                    .filter(|table| table.schema != rtdb_fold_core::temporal::time_map::SCHEMA).cloned().collect::<BTreeSet<_>>();
+                selected.iter().flat_map(|table| scopes.iter().map(move |scope| (table, Default::default(), *scope))).collect()
+            }
+        };
+        let scratch = storage.read_budget()?;
+        let from = rtdb_value::coord::TimedCut { basis: Basis::new(head.cut().basis.database_id(), cap), system_time: Timestamp::MIN };
+        for (table, ranges, scope) in requests {
+            head.check_erasure_pending(from, std::slice::from_ref(table)).await?;
+            if order.meta.instant_series().is_instant_series_table(table) {
+                // The masks name no sample, so any erase on this line may have removed one.
+                if order.reflects_erase_above(cap) {
+                    let governed = visibility_at_change(head, table, Timestamp::MIN, Some(cap)).is_some();
+                    let reads = scope.for_table(governed) != RowAccess::Hidden;
+                    erases.push(IntervalErase { at: mark.at, reads, may_read: false });
+                }
+                continue;
+            }
+            let boundaries = RangeErasures::new(head, &order.meta, table);
+            let row_iids = head.row_iids(table);
+            let whole = [(Vec::new(), None)];
+            let ranges = if ranges.is_empty() { &whole[..] } else { ranges };
+            for (lo, hi) in ranges {
+                if hi.as_ref().is_some_and(|end| !end.is_empty() && lo >= end) { continue; }
+                let positions = boundaries.boundaries(feed_iid_bounds(&row_iids, lo, hi.as_deref()))
+                    .filter(|(iid, at)| (cap + 1..=mark.at).contains(at)
+                        && cells.is_none_or(|cells| cells.contains(rtdb_value::cell::Cell::At(iid.cell()))))
+                    .map(|(_, at)| at).collect::<BTreeSet<_>>();
+                let place = within_one_place(lo, hi.as_deref());
+                for at in positions {
+                    let reads = reads_range(head, table, scope, lo, place, Timestamp::MIN, Some(at));
+                    let may_read = !reads && may_have_read(
+                        head, storage, table, scope, &scratch, &mut BTreeMap::new(), place.then_some(lo.as_slice()), Timestamp::MIN, at,
+                    ).await?;
+                    erases.push(IntervalErase { at, reads, may_read });
+                }
+            }
+        }
+    }
+    Ok(PastRestore::new(after, cap, mark.at, starts_empty, &erases))
+}
+
+#[allow(clippy::too_many_arguments)]
 async fn change_window(
     head: &CapturedHead, storage: &DatabaseFiles, after: u64, include_after: bool, through: Option<u64>, min_floor: u64,
-    line: Option<(&dyn LineClock, rtdb_value::coord::TimedCut)>,
+    line: Option<(&dyn LineClock, rtdb_value::coord::TimedCut)>, follows: Follows<'_>,
 ) -> Result<ChangeWindow> {
     let current = line.map_or_else(|| applied_cut(head), |(_, cut)| cut);
     let seen = current.basis.position();
@@ -1280,8 +1355,11 @@ async fn change_window(
     let restore = history.restore(after, upper.max(after));
     let finishes_cap = include_after && restore.is_some_and(|mark| mark.position == after);
     if let Some(mark) = restore.filter(|_| !finishes_cap) {
+        let Some(past) = past_restore(head, head.fold(), storage, after, mark, follows, None).await? else {
+            return expired_floor(&history, seen.max(mark.at), &time).await.map(ChangeWindow::Stopped);
+        };
         let cap_time = if mark.position == 0 { None } else { Some(time(mark.position).await?) };
-        return Ok(ChangeWindow::Stopped(AdapterChanges::Restored { cap: mark.position, at: mark.at, cap_time }));
+        return Ok(ChangeWindow::Stopped(AdapterChanges::Restored { past, cap_time }));
     }
     if after > seen {
         return Err(Anomaly::from_code(crate::errors::BASIS_UNRETAINED, "The cursor is past the applied head"));
@@ -1303,12 +1381,13 @@ async fn change_window(
 
 }
 
-/// The ordinary feed cursor, restore and floor rules, with no row data.
+/// The ordinary feed cursor, restore and floor rules, with no row data. `scopes` are those the feed's reader reads under.
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn read_adapter_progress(
     head: &CapturedHead, storage: &DatabaseFiles, after: u64, include_after: bool, through: Option<u64>, min_floor: u64,
-    line: Option<(&dyn LineClock, rtdb_value::coord::TimedCut)>,
+    line: Option<(&dyn LineClock, rtdb_value::coord::TimedCut)>, scopes: &[&ReaderScope],
 ) -> Result<AdapterChanges> {
-    match change_window(head, storage, after, include_after, through, min_floor, line).await? {
+    match change_window(head, storage, after, include_after, through, min_floor, line, Follows::Every(scopes)).await? {
         ChangeWindow::Stopped(stopped) => Ok(stopped),
         ChangeWindow::Open { through, through_time, .. } => Ok(AdapterChanges::Touches {
             seen: line.map_or_else(|| applied_cut(head).basis.position(), |(_, cut)| cut.basis.position()),
@@ -1346,19 +1425,50 @@ fn readable_address(head: &CapturedHead, table: &TableRef, key: &[u8], time: Tim
     }
 }
 
+/// Whether the keys of `[lo, hi)` all lie in one place, which `lo` names.
+fn within_one_place(lo: &[u8], hi: Option<&[u8]>) -> bool {
+    split_key(lo).and_then(|(place, _)| place_key_range(place)).is_some_and(|(_, place_end)| {
+        place_end.as_deref().is_none_or(|end| hi.is_some_and(|hi| !hi.is_empty() && hi <= end))
+    })
+}
+
+/// Whether the scope reads every row that the range at `lo` can hold.
+fn reads_range(
+    head: &CapturedHead, table: &TableRef, scope: &ReaderScope, lo: &[u8], within_one_place: bool, time: Timestamp, position: Option<u64>,
+) -> bool {
+    match scope {
+        ReaderScope::Scoped { .. } => within_one_place && readable_address(head, table, lo, time, position, scope),
+        _ => scope.for_table(visibility_at_change(head, table, time, position).is_some()) == RowAccess::All,
+    }
+}
+
 /// Whether the erase recorded at `at` ends the request's feed: its reader may hold the erased row and `visible` says that
-/// the feed cannot show it the erase. A place label is judged by the row's place, where `key` names one. Any other is
-/// judged by the labels the erasing batch recorded, and where those are no longer held the reader may have read the row.
+/// the feed cannot show it the erase.
 #[allow(clippy::too_many_arguments)]
 async fn erase_ends_feed(
     head: &CapturedHead, storage: &DatabaseFiles, request: &AdapterChangesRequest, scratch: &ReadBudget,
     batches: &mut BTreeMap<u64, EraseBatch>, key: Option<&[u8]>, time: Timestamp, at: u64, visible: bool,
 ) -> Result<bool> {
-    let visibility = visibility_at_change(head, &request.table, time, Some(at));
-    let access = request.scope.for_table(visibility.is_some());
+    let may_read = visible
+        || may_have_read(head, storage, &request.table, &request.scope, scratch, batches, key, time, at).await?;
+    Ok(erase_notice(ErasedRow {
+        reads: visible, may_read, named: true,
+        starts_empty: request.after == 0 && request.after_event.is_none(),
+    }) == EraseNotice::End)
+}
+
+/// Whether a reader who cannot be shown the erase recorded at `at` may have read its row. A place label is judged by the
+/// row's place, where `key` names one. Any other is judged by the labels the erasing batch recorded, and where those are no
+/// longer held the reader may have read the row.
+#[allow(clippy::too_many_arguments)]
+async fn may_have_read(
+    head: &CapturedHead, storage: &DatabaseFiles, table: &TableRef, scope: &ReaderScope, scratch: &ReadBudget,
+    batches: &mut BTreeMap<u64, EraseBatch>, key: Option<&[u8]>, time: Timestamp, at: u64,
+) -> Result<bool> {
+    let visibility = visibility_at_change(head, table, time, Some(at));
+    let access = scope.for_table(visibility.is_some());
     let place = key.filter(|_| visibility.is_some_and(|visibility| visibility.column == "_place")).and_then(split_key);
-    let may_read = match (&request.scope, access, place) {
-        _ if visible => true,
+    Ok(match (scope, access, place) {
         (_, RowAccess::Labels(_), Some((place, _))) => access.admits(Some(place)),
         (ReaderScope::Scoped { labels }, RowAccess::Labels(_), None) if !labels.read.is_empty() => {
             match batches.get(&at).and_then(|batch| batch.names) {
@@ -1371,11 +1481,7 @@ async fn erase_ends_feed(
             }
         }
         _ => false,
-    };
-    Ok(erase_notice(ErasedRow {
-        reads: visible, may_read, named: true,
-        starts_empty: request.after == 0 && request.after_event.is_none(),
-    }) == EraseNotice::End)
+    })
 }
 
 fn readable(head: &CapturedHead, table: &TableRef, event: &StoredEvent, scope: &ReaderScope) -> bool {
@@ -2278,10 +2384,10 @@ mod tests {
         )));
 
         for (after, min_floor, expected) in [(1, 0, 2), (2, 3, 3)] {
-            assert!(matches!(change_window(&head, &storage, after, false, None, min_floor, None).await.unwrap(),
+            assert!(matches!(change_window(&head, &storage, after, false, None, min_floor, None, Follows::Every(&[&ReaderScope::Unrestricted])).await.unwrap(),
                 ChangeWindow::Stopped(AdapterChanges::Expired { floor, floor_time: Some(Timestamp(20)), .. }) if floor == expected));
         }
-        assert!(matches!(change_window(&head, &storage, 2, true, None, 2, None).await.unwrap(),
+        assert!(matches!(change_window(&head, &storage, 2, true, None, 2, None, Follows::Every(&[&ReaderScope::Unrestricted])).await.unwrap(),
             ChangeWindow::Open { after_time: Timestamp(20), .. }));
     }
 
@@ -2310,7 +2416,7 @@ mod tests {
                     basis: Basis::new([1; 16], 4), system_time: Timestamp(30),
                 }).unwrap())));
             // A fork and an import record no position floor of their own.
-            let window = change_window(&head, &storage, 0, false, None, 0, None).await.unwrap();
+            let window = change_window(&head, &storage, 0, false, None, 0, None, Follows::Every(&[&ReaderScope::Unrestricted])).await.unwrap();
             match expired {
                 None => assert!(matches!(window, ChangeWindow::Open { after_time: Timestamp::MIN, through: 4, .. }), "{floor_time}"),
                 Some(first) => assert!(matches!(window,
@@ -2346,7 +2452,7 @@ mod tests {
             1 << 20, rtdb_effects::system::monotonic(),
         )));
 
-        assert!(matches!(change_window(&head, &storage, 1, false, None, 2, None).await.unwrap(),
+        assert!(matches!(change_window(&head, &storage, 1, false, None, 2, None, Follows::Every(&[&ReaderScope::Unrestricted])).await.unwrap(),
             ChangeWindow::Stopped(AdapterChanges::Expired { floor: 4, .. })));
     }
 

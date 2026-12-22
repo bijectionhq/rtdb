@@ -295,7 +295,7 @@
         "rust/crates/database/src/feeds/adapter_changes.rs"
       ],
       "require": {
-        "a range repair uses the positioned erase boundary for row and declaration reads": "(?s)for at in range_erases \\{\\s*let t_e = erase_time\\(&mut erase_times, &mut\\s*scratch,\\s*time_at, at\\)\\.await\\?;\\s*let position = Some\\(at\\);.*?readable_address\\(head, table, lo, t_e, position, scope\\).*?visibility_at_change\\(head, table, t_e, position\\).*?erasures\\.surviving\\(events, \\|event\\| event_at_or_before\\(event, t_e, position\\)\\).*?visible: readable_at\\(head, table, event, t_e, position, scope\\),.*?\\(Some\\(written\\), Some\\(boundary\\)\\) => written <= boundary,"
+        "a range repair uses the positioned erase boundary for row and declaration reads": "(?s)for at in range_erases \\{\\s*let t_e = erase_time\\(&mut erase_times, &mut\\s*scratch,\\s*time_at, at\\)\\.await\\?;\\s*let position = Some\\(at\\);.*?reads_range\\(head, table, scope, lo, within_one_place, t_e, position\\).*?erasures\\.surviving\\(events, \\|event\\| event_at_or_before\\(event, t_e, position\\)\\).*?visible: readable_at\\(head, table, event, t_e, position, scope\\),.*?fn reads_range\\(.*?readable_address\\(head, table, lo, time, position, scope\\).*?visibility_at_change\\(head, table, time, position\\).*?\\(Some\\(written\\), Some\\(boundary\\)\\) => written <= boundary,"
       }
     },
     {

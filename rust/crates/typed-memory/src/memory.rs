@@ -26,7 +26,7 @@ use sha2::{Digest as _, Sha256};
 use rtdb_history::change_positions::HashRangeIndex;
 use rtdb_index::lifecycle::SectionCoverage;
 use rtdb_typed::{
-    changes::{CHANGE_WINDOW, ChangeAction, ChangeCursor, ChangeGroup, ChangeLimits, ChangeReceipt, Changes, EraseNotice, ErasedEdit, ErasedRow, erase_notice, FeedWindow, KeySelector, KeyedSelection, PriorImage, ReceiptedChange, RowChange, change_before_images, feed_window, group_limit, lanes::Lane, prior_images, range_completeness, retain_latest_rows, surviving_slices},
+    changes::{CHANGE_WINDOW, ChangeAction, ChangeCursor, ChangeGroup, ChangeLimits, ChangeReceipt, Changes, EraseNotice, ErasedEdit, ErasedRow, erase_notice, FeedWindow, IntervalErase, KeySelector, KeyedSelection, PastRestore, PriorImage, ReceiptedChange, RowChange, change_before_images, feed_window, group_limit, lanes::Lane, prior_images, range_completeness, retain_latest_rows, surviving_slices},
     index_projection::{Image, index_targets, maintained_keys},
     erase::ErasedUnits,
     filter::{Predicate, ValidSelect, WitnessSelection},
@@ -873,6 +873,15 @@ enum FeedSelection<'a> {
     Keyed(&'a KeyedSelection, KeyedAfter<'a>),
 }
 
+impl<'a> FeedSelection<'a> {
+    fn rows(self) -> &'a Selection {
+        match self {
+            Self::Ordinary(rows) | Self::Derived(rows) => rows,
+            Self::Keyed(keyed, _) => keyed.rows(),
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 enum KeyedAfter<'a> {
     Page(ChangeCursor),
@@ -1287,6 +1296,36 @@ impl MemoryDatabase {
         Ok(page)
     }
 
+    /// The restore as a marker for a cursor in `[cap, at)`. An erase that the restore undid the batch of stays applied, and
+    /// the feed that resumes after the marker never tells of it: a reader at the cap who may hold its row is refused as at
+    /// any erase that ends a feed. A feed that names no rows may depend on every table.
+    fn past_restore(
+        &self, after: u64, (cap, at): (u64, u64), starts_empty: bool, rows: Option<&Selection>, scope: &ReaderScope,
+    ) -> Result<PastRestore> {
+        let mut erases = Vec::new();
+        for (&erased_at, entry) in self.history.range((Excluded(cap), Included(at))) {
+            for (table, addresses) in &entry.erased.by_table {
+                if rows.is_some_and(|rows| rows.table != *table) { continue; }
+                let visibility = entry.state.tables.get(table).and_then(|table| table.visibility.as_ref());
+                let access = scope.for_table(visibility.is_some());
+                let by_place = visibility.is_some_and(|label| label.column == rtdb_typed::model::PLACE);
+                let named = entry.erased.labels.get(table);
+                for (key, _) in addresses {
+                    let Some((place, _)) = rtdb_value::place::split_key(key) else { continue };
+                    if rows.is_some_and(|rows| !rows.admits_place(place)) { continue; }
+                    let may_read = match access {
+                        RowAccess::Labels(_) if by_place => access.admits(Some(place)),
+                        RowAccess::Labels(labels) => named.is_some_and(|erased| !erased.is_disjoint(labels)),
+                        RowAccess::All | RowAccess::Hidden => false,
+                    };
+                    erases.push(IntervalErase { at: erased_at, reads: access == RowAccess::All, may_read });
+                }
+            }
+        }
+        PastRestore::new(after, cap, at, starts_empty, &erases)
+            .ok_or_else(|| cut_retired(Version(after), Version(self.head)))
+    }
+
     fn change_page(
         &self, cursor: ChangeCursor, through: Option<u64>, limits: ChangeLimits,
         selection: Option<&Selection>, valid: ValidSelect, scope: &ReaderScope,
@@ -1312,9 +1351,11 @@ impl MemoryDatabase {
         let upper = upper.min(after.saturating_add(CHANGE_WINDOW));
         let through = match feed_window(after, upper, self.restores.iter().rev(), |&&(cap, at)| (cap, at)) {
             FeedWindow::Restored(&(cap, _)) if cap == after && cursor.ordinal().is_some() => cap,
-            FeedWindow::Restored(&(cap, at)) => {
-                let cap_time = self.history.get(&cap).and_then(|entry| entry.state.time);
-                return Ok(Changes::Restored { cap: Version(cap), at: Version(at), cap_time });
+            FeedWindow::Restored(&restore) => {
+                let starts_empty = after == 0 && cursor.ordinal().is_none();
+                let past = self.past_restore(after, restore, starts_empty, selection.map(FeedSelection::rows), scope)?;
+                let cap_time = self.history.get(&past.cap()).and_then(|entry| entry.state.time);
+                return Ok(Changes::Restored { cap: Version(past.cap()), at: Version(past.at()), cap_time });
             }
             FeedWindow::Through(through) => through,
         };

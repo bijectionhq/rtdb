@@ -1072,11 +1072,12 @@ impl ReadCall {
         let polled = if !touched_rows {
             use rtdb_database::feeds::AdapterChanges;
             let head = witness_head.ok_or(Reason::IncompleteHistory(proto::Empty {}))?;
-            let progress = self.attachment().adapter_changes_progress(head, request.after, request.after_event.is_some(), cap).await
+            let progress = self.attachment().adapter_changes_progress(head, request.after, request.after_event.is_some(), cap,
+                &request.interests.read_scopes()).await
                 .map_err(|error| refusal_of(&error))?;
             match progress {
-                AdapterChanges::Restored { cap, at, cap_time } =>
-                    RowChangeResponse::Restored { cap, at, cap_time_micros: cap_time.map(|time| time.0) },
+                AdapterChanges::Restored { past, cap_time } =>
+                    RowChangeResponse::Restored { cap: past.cap(), at: past.at(), cap_time_micros: cap_time.map(|time| time.0) },
                 AdapterChanges::Expired { floor, floor_time, last_restore } => {
                     let floor = proto::Cut { database_id: to_wire(database), position: floor, time_micros: floor_time.map(|time| time.0) };
                     return Err(crate::protocol::pages::cursor_expired(floor, last_restore));

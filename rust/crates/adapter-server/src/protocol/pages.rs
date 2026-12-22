@@ -5,7 +5,7 @@
 //! key ranges of the interests' places, unless an interest on the table follows every place or a place family, once for
 //! each label scope its interests read under. It finds the interests that read each touched row through the feed's
 //! interest index, keeps those whose own scope the touch was read under, matches their filters, and pages the events by
-//! batch, or returns the marker of the restore the cursor sits in.
+//! batch, or returns the marker of the restore the cursor sits in once every read table passes it.
 
 use rtdb_adapter_api::evidence::edep;
 use rtdb_adapter_api::typed::{self as typed_wire, changes::{EncodedChanges, HostedChange, InterestChange}};
@@ -15,7 +15,7 @@ use {
     rtdb_database::feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest, AdapterRows},
 };
 use rtdb_value::coord::{DatabaseId, Version};
-use rtdb_typed::changes::{ChangeAction, ChangeGroup, ChangeLimits, RowChange, group_limit, owed, retain_latest_rows};
+use rtdb_typed::changes::{ChangeAction, ChangeGroup, ChangeLimits, PastRestore, RowChange, group_limit, owed, retain_latest_rows};
 use rtdb_typed::model::{Defined, Row, TableName};
 use rtdb_typed::interest::ChangeProjection;
 
@@ -69,6 +69,7 @@ pub async fn project_typed_changes<A>(
     loop {
         match project_change_window(source, database, &read, scanned, &mut mask_covers).await? {
             ProjectedChanges::Answer(answer) => return Ok(answer),
+            ProjectedChanges::Restored => {}
             ProjectedChanges::Continue(end) => {
                 if scanned.is_some_and(|previous| end <= previous) {
                     return Err(Reason::IncompleteHistory(proto::Empty {}));
@@ -81,6 +82,8 @@ pub async fn project_typed_changes<A>(
 
 enum ProjectedChanges {
     Answer(RowChangeResponse),
+    /// The database was restored between two scans of the window, so it is read again.
+    Restored,
     Continue((u64, [u8; 32])),
 }
 
@@ -115,6 +118,7 @@ async fn project_change_window<A>(
     let mut touch_memory = Vec::new();
     let mut owners = Vec::new();
     let mut times = BTreeMap::new();
+    let mut restored: Option<(PastRestore, Option<rtdb_value::timestamp::Timestamp>)> = None;
     let mut scans = Vec::new();
     for name in read.interests.tables() {
         // Each scope reads the table once: a touch it withholds or hides reaches none of that scope's interests.
@@ -155,8 +159,10 @@ async fn project_change_window<A>(
             None => source.touches(request).await?,
         };
         match changes {
-            AdapterChanges::Restored { cap, at, cap_time } => {
-                return Ok(ProjectedChanges::Answer(RowChangeResponse::Restored { cap, at, cap_time_micros: cap_time.map(|time| time.0) }));
+            // Each scan answers for the rows of its own table and scope: the feed passes the restore only if none of them
+            // expires, and of two restores it is told the one that every scan passed.
+            AdapterChanges::Restored { past, cap_time } => {
+                if restored.is_none_or(|(held, _)| past.at() < held.at()) { restored = Some((past, cap_time)); }
             }
             AdapterChanges::Expired { floor, floor_time, last_restore } => {
                 let floor = proto::Cut { database_id: to_wire(database), position: floor, time_micros: floor_time.map(|time| time.0) };
@@ -175,6 +181,15 @@ async fn project_change_window<A>(
                 touched.push((name, scope, keyed, columns, touches, markers, memory));
             }
         }
+    }
+    if let Some((past, cap_time)) = restored {
+        return Ok(if touched.is_empty() {
+            ProjectedChanges::Answer(RowChangeResponse::Restored {
+                cap: past.cap(), at: past.at(), cap_time_micros: cap_time.map(|time| time.0),
+            })
+        } else {
+            ProjectedChanges::Restored
+        });
     }
     if read.through.is_some_and(|requested| requested > seen) {
         return Err(Reason::Unindexed(proto::Empty {}));

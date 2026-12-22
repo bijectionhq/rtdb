@@ -17,6 +17,8 @@ mod window_step;
 pub use window_step::{EdgeSide, WindowEdge};
 mod erase_notice;
 pub use erase_notice::{EraseNotice, ErasedRow, erase_notice};
+mod past_restore;
+pub use past_restore::{IntervalErase, PastRestore};
 mod declared_key;
 pub use declared_key::DeclaredReactionKey;
 mod coverage;

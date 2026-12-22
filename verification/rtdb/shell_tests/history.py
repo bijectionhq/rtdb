@@ -1824,7 +1824,7 @@ class HistoryShellTests(ShellCase):
              "erasures.surviving(events, |event| event_at_or_before(event, t_e, position))",
              "erasures.surviving(events, |event| event.system_from <= t_e)"),
             ("a range repair uses the positioned erase boundary for row and declaration reads",
-             "visibility_at_change(head, table, t_e, position)", "visibility_at_change(head, table, t_e, None)"),
+             "lo, within_one_place, t_e, position)", "lo, within_one_place, t_e, None)"),
             ("both named and unnamed ledger boundaries project the issuer's version onto the receiving history",
              "let at = self.order.erase_on_history(boundary.issuer, boundary.version.0)?;", "let at = boundary.version;"),
             ("a row erase covers versions by full event precedence",

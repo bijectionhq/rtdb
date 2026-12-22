@@ -3,6 +3,9 @@
 #[path = "../../../rust/crates/typed/src/changes/erase_notice.rs"]
 mod erase_notice;
 
+#[path = "../../../rust/crates/typed/src/changes/past_restore.rs"]
+mod past_restore;
+
 mod laws;
 
 fn main() {}

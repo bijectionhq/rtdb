@@ -237,9 +237,10 @@ impl MemoryDatabase {
             self.retained(after)?;
         }
         let through = match feed_window(after, through, self.restores.iter().rev(), |&&(cap, at)| (cap, at)) {
-            FeedWindow::Restored(&(cap, at)) => {
-                let cap_time = self.history.get(&cap).and_then(|entry| entry.state.time);
-                return Ok(IndexedSealedChanges::Restored { cap: Version(cap), at: Version(at), cap_time });
+            FeedWindow::Restored(&restore) => {
+                let past = self.past_restore(after, restore, after == 0, None, scope)?;
+                let cap_time = self.history.get(&past.cap()).and_then(|entry| entry.state.time);
+                return Ok(IndexedSealedChanges::Restored { cap: Version(past.cap()), at: Version(past.at()), cap_time });
             }
             FeedWindow::Through(through) => through,
         };

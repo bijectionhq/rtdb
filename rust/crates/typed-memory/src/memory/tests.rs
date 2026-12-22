@@ -1488,6 +1488,52 @@ fn a_scoped_feed_ends_at_an_erase_only_for_a_reader_who_may_hold_the_row() {
     }
 }
 
+/// A row is put at 2, erased at 3, and a restore to 2 undoes the batch of the erase and not the erase. The reader at 2
+/// resumes after the marker, where nothing tells of it, so each reader who may hold the row is refused as at the erase.
+#[test]
+fn a_reader_at_the_cap_of_a_restore_rebuilds_over_an_erase_of_a_row_it_may_hold() {
+    use rtdb_value::labels::LabelScope;
+
+    let scoped = |label: &[u8]| ReaderScope::scoped(LabelScope { read: [label.to_vec()].into(), ..Default::default() });
+    let follow = |db: &MemoryDatabase, after: u64, place: &[u8], scope: &ReaderScope| {
+        let selection = Selection { table: table(), places: [place.to_vec()].into(), families: BTreeSet::new(), filter: None,
+            projection: rtdb_typed::interest::ChangeProjection::Full };
+        db.changes(ChangeCursor::Commit(Version(after)), None, ChangeLimits::default(), &selection, scope)
+    };
+    let restored = |page: Changes, marker: u64| assert!(
+        matches!(&page, Changes::Restored { cap: Version(2), at, .. } if at.0 == marker), "{page:?}");
+    for erases in [false, true] {
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        let Mutation::Define(mut def) = definition() else { panic!("a table definition") };
+        def.columns.push(ColumnDef { name: "label".into(), ty: ColumnType::Binary, nullable: false, backfill: None });
+        apply(&mut db, 1, vec![Mutation::DefineGoverned { def, visibility: Visibility { column: "label".into() } }]);
+        let labelled = |id, unit: &[u8]| {
+            let Mutation::Put { table, mut row } = put(id, "fox", unit) else { panic!("a put") };
+            row.columns.insert("label".into(), Term::Value(Value::Binary(b"one".to_vec())));
+            Mutation::Put { table, row }
+        };
+        apply(&mut db, 2, vec![labelled(1, b"unit/ada")]);
+        apply(&mut db, 3, vec![if erases { erase_unit(b"unit/ada") } else { labelled(2, b"unit/bob") }]);
+        // The second restore goes back to the same cap, and its marker is the one that the reader gets.
+        for (time, marker) in [(4, 4), (5, 5)] {
+            db.restore(2, Timestamp(time)).unwrap();
+            for holder in [ReaderScope::Unrestricted, scoped(b"one")] {
+                let page = follow(&db, 2, b"one", &holder);
+                if erases {
+                    assert_eq!(page.unwrap_err(), rtdb_history::basis::cut_retired(Version(2), Version(marker)));
+                } else {
+                    restored(page.unwrap(), marker);
+                }
+            }
+            restored(follow(&db, 2, b"one", &scoped(b"other")).unwrap(), marker);
+            restored(follow(&db, 2, b"one", &ReaderScope::PublicOnly).unwrap(), marker);
+            restored(follow(&db, 2, b"two", &ReaderScope::Unrestricted).unwrap(), marker);
+            restored(follow(&db, 3, b"one", &ReaderScope::Unrestricted).unwrap(), marker);
+            assert!(matches!(follow(&db, marker, b"one", &ReaderScope::Unrestricted).unwrap(), Changes::Page { .. }));
+        }
+    }
+}
+
 fn census_page(
     db: &MemoryDatabase, start: rtdb_typed::place_census::Start, limit: usize,
 ) -> Result<rtdb_typed::place_census::Page, read::ReadRefusal> {

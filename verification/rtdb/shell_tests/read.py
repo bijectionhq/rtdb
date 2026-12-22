@@ -795,10 +795,25 @@ class ReadShellTests(ShellCase):
              "Some(window.through.basis.position()),",
              "Some(through),"),
             ("hosted registry windows use the retained floor and restore bound before opening the registry",
-             "false, Some(through), min_floor, None).await?",
-             "false, Some(through), 0, None).await?"),
+             "false, Some(through), min_floor, None, Follows::Every(&[scope])).await?",
+             "false, Some(through), 0, None, Follows::Every(&[scope])).await?"),
         ):
             self.check_rejected_replacements("sealed-changes", law, original, (replacement,))
+
+    def test_no_marker_passes_a_restore_whose_erases_were_not_judged(self):
+        for original, replacement in (
+            ("past_restore(owner, home.fold(), storage, after, mark, Follows::Rows(request), cells).await?",
+             "PastRestore::new(after, mark.position, mark.at, false, &[])"),
+            ("past_restore(head, head.fold(), storage, after, mark, follows, None).await?",
+             "PastRestore::new(after, mark.position, mark.at, false, &[])"),
+            ("(cap + 1..=mark.at).contains(at)", "*at > mark.at"),
+            ("Ok(PastRestore::new(after, cap, mark.at, starts_empty, &erases))",
+             "Ok(PastRestore::new(after, cap, mark.at, starts_empty, &[]))"),
+        ):
+            self.check_rejected_replacements(
+                "sealed-changes", "a restore's marker is given only where the erases of its interval were judged",
+                original, (replacement,),
+            )
 
     def test_every_feed_refuses_a_cursor_by_the_one_contracted_rule(self):
         for original, replacement in (

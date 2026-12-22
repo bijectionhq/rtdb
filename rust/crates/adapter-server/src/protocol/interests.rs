@@ -450,6 +450,15 @@ impl<A> InterestIndex<A> {
             .map(|(&handle, entry)| (handle, &entry.admission.authority, &entry.interests))
     }
 
+    /// The distinct label scopes that the feed's interests read under, whatever they follow.
+    pub fn read_scopes(&self) -> Vec<&ReaderScope> {
+        let mut scopes = Vec::new();
+        for entry in self.authorities.values().filter(|entry| !entry.interests.is_empty()) {
+            if !scopes.contains(&&entry.admission.scope) { scopes.push(&entry.admission.scope); }
+        }
+        scopes
+    }
+
     pub(crate) fn interest_authority(&self, id: InterestId) -> Option<&A> {
         self.interests.get(&id).map(|entry| &self.held_admission(entry).authority)
     }

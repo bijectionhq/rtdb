@@ -137,8 +137,8 @@ impl BoundHeads {
                     time_micros: floor_time.map(|time| time.0) };
                 return Err(cursor_expired(cut, last_restore));
             }
-            Some(Err(AdapterChanges::Restored { cap, at, cap_time })) => {
-                (RowChangeResponse::Restored { cap, at, cap_time_micros: cap_time.map(|time| time.0) }, None)
+            Some(Err(AdapterChanges::Restored { past, cap_time })) => {
+                (RowChangeResponse::Restored { cap: past.cap(), at: past.at(), cap_time_micros: cap_time.map(|time| time.0) }, None)
             }
             Some(Err(AdapterChanges::Touches { .. })) => return Err(Reason::IncompleteHistory(Empty {})),
             None => {

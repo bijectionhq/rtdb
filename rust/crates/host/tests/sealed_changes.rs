@@ -1050,7 +1050,11 @@ async fn sealed_changes_refuses_undone_after_and_through_positions() {
         database_id,
         retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(),
         guards: vec![],
-        ops: if retry == 0 { vec![define()] } else { vec![put(b"k", value, b"unit-key")] },
+        ops: match retry {
+            0 => vec![define(), put(b"gone", b"private", b"unit-gone")],
+            4 => vec![erase(b"unit-gone")],
+            _ => vec![put(b"k", value, b"unit-key")],
+        },
         alternative: None,
         within: None,
     };
@@ -1072,6 +1076,9 @@ async fn sealed_changes_refuses_undone_after_and_through_positions() {
     let (undone_receipt, _) = writer.adapter_submit(epoch, [4; 32], submit(2, 120, b"v2"), None, DecisionVisibility::unrestricted()).await.unwrap();
     assert!(cap_time < undone_receipt.system_time);
     let undone_pos = undone_receipt.basis.position();
+    clock.store(125, Ordering::SeqCst);
+    cell.logs().set_time(125);
+    writer.adapter_submit(epoch, [4; 32], submit(4, 125, b""), None, DecisionVisibility::unrestricted()).await.unwrap();
     writer.flush().await.unwrap();
 
     writer.restore_to(cap_time).await.unwrap();
@@ -1106,6 +1113,12 @@ async fn sealed_changes_refuses_undone_after_and_through_positions() {
     let at_cap = sealed_changes(&authorized, sealed_request(db, floor_pos, Some(cap_pos), 10)).await.unwrap();
     assert_exact_seal(&at_cap, cap_pos);
     assert_eq!(events(&at_cap).last(), Some(&(cap_pos, b"k".to_vec(), "put")));
+
+    // The restore undid the batch of the erase and not the erase, which no page after the marker tells of.
+    let over_the_erase = sealed_changes(&authorized, sealed_request(db, cap_pos, None, 10)).await.unwrap_err();
+    let Reason::CursorExpired(expired) = over_the_erase else { panic!("the reader may hold the erased row: {over_the_erase:?}") };
+    let Some(proto::refusal::cursor_expired::Restores::LastRestore(restore)) = expired.restores else { panic!("the refusal names the restore") };
+    assert_eq!((restore.cap, restore.at), (Some(cap_pos), Some(marker)));
 }
 
 fn count_at(db: Db, at: u64) -> proto::SealedReadRequest {

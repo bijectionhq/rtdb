@@ -1,5 +1,5 @@
 {
-  "summary": "What a feed owes a reader when an erase removes a row: a reader who may hold it is shown the erase or ended, and a reader who never could read it is told nothing (RTDB Read.EraseNotice).",
+  "summary": "What a feed owes a reader when an erase removes a row: a reader who may hold it is shown the erase or ended, and a reader who never could read it is told nothing, also where a restore undid the batch of the erase (RTDB Read.EraseNotice).",
   "flags": [
     "--no-external-by-default",
     "--triggers-mode",
@@ -7,13 +7,22 @@
     "--verify-module",
     "erase_notice",
     "--verify-module",
+    "past_restore",
+    "--verify-module",
     "laws"
   ],
   "required_functions": {
     "proof::erase_notice::erase_notice": "rust/crates/typed/src/changes/erase_notice.rs",
     "proof::laws::a_reader_who_may_hold_the_row_is_told": "verification/verus/erase_notice/laws.rs",
     "proof::laws::a_reader_who_never_could_read_the_row_learns_nothing": "verification/verus/erase_notice/laws.rs",
-    "proof::laws::a_reader_from_genesis_is_never_ended": "verification/verus/erase_notice/laws.rs"
+    "proof::laws::a_reader_from_genesis_is_never_ended": "verification/verus/erase_notice/laws.rs",
+    "proof::past_restore::PastRestore::new": "rust/crates/typed/src/changes/past_restore.rs",
+    "proof::past_restore::PastRestore::cap": "rust/crates/typed/src/changes/past_restore.rs",
+    "proof::past_restore::PastRestore::at": "rust/crates/typed/src/changes/past_restore.rs",
+    "proof::laws::no_reader_passes_a_restore_over_an_erase_it_may_hold": "verification/verus/erase_notice/laws.rs",
+    "proof::laws::a_second_restore_hides_no_erase_under_the_first": "verification/verus/erase_notice/laws.rs",
+    "proof::laws::a_stranger_passes_the_restore": "verification/verus/erase_notice/laws.rs",
+    "proof::laws::a_reader_from_genesis_passes_the_restore": "verification/verus/erase_notice/laws.rs"
   },
   "controls": {
     "unproven_erase_passed": {
@@ -73,6 +82,45 @@
         {
           "file": "verification/verus/erase_notice/laws.rs",
           "function": "a_reader_from_genesis_is_never_ended",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "erases_under_a_restore_not_read": {
+      "defect": "The marker is given without a look at the erases that the restore undid the batches of, and the reader keeps an erased row.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/past_restore.rs",
+          "find": "while index < erases.len() {",
+          "replace": "while index < 0 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/past_restore.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "only_erases_above_the_marker": {
+      "defect": "Only the erases above the marker are judged, which the resumed feed tells anyway.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/past_restore.rs",
+          "find": "if cap < erase.at && erase.at <= at {",
+          "replace": "if at < erase.at {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/past_restore.rs",
+          "function": "new",
+          "category": "invariant not satisfied at end of loop body"
+        },
+        {
+          "file": "rust/crates/typed/src/changes/past_restore.rs",
+          "function": "new",
           "category": "assertion failed"
         }
       ]

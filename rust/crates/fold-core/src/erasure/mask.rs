@@ -381,6 +381,9 @@ impl LineageErasures {
         }
     }
 
+    /// The tables with an erased row.
+    pub fn erased_tables(&self) -> impl Iterator<Item = &TableRef> { self.boundaries.keys() }
+
     pub fn boundaries(&self, table: &TableRef) -> Option<&BTreeMap<Iid, BTreeSet<LedgerBoundary>>> {
         self.boundaries.get(table)
     }

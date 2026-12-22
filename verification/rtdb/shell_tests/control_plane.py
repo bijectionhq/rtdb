@@ -2107,8 +2107,8 @@ class ControlPlaneShellTests(ShellCase):
             ("pool task role head grants inherit the cell domain",
              'domain     = var.cell.domain', 'domain     = "other"'),
             ("pool domain inspection reads the durable binding",
-             'let domain = records.pool_domain(&pool).await?.ok_or_else(||',
-             'let domain = Some(Domain::new("main")).ok_or_else(||'),
+             'let binding = records.pool_domain(&pool).await?.ok_or_else(||',
+             'let binding = Some(Domain::new("main")).ok_or_else(||'),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 

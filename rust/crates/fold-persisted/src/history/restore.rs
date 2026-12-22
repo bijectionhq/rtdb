@@ -85,7 +85,8 @@ pub struct FeedBound {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FeedRestore {
     /// The cursor sits at or inside a restore's undone interval `[position, at)`. A cursor at `position` resumes past
-    /// `at` with no rebuild; one above it rebuilds from `position`. Either way no page is read until it is reported.
+    /// `at` with no rebuild, unless an erase of the interval removed a row its reader may hold (`PastRestore`); one above it
+    /// rebuilds from `position`. Either way no page is read until it is reported.
     Marker(RestoreMark),
     /// No restore lies under the cursor: a page reads through this position, which stops at the next restore's
     /// `position` so that its marker comes before any batch past its record.

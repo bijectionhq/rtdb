@@ -1412,6 +1412,10 @@ entity TypedFeedPage {
     -- Where the store can no longer tell, the feed ends.
     -- A feed that ends at an erase gives the answer of an expired cursor with the head as the floor, which names no row, no erase and no range.
     -- An SQL page delivers the changes before the erase first, and the read that resumes there gets that answer. The typed feeds end at once.
+    -- A restore undoes the batch of an erase and not the erase, and a reader at its cap resumes after its marker, where no page tells of the erase.
+    -- So a reader at the cap who may hold such a row gets the answer of an expired cursor, which names the restore, in place of the marker.
+    -- The hosted feed, the embedded feed and the sealed feed make the marker through `PastRestore`, which judges the erases of the interval.
+    -- A feed that reads more than one table or scope gives the marker only if each of them passes.
     -- A feed that starts before the first commit holds nothing and passes the erase.
     -- The hosted feed, the embedded feed and both SQL feeds decide this way through `erase_notice`.
     -- An unrestricted SQL feed ends in the same way at an erase whose row it can no longer name.

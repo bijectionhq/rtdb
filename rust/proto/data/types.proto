@@ -609,6 +609,10 @@ message OwnerScope {
 // at with no rebuild. A cursor in (cap, at) has seen undone batches: it
 // rebuilds from cap, then resumes after at. A request positioned in (cap, at)
 // always receives this marker, never a page.
+//
+// An erase in (cap, at) stays applied, and no page past at tells of it. A
+// cursor at cap whose reader may hold an erased row receives CursorExpired
+// with this restore as last_restore instead of the marker, and rebuilds.
 
 message ChangesRestored {
   // The last commit position visible after the restore.

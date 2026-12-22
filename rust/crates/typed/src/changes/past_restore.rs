@@ -1,0 +1,92 @@
+//! Which readers go on after a restore without a rebuild.
+//!
+//! A restore undoes the batches of `(cap, at)`, but an erase among them stays applied: the row does not come back. A reader
+//! whose cursor is the cap may hold such a row. It resumes after `at`, so no later page tells it of the erase. The marker
+//! of the restore is therefore given only as a [`PastRestore`], which [`PastRestore::new`] makes after it has judged the
+//! erases of the interval. Where it makes none, the feed ends as an expired one does and the reader rebuilds.
+
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+#[cfg(verus_keep_ghost)]
+use super::erase_notice::may_hold;
+use super::erase_notice::{EraseNotice, ErasedRow, erase_notice};
+
+/// A restore that the reader may pass: from the cap without a rebuild, and from inside the interval after a rebuild from
+/// the cap.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub struct PastRestore {
+    cap: u64,
+    at: u64,
+}
+
+/// An erase of a row that the reader follows, at its version on this history.
+#[derive(Clone, Copy)]
+pub struct IntervalErase {
+    pub at: u64,
+    /// As in [`ErasedRow`].
+    pub reads: bool,
+    pub may_read: bool,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+impl PastRestore {
+    pub closed spec fn span(self) -> (u64, u64) { (self.cap, self.at) }
+}
+
+/// A reader who resumes after `at` never hears of the erase and may hold the row. An erase of another database can be first
+/// reflected at the restore's own record, which the resumed feed does not read either.
+pub open spec fn goes_untold(erase: IntervalErase, cap: u64, at: u64, starts_empty: bool) -> bool {
+    cap < erase.at <= at && may_hold(erase.reads, erase.may_read, starts_empty)
+}
+
+} // verus!
+
+impl PastRestore {
+    /// `erases` holds every erase of `(cap, at]` that removed a row the reader follows. `starts_empty` says that the
+    /// reader follows from before the first commit. A cursor above the cap rebuilds from the cap in any case.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            out is None <==> after <= cap
+                && exists|i: int| 0 <= i < erases@.len() && goes_untold(#[trigger] erases@[i], cap, at, starts_empty),
+            out matches Some(past) ==> past.span() == (cap, at),
+    ))]
+    pub fn new(after: u64, cap: u64, at: u64, starts_empty: bool, erases: &[IntervalErase]) -> Option<Self> {
+        if after > cap { return Some(Self { cap, at }); }
+        let mut index: usize = 0;
+        #[cfg_attr(verus_keep_ghost, verus_spec(
+            invariant
+                after <= cap,
+                index <= erases@.len(),
+                forall|i: int| 0 <= i < index ==> !goes_untold(#[trigger] erases@[i], cap, at, starts_empty),
+            decreases erases@.len() - index,
+        ))]
+        while index < erases.len() {
+            let erase = erases[index];
+            if cap < erase.at && erase.at <= at {
+                let row = ErasedRow { reads: erase.reads, may_read: erase.may_read, starts_empty, named: false };
+                match erase_notice(row) {
+                    EraseNotice::End => {
+                        #[cfg(verus_keep_ghost)]
+                        proof! { assert(goes_untold(erases@[index as int], cap, at, starts_empty)); }
+                        return None;
+                    }
+                    _ => {}
+                }
+            }
+            index += 1;
+        }
+        Some(Self { cap, at })
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.span().0))]
+    pub fn cap(self) -> u64 { self.cap }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.span().1))]
+    pub fn at(self) -> u64 { self.at }
+}

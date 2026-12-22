@@ -4638,7 +4638,8 @@ async fn adapter_changes_page_across_a_flush_and_mark_a_cursor_inside_a_restore(
 
     seat.maintenance().restore_to(first.system_time).await.unwrap();
     let restored = driver.adapter_changes(request(second.basis.position(), None), &cancel).await.unwrap();
-    let AdapterChanges::Restored { cap, at, .. } = restored else { panic!("a cursor in the undone interval reads its marker: {restored:?}") };
+    let AdapterChanges::Restored { past, .. } = restored else { panic!("a cursor in the undone interval reads its marker: {restored:?}") };
+    let (cap, at) = (past.cap(), past.at());
     assert!(cap <= second.basis.position() && second.basis.position() < at, "{cap} {at}");
 
     clock.advance_to(10_000);
@@ -4655,6 +4656,65 @@ async fn adapter_changes_page_across_a_flush_and_mark_a_cursor_inside_a_restore(
         Some(restore) => assert_eq!((restore.cap, restore.at), (cap, at), "the restore whose record lies at or below the floor"),
         None => assert!(at > floor, "only a restore above the floor is left for the feed to report"),
     }
+}
+
+/// A reader at the cap of a restore holds a row that an erase removed. The restore undid the batch of the erase and not the
+/// erase, and the feed resumes after the marker, so the reader is told to rebuild. The answer names the restore.
+#[tokio::test]
+async fn adapter_changes_give_no_marker_over_an_erase_the_reader_may_hold() {
+    use rtdb_database::feeds::{AdapterChanges, AdapterChangesRequest};
+    use rtdb_typed::submit::Mutation;
+
+    let (cell, clock) = HostedClock::new(100);
+    let id = Uuid::from_u128(1);
+    cell.create(id).await;
+    let writer = cell.writer(id, 1).await;
+    let epoch = writer.adapter_writer().await.unwrap().epoch;
+    submit_typed!(&writer, epoch, 9, vec![notes_definition()]);
+    clock.advance_by(10);
+    let mut row = note_write(b"gone", Some("private"));
+    let Mutation::Put { row: held, .. } = &mut row else { unreachable!() };
+    let units = BTreeSet::from([b"unit/gone".to_vec()]);
+    held.units.clone_from(&units);
+    let first = submit_typed!(&writer, epoch, 1, vec![row]);
+    clock.advance_by(10);
+    let erase = Mutation::Erase(rtdb_typed::submit::EraseUnits { units, permit: [7; 32], hold: None });
+    let erased = submit_typed!(&writer, epoch, 2, vec![erase]);
+
+    let seat = Seat::new(writer);
+    let driver = HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory));
+    let cancel = CancellationToken::new();
+    let request = |after, ranges| AdapterChangesRequest {
+        columns: None, table: notes().table_ref(), ranges, after, through: None, after_event: None,
+        pinned_rows: Default::default(), scan_events: None, scope: rtdb_value::labels::ReaderScope::Unrestricted,
+    };
+    let place = |place: &[u8]| vec![rtdb_value::place::place_key_range(place).unwrap()];
+    let cap = first.basis.position();
+    let mut markers = Vec::new();
+    for _ in 0..2 {
+        clock.advance_by(10);
+        seat.maintenance().restore_to(first.system_time).await.unwrap();
+        for ranges in [Vec::new(), place(b"public")] {
+            let answer = driver.adapter_changes(request(cap, ranges), &cancel).await.unwrap();
+            let AdapterChanges::Expired { floor, last_restore: Some(restore), .. } = answer else {
+                panic!("the reader never hears of the erase again: {answer:?}")
+            };
+            assert_eq!(restore.cap, cap);
+            assert!(erased.basis.position() < restore.at && restore.at <= floor);
+            markers.push(restore.at);
+        }
+        let marker = *markers.last().unwrap();
+        let AdapterChanges::Restored { past, .. } = driver.adapter_changes(request(cap, place(b"other")), &cancel).await.unwrap() else {
+            panic!("no erase touched the other place")
+        };
+        assert_eq!((past.cap(), past.at()), (cap, marker));
+        let AdapterChanges::Restored { past, .. } =
+            driver.adapter_changes(request(erased.basis.position(), Vec::new()), &cancel).await.unwrap()
+        else { panic!("a cursor inside the interval rebuilds from the cap") };
+        assert_eq!((past.cap(), past.at()), (cap, marker));
+        assert!(matches!(driver.adapter_changes(request(marker, Vec::new()), &cancel).await.unwrap(), AdapterChanges::Touches { .. }));
+    }
+    assert!(markers[0] == markers[1] && markers[1] < markers[2], "the newest restore is the one named: {markers:?}");
 }
 
 #[tokio::test]
