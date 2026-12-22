@@ -260,6 +260,7 @@ fn scalar_error_to_refusal(error: ScalarError) -> Refusal {
         ScalarError::OutOfRange(_) => Refusal::Overflow,
         ScalarError::TypeInexact(_) => Refusal::ScalarInexact,
         ScalarError::Invalid(_) => Refusal::InvalidPlan,
+        ScalarError::ByZero(_) => Refusal::ByZero,
     }
 }
 

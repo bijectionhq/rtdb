@@ -57,6 +57,7 @@ pub enum Refusal {
     InvalidMultiplicity,
     Overflow,
     ScalarInexact,
+    ByZero,
     InvalidMeasure,
     Fanout,
     GroupBound,

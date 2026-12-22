@@ -1,7 +1,9 @@
 {
   "summary": "SQL integer division and remainder: quotient truncates toward zero (quotient_of over the sizes, and truncates: the remainder has the dividend's sign and is smaller than the divisor), refusing a zero divisor and only i128::MIN / -1; remainder is what that quotient leaves. Linked to Lean RTDB.Query.Arithmetic.truncates, which fixes the quotient (truncates_unique).",
   "caller_sources": [
-    "rust/crates/lang/src/functions/arithmetic.rs"
+    "rust/crates/lang/src/functions/arithmetic.rs",
+    "rust/crates/lang/src/functions/temporal.rs",
+    "rust/crates/typed/src/query/tuple_expr.rs"
   ],
   "flags": [
     "--no-external-by-default",

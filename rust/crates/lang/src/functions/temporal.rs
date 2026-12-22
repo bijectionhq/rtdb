@@ -5,6 +5,7 @@
 
 use rtdb_value::{
     calendar::{CivilDate, CivilDateTime, DateUnit},
+    division::{self, Refusal},
     error::{Anomaly, Result},
     errors::OVERFLOW_ERROR,
     logical::{IntervalUnit, LogicalType, ScalarType, TimeUnit},
@@ -413,10 +414,8 @@ fn eval_date_bin(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
     }
     let stride_ticks = (i128::from(days) * 86_400_000_000_000 + nanos) / i128::from(1_000_000_000 / difference_unit.units_per_second());
     let stride_ticks = i64::try_from(stride_ticks).map_err(|_| overflow())?;
-    if stride_ticks == 0 {
-        return Err(Anomaly::from_code(crate::errors::DIVISION_BY_ZERO, "DATE_BIN stride is zero at the comparison precision"));
-    }
-    let bins = difference.checked_div(stride_ticks).ok_or_else(overflow)?;
+    let bins = whole_strides(i128::from(difference), i128::from(stride_ticks), "DATE_BIN stride is zero at the comparison precision")?;
+    let bins = i64::try_from(bins).map_err(|_| overflow())?;
     let months = i64::from(months).checked_mul(bins).ok_or_else(overflow)?;
     let days = i64::from(days).checked_mul(bins).ok_or_else(overflow)?;
     let origin_ticks = bin_ticks(origin, output_unit, None)?;
@@ -437,11 +436,17 @@ fn eval_integer_date_bin(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value
     let (Some(stride), Some(source), Some(origin)) = (integer(stride), integer(source), integer(origin)) else {
         return Err(time_err("Integer DATE_BIN requires integers"));
     };
-    if stride == 0 {
-        return Err(Anomaly::from_code(crate::errors::DIVISION_BY_ZERO, "DATE_BIN stride is zero"));
-    }
-    let bin = origin + (source - origin) / stride * stride;
+    let bin = origin + whole_strides(source - origin, stride, "DATE_BIN stride is zero")? * stride;
     i64::try_from(bin).map(Value::I64).map_err(|_| overflow())
+}
+
+/// The whole strides between the origin and the source: SQL integer division (verified
+/// `rtdb_value::division::quotient`), truncated toward zero, a zero stride refused as division by zero.
+fn whole_strides(difference: i128, stride: i128, zero_stride: &'static str) -> Result<i128> {
+    division::quotient(difference, stride).map_err(|refusal| match refusal {
+        Refusal::ByZero => Anomaly::from_code(crate::errors::DIVISION_BY_ZERO, zero_stride),
+        Refusal::Overflow => overflow(),
+    })
 }
 
 fn age_type(args: &[LogicalType]) -> Result<LogicalType> {

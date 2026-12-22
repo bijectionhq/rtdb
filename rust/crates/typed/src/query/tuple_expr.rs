@@ -15,14 +15,16 @@
 //!   when no member matches and one is `Null`. An empty list holds no value, so it is false.
 //! - Checked arithmetic (`Add`, `Subtract`, `Multiply`, `Divide`, `AddMicros`) returns `Null` on a `Null`
 //!   operand, refuses `Int64`/`Decimal`/`Timestamp` overflow as [`ScalarError::OutOfRange`], returns `Null`
-//!   for integer divide-by-zero and non-finite floating results, and refuses rounding in checked decimal casts
-//!   as [`ScalarError::TypeInexact`].
+//!   for non-finite floating results, and refuses rounding in checked decimal casts as
+//!   [`ScalarError::TypeInexact`]. `Int64` division is SQL's: it truncates toward zero and refuses a zero divisor as
+//!   [`ScalarError::ByZero`] (verified `rtdb_value::division::quotient`, Lean `RTDB.Query.Arithmetic`), as every
+//!   integer division in RTDB does.
 use crate::{
-    errors::{INVALID_PREDICATE, SCALAR_INEXACT, SCALAR_OVERFLOW},
+    errors::{INVALID_PREDICATE, SCALAR_BY_ZERO, SCALAR_INEXACT, SCALAR_OVERFLOW},
     filter::Compare,
     model::{F64, MAX_DECIMAL_PRECISION, MAX_FILTER_TERMS, Value},
 };
-use rtdb_value::{error::Anomaly, truth};
+use rtdb_value::{division, error::Anomaly, truth};
 use std::cmp::Ordering;
 
 /// The most AST nodes one scalar expression may hold.
@@ -46,6 +48,8 @@ pub enum ScalarError {
     Invalid(String),
     OutOfRange(String),
     TypeInexact(String),
+    /// An integer division by zero.
+    ByZero(String),
 }
 
 impl ScalarError {
@@ -54,6 +58,7 @@ impl ScalarError {
             Self::Invalid(detail) => Anomaly::from_code(INVALID_PREDICATE, detail),
             Self::OutOfRange(detail) => Anomaly::from_code(SCALAR_OVERFLOW, detail),
             Self::TypeInexact(detail) => Anomaly::from_code(SCALAR_INEXACT, detail),
+            Self::ByZero(detail) => Anomaly::from_code(SCALAR_BY_ZERO, detail),
         }
     }
 }
@@ -826,15 +831,7 @@ fn eval_arithmetic(op: ScalarOp, a: Value, b: Value) -> Result<Value, ScalarErro
                 .checked_mul(y)
                 .map(Value::Int64)
                 .ok_or_else(|| ScalarError::OutOfRange("An Int64 multiply leaves 64 bits".into())),
-            ScalarOp::Divide => {
-                if y == 0 {
-                    Ok(Value::Null)
-                } else {
-                    x.checked_div(y)
-                        .map(Value::Int64)
-                        .ok_or_else(|| ScalarError::OutOfRange("An Int64 divide leaves 64 bits".into()))
-                }
-            }
+            ScalarOp::Divide => int64_quotient(x, y),
             _ => unreachable!(),
         },
         (Value::Float64(F64(x)), Value::Float64(F64(y))) => {
@@ -848,6 +845,17 @@ fn eval_arithmetic(op: ScalarOp, a: Value, b: Value) -> Result<Value, ScalarErro
             Ok(if result.is_finite() { Value::Float64(F64(result)) } else { Value::Null })
         }
         (a, b) => Err(ScalarError::Invalid(format!("{op:?} over incompatible values {a:?} and {b:?}"))),
+    }
+}
+
+/// `Int64` division: the truncated quotient of verified `division::quotient`, narrowed once to 64 bits, so a zero
+/// divisor is refused and `i64::MIN / -1` is the one overflow.
+fn int64_quotient(x: i64, y: i64) -> Result<Value, ScalarError> {
+    let overflow = || ScalarError::OutOfRange("An Int64 divide leaves 64 bits".into());
+    match division::quotient(i128::from(x), i128::from(y)) {
+        Ok(quotient) => i64::try_from(quotient).map(Value::Int64).map_err(|_| overflow()),
+        Err(division::Refusal::ByZero) => Err(ScalarError::ByZero("An Int64 divide by zero".into())),
+        Err(division::Refusal::Overflow) => Err(overflow()),
     }
 }
 
@@ -944,11 +952,12 @@ mod tests {
     }
 
     #[test]
-    fn int64_division_by_zero_is_null_and_min_over_neg_one_overflows() {
+    fn int64_division_by_zero_is_refused_and_min_over_neg_one_overflows() {
         let row = [Value::Int64(10), Value::Int64(0), Value::Int64(i64::MIN), Value::Int64(-1)];
         let read = |at: &usize| &row[*at];
-        assert_eq!(apply(ScalarOp::Divide, vec![col(0), col(1)]).eval(&read).unwrap(), Value::Null);
+        assert!(matches!(apply(ScalarOp::Divide, vec![col(0), col(1)]).eval(&read), Err(ScalarError::ByZero(_))));
         assert_eq!(apply(ScalarOp::Divide, vec![col(0), lit(Value::Int64(3))]).eval(&read).unwrap(), Value::Int64(3));
+        assert_eq!(apply(ScalarOp::Divide, vec![lit(Value::Int64(-7)), lit(Value::Int64(2))]).eval(&read).unwrap(), Value::Int64(-3));
         assert!(matches!(
             apply(ScalarOp::Divide, vec![col(2), col(3)]).eval(&read),
             Err(ScalarError::OutOfRange(_))
