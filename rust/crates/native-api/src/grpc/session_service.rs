@@ -31,7 +31,7 @@ use rtdb_grpc::admission::{self as admission, AdmittedRoutes, Route};
 use rtdb_grpc::origin::GATEWAY_RELAY_WITNESS_HEADER;
 use rtdb_session::connection::{Caller, CallerOwner};
 use rtdb_session::host::SessionHost;
-use rtdb_session::key_births::settle_origin;
+use rtdb_session::key_births::{require_home, settle_origin};
 use rtdb_database::transaction::native_receipt;
 use rtdb_session::node_runtime::{Database, Node};
 use rtdb_session::{Admitted, NativeWrite, PreparedSql, ReplicaAdmission, ServiceAdmission, SharedPlans, StatementOptions, StatementAdmission};
@@ -282,6 +282,8 @@ impl NativeService {
                 admitted.check_still_attached().map_err(|error| rtdb_wire::grpc::anomaly(error.with_prior_use_unknown()))?;
                 return transact::receipt(native_receipt(receipt));
             }
+        } else {
+            require_home(anchor.as_ref()).map_err(rtdb_wire::grpc::anomaly)?;
         }
         let receipt = admitted.transact(transaction).await.map_err(rtdb_wire::grpc::anomaly)?;
         transact::receipt(receipt)
@@ -297,7 +299,7 @@ impl NativeService {
         let database = self.wire_attachment(call, Right::Write)?;
         let admitted = self.admit_attached(call, &database, Right::Write)?;
         if let Some(births) = self.node().key_births() {
-            let origin = births.resolve(&call.caller.principal, &key, database.database_id()).await
+            let origin = births.resolve(&call.caller.principal, &key, database.database_id(), anchor.as_ref()).await
                 .map_err(rtdb_wire::grpc::anomaly)?;
             if let Some(receipt) = settle_origin(origin, births.as_ref(), &call.caller.principal, &key).await
                 .map_err(rtdb_wire::grpc::anomaly)?
@@ -305,6 +307,8 @@ impl NativeService {
                 admitted.check_still_attached().map_err(|error| rtdb_wire::grpc::anomaly(error.with_prior_use_unknown()))?;
                 return transact::receipt(native_receipt(receipt));
             }
+        } else {
+            require_home(anchor.as_ref()).map_err(rtdb_wire::grpc::anomaly)?;
         }
         let receipt = admitted.tx_status(key, anchor).await.map_err(rtdb_wire::grpc::anomaly)?;
         transact::receipt(receipt)

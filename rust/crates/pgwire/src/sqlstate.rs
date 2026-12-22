@@ -116,7 +116,8 @@ pub const fn sqlstate(kind: &Kind) -> SqlState {
             | ConflictKind::ReactionFiringNotPending
             | ConflictKind::ReactionSourcesRetired
             | ConflictKind::RetryBirthRebound
-            | ConflictKind::RetryHistoryLost => SqlState("55000"),
+            | ConflictKind::RetryHistoryLost
+            | ConflictKind::RetryAnotherPlace => SqlState("55000"),
             ConflictKind::Conflict
             | ConflictKind::Suspended
             | ConflictKind::HeadMoved

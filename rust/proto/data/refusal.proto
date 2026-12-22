@@ -734,6 +734,9 @@ message Refusal {
     // MAY_HAVE_APPLIED: the key's original birth ended in a declared loss, and the history that survived holds no receipt
     // for it. No later lookup can settle the key.
     Empty retry_history_lost = 162;
+    // MAY_HAVE_APPLIED: the request names another receipt anchor than the key's. Nothing was looked up or decided at the
+    // anchor it names.
+    Empty retry_another_place = 163;
   }
   reserved 139;
   reserved "edep_floor_unwitnessed";

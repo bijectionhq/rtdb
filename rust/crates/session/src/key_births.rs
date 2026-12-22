@@ -31,11 +31,30 @@ pub trait KeyBirths: Send + Sync {
     /// (bind-then-admit), and answers where the key's original birth lies.
     async fn bind(&self, principal: &Principal, key: &RetryIdentity, database: [u8; 16], anchor: Option<&Anchor>) -> Result<KeyOrigin>;
 
-    /// Where the key's original birth lies, without binding it.
-    async fn resolve(&self, principal: &Principal, key: &RetryIdentity, database: [u8; 16]) -> Result<KeyOrigin>;
+    /// Where the key's original birth lies, without binding it. A key bound at `database` under another anchor is refused
+    /// ([`another_place`]): a lookup at `anchor` would miss its receipt and read as a key never used.
+    async fn resolve(
+        &self, principal: &Principal, key: &RetryIdentity, database: [u8; 16], anchor: Option<&Anchor>,
+    ) -> Result<KeyOrigin>;
 
     /// A complete lookup of the bound slot. A failure supplies no evidence of absence.
     async fn original_receipt(&self, principal: &Principal, key: &RetryIdentity, original: Db) -> Result<OriginalReceipt>;
+}
+
+/// The refusal of a request that names another anchor than its key's. The key's slot is its anchor's, so nothing read or
+/// decided at the named anchor settles the key.
+pub fn another_place() -> Anomaly {
+    Anomaly::from_code(
+        Kind::Conflict(ConflictKind::RetryAnotherPlace).code(),
+        "The key's receipt is kept at another anchor than the request names",
+    ).with_prior_use_unknown()
+}
+
+/// The anchor rule of a node without [`KeyBirths`]. It cannot tell which anchor a key was first used with, so it keeps
+/// every receipt at Home, and a request that names an anchor asks at another place.
+pub fn require_home(anchor: Option<&Anchor>) -> Result<()> {
+    if anchor.is_some() { return Err(another_place()); }
+    Ok(())
 }
 
 pub enum OriginalReceipt {
@@ -82,6 +101,15 @@ fn settle(read: Result<OriginalReceipt>) -> Result<Receipt> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_node_without_bindings_keeps_every_receipt_at_home() {
+        let anchor = Anchor { group: String::new(), locality: rtdb_value::id::EntityId::Integer(1) };
+        assert!(require_home(None).is_ok());
+        let refused = require_home(Some(&anchor)).unwrap_err();
+        assert_eq!(refused.kind, Kind::Conflict(ConflictKind::RetryAnotherPlace));
+        assert!(refused.prior_use_unknown());
+    }
 
     #[test]
     fn only_a_proved_rebound_miss_releases_the_key() {

@@ -24,7 +24,8 @@ earlier head of the same log (`recovery_keeps_the_bound`), so the key stays refu
 The slot is the retry key **with** the receipt namespace of the principal and the place where the receipt is
 anchored. It is not the key alone. Two native requests of one principal that use one key under two anchors
 have two slots, and both can commit. A caller of these theorems who wants "once for each key" has to show
-that the anchor is a function of the key. Typed submissions do so by looking for the key at every owner.
+that the anchor is a function of the key. Typed submissions and SQL commits are always at Home. In a cell,
+Control binds a native key to its first anchor. A node outside a cell takes no anchor.
 
 A new database is another log. The child of a filtered fork copies no receipt, so a key that its parent
 decided is fresh there (`OpenedHead.Control.a_filtered_child_decides_again`).

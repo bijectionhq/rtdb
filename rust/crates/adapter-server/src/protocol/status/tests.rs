@@ -249,6 +249,7 @@ fn all_reasons() -> Vec<Reason> {
         Reason::ClientAdmissionTagTooLarge(Empty {}),
         Reason::RetryBirthRebound(Empty {}),
         Reason::RetryHistoryLost(Empty {}),
+        Reason::RetryAnotherPlace(Empty {}),
         Reason::ReactionAuthorityRevoked(Empty {}),
         Reason::NoStableActor(Empty {}),
         Reason::ConfigurationDrift(Empty {}),
@@ -270,6 +271,7 @@ fn is_ambiguous_after_write_handoff(reason: &Reason) -> bool {
             | Reason::SealUnavailable(_)
             | Reason::RetryUnverifiable(_)
             | Reason::RetryHistoryLost(_)
+            | Reason::RetryAnotherPlace(_)
             | Reason::KeyExpired(_)
             | Reason::KeyMissing(_)
             | Reason::Cancelled(_)

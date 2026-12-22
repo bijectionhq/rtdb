@@ -610,6 +610,8 @@ rule CommitTransaction {
 -- An exact authenticated receipt replays at its original cut before fresh fence and authority checks.
 -- Native Transact and TxStatus use the principal's receipt namespace, its stable actor's (trust.allium), for every verb and under every grant and label coverage.
 -- Native Transact and TxStatus resolve a named anchor from the immutable lineage keys loaded when the database opened, without confirming a head.
+-- A key has the anchor of its first Transact. A Transact or a TxStatus that names another one is refused RetryAnotherPlace (163), MAY_HAVE_APPLIED, and is never answered as a key without a receipt.
+-- In a cell, Control's binding of the key records its anchor. A node outside a cell remembers none, so it keeps every receipt at Home and refuses every request that names an anchor.
 -- A labelled native writer with effective PublicOnly visibility never counts a protected-label batch in its projected receipt position, including on guard-only Transact, exact retry and TxStatus.
 -- A batch names the label of every row it writes, ends, replaces or erases, so one projected position names one snapshot of what the scope can read.
 -- An erase names the label of every retained version it removes, since a reader may still hold any of them.

@@ -269,6 +269,9 @@ pub enum ConflictKind {
     /// The key's original birth ended in a declared loss, and the history that survived holds no receipt for it. The
     /// write may have applied in the part that was lost.
     RetryHistoryLost,
+    /// The request names another receipt anchor than the key's. Nothing was looked up or decided at the anchor it names,
+    /// and the write may have applied at the key's own.
+    RetryAnotherPlace,
     Suspended,
     HeadMoved,
     CutUndone,
@@ -541,7 +544,7 @@ impl Kind {
             }
             // Another writer epoch holds the database now: the request goes to it.
             Self::Conflict(ConflictKind::Fenced) => Retry::Now,
-            Self::Conflict(ConflictKind::RetryUnverifiable { .. }) => Retry::ResolveFirst,
+            Self::Conflict(ConflictKind::RetryUnverifiable { .. } | ConflictKind::RetryAnotherPlace) => Retry::ResolveFirst,
             Self::Conflict(
                 ConflictKind::Conflict
                 | ConflictKind::AssertFailed
@@ -647,7 +650,7 @@ impl Kind {
             // An equivocated append's own batch may be held: Logkeeper's definite form stored nothing of it, but its
             // positions may hold the other signer's records, and its unknown form may hold the batch itself.
             Self::Interrupted(InterruptedKind::CompletionUnknown | InterruptedKind::Equivocated) | Self::Unavailable(_) | Self::Fault(_)
-            | Self::Conflict(ConflictKind::RetryUnverifiable { .. } | ConflictKind::RetryHistoryLost) => {
+            | Self::Conflict(ConflictKind::RetryUnverifiable { .. } | ConflictKind::RetryHistoryLost | ConflictKind::RetryAnotherPlace) => {
                 OutcomeEffect::MayHaveApplied
             }
             Self::Incorrect(_)
@@ -794,6 +797,7 @@ impl Kind {
             Self::Conflict(ConflictKind::RetryUnverifiable { .. }) => "rtdb/retry-unverifiable",
             Self::Conflict(ConflictKind::RetryBirthRebound) => "rtdb.error/conflict-retry-birth-rebound",
             Self::Conflict(ConflictKind::RetryHistoryLost) => "rtdb.error/conflict-retry-history-lost",
+            Self::Conflict(ConflictKind::RetryAnotherPlace) => "rtdb.error/conflict-retry-another-place",
             Self::Conflict(ConflictKind::PoolNotEmpty) => "rtdb.error/conflict-pool-not-empty",
             Self::Conflict(ConflictKind::PoolClosed) => "rtdb.error/conflict-pool-closed",
             Self::Conflict(ConflictKind::GrantRootRotationStale) => "rtdb.error/conflict-grant-root-rotation-stale",

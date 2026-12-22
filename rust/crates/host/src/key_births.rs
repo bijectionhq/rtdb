@@ -10,7 +10,7 @@ use rtdb_value::{coord::DatabaseId, labels::ReaderScope, retry_identity::RetryId
 use rtdb_writer::{DatabaseOpener, opener::ReceiptDirectory};
 use rtdb_cell::peer::control_client::ControlLifecycleClient;
 use rtdb_cell_records::records::{ControlRecords, ReceiptBirth};
-use rtdb_session::key_births::{KeyBirths, KeyOrigin, OriginalReceipt};
+use rtdb_session::key_births::{KeyBirths, KeyOrigin, OriginalReceipt, another_place};
 use rtdb_store::register::{Cell, Db};
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
@@ -121,6 +121,12 @@ fn require_incarnation(birth: &ReceiptBirth, namespace: [u8; 32]) -> Result<()> 
     Ok(())
 }
 
+/// A key is settled only at the anchor it was bound under.
+fn require_anchor(birth: &ReceiptBirth, anchor: rtdb_value::id::Place) -> Result<()> {
+    if birth.anchor() != anchor { return Err(another_place()); }
+    Ok(())
+}
+
 /// A principal without a stable actor (a named development account) owns no key namespace Control can bind, so a
 /// name-only keyed request from it is refused before any effect rather than admitted unbound.
 fn unbindable() -> Anomaly {
@@ -147,18 +153,28 @@ impl KeyBirths for ControlKeyBirths {
         let current = self.current(principal, database, anchor).await.map_err(|_| unknown())?;
         let original = self.control.bind_original_receipt_birth(actor, key, current.clone()).await?;
         require_incarnation(&original, current.namespace())?;
-        if original.database() == database && original.feed_key() == current.feed_key() && original.anchor() != current.anchor() {
-            return Err(unknown());
+        if original.database() == database && original.feed_key() == current.feed_key() {
+            require_anchor(&original, current.anchor())?;
         }
         Ok(origin(Some(&original), database, Some(current.feed_key())))
     }
 
-    async fn resolve(&self, principal: &Principal, key: &RetryIdentity, database: [u8; 16]) -> Result<KeyOrigin> {
+    async fn resolve(
+        &self, principal: &Principal, key: &RetryIdentity, database: [u8; 16], anchor: Option<&Anchor>,
+    ) -> Result<KeyOrigin> {
         let original = self.bound(principal, key).await?;
         let db = Db(Uuid::from_bytes(database));
         let named = self.records.named(&self.cell, db).await?.ok_or_else(unknown)?;
         let feed = rtdb_log::feed_key::at_birth(&named.value.feed_key, db.0);
-        Ok(origin(original.as_ref(), db, Some(&feed)))
+        let origin = origin(original.as_ref(), db, Some(&feed));
+        if let (KeyOrigin::Current, Some(birth)) = (origin, &original) {
+            let place = match anchor {
+                Some(anchor) => self.directory(db).await.and_then(|directory| directory.anchor(Some(anchor))).map_err(|_| unknown())?,
+                None => rtdb_value::id::Place::Home,
+            };
+            require_anchor(birth, place)?;
+        }
+        Ok(origin)
     }
 
     async fn original_receipt(&self, principal: &Principal, key: &RetryIdentity, original: DatabaseId) -> Result<OriginalReceipt> {
@@ -224,6 +240,20 @@ mod tests {
         let other = require_incarnation(&birth, [2; 32]).unwrap_err();
         assert!(other.prior_use_unknown());
         assert_eq!(other.kind, Kind::Unavailable(UnavailableKind::Unavailable));
+        Ok(())
+    }
+
+    #[test]
+    fn a_key_bound_at_one_anchor_is_refused_at_every_other() -> Result<()> {
+        use rtdb_value::{error::ConflictKind, id::Place};
+        let at = Place::At([1, 2, 3, 4]);
+        let birth = ReceiptBirth::new(Db(Uuid::from_u128(1)), vec![1], 7, [1; 32], at)?;
+        require_anchor(&birth, at)?;
+        for other in [Place::Home, Place::At([1, 2, 3, 5])] {
+            let refused = require_anchor(&birth, other).unwrap_err();
+            assert_eq!(refused.kind, Kind::Conflict(ConflictKind::RetryAnotherPlace));
+            assert!(refused.prior_use_unknown());
+        }
         Ok(())
     }
 

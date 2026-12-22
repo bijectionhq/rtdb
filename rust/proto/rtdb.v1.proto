@@ -169,7 +169,8 @@ message TransactRequest {
   repeated Guard requires = 7;
   reserved 8, 9, 11;
   reserved "decision_clock_offer", "funded_appointment", "not_after_micros";
-  // Absent anchors the receipt at Home.
+  // Absent anchors the receipt at Home. Every retry names the same anchor: another one is refused
+  // CONFLICT_RETRY_ANOTHER_PLACE. A node outside a cell keeps every receipt at Home and takes no anchor.
   Anchor anchor = 10;
   // The database the transaction writes.
   string database = 12;
@@ -188,7 +189,8 @@ message TxStatusRequest {
   reserved "key";
   // The anchor the request under retry_key named, whose place's shard holds its
   // receipt (SHARD-v1 §7). Absent reads the receipt at Home, as before; a
-  // cross-shard transaction's receipt is at its anchor.
+  // cross-shard transaction's receipt is at its anchor. Another anchor than the
+  // key's is refused CONFLICT_RETRY_ANOTHER_PLACE, never answered as a miss.
   Anchor anchor = 2;
   // The database whose receipt is read.
   string database = 3;

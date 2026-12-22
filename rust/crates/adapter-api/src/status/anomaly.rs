@@ -266,6 +266,7 @@ fn non_busy_anomaly_refusal(error: &Anomaly) -> Option<Reason> {
         Kind::Incorrect(IncorrectKind::ClientAdmissionTagTooLarge) => Reason::ClientAdmissionTagTooLarge(Empty {}),
         Kind::Conflict(ConflictKind::RetryBirthRebound) => Reason::RetryBirthRebound(Empty {}),
         Kind::Conflict(ConflictKind::RetryHistoryLost) => Reason::RetryHistoryLost(Empty {}),
+        Kind::Conflict(ConflictKind::RetryAnotherPlace) => Reason::RetryAnotherPlace(Empty {}),
         Kind::Forbidden(ForbiddenKind::ReactionAuthorityRevoked) => Reason::ReactionAuthorityRevoked(Empty {}),
         Kind::Forbidden(ForbiddenKind::NoStableActor) => Reason::NoStableActor(Empty {}),
         Kind::Forbidden(ForbiddenKind::ConfigurationDrift) => Reason::ConfigurationDrift(Empty {}),
