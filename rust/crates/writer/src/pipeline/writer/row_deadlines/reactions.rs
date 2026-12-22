@@ -7,7 +7,7 @@ use rtdb_keys::lineage::LineageKeys;
 use rtdb_log::deadline::RowDeadlineRoots;
 use rtdb_tx::{record_effect::Effect, transact::ResolvedTransact};
 use rtdb_typed::submit::reaction::{AdmittedInterest, InterestIndex, ReactionAddress, ReactionDecision, ReactionInterest};
-use rtdb_value::{coord::Version, error::Result, hash::Digest, id::{EntityId, TableRef}, place::split_key, value::Value};
+use rtdb_value::{coord::Version, error::Result, hash::Digest, id::TableRef, place::split_key};
 
 /// The admitted interest view supplied by a log owner for its transaction share.
 #[derive(Default)]
@@ -54,7 +54,7 @@ pub(super) fn observe(index: &InterestIndex, owner: &ResolvedTransact, keys: &Li
     // A series edit is no row effect. The transaction carries it beside them.
     let series = owner.metadata().instant_edits().iter()
         .map(|edit| (edit.table.table_ref(), edit.row_key())).collect::<Vec<_>>();
-    let changed = owner.effects().iter().filter_map(changed_key).chain(series.iter().map(|(table, key)| (table, key.as_slice())));
+    let changed = owner.effects().iter().filter_map(Effect::changed_row).chain(series.iter().map(|(table, key)| (table, key.as_slice())));
     index.observe(decision, changed, |table, key| keys.row_coordinate(table, key))
 }
 
@@ -79,7 +79,7 @@ impl KeyedObservations {
             .collect::<Vec<_>>();
         if selected.is_empty() { return None; }
         let mut places = BTreeMap::new();
-        for (table, key) in tx.effects().iter().filter_map(changed_key) {
+        for (table, key) in tx.effects().iter().filter_map(Effect::changed_row) {
             if let Some((place, _)) = split_key(key) {
                 places.entry(table).or_insert_with(BTreeMap::new).insert(keys.change_place(table, place), place);
             }
@@ -116,28 +116,13 @@ impl KeyedObservations {
     }
 }
 
-fn changed_key(effect: &Effect) -> Option<(&TableRef, &[u8])> {
-    match effect {
-        Effect::Put { table, cells, .. } => match cells.get("_id") {
-            Some(Value::Binary(key)) => Some((table, key)),
-            _ => None,
-        },
-        Effect::Delete { table, id: EntityId::Binary(key), .. }
-        | Effect::Erase { table, id: EntityId::Binary(key) }
-        | Effect::EraseIid { table, id: EntityId::Binary(key), .. }
-        | Effect::EraseVersions { table, id: EntityId::Binary(key), .. }
-        | Effect::DeletePlaced { table, id: EntityId::Binary(key), .. } => Some((table, key)),
-        _ => None,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::collections::BTreeSet;
     use rtdb_typed::{model::TableName, submit::reaction::ReactionAddress};
     use uuid::Uuid;
-    use rtdb_value::{coord::Version, place::{Selector, row_key}, time::Interval};
+    use rtdb_value::{coord::Version, id::EntityId, place::{Selector, row_key}, time::Interval};
     use rtdb_domain::{cell::KeyHashRange};
 
     #[tokio::test]
@@ -186,7 +171,7 @@ mod tests {
         let touch = |place, id| Effect::Delete { table: jobs.table_ref(), id: EntityId::Binary(row_key(place, &[id])), valid: Interval::ALL, units: Default::default() };
         let commit = [touch(b"a\0one", 1), touch(b"a\0one", 3), touch(b"a\0one", 3), touch(b"b\0two", 4)];
         let mut decision = ReactionDecision::new(Version(10));
-        matching.0.observe(&mut decision, commit.iter().filter_map(changed_key), |_, key| u32::from(key[key.len() - 1])).unwrap();
+        matching.0.observe(&mut decision, commit.iter().filter_map(Effect::changed_row), |_, key| u32::from(key[key.len() - 1])).unwrap();
         let keys: BTreeSet<_> = decision.slots().keys().map(|address| {
             let (place, interest) = ReactionAddress::parts(&address.row().row_key).unwrap();
             (place.to_vec(), interest.as_u128())

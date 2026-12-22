@@ -81,10 +81,30 @@
     },
     {
       "paths": [
+        "rust/crates/tx/src/transact/db_writer.rs"
+      ],
+      "require": {
+        "a commit that changes a row and signs no address of it is refused": "if owes_an_address\\(effect\\) && keyed_rows\\.len\\(\\) == signed \\{ return Err\\(crate::errors::invalid_record\\(\\)\\); \\}\\s*row_slots\\.push\\([^;]*;\\s*\\} else if address_admitted && owes_an_address\\(effect\\) \\{\\s*return Err\\(crate::errors::invalid_record\\(\\)\\);\\s*\\}",
+        "an address is owed for every row change that a reaction is matched with": "!matches!\\(effect, Effect::EraseVersions \\{ \\.\\. \\}\\)\\s*&& effect\\.changed_row\\(\\)\\.is_some_and\\(\\|\\(table, key\\)\\| typed_data_table\\(table\\) && rtdb_value::place::split_key\\(key\\)\\.is_some\\(\\)\\)",
+        "an exact erase that reached a version signs its ledger entry": "if versions\\.is_empty\\(\\) \\|\\| !seen\\.insert\\(\\(table, \\*iid\\)\\) \\{ continue; \\}"
+      },
+      "forbid": {}
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/record_effect.rs"
+      ],
+      "require": {
+        "one function names the row that an effect changes, for the matcher and for the signer": "pub fn changed_row\\(&self\\) -> Option<\\(&TableRef, &\\[u8\\]\\)> \\{\\s*match self \\{\\s*Self::Put \\{ table, cells, \\.\\. \\} => match cells\\.get\\(\"_id\"\\) \\{\\s*Some\\(Value::Binary\\(key\\)\\) => Some\\(\\(table, key\\)\\),\\s*_ => None,\\s*\\},\\s*Self::EraseVersions \\{ versions, \\.\\. \\} if versions\\.is_empty\\(\\) => None,"
+      },
+      "forbid": {}
+    },
+    {
+      "paths": [
         "rust/crates/writer/src/pipeline/writer/row_deadlines/reactions.rs"
       ],
       "require": {
-        "a reaction observes the series edits of a commit beside its row effects": "let series = owner\\.metadata\\(\\)\\.instant_edits\\(\\)\\.iter\\(\\)\\s*\\.map\\(\\|edit\\| \\(edit\\.table\\.table_ref\\(\\), edit\\.row_key\\(\\)\\)\\)\\.collect::<Vec<_>>\\(\\);\\s*let changed = owner\\.effects\\(\\)\\.iter\\(\\)\\.filter_map\\(changed_key\\)\\.chain\\(series\\.iter\\(\\)\\.map\\(\\|\\(table, key\\)\\| \\(table, key\\.as_slice\\(\\)\\)\\)\\);\\s*index\\.observe\\(decision, changed,"
+        "a reaction observes the series edits of a commit beside its row effects": "let series = owner\\.metadata\\(\\)\\.instant_edits\\(\\)\\.iter\\(\\)\\s*\\.map\\(\\|edit\\| \\(edit\\.table\\.table_ref\\(\\), edit\\.row_key\\(\\)\\)\\)\\.collect::<Vec<_>>\\(\\);\\s*let changed = owner\\.effects\\(\\)\\.iter\\(\\)\\.filter_map\\(Effect::changed_row\\)\\.chain\\(series\\.iter\\(\\)\\.map\\(\\|\\(table, key\\)\\| \\(table, key\\.as_slice\\(\\)\\)\\)\\);\\s*index\\.observe\\(decision, changed,"
       },
       "forbid": {}
     },

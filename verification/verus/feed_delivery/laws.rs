@@ -352,6 +352,27 @@ pub fn a_covered_window_misses_no_commit(
     }
 }
 
+/// The firing gate of a reaction (`firing_sources.rs`) asks the matcher only about the commits that the signed addresses of
+/// the place name. `matched` are the commits that the matcher would select. The commit path keeps `named`: it refuses an
+/// effect that changes a row and signs no address of it, and the matcher reads the same change (`Effect::changed_row`,
+/// `db_writer.rs` `owes_an_address`). So a range that the gate judges leaves no matched commit out, and one that shows no
+/// commit holds none. An inherited erase beside the commits is no source and does not matter here.
+pub fn a_judged_range_leaves_no_matched_commit_out(
+    from: Option<u64>, unsigned: Option<u64>, first: u64, through: u64,
+    Ghost(matched): Ghost<Versions>, Ghost(signed): Ghost<Versions>, Ghost(named): Ghost<Versions>,
+)
+    requires
+        whole(matched, signed, from),
+        forall|at: u64| #[trigger] matched(at) && signed(at) ==> named(at),
+{
+    match coverage(from, unsigned, first) {
+        Addresses::Missing => {},
+        Addresses::BesideErases | Addresses::Whole => {
+            assert(forall|at: u64| first <= at <= through && #[trigger] matched(at) ==> named(at));
+        },
+    }
+}
+
 /// Every version from `from` on that changed rows without an address lies at or below `unsigned`. `changed` counts the
 /// records that are no commits too.
 pub open spec fn known(changed: Versions, signed: Versions, from: Option<u64>, unsigned: Option<u64>) -> bool {

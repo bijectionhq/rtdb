@@ -920,6 +920,12 @@ A non-keyed reaction can follow such a table: each edit wakes it as a row change
 An erase blanks a retained edit and keeps its place, so its commit is still named. A source whose committed entry holds an erased sample is retired, as an erased row is.
 The erase itself wakes no reaction on a series. The feed of a reader that may hold the sample ends, and the reader rebuilds.
 A keyed reaction finds its changes by signed addresses alone, so its enrollment on an instant series is refused.
+
+A reaction is woken by the rows that a commit changes and judged by the addresses that the commit signs.
+Both sides read the row from `Effect::changed_row`, and the author refuses its own record when an effect changes a row of a typed table and signs no address of it (`db_writer::owes_an_address`).
+So no change can be matched and stay unnamed. The Verus law `a_judged_range_leaves_no_matched_commit_out` takes that as its premise.
+An erase that reached no version changed no row: it wakes nothing and signs nothing.
+Three changes have no address by design: a series edit, which the head retains itself, the rows that a family erase or a scoped erase ends without naming them, and an inherited erase. The owner orders the last two itself, and no firing has to be authorized over them.
 The enroller can withdraw its interest through the same Submit route.
 
 ### Native retries after a name rebind

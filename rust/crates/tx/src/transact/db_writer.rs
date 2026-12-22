@@ -915,6 +915,7 @@ fn stage_over(
         if address_admitted && let Some((table, header)) = addressed_event(&buffer, effect)?
         {
             let receipt = rtdb_format::event::writer_change_key(table, header);
+            let signed = keyed_rows.len();
             let lineage = base.snapshot().lineage_keys();
             if let Some(key) = keyed_effect_key(effect)
                 && let Some(mut address) = keyed_address_for_key(lineage, table, key, header.iid, receipt)?
@@ -935,7 +936,10 @@ fn stage_over(
                 }
                 keyed_rows.push(address);
             }
+            if owes_an_address(effect) && keyed_rows.len() == signed { return Err(crate::errors::invalid_record()); }
             row_slots.push(RowSlot { table: table.clone(), writer_receipt: receipt });
+        } else if address_admitted && owes_an_address(effect) {
+            return Err(crate::errors::invalid_record());
         }
     }
     super::system_tables::write_declarations(metadata.defines(), before, cut, &mut buffer)?;
@@ -1132,6 +1136,50 @@ fn addressed_event<'a, S: TransactionBase>(
     Ok(Some((table, header)))
 }
 
+/// Whether the event that `effect` stages has to sign the address of the row it changes. A reaction on the row is matched
+/// with [`Effect::changed_row`] and judged from the signed addresses alone, so a change without one would pass both unseen.
+/// An exact erase stages no event and signs its ledger entry instead ([`keyed_exact_erase_addresses`]).
+fn owes_an_address(effect: &Effect) -> bool {
+    !matches!(effect, Effect::EraseVersions { .. })
+        && effect.changed_row().is_some_and(|(table, key)| typed_data_table(table) && rtdb_value::place::split_key(key).is_some())
+}
+
+#[cfg(test)]
+#[test]
+fn every_row_change_that_a_reaction_is_matched_with_signs_an_address_or_is_refused() {
+    let keys = LineageKeys::derive(&[8; 32]).unwrap();
+    let table = TableRef::new("app", "jobs");
+    let key = rtdb_value::place::row_key(b"input", b"x");
+    let (id, iid) = (EntityId::Binary(key.clone()), Iid([5; 16]));
+    let mark = rtdb_fold_core::erasure::EraseMark { time: Timestamp(10), version: 3, ordinal: 1 };
+    let erase = |versions| Effect::EraseVersions {
+        table: table.clone(), id: id.clone(), iid, versions, ends_visible: false, kept_counts: BTreeSet::new(),
+    };
+    let put = |id: Value| Effect::Put { table: table.clone(), valid: Interval::ALL, cells: StructFields::from([("_id".into(), id)]) };
+    let changes = [
+        put(Value::Binary(key.clone())),
+        Effect::Delete { table: table.clone(), id: id.clone(), valid: Interval::ALL, units: BTreeSet::new() },
+        Effect::DeletePlaced { table: table.clone(), id: id.clone(), iid, valid: Interval::ALL, units: BTreeSet::new() },
+        Effect::Erase { table: table.clone(), id: id.clone() },
+        Effect::EraseIid { table: table.clone(), id: id.clone(), iid },
+        erase(vec![mark]),
+    ];
+    for change in &changes {
+        assert_eq!(change.changed_row(), Some((&table, key.as_slice())), "{change:?}");
+        let staged = keyed_effect_key(change) == Some(key.as_slice());
+        let ledger = keyed_exact_erase_addresses(&keys, std::slice::from_ref(change)).unwrap().len() == 1;
+        assert_eq!(owes_an_address(change), !ledger, "{change:?}");
+        assert!(staged || ledger || erases_typed_row_whole(change), "nothing names {change:?}");
+    }
+    for silent in [
+        erase(Vec::new()), put(Value::I64(1)), Effect::Place { table: table.clone(), placement: Default::default() },
+        Effect::FamilyErase { issuer: [1; 16], position: 1, units: vec![[2; 32]] },
+    ] {
+        assert_eq!(silent.changed_row(), None, "{silent:?}");
+        assert!(!owes_an_address(&silent));
+    }
+}
+
 fn erases_typed_row_whole(effect: &Effect) -> bool {
     match effect {
         Effect::Erase { table, .. } | Effect::EraseIid { table, .. } => typed_data_table(table),
@@ -1156,11 +1204,7 @@ fn only_a_typed_row_is_never_erased_whole() {
 
 fn keyed_effect_key(effect: &Effect) -> Option<&[u8]> {
     match effect {
-        Effect::Put { cells, .. } => match cells.get(rtdb_typed::model::ID) {
-            Some(Value::Binary(key)) => Some(key),
-            _ => None,
-        },
-        Effect::Delete { id: EntityId::Binary(key), .. } | Effect::DeletePlaced { id: EntityId::Binary(key), .. } => Some(key),
+        Effect::Put { .. } | Effect::Delete { .. } | Effect::DeletePlaced { .. } => effect.changed_row().map(|(_, key)| key),
         _ => None,
     }
 }

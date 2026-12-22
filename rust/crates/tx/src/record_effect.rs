@@ -82,6 +82,28 @@ impl Effect {
         }
     }
 
+    /// The row that this effect changes, by its table and storage key: what a reaction is matched with, and what the commit
+    /// signs an address of ([`crate::transact::db_writer`]). Both read it here, so no change is matched and left unnamed.
+    ///
+    /// An erase that reached no version changed no row. A put without a typed key names no row, as do the effects that keep
+    /// counts, places, bindings and the closure of a family. A series edit is no effect: the metadata carries it.
+    pub fn changed_row(&self) -> Option<(&TableRef, &[u8])> {
+        match self {
+            Self::Put { table, cells, .. } => match cells.get("_id") {
+                Some(Value::Binary(key)) => Some((table, key)),
+                _ => None,
+            },
+            Self::EraseVersions { versions, .. } if versions.is_empty() => None,
+            Self::Delete { table, id, .. } | Self::DeletePlaced { table, id, .. } | Self::Erase { table, id }
+            | Self::EraseIid { table, id, .. } | Self::EraseVersions { table, id, .. } => match id {
+                EntityId::Binary(key) => Some((table, key)),
+                _ => None,
+            },
+            Self::CountGroup { .. } | Self::Place { .. } | Self::CensusIndex { .. } | Self::FamilyErase { .. }
+            | Self::FoldExpired { .. } | Self::BindingPremise { .. } | Self::LineageAttach(_) => None,
+        }
+    }
+
     pub fn is_erase(&self) -> bool {
         matches!(self, Self::Erase { .. } | Self::EraseIid { .. } | Self::EraseVersions { .. } | Self::FamilyErase { .. })
     }
