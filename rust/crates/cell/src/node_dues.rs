@@ -700,7 +700,10 @@ impl NodeDueExecutor {
             AwakeStanding::Act(act) => Some(act),
             AwakeStanding::ProveFence => {
                 let Some(segment) = head.value.segment() else { return Ok(None) };
-                let fenced = log.quorum_fence(&segment).await.map_err(log_error)?;
+                let fenced = log.quorum_fence(&segment).await.map_err(|refusal| {
+                    crate::lifecycle::report_contradicted_fence(db, &head.value, &refusal);
+                    log_error(refusal)
+                })?;
                 certified_predecessor(db, &subject, fenced)?.map(AwakeAct::Recover)
             }
         })

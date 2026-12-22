@@ -153,7 +153,10 @@ impl Seats {
             };
             match result {
                 Ok(sealed) => return Ok(Ok(sealed)),
-                Err(WriteError::Definite(refusal)) => return Ok(Err(refusal)),
+                Err(WriteError::Definite(refusal)) => {
+                    crate::lifecycle::report_contradicted_fence(db, &decided.value, &refusal);
+                    return Ok(Err(refusal));
+                }
                 Err(WriteError::Unknown(unknown)) => {
                     let observed = log.observe_head().await.map_err(log_error)?;
                     rtdb_log::checked_head(&log, &observed.head.value)?;

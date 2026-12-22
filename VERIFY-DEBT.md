@@ -2762,6 +2762,9 @@ Written, not run (no cargo, no terraform under the owner rule):
 - fix(cell-records): a fence lineage installation left pending beside a rebuilt lineage is settled by the next installation instead of hiding that lineage for good. Nothing was compiled or run.
   Owes `cargo test --locked -p rtdb-cell-records fences`. An installation left pending without a lineage now passes to the next ledger, and a rebuild starts over it and records its own: `a_pending_installation_without_a_lineage_passes_to_the_next_ledger`, `a_rebuild_settles_a_pending_installation_and_records_its_own`.
   Open: a rebuild of an identity whose ledgers hold no stamp cannot recover a lineage, and its drain then refuses that identity.
+- feat(cell): a takeover refused by contradicting fences raises an incident at every attempt and marks nothing. Nothing was compiled or run.
+  Owes `cargo test --locked -p rtdb-cell` (new: `a_takeover_over_rival_batches_is_an_incident_and_marks_nothing`, which checks the refusal and not the log line) and the `tenure-fences` shell gate with its mutants.
+  Known limit: a rival batch below the recovered end reads as an unreachable keeper and raises none.
 - fix(cell-records)!: a founder entry's act answers only at the trust revision the entry stands over. The register gains `settled`. Nothing was compiled or run.
   Owes `cargo test --locked -p rtdb-cell-records founder_authority` (new: `a_founder_entry_that_lands_after_a_trust_rotation_is_signed_again_before_its_act_answers`) and the `founder-authority` and `tenure-fences` shell gates with their mutants.
 - proof(lifecycle): the lifecycle of a store's databases as one law over the lineage registers, `RTDB.System.Compose.Lifecycle`, with the contracts of `lineage/membership.rs`. `refuse_birth` admits an id that something links to, and `lineage::remove` spends the id itself.

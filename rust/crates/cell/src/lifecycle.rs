@@ -24,6 +24,7 @@ pub mod seats;
 pub mod succession;
 pub mod tenure;
 
+pub(crate) use incident::report_contradicted_fence;
 pub(crate) use seats::{keep_parked_fence, keep_parked_seal, sealed_at_park};
 
 pub(crate) fn dispatch_unavailable() -> rtdb_value::error::Anomaly {

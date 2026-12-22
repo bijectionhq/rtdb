@@ -1415,6 +1415,13 @@ invariant EveryQuarantineCanBeResolved {
     -- A prepared fork quarantined after its destination adopted it still attaches, because only that ends its move, and then waits for its resolution.
 }
 
+invariant ContradictedFenceIsAnIncident {
+    -- A node that fences a Hot segment for a wake, a failover or an awake recovery can find rival batches that no writer reported.
+    -- Each refused attempt raises an incident, and the head stays unmarked: one keeper with a forged batch must not end a database (`cell/src/lifecycle/incident.rs` `report_contradicted_fence`).
+    -- No node takes the database over until a quorum without that keeper answers.
+    -- A rival batch below the recovered end only makes that keeper refuse its repair, which reads as an unreachable keeper and raises none.
+}
+
 invariant NoAppendWhileQuarantined {
     -- The writer that reports is withdrawn before its report is recorded, and no seal but a resolution passes a quarantined head.
     -- The scoped head register enforces that for a Hot or a Cold head at the exact version each wake, roll, takeover, park or private restore compares, so a caller cannot skip the check or race the mark (`log/src/scoped_head/ownership.rs` `held_back`).

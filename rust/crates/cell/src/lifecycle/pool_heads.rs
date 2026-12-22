@@ -1956,6 +1956,40 @@ mod tests {
         assert!(disputed.selected().await.2.unwrap().reseals(&honest));
     }
 
+    /// Nobody reported an equivocation, and the next node meets the rival batches while it takes the database over. It
+    /// refuses with evidence that raises an incident, the head stays unmarked, and the takeover succeeds without keeper 1.
+    #[tokio::test(start_paused = true)]
+    async fn a_takeover_over_rival_batches_is_an_incident_and_marks_nothing() {
+        use logkeeper_contract::KeeperId;
+        use crate::lifecycle::incident::contradicts;
+
+        let (world, db, log, writer) = hot().await;
+        let segment = writer.segment().clone();
+        world.keepers.forge_appends(segment.id, world.writer_key(&segment), &[KeeperId(1)]);
+        writer.send(Lsn(1), vec![frame(writer.as_ref(), 1), frame(writer.as_ref(), 2)]).unwrap().await.unwrap();
+        drop(writer);
+        world.keepers.stop(KeeperId(3));
+        Disputed::silence().await;
+        let before = log.head().await.unwrap();
+        for _ in 0..2 {
+            match world.log(2).database(db.0).seal_hot_at(before.version).await {
+                Err(WriteError::Definite(refusal)) => assert!(contradicts(&refusal), "{refusal:?}"),
+                Err(other) => panic!("expected a definite refusal, got {other:?}"),
+                Ok(_) => panic!("no batch has a quorum"),
+            }
+        }
+        assert_eq!(log.head().await.unwrap(), before);
+
+        world.keepers.restart(KeeperId(3));
+        world.keepers.stop(KeeperId(1));
+        Disputed::silence().await;
+        let Sealed::Hot { head, .. } = world.log(2).database(db.0).seal_hot_at(before.version).await.unwrap() else { panic!() };
+        assert_eq!(head.value.recorded(), Lsn(2));
+        for passing in [Refusal::Unreachable, Refusal::NotSilent { remaining_ms: 1 }, Refusal::Fenced] {
+            assert!(!contradicts(&passing));
+        }
+    }
+
     /// The stolen key's batch reached the quorum. The End names it, and the incident still names the writer's send.
     #[tokio::test(start_paused = true)]
     async fn a_disputed_drop_ends_at_the_quorum_batch_even_when_the_writer_did_not_send_it() {

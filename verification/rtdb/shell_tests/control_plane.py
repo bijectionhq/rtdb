@@ -4102,6 +4102,8 @@ class ControlPlaneShellTests(ShellCase):
             ("a wake seals over another node's writer only for the exact predecessor its absence names (PC-D37 slice 3)",
              "Self::UnpublishedChild { version } => Permit::Unborn { version: *version },",
              "Self::UnpublishedChild { version } => Permit::Absent { version: *version, writer: [0; 32] },"),
+            ("every takeover seal reports a contradicted fence before it answers the refusal",
+             "crate::lifecycle::report_contradicted_fence(db, &decided.value, &refusal);", ""),
             ("a settled absence permits a seal over exactly the version and writer it names",
              "Self::Absent { version: absence.subject().version(), writer: absence.subject().writer() }",
              "Self::Unborn { version: absence.subject().version() }"),
