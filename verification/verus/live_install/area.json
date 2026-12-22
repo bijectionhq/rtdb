@@ -1,5 +1,5 @@
 {
-  "summary": "The rows an applied group of staged writes adds to the live tables. Every table the writes name is built once, from the rows it had and all of its own writes in apply order; a table no write names is left as it was; a refused table gives no answer. Inside a table every batch that holds a row takes the next row addresses, with no hole and no overlap. A group installed at once and the same records installed in two groups leave the same rows. The relation of a table then holds the rows it had and after them the rows of every batch, whichever small neighbours were joined, and a lookup by address reads the row that stands there. Premises: a joined Arrow batch holds the rows of its inputs in order, the persistent vector is a sequence, and TableRef equality is equality of names.",
+  "summary": "The rows an applied group of staged writes adds to the live tables. Every table the writes name is built once, from the rows it had and all of its own writes in apply order; a table no write names is left as it was; a refused table gives no answer. Inside a table every batch that holds a row takes the next row addresses, with no hole and no overlap. A group installed at once and the same records installed in two groups leave the same rows. The relation of a table then holds the rows it had and after them the rows of every batch, whichever small neighbours were joined, and a lookup by address reads the row that stands there. Premises: a joined Arrow batch holds the rows of its inputs in order, the persistent vector is a sequence, the persistent map of tables is a map, and TableRef equality is equality of names.",
   "flags": [
     "--no-external-by-default",
     "--triggers-mode",
@@ -25,7 +25,6 @@
     "proof::install::laid": "rust/crates/fold-persisted/src/live/install.rs",
     "proof::laws::one_more": "verification/verus/live_install/laws.rs",
     "proof::laws::grouped_is_serial": "verification/verus/live_install/laws.rs",
-    "proof::laws::installed_exactly": "verification/verus/live_install/laws.rs",
     "proof::laws::addresses_are_whole": "verification/verus/live_install/laws.rs",
     "proof::relation::rows_push": "rust/crates/fold-persisted/src/live/relation.rs",
     "proof::relation::rows_join": "rust/crates/fold-persisted/src/live/relation.rs",
@@ -42,7 +41,8 @@
     "proof::relation::prefix_rows": "rust/crates/fold-persisted/src/live/relation.rs",
     "proof::relation::append": "rust/crates/fold-persisted/src/live/relation.rs",
     "proof::relation::run_end": "rust/crates/fold-persisted/src/live/relation.rs",
-    "proof::relation::rows_alike": "rust/crates/fold-persisted/src/live/relation.rs"
+    "proof::relation::rows_alike": "rust/crates/fold-persisted/src/live/relation.rs",
+    "proof::install::install": "rust/crates/fold-persisted/src/live/install.rs"
   },
   "controls": {
     "skipped-write": {
@@ -212,6 +212,40 @@
           "file": "rust/crates/fold-persisted/src/live/relation.rs",
           "function": "run_end",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "last-write-skipped": {
+      "defect": "The tables of the last write of the group are not listed.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/install.rs",
+          "find": "    while i < writes.len() {\n        let list = named(&writes[i]);",
+          "replace": "    while writes.len() - i > 1 {\n        let list = named(&writes[i]);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/install.rs",
+          "function": "install",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "built-table-not-shown": {
+      "defect": "A built table is dropped instead of put into the index.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/install.rs",
+          "find": "            tables.set(table, made);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/install.rs",
+          "function": "install",
+          "category": "assertion failed"
         }
       ]
     }

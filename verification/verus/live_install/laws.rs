@@ -1,10 +1,9 @@
-//! What a live index holds once staged writes are applied, over the production functions that apply them. A row is
-//! whatever `rows_of` reads out of a batch, and `shows` reads out of a table. What
-//! `installed_exactly` asks of an append is what `relation::append` ensures for the relation of a table. The premises
-//! left are named where they are used: a joined Arrow batch holds the rows of its inputs in order, the persistent vector
-//! is a sequence, and `TableRef` equality is equality of its two names.
+//! What follows for a live index from `install::install`, the one production function that adds rows to it, and from the
+//! relation of a table. A row is whatever `rows_of` reads out of a batch. The premises are contracts of what the functions
+//! are given: a joined Arrow batch holds the rows of its inputs in order, the persistent vector is a sequence, the
+//! persistent map of tables is a map, and `TableRef` equality is equality of its two names.
 
-use crate::install::{ByTable, decides, follows, holding, laid, names, written};
+use crate::install::{follows, holding, laid, written};
 use crate::relation::{RowsOf, flat, locate, placed, table_rows};
 use vstd::prelude::*;
 
@@ -16,7 +15,7 @@ proof fn flat_push<W, R>(writes: Seq<W>, one: W, rows_of: spec_fn(W) -> Seq<R>)
     assert(writes.push(one).drop_last() =~= writes);
 }
 
-/// The rows of `table` once `given` is applied over `before`.
+/// The rows of `table` once `given` is applied over `before`: what `install` ensures of every table.
 pub open spec fn after<K, W, R>(
     before: spec_fn(K) -> Seq<R>, given: Seq<(K, W)>, rows_of: spec_fn(W) -> Seq<R>, table: K,
 ) -> Seq<R> {
@@ -86,77 +85,6 @@ proof fn grouped_is_serial<K, W, R>(
     flat_join(written(first, table), written(next, table), rows_of);
     assert(after(before, first + next, rows_of, table)
         =~= after(|k: K| after(before, first, rows_of, k), next, rows_of, table));
-}
-
-/// `Installed`, over the production functions in the order `LiveIndex::with_writes` calls them. Every table the writes
-/// name comes back once, with the rows it had and then every row the writes hold for it, in order. A table that no write
-/// names is not touched and owes no row. A refused table leaves no answer at all.
-///
-/// `append` is `LiveTable::append_group` on the table's own state. It must show the rows the table had followed by those
-/// of the batches appended to it: `relation::append`.
-fn installed_exactly<K: Copy, W: Copy, L, E, R, Same: Copy + Fn(&K, &K) -> bool, Append: Fn(&K, &Vec<W>) -> Result<L, E>>(
-    given: &[(K, W)], same: Same, append: Append,
-    Ghost(before): Ghost<spec_fn(K) -> Seq<R>>, Ghost(rows_of): Ghost<spec_fn(W) -> Seq<R>>,
-    Ghost(shows): Ghost<spec_fn(L) -> Seq<R>>,
-) -> (out: Result<Vec<(K, L)>, E>)
-    requires
-        decides(same),
-        forall|table: &K, writes: &Vec<W>| #[trigger] append.requires((table, writes)),
-        forall|table: &K, writes: &Vec<W>, made: L| #[trigger] append.ensures((table, writes), Ok(made))
-            ==> shows(made) == before(*table) + flat(writes@, rows_of),
-    ensures
-        out matches Ok(tables) ==> {
-            &&& forall|i: int| 0 <= i < tables@.len() ==>
-                shows((#[trigger] tables@[i]).1) == after(before, given@, rows_of, tables@[i].0)
-            &&& forall|i: int, j: int| 0 <= i < j < tables@.len() ==>
-                (#[trigger] tables@[i]).0 != (#[trigger] tables@[j]).0
-            &&& forall|table: K| (forall|i: int| 0 <= i < tables@.len() ==> (#[trigger] tables@[i]).0 != table)
-                ==> #[trigger] after(before, given@, rows_of, table) == before(table)
-        },
-{
-    let mut group = ByTable::new();
-    let mut i = 0usize;
-    assert(given@.take(0) =~= Seq::<(K, W)>::empty());
-    while i < given.len()
-        invariant
-            i <= given@.len(), decides(same), group.groups(given@.take(i as int)),
-        decreases given@.len() - i,
-    {
-        let (table, write) = given[i];
-        #[verus_spec(with Ghost(given@.take(i as int)))]
-        group.put(table, write, same);
-        assert(given@.take(i + 1) =~= given@.take(i as int).push((table, write)));
-        i += 1;
-    }
-    assert(given@.take(i as int) =~= given@);
-    proof { group.exact(given@); group.listed(given@); }
-    let ghost builds = |table: K, writes: Seq<W>, made: L| shows(made) == before(table) + flat(writes, rows_of);
-    let out = #[verus_spec(with Ghost(builds))] group.installed(append);
-    proof {
-        if let Ok(tables) = &out {
-            assert forall|i: int| 0 <= i < tables@.len() implies
-                shows((#[trigger] tables@[i]).1) == after(before, given@, rows_of, tables@[i].0) by {
-                assert(builds(group.keys()[i], group.of(i), tables@[i].1));
-                assert(group.of(i) == written(given@, group.keys()[i]));
-            }
-            assert forall|i: int, j: int| 0 <= i < j < tables@.len() implies
-                (#[trigger] tables@[i]).0 != (#[trigger] tables@[j]).0 by {
-                assert(group.keys()[i] != group.keys()[j]);
-            }
-            assert forall|table: K| (forall|i: int| 0 <= i < tables@.len() ==> (#[trigger] tables@[i]).0 != table)
-                implies #[trigger] after(before, given@, rows_of, table) == before(table) by {
-                assert(!names(group.keys(), table)) by {
-                    if names(group.keys(), table) {
-                        let k = choose|k: int| 0 <= k < group.keys().len() && #[trigger] group.keys()[k] == table;
-                        assert(tables@[k].0 == table);
-                    }
-                }
-                assert(written(given@, table) == Seq::<W>::empty());
-                assert(after(before, given@, rows_of, table) =~= before(table));
-            }
-        }
-    }
-    out
 }
 
 /// The batches of one table take the row addresses from its row count on, with no hole and no overlap, so no batch hides

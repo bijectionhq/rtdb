@@ -3266,3 +3266,5 @@ Written, not run (no cargo, no terraform under the owner rule):
 - proof(read): the log of a key by version, for a forked or restored database (`RTDB.Read.VersionLog`), and the refusal of a token above the end of the log (`RTDB.Read.ReadNode`). Nothing was elaborated or proved.
   Owes the Lean build of `RTDB.Read.VersionLog`, `RTDB.Read.ReadNode` and `RTDB`, and the census.
   By reading only: after a restore a store holds the standing writes and no others, and the marker's record writes no row.
+- verify(fold-persisted): `with_writes` calls one function whose contract says what every live table shows afterwards. Nothing was compiled or run.
+  Owes Verus `live_install` (`install::install`, controls `last-write-skipped` and `built-table-not-shown`), shell `native-decisions` and the tests of `rtdb-fold-persisted`.

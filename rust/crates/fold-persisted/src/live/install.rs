@@ -1,8 +1,8 @@
 //! Which rows an applied group of staged writes adds to each live table: every row its writes hold for the table, in
 //! apply order, and no other.
 //!
-//! [`ByTable`] sorts the writes of a group by table and [`ByTable::installed`] builds each touched table once, from the
-//! state it had and its own writes. [`laid`] gives the batches of one table their row addresses. The replay of one record
+//! [`install`] is the one way to add rows to the live tables. [`ByTable`] sorts the writes of a group by table and
+//! [`ByTable::installed`] builds each touched table once, from the state it had and its own writes. [`laid`] gives the batches of one table their row addresses. The replay of one record
 //! and the promotion of a whole group both come through here (`LiveIndex::with_writes`, `LiveTable::append_group`).
 //!
 //! [`super::relation::append`] puts those batches after the rows of the table and joins small neighbours. No proof reads
@@ -11,7 +11,34 @@
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
+use super::relation::flat;
+#[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
+
+#[cfg(not(verus_keep_ghost))]
+pub trait Shown<K, L> {}
+#[cfg(not(verus_keep_ghost))]
+impl<K, L, M> Shown<K, L> for M {}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+    pub trait Shown<K, L> {
+        spec fn held(&self, table: K) -> Option<L>;
+    }
+}
+
+/// The live tables by name.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub trait Tables<K, L>: Shown<K, L> {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures owned(out) == self.held(*table)))]
+    fn get(&self, table: &K) -> Option<&L>;
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        ensures forall|other: K| #[trigger] final(self).held(other)
+            == if other == table { Some(made) } else { old(self).held(other) },
+    ))]
+    fn set(&mut self, table: K, made: L);
+}
 
 /// The writes of one group by the table they write. A table is here only once some write names it.
 pub(super) struct ByTable<K, W> {
@@ -32,6 +59,25 @@ verus! {
         } else {
             written(given.drop_last(), table)
         }
+    }
+
+    pub open spec fn owned<L>(held: Option<&L>) -> Option<L> {
+        match held { Some(table) => Some(*table), None => None }
+    }
+
+    /// The rows a table shows. A table that is not there shows none.
+    pub open spec fn rows_shown<L, R>(held: Option<L>, shows: spec_fn(L) -> Seq<R>) -> Seq<R> {
+        match held { Some(table) => shows(table), None => Seq::empty() }
+    }
+
+    /// `append` gives a table with the rows of the one it is given, and then those of the writes, in order.
+    pub open spec fn appends<K, W, L, E, R, Append: Fn(Option<&L>, &K, &Vec<W>) -> Result<L, E>>(
+        append: Append, rows_of: spec_fn(W) -> Seq<R>, shows: spec_fn(L) -> Seq<R>,
+    ) -> bool {
+        &&& forall|held: Option<&L>, table: &K, writes: &Vec<W>| #[trigger] append.requires((held, table, writes))
+        &&& forall|held: Option<&L>, table: &K, writes: &Vec<W>, made: L|
+            #[trigger] append.ensures((held, table, writes), Ok(made))
+                ==> shows(made) == rows_shown(owned(held), shows) + flat(writes@, rows_of)
     }
 
     /// `same` decides equality of tables.
@@ -108,7 +154,7 @@ verus! {
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<K, W> ByTable<K, W> {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.groups(Seq::empty())))]
-    pub(super) fn new() -> Self {
+    fn new() -> Self {
         Self { tables: Vec::new(), writes: Vec::new() }
     }
 
@@ -118,7 +164,7 @@ impl<K, W> ByTable<K, W> {
         requires old(self).groups(given), decides(same),
         ensures final(self).groups(given.push((table, write))),
     ))]
-    pub(super) fn put<Same: Fn(&K, &K) -> bool>(&mut self, table: K, write: W, same: Same) {
+    fn put<Same: Fn(&K, &K) -> bool>(&mut self, table: K, write: W, same: Same) {
         #[cfg(verus_keep_ghost)]
         proof_decl! {
             let ghost tables = self.tables@;
@@ -206,16 +252,17 @@ impl<K, W> ByTable<K, W> {
         with Ghost(builds): Ghost<spec_fn(K, Seq<W>, L) -> bool>
         requires
             self.keys().len() == self.lists(),
-            forall|table: &K, writes: &Vec<W>| #[trigger] append.requires((table, writes)),
-            forall|table: &K, writes: &Vec<W>, made: L| #[trigger] append.ensures((table, writes), Ok(made))
-                ==> builds(*table, writes@, made),
+            forall|held: Option<&L>, table: &K, writes: &Vec<W>| #[trigger] append.requires((held, table, writes)),
+            forall|held: Option<&L>, table: &K, writes: &Vec<W>, made: L|
+                #[trigger] append.ensures((held, table, writes), Ok(made)) && owned(held) == tables.held(*table)
+                    ==> builds(*table, writes@, made),
         ensures
-            out matches Ok(tables) ==> tables@.len() == self.keys().len()
-                && forall|i: int| 0 <= i < tables@.len() ==> (#[trigger] tables@[i]).0 == self.keys()[i]
-                    && builds(self.keys()[i], self.of(i), tables@[i].1),
+            out matches Ok(built) ==> built@.len() == self.keys().len()
+                && forall|i: int| 0 <= i < built@.len() ==> (#[trigger] built@[i]).0 == self.keys()[i]
+                    && builds(self.keys()[i], self.of(i), built@[i].1),
     ))]
-    pub(super) fn installed<L, E, Append: Fn(&K, &Vec<W>) -> Result<L, E>>(
-        &self, append: Append,
+    fn installed<L, E, M: Tables<K, L>, Append: Fn(Option<&L>, &K, &Vec<W>) -> Result<L, E>>(
+        &self, tables: &M, append: Append,
     ) -> Result<Vec<(K, L)>, E>
     where K: Copy {
         let mut built = Vec::with_capacity(self.tables.len());
@@ -225,16 +272,17 @@ impl<K, W> ByTable<K, W> {
                 i <= self.tables@.len(),
                 self.tables@.len() == self.writes@.len(),
                 built@.len() == i,
-                forall|table: &K, writes: &Vec<W>| #[trigger] append.requires((table, writes)),
-                forall|table: &K, writes: &Vec<W>, made: L| #[trigger] append.ensures((table, writes), Ok(made))
-                    ==> builds(*table, writes@, made),
+                forall|held: Option<&L>, table: &K, writes: &Vec<W>| #[trigger] append.requires((held, table, writes)),
+                forall|held: Option<&L>, table: &K, writes: &Vec<W>, made: L|
+                    #[trigger] append.ensures((held, table, writes), Ok(made)) && owned(held) == tables.held(*table)
+                        ==> builds(*table, writes@, made),
                 forall|j: int| 0 <= j < i ==> (#[trigger] built@[j]).0 == self.tables@[j]
                     && builds(self.tables@[j], self.writes@[j]@, built@[j].1),
             decreases self.tables@.len() - i,
         ))]
         while i < self.tables.len() {
             let table = self.tables[i];
-            let made = append(&table, &self.writes[i])?;
+            let made = append(tables.get(&table), &table, &self.writes[i])?;
             built.push((table, made));
             i += 1;
         }
@@ -305,6 +353,142 @@ verus! {
         &&& forall|i: int| 0 <= i < runs.len() ==> (#[trigger] runs[i]).1 == batches[i].1
             && runs[i].0 == first + rows(batches.take(i))
     }
+}
+
+/// Adds the rows of `writes` to `tables`: every table then shows the rows it had, followed by every row that the writes
+/// hold for it, in order. So a table that no write names shows what it showed. A refused table refuses the group, and
+/// `tables` is left as it was. `named` lists the tables of one write with what it holds for each.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    with Ghost(names_of): Ghost<spec_fn(S) -> Seq<(K, W)>>, Ghost(rows_of): Ghost<spec_fn(W) -> Seq<int>>,
+        Ghost(shows): Ghost<spec_fn(L) -> Seq<int>>
+    requires
+        decides(same), appends(append, rows_of, shows),
+        forall|write: &S| #[trigger] named.requires((write,)),
+        forall|write: &S, list: Vec<(K, W)>| #[trigger] named.ensures((write,), list) ==> list@ == names_of(*write),
+    ensures
+        out is Ok ==> forall|table: K| rows_shown(#[trigger] final(tables).held(table), shows)
+            == rows_shown(old(tables).held(table), shows) + flat(written(flat(writes@, names_of), table), rows_of),
+        out is Err ==> *final(tables) == *old(tables),
+))]
+pub(super) fn install<
+    S, K: Copy, W: Copy, L, E, M: Tables<K, L>, Named: Fn(&S) -> Vec<(K, W)>,
+    Same: Copy + Fn(&K, &K) -> bool, Append: Fn(Option<&L>, &K, &Vec<W>) -> Result<L, E>,
+>(tables: &mut M, writes: &[S], named: Named, same: Same, append: Append) -> Result<(), E> {
+    let mut group = ByTable::new();
+    let mut i = 0usize;
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(writes@.take(0) =~= Seq::<S>::empty()); }
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            i <= writes@.len(), decides(same), group.groups(flat(writes@.take(i as int), names_of)),
+            forall|write: &S| #[trigger] named.requires((write,)),
+            forall|write: &S, list: Vec<(K, W)>| #[trigger] named.ensures((write,), list) ==> list@ == names_of(*write),
+        decreases writes@.len() - i,
+    ))]
+    while i < writes.len() {
+        let list = named(&writes[i]);
+        let mut j = 0usize;
+        #[cfg(verus_keep_ghost)]
+        proof_decl! { let ghost given = flat(writes@.take(i as int), names_of); }
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(given + list@.take(0) =~= given); }
+        #[cfg_attr(verus_keep_ghost, verus_spec(
+            invariant j <= list@.len(), decides(same), group.groups(given + list@.take(j as int)),
+            decreases list@.len() - j,
+        ))]
+        while j < list.len() {
+            let (table, write) = list[j];
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert((given + list@.take(j as int)).push((table, write)) =~= given + list@.take(j + 1));
+            }
+            #[cfg_attr(verus_keep_ghost, verus_spec(with Ghost(given + list@.take(j as int))))]
+            group.put(table, write, same);
+            j += 1;
+        }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(list@.take(j as int) =~= list@);
+            assert(writes@.take(i + 1).drop_last() =~= writes@.take(i as int));
+            assert(writes@.take(i + 1).last() == writes@[i as int]);
+        }
+        i += 1;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof_decl! {
+        let ghost given = flat(writes@, names_of);
+        let ghost before = |table: K| old(tables).held(table);
+        let ghost builds = |table: K, list: Seq<W>, made: L|
+            shows(made) == rows_shown(before(table), shows) + flat(list, rows_of);
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(writes@.take(i as int) =~= writes@);
+        group.exact(given);
+        group.listed(given);
+    }
+    #[cfg_attr(verus_keep_ghost, verus_spec(with Ghost(builds)))]
+    let built = group.installed(&*tables, append);
+    let mut built = match built { Ok(built) => built, Err(error) => return Err(error) };
+    #[cfg(verus_keep_ghost)]
+    proof_decl! { let ghost all = built@; }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(all.take(all.len() as int) =~= all);
+        assert forall|a: int, b: int| 0 <= a < b < all.len() implies (#[trigger] all[a]).0 != (#[trigger] all[b]).0 by {
+            assert(group.keys()[a] != group.keys()[b]);
+        }
+    }
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            built@.len() <= all.len(), built@ == all.take(built@.len() as int),
+            forall|a: int, b: int| 0 <= a < b < all.len() ==> (#[trigger] all[a]).0 != (#[trigger] all[b]).0,
+            forall|k: int| built@.len() <= k < all.len() ==>
+                tables.held((#[trigger] all[k]).0) == Some(all[k].1),
+            forall|table: K| (forall|k: int| built@.len() <= k < all.len() ==> (#[trigger] all[k]).0 != table)
+                ==> #[trigger] tables.held(table) == before(table),
+        decreases built@.len(),
+    ))]
+    while built.len() > 0 {
+        #[cfg(verus_keep_ghost)]
+        proof_decl! { let ghost last = built@.len() - 1; }
+        if let Some((table, made)) = built.pop() {
+            tables.set(table, made);
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert(built@ =~= all.take(last));
+                assert(all[last] == (table, made));
+                assert forall|k: int| last <= k < all.len() implies
+                    tables.held((#[trigger] all[k]).0) == Some(all[k].1) by {
+                    if k > last { assert(all[last].0 != all[k].0); }
+                }
+                assert forall|other: K| (forall|k: int| last <= k < all.len() ==> (#[trigger] all[k]).0 != other)
+                    implies #[trigger] tables.held(other) == before(other) by {
+                    assert(all[last].0 != other);
+                }
+            }
+        }
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert forall|table: K| rows_shown(#[trigger] tables.held(table), shows)
+            == rows_shown(before(table), shows) + flat(written(given, table), rows_of) by {
+            if names(group.keys(), table) {
+                let k = choose|k: int| 0 <= k < group.keys().len() && #[trigger] group.keys()[k] == table;
+                assert(all[k].0 == table);
+                assert(builds(group.keys()[k], group.of(k), all[k].1));
+                assert(group.of(k) == written(given, group.keys()[k]));
+            } else {
+                assert forall|k: int| 0 <= k < all.len() implies (#[trigger] all[k]).0 != table by {
+                    assert(group.keys()[k] == all[k].0);
+                }
+                assert(written(given, table) == Seq::<W>::empty());
+                assert(rows_shown(before(table), shows) + flat(written(given, table), rows_of)
+                    =~= rows_shown(before(table), shows));
+            }
+        }
+    }
+    Ok(())
 }
 
 /// The batches one table takes from `writes`, each at the row address right after the rows before it, and the address
@@ -381,17 +565,28 @@ pub(super) fn laid<W, B, Batch: Fn(&W) -> Option<(usize, B)>>(
 
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
-    use super::{ByTable, laid};
+    use std::collections::BTreeMap;
+
+    use super::{Tables, install, laid};
+
+    impl Tables<&'static str, Vec<i32>> for BTreeMap<&'static str, Vec<i32>> {
+        fn get(&self, table: &&'static str) -> Option<&Vec<i32>> { BTreeMap::get(self, table) }
+        fn set(&mut self, table: &'static str, made: Vec<i32>) { self.insert(table, made); }
+    }
 
     #[test]
-    fn a_group_builds_each_table_once_from_all_of_its_writes_in_order() {
-        let mut group = ByTable::new();
-        for (table, write) in [("a", 1), ("b", 2), ("a", 3), ("c", 4), ("b", 5), ("a", 6)] {
-            group.put(table, write, |a, b| a == b);
-        }
-        let built = group.installed(|_, writes| Ok::<_, ()>(writes.clone())).unwrap();
-        assert_eq!(built, [("a", vec![1, 3, 6]), ("b", vec![2, 5]), ("c", vec![4])]);
-        assert_eq!(group.installed(|table, _| if *table == "c" { Err(*table) } else { Ok(()) }), Err("c"));
+    fn a_group_adds_each_row_once_and_a_refused_table_changes_none() {
+        let mut tables = BTreeMap::from([("a", vec![0]), ("d", vec![9])]);
+        let group = [vec![("a", 1), ("b", 2)], vec![], vec![("a", 3), ("c", 4)], vec![("b", 5), ("a", 6)]];
+        let append = |refused: &'static str| move |held: Option<&Vec<i32>>, table: &&'static str, writes: &Vec<i32>| {
+            if *table == refused { return Err(refused); }
+            Ok(held.into_iter().flatten().chain(writes).copied().collect::<Vec<_>>())
+        };
+        let before = tables.clone();
+        assert_eq!(install(&mut tables, &group, Vec::clone, |a, b| a == b, append("c")), Err("c"));
+        assert_eq!(tables, before);
+        assert_eq!(install(&mut tables, &group, Vec::clone, |a, b| a == b, append("")), Ok(()));
+        assert_eq!(tables, BTreeMap::from([("a", vec![0, 1, 3, 6]), ("b", vec![2, 5]), ("c", vec![4]), ("d", vec![9])]));
     }
 
     #[test]

@@ -218,6 +218,12 @@ impl FrozenLive {
     }
 }
 
+/// The map gives back what was put into it, which is all that [`install::install`] asks of it.
+impl<'a> install::Tables<&'a TableRef, Arc<LiveTable>> for imbl::OrdMap<TableRef, Arc<LiveTable>> {
+    fn get(&self, table: &&'a TableRef) -> Option<&Arc<LiveTable>> { imbl::OrdMap::get(self, *table) }
+    fn set(&mut self, table: &'a TableRef, made: Arc<LiveTable>) { self.insert(table.clone(), made); }
+}
+
 impl LiveIndex {
     /// An empty live index above `flushed`, the cut whose rows the catalog already holds.
     pub fn new(flushed: Option<TransactionKey>, config: TrieConfig) -> Self {
@@ -335,23 +341,19 @@ impl LiveIndex {
     }
 
     /// This index with every row of `writes` in its active tables, in apply order, and no other row
-    /// ([`install::ByTable`]). Every way to add rows to a live index comes through here. `pack` lets a table join its
+    /// ([`install::install`]). Every way to add rows to a live index comes through here. `pack` lets a table join its
     /// neighbouring batches.
     fn with_writes(&self, writes: &[&StagedWrite], pack: bool) -> Result<Self> {
-        let mut by_table = install::ByTable::new();
-        for staged in writes {
-            for (table, write) in &staged.tables {
-                by_table.put(table, (write, staged.tx_key().system_time), |a, b| a == b);
-            }
-        }
-        let tables = by_table.installed(|table, writes| match self.active.tables.get(*table) {
-            Some(existing) => existing.append_group(writes, pack),
-            None => LiveTable::new((*table).clone(), self.config).append_group(writes, pack),
-        })?;
         let mut next = self.clone();
-        for (table, updated) in tables {
-            next.active.tables.insert(table.clone(), Arc::new(updated));
-        }
+        install::install(
+            &mut next.active.tables, writes,
+            |&staged| staged.tables.iter().map(|(table, write)| (table, (write, staged.tx_key().system_time))).collect(),
+            |a, b| a == b,
+            |held, table, writes| match held {
+                Some(existing) => existing.append_group(writes, pack),
+                None => LiveTable::new((*table).clone(), self.config).append_group(writes, pack),
+            }.map(Arc::new),
+        )?;
         Ok(next)
     }
 

@@ -869,7 +869,7 @@ Both reach `TransactState::install_record`, which stages the decoded record thro
 Its `Route` names what an author and a replay take from different places. An author stages a put from its typed row and a replay from the record's cells, and no proof says that both encode one document.
 The Rust test `adopt_and_replay` in `transact/tests.rs` compares every table of the two stagings: the receipt ledger, headers with batch times, events, column types and erased rows. It does not compare the derived index deltas.
 `Snapshot::with_applied_group` takes its order from `BatchClock::group` (area `system_time`) and its rows from `LiveIndex::with_writes`, which one record and a whole group share.
-Area `live_install` states what that adds: each table the writes name holds the rows it had and then every row the writes hold for it, once and in order, and no other table changes (`installed_exactly`).
+Area `live_install` states what that adds: each table the writes name holds the rows it had and then every row the writes hold for it, once and in order, and no other table changes (`install::install`, which `with_writes` calls and which a refused table leaves without effect).
 A group installed at once and the same records installed in parts leave the same rows (`grouped_is_serial`), and the batches of a table take row addresses with no hole and no overlap (`laid`).
 `LiveTable::append_group` puts the batches of a group through one function, `relation::append`. After it the table holds the rows it had, at the addresses they had, and then the rows of every write in order, whichever small neighbours were joined, and a lookup by address reads the row that stands there (`a_row_is_found`).
 The row trie then takes the new addresses, each once (area `trie_insert`).
