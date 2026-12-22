@@ -443,6 +443,10 @@ impl FenceLineages {
     }
 
     /// Registers the first lineage during installation of a fresh identity.
+    ///
+    /// A lineage already in the register completes any pending installation, also one of another first lineage: a rebuild
+    /// can publish between the availability read below and the installation record. Left pending, that record would
+    /// refuse every read, swap and later rebuild of the identity.
     async fn install(&self, namespace: FenceNamespace, first: FenceLineage) -> Result<LineageStamp> {
         self.require_available(namespace).await?;
         let admission = self.installation_key(namespace)?;
@@ -459,11 +463,17 @@ impl FenceLineages {
                         break tag;
                     }
                 }
-                Some(Tagged { value: InstallationState::Installing { first: held }, tag }) if held == first => break tag,
                 Some(Tagged { value: InstallationState::Installed, .. }) => {
                     return self.current(namespace).await;
                 }
-                Some(_) => return Err(registers_unavailable()),
+                Some(Tagged { value: InstallationState::Installing { first: held }, tag }) => {
+                    if self.store.read(&key).await.map_err(register_error)?.is_some() {
+                        self.installs.cas(&admission, Some(&tag), &InstallationState::Installed).await.map_err(register_error)?;
+                        return self.current(namespace).await;
+                    }
+                    if held != first { return Err(registers_unavailable()); }
+                    break tag;
+                }
             }
         };
         let initial = LineageStamp::new(
@@ -471,12 +481,7 @@ impl FenceLineages {
             BTreeSet::new(),
             FenceLineage::first(first.ledger),
         ).ok_or_else(invalid_proposal)?;
-        if self.store.create(&key, &HeldFenceLineage::from(&initial)).await.map_err(register_error)? == CasOutcome::Conflict {
-            let current = self.store.read(&key).await.map_err(register_error)?.ok_or_else(registers_unavailable)?;
-            if current.value.stamp()? != initial {
-                return Err(registers_unavailable());
-            }
-        }
+        self.store.create(&key, &HeldFenceLineage::from(&initial)).await.map_err(register_error)?;
         self.installs.cas(&admission, Some(&tag), &InstallationState::Installed).await.map_err(register_error)?;
         self.current(namespace).await
     }
@@ -781,6 +786,29 @@ mod tests {
         registers.objects().delete(key.as_str()).await.unwrap();
         assert_eq!(lineages.swap(namespace, &proposal, authority).await.unwrap_err().code,
                    rtdb_typed::errors::FENCE_REGISTERS_UNAVAILABLE);
+    }
+
+    /// An installer read the identity as available, a rebuild published its lineage, and only then did the installer
+    /// record its installation. The next installation completes over the rebuilt lineage, whichever ledger asks.
+    #[tokio::test]
+    async fn an_installation_recorded_after_a_rebuild_completes_over_the_rebuilt_lineage() {
+        let registers = Registers::in_memory();
+        let lineages = FenceLineages::new(registers.objects().clone(), Cell::new("cell"));
+        let namespace = FenceNamespace([5; 32]);
+        let [stalled, other] = [1, 2].map(|ledger| FenceLineage::first(DatabaseId([ledger; 16])));
+        let rebuild = Uuid::from_u128(7);
+        let rebuild::FenceRebuild::Draining(drain) = lineages.begin_rebuild(namespace, rebuild).await.unwrap() else { panic!() };
+        let rebuilt = LineageStamp::new(
+            FenceIssuer { store_epoch: 1, generation: NonZeroU64::MIN, lineage: other }, BTreeSet::new(), other,
+        ).unwrap();
+        drain.publish(&rebuilt).await.unwrap();
+        let admission = lineages.installation_key(namespace).unwrap();
+        lineages.installs.create(&admission, &InstallationState::Installing { first: stalled }).await.unwrap().applied().unwrap();
+        assert!(lineages.current(namespace).await.is_err(), "the pending record hides the lineage");
+
+        assert_eq!(lineages.install(namespace, other).await.unwrap(), rebuilt);
+        assert_eq!(lineages.current(namespace).await.unwrap(), rebuilt);
+        assert_eq!(lineages.install(namespace, stalled).await.unwrap(), rebuilt);
     }
 
     #[test]

@@ -219,6 +219,7 @@
 -- Every reported fence actor digest comes from the one shared derivation over a stable actor, the operator read included, and no data-plane request field supplies one.
 -- Reading a fence actor digest grants no authority: only the operator's forced swap and register rebuild accept a named digest, and only on the operator listener.
 -- The first lineage becomes visible only after a separate installation record is settled, and loss of its lineage object never authorizes fresh installation.
+-- An installation record still pending beside a lineage object is settled by the next installation, which keeps that lineage.
 -- A successful swap returns the entire register content for the winning ledger to stamp before it acts.
 -- Every successful non-idempotent swap advances generation once and retains the sealed ledger identities and any applicable sealed-prefix floor.
 -- No swap, including an operator switch, can reintroduce a sealed ledger identity.

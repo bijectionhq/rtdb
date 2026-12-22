@@ -2728,3 +2728,5 @@ Written, not run (no cargo, no terraform under the owner rule):
 - verify(format,value): a data page decodes to what was written or is refused. Nothing was compiled, proved or run.
   Owes Verus `event_page` with its controls, Lean `RTDB.Read.PageBytes`, the generated census, and `cargo test --locked -p rtdb-format batch`, `-p rtdb-value time` and `-p rtdb-fold-persisted`.
 - refactor(writer): carve the cut admission into the verified cut_action.rs. Owes: cargo check/test -p rtdb-writer (cut_lifecycle_starts_idle); Verus retained_watch_ack + cut_erasure_beside_checkpoint; link --area cut_action (2 controls); Lean RTDB.Writer.CutAdmission.
+- fix(cell-records): a fence lineage installation left pending beside a rebuilt lineage is settled by the next installation instead of hiding that lineage for good. Nothing was compiled or run.
+  Owes `cargo test --locked -p rtdb-cell-records fences`. An installer that stops before it creates its first lineage still blocks the identity, and its rebuild, until the same ledger retries.
