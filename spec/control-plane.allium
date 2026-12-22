@@ -1795,8 +1795,8 @@ rule DeclareLostWaitsQuietWindowAndCleansUpOnNotLost {
     -- Only a hot segment is ever lost. A pending restore stands on a parked head, so the act ends it first, and the head that remains is parked and complete: the loss is refused, and the database wakes from it.
     -- No successor starts from a restore that was not decided.
     -- A restore whose own segment has lost its keepers cannot be ended by them. A declaration whose evidence names those keepers gives the restore up: the key of the restore records it once and first, then the head returns to its parked base. Nothing is declared lost, and the database wakes from the state before the restore. That key restores nothing any more.
-    -- A pending restore ends by its own due. While that fails it is tried again without an end, and only the log says so.
-    -- An operator's restore of a serving database tells nobody. It must not be used for a database of a hosted installation, and nothing refuses it there yet.
+    -- A pending restore ends by its own due. While that fails it is tried again without an end, and after an hour each failure tells an operator.
+    -- An operator's restore of a serving database tells nobody. It must not be used for a database of a hosted installation, whose service suspends it first. Nothing refuses it there, nor a no_installation that is false for it.
     -- An operator's restore has no retry key. A second one with a newer last commit is a new order and undoes what was committed since.
     -- A restore whose receipt is stored is decided and is never given up. An erase that waited for the hidden head stays owed.
     -- Open: if that restore's keepers are lost before its head is parked, nothing ends this state. The park needs a fresh fence by a quorum of them, and the bucket cannot stand in for it. The database stays hidden until a quorum is back.

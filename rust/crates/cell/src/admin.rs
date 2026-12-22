@@ -60,7 +60,8 @@ pub enum Request {
     ///
     /// Never for a database of a hosted installation (`installation-domain-<32 hex digits>`, its ledger `ledger-<id>`, or a
     /// branch of one under any name): nothing here tells the installation, which would lose commits and holds and then stop
-    /// without a receipt. The service that runs the installation restores it. RTDB does not refuse the order itself.
+    /// without a receipt. The service that runs the installation suspends it first and then restores it. RTDB cannot tell such a
+    /// database from another one, so it does not refuse the order, and it takes a false `no_installation` for it.
     ///
     /// The request has no retry key, so each one is a new order. After a lost answer `restore_points` comes first: an order with a
     /// newer `last_commit` undoes what was committed since.

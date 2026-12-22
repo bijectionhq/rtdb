@@ -65,7 +65,9 @@ database takes only {\"none_stands\":{\"writer_epoch\":E,\"retry_key\":[bytes],\
 with the values of its suspension receipt: no hold stood while that suspension stood, and the restore ends it.\n\
 Never send restore for a database of a hosted installation. The command restores a running database by its name. It checks no\n\
 suspension there, does not look at the legal holds and does not tell the installation. Commits and holds would be undone, and the\n\
-installation would stop without a receipt for it. Such a database is restored only by the service that runs the installation. Its\n\
+installation would stop without a receipt for it. Such a database is restored only by the service that runs the installation,\n\
+which suspends it first. RTDB cannot tell such a database from another one, so it takes no_installation for it. Never state\n\
+that: it is false, and it hides the holds that the restore undoes. Its\n\
 name is installation-domain- and 32 hexadecimal digits, and the ledger of its holds is ledger- and an id. A branch can have\n\
 another name, so another name proves nothing. If you do not know who created the database, ask before you restore it.\n\
 When a restore gave no answer, do not send it again before you know what became of it. Each restore command is a new order,\n\
@@ -73,8 +75,8 @@ and one with a new last_commit undoes everything that was committed since. Ask r
 still N, nothing was undone, and the same request with the same N can be sent. If it is another, the restore landed or somebody\n\
 committed: look at the data, and at the holds, before you order anything. If it is refused with rtdb.multi/log-refused-busy, the\n\
 restore can still stand halfway. The database does not open then, and RTDB finishes the restore or takes it back by itself,\n\
-five minutes after it began. While that fails, RTDB tries again after at most a minute, without an end. No metric or alert says\n\
-so: the refusal stays, and from the fifth failure on each try writes the warning \"A due item escalated\" to the log of a node of\n\
+five minutes after it began. While that fails, RTDB tries again after at most a minute, without an end. The refusal\n\
+stays. After an hour the alert RtdbRestoreUnfinished names the database, and from the fifth failure on each try writes the warning \"A due item escalated\" to the log of a node of\n\
 the pool, with the key of a restore due, which names the database, and the error code. The usual cause is that the keepers of the\n\
 restore do not answer. Bring them back. If they are lost for good, declare_loss gives the restore up, as described below.\n\
 A suspended database answers no restore_points. Never send its restore again with a new suspension before you looked at the data.\n\
