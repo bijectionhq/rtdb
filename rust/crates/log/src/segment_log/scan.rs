@@ -235,6 +235,32 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn one_page_carries_a_whole_verified_window() {
+        let end = logkeeper_contract::MAX_APPEND_RECORDS as u64;
+        let positions = (1..=end).collect::<Vec<_>>();
+        let mut records = scan(1, end, [(1, page(1, end, &positions))]);
+        for expected in 1..=end {
+            assert_eq!(records.next().await.unwrap().unwrap().0, Lsn(expected));
+        }
+        assert!(records.next().await.is_none());
+    }
+
+    #[tokio::test]
+    async fn an_outage_after_a_short_page_resumes_at_the_first_unread_position() {
+        let mut records = scan(1, 4, [(1, page(1, 4, &[1, 2])), (3, page(1, 4, &[3, 4]))]);
+        for expected in 1..=4 {
+            assert_eq!(records.next().await.unwrap().unwrap().0, Lsn(expected));
+        }
+        assert!(records.next().await.is_none());
+        let mut records = scan(1, 4, [(1, page(1, 4, &[1, 2])), (3, Err(SegmentLogError::Unavailable))]);
+        for expected in 1..=2 {
+            assert_eq!(records.next().await.unwrap().unwrap().0, Lsn(expected));
+        }
+        assert_eq!(records.next().await, Some(Err(ScanError::Read(SegmentLogError::Unavailable))));
+        assert!(records.next().await.is_none());
+    }
+
+    #[tokio::test]
     async fn record_scan_reports_the_floor_that_overtook_it() {
         let mut records = scan(1, 3, [(1, page(1, 3, &[1])), (2, Err(SegmentLogError::Trimmed { base: Lsn(3) }))]);
         assert!(matches!(records.next().await, Some(Ok((Lsn(1), _)))));

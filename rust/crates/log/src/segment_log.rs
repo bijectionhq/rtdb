@@ -184,7 +184,10 @@ impl fmt::Display for SegmentLogError {
 
 impl std::error::Error for SegmentLogError {}
 
-const PAGE_SIZE: usize = 128;
+/// Logkeeper verifies rows only under the seal that ends their batch, so every page read asks its keepers for at least
+/// `MAX_APPEND_RECORDS` rows and truncates the verified ones to the caller's limit. A smaller page discards verified
+/// rows and transfers them again with the next page.
+const PAGE_SIZE: usize = logkeeper_contract::MAX_APPEND_RECORDS;
 mod groups;
 pub(crate) use groups::{APPEND_BYTES, claim_rows};
 pub mod commitment;
@@ -859,7 +862,12 @@ impl SegmentLog {
                 batch = Some(match seat.log.segments.plain_batch(segment, at).await {
                     Ok(batch) => batch,
                     Err(Refusal::Equivocated { sent, .. }) => return Err(self.commitment_fault(segment, at, *sent).await),
-                    Err(error) => return Err(log_error(error)),
+                    Err(error) => match log_error(error) {
+                        // The rows already opened are verified. The caller's next page asks again from `at`, and an
+                        // outage that persists there refuses that page.
+                        SegmentLogError::Unavailable if !records.is_empty() => break,
+                        error => return Err(error),
+                    },
                 });
             }
             let batch = batch.as_ref().expect("batch holding the record was read");
@@ -868,6 +876,7 @@ impl SegmentLog {
                 Ok(None) if records.is_empty() => return Err(SegmentLogError::Trimmed { base: Lsn(at.0.saturating_add(1)) }),
                 Ok(None) => break,
                 Err(SegmentLogError::Extension { .. }) if !records.is_empty() => break,
+                Err(SegmentLogError::Unavailable) if !records.is_empty() => break,
                 Err(error) => return Err(error),
             };
             records.push((at, bytes));
