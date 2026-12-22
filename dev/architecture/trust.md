@@ -40,6 +40,7 @@ The passive OTLP delivery function retries only through the original bound port 
 `rtdb-crypto` owns canonical SPKI public keys, deterministic signed envelopes, AES-GCM, and HKDF-SHA256 over AWS-LC.
 `rtdb-trust` owns `Right`/`RightSet`, capability proofs, root observations, and signing custody ports.
 `AdmittedCapability::observed_roots` returns a capability-bound observation with the resolved leaf-root generation and both register positions from one freshness-validated snapshot.
+A root observation is fresh for `ROOT_SET_REFRESH` after its read began, counted through a host suspend (`RootReadStart`), so a host that wakes later admits and signs nothing until it reads the roots again.
 Rotation, removal and supersession are visible at the positions of their respective registers, while freshness and leaf expiry limit the use of an observation.
 `rtdb-value::principal_revocation` owns the passive cell-scoped terminal principal fold shared by Control observations and ordered admission.
 The fold identifies new rows at the deciding predecessor in principal order and refuses conflicting row identities.

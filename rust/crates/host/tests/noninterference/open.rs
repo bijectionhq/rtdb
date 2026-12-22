@@ -170,7 +170,7 @@ async fn database_read_permit_checks_full_capability_target() {
         let current = Arc::new(TrustRootFreshness::new(node.monotonic().clone()));
         current.install(
             PoolRoots::new(cell.clone(), PoolName::try_from(verifying_pool.to_owned()).unwrap(), roots.clone(), None).in_stream(rtdb_trust::capability::RootStream::new([9; 32], [9; 16]).unwrap()),
-            node.monotonic().now(),
+            rtdb_trust::trust_roots::RootReadStart::now(&node.monotonic()),
         );
         let leaf = Leaf {
             pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide,

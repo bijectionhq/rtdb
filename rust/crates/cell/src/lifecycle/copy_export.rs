@@ -6,7 +6,7 @@ use rtdb_trust::{
     actor::{self, Purpose},
     capability::{Chain, PoolRoots, RootRegisterRead},
     copy_publication::CopyPublication,
-    trust_roots::{CapabilityProofClock, TrustRootFreshness},
+    trust_roots::{CapabilityProofClock, RootReadStart, TrustRootFreshness},
 };
 use rtdb_value::{error::{Anomaly, Result}};
 use rtdb_domain::admission::{WriteAdmission};
@@ -51,6 +51,8 @@ pub(crate) struct CopyAttachPermit {
     revocations: [[u8; 32]; 2],
     roots: GrantSource,
     root_snapshot: Arc<PoolRoots>,
+    /// The observation `root_snapshot` came from: a host suspend ends it though `fresh_until` has not come.
+    current: Arc<TrustRootFreshness>,
 }
 
 impl CopyAttachPermit {
@@ -72,7 +74,7 @@ impl CopyAttachPermit {
             return Err(not_admitted());
         }
         records.claim_with_terminal_revocations(cell, |snapshot| {
-            if self.wall.now() >= self.expires_at || self.monotonic.now() >= self.fresh_until
+            if self.wall.now() >= self.expires_at || self.monotonic.now() >= self.fresh_until || self.current.observed().is_err()
                 || self.revocations.iter().any(|digest| snapshot.get(digest).is_some())
             {
                 return Err(not_admitted());
@@ -118,7 +120,7 @@ impl LifecycleDesk {
         let pool = records.read_route(cell, source.parent).await.map_err(|_| not_admitted())?
             .map(|route| route.value.pool).ok_or_else(not_admitted)?;
         let monotonic = Arc::clone(monotonic);
-        let observed_at = monotonic.now();
+        let observed_at = RootReadStart::now(&monotonic);
         let roots = grant_roots.for_pool(pool.clone());
         let observed = roots.current().await.map_err(|_| not_admitted())?;
         let current = Arc::new(TrustRootFreshness::with_proof_clock(Arc::clone(proof_clock)));
@@ -145,7 +147,7 @@ impl LifecycleDesk {
         let revocations = [actor::digest(Purpose::TerminalRevocation, &proof.actor), actor::authority_revocation(&realm, provenance.origin())];
 
         records.claim_with_terminal_revocations(cell, |snapshot| {
-            if wall.now() >= expiry || monotonic.now() >= fresh_until
+            if wall.now() >= expiry || monotonic.now() >= fresh_until || current.observed().is_err()
                 || revocations.iter().any(|digest| snapshot.get(digest).is_some())
             {
                 return Err(not_admitted());
@@ -156,7 +158,7 @@ impl LifecycleDesk {
                 ceilings: ceilings.clone(),
                 source: ExportedSource { source, birth_key: binding.birth.feed_key, pool, provenance },
                 wall: Arc::clone(wall), monotonic, expires_at: expiry, fresh_until, revocations,
-                roots, root_snapshot,
+                roots, root_snapshot, current,
             })
         }).await.map_err(|_| not_admitted())
     }

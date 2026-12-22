@@ -299,7 +299,7 @@ async fn confined_copy_checks_the_parent_even_when_both_births_name_the_same_exp
     }).unwrap();
     let monotonic = rtdb_effects::system::monotonic();
     let fresh = Arc::new(TrustRootFreshness::new(Arc::clone(&monotonic)));
-    fresh.install(PoolRoots::new(realm.clone(), pool.clone(), roots, None), monotonic.now());
+    fresh.install(PoolRoots::new(realm.clone(), pool.clone(), roots, None), rtdb_trust::trust_roots::RootReadStart::now(&monotonic));
     let source = Db(Uuid::from_u128(7));
     let other = Db(Uuid::from_u128(8));
     let now = api.wall.now();

@@ -1945,7 +1945,7 @@ mod tests {
             let monotonic = rtdb_effects::system::monotonic();
             let wall = rtdb_effects::system::wall();
             let roots = Arc::new(TrustRootFreshness::new(monotonic.clone()));
-            roots.install(PoolRoots::new(cell_name.clone(), signed_pool.clone(), RootSet::genesis(), Some(signer.slot())).in_stream(rtdb_trust::capability::RootStream::new([9; 32], [9; 16]).unwrap()), monotonic.now());
+            roots.install(PoolRoots::new(cell_name.clone(), signed_pool.clone(), RootSet::genesis(), Some(signer.slot())).in_stream(rtdb_trust::capability::RootStream::new([9; 32], [9; 16]).unwrap()), rtdb_trust::trust_roots::RootReadStart::now(&monotonic));
             let now = wall.now();
             let chain = signer.issue(&cell_name, &signed_pool, TENANT.0, vec![1], [9; 32], Timestamp(now.as_micros())).unwrap();
             let capability = roots.admit(&chain, [9; 32], now).unwrap();
@@ -1984,7 +1984,7 @@ mod tests {
             let monotonic = rtdb_effects::system::monotonic();
             let wall: Arc<dyn WallClock> = Arc::new(FixedWall);
             let roots = Arc::new(TrustRootFreshness::new(Arc::clone(&monotonic)));
-            roots.install(PoolRoots::new(cell_name.clone(), pool.clone(), RootSet::genesis(), Some(signer.slot())).in_stream(rtdb_trust::capability::RootStream::new([9; 32], [9; 16]).unwrap()), monotonic.now());
+            roots.install(PoolRoots::new(cell_name.clone(), pool.clone(), RootSet::genesis(), Some(signer.slot())).in_stream(rtdb_trust::capability::RootStream::new([9; 32], [9; 16]).unwrap()), rtdb_trust::trust_roots::RootReadStart::now(&monotonic));
             let chain = signer.issue(&cell_name, &pool, TENANT.0, vec![1], [9; 32], Timestamp(1_000)).unwrap();
             let capability = roots.admit(&chain, [9; 32], wall.now()).unwrap();
             let principal = Principal::keyed(capability, &cell.memory).unwrap();

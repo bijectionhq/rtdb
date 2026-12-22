@@ -1998,3 +1998,9 @@ Written, not run (no cargo, no terraform under the owner rule):
   `a_retry_that_joined_a_deposed_writer_is_unknown_and_the_original_still_answers` and `a_deposed_writer_reopens_no_frame_once_its_lease_lapses`.
   Owes the shell gate with `adapter-erase`, `host-maintenance-authority`, `multi-replay`, `seat-roll`, `seal-evidence` and `window-pending`,
   and the Lean build of `RTDB.System.Multi.SuccessionTokens` with `floor_bound`, `own_head_serves` and `burst_answer`.
+
+
+- fix(trust): a host suspend no longer extends the root freshness window or a capability's projected proof time. Unbuilt.
+  Owes `cargo test --locked -p rtdb-value -p rtdb-trust -p rtdb-auth -p rtdb-cell -p rtdb-adapter-server`, including
+  `a_suspend_ends_root_freshness_though_the_ticks_did_not_move` and `a_suspend_counts_against_a_holder_whose_ticks_stopped`, a compile of the host tests
+  (every root install now passes `RootReadStart`), and the `scoped-delivery` and `authz-root-observation-cell` shell gates with their controls.

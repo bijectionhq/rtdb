@@ -76,7 +76,7 @@ async fn capability_cell_route_and_archive_feed_hide_another_tenant() {
     let current = Arc::new(TrustRootFreshness::new(Arc::clone(&monotonic)));
     current.install(
         PoolRoots::new(realm.clone(), PoolName::try_from("pool".to_owned()).unwrap(), roots, None).in_stream(rtdb_trust::capability::RootStream::new([9; 32], [9; 16]).unwrap()),
-        monotonic.now(),
+        rtdb_trust::trust_roots::RootReadStart::now(&monotonic),
     );
     let wall: Arc<dyn WallClock> = Arc::new(flight_support::ManualClock(500_000_000.into()));
     let now = wall.now();

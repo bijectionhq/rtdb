@@ -1774,6 +1774,8 @@ class ProtocolsShellTests(ShellCase):
         for law, original, replacement in (
             ("capability proof lifetime advances from the retained monotonic wall sample",
              "return (now, projected);", "return (now, wall);"),
+            ("an observed root set stays fresh for its refresh window of awake and suspended time",
+             "ROOT_SET_REFRESH.saturating_sub(suspended)", "ROOT_SET_REFRESH"),
             ("capability proof lifetime advances from the retained monotonic wall sample",
              "chain.verify_member(&roots, proved_key, Timestamp(upper.as_micros()))?;",
              "chain.verify_member(&roots, proved_key, Timestamp(now.as_micros()))?;"),

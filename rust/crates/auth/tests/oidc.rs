@@ -371,7 +371,7 @@ async fn login_outcomes_and_account_capabilities_keep_the_oidc_proof() {
     let cell = CellName::try_from("cell".to_owned()).unwrap();
     let signer = PoolSigner::new(1, &[7; 32]);
     let roots = Arc::new(TrustRootFreshness::new(clock.clone()));
-    roots.install(PoolRoots::new(cell.clone(), pool.clone(), RootSet::genesis(), Some(signer.slot())).in_stream(rtdb_trust::capability::RootStream::new([9; 32], [9; 16]).unwrap()), Monotonic::now(clock.as_ref()));
+    roots.install(PoolRoots::new(cell.clone(), pool.clone(), RootSet::genesis(), Some(signer.slot())).in_stream(rtdb_trust::capability::RootStream::new([9; 32], [9; 16]).unwrap()), rtdb_trust::trust_roots::RootReadStart::now(clock.as_ref()));
     let key = [8; 32];
     let chain = signer.issue(&cell, &pool, [1; 16], vec![7], key, Timestamp(1)).unwrap();
     let capability = auth.admit_capability_chain(
@@ -491,7 +491,7 @@ async fn chain_admission_revalidates_its_account_after_waiting_for_roots() {
     let pool = PoolName::try_from("pool".to_owned()).unwrap();
     let signer = PoolSigner::new(1, &[7; 32]);
     let roots = Arc::new(TrustRootFreshness::new(clock.clone()));
-    roots.install(PoolRoots::new(cell.clone(), pool.clone(), RootSet::genesis(), Some(signer.slot())).in_stream(rtdb_trust::capability::RootStream::new([9; 32], [9; 16]).unwrap()), Monotonic::now(&clock));
+    roots.install(PoolRoots::new(cell.clone(), pool.clone(), RootSet::genesis(), Some(signer.slot())).in_stream(rtdb_trust::capability::RootStream::new([9; 32], [9; 16]).unwrap()), rtdb_trust::trust_roots::RootReadStart::now(&clock));
     let key = [8; 32];
     let chain = signer.issue(&cell, &pool, [1; 16], vec![7], key, Timestamp(1)).unwrap();
     let error = auth.admit_capability_chain_with_lookup(

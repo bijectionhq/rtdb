@@ -699,11 +699,11 @@ impl ControlPlane {
         &self, target_pool: &rtdb_domain::names::PoolName,
         chain: &rtdb_trust::capability::Chain, proved_key: rtdb_crypto::KeyDigest,
     ) -> Result<logkeeper_contract::effects::WallTime> {
-        use rtdb_trust::{capability::PoolRoots, trust_roots::TrustRootFreshness};
+        use rtdb_trust::{capability::PoolRoots, trust_roots::{RootReadStart, TrustRootFreshness}};
         use rtdb_domain::names::CellName;
 
         let cell = CellName::try_from(self.control.cell.as_str().to_owned())?;
-        let observed_at = self.dialer.monotonic().now();
+        let observed_at = RootReadStart::now(self.dialer.monotonic());
         let roots = PoolRoots::new(cell, target_pool.clone(), self.grant_root_set().await?, None);
         let current = Arc::new(TrustRootFreshness::with_proof_clock(Arc::clone(&self.proof_clock)));
         current.install(roots, observed_at);

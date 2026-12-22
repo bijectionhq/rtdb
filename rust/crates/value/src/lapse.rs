@@ -183,6 +183,15 @@ pub fn holder_lease_holds(elapsed: Duration, lease: Duration, skew_budget: Durat
     logkeeper_law::holder_lease_holds_us(micros_up(elapsed), micros_down(lease), micros_up(skew_budget), max_rate_ppm)
 }
 
+/// How long a holder has held something since it read its two clocks: the larger of the scheduling `ticks` since then,
+/// which stop during a host suspend, and the time between the suspend counts `counted_from` and `counted`
+/// (`logkeeper_law::held_ns`). A count that was there at the start and is missing or reversed now bounds nothing, so
+/// the holder has held it for the longest time there is.
+pub fn held_for(ticks: Duration, counted_from: Option<Duration>, counted: Option<Duration>) -> Duration {
+    let held = logkeeper_law::held_ns(ticks.as_nanos(), counted_from.map(|at| at.as_nanos()), counted.map(|at| at.as_nanos()));
+    u64::try_from(held).map_or(Duration::MAX, Duration::from_nanos)
+}
+
 /// Progress-side check (strictly separated from safety): whether a pre-expiry renewal warning window `notice` (rounded
 /// down) strictly exceeds the X-7 uncertainty band (`max_behind_us + max_ahead_us`) plus `min_renewal_budget` (rounded
 /// up) (`logkeeper_law::renewal_notice_sufficient`).
@@ -312,6 +321,16 @@ mod tests {
         assert!(!holder_lease_holds(Duration::from_secs(30), lease, skew, DEFAULT_MAX_RATE_PPM));
         assert!(!holder_lease_holds(Duration::ZERO, lease, lease, DEFAULT_MAX_RATE_PPM));
         assert!(!holder_lease_holds(Duration::ZERO, lease, Duration::ZERO, 500_000));
+    }
+
+    #[test]
+    fn a_suspend_counts_against_a_holder_whose_ticks_stopped() {
+        let second = Duration::from_secs(1);
+        assert_eq!(held_for(second, Some(second), Some(60 * second)), 59 * second);
+        assert_eq!(held_for(3 * second, Some(second), Some(2 * second)), 3 * second);
+        assert_eq!(held_for(second, None, Some(60 * second)), second, "a host without the count has only ticks");
+        assert_eq!(held_for(second, Some(2 * second), Some(second)), Duration::MAX, "a reversed count bounds nothing");
+        assert_eq!(held_for(second, Some(second), None), Duration::MAX, "a lost count bounds nothing");
     }
 
     #[test]
