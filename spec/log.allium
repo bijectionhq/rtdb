@@ -370,6 +370,7 @@
 -- Birth starts at floor zero with no released prefix or claim.
 -- Seals, control-only writes and restore exposure carry the floor and both collection fields.
 -- Public control edits require the entire matched object to be public and every observed field to equal its decoding.
+-- The administrative reader selects the restore base for evidence. Neither the base nor the working view confers public write authority.
 -- Only an unfenced parked head may select a new move or resume. An active move requires its identity and a parked head.
 -- A pending resume permits its own edit on a parked or installed head. It excludes a move on either one.
 -- A direct raise preserves the claim and its exact deadline. A changed pair can release only a previously held position at a fixed floor.

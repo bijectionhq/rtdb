@@ -394,11 +394,13 @@ async fn a_private_restore_seals_and_rolls_under_its_own_turn() {
     assert_eq!(private.heads.set_annex(&log.db, cold.version, cold.annex.clone()).await,
         Err(WriteError::Definite(Refusal::InvalidBasis)));
     registers.begin_restore(&log.db, cold.version, turn.retry, turn.predecessor_epoch).await.unwrap();
-    let captured = private.observe_head().await.unwrap();
-    assert_eq!(log.begin_resume(&captured, Bytes::from_static(b"resume")).await,
-        Err(WriteError::Definite(Refusal::Busy)));
-    assert_eq!(log.fence_parked_for_move(&captured, uuid::Uuid::from_u128(78), Bytes::from_static(b"move")).await,
-        Err(WriteError::Definite(Refusal::Busy)));
+    for captured in [private.observe_head().await.unwrap(), registers.observe_restore_basis(&log.db).await.unwrap()] {
+        assert_eq!(captured.head, cold);
+        assert_eq!(log.begin_resume(&captured, Bytes::from_static(b"resume")).await,
+            Err(WriteError::Definite(Refusal::Busy)));
+        assert_eq!(log.fence_parked_for_move(&captured, uuid::Uuid::from_u128(78), Bytes::from_static(b"move")).await,
+            Err(WriteError::Definite(Refusal::Busy)));
+    }
     assert_eq!(log.head().await, Err(Refusal::Busy));
     let wrong = RestoreTurn { retry: [8; 32], ..turn };
     let wake = Next::Hot { checkpoint: None, last_allowed: None };
@@ -425,6 +427,11 @@ async fn a_private_restore_seals_and_rolls_under_its_own_turn() {
     assert_eq!(rolled.head.version.0, head.version.0 + 1);
     assert_eq!(rolled.writer_epoch, observed.writer_epoch);
     assert_eq!(rolled.epoch_predecessor(), observed.epoch_predecessor());
+    let original = registers.observe_restore_basis(&log.db).await.unwrap();
+    assert_eq!(original.head, cold);
+    assert_eq!(original.epoch_predecessor(), None);
+    assert_eq!(log.begin_resume(&original, Bytes::from_static(b"resume")).await,
+        Err(WriteError::Definite(Refusal::Busy)));
     writer.send(Lsn(1), vec![Record::plain(Bytes::from_static(b"private"), [3; 32])]).unwrap().await.unwrap();
     assert_eq!(log.head().await, Err(Refusal::Busy));
     assert_eq!(log.segments.plain_batch(&segment, Lsn(1)).await.unwrap_err(), Refusal::Busy);

@@ -232,11 +232,19 @@ impl RestoreHeadEvidence {
     }
 }
 
+#[derive(Clone, Copy)]
+enum HeadView<'a> {
+    Current(Option<&'a RestoreTurn>),
+    RestoreBasis,
+}
+
 #[derive(Clone, PartialEq, Eq)]
 struct ObservedRegister {
     key: String,
     /// Exact object matched by the tag, including any private wrapper.
     stored: Bytes,
+    /// The two views of a private register can have distinct evidence.
+    reads_base: bool,
     /// Zero-copy slice of the selected Logkeeper record for evidence reads.
     raw: Bytes,
     tag: Tag,
@@ -244,7 +252,9 @@ struct ObservedRegister {
 
 impl ObservedRegister {
     fn evidence(&self) -> ReadResult<BirthEvidence<'_>> {
-        let visible = PendingRestore::decode(&self.stored).map_or(self.stored.as_ref(), |pending| pending.working);
+        let visible = PendingRestore::decode(&self.stored).map_or(self.stored.as_ref(), |pending| {
+            if self.reads_base { pending.base } else { pending.working }
+        });
         split_birth(visible).map(|(birth, _)| birth).ok_or(Refusal::Corrupted)
     }
 }
@@ -533,7 +543,7 @@ impl HeadCensus {
             })?.0.db,
         };
         if db.cell != *cell || head_key(&db) != key { return Err(Refusal::Corrupted); }
-        self.heads.observe_bytes(&db, key.to_owned(), bytes, tag, None).map(|observed| (db.db, observed))
+        self.heads.observe_bytes(&db, key.to_owned(), bytes, tag, HeadView::Current(None)).map(|observed| (db.db, observed))
     }
 
     pub async fn read(&self, db: &DbRef) -> Result<HeadObservation, Refusal> {
@@ -916,6 +926,16 @@ impl ScopedHeadRegisters {
     }
 
     pub async fn read(&self, db: &DbRef, restore: Option<&RestoreTurn>) -> ReadResult<HeadObservation> {
+        self.read_view(db, HeadView::Current(restore)).await
+    }
+
+    /// The administrative time lookup can read the original history
+    /// while the new head is private. Both views keep the wrapper tag.
+    pub async fn observe_restore_basis(&self, db: &DbRef) -> ReadResult<HeadObservation> {
+        self.read_view(db, HeadView::RestoreBasis).await
+    }
+
+    async fn read_view(&self, db: &DbRef, view: HeadView<'_>) -> ReadResult<HeadObservation> {
         if let Some(bound) = self.source.get()
             && (bound.served.cell != db.cell || bound.served.pool.domain != db.pool.domain)
         {
@@ -923,20 +943,30 @@ impl ScopedHeadRegisters {
         }
         let key = head_key(db);
         let (bytes, tag) = self.store.get(&key).await.map_err(read_error)?.ok_or(Refusal::NotFound)?;
-        self.observe_bytes(db, key, bytes, tag, restore)
+        self.observe_bytes(db, key, bytes, tag, view)
     }
 
-    fn observe_bytes(&self, db: &DbRef, key: String, bytes: Bytes, tag: Tag, restore: Option<&RestoreTurn>) -> ReadResult<HeadObservation> {
+    fn observe_bytes(&self, db: &DbRef, key: String, bytes: Bytes, tag: Tag, view: HeadView<'_>) -> ReadResult<HeadObservation> {
         if let Some(receipt) = UnbornFenceReceipt::decode(&bytes) {
             if !receipt.child.same_database(db) { return Err(Refusal::Corrupted); }
             return Err(Refusal::RetiredUnborn { receipt: Box::new(receipt) });
         }
-        let (record, writer_epoch, cut, raw, last_seal) = visible(&bytes, restore).map_err(|error| match error {
+        let (selected, restore, reads_base) = match view {
+            HeadView::Current(turn) => (bytes.as_ref(), turn, false),
+            HeadView::RestoreBasis => match PendingRestore::decode(&bytes) {
+                Some(pending) => {
+                    pending.base(db).ok_or(Refusal::Corrupted)?;
+                    (pending.base, None, true)
+                }
+                None => (bytes.as_ref(), None, false),
+            },
+        };
+        let (record, writer_epoch, cut, raw, last_seal) = visible(selected, restore).map_err(|error| match error {
             RegisterError::Busy => Refusal::Busy,
             _ => Refusal::Corrupted,
         })?;
         if !record.db.same_database(db) { return Err(Refusal::Corrupted); }
-        let register = Some(ObservedRegister { key, raw: bytes.slice_ref(raw), stored: bytes, tag });
+        let register = Some(ObservedRegister { key, raw: bytes.slice_ref(raw), reads_base, stored: bytes, tag });
         Ok(HeadObservation { head: record.into(), writer_epoch, cut, last_seal, register, facts: self.facts, replication: self.replication })
     }
 
@@ -976,25 +1006,6 @@ impl ScopedHeadRegisters {
             }
         }
         Err(Refusal::Busy)
-    }
-
-    /// The administrative time lookup can read the original history while the new head is private.
-    pub async fn observe_restore_basis(&self, db: &DbRef) -> ReadResult<HeadObservation> {
-        if let Some(bound) = self.source.get()
-            && (bound.served.cell != db.cell || bound.served.pool.domain != db.pool.domain)
-        {
-            return Err(Refusal::NotInScope);
-        }
-        let key = head_key(db);
-        let (bytes, tag) = self.store.get(&key).await.map_err(read_error)?.ok_or(Refusal::NotFound)?;
-        let bytes = match PendingRestore::decode(&bytes) {
-            Some(pending) => {
-                pending.base(db).ok_or(Refusal::Corrupted)?;
-                bytes.slice_ref(pending.base)
-            }
-            None => bytes,
-        };
-        self.observe_bytes(db, key, bytes, tag, None)
     }
 
     /// A pending private rewind as the register holds it, whoever restores: `(base, working, predecessor_epoch)`. The

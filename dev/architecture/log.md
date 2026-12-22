@@ -204,7 +204,9 @@ A move or resume can begin only on an unfenced parked head.
 A control edit against an existing move needs its exact identity and a parked head.
 A pending resume can be addressed before or after its writer installation.
 The [control comparison](../../rust/crates/log/src/scoped_head.rs) retains the full object matched by the storage tag.
-A private working head therefore cannot authorize a public edit.
+During a restore, the administrative reader uses the original head and the restore owner uses the working head.
+Each reads its own evidence.
+Both retain the private wrapper as the object matched by the tag, so neither view can authorize a public edit.
 The observed pool, head, annex, version, writer epoch, cut and last seal must still match the decoded object.
 The edit takes the prior control, birth and restore evidence from those same bytes.
 
