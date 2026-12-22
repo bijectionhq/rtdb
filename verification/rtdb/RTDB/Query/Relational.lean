@@ -105,6 +105,64 @@ theorem neg_conj : ∀ a b : Truth, neg (conj a b) = disj (neg a) (neg b) := by 
 theorem neg_disj : ∀ a b : Truth, neg (disj a b) = conj (neg a) (neg b) := by decide
 
 theorem admits_conj : ∀ a b : Truth, admits (conj a b) = (admits a && admits b) := by decide
+
+/-- The conjunction of a sequence of truths: SQL equality of two lists of equal length is that of their element
+equalities (Rust `truth::conjoin`, which `keys/batch.rs` folds nested lists and float vectors through). -/
+def conjAll (xs : List Truth) : Truth := xs.foldl conj (some true)
+
+/-- The fold Rust runs: it stops at the first false. -/
+def conjUntilFalse : Truth → List Truth → Truth
+  | acc, [] => acc
+  | acc, x :: rest => if conj acc x = some false then some false else conjUntilFalse (conj acc x) rest
+
+/-- False absorbs every later truth. -/
+theorem foldl_conj_false (xs : List Truth) : xs.foldl conj (some false) = some false := by
+  induction xs with
+  | nil => rfl
+  | cons x rest ih =>
+    have absorbs : conj (some false) x = some false := by
+      cases x with
+      | none => rfl
+      | some b => cases b <;> rfl
+    show rest.foldl conj (conj (some false) x) = some false
+    rw [absorbs]
+    exact ih
+
+/-- Stopping at the first false loses nothing: the short-circuit fold is the conjunction. -/
+theorem conjUntilFalse_eq (acc : Truth) (xs : List Truth) : conjUntilFalse acc xs = xs.foldl conj acc := by
+  induction xs generalizing acc with
+  | nil => rfl
+  | cons x rest ih =>
+    show (if conj acc x = some false then some false else conjUntilFalse (conj acc x) rest)
+      = rest.foldl conj (conj acc x)
+    by_cases h : conj acc x = some false
+    · rw [if_pos h, h, foldl_conj_false]
+    · rw [if_neg h]
+      exact ih _
+
+theorem conjUntilFalse_conjAll (xs : List Truth) : conjUntilFalse (some true) xs = conjAll xs :=
+  conjUntilFalse_eq (some true) xs
+
+/-- `conjAll` is the conjunction element by element, so it is false when some element is false and true only when
+every element is true. -/
+theorem conjAll_cons (x : Truth) (xs : List Truth) : conjAll (x :: xs) = conj x (conjAll xs) := by
+  have unit : ∀ y : Truth, conj (some true) y = y := by
+    intro y
+    cases y with
+    | none => rfl
+    | some b => cases b <;> rfl
+  have shift : ∀ (a : Truth) (l : List Truth), l.foldl conj a = conj a (l.foldl conj (some true)) := by
+    intro a l
+    induction l generalizing a with
+    | nil =>
+      cases a with
+      | none => rfl
+      | some b => cases b <;> rfl
+    | cons y rest ih =>
+      show rest.foldl conj (conj a y) = conj a (rest.foldl conj (conj (some true) y))
+      rw [unit, ih (conj a y), ih y, conj_assoc]
+  show xs.foldl conj (conj (some true) x) = conj x (xs.foldl conj (some true))
+  rw [unit, shift x xs]
 theorem admits_disj : ∀ a b : Truth, admits (disj a b) = (admits a || admits b) := by decide
 
 theorem disj_true : ∀ a b : Truth, disj a b = some true ↔ a = some true ∨ b = some true := by decide

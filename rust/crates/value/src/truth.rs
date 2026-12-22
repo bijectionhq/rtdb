@@ -228,6 +228,22 @@ pub fn not(truth: Option<bool>) -> Option<bool> {
     }
 }
 
+/// The SQL conjunction of a sequence of truths, stopping at the first false (Lean `Relational.conjUntilFalse`, equal
+/// to the whole conjunction `conjAll` by `conjUntilFalse_conjAll`, since false absorbs every later truth). Each step is
+/// the verified `and`. An element is `None` when the caller cannot decide it; the fold then answers `None` if it reaches
+/// that element, and the caller decides the whole another way. Nested list and float vector equality fold through it.
+#[cfg(not(verus_keep_ghost))]
+pub fn conjoin(members: impl IntoIterator<Item = Option<Option<bool>>>) -> Option<Option<bool>> {
+    let mut all = Some(true);
+    for member in members {
+        all = and(all, member?);
+        if all == Some(false) {
+            break;
+        }
+    }
+    Some(all)
+}
+
 /// A comparison: unknown when an operand is absent (`order` is `None`), else whether the order satisfies it.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == comparison(relation, order),

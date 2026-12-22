@@ -209,19 +209,13 @@ impl<'a> PlainListKey<'a> {
         if self.rows.len() != right.len() {
             return Some(Some(false));
         }
-        let mut equal = Some(true);
-        for (left, right) in self.rows.clone().map(|row| self.children.read(row)).zip(right) {
-            let member = if matches!(left, ScalarKey::Null) || matches!(right, ScalarKey::Null) {
-                None
+        rtdb_value::truth::conjoin(self.rows.clone().map(|row| self.children.read(row)).zip(right).map(|(left, right)| {
+            if matches!(left, ScalarKey::Null) || matches!(right, ScalarKey::Null) {
+                Some(None)
             } else {
-                Some(left.equal(right)?)
-            };
-            equal = rtdb_value::truth::and(equal, member);
-            if equal == Some(false) {
-                break;
+                left.equal(right).map(Some)
             }
-        }
-        Some(equal)
+        }))
     }
 }
 
@@ -350,18 +344,12 @@ impl<'a> DirectKey<'a> {
                 if left.range.len() != right.range.len() {
                     return Some(Some(false));
                 }
-                let mut equal = Some(true);
-                for (l, r) in left.range.clone().zip(right.range.clone()) {
-                    let member = match (left.float_component(l), right.float_component(r)) {
+                rtdb_value::truth::conjoin(left.range.clone().zip(right.range.clone()).map(|(l, r)| {
+                    Some(match (left.float_component(l), right.float_component(r)) {
                         (Some(l), Some(r)) => Some(TotalF64::new(l) == TotalF64::new(r)),
                         _ => None,
-                    };
-                    equal = rtdb_value::truth::and(equal, member);
-                    if equal == Some(false) {
-                        break;
-                    }
-                }
-                Some(equal)
+                    })
+                }))
             }
             _ => Some(Some(false)),
         }
@@ -375,22 +363,16 @@ impl<'a> DirectKey<'a> {
             _ => return Some(Some(false)),
         };
         if vector.range.len() != list.len() { return Some(Some(false)); }
-        let mut equal = Some(true);
-        for (index, value) in vector.range.clone().zip(list.iter()) {
-            let member = match vector.float_component(index) {
+        rtdb_value::truth::conjoin(vector.range.clone().zip(list.iter()).map(|(index, value)| {
+            match vector.float_component(index) {
                 Some(left) if !matches!(value.as_ref(), Value::Null | Value::Undefined) => {
                     // The general comparison reports an element that has no order key.
                     let right = OrderKey::from_value(value.as_ref(), ZoneId::utc()).ok()?;
-                    OrderKey::Float(TotalF64::new(left)).sql_eq(&right)
+                    Some(OrderKey::Float(TotalF64::new(left)).sql_eq(&right))
                 }
-                _ => None,
-            };
-            equal = rtdb_value::truth::and(equal, member);
-            if equal == Some(false) {
-                break;
+                _ => Some(None),
             }
-        }
-        Some(equal)
+        }))
     }
 
     /// [`KeyHash::value`] of the cell, read without decoding it.
