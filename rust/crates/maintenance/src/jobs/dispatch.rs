@@ -320,7 +320,7 @@ mod tests {
             database_id: [1; 16],
             root: JobRoot::covering(1, 1, [0; 32], Timestamp::MIN, 1),
             ledger: rtdb_fold_core::erasure::LedgerMark::empty(),
-            withheld: Vec::new(),
+            withheld: Vec::new(), tried: Vec::new(),
             job: JobKind::Compaction { table: TableRef::new("public", table), output: String::from(output) },
         };
         let requests = vec![request("left", "first"), request("left", "second"), request("right", "independent")];
@@ -354,7 +354,7 @@ mod tests {
             database_id: [1; 16],
             root: JobRoot::covering(1, 1, [0; 32], rtdb_value::timestamp::Timestamp::MIN, 1),
             ledger: rtdb_fold_core::erasure::LedgerMark::empty(),
-            withheld: Vec::new(),
+            withheld: Vec::new(), tried: Vec::new(),
             job: JobKind::Compaction {
                 table: rtdb_value::id::TableRef::new("public", format!("table_{id}")),
                 output: id.to_string(),
@@ -404,7 +404,7 @@ mod tests {
             database_id: [1; 16],
             root: JobRoot::covering(1, 1, [0; 32], Timestamp::MIN, 1),
             ledger: rtdb_fold_core::erasure::LedgerMark::empty(),
-            withheld: Vec::new(),
+            withheld: Vec::new(), tried: Vec::new(),
             job: JobKind::Compaction { table: TableRef::new("public", "docs"), output: "unplanned".into() },
         };
         let order = ranked(&request.affinity(), candidates.clone());
@@ -426,7 +426,7 @@ mod tests {
         let table_b = TableRef::new("public", "beta");
         let requests = vec![
             JobRequest {
-                database_id: [1; 16], root, ledger: ledger.clone(), withheld: Vec::new(),
+                database_id: [1; 16], root, ledger: ledger.clone(), withheld: Vec::new(), tried: Vec::new(),
                 job: JobKind::Compaction { table: table_a.clone(), output: "l01-r20260101-b01".into() },
             },
             JobRequest::cold_offload([1; 16], root, ledger.clone(), table_a),

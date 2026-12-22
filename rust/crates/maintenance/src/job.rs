@@ -18,6 +18,15 @@ use crate::unit_purge::UnitHits;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RecencyMode { Partition, Preserve }
 
+/// The files of a database that a rewrite could not account for, as one plan treats them.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct HeldFiles {
+    /// No job takes these.
+    pub withheld: BTreeSet<ObjectName>,
+    /// Each of these above level 0 is rewritten alone, and one of level 0 goes with the roll-up.
+    pub tried: BTreeSet<ObjectName>,
+}
+
 /// One live file a job merges: the catalog's view of it, and the entry its objects are read through.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CompactionInput {
@@ -326,18 +335,18 @@ pub async fn available_jobs_purging_with_cold(
     mask: Option<Arc<LineageErasures>>, horizon: Option<Timestamp>, hits: &UnitHits, exclusive: bool,
     cold: Option<(ColdTierPolicy, Option<Timestamp>)>,
 ) -> Result<Vec<CompactionJob>> {
-    plan_catalog_tables(catalog, codec, mask, horizon, hits, exclusive, cold, &BTreeSet::new(), 0, catalog.tables()).await
+    plan_catalog_tables(catalog, codec, mask, horizon, hits, exclusive, cold, &HeldFiles::default(), 0, catalog.tables()).await
 }
 
-/// `withheld` are the files no job may take, because a rewrite could not account for their rows.
 #[expect(clippy::too_many_arguments, reason = "pure planning inputs from the caller and head image")]
 pub(crate) async fn plan_catalog_tables<'a>(
     catalog: &BoundedCatalog, codec: &dyn rtdb_fold_persisted::HeadExtension,
     mask: Option<Arc<LineageErasures>>, horizon: Option<Timestamp>, hits: &UnitHits, exclusive: bool,
-    cold: Option<(ColdTierPolicy, Option<Timestamp>)>, withheld: &BTreeSet<ObjectName>,
+    cold: Option<(ColdTierPolicy, Option<Timestamp>)>, held: &HeldFiles,
     turn: u64, tables: impl Iterator<Item = &'a TableRef>,
 ) -> Result<Vec<CompactionJob>> {
     let base = catalog.at();
+    let withheld = &held.withheld;
     // Completeness compares versions: the image's frontier, never the catalog position a job is planned at.
     let horizon = horizon.filter(|_| catalog.image_complete(catalog.frontier()));
     let meta = catalog.head_image_with(codec, &codec.inventory()?)?;
@@ -364,12 +373,12 @@ pub(crate) async fn plan_catalog_tables<'a>(
         let planned = jobs.len();
         if let Some(horizon) = pruning.filter(|horizon| catalog.pruned_through(table).is_none_or(|pruned| pruned < *horizon))
             // Pruning takes every file of its table or none.
-            && !tries.files().iter().any(|file| withheld.contains(&file.meta.object.name))
+            && !tries.files().iter().any(|file| withheld.contains(&file.meta.object.name) || held.tried.contains(&file.meta.object.name))
             && let Some(job) = plan_pruning_job(&tries, base, witness, mask.as_ref(), horizon, meta.as_ref())?
         {
             jobs.push(job);
         } else {
-            jobs.extend(table_jobs(&tries, base, witness, mask.as_ref(), horizon, meta.as_ref(), withheld, turn)?);
+            jobs.extend(table_jobs(&tries, base, witness, mask.as_ref(), horizon, meta.as_ref(), held, turn)?);
         }
         if !hits.is_empty() {
             let taken = taken(&jobs[planned..], withheld);
@@ -547,11 +556,12 @@ pub(crate) fn planning_order<T>(items: &[T], turn: u64) -> impl Iterator<Item = 
 #[expect(clippy::too_many_arguments, reason = "pure planning inputs from the caller and head image")]
 fn table_jobs(
     tries: &TableTries, base: Version, witness: Option<Version>, mask: Option<&Arc<LineageErasures>>,
-    horizon: Option<Timestamp>, fold: Option<&DbHead>, withheld: &BTreeSet<ObjectName>, turn: u64,
+    horizon: Option<Timestamp>, fold: Option<&DbHead>, held: &HeldFiles, turn: u64,
 ) -> Result<Vec<CompactionJob>> {
     let tainted: BTreeSet<ObjectName> = tries.files().iter().filter(|file| file.tainted).map(|file| file.meta.object.name).collect();
-    let mut jobs = plan_compaction_jobs(tries, base, witness.is_some(), fold, withheld, turn)?;
-    let taken = taken(&jobs, withheld);
+    let mut jobs = plan_trial_jobs(tries, base, &held.tried, witness.is_some(), fold)?;
+    jobs.extend(plan_compaction_jobs(tries, base, witness.is_some(), fold, &taken(&jobs, &held.withheld), turn)?);
+    let taken = taken(&jobs, &held.withheld);
     let unmasked = plan_mask_jobs(tries, base, &taken, witness.is_some(), fold, turn)?;
     let taken: BTreeSet<ObjectName> = taken.into_iter().chain(unmasked.iter().flat_map(CompactionJob::names)).collect();
     jobs.extend(unmasked);
@@ -572,6 +582,26 @@ fn table_jobs(
         job.horizon = horizon.filter(|_| job.inputs.len() == tries.files().len());
     }
     Ok(jobs)
+}
+
+/// Pure planner for the files of `tried` above level 0, each rewritten alone at its own level and partition under the next
+/// epoch of its trie key, so that a refusal is of that file and holds no other.
+fn plan_trial_jobs(
+    tries: &TableTries, base: Version, tried: &BTreeSet<ObjectName>, masked: bool, fold: Option<&DbHead>,
+) -> Result<Vec<CompactionJob>> {
+    tries.files().iter()
+        .filter(|file| file.meta.level >= 1 && tried.contains(&file.meta.object.name) && (masked || !file.tainted))
+        .map(|file| {
+            let input = CompactionInput::from_file(file, tries.table(), fold)?;
+            let epoch = input.trie.key.epoch().checked_add(1).filter(|epoch| *epoch <= i64::MAX as u64)
+                .ok_or_else(|| crate::invalid("Compaction epoch overflow"))?;
+            let output = input.trie.key.clone().with_epoch(epoch);
+            Ok(CompactionJob {
+                table: tries.table().clone(), base, part: file.meta.part.clone(), output, recency_mode: RecencyMode::Preserve,
+                inputs: vec![input], absorbs_erase: None, horizon: None, certifies_pruning: false, retry_floor: None, mask: None, purge: None,
+            })
+        })
+        .collect()
 }
 
 /// The most capped files of one table that fork-cap rewrites take alone per plan.

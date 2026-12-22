@@ -86,6 +86,9 @@ impl UnaccountedFile {
         error.context.get(Self::CONTEXT).and_then(|files| Vec::deserialize(files).ok()).unwrap_or_default()
     }
 
+    /// Whether the file is one of its table's level-0 files, which only the roll-up rewrites.
+    pub(crate) fn level_zero(&self) -> bool { self.trie.parse::<TrieKey>().is_ok_and(|key| key.level() == 0) }
+
     pub(crate) fn name(&self) -> Result<ObjectName> { named(&self.file) }
 }
 
@@ -105,12 +108,18 @@ impl std::fmt::Display for RefusedFile {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let count = |rows: Option<u64>| rows.map_or_else(|| "an unknown number of".to_owned(), |rows| rows.to_string());
         let UnaccountedFile { file, trie, recorded, read } = &self.file;
-        write!(formatter, "A rewrite does not account for the rows of {file} ({trie}) of table {}: the file records {} rows and the \
-            rewrite read {}. The file stays live and is left out of merges, and the other files of the table go on. An erasure or a \
+        let table = self.table.schema_and_table();
+        match read {
+            Some(read) => write!(formatter, "A rewrite does not account for the rows of {file} ({trie}) of table {table}: the file \
+                records {} rows and the rewrite read {read}. ", count(*recorded))?,
+            None => write!(formatter, "A rewrite that took {file} ({trie}) of table {table}, which records {} rows, does not account \
+                for the rows it wrote. Any of its files can be at fault, so each is tried apart and a good one clears with \
+                its trial. ", count(*recorded))?,
+        }
+        write!(formatter, "The file stays live and is left out of merges, and the other files of the table go on. An erasure or a \
             pruning that needs the file rewritten waits. A level-0 file (l00) keeps one of the table's level-0 places, and when \
             refused files take them all, the table's writes and erasures are refused. Before that, deploy a build that reads the \
-            file whole. A restart tries the file at once, and a running node tries it each hour",
-            self.table.schema_and_table(), count(*recorded), count(*read))
+            file whole. A restart tries the file at once, and a running node tries it each hour")
     }
 }
 

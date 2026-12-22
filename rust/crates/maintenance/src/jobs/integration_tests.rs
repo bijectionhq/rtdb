@@ -494,3 +494,18 @@ async fn a_file_a_roll_up_went_past_is_later_merged_under_a_key_of_its_own() {
     assert_eq!(job.output().through(), Version(4));
     assert!(job.output().epoch() > catalog.at().0, "the earlier outputs of the same positions keep their keys");
 }
+
+#[tokio::test]
+async fn a_refused_file_above_level_zero_is_tried_alone_beside_the_roll_up() {
+    use crate::job::HeldFiles;
+
+    let table = TableRef::new("public", "foo");
+    let catalog = catalog((1..=4).map(|seq| file(seq, 2, &[0])).chain([file(5, 0, &[]), file(6, 0, &[])]).collect());
+    let held = HeldFiles { withheld: [name(1), name(5)].into(), tried: [name(2), name(6)].into() };
+    let hits = crate::unit_purge::UnitHits::none();
+    let jobs = crate::job::plan_catalog_tables(
+        &catalog, &rtdb_fold_persisted::BaseHead, None, None, &hits, false, None, &held, 0, std::iter::once(&table),
+    ).await.unwrap();
+    assert_eq!(taken(&jobs), [vec![2], vec![6]]);
+    assert_eq!((jobs[0].output().level(), jobs[0].output().through(), jobs[0].output().epoch()), (2, Version(2), 1));
+}
