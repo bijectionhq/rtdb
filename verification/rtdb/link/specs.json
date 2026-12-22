@@ -622,5 +622,11 @@
       "junction": null,
       "joins": "RTDB.Query.Aggregates.junction"
     }
+  },
+  "window_target": {
+    "rust/crates/query-operators/src/window_target.rs": {
+      "lead_reads": "RTDB.Query.Aggregates.leadReads",
+      "lag_reads": "RTDB.Query.Aggregates.lagReads"
+    }
   }
 }

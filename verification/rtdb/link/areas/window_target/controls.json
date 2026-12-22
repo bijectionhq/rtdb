@@ -1,0 +1,16 @@
+[
+  {
+    "name": "lead_reads_inclusive",
+    "file": "rust/crates/query-operators/src/window_target.rs",
+    "find": "    index + offset < upper\n",
+    "replace": "    index + offset <= upper\n",
+    "theorem": "link_lead_reads"
+  },
+  {
+    "name": "lag_reads_ignores_lower",
+    "file": "rust/crates/query-operators/src/window_target.rs",
+    "find": "    lower + offset <= index\n",
+    "replace": "    offset <= index\n",
+    "theorem": "link_lag_reads"
+  }
+]

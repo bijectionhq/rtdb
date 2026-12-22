@@ -24,8 +24,9 @@ executes over a sorted partition (spec `sql.allium`, Aggregates, Window function
 * A `DISTINCT` aggregate reads the present inputs with SQL-equal values put together (`distinct`), so it counts no
   more than its plain form (`countDistinct_le_count`) and every value it reads is an input (`mem_distinct`).
 * `ROW_NUMBER`, `LEAD` and `LAG` read a partition `[lower, upper)` of the sorted input (`rowNumber`, `leadTarget`,
-  `lagTarget`, Rust `window.rs` per-row path: `shifted_index`, then the partition filter). A target stays within its
-  partition (`leadTarget_within`, `lagTarget_within`) and `LAG` undoes `LEAD` (`lag_undoes_lead`).
+  `lagTarget`, decided by `leadReads`/`lagReads`, Rust `window_target::lead`/`lag`, link area `window_target`, called
+  by `window.rs` per row and for whole spans). A target stays within its partition (`leadTarget_within`,
+  `lagTarget_within`) and `LAG` undoes `LEAD` (`lag_undoes_lead`).
 -/
 
 namespace RTDB.Query.Aggregates
@@ -602,6 +603,14 @@ end Distinct
 
 /-! ### Window functions over a sorted partition `[lower, upper)` -/
 
+/-- `LEAD` reads a row of the partition: the row `offset` places after `index` lies before `upper`. Rust
+`window_target::lead_reads`, the decision of `window_target::lead`. -/
+def leadReads (upper index offset : Nat) : Bool := decide (index + offset < upper)
+
+/-- `LAG` reads a row of the partition: the row `offset` places before `index` lies at or after `lower`. Rust
+`window_target::lag_reads`, the decision of `window_target::lag`. -/
+def lagReads (lower index offset : Nat) : Bool := decide (lower + offset ≤ index)
+
 /-- `ROW_NUMBER()` of the row at `index`. -/
 def rowNumber (lower index : Nat) : Nat := index - lower + 1
 
@@ -636,6 +645,18 @@ theorem lagTarget_within (lower upper index offset t : Nat) (stop : index < uppe
     omega
   · rw [if_neg c] at h
     exact nomatch h
+
+/-- `LEAD` reads exactly when its decision holds, and then the row `offset` places after. -/
+theorem leadTarget_reads (upper index offset : Nat) :
+    leadTarget upper index offset = if leadReads upper index offset then some (index + offset) else none := by
+  unfold leadTarget leadReads
+  by_cases c : index + offset < upper <;> simp [c]
+
+/-- `LAG` reads exactly when its decision holds, and then the row `offset` places before. -/
+theorem lagTarget_reads (lower index offset : Nat) :
+    lagTarget lower index offset = if lagReads lower index offset then some (index - offset) else none := by
+  unfold lagTarget lagReads
+  by_cases c : lower + offset ≤ index <;> simp [c]
 
 /-- `LAG` by the same offset undoes `LEAD`. -/
 theorem lag_undoes_lead (lower upper index offset t : Nat) (start : lower ≤ index)

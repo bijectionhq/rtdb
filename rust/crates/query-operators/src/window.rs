@@ -9,6 +9,7 @@ use crate::keys::{BatchKeyIndex, KeyColumns, KeyWork};
 use rtdb_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch, gather_nullable_column, ordinal_column_by, poll_nested_batch};
 use rtdb_columnar::spans::{ColumnSpan, lend_column_span, lend_column_spans};
 use crate::ScalarKey;
+use crate::window_target;
 
 mod order;
 pub use order::InputOrder;
@@ -175,7 +176,7 @@ impl BatchWindow {
                                 suffixes.push(suffix);
                                 continue;
                             }
-                        } else if shifted_index(expression.function, (start + batch.len - 1) as u64, offset).is_ok() {
+                        } else if refuse_offset(expression.function, (start + batch.len - 1) as u64, offset).is_ok() {
                             let spans = shifted_runs(expression.function, start..start + batch.len, offset, group, &batches, &offsets);
                             if let Some(suffix) = lend_column_spans(spans, position, batch.len, context)? {
                                 suffixes.push(suffix);
@@ -188,8 +189,8 @@ impl BatchWindow {
                             context.check_cancelled_at(row)?;
                             let index = start + row;
                             let (lower, upper) = group(index);
-                            let target = shifted_index(expression.function, index as u64, offset)?;
-                            let cell = target.and_then(|target| usize::try_from(target).ok()).filter(|&target| lower <= target && target < upper).map(|target| {
+                            refuse_offset(expression.function, index as u64, offset)?;
+                            let cell = target(expression.function, lower, upper, index, offset).map(|target| {
                                 let batch = offsets.partition_point(|&start| start <= target) - 1;
                                 (batch, target - offsets[batch])
                             });
@@ -351,9 +352,10 @@ fn shifted_span(function: WindowFunction, start: usize, len: usize, offset: u64,
     let (lower, upper) = group(start);
     if last >= upper { return None; }
     // The row-wise path reports offset overflow in cancellation order.
-    let first_target = usize::try_from(shifted_index(function, start as u64, offset).ok().flatten()?).ok()?;
-    let last_target = usize::try_from(shifted_index(function, last as u64, offset).ok().flatten()?).ok()?;
-    (lower <= first_target && last_target < upper).then(|| first_target..last_target + 1)
+    refuse_offset(function, last as u64, offset).ok()?;
+    let first_target = target(function, lower, upper, start, offset)?;
+    let last_target = target(function, lower, upper, last, offset)?;
+    Some(first_target..last_target + 1)
 }
 
 fn shifted_runs<'a>(
@@ -394,11 +396,26 @@ fn shifted_runs<'a>(
     })
 }
 
-fn shifted_index(function: WindowFunction, index: u64, offset: u64) -> Result<Option<u64>> {
-    if matches!(function, WindowFunction::Lead { .. }) {
-        index.checked_add(offset).filter(|&index| index <= i64::MAX as u64).map(Some)
-            .ok_or_else(|| invalid(crate::errors::WINDOW_OFFSET, "Window row offset overflow"))
-    } else { Ok(index.checked_sub(offset)) }
+/// The row LEAD or LAG reads for the row at `index` of its partition `[lower, upper)`, `None` (NULL) outside it: the
+/// verified decision of `window_target` (Lean `Aggregates.leadTarget`/`lagTarget`).
+fn target(function: WindowFunction, lower: usize, upper: usize, index: usize, offset: u64) -> Option<usize> {
+    let target = if matches!(function, WindowFunction::Lead { .. }) {
+        window_target::lead(upper as u64, index as u64, offset)
+    } else {
+        window_target::lag(lower as u64, index as u64, offset)
+    };
+    // A target lies below `upper`, a `usize`.
+    target.map(|target| target as usize)
+}
+
+/// A LEAD offset that takes a row position past the signed 64-bit range is refused, not read as NULL.
+fn refuse_offset(function: WindowFunction, index: u64, offset: u64) -> Result<()> {
+    if matches!(function, WindowFunction::Lead { .. })
+        && index.checked_add(offset).filter(|&target| target <= i64::MAX as u64).is_none()
+    {
+        return Err(invalid(crate::errors::WINDOW_OFFSET, "Window row offset overflow"));
+    }
+    Ok(())
 }
 
 #[async_trait]

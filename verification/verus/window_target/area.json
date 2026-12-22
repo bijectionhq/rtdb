@@ -1,0 +1,68 @@
+{
+  "summary": "Which row LEAD and LAG read: the row offset places after (LEAD) or before (LAG) the current one, NULL when it lies outside the partition (lead and lag against the specs lead_reads and lag_reads, linked to Lean Aggregates.leadReads/lagReads).",
+  "caller_sources": [
+    "rust/crates/query-operators/src/window.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--verify-module",
+    "production"
+  ],
+  "required_functions": {
+    "proof::production::lead": "rust/crates/query-operators/src/window_target.rs",
+    "proof::production::lag": "rust/crates/query-operators/src/window_target.rs"
+  },
+  "controls": {
+    "lead_reads_partition_end": {
+      "defect": "LEAD reads the first row after the partition.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/window_target.rs",
+          "find": "        Some(target) => if target < upper { Some(target) } else { None },",
+          "replace": "        Some(target) => if target <= upper { Some(target) } else { None },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/window_target.rs",
+          "function": "lead",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "lag_crosses_lower": {
+      "defect": "LAG reads a row before the partition.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/window_target.rs",
+          "find": "    if offset <= index && lower <= index - offset { Some(index - offset) } else { None }",
+          "replace": "    if offset <= index { Some(index - offset) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/window_target.rs",
+          "function": "lag",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "lag_wrong_row": {
+      "defect": "LAG reads the row after the target.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/window_target.rs",
+          "find": "    if offset <= index && lower <= index - offset { Some(index - offset) } else { None }",
+          "replace": "    if offset <= index && lower <= index - offset { Some(index - offset + 1) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/window_target.rs",
+          "function": "lag",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
