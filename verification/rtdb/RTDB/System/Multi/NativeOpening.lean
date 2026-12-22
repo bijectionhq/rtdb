@@ -217,6 +217,50 @@ theorem Completion.committed_raise_refused {store : Store A D} {ref : RootRef Na
   rw [committed] at sealed
   cases sealed
 
+/-- What the writer's encoding decides of an owned root before it writes it:
+`durable_roots::ColdImage::of` (`check_reference`) refuses the root unless
+`readback::admits_masking` holds of the root's own masking position `mask`, the checkpoint's
+`named` and its cut `n`, on the checkpoint's evidence. The same decision recovery takes
+(`Completion.masking`). -/
+def ColdImageAdmits (cp : _root_.Logkeeper.Ideal.Checkpoint D B) (mask named n : Nat) : Prop :=
+  CheckpointReadback.admitsMasking mask named n (committedEvidence cp.evidence) = true
+
+/-- The root's own masking position never passes the checkpoint's. -/
+theorem ColdImageAdmits.raised {cp : _root_.Logkeeper.Ideal.Checkpoint D B} {mask named n : Nat}
+    (admits : ColdImageAdmits cp mask named n) : mask ≤ named := by
+  unfold ColdImageAdmits at admits
+  simp only [CheckpointReadback.admitsMasking, decide_eq_true_eq] at admits
+  exact admits.1
+
+/-- The checkpoint's masking position lies at or below its cut. -/
+theorem ColdImageAdmits.bounded {cp : _root_.Logkeeper.Ideal.Checkpoint D B} {mask named n : Nat}
+    (admits : ColdImageAdmits cp mask named n) : named ≤ n := by
+  unfold ColdImageAdmits at admits
+  simp only [CheckpointReadback.admitsMasking, decide_eq_true_eq] at admits
+  exact admits.2.1
+
+/-- A raised masking position stands only on sealed evidence (a park). -/
+theorem ColdImageAdmits.park {cp : _root_.Logkeeper.Ideal.Checkpoint D B} {mask named n : Nat}
+    (admits : ColdImageAdmits cp mask named n) (lt : mask < named) : ∃ seg, cp.evidence = .sealed seg := by
+  unfold ColdImageAdmits at admits
+  simp only [CheckpointReadback.admitsMasking, decide_eq_true_eq] at admits
+  rcases admits.2.2 with same | sealed
+  · exfalso
+    omega
+  · cases e : cp.evidence with
+    | committed S batch => simp [e, committedEvidence] at sealed
+    | sealed S => exact ⟨S, rfl⟩
+
+/-- Fault control: the writer's decision refuses a raised masking position on a committed
+batch seal, so `park` is not vacuous. -/
+theorem ColdImageAdmits.committed_raise_refused {cp : _root_.Logkeeper.Ideal.Checkpoint D B}
+    {mask named n S : Nat} {batch} (committed : cp.evidence = .committed S batch) (lt : mask < named) :
+    ¬ ColdImageAdmits cp mask named n := by
+  intro admits
+  obtain ⟨seg, sealed⟩ := admits.park lt
+  rw [committed] at sealed
+  cases sealed
+
 /-- The header and page codecs accepted the bytes returned. -/
 structure Decoded (store : Store A D) {ref : RootRef Nat D} (read : StoreRead store ref) : Prop where
   canonical : store.validHeader read.returned.fetched.bytes
@@ -379,6 +423,21 @@ theorem placed [DecidableEq D] (binding : Binding store) (prior : Run line src i
     (assemble read done valid inst p obs accepted)
   obtain ⟨_, mat, rows⟩ := root.sound binding
   exact ⟨_, root, Option.some.inj (mat.symm.trans folded), rows⟩
+
+/-- `Protected` with its masking fields from the writer's encoding: `raised`, `bounded` and
+`park` are the `admits_masking` decision `durable_roots::ColdImage::of` takes on the root it
+writes (`ColdImageAdmits`), not premises of their own. -/
+def Protected.ofColdImage {store : Store A D} {s : Image A} {ref : RootRef Nat D}
+    (cp : _root_.Logkeeper.Ideal.Checkpoint D B) (verified : cp.Verified H d0 (states i))
+    (through : cp.through = n) (frontier : Nat) (mapped : src.basis.version n = some frontier)
+    (mask : Nat) (admits : ColdImageAdmits cp mask ref.lastMasking n)
+    (emitted : ref = certify store src.db cp s frontier mask ref.lastMasking)
+    (canonical : store.validHeader (header store s cp.through frontier mask))
+    (encoded : store.validPages (writePages s))
+    (registered : (store.register src.db n).protects (store.digest (writePages s))) :
+    Protected line src store i n s ref :=
+  ⟨cp, verified, through, frontier, mapped, mask, admits.raised, admits.bounded, admits.park,
+    emitted, canonical, encoded, registered⟩
 
 end Recovery
 

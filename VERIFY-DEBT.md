@@ -2528,3 +2528,5 @@ Written, not run (no cargo, no terraform under the owner rule):
   Nothing was compiled, proved or run.
 - refactor(tx): the receipt lookup is refined to `RTDB.Core.DecidedOnce`. `retained::selected_row` answers absence only from an empty row at the head's own cut, and `inherited_bound` raises the bound a fork or a declared loss passes on.
   Owes Verus `decided_once` (new area, 4 controls), `receipt_visibility`, `receipt_lifetime` and `retry_identity` (shared files), Lean `RTDB.Core.DecidedOnce` (comment only), `cargo test --locked -p rtdb-tx -p rtdb-fold-persisted -p rtdb-writer`. Nothing was compiled or run.
+- verify(recovery): `Protected`'s masking fields (`raised`, `bounded`, `park`) come from the writer's `admits_masking` decision in `durable_roots::ColdImage::of` (`NativeOpening.ColdImageAdmits`, `Protected.ofColdImage`).
+  Nothing was proved. Owes `lake build RTDB.System.Multi.NativeOpening`.
