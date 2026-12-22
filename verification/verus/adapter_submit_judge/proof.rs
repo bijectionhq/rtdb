@@ -16,6 +16,17 @@ mod fit;
 mod exposure;
 #[path = "../../../rust/crates/typed/src/judge/bounds/prefix.rs"]
 mod prefix;
+#[path = "../../../rust/crates/typed/src/judge/bounds/debits.rs"]
+mod debits;
+/// The disposition `debits.rs` matches. Its exhaustive match compiles against this declaration and the crate's.
+mod submit {
+    use vstd::prelude::*;
+
+    verus! {
+    #[derive(Clone, Copy)]
+    pub enum BoundDisposition { Refuse, OweDebt }
+    }
+}
 #[path = "../../../rust/crates/value/src/float_bits.rs"]
 pub mod float_bits;
 /// The typed value `scope.rs` matches. Its exhaustive match compiles against this declaration and the crate's.

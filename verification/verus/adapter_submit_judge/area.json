@@ -116,7 +116,21 @@
     "proof::laws::scope_key": "verification/verus/adapter_submit_judge/laws.rs",
     "proof::laws::float_identity": "verification/verus/adapter_submit_judge/laws.rs",
     "proof::scope::part": "rust/crates/typed/src/bound/scope.rs",
-    "proof::scope::bytes": "rust/crates/typed/src/bound/scope.rs"
+    "proof::scope::bytes": "rust/crates/typed/src/bound/scope.rs",
+    "proof::debits::Changes::new": "rust/crates/typed/src/judge/bounds/debits.rs",
+    "proof::debits::Changes::replace": "rust/crates/typed/src/judge/bounds/debits.rs",
+    "proof::debits::Changes::add": "rust/crates/typed/src/judge/bounds/debits.rs",
+    "proof::debits::Changes::debits": "rust/crates/typed/src/judge/bounds/debits.rs",
+    "proof::debits::rule": "rust/crates/typed/src/judge/bounds/debits.rs",
+    "proof::debits::Histories::new": "rust/crates/typed/src/judge/bounds/debits.rs",
+    "proof::debits::Histories::open": "rust/crates/typed/src/judge/bounds/debits.rs",
+    "proof::debits::Histories::record": "rust/crates/typed/src/judge/bounds/debits.rs",
+    "proof::debits::Histories::first": "rust/crates/typed/src/judge/bounds/debits.rs",
+    "proof::debits::crossing_is_overrun": "rust/crates/typed/src/judge/bounds/debits.rs",
+    "proof::laws::net_is_row_change": "verification/verus/adapter_submit_judge/laws.rs",
+    "proof::laws::record_operation": "verification/verus/adapter_submit_judge/laws.rs",
+    "proof::laws::plan_operations": "verification/verus/adapter_submit_judge/laws.rs",
+    "proof::laws::denied_writes": "verification/verus/adapter_submit_judge/laws.rs"
   },
   "controls": {
     "fit_no_denials": {
@@ -1462,6 +1476,210 @@
         {
           "file": "rust/crates/typed/src/bound/scope.rs",
           "function": "part",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "debit_replaced_row_added": {
+      "defect": "Add the replaced row's share instead of removing it.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/debits.rs",
+          "find": "0i128.checked_sub(share.quantity)?",
+          "replace": "share.quantity"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/debits.rs",
+          "function": "replace",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "debit_new_row_dropped": {
+      "defect": "Ignore the row a write leaves.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/debits.rs",
+          "find": "        if let Some(share) = after { self.add(max, share.group, share.quantity)?; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/debits.rs",
+          "function": "replace",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "debit_zero_recorded": {
+      "defect": "Record an operation that leaves a group unchanged.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/debits.rs",
+          "find": "            if delta != 0 {",
+          "replace": "            if delta != 0 || max == 0 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/debits.rs",
+          "function": "debits",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "debit_credit_dropped": {
+      "defect": "Drop an operation's net credit.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/debits.rs",
+          "find": "            if delta != 0 {",
+          "replace": "            if delta > 0 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/debits.rs",
+          "function": "debits",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "debit_latest_limit": {
+      "defect": "Judge an operation by the last maximum it named.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/debits.rs",
+          "find": "(change.0.checked_add(delta)?, change.1)",
+          "replace": "(change.0.checked_add(delta)?, max)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/debits.rs",
+          "function": "add",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "debit_owed_refuses": {
+      "defect": "Refuse a debit declared as owed debt.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/debits.rs",
+          "find": "Some(BoundDisposition::OweDebt) if !tested => Ok(false)",
+          "replace": "Some(BoundDisposition::OweDebt) if !tested => Ok(true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/debits.rs",
+          "function": "rule",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "debit_tested_owes": {
+      "defect": "Let a tested group owe debt.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/debits.rs",
+          "find": "Some(BoundDisposition::OweDebt) if !tested =>",
+          "replace": "Some(BoundDisposition::OweDebt) if !tested || may_owe =>"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/debits.rs",
+          "function": "rule",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "debit_unauthorized_owes": {
+      "defect": "Let a caller without the grant add undeclared exposure.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/debits.rs",
+          "find": "return if may_owe { Ok(false) }",
+          "replace": "return if may_owe || tested { Ok(false) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/debits.rs",
+          "function": "rule",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "debit_disposition_inverted": {
+      "defect": "Record the opposite disposition.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/debits.rs",
+          "find": "debit.delta, refuses[i], at)?",
+          "replace": "debit.delta, !refuses[i], at)?"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/debits.rs",
+          "function": "record",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "debit_group_reused": {
+      "defect": "Open every group at the first history.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/debits.rs",
+          "find": "        self.0.push(Prefix::new());\n        group\n",
+          "replace": "        self.0.push(Prefix::new());\n        0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/debits.rs",
+          "function": "open",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "debit_opening_ignored": {
+      "defect": "Judge a group as if it opened empty.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/debits.rs",
+          "find": "self.0[group].first(exposure)",
+          "replace": "self.0[group].first(0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/debits.rs",
+          "function": "first",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "debit_erase_refunds_kept_row": {
+      "defect": "Claim an erase leaves nothing in a total that keeps it.",
+      "mutate": [
+        {
+          "file": "verification/verus/adapter_submit_judge/laws.rs",
+          "find": "stock(totals, group, rows_after(rows, writes)) + retained(totals, group, rows, writes) - stock",
+          "replace": "stock(totals, group, rows_after(rows, writes)) - stock"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/adapter_submit_judge/laws.rs",
+          "function": "net_is_row_change",
           "category": "postcondition not satisfied"
         }
       ]

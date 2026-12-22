@@ -358,6 +358,9 @@ Only a covering put, covering delete or matching erase moves this point.
 An expired row remains charged until removal, and the declaration determines whether an erase retains its contribution.
 A delete leaves a known absence so a subsequent edit cannot use the original opening again.
 Each operation contributes the signed difference by group to the ordered crossing check.
+That difference is its net change of the group's rows at the instant, plus what its erases leave in totals that keep erased rows.
+An operation that leaves a group unchanged adds no step to it.
+A growing group is judged under the maximum of the declaration the operation wrote under, and refuses past it only if the operation declared a refusing debit.
 The judge pairs each operation with its write start before any skip, using one reference and one offset per mutation until judgment.
 Adjacent starts delimit the writes, with the last slice ending before expiry and bound maintenance.
 Successful condition adds occupy one initial write each.

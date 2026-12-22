@@ -33,8 +33,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+mod debits;
 mod prefix;
-use prefix::Prefix;
+use debits::{Changes, Histories, Share, Unruled};
 
 use crate::bound::ledger::{self, BlockRow, BoundRow, Judged, Mode, OnFull};
 use rtdb_value::labels::BoundAuthority;
@@ -245,6 +246,7 @@ pub(super) struct OrderedWrites<'a> {
 }
 
 /// Where the submit made one debit, and its place in the judged order.
+#[derive(Clone, Copy)]
 struct DebitSite {
     order: usize,
     site: SubmitSite,
@@ -256,14 +258,17 @@ struct GroupPlan {
     group: BoundGroup,
     fresh: bool,
     opening_max: u64,
-    prefix: Prefix<DebitSite>,
+    /// Its history in the plan.
+    history: usize,
     contributors: Vec<(SubmitSite, u32)>,
 }
 
 impl GroupPlan {
-    fn first_crossing<V: Predecessor>(&self, view: &AtCommit<'_, V>) -> Result<Option<Denial>, Unread> {
+    fn first_crossing<V: Predecessor>(
+        &self, view: &AtCommit<'_, V>, histories: &Histories<DebitSite>,
+    ) -> Result<Option<Denial>, Unread> {
         let exposure = Held::new(self.opening_max, self.fresh).exposure(view, &self.key)?;
-        let found = self.prefix.first(exposure).ok_or(Refusal::EvidenceUnavailable)?;
+        let found = histories.first(self.history, exposure).ok_or(Refusal::EvidenceUnavailable)?;
         Ok(found.map(|found| Denial {
             order: found.at.order, full: found.full,
             crossing: BoundCrossing { site: found.at.site, mutation_index: found.at.ordinal, headroom: found.headroom },
@@ -276,6 +281,7 @@ struct Plan<'v, V> {
     addresses: BTreeMap<(TableName, Vec<u8>), Address>,
     introduced: BTreeSet<TableName>,
     groups: Vec<GroupPlan>,
+    histories: Histories<DebitSite>,
     active: BTreeMap<BoundKey, usize>,
     fresh: BTreeSet<(TableName, String)>,
     fit_keys: BTreeMap<BoundKey, usize>,
@@ -299,7 +305,7 @@ impl<'v, V: Predecessor> Plan<'v, V> {
             if !bound::valid_group(&def, &debit.group) { return Err(invalid()); }
             dispositions.insert(debit.group.bound_key().ok_or_else(invalid)?, debit.disposition);
         }
-        let mut deltas = BTreeMap::new();
+        let mut changes = Changes::new();
         for write in writes {
             match write {
                 Write::Define { def, lineage, .. } => {
@@ -345,50 +351,47 @@ impl<'v, V: Predecessor> Plan<'v, V> {
                 _ => continue,
             };
             let before = std::mem::replace(&mut address.current, after);
-            if matches!(write, Write::Erase { ends_visible: false, .. }) { continue; }
             for total in totals.into_iter().filter(|total| !(erase && total.keeps_erased)) {
-                for (row, sign) in [(&before, -1), (&address.current, 1)] {
+                let mut shares = [None, None];
+                for (row, share) in [&before, &address.current].into_iter().zip(&mut shares) {
                     let Some(row) = row else { continue; };
                     let key = BoundKey::of(changed, total.index, total.bound, row).ok_or(Refusal::EvidenceUnavailable)?;
-                    let index = *self.active.entry(key.clone()).or_insert_with(|| {
+                    let group = *self.active.entry(key.clone()).or_insert_with(|| {
                         let group = BoundGroup {
                             table: changed.clone(), index: total.index.to_owned(), scope: bound::scope_values(total.bound, row),
                         };
                         let fresh = self.overlay.fresh.contains(changed)
                             || self.fresh.contains(&(changed.clone(), total.index.to_owned()));
+                        let history = self.histories.open();
                         self.groups.push(GroupPlan {
-                            key, group, fresh, opening_max: total.bound.max, prefix: Prefix::new(), contributors: Vec::new(),
+                            key, group, fresh, opening_max: total.bound.max, history, contributors: Vec::new(),
                         });
-                        self.groups.len() - 1
+                        history
                     });
-                    let (delta, _) = deltas.entry(index).or_insert((0i128, total.bound.max));
-                    *delta = delta.checked_add(sign * quantity(total.bound, row)).ok_or_else(invalid)?;
+                    *share = Some(Share { group, quantity: quantity(total.bound, row) });
                 }
+                let [lost, gained] = shares;
+                changes.replace(total.bound.max, lost, gained).ok_or_else(invalid)?;
             }
         }
-        for (index, (delta, max)) in deltas {
-            if delta == 0 { continue; }
-            let group = &mut self.groups[index];
-            let disposition = if delta > 0 && table.is_some() {
-                let supplied = *dispositions.get(&group.key).ok_or_else(invalid)?;
-                if supplied == BoundDisposition::OweDebt && self.fit_keys.contains_key(&group.key) {
-                    return Err(invalid());
-                }
-                supplied
-            } else {
-                // Removing a negative cell increases exposure even without a Put or Add.
-                if delta > 0 && self.authority != BoundAuthority::Write {
-                    return Err(Refusal::Unauthorized);
-                }
-                BoundDisposition::OweDebt
-            };
-            let ordinal = u32::try_from(ordinal).map_err(|_| invalid())?;
-            group.prefix.record(max, delta, disposition == BoundDisposition::Refuse, DebitSite { order, site, ordinal })
-                .ok_or(Refusal::EvidenceUnavailable)?;
-            if delta > 0 && !self.fit_keys.contains_key(&group.key) {
+        let debits = changes.debits();
+        let ordinal = u32::try_from(ordinal).map_err(|_| invalid())?;
+        let mut refuses = Vec::with_capacity(debits.len());
+        for debit in &debits {
+            let group = &mut self.groups[debit.group];
+            let tested = self.fit_keys.contains_key(&group.key);
+            // Removing a negative cell increases exposure even without a Put or Add.
+            refuses.push(debits::rule(
+                debit.delta, table.is_some(), dispositions.get(&group.key).copied(), tested, self.authority == BoundAuthority::Write,
+            ).map_err(|unruled| match unruled {
+                Unruled::Invalid => invalid(),
+                Unruled::Unauthorized => Refusal::Unauthorized,
+            })?);
+            if debit.delta > 0 && !tested {
                 group.contributors.push((site, ordinal));
             }
         }
+        self.histories.record(&debits, &refuses, DebitSite { order, site, ordinal }).ok_or(Refusal::EvidenceUnavailable)?;
         Ok(())
     }
 
@@ -423,7 +426,8 @@ impl OrderedWrites<'_> {
             _ => None,
         }).collect();
         let mut plan = Plan {
-            overlay: Overlay::new(view), addresses: BTreeMap::new(), groups: Vec::new(), active: BTreeMap::new(), fresh: BTreeSet::new(),
+            overlay: Overlay::new(view), addresses: BTreeMap::new(), groups: Vec::new(), histories: Histories::new(),
+            active: BTreeMap::new(), fresh: BTreeSet::new(),
             introduced, fit_keys, authority,
         };
         let first = self.mutation_starts.first().map_or(self.writes.len(), |entry| entry.1);
@@ -515,7 +519,7 @@ pub(super) fn spend<V: Predecessor>(
     view: &AtCommit<'_, V>, ordered: &OrderedWrites<'_>,
     fit: Option<&AdmittedBoundFit>, reclaims: &mut Reclaims,
 ) -> Result<Spend, Refusal> {
-    let Plan { overlay, addresses, groups: plan, fit_keys: named, .. } = ordered.plan(view, fit, view.visibility.bound_authority())?;
+    let Plan { overlay, addresses, groups: plan, histories, fit_keys: named, .. } = ordered.plan(view, fit, view.visibility.bound_authority())?;
     let mut held: BTreeMap<BoundKey, Held> = BTreeMap::new();
     for ((table, key), Address { opening: before, current: after, erase_only }) in &addresses {
         let Some(def) = overlay.definition(table)? else { continue };
@@ -536,7 +540,7 @@ pub(super) fn spend<V: Predecessor>(
     let mut failed = Vec::new();
     let mut unread = Vec::new();
     for group in plan.iter().filter(|group| named.contains_key(&group.key)) {
-        match group.first_crossing(view) {
+        match group.first_crossing(view, &histories) {
             Ok(Some(_)) => failed.push(group),
             Ok(None) => {}
             Err(Unread::Keys(keys)) => unread.extend(keys),
@@ -555,7 +559,7 @@ pub(super) fn spend<V: Predecessor>(
 
     let mut earliest = None;
     for group in plan.iter().filter(|group| !named.contains_key(&group.key)) {
-        match group.first_crossing(view) {
+        match group.first_crossing(view, &histories) {
             Ok(Some(denial)) => {
                 if earliest.as_ref().is_none_or(|(previous, other): &(&GroupPlan, Denial)| {
                     (denial.order, &group.key) < (other.order, &previous.key)

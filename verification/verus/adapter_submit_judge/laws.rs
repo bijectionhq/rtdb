@@ -559,6 +559,374 @@ pub(crate) fn first_crossing<K, R>(
     }
 }
 
+/// One row write of an operation, at the assigned instant: the row it leaves at `at`, or its removal.
+pub(crate) ghost struct RowWrite<A, R> { pub at: A, pub after: Option<R>, pub erase: bool }
+
+/// A bounded total: where it counts each row, and whether an erase keeps the row's share.
+#[verifier::reject_recursive_types(R)]
+pub(crate) ghost struct Total<R> { pub max: u64, pub keeps_erased: bool, pub share: spec_fn(R) -> crate::debits::Share }
+
+pub(crate) open spec fn row_at<A, R>(rows: Map<A, R>, at: A) -> Option<R> {
+    if rows.contains_key(at) { Some(rows[at]) } else { None }
+}
+
+pub(crate) open spec fn written<A, R>(rows: Map<A, R>, write: RowWrite<A, R>) -> Map<A, R> {
+    match write.after { Some(row) => rows.insert(write.at, row), None => rows.remove(write.at) }
+}
+
+pub(crate) open spec fn rows_after<A, R>(rows: Map<A, R>, writes: Seq<RowWrite<A, R>>) -> Map<A, R>
+    decreases writes.len()
+{
+    if writes.len() == 0 { rows } else { written(rows_after(rows, writes.drop_last()), writes.last()) }
+}
+
+pub(crate) open spec fn share_of<R>(total: Total<R>, row: Option<R>) -> Option<crate::debits::Share> {
+    match row { Some(row) => Some((total.share)(row)), None => None }
+}
+
+/// The edits `Plan::record` makes for one write: one for each total that does not keep an erased row.
+pub(crate) open spec fn write_edits<R>(totals: Seq<Total<R>>, erase: bool, before: Option<R>, after: Option<R>) -> Seq<crate::debits::Edit>
+    decreases totals.len()
+{
+    if totals.len() == 0 { Seq::empty() } else {
+        let (earlier, total) = (write_edits(totals.drop_last(), erase, before, after), totals.last());
+        if erase && total.keeps_erased { earlier } else {
+            earlier.push(crate::debits::Edit { max: total.max, before: share_of(total, before), after: share_of(total, after) })
+        }
+    }
+}
+
+pub(crate) open spec fn operation_edits<A, R>(totals: Seq<Total<R>>, rows: Map<A, R>, writes: Seq<RowWrite<A, R>>) -> Seq<crate::debits::Edit>
+    decreases writes.len()
+{
+    if writes.len() == 0 { Seq::empty() } else {
+        let (earlier, write) = (writes.drop_last(), writes.last());
+        operation_edits(totals, rows, earlier)
+            + write_edits(totals, write.erase, row_at(rows_after(rows, earlier), write.at), write.after)
+    }
+}
+
+/// What a row adds to the group across the table's totals.
+pub(crate) open spec fn weight<R>(totals: Seq<Total<R>>, group: int, row: Option<R>) -> int
+    decreases totals.len()
+{
+    if totals.len() == 0 { 0 } else {
+        weight(totals.drop_last(), group, row) + crate::debits::amount(share_of(totals.last(), row), group)
+    }
+}
+
+/// What a write's erase leaves in the totals that keep erased rows.
+pub(crate) open spec fn kept<R>(totals: Seq<Total<R>>, group: int, erase: bool, before: Option<R>, after: Option<R>) -> int
+    decreases totals.len()
+{
+    if totals.len() == 0 { 0 } else {
+        let total = totals.last();
+        kept(totals.drop_last(), group, erase, before, after) + if erase && total.keeps_erased {
+            crate::debits::amount(share_of(total, before), group) - crate::debits::amount(share_of(total, after), group)
+        } else { 0 }
+    }
+}
+
+pub(crate) open spec fn retained<A, R>(totals: Seq<Total<R>>, group: int, rows: Map<A, R>, writes: Seq<RowWrite<A, R>>) -> int
+    decreases writes.len()
+{
+    if writes.len() == 0 { 0 } else {
+        let (earlier, write) = (writes.drop_last(), writes.last());
+        retained(totals, group, rows, earlier)
+            + kept(totals, group, write.erase, row_at(rows_after(rows, earlier), write.at), write.after)
+    }
+}
+
+/// The group's bounded quantity over the rows live at the instant.
+pub(crate) open spec fn stock<A, R>(totals: Seq<Total<R>>, group: int, rows: Map<A, R>) -> int
+    decreases rows.dom().len()
+{
+    if rows.dom().len() == 0 { 0 } else {
+        let at = rows.dom().choose();
+        weight(totals, group, Some(rows[at])) + stock(totals, group, rows.remove(at))
+    }
+}
+
+proof fn stock_without<A, R>(totals: Seq<Total<R>>, group: int, rows: Map<A, R>, at: A)
+    requires rows.contains_key(at),
+    ensures stock(totals, group, rows) == weight(totals, group, Some(rows[at])) + stock(totals, group, rows.remove(at)),
+    decreases rows.dom().len(),
+{
+    let first = rows.dom().choose();
+    assert(rows.dom().contains(at));
+    assert(rows.dom().len() > 0) by { assert(rows.dom().remove(at).len() == rows.dom().len() - 1); }
+    assert(rows.dom().contains(first));
+    if first != at {
+        let (a, b) = (rows.remove(first), rows.remove(at));
+        assert(a.dom() =~= rows.dom().remove(first) && b.dom() =~= rows.dom().remove(at));
+        stock_without(totals, group, a, at);
+        stock_without(totals, group, b, first);
+        assert(a.remove(at) =~= b.remove(first));
+    }
+}
+
+proof fn weightless<R>(totals: Seq<Total<R>>, group: int)
+    ensures weight(totals, group, None::<R>) == 0,
+    decreases totals.len(),
+{
+    if totals.len() > 0 { weightless(totals.drop_last(), group); }
+}
+
+proof fn stock_written<A, R>(totals: Seq<Total<R>>, group: int, rows: Map<A, R>, write: RowWrite<A, R>)
+    ensures stock(totals, group, written(rows, write)) - stock(totals, group, rows)
+        == weight(totals, group, write.after) - weight(totals, group, row_at(rows, write.at)),
+{
+    let (next, rest) = (written(rows, write), rows.remove(write.at));
+    weightless(totals, group);
+    if rows.contains_key(write.at) { stock_without(totals, group, rows, write.at); } else { assert(rest =~= rows); }
+    if write.after is Some {
+        stock_without(totals, group, next, write.at);
+        assert(next.remove(write.at) =~= rest);
+    }
+}
+
+proof fn net_append(left: Seq<crate::debits::Edit>, right: Seq<crate::debits::Edit>, group: int)
+    ensures crate::debits::net(left + right, group) == crate::debits::net(left, group) + crate::debits::net(right, group),
+    decreases right.len(),
+{
+    if right.len() == 0 { assert(left + right =~= left); } else {
+        assert((left + right).drop_last() =~= left + right.drop_last());
+        net_append(left, right.drop_last(), group);
+    }
+}
+
+proof fn write_net<R>(totals: Seq<Total<R>>, group: int, erase: bool, before: Option<R>, after: Option<R>)
+    ensures crate::debits::net(write_edits(totals, erase, before, after), group)
+        == weight(totals, group, after) - weight(totals, group, before) + kept(totals, group, erase, before, after),
+    decreases totals.len(),
+{
+    if totals.len() > 0 {
+        write_net(totals.drop_last(), group, erase, before, after);
+        let (all, earlier) = (write_edits(totals, erase, before, after), write_edits(totals.drop_last(), erase, before, after));
+        if !(erase && totals.last().keeps_erased) { assert(all.drop_last() =~= earlier); }
+    }
+}
+
+/// An operation's net change of a group is the change its writes make to the group's rows, and to what erased rows leave in it.
+pub(crate) proof fn net_is_row_change<A, R>(totals: Seq<Total<R>>, group: int, rows: Map<A, R>, writes: Seq<RowWrite<A, R>>)
+    ensures crate::debits::net(operation_edits(totals, rows, writes), group)
+        == stock(totals, group, rows_after(rows, writes)) + retained(totals, group, rows, writes) - stock(totals, group, rows),
+    decreases writes.len(),
+{
+    if writes.len() > 0 {
+        let (earlier, write) = (writes.drop_last(), writes.last());
+        let now = rows_after(rows, earlier);
+        net_is_row_change(totals, group, rows, earlier);
+        net_append(operation_edits(totals, rows, earlier), write_edits(totals, write.erase, row_at(now, write.at), write.after), group);
+        write_net(totals, group, write.erase, row_at(now, write.at), write.after);
+        stock_written(totals, group, now, write);
+    }
+}
+
+/// One submitted operation as `Plan::record` reads it. `supplied` and `tested` are by group.
+pub(crate) struct Submitted {
+    pub writes: Vec<(u64, Option<crate::debits::Share>, Option<crate::debits::Share>)>,
+    pub client: bool,
+    pub supplied: Vec<Option<crate::submit::BoundDisposition>>,
+    pub tested: Vec<bool>,
+    pub may_owe: bool,
+}
+
+pub(crate) open spec fn operation(op: Submitted, n: int) -> crate::debits::Op<usize> {
+    crate::debits::Op {
+        edits: op.writes@.map_values(|write: (u64, Option<crate::debits::Share>, Option<crate::debits::Share>)|
+            crate::debits::Edit { max: write.0, before: write.1, after: write.2 }),
+        client: op.client,
+        supplied: |group: int| if 0 <= group < op.supplied@.len() { op.supplied@[group] } else { None },
+        at: n as usize,
+    }
+}
+
+pub(crate) open spec fn operations(ops: Seq<Submitted>) -> Seq<crate::debits::Op<usize>> {
+    Seq::new(ops.len(), |n: int| operation(ops[n], n))
+}
+
+/// The whole of `Plan::record`'s decisions for one operation.
+fn record_operation(histories: &mut crate::debits::Histories<usize>, op: &Submitted, at: usize) -> (out: Option<()>)
+    ensures
+        final(histories).count() == old(histories).count(),
+        out is Some ==> forall|ops: Seq<crate::debits::Op<usize>>| #[trigger] old(histories).follows(ops) ==>
+            final(histories).follows(ops.push(operation(*op, at as int))),
+        out is Some ==> forall|group: int| i128::MIN <= #[trigger] crate::debits::net(operation(*op, at as int).edits, group) <= i128::MAX,
+{
+    let ghost edits = operation(*op, at as int).edits;
+    let mut changes = crate::debits::Changes::new();
+    let mut i = 0;
+    assert(edits.take(0) =~= Seq::empty());
+    while i < op.writes.len()
+        invariant
+            i <= op.writes.len(), edits == operation(*op, at as int).edits, edits.len() == op.writes@.len(),
+            changes.sums(edits.take(i as int)),
+        decreases op.writes.len() - i,
+    {
+        let (max, before, after) = op.writes[i];
+        changes.replace(max, before, after)?;
+        assert(edits.take(i + 1) =~= edits.take(i as int).push(edits[i as int]));
+        i += 1;
+    }
+    assert(edits.take(i as int) =~= edits);
+    let debits = changes.debits();
+    let mut refuses: Vec<bool> = Vec::new();
+    let mut k = 0;
+    while k < debits.len()
+        invariant
+            k <= debits.len(), refuses@.len() == k, edits == operation(*op, at as int).edits,
+            crate::debits::lists(debits@, edits),
+            forall|j: int| 0 <= j < k ==> #[trigger] refuses@[j] == operation(*op, at as int).refuses(debits@[j].group as int),
+        decreases debits.len() - k,
+    {
+        let debit = &debits[k];
+        assert(crate::debits::listed(debits@[k as int], edits));
+        let supplied = if debit.group < op.supplied.len() { op.supplied[debit.group] } else { None };
+        let tested = debit.group < op.tested.len() && op.tested[debit.group];
+        match crate::debits::rule(debit.delta, op.client, supplied, tested, op.may_owe) {
+            Ok(refused) => refuses.push(refused),
+            Err(_) => return None,
+        }
+        k += 1;
+    }
+    assert forall|group: int| i128::MIN <= #[trigger] crate::debits::net(edits, group) <= i128::MAX by {
+        if crate::debits::net(edits, group) != 0 {
+            assert(crate::debits::in_debits(debits@, group));
+            let j = choose|j: int| 0 <= j < debits@.len() && (#[trigger] debits@[j]).group == group;
+            assert(crate::debits::listed(debits@[j], edits));
+        }
+    }
+    assert(crate::debits::ruled(debits@, refuses@, operation(*op, at as int)));
+    histories.record(debits.as_slice(), refuses.as_slice(), at)
+}
+
+/// The plan of a whole submit: `count` groups, then every operation in submitted order.
+fn plan_operations(submitted: &Vec<Submitted>, count: usize) -> (out: Option<crate::debits::Histories<usize>>)
+    ensures
+        out matches Some(histories) ==> histories.count() == count && histories.follows(operations(submitted@))
+            && forall|group: int| #[trigger] crate::debits::sized(operations(submitted@), group),
+{
+    let mut histories = crate::debits::Histories::<usize>::new();
+    let mut opened = 0;
+    while opened < count
+        invariant opened <= count, histories.count() == opened, histories.follows(Seq::empty()),
+        decreases count - opened,
+    {
+        histories.open();
+        opened += 1;
+    }
+    let ghost ops = operations(submitted@);
+    let mut n = 0;
+    assert(ops.take(0) =~= Seq::empty());
+    while n < submitted.len()
+        invariant
+            n <= submitted.len(), ops == operations(submitted@), histories.count() == count, histories.follows(ops.take(n as int)),
+            forall|group: int, m: int| 0 <= m < n ==> i128::MIN <= #[trigger] crate::debits::net(ops[m].edits, group) <= i128::MAX,
+        decreases submitted.len() - n,
+    {
+        record_operation(&mut histories, &submitted[n], n)?;
+        assert(ops[n as int] == operation(submitted@[n as int], n as int));
+        assert(ops.take(n + 1) =~= ops.take(n as int).push(ops[n as int]));
+        n += 1;
+    }
+    assert(ops.take(n as int) =~= ops);
+    Some(histories)
+}
+
+/// Whether some operation's own writes take the group past its maximum under a refusing disposition.
+pub(crate) open spec fn overrun(ops: Seq<crate::debits::Op<usize>>, group: int, exposure: int) -> bool {
+    exists|n: int| 0 <= n < ops.len() && #[trigger] crate::debits::overruns(ops, group, exposure, n)
+}
+
+/// The fit condition's receipt, from the submitted writes: a requested group is named exactly when some operation's writes overrun it.
+/// `groups` are the plan's keys and `exposures` their openings, which `first_crossing` derives from the stored rows.
+pub(crate) fn denied_writes<T: PartialEq + Clone, K: Ord>(
+    submitted: &Vec<Submitted>, groups: &Vec<K>, exposures: &Vec<i128>, items: &[T], keys: Vec<K>,
+)
+    requires
+        T::obeys_eq_spec(), crate::fit::obeys_clone_comparison::<T>(), vstd::laws_cmp::obeys_cmp::<K>(),
+        keys@.len() == items@.len(), exposures@.len() == groups@.len(),
+{
+    let ghost all = keys@;
+    let ghost ops = operations(submitted@);
+    let Some(index) = crate::fit::index(keys) else { return };
+    let Some(histories) = plan_operations(submitted, groups.len()) else { return };
+    let mut crossed: Vec<&K> = Vec::new();
+    let ghost mut from: Seq<int> = Seq::empty();
+    let mut g = 0;
+    while g < groups.len()
+        invariant
+            g <= groups.len(), ops == operations(submitted@), exposures@.len() == groups@.len(), histories.count() == groups@.len(), histories.follows(ops),
+            forall|group: int| #[trigger] crate::debits::sized(ops, group),
+            from.len() == crossed@.len(),
+            forall|j: int| 0 <= j < from.len() ==> 0 <= #[trigger] from[j] < g && *crossed@[j] == groups@[from[j]]
+                && overrun(ops, from[j], exposures@[from[j]] as int),
+            forall|group: int| 0 <= group < g && #[trigger] overrun(ops, group, exposures@[group] as int) ==> from.contains(group),
+        decreases groups.len() - g,
+    {
+        let exposure = exposures[g];
+        let Some(found) = histories.first(g, exposure) else { return };
+        proof {
+            assert(crate::debits::sized(ops, g as int));
+            crate::debits::crossing_is_overrun(ops, g as int, exposure as int);
+        }
+        let ghost before = from;
+        if let Some(found) = found {
+            proof {
+                let steps = crate::debits::history(ops, g as int);
+                let i = choose|i: int| #[trigger] crate::prefix::first_at(steps, exposure as int, i) && *found.at == steps[i].at;
+                let n = choose|n: int| #[trigger] crate::debits::first_overrun(ops, g as int, exposure as int, n) && steps[i] == ops[n].step(g as int);
+                assert(crate::debits::overruns(ops, g as int, exposure as int, n));
+                // The reported site is the first operation whose writes overrun the group.
+                assert(submitted@.len() == submitted.len() && ops[n] == operation(submitted@[n], n));
+                assert(*found.at == n);
+            }
+            crossed.push(&groups[g]);
+            proof { from = from.push(g as int); }
+        } else {
+            assert(!overrun(ops, g as int, exposure as int));
+        }
+        proof {
+            assert forall|group: int| 0 <= group < g + 1 && #[trigger] overrun(ops, group, exposures@[group] as int) implies from.contains(group) by {
+                if group < g {
+                    let j = choose|j: int| 0 <= j < before.len() && before[j] == group;
+                    assert(from[j] == group);
+                } else { assert(from[before.len() as int] == g); }
+            }
+        }
+        g += 1;
+    }
+    assert forall|q: int| 0 <= q < all.len() implies #[trigger] crate::fit::crossed_at(all, crossed@, q)
+        == exists|group: int| 0 <= group < groups@.len() && crate::fit::same(#[trigger] groups@[group], all[q])
+            && overrun(ops, group, exposures@[group] as int) by {
+        if crate::fit::crossed_at(all, crossed@, q) {
+            let j = choose|j: int| 0 <= j < crossed@.len() && crate::fit::same(*#[trigger] crossed@[j], all[q]);
+            assert(crate::fit::same(groups@[from[j]], all[q]));
+        }
+        if exists|group: int| 0 <= group < groups@.len() && crate::fit::same(#[trigger] groups@[group], all[q])
+            && overrun(ops, group, exposures@[group] as int) {
+            let group = choose|group: int| 0 <= group < groups@.len() && crate::fit::same(#[trigger] groups@[group], all[q])
+                && overrun(ops, group, exposures@[group] as int);
+            assert(from.contains(group));
+            let j = choose|j: int| 0 <= j < from.len() && from[j] == group;
+            assert(crate::fit::same(*crossed@[j], all[q]));
+        }
+    }
+    let Some(selected) = crate::fit::denied(items, &index, crossed.as_slice()) else { return };
+    // The receipt is the requested groups the writes overrun, in request order.
+    assert(exists|at: Seq<int>| #[trigger] crate::fit::occurrences(items@, selected@, at)
+        && forall|q: int| 0 <= q < items@.len() ==> #[trigger] at.contains(q) == exists|group: int| 0 <= group < groups@.len()
+            && crate::fit::same(#[trigger] groups@[group], all[q]) && overrun(ops, group, exposures@[group] as int)) by {
+        let at = choose|at: Seq<int>| #[trigger] crate::fit::occurrences(items@, selected@, at)
+            && forall|q: int| 0 <= q < items@.len() ==> #[trigger] at.contains(q) == crate::fit::crossed_at(all, crossed@, q);
+        assert forall|q: int| 0 <= q < items@.len() implies #[trigger] at.contains(q) == exists|group: int| 0 <= group < groups@.len()
+            && crate::fit::same(#[trigger] groups@[group], all[q]) && overrun(ops, group, exposures@[group] as int) by {
+            assert(at.contains(q) == crate::fit::crossed_at(all, crossed@, q));
+        }
+    }
+}
+
 /// Typed equality of two values a total can group by. All NaNs are one value.
 spec fn same_value(left: crate::model::Value, right: crate::model::Value, repr: spec_fn(crate::model::F64) -> u64) -> bool {
     use crate::model::Value;
