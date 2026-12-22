@@ -96,5 +96,12 @@
     "find": "    in_pool && (!scoped || recorded == epoch) && match hot {",
     "replace": "    in_pool && match hot {",
     "theorem": "link_names"
+  },
+  {
+    "name": "published_fork_ends_by_itself",
+    "file": "rust/crates/cell/src/lifecycle/succession.rs",
+    "find": "    ensures out == (quarantined && placed_elsewhere && !routed),",
+    "replace": "    ensures out == (quarantined && placed_elsewhere),",
+    "theorem": "link_ends_unplaced"
   }
 ]

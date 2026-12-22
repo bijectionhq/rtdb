@@ -6,7 +6,7 @@
 // every end the writer acknowledged is at most the end it held at withdrawal is `Final` in Lean: the writer's
 // acknowledged end only advances, and a withdrawn writer forms no publish `Owned` token (`stages/publish_order.rs`).
 use crate::cell_bound::reaches_acknowledged;
-use crate::dispute::{Batch, Dispute, HistoryEnd, excludes};
+use crate::dispute::{Batch, Dispute, HistoryEnd, excludes, own_spec, same_spec};
 use crate::writer_bound::bounds;
 use vstd::prelude::*;
 
@@ -59,7 +59,7 @@ pub fn an_excluded_history_does_not_hold_the_disputed_batch(
         dispute.held == Some(held),
         held.previous.last < held.end.last,
         chain_at(left.last) == left.chain@,
-        dispute.own(left) ==> !holds(chain_at, left, held),
+        own_spec(left, dispute) ==> !holds(chain_at, left, held),
 {
     let excluded = excludes(&left, &dispute);
     if excluded {
@@ -72,7 +72,7 @@ pub fn a_history_at_the_held_batch_is_marked(dispute: Dispute, held: Batch)
     requires dispute.held == Some(held),
 {
     let excluded = excludes(&held.end, &dispute);
-    assert(held.end.same(held.end));
+    assert(same_spec(held.end, held.end));
     assert(!excluded);
 }
 

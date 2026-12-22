@@ -9,7 +9,7 @@
 //! segment (`incident.rs` reads it). [`excludes`] compares that end with the two batches the incident records. It
 //! answers `true` only when the end alone rules the held batch out. Every other case is unknown and quarantines.
 //!
-//! `verification/verus/quarantine_bound` mounts this file.
+//! `verification/verus/quarantine_bound` mounts this file, and `RTDB.System.SuccessorCut` states the decision and its law.
 
 #![allow(unexpected_cfgs)]
 
@@ -43,27 +43,23 @@ pub struct Dispute {
 #[cfg(verus_keep_ghost)]
 verus! {
 
-impl HistoryEnd {
-    pub open spec fn same(self, other: HistoryEnd) -> bool {
-        self.last == other.last && self.chain@ == other.chain@
-    }
+pub open spec fn same_spec(a: HistoryEnd, b: HistoryEnd) -> bool {
+    a.last == b.last && a.chain@ == b.chain@
 }
 
-impl Dispute {
-    /// The history left the segment at an end the reporting writer produced: before its sent batch, or with it.
-    pub open spec fn own(self, left: HistoryEnd) -> bool {
-        left.same(self.sent.previous) || left.same(self.sent.end)
-    }
+/// The history left the segment at an end the reporting writer produced: before its sent batch, or with it.
+pub open spec fn own_spec(left: HistoryEnd, dispute: Dispute) -> bool {
+    same_spec(left, dispute.sent.previous) || same_spec(left, dispute.sent.end)
+}
 
-    pub open spec fn excluded(self, left: HistoryEnd) -> bool {
-        match self.held {
-            None => self.own(left),
-            Some(held) => !left.same(held.end) && (
-                self.own(left)
-                || (held.previous.same(self.sent.previous) && left.last <= held.previous.last)
-                || (held.previous.same(self.sent.previous) && left.last == held.end.last)
-            ),
-        }
+pub open spec fn excluded_spec(left: HistoryEnd, dispute: Dispute) -> bool {
+    match dispute.held {
+        None => own_spec(left, dispute),
+        Some(held) => !same_spec(left, held.end) && (
+            own_spec(left, dispute)
+            || (same_spec(held.previous, dispute.sent.previous) && left.last <= held.previous.last)
+            || (same_spec(held.previous, dispute.sent.previous) && left.last == held.end.last)
+        ),
     }
 }
 
@@ -91,7 +87,7 @@ fn same_chain(a: &[u8; 32], b: &[u8; 32]) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == a.same(*b),
+    ensures out == same_spec(*a, *b),
 ))]
 fn same_end(a: &HistoryEnd, b: &HistoryEnd) -> bool {
     a.last == b.last && same_chain(&a.chain, &b.chain)
@@ -103,7 +99,7 @@ fn same_end(a: &HistoryEnd, b: &HistoryEnd) -> bool {
 /// writer's own history, which the keeper says cannot hold the other batch. If both batches follow the same end, it is
 /// also ruled out when it left at or before that end, or at the held batch's last position with another chain.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == dispute.excluded(*left),
+    ensures out == excluded_spec(*left, *dispute),
 ))]
 pub fn excludes(left: &HistoryEnd, dispute: &Dispute) -> bool {
     let own = same_end(left, &dispute.sent.previous) || same_end(left, &dispute.sent.end);

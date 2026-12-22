@@ -312,7 +312,7 @@ impl ControlFamily {
             Self::DeclaredLoss => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateThenDelete, "declared-loss", 1),
             Self::DropEvidence => RegisterFamily::new(GrantClass::PoolMutable, WriteDiscipline::CreateThenDelete, OWNER, "dropped", 1),
             Self::TerminalSealEvidence => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateThenDelete, "terminal-seal", 2),
-            Self::QuarantineEvidence => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateThenDelete, "quarantine-evidence", 2),
+            Self::QuarantineEvidence => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateOnly, "quarantine-evidence", 2),
             Self::Member => RegisterFamily::new(GrantClass::SelfOwned, WriteDiscipline::CasThenDelete, OWNER, "member", 3),
             Self::ControlMembers => RegisterFamily::new(GrantClass::PoolMutable, WriteDiscipline::Cas, OWNER, "control-members", 1),
             Self::MembershipHistory(history) => {

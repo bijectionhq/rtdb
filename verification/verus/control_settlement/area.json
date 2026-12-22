@@ -1,0 +1,96 @@
+{
+  "summary": "Control settlement: a pending fence installation passes to whichever ledger asks next, a lineage that stands is never replaced, a lost one is never installed again, and a founder entry is answered only at a trust revision that was current when it landed.",
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent",
+    "--verify-module",
+    "settlement",
+    "--verify-module",
+    "laws"
+  ],
+  "required_functions": {
+    "proof::settlement::install_step": "rust/crates/cell-records/src/settlement.rs",
+    "proof::settlement::entry_settles": "rust/crates/cell-records/src/settlement.rs",
+    "proof::laws::a_registered_lineage_is_never_replaced": "verification/verus/control_settlement/laws.rs",
+    "proof::laws::a_lost_lineage_is_never_installed_again": "verification/verus/control_settlement/laws.rs",
+    "proof::laws::a_pending_installation_blocks_no_ledger": "verification/verus/control_settlement/laws.rs",
+    "proof::laws::an_entry_settles_at_the_revision_it_landed_under": "verification/verus/control_settlement/laws.rs",
+    "proof::laws::an_overtaken_entry_is_signed_anew": "verification/verus/control_settlement/laws.rs"
+  },
+  "controls": {
+    "pending_lineage_replaced": {
+      "defect": "A pending installation of another ledger is proposed over beside a lineage that stands.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/settlement.rs",
+          "find": "            if registered {\n                InstallStep::Settle\n            } else if own {",
+          "replace": "            if own {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/settlement.rs",
+          "function": "install_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "installed_identity_created_again": {
+      "defect": "An installed identity gets a fresh lineage.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/settlement.rs",
+          "find": "        Installation::Installed => InstallStep::Answer,\n        Installation::Unrecorded => if registered { InstallStep::Settle } else { InstallStep::Propose },\n        Installation::Pending { own } => {",
+          "replace": "        Installation::Installed => InstallStep::Create,\n        Installation::Unrecorded => if registered { InstallStep::Settle } else { InstallStep::Propose },\n        Installation::Pending { own } => {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/settlement.rs",
+          "function": "install_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "entry_settled_under_another_revision": {
+      "defect": "A founder entry settles under a revision that did not sign it.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/settlement.rs",
+          "find": "    signed == current\n}",
+          "replace": "    signed <= current\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/settlement.rs",
+          "function": "entry_settles",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "entry_contract_dropped": {
+      "defect": "The founder step promises nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/settlement.rs",
+          "find": "    ensures out == (signed == current),",
+          "replace": "    ensures true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/control_settlement/laws.rs",
+          "function": "an_entry_settles_at_the_revision_it_landed_under",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/control_settlement/laws.rs",
+          "function": "an_overtaken_entry_is_signed_anew",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

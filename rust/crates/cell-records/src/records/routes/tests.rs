@@ -244,6 +244,32 @@ async fn a_reserved_birth_is_hidden_and_can_publish_once_after_drain_starts() {
     assert_eq!(changes(&page[2..]), [(child, RouteChange::Claimed { pool: destination }, RouteGeneration::FIRST)]);
 }
 
+/// The attach chose a pool and a name, the fork ended by its expiry, and nobody asks for the attach again.
+#[tokio::test]
+async fn the_disposal_of_a_fork_gives_up_what_its_unanswered_attach_held() {
+    use crate::records::{ForkDisposition, ForkPublication};
+    let (records, cell) = records();
+    let (reservation, pool, child) = (Pool::new("reservation"), Pool::new("destination"), db(1));
+    let attaching = ForkDisposition::Attaching { binding: ForkPublication {
+        name: Some("fork".into()), birth_bytes: Vec::new(), export: None, ceilings: Default::default(),
+        owner: ReceiptKey { issued_at_millis: 1, principal: "owner".into(), key: "fork".into() },
+        audience: rtdb_domain::tenant::TenantSelectors::for_local(
+            "cell".to_owned().try_into().unwrap(), "owner", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None,
+        ).unwrap(),
+    } };
+    records.put_fork_disposition(&reservation, child, None, &attaching).await.unwrap().applied().unwrap();
+    records.reserve_birth_pool(&cell, &pool, child).await.unwrap();
+    records.reserve_create_name(&cell, &pool, "fork", child).await.unwrap();
+
+    for _ in 0..2 {
+        records.forget_attached_fork(&cell, &reservation, child).await.unwrap();
+    }
+    assert!(records.fork_disposition(&reservation, child).await.unwrap().is_none());
+    records.reserve_create_name(&cell, &pool, "fork", db(2)).await.unwrap();
+    records.drain_route_pool(&cell, &pool).await.unwrap();
+    records.retire_route_pool(&cell, &pool).await.unwrap();
+}
+
 #[tokio::test]
 async fn an_ended_forks_placement_frees_its_name_and_lets_its_pool_retire() {
     let (records, cell) = records();

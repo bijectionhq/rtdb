@@ -1961,8 +1961,9 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn a_takeover_over_rival_batches_is_an_incident_and_marks_nothing() {
         use logkeeper_contract::KeeperId;
-        use crate::lifecycle::incident::contradicts;
+        use crate::lifecycle::incident::{contradicts, raised::Raised, report_contradicted_fence};
 
+        let (raised, _watch) = Raised::watch();
         let (world, db, log, writer) = hot().await;
         let segment = writer.segment().clone();
         world.keepers.forge_appends(segment.id, world.writer_key(&segment), &[KeeperId(1)]);
@@ -1973,7 +1974,14 @@ mod tests {
         let before = log.head().await.unwrap();
         for _ in 0..2 {
             match world.log(2).database(db.0).seal_hot_at(before.version).await {
-                Err(WriteError::Definite(refusal)) => assert!(contradicts(&refusal), "{refusal:?}"),
+                Err(WriteError::Definite(refusal)) => {
+                    assert!(contradicts(&refusal), "{refusal:?}");
+                    report_contradicted_fence(db, &before.value, &refusal);
+                    let lines = raised.take();
+                    let [line] = lines.as_slice() else { panic!("one line for each attempt: {lines:?}") };
+                    assert_eq!((&line["db"], &line["segment"]), (&db.to_string(), &segment.id.0.to_string()));
+                    assert!(line["message"].starts_with("Possible key compromise"), "{line:?}");
+                }
                 Err(other) => panic!("expected a definite refusal, got {other:?}"),
                 Ok(_) => panic!("no batch has a quorum"),
             }
@@ -1986,7 +1994,8 @@ mod tests {
         let Sealed::Hot { head, .. } = world.log(2).database(db.0).seal_hot_at(before.version).await.unwrap() else { panic!() };
         assert_eq!(head.value.recorded(), Lsn(2));
         for passing in [Refusal::Unreachable, Refusal::NotSilent { remaining_ms: 1 }, Refusal::Fenced] {
-            assert!(!contradicts(&passing));
+            report_contradicted_fence(db, &before.value, &passing);
+            assert!(raised.take().is_empty(), "{passing:?} is no incident");
         }
     }
 

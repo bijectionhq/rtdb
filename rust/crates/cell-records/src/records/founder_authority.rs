@@ -12,7 +12,7 @@ use rustls::pki_types::CertificateDer;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::standing::ReceiptKey;
+use crate::{settlement::entry_settles, standing::ReceiptKey};
 use super::{check_receipt_admission, Anomaly, CasOutcome, Cell, ControlFamily, ControlRecords, DEFAULT_CAS_BUDGET, Db, Pool, Register, Result, Tagged};
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -325,7 +325,7 @@ impl ControlRecords {
             let trust = self.require_founder_trust(cell).await?;
             let current = trust.current()?;
             let mut next = record.value;
-            if next.authority.trust_revision == current.revision {
+            if entry_settles(next.authority.trust_revision.get(), current.revision.get()) {
                 next.settled = true;
             } else {
                 let signed = SignedFounder::sign(&next.authority.verify(cell, db, &trust)?, current, control).map_err(|_| {

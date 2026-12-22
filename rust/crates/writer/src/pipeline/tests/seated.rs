@@ -4396,6 +4396,46 @@ async fn an_equivocation_is_recorded_before_the_refused_write_is_answered() {
     }
 }
 
+/// No append was answered as an equivocation. The writer first reads the fork when it fences its own segment, to recover an
+/// append of unknown outcome or to roll past a refused one. Both record the incident once, before the next write is answered.
+#[tokio::test]
+async fn a_fork_read_by_the_writers_own_recovery_or_roll_is_recorded_before_it_answers() {
+    for failed in [WriteError::unknown(UnknownCause::Keepers), WriteError::Definite(Refusal::Busy)] {
+        let cell = Cell::new();
+        let (inner, registers) = cell.logs.scoped_handle(1);
+        let faults = Arc::new(FaultLog::new(inner.as_ref().clone()));
+        let log = cell.logs.database_log(Arc::clone(&faults), DATABASE).pool().with_scoped_heads(registers).database(DATABASE);
+        let empty = ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed)).unwrap();
+        rtdb_fold_persisted::durable_roots::put_birth_root(cell.store.as_ref(), DATABASE, &empty, None).await.unwrap();
+        let cold = log.create(empty.root).await.unwrap();
+        let mut writer = wake(&cell, &log, cold).await;
+        writer.apply_transaction(&put(1, 1, "before")).await.unwrap();
+        let held = writer.write_view().tip_seal().await.unwrap().and_then(|tip| tip.seal).expect("a committed batch");
+        let sent = BatchSeal { previous_last: Lsn(held.previous_last.0 + 1), ..held };
+        let genesis = writer.db_log.seat().unwrap().segment().genesis.bytes();
+        let (asked, mut asks) = tokio::sync::mpsc::unbounded_channel();
+        let (answer, outcome) = tokio::sync::mpsc::unbounded_channel();
+        writer.options.equivocations = Some(Arc::new(HeldRecorder { asked, outcome: tokio::sync::Mutex::new(outcome) }));
+        answer.send(Ok(())).unwrap();
+
+        faults.inject(LogCall::Append, failed);
+        writer.apply_transaction(&put(2, 2, "failed")).await.unwrap_err();
+        assert!(asks.try_recv().is_err(), "a failed append alone is no equivocation");
+        faults.inject(LogCall::Reseal, WriteError::unknown(UnknownCause::Equivocated { held: Some(Box::new(held)), sent: Box::new(sent) }));
+        let refused = writer.apply_transaction(&put(3, 3, "after")).await.unwrap_err();
+        assert_eq!(refused.code, rtdb_log::errors::WRITER_EQUIVOCATED);
+        assert_eq!(faults.pending(LogCall::Reseal), 0);
+
+        let mut sent_bytes = Vec::new();
+        sent.put(&mut sent_bytes);
+        let asked = asks.try_recv().expect("the incident is recorded before the answer");
+        assert_eq!((&asked.genesis, &asked.sent), (&genesis, &sent_bytes));
+        assert!(asks.try_recv().is_err(), "one incident is recorded once");
+        assert!(writer.seat_lifecycle().take_equivocation().is_some_and(|report| report.recorded));
+        assert!(writer.seat.phase.writer().is_none(), "the writer is withdrawn");
+    }
+}
+
 /// A shard's delete of a row of `public.docs`, keyed `key`, anchored at `anchor`.
 fn shard_delete(key: &[u8], anchor: rtdb_value::id::Place) -> rtdb_tx::transact::GuardedWrite {
     use rtdb_value::id::{EntityId, TableRef};

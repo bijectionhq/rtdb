@@ -6,7 +6,7 @@
 use crate::absence::{Advertised, ExactNegative, covers, exact_negative};
 use crate::ownership::{HeldTenure, HotHead, Named, SeatName, held_back};
 use crate::tenure::{Basis, Decision, Permit, SealOver, SealedTenure, Serving, Tenure, authorizes, begins_after, floor};
-use crate::succession::{Landing, MoveStep, Stage, adoption, end_route, loss_route, move_step, stand};
+use crate::succession::{Landing, MoveStep, Stage, adoption, end_route, ends_unplaced, loss_route, move_step, stand};
 use vstd::prelude::*;
 
 verus! {
@@ -179,6 +179,14 @@ pub fn a_quarantined_head_can_be_dropped(stage: Stage, last: bool)
 {
     let route = end_route(stage, true, last);
     assert(!(route is Refused));
+}
+
+// A fork that a name or a directory entry reaches waits for its operator, and one without a mark waits for its attach.
+pub fn a_reachable_or_unmarked_fork_never_ends_by_itself(quarantined: bool, placed_elsewhere: bool, routed: bool)
+    requires routed || !quarantined,
+{
+    let ends = ends_unplaced(quarantined, placed_elsewhere, routed);
+    assert(!ends);
 }
 
 pub fn a_loss_ends_no_parked_or_ended_head(stage: Stage, covered: bool, onward: bool, declared: bool)

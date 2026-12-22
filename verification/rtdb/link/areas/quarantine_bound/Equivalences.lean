@@ -4,7 +4,9 @@ import RTDB.System.SuccessorCut
 /-! Quarantine recovery bound. `writer/src/pipeline/quarantine/bound.rs` `bounds` decides whether the withdrawn writer
 reports the keeper's held seal (Lean `SuccessorCut.reportsHeld`), and `cell/src/lifecycle/quarantine_bound.rs`
 `reaches_acknowledged` decides whether the cell admits it (Lean `SuccessorCut.reachesAcknowledged`). With the writer's
-`Final` premise they give the `heldBound` clause of Logkeeper's successor-cut contract (`held_bound`). -/
+`Final` premise they give the `heldBound` clause of Logkeeper's successor-cut contract (`held_bound`).
+`cell/src/lifecycle/dispute.rs` `excludes` decides which head a late report leaves unmarked (Lean
+`SuccessorCut.Dispute.excludes`). -/
 
 namespace RTDB.Link.quarantine_bound
 
@@ -27,8 +29,39 @@ theorem held_bound {acked held_last sent_previous_last : Nat} {acknowledged : Op
   Nat.le_trans (writerBound final ((link_bounds _ _).mp reported))
     (of_decide_eq_true ((link_reaches_acknowledged _ _).mp admitted))
 
+/-! `cell/src/lifecycle/dispute.rs`. The emitted records map to the Lean ones with the digest as `D`. -/
+
+def endOf (left : HistoryEnd) : System.SuccessorCut.HistoryEnd (Vector UInt8 32) := ⟨left.last, left.chain⟩
+
+def batchOf (batch : Batch) : System.SuccessorCut.Batch (Vector UInt8 32) := ⟨endOf batch.previous, endOf batch.«end»⟩
+
+def disputeOf (dispute : Dispute) : System.SuccessorCut.Dispute (Vector UInt8 32) :=
+  ⟨dispute.held.map batchOf, batchOf dispute.sent⟩
+
+theorem same_iff (a b : HistoryEnd) : same_spec a b ↔ endOf a = endOf b := by
+  simp [same_spec, endOf, Vector.toList_inj]
+
+theorem link_own (left : HistoryEnd) (dispute : Dispute) :
+    own_spec left dispute ↔ System.SuccessorCut.Dispute.own (endOf left) (disputeOf dispute) = true := by
+  simp [own_spec, System.SuccessorCut.Dispute.own, disputeOf, batchOf, same_iff]
+
+theorem link_excluded (left : HistoryEnd) (dispute : Dispute) :
+    excluded_spec left dispute ↔ System.SuccessorCut.Dispute.excludes (endOf left) (disputeOf dispute) = true := by
+  have position : (endOf left).last = left.last := rfl
+  obtain ⟨held, sent⟩ := dispute
+  cases held with
+  | none => simpa [excluded_spec, System.SuccessorCut.Dispute.excludes, disputeOf] using link_own left ⟨none, sent⟩
+  | some held =>
+    have own := link_own left ⟨some held, sent⟩
+    have reached : (endOf held.«end»).last = held.«end».last := rfl
+    have before : (endOf held.previous).last = held.previous.last := rfl
+    simp only [disputeOf, Option.map_some] at own
+    simp [excluded_spec, System.SuccessorCut.Dispute.excludes, disputeOf, batchOf, same_iff, own, position, reached, before]
+
 #print axioms link_reaches_acknowledged
 #print axioms link_bounds
 #print axioms held_bound
+#print axioms link_own
+#print axioms link_excluded
 
 end RTDB.Link.quarantine_bound

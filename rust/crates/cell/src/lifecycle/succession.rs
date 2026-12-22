@@ -90,6 +90,16 @@ pub fn end_route(stage: Stage, quarantined: bool, last: bool) -> EndRoute {
     }
 }
 
+/// Whether a fork whose attach chose another pool ends by itself. A `quarantined` head takes no Move, and without a route
+/// no operator reaches its mark. `placed_elsewhere` says that the attach reserved another pool, and `routed` that a name or
+/// a directory entry leads to the fork.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (quarantined && placed_elsewhere && !routed),
+))]
+pub fn ends_unplaced(quarantined: bool, placed_elsewhere: bool, routed: bool) -> bool {
+    quarantined && placed_elsewhere && !routed
+}
+
 /// What a declared loss does with a head.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]

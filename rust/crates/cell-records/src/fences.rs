@@ -18,7 +18,7 @@ use rtdb_value::{
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::records::ControlFamily;
+use crate::{records::ControlFamily, settlement::{InstallStep, Installation, install_step}};
 
 pub struct HostedFenceRegisters(RegisterStore);
 
@@ -462,46 +462,41 @@ impl FenceLineages {
     /// can publish between the availability read below and the installation record. Without a lineage, the next installer
     /// takes the pending installation over, whichever ledger asks. No reader ever saw the lineage that the first
     /// installer proposed, and its ledger may never ask again. If that installer still runs, one of the two creates the
-    /// lineage, and both answer it.
+    /// lineage, and both answer it. [`install_step`] decides each write, and every write is judged again by the next read.
     async fn install(&self, namespace: FenceNamespace, first: FenceLineage) -> Result<LineageStamp> {
         self.require_available(namespace).await?;
         let admission = self.installation_key(namespace)?;
         let key = self.store.key(self.cell.as_str(), &[&hex_bytes(&namespace.0)])?;
-        let installing = InstallationState::Installing { first };
-        let tag = loop {
-            match self.installs.read(&admission).await.map_err(register_error)? {
-                None => {
-                    if self.store.read(&key).await.map_err(register_error)?.is_some() {
-                        self.installs.create(&admission, &InstallationState::Installed).await.map_err(register_error)?;
-                        return self.current(namespace).await;
-                    }
-                    if let CasOutcome::Applied(tag) = self.installs.create(&admission, &installing).await.map_err(register_error)? {
-                        break tag;
-                    }
+        loop {
+            let read = self.installs.read(&admission).await.map_err(register_error)?;
+            let held = match read.as_ref().map(|read| &read.value) {
+                None => Installation::Unrecorded,
+                Some(InstallationState::Installed) => Installation::Installed,
+                Some(InstallationState::Installing { first: held }) => Installation::Pending { own: *held == first },
+            };
+            let registered = !matches!(held, Installation::Installed)
+                && self.store.read(&key).await.map_err(register_error)?.is_some();
+            match install_step(held, registered) {
+                InstallStep::Answer => return self.current(namespace).await,
+                InstallStep::Settle => self.settle_installation(namespace).await?,
+                InstallStep::Propose => {
+                    self.installs.cas(&admission, read.as_ref().map(|read| &read.tag), &InstallationState::Installing { first })
+                        .await.map_err(register_error)?;
                 }
-                Some(Tagged { value: InstallationState::Installed, .. }) => {
-                    return self.current(namespace).await;
-                }
-                Some(Tagged { value: InstallationState::Installing { first: held }, tag }) => {
-                    if self.store.read(&key).await.map_err(register_error)?.is_some() {
-                        self.installs.cas(&admission, Some(&tag), &InstallationState::Installed).await.map_err(register_error)?;
-                        return self.current(namespace).await;
-                    }
-                    if held == first { break tag; }
-                    if let CasOutcome::Applied(tag) = self.installs.cas(&admission, Some(&tag), &installing).await.map_err(register_error)? {
-                        break tag;
-                    }
-                }
+                InstallStep::Create => self.create_first(&key, first).await?,
             }
-        };
+        }
+    }
+
+    /// Creates the first lineage of an identity. Another installer's, or a rebuild's, stands if this one lost.
+    async fn create_first(&self, key: &RegisterKey, first: FenceLineage) -> Result<()> {
         let initial = LineageStamp::new(
             FenceIssuer { store_epoch: 0, generation: NonZeroU64::MIN, lineage: first },
             BTreeSet::new(),
             FenceLineage::first(first.ledger),
         ).ok_or_else(invalid_proposal)?;
-        self.store.create(&key, &HeldFenceLineage::from(&initial)).await.map_err(register_error)?;
-        self.installs.cas(&admission, Some(&tag), &InstallationState::Installed).await.map_err(register_error)?;
-        self.current(namespace).await
+        self.store.create(key, &HeldFenceLineage::from(&initial)).await.map_err(register_error)?;
+        Ok(())
     }
 
     pub async fn swap(

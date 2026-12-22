@@ -211,7 +211,7 @@
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/dispute.rs",
-          "find": "    ensures out == dispute.excluded(*left),",
+          "find": "    ensures out == excluded_spec(*left, *dispute),",
           "replace": "    ensures true,"
         }
       ],

@@ -64,10 +64,15 @@ impl ControlRecords {
         self.fork_dispositions().cas(&self.fork_disposition_key(pool, db)?, prior, disposition).await
     }
 
-    pub async fn forget_attached_fork(&self, pool: &Pool, db: Db) -> Result<()> {
+    /// Forgets the attach of `db`, a fork that ended. An attach that never published holds a placement and maybe a name,
+    /// and its caller may never ask again. Both are given up first, so a disposal that stops here does it again.
+    pub async fn forget_attached_fork(&self, cell: &Cell, pool: &Pool, db: Db) -> Result<()> {
         if let Some(record) = self.fork_disposition(pool, db).await?
             && matches!(record.value, ForkDisposition::Attaching { .. } | ForkDisposition::Attached { .. })
         {
+            if let ForkDisposition::Attaching { binding } = &record.value {
+                self.release_fork_placement(cell, db, binding.name.as_deref()).await?;
+            }
             self.fork_dispositions()
                 .delete_tagged(&self.fork_disposition_key(pool, db)?, &record.tag)
                 .await?;

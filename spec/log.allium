@@ -1411,7 +1411,7 @@ invariant EveryQuarantineCanBeResolved {
     -- Both need a keeper quorum that answers and is silent toward the old writer; without one they refuse and can be retried.
     -- A mark releases a Resume that has not completed, because no seal passes a selected Resume.
     -- A prepared fork whose attach chose another pool, quarantined before that pool adopted it, is ended by its attach or its expiry: no Move takes a marked head, and no name reaches the fork (`cell/src/lifecycle/acts/terminal.rs` `end_unplaceable_fork_locked`).
-    -- The attach then gives up the fork's placement and name, and its owner forks again. The parent still holds everything the fork held.
+    -- The attach then gives up the fork's placement and name, and its owner forks again. If nobody retries the attach, the disposal of the fork gives them up (`forget_attached_fork`). The parent still holds everything the fork held.
     -- A prepared fork quarantined after its destination adopted it still attaches, because only that ends its move, and then waits for its resolution.
 }
 
@@ -1420,6 +1420,7 @@ invariant ContradictedFenceIsAnIncident {
     -- Each refused attempt raises an incident, and the head stays unmarked: one keeper with a forged batch must not end a database (`cell/src/lifecycle/incident.rs` `report_contradicted_fence`).
     -- No node takes the database over until a quorum without that keeper answers.
     -- A rival batch below the recovered end only makes that keeper refuse its repair, which reads as an unreachable keeper and raises none.
+    -- No read tells the two apart for certain: the keeper answers `Equivocated` with its seal, and Logkeeper's fence round drops that answer.
 }
 
 invariant NoAppendWhileQuarantined {

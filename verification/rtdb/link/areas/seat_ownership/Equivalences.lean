@@ -120,6 +120,11 @@ theorem link_end_route (stage : Succession.Stage) (quarantined last : Bool) :
     end_route (stageOf stage) quarantined last = endRouteOf (Succession.endRoute stage quarantined last) := by
   cases stage <;> cases quarantined <;> cases last <;> simp [end_route, Succession.endRoute, stageOf, endRouteOf]
 
+theorem link_ends_unplaced (quarantined placed_elsewhere routed : Bool) :
+    ends_unplaced quarantined placed_elsewhere routed <->
+      Succession.endsUnplaced quarantined placed_elsewhere routed = true := by
+  cases quarantined <;> cases placed_elsewhere <;> cases routed <;> simp [ends_unplaced, Succession.endsUnplaced]
+
 theorem link_loss_route (stage : Succession.Stage) (covered onward declared : Bool) :
     loss_route (stageOf stage) covered onward declared =
       lossRouteOf (Succession.lossRoute stage covered onward declared) := by
@@ -154,6 +159,7 @@ theorem link_adoption (landing : Succession.Landing) (committed : Bool) :
 #print axioms link_covers
 #print axioms link_stand
 #print axioms link_end_route
+#print axioms link_ends_unplaced
 #print axioms link_loss_route
 #print axioms link_move_step
 #print axioms link_adoption

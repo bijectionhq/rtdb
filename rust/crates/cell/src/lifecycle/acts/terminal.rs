@@ -392,7 +392,8 @@ impl LifecycleActs {
 
     /// Ends a quarantined fork whose attach chose another pool before the fork left this one, and answers whether it has
     /// ended. No Move takes a marked head and no route names the fork, so its attach can never publish it and no
-    /// operator can reach its mark. Its owner forks again: the parent holds everything the fork held.
+    /// operator can reach its mark. Its owner forks again: the parent holds everything the fork held. The equivocation
+    /// evidence stays, under the id of the fork.
     pub(super) async fn end_unplaceable_fork_locked(&self, db: Db, tenancy: &Tenancy) -> Result<bool> {
         let view = match self.heads.head_view(db).await {
             Ok(Some(view)) => view,
@@ -405,11 +406,17 @@ impl LifecycleActs {
             self.finish_unbound_drop_locked(db, &view, decision).await?;
             return Ok(true);
         }
-        if !view.standing.is_quarantined()
-            || self.records.birth_pool(&self.cell, db).await?.is_none_or(|placed| placed == self.pool)
-            || self.records.read_route(&self.cell, db).await?.is_some()
-        {
+        let quarantined = view.standing.is_quarantined();
+        let placed_elsewhere = quarantined
+            && self.records.birth_pool(&self.cell, db).await?.is_some_and(|placed| placed != self.pool);
+        let routed = placed_elsewhere && self.records.read_route(&self.cell, db).await?.is_some();
+        if !crate::lifecycle::succession::ends_unplaced(quarantined, placed_elsewhere, routed) {
             return Ok(false);
+        }
+        // The evidence record outlives the fork, but no name leads to it once the fork has ended.
+        if let Standing::Live { quarantine: Some(mark), .. } = &view.standing {
+            tracing::error!(target: "rtdb::incident", %db, evidence = %rtdb_value::ordered_hex::hex_bytes(&mark.evidence_digest),
+                "A fork that a writer equivocation marked before its publication ends by itself; its evidence stays under this digest");
         }
         self.drop_unbound_locked(db, tenancy, view).await?;
         Ok(true)

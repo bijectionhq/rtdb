@@ -1701,6 +1701,7 @@ rule ClearQuarantineRollsDirectlyWithoutWriter {
     -- Equivocation aborts an act before any End seal, records create-only QuarantineEvidenceRecord, and marks Standing quarantined.
     -- ClearQuarantine verifies the held batch's recovery bound and installs its continuing direct-roll successor without opening a writer while quarantined, then clears quarantine in Standing so the next wake seats normally.
     -- Each incident has an immutable (database, evidence digest) key, opened from Standing before display or acceptance.
+    -- The record outlives the Drop and the disposal of its database, also for a fork that ended by itself. It holds a genesis and signed seals and no customer data.
     -- The verified revision selects a fresh Hot CAS or an already installed direct continuation after reply loss.
     -- Any other revision at selection or a later roll before the clearance reread refuses even with identical standing.
     -- Clearance requires both the installed revision and the full verified standing.

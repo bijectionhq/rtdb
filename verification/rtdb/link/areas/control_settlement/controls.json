@@ -1,0 +1,16 @@
+[
+  {
+    "name": "pending_lineage_replaced",
+    "file": "rust/crates/cell-records/src/settlement.rs",
+    "find": "            if registered { InstallStep::Settle } else if own { InstallStep::Create } else { InstallStep::Propose },\n    },",
+    "replace": "            if own { InstallStep::Create } else { InstallStep::Propose },\n    },",
+    "theorem": "link_install_step"
+  },
+  {
+    "name": "entry_settled_under_an_earlier_revision",
+    "file": "rust/crates/cell-records/src/settlement.rs",
+    "find": "    ensures out == (signed == current),",
+    "replace": "    ensures out == (signed <= current),",
+    "theorem": "link_entry_settles"
+  }
+]

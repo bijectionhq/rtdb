@@ -5,6 +5,8 @@ use crate::standing::quarantined;
 use super::*;
 
 /// Create-only quarantine evidence referenced by `Standing::Live { quarantine }` (`ControlFamily::QuarantineEvidence`).
+/// Its key and its body name the database, and nothing deletes it: it outlives the Drop and the disposal of that database.
+/// It holds a genesis and signed seals, so no customer data stays in it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct QuarantineEvidenceRecord {
@@ -137,13 +139,8 @@ impl ControlRecords {
             .await
     }
 
+    /// Forgets how far a disposed database's quarantine was resolved. The evidence of each incident stays.
     pub async fn forget_quarantine(&self, cell: &Cell, db: Db) -> Result<()> {
-        let prefix = ControlFamily::QuarantineEvidence.prefix(cell.as_str(), &[&db.to_string()])?;
-        // A limited register listing still scans the whole provider
-        // directory. Finish one enumeration before the first deletion.
-        for key in self.quarantine_evidence().list_all(&prefix).await? {
-            self.store.delete(&key).await?;
-        }
         self.store.delete(self.quarantine_key(cell, db)?.as_str()).await
     }
 }

@@ -1353,6 +1353,60 @@ The first receipt (`Disposed`) is retained with the census for the life of the C
 A retry with another caller label is refused rebuild-conflict, and a database outside the census is refused rebuild-unknown.
 The census includes every enrolled database of the lineage, including a client's serving original; a client that keeps its original excludes it itself.
 
+### Open operator decision: a declared loss that no stamp can repair
+
+Status: a design, not built. The owner decides.
+
+A rebuild recovers the lineage from the ledgers' own histories.
+`recover_lineage` (`rtdb-cell/src/fence_rebuild.rs`) needs the complete stamp of the greatest edition that any drained ledger shows.
+It refuses `registers_unavailable` in two cases:
+
+- No drained ledger holds any fence record of the identity.
+- A ledger holds a write confirmed under a greater edition than every complete stamp. The ledger that stamped that edition is lost.
+
+By then `begin_rebuild` has written the drain admission, and nothing closes it.
+While it stands, the cell refuses every read of the lineage, every swap, every new enrollment, every first installation, and a rebuild under another UUID.
+The same UUID repeats the same scan and the same refusal.
+Databases outside this identity are not affected.
+
+What the cell knows at that point:
+
+- Every live writer drained, and every absent writer was sealed. Unknown presence refuses earlier, so this scan is complete over the observed heads.
+- Every enrolled database, from the disposal index and the scanned directories.
+- The greatest edition and the sealed sets that the scanned ledgers show, possibly none. They are a lower bound.
+- A swap answers its winner so that the winner stamps before it acts. Without any stamp, no surviving ledger acted under the lost lineage. A ledger that is gone may have.
+
+What the operator must state, on the operator listener, with the UUID of the open rebuild:
+
+1. The lineage that serves from now on: the ledger's database id with its restore marker and epoch.
+2. Every ledger that must stay sealed, and the marker and epoch below which the serving ledger is sealed.
+3. That each ledger that is gone will not come back. The cell cannot check this.
+
+What the cell checks before it accepts the statement:
+
+- The rebuild with this UUID is still draining, and a scan in the same call finds no complete stamp. A stamp always wins over a statement.
+- The serving ledger exists, and the statement does not seal it.
+- The statement contains every sealed set that the scan shows, and its edition passes every edition that the scan shows.
+- Every other scanned ledger with a record of this identity is in the sealed set, or the refusal names it.
+
+What may be lost:
+
+- A seal that only the lost register and a lost ledger knew. If the operator leaves that ledger out and it returns, it can win a later swap and act beside the serving ledger.
+- The order of editions. A lost ledger can hold a stamp of an edition that the cell never saw. The published lineage takes the next store epoch after the greatest known one, and that can equal a lost one after an earlier rebuild. The drain record therefore has to keep the lineage of the rebuild that it replaces, which `start_rebuild` overwrites today.
+- No row and no acknowledged write is lost. The decision is only about who may write fences next.
+
+How the drain closes: the stated lineage goes through the ordinary publication (`FenceRebuildDrain::publish`) under the same UUID.
+The census freezes first, and a crash resumes with the same statement.
+The census head records the statement and the operator, because it is a claim and not evidence.
+A second, different statement under the same UUID is refused.
+
+Two alternatives were set aside:
+
+- Withdraw the drain and make the identity new again. Any ledger could then install itself, including a sealed one, and nobody would have stated that this is safe.
+- Take the lineage from the enrollment directory. The directory says which ledgers ever enrolled, and not which one won.
+
+Recommendation: build the statement. Until then this case needs an engineer, and the identity's fences stay refused.
+
 ## Database runtime services
 
 The ordinary hosted build keeps the common peer services and due operations, including the fork-family hold-fence firing.

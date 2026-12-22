@@ -410,9 +410,33 @@
       "unreported": "RTDB.Read.WatchOpening.unreported"
     }
   },
+  "control_settlement": {
+    "rust/crates/cell-records/src/settlement.rs": {
+      "install_step": "RTDB.Cell.Settlement.installStep",
+      "entry_settles": "RTDB.Cell.Settlement.entrySettles"
+    },
+    "types": {
+      "rust/crates/cell-records/src/settlement.rs": [
+        "Installation",
+        "InstallStep"
+      ]
+    }
+  },
   "quarantine_bound": {
     "rust/crates/cell/src/lifecycle/quarantine_bound.rs": {
       "reaches_acknowledged": "RTDB.System.SuccessorCut.reachesAcknowledged"
+    },
+    "rust/crates/cell/src/lifecycle/dispute.rs": {
+      "same_spec": null,
+      "own_spec": "RTDB.System.SuccessorCut.Dispute.own",
+      "excluded_spec": "RTDB.System.SuccessorCut.Dispute.excludes"
+    },
+    "types": {
+      "rust/crates/cell/src/lifecycle/dispute.rs": [
+        "HistoryEnd",
+        "Batch",
+        "Dispute"
+      ]
     },
     "rust/crates/writer/src/pipeline/quarantine/bound.rs": {
       "bounds": "RTDB.System.SuccessorCut.reportsHeld"
@@ -548,6 +572,7 @@
     "rust/crates/cell/src/lifecycle/succession.rs": {
       "stand": "RTDB.System.Multi.Succession.stand",
       "end_route": "RTDB.System.Multi.Succession.endRoute",
+      "ends_unplaced": "RTDB.System.Multi.Succession.endsUnplaced",
       "loss_route": "RTDB.System.Multi.Succession.lossRoute",
       "move_step": "RTDB.System.Multi.Succession.moveStep",
       "adoption": "RTDB.System.Multi.Succession.adoption"

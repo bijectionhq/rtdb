@@ -118,7 +118,7 @@ async fn a_prepared_fork_is_adopted_before_its_first_route_is_published() {
     let route = records.read_route(&cell, child).await.unwrap().unwrap().value;
     assert_eq!((route.pool, route.generation), (destination, RouteGeneration::FIRST));
 
-    records.forget_attached_fork(&source, child).await.unwrap();
+    records.forget_attached_fork(&cell, &source, child).await.unwrap();
     crate::lifecycle::seed_receipt_watermark(&records, &source, retry.issued_at_millis).await.unwrap();
     let attach = ReceiptKey { issued_at_millis: 1_003, key: "recover-attach".into(), ..retry };
     assert_indeterminate_expiry(&desk.admit(&caller, &attach, 1_003, request).await.unwrap_err());

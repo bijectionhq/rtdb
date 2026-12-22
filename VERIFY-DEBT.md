@@ -2521,7 +2521,7 @@ Written, not run (no cargo, no terraform under the owner rule):
   Nothing was planned, applied or run. Owes `terraform -chdir=aws/terraform/rtdb-cell init -backend=false`, `validate` and `test` (new run `every_storage_bucket_admits_a_put_that_takes_its_default_encryption`), `terraform fmt -check`, and one header-less conditional put against real S3 under the applied policy.
 - refactor(cell): every seat seal needs a `SealOver`, which only a verified check of the writer evidence constructs, and a fork refuses a quarantined parent. Nothing was compiled, proved or run.
   Owes Verus `seat_ownership` (now 14 controls), `cargo test --locked -p rtdb-cell`, and the `membership`, `inherited-restore`, `suspension`, `standing`, `tenure-fences` and `terminal-successor` shell gates with their mutants.
-  `RTDB.System.Multi.SeatOwnership` does not state `SealOver::admit`. No test forks a quarantined parent.
+  A fork of a quarantined parent is tested by `a_quarantined_parent_is_not_forked` (unrun).
 - fix(feed): a pool watch page names the databases whose fired row deadlines it does not list in full.
   Nothing was compiled or run. Owes the `rtdb-cell` row deadline tests, `rtdb-adapter-server`, the shell gate `fired-row-dues` and the persisted-name snapshot check, whose one new line was written by hand.
 - verify(sql-ident): quoted identifiers are written and read by verified rtdb_sql_ident::quoting::quote and read_quoted, and Verus round_trip proves a quoted identifier reads back; quote_ident and parse_qualified use them.
@@ -2542,7 +2542,7 @@ Written, not run (no cargo, no terraform under the owner rule):
   The writer does not itself check a worker's pruning certificate against the floor of the root it was planned from: it trusts the planner.
 - fix(cell): a held seat stops answering once its head is quarantined, a quarantined head is never rolled, and a withdrawn member never advertises again. Nothing was compiled, proved or run.
   Owes Verus `seat_ownership` (`confirm` now takes the observed version), `cargo test --locked -p rtdb-cell -p rtdb-cell-membership` and `-p rtdb-host --test cell` (new: `a_takeover_decided_before_a_quarantine_never_erases_it`, `a_wake_never_accepts_over_a_held_seat_whose_head_is_quarantined`),
-  and the `membership`, `standing`, `tenure-fences` and `multi-replay` shell gates with their mutants. No test marks a head during a roll.
+  and the `membership`, `standing`, `tenure-fences` and `multi-replay` shell gates with their mutants. A mark during a roll is tested by `a_mark_that_lands_during_a_roll_refuses_it_and_stays_resolvable` (unrun).
 - fix(typed-memory): a guard over rows a pending ancestor erase masks has no evidence that they are unchanged.
   Nothing was compiled or run. Owes the `rtdb-typed-memory` suite, the `rtdb-tx` guard tests and the shell gate `version-time`. No hosted test covers a guard pinned by id beside an inherited erase.
 - refactor(tx): a recorded decision and its body are one value, `RecordedDecision`, and `encode_decided` signs and seals it; `commitment` is applied to the record's own binding, key and outcome in transact/stated.rs.
@@ -2631,7 +2631,7 @@ Written, not run (no cargo, no terraform under the owner rule):
   Unrun: `an_erase_that_leaves_no_label_ends_a_label_scoped_feed_instead_of_passing_in_silence` and `a_scoped_feed_refuses_an_erase_of_a_row_it_can_no_longer_prove_readable`.
 - fix(cell,writer): make an equivocation durable before the writer answers a write of the refused batch, and report a fork the writer's own recovery or roll reads. Nothing was compiled, proved or run.
   Owes `cargo test --locked -p rtdb-writer -p rtdb-cell -p rtdb-host` (new: `an_equivocation_is_recorded_before_the_refused_write_is_answered`, `the_writers_recorder_marks_the_head_before_the_writer_answers`, `a_report_the_writer_recorded_is_never_recorded_again`), and the `inherited-restore`, `terminal-successor`, `group-commit` and `seat-roll` shell gates with their mutants.
-  No test drives a fork through `recover_append` or a roll. A crash before the record, or an outage longer than the 5 s wait followed by a crash, still loses the evidence: only a keeper that stores its refusal closes that.
+  A fork read by `recover_append` or a roll is tested by `a_fork_read_by_the_writers_own_recovery_or_roll_is_recorded_before_it_answers` (unrun). A crash before the record, or an outage longer than the 5 s wait followed by a crash, still loses the evidence: only a keeper that stores its refusal closes that.
   A fork that another node reads while it fences for a wake or a failover is refused and not marked.
 - refactor(log): the seat sends only sealed frames. `SealedRecord` is made from an encoded `StoredFrame`, and `SealedRows`, `SealedGroup` and `Claimed` carry it to `Seat::send_on`. Raw records need `test-fixtures`.
   Owes the build of every crate that depends on `rtdb-log` with and without `test-fixtures`, `cargo test --locked -p rtdb-log -p rtdb-writer -p rtdb-host -p rtdb-adapter-server`, dependency areas `append_groups` and `packet_cover`, and the shell gates `append-witness`, `seat-roll` and `frame-commitment` with their mutants. Nothing was compiled, proved or run.
@@ -2763,8 +2763,8 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes `cargo test --locked -p rtdb-cell-records fences`. An installation left pending without a lineage now passes to the next ledger, and a rebuild starts over it and records its own: `a_pending_installation_without_a_lineage_passes_to_the_next_ledger`, `a_rebuild_settles_a_pending_installation_and_records_its_own`.
   Open: a rebuild of an identity whose ledgers hold no stamp cannot recover a lineage, and its drain then refuses that identity.
 - feat(cell): a takeover refused by contradicting fences raises an incident at every attempt and marks nothing. Nothing was compiled or run.
-  Owes `cargo test --locked -p rtdb-cell` (new: `a_takeover_over_rival_batches_is_an_incident_and_marks_nothing`, which checks the refusal and not the log line) and the `tenure-fences` shell gate with its mutants.
-  Known limit: a rival batch below the recovered end reads as an unreachable keeper and raises none.
+  Owes `cargo test --locked -p rtdb-cell` (new: `a_takeover_over_rival_batches_is_an_incident_and_marks_nothing`, which checks the refusal and its log line) and the `tenure-fences` shell gate with its mutants.
+  Known limit: a rival batch below the recovered end reads as an unreachable keeper and raises none, until Logkeeper keeps the refusal of its repair (`spec/log.allium`).
 - fix(cell-records)!: a founder entry's act answers only at the trust revision the entry stands over. The register gains `settled`. Nothing was compiled or run.
   Owes `cargo test --locked -p rtdb-cell-records founder_authority` (new: `a_founder_entry_that_lands_after_a_trust_rotation_is_signed_again_before_its_act_answers`) and the `founder-authority` and `tenure-fences` shell gates with their mutants.
 - proof(lifecycle): the lifecycle of a store's databases as one law over the lineage registers, `RTDB.System.Compose.Lifecycle`, with the contracts of `lineage/membership.rs`. `refuse_birth` admits an id that something links to, and `lineage::remove` spends the id itself.
@@ -3130,3 +3130,9 @@ Written, not run (no cargo, no terraform under the owner rule):
 - proof(system): a head opened from a checkpoint remembers every decision it must. Nothing was elaborated.
   Owes the Lean build of `RTDB.System.OpenedHead` and `RTDB.System.CommitStep` (comments only there).
   A green build does not show that a merge drops receipts only by its planning root's bound, or that no merge is published between a cut and its root. Both are premises that rest on reading.
+- fix(cell,cell-records): the evidence of an equivocation outlives its database, a fork that never published gives up its name and placement at its disposal, and three last-write decisions have contracts. Nothing was compiled, proved or run.
+  Owes `cargo test --locked -p rtdb-cell-records -p rtdb-cell -p rtdb-writer`, first `the_disposal_of_a_fork_gives_up_what_its_unanswered_attach_held`, `a_fork_quarantined_before_its_move_is_ended_by_its_attach_or_its_expiry`, `a_quarantined_parent_is_not_forked`, `a_takeover_over_rival_batches_is_an_incident_and_marks_nothing`, `a_fork_read_by_the_writers_own_recovery_or_roll_is_recorded_before_it_answers` and the disposal tests,
+  the Verus areas `control_settlement` (new, 5 laws, 4 controls), `seat_ownership` and `quarantine_bound`, `lake build` of `RTDB.Cell.Settlement`, `RTDB.System.SuccessorCut` and `RTDB.System.Multi.Succession`, the link areas `control_settlement` (new), `seat_ownership` and `quarantine_bound` with their controls,
+  the shell gates `tenure-fences`, `founder-authority` and `route-journal` with their mutants, and `check_inventory.py`.
+  By reading only: `FenceLineages::install` and `settle_founder` read before each write and write at the tag they read.
+  Open: a declared lineage loss that no stamp can repair keeps its drain (`dev/architecture/control-plane.md`, "Open operator decision").

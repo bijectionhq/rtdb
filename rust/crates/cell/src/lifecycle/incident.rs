@@ -83,3 +83,50 @@ pub(crate) fn report_contradicted_fence(db: Db, head: &Head, refusal: &Refusal) 
             "Possible key compromise: the keepers of this segment hold batches that cannot lie on one history, so no node can take the database over; find and stop the keeper that holds the rival batch");
     }
 }
+
+/// The incident lines a test raised on its own thread.
+#[cfg(test)]
+pub(crate) mod raised {
+    use std::collections::BTreeMap;
+    use std::sync::{Arc, Mutex};
+
+    use tracing::field::{Field, Visit};
+    use tracing::subscriber::DefaultGuard;
+
+    #[derive(Default)]
+    pub(crate) struct Raised(Mutex<Vec<BTreeMap<String, String>>>);
+
+    impl Raised {
+        /// Records every incident line of this thread until the guard drops.
+        pub(crate) fn watch() -> (Arc<Self>, DefaultGuard) {
+            let raised = Arc::new(Self::default());
+            let guard = tracing::subscriber::set_default(Arc::clone(&raised));
+            (raised, guard)
+        }
+
+        pub(crate) fn take(&self) -> Vec<BTreeMap<String, String>> { std::mem::take(&mut self.0.lock().unwrap()) }
+    }
+
+    struct Fields<'a>(&'a mut BTreeMap<String, String>);
+
+    impl Visit for Fields<'_> {
+        fn record_debug(&mut self, field: &Field, value: &dyn std::fmt::Debug) {
+            self.0.insert(field.name().into(), format!("{value:?}"));
+        }
+    }
+
+    impl tracing::Subscriber for Raised {
+        fn enabled(&self, metadata: &tracing::Metadata<'_>) -> bool { metadata.target() == "rtdb::incident" }
+        fn new_span(&self, _: &tracing::span::Attributes<'_>) -> tracing::span::Id { tracing::span::Id::from_u64(1) }
+        fn record(&self, _: &tracing::span::Id, _: &tracing::span::Record<'_>) {}
+        fn record_follows_from(&self, _: &tracing::span::Id, _: &tracing::span::Id) {}
+        fn event(&self, event: &tracing::Event<'_>) {
+            assert_eq!(*event.metadata().level(), tracing::Level::ERROR, "an incident pages");
+            let mut fields = BTreeMap::new();
+            event.record(&mut Fields(&mut fields));
+            self.0.lock().unwrap().push(fields);
+        }
+        fn enter(&self, _: &tracing::span::Id) {}
+        fn exit(&self, _: &tracing::span::Id) {}
+    }
+}

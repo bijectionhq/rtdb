@@ -131,6 +131,71 @@ it reports no held seal. -/
 theorem reportsHeld_refuses : reportsHeld (some 4) 3 = false ∧ reportsHeld none 3 = false := by
   decide
 
+/-! ## The late report
+
+An equivocation can be reported after another writer replaced the reporting one. `cell/src/lifecycle/dispute.rs`
+`excludes` (`excluded_spec`, link area `quarantine_bound`) leaves such a head unmarked only when the certified end where
+its history left the segment rules out the batch the keeper holds. -/
+
+/-- A position of a segment with the chain digest through it. -/
+structure HistoryEnd (D : Type) where
+  last : Nat
+  chain : D
+  deriving DecidableEq
+
+/-- A signed batch: the end it follows and the end it reaches. -/
+structure Batch (D : Type) where
+  previous : HistoryEnd D
+  reached : HistoryEnd D
+  deriving DecidableEq
+
+structure Dispute (D : Type) where
+  held : Option (Batch D)
+  sent : Batch D
+
+variable {D : Type} [DecidableEq D]
+
+/-- The history left at an end the reporting writer produced: before its sent batch, or with it. -/
+def Dispute.own (left : HistoryEnd D) (dispute : Dispute D) : Bool :=
+  decide (left = dispute.sent.previous) || decide (left = dispute.sent.reached)
+
+def Dispute.excludes (left : HistoryEnd D) (dispute : Dispute D) : Bool :=
+  match dispute.held with
+  | none => dispute.own left
+  | some held => !decide (left = held.reached) && (dispute.own left ||
+      (decide (held.previous = dispute.sent.previous) && decide (left.last ≤ held.previous.last)) ||
+      (decide (held.previous = dispute.sent.previous) && decide (left.last = held.reached.last)))
+
+/-- The history with digest `chainAt` at each position, which left the segment at `left`, holds `batch`. -/
+def Holds (chainAt : Nat → D) (left : HistoryEnd D) (batch : Batch D) : Prop :=
+  batch.reached.last ≤ left.last ∧ chainAt batch.reached.last = batch.reached.chain
+
+/-- A head left unmarked holds no batch of the disputed held history. `claim` is the keeper's equivocation answer: the
+history the reporting writer produced, through its sent batch, does not hold the other one. -/
+theorem excluded_history_does_not_hold {chainAt : Nat → D} {left : HistoryEnd D} {dispute : Dispute D} {held : Batch D}
+    (holding : dispute.held = some held) (grows : held.previous.last < held.reached.last)
+    (matched : chainAt left.last = left.chain) (claim : dispute.own left = true → ¬ Holds chainAt left held)
+    (excluded : dispute.excludes left = true) : ¬ Holds chainAt left held := by
+  intro holds
+  simp only [Dispute.excludes, holding, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true', decide_eq_true_eq,
+    decide_eq_false_iff_not] at excluded
+  obtain ⟨apart, (own | ⟨_, before⟩) | ⟨_, level⟩⟩ := excluded
+  · exact claim own holds
+  · have reaches := holds.1
+    omega
+  · refine apart ?_
+    have chain : left.chain = held.reached.chain := by rw [← matched, level]; exact holds.2
+    obtain ⟨last, digest⟩ := left
+    obtain ⟨_, ⟨last', digest'⟩⟩ := held
+    obtain rfl : last = last' := level
+    obtain rfl : digest = digest' := chain
+    rfl
+
+/-- A history that ends exactly at the held batch is never left unmarked. -/
+theorem history_at_the_held_batch_is_marked {dispute : Dispute D} {held : Batch D} (holding : dispute.held = some held) :
+    dispute.excludes held.reached = false := by
+  simp [Dispute.excludes, holding]
+
 /-! ## The seat's writers
 
 `final_acknowledgement` derives `Final` from the seat's own run, with no ownership premise. The model

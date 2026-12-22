@@ -1461,6 +1461,7 @@ async fn a_fork_quarantined_before_its_move_is_ended_by_its_attach_or_its_expiry
     let (cell, from, to) = (Cell::new("c1"), Pool::new("p1"), Pool::new("p2"));
     let child = Db(Uuid::from_u128(81));
     let owner = ReceiptKey { issued_at_millis: 1, principal: "owner".into(), key: "fork".into() };
+    let (raised, _watch) = crate::lifecycle::incident::raised::Raised::watch();
     for expired in [false, true] {
         let (trace, acts, records, _) = harness((4, 10, quarantined.clone()));
         let claim = ForkDisposition::Attaching { binding: ForkPublication {
@@ -1487,6 +1488,9 @@ async fn a_fork_quarantined_before_its_move_is_ended_by_its_attach_or_its_expiry
         assert!(matches!(&*trace.drop_evidence.lock(), Some(DropEvidence::Unbound { .. })));
         assert_eq!(trace.events.lock().iter().filter(|event| event.starts_with("end:")).count(), 1, "a retry ends nothing twice");
         assert!(records.dropped(&from, child).await.unwrap().is_some());
+        let lines = raised.take();
+        let [line] = lines.as_slice() else { panic!("the fork ends with one incident line: {lines:?}") };
+        assert_eq!((&line["db"], &line["evidence"]), (&child.to_string(), &"09".repeat(32)));
     }
 }
 

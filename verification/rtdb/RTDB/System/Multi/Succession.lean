@@ -43,6 +43,10 @@ def endRoute (stage : Stage) (quarantined last : Bool) : EndRoute :=
   | .ended => .refused
   | .hot => if quarantined then .disputed else if last then .lastHot else .refused
 
+/-- Whether a fork whose attach chose another pool ends by itself: only a marked one that no name or directory entry
+reaches. No Move takes its head and no operator reaches its mark. -/
+def endsUnplaced (quarantined placedElsewhere routed : Bool) : Bool := quarantined && placedElsewhere && !routed
+
 inductive LossRoute where
   | declare | sealedOnward | unproven | declared | notLost | notHot
   deriving DecidableEq
@@ -344,6 +348,13 @@ theorem every_quarantine_can_be_dropped {r : Reg K} (marked : r.marked = true) (
         by simp [Reg.run, Reg.step, Reg.apply, live, refusedByQuarantine, Head.stage]⟩
 
 /-- An unmarked serving head has no route to an End: its writer parks first. -/
+/-- A fork that a route reaches, or that no incident marks, never ends by itself. One that does has a way to its End. -/
+theorem fork_that_ends_by_itself {quarantined placedElsewhere routed : Bool}
+    (ends : endsUnplaced quarantined placedElsewhere routed = true) :
+    quarantined = true /\ routed = false /\ (endRoute .hot quarantined false = .disputed) /\
+      endRoute .cold quarantined false = .parked := by
+  cases quarantined <;> cases placedElsewhere <;> cases routed <;> simp_all [endsUnplaced, endRoute]
+
 theorem serving_head_parks_before_it_ends : endRoute .hot false false = .refused := rfl
 
 /-! ## The seal that a decision was taken over -/

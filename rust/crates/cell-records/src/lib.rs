@@ -17,5 +17,6 @@ pub mod records;
 pub mod registers;
 pub mod restore_points;
 pub mod seal_history;
+mod settlement;
 pub mod standing;
 pub mod timing;

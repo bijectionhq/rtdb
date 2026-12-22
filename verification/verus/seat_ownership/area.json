@@ -48,6 +48,8 @@
     "proof::laws::a_handoff_seals_exactly_its_own_version": "verification/verus/seat_ownership/laws.rs",
     "proof::succession::stand": "rust/crates/cell/src/lifecycle/succession.rs",
     "proof::succession::end_route": "rust/crates/cell/src/lifecycle/succession.rs",
+    "proof::succession::ends_unplaced": "rust/crates/cell/src/lifecycle/succession.rs",
+    "proof::laws::a_reachable_or_unmarked_fork_never_ends_by_itself": "verification/verus/seat_ownership/laws.rs",
     "proof::succession::loss_route": "rust/crates/cell/src/lifecycle/succession.rs",
     "proof::succession::move_step": "rust/crates/cell/src/lifecycle/succession.rs",
     "proof::succession::adoption": "rust/crates/cell/src/lifecycle/succession.rs",
@@ -349,6 +351,23 @@
         {
           "file": "rust/crates/cell/src/lifecycle/succession.rs",
           "function": "end_route",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "published_fork_ends_by_itself": {
+      "defect": "A marked fork that a route reaches ends by itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "find": "    quarantined && placed_elsewhere && !routed\n}",
+          "replace": "    quarantined && placed_elsewhere\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "function": "ends_unplaced",
           "category": "postcondition not satisfied"
         }
       ]

@@ -855,7 +855,7 @@ class ControlPlaneShellTests(ShellCase):
              "let founder = self.records.open_founder_birth(&self.cell, db, &self.pool).await?;",
              ("let founder = self.records.open_founder_birth(&self.cell, Db(uuid::Uuid::nil()), &self.pool).await?;",)),
             ("A founder write answers only at the trust revision its entry stands over",
-             "if next.authority.trust_revision == current.revision {", ("if true {",)),
+             "if entry_settles(next.authority.trust_revision.get(), current.revision.get()) {", ("if true {",)),
             ("One tagged founder replacement commits the verified edit and original decision and collects only expired receipts",
              "self.settle_founder(cell, db, control).await?;\n                return next", ("return next",)),
             ("A trust rotation extends the recorded predecessor under the current signing authority",
@@ -4160,10 +4160,10 @@ class ControlPlaneShellTests(ShellCase):
             ("the public lineage swap refuses force and explicit namespace (R84 Section 3.1)",
              "reserved 4, 5;", "bool force = 4;"),
             ("a pending installation passes to the next ledger only while no lineage exists",
-             "if held == first { break tag; }\n", "break tag;\n"),
+             "Installation::Pending { own: *held == first }", "Installation::Pending { own: true }"),
             ("first installation cannot recreate a lost lineage object (R84 Appendix F TH10)",
-             "Some(Tagged { value: InstallationState::Installed, .. }) => {\n                    return self.current(namespace).await;",
-             "Some(Tagged { value: InstallationState::Installed, tag }) => {\n                    break tag;"),
+             "Some(InstallationState::Installed) => Installation::Installed,",
+             "Some(InstallationState::Installed) => Installation::Unrecorded,"),
         ):
             self.check_rejected_replacements("tenure-fences", law, original, (mutant,))
 

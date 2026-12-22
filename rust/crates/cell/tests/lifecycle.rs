@@ -391,6 +391,40 @@ async fn a_quarantined_drop_leaves_the_instance_its_database_issued_to_its_dispo
     assert!(HoldFence::stands(&store, db.0, db.0).await.unwrap(), "the End alone does not release the held units");
 }
 
+/// The parent's history is in dispute, so no fork copies it, whatever cut the fork asks for.
+#[tokio::test]
+async fn a_quarantined_parent_is_not_forked() {
+    use rtdb_cell::lifecycle::acts::SealOp;
+    use rtdb_cell_records::{records::QuarantineEvidenceRecord, standing::Quarantine};
+
+    let registers = registers();
+    let storage = Arc::new(FakeStorage::default());
+    let p = pool("p");
+    let x = ScopedLogs::new().node(&registers, &storage, vec![p.clone()], "x", key(1));
+    let parent = created(&registers, &x, "n").await;
+    assert_eq!(x.wake(parent).await.expect("wake"), Outcome::Writing { db: parent });
+
+    let Head::Hot { genesis, .. } = head(&x.log, parent).await.value else { panic!("a writing database is hot") };
+    let incident = QuarantineEvidenceRecord { database: parent, genesis: genesis.bytes(), held: None, sent: vec![3] };
+    let evidence_digest = incident.digest();
+    let records = x.acts.records();
+    let at = records.quarantine_evidence_key(x.acts.cell(), parent, &evidence_digest).unwrap();
+    records.quarantine_evidence().create(&at, &incident).await.unwrap();
+    x.acts.heads().apply_seal(parent, SealOp::RecordQuarantine { mark: Quarantine { evidence_digest, verified_through: None } })
+        .await.expect("quarantine");
+    let quarantined = head(&x.log, parent).await;
+
+    let child = Db(uuid::Uuid::from_u128(77));
+    for cut in [0, 1] {
+        let refused = x.acts.fork(parent, child, &DatabaseName::parse("copy").unwrap(), cut, None, Duration::from_secs(3600), None)
+            .await.unwrap_err();
+        assert_eq!(refused.code, rtdb_writer::errors::WRITER_QUARANTINED);
+    }
+    assert!(x.log.database(child.0).head().await.is_err(), "no child was born");
+    assert!(records.name(&p, "copy").await.unwrap().is_none());
+    assert_eq!(head(&x.log, parent).await, quarantined);
+}
+
 // -------------------------------------------------------------------------------------------------
 // Gate 5: a stale ring redirects to the writer
 
