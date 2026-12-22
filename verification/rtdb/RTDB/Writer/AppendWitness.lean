@@ -183,7 +183,7 @@ theorem admitted_within_bounds {before horizon : Option Int} {lower ceiling t : 
   have under : timeUnder horizon lower ceiling ≠ .refused → ∀ h, horizon = some h → unwitnessed < lower ∧ t < h := by
     intro ok h eq
     subst eq
-    unfold timeUnder at ok
+    simp only [timeUnder] at ok
     split at ok
     · rename_i fits
       exact ⟨fits.1, by omega⟩
@@ -194,7 +194,7 @@ theorem admitted_within_bounds {before horizon : Option Int} {lower ceiling t : 
     exact ⟨by simp, under admitted⟩
   | some b =>
     rw [hb] at admitted
-    unfold time at admitted
+    simp only [time] at admitted
     split at admitted
     · exact absurd rfl admitted
     · rename_i below
@@ -211,7 +211,7 @@ theorem unwitnessed_keyed_refused (before : Option Int) (h ceiling : Int) :
   cases before with
   | none => simp [time, timeUnder]
   | some b =>
-    unfold time
+    simp only [time]
     split
     · rfl
     · simp [timeUnder]

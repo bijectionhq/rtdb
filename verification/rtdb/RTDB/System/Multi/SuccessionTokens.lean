@@ -742,7 +742,7 @@ def held (state : Option Nat → Option Nat) : Option Nat := state none
 private def opened : Seat Entry := ⟨1, [], 0, 0⟩
 private def stored : Seat Entry := ⟨1, [.record 7], 1, 0⟩
 private def answered : Seat Entry := ⟨1, [.record 7], 1, 1⟩
-private def claimed : Seat Entry := ⟨2, [.record 7], 1, 1⟩
+private def claimedSeat : Seat Entry := ⟨2, [.record 7], 1, 1⟩
 
 /-- Writer one recorded receipt 7. Writer two claimed the register and undid it. -/
 def deposed : Seat Entry := ⟨2, [.record 7, .undo], 1, 1⟩
@@ -756,8 +756,8 @@ private theorem toAnswered : Run 1 opened answered :=
 
 private theorem toDeposed : Run 1 opened deposed :=
   .step (.step toAnswered
-    (show Step 1 answered claimed from Step.claim (s := answered) 2 (Nat.lt_succ_self 1)))
-    (show Step 1 claimed deposed from Step.other (s := claimed) .undo (Nat.succ_ne_self 1))
+    (show Step 1 answered claimedSeat from Step.claim (s := answered) 2 (Nat.lt_succ_self 1)))
+    (show Step 1 claimedSeat deposed from Step.other (s := claimedSeat) .undo (Nat.succ_ne_self 1))
 
 private theorem toUnresolved : Run 1 opened unresolved :=
   .step toAnswered (show Step 1 answered unresolved from Step.send (s := answered) .undo rfl)
