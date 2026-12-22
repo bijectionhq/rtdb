@@ -1,4 +1,6 @@
 import Std
+import RTDB.Read.EraseNotice
+import RTDB.Read.EraseRepair
 
 namespace RTDB.Read.Changes
 
@@ -121,6 +123,33 @@ theorem erase_scope_uses_visibility_and_withholding (basis : Basis) (atPosition 
     groupVisible basis atPosition (touchAdmission (.erase scope) admission) =
       if !admission.visible then .ok false else if admission.withheld then .error .withheld else .ok true := by
   rfl
+
+/-- What a selected erase owes the reader of the range it meets. It reaches the reader
+(`selected_erase_retains_scope`); a reader holding a slice the erase removed is shown the erase or
+ended, never passed over (`EraseNotice.a_holder_is_told`, given the batch names the label of every
+removed slice, `rtdb_typed::changes::erase_notice`, Verus area `erase_notice`); and the marker with
+the repair of every surviving slice leaves a follower holding what a fresh read at the same cut shows
+(`EraseRepair.follower_equals_fresh_read`, `rtdb_typed::changes::after_erase`, Verus area
+`after_erase`). -/
+theorem selected_erase_tells_its_holders_and_rebuilds {L V : Type} (range scope : KeyRange)
+    (overlap : intersects range scope = true)
+    (labels : L → Bool) (removed names : L → Prop) (mayRead reads named : Bool)
+    (covers : ∀ l, removed l → names l) (answer : mayRead = false → ∀ l, names l → labels l = false)
+    (holds : ∃ l, removed l ∧ labels l = true) (history : List (EraseRepair.Edit V)) :
+    meets range (.erase scope) = true ∧
+      EraseNotice.notice reads mayRead false named ≠ .passed ∧
+      EraseRepair.follow EraseRepair.cleared (EraseRepair.repair [] history) = EraseRepair.shown history :=
+  ⟨selected_erase_retains_scope range scope overlap,
+    EraseNotice.a_holder_is_told labels removed names mayRead reads named covers answer holds,
+    EraseRepair.follower_equals_fresh_read history⟩
+
+/-- A reader whose range meets no label the erase names is told nothing
+(`EraseNotice.a_stranger_learns_nothing`), so a selected erase leaks no row a reader could not read. -/
+theorem selected_erase_tells_a_stranger_nothing {L : Type} (labels : L → Bool) (names : L → Prop)
+    (mayRead startsEmpty named : Bool) (answer : mayRead = true → ∃ l, names l ∧ labels l = true)
+    (stranger : ∀ l, names l → labels l = false) :
+    EraseNotice.notice false mayRead startsEmpty named = .passed :=
+  EraseNotice.a_stranger_learns_nothing labels names mayRead startsEmpty named answer stranger
 
 def firstTouch : List (Nat × List G) → Option (Nat × List G)
   | [] => none
