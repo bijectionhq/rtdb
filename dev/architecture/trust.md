@@ -251,6 +251,8 @@ Terraform's `operator_principals` maps each named operator to the IAM principals
 Only the Control service tasks may assume the Control role.
 No verb names a pool.
 A pool's own signer enters its register through `rtdb due-signing-key`, which stages and re-opens the key through its custody before activation.
+The command refuses a pool without a storage domain. It confirms the domain and its media before it stores the key and again before it activates it, so a key that was stored where the pool no longer keeps its keys is not activated.
+A key that was stored after the operator copied the keys and activated before the move of the media began is still missing from the new key home. The operator then activates the next version there.
 A live node of any data pool forwards `rtdb.cell.v1.Cell/RotateGrantRoot` to the control lifecycle desk.
 The call's detached COSE_Sign1 signatures authorize the rotation under the root's current rule, binding its cell, id, installed version, unchanged ceiling and successor rule.
 The desk publishes the rule and its replay evidence together by CAS, allocating one new cell set version and installing the root at that version.

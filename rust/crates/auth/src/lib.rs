@@ -1937,7 +1937,7 @@ mod tests {
         let monotonic: Arc<dyn Monotonic> = Arc::new(TestMonotonic);
         let shared = MemRegister::default();
         let admin = TrustRootAdmin::new(shared.clone());
-        admin.activate_signer(1, &SeedCustody(1)).await.unwrap();
+        admin.activate_signer(1, &SeedCustody(1), std::future::ready(Ok(()))).await.unwrap();
         let operator = PoolSigner::new(3, &[3; 32]);
         let root = RootId::try_from("services".to_owned()).unwrap();
         admin.apply(1, RootTransition::Register {
@@ -2032,7 +2032,7 @@ mod tests {
 
         let monotonic: Arc<dyn Monotonic> = Arc::new(TestMonotonic);
         let shared = MemRegister::default();
-        TrustRootAdmin::new(shared.clone()).activate_signer(1, &SeedCustody(1)).await.unwrap();
+        TrustRootAdmin::new(shared.clone()).activate_signer(1, &SeedCustody(1), std::future::ready(Ok(()))).await.unwrap();
         let roots = Roots(Arc::new(TrustRootFreshness::new(Arc::clone(&monotonic))));
         roots.0.install(shared.observed(), rtdb_effects::HeldSince::now(&monotonic));
         let chain = PoolSigner::new(1, &[1; 32]).issue(
@@ -2065,7 +2065,7 @@ mod tests {
         let monotonic: Arc<dyn Monotonic> = Arc::new(TestMonotonic);
         let shared = MemRegister::default();
         let admin = TrustRootAdmin::new(shared.clone());
-        admin.activate_signer(1, &SeedCustody(1)).await.unwrap();
+        admin.activate_signer(1, &SeedCustody(1), std::future::ready(Ok(()))).await.unwrap();
         let roots = Arc::new(TrustRootFreshness::new(Arc::clone(&monotonic)));
         roots.install(shared.observed(), rtdb_effects::HeldSince::now(&monotonic));
 
@@ -2137,7 +2137,7 @@ mod tests {
         assert_ne!(first.receipt_namespace(), with_account.receipt_namespace(),
             "a ticket without a stable member and the account bearing a chain are different actors");
 
-        admin.activate_signer(2, &SeedCustody(2)).await.unwrap();
+        admin.activate_signer(2, &SeedCustody(2), std::future::ready(Ok(()))).await.unwrap();
         roots.install(shared.observed(), rtdb_effects::HeldSince::now(&monotonic));
         let chain_v2 = PoolSigner::new(2, &[2; 32])
             .issue(&cell, &pool, db, birth_key.clone(), key, Timestamp(25))

@@ -116,7 +116,7 @@ pub async fn with_family_ingress<T>(exercise: impl AsyncFnOnce(FamilyIngress) ->
     let mut nodes = Vec::new();
     for pool in ["pool-a", "pool-b"] {
         let custody = media.key_home.due_signing_keys(MEMORY_CELL, pool).unwrap();
-        grants.activate_signer(&rtdb_store::register::Pool::new(pool), 1, &custody).await.unwrap();
+        grants.activate_signer(&rtdb_store::register::Pool::new(pool), 1, &custody, std::future::ready(Ok(()))).await.unwrap();
         let directory = tempfile::tempdir().unwrap();
         let spec = hosted_node_spec(&media, directory.path(), "installation");
         let (node, driver) = assemble(spec, media.providers(pool).await.unwrap()).await.unwrap();

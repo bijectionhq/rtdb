@@ -203,8 +203,11 @@ impl GrantRoots {
         TrustRootAdmin::new(CellRegister { grants: self }).rotate(&cell, rotation).await
     }
 
-    pub async fn activate_signer(&self, pool: &Pool, version: u64, custody: &impl SignerCustody) -> Result<()> {
-        TrustRootAdmin::new(SignerRegister { grants: self, pool }).activate_signer(version, custody).await
+    /// [`TrustRootAdmin::activate_signer`] over the signer register of `pool`.
+    pub async fn activate_signer(
+        &self, pool: &Pool, version: u64, custody: &impl SignerCustody, still_home: impl Future<Output = Result<()>> + Send,
+    ) -> Result<()> {
+        TrustRootAdmin::new(SignerRegister { grants: self, pool }).activate_signer(version, custody, still_home).await
     }
 }
 
@@ -333,7 +336,7 @@ mod tests {
         let custodian = RootId::try_from("custodian".to_owned()).unwrap();
 
         let slot = PoolSigner::new(1, &[1; 32]).slot();
-        grants.activate_signer(&pool, 1, &SeedCustody(1)).await.unwrap();
+        grants.activate_signer(&pool, 1, &SeedCustody(1), std::future::ready(Ok(()))).await.unwrap();
         let rule = PoolSigner::new(2, &[2; 32]).slot().rule();
         let narrow = RootCeiling {
             pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide,
@@ -474,13 +477,13 @@ mod tests {
         let second = PoolSigner::new(2, &[2; 32]);
         let (db, subject_key, now) = ([1; 16], [2; 32], Timestamp(1));
         let old = first.issue(&cell_name, &pool_name, db, vec![0], subject_key, now).unwrap();
-        grants.activate_signer(&pool, 1, &SeedCustody(1)).await.unwrap();
+        grants.activate_signer(&pool, 1, &SeedCustody(1), std::future::ready(Ok(()))).await.unwrap();
         let before = source(&grants, "pool").current().await.unwrap();
         assert_eq!(before.versions(), RootVersions { cell: 0, signer: 1 });
         assert!(old.verify(&before, subject_key, now).is_ok());
         assert!(old.verify(&source(&grants, "other").current().await.unwrap(), subject_key, now).is_err());
 
-        grants.activate_signer(&pool, 2, &SeedCustody(2)).await.unwrap();
+        grants.activate_signer(&pool, 2, &SeedCustody(2), std::future::ready(Ok(()))).await.unwrap();
         let after = source(&grants, "pool").current().await.unwrap();
         assert_eq!(after.versions(), RootVersions { cell: 0, signer: 2 });
         assert!(old.verify(&after, subject_key, now).is_err());

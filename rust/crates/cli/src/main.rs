@@ -301,7 +301,7 @@ fn print(answer: &impl serde::Serialize) -> Result<()> {
 }
 
 /// `due-signing-key`: provisions or rotates the pool's wrapped due-ticket signing key, kept in the key home of the
-/// document's storage domain, which must be the pool's.
+/// document's storage domain, which must be the pool's before the key is stored and still once it is.
 async fn due_signing_key(arguments: &Arguments, effects: &rtdb_effects::Effects) -> Result<()> {
     let config = arguments.config()?;
     let scope = rtdb_identity::PoolAddress::new(arguments.required("cell")?, arguments.required("pool")?)?;
@@ -310,11 +310,11 @@ async fn due_signing_key(arguments: &Arguments, effects: &rtdb_effects::Effects)
     let bound = providers::Bound::open(&config.deployment, effects.clone()).await?;
     let space = providers::register_store(&bound).await?;
     let records = rtdb_cell_records::records::ControlRecords::new(space.clone());
-    if records.pool_domain(&pool).await?.is_some() {
-        records.confirm_pool_domain(&pool, &config.deployment.binding()?).await?;
-    }
+    let opened = config.deployment.binding()?;
+    records.confirm_pool_domain(&pool, &opened).await?;
     let keys = providers::key_home(&bound).await?.due_signing_keys(&scope.cell, &scope.pool)?;
-    rtdb_cell_records::grant_roots::GrantRoots::new(space, rtdb_cell::peer::own_cell(&scope)).activate_signer(&pool, version, &keys).await
+    rtdb_cell_records::grant_roots::GrantRoots::new(space, rtdb_cell::peer::own_cell(&scope))
+        .activate_signer(&pool, version, &keys, records.confirm_pool_domain(&pool, &opened)).await
 }
 
 /// `destroyed-keeper-store`: records an operator's statement that one keeper's store no longer exists.

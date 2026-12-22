@@ -166,8 +166,11 @@ impl<R: RootRegisterWrite> TrustRootAdmin<R> {
 
 impl<R: SignerRegisterWrite> TrustRootAdmin<R> {
     /// Activates the pool signer key `custody` stages and re-opens as activation `version`; repeating the activation
-    /// that is installed is a no-op.
-    pub async fn activate_signer(&self, version: u64, custody: &impl SignerCustody) -> Result<()> {
+    /// that is installed is a no-op. `still_home` is asked once the key is stored, and refuses when the pool no longer keeps
+    /// its keys where `custody` does: nobody would find the key of the activation there.
+    pub async fn activate_signer(
+        &self, version: u64, custody: &impl SignerCustody, still_home: impl Future<Output = Result<()>> + Send,
+    ) -> Result<()> {
         let held = self.register.current().await?;
         if held.value.as_ref().is_some_and(|slot| slot.version() == version) {
             return Ok(());
@@ -180,6 +183,7 @@ impl<R: SignerRegisterWrite> TrustRootAdmin<R> {
         if staged != opened || opened.version() != version {
             return Err(Anomaly::from_code(crate::errors::GRANT_ROOTS, "The staged signing key changed when opened from custody"));
         }
+        still_home.await?;
         let next = SignerActivation::new(opened).after(held.value.as_ref()).map(Some);
         self.register.publish(held.successor(next)?).await
     }
@@ -292,14 +296,17 @@ mod tests {
     async fn signer_activation_publishes_only_the_key_reopened_from_custody() {
         let admin = TrustRootAdmin::new(Register::default());
         let disagree = Custody { staged: 1, opened: 2 };
-        assert!(admin.activate_signer(1, &disagree).await.is_err());
+        assert!(admin.activate_signer(1, &disagree, std::future::ready(Ok(()))).await.is_err());
         assert!(admin.register.current().await.unwrap().value.is_none());
 
         let matching = Custody { staged: 2, opened: 2 };
-        admin.activate_signer(1, &matching).await.unwrap();
-        admin.activate_signer(1, &matching).await.unwrap();
-        assert!(admin.activate_signer(3, &matching).await.is_err());
-        assert!(admin.activate_signer(2, &matching).await.is_err(), "a reactivation takes a new key");
+        let moved = Anomaly::from_code(crate::errors::GRANT_ROOTS, "The keys moved");
+        assert!(admin.activate_signer(1, &matching, std::future::ready(Err(moved))).await.is_err());
+        assert!(admin.register.current().await.unwrap().value.is_none(), "a key that was stored in the old key home is not active");
+        admin.activate_signer(1, &matching, std::future::ready(Ok(()))).await.unwrap();
+        admin.activate_signer(1, &matching, std::future::ready(Ok(()))).await.unwrap();
+        assert!(admin.activate_signer(3, &matching, std::future::ready(Ok(()))).await.is_err());
+        assert!(admin.activate_signer(2, &matching, std::future::ready(Ok(()))).await.is_err(), "a reactivation takes a new key");
         let held = admin.register.current().await.unwrap();
         assert_eq!(held.value, Some(PoolSigner::new(1, &[2; 32]).slot()));
     }

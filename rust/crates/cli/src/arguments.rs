@@ -143,7 +143,8 @@ It does not make two builds fit for one pool. Builds from RTDB db6e56b1 on put a
 pool, and an older build cannot read its key. So stop every older node of a pool before the first such node starts there, and\n\
 start no older node in it afterwards.\n\
 due-signing-key provisions or rotates the pool's wrapped due-ticket signing key at the pool signer's next version.\n\
-Run it with the operator's register and due-signing key-home grants.\n\
+Run it with the operator's register and due-signing key-home grants, after bind-pool-domain. It refuses a pool without a\n\
+storage domain, and one whose media are being moved.\n\
 destroyed-keeper-store records for good that the store STORE of keeper KEEPER is destroyed, with a statement of how that\n\
 is known. The cell then stops waiting for that store to confirm that it dropped its segments, and a dropped database may\n\
 be destroyed although only that store could still have served part of its log. It never covers a store the keeper opens\n\
@@ -158,13 +159,15 @@ names of its object store and both key stores, once for all pools of the domain.
 not start. An edit of a document never changes the binding.\n\
 move-domain-media gives a storage domain other media. Do this in order: stop automatic restarts and scaling of every\n\
 pool of the domain; stop every process of those pools; copy each object and each key of both key stores under its own name;\n\
-give the keepers the new key stores, which this command does not do; run the command, with --from the old document and\n\
+run no due-signing-key for these pools from the copy on, because its key would be in the old stores alone; give\n\
+the keepers the new key stores, which this command does not do; run the command, with --from the old document and\n\
 --config the new one; start the pools with the new document. Run one move of a domain at a time: a stalled second call can\n\
 bind the new media after another call gave the domain the old ones back. It finds every pool that is bound to the domain itself. It refuses while\n\
 a process of one of them is advertised (settle_member states the end of a lapsed one), and then leaves the old media bound.\n\
 That every process ended is observed from its member record and the operator's statements, not proved. If the command stops\n\
 halfway, also when it cannot list the pools, the domain has no media and none of its processes starts: only the same command\n\
-gives it media again. It does not check the copy.\n\
+gives it media again. It does not check the copy. A pool whose signing key the copy lacks takes a new one: run\n\
+due-signing-key with the new document and the next version.\n\
 On AWS, run both commands under the home control role. move-domain-media deletes the record of the old media, which that role\n\
 may do only while the cell's Terraform input allow_domain_rebind is true. Without it the command is refused and changes\n\
 nothing. Set the input to false again after.\n\

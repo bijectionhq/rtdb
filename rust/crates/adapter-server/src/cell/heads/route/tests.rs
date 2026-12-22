@@ -328,7 +328,7 @@ async fn the_root_set_is_answered_to_any_caller_and_carries_only_public_verifica
     let watch = fixture.heads.pool_watch.as_ref().unwrap();
     let signer = PoolSigner::new(1, &[1; 32]);
     let assignment = AssignmentRoot::new(PoolSigner::new(1, &[9; 32]).slot().key().clone());
-    grants.activate_signer(&Pool::new("pool"), 1, &SeedCustody(1)).await.unwrap();
+    grants.activate_signer(&Pool::new("pool"), 1, &SeedCustody(1), std::future::ready(Ok(()))).await.unwrap();
     grants.genesis(&assignment).await.unwrap();
     watch.roots.roots_rotated(RootVersions { cell: 1, signer: 1 });
     watch.roots.for_version(RootVersions { cell: 1, signer: 1 }).await.unwrap();
@@ -702,7 +702,7 @@ async fn database_reader(fixture: &Fixture, store: rtdb_blob::RegisterSpace, db:
     use rtdb_domain::names::{CellName, PoolName};
 
     let signer = rtdb_trust::capability::PoolSigner::new(1, &[1; 32]);
-    rtdb_cell_records::grant_roots::GrantRoots::new(store, Cell::new("cell")).activate_signer(&Pool::new("pool"), 1, &SeedCustody(1)).await.unwrap();
+    rtdb_cell_records::grant_roots::GrantRoots::new(store, Cell::new("cell")).activate_signer(&Pool::new("pool"), 1, &SeedCustody(1), std::future::ready(Ok(()))).await.unwrap();
     let watch = fixture.heads.pool_watch.as_ref().unwrap();
     watch.roots.for_version(rtdb_trust::capability::RootVersions { cell: 0, signer: 1 }).await.unwrap();
     let birth_key = fixture.heads.access.birth_feed_key(db.0).await.unwrap().unwrap();
@@ -931,7 +931,7 @@ fn pool_feed_resumes_a_sampled_position_and_reads_on_a_range_signal() {
     tokio::pin!(next);
     assert!(futures::poll!(&mut next).is_pending());
 
-    roots.activate_signer(&pool, 1, &SeedCustody(1)).await.unwrap();
+    roots.activate_signer(&pool, 1, &SeedCustody(1), std::future::ready(Ok(()))).await.unwrap();
     watch.roots.for_version(rtdb_trust::capability::RootVersions { cell: 1, signer: 1 }).await.unwrap();
     assert_eq!(watch.roots.versions(), rtdb_trust::capability::RootVersions { cell: 1, signer: 1 });
     });
@@ -2757,7 +2757,7 @@ use rtdb_row_deadlines::{DueTarget, RowDeadlineIndex, RowDeadlineTimer};
         db_log.publish_row_deadline_fire(db_log.head().await.unwrap(), fired).await.unwrap();
     }
 
-    GrantRoots::new(store.clone(), Cell::new("cell")).activate_signer(&pool, 1, &SeedCustody(1)).await.unwrap();
+    GrantRoots::new(store.clone(), Cell::new("cell")).activate_signer(&pool, 1, &SeedCustody(1), std::future::ready(Ok(()))).await.unwrap();
     let principal = feed_range_reader(&fixture, store).await;
     let roots = &fixture.heads.pool_watch.as_ref().unwrap().roots;
     roots.for_version(RootVersions { cell: 1, signer: 1 }).await.unwrap();
