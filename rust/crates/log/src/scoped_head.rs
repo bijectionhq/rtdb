@@ -1225,12 +1225,6 @@ fn restore_read_error(error: rtdb_value::error::Anomaly) -> rtdb_value::error::A
     if error.code == rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED { error } else { crate::log_error(Refusal::Corrupted) }
 }
 
-// The signed version link also orders versions (RestoredControlFields::valid).
-// Physical positions are a different coordinate and must advance independently.
-fn extends_restores(tip: Option<(Version, Lsn)>, previous: Option<Version>, at: Lsn) -> bool {
-    tip.map(|(version, _)| version) == previous && tip.is_none_or(|(_, position)| position < at)
-}
-
 /// The caller has already reopened the held chain in this database.
 /// An exact retry keeps its bytes. A new marker must also survive the
 /// configured replication check before it can enter the scoped object.
@@ -1239,19 +1233,14 @@ fn encode_restores(
 ) -> rtdb_value::error::Result<Option<Vec<u8>>> {
     if existing.as_ref().is_some_and(|head| head.last == *next) { return Ok(None); }
     let sealed_bytes = next.encode_for(db, facts).map_err(restore_read_error)?;
-    let tip = existing.as_ref().map(|head| (head.last.marker_version(), head.last.marker_position()));
-    if !extends_restores(tip, next.previous_marker(), next.marker_position()) {
-        return Err(crate::log_error(Refusal::Corrupted));
-    }
+    let named = next.previous_marker().map(|marker| marker.0);
+    let link = next.opening.fields.link();
+    let held = existing.map(|head| (head.prior, head.last.opening.fields.link(), head.last.marker_position().0));
+    let prior = marks::advance(held, named, link, next.marker_position().0)
+        .ok_or_else(|| crate::log_error(Refusal::Corrupted))?;
     let reopened = SealedRestore::decode_with_replication(&sealed_bytes, facts, replication).map_err(restore_read_error)?;
     if &reopened != next { return Err(crate::log_error(Refusal::Corrupted)); }
-    let prior = match existing {
-        None => Vec::new(),
-        Some(head) => marks::prune(head.prior, head.last.mark(), next.cap_position().0)
-            .ok_or_else(|| crate::log_error(Refusal::Corrupted))?,
-    };
-    let previous = next.previous_marker().map_or(0, |marker| marker.0);
-    marks::pack(&sealed_bytes, &prior, previous, next.cap_position().0)
+    marks::pack(&sealed_bytes, &prior, named.unwrap_or(0), link.cap.0)
         .map(Some).ok_or_else(|| crate::log_error(Refusal::Corrupted))
 }
 
@@ -2223,14 +2212,23 @@ mod tests {
     }
 
     #[test]
-    fn restore_publication_cannot_skip_the_first_rollback_or_reuse_a_physical_slot() {
-        let tip = Some((Version(9), Lsn(4)));
-        assert!(extends_restores(None, None, Lsn(4)));
-        assert!(!extends_restores(None, Some(Version(9)), Lsn(7)));
-        assert!(!extends_restores(tip, None, Lsn(7)));
-        assert!(!extends_restores(tip, Some(Version(8)), Lsn(7)));
-        assert!(!extends_restores(tip, Some(Version(9)), Lsn(4)));
-        assert!(extends_restores(tip, Some(Version(9)), Lsn(7)));
+    fn restore_publication_checks_the_signed_link_clock_and_independent_physical_slot() {
+        use rtdb_value::timestamp::Timestamp;
+        let old = RestoreMark { position: 0, cap: Timestamp::MIN, at: 9 };
+        let new = RestoreMark { position: 9, cap: Timestamp(10), at: 11 };
+        let held = || Some((Vec::new(), old.link(Some(Timestamp(20))), 4));
+        let next = new.link(Some(Timestamp(21)));
+        assert_eq!(marks::advance(None, None, next, 4), Some(Vec::new()));
+        assert!(marks::advance(None, None, next, 0).is_none());
+        assert!(marks::advance(None, Some(9), next, 7).is_none());
+        assert!(marks::advance(held(), None, next, 7).is_none());
+        assert!(marks::advance(held(), Some(8), next, 7).is_none());
+        assert!(marks::advance(held(), Some(9), next, 4).is_none());
+        for time in [19, 20] {
+            let stale = new.link(Some(Timestamp(time)));
+            assert!(marks::advance(held(), Some(9), stale, 7).is_none());
+        }
+        assert_eq!(marks::advance(held(), Some(9), next, 7), Some(vec![old]));
     }
 
     struct UnacknowledgedHead {

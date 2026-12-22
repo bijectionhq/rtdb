@@ -239,6 +239,15 @@ The [scope readback proof](../../verification/verus/restore_spans/storage.rs) fo
 It recovers the opaque bytes unchanged and derives the same marker lookup from the authenticated cap and predecessor.
 The authenticator and its projection remain separate obligations.
 
+Admission of a new signed marker uses [the same link rule](../../rust/crates/history/src/basis/interval.rs) as checkpoint replay.
+The first marker omits a predecessor.
+A later marker must name the installed marker version, advance that version and advance its commit instant.
+The slot in the physical log must increase separately.
+For example, after version 9 at slot 4 and time 20, a proposal at version 11 and slot 7 still fails at time 20.
+The [publication proof](../../verification/verus/restore_spans/storage.rs) starts with arbitrary stored restore bytes.
+It derives the list order from the reader and requires an initial decoding for every success.
+It then characterizes acceptance, encoded size and lookup for every decoding of those bytes.
+
 Both the checkpoint scan and scoped publication use [the same prefix decision](../../rust/crates/history/src/basis/interval.rs).
 A cap at a marker keeps the older interval.
 A cap at its start subsumes it.

@@ -52,9 +52,11 @@
     "proof::marks::recover_history": "rust/crates/log/src/scoped_head/marks.rs",
     "proof::storage::projected": "verification/verus/restore_spans/storage.rs",
     "proof::storage::preserved": "verification/verus/restore_spans/storage.rs",
+    "proof::storage::open_current": "verification/verus/restore_spans/storage.rs",
     "proof::storage::published_lookup": "verification/verus/restore_spans/storage.rs",
     "proof::storage::body_lookup": "verification/verus/restore_spans/storage.rs",
     "proof::storage::scope_lookup": "verification/verus/restore_spans/storage.rs",
+    "proof::marks::advance": "rust/crates/log/src/scoped_head/marks.rs",
     "proof::marks::prune": "rust/crates/log/src/scoped_head/marks.rs",
     "proof::marks::surviving": "rust/crates/log/src/scoped_head/marks.rs",
     "proof::marks::boundary": "rust/crates/log/src/scoped_head/marks.rs",
@@ -893,6 +895,130 @@
         }
       ]
     },
+    "held_slot": {
+      "defect": "Accept a zero physical marker on reopening the held scope.",
+      "mutate": [
+        {
+          "file": "verification/verus/restore_spans/storage.rs",
+          "find": "if slot == 0 { return None; }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/restore_spans/storage.rs",
+          "function": "open_current",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "held_clock": {
+      "defect": "Read the signed marker without checking its timestamp or named predecessor.",
+      "mutate": [
+        {
+          "file": "verification/verus/restore_spans/storage.rs",
+          "find": "stored.checked_time(previous)?;",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/restore_spans/storage.rs",
+          "function": "open_current",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "held_cap": {
+      "defect": "Reopen the old history against its marker instead of the selected cap.",
+      "mutate": [
+        {
+          "file": "verification/verus/restore_spans/storage.rs",
+          "find": "let held = marks::read(body, count, named, stored.cap.0);",
+          "replace": "let held = marks::read(body, count, named, stored.marker.0);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/restore_spans/storage.rs",
+          "function": "open_current",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/restore_spans/storage.rs",
+          "function": "open_current",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "advance_slot": {
+      "defect": "Reuse the physical slot of a signed previous marker.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/marks.rs",
+          "find": "if slot >= at || !next.follows(Some(last), named)",
+          "replace": "if slot > at || !next.follows(Some(last), named)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/marks.rs",
+          "function": "advance",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "advance_zero": {
+      "defect": "Allow the first marker to use physical position zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/marks.rs",
+          "find": "if at == 0 { return None; }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/marks.rs",
+          "function": "advance",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "advance_first": {
+      "defect": "Accept a predecessor on the first marker in the scope.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/marks.rs",
+          "find": "if !next.follows(None, named)",
+          "replace": "if !next.follows(None, None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/marks.rs",
+          "function": "advance",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "advance_prior": {
+      "defect": "Discard the previous clock when a later physical position arrives.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/marks.rs",
+          "find": "if slot >= at || !next.follows(Some(last), named)",
+          "replace": "if slot >= at || !next.follows(None, None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/marks.rs",
+          "function": "advance",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "prune_equal": {
       "defect": "Refuse a new restore at the signed tip\u2019s own cap.",
       "mutate": [
@@ -932,7 +1058,7 @@
       "mutate": [
         {
           "file": "verification/verus/restore_spans/storage.rs",
-          "find": "predecessor, seal, &kept, last.at, next, suffix, p,",
+          "find": "predecessor, seal, &kept, named.unwrap_or(0), next, suffix, p,",
           "replace": "predecessor, seal, &kept, 0, next, suffix, p,"
         }
       ],
@@ -949,8 +1075,8 @@
       "mutate": [
         {
           "file": "verification/verus/restore_spans/storage.rs",
-          "find": "predecessor, seal, &kept, last.at, next, suffix, p,",
-          "replace": "predecessor, seal, &kept, last.at, next, suffix, next.position,"
+          "find": "predecessor, seal, &kept, named.unwrap_or(0), next, suffix, p,",
+          "replace": "predecessor, seal, &kept, named.unwrap_or(0), next, suffix, next.position,"
         }
       ],
       "expect": [

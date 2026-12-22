@@ -3,7 +3,7 @@
 //! older marker in the family changes the answer at one common position.
 //! No assumption that an external issuer signs every projection is needed.
 
-use crate::interval::{RestoreMark, covers, wins};
+use crate::interval::{RestoreLink, RestoreMark, covers, wins};
 use crate::{evidence, marks, revision};
 use marks::{answers, canonical, history, span};
 use crate::timestamp::Timestamp;
@@ -425,54 +425,103 @@ proof fn preserved(
 }
 
 
-/// A decoded current history and a strictly newer authenticated marker.
-/// The physical stamp and encoded size can independently prevent the
-/// installation. Successful publication answers the same query as a
-/// full append, including the time of any older winning mark.
+spec fn initial(
+    raw: Seq<u8>, previous: Option<u64>, stored: RestoreLink, slot: u64,
+    rows: Seq<RestoreMark>,
+) -> bool {
+    &&& evidence::complete(raw)
+    &&& evidence::remaining(raw).len() >= 4
+    &&& slot > 0 && stored.record(previous)
+    &&& marks::represents(
+        rows, marks::payload(raw), evidence::length(evidence::remaining(raw)) as usize,
+        previous.unwrap_or(0), stored.cap.0,
+    )
+}
+
+/// The signed field projections must come from the opaque seal. Parse
+/// its boundary, check the projections and consume the entire list.
+fn open_current(
+    raw: &[u8], previous: Option<u64>, stored: RestoreLink, slot: u64,
+) -> (out: Option<Vec<RestoreMark>>)
+    ensures
+        out matches Some(rows) ==> initial(raw@, previous, stored, slot, rows@),
+        forall|rows: Seq<RestoreMark>| #[trigger] initial(raw@, previous, stored, slot, rows)
+            ==> (out matches Some(got) && got@ == rows),
+{
+    let (seal, count, body) = marks::unpack(raw)?;
+    assert(seal@ == evidence::content(raw@));
+    if slot == 0 { return None; }
+    stored.checked_time(previous)?;
+    let named = previous.unwrap_or(0);
+    let held = marks::read(body, count, named, stored.cap.0);
+    proof {
+        assert forall|rows: Seq<RestoreMark>| #[trigger] initial(raw@, previous, stored, slot, rows)
+            implies (held matches Some(got) && got@ == rows) by {
+            assert(marks::represents(rows, body@, count, named, stored.cap.0));
+        }
+    }
+    held
+}
+
+/// Start with the stored restore field. The next candidate must
+/// independently advance its signed position, name and commit instant.
+/// The physical stamp and encoded size can prevent installation too.
+/// A successful readback answers the same query as a full append.
 fn published_lookup(
     before: Option<&[u8]>, epoch: u64, birth: &[u8], predecessor: Option<(u64, [u8; 32])>,
-    prior: Vec<RestoreMark>, previous: u64, last: RestoreMark,
-    seal: &[u8], next: RestoreMark, suffix: &[u8], p: u64,
+    raw: &[u8], previous: Option<u64>, stored: RestoreLink, slot: u64,
+    seal: &[u8], named: Option<u64>, proposed: RestoreLink, at: u64, suffix: &[u8], p: u64,
 ) -> (out: Option<(usize, Option<RestoreMark>)>)
-    requires
-        marks::admitted(prior@, previous, last.position),
-        canonical(last), canonical(next), last.at < next.at,
     ensures
-        out is Some <==> {
-            let full = prior@.push(last);
-            let kept = full.filter(visible(next));
-            let history_size = 8 + seal@.len() + 16 * kept.len() + 8 * marks::timed(kept);
-            let extra = if predecessor matches Some((bound, _)) && bound == epoch { 32int } else { 0int };
-            &&& crate::interval::clear(history(full), next.position, 0)
-            &&& epoch > 0 && birth@.len() <= u32::MAX && history_size <= u32::MAX
-            &&& 53 + birth@.len() + history_size + extra <= isize::MAX
-            &&& revision::readable(before) && revision::start(before) < u128::MAX
-        },
-        out matches Some((size, result)) ==> {
-            let full = prior@.push(last);
-            let kept = full.filter(visible(next));
-            let extra = if predecessor matches Some((bound, _)) && bound == epoch { 32int } else { 0int };
-            &&& size == 61 + birth@.len() + seal@.len() + 16 * kept.len()
-                + 8 * marks::timed(kept) + extra + suffix@.len()
-            &&& answers(full, next, p, result)
+        out is Some ==> exists|rows: Seq<RestoreMark>|
+            #[trigger] initial(raw@, previous, stored, slot, rows),
+        forall|rows: Seq<RestoreMark>| #[trigger] initial(raw@, previous, stored, slot, rows) ==> {
+            &&& out is Some <==> {
+                let last = marks::projected_mark(stored);
+                let next = marks::projected_mark(proposed);
+                let full = rows.push(last);
+                let kept = full.filter(visible(next));
+                let history_size = 8 + seal@.len() + 16 * kept.len() + 8 * marks::timed(kept);
+                let extra = if predecessor matches Some((bound, _)) && bound == epoch { 32int } else { 0int };
+                &&& slot < at
+                &&& RestoreLink::successor(Some(stored), named, proposed)
+                &&& crate::interval::clear(history(full), next.position, 0)
+                &&& epoch > 0 && birth@.len() <= u32::MAX && history_size <= u32::MAX
+                &&& 53 + birth@.len() + history_size + extra <= isize::MAX
+                &&& revision::readable(before) && revision::start(before) < u128::MAX
+            }
+            &&& out matches Some((size, result)) ==> {
+                let last = marks::projected_mark(stored);
+                let next = marks::projected_mark(proposed);
+                let full = rows.push(last);
+                let kept = full.filter(visible(next));
+                let extra = if predecessor matches Some((bound, _)) && bound == epoch { 32int } else { 0int };
+                &&& size == 61 + birth@.len() + seal@.len() + 16 * kept.len()
+                    + 8 * marks::timed(kept) + extra + suffix@.len()
+                &&& answers(full, next, p, result)
+            }
         },
 {
+    let prior = open_current(raw, previous, stored, slot)?;
+    assert(initial(raw@, previous, stored, slot, prior@));
+    let last = stored.mark();
+    let next = proposed.mark();
     let ghost full = prior@.push(last);
     proof {
         marks::extend(prior@, last);
         if prior@.len() > 0 { assert(prior@[prior@.len() - 1].at <= last.position); }
-        assert forall|i: int| 0 <= i < full.len() implies (#[trigger] full[i]).at < next.at by {
-            if i < prior@.len() { assert(full[i] == prior@[i]); }
-        }
     }
-    let kept = marks::prune(prior, last, next.position)?;
+    let kept = marks::advance(Some((prior, stored, slot)), named, proposed, at)?;
     proof {
+        assert forall|i: int| 0 <= i < full.len() implies (#[trigger] full[i]).at < next.at by {
+            if i < full.len() - 1 { assert(full[i].at <= full[full.len() - 1].position); }
+        }
         projected(full, next, kept@, full.len() as int);
         assert(full.take(full.len() as int) =~= full);
         assert(full.filter(visible(next)) == kept@);
     }
     let (size, result) = scope_lookup(
-        before, epoch, birth, predecessor, seal, &kept, last.at, next, suffix, p,
+        before, epoch, birth, predecessor, seal, &kept, named.unwrap_or(0), next, suffix, p,
     )?;
     proof { preserved(full, next, kept@, p, result); }
     Some((size, result))

@@ -6,7 +6,7 @@
 
 use crate::head_word as word;
 use super::evidence;
-use rtdb_history::{basis::UndoneSpan, lineage::RestoreMark};
+use rtdb_history::{basis::{RestoreLink, UndoneSpan}, lineage::RestoreMark};
 #[cfg(verus_keep_ghost)]
 use crate::interval::{clear, covers, wins};
 use rtdb_value::timestamp::Timestamp;
@@ -682,4 +682,57 @@ pub(super) fn prune(mut prior: Vec<RestoreMark>, last: RestoreMark, cap: u64) ->
     }
     prior.truncate(keep);
     Some(prior)
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+pub(super) open spec fn projected_mark(link: RestoreLink) -> RestoreMark {
+    RestoreMark {
+        position: link.cap.0, at: link.marker.0,
+        cap: match link.cap_time { Some(t) => t, None => Timestamp(i64::MIN) },
+    }
+}
+}
+
+/// Admission shares predecessor, version and clock order with the
+/// checkpoint fold. The signed log position advances independently.
+/// The stored predecessor can be subsumed after this check.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires
+        held matches Some((rows, last, _)) ==> {
+            &&& ordered(rows@) && frontier(rows@) <= last.cap.0
+            &&& last.canonical() && last.cap.0 < last.marker.0
+        },
+    ensures
+        out is Some <==> at > 0 && match held {
+            None => RestoreLink::successor(None, named, next),
+            Some((rows, last, slot)) => {
+                &&& slot < at
+                &&& RestoreLink::successor(Some(last), named, next)
+                &&& clear(history(rows@.push(projected_mark(last))), next.cap.0, 0)
+            },
+        },
+        out matches Some(kept) ==> {
+            &&& next.record(named)
+            &&& admitted(kept@, named.unwrap_or(0), next.cap.0)
+            &&& match held {
+                None => kept@.len() == 0,
+                Some((rows, last, _)) => retained(rows@.push(projected_mark(last)), next.cap.0, kept@),
+            }
+        },
+))]
+pub(super) fn advance(
+    held: Option<(Vec<RestoreMark>, RestoreLink, u64)>, named: Option<u64>, next: RestoreLink, at: u64,
+) -> Option<Vec<RestoreMark>> {
+    if at == 0 { return None; }
+    match held {
+        None => {
+            if !next.follows(None, named) { return None; }
+            Some(Vec::new())
+        }
+        Some((rows, last, slot)) => {
+            if slot >= at || !next.follows(Some(last), named) { return None; }
+            prune(rows, last.mark(), next.cap.0)
+        }
+    }
 }

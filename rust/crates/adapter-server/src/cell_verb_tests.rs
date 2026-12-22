@@ -439,7 +439,7 @@ async fn head_evidence_exposes_last_restore_and_seals_after_refuses_undone_inter
         cap_position: rtdb_value::coord::Version(1),
         cap_time_micros: Some(1),
         previous_marker: Some(rtdb_value::coord::Version(5)),
-        restore_time_micros: Some(501),
+        restore_time_micros: Some(505),
     };
     let (second_record, second_frame, second_opening) = restored_evidence_record(writer.segment().id,
         second_fields,
@@ -526,7 +526,7 @@ async fn two_restore_chain_verifies_back_to_birth_or_floor_and_rejects_tampering
         cap_position: rtdb_value::coord::Version(1),
         cap_time_micros: Some(1),
         previous_marker: Some(rtdb_value::coord::Version(4)),
-        restore_time_micros: Some(501),
+        restore_time_micros: Some(505),
     };
     let (second_record, second_frame, second_opening) = restored_evidence_record(writer.segment().id,
         second_fields,
@@ -741,7 +741,7 @@ async fn restorable_floors_key_every_incarnation_of_the_restore_chain_and_are_lo
         cap_position: rtdb_value::coord::Version(1),
         cap_time_micros: Some(1),
         previous_marker: Some(rtdb_value::coord::Version(5)),
-        restore_time_micros: Some(501),
+        restore_time_micros: Some(505),
     };
     let (second_record, second_frame, second_opening) = restored_evidence_record(writer.segment().id, second_fields, [0xd2; 32], b"second");
     writer.send(Lsn(7), vec![second_record]).unwrap().await.unwrap();
