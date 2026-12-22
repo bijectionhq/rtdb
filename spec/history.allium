@@ -295,7 +295,13 @@
 -- An import attempt that finds its replacement disposed removes the birth record it wrote. One that crashes between the two leaves it.
 -- An attempt that fails, however late, never drops the reference of a child whose manifest records its parent.
 -- A losing parent whose child was admitted under a different lineage owner releases only its own stale reverse birth reference and never touches the winning child's manifest or birth secret.
--- An edge opened for a birth carries a durable birth-attempt identity and keeper-witnessed expiry, and has an attempt-scoped due item armed before it so it closes only for its own attempt or after keeper-witnessed expiry whether or not the birth is retried.
+-- An edge opened for a birth carries a durable birth-attempt identity and keeper-witnessed expiry, and has an attempt-scoped due item armed before it, so an attempt that crashes leaves no edge without a closer.
+-- Until the root object of the child is stored, only this edge keeps the files that the child borrows. An attempt that failed may have a put under way whose outcome nobody knows, so its failure closes no edge.
+-- The child's manifest decides its birth once: borne, after a root object of it is stored, or refused for good. An edge closes only after that decision, or when the child was born of another parent or its id is spent.
+-- At the keeper-witnessed expiry of the edge the due item, or the parent's collection, refuses the birth for good unless a root object is stored. A retry under the same child id has to come before that, and takes the edge over.
+-- A root object that lands after the refusal makes nothing. A fork is reported born from the decision in its manifest and never from the object, so a fork that is reported born holds every file that it names until its own deletion (RTDB.System.Compose.BornFork).
+-- The successor of a declared loss is the exception to the expiry, because the operator's retry bears the same id at any later time. Its edge stays until it is borne or its id is spent.
+-- An expired edge whose birth cannot be settled stays open, and each try raises an incident with the reason.
 -- Every birth arms a keeper-timed unbound due item before creating its head so an abandoned unborn birth is durably fenced RetiredUnborn and swept through storage and register disposal without ever releasing a bound, attached, or accepted-loss child.
 -- For an unprojected exact fork each successive loss root keeps the original version, recorded time, system-time cap and valid-time limit alongside the immediate loss predecessor.
 -- The registered predecessor determines the inherited selection before publication, and reopening needs no predecessor birth object.

@@ -21,6 +21,8 @@
     "proof::membership::Membership::closes": "rust/crates/lineage/src/lineage/membership.rs",
     "proof::membership::Membership::close": "rust/crates/lineage/src/lineage/membership.rs",
     "proof::membership::Membership::settles_edge": "rust/crates/lineage/src/lineage/membership.rs",
+    "proof::membership::Membership::refused_for_good": "rust/crates/lineage/src/lineage/membership.rs",
+    "proof::membership::Membership::settle_birth": "rust/crates/lineage/src/lineage/membership.rs",
     "proof::membership::Membership::settles_reference": "rust/crates/lineage/src/lineage/membership.rs",
     "proof::membership::Membership::begin": "rust/crates/lineage/src/lineage/membership.rs",
     "proof::membership::Membership::finish": "rust/crates/lineage/src/lineage/membership.rs",
@@ -30,19 +32,53 @@
     "proof::membership::Finish::leaves": "rust/crates/lineage/src/lineage/membership.rs"
   },
   "controls": {
-    "a_recorded_birth_loses_its_edge_before_its_link": {
-      "defect": "A caller closes the edge of a birth that was recorded and not linked, and the closed parent refuses the link.",
+    "a_linked_child_loses_its_edge_before_its_root_object": {
+      "defect": "A caller closes the edge of a birth that was recorded and whose root object is not stored. The parent lets the files go, and the object of a stalled attempt lands afterwards.",
       "mutate": [
         {
           "file": "rust/crates/lineage/src/lineage/membership.rs",
-          "find": "-> bool { self.spent || (self.born.is_some() && (!here || linked)) }",
-          "replace": "-> bool { self.spent || self.born.is_some() }"
+          "find": "self.spent || !matches!(self.birth, Fate::Open) || (self.born.is_some() && !here)",
+          "replace": "{ let _ = here; self.spent || !matches!(self.birth, Fate::Open) || self.born.is_some() }"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/lineage/src/lineage/membership.rs",
           "function": "settles_edge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_refused_birth_is_borne_later": {
+      "defect": "The birth was refused for good and its edge let the files go. A root object that lands late decides it once more, and a retry reports the fork born.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/membership.rs",
+          "find": "if self.spent || !matches!(self.birth, Fate::Open) {",
+          "replace": "if self.spent || matches!(self.birth, Fate::Borne) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/membership.rs",
+          "function": "settle_birth",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_attempt_bears_a_refused_child": {
+      "defect": "An attempt records its parent although the birth was refused for good.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/membership.rs",
+          "find": "if self.refused_for_good() {",
+          "replace": "if self.spent {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/membership.rs",
+          "function": "bear",
           "category": "postcondition not satisfied"
         }
       ]
@@ -154,8 +190,8 @@
       "mutate": [
         {
           "file": "rust/crates/lineage/src/lineage/membership.rs",
-          "find": "        if self.spent {\n            Bearing::Spent\n        } else if self.born.is_none() {",
-          "replace": "        if self.born.is_none() {"
+          "find": "        if self.refused_for_good() {\n            Bearing::Spent\n        } else if self.born.is_none() {",
+          "replace": "        if matches!(self.birth, Fate::Never) {\n            Bearing::Spent\n        } else if self.born.is_none() {"
         }
       ],
       "expect": [

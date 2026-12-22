@@ -3417,7 +3417,7 @@ class ControlPlaneShellTests(ShellCase):
              "Err(refused) => Err(self.refused_fork(child, parent, refused).await),\n            prepared => prepared,",
              "prepared => prepared,"),
             ("a parent forks no more only when it is closed and no image can be adopted",
-             "\n            && rtdb_fold_persisted::durable_roots::birth_object(store.as_ref(), child.0).await?.is_none())", ")"),
+             "\n            || rtdb_fold_persisted::durable_roots::birth_object(store.as_ref(), child.0).await?.is_none())", ")"),
             ("only an unborn fence or a drop ends a head slot for every fork",
              "_ => BirthSlot::Held,", "_ => BirthSlot::Dropped,"),
             ("a free or held head slot leaves an id unspent",

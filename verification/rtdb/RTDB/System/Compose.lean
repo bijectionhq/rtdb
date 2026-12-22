@@ -29,4 +29,5 @@ import RTDB.System.Compose.RecordedRun
 import RTDB.System.Compose.LogkeeperWitness
 import RTDB.System.Compose.RecordedWitness
 import RTDB.System.Compose.Lifecycle
+import RTDB.System.Compose.BornFork
 import RTDB.System.Compose.RecoveryStore

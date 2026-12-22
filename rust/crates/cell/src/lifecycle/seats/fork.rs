@@ -141,7 +141,7 @@ impl Seats {
 
         let expiry = DueMarker::of_db(self.pool.clone(), fork.expires_at, DueKind::Fork, child);
         self.registers.timers().arm_named(&expiry, self.node.as_str(), None).await?;
-        let edge = self.arm_fork_edge(parent, child).await?;
+        let edge = self.arm_fork_edge(parent, child, false).await?;
 
         let from = fork.cut.time_micros.map_or(ForkFrom::Position(fork.cut.position), |time_micros| {
             ForkFrom::Exact { position: fork.cut.position, time: Timestamp(time_micros) }
@@ -178,11 +178,11 @@ impl Seats {
         self.born(child, adopted).await
     }
 
-    /// Whether `db`'s lineage register spent its id.
+    /// Whether `db`'s lineage register spent its id or refused its birth for good.
     pub async fn lineage_spent(&self, db: Db) -> Result<bool> {
         let buffers = self.databases.opener().buffers();
         let store = buffers.object_store();
-        Ok(rtdb_lineage::lineage::lineage(store.as_ref(), db.0).await?.is_spent())
+        Ok(rtdb_lineage::lineage::lineage(store.as_ref(), db.0).await?.birth_refused())
     }
 
     /// Whether `parent` opens no fork edge any more and `child` has no birth image. A child with one is linked, and a
@@ -190,16 +190,19 @@ impl Seats {
     pub async fn forks_no_more(&self, parent: Db, child: Db) -> Result<bool> {
         let buffers = self.databases.opener().buffers();
         let store = buffers.object_store();
-        Ok(rtdb_lineage::lineage::lineage(store.as_ref(), parent.0).await?.opens_no_edge()
-            && rtdb_fold_persisted::durable_roots::birth_object(store.as_ref(), child.0).await?.is_none())
+        if !rtdb_lineage::lineage::lineage(store.as_ref(), parent.0).await?.opens_no_edge() { return Ok(false); }
+        // An object that landed after the birth was refused is no image that a retry adopts.
+        Ok(rtdb_lineage::lineage::lineage(store.as_ref(), child.0).await?.birth_refused()
+            || rtdb_fold_persisted::durable_roots::birth_object(store.as_ref(), child.0).await?.is_none())
     }
 
     /// Arms the attempt-scoped due item that closes `child`'s edge on `parent` once keeper time passes its deadline,
     /// and immediately opens the [`EdgeOwner::BirthAttempt`] edge on `parent`'s lineage manifest.
     /// No crash or stall past the bound can leave an unowned edge: the due item never deletes itself before keeper time
-    /// passes `expires_at`, only closes its own `attempt`, and parent collection prunes any expired `BirthAttempt`
-    /// edge even if a delayed open lands after the due item fired.
-    pub(super) async fn arm_fork_edge(&self, parent: Db, child: Db) -> Result<ArmedForkEdge> {
+    /// passes `expires_at`, only closes its own `attempt`, and parent collection settles any expired `BirthAttempt`
+    /// edge even if a delayed open lands after the due item fired. `loss` is whether `child` succeeds `parent` after a
+    /// declared loss, whose retry bears the same id at any later time.
+    pub(super) async fn arm_fork_edge(&self, parent: Db, child: Db, loss: bool) -> Result<ArmedForkEdge> {
         let witness = self.fork_time(rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT).await?;
         let (lo, hi) = (witness.lo_micros(), witness.hi_micros());
         let bound_micros = i64::try_from(FORK_EDGE_BOUND.as_micros()).unwrap_or(i64::MAX);
@@ -218,7 +221,11 @@ impl Seats {
         self.registers.timers().arm_named(&marker, self.node.as_str(), Some(&payload)).await?;
         let buffers = self.databases.opener().buffers();
         let store = buffers.object_store();
-        rtdb_lineage::lineage::open_birth_edge(store.as_ref(), parent.0, child.0, lo, attempt, expires_at, None).await?;
+        if loss {
+            rtdb_lineage::lineage::open_loss_edge(store.as_ref(), parent.0, child.0, lo, attempt, expires_at).await?;
+        } else {
+            rtdb_lineage::lineage::open_birth_edge(store.as_ref(), parent.0, child.0, lo, attempt, expires_at, None).await?;
+        }
         Ok(ArmedForkEdge { parent, child, attempt, marker })
     }
 
@@ -234,13 +241,15 @@ impl Seats {
         };
         match closed {
             Ok(true) => { let _ = self.registers.timers().clear(&edge.marker).await; }
-            Ok(false) => tracing::warn!(child = %edge.child, "The edge of a birth without its link stays open until its timer"),
+            Ok(false) => tracing::warn!(child = %edge.child, "The edge of an unsettled birth stays open until its timer"),
             Err(error) => tracing::warn!(child = %edge.child, code = %error.code.name, "A settled birth's edge stays open until its timer"),
         }
     }
 
-    /// Closes only `edge`'s own birth attempt after a failed preparation before head creation, leaving any newer
-    /// retry's edge intact, and clears `edge`'s timer once closed.
+    /// Gives up `edge`'s own birth attempt after a failed preparation before head creation, leaving any newer retry's edge
+    /// intact. The edge closes, and its timer is cleared, only where the birth is settled already. The failure settles
+    /// nothing: the put of the birth object may still land, and until then this edge alone keeps the files it names. A retry
+    /// takes the edge over. Without one the timer refuses the birth for good and then closes the edge.
     pub(super) async fn abort_fork_edge(&self, edge: &ArmedForkEdge) {
         let opener = self.databases.opener();
         match rtdb_lineage::lineage::close_birth_edge(
@@ -248,7 +257,11 @@ impl Seats {
             edge.parent.0,
             edge.child.0,
             edge.attempt,
+            None,
         ).await {
+            Ok(rtdb_lineage::lineage::AttemptEdge::Unsettled) => {
+                tracing::info!(child = %edge.child, "The edge of an attempt that gave up stays open until its birth is settled");
+            }
             Ok(_) => { let _ = self.registers.timers().clear(&edge.marker).await; }
             Err(error) => tracing::warn!(child = %edge.child, code = %error.code.name, "An aborted birth's edge stays open until its timer"),
         }
@@ -335,7 +348,7 @@ impl Seats {
             return self.prepared_filtered_fork(fork.parent, child, filter, *position, *time_micros, fork.terms).await;
         }
         let buffers = self.databases.opener().buffers();
-        let Some(cold) = rtdb_fold_persisted::durable_roots::birth_object(buffers.object_store().as_ref(), child.0).await? else {
+        let Some(cold) = rtdb_fold_persisted::durable_roots::born_object(buffers.object_store().as_ref(), child.0).await? else {
             return Ok(None);
         };
         use rtdb_fold_persisted::durable_roots::ForkCut;
@@ -497,7 +510,7 @@ impl Seats {
     ) -> Result<Option<(Bytes, RootBasis)>> {
         let storage = self.databases.opener();
         let buffers = storage.buffers();
-        let Some(cold) = rtdb_fold_persisted::durable_roots::birth_object(buffers.object_store().as_ref(), child.0).await? else {
+        let Some(cold) = rtdb_fold_persisted::durable_roots::born_object(buffers.object_store().as_ref(), child.0).await? else {
             return Ok(None);
         };
         if let ColdRoot::Fork(fork) = cold.decode()?

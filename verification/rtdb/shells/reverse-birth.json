@@ -52,7 +52,10 @@
         "rust/crates/lineage/src/lineage.rs"
       ],
       "require": {
-        "closing the first fork edge leaves the separate reverse reference": "pub async fn close_edge\\([^\\n]*\\n\\s*let recorded = lineage\\(store, child\\)\\.await\\?;\\s*if !recorded\\.membership\\(\\)\\.settles_edge\\(recorded\\.parent\\(\\) == Some\\(parent\\), has_child\\(store, parent, child\\)\\.await\\?\\) \\{\\s*return Ok\\(!lineage\\(store, parent\\)\\.await\\?\\.edges\\.contains_key\\(&edge_key\\(child\\)\\)\\);\\s*\\}\\s*let child = edge_key\\(child\\);\\s*edit\\(store, parent, \\|lineage\\| Ok\\(lineage\\.edges\\.remove\\(&child\\)\\.is_some\\(\\)\\)\\)\\.await\\?;\\s*Ok\\(true\\)\\s*\\}",
+        "the birth behind an edge is settled in the child's register before the edge goes": "async\\s+fn\\s+settle_birth\\(store:\\s+\\&UnitStore,\\s+parent:\\s+Uuid,\\s+child:\\s+Uuid,\\s+over:\\s+bool\\)\\s+\\->\\s+Result<Option<SettledBirth>>\\s+\\{\\s+let\\s+recorded\\s+=\\s+lineage\\(store,\\s+child\\)\\.await\\?;\\s+let\\s+settled\\s+=\\s+\\|found:\\s+\\&Lineage\\|\\s+found\\.membership\\(\\)\\.settles_edge\\(found\\.parent\\(\\)\\s+==\\s+Some\\(parent\\)\\);\\s+if\\s+settled\\(\\&recorded\\)\\s+\\{\\s+return\\s+Ok\\(Some\\(SettledBirth\\s+\\{\\s+parent,\\s+child\\s+\\}\\)\\);\\s+\\}\\s+let\\s+rooted\\s+=\\s+has_root\\(store,\\s+child\\)\\.await\\?;\\s+if\\s+!rooted\\s+\\&\\&\\s+!over\\s+\\{\\s+return\\s+Ok\\(None\\);\\s+\\}[\\s\\S]*?decided\\s+=\\s+settled\\(lineage\\);\\s+if\\s+decided\\s+\\{\\s+return\\s+Ok\\(false\\);\\s+\\}\\s+let\\s+Some\\(next\\)\\s+=\\s+lineage\\.membership\\(\\)\\.settle_birth\\(rooted,\\s+over\\)\\s+else\\s+\\{\\s+return\\s+Ok\\(false\\)\\s+\\};\\s+lineage\\.decide\\(next\\);\\s+decided\\s+=\\s+true;\\s+Ok\\(true\\)\\s+\\}\\)\\.await\\?;\\s+Ok\\(decided\\.then_some\\(SettledBirth\\s+\\{\\s+parent,\\s+child\\s+\\}\\)\\)[\\s\\S]*?async fn drop_edge\\(store: &UnitStore, birth: SettledBirth, attempt: Option<Uuid>\\)",
+        "only the deadline of its edge refuses a birth, and never that of a declared loss": "let\\s+over\\s+=\\s+!edge\\.loss\\s+\\&\\&\\s+witnessed_lower\\.is_some_and\\(\\|lower\\|\\s+edge\\.is_expired_birth\\(lower\\)\\);\\s+let\\s+Some\\(birth\\)\\s+=\\s+settle_birth\\(store,\\s+parent,\\s+child,\\s+over\\)\\.await\\?\\s+else\\s+\\{\\s+return\\s+Ok\\(AttemptEdge::Unsettled\\)\\s+\\};",
+        "a birth is recorded only where no refusal came first": "pub\\s+async\\s+fn\\s+confirm_birth\\(store:\\s+\\&UnitStore,\\s+child:\\s+Uuid\\)\\s+\\->\\s+Result<\\(\\)>\\s+\\{\\s+edit\\(store,\\s+child,\\s+\\|lineage\\|\\s+\\{\\s+if\\s+lineage\\.birth_refused\\(\\)\\s+\\{\\s+return\\s+Err\\(unlinked\\(\\)\\);\\s+\\}",
+        "closing the first fork edge leaves the separate reverse reference": "pub\\s+async\\s+fn\\s+close_edge\\(store:\\s+\\&UnitStore,\\s+parent:\\s+Uuid,\\s+child:\\s+Uuid\\)\\s+\\->\\s+Result<bool>\\s+\\{\\s+let\\s+Some\\(birth\\)\\s+=\\s+settle_birth\\(store,\\s+parent,\\s+child,\\s+false\\)\\.await\\?\\s+else\\s+\\{\\s+return\\s+Ok\\(!lineage\\(store,\\s+parent\\)\\.await\\?\\.edges\\.contains_key\\(\\&edge_key\\(child\\)\\)\\);\\s+\\};\\s+drop_edge\\(store,\\s+birth,\\s+None\\)\\.await\\?;\\s+Ok\\(true\\)\\s+\\}",
         "a birth reference goes only where the child's own register lets it go": "pub async fn release_birth_root\\([^\\n]*\\n\\s*let recorded = lineage\\(store, child\\)\\.await\\?;\\s*let owned = !recorded\\.is_spent\\(\\) && leads_to\\(store, owner, child\\)\\.await\\?;\\s*let founded = !recorded\\.is_spent\\(\\) && recorded\\.born_of\\.is_none\\(\\) && is_founder\\(store, child\\)\\.await\\?;\\s*if !recorded\\.membership\\(\\)\\.settles_reference\\(owned, founded\\) \\{ return Ok\\(false\\); \\}\\s*delete_birth_root\\(store, owner, child\\)\\.await\\?;"
       }
     },
@@ -201,6 +204,16 @@
       ],
       "require": {
         "current root object read aborts on unreadable storage, and one that does not open is held": "async\\s+fn\\s+root_custody\\([\\s\\S]*?match\\s+self\\.storage\\.store\\(\\)\\.read_object\\(key,\\s+ObjectRead::Fresh\\)\\.await\\s+\\{\\s+Ok\\(bytes\\)\\s+=>\\s+bytes,\\s+Err\\(rtdb_blob::error::Error::MissingObject\\(_\\)\\)\\s+=>\\s+return\\s+Ok\\(RootCustody::Unheld\\),\\s+Err\\(error\\)\\s+=>\\s+return\\s+Err\\(error\\.into\\(\\)\\),\\s+\\};\\s*let opened = durable_roots::RootObject::stored\\(db, key, &bytes\\)\\.and_then\\(\\|image\\| Ok\\(\\(image\\.decode\\(\\)\\?, image\\)\\)\\);\\s*let \\(decoded, image\\) = match opened \\{\\s*Ok\\(opened\\) => opened,\\s*(?://[^\\n]*\\n\\s*)*Err\\(error\\) => \\{\\s*tracing::warn!\\([^;]*;\\s*return Ok\\(RootCustody::Held\\);\\s*\\}\\s*\\};\\s*Ok\\(match decoded"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/durable_roots.rs"
+      ],
+      "note": "spec/history.allium.",
+      "require": {
+        "an attempt is born only once the register of its child says so after the put": "object\\.write\\(store,\\s+bytes\\)\\.await\\?;\\s+if\\s+parent\\.is_some\\(\\)\\s+\\{\\s+withdrawn\\(store,\\s+child,\\s+rtdb_lineage::lineage::confirm_birth\\(store,\\s+child\\)\\.await\\)\\.await\\?;",
+        "a stored birth object is reported only after the register of its child confirms it": "pub\\s+async\\s+fn\\s+born_object\\(store:\\s+\\&UnitStore,\\s+child:\\s+Uuid\\)\\s+\\->\\s+Result<Option<ColdImage>>\\s+\\{\\s+let\\s+Some\\(birth\\)\\s+=\\s+birth_object\\(store,\\s+child\\)\\.await\\?\\s+else\\s+\\{\\s+return\\s+Ok\\(None\\)\\s+\\};\\s+rtdb_lineage::lineage::confirm_birth\\(store,\\s+child\\)\\.await\\?;\\s+Ok\\(Some\\(birth\\)\\)"
       }
     }
   ]

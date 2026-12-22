@@ -2558,8 +2558,10 @@ mod erase_retirement {
             writing.authorize(&allocated).await.unwrap();
         }
         lineage::open_birth_edge(&cell.store, DATABASE, CHILD, EXPIRED, replacement, EXPIRED + 100, None).await.unwrap();
-        assert!(!lineage::close_birth_edge(&cell.store, DATABASE, CHILD, first_owner).await.unwrap());
-        assert!(lineage::close_birth_edge(&cell.store, DATABASE, CHILD, replacement).await.unwrap());
+        let expired = Some(rtdb_value::timestamp::Timestamp(EXPIRED + 100));
+        for (owner, left) in [(first_owner, lineage::AttemptEdge::Absent), (replacement, lineage::AttemptEdge::Closed)] {
+            assert_eq!(lineage::close_birth_edge(&cell.store, DATABASE, CHILD, owner, expired).await.unwrap(), left);
+        }
         end_images(&cell, DATABASE, 8).await;
         end_images(&cell, CHILD, 1).await;
         let restart = || Reclamation::over(&cell.erasure, cell.keeper_time(DATABASE));

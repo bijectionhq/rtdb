@@ -31,7 +31,7 @@ pub mod unread;
 
 use chain::Loss;
 use super::lineage_secrets::Origin;
-use membership::{Bearing, Beginning, Ending, Finish, Founding, Membership, Spending};
+use membership::{Bearing, Beginning, Ending, Fate, Finish, Founding, Membership, Spending};
 
 /// Each declared loss as `(lost, successor)`. A database may have several: a declaration Logkeeper refused leaves a
 /// successor that never wakes beside the one a later declaration made.
@@ -59,12 +59,20 @@ pub struct ForkEdge {
     pub newest: Option<(u64, [u8; 32])>,
     pub roots: Vec<(u64, [u8; 32])>,
     pub owner: EdgeOwner,
+    /// The child succeeds the parent after a declared loss. The operator's retry bears the same id however late it comes, so
+    /// no deadline refuses this birth: it ends when the child is borne or its id is spent.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub loss: bool,
 }
 
 impl ForkEdge {
     /// Every root the edge pins.
     pub fn pinned(&self) -> impl Iterator<Item = &(u64, [u8; 32])> {
         self.newest.iter().chain(self.roots.iter())
+    }
+
+    fn is_of(&self, attempt: Uuid) -> bool {
+        matches!(self.owner, EdgeOwner::BirthAttempt { attempt: current, .. } if current == attempt)
     }
 
     /// Whether this edge belongs to a birth attempt whose keeper-witnessed deadline has lapsed.
@@ -149,6 +157,15 @@ pub struct Lineage {
     /// No edge opens, and only a child whose edge is open still joins ([`close_to_readers`]). It never opens again.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     closed: bool,
+    /// What became of this database's own birth ([`settle_birth`], [`confirm_birth`]).
+    #[serde(default, skip_serializing_if = "is_open")]
+    birth: Fate,
+}
+
+fn is_open(birth: &Fate) -> bool { *birth == Fate::Open }
+
+impl Default for Fate {
+    fn default() -> Self { Self::Open }
 }
 
 impl Lineage {
@@ -175,7 +192,7 @@ impl Lineage {
         Membership {
             born: self.born_of, spent: self.unlinked, children: self.live_children,
             edit: self.child_edit, edges: !self.edges.is_empty(), refused: self.unlink_refused.map(|unlink| unlink.as_u128()),
-            closed: self.closed,
+            closed: self.closed, birth: self.birth,
         }
     }
 
@@ -187,18 +204,19 @@ impl Lineage {
         self.child_edit = next.edit;
         self.unlink_refused = next.refused.map(Uuid::from_u128);
         self.closed = next.closed;
+        self.birth = next.birth;
     }
 
     /// Whether a child born this way may still be linked to its parent.
     fn joins(&self, born: Parent) -> bool { self.membership().bears() && self.born_of == Some(born) }
 
-    /// No attempt can bear this database any more: its birth was refused before any parent was recorded
-    /// ([`refuse_birth`]), its certified disposal unlinked it from its parent, or its disposal finished ([`remove`]).
-    /// Nothing reads through its birth reference in any of these states.
-    pub fn birth_refused(&self) -> bool { self.unlinked }
+    /// No attempt can bear this database any more: its birth was refused, before any parent was recorded ([`refuse_birth`])
+    /// or when its fork edge ended ([`settle_birth`]), its certified disposal unlinked it from its parent, or its disposal
+    /// finished ([`remove`]). Nothing reads through its birth reference in any of these states.
+    pub fn birth_refused(&self) -> bool { self.membership().refused_for_good() }
 
     /// Some attempt may have borne this database or may still bear it, so its birth reference must stay.
-    pub fn birth_admitted(&self) -> bool { self.membership().bears() }
+    pub fn birth_admitted(&self) -> bool { self.membership().bears() && !self.birth_refused() }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -318,8 +336,21 @@ pub async fn open_birth_edge(
     store: &UnitStore, parent: Uuid, child: Uuid, now: i64, attempt: Uuid, expires_at: i64,
     newest: Option<(u64, [u8; 32])>,
 ) -> Result<()> {
+    open_edge(store, parent, child, now, EdgeOwner::BirthAttempt { attempt, expires_at }, newest, false).await
+}
+
+/// [`open_birth_edge`] for the birth of `successor`, which succeeds `lost` after a declared loss ([`ForkEdge::loss`]).
+pub async fn open_loss_edge(
+    store: &UnitStore, lost: Uuid, successor: Uuid, now: i64, attempt: Uuid, expires_at: i64,
+) -> Result<()> {
+    open_edge(store, lost, successor, now, EdgeOwner::BirthAttempt { attempt, expires_at }, None, true).await
+}
+
+async fn open_edge(
+    store: &UnitStore, parent: Uuid, child: Uuid, now: i64, owner: EdgeOwner, newest: Option<(u64, [u8; 32])>, loss: bool,
+) -> Result<()> {
     let child = edge_key(child);
-    let owner = EdgeOwner::BirthAttempt { attempt, expires_at };
+    let EdgeOwner::BirthAttempt { attempt, .. } = owner;
     edit(store, parent, |lineage| {
         if lineage.unlinked { return Err(unlinked()); }
         let opens = lineage.membership().opens();
@@ -329,43 +360,131 @@ pub async fn open_birth_edge(
             if !opens { return Err(unlinked()); }
             existing.opened = now;
             existing.owner = owner;
+            existing.loss = loss;
             if newest.is_some() { existing.newest = newest; }
             return Ok(true);
         }
         if !opens { return Err(unlinked()); }
-        lineage.edges.insert(child.clone(), ForkEdge { opened: now, newest, roots: Vec::new(), owner });
+        lineage.edges.insert(child.clone(), ForkEdge { opened: now, newest, roots: Vec::new(), owner, loss });
         Ok(true)
     }).await
 }
 
-/// Closes the edge from `parent` to `child` only when `attempt` is its current [`EdgeOwner::BirthAttempt`] owner.
-/// Returns whether an edge was removed. Never closes another attempt's live edge.
-pub async fn close_birth_edge(store: &UnitStore, parent: Uuid, child: Uuid, attempt: Uuid) -> Result<bool> {
-    let child = edge_key(child);
-    let mut removed = false;
-    edit(store, parent, |lineage| {
-        let matches = lineage.edges.get(&child).is_some_and(|edge| {
-            matches!(edge.owner, EdgeOwner::BirthAttempt { attempt: current, .. } if current == attempt)
-        });
-        if !matches { return Ok(false); }
-        lineage.edges.remove(&child);
-        removed = true;
+/// The birth of `child` under a fork edge of `parent` is settled for good. Either a root object of `child` keeps what it
+/// reads, or no attempt ever bears it of `parent`: its register refuses it, or names another parent. Only [`settle_birth`]
+/// makes this value, from that register, and only this value takes an edge away ([`drop_edge`]).
+struct SettledBirth { parent: Uuid, child: Uuid }
+
+/// Settles the birth of `child` under `parent`'s fork edge, or answers `None` while an attempt may still bear it.
+///
+/// An attempt that failed may have a request under way whose outcome nobody knows, so its account settles nothing and
+/// neither does a missing root object. With `over` the register of `child` refuses every attempt from here on, before
+/// anything the edge holds can go. A root object that lands later then makes nothing: its attempt cannot confirm the birth
+/// ([`confirm_birth`]) and no retry reports it.
+async fn settle_birth(store: &UnitStore, parent: Uuid, child: Uuid, over: bool) -> Result<Option<SettledBirth>> {
+    let recorded = lineage(store, child).await?;
+    let settled = |found: &Lineage| found.membership().settles_edge(found.parent() == Some(parent));
+    if settled(&recorded) { return Ok(Some(SettledBirth { parent, child })); }
+    let rooted = has_root(store, child).await?;
+    if !rooted && !over { return Ok(None); }
+    // A founder's birth record refuses every attempt of another family, and its register may not even exist.
+    if rooted && recorded.born_of.is_none() && is_founder(store, child).await? {
+        return Ok(Some(SettledBirth { parent, child }));
+    }
+    let mut decided = false;
+    edit(store, child, |lineage| {
+        decided = settled(lineage);
+        if decided { return Ok(false); }
+        let Some(next) = lineage.membership().settle_birth(rooted, over) else { return Ok(false) };
+        lineage.decide(next);
+        decided = true;
         Ok(true)
+    }).await?;
+    Ok(decided.then_some(SettledBirth { parent, child }))
+}
+
+/// Records that `child` is born, once its root object is stored. While its fate was open its fork edge stood, and the object
+/// keeps the same files from here on. Refused when the birth was settled against it first: that object makes nothing. A
+/// database that records no parent has no edge to hand over from, so nothing is recorded for it.
+pub async fn confirm_birth(store: &UnitStore, child: Uuid) -> Result<()> {
+    edit(store, child, |lineage| {
+        if lineage.birth_refused() { return Err(unlinked()); }
+        if lineage.born_of.is_none() { return Ok(false); }
+        let Some(next) = lineage.membership().settle_birth(true, false) else { return Ok(false) };
+        lineage.decide(next);
+        Ok(true)
+    }).await
+}
+
+/// Takes the edge of a settled birth away: that of `attempt`, or whichever attempt owns it. Answers whether one went.
+async fn drop_edge(store: &UnitStore, birth: SettledBirth, attempt: Option<Uuid>) -> Result<bool> {
+    let child = edge_key(birth.child);
+    let mut removed = false;
+    edit(store, birth.parent, |lineage| {
+        removed = lineage.edges.get(&child).is_some_and(|edge| attempt.is_none_or(|attempt| edge.is_of(attempt)));
+        if removed { lineage.edges.remove(&child); }
+        Ok(removed)
     }).await?;
     Ok(removed)
 }
 
-/// Closes every [`EdgeOwner::BirthAttempt`] edge on `parent` whose keeper-witnessed deadline has lapsed under
-/// `witnessed_lower`. Never touches an unexpired attempt.
-pub async fn prune_expired_edges(store: &UnitStore, parent: Uuid, witnessed_lower: Timestamp) -> Result<usize> {
-    let mut removed = 0usize;
-    edit(store, parent, |lineage| {
-        let before = lineage.edges.len();
-        lineage.edges.retain(|_, edge| !edge.is_expired_birth(witnessed_lower));
-        removed = before.saturating_sub(lineage.edges.len());
-        Ok(removed > 0)
-    }).await?;
-    Ok(removed)
+/// What a try to close the edge of one birth attempt found.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AttemptEdge {
+    Closed,
+    /// The attempt has no edge: it was closed, or a newer attempt took it over.
+    Absent,
+    /// The birth is not settled, so the edge stays.
+    Unsettled,
+}
+
+/// Closes the edge from `parent` to `child` that `attempt` owns, once the birth is settled ([`settle_birth`]). An attempt
+/// that gave up passes no time, and its edge stays while the birth is open. When `witnessed_lower` has passed the deadline
+/// of the edge, the birth is refused for good first, except that of a declared loss ([`ForkEdge::loss`]).
+pub async fn close_birth_edge(
+    store: &UnitStore, parent: Uuid, child: Uuid, attempt: Uuid, witnessed_lower: Option<Timestamp>,
+) -> Result<AttemptEdge> {
+    let held = lineage(store, parent).await?;
+    let Some(edge) = held.edges.get(&edge_key(child)).filter(|edge| edge.is_of(attempt)) else { return Ok(AttemptEdge::Absent) };
+    let over = !edge.loss && witnessed_lower.is_some_and(|lower| edge.is_expired_birth(lower));
+    let Some(birth) = settle_birth(store, parent, child, over).await? else { return Ok(AttemptEdge::Unsettled) };
+    Ok(if drop_edge(store, birth, Some(attempt)).await? { AttemptEdge::Closed } else { AttemptEdge::Absent })
+}
+
+/// The expired edges of one parent after [`settle_expired_edges`].
+#[derive(Debug, Default)]
+pub struct ExpiredEdges {
+    pub closed: usize,
+    /// Each edge whose birth could not be settled, by child name, and why. It stays open.
+    pub unsettled: Vec<(String, Anomaly)>,
+}
+
+/// Settles the birth behind every edge of `parent` whose keeper-witnessed deadline has lapsed under `witnessed_lower`, and
+/// closes those edges ([`close_birth_edge`]). An edge that cannot be settled hinders no other one. An unexpired attempt is
+/// never touched.
+pub async fn settle_expired_edges(store: &UnitStore, parent: Uuid, witnessed_lower: Timestamp) -> Result<ExpiredEdges> {
+    let mut expired = ExpiredEdges::default();
+    for (name, edge) in lineage(store, parent).await?.edges {
+        if !edge.is_expired_birth(witnessed_lower) { continue; }
+        let EdgeOwner::BirthAttempt { attempt, .. } = edge.owner;
+        let closed = match Uuid::parse_str(&name) {
+            Ok(child) => close_birth_edge(store, parent, child, attempt, Some(witnessed_lower)).await,
+            Err(_) => Err(malformed()),
+        };
+        match closed {
+            Ok(AttemptEdge::Closed) => expired.closed += 1,
+            Ok(AttemptEdge::Absent) => {}
+            Ok(AttemptEdge::Unsettled) => expired.unsettled.push((name, birth_undecided())),
+            Err(error) => expired.unsettled.push((name, error)),
+        }
+    }
+    Ok(expired)
+}
+
+/// Why the edge of a declared loss outlives its deadline.
+pub fn birth_undecided() -> Anomaly {
+    Anomaly::from_code(Kind::Busy(BusyKind::Busy).code(),
+        "The successor of a declared loss is neither born nor refused, so its edge stays open")
 }
 
 /// Records on the open edge to `child` the root its fork read. A retry that reads a newer root adds it, since an intent
@@ -441,6 +560,7 @@ pub async fn begin_fork_root_pin(
             newest: None,
             roots: Vec::new(),
             owner: EdgeOwner::BirthAttempt { attempt: fallback_attempt, expires_at: fallback_expires },
+            loss: false,
         });
         if edge.pinned().any(|held| *held == root) { return Ok(false); }
         if edge.newest.is_some_and(|pending| !edge.roots.contains(&pending)) {
@@ -458,17 +578,15 @@ pub async fn begin_fork_root_pin(
     Ok(ForkRootPin { manifest, observed, lineage, child, root })
 }
 
-/// Closes the edge from `parent` to `child`, whichever attempt owns it, once `child`'s own register says that no birth
-/// needs it ([`Membership::settles_edge`]). Answers whether no edge to `child` is left. While a birth still may need one
-/// it changes nothing, and only the attempt itself ([`close_birth_edge`]) or its expiry ([`prune_expired_edges`]) closes it.
-/// A child that was born stays one of `parent`'s children.
+/// Closes the edge from `parent` to `child`, whichever attempt owns it, once the birth is settled ([`settle_birth`]). Answers
+/// whether no edge to `child` is left. While an attempt may still bear the child it changes nothing, and only the deadline
+/// of the edge ends that ([`close_birth_edge`], [`settle_expired_edges`]). A child that was born stays one of `parent`'s
+/// children.
 pub async fn close_edge(store: &UnitStore, parent: Uuid, child: Uuid) -> Result<bool> {
-    let recorded = lineage(store, child).await?;
-    if !recorded.membership().settles_edge(recorded.parent() == Some(parent), has_child(store, parent, child).await?) {
+    let Some(birth) = settle_birth(store, parent, child, false).await? else {
         return Ok(!lineage(store, parent).await?.edges.contains_key(&edge_key(child)));
-    }
-    let child = edge_key(child);
-    edit(store, parent, |lineage| Ok(lineage.edges.remove(&child).is_some())).await?;
+    };
+    drop_edge(store, birth, None).await?;
     Ok(true)
 }
 
@@ -1586,7 +1704,7 @@ mod tests {
         assert!(!exists(&store, founder).await.unwrap());
         open_birth_edge(&store, founder, child, 9_000, Uuid::from_u128(1), i64::MAX, None).await.unwrap();
         assert!(!close_edge(&store, founder, child).await.unwrap(), "the attempt may still bear the child");
-        assert!(close_birth_edge(&store, founder, child, Uuid::from_u128(1)).await.unwrap());
+        withdraw_edge(&store, founder, child).await.unwrap();
         let register = manifest(founder);
         let first = register.read(&store).await.unwrap();
         let first_bytes = first.bytes.as_ref().unwrap();
@@ -1598,7 +1716,7 @@ mod tests {
         // manifest write identity so S3 ETag / byte comparison never aliases A->B->A.
         open_birth_edge(&store, founder, child, 9_500, Uuid::from_u128(1), i64::MAX, None).await.unwrap();
         assert!(!close_edge(&store, founder, child).await.unwrap(), "the attempt may still bear the child");
-        assert!(close_birth_edge(&store, founder, child, Uuid::from_u128(1)).await.unwrap());
+        withdraw_edge(&store, founder, child).await.unwrap();
         let second = register.read(&store).await.unwrap();
         assert_ne!(first.bytes, second.bytes);
         assert!(!register.is_current(&store, &first).await.unwrap());
@@ -1731,19 +1849,64 @@ mod tests {
         let [parent, child, sibling, attempt_1, attempt_2, attempt_3] = [1, 2, 3, 11, 12, 13].map(Uuid::from_u128);
         open_birth_edge(&store, parent, child, 1_000, attempt_1, 5_000, None).await.unwrap();
         open_birth_edge(&store, parent, child, 2_000, attempt_2, 10_000, None).await.unwrap();
-        assert!(!close_birth_edge(&store, parent, child, attempt_1).await.unwrap(), "stale closer must not remove attempt 2");
+        assert_eq!(
+            close_birth_edge(&store, parent, child, attempt_1, Some(Timestamp(5_000))).await.unwrap(), AttemptEdge::Absent,
+            "stale closer must not remove attempt 2",
+        );
         assert!(edges(&store, parent).await.unwrap().contains_key(&edge_key(child)));
 
         open_birth_edge(&store, parent, sibling, 2_000, attempt_1, 10_001, None).await.unwrap();
-        assert_eq!(prune_expired_edges(&store, parent, Timestamp(9_999)).await.unwrap(), 0);
-        assert_eq!(prune_expired_edges(&store, parent, Timestamp(10_000)).await.unwrap(), 1);
+        assert_eq!(settle_expired_edges(&store, parent, Timestamp(9_999)).await.unwrap().closed, 0);
+        assert!(!lineage(&store, child).await.unwrap().birth_refused());
+        assert_eq!(settle_expired_edges(&store, parent, Timestamp(10_000)).await.unwrap().closed, 1);
+        assert!(lineage(&store, child).await.unwrap().birth_refused(), "the edge went after its birth was refused for good");
         let remaining = edges(&store, parent).await.unwrap();
         assert!(!remaining.contains_key(&edge_key(child)), "expired birth attempt edge is pruned");
         assert!(remaining.contains_key(&edge_key(sibling)), "an unexpired birth attempt edge is kept");
 
         open_birth_edge(&store, parent, child, 11_000, attempt_3, 20_000, None).await.unwrap();
-        assert!(close_birth_edge(&store, parent, child, attempt_3).await.unwrap());
+        assert_eq!(close_birth_edge(&store, parent, child, attempt_3, None).await.unwrap(), AttemptEdge::Closed, "it is refused already");
         assert!(!edges(&store, parent).await.unwrap().contains_key(&edge_key(child)));
+    }
+
+    /// Unrun. The put of the birth object has no known outcome, the attempt gives up, and the object lands later: before the
+    /// deadline of the edge the child is born and its object keeps the files, after it the child is never born.
+    #[tokio::test]
+    async fn an_edge_goes_only_after_its_birth_is_settled_and_a_late_root_object_makes_nothing() {
+        let store = rtdb_unit_store::memory::units();
+        let parent = Uuid::from_u128(1);
+        let attempt = Uuid::from_u128(11);
+        let lands = async |child| Passthrough::birth_root(child).unwrap().write(&store, Bytes::from_static(b"root")).await.map(drop).unwrap();
+        for (child, in_time) in [(2, true), (3, false)] {
+            let child = Uuid::from_u128(child);
+            open_birth_edge(&store, parent, child, 1_000, attempt, 5_000, None).await.unwrap();
+            record_child(&store, parent, child, FORK, None).await.unwrap();
+            for lower in [None, Some(Timestamp(4_999))] {
+                assert_eq!(close_birth_edge(&store, parent, child, attempt, lower).await.unwrap(), AttemptEdge::Unsettled);
+            }
+            assert!(!close_edge(&store, parent, child).await.unwrap(), "a link without a root object keeps no file");
+            assert!(edges(&store, parent).await.unwrap().contains_key(&edge_key(child)));
+
+            if in_time { lands(child).await; }
+            assert_eq!(close_birth_edge(&store, parent, child, attempt, Some(Timestamp(5_000))).await.unwrap(), AttemptEdge::Closed);
+            if !in_time { lands(child).await; }
+            assert_eq!(confirm_birth(&store, child).await.is_ok(), in_time);
+            assert_eq!(lineage(&store, child).await.unwrap().birth_refused(), !in_time);
+            assert_eq!(record_child(&store, parent, child, FORK, None).await.is_ok(), in_time, "a retry finds the same answer");
+        }
+    }
+
+    /// Unrun. The operator's retry bears the successor of a declared loss under the same id, so its edge outlives the deadline.
+    #[tokio::test]
+    async fn no_deadline_refuses_the_successor_of_a_declared_loss() {
+        let store = rtdb_unit_store::memory::units();
+        let [lost, successor, attempt] = [1, 2, 11].map(Uuid::from_u128);
+        open_loss_edge(&store, lost, successor, 1_000, attempt, 5_000).await.unwrap();
+        let expired = settle_expired_edges(&store, lost, Timestamp(9_000)).await.unwrap();
+        assert_eq!((expired.closed, expired.unsettled.len()), (0, 1), "it stays, and its caller says why");
+        record_loss(&store, lost, successor, 7, None).await.unwrap();
+        assert!(forget_child(&store, lost, successor).await.unwrap());
+        assert_eq!(settle_expired_edges(&store, lost, Timestamp(9_000)).await.unwrap().closed, 1);
     }
 
     /// P7-07 (unrun): a losing parent's reverse birth reference is reclaimed without releasing the winning parent's

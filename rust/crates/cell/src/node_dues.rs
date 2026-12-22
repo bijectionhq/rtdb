@@ -53,8 +53,11 @@ pub trait PoolDueWork: Send + Sync {
     async fn maintain(&self, db: Db, work: &MaintenanceWork) -> Result<FireOutcome>;
     /// Closes an abandoned fork edge `parent -> child` from the parent's lineage manifest alone.
     async fn close_fork_edge(&self, parent: Db, child: Db) -> Result<()>;
-    /// Closes `parent -> child` only if the open edge still belongs to `attempt`.
-    async fn close_fork_edge_attempt(&self, parent: Db, child: Db, attempt: Uuid) -> Result<()>;
+    /// Closes `parent -> child` only if the open edge still belongs to `attempt`, once its birth is settled at the witnessed
+    /// lower bound `lower`. Answers whether the attempt has no edge left.
+    async fn close_fork_edge_attempt(
+        &self, parent: Db, child: Db, attempt: Uuid, lower: rtdb_value::timestamp::Timestamp,
+    ) -> Result<bool>;
     /// Removes what a birth attempt wrote for `db` after its disposal finished. Does nothing for any other database.
     async fn withdraw_late_birth(&self, db: Db) -> Result<()>;
     /// Drains and settles an abandoned fork staging attempt (T9a). Returns [`FireOutcome::NotYet`]
@@ -574,10 +577,12 @@ impl PoolDueWork for NodePoolDueWork {
         self.databases.collection().close_fork_edge(self.databases.opener(), &self.log.database(parent.0), child.0).await.map(drop)
     }
 
-    async fn close_fork_edge_attempt(&self, parent: Db, child: Db, attempt: Uuid) -> Result<()> {
+    async fn close_fork_edge_attempt(
+        &self, parent: Db, child: Db, attempt: Uuid, lower: rtdb_value::timestamp::Timestamp,
+    ) -> Result<bool> {
         self.databases
             .collection()
-            .close_fork_edge_attempt(self.databases.opener(), &self.log.database(parent.0), child.0, attempt)
+            .close_fork_edge_attempt(self.databases.opener(), &self.log.database(parent.0), child.0, attempt, lower)
             .await
     }
 
@@ -1064,8 +1069,10 @@ impl DueExecutor for NodeDueExecutor {
                     return Ok(FireOutcome::NotYet);
                 }
                 self.work.withdraw_late_birth(db).await?;
-                self.work.close_fork_edge_attempt(Db(*parent), db, *attempt).await?;
-                Ok(FireOutcome::Done)
+                let closed = self.work.close_fork_edge_attempt(
+                    Db(*parent), db, *attempt, rtdb_value::timestamp::Timestamp(lo),
+                ).await?;
+                Ok(if closed { FireOutcome::Done } else { FireOutcome::NotYet })
             }
             DuePurpose::ForkStaging { attempt, .. } => {
                 let attempt_id = Uuid::parse_str(attempt).map_err(|_| staging_pending())?;

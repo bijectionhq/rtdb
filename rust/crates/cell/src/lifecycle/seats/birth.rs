@@ -59,8 +59,8 @@ impl Seats {
         }
         let edge = match plan {
             BirthPlan::Created { .. } => None,
-            BirthPlan::Forked { parent, .. } | BirthPlan::LossSuccessor { lost: parent, .. } =>
-                Some(self.arm_fork_edge(parent.db(), db).await?),
+            BirthPlan::Forked { parent, .. } => Some(self.arm_fork_edge(parent.db(), db, false).await?),
+            BirthPlan::LossSuccessor { lost, .. } => Some(self.arm_fork_edge(lost.db(), db, true).await?),
         };
         let prepared: Result<(Bytes, RootBasis)> = async {
             match plan {
@@ -213,7 +213,7 @@ impl Seats {
         match rtdb_fold_persisted::durable_roots::put_birth_root(&objects, child.0, &cold, Some(witnessed)).await {
             Ok(()) => Ok((cold.root, cold.basis)),
             Err(error) => {
-                let Some(published) = rtdb_fold_persisted::durable_roots::birth_object(store.as_ref(), child.0).await? else {
+                let Some(published) = rtdb_fold_persisted::durable_roots::born_object(store.as_ref(), child.0).await? else {
                     return Err(error);
                 };
                 match published.decode()? {

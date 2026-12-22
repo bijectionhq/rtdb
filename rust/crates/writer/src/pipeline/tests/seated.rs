@@ -2925,7 +2925,7 @@ async fn a_fork_as_of_a_time_records_the_parked_root_on_its_edge_and_its_settlem
     Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).close_fork_edge(&cell.logs.observer(DATABASE), COPY).await.unwrap();
     assert!(!rtdb_lineage::lineage::edges(cell.store.as_ref(), DATABASE).await.unwrap().is_empty(), "the copy may still be born");
     let rtdb_lineage::lineage::EdgeOwner::BirthAttempt { attempt, .. } = edges[&rtdb_lineage::lineage::edge_key(COPY)].owner;
-    Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).close_fork_edge_attempt(&cell.logs.observer(DATABASE), COPY, attempt).await.unwrap();
+    Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).close_fork_edge_attempt(&cell.logs.observer(DATABASE), COPY, attempt, rtdb_value::timestamp::Timestamp(i64::MAX)).await.unwrap();
     assert!(rtdb_lineage::lineage::edges(cell.store.as_ref(), DATABASE).await.unwrap().is_empty());
 }
 

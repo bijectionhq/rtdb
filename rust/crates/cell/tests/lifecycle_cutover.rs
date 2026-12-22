@@ -1362,9 +1362,11 @@ impl rtdb_cell::node_dues::PoolDueWork for RecordingPoolWork {
         self.ops.lock().push(format!("close_fork_edge:{parent}->{child}"));
         Ok(())
     }
-    async fn close_fork_edge_attempt(&self, parent: Db, child: Db, attempt: Uuid) -> Result<()> {
+    async fn close_fork_edge_attempt(
+        &self, parent: Db, child: Db, attempt: Uuid, _: rtdb_value::timestamp::Timestamp,
+    ) -> Result<bool> {
         self.ops.lock().push(format!("close_fork_edge_attempt:{parent}->{child}:{attempt}"));
-        Ok(())
+        Ok(true)
     }
     async fn withdraw_late_birth(&self, db: Db) -> Result<()> {
         self.ops.lock().push(format!("withdraw_late_birth:{db}"));

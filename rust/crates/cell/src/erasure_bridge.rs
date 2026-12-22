@@ -177,9 +177,9 @@ impl DomainCollection {
     }
 
     pub async fn close_fork_edge_attempt(
-        &self, opener: &DatabaseOpener, parent: &DatabaseLog, child: Uuid, attempt: Uuid,
-    ) -> Result<()> {
-        self.reach.close_fork_edge_attempt(&self.erasure(opener), parent, child, attempt).await
+        &self, opener: &DatabaseOpener, parent: &DatabaseLog, child: Uuid, attempt: Uuid, lower: Timestamp,
+    ) -> Result<bool> {
+        self.reach.close_fork_edge_attempt(&self.erasure(opener), parent, child, attempt, lower).await
     }
 
     pub async fn page_unfinished_drop(&self, opener: &DatabaseOpener, time: &KeeperTime, db: Uuid, deadline: Option<Timestamp>) {

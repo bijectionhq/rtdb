@@ -3900,6 +3900,18 @@ class WriterShellTests(ShellCase):
              (("edge.child.0,\n"
                "            Uuid::nil(),"),)),
             ("a failed birth closes only the edge its own attempt opened",
+             ("edge.attempt,\n"
+              "            None,"),
+             (("edge.attempt,\n"
+               "            Some(rtdb_value::timestamp::Timestamp(i64::MAX)),"),)),
+            ("a retry finds a fork born only through the register of the child",
+             ("}\n"
+              "        let buffers = self.databases.opener().buffers();\n"
+              "        let Some(cold) = rtdb_fold_persisted::durable_roots::born_object("),
+             (("}\n"
+               "        let buffers = self.databases.opener().buffers();\n"
+               "        let Some(cold) = rtdb_fold_persisted::durable_roots::birth_object("),)),
+            ("a failed birth closes only the edge its own attempt opened",
              "Ok(_) => { let _ = self.registers.timers().clear(&edge.marker).await; }",
              ("Ok(_) => {}",)),
         ):

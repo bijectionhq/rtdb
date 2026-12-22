@@ -374,11 +374,11 @@ impl ByReachability {
     }
 
     pub async fn close_fork_edge_attempt(
-        &self, storage: &ErasureStorage, parent: &DatabaseLog, child: Uuid, attempt: Uuid,
-    ) -> Result<()> {
+        &self, storage: &ErasureStorage, parent: &DatabaseLog, child: Uuid, attempt: Uuid, lower: Timestamp,
+    ) -> Result<bool> {
         Reclamation::over(storage, KeeperTime::new(parent))
             .with_retirement_opt(self.retirement.as_ref())
-            .close_fork_edge_attempt(parent, child, attempt)
+            .close_fork_edge_attempt(parent, child, attempt, lower)
             .await
     }
 
@@ -1388,6 +1388,12 @@ async fn settle_interrupted_births(store: &UnitStore, owner: Uuid, disposed: boo
     Ok(())
 }
 
+/// Pages for a fork edge that outlived its deadline: it keeps every file it pins until its birth is settled.
+fn raise_unsettled_birth(parent: Uuid, child: &str, reason: &Anomaly) {
+    tracing::error!(target: "rtdb::incident", %parent, %child, code = %reason.code.name, reason = %reason,
+        "An expired fork edge stays open because its birth cannot be settled");
+}
+
 impl Reclamation<'_> {
     /// Closes a settled child's edge from the parent's lineage manifest without waking the parent. The edge of a child that
     /// may still be born stays ([`lineage::close_edge`]), and the answer is whether none is left.
@@ -1401,21 +1407,36 @@ impl Reclamation<'_> {
         Ok(true)
     }
 
-    /// Closes `child`'s birth edge from `parent`'s lineage manifest only if the edge still belongs to `attempt`.
-    /// A collection pass follows only when the edge was removed.
-    pub async fn close_fork_edge_attempt(&self, parent: &DatabaseLog, child: Uuid, attempt: Uuid) -> Result<()> {
+    /// Settles the birth behind `attempt`'s edge from `parent` to `child` at the witnessed lower bound `lower`, and then
+    /// closes that edge ([`lineage::close_birth_edge`]). Answers whether the attempt has no edge left.
+    /// A collection pass follows only when the edge was removed. A birth that cannot be settled keeps its edge, and every
+    /// try raises an incident with the reason.
+    pub async fn close_fork_edge_attempt(
+        &self, parent: &DatabaseLog, child: Uuid, attempt: Uuid, lower: Timestamp,
+    ) -> Result<bool> {
         let database = parent.database();
-        if lineage::close_birth_edge(self.storage.store().as_ref(), database, child, attempt).await? {
-            if let Err(error) = self.collect_db(parent).await {
-                tracing::warn!(%database, code = %error.code.name, "Could not collect after a fork birth edge closed");
+        match lineage::close_birth_edge(self.storage.store().as_ref(), database, child, attempt, Some(lower)).await {
+            Ok(lineage::AttemptEdge::Absent) => Ok(true),
+            Ok(lineage::AttemptEdge::Unsettled) => {
+                raise_unsettled_birth(database, &lineage::edge_key(child), &lineage::birth_undecided());
+                Ok(false)
+            }
+            Ok(lineage::AttemptEdge::Closed) => {
+                if let Err(error) = self.collect_db(parent).await {
+                    tracing::warn!(%database, code = %error.code.name, "Could not collect after a fork birth edge closed");
+                }
+                Ok(true)
+            }
+            Err(error) => {
+                raise_unsettled_birth(database, &lineage::edge_key(child), &error);
+                Err(error)
             }
         }
-        Ok(())
     }
 
     /// Settles what a stopped birth attempt left on `owner`'s lineage: finishes its link or unlink, removes the index
-    /// entry it wrote for a child that has ended, and prunes expired `BirthAttempt` edges using a keeper-witnessed lower
-    /// bound.
+    /// entry it wrote for a child that has ended, and settles the birth behind each expired `BirthAttempt` edge under a
+    /// keeper-witnessed lower bound before it closes that edge. One that cannot be settled stays, and raises an incident.
     /// Does not invoke a keeper round when no `BirthAttempt` edge is present.
     pub(crate) async fn settle_birth_attempts(&self, owner: Uuid) -> Result<()> {
         let store = self.storage.store().as_ref();
@@ -1423,7 +1444,9 @@ impl Reclamation<'_> {
         lineage::forget_ended_children(store, owner).await?;
         if lineage::lineage(store, owner).await?.edges.is_empty() { return Ok(()); }
         if let Some(lower) = self.witnessed_lower(owner).await {
-            lineage::prune_expired_edges(store, owner, lower).await?;
+            for (child, reason) in lineage::settle_expired_edges(store, owner, lower).await?.unsettled {
+                raise_unsettled_birth(owner, &child, &reason);
+            }
         }
         Ok(())
     }

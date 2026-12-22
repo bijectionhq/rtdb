@@ -244,9 +244,11 @@ class StorageShellTests(ShellCase):
             ("a lineage register changes only by a swap of the revision that was read",
              "EncodedManifest { write: fresh_uuid(entropy)?, lineage }",
              "EncodedManifest { write: Uuid::from_u128(1), lineage }"),
-            ("a birth is refused for a spent id",
-             "pub fn birth_refused(&self) -> bool { self.unlinked }",
-             "pub fn birth_refused(&self) -> bool { self.unlinked && self.born_of.is_some() }"),
+            ("a birth is refused for a spent id and for one whose birth was refused for good",
+             "pub fn birth_refused(&self) -> bool { self.membership().refused_for_good() }",
+             "pub fn birth_refused(&self) -> bool { self.unlinked }"),
+            ("a birth is refused for a spent id and for one whose birth was refused for good",
+             "self.birth = next.birth;", ""),
         ):
             self.check_rejected_replacements("lineage-register", law, original, (mutant,))
         for law, original, mutant in (

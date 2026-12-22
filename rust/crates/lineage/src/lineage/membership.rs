@@ -11,6 +11,19 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// What became of the birth of a database, decided once. An attempt whose request has no known outcome may still store
+/// the birth object, so a lookup of that object alone settles nothing. Both answers are written to this one register.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize))]
+pub enum Fate {
+    /// An attempt may still bear the database.
+    Open,
+    /// A root object of the database was stored while its fate was open.
+    Borne,
+    /// No attempt bears the database any more. A root object that lands later makes nothing.
+    Never,
+}
+
 /// One read of a database's register. `P` is a recorded birth and `E` a link or unlink in progress.
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
 pub struct Membership<P, E> {
@@ -28,6 +41,8 @@ pub struct Membership<P, E> {
     pub refused: Option<u128>,
     /// The database lets no new reader in: its disposal asks who reads, and later deletes what one would read.
     pub closed: bool,
+    /// What became of the birth.
+    pub birth: Fate,
 }
 
 /// What an attempt to bear the database finds.
@@ -110,6 +125,13 @@ pub open spec fn ended(born: bool, spent: bool) -> bool { spent && !born }
 /// Some attempt bore the database or still may, and nothing has ended it.
 pub open spec fn bears(born: bool, spent: bool) -> bool { born && !spent }
 
+/// No attempt bears the database from here on.
+pub open spec fn refused(spent: bool, birth: Fate) -> bool { spent || birth is Never }
+
+/// Whatever an attempt under a fork edge still does, that edge keeps nothing that a born child needs. `elsewhere` says
+/// that the database was born of another parent than the one with the edge.
+pub open spec fn settled(spent: bool, birth: Fate, elsewhere: bool) -> bool { spent || !(birth is Open) || elsewhere }
+
 /// Nothing links to the database any more.
 pub open spec fn unheld(children: nat, editing: bool, edges: bool) -> bool { children == 0 && !editing && !edges }
 
@@ -152,16 +174,39 @@ impl<P, E> Membership<P, E> {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == !self.free()))]
     pub fn held(&self) -> bool { self.children != 0 || self.edit.is_some() || self.edges }
 
+    /// Whether no attempt bears the database any more: its id is spent, or its birth was refused for good.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == refused(self.spent, self.birth)))]
+    pub fn refused_for_good(&self) -> bool { self.spent || matches!(self.birth, Fate::Never) }
+
+    /// Decides the birth, once. `rooted` is whether a root object of the database was found stored, and `over` whether no
+    /// attempt may bear it from here on. `None` when it is decided already, or when nothing decides it yet.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match out {
+        Some(next) => !self.spent && self.birth is Open && (rooted || over)
+            && next == (Membership { birth: if rooted { Fate::Borne } else { Fate::Never }, ..self }),
+        None => self.spent || !(self.birth is Open) || (!rooted && !over),
+    }))]
+    pub fn settle_birth(self, rooted: bool, over: bool) -> Option<Self> {
+        if self.spent || !matches!(self.birth, Fate::Open) {
+            None
+        } else if rooted {
+            Some(Membership { birth: Fate::Borne, ..self })
+        } else if over {
+            Some(Membership { birth: Fate::Never, ..self })
+        } else {
+            None
+        }
+    }
+
     /// An attempt bears the database of `parent`. `same` is whether the recorded birth is the one the attempt names.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match out {
         Bearing::Record(next) =>
-            self.born is None && !self.spent && next == (Membership { born: Some(parent), ..self }),
-        Bearing::Recorded => bears(self.born is Some, self.spent) && same,
-        Bearing::Other => bears(self.born is Some, self.spent) && !same,
-        Bearing::Spent => self.spent,
+            self.born is None && !refused(self.spent, self.birth) && next == (Membership { born: Some(parent), ..self }),
+        Bearing::Recorded => bears(self.born is Some, self.spent) && !refused(self.spent, self.birth) && same,
+        Bearing::Other => bears(self.born is Some, self.spent) && !refused(self.spent, self.birth) && !same,
+        Bearing::Spent => refused(self.spent, self.birth),
     }))]
     pub fn bear(self, parent: P, same: bool) -> Bearing<P, E> {
-        if self.spent {
+        if self.refused_for_good() {
             Bearing::Spent
         } else if self.born.is_none() {
             Bearing::Record(Membership { born: Some(parent), ..self })
@@ -188,11 +233,13 @@ impl<P, E> Membership<P, E> {
     pub fn closes(&self) -> bool { self.spent || !self.held() }
 
     /// Whether no birth of this child needs its fork edge on a parent any more, whichever attempt opened it. `here` is whether
-    /// the recorded birth is of that parent, and `linked` whether the parent lists the child. From its link on the birth
-    /// reference and the parent's list keep what the edge kept. A birth that was recorded and not linked still needs the
-    /// edge: a closed parent links only a child whose edge is open.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.spent || (self.born is Some && (!here || linked)))))]
-    pub fn settles_edge(&self, here: bool, linked: bool) -> bool { self.spent || (self.born.is_some() && (!here || linked)) }
+    /// the recorded birth is of that parent. Until the child is borne, only the edge keeps the files that it will read: a
+    /// child without a root object is counted by nobody, and the attempt that stores one may still be running. Once it is
+    /// borne, its root object keeps them. The object follows the link, so a borne child is linked.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == settled(self.spent, self.birth, self.born is Some && !here)))]
+    pub fn settles_edge(&self, here: bool) -> bool {
+        self.spent || !matches!(self.birth, Fate::Open) || (self.born.is_some() && !here)
+    }
 
     /// Whether nobody reads through this child's birth reference to a catalog of some owner. `owned` is whether the recorded
     /// birth leads to that owner, or may. `founded` is whether the child's birth record says that it founded its family.
@@ -308,6 +355,7 @@ impl<P, E> Membership<P, E> {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match out {
         Ending::End(next) => self.born is Some && self.spent && self.free() && next == (Membership {
             born: None::<P>, spent: true, children: 0, edit: None::<E>, edges: false, refused: None::<u128>, closed: false,
+            birth: Fate::Open,
         }),
         Ending::Ended => ended(self.born is Some, self.spent),
         Ending::Held => !self.spent || (self.born is Some && !self.free()),
@@ -320,6 +368,7 @@ impl<P, E> Membership<P, E> {
         } else {
             Ending::End(Membership {
                 born: None, spent: true, children: 0, edit: None, edges: false, refused: None, closed: false,
+                birth: Fate::Open,
             })
         }
     }
@@ -332,6 +381,7 @@ mod tests {
     type Register = Membership<u8, u8>;
     const FRESH: Register = Membership {
         born: None, spent: false, children: 0, edit: None, edges: false, refused: None, closed: false,
+        birth: Fate::Open,
     };
 
     #[test]
@@ -405,9 +455,12 @@ mod tests {
     #[test]
     fn a_birth_under_way_keeps_its_edge_and_its_reference() {
         let [born, spent] = [Register { born: Some(1), ..FRESH }, Register { spent: true, ..FRESH }];
-        for (here, linked) in [(false, false), (true, false), (false, true), (true, true)] {
-            assert!(!FRESH.settles_edge(here, linked) && spent.settles_edge(here, linked));
-            assert_eq!(born.settles_edge(here, linked), !here || linked);
+        for here in [false, true] {
+            assert!(!FRESH.settles_edge(here) && spent.settles_edge(here));
+            assert_eq!(born.settles_edge(here), !here, "a child of another parent is never born of this one");
+            for birth in [Fate::Borne, Fate::Never] {
+                assert!(Register { birth, ..FRESH }.settles_edge(here) && Register { born: Some(1), birth, ..FRESH }.settles_edge(here));
+            }
         }
         let linked = Register { children: 1, ..FRESH };
         for founded in [false, true] {
@@ -416,6 +469,24 @@ mod tests {
             assert_eq!(FRESH.settles_reference(false, founded), founded, "an attempt may still bear the child");
             assert_eq!(linked.settles_reference(false, founded), founded, "its register may have lost the birth");
         }
+    }
+
+    #[test]
+    fn a_birth_is_decided_once() {
+        let of = |birth| Register { born: Some(1), birth, ..FRESH };
+        assert_eq!(of(Fate::Open).settle_birth(false, false), None, "an attempt with no known outcome may still bear it");
+        assert_eq!(of(Fate::Open).settle_birth(false, true), Some(of(Fate::Never)));
+        for over in [false, true] {
+            assert_eq!(of(Fate::Open).settle_birth(true, over), Some(of(Fate::Borne)));
+            for rooted in [false, true] {
+                assert_eq!((of(Fate::Borne).settle_birth(rooted, over), of(Fate::Never).settle_birth(rooted, over)), (None, None));
+                assert_eq!(Register { spent: true, ..FRESH }.settle_birth(rooted, over), None);
+            }
+        }
+        let [borne, never] = [of(Fate::Borne), of(Fate::Never)];
+        assert!(never.refused_for_good() && !borne.refused_for_good() && !FRESH.refused_for_good());
+        assert_eq!((never.bear(1, true), borne.bear(1, true)), (Bearing::Spent, Bearing::Recorded));
+        assert_eq!(Register { birth: Fate::Never, ..FRESH }.bear(1, false), Bearing::Spent);
     }
 
     #[test]

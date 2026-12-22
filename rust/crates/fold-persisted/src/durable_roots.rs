@@ -1548,6 +1548,15 @@ pub async fn birth_object(store: &UnitStore, db: Uuid) -> Result<Option<ColdImag
     }
 }
 
+/// The birth object of `child` for a caller that reports `child` as born. An object can land after the birth was refused for
+/// good and its fork edge let the files go, so the register answers and not the object ([`put_birth_root`]). An open birth
+/// is confirmed here, since its attempt may have stopped after the put. A refused or disposed child is an error.
+pub async fn born_object(store: &UnitStore, child: Uuid) -> Result<Option<ColdImage>> {
+    let Some(birth) = birth_object(store, child).await? else { return Ok(None) };
+    rtdb_lineage::lineage::confirm_birth(store, child).await?;
+    Ok(Some(birth))
+}
+
 /// The newest root object of `db` that opens, decoded: a root it cut, or the birth root it was created with. `None` says
 /// that no object is listed, and an error inside `Some` that objects are and none opens. The position is a lower bound: a
 /// damaged object may stand above it.
@@ -1685,11 +1694,11 @@ pub fn malformed(detail: &str) -> Anomaly {
 /// An attempt can stop through the whole life and disposal of `child`, which another attempt bore. Its writes then
 /// follow the last sweep, so it reads the manifest once more after them and takes them back.
 ///
-/// Open hole: success does not yet say that the files of a borrowed catalog are still there. After admission and before
-/// the birth object is stored, only the parent's fork edge keeps them, because the child has no root to count. An attempt
-/// that stalls there past the deadline of its edge can find the edge pruned and the files collected, and still store its
-/// birth object. The attempt cannot repair this by a last look of its own: another attempt may have borne the same child
-/// meanwhile, whose edge was closed as it should be. The parent's pass has to settle the birth before it drops the edge.
+/// Between admission and the birth object only the parent's fork edge keeps the files of a borrowed catalog, because the
+/// child has no root to count. The child is born when its register says so ([`rtdb_lineage::lineage::confirm_birth`]), which
+/// follows the object. An edge goes only after that register was settled, for the birth or against it, so an attempt that
+/// stalls past the deadline of its edge, or whose put lands after it gave up, stores an object that nobody reports as born.
+/// Whoever finds the object asks [`born_object`] and not [`birth_object`].
 pub async fn put_birth_root(
     store: &UnitStore, child: Uuid, cold: &ColdImage,
     witnessed: Option<Witnessed>,
@@ -1756,7 +1765,11 @@ pub async fn put_birth_root(
         return Err(error);
     }
     object.write(store, bytes).await?;
-    require_birth_open(store, child, parent).await?;
+    if parent.is_some() {
+        withdrawn(store, child, rtdb_lineage::lineage::confirm_birth(store, child).await).await?;
+    } else {
+        require_birth_open(store, child, parent).await?;
+    }
     // §2.10-H.19 G7: the child is registered before its first slot read, and births are never refused by a fence
     // instance. An eraser's post-create scan finds it, or its first slot read follows the create and gates it by its
     // ancestry; its inherited versions lie at or below its parent's settled cut.
@@ -1765,7 +1778,10 @@ pub async fn put_birth_root(
 
 /// [`rtdb_lineage::lineage::require_birth_open`], which also takes back what an attempt wrote after `child` was disposed.
 async fn require_birth_open(store: &UnitStore, child: Uuid, parent: Option<Uuid>) -> Result<()> {
-    let open = rtdb_lineage::lineage::require_birth_open(store, child, parent).await;
+    withdrawn(store, child, rtdb_lineage::lineage::require_birth_open(store, child, parent).await).await
+}
+
+async fn withdrawn(store: &UnitStore, child: Uuid, open: Result<()>) -> Result<()> {
     if let Err(refused) = &open && refused.code == rtdb_lineage::errors::LINEAGE_UNLINKED {
         rtdb_reclaim_ledger::collection::CollectionRecords::new(store).withdraw_late_birth(child).await?;
     }

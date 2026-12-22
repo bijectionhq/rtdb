@@ -45,7 +45,8 @@
         "rust/crates/cell/src/lifecycle/seats/fork.rs"
       ],
       "require": {
-        "a failed birth closes only the edge its own attempt opened": "pub\\(super\\)\\s+async\\s+fn\\s+abort_fork_edge\\(&self,\\s+edge:\\s+&ArmedForkEdge\\)\\s+\\{\\s+let\\s+opener\\s+=\\s+self\\.databases\\.opener\\(\\);\\s+match\\s+rtdb_lineage::lineage::close_birth_edge\\(\\s+opener\\.buffers\\(\\)\\.object_store\\(\\)\\.as_ref\\(\\),\\s+edge\\.parent\\.0,\\s+edge\\.child\\.0,\\s+edge\\.attempt,\\s+\\)\\.await\\s+\\{\\s+Ok\\(_\\)\\s+=>\\s+\\{\\s+let\\s+_\\s+=\\s+self\\.registers\\.timers\\(\\)\\.clear\\(&edge\\.marker\\)\\.await;\\s+\\}"
+        "a retry finds a fork born only through the register of the child": "async fn prepared_fork_image\\((?:(?!birth_object)[\\s\\S])*?durable_roots::born_object\\(buffers\\.object_store\\(\\)\\.as_ref\\(\\), child\\.0\\)\\.await\\?(?:(?!birth_object)[\\s\\S])*?async fn prepared_filtered_fork\\((?:(?!birth_object)[\\s\\S])*?durable_roots::born_object\\(buffers\\.object_store\\(\\)\\.as_ref\\(\\), child\\.0\\)\\.await\\?",
+        "a failed birth closes only the edge its own attempt opened": "pub\\(super\\)\\s+async\\s+fn\\s+abort_fork_edge\\(\\&self,\\s+edge:\\s+\\&ArmedForkEdge\\)\\s+\\{\\s+let\\s+opener\\s+=\\s+self\\.databases\\.opener\\(\\);\\s+match\\s+rtdb_lineage::lineage::close_birth_edge\\(\\s+opener\\.buffers\\(\\)\\.object_store\\(\\)\\.as_ref\\(\\),\\s+edge\\.parent\\.0,\\s+edge\\.child\\.0,\\s+edge\\.attempt,\\s+None,\\s+\\)\\.await\\s+\\{\\s+Ok\\(rtdb_lineage::lineage::AttemptEdge::Unsettled\\)\\s+=>\\s+\\{[\\s\\S]*?Ok\\(_\\)\\s+=>\\s+\\{\\s+let\\s+_\\s+=\\s+self\\.registers\\.timers\\(\\)\\.clear\\(\\&edge\\.marker\\)\\.await;\\s+\\}"
       }
     }
   ]
