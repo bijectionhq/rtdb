@@ -17,6 +17,10 @@
 //! unit, before its first root of its own.
 //! The base closure holds every page and file the suffix's catalog publications name as well as the base root's, so the
 //! suffix fold reads them back from the staged copy.
+//!
+//! Open, and due before `RecoveryActivation` admits an import: the birth root takes no `ToldThrough`. The newest erase of
+//! the suffix may have had no masking mark when the source was lost. The replacement holds no notice of it, so nobody
+//! publishes it to a descendant of the source. The image does not say whether the mark had reached it.
 
 use std::sync::Arc;
 

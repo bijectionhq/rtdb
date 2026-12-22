@@ -303,6 +303,8 @@ Not built, and each blocks the activation of regional recovery:
 
 - Nothing ends that pending state. It needs a signed receipt of an operator who destroyed the source's key replica and buckets, or the source's own collector discharging the erase once its region answers. There is no such request, record or check, and the replacement's erase is never sent to the source.
 - A source that returns stops writing and does not stop reading. `StoreAdmission` holds the enrollment for writes only, so a node of the old Cell still answers a read of the old database, also of a row erased since in the replacement.
+- The birth root of a replacement asks for no masking mark, unlike every other root, and the certificate does not state how far the source's mark had come.
+  So the newest erase of the image may never have been published to the source's descendants, and nobody publishes it after the import. Either the certificate states the mark and the image is refused above it, or the birth owes that erase.
 - An image does not carry the region that its own source was imported from. After a second loss the status names the last region only.
 
 ### What a rebuilt cell receives

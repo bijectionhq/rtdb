@@ -671,7 +671,7 @@ impl ErasureView<'_> {
     /// needs one, and so ends the wait. Without a writer only a declared loss of the database and the disposal of an
     /// ended one raise the mark. A sealed segment and an End do not by themselves.
     /// An erase at or below the image this state was opened from is not asked: a root is published only over marked ones
-    /// ([`Self::told_through`]).
+    /// ([`Self::told_through`]). The birth root of a regional import is the exception, and regional import is closed.
     pub(super) async fn require_told(&self, position: u64) -> Result<()> {
         let Some(owed) = self.database.require_prefix()?.transactions.owed_notice().map(|owed| owed.at().0) else { return Ok(()) };
         let told = self.told_mark(owed).await.map_err(Anomaly::with_prior_use_unknown)?;

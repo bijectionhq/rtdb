@@ -3576,3 +3576,4 @@ Written, not run (no cargo, no terraform under the owner rule):
 - fix(panics): the binaries `rtdb` and `bootstrap` install one panic hook first in `main` (`rtdb_effects::panics`), and it always prints the stack. Nothing was compiled or run.
   Owes the build and tests of `rtdb-effects` (`a_panic_prints_no_text_that_was_formatted_from_a_value`), `rtdb-host`, `rtdb-cli` and `rtdb-identity-issuer`, the shells `plaintext-egress`, `seal-evidence` and `certified-read-index` with their mutants, and the Lean build of `RTDB.System.OneDecision` (comments only).
   No test starts a binary, panics in it and reads its stderr. What the C dependencies print when they abort was not read in their sources.
+- docs(erase): the birth root of a regional import takes no `ToldThrough`. No code changed. Before regional import opens, the certificate has to state the source's masking mark, or the birth has to owe the newest erase of the image (`ReplacedRegionIsOutstanding`).

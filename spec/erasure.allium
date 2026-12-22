@@ -373,7 +373,7 @@ rule LedgerEntryCreateOnly {
     -- Without a writer only the recovery of a declared loss and the disposal of an ended database raise the mark. A sealed segment and an End do not by themselves.
 -- Without masking marks a descendant takes every entry it lists, so the status waits for the entry instead.
 -- A refusal that names the receipt of another request under the key tells of that write, so it waits for the mark as a status does.
--- A new root also waits: every checkpoint, flush cut and catalog root finishes an owed entry and mark before it chooses its sketch drops, and no root is formed unless the mark reached the newest erase that its state folded.
+-- A new root also waits: every checkpoint, flush cut and catalog root finishes an owed entry and mark before it chooses its sketch drops, and no root is formed unless the mark reached the newest erase that its state folded. The birth root of a regional import is the one exception (ReplacedRegionIsOutstanding).
 -- A database opened from a root holds no notice of the erases at or below it, so a root over an unmarked erase would let the next writer report an erase that no descendant receives.
 -- An erase commits only once the erase before it was told, so at most the newest one owes its entry or mark (RTDB.System.Compose.EraseMark.honest_run).
 -- So a mark at no position stands over one entry at most, and never over a ledger that retired one. Every reader refuses any other such mark, and a missing one, with rtdb.erasure/masking-mark-missing.
@@ -721,6 +721,8 @@ invariant ReplacedRegionIsOutstanding {
     -- An import records the region for the whole fork family before the family's first birth here. While that record stands no erase of the family is purged, also not one of rows written later: nothing here tells which rows the source also holds.
     -- The status names the region only once this storage domain owes nothing, with the time of the certified cut.
     -- Lean: RTDB.Erase.ReplacedRegion. Rust: erasure settlement/source_region.rs and lineage_secrets.rs (inherit_birth, replaced_region).
+    -- The birth root of a replacement asks for no masking mark, and the certified image does not state how far the source's had come. So the newest erase of the image may never have been published to the source's descendants, and the replacement holds no notice of it.
+    -- RecoveryActivation must not admit an import before that is repaired: either the certificate states the mark and the image is refused above it, or the birth owes that erase as it owes a family erase that the source had not applied.
     -- The source's own collector discharges it once the region answers. A region that never returns is discharged by an operator, who destroys its domain key replica and buckets and records that as a signed receipt.
     -- Neither discharge is built, so the state does not end. RecoveryActivation refuses every regional replacement until one is.
     for replacement in RegionalReplacements:

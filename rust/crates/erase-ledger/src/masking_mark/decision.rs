@@ -173,7 +173,8 @@ pub fn may_tell(mark: Option<u64>, owed: Option<u64>, at: u64) -> bool {
 
 /// Whether a root of `database` may be published at `through`. `owed` is the newest erase that the state folded, which is
 /// applied through there. An erase at or below the image that the state was opened from is in no notice: the root of that
-/// image asked the same. The newest erase is asked even where it lies above `through`: a mark that reached it had reached
+/// image asked the same, unless it is the birth root of a regional import, which asks nothing (`ReplacedRegionIsOutstanding`
+/// in `spec/erasure.allium`). The newest erase is asked even where it lies above `through`: a mark that reached it had reached
 /// each one before it ([`may_pass`]).
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     (out is Some) == passes(natural(mark), natural(owed)),

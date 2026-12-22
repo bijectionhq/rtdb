@@ -531,6 +531,39 @@ The content of a lost erase is lost with the range.
 In the record, `uncertified` does not mean lost.
 Only `unreadable` is proven lost, and nobody tried to read `not_asked`.
 
+## A masking mark that was lost
+
+No step of RTDB deletes a masking mark, so only something outside it loses one: a deleted object, or a store restored to an older state.
+A reader sees the loss as a missing mark under a ledger with entries, or as a mark at no position over two entries or a retired one.
+It refuses with `rtdb.erasure/masking-mark-missing`, because an older answer could show erased rows.
+
+The writer that owns the head repairs it when it next opens, finishes an erase or refreshes its masks (`ErasureView::put_mark_back`).
+It stores the incident at `lineage/<database>/lost-mark` first, publishes the newest erase it folded, and puts the mark back there.
+A descendant cannot repair its ancestor's mark. It refuses until the ancestor's own writer has done it, and nothing wakes that writer.
+
+### When the writer cannot decide
+
+The incident has the outcome `undecided` where the entry of a told erase is gone too, or where the ledger holds an entry that the log does not explain.
+No mark goes back then, and RTDB has no command that ends this state. An operator sees:
+
+- `rtdb_masking_mark_lost_total` rises, each time a writer meets the loss. The log line names the database.
+- The incident record says how far the log shows that the mark had come (`told_through`), the newest erase that the writer folded (`owed`), the newest entry that is left (`newest_entry`) and how far the ledger retired its entries (`retired`).
+  An erase the head names at or below `told_through`, without an entry and above `retired`, is the one whose entry is gone.
+
+What still works, as read in the code and not tried:
+
+- A writer that is already seated decides ordinary writes from its state in memory, which its own log masks. That lasts until its next flush cut or root, which refuse. The unflushed log then grows until its limit refuses writes.
+- Nothing is lost from the log or the files.
+
+What refuses, in the database and in every descendant that has it as an ancestor:
+
+- Opening a writer or a read-only copy, and every refresh of one.
+- A read at an earlier version, a followed read, and a confirmed read.
+- A new root, a fork and an erase. The status of an erase that owes its mark stays pending.
+- Closing the mark when the database is dropped. The disposal then treats the mark as proven lost, as the next section says.
+
+Do not write a mark by hand. A mark that is too low shows erased rows in every descendant, and one that is too high hides that an entry is missing.
+
 ## An erase that a dropped database still owes
 
 A writer can stop after the commit of an erase and before its masking mark rises.

@@ -102,7 +102,8 @@ theorem told_is_read {l : Ledger} {owed : Option Nat} {e : Nat} (covered : l.Cov
 
 /-- **Every erase at or below a published root is read by every descendant.** `folded`: an erase at or below the root was
 folded by the state that asks, so it is not above `owed`, or it lies at or below the image from which that state was
-opened. For such an erase this theorem spoke when that image was published. -/
+opened. For such an erase this theorem spoke when that image was published. The birth root of a regional import is no such
+image: it is published without this question, so `folded` fails for it. -/
 theorem root_is_told {l : Ledger} {owed : Option Nat} {through : Nat} (covered : l.Covered)
     (folded : ∀ e, l.erased e → e ≤ through → l.Reads e ∨ ∃ o, owed = some o ∧ e ≤ o)
     (may : mayPass l.mark owed = true) : ∀ e, l.erased e → e ≤ through → l.Reads e := by
