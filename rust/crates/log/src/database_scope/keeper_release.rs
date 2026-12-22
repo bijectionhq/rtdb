@@ -2,10 +2,13 @@
 //!
 //! The key goes first, in both regions, and that deletion may come from any pool of the domain. Only a node of the
 //! segment's pool then asks the keepers, and only through Logkeeper's one admitted hand, `Maintenance::release`
-//! (`law::release_admission`: the caller's own pool and a key retired in both buckets): RTDB sends no `Drop` or `Fence`
-//! of its own (Logkeeper CONTRACT 9.5, NO-OTHER-HAND). Each keeper reads for itself that both copies of the key are
-//! retired before it drops a record, and only its own signed answer says that the bytes are gone. A successful
-//! `drop_segment` says nothing about them: from another pool it sends the keepers nothing.
+//! (`law::release_admission`: the caller's own pool and a key retired in both buckets). Each keeper reads for itself
+//! that both copies of the key are retired before it drops a record, and only its own signed answer says that the bytes
+//! are gone. A successful `drop_segment` says nothing about them: from another pool it sends the keepers nothing.
+//!
+//! RTDB sends one request to a keeper itself: [`OwnKeepers::ask_empty`], a `Drop` that asks whether a segment whose key
+//! may still live is stored anywhere. `Maintenance::release` sends nothing for such a segment. Lean
+//! `System.LogCalls.Call.askEmpty`.
 
 use std::{future::Future, sync::Arc, time::Duration};
 
@@ -93,18 +96,21 @@ impl Link {
     }
 }
 
-/// The keepers of a node's own pool, for the requests that only that pool may send.
+/// The keepers of a node's own pool. The handle is private and has one method, so RTDB can send them nothing else.
 #[derive(Clone)]
 pub(super) struct OwnKeepers(Arc<dyn KeeperPort>);
 
 impl OwnKeepers {
-    async fn call(&self, monotonic: &dyn Monotonic, member: &Member, request: SegRequest) -> Option<SegReply> {
-        match select(self.0.call_member(member, request), monotonic.sleep(RELEASE_CALL_TIMEOUT)).await {
+    /// Asks `member` whether it stores nothing of `segment`. The question is a drop, because only its answer is signed by
+    /// the store that gives it. A keeper that holds a record of the segment refuses it while the segment's key lives.
+    async fn ask_empty(&self, monotonic: &dyn Monotonic, member: &Member, segment: SegmentId) -> Option<SegReply> {
+        match select(
+            self.0.call_member(member, SegRequest::Drop { segment }), monotonic.sleep(RELEASE_CALL_TIMEOUT),
+        ).await {
             Either::Left((reply, _)) => reply.ok(),
             Either::Right(_) => None,
         }
     }
-
 }
 
 /// The one place that decides whether a member's answer to `Drop` says that it stores nothing of the segment: the signed
@@ -145,9 +151,6 @@ impl PoolLog {
 impl DatabaseLog {
     /// The members that did not say themselves that they store nothing of `segment`, whose genesis named `members`. Silence,
     /// a timeout and every other answer leave a member in the list. `NotInScope` when the segment belongs to another pool.
-    ///
-    /// The question is a drop, because only its answer is signed by the store that gives it. A keeper that holds a record of
-    /// the segment refuses it while the segment's key lives, so asking destroys nothing readable.
     pub(crate) async fn members_not_empty(
         &self, db: &DbRef, segment: SegmentId, members: &[Member], issued_by_ms: u64,
     ) -> ReadResult<Vec<Owing>> {
@@ -156,7 +159,7 @@ impl DatabaseLog {
         };
         let (monotonic, verifier) = (self.monotonic.as_ref(), self.verifier.as_ref());
         let answers = join_all(members.iter().map(|member| async move {
-            let reply = keepers.call(monotonic, member, SegRequest::Drop { segment }).await;
+            let reply = keepers.ask_empty(monotonic, member, segment).await;
             let empty = gave_up(reply.as_ref(), member, segment, issued_by_ms, verifier);
             (!empty).then(|| Owing { member: member.clone(), answered: answered(reply.as_ref(), member) })
         })).await;

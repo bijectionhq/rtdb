@@ -2,6 +2,42 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/log/src/database_scope/keeper_release.rs"
+      ],
+      "require": {
+        "the handle on the keepers sends one question and nothing else": "pub\\(super\\) struct OwnKeepers\\(Arc<dyn KeeperPort>\\);\\s*impl OwnKeepers \\{\\s*(?:///[^\\n]*\\s*)*async fn ask_empty\\((?:(?!\\n    (?:pub|async|fn)\\b)[\\s\\S])*?SegRequest::Drop \\{ segment \\}(?:(?!\\n    (?:pub|async|fn)\\b)[\\s\\S])*?\\n    \\}\\n\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/*/src/**/*.rs"
+      ],
+      "exclude": [
+        "rust/crates/log/src/database_scope/keeper_release.rs",
+        "rust/crates/*/src/**/tests.rs",
+        "rust/crates/*/src/**/tests/**/*.rs",
+        "rust/crates/*/src/**/test_support/**/*.rs",
+        "rust/crates/log/src/memory.rs",
+        "rust/crates/log/src/memory/**/*.rs",
+        "rust/crates/log/src/keeper/**/*.rs"
+      ],
+      "forbid": {
+        "no other module builds a request that changes a keeper": "SegRequest::(?:Append|Genesis|Beacon|Fence|Repair|Drop)\\s*\\{(?!\\s*\\.\\.\\s*\\})"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/*/src/**/*.rs"
+      ],
+      "exclude": [
+        "rust/crates/log/src/database_scope/dead_keys.rs"
+      ],
+      "forbid": {
+        "a segment key is deleted only as the dead key that Logkeeper named": "\\bsegment_keys\\s*\\.\\s*delete\\("
+      }
+    },
+    {
+      "paths": [
         "rust/crates/reclaim/src/disposal.rs"
       ],
       "forbid": {

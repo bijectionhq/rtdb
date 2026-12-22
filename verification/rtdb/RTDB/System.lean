@@ -24,6 +24,7 @@ import RTDB.System.Execution.Port
 import RTDB.System.Execution.RecordedHistory
 import RTDB.System.Execution.Sessions
 import RTDB.System.Execution.Storage
+import RTDB.System.LogCalls
 import RTDB.System.Multi
 import RTDB.System.Params.ScopedJournal
 import RTDB.System.RetentionSafety

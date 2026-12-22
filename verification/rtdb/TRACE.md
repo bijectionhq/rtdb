@@ -2779,11 +2779,13 @@ Logkeeper's `replaced_writer` and Bijection's flagship take the head CAS and the
 
 | Trusted | Where | What would discharge it |
 | --- | --- | --- |
-| Each event of the execution is what `Rule` says (`Native`) | `verification/rtdb/RTDB/System/WriterReplacement.lean` | Logkeeper for its own calls. RTDB owes KEEPER-ONLY: it changes no head, segment, key or keeper file by another route and holds no copy of a writer's key. |
+| Every event of the execution comes from one of RTDB's calls, a keeper that restarts or a lost store (`LogCalls.Performed.hands`, KEEPER-ONLY) | `verification/rtdb/RTDB/System/LogCalls.lean` | Each handle has one private holder, bound by the shell rules `seal-evidence` and `disposal-tombstone`. Left: a refinement of those calls to `NativeRun.Trace`, and the credentials of other principals (X-27). |
+| Each Logkeeper operation makes only events that `Act` describes (`LogCalls.Performed.events`) | Logkeeper CONTRACT 9.5, the table of operations | Logkeeper: a theorem per operation. |
+| Annex writes make no event (`LogCalls.Performed.annex`), and no private restore was cancelled after it replaced its head | `rust/crates/log/src/scoped_head.rs` | Logkeeper: a step that raises only the version of the head, and a run for the private view of a restore. |
 | The production call of a `Route` is the CAS event of the execution (`Places`, `Looks`) | `rust/crates/log/src/database_scope.rs`, `rust/crates/log/src/seat.rs` | A refinement of these calls to `NativeRun.Trace`. |
 | The image of each checkpoint that RTDB presents holds its log (`RtdbOwes.images`) | `rust/crates/tx/src/replay/chain.rs`, `rust/crates/reclaim-ledger/src/collection/trim.rs` | The recovery lane's replay law, and the published-root law for drops (LK-16). |
 | A seat was confirmed only while the head named its grant (`Installed.observed`) | `HeadObservation::names_segment`, `names_tenure` in `rust/crates/log/src/scoped_head.rs` | A contract on each. |
-| A seal that recovers a held batch ends at that batch (`ends`) | Logkeeper `Heads::seal` | Logkeeper's `SealObligations.heldCut`. |
+| Each row of the certificate of a held recovery stands at the held batch (`recovered` of `LogCalls.contract_of_calls`) | Logkeeper `Heads::seal` | Verus `held_recovery` in Logkeeper. `Chosen.ends_held` gives the end from it. |
 
 ### What a signature says of the log
 

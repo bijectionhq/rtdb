@@ -2878,3 +2878,7 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes `lake build RTDB.Read.Answer` (and `RTDB`).
 - verify(compose): production's root upload is the deployment `.object` step `Reading.putRoot`; `State.root_put`, `State.root_put_reads_back`, `Run.root_put_read` (every later state of a run reads the uploaded root until its placement is touched), `Next.objects_other`, control `State.root_deleted`. Nothing was elaborated.
   Owes `lake build RTDB.System.Compose.RecoveryStore` (risks: `cases step` on the `.object` index through `putRoot`, the `replica` case of `objects_other` through `applyCommand`'s pair match, `Compose.Run` vs the opened `RecoveredImage.Run`).
+
+- proof(system): state that RTDB's calls are the events of the execution. Nothing was elaborated or run.
+  Owes the Lean build of `RTDB.System.LogCalls`, `RTDB.System.WriterReplacement` and `RTDB.System.SuccessorCut` with their `#print axioms`, `cargo test --locked -p rtdb-log` for `keeper_release`, and the shell gate `disposal-tombstone` (3 new rules without mutants).
+  Not shown: annex writes have no step in Logkeeper's model, so an execution that deletes a key which only an annex write passed is not covered, nor one that cancels a private restore after it replaced its head.

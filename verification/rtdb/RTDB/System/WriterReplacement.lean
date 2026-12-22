@@ -25,14 +25,14 @@ seat commits nothing past its fixed end, gathers no fresh quorum and never insta
 
 | Premise | Owner | What supplies it |
 | --- | --- | --- |
-| `Native` | Logkeeper, with KEEPER-ONLY from RTDB | Each event of the execution is what `Rule` says. RTDB changes no head, segment, key or keeper file except through Logkeeper, or by the fence and drop of `log/src/database_scope/keeper_release.rs`, and it keeps no copy of a writer's key. This rests on reading. |
+| `Native` | Logkeeper and RTDB, a half each | Each event of the execution is what `Rule` says. `LogCalls.Performed.native` derives it from RTDB's calls and Logkeeper's operations. |
 | `ChainInjective`, `keyInj` | Cryptography | The chain hash and the writer keys do not collide. |
 | `LogkeeperOwes` | Logkeeper | What its calls were given and what they computed. |
 | `DeploymentOwes` | Deployment | A linearizable head register and key home, and disks that keep what they synced. |
 | `RtdbOwes.images` | Recovery | Each checkpoint that RTDB presents carries the digest of its log, and its image holds that log. |
 | `Available` | Operator | A quorum of the old segment's members never lost its store. |
 | `Installed.observed`, twice | Ownership | `HeadObservation::names_segment` or `names_tenure` named the seat. `Multi.SeatOwnership.installed_of_read` turns that into this premise, given that the observation is an authentic read of the register. |
-| `ends` of `contract_of_run` | Logkeeper | A seal with a held batch ends exactly at that batch. |
+| `ends` of `contract_of_run` | Logkeeper | A seal with a held batch ends exactly at that batch. `LogCalls.contract_of_calls` takes it from `Chosen.ends_held`. |
 
 `Places` constrains nobody. It says where the round, the CAS and the reader stand in the execution.
 
@@ -40,8 +40,8 @@ The rule that a quarantined head admits only its resolution is not a premise. `O
 route won the CAS. That rule decides which route may win
 (`Multi.Succession.quarantined_head_admits_only_its_resolution`).
 
-No theorem links a call of the production methods to `Places` and `Looks`: that the execution has the CAS of
-that call as its event `e` is read from the code.
+`LogCalls` states that RTDB's calls are the events of the execution, and derives `Looks` from it. That the CAS of
+one given call is the event `e` of `Places` is still read from the code.
 
 Lean was not run on this file.
 -/
