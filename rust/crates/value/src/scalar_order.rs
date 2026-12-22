@@ -16,6 +16,13 @@
 //! the bits: `keyRelation_decode` is `floats`, `predicateRelation_decode` is `ieee`, and `numeric_adjacent` discharges
 //! the law's premise (link area `float_bits`).
 //!
+//! An integer meets a binary64 value exactly (`int_float`): a NaN is above every integer, the infinities beyond every
+//! integer, and a finite value compares by its exact value, `float_bits::scaled_of` over `2^1074`, so an integer is
+//! never rounded through binary64 (above `2^53`, `2^53 + 1` would round to the double `2^53` and tie with it). Every
+//! mixed integer and double comparison (`OrderKey`, series buckets, the reduction order) decides through it. Lean
+//! `RTDB.Query.Binary64.intFloat` states the same over the decoded bits (`intFloat_decode`, `intFloat_eq_iff`,
+//! `exact_above_2_53`), and link area `scalar_order` proves the spec equal to it.
+//!
 //! Lean `RTDB.Query.Relational` states these orders (`byValue`, `boolOrder`, `Ordering.then`) and proves each
 //! reflexive and antisymmetric (`byValue_refl`, `byValue_swap`, `then_refl`, `then_swap`, and for bytes
 //! `contracted_refl`, `contracted_swap` from the byte order's contract). Those are the premises under which SQL
@@ -28,9 +35,18 @@ use crate::float_bits;
 use crate::truth::Order;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
+#[cfg(verus_keep_ghost)]
+use vstd::arithmetic::div_mod::{lemma_fundamental_div_mod, lemma_mod_pos_bound};
+#[cfg(verus_keep_ghost)]
+use vstd::arithmetic::power2::{lemma2_to64, lemma_pow2_unfold, pow2};
+#[cfg(verus_keep_ghost)]
+use vstd::bits::{lemma_u128_shl_is_mul, lemma_u64_shl_is_mul, lemma_u64_shr_is_div};
 
 #[cfg(verus_keep_ghost)]
 verus! {
+
+// Unqualified, so the link emitter reads `int_float_order` (link area `float_bits`).
+use crate::float_bits::{magnitude_of, not_number, scale, scaled_of};
 
 pub open spec fn int_order(left: int, right: int) -> Order {
     if left < right {
@@ -65,6 +81,111 @@ pub open spec fn ieee_order(left: u64, right: u64) -> Option<Order> {
     } else {
         Some(key_order(float_bits::numeric_of(left), float_bits::numeric_of(right)))
     }
+}
+
+/// The order of an integer and a binary64 value, exact at every magnitude: a NaN above every integer, an infinity
+/// beyond every integer, and a finite value by its exact value (`n * 2^1074` against `float_bits::scaled_of`).
+/// Lean `RTDB.Query.Binary64.intFloat`.
+pub open spec fn int_float_order(n: int, bits: u64) -> Order {
+    if not_number(bits) {
+        Order::Less
+    } else if magnitude_of(bits) == 9218868437227405312 {
+        if bits < 9223372036854775808 { Order::Less } else { Order::Greater }
+    } else {
+        int_order(n * scale(1074), scaled_of(bits))
+    }
+}
+
+/// The order seen from the other side.
+pub open spec fn reverse_order(order: Order) -> Order {
+    match order {
+        Order::Less => Order::Greater,
+        Order::Equal => Order::Equal,
+        Order::Greater => Order::Less,
+    }
+}
+
+pub proof fn scale_positive(k: nat)
+    ensures
+        float_bits::scale(k) >= 1,
+    decreases k,
+{
+    if k > 0 {
+        scale_positive((k - 1) as nat);
+    }
+}
+
+/// `2^k` is vstd's power, so a shift reads as a multiplication or a division.
+pub proof fn scale_pow2(k: nat)
+    ensures
+        float_bits::scale(k) == pow2(k),
+    decreases k,
+{
+    if k == 0 {
+        lemma2_to64();
+    } else {
+        scale_pow2((k - 1) as nat);
+        lemma_pow2_unfold(k);
+    }
+}
+
+pub proof fn scale_adds(a: nat, b: nat)
+    ensures
+        float_bits::scale(a + b) == float_bits::scale(a) * float_bits::scale(b),
+    decreases a,
+{
+    if a > 0 {
+        scale_adds((a - 1) as nat, b);
+        let (rest, other) = (float_bits::scale((a - 1) as nat), float_bits::scale(b));
+        assert(((a - 1) as nat) + b == ((a + b - 1) as nat));
+        assert(float_bits::scale(a + b) == 2 * float_bits::scale((a + b - 1) as nat));
+        assert(float_bits::scale(a) == 2 * rest);
+        assert(2 * (rest * other) == (2 * rest) * other) by (nonlinear_arith);
+    } else {
+        assert(a + b == b);
+    }
+}
+
+pub proof fn scale_grows(a: nat, b: nat)
+    requires
+        a <= b,
+    ensures
+        float_bits::scale(a) <= float_bits::scale(b),
+{
+    scale_adds(a, (b - a) as nat);
+    scale_positive(a);
+    scale_positive((b - a) as nat);
+    assert(a + ((b - a) as nat) == b);
+    let (low, factor) = (float_bits::scale(a), float_bits::scale((b - a) as nat));
+    assert(low <= low * factor) by (nonlinear_arith)
+        requires
+            low >= 1,
+            factor >= 1,
+    ;
+}
+
+/// Multiplying both sides by one positive factor changes no order.
+pub proof fn order_scaled(a: int, b: int, c: int)
+    requires
+        c > 0,
+    ensures
+        int_order(a * c, b * c) == int_order(a, b),
+{
+    assert(a < b ==> a * c < b * c) by (nonlinear_arith)
+        requires
+            c > 0,
+    ;
+    assert(b < a ==> b * c < a * c) by (nonlinear_arith)
+        requires
+            c > 0,
+    ;
+}
+
+/// Negating both sides reverses the order.
+pub proof fn order_negated(a: int, b: int)
+    ensures
+        int_order(-a, -b) == reverse_order(int_order(a, b)),
+{
 }
 
 /// The law relating the two relations: a strict predicate decision is the key relation's, and two numbers that tie
@@ -142,10 +263,332 @@ pub fn ieee(left: u64, right: u64) -> Option<Order> {
     }
 }
 
+/// The order seen from the other side: `Less` and `Greater` exchange.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == reverse_order(order),
+))]
+pub fn reversed(order: Order) -> Order {
+    match order {
+        Order::Less => Order::Greater,
+        Order::Equal => Order::Equal,
+        Order::Greater => Order::Less,
+    }
+}
+
+/// The order of an integer and a binary64 value given as bits, exact at every magnitude. A NaN is above every
+/// integer and an infinity beyond every integer. A finite value is `±significand * 2^(place - 1074)`; the integer is
+/// compared with that exact value and never rounded through binary64, so `2^53 + 1` is above the double `2^53`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == int_float_order(integer as int, bits),
+))]
+pub fn int_float(integer: i128, bits: u64) -> Order {
+    #[cfg(verus_keep_ghost)]
+    proof! { float_bits::arithmetic(bits); };
+    if float_bits::is_nan(bits) {
+        return Order::Less;
+    }
+    let negative = bits >= 0x8000_0000_0000_0000;
+    let magnitude = if negative { bits - 0x8000_0000_0000_0000 } else { bits };
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(magnitude as nat == float_bits::magnitude_of(bits)); };
+    if magnitude == 0x7ff0_0000_0000_0000 {
+        return if negative { Order::Greater } else { Order::Less };
+    }
+    let field = magnitude / 0x0010_0000_0000_0000;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        lemma_fundamental_div_mod(magnitude as int, 0x0010_0000_0000_0000);
+        lemma_mod_pos_bound(magnitude as int, 0x0010_0000_0000_0000);
+        assert(field * 0x0010_0000_0000_0000 <= magnitude < field * 0x0010_0000_0000_0000 + 0x0010_0000_0000_0000);
+        assert(magnitude < 0x7ff0_0000_0000_0000);
+        assert(field <= 2046);
+    };
+    let fraction = magnitude - field * 0x0010_0000_0000_0000;
+    let significand = if field == 0 { fraction } else { fraction + 0x0010_0000_0000_0000 };
+    let place = if field == 0 { 0 } else { field - 1 };
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(field as nat == float_bits::field_of(bits));
+        assert(fraction as nat == float_bits::fraction_of(bits));
+        assert(significand as nat == float_bits::significand_of(bits));
+        assert(place as nat == float_bits::place_of(bits));
+        scale_positive(1074);
+        scale_positive(place as nat);
+    };
+    if significand == 0 {
+        // A zero of either sign: the integer's sign decides.
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(float_bits::scaled_of(bits) == 0);
+            order_scaled(integer as int, 0, float_bits::scale(1074) as int);
+        };
+        return integers(integer, 0);
+    }
+    let below = integer < 0;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        let (whole, part) = (float_bits::scale(1074) as int, float_bits::scale(place as nat) as int);
+        assert(significand as int * part > 0) by (nonlinear_arith)
+            requires
+                significand > 0,
+                part >= 1,
+        ;
+        assert(below ==> integer as int * whole < 0) by (nonlinear_arith)
+            requires
+                below == (integer < 0),
+                whole >= 1,
+        ;
+        assert(!below ==> integer as int * whole >= 0) by (nonlinear_arith)
+            requires
+                below == (integer < 0),
+                whole >= 1,
+        ;
+    };
+    if below != negative {
+        // Opposite signs, and the value is not zero.
+        return if below { Order::Less } else { Order::Greater };
+    }
+    let size: u128 = if below { (-(integer + 1)) as u128 + 1 } else { integer as u128 };
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(size as int == if below { -(integer as int) } else { integer as int });
+    };
+    let order = magnitudes(size, significand, place);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        let whole = float_bits::scale(1074) as int;
+        let scaled_size = size as int * whole;
+        let exact = significand as int * float_bits::scale(place as nat) as int;
+        if negative {
+            assert(integer as int * whole == -scaled_size) by (nonlinear_arith)
+                requires
+                    integer as int == -(size as int),
+                    scaled_size == size as int * whole,
+            ;
+            assert(float_bits::scaled_of(bits) == -exact);
+            order_negated(scaled_size, exact);
+        } else {
+            assert(integer as int * whole == scaled_size);
+            assert(float_bits::scaled_of(bits) == exact);
+        }
+    };
+    if negative { reversed(order) } else { order }
+}
+
+/// The order of two sizes.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == int_order(left as int, right as int),
+))]
+fn sizes(left: u128, right: u128) -> Order {
+    if left < right {
+        Order::Less
+    } else if left > right {
+        Order::Greater
+    } else {
+        Order::Equal
+    }
+}
+
+/// The order of `size * 2^1074` and `significand * 2^place`: an integer's size against a finite nonzero value's.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires
+        0 < significand < 9007199254740992,
+        place <= 2045,
+        place > 0 ==> significand >= 4503599627370496,
+        size <= 170141183460469231731687303715884105728,
+    ensures
+        out == int_order(
+            size as int * float_bits::scale(1074),
+            significand as int * float_bits::scale(place as nat),
+        ),
+))]
+fn magnitudes(size: u128, significand: u64, place: u64) -> Order {
+    if place >= 1074 {
+        // The value is the integer `significand * 2^shift`.
+        let shift = place - 1074;
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            let (whole, factor) = (float_bits::scale(1074) as int, float_bits::scale(shift as nat) as int);
+            scale_adds(1074, shift as nat);
+            assert(1074 + (shift as nat) == place as nat);
+            scale_positive(1074);
+            let value = significand as int * factor;
+            assert(significand as int * float_bits::scale(place as nat) == value * whole) by (nonlinear_arith)
+                requires
+                    float_bits::scale(place as nat) == whole * factor,
+                    value == significand as int * factor,
+            ;
+            order_scaled(size as int, value, whole);
+        };
+        if shift > 75 {
+            // A normal significand is at least 2^52 and 2^shift at least 2^76: the value is at least 2^128, above
+            // every size.
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                let factor = float_bits::scale(shift as nat) as int;
+                scale_grows(76, shift as nat);
+                assert(float_bits::scale(76) == 75557863725914323419136) by (compute_only);
+                assert(significand as int * factor >= 340282366920938463463374607431768211456) by (nonlinear_arith)
+                    requires
+                        significand >= 4503599627370496,
+                        factor >= 75557863725914323419136,
+                ;
+            };
+            return Order::Less;
+        }
+        let wide = significand as u128;
+        let by = shift as u128;
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            let factor = float_bits::scale(shift as nat) as int;
+            scale_grows(shift as nat, 75);
+            assert(float_bits::scale(75) == 37778931862957161709568) by (compute_only);
+            scale_pow2(shift as nat);
+            assert(wide as int * factor <= u128::MAX) by (nonlinear_arith)
+                requires
+                    wide < 9007199254740992,
+                    0 <= factor <= 37778931862957161709568,
+            ;
+            lemma_u128_shl_is_mul(wide, by);
+        };
+        let value = wide << by;
+        sizes(size, value)
+    } else {
+        // The value is `significand / 2^shift`.
+        let shift = 1074 - place;
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            let (part, factor) = (float_bits::scale(place as nat) as int, float_bits::scale(shift as nat) as int);
+            scale_adds(place as nat, shift as nat);
+            assert((place as nat) + (shift as nat) == 1074);
+            scale_positive(place as nat);
+            let lifted = size as int * factor;
+            assert(size as int * float_bits::scale(1074) == lifted * part) by (nonlinear_arith)
+                requires
+                    float_bits::scale(1074) == part * factor,
+                    lifted == size as int * factor,
+            ;
+            order_scaled(lifted, significand as int, part);
+        };
+        if shift >= 53 {
+            // significand < 2^53 <= 2^shift: the value lies strictly between zero and one.
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                let factor = float_bits::scale(shift as nat) as int;
+                scale_grows(53, shift as nat);
+                assert(float_bits::scale(53) == 9007199254740992) by (compute_only);
+                assert(size == 0 ==> size as int * factor == 0);
+                assert(size >= 1 ==> size as int * factor >= factor) by (nonlinear_arith)
+                    requires
+                        factor >= 0,
+                ;
+            };
+            return if size == 0 { Order::Less } else { Order::Greater };
+        }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            scale_pow2(shift as nat);
+            lemma_u64_shr_is_div(significand, shift);
+        };
+        let whole = significand >> shift;
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            let factor = float_bits::scale(shift as nat) as int;
+            scale_positive(shift as nat);
+            lemma_fundamental_div_mod(significand as int, factor);
+            lemma_mod_pos_bound(significand as int, factor);
+            assert(whole as int == significand as int / factor);
+            assert(whole as int * factor <= significand as int) by (nonlinear_arith)
+                requires
+                    significand as int == factor * (significand as int / factor) + significand as int % factor,
+                    significand as int % factor >= 0,
+                    whole as int == significand as int / factor,
+            ;
+            lemma_u64_shl_is_mul(whole, shift);
+        };
+        let rest = significand - (whole << shift);
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            let factor = float_bits::scale(shift as nat) as int;
+            let lifted = size as int * factor;
+            assert(rest as int == significand as int % factor) by (nonlinear_arith)
+                requires
+                    significand as int == factor * (significand as int / factor) + significand as int % factor,
+                    whole as int == significand as int / factor,
+                    rest as int == significand as int - whole as int * factor,
+            ;
+            assert(significand as int == whole as int * factor + rest as int) by (nonlinear_arith)
+                requires
+                    rest as int == significand as int - whole as int * factor,
+            ;
+            assert((size as int) < whole as int ==> lifted < significand as int) by (nonlinear_arith)
+                requires
+                    lifted == size as int * factor,
+                    significand as int == whole as int * factor + rest as int,
+                    rest >= 0,
+                    factor >= 1,
+            ;
+            assert((size as int) > whole as int ==> lifted > significand as int) by (nonlinear_arith)
+                requires
+                    lifted == size as int * factor,
+                    significand as int == whole as int * factor + rest as int,
+                    (rest as int) < factor,
+                    factor >= 1,
+            ;
+            assert(size as int == whole as int ==> lifted == whole as int * factor);
+        };
+        if size < whole as u128 {
+            Order::Less
+        } else if size > whole as u128 {
+            Order::Greater
+        } else if rest == 0 {
+            Order::Equal
+        } else {
+            Order::Less
+        }
+    }
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
     use std::cmp::Ordering;
+
+    /// Control for the exact mixed order: `2^53 + 1` rounds to the double `2^53`, so a comparison through f64 ties
+    /// them; `int_float` does not.
+    #[test]
+    fn an_integer_above_2_53_is_never_rounded() {
+        let power = 1_i128 << 53;
+        let double = ((1_u64 << 53) as f64).to_bits();
+        assert_eq!((power + 1) as f64, power as f64);
+        assert_eq!(int_float(power + 1, double), Order::Greater);
+        assert_eq!(int_float(power, double), Order::Equal);
+        assert_eq!(int_float(power - 1, double), Order::Less);
+        assert_eq!(int_float(i128::from(i64::MAX), (i64::MAX as f64).to_bits()), Order::Less);
+        assert_eq!(int_float(i128::MIN, (-(2.0_f64.powi(127))).to_bits()), Order::Equal);
+        assert_eq!(int_float(i128::MAX, 2.0_f64.powi(127).to_bits()), Order::Less);
+    }
+
+    #[test]
+    fn int_float_agrees_with_exact_comparison() {
+        let doubles = [0.0, -0.0, 0.5, -0.5, 1.0, -1.0, 1.5, -2.5, 3.0, f64::MIN_POSITIVE, 5e-324, -5e-324, 1e300, -1e300,
+            9007199254740993.0, f64::INFINITY, f64::NEG_INFINITY, f64::NAN];
+        let ints = [i128::MIN, -3, -2, -1, 0, 1, 2, 3, 1 << 60, i128::MAX];
+        for double in doubles {
+            for int in ints {
+                let expected = if double.is_nan() {
+                    Ordering::Less
+                } else if double.is_infinite() {
+                    if double > 0.0 { Ordering::Less } else { Ordering::Greater }
+                } else if double.abs() < 1e30 && (int as f64).abs() < 1e15 {
+                    (int as f64).partial_cmp(&double).unwrap()
+                } else {
+                    continue;
+                };
+                assert_eq!(Ordering::from(int_float(int, double.to_bits())), expected, "{int} against {double}");
+            }
+        }
+    }
 
     #[test]
     fn the_decisions_agree_with_the_standard_order() {

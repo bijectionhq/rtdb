@@ -6,6 +6,8 @@
 //! `arithmetic` reads the bitwise specs as numbers (`not_number`, `word_of`, `number_of`), which link area
 //! `float_bits` proves equal to Lean `RTDB.Query.Binary64`; there `keyRelation_decode` and `predicateRelation_decode`
 //! show the two relations of `RTDB.Query.Relational`, on decoded bits, are the orders of these words.
+//! `scaled_of` reads a finite value exactly, as an integer multiple of `2^-1074` (`field_of`, `fraction_of`,
+//! `significand_of`, `place_of`); `crate::scalar_order::int_float` compares integers against it.
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
@@ -59,6 +61,43 @@ verus! {
     /// The numeric form, read arithmetically. Lean `RTDB.Query.Binary64.numeric` (link area `float_bits`).
     pub open spec fn number_of(bits: u64) -> nat {
         if not_number(bits) { 9221120237041090560 } else if bits == 9223372036854775808 { 0 } else { bits as nat }
+    }
+
+    /// The exponent field: the magnitude's bits above its 52 fraction bits. Lean `RTDB.Query.Binary64.field`.
+    pub open spec fn field_of(bits: u64) -> nat { magnitude_of(bits) / 4503599627370496 }
+
+    /// The fraction: the magnitude's low 52 bits. Lean `RTDB.Query.Binary64.fraction`.
+    pub open spec fn fraction_of(bits: u64) -> nat {
+        (magnitude_of(bits) - field_of(bits) * 4503599627370496) as nat
+    }
+
+    /// The significand of a finite value: the fraction under the hidden bit, which a zero field (a zero or a
+    /// subnormal) lacks. Lean `RTDB.Query.Binary64.significand`.
+    pub open spec fn significand_of(bits: u64) -> nat {
+        if field_of(bits) == 0 { fraction_of(bits) } else { fraction_of(bits) + 4503599627370496 }
+    }
+
+    /// The place of the significand's lowest bit, counted from 2^-1074: a finite value is
+    /// `±significand * 2^(place - 1074)`. Lean `RTDB.Query.Binary64.place`.
+    pub open spec fn place_of(bits: u64) -> nat {
+        if field_of(bits) == 0 { 0 } else { (field_of(bits) - 1) as nat }
+    }
+
+    /// `2^k`. Lean `RTDB.Query.Binary64.scale`.
+    pub open spec fn scale(k: nat) -> nat
+        decreases k,
+    {
+        if k == 0 { 1 } else { 2 * scale((k - 1) as nat) }
+    }
+
+    /// A finite value times `2^1074`, which is an integer: the exact value, nothing rounded.
+    /// Lean `RTDB.Query.Binary64.scaled`.
+    pub open spec fn scaled_of(bits: u64) -> int {
+        if bits < 9223372036854775808 {
+            significand_of(bits) * scale(place_of(bits))
+        } else {
+            -(significand_of(bits) * scale(place_of(bits)))
+        }
     }
 
     /// The bitwise specs the functions below ensure are the arithmetic ones Lean reads: `key` computes `word_of`,

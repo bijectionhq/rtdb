@@ -527,8 +527,9 @@ impl Ord for OrderKey<'_> {
             (Self::Decimal { unscaled, scale }, Self::Int(b)) => {
                 compare_int_decimal(*b, unscaled, *scale).reverse()
             }
-            (Self::Int(a), Self::Float(b)) => compare_int_float(*a, *b),
-            (Self::Float(a), Self::Int(b)) => compare_int_float(*b, *a).reverse(),
+            // Exact at every magnitude: an integer is never rounded through binary64 (verified `int_float`).
+            (Self::Int(a), Self::Float(b)) => scalar_order::int_float(*a, b.get().to_bits()).into(),
+            (Self::Float(a), Self::Int(b)) => Ordering::from(scalar_order::int_float(*b, a.get().to_bits())).reverse(),
             (Self::Decimal { unscaled, scale }, Self::Float(b)) => {
                 compare_decimal_float(unscaled, *scale, *b)
             }
@@ -896,61 +897,6 @@ fn decompose_finite_nonzero_f64(value: f64) -> (bool, u64, i32) {
     (neg, mantissa, exp2)
 }
 
-/// Exact comparison of `i128` against `TotalF64`.
-fn compare_int_float(int_val: i128, float_val: TotalF64) -> Ordering {
-    let f = float_val.get();
-    if f.is_nan() {
-        return Ordering::Less;
-    }
-    if f.is_infinite() {
-        return if f.is_sign_positive() {
-            Ordering::Less
-        } else {
-            Ordering::Greater
-        };
-    }
-    if f == 0.0 {
-        return int_val.cmp(&0);
-    }
-    if int_val == 0 {
-        return if f > 0.0 { Ordering::Less } else { Ordering::Greater };
-    }
-
-    let (f_neg, mantissa, exp2) = decompose_finite_nonzero_f64(f);
-    let i_neg = int_val < 0;
-    if i_neg != f_neg {
-        return if i_neg { Ordering::Less } else { Ordering::Greater };
-    }
-
-    // Both have the same sign. Compare magnitudes.
-    let mag_ord = compare_u128_dyadic(int_val.unsigned_abs(), mantissa, exp2);
-    if i_neg { mag_ord.reverse() } else { mag_ord }
-}
-
-/// Compares `n > 0` against `mantissa * 2^exp2` where `mantissa` is odd and > 0.
-fn compare_u128_dyadic(n: u128, mantissa: u64, exp2: i32) -> Ordering {
-    // Bit length of n is 128 - n.leading_zeros() (floor(log2(n)) + 1).
-    let n_log2 = 127 - n.leading_zeros() as i32;
-    let m_log2 = (63 - mantissa.leading_zeros() as i32) + exp2;
-    if n_log2 != m_log2 {
-        return n_log2.cmp(&m_log2);
-    }
-    if exp2 >= 0 {
-        // Since m_log2 == n_log2 <= 127, mantissa << exp2 fits in u128.
-        let f_mag = u128::from(mantissa) << (exp2 as u32);
-        n.cmp(&f_mag)
-    } else {
-        // mantissa is odd and exp2 < 0, so the float has a non-zero fractional part!
-        // Compare floor(mantissa * 2^exp2) against n; if equal, the float is strictly larger.
-        let shift = (-exp2) as u32;
-        let floor = if shift >= 64 { 0u128 } else { u128::from(mantissa >> shift) };
-        match n.cmp(&floor) {
-            Ordering::Equal => Ordering::Less,
-            ord => ord,
-        }
-    }
-}
-
 /// Exact comparison of `Decimal { unscaled, scale }` against `TotalF64`.
 fn compare_decimal_float(unscaled: &DecimalCoeff<'_>, scale: i32, float_val: TotalF64) -> Ordering {
     let f = float_val.get();
@@ -981,7 +927,7 @@ fn compare_decimal_float(unscaled: &DecimalCoeff<'_>, scale: i32, float_val: Tot
     // Both non-zero and same sign.
     if scale == 0 {
         if let Some(int_val) = unscaled.as_i128() {
-            return compare_int_float(int_val, float_val);
+            return scalar_order::int_float(int_val, f.to_bits()).into();
         }
     }
 

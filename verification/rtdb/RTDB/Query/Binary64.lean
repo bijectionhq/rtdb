@@ -22,6 +22,11 @@ are the orders of the bit-level words RTDB compares.
   `bits_predicate_coarsens_key` is the law on the bits with no premise left.
 * `zeros_apart_as_keys` and `zeros_equal_as_predicates` show the two relations differ on the zeros, so neither law is
   vacuous.
+* `scaled` reads a finite value exactly: `±significand * 2^place` is the value times `2^1074`, an integer
+  (`field`, `fraction`, `significand`, `place`). `intFloat` orders an integer against bits with nothing rounded (Rust
+  `scalar_order::int_float`, spec `int_float_order`, link area `float_bits`): `intFloat_decode` states it over the
+  decoded value, `intFloat_eq_iff` says an integer ties a finite value exactly when it is that value, and
+  `exact_above_2_53` is the control: `2^53 + 1` rounds to the double `2^53`, yet orders above it.
 -/
 
 namespace RTDB.Query.Binary64
@@ -292,5 +297,80 @@ theorem nan_greatest_key_unordered_predicate :
     decide
   · rw [predicateRelation_decode]
     decide
+
+/-! ## Integers against binary64, exactly -/
+
+/-- The exponent field: the magnitude's bits above its 52 fraction bits. Rust `float_bits::field_of`. -/
+def field (bits : Nat) : Nat := magnitude bits / 4503599627370496
+
+/-- The fraction: the magnitude's low 52 bits. Rust `float_bits::fraction_of`. -/
+def fraction (bits : Nat) : Nat := magnitude bits - field bits * 4503599627370496
+
+/-- The significand: the fraction under the hidden bit, which a zero field lacks. Rust `float_bits::significand_of`. -/
+def significand (bits : Nat) : Nat :=
+  if field bits = 0 then fraction bits else fraction bits + 4503599627370496
+
+/-- The place of the significand's lowest bit, counted from `2^-1074`. Rust `float_bits::place_of`. -/
+def place (bits : Nat) : Nat := if field bits = 0 then 0 else field bits - 1
+
+/-- `2^k`. Rust `float_bits::scale`. -/
+def scale (k : Nat) : Nat := 2 ^ k
+
+/-- A finite value times `2^1074`, which is an integer: the exact value. Rust `float_bits::scaled_of`. -/
+def scaled (bits : Nat) : Int :=
+  if bits < 9223372036854775808 then (significand bits : Int) * (scale (place bits) : Int)
+  else -((significand bits : Int) * (scale (place bits) : Int))
+
+/-- The order of an integer and a binary64 value: a NaN above every integer, an infinity beyond every integer, and a
+finite value by its exact value. Rust `scalar_order::int_float_order`, the contract of `scalar_order::int_float`. -/
+def intFloat (n : Int) (bits : Nat) : Ordering :=
+  if isNan bits then .lt
+  else if magnitude bits = 9218868437227405312 then (if bits < 9223372036854775808 then .lt else .gt)
+  else byValue (n * (scale 1074 : Int)) (scaled bits)
+
+/-- The order of an integer and a decoded value. -/
+def against (n : Int) : Extended Nat → Ordering
+  | .nan => .lt
+  | .posInf => .lt
+  | .negInf => .gt
+  | .finite bits => byValue (n * (scale 1074 : Int)) (scaled bits)
+
+/-- `intFloat` is the order of the integer against the decoded value. -/
+theorem intFloat_decode (n : Int) (bits : Nat) : intFloat n bits = against n (decode bits) := by
+  unfold intFloat decode
+  by_cases nan : isNan bits
+  · rw [if_pos nan, if_pos nan] <;> rfl
+  · rw [if_neg nan, if_neg nan]
+    by_cases inf : magnitude bits = 9218868437227405312
+    · rw [if_pos inf, if_pos inf]
+      by_cases low : bits < 9223372036854775808
+      · rw [if_pos low, if_pos low] <;> rfl
+      · rw [if_neg low, if_neg low] <;> rfl
+    · rw [if_neg inf, if_neg inf] <;> rfl
+
+/-- An integer ties a finite value exactly when it is that value: nothing is rounded. -/
+theorem intFloat_eq_iff (n : Int) (bits : Nat) (number : ¬ isNan bits)
+    (bounded : magnitude bits ≠ 9218868437227405312) :
+    intFloat n bits = .eq ↔ n * (scale 1074 : Int) = scaled bits := by
+  unfold intFloat
+  rw [if_neg number, if_neg bounded]
+  generalize n * (scale 1074 : Int) = a
+  generalize scaled bits = b
+  unfold byValue
+  by_cases h1 : a < b <;> by_cases h2 : b < a <;> simp [h1, h2] <;> omega
+
+/-- A NaN is above every integer, as it is above every number in the key relation. -/
+theorem intFloat_nan (n : Int) (bits : Nat) (nan : isNan bits) : intFloat n bits = .lt := by
+  unfold intFloat
+  rw [if_pos nan]
+
+/-- Control: `2^53 + 1` rounds to the double `2^53` (bits `0x4340_0000_0000_0000`), so an order through binary64
+would tie them; `intFloat` orders it above, and `2^53` itself equal. The least subnormal (bits `1`) is above zero. -/
+theorem exact_above_2_53 :
+    intFloat 9007199254740993 4845873199050653696 = .gt ∧
+      intFloat 9007199254740992 4845873199050653696 = .eq ∧
+      intFloat 9007199254740991 4845873199050653696 = .lt ∧
+      intFloat 0 1 = .lt := by
+  decide
 
 end RTDB.Query.Binary64

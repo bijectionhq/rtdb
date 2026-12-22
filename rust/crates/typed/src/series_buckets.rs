@@ -30,7 +30,7 @@ use crate::series_frames::Sample;
 use rtdb_value::decimal_float::decimal_i128_to_f64;
 use rtdb_value::error::{Anomaly, IncorrectKind, Kind, LimitKind, Result};
 use rtdb_value::exact_sum::{DecimalSum, EXACT_TEXT_BYTES, ExactSum, LinearSum, Total};
-use rtdb_value::order::TotalF64;
+use rtdb_value::order::{DecimalCoeff, OrderKey, TotalF64};
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
 use std::mem::{size_of, size_of_val};
@@ -178,15 +178,6 @@ impl Panes {
     }
 }
 
-/// Exact overflow-free total-order key for any admitted 38-digit decimal
-/// (`scale ∈ 0..=38`, `|unscaled| < 10^38`): `(floor_whole, frac * 10^(38 - scale))`.
-fn decimal_key_parts(unscaled: i128, scale: u8) -> (i128, i128) {
-    let base = 10_i128.pow(u32::from(scale));
-    let whole = unscaled.div_euclid(base);
-    let frac = unscaled.rem_euclid(base);
-    (whole, frac * 10_i128.pow(u32::from(MAX_DECIMAL_PRECISION - scale)))
-}
-
 /// A number a series operator folds. Integers, doubles, and decimals stay
 /// distinct so integer and decimal sums and extrema stay exact.
 #[derive(Clone, Copy, Debug)]
@@ -226,17 +217,20 @@ impl Number {
         }
     }
 
-    /// Numeric order. Two integers or two decimals compare exactly (across
-    /// scales for decimals); otherwise by the key relation over numeric forms
-    /// (`TotalF64`: `-0.0` equal to `0.0`, every NaN one value after `+inf`),
-    /// so the order is total and transitive even if a NaN reached it.
+    /// Numeric order: the SQL value order (`OrderKey`), exact across integers, decimals and doubles at every
+    /// magnitude (an integer above 2^53 is never rounded through binary64, verified `scalar_order::int_float`), with
+    /// `-0.0` equal to `0.0` and every NaN one value after `+inf`, so the order is total and transitive.
     fn compare(self, other: Self) -> Ordering {
-        match (self, other) {
-            (Self::Integer(a), Self::Integer(b)) => a.cmp(&b),
-            (Self::Decimal { scale: sa, unscaled: ua }, Self::Decimal { scale: sb, unscaled: ub }) => {
-                decimal_key_parts(ua, sa).cmp(&decimal_key_parts(ub, sb))
+        self.order_key().cmp(&other.order_key())
+    }
+
+    fn order_key(self) -> OrderKey<'static> {
+        match self {
+            Self::Integer(n) => OrderKey::Int(i128::from(n)),
+            Self::Float(x) => OrderKey::Float(TotalF64::new(x)),
+            Self::Decimal { scale, unscaled } => {
+                OrderKey::Decimal { unscaled: DecimalCoeff::I128(unscaled), scale: i32::from(scale) }
             },
-            (a, b) => TotalF64::new(a.as_f64()).cmp(&TotalF64::new(b.as_f64())),
         }
     }
 
@@ -599,6 +593,17 @@ mod tests {
         assert_eq!(Number::Float(-0.0).compare(Number::Float(0.0)), Ordering::Equal);
         assert_eq!(Number::Float(-0.0).compare(Number::Integer(0)), Ordering::Equal);
         assert_eq!(Number::Integer(1).compare(Number::Float(1.5)), Ordering::Less);
+    }
+
+    /// Control for the exact mixed order: 2^53 + 1 rounds to the double 2^53, so a comparison through f64 ties them.
+    #[test]
+    fn an_integer_above_2_53_is_never_rounded_to_a_double() {
+        let above = (1_i64 << 53) + 1;
+        assert_eq!(above as f64, (1_i64 << 53) as f64);
+        assert_eq!(Number::Integer(above).compare(Number::Float((1_i64 << 53) as f64)), Ordering::Greater);
+        assert_eq!(Number::Integer(1 << 53).compare(Number::Float((1_i64 << 53) as f64)), Ordering::Equal);
+        assert_eq!(Number::Integer(i64::MAX).compare(Number::Float(i64::MAX as f64)), Ordering::Less);
+        assert_eq!(Number::Decimal { scale: 0, unscaled: i128::from(above) }.compare(Number::Integer(above)), Ordering::Equal);
     }
 
     fn sample(x: Value) -> BTreeMap<String, Value> { BTreeMap::from([("c".to_string(), x)]) }

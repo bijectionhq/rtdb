@@ -725,7 +725,17 @@
       "magnitude_of": "RTDB.Query.Binary64.magnitude",
       "not_number": "RTDB.Query.Binary64.isNan",
       "word_of": "RTDB.Query.Binary64.word",
-      "number_of": "RTDB.Query.Binary64.numeric"
+      "number_of": "RTDB.Query.Binary64.numeric",
+      "field_of": "RTDB.Query.Binary64.field",
+      "fraction_of": "RTDB.Query.Binary64.fraction",
+      "significand_of": "RTDB.Query.Binary64.significand",
+      "place_of": "RTDB.Query.Binary64.place",
+      "scale": "RTDB.Query.Binary64.scale",
+      "scaled_of": "RTDB.Query.Binary64.scaled"
+    },
+    "rust/crates/value/src/scalar_order.rs": {
+      "int_order": null,
+      "int_float_order": "RTDB.Query.Binary64.intFloat"
     }
   },
   "extremum": {

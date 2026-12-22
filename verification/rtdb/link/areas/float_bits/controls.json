@@ -19,5 +19,26 @@
     "find": "else if bits == 9223372036854775808 { 0 } else { bits as nat }",
     "replace": "else { bits as nat }",
     "theorem": "link_number_of"
+  },
+  {
+    "name": "negative_value_kept_positive",
+    "file": "rust/crates/value/src/float_bits.rs",
+    "find": "            -(significand_of(bits) * scale(place_of(bits)))",
+    "replace": "            significand_of(bits) * scale(place_of(bits))",
+    "theorem": "link_scaled_of"
+  },
+  {
+    "name": "hidden_bit_dropped",
+    "file": "rust/crates/value/src/float_bits.rs",
+    "find": "        if field_of(bits) == 0 { fraction_of(bits) } else { fraction_of(bits) + 4503599627370496 }",
+    "replace": "        fraction_of(bits)",
+    "theorem": "link_significand_of"
+  },
+  {
+    "name": "integer_unscaled",
+    "file": "rust/crates/value/src/scalar_order.rs",
+    "find": "        int_order(n * scale(1074), scaled_of(bits))",
+    "replace": "        int_order(n, scaled_of(bits))",
+    "theorem": "link_int_float_order"
   }
 ]

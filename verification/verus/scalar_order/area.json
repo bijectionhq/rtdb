@@ -1,9 +1,10 @@
 {
-  "summary": "The order within each scalar family: integers by value, booleans with false first, pairs lexicographically, and binary64 under its two relations, the key order and the IEEE predicate order, related by predicate_coarsens_key. float_bits::arithmetic reads the bitwise specs as numbers (not_number, word_of, number_of), the forms link area float_bits proves equal to Lean RTDB.Query.Binary64.",
+  "summary": "The order within each scalar family: integers by value, booleans with false first, pairs lexicographically, and binary64 under its two relations, the key order and the IEEE predicate order, related by predicate_coarsens_key. float_bits::arithmetic reads the bitwise specs as numbers (not_number, word_of, number_of), the forms link area float_bits proves equal to Lean RTDB.Query.Binary64. int_float orders an integer against binary64 bits exactly (spec int_float_order over float_bits::scaled_of, the value times 2^1074), never rounding the integer through binary64; link area float_bits proves the spec equal to Lean RTDB.Query.Binary64.intFloat.",
   "caller_sources": [
     "rust/crates/value/src/order.rs",
     "rust/crates/value/src/float_order.rs",
-    "rust/crates/query-operators/src/keys/equality.rs"
+    "rust/crates/query-operators/src/keys/equality.rs",
+    "rust/crates/typed/src/series_buckets.rs"
   ],
   "flags": [
     "--no-external-by-default",
@@ -23,7 +24,17 @@
     "proof::float_bits::numeric_key": "rust/crates/value/src/float_bits.rs",
     "proof::float_bits::numeric_classes": "rust/crates/value/src/float_bits.rs",
     "proof::float_bits::classes": "rust/crates/value/src/float_bits.rs",
-    "proof::float_bits::arithmetic": "rust/crates/value/src/float_bits.rs"
+    "proof::float_bits::arithmetic": "rust/crates/value/src/float_bits.rs",
+    "proof::production::int_float": "rust/crates/value/src/scalar_order.rs",
+    "proof::production::magnitudes": "rust/crates/value/src/scalar_order.rs",
+    "proof::production::sizes": "rust/crates/value/src/scalar_order.rs",
+    "proof::production::reversed": "rust/crates/value/src/scalar_order.rs",
+    "proof::production::scale_positive": "rust/crates/value/src/scalar_order.rs",
+    "proof::production::scale_pow2": "rust/crates/value/src/scalar_order.rs",
+    "proof::production::scale_adds": "rust/crates/value/src/scalar_order.rs",
+    "proof::production::scale_grows": "rust/crates/value/src/scalar_order.rs",
+    "proof::production::order_scaled": "rust/crates/value/src/scalar_order.rs",
+    "proof::production::order_negated": "rust/crates/value/src/scalar_order.rs"
   },
   "controls": {
     "integer_ties_ordered": {
@@ -141,6 +152,57 @@
         {
           "file": "rust/crates/value/src/scalar_order.rs",
           "function": "floats",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "floor_ties": {
+      "defect": "A value with a fractional part ties the integer below it, as a comparison that truncates the double would.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/scalar_order.rs",
+          "find": "        } else if rest == 0 {\n            Order::Equal",
+          "replace": "        } else if true {\n            Order::Equal"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/scalar_order.rs",
+          "function": "magnitudes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fraction_cut_early": {
+      "defect": "Values from one to two are read as below one, so 1.5 orders below the integer 1.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/scalar_order.rs",
+          "find": "        if shift >= 53 {",
+          "replace": "        if shift >= 52 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/scalar_order.rs",
+          "function": "magnitudes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "opposite_signs_swapped": {
+      "defect": "A negative integer orders above a positive double.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/scalar_order.rs",
+          "find": "        return if below { Order::Less } else { Order::Greater };",
+          "replace": "        return if below { Order::Greater } else { Order::Less };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/scalar_order.rs",
+          "function": "int_float",
           "category": "postcondition not satisfied"
         }
       ]
