@@ -6,6 +6,7 @@
 // the set of positions it holds live, the set its files hold and the position its catalog counts as flushed.
 //
 // Contracts at the boundary, stated and not proved here:
+// - `applied_at`: `written.rs` gives it from the rows that staging a record writes.
 // - `views`: `HeadState::coverage` and `flush_cut` pass each table's oldest live position and flushed position. For the
 //   live index this follows from its segments (`segments_view`), where `lists` says what `LiveIndex::oldest_rows` answers.
 // - `views` over `lost`: `Rewritten::oldest_missing` passes every live row of a table to `lacking`, with whether the
@@ -105,7 +106,7 @@ pub open spec fn absorbed(h: Head, next: Head, leaving: Option<u64>, cut: u64) -
     }
 }
 
-proof fn seen(e: Extent, t: Table, cut: u64)
+pub proof fn seen(e: Extent, t: Table, cut: u64)
     requires view_of(e, t, cut),
     ensures e.live(cut) == low(t, cut),
 {

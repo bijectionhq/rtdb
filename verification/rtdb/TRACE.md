@@ -864,7 +864,10 @@ A decision and its rows are one value from their construction: [Judged](../../ru
 `StagedBatch` and `PreparedAppend` own it, so no caller pairs a record with the rows of another decision.
 A settlement that rewrites the receipt ends the staged rows. Such a group is never promoted, and its rows come from the fold of its entry.
 Two named contracts remain.
-`transact::state::stage_record` with `db_writer::stage` writes exactly the rows of the record (`staged_from`): it runs over Arrow buffers that Verus does not read, and the relation has no definition in the proof.
+`transact::state::stage_record` with `db_writer::stage` writes exactly the rows of the record (`staged_from`): it runs over Arrow buffers that Verus does not read.
+The relation is defined over a view of the record (`judged::Said`): a row for each effect that writes one, then the rows of its table definitions and deadline edits, then its receipt, all at the record's position, and the time of its batch.
+What the views `said`, `shown` and `stamped` return for a Rust value is the content of that contract.
+Area `root_cover` (`written.rs`) derives the rest: two stagings of one record agree in every table, installing them is the step `applied_at`, and the tail that a flush froze held each row that a replaying node still has live through the cut (`froze`).
 `encode_one_captured` seals the entry it is given. No new law is needed for its bytes.
 For an application record `encode_continuing` is the entry's own encoding, which `entry::reopen` reads back section by section, and `PreparedPlain::new` frames it with `record_frame::encode`, which `codec::laws::entry_round_trip` reads back.
 `DurableOutcome.record_roundtrip` and `recover_record` give the receipt that the decoded record stores. The protobuf codec of the effects and the encryption of the frame have no law.
@@ -2269,6 +2272,8 @@ It serves the completeness half of `ReferenceAnswer` for a point read and a prim
 | `a_key_in_range_keeps_its_page` | A range that holds a key of the page meets its bounds, so no such page is skipped. | `byte_bounds_meet`, `byte_bounds_contain` |
 | `root_cover` `inventory_whole` | The files of a complete cut hold every row written at or below it. | `live/coverage.rs` `decide` |
 | `root_cover` `every_row_stays_live_or_stored` | After every record of a replay each row that a record wrote is live or in a file, unless a record let it go. No table counts as flushed above the head. | `live/coverage.rs` `decide`, `Leaving::stays`; `LiveIndex::leave`, the one exit of a live row |
+| `root_cover` `equal_records_give_equal_rows`, `a_staged_record_is_applied` | The writer and a replay stage one record to the same rows in every table and one batch time, and installing them is the step that a replay counts. | `judged::staged_from`; contract of `db_writer::stage` through `stage_record` |
+| `root_cover` `froze` | At a flush the writer's tail held each row and batch time that a node replaying the log, from its start or from a root, still has live through the cut when it comes to the file record. | `LiveIndex::freeze`, `live/coverage.rs` `decide` |
 | `root_cover` `oldest_lost` | A rebuilt table lacks a row the root owes exactly when the walk answers one, and it answers the oldest. | `live/coverage.rs` `lacking`, `Rewritten::oldest_missing` |
 | `root_cover` `names_stored`, `rebuilt_names` | After a file record a catalog names only its former objects and stored ones, and a rebuilt catalog names exactly the objects put for it. | `publication/stored.rs` `all_stored`, `names_agree`; `FileRecords::of`, `InStore::are` |
 | `a_step_keeps_every_key`, `every_step_keeps_every_key` | Taking a live key, reading a page or resolving settled candidates loses no stored key and reports none out of turn. | both seek loops, `walk_step` |

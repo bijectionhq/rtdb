@@ -22,9 +22,94 @@ pub(crate) struct Judged<R, W> {
 
 #[cfg(verus_keep_ghost)]
 verus! {
-    /// `rows` are what staging `record` writes over its predecessor. It has no definition here: every fact of it comes from
-    /// the contract of the staging call that produced the pair.
-    pub uninterp spec fn staged_from<R, W>(record: R, rows: W) -> bool;
+    /// A table by its schema and its name.
+    pub type Name = (Seq<char>, Seq<char>);
+
+    /// One row that a record says: its table and the event that stands in it, as bytes.
+    pub ghost struct RowSaid {
+        pub table: Name,
+        pub event: Seq<u8>,
+    }
+
+    /// What a record says of its rows over its one predecessor. The predecessor settles which deletes of a definition have
+    /// another owner, and whether the deadline table is there.
+    pub ghost struct Said {
+        pub at: nat,
+        pub time: int,
+        /// For each effect, in order, the row it writes. An effect that writes none is a change of fold state.
+        pub effects: Seq<Option<RowSaid>>,
+        /// The rows of its table definitions and then of its deadline edits.
+        pub beside: Seq<RowSaid>,
+        /// Its own receipt, the last row.
+        pub receipt: RowSaid,
+    }
+
+    /// One staged row. Its ordinal is its place among all rows of its record.
+    pub ghost struct Row {
+        pub table: Name,
+        pub at: nat,
+        pub ordinal: nat,
+        pub event: Seq<u8>,
+    }
+
+    pub open spec fn taken(effects: Seq<Option<RowSaid>>) -> Seq<RowSaid>
+        decreases effects.len(),
+    {
+        if effects.len() == 0 {
+            Seq::empty()
+        } else {
+            match effects.last() {
+                Some(row) => taken(effects.drop_last()).push(row),
+                None => taken(effects.drop_last()),
+            }
+        }
+    }
+
+    pub open spec fn of_table(all: Seq<RowSaid>, table: Name, at: nat) -> Seq<Row>
+        decreases all.len(),
+    {
+        if all.len() == 0 {
+            Seq::empty()
+        } else {
+            let before = of_table(all.drop_last(), table, at);
+            if all.last().table == table {
+                before.push(Row { table, at, ordinal: (all.len() - 1) as nat, event: all.last().event })
+            } else {
+                before
+            }
+        }
+    }
+
+    impl Said {
+        pub open spec fn all(self) -> Seq<RowSaid> { (taken(self.effects) + self.beside).push(self.receipt) }
+
+        pub open spec fn rows(self, table: Name) -> Seq<Row> { of_table(self.all(), table, self.at) }
+
+        pub open spec fn writes(self, table: Name) -> bool {
+            exists|i: int| 0 <= i < self.all().len() && (#[trigger] self.all()[i]).table == table
+        }
+    }
+
+    /// The view of a record. The record is a Rust value that no proof reads, so nothing defines this.
+    pub uninterp spec fn said<R>(record: R) -> Said;
+
+    /// The rows that a staged write holds for a table, in order. They are Arrow buffers that no proof reads.
+    pub uninterp spec fn shown<W>(rows: W, table: Name) -> Seq<Row>;
+
+    /// The position and the time of the batch that a staged write becomes: the row of `rtdb.batches`.
+    pub uninterp spec fn stamped<W>(rows: W) -> (nat, int);
+
+    /// Each table holds exactly the rows that the record says for it, at the record's position, and the batch has the
+    /// record's position and time.
+    #[verifier::opaque]
+    pub open spec fn staged_as<W>(record: Said, rows: W) -> bool {
+        &&& stamped(rows) == (record.at, record.time)
+        &&& forall|table: Name| #[trigger] shown(rows, table) == record.rows(table)
+    }
+
+    /// `rows` are what staging `record` writes over its predecessor. That `db_writer::stage` and the two order patches give
+    /// such rows is their contract. What follows from it is `verification/verus/root_cover/written.rs`.
+    pub open spec fn staged_from<R, W>(record: R, rows: W) -> bool { staged_as(said(record), rows) }
 
     impl<R, W> Judged<R, W> {
         pub(crate) closed spec fn parts(&self) -> (R, W) { (self.record, self.rows) }

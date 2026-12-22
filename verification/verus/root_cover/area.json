@@ -1,5 +1,5 @@
 {
-  "summary": "From live rows to a published root. One decision over each table's oldest live row and flushed position names the files a cut owes, says what may leave the live index and admits the root: a root is complete exactly when no live row or batch time of any table lies at or below its cut, a group with any of its rows landed in any order loses nothing, a whole group (empty groups and skipped tables included) makes the root complete, a group without its batch times keeps them and leaves the root incomplete, and a cold start from a complete root has every row. A root rebuilt from a whole state is admitted exactly when every live row and batch time through its cut is in a file of its own. The walk that finds a missing row answers the oldest live one the root owes and its file lacks. A file record is encoded only when each object it names was put or found in the store, so a catalog names its former objects and stored ones, and a rebuilt catalog names exactly those put for it. A root is appended only from a value formed after its object was put, while the claim outlives the commit margin, and no collector ends such a claim within the margin. Only the writer that made the claim, in its own database, appends the name, and it learns when the claim ends. Along a whole replay every row that a record wrote is live or in a file unless a record let it go, no table counts as flushed above the head, and rows leave the live index by whole segments, only with the value that the decision forms. The files of a complete cut hold every row written at or below it. The laws are Bijection's RootAdmission (rootable_iff, flush, flush_empty, group_safe, lands, tip, cold) and CheckpointLife window.",
+  "summary": "From live rows to a published root. One decision over each table's oldest live row and flushed position names the files a cut owes, says what may leave the live index and admits the root: a root is complete exactly when no live row or batch time of any table lies at or below its cut, a group with any of its rows landed in any order loses nothing, a whole group (empty groups and skipped tables included) makes the root complete, a group without its batch times keeps them and leaves the root incomplete, and a cold start from a complete root has every row. A root rebuilt from a whole state is admitted exactly when every live row and batch time through its cut is in a file of its own. The walk that finds a missing row answers the oldest live one the root owes and its file lacks. A file record is encoded only when each object it names was put or found in the store, so a catalog names its former objects and stored ones, and a rebuilt catalog names exactly those put for it. A root is appended only from a value formed after its object was put, while the claim outlives the commit margin, and no collector ends such a claim within the margin. Only the writer that made the claim, in its own database, appends the name, and it learns when the claim ends. Along a whole replay every row that a record wrote is live or in a file unless a record let it go, no table counts as flushed above the head, and rows leave the live index by whole segments, only with the value that the decision forms. The files of a complete cut hold every row written at or below it. Two stagings of one record give every table the same rows, all at the record's position, with one batch time and one receipt, and installing them is the step of that replay. At a flush the tail that the writer froze held every row and batch time that a replaying node still has live through the cut. The laws are Bijection's RootAdmission (rootable_iff, flush, flush_empty, group_safe, lands, tip, cold) and CheckpointLife window.",
   "flags": [
     "--no-external-by-default",
     "--triggers-mode",
@@ -9,7 +9,9 @@
     "--verify-module",
     "stored",
     "--verify-module",
-    "laws"
+    "laws",
+    "--verify-module",
+    "written"
   ],
   "caller_sources": [
     "rust/crates/fold-persisted/src/head.rs",
@@ -18,6 +20,8 @@
     "rust/crates/fold-persisted/src/durable_roots/publication.rs",
     "rust/crates/fold-persisted/src/durable_roots/publication/files.rs",
     "rust/crates/tx/src/replay.rs",
+    "rust/crates/tx/src/transact/db_writer.rs",
+    "rust/crates/tx/src/transact/state.rs",
     "rust/crates/writer/src/flush_cut.rs",
     "rust/crates/writer/src/pipeline/flush.rs",
     "rust/crates/writer/src/pipeline/fork/projection.rs",
@@ -67,9 +71,94 @@
     "proof::laws::segments_view": "verification/verus/root_cover/laws.rs",
     "proof::laws::a_step_is_sound": "verification/verus/root_cover/laws.rs",
     "proof::laws::every_row_stays_live_or_stored": "verification/verus/root_cover/laws.rs",
-    "proof::laws::rows_that_leave_early_are_lost": "verification/verus/root_cover/laws.rs"
+    "proof::laws::rows_that_leave_early_are_lost": "verification/verus/root_cover/laws.rs",
+    "proof::written::listed": "verification/verus/root_cover/written.rs",
+    "proof::written::rows_stand_at_their_record": "verification/verus/root_cover/written.rs",
+    "proof::written::equal_records_give_equal_rows": "verification/verus/root_cover/written.rs",
+    "proof::written::a_row_left_out_is_not_staged": "verification/verus/root_cover/written.rs",
+    "proof::written::at_the_record": "verification/verus/root_cover/written.rs",
+    "proof::written::a_staged_record_is_applied": "verification/verus/root_cover/written.rs",
+    "proof::written::lands_with_its_rows": "verification/verus/root_cover/written.rs",
+    "proof::written::files_keep_the_cover": "verification/verus/root_cover/written.rs",
+    "proof::written::one_record_keeps_the_cover": "verification/verus/root_cover/written.rs",
+    "proof::written::a_later_record_adds_no_row": "verification/verus/root_cover/written.rs",
+    "proof::written::the_cover_lasts": "verification/verus/root_cover/written.rs",
+    "proof::written::no_row_arrives_late": "verification/verus/root_cover/written.rs",
+    "proof::written::froze": "verification/verus/root_cover/written.rs",
+    "proof::written::a_tail_frozen_too_early_misses_a_row": "verification/verus/root_cover/written.rs"
   },
   "controls": {
+    "a_receipt_row_without_its_receipt": {
+      "defect": "The last row that a record says does not hold its receipt.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/judged.rs",
+          "find": "{ (taken(self.effects) + self.beside).push(self.receipt) }",
+          "replace": "{ (taken(self.effects) + self.beside).push(RowSaid { table: self.receipt.table, event: Seq::empty() }) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/root_cover/written.rs",
+          "function": "rows_stand_at_their_record",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "staged_rows_without_their_batch_time": {
+      "defect": "The contract of staging does not say which batch time the rows carry.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/judged.rs",
+          "find": "        &&& stamped(rows) == (record.at, record.time)\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/root_cover/written.rs",
+          "function": "equal_records_give_equal_rows",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/root_cover/written.rs",
+          "function": "a_row_left_out_is_not_staged",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/root_cover/written.rs",
+          "function": "a_staged_record_is_applied",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/root_cover/written.rs",
+          "function": "one_record_keeps_the_cover",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/root_cover/written.rs",
+          "function": "a_later_record_adds_no_row",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_tail_frozen_before_its_cut": {
+      "defect": "The writer freezes its tail while a record at or below the cut is not yet folded.",
+      "mutate": [
+        {
+          "file": "verification/verus/root_cover/written.rs",
+          "find": "        follows(b, ats, names), 0 <= j <= k <= ats.len(),\n        forall|i: int| j <= i < ats.len() ==> cut < #[trigger] ats[i],\n",
+          "replace": "        follows(b, ats, names), 0 <= j <= k <= ats.len(),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/root_cover/written.rs",
+          "function": "no_row_arrives_late",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_table_at_its_flushed_position_is_written_again": {
       "defect": "A table whose files reach the cut exactly is written again.",
       "mutate": [

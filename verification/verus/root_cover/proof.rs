@@ -21,6 +21,10 @@ mod stored;
 #[path = "../primary_walk/page_statement.rs"]
 mod page_statement;
 
+#[path = "../../../rust/crates/tx/src/transact/judged.rs"]
+mod judged;
+
 mod laws;
+mod written;
 
 fn main() {}
