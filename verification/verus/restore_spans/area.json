@@ -1,5 +1,5 @@
 {
-  "summary": "Mount production restore marks, authenticated links, interval search, successor checks and cursor advancement. Compare a compact prefix and full suffix at every eviction boundary. Inherited intervals affect occupancy but cannot reach a child above their markers. The observable quotient for an isolated receipt mask differs from a named chain predecessor. Mount the production checkpoint stack validator on arbitrary projected compact and full records. Characterize acceptance by the live writer's successor and strict-cap tests at every prefix. Compact cap timestamps survive the live marker projection exactly. The scoped head stores one mark in two or three words. Strict endpoint order signals a following instant and decoding preserves an arbitrary suffix. Prove matching worst-case byte bounds for every encoding that answers the same fixed hidden-version query in the presence of two fixed successors. For the acceptance bit on arbitrary projected restore attempts, prove the exact equivalence class of every prefix and a one-command distinguisher for every inequivalent pair. The temporary validator stores a canonical vector of disjoint nonempty intervals and a single previous link. Every prefix retains at most one span per restore with a nonempty interior.",
+  "summary": "Mount production restore marks, authenticated links, interval search, successor checks and cursor advancement. Compare a compact prefix and full suffix at every eviction boundary. Inherited intervals affect occupancy but cannot reach a child above their markers. The observable quotient for an isolated receipt mask differs from a named chain predecessor. Mount the production checkpoint stack validator on arbitrary projected compact and full records. Characterize acceptance by the live writer's successor and strict-cap tests at every prefix. Compact cap timestamps survive the live marker projection exactly. The scoped head stores one mark in two or three words. Every counted marker body reopens exactly when it is ordered and satisfies the signed predecessor and cap boundary. Check the exact aggregate cost and reject every proper suffix loss or isolated count change. Strict endpoint order signals a following instant and decoding preserves an arbitrary suffix. Prove matching worst-case byte bounds for every encoding that answers the same fixed hidden-version query in the presence of two fixed successors. For the acceptance bit on arbitrary projected restore attempts, prove the exact equivalence class of every prefix and a one-command distinguisher for every inequivalent pair. The temporary validator stores a canonical vector of disjoint nonempty intervals and a single previous link. Every prefix retains at most one span per restore with a nonempty interior.",
   "flags": [
     "--edition",
     "2024",
@@ -21,6 +21,21 @@
     "rust/crates/adapter-server/src/cell/heads/route/seal_history.rs"
   ],
   "required_functions": {
+    "proof::marks::boundary": "rust/crates/log/src/scoped_head/marks.rs",
+    "proof::marks::extend": "rust/crates/log/src/scoped_head/marks.rs",
+    "proof::marks::append_image": "rust/crates/log/src/scoped_head/marks.rs",
+    "proof::marks::tail_ordered": "rust/crates/log/src/scoped_head/marks.rs",
+    "proof::marks::cost": "rust/crates/log/src/scoped_head/marks.rs",
+    "proof::marks::first_row": "rust/crates/log/src/scoped_head/marks.rs",
+    "proof::marks::prefix": "rust/crates/log/src/scoped_head/marks.rs",
+    "proof::marks::closes": "rust/crates/log/src/scoped_head/marks.rs",
+    "proof::marks::next_row": "rust/crates/log/src/scoped_head/marks.rs",
+    "proof::marks::completed": "rust/crates/log/src/scoped_head/marks.rs",
+    "proof::marks::write": "rust/crates/log/src/scoped_head/marks.rs",
+    "proof::marks::read": "rust/crates/log/src/scoped_head/marks.rs",
+    "proof::storage::readback": "verification/verus/restore_spans/storage.rs",
+    "proof::storage::omitted_interval": "verification/verus/restore_spans/storage.rs",
+    "proof::storage::partial_history": "verification/verus/restore_spans/storage.rs",
     "proof::marks::undone": "rust/crates/log/src/scoped_head/marks.rs",
     "proof::storage::coordinates": "verification/verus/restore_spans/storage.rs",
     "proof::storage::isolate": "verification/verus/restore_spans/storage.rs",
@@ -145,6 +160,140 @@
         }
       ]
     },
+    "mark_end_gap": {
+      "defect": "Omit a signed predecessor that lands exactly at the cap.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/marks.rs",
+          "find": "    at <= cap && (previous > cap || at == previous)\n}",
+          "replace": "    at <= cap && (previous >= cap || at == previous)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/marks.rs",
+          "function": "closes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "mark_old_predecessor": {
+      "defect": "Treat any surviving older marker as the immediate signed predecessor.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/marks.rs",
+          "find": "    at <= cap && (previous > cap || at == previous)\n}",
+          "replace": "    at <= cap && (previous > cap || at <= previous)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/marks.rs",
+          "function": "closes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "mark_skip_both": {
+      "defect": "Allow a missing signed predecessor in both the closing gate and its local postcondition.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/marks.rs",
+          "find": "ensures out == (at <= cap && at <= previous && (previous > cap || at == previous)),",
+          "replace": "ensures out == (at <= cap && at <= previous),"
+        },
+        {
+          "file": "rust/crates/log/src/scoped_head/marks.rs",
+          "find": "    at <= cap && (previous > cap || at == previous)\n}",
+          "replace": "    at <= cap && at <= previous\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/marks.rs",
+          "function": "read",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/log/src/scoped_head/marks.rs",
+          "function": "write",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "mark_count": {
+      "defect": "Admit a shortened body by stopping at the end of the bytes instead of the count.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/marks.rs",
+          "find": "while seen.len() < count {",
+          "replace": "while seen.len() < count && !rest.is_empty() {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/marks.rs",
+          "function": "read",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/log/src/scoped_head/marks.rs",
+          "function": "read",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "mark_tail": {
+      "defect": "Ignore unclaimed bytes beyond the count.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/marks.rs",
+          "find": "if !rest.is_empty() || !closes(previous, cap, at)",
+          "replace": "if !closes(previous, cap, at)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/marks.rs",
+          "function": "read",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "mark_write_edge": {
+      "defect": "Refuse a new cap equal to the previous marker.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/marks.rs",
+          "find": "if mark.position < at || !append(bytes, mark)",
+          "replace": "if mark.position <= at || !append(bytes, mark)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/marks.rs",
+          "function": "write",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "mark_read_edge": {
+      "defect": "Lose a compact mark adjacent to the previous marker on reopening.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/marks.rs",
+          "find": "if mark.position < at { return None; }",
+          "replace": "if mark.position <= at { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/marks.rs",
+          "function": "read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "mark_ignore_last": {
       "defect": "Miss the newest authenticated marker even when it covers the requested position.",
       "mutate": [
@@ -223,8 +372,8 @@
       "mutate": [
         {
           "file": "verification/verus/restore_spans/storage.rs",
-          "find": "crate::marks::undone(&prior, last, R + 1);",
-          "replace": "crate::marks::undone(&prior, last, R);"
+          "find": "readback(&prior, second.at, last, R + 1)?;",
+          "replace": "readback(&prior, second.at, last, R)?;"
         }
       ],
       "expect": [

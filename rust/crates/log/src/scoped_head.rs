@@ -1213,37 +1213,17 @@ fn decode_restores(db: &DbRef, bytes: &[u8], facts: &dyn FrameFacts, replication
     let corrupted = || crate::log_error(Refusal::Corrupted);
     if bytes.is_empty() { return Ok(None); }
     let (sealed_bytes, rest) = take_evidence(bytes).ok_or_else(corrupted)?;
-    let (count, mut rest) = rest.split_first_chunk::<4>().ok_or_else(corrupted)?;
+    let (count, rest) = rest.split_first_chunk::<4>().ok_or_else(corrupted)?;
     let count = u32::from_be_bytes(*count) as usize;
     let last = SealedRestore::decode_with_replication(sealed_bytes, facts, replication).map_err(restore_read_error)?;
     if !last.sealed.genesis.db.same_database(db) { return Err(corrupted()); };
     let previous = last.previous_marker().map_or(0, |marker| marker.0);
-    let mut prior = Vec::with_capacity(count.min(64));
-    for _ in 0..count {
-        let (mark, next) = marks::split(rest).ok_or_else(corrupted)?;
-        if prior.last().is_some_and(|older: &RestoreMark| older.at > mark.position) {
-            return Err(corrupted());
-        }
-        prior.push(mark);
-        rest = next;
-    }
-    if !rest.is_empty() || !valid_restore_boundary(previous, last.cap_position().0, prior.last().map(|mark| mark.at)) {
-        return Err(corrupted());
-    }
+    let prior = marks::read(rest, count, previous, last.cap_position().0).ok_or_else(corrupted)?;
     Ok(Some(RestoreHeadEvidence { last, prior }))
 }
 
 fn restore_read_error(error: rtdb_value::error::Anomaly) -> rtdb_value::error::Anomaly {
     if error.code == rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED { error } else { crate::log_error(Refusal::Corrupted) }
-}
-
-// A surviving interval ends no later than the next cap. If the signed
-// predecessor ends above that cap it must have been subsumed entirely.
-fn valid_restore_boundary(previous: u64, cap: u64, newest_prior: Option<u64>) -> bool {
-    match newest_prior {
-        Some(at) => at <= cap && at <= previous && (previous > cap || at == previous),
-        None => previous == 0 || previous > cap,
-    }
 }
 
 // The signed version link also orders versions (RestoredControlFields::valid).
@@ -1281,8 +1261,9 @@ fn encode_restores(
     out.extend_from_slice(&sealed_len.to_be_bytes());
     out.extend_from_slice(&sealed_bytes);
     out.extend_from_slice(&count.to_be_bytes());
-    for mark in prior {
-        if !marks::append(&mut out, mark) { return Err(crate::log_error(Refusal::Corrupted)); }
+    let previous = next.previous_marker().map_or(0, |marker| marker.0);
+    if !marks::write(&mut out, &prior, previous, next.cap_position().0) {
+        return Err(crate::log_error(Refusal::Corrupted));
     }
     decode_restores(db, &out, facts, replication)?;
     Ok(out)
@@ -2185,17 +2166,33 @@ mod tests {
     }
 
     #[test]
+    fn counted_restore_history_rejects_a_gap_or_trailing_mark() {
+        use rtdb_value::timestamp::Timestamp;
+        let a = RestoreMark { position: 0, at: 4, cap: Timestamp(i64::MIN) };
+        let b = RestoreMark { position: 4, at: 7, cap: Timestamp(9) };
+        let mut bytes = Vec::new();
+        assert!(marks::write(&mut bytes, &[a, b], 7, 7));
+        assert_eq!(marks::read(&bytes, 2, 7, 7), Some(vec![a, b]));
+        for n in 0..bytes.len() { assert_eq!(marks::read(&bytes[..n], 2, 7, 7), None); }
+        assert_eq!(marks::read(&bytes, 1, 7, 7), None);
+        assert_eq!(marks::read(&bytes, 3, 7, 7), None);
+        assert_eq!(marks::read(&bytes, 2, 8, 8), None);
+        assert_eq!(marks::read(&bytes, 2, 8, 7), Some(vec![a, b]));
+        assert!(!marks::write(&mut Vec::new(), &[a, RestoreMark { position: 3, ..b }], 7, 7));
+    }
+
+    #[test]
     fn reload_requires_the_predecessor_when_its_hole_cannot_be_subsumed() {
-        assert!(!valid_restore_boundary(5, 7, None));
-        assert!(!valid_restore_boundary(5, 5, Some(3)));
-        assert!(valid_restore_boundary(5, 7, Some(5)));
-        assert!(valid_restore_boundary(5, 2, None));
-        assert!(valid_restore_boundary(0, 7, None));
-        assert!(valid_restore_boundary(5, 5, Some(5)));
-        assert!(!valid_restore_boundary(5, 4, Some(5)));
-        assert!(!valid_restore_boundary(9, 4, Some(5)));
-        assert!(valid_restore_boundary(9, 5, Some(5)));
-        assert!(!valid_restore_boundary(0, 7, Some(5)));
+        assert!(!marks::closes(5, 7, 0));
+        assert!(!marks::closes(5, 5, 3));
+        assert!(marks::closes(5, 7, 5));
+        assert!(marks::closes(5, 2, 0));
+        assert!(marks::closes(0, 7, 0));
+        assert!(marks::closes(5, 5, 5));
+        assert!(!marks::closes(5, 4, 5));
+        assert!(!marks::closes(9, 4, 5));
+        assert!(marks::closes(9, 5, 5));
+        assert!(!marks::closes(0, 7, 5));
     }
 
     #[test]

@@ -93,14 +93,17 @@ fn probe(mark: RestoreMark, timed: bool, Ghost(i): Ghost<int>) -> (out: Option<R
     let b = x.span().contains(last.position);
     let c = y.span().contains(last.position);
     assert(!a && !b && !c);
-    let (read, size) = crate::compact_field(mark, &[])?;
-    assert(size == width(timed));
-    let prior = [read, second];
-    let answer = crate::marks::undone(&prior, last, R + 1);
+    let prior = [mark, second];
     proof {
         assert(prior@ =~= seq![mark, following()]);
-        isolate(i, timed, answer);
+        assert(crate::marks::admitted(prior@, second.at, last.position));
+        reveal_with_fuel(crate::marks::timed, 3);
+        assert(prior@.drop_first() =~= seq![second]);
+        assert(crate::marks::timed(prior@) == if timed { 1int } else { 0int });
     }
+    let (size, answer) = readback(&prior, second.at, last, R + 1)?;
+    assert(size == width(timed) + 16);
+    proof { isolate(i, timed, answer); }
     answer
 }
 
@@ -200,6 +203,96 @@ proof fn minimum_width(
         lemma_len_subset(full.map(f), short);
         assert(false);
     }
+}
+
+/// Reopen an entire counted payload, including a subsumed predecessor.
+/// Reading an arbitrary version must agree with the original history.
+fn readback(
+    rows: &[RestoreMark], previous: u64, last: RestoreMark, position: u64,
+) -> (out: Option<(usize, Option<RestoreMark>)>)
+    ensures
+        out is Some <==> crate::marks::admitted(rows@, previous, last.position),
+        out matches Some((n, answer)) ==> {
+            &&& n == 16 * rows@.len() + 8 * crate::marks::timed(rows@)
+            &&& answers(rows@, last, position, answer)
+        },
+{
+    let count = rows.len();
+    let mut bytes = Vec::new();
+    if !crate::marks::write(&mut bytes, rows, previous, last.position) { return None; }
+    proof {
+        crate::marks::cost(rows@);
+        assert(bytes@ =~= crate::marks::image(rows@));
+        assert(crate::marks::represents(rows@, bytes@, count, previous, last.position));
+    }
+    let prior = crate::marks::read(&bytes, count, previous, last.position)?;
+    let answer = crate::marks::undone(&prior, last, position);
+    Some((bytes.len(), answer))
+}
+
+/// Removing a byte suffix with the original count, or changing the
+/// count of an intact body, always fails. Neither length is assumed
+/// authenticated in isolation.
+fn partial_history(
+    rows: &[RestoreMark], previous: u64, cap: u64, count: usize, end: usize,
+) -> (out: Option<Vec<RestoreMark>>)
+    requires
+        crate::marks::admitted(rows@, previous, cap),
+        count == rows@.len() || end == crate::marks::image(rows@).len(),
+    ensures
+        out is Some <==> count == rows@.len() && end == crate::marks::image(rows@).len(),
+        out matches Some(got) ==> got@ == rows@,
+{
+    let mut bytes = Vec::new();
+    if !crate::marks::write(&mut bytes, rows, previous, cap) { return None; }
+    assert(bytes@ =~= crate::marks::image(rows@));
+    if end > bytes.len() { return None; }
+    let raw = &bytes[..end];
+    proof {
+        if end == bytes@.len() && count == rows@.len() {
+            assert(raw@ =~= bytes@);
+            assert(crate::marks::represents(rows@, raw@, count, previous, cap));
+        }
+    }
+    let got = crate::marks::read(raw, count, previous, cap)?;
+    proof {
+        assert(bytes@ =~= raw@ + bytes@.skip(end as int));
+        crate::marks::prefix(rows@, got@, bytes@.skip(end as int));
+        assert(rows@.take(rows@.len() as int) =~= rows@);
+    }
+    Some(got)
+}
+
+/// A cap can subsume the signed predecessor entirely. Changing both
+/// the count and payload then hides the loss of an older interval. The
+/// register must still preserve the exact installed bytes.
+fn omitted_interval() {
+    let a = RestoreMark { position: 1, at: 4, cap: Timestamp(i64::MIN) };
+    let b = RestoreMark { position: 5, at: 8, cap: Timestamp(i64::MIN) };
+    let last = RestoreMark { position: 8, at: 12, cap: Timestamp(i64::MIN) };
+    let long = [a, b];
+    let short = [a];
+    let mut bytes = Vec::new();
+    let written = crate::marks::write(&mut bytes, &long, 11, 8);
+    proof {
+        assert(crate::marks::admitted(long@, 11, 8) && crate::marks::admitted(short@, 11, 8));
+        assert(written);
+        assert(bytes@ =~= crate::marks::image(long@));
+        reveal_with_fuel(crate::marks::image, 3);
+        crate::marks::recover(a, seq![]);
+        crate::marks::recover(b, seq![]);
+        assert(bytes@ =~= crate::marks::frame(a) + crate::marks::frame(b));
+        assert(bytes@.take(16) =~= crate::marks::image(short@));
+        assert(crate::marks::represents(long@, bytes@, 2, 11, 8));
+        assert(crate::marks::represents(short@, bytes@.take(16), 1, 11, 8));
+    }
+    let intact = crate::marks::read(&bytes, 2, 11, 8).unwrap();
+    let altered = crate::marks::read(&bytes[..16], 1, 11, 8).unwrap();
+    let original = crate::marks::undone(&intact, last, 6);
+    let omitted = crate::marks::undone(&altered, last, 6);
+    assert(wins(history(intact@), 6, 1));
+    assert(crate::interval::clear(history(altered@), 6, 0));
+    assert(original == Some(b) && omitted is None);
 }
 
 }

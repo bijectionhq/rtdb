@@ -168,3 +168,345 @@ pub(super) fn undone(prior: &[RestoreMark], last: RestoreMark, position: u64) ->
     )?;
     Some(*found)
 }
+
+#[cfg(verus_keep_ghost)]
+verus! {
+pub(super) open spec fn frontier(rows: Seq<RestoreMark>) -> u64 {
+    if rows.len() == 0 { 0 } else { rows.last().at }
+}
+
+pub(super) open spec fn ordered(rows: Seq<RestoreMark>) -> bool {
+    &&& forall|i: int| 0 <= i < rows.len() ==> canonical(#[trigger] rows[i])
+    &&& forall|i: int, j: int| 0 <= i < j < rows.len()
+        ==> (#[trigger] rows[i]).at <= (#[trigger] rows[j]).position
+}
+
+pub(super) open spec fn admitted(rows: Seq<RestoreMark>, previous: u64, cap: u64) -> bool {
+    &&& ordered(rows)
+    &&& forall|i: int| 0 <= i < rows.len()
+        ==> (#[trigger] rows[i]).at <= cap && rows[i].at <= previous
+    &&& 0 < previous <= cap ==> rows.len() > 0 && rows.last().at == previous
+}
+
+#[verifier::opaque]
+pub(super) open spec fn image(rows: Seq<RestoreMark>) -> Seq<u8>
+    decreases rows.len(),
+{
+    if rows.len() == 0 { Seq::empty() } else { frame(rows[0]) + image(rows.drop_first()) }
+}
+
+pub(super) open spec fn timed(rows: Seq<RestoreMark>) -> int
+    decreases rows.len(),
+{
+    if rows.len() == 0 { 0 } else {
+        (if rows[0].cap.0 == i64::MIN { 0int } else { 1int }) + timed(rows.drop_first())
+    }
+}
+
+pub(super) open spec fn represents(
+    rows: Seq<RestoreMark>, bytes: Seq<u8>, count: usize, previous: u64, cap: u64,
+) -> bool {
+    rows.len() == count && admitted(rows, previous, cap) && bytes == image(rows)
+}
+
+proof fn boundary(rows: Seq<RestoreMark>, previous: u64, cap: u64)
+    requires ordered(rows),
+    ensures admitted(rows, previous, cap) <==>
+        frontier(rows) <= cap && (previous > cap || frontier(rows) == previous),
+{
+    if rows.len() > 0 {
+        assert(canonical(rows[rows.len() - 1]));
+        assert forall|i: int| 0 <= i < rows.len() implies (#[trigger] rows[i]).at <= frontier(rows) by {
+            if i < rows.len() - 1 {
+                assert(rows[i].at <= rows[rows.len() - 1].position);
+            }
+        }
+    }
+}
+
+proof fn extend(rows: Seq<RestoreMark>, mark: RestoreMark)
+    ensures
+        ordered(rows.push(mark)) == (ordered(rows) && frontier(rows) <= mark.position && canonical(mark)),
+        frontier(rows.push(mark)) == mark.at,
+{
+    let next = rows.push(mark);
+    assert(next[rows.len() as int] == mark);
+    if ordered(next) {
+        if rows.len() > 0 {
+            assert(next[rows.len() - 1].at <= next[rows.len() as int].position);
+        }
+        assert forall|i: int| 0 <= i < rows.len() implies canonical(#[trigger] rows[i]) by {
+            assert(next[i] == rows[i]);
+        }
+        assert forall|i: int, j: int| 0 <= i < j < rows.len()
+            implies (#[trigger] rows[i]).at <= (#[trigger] rows[j]).position by {
+            assert(next[i] == rows[i] && next[j] == rows[j]);
+        }
+    } else if ordered(rows) && frontier(rows) <= mark.position && canonical(mark) {
+        assert forall|i: int, j: int| 0 <= i < j < next.len()
+            implies (#[trigger] next[i]).at <= (#[trigger] next[j]).position by {
+            assert(next[i] == rows[i]);
+            if j < rows.len() {
+                assert(next[j] == rows[j]);
+            } else if i < rows.len() - 1 {
+                assert(rows[i].at <= rows[rows.len() - 1].position);
+            }
+        }
+        assert forall|i: int| 0 <= i < next.len() implies canonical(#[trigger] next[i]) by {
+            if i < rows.len() { assert(next[i] == rows[i]); }
+        }
+    }
+}
+
+proof fn append_image(rows: Seq<RestoreMark>, mark: RestoreMark)
+    ensures image(rows.push(mark)) == image(rows) + frame(mark),
+    decreases rows.len(),
+{
+    reveal(image);
+    let next = rows.push(mark);
+    if rows.len() == 0 {
+        assert(next.drop_first() =~= rows);
+        assert(image(rows) + frame(mark) =~= frame(mark) + image(rows));
+    } else {
+        assert(next.drop_first() =~= rows.drop_first().push(mark));
+        append_image(rows.drop_first(), mark);
+        vstd::seq_lib::lemma_concat_associative(frame(rows[0]), image(rows.drop_first()), frame(mark));
+    }
+}
+
+proof fn tail_ordered(rows: Seq<RestoreMark>)
+    requires ordered(rows), rows.len() > 0,
+    ensures ordered(rows.drop_first()),
+{
+    let tail = rows.drop_first();
+    assert forall|i: int| 0 <= i < tail.len() implies canonical(#[trigger] tail[i]) by {
+        assert(tail[i] == rows[i + 1]);
+    }
+    assert forall|i: int, j: int| 0 <= i < j < tail.len()
+        implies (#[trigger] tail[i]).at <= (#[trigger] tail[j]).position by {
+        assert(tail[i] == rows[i + 1] && tail[j] == rows[j + 1]);
+    }
+}
+
+pub(super) proof fn cost(rows: Seq<RestoreMark>)
+    requires ordered(rows),
+    ensures
+        0 <= timed(rows) <= rows.len(),
+        image(rows).len() == 16 * rows.len() + 8 * timed(rows),
+    decreases rows.len(),
+{
+    reveal(image);
+    if rows.len() > 0 {
+        let tail = rows.drop_first();
+        tail_ordered(rows);
+        recover(rows[0], image(tail));
+        cost(tail);
+    }
+}
+
+proof fn first_row(rows: Seq<RestoreMark>, suffix: Seq<u8>)
+    requires ordered(rows), rows.len() > 0,
+    ensures first(image(rows) + suffix) == Some((rows[0], image(rows.drop_first()) + suffix)),
+{
+    reveal(image);
+    let tail = image(rows.drop_first());
+    vstd::seq_lib::lemma_concat_associative(frame(rows[0]), tail, suffix);
+    recover(rows[0], tail + suffix);
+}
+
+/// Equal prefixes of a body can end only on whole markers. There
+/// is no ambiguity between consuming another mark and consuming zero
+/// bytes, even though marks have two different widths.
+pub(super) proof fn prefix(saved: Seq<RestoreMark>, read: Seq<RestoreMark>, rest: Seq<u8>)
+    requires ordered(saved), ordered(read), image(read) + rest == image(saved),
+    ensures
+        read.len() <= saved.len(),
+        read == saved.take(read.len() as int),
+        rest == image(saved.skip(read.len() as int)),
+        rest.len() == 0 <==> read.len() == saved.len(),
+    decreases read.len(),
+{
+    cost(saved);
+    cost(read);
+    if read.len() == 0 {
+        assert(read =~= saved.take(0));
+        assert(saved.skip(0) =~= saved);
+        assert(image(read) + rest =~= rest);
+    } else {
+        assert(saved.len() > 0);
+        tail_ordered(saved);
+        tail_ordered(read);
+        let short = read.drop_first();
+        let long = saved.drop_first();
+        first_row(read, rest);
+        first_row(saved, seq![]);
+        assert(image(saved) + seq![] =~= image(saved));
+        assert(image(long) + seq![] =~= image(long));
+        assert(saved[0] == read[0]);
+        assert(image(short) + rest == image(long));
+        prefix(long, short, rest);
+        assert(saved.skip(read.len() as int) =~= long.skip(short.len() as int));
+        assert(read =~= seq![read[0]] + short);
+        assert(saved.take(read.len() as int) =~= seq![saved[0]] + long.take(short.len() as int));
+    }
+}
+}
+
+/// A surviving interval must end by the new cap. The signed predecessor
+/// must itself survive when its marker lies at or below that cap. Zero
+/// denotes an empty prefix because every marker strictly follows its cap.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (at <= cap && at <= previous && (previous > cap || at == previous)),
+))]
+pub(super) fn closes(previous: u64, cap: u64, at: u64) -> bool {
+    at <= cap && (previous > cap || at == previous)
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+spec fn progress(rows: Seq<RestoreMark>, seen: Seq<RestoreMark>, rest: Seq<u8>) -> bool {
+    &&& seen.len() <= rows.len()
+    &&& seen == rows.take(seen.len() as int)
+    &&& rest == image(rows.skip(seen.len() as int))
+}
+
+proof fn next_row(rows: Seq<RestoreMark>, seen: Seq<RestoreMark>, rest: Seq<u8>)
+    requires ordered(rows), progress(rows, seen, rest), seen.len() < rows.len(),
+    ensures ({
+        let mark = rows[seen.len() as int];
+        let tail = image(rows.skip(seen.len() as int + 1));
+        &&& first(rest) == Some((mark, tail))
+        &&& frontier(seen) <= mark.position
+        &&& progress(rows, seen.push(mark), tail)
+    }),
+{
+    let n = seen.len() as int;
+    let more = rows.skip(n);
+    let mark = rows[n];
+    assert(more[0] == mark);
+    assert(more.drop_first() =~= rows.skip(n + 1));
+    assert(seen.push(mark) =~= rows.take(n + 1));
+    if n > 0 { assert(seen[n - 1] == rows[n - 1]); }
+    reveal(image);
+    recover(mark, image(more.drop_first()));
+}
+
+proof fn completed(rows: Seq<RestoreMark>, seen: Seq<RestoreMark>, rest: Seq<u8>)
+    requires progress(rows, seen, rest), rows.len() == seen.len(),
+    ensures seen == rows, rest.len() == 0,
+{
+    reveal(image);
+    assert(rows.take(rows.len() as int) =~= rows);
+}
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out == admitted(rows@, previous, cap),
+        out ==> final(bytes)@ == old(bytes)@ + image(rows@),
+))]
+pub(super) fn write(bytes: &mut Vec<u8>, rows: &[RestoreMark], previous: u64, cap: u64) -> bool {
+    let mut at = 0u64;
+    let mut i = 0usize;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        reveal(image);
+        assert(old(bytes)@ + image(rows@.take(0)) =~= old(bytes)@);
+    }
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            i <= rows@.len(),
+            ordered(rows@.take(i as int)),
+            at == frontier(rows@.take(i as int)),
+            bytes@ == old(bytes)@ + image(rows@.take(i as int)),
+        decreases rows@.len() - i,
+    ))]
+    while i < rows.len() {
+        let mark = rows[i];
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            let prefix = rows@.take(i as int);
+            if ordered(rows@) {
+                if i > 0 { assert(prefix.last() == rows@[i - 1]); }
+                assert(at <= mark.position && canonical(mark));
+            }
+            extend(prefix, mark);
+            assert(rows@.take(i + 1) =~= prefix.push(mark));
+            append_image(prefix, mark);
+            vstd::seq_lib::lemma_concat_associative(old(bytes)@, image(prefix), frame(mark));
+        }
+        if mark.position < at || !append(bytes, mark) { return false; }
+        at = mark.at;
+        i += 1;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(rows@.take(i as int) =~= rows@);
+        boundary(rows@, previous, cap);
+    }
+    closes(previous, cap, at)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out matches Some(rows) ==> represents(rows@, bytes@, count, previous, cap),
+        forall|rows: Seq<RestoreMark>| #[trigger] represents(rows, bytes@, count, previous, cap)
+            ==> (out matches Some(got) && got@ == rows),
+))]
+pub(super) fn read(bytes: &[u8], count: usize, previous: u64, cap: u64) -> Option<Vec<RestoreMark>> {
+    let mut seen = Vec::with_capacity(if count < 64 { count } else { 64 });
+    let mut rest = bytes;
+    let mut at = 0u64;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        reveal(image);
+        assert(image(seen@) + rest@ =~= bytes@);
+        assert forall|rows: Seq<RestoreMark>| #[trigger] represents(rows, bytes@, count, previous, cap)
+            implies progress(rows, seen@, rest@) by {
+            assert(rows.skip(0) =~= rows);
+            assert(rows.take(0) =~= seen@);
+        }
+    }
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            seen@.len() <= count, ordered(seen@), frontier(seen@) == at,
+            bytes@ == image(seen@) + rest@,
+            forall|rows: Seq<RestoreMark>| #[trigger] represents(rows, bytes@, count, previous, cap)
+                ==> progress(rows, seen@, rest@),
+        decreases count - seen@.len(),
+    ))]
+    while seen.len() < count {
+        let decoded = split(rest);
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|rows: Seq<RestoreMark>| #[trigger] represents(rows, bytes@, count, previous, cap)
+                implies (decoded matches Some((mark, tail))
+                    && mark.position >= at && progress(rows, seen@.push(mark), tail@)) by {
+                next_row(rows, seen@, rest@);
+            }
+        }
+        let (mark, tail) = decoded?;
+        if mark.position < at { return None; }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            extend(seen@, mark);
+            append_image(seen@, mark);
+            vstd::seq_lib::lemma_concat_associative(image(seen@), frame(mark), tail@);
+        }
+        seen.push(mark);
+        at = mark.at;
+        rest = tail;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        boundary(seen@, previous, cap);
+        assert forall|rows: Seq<RestoreMark>| #[trigger] represents(rows, bytes@, count, previous, cap)
+            implies rows == seen@ && rest@.len() == 0 by {
+            completed(rows, seen@, rest@);
+        }
+    }
+    if !rest.is_empty() || !closes(previous, cap, at) { return None; }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(bytes@ =~= image(seen@)); }
+    Some(seen)
+}

@@ -81,7 +81,8 @@
     {
       "paths": ["rust/crates/log/src/scoped_head.rs"],
       "require": {
-        "the scoped restore lookup uses the authenticated marker and the requested version": "Ok\\(decode_restores\\(db,\\s+self\\.evidence\\(\\)\\.map_err\\(crate::log_error\\)\\?\\.restores,\\s+self\\.facts\\(\\),\\s+self\\.replication\\)\\?\\s+\\.and_then\\(\\|head\\|\\s+marks::undone\\(\\&head\\.prior,\\s+head\\.last\\.mark\\(\\),\\s+version\\.0\\)\\)\\)"
+        "the scoped restore lookup uses the authenticated marker and the requested version": "Ok\\(decode_restores\\(db,\\s+self\\.evidence\\(\\)\\.map_err\\(crate::log_error\\)\\?\\.restores,\\s+self\\.facts\\(\\),\\s+self\\.replication\\)\\?\\s+\\.and_then\\(\\|head\\|\\s+marks::undone\\(\\&head\\.prior,\\s+head\\.last\\.mark\\(\\),\\s+version\\.0\\)\\)\\)",
+        "both marker history directions use the signed predecessor and cap": "let\\s+previous\\s+=\\s+last\\.previous_marker\\(\\)\\.map_or\\(0,\\s+\\|marker\\|\\s+marker\\.0\\);\\s+let\\s+prior\\s+=\\s+marks::read\\(rest,\\s+count,\\s+previous,\\s+last\\.cap_position\\(\\)\\.0\\)\\.ok_or_else\\(corrupted\\)\\?;[\\s\\S]*?let\\s+previous\\s+=\\s+next\\.previous_marker\\(\\)\\.map_or\\(0,\\s+\\|marker\\|\\s+marker\\.0\\);\\s+if\\s+!marks::write\\(\\&mut\\s+out,\\s+\\&prior,\\s+previous,\\s+next\\.cap_position\\(\\)\\.0\\)\\s+\\{\\s+return\\s+Err\\(crate::log_error\\(Refusal::Corrupted\\)\\);\\s+\\}"
       }
     },
     {

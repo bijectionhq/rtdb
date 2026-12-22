@@ -231,6 +231,14 @@ A timed cap uses two descending words, marker then position, followed by its sig
 This costs 16 or 24 bytes per mark.
 Equal words, an instant at position zero and an explicitly stored lower timestamp endpoint are invalid.
 
+A history of `n` earlier marks with `t` timed caps occupies `16n + 8t` bytes after the count.
+It admits disjoint intervals in increasing order and no surviving marker above the newest cap.
+When the signed predecessor lies at or below that cap it must end the stored prefix.
+A predecessor above the cap has been subsumed.
+Removing a suffix while preserving the original count, or changing the count of an intact body, fails to reopen.
+The [omitted interval witness](../../verification/verus/restore_spans/storage.rs) shows why the register must still preserve the installed bytes.
+With predecessor 11 subsumed by a cap at 8, removing the interval from 5 to 8 and decreasing the count admits a different history that changes the answer for version 6.
+
 These lengths are [worst-case minima](../../verification/verus/restore_spans/storage.rs) for the projected marker query when an older mark is the only varying input.
 Fix two later marks including the signed predecessor version.
 Write `R = 2^62` and ask for the restore hiding version `R + 1`.
