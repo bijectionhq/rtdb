@@ -1,6 +1,12 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/*/src/**/*.rs"],
+      "forbid": {
+        "no RTDB crate takes a segment key": "segment_keys(?:\\(\\))?\\s*\\.\\s*(?:get|create)\\("
+      }
+    },
+    {
       "paths": ["rust/crates/keys/src/bucket.rs"],
       "require": {
         "serving and partner master caches use the selected lease and scheduling clocks": "(?s)async fn open_with_ceiling.*?masters: Leases::new\\(crate::keyrings::key_runtime\\(effects\\)\\.lease_clock\\(\\), effects\\.monotonic\\(\\)\\.clone\\(\\)\\).*?impl RegionalGenerations.*?masters: Leases::new\\(crate::keyrings::key_runtime\\(effects\\)\\.lease_clock\\(\\), effects\\.monotonic\\(\\)\\.clone\\(\\)\\)",

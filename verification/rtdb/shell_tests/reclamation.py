@@ -860,6 +860,10 @@ class ReclamationShellTests(ShellCase):
             "CollectionRecords::new(self.storage.store().as_ref()).witness_retirement(db, scopes, &self.time).await?;",
             ("",),
         )
+        opening = "    pub async fn segment_key_lease_deadline(&self) -> Result<crate::WitnessedDeadline> {\n"
+        self.check_forbidden_replacements(
+            "keyring-lease", "no RTDB crate takes a segment key", opening,
+            (opening + "        let _ = self.segment_keys.get(&self.db, SegmentId(0)).await;\n",))
         self.check_rejected_replacements(
             "keyring-lease", "each retirement boundary uses a fresh witnessed deadline",
             "let lease_deadline = rtdb_log::WitnessedDeadline::after_key_lease(now)?;",

@@ -2752,3 +2752,6 @@ Written, not run (no cargo, no terraform under the owner rule):
   `RTDB.Writer.SessionClaim` does not model a lifetime. No test reaches a calibrated SQL vector router, which needs more than 256 rows and a trained model. Nothing was compiled, proved or run.
 - verify(replay): the opening scan reads a frame by the contracted `checkpoint::announced`. Nothing was compiled, proved or run.
   Owes Verus `fold` with `scan_passes_over_an_inexact_publication` and `announcement_at_another_position`, the shell gates `multi-replay` and `native-decisions` with their mutants, and `cargo check -p rtdb-tx`.
+- verify(erase): when every plaintext copy of a retired segment key is gone. Nothing was compiled, proved or run.
+  Owes the Lean build of `RTDB.Erase.SegmentKeyCopies` and the `keyring-lease` shell gate with its new forbid law and mutant.
+  Open: `segment_key_lease_deadline` covers cached keys only. A cut-off writer keeps the key until its segment lifetime ends, and a page read keeps it until its page ends. Both need a change in Logkeeper.

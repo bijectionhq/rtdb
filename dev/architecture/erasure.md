@@ -376,6 +376,8 @@ Inside the deadline margin the follow-up collects, wakes a cold member that must
 The evidence separates four distinct states and keeps its limits explicit:
 - **Logical masking** (`family_masked`, logged `Punctured` records, live head index mask) hides erased rows at commit and proves nothing destroyed.
 - **Inaccessible ciphertext** (`Log`, `Objects`, `Backups`, `Replica` settling as `Punctured`) requires two-region key tombstones or punctures plus keeper-witnessed `L_KEY` lease expiry (`FramesDestroyed`, `ImagesRetired` with `RetiredKeyLeases`, and regional recovery settlement).
+  For a log segment that wait covers every reader's cached key.
+  It does not cover a replaced writer that is cut off and has not learned it: that process can hold the segment key in memory until the segment lifetime ends, at most `D_SEG` (24 h) after the segment was installed and `L_KEY` more on a host that slept ([law](../../verification/rtdb/RTDB/Erase/SegmentKeyCopies.lean)).
 - **Rewritten/deleted live surfaces** (`Pages`, `Derived`, `IndexSections`, `IndexRouters` settling as `Deleted`) replace the live files; superseded copies are accounted for under `Objects` as `Punctured` plus best-effort object deletion.
 - **Provider limits** (provider object versions on data buckets, provider backups, keeper-local ciphertext retention, and unconfirmed physical media destruction) remain outside store evidence.
 
