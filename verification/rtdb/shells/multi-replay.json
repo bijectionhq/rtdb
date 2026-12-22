@@ -3,13 +3,13 @@
     {
       "paths": ["rust/crates/session/src/txn.rs"],
       "require": {
-        "an unanswered poll and an uncertain reply both arm before the next yield": "let reply = tokio::select! \\{\\s*biased;\\s*_ = cancellation\\.cancelled\\(\\) => None,\\s*reply = async \\{\\s*let prior = self\\.machine\\.standing\\.mark_uncertain\\(\\);\\s*let reply = start\\(\\)\\.await;\\s*let \\(standing, answer\\) = prior\\.answered\\(reply, uncertain\\);\\s*self\\.machine\\.standing = standing;\\s*answer\\s*\\} => Some\\(reply\\),\\s*\\};\\s*reply\\.ok_or_else\\(\\|\\| self\\.machine\\.finish_cancelled\\(\\)\\)"
+        "an unanswered poll and an uncertain reply both arm before the next yield": "let reply = tokio::select! \\{\\s*biased;\\s*_ = cancellation\\.cancelled\\(\\) => None,\\s*reply = async \\{\\s*let prior = self\\.machine\\.standing\\.mark_uncertain\\(\\);\\s*let outcome = Outcome::of\\(start\\(\\)\\.await, Anomaly::fate_after_send\\);\\s*self\\.machine\\.standing = prior\\.after\\(&outcome\\);\\s*outcome\\s*\\} => Some\\(reply\\),\\s*\\};\\s*reply\\.ok_or_else\\(\\|\\| self\\.machine\\.finish_cancelled\\(\\)\\)"
       }
     },
     {
-      "paths": ["rust/crates/session/src/txn.rs"],
+      "paths": ["rust/crates/value/src/error.rs"],
       "require": {
-        "a returned send keeps explicit doubt, interruptions and retryable uncertain effects": "(?s)fn uncertain\\(error: &Anomaly\\) -> bool \\{\\s*use rtdb_value::error::\\{OutcomeEffect, Retry\\};\\s*error\\.prior_use_unknown\\(\\)\\s*\\|\\| matches!\\(error\\.kind, Kind::Interrupted\\(InterruptedKind::CompletionUnknown \\| InterruptedKind::Cancelled \\| InterruptedKind::DeadlineExceeded\\)\\)\\s*\\|\\| \\(error\\.effect\\(\\) == OutcomeEffect::MayHaveApplied && matches!\\(error\\.retry\\(\\), Retry::Now \\| Retry::Later\\)\\)\\s*\\}"
+        "a returned send keeps explicit doubt, interruptions and every effect that may have applied": "pub fn fate_after_send\\(&self\\) -> Fate \\{\\s*let interrupted = matches!\\(self\\.kind,\\s*Kind::Interrupted\\(InterruptedKind::CompletionUnknown \\| InterruptedKind::Cancelled \\| InterruptedKind::DeadlineExceeded\\)\\);\\s*classify\\(self\\.effect\\(\\), self\\.retry\\(\\), self\\.prior_use_unknown\\(\\), interrupted\\)\\s*\\}"
       }
     },
     {
@@ -21,7 +21,8 @@
     {
       "paths": ["rust/crates/session/src/connection/write_retry.rs"],
       "require": {
-        "prior uncertainty stops immediately before the retry branch": "match submitting\\.send\\(cancellation, \\|\\| writer\\.transact\\(request\\.clone\\(\\), cancellation\\)\\)\\.await\\? \\{\\s*Attempt::Answer\\(receipt\\) => return Ok\\(Some\\(receipt\\)\\),\\s*//[^\\n]*\\n\\s*Attempt::Uncertain\\(error\\) if error\\.prior_use_unknown\\(\\) => return Err\\(error\\),\\s*Attempt::Uncertain\\(error\\) => \\{"
+        "only a definite comparison attests a taken key, and a stopped turn sends nothing": "match outcome \\{\\s*//[^\\n]*\\n\\s*Fated::Refused\\(error\\) if matches!\\(error\\.kind, Kind::Conflict\\(ConflictKind::KeyConflict\\)\\) => return Ok\\(None\\),\\s*Fated::Transient\\(error\\) if [^\\n]*=> return Err\\(error\\),\\s*outcome => match outcome\\.retry_boundary\\(\\) \\{\\s*Ok\\(receipt\\) => return Ok\\(Some\\(receipt\\)\\),\\s*Err\\(\\(Turn::Stop, error\\)\\) => return Err\\(error\\),",
+        "a client reads the error of an undecided call only through the redaction": "decided\\.map_err\\(\\|error\\| told\\(submitting\\.settle\\(error\\)\\)\\)\\?;"
       }
     },
     {

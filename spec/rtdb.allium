@@ -1690,7 +1690,7 @@ guarantee DefiniteOutcome {
     -- An interrupted retry can recover a decision only from the matching retained request and original occurrence.
     -- A later fresh order has its own predecessor, position and assigned time and proves no earlier delivery.
     -- A delayed or dropped caller cannot observe the distinction between an abandoned queue entry and a held append without further evidence.
-    -- Session standing (02, M17): InDoubt is absorbing for a call; session/src/txn.rs on_not_decided keeps it, and every undecided end from doubt is marked prior_use_unknown (pgwire 40003, Flight SQL and the C ABI by the typed effect).
+    -- Session standing (02, M17): InDoubt is absorbing for a call (value/src/outcome.rs Standing, RTDB.Core.Outcome.doubt_lasts); session/src/txn.rs on_not_decided keeps it, and every undecided end from doubt is marked prior_use_unknown (pgwire 40003, Flight SQL and the C ABI by the typed effect).
     --
     -- Interface discipline (typed carriage, not the semantic law):
     -- A refusal's typed answer is chosen by its Kind leaf alone: a taken name, a fenced or stale writer epoch, a quarantine, a settled fork, a retry key conflict or expiry, an unknown table, a hold or window refusal, a retired or unsealable cut, incomplete history, a target outside the caller's scope or a ledger class.

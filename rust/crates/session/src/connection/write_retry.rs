@@ -11,9 +11,10 @@ use rtdb_tx::transaction_api::settlement::Outcome;
 use logkeeper_contract::effects::{Monotonic, WallClock};
 use {
     rtdb_value::{
-        error::{Anomaly, BusyKind, ConflictKind, Kind, Result, Retry},
+        error::{Anomaly, BusyKind, ConflictKind, Kind, Result},
         id::Place,
         labels::DecisionVisibility,
+        outcome::{Audience, Fate, Outcome as Fated, Recourse, Turn},
         position::TransactionKey,
         retry_identity::RetryIdentity,
     },
@@ -21,7 +22,7 @@ use {
 };
 use tokio_util::sync::CancellationToken;
 
-use crate::txn::{Attempt, Submitting};
+use crate::txn::Submitting;
 
 /// Transactions submitted to the attachment's database, and their receipts.
 #[async_trait]
@@ -61,7 +62,8 @@ pub trait ResolveAttempt: Send {
 
 /// Has `writer` decide the write under `submitting`'s one key, scoped to the principal's receipt `namespace`, and answers its outcome: a key the
 /// writer decided for another body is answered as that decision's abort. A call that ends without a decision under the
-/// key after any send of unknown fate reports the key's outcome unknown, keeping the reason it ended with.
+/// key after any send of unknown fate reports the key's outcome unknown, keeping the reason it ended with. A reason that
+/// tells of a legal hold is withheld from the client ([`told`]).
 #[allow(clippy::too_many_arguments)]
 pub async fn complete_write(
     writer: &dyn Writer, submitting: &mut Submitting, namespace: &[u8; 32], fingerprint: [u8; 32], admitted: Option<&PermitProvenance>,
@@ -69,7 +71,7 @@ pub async fn complete_write(
     memory: &Arc<MemoryBudget>, cancellation: &CancellationToken,
 ) -> Result<TransactionResult> {
     let decided = decide(writer, submitting, namespace, fingerprint, admitted, first, fresh, clocks, conflicts, memory, cancellation).await;
-    let (key, decided) = decided.map_err(|error| submitting.settle(error))?;
+    let (key, decided) = decided.map_err(|error| told(submitting.settle(error)))?;
     match decided {
         Decided::TakenKey(anchor) => {
             let original = writer.tx_status_at(&key, *namespace, anchor, cancellation).await
@@ -81,6 +83,34 @@ pub async fn complete_write(
             Ok(TransactionResult::Aborted { tx_key, error: Some(retained) })
         }
         Decided::Receipt(receipt) => receipt_result(receipt, memory),
+    }
+}
+
+/// Whether the error tells that a family legal hold stands or is being placed.
+fn tells_a_hold(error: &Anomaly) -> bool {
+    matches!(error.kind, Kind::Conflict(ConflictKind::HoldGated) | Kind::Busy(BusyKind::ErasureFenced))
+}
+
+/// The error a client reads in place of one it may not. It is built from the fate alone.
+fn withheld(fate: Fate) -> Anomaly {
+    match fate {
+        Fate::Refused => Anomaly::from_code(crate::txn::COMMIT_REFUSED, "The write was refused; not applied"),
+        Fate::Unknown { .. } => Anomaly::from_code(crate::txn::COMMIT_COMPLETION_UNKNOWN, "The write outcome is unknown"),
+        Fate::Transient => Anomaly::from_code(crate::txn::COMMIT_DEADLINE_EXCEEDED, "The write was not decided in time; not applied"),
+    }
+}
+
+/// The error of an undecided call as its client reads it. The log keeps the code of a withheld one for the operator.
+fn told(error: Anomaly) -> Anomaly {
+    if tells_a_hold(&error) {
+        tracing::info!(target: "rtdb::session::commit", code = %error.code.name, "A commit's reason was withheld from its client");
+    }
+    let fate = error.fate();
+    let ended = Fated::<std::convert::Infallible, _>::undecided(fate, error)
+        .redact_for_audience(Audience::Client, tells_a_hold, withheld);
+    match ended.retry_boundary() {
+        Ok(never) => match never {},
+        Err((_, error)) => error,
     }
 }
 
@@ -160,13 +190,12 @@ async fn decide(
         if rtdb_effects::buggify!("session::race_guarded_submit") {
             rtdb_effects::yield_now().await;
         }
-        let outcome = submit(writer, submitting, request, clocks, cancellation).await;
+        let outcome = submit(writer, submitting, &key, request, clocks, cancellation).await;
         tracing::debug!(target: "rtdb::session::commit",
             resolve_us = resolved_at.saturating_duration_since(started).as_micros() as u64,
             decide_us = clocks.monotonic.now().saturating_duration_since(resolved_at).as_micros() as u64);
         match outcome? {
             None => return Ok((key, Decided::TakenKey(anchor))),
-            Some(receipt) if receipt.key != key => return Err(wrong_receipt()),
             Some(receipt) if matches!(receipt.outcome, Outcome::Otherwise { .. }) => {
                 if read { return Err(conflicts.refuse()); }
             }
@@ -184,28 +213,36 @@ fn wrong_receipt() -> Anomaly {
 /// non-deciding replies within `submitting`'s budget (Pass N §3.1 N-6).
 /// The caller controls backoff for physical erasure and retries the receipt if staging holds it.
 /// Returns `None` when the writer reports `Kind::Conflict(ConflictKind::KeyConflict)`.
+/// A reply that may have applied without saying how to settle it, such as a fault, ends the call in doubt.
 async fn submit(
-    writer: &dyn Writer, submitting: &mut Submitting, request: OrderedTransaction, clocks: SubmitClocks<'_>,
+    writer: &dyn Writer, submitting: &mut Submitting, key: &RetryIdentity, request: OrderedTransaction, clocks: SubmitClocks<'_>,
     cancellation: &CancellationToken,
 ) -> Result<Option<Receipt>> {
     loop {
         submitting.admit(clocks.wall, clocks.monotonic, cancellation)?;
-        match submitting.send(cancellation, || writer.transact(request.clone(), cancellation)).await? {
-            Attempt::Answer(receipt) => return Ok(Some(receipt)),
-            // A diagnostic reason alone cannot authorize a resend or attest a taken key.
-            Attempt::Uncertain(error) if error.prior_use_unknown() => return Err(error),
-            Attempt::Uncertain(error) => {
-                if rtdb_effects::buggify!("session::delay_uncertain_retry") {
-                    rtdb_effects::yield_now().await;
+        let outcome = submitting.send(cancellation, || writer.transact(request.clone(), cancellation)).await?
+            .bind(|receipt| if receipt.key == *key {
+                Fated::Decided(receipt)
+            } else {
+                Fated::UnknownFate { recourse: Recourse::Resolve, evidence: wrong_receipt() }
+            });
+        match outcome {
+            // Only a definite comparison attests a taken key.
+            Fated::Refused(error) if matches!(error.kind, Kind::Conflict(ConflictKind::KeyConflict)) => return Ok(None),
+            Fated::Transient(error) if matches!(error.kind, Kind::Busy(BusyKind::ErasureBehind | BusyKind::EraseStagingHeld)) => return Err(error),
+            outcome => match outcome.retry_boundary() {
+                Ok(receipt) => return Ok(Some(receipt)),
+                Err((Turn::Stop, error)) => return Err(error),
+                Err((Turn::Again, error)) => {
+                    submitting.not_decided(&error, clocks.wall, clocks.monotonic, cancellation).await?;
                 }
-                submitting.in_doubt(&error, clocks.wall, clocks.monotonic, cancellation).await?;
-            }
-            Attempt::Refused(error) if matches!(error.kind, Kind::Conflict(ConflictKind::KeyConflict)) => return Ok(None),
-            Attempt::Refused(error) if matches!(error.kind, Kind::Busy(BusyKind::ErasureBehind | BusyKind::EraseStagingHeld)) => return Err(error),
-            Attempt::Refused(error) if matches!(error.retry(), Retry::Later | Retry::Now) => {
-                submitting.not_decided(&error, clocks.wall, clocks.monotonic, cancellation).await?;
-            }
-            Attempt::Refused(error) => return Err(error),
+                Err((Turn::SameKey, error)) => {
+                    if rtdb_effects::buggify!("session::delay_uncertain_retry") {
+                        rtdb_effects::yield_now().await;
+                    }
+                    submitting.in_doubt(&error, clocks.wall, clocks.monotonic, cancellation).await?;
+                }
+            },
         }
     }
 }
@@ -248,7 +285,7 @@ mod tests {
     use super::*;
     use std::collections::BTreeMap;
     use std::time::Duration;
-    use rtdb_value::{error::{Code, InterruptedKind, OutcomeEffect}, timestamp::Timestamp};
+    use rtdb_value::{error::{Code, FaultKind, InterruptedKind, OutcomeEffect, Retry}, timestamp::Timestamp};
     use crate::txn::{ClientKey, SubmissionKey};
 
     const ALICE: [u8; 32] = [0xA1; 32];
@@ -788,5 +825,55 @@ mod tests {
         let ended = commit(&writer, FirstAttempt::None, None).await.err().unwrap();
         assert!(!ended.prior_use_unknown());
         assert_eq!(ended.effect(), OutcomeEffect::NotApplied);
+    }
+
+    #[tokio::test]
+    async fn a_reply_that_may_have_applied_is_never_told_as_a_refusal() {
+        for kind in [Kind::Fault(FaultKind::Internal), Kind::Interrupted(InterruptedKind::Equivocated),
+            Kind::Conflict(ConflictKind::RetryHistoryLost)]
+        {
+            let writer = FakeWriter::default();
+            {
+                let mut state = writer.0.lock().unwrap();
+                state.scripted.push_back(Anomaly::from_code(kind.code(), "the writer stopped"));
+                state.decisions.push_back(Outcome::Then);
+            }
+            let ended = commit(&writer, FirstAttempt::None, None).await.err().unwrap();
+            assert_eq!(ended.kind, kind);
+            assert!(ended.prior_use_unknown());
+            assert_eq!(ended.retry(), Retry::ResolveFirst);
+            assert_eq!(writer.0.lock().unwrap().applied, 0, "nothing is sent again");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_client_never_reads_that_a_legal_hold_refused_its_write() {
+        let hold = || Anomaly::from_code(Kind::Conflict(ConflictKind::HoldGated).code(), "A family legal-hold fence blocks the commit");
+        let fence = || Anomaly::from_code(Kind::Busy(BusyKind::ErasureFenced).code(), "A family legal-hold fence blocks the operation")
+            .with_context("cause", "legal-hold".into());
+        for (reply, held, code) in [
+            (hold(), false, crate::txn::COMMIT_REFUSED),
+            (hold(), true, crate::txn::COMMIT_COMPLETION_UNKNOWN),
+            (hold().with_prior_use_unknown(), false, crate::txn::COMMIT_COMPLETION_UNKNOWN),
+            (fence().with_prior_use_unknown(), false, crate::txn::COMMIT_COMPLETION_UNKNOWN),
+        ] {
+            let writer = FakeWriter::default();
+            {
+                let mut state = writer.0.lock().unwrap();
+                state.hold_next = held;
+                state.scripted.push_back(reply);
+            }
+            let ended = commit(&writer, FirstAttempt::None, None).await.err().unwrap();
+            assert_eq!(ended.code, code);
+            assert!(ended.context.is_empty());
+            assert!(!format!("{ended:?}").to_lowercase().contains("hold"));
+        }
+    }
+
+    #[test]
+    fn a_withheld_error_keeps_its_fate() {
+        for fate in [Fate::Refused, Fate::Transient, Fate::Unknown { recourse: Recourse::Resolve }] {
+            assert_eq!(withheld(fate).fate(), fate);
+        }
     }
 }

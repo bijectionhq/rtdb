@@ -42,8 +42,8 @@ mod stamped;
 mod diagnostics;
 #[path = "../../../rust/crates/tx/src/transact/receipts/status.rs"]
 mod status;
-#[path = "../../../rust/crates/session/src/txn/standing.rs"]
-mod standing;
+#[path = "../../../rust/crates/value/src/outcome.rs"]
+mod outcome;
 
 #[path = "../../../rust/crates/value/src/timestamp.rs"]
 pub mod timestamp;

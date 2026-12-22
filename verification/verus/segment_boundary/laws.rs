@@ -2,13 +2,13 @@ use crate::boundary::{AdvanceError, BatchClock, BatchOrder, stage};
 use crate::coord::{DatabaseId, Lsn, Version, WriterEpoch};
 use crate::cut::{classify, opens, BoundaryError, CutReplay, FrameSegment, Misplaced, SegmentOpening};
 use crate::diagnostics::Diagnostics;
+use crate::outcome::{Fate, Outcome, Recourse, Standing, cause_of, fate_of};
 use crate::position::{TransactionKey, TxId, rises};
 use crate::refresh::{AfterFailure, Refresh};
 use crate::ends::{FreshEnd, SettledEnd};
 use crate::replay::Replayed;
 use crate::replay_order::{Pass, following, page_limit, page_start, retained_retry};
 use crate::sections::FlushCut;
-use crate::standing::{Standing, Attempt};
 use crate::timestamp::Timestamp;
 use vstd::prelude::*;
 
@@ -343,17 +343,17 @@ pub fn failed_lookup<T, E, S>(
 
 // The saved state is consumed only when the writer future returns.
 // A cancelled or dropped future leaves the armed state in place.
-pub fn send_reply<T, E>(before: Standing, reply: Result<T, E>, pending: bool) {
+pub fn send_reply<T, E>(before: Standing, reply: Result<T, E>, read: Fate) {
     let mut live = before;
     let saved = live.mark_uncertain();
     assert(live == Standing::InDoubt);
-    let classify = |_e: &E| -> (b: bool) ensures b == pending { pending };
-    let (after, answer) = saved.answered(reply, classify);
-    assert((after is InDoubt) == (before is InDoubt || (reply is Err && pending)));
-    assert(answer == match reply {
-        Ok(item) => Attempt::Answer(item),
-        Err(e) if pending => Attempt::Uncertain(e),
-        Err(e) => Attempt::Refused(e),
+    let classify = |_e: &E| -> (fate: Fate) ensures fate == read { read };
+    let answer = Outcome::of(reply, classify);
+    let after = saved.after(&answer);
+    assert((after is InDoubt) == (before is InDoubt || (reply is Err && read is Unknown)));
+    assert(match reply {
+        Ok(item) => answer == Outcome::<T, E>::Decided(item),
+        Err(e) => fate_of(answer) == Some(read) && cause_of(answer) == Some(e),
     });
 }
 
@@ -393,10 +393,10 @@ fn pending_history(events: &[Observation]) -> (state: Standing)
             }
             Observation::Returned(pending) => {
                 let saved = live.mark_uncertain();
-                let classify = |b: &bool| -> (out: bool) ensures out == *b { *b };
-                let (next, answer) = saved.answered::<(), bool, _>(Err(pending), classify);
-                assert((answer is Uncertain) == pending);
-                live = next;
+                let fate = if pending { Fate::Unknown { recourse: Recourse::SameKey } } else { Fate::Transient };
+                let answer = Outcome::<(), bool>::undecided(fate, pending);
+                live = saved.after(&answer);
+                assert((live is InDoubt) == (saved is InDoubt || pending));
             }
         }
         assert((live is Clean) == (prior is Clean && safe(current)));

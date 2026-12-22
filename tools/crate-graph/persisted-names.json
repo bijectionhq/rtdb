@@ -1528,6 +1528,7 @@
    "rtdb.session/commit-completion-unknown",
    "rtdb.session/commit-deadline-exceeded",
    "rtdb.session/commit-in-autocommit",
+   "rtdb.session/commit-refused",
    "rtdb.session/connection-cancelled",
    "rtdb.session/copy-out-frontend",
    "rtdb.session/database-closed",

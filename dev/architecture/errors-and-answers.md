@@ -17,6 +17,21 @@ No tool keeps the table complete.
 The other forms are too common for a text rule.
 A new one gets a row here.
 
+## The answer to a request
+
+`rtdb_value::outcome::Outcome` is the one reading of a reply: decided, refused for good, of unknown fate, or transient.
+`Anomaly::fate_after_send` reads an error as the reply to a send, and `Anomaly::fate` reads it as the end of a request.
+`bind`, `map_refusal`, `retry_boundary` and `redact_for_audience` keep the fate, which `RTDB.Core.Outcome` states.
+
+The session's write retry uses it.
+These places still classify a failure by their own rule:
+
+- `cell/src/control.rs` retries by `Retry` and `prior_use_unknown`.
+- `lineage/src/lineage/hold_fence/gate.rs` `gate_error` tells a failed renewal by `Retry` alone.
+- `writer/src/pipeline/writer/recovery/failure.rs` classifies a failed append.
+- `tx/src/request.rs` `WriteOutcome` and `PublicationOutcome` carry an `OutcomeEffect` beside the refusal.
+- `adapter-server/src/protocol/status/effect.rs` derives the effect from the verb and the reason.
+
 ## Verdicts
 
 - **fixed**: it was wrong, and the commit or the reason says what it is now.

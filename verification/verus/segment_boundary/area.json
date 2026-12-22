@@ -42,9 +42,9 @@
     "proof::selection::prior_roll": "rust/crates/log/src/seat/selection.rs",
     "proof::laws::selected_probe": "verification/verus/segment_boundary/laws.rs",
     "proof::laws::repeated_segment_bases": "verification/verus/segment_boundary/laws.rs",
-    "proof::standing::Standing::mark_uncertain": "rust/crates/session/src/txn/standing.rs",
-    "proof::standing::Standing::answered": "rust/crates/session/src/txn/standing.rs",
-    "proof::standing::Standing::settle": "rust/crates/session/src/txn/standing.rs",
+    "proof::outcome::Standing::mark_uncertain": "rust/crates/value/src/outcome.rs",
+    "proof::outcome::Standing::after": "rust/crates/value/src/outcome.rs",
+    "proof::outcome::Standing::settle": "rust/crates/value/src/outcome.rs",
     "proof::laws::send_reply": "verification/verus/segment_boundary/laws.rs",
     "proof::laws::pending_history": "verification/verus/segment_boundary/laws.rs",
     "proof::laws::pending_settlement": "verification/verus/segment_boundary/laws.rs",
@@ -612,14 +612,14 @@
       "defect": "Leave a dropped send clean after its first poll.",
       "mutate": [
         {
-          "file": "rust/crates/session/src/txn/standing.rs",
+          "file": "rust/crates/value/src/outcome.rs",
           "find": "*self = Self::InDoubt;",
           "replace": "*self = Self::Clean;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/session/src/txn/standing.rs",
+          "file": "rust/crates/value/src/outcome.rs",
           "function": "mark_uncertain",
           "category": "postcondition not satisfied"
         }
@@ -629,15 +629,15 @@
       "defect": "Restore the old clean standing while an uncertain reply waits for retry.",
       "mutate": [
         {
-          "file": "rust/crates/session/src/txn/standing.rs",
-          "find": "(Self::InDoubt, Attempt::Uncertain(error)),",
-          "replace": "(self, Attempt::Uncertain(error)),"
+          "file": "rust/crates/value/src/outcome.rs",
+          "find": "Outcome::UnknownFate { .. } => Self::InDoubt,",
+          "replace": "Outcome::UnknownFate { .. } => self,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/session/src/txn/standing.rs",
-          "function": "answered",
+          "file": "rust/crates/value/src/outcome.rs",
+          "function": "after",
           "category": "postcondition not satisfied"
         }
       ]
@@ -646,14 +646,14 @@
       "defect": "Lose a previously unknown send in both code and contract.",
       "mutate": [
         {
-          "file": "rust/crates/session/src/txn/standing.rs",
-          "find": "(Self::InDoubt, Attempt::Uncertain(error)),",
-          "replace": "(self, Attempt::Uncertain(error)),"
+          "file": "rust/crates/value/src/outcome.rs",
+          "find": "Outcome::UnknownFate { .. } => Self::InDoubt,",
+          "replace": "Outcome::UnknownFate { .. } => self,"
         },
         {
-          "file": "rust/crates/session/src/txn/standing.rs",
-          "find": "(Standing::InDoubt, Attempt::Uncertain(error))",
-          "replace": "(self, Attempt::Uncertain(error))"
+          "file": "rust/crates/value/src/outcome.rs",
+          "find": "        Fate::Unknown { .. } => Standing::InDoubt,",
+          "replace": "        Fate::Unknown { .. } => prior,"
         }
       ],
       "expect": [
@@ -673,15 +673,15 @@
       "defect": "Let a rejection of the latest send discharge uncertainty over an earlier one.",
       "mutate": [
         {
-          "file": "rust/crates/session/src/txn/standing.rs",
-          "find": "Err(error) => (self, Attempt::Refused(error)),",
-          "replace": "Err(error) => (Self::Clean, Attempt::Refused(error)),"
+          "file": "rust/crates/value/src/outcome.rs",
+          "find": "Outcome::Decided(_) | Outcome::Refused(_) | Outcome::Transient(_) => self,",
+          "replace": "Outcome::Decided(_) | Outcome::Refused(_) | Outcome::Transient(_) => Self::Clean,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/session/src/txn/standing.rs",
-          "function": "answered",
+          "file": "rust/crates/value/src/outcome.rs",
+          "function": "after",
           "category": "postcondition not satisfied"
         }
       ]
@@ -690,14 +690,14 @@
       "defect": "Return the terminal error without marking prior uncertainty.",
       "mutate": [
         {
-          "file": "rust/crates/session/src/txn/standing.rs",
+          "file": "rust/crates/value/src/outcome.rs",
           "find": "Self::InDoubt => mark(error),",
           "replace": "Self::InDoubt => error,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/session/src/txn/standing.rs",
+          "file": "rust/crates/value/src/outcome.rs",
           "function": "settle",
           "category": "postcondition not satisfied"
         }

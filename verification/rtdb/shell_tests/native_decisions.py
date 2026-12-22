@@ -26,13 +26,13 @@ class NativeDecisions(ShellCase):
         law = "an unanswered poll and an uncertain reply both arm before the next yield"
         for original, changed in (
             ("let prior = self.machine.standing.mark_uncertain();", "let prior = self.machine.standing;"),
-            ("self.machine.standing = standing;", "self.machine.standing = prior;"),
-            ("prior.answered(reply, uncertain)", "prior.answered(reply, |_| false)"),
+            ("self.machine.standing = prior.after(&outcome);", "self.machine.standing = prior;"),
+            ("Outcome::of(start().await, Anomaly::fate_after_send)", "Outcome::of(start().await, |_| Fate::Refused)"),
         ):
             self.check_rejected_replacements("multi-replay", law, original, (changed,))
-        law = "a returned send keeps explicit doubt, interruptions and retryable uncertain effects"
+        law = "a returned send keeps explicit doubt, interruptions and every effect that may have applied"
         for original, changed in (
-            ("error.effect() == OutcomeEffect::MayHaveApplied && matches!(error.retry(), Retry::Now | Retry::Later)", "false"),
+            ("classify(self.effect(), self.retry(), self.prior_use_unknown(), interrupted)", "classify(OutcomeEffect::NotApplied, self.retry(), self.prior_use_unknown(), interrupted)"),
         ):
             self.check_rejected_replacements("multi-replay", law, original, (changed,))
         law = "occupied status and unsettled termination use the same standing"
@@ -41,11 +41,15 @@ class NativeDecisions(ShellCase):
             ("fn observe_occupied(&mut self) {\n        self.machine.standing.mark_uncertain();", "fn observe_occupied(&mut self) {"),
         ):
             self.check_rejected_replacements("multi-replay", law, original, (changed,))
-        law = "prior uncertainty stops immediately before the retry branch"
+        law = "only a definite comparison attests a taken key, and a stopped turn sends nothing"
         for original, changed in (
-            ("Attempt::Uncertain(error) if error.prior_use_unknown()", "Attempt::Uncertain(error) if false"),
+            ("Err((Turn::Stop, error)) => return Err(error),", "Err((Turn::Stop, _)) => {}"),
+            ("Fated::Refused(error) if matches!(error.kind, Kind::Conflict(ConflictKind::KeyConflict))",
+             "Fated::UnknownFate { evidence: error, .. } if matches!(error.kind, Kind::Conflict(ConflictKind::KeyConflict))"),
         ):
             self.check_rejected_replacements("multi-replay", law, original, (changed,))
+        law = "a client reads the error of an undecided call only through the redaction"
+        self.check_rejected_replacements("multi-replay", law, "told(submitting.settle(error))", ("submitting.settle(error)",))
 
     def test_selected_receipt_status(self):
         for law, original, changed in (

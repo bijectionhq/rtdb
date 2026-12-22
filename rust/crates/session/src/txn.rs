@@ -20,6 +20,7 @@ use rtdb_value::{
     error::{
         Anomaly, Code, ConflictKind, IncorrectKind, InterruptedKind, Kind, Result,
     },
+    outcome::{Outcome, Standing},
     retry_identity::{BoundedIdentity, RetryIdentity},
     timestamp::Timestamp,
 };
@@ -27,9 +28,6 @@ use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
 
 mod budget;
-mod standing;
-pub(crate) use standing::Attempt;
-pub use standing::Standing;
 
 pub const LATE_KEY: Code = Code::new(
     "rtdb.session/late-key",
@@ -54,6 +52,11 @@ pub const COMMIT_DEADLINE_EXCEEDED: Code = Code::new(
 pub const COMMIT_COMPLETION_UNKNOWN: Code = Code::new(
     "rtdb.session/commit-completion-unknown",
     Kind::Interrupted(InterruptedKind::CompletionUnknown),
+);
+/// A refusal whose cause its client may not read.
+pub const COMMIT_REFUSED: Code = Code::new(
+    "rtdb.session/commit-refused",
+    Kind::Conflict(ConflictKind::Conflict),
 );
 pub const SERIALIZATION_FAILURE: Code = Code::new(
     "rtdb.session/serialization-failure",
@@ -219,16 +222,6 @@ impl SubmissionKey {
     pub fn ledger_key(&self) -> RetryIdentity {
         self.identity().ledger_key(match self { Self::Client(_) => KeyKind::Client, Self::Session(_) => KeyKind::Session })
     }
-}
-
-/// A cancellation inside the writer cannot establish whether the poll
-/// already handed the request off. Withdrawal and equivocation are
-/// terminal. Neither permits another send.
-fn uncertain(error: &Anomaly) -> bool {
-    use rtdb_value::error::{OutcomeEffect, Retry};
-    error.prior_use_unknown()
-        || matches!(error.kind, Kind::Interrupted(InterruptedKind::CompletionUnknown | InterruptedKind::Cancelled | InterruptedKind::DeadlineExceeded))
-        || (error.effect() == OutcomeEffect::MayHaveApplied && matches!(error.retry(), Retry::Now | Retry::Later))
 }
 
 /// Pure decision returned by [`SubmittingMachine::on_not_decided`] and [`SubmittingMachine::on_in_doubt`].
@@ -444,16 +437,15 @@ impl Submitting {
     /// yields. Before then this turn cannot have handed off the request.
     pub(crate) async fn send<T, F: Future<Output = Result<T>>>(
         &mut self, cancellation: &CancellationToken, start: impl FnOnce() -> F,
-    ) -> Result<Attempt<T, Anomaly>> {
+    ) -> Result<Outcome<T, Anomaly>> {
         let reply = tokio::select! {
             biased;
             _ = cancellation.cancelled() => None,
             reply = async {
                 let prior = self.machine.standing.mark_uncertain();
-                let reply = start().await;
-                let (standing, answer) = prior.answered(reply, uncertain);
-                self.machine.standing = standing;
-                answer
+                let outcome = Outcome::of(start().await, Anomaly::fate_after_send);
+                self.machine.standing = prior.after(&outcome);
+                outcome
             } => Some(reply),
         };
         reply.ok_or_else(|| self.machine.finish_cancelled())
@@ -857,7 +849,7 @@ mod tests {
         let cancel = CancellationToken::new();
         drop(sub.send(&cancel, std::future::pending::<Result<()>>));
         assert_eq!(sub.standing(), Standing::Clean);
-        assert!(matches!(sub.send(&cancel, || std::future::ready(Ok(()))).await, Ok(Attempt::Answer(()))));
+        assert!(matches!(sub.send(&cancel, || std::future::ready(Ok(()))).await, Ok(Outcome::Decided(()))));
         assert_eq!(sub.standing(), Standing::Clean);
         {
             let mut outstanding = std::pin::pin!(sub.send(&cancel, std::future::pending::<Result<()>>));
@@ -867,7 +859,7 @@ mod tests {
             }).await;
         }
         assert_eq!(sub.standing(), Standing::InDoubt);
-        assert!(matches!(sub.send(&cancel, || std::future::ready(Ok(()))).await, Ok(Attempt::Answer(()))));
+        assert!(matches!(sub.send(&cancel, || std::future::ready(Ok(()))).await, Ok(Outcome::Decided(()))));
         cancel.cancel();
         let ended = sub.admit(&clock, &clock, &cancel).unwrap_err();
         assert_eq!(ended.kind, Kind::Interrupted(InterruptedKind::CompletionUnknown));
@@ -881,13 +873,13 @@ mod tests {
         let key = SubmissionKey::Session(client_key(&[5; 16], Timestamp(1_000_000)));
         let mut sub = Submitting::new(key, Timestamp(0), None, Monotonic::now(&clock));
         let refused = || std::future::ready(Err::<(), _>(overloaded(Duration::from_millis(10))));
-        assert!(matches!(sub.send(&cancel, refused).await, Ok(Attempt::Refused(_))));
+        assert!(matches!(sub.send(&cancel, refused).await, Ok(Outcome::Transient(_))));
         assert_eq!(sub.standing(), Standing::Clean);
 
         let lost = || std::future::ready(Err::<(), _>(link_lost()));
-        assert!(matches!(sub.send(&cancel, lost).await, Ok(Attempt::Uncertain(error)) if error == link_lost()));
+        assert!(matches!(sub.send(&cancel, lost).await, Ok(Outcome::UnknownFate { evidence, .. }) if evidence == link_lost()));
         assert_eq!(sub.standing(), Standing::InDoubt);
-        assert!(matches!(sub.send(&cancel, refused).await, Ok(Attempt::Refused(_))));
+        assert!(matches!(sub.send(&cancel, refused).await, Ok(Outcome::Transient(_))));
         let wait = Duration::from_millis(42);
         let settled = sub.settle(overloaded(wait));
         assert!(settled.prior_use_unknown());

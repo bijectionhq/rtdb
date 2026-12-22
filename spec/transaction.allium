@@ -1134,7 +1134,9 @@ invariant ALapsedTurnEndsExpiredWithNoEffect {
 -- Failure to disclose the ordered outcome, admission or exact seal returns MAY_HAVE_APPLIED without inventing a refusal stamp or freeing armed placements.
 -- Withdrawal stops the current send with no effect, while equivocation stops with possible effect.
 -- Neither is retried automatically and neither clears an earlier outstanding send.
--- A commit's standing is clean until the session observes an occupied key or a send's fate is unknown: a lost or interrupted reply, a cancellation while a send is outstanding, or a retryable reply whose own effect is MAY_HAVE_APPLIED.
+-- A session client is not told that a legal hold stopped its commit. The hold-gated and erasure-fenced refusals are replaced by an error made from their fate alone: refused, outcome unknown, or not decided in time.
+-- The replacement keeps whether the write may have applied. The adapter protocol, whose caller owns the holds, keeps the typed refusals.
+-- A commit's standing is clean until the session observes an occupied key or a send's fate is unknown: a lost or interrupted reply, a cancellation while a send is outstanding, or a reply whose own effect is MAY_HAVE_APPLIED, whether or not it is retryable. A fault or an equivocation after a send is never told as a definite refusal.
 -- The first poll marks the send outstanding and a returned reply settles its standing before the caller can yield or start a retry wait.
 -- A definite refusal restores only the standing from before that send.
 -- Once in doubt, the standing holds for the rest of the commit call: a later reply that decided nothing under the key (overload, a fenced epoch, a route refusal, an unrecorded claim conflict) answers only its own send, and an earlier send may still reach the writer and be decided after that reply.

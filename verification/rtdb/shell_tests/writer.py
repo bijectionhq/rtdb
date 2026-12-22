@@ -2354,7 +2354,7 @@ class WriterShellTests(ShellCase):
              "resolved.ops.guarded(key.clone(), resolved.claim, fingerprint, memory)?",
              "resolved.ops.guarded(key.clone(), Claim::default(), fingerprint, memory)?"),
             ("each session attempt guards its resolved operations with its claim",
-             "let outcome = submit(writer, submitting, request, clocks, cancellation).await;",
+             "let outcome = submit(writer, submitting, &key, request, clocks, cancellation).await;",
              "let outcome = submit(writer, &mut Submitting::new(SubmissionKey::for_commit(None, Timestamp::MIN, None), Timestamp::MIN, None), request, clocks, cancellation).await;"),
             ("a session write resolves at a linearizable read with every table resident",
              "let at = ReadSelector::linearizable();", "let at = ReadSelector::latest();"),
