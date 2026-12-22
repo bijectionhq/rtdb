@@ -1249,6 +1249,15 @@ class TrustShellTests(ShellCase):
         ):
             self.check_rejected_replacements("owner-family-admission", law, original, (mutant,))
 
+    def test_an_archived_run_holds_collection_back(self):
+        for law, original, mutant in (
+            ('an archived run holds the collection certificate back',
+             'if keeps_archived_runs(&meta) { return Ok(true); }', ''),
+            ('an archived run holds the collection certificate back',
+             '\n                        || self.storage.open_head(&copy)?.is_some_and(|meta| keeps_archived_runs(&meta))', ''),
+        ):
+            self.check_rejected_replacements("restorable-floor", law, original, (mutant,))
+
     def test_exact_read_release_mutants(self):
         for law, original, mutant in (
             ("an answer release keeps its windows private and Trust alone bounds one",

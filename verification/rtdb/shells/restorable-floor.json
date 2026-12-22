@@ -411,6 +411,14 @@
       "forbid": {
         "only the archive's index accounts for kept records": "\\bKeptRecords\\s*(?:::\\s*of\\b|\\{\\s*range)"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/erasure/src/passes/collection/history_floor.rs"
+      ],
+      "require": {
+        "an archived run holds the collection certificate back": "if keeps_archived_runs\\(&meta\\) \\{ return Ok\\(true\\); \\}[\\s\\S]*?if !root_serves_pruned_floor\\(root, &copy, required, raised\\.time\\)\\.await\\?\\s*\\|\\| self\\.storage\\.open_head\\(&copy\\)\\?\\.is_some_and\\(\\|meta\\| keeps_archived_runs\\(&meta\\)\\)[\\s\\S]*?log\\.record_collection\\("
+      }
     }
   ]
 }

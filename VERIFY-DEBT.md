@@ -3140,3 +3140,6 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes the tests of `rtdb-writer` (new: `every_claim_on_an_upload_that_can_hold_a_row_has_an_end`; changed callers of `publication_pages` and `retirement_owners_leased`), its restore, park and boundary suites, and the simulations of `rtdb-host`. A job root is now an error, not an unleased root, while the keepers answer no time.
 - verify(query): `ROW_NUMBER` is verified `window_target::row_number` (spec `numbers`: `lower + number == index + 1`), linked to Lean `Aggregates.rowNumber` by `link_numbers`; `window.rs` calls it. Nothing was compiled, proved or run.
   Owes Verus `window_target` (+1 control), link `--area window_target` (+1 control), the rtdb-query-operators unit tests and SQL window tests.
+- fix(erasure): a root that names an archived run is never certified as collected. Nothing was compiled or run.
+  Owes the build and tests of `rtdb-erasure` and `rtdb-fold-persisted`, and the shell gate `restorable-floor` with its mutants.
+  No test covers the archived run at `certify_history_collection`: it needs a raised floor beside an offloaded run. With `domainStorage.coldTier` enabled, a raise stays pending once a run is archived, since nothing removes a cold manifest.

@@ -382,12 +382,14 @@ impl BoundedCatalog {
         self.tables.get(table).map(|slot| slot.scalars.floor)
     }
 
-    /// The confirmed horizon of a complete-table pruning publication in this image.
+    /// The confirmed horizon of a pruning publication that replaced every live file of `table` in this image. The
+    /// table's archived runs, and the versions a pruned file shares a row with there, can still hold older versions.
     pub fn pruned_through(&self, table: &TableRef) -> Option<Timestamp> {
         self.tables.get(table)?.scalars.pruned_through
     }
 
-    /// Certifies the complete local image, including a table that has no retained files to prune.
+    /// Certifies the live files of the complete local image, including a table that has no retained files to prune.
+    /// It is no evidence that an older version is gone where the head names an archived run.
     pub async fn history_pruned_through(&self, horizon: Timestamp) -> Result<bool> {
         if self.fold().read_floor() < horizon || !self.image_complete(self.frontier()) {
             return Ok(false);

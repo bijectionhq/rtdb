@@ -2273,6 +2273,19 @@ Three facts about the page inventory remain premises: `fold` visits every presen
 The other premises are listed under [answer completeness](../../dev/architecture/read.md#answer-completeness).
 The harness and its controls have not been executed.
 
+## Unit and expiry entries of a typed row
+
+A read, a guard or an erase by unit that seeks an index finds a row only through its entry. `RTDB.Read.IndexPostings` proves that an entry stays while a visible version needs it, from the clauses of `Kept`.
+
+| Clause | What production does | Evidence |
+| --- | --- | --- |
+| `posted` | `lowering::lower` is the one place where a typed `Write::Put` becomes effects, and it lowers `put_entries` beside the row for every table but the bound ledgers, whose rows carry no unit. | Verus `change_reach` for the entries and `try_lower`; the call in `lower` is read. |
+| No other writer of rows | `refuses_untyped_write` refuses every SQL, bulk load and native write or declaration in the schemas `app` and `sys` by name, at the resolver and in `Candidate::execute`. | Shell `held-image-erasure`; unit test `an_untyped_arm_cannot_write_or_redeclare_a_system_or_typed_table`. |
+| Bulk rows | `ColumnarSubmitBatch::put_row` yields the `PutRow` of a submit, so a bulk submit takes the judge and `lower` as any put. A list of units with a missing item is refused. A Flight SQL bulk ingest is an untyped write, so it is refused there. | Read. |
+| `unneeded` | A sweep ends only entries no kept version needs. An erase by unit takes the entries of the units it closes. | Verus `change_reach`; the erase is read. |
+
+A missing unit entry would not show the erased row: every read masks a version by its own units, and the removal pass finds files by unit digest. It would leave the version out of the exact mask, the change entry, the bound settlement and the retractions of the row's counts.
+
 ## Counts over an ordered index
 
 A count or a total adds the signs of the index entries in its ranges at the cut, from the stored sum of a block where the range covers the block.

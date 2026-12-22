@@ -1,5 +1,5 @@
 use logkeeper_contract::{Head, Versioned};
-use rtdb_fold_persisted::durable_roots::{ColdRoot, ParentRoots, RootRef};
+use rtdb_fold_persisted::{durable_roots::{ColdRoot, ParentRoots, RootRef}, history::DbHead};
 use rtdb_log::{DatabaseLog, restorable_floor::RetainedHistory};
 use rtdb_reclaim_ledger::collection::segment_collection_frontier;
 use rtdb_value::coord::Version;
@@ -89,6 +89,8 @@ impl Reclamation<'_> {
         let required = raised.position.min(history.in_force.position);
         if required <= history.collected_before { return Ok(false); }
         let archive = rtdb_reclaim_ledger::seal_archive::Archive::new(store, self.storage.domain_name(), db, log.verifier.replication());
+        // An archived run keeps the versions the floor retired: no pruning rewrite reads or replaces it.
+        if keeps_archived_runs(&meta) { return Ok(true); }
         let Some(archive_bound) = archive_floor_bound(&archive, Some(head), self.storage.frame_facts()).await? else { return Ok(true); };
         if retirements_pending != 0
             || meta.fork_edge().is_some()
@@ -110,7 +112,9 @@ impl Reclamation<'_> {
                         Err(error) if error.category() == rtdb_value::error::AnomalyCategory::NotFound => return Ok(true),
                         Err(error) => return Err(error),
                     };
-                    if !root_serves_pruned_floor(root, &copy, required, raised.time).await? {
+                    if !root_serves_pruned_floor(root, &copy, required, raised.time).await?
+                        || self.storage.open_head(&copy)?.is_some_and(|meta| keeps_archived_runs(&meta))
+                    {
                         return Ok(true);
                     }
                 }
@@ -161,6 +165,10 @@ pub(super) fn root_identity(root: &RootRef) -> RegisteredRoot {
     (root.root_publish.through.0, root.root_publish.root)
 }
 
+/// Whether the image of a root still names a cold run of any table.
+fn keeps_archived_runs(meta: &DbHead) -> bool { meta.archived_manifests().next().is_some() }
+
+/// Whether `root` serves the raised floor from pruned live files. It says nothing of the archived runs its image names.
 pub(super) async fn root_serves_pruned_floor(
     root: &RootRef, catalog: &BoundedCatalog, position: u64, time: Timestamp,
 ) -> Result<bool> {
