@@ -1,0 +1,70 @@
+{
+  "summary": "SQL operator precedence: each level's binding power (left against power), the floor of an infix operator's right operand (right, power + 1), and whether a level binds at a floor (binds_at against binds); linked to Lean Precedence.power/binds, whose binds_right_iff and binds_left_iff are the parser's associativity and precedence.",
+  "caller_sources": [
+    "rust/crates/sql-syntax/src/parser.rs",
+    "rust/crates/sql-syntax/src/parser/query.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--verify-module",
+    "production"
+  ],
+  "required_functions": {
+    "proof::production::left": "rust/crates/sql-syntax/src/precedence.rs",
+    "proof::production::right": "rust/crates/sql-syntax/src/precedence.rs",
+    "proof::production::binds_at": "rust/crates/sql-syntax/src/precedence.rs"
+  },
+  "controls": {
+    "pattern_at_comparison": {
+      "defect": "The pattern operators bind with the comparison power.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-syntax/src/precedence.rs",
+          "find": "pub fn left(level: Level) -> u8 {\n    match level {\n        Level::Or => 10,\n        Level::And => 20,\n        Level::Not => 30,\n        Level::Comparison => 40,\n        Level::Pattern => 45,",
+          "replace": "pub fn left(level: Level) -> u8 {\n    match level {\n        Level::Or => 10,\n        Level::And => 20,\n        Level::Not => 30,\n        Level::Comparison => 40,\n        Level::Pattern => 40,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-syntax/src/precedence.rs",
+          "function": "left",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "right_associative": {
+      "defect": "The right operand is read at the operator's own power, so one level associates to the right.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-syntax/src/precedence.rs",
+          "find": "    left(level) + 1\n",
+          "replace": "    left(level)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-syntax/src/precedence.rs",
+          "function": "right",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "floor_exclusive": {
+      "defect": "An operator does not bind at a floor equal to its power, so a prefix operator's operand loses its own level.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-syntax/src/precedence.rs",
+          "find": "    floor <= left(level)\n",
+          "replace": "    floor < left(level)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-syntax/src/precedence.rs",
+          "function": "binds_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

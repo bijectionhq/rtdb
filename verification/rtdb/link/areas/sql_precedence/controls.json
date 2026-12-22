@@ -1,0 +1,16 @@
+[
+  {
+    "name": "pattern_flat",
+    "file": "rust/crates/sql-syntax/src/precedence.rs",
+    "find": "        Level::Pattern => 45,\n        Level::Bitwise => 60,\n        Level::Additive => 70,\n        Level::Multiplicative => 80,\n        Level::Sign => 90,\n        Level::Json => 95,\n        Level::Zone => 110,\n    }\n}\n\n/// An operator of",
+    "replace": "        Level::Pattern => 40,\n        Level::Bitwise => 60,\n        Level::Additive => 70,\n        Level::Multiplicative => 80,\n        Level::Sign => 90,\n        Level::Json => 95,\n        Level::Zone => 110,\n    }\n}\n\n/// An operator of",
+    "theorem": "link_power"
+  },
+  {
+    "name": "binds_strict",
+    "file": "rust/crates/sql-syntax/src/precedence.rs",
+    "find": "    floor <= power(level)\n",
+    "replace": "    floor < power(level)\n",
+    "theorem": "link_binds"
+  }
+]

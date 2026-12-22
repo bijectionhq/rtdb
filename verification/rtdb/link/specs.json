@@ -658,5 +658,11 @@
       "measured": "RTDB.Query.Aggregates.measured",
       "fits": "RTDB.Query.Aggregates.fits"
     }
+  },
+  "sql_precedence": {
+    "rust/crates/sql-syntax/src/precedence.rs": {
+      "power": "RTDB.Query.Precedence.power",
+      "binds": "RTDB.Query.Precedence.binds"
+    }
   }
 }

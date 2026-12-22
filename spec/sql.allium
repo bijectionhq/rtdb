@@ -23,6 +23,8 @@
 
 ---- Scalar expressions
 
+-- Operators bind by level, loosest first: OR, AND, NOT, comparisons and IS, pattern predicates (IN, BETWEEN, LIKE, regular expressions, period predicates), string and bitwise operators, + and -, * / %, prefix signs, JSON access, AT TIME ZONE.
+-- An operator binds into the right operand of another only when its level is tighter, so operators of one level associate to the left; a prefix operator takes its own level and every tighter one.
 -- A signed Int64 comparison against a literal retains only true occurrences in input order.
 -- Null lanes and absent selected sources yield unknown even when physical payload bits pass the comparison.
 -- A serial filter transfers the truth words to its selection and grows their existing reservation only by the shortfall against the bitmap bound.
