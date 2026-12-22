@@ -1382,7 +1382,8 @@ impl Forks<'_> {
     async fn drop_parked_restore_segment(&mut self, log: &DatabaseLog, base: &Versioned<Head>) -> Result<()> {
         if let Some(checkpoint) = base.value.checkpoint() {
             let records = rtdb_reclaim_ledger::collection::CollectionRecords::new(self.database.store.as_ref());
-            match log.probe_parked_retirement(checkpoint, self.database.options.parent_roots.as_ref()).await.map_err(log_anomaly)? {
+            match super::cut_evidence::probe_parked_segment(log, self.database.store.as_ref(), &self.database.options, checkpoint)
+                .await.map_err(log_anomaly)? {
                 None => {}
                 Some(rtdb_log::SegmentRetirementProbe::Tombstoned { opened: None }) => {
                     let header = checkpoint.genesis();

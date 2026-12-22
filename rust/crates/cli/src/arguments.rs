@@ -147,7 +147,8 @@ Run it with the operator's register and due-signing key-home grants, after bind-
 storage domain, and one whose media are being moved.\n\
 destroyed-keeper-store records for good that the store STORE of keeper KEEPER is destroyed, with a statement of how that\n\
 is known. The cell then stops waiting for that store to confirm that it dropped its segments, and a dropped database may\n\
-be destroyed although only that store could still have served part of its log. It never covers a store the keeper opens\n\
+be destroyed although only that store could still have served part of its log. A database that is not dropped then drops a\n\
+segment of which no keeper stores anything, so later segments can go too. It never covers a store the keeper opens\n\
 later, and a store that answers is never taken for destroyed. A keeper that refused its disk keeps the old data under\n\
 refused-<number> in its data directory: delete that first, or the statement is false. Run it with the operator's register grants.\n\
 destroyed-region records for good that everything the lost cell CELL stored is destroyed: its objects, its recovery\n\

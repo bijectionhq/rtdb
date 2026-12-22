@@ -1,8 +1,8 @@
 use rtdb_unit_store::unit_store::UnitStore;
-use logkeeper_contract::{BatchSeal, HeldVotes, Lsn, Refusal, SegmentGenesis, SegmentRef};
+use logkeeper_contract::{BatchSeal, Checkpoint, HeldVotes, Lsn, Refusal, SegmentGenesis, SegmentRef};
 use rtdb_reclaim_ledger::{collection::{TrimEvidence, TrimRefusal}, seal_archive::{Archive, KeptRecords, SegmentRange}};
 use rtdb_log::seal_pack::{self, malformed as invalid_evidence};
-use rtdb_log::{DatabaseLog, TrimBasis, log_error, segment_log::{commitment::StoredFrame, next}};
+use rtdb_log::{DatabaseLog, SegmentKeyState, SegmentRetirementProbe, TrimBasis, log_error, segment_log::{commitment::StoredFrame, next}};
 use rtdb_log::{sealed_frame::{SealedBirth, SealedFrame}, writer_seal::WriterSeal};
 use rtdb_tx::log_entry::RecordLog;
 use rtdb_fold_persisted::history::evidence::{archived_frame, segment_frame};
@@ -620,6 +620,10 @@ impl WriteView<'_> {
     /// Punctures `segment` through `through`, all below `basis` and all accounted for by the archive, and returns that
     /// account. A parked segment reads under `basis` when that is its own seal. The key of a restore's record stays for its
     /// opening, so a segment that holds nothing else is not read, and its drop needs none of its keepers.
+    ///
+    /// A record's key can be punctured only with its ciphertext, which only the keepers hold. Where every keeper is proven to
+    /// store nothing of the segment, the keys of the records that were not read stay, and the drop goes on: it destroys the
+    /// segment's own key, without which no returning copy of a keeper opens.
     pub(super) async fn puncture_segment_records(
         &self, log: &DatabaseLog, segment: &SegmentRef, through: Lsn, basis: &TrimBasis,
     ) -> Result<KeptRecords> {
@@ -635,10 +639,20 @@ impl WriteView<'_> {
         };
         let mut next = segment.genesis.base;
         while next <= through {
-            let page = match &sealed {
+            let read = match &sealed {
                 Some(checkpoint) => log.segments.read_sealed(segment, checkpoint, next, ARCHIVE_PAGE).await,
                 None => log.segments.read(segment, next, ARCHIVE_PAGE).await,
-            }.map_err(log_error)?;
+            };
+            let page = match read {
+                Ok(page) => page,
+                Err(unread) => {
+                    let destroyed = self.database.options.destroyed_stores.as_ref();
+                    if !log.segment_stored_nowhere(segment, through, destroyed).await? { return Err(log_error(unread)); }
+                    tracing::warn!(database = %log.database(), segment = %segment.id.0, from = next.0, through = through.0,
+                        "No keeper stores the segment any more, so the keys of its unread records stay and its own key goes");
+                    return Ok(kept);
+                }
+            };
             if page.records.is_empty() || page.segment != segment.id || page.from != next { return Err(invalid_evidence()); }
             for &(at, _) in &page.records {
                 if at > through { return Err(invalid_evidence()); }
@@ -649,6 +663,33 @@ impl WriteView<'_> {
         Ok(kept)
     }
 
+}
+
+/// [`DatabaseLog::probe_parked_retirement`]. When no keeper describes the parked segment while its key lives, the genesis in
+/// the archive describes it, once every keeper is proven to store nothing of it. Otherwise its key would stay for good and no
+/// later segment could be dropped. An archive or a proof that does not answer leaves the keepers' answer as it was.
+pub(super) async fn probe_parked_segment(
+    log: &DatabaseLog, store: &UnitStore, options: &crate::WriterOptions, checkpoint: &Checkpoint,
+) -> logkeeper_contract::ReadResult<Option<SegmentRetirementProbe>> {
+    let probe = log.probe_parked_retirement(checkpoint, options.parent_roots.as_ref()).await;
+    if !matches!(&probe, Ok(Some(SegmentRetirementProbe::Unresolved { key: SegmentKeyState::Live, .. })) | Err(Refusal::Unreachable)) {
+        return probe;
+    }
+    let described = async {
+        let archive = Archive::new(store, &options.domain, options.database, log.verifier.replication());
+        let Some(frame) = archive.cut(checkpoint.genesis().base).await? else { return Ok(None); };
+        // An empty segment has no pack, and the one found there belongs to another.
+        if frame.witness.genesis.header() != *checkpoint.genesis() { return Ok(None); }
+        log.probe_stored_nowhere(checkpoint, frame.witness.genesis, options.destroyed_stores.as_ref()).await
+    }.await;
+    match described {
+        Ok(Some(described)) => Ok(Some(described)),
+        Ok(None) => probe,
+        Err(error) => {
+            tracing::warn!(database = %options.database, code = %error.code.name, "The archive could not describe a parked segment without keepers");
+            probe
+        }
+    }
 }
 
 /// The copy of the birth record that outlives its segment: the scoped head's, or the archive's for an unscoped log.

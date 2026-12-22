@@ -102,6 +102,8 @@ pub struct PoolPorts {
     pub firing_authority: Option<Arc<dyn crate::writer::firing_gate::FiringAuthority>>,
     /// Where a writer records an equivocation, and the quarantine it causes, before it answers the refused writes.
     pub equivocations: Option<Arc<dyn crate::EquivocationRecorder>>,
+    /// The operator's records of keeper stores that no longer exist.
+    pub destroyed_stores: Arc<dyn rtdb_log::unread::DestroyedStores>,
 }
 
 impl PoolPorts {
@@ -117,6 +119,7 @@ impl PoolPorts {
             principal_revocations: None,
             firing_authority: None,
             equivocations: None,
+            destroyed_stores: Arc::new(rtdb_log::unread::NoneDestroyed),
         }
     }
 }
@@ -370,6 +373,7 @@ impl DatabaseOpener {
             principal_revocations: self.ports.principal_revocations.clone(),
             firing_authority: self.ports.firing_authority.clone(),
             equivocations: self.ports.equivocations.clone(),
+            destroyed_stores: Arc::clone(&self.ports.destroyed_stores),
             incidents: Arc::clone(&self.incidents),
             parent_roots: Arc::clone(&self.parent_roots),
             domain_objects: Arc::clone(&self.store),

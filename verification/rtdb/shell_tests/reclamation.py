@@ -1537,6 +1537,12 @@ class ReclamationShellTests(ShellCase):
             self.check_rejected_replacements("disposal-tombstone", cov_law, original, (replacement,))
         for law, original, replacement in (
             ("a member that answers is never excused by a destroyed-store statement", "_ if answered => answering.push(member),", ""),
+            ("a described segment is given up only with a copy of its own genesis and the proof that no keeper stores it",
+             " || genesis.header() != *header\n", "\n"),
+            ("a described segment is given up only with a copy of its own genesis and the proof that no keeper stores it",
+             "        if !decided(self.stored_nowhere(&named, header.base.0, destroyed).await)? { return Ok(None); }\n", ""),
+            ("only a finished proof counts as a loss",
+             "Err(Stop::Undecided(_)) => Ok(false),", "Err(Stop::Undecided(_)) => Ok(true),"),
             ("only the signed answer of the store that the genesis named settles its member",
              "matches!(answer, Some(SegReply::Dropped(signed)) if signed.settles(member, segment, issued_by_ms, verifier))",
              "matches!(answer, Some(SegReply::Dropped(_) | SegReply::Refused(SegRefusal::NotFound)))"),

@@ -22,10 +22,14 @@ pub(crate) struct DisposalRunner {
     deferred: parking_lot::Mutex<HashMap<uuid::Uuid, u32>>,
 }
 
-/// The operator's records of destroyed keeper stores, as the disposal of one cell reads them.
-struct RecordedStores {
+/// The operator's records of destroyed keeper stores, as the disposal and the writers of one cell read them.
+pub(crate) struct RecordedStores {
     records: ControlRecords,
     cell: Cell,
+}
+
+impl RecordedStores {
+    pub(crate) fn new(records: ControlRecords, cell: Cell) -> Self { Self { records, cell } }
 }
 
 impl rtdb_log::unread::DestroyedStores for RecordedStores {
@@ -290,7 +294,7 @@ impl DisposalRunner {
                 OrderedHolds::Unknown
             }
         };
-        let destroyed = RecordedStores { records, cell: self.cell.clone() };
+        let destroyed = RecordedStores::new(records, self.cell.clone());
         let owed = EndedPublisher(Arc::clone(&self.databases));
         let order = DropOrder { holds, over_restore, destroyed: &destroyed, owed: &owed };
         let step = self.databases.collection().dispose(self.databases.opener(), &self.log, ended, order).await?;

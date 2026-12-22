@@ -913,7 +913,6 @@ impl SeatLifecycle<'_> {
             let preload_own_ledgers = cold.depth() == 0 && cold.lost().is_none();
             let store = Arc::clone(&self.database.store);
             let erasure_reader = Arc::clone(&self.database.erasure_reader);
-            let parent_roots = Arc::clone(&self.database.options.parent_roots);
             let erase_ledger_bytes = self.database.options.erase_ledger_bytes;
             let stand = self.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?.stand();
             let parked_checkpoint = match &stand.segment.genesis.predecessor {
@@ -948,7 +947,8 @@ impl SeatLifecycle<'_> {
             };
             let parked_fut = async {
                 match &parked_checkpoint {
-                    Some(checkpoint) => log.probe_parked_retirement(checkpoint, parent_roots.as_ref()).await.map_err(log_anomaly),
+                    Some(checkpoint) => super::cut_evidence::probe_parked_segment(&log, store.as_ref(), &self.database.options, checkpoint)
+                        .await.map_err(log_anomaly),
                     None => Ok(None),
                 }
             };
@@ -1068,7 +1068,8 @@ impl SeatLifecycle<'_> {
         if let Predecessor::Checkpoint(checkpoint) = &stand.tail.first().unwrap_or(&stand.segment).genesis.predecessor {
             let parked = match parked_checked {
                 Some(parked) => parked,
-                None => log.probe_parked_retirement(checkpoint, self.database.options.parent_roots.as_ref()).await.map_err(log_anomaly)?,
+                None => super::cut_evidence::probe_parked_segment(&log, self.database.store.as_ref(), &self.database.options, checkpoint)
+                    .await.map_err(log_anomaly)?,
             };
             let records = rtdb_reclaim_ledger::collection::CollectionRecords::new(self.database.store.as_ref());
             match parked {

@@ -7759,6 +7759,81 @@ async fn a_rewind_is_finished_from_its_receipt_when_its_segment_lost_every_keepe
     }
 }
 
+/// An operator's statement about every keeper store that does not answer for itself.
+struct EveryStoreDestroyed;
+
+impl rtdb_log::unread::DestroyedStores for EveryStoreDestroyed {
+    fn statement<'a>(&'a self, _: &'a logkeeper_contract::Member)
+        -> logkeeper_contract::BoxFuture<'a, rtdb_value::error::Result<Option<String>>>
+    {
+        Box::pin(async { Ok(Some("shredded".to_owned())) })
+    }
+}
+
+/// Opens a writer over the parked `base`. `stated` says whether the operator recorded the lost keeper stores.
+async fn wake_with_statement(cell: &Cell, log: &DatabaseLog, base: Versioned<Head>, stated: bool) -> WriterCore {
+    let (won, writer) = seal_hot(log, base.version).await;
+    let mut database = cell.storage.writer_state(DATABASE).await.unwrap();
+    if stated { database.options.destroyed_stores = Arc::new(EveryStoreDestroyed); }
+    database.seat_lifecycle().open_writer(woken(log, writer, won.version, &base.value)).await.unwrap();
+    database
+}
+
+/// Unrun. A parked segment that lost every keeper is described by the archive, and its key goes, so it does not hold up the
+/// drops after it. The operator's record of the lost stores is needed: a silent keeper can come back.
+#[tokio::test]
+async fn a_parked_segment_without_keepers_is_dropped_once_the_loss_of_their_stores_is_recorded() {
+    for stated_at_wake in [false, true] {
+        let cell = Cell::new();
+        let (log, mut writer, _) = restorable(&cell).await;
+        let docs = super::visible_docs(&writer).await;
+        let parked = writer.seat_lifecycle().park_cold().await.unwrap();
+        let base = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
+        drop(writer);
+        let lost = base.value.checkpoint().unwrap().genesis().id();
+        cell.logs.keepers().replace_keepers(cell.logs.keepers().interval().1);
+
+        let mut woken = wake_with_statement(&cell, &log, base, stated_at_wake).await;
+        assert_eq!(super::visible_docs(&woken).await, docs, "the root holds every row");
+        assert_eq!(log.segment_key_state(&log.db, lost).await.is_tombstoned(), stated_at_wake);
+        woken.apply_transaction(&put(3, 3, "after the loss")).await.unwrap();
+        woken.flush_writer().flush().await.unwrap();
+        assert_eq!(log.segment_key_state(&log.db, lost).await.is_tombstoned(), stated_at_wake, "an outage alone drops nothing");
+
+        woken.options.destroyed_stores = Arc::new(EveryStoreDestroyed);
+        let epoch = woken.authority().unwrap();
+        woken.flush_writer().drop_covered_segments(epoch).await.unwrap();
+        assert!(log.segment_key_state(&log.db, lost).await.is_tombstoned(), "the writer's own pass drops it");
+        let records = rtdb_reclaim_ledger::collection::CollectionRecords::new(cell.store.as_ref());
+        assert!(records.outstanding_segment_drops(DATABASE).await.unwrap().is_empty());
+        assert_eq!(super::visible_docs(&woken).await, docs + 1);
+    }
+}
+
+/// Unrun. One keeper that still has the segment keeps it, whatever the operator recorded.
+#[tokio::test]
+async fn a_statement_never_drops_a_parked_segment_that_one_keeper_still_holds() {
+    let cell = Cell::new();
+    let (log, mut writer, _) = restorable(&cell).await;
+    let parked = writer.seat_lifecycle().park_cold().await.unwrap();
+    let base = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
+    drop(writer);
+    let checkpoint = base.value.checkpoint().unwrap();
+    let header = checkpoint.genesis();
+    let segment = log.segments.genesis(&header.db, header.id(), &header.members).await.unwrap();
+    let now = cell.logs.keepers().interval().1;
+    let gone = || log.probe_stored_nowhere(checkpoint, segment.genesis.clone(), &EveryStoreDestroyed);
+    for member in &header.members[1..] {
+        cell.logs.keepers().replace_keeper(member.keeper, now);
+    }
+    assert!(gone().await.unwrap().is_none());
+    assert!(!log.segment_stored_nowhere(&segment, checkpoint.through, &EveryStoreDestroyed).await.unwrap());
+
+    cell.logs.keepers().replace_keeper(header.members[0].keeper, now);
+    assert!(log.probe_stored_nowhere(checkpoint, segment.genesis.clone(), &rtdb_log::unread::NoneDestroyed).await.unwrap().is_none());
+    assert!(matches!(gone().await.unwrap(), Some(rtdb_log::SegmentRetirementProbe::Undropped { segment: held, .. }) if held == segment));
+}
+
 /// Two nodes finish one rewind at once. One head is shown, and the one that comes second changes nothing.
 #[tokio::test]
 async fn two_finishers_of_one_receipt_show_one_head() {

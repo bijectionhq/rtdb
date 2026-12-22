@@ -144,6 +144,8 @@ pub struct WriterOptions {
     pub firing_authority: Option<Arc<dyn writer::firing_gate::FiringAuthority>>,
     /// Where the writer makes an equivocation durable before it answers. Without it the report waits for the acting cell.
     pub equivocations: Option<Arc<dyn EquivocationRecorder>>,
+    /// The operator's records of destroyed keeper stores. A segment that no keeper can return is dropped without its records.
+    pub destroyed_stores: Arc<dyn rtdb_log::unread::DestroyedStores>,
     /// The hosted resolver used to construct the owner database runtime.
     /// The node's reclaim incident counters.
     pub incidents: Arc<dyn rtdb_observe::IncidentSink>,

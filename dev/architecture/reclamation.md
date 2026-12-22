@@ -416,6 +416,11 @@ Ordinary retirement stores puncture seals in the candidate revision before delet
 Republishing that identity joins the new inputs without erasing the retry evidence.
 A stale collector cannot acknowledge a changed revision because completion uses the observed object tag.
 
+A parked segment can lose every keeper. The archive then describes it (`probe_parked_segment`), because the pack at its base holds the whole genesis.
+This needs the proof that no keeper stores the segment (`DatabaseLog::probe_stored_nowhere`): each keeper signs that it stores nothing of it, or an operator recorded its store with `rtdb destroyed-keeper-store`. A keeper that is only silent keeps the segment, its key and every later segment.
+The drop destroys the segment's own key. The keys of its records stay in their keyrings, because a puncture needs the ciphertext that only the keepers held.
+Record the loss while the base of the segment is still above the restorable floor, or less than a day after it passed: collection deletes the pack after that, and then nothing describes the segment.
+
 A pending leaf retry keeps the original ordinary and final records while it settles independent work.
 The review intersects up to 8,192 requested keys with one birth index walk and sends the remainder through one historical walk, including erasure successors.
 Each hit moves a name out of the requested set, so early termination requires all requested names to have witnesses.

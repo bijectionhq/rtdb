@@ -52,7 +52,8 @@ pub fn writer_databases(
 ///   (`cell::due_runner::CellDueReporter`) and stage row-deadline pages in the shared registers;
 /// - they advance each database's masking mark in `registers` before acknowledging an erase or revocation, which every
 ///   database of a descendant reads in place of listing the ledgers, held for `lease`'s key lease;
-/// - they honour the census read fence the control records serve.
+/// - they honour the census read fence the control records serve;
+/// - they drop a segment that every keeper lost once the operator recorded the destroyed stores.
 pub fn pool_ports(
     registers: &DueStore, cell: &Cell, pool: &Pool, node: &rtdb_store::register::NodeId, domain: &StorageDomain,
     lease: Arc<dyn LeaseClock>,
@@ -71,6 +72,7 @@ pub fn pool_ports(
         firing_authority: None,
         // The serving host injects the pool's recorder, which needs the pool's logs.
         equivocations: None,
+        destroyed_stores: Arc::new(crate::disposal::RecordedStores::new(registers.control_records(), cell.clone())),
     }
 }
 

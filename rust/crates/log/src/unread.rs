@@ -4,7 +4,7 @@ use logkeeper_contract::{BoxFuture, Checkpoint, DbRef, EndCause, Head, Lsn, Memb
 use rtdb_value::error::{Anomaly, Result};
 
 use crate::{
-    DatabaseLog, HistoryHolding, HistoryRead, HistoryRelease,
+    DatabaseLog, HistoryHolding, HistoryRead, HistoryRelease, SegmentRetirementProbe,
     database_scope::{SegmentKeepers, keeper_release::{Owing, header_issued_ms, predecessor_issued_by_ms}},
     log_error,
     ended::{EndKind, LogEnded},
@@ -139,6 +139,15 @@ enum Stop {
 
 impl From<Anomaly> for Stop {
     fn from(error: Anomaly) -> Self { Self::Failed(error) }
+}
+
+/// Whether a loss is proven. A member that may still hold the segment leaves it open.
+fn decided(loss: std::result::Result<UnreadableEvidence, Stop>) -> Result<bool> {
+    match loss {
+        Ok(_) => Ok(true),
+        Err(Stop::Undecided(_)) => Ok(false),
+        Err(Stop::Failed(error)) => Err(error),
+    }
 }
 
 /// How the checked chain names one segment of this log, whether or not a keeper still describes it.
@@ -476,6 +485,37 @@ impl DatabaseLog {
         }
     }
 
+    /// Where the segment that `checkpoint` names stands, described by `genesis`, a copy that did not come from a keeper. `None`
+    /// unless every keeper of the segment is proven to store nothing of it: until then a keeper can still describe it, and its
+    /// records can still be read. A copy with another header is refused.
+    pub async fn probe_stored_nowhere(
+        &self, checkpoint: &Checkpoint, genesis: SegmentGenesis, destroyed: &dyn DestroyedStores,
+    ) -> Result<Option<SegmentRetirementProbe>> {
+        let header = checkpoint.genesis();
+        if !header.db.same_database(&self.db) || genesis.header() != *header
+            || checkpoint.verify_evidence(self.verifier.as_ref()).is_err()
+        {
+            return Err(log_error(Refusal::InvalidBasis));
+        }
+        let named = Named {
+            db: &header.db, id: header.id(), members: header.members.as_slice(), issued_by_ms: header_issued_ms(header),
+            base: header.base, end: checkpoint.through,
+        };
+        if !decided(self.stored_nowhere(&named, header.base.0, destroyed).await)? { return Ok(None); }
+        self.retirement_after_description(&header.db, header.id(), Ok(Some(SegmentRef::new(genesis)))).await.map(Some).map_err(log_error)
+    }
+
+    /// Whether every keeper of `segment`, which ends at `end`, is proven to store nothing of it, so no record of it can be read
+    /// again. An outage proves nothing.
+    pub async fn segment_stored_nowhere(&self, segment: &SegmentRef, end: Lsn, destroyed: &dyn DestroyedStores) -> Result<bool> {
+        if !segment.consistent() { return Err(log_error(Refusal::InvalidBasis)); }
+        let named = Named {
+            db: segment.db(), id: segment.id, members: segment.members(), issued_by_ms: segment.genesis.issued_ms(),
+            base: segment.genesis.base, end,
+        };
+        decided(self.stored_nowhere(&named, segment.genesis.base.0, destroyed).await)
+    }
+
     /// Every member answers for itself. A quorum is not enough, because one returning member can serve a sealed segment.
     async fn stored_nowhere(
         &self, named: &Named<'_>, from: u64, destroyed: &dyn DestroyedStores,
@@ -527,6 +567,15 @@ mod tests {
             zone: logkeeper_contract::Zone::new("z1").unwrap(),
             store: logkeeper_contract::StoreIncarnation(id + 100),
         }
+    }
+
+    #[test]
+    fn an_undecided_segment_is_not_lost_and_a_failed_proof_is_an_error() {
+        let segment = SegmentId(7);
+        let waits = UndecidedOn::Members { silent: vec![member(3)], answering: vec![] };
+        assert!(decided(Ok(UnreadableEvidence::StoredNowhere { segment, destroyed: vec![] })).unwrap());
+        assert!(!decided(Err(Stop::Undecided(UndecidedSegment { segment, from: 1, waits }))).unwrap());
+        assert!(decided(Err(Stop::Failed(log_error(Refusal::Busy)))).is_err());
     }
 
     /// Two of three members hold nothing and never appear here. What the third does decides.

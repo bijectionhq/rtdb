@@ -2506,7 +2506,7 @@ impl DatabaseLog {
 
     /// Sample the exact key after the description attempt, including silence.
     /// A missing description leaves the older prefix to the retirement journal.
-    async fn retirement_after_description(
+    pub(crate) async fn retirement_after_description(
         &self, db: &DbRef, id: SegmentId, description: ReadResult<Option<SegmentRef>>,
     ) -> ReadResult<SegmentRetirementProbe> {
         let (opened, keeper) = match description {

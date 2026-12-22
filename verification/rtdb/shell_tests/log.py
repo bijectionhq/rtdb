@@ -1171,6 +1171,10 @@ class LogShellTests(ShellCase):
              "if false {"),
             ("a segment's records are punctured only once the archive accounts for all of them",
              "        let kept = self.kept_records(log, segment, through).await?;\n", ""),
+            ("a drop skips the punctures of unread records only once no keeper stores the segment",
+             "if !log.segment_stored_nowhere(segment, through, destroyed).await? { return Err(log_error(unread)); }", ""),
+            ("the archive describes a parked segment only where no keeper does and its key lives",
+             "        if frame.witness.genesis.header() != *checkpoint.genesis() { return Ok(None); }\n", ""),
         ):
             self.check_rejected_replacements("restorable-floor", law, original, (replacement,))
 
