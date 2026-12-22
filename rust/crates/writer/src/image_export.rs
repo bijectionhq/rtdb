@@ -9,7 +9,7 @@
 //! A cut the keepers have not committed, or whose records above the root are no longer retained, is refused.
 //! The record at the cut must carry the writer epoch the cut names, so a cut is never certified under another tenure.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use futures::StreamExt;
 use logkeeper_contract::{Head, Lsn, Versioned};
@@ -45,7 +45,8 @@ pub struct ExportCut {
     pub writer_epoch: WriterEpoch,
 }
 
-/// The catalog closure of the newest root at or below the cut, with every file a catalog publication of the suffix names.
+/// The catalog closure of the newest root at or below the cut, archived runs included, with every file and every cold
+/// manifest a catalog publication of the suffix names.
 pub struct ExportedBase {
     pub position: u64,
     pub cut: TimedCut,
@@ -88,7 +89,7 @@ impl DatabaseOpener {
 
         // The scan always reaches the record at the cut, even when the root covers it, to read its writer epoch.
         let mut records = Vec::new();
-        let mut published = BTreeSet::new();
+        let mut published = Published::default();
         let mut roots = BTreeSet::from([(publish.through, publish.root)]);
         let mut cut_epoch = None;
         let mut time = publish.t_through;
@@ -132,13 +133,13 @@ impl DatabaseOpener {
     ) -> Result<ExportedHistory> {
         let publish = &root.root_publish;
         let roots = BTreeSet::from([(publish.through, publish.root)]);
-        let base = self.export_base(database, root, BTreeSet::new(), roots).await?;
+        let base = self.export_base(database, root, Published::default(), roots).await?;
         Ok(ExportedHistory { base, suffix: Vec::new() })
     }
 
     async fn export_base(
         &self, database: Uuid, root: &rtdb_fold_persisted::durable_roots::RootRef,
-        published: BTreeSet<ObjectKey>, roots: BTreeSet<(RootLsn, [u8; 32])>,
+        published: Published, roots: BTreeSet<(RootLsn, [u8; 32])>,
     ) -> Result<ExportedBase> {
         let publish = &root.root_publish;
         let catalog = rtdb_fold_persisted::catalog::roots::root(database, publish);
@@ -182,13 +183,16 @@ impl DatabaseOpener {
         Ok(ExportCut { position: committed, recorded_time, writer_epoch })
     }
 
-    /// Ships every page from the base and suffix roots, plus the files the base and suffix publications name.
+    /// Ships every page from the base and suffix roots, the files the base and suffix publications name, and each cold
+    /// manifest a root or a publication names with every object of its runs. The replay opens nothing else.
+    /// An object an erase has punctured does not open here, so the export is refused rather than short.
     async fn closure(
-        &self, database: Uuid, base: ObjectRef, mut keys: BTreeSet<ObjectKey>, roots: BTreeSet<(RootLsn, [u8; 32])>,
+        &self, database: Uuid, base: ObjectRef, published: Published, roots: BTreeSet<(RootLsn, [u8; 32])>,
     ) -> Result<Vec<ImageUnit>> {
         let names = self.object_names(database).await?;
         let store = std::sync::Arc::clone(self.store());
         let cache = std::sync::Arc::clone(self.page_cache());
+        let Published { files: mut keys, mut manifests } = published;
         for (through, digest) in roots {
             let root = ObjectRef { name: root_name(database_id(database), through), digest };
             let pages = reachable_pages(root, std::sync::Arc::clone(&store), names.clone(), std::sync::Arc::clone(&cache), self.head_codec());
@@ -196,6 +200,16 @@ impl DatabaseOpener {
             while let Some(key) = pages.next().await {
                 keys.insert(key?);
             }
+            let catalog = BoundedCatalog::install(
+                root, std::sync::Arc::clone(&store), names.clone(), std::sync::Arc::clone(&cache), self.head_codec(),
+            ).await?;
+            if let Some(head) = catalog.head_image_with(self.head_codec(), &self.head_codec().inventory()?)? {
+                manifests.extend(head.archived_manifests().map(|summary| (summary.manifest_key.clone(), summary.clone())));
+            }
+        }
+        for (key, summary) in manifests {
+            keys.extend(summary.open(&store, &self.settings().memory).await?.referenced_objects()?);
+            keys.insert(key);
         }
         let files = BoundedCatalog::reachable_files(base, std::sync::Arc::clone(&store), names, cache, self.head_codec());
         futures::pin_mut!(files);
@@ -214,9 +228,16 @@ impl DatabaseOpener {
     }
 }
 
-/// The files and catalog roots that replay may open from the record at `lsn`.
+/// What the catalog publications of a suffix name: the objects of their files, and the cold manifests they install.
+#[derive(Default)]
+struct Published {
+    files: BTreeSet<ObjectKey>,
+    manifests: BTreeMap<ObjectKey, rtdb_catalog::ColdManifestSummary>,
+}
+
+/// The files, cold manifests and catalog roots that replay may open from the record at `lsn`.
 fn collect_publications(
-    log: &SegmentLog, lsn: Lsn, bytes: &[u8], keys: &mut BTreeSet<ObjectKey>, roots: &mut BTreeSet<(RootLsn, [u8; 32])>,
+    log: &SegmentLog, lsn: Lsn, bytes: &[u8], published: &mut Published, roots: &mut BTreeSet<(RootLsn, [u8; 32])>,
 ) -> Result<()> {
     use rtdb_fold_persisted::sections::{CatalogPublish, RootPublish};
     use rtdb_tx::log_entry::RecordLog as _;
@@ -229,8 +250,12 @@ fn collect_publications(
         if section.family() != <CatalogPublish as Schema>::NAME {
             continue;
         }
-        for name in section.decode::<CatalogPublish>()?.0.object_names() {
-            keys.insert(ObjectKey::new(rtdb_value::object::published_object_key(name)?)?);
+        let record = section.decode::<CatalogPublish>()?.0;
+        for name in record.object_names() {
+            published.files.insert(ObjectKey::new(rtdb_value::object::published_object_key(name)?)?);
+        }
+        if let Some(summary) = record.installed_manifest() {
+            published.manifests.insert(summary.manifest_key.clone(), summary.clone());
         }
     }
     Ok(())

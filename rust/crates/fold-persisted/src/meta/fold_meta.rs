@@ -674,6 +674,11 @@ impl DbHead {
         self.index.cold_index.get(table)
     }
 
+    /// Every cold manifest this head opens, over all tables.
+    pub fn archived_manifests(&self) -> impl Iterator<Item = &rtdb_catalog::ColdManifestSummary> {
+        self.index.cold_index.tables().values().flat_map(|archive| &archive.manifests)
+    }
+
     /// Every live immutable cold manifest object key referenced by this head across all tables.
     pub fn cold_manifest_keys(&self) -> BTreeSet<rtdb_blob::key::ObjectKey> {
         self.index.cold_index.manifest_keys()

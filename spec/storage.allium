@@ -547,7 +547,9 @@ entity PublicationReceipt {
 -- Losing the holding during tenure registration withholds the signer.
 -- A takeover during publication can leave regional objects without a cut the coordinator can use.
 -- The certified recovery image has one format: a base object and a contiguous suffix of log objects, each canonical CBOR tagged with its format domain and sealed under the bucket's outer AEAD.
--- The base holds the database's plaintext catalog closure at one applied keeper position with its logical cut and the retirement effects it already reflects, and every file a catalog publication of the suffix names.
+-- The base holds the database's plaintext catalog closure at one applied keeper position with its logical cut and the retirement effects it already reflects, and every file and cold manifest a catalog publication of the suffix names.
+-- The closure includes each cold manifest a shipped root names and every object of its runs, so the replay opens the archive from the image alone.
+-- An object that an erase has punctured does not open, so its export is refused.
 -- Each unit binds the digest of the source ciphertext from which its plaintext was opened.
 -- A replacement stages the units under temporary memory keys, requiring a catalog's sealed reference to match the certified source digest before checking the staged ciphertext.
 -- The base also holds the catalog publication its root names and the source database's immutable birth facts: its class and tenant access with the explicit Erase and Export ceilings.

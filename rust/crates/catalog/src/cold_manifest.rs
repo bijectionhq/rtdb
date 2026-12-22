@@ -506,6 +506,15 @@ pub struct ColdManifestSummary {
 }
 
 impl ColdManifestSummary {
+    /// The manifest this summary names, refused where its stored bytes describe another.
+    pub async fn open(&self, store: &UnitStore, memory: &Arc<MemoryBudget>) -> Result<ColdManifest> {
+        let manifest = read_cold_manifest(store, &self.manifest_key, memory).await?;
+        if manifest.summary(self.manifest_key.clone())? != *self {
+            return Err(corrupt("a stored cold manifest differs from the summary its head records"));
+        }
+        Ok(manifest)
+    }
+
     /// Checks structural invariants of this summary.
     pub fn validate(&self) -> Result<()> {
         if self.min_system_from > self.max_system_from {

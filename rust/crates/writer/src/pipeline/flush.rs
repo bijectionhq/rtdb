@@ -2852,7 +2852,7 @@ pub(super) fn published_keys(record: &PublishRecord) -> Result<Vec<ObjectKey>> {
 }
 
 #[cfg(test)]
-mod publication_tests {
+pub(super) mod publication_tests {
     use crate::pipeline::tests::{put, table};
     use crate::test_support::{Cell, DATABASE};
     use rtdb_maintenance::jobs::{JobBuilder, JobKind};
@@ -3250,7 +3250,7 @@ mod publication_tests {
     }
 
     /// Compacts everything due, then offloads the aged runs of the test table to its cold archive.
-    async fn archive_aged_runs(cell: &Cell, writer: &mut WriterCore) {
+    pub(in crate::pipeline) async fn archive_aged_runs(cell: &Cell, writer: &mut WriterCore) {
         compact_all(cell, writer).await;
         let root = writer.flush_read().job_root().unwrap();
         let request = cell.jobs.cold_offload_requests(DATABASE, root).await.unwrap().into_iter()

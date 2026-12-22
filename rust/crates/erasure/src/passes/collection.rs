@@ -518,10 +518,7 @@ where F: Future<Output = Result<bool>> + Send,
                 for summary in &archive.manifests {
                     let key = &summary.manifest_key;
                     if !visit(key.clone()).await? { return Ok(false); }
-                    let manifest = rtdb_catalog::read_cold_manifest(storage.units(), key, &storage.options().memory).await?;
-                    if manifest.summary(key.clone())? != *summary {
-                        return Err(Anomaly::from_code(rtdb_catalog::errors::COLD_MANIFEST, "Cold reachability differs from root"));
-                    }
+                    let manifest = summary.open(storage.units(), &storage.options().memory).await?;
                     for object in manifest.referenced_objects()? {
                         if !visit(object).await? { return Ok(false); }
                     }

@@ -784,6 +784,14 @@ impl PublishRecord {
         }
     }
 
+    /// The cold manifest this publication installs in its table's archive, by offload or by succession.
+    pub fn installed_manifest(&self) -> Option<&crate::ColdManifestSummary> {
+        match self.cold.as_ref()? {
+            ColdChange::Offload(cold) => Some(&cold.summary),
+            ColdChange::Successor(cold) => Some(&cold.successor_summary),
+        }
+    }
+
     pub fn cold_successor(&self) -> Option<&ColdSuccessor> {
         match &self.cold {
             Some(ColdChange::Successor(cold)) => Some(cold),
@@ -888,7 +896,8 @@ impl PublishRecord {
     pub fn files(&self) -> &[LiveFile] { &self.files }
 
     /// Every object this publication adds to its table's catalog or archive: each output file's data, metadata and derived
-    /// files, each derivation's derived files, and every section object a cold manifest's successor adds.
+    /// files, each derivation's derived files, and every section object a cold manifest's successor adds. The manifest it
+    /// installs is [`Self::installed_manifest`], and the runs an offload moves there keep the objects they had.
     pub fn object_names(&self) -> impl Iterator<Item = ObjectName> + '_ {
         self.files.iter().flat_map(|file| file.descriptor().object_names().collect::<Vec<_>>())
             .chain(self.derivations.iter().flat_map(Derivation::object_names))

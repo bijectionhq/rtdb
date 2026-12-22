@@ -394,5 +394,9 @@ class StorageShellTests(ShellCase):
              ".admit_lineage_erasures(&masks);", ";"),
             ("a replacement writes its files under every closure its birth owes",
              "owed, custody_edep:", "owed: Vec::new(), custody_edep:"),
+            ("an image ships every cold manifest its roots and suffix records name, with the objects of its runs",
+             "manifests.extend(head.archived_manifests()", "drop(head.archived_manifests()"),
+            ("an image ships every cold manifest its roots and suffix records name, with the objects of its runs",
+             "if let Some(summary) = record.installed_manifest() {", "if let Some(summary) = None::<&rtdb_catalog::ColdManifestSummary> {"),
         ):
             self.check_rejected_replacements("recovery-certificate", law, original, (mutant,))

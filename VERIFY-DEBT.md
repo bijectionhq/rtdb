@@ -66,6 +66,7 @@ Every push to `main` is preceded by a manual `dev/check-static.sh` run.
   - The replaced source's bytes have an owner. Name what destroys its files, its staged parts and their keys, for an erase the source still owed at the cut and for one ordered later in the replacement, and say what the erase's receipt answers while the source's region is unreachable. Today nothing does: every pass reads its own storage domain only.
   - An image still lists the family's retirement effects at the capture as reflected by its base (`WitnessCaptureBinding::bind`), with no evidence from the export. Every closure is masked and owed from birth, so no erased unit is readable through it. Nothing commits a retirement today, and the caller that will must supply that evidence.
   - The birth root of a replacement lists every erase by unit its family ever issued. Nothing bounds that list.
+  - A database with a punctured file or archived run that no rewrite has replaced yet can be exported. The export reads each object whole under its own keys and follows no successor, so it is refused until a rewrite drops the object. Name what recovers such a database.
   - `EraseLedger::prepare_family_erase_seal` has a production caller. Only a test calls it today.
 - [ ] **Hold rework** [L5530].
   §2.10-H.1.3 requires correspondence for the exclusive mask publication phase of the family-root hold fence and its drain of registered descendant append claims (PROOF-TASKS `§2.10-H H-c` and `H-h`).
@@ -2533,3 +2534,5 @@ Written, not run (no cargo, no terraform under the owner rule):
 - verify(evidence): a decision commitment binds every field it is given (Lean `RTDB.Transaction.DecisionEncoding`), over byte primitives with Verus contracts (`submit/decision/framing.rs`).
   Owes `lake build RTDB.Transaction.DecisionEncoding`, the area `header_commitment` with the controls `decision_part_unframed` and `decision_tag_dropped`, and `cargo test --locked -p rtdb-typed decision`. The bytes hashed are unchanged.
   Nothing was compiled, proved or run. Risk: the mutual recursion of `Value.sep`, `Values.sep` and `Fields.sep`.
+- fix(recovery, cold): an export ships the cold archive, from the roots and from the suffix records that install a manifest.
+  Nothing was compiled, proved or run. Owes the `image_export` and `pipeline::fork::import` tests of `rtdb-writer`, first `an_image_ships_the_archive_and_its_replacement_holds_every_archived_version`, the `rtdb-erasure` collection tests and the `recovery-certificate` shell gate. The export closure has a source rule and no Verus contract: its body reads streams and storage.

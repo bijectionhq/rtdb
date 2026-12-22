@@ -679,6 +679,53 @@ async fn a_suffix_publishing_a_flush_whose_root_the_export_does_not_find_ships_i
         "the suffix folds over the shipped closure, the pending flush's files included");
 }
 
+/// The source archived a row's first version. The image ships the archive, whether its base root names the manifest or only
+/// the suffix record that installed it, and the replacement holds every version in files of its own.
+#[tokio::test]
+async fn an_image_ships_the_archive_and_its_replacement_holds_every_archived_version() {
+    const DAY: i64 = 86_400_000_000;
+    for rooted in [false, true] {
+        let source = Cell::new();
+        source.create(DATABASE).await;
+        let mut writer = source.writer(DATABASE, 1).await;
+        writer.set_history_window(std::time::Duration::from_secs(90 * 86_400)).await.unwrap();
+        for (key, day) in [(1, 10), (2, 11), (3, 40)] {
+            source.at(day * DAY);
+            writer.apply_transaction(&put(key, if day == 40 { 2 } else { 1 }, "version")).await.unwrap();
+            if day == 10 { continue; }
+            source.at(day * DAY + 120_000_000);
+            writer.flush_writer().flush().await.unwrap().unwrap();
+        }
+        crate::pipeline::flush::publication_tests::archive_aged_runs(&source, &mut writer).await;
+        if rooted {
+            writer.apply_transaction(&put(4, 3, "later")).await.unwrap();
+            writer.flush_writer().flush().await.unwrap().unwrap();
+        }
+        let head = writer.head();
+        let archived: Vec<_> = head.meta.archived_manifests().map(|summary| summary.manifest_key.as_str().to_owned()).collect();
+        assert!(!archived.is_empty());
+        let memory = rtdb_budget::memory::MemoryBudget::new(64 << 20);
+        let cut = head.cut();
+        let held = rtdb_fold_persisted::persisted::whole_rows_at_cut(
+            &head, &writer.buffers, &memory, &docs(), cut.basis.position(), cut.system_time).await.unwrap().row_count();
+
+        let image = certified(&source, committed_cut(&source).await).await;
+        for manifest in &archived {
+            assert!(image.base().units.iter().any(|unit| unit.name == *manifest), "rooted: {rooted}");
+        }
+        let cell = partner().await;
+        let cold = cell.storage.import_image(REPLACEMENT, &image, &image.binding([9; 32])).await.unwrap();
+        cell.logs.bear(REPLACEMENT, &cold).await.unwrap();
+        let replacement = cell.reader(REPLACEMENT).await;
+        let head = replacement.head();
+        assert!(head.meta.cold_index().is_empty());
+        let cut = head.cut();
+        let imported = rtdb_fold_persisted::persisted::whole_rows_at_cut(
+            &head, &replacement.buffers, &memory, &docs(), cut.basis.position(), cut.system_time).await.unwrap().row_count();
+        assert_eq!(imported, held, "rooted: {rooted}");
+    }
+}
+
 #[tokio::test]
 async fn a_replacement_imported_into_a_partner_domain_reads_equal_the_image_and_holds_no_source_object() {
     let (cell, image, receipts) = source().await;

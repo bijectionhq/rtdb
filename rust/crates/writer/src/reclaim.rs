@@ -8,7 +8,6 @@ pub use rtdb_maintenance::jobs::SuccessorSource;
 
 use rtdb_blob::key::ObjectKey;
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_catalog::read_cold_manifest;
 use rtdb_fold_persisted::history::DbHead;
 use rtdb_reclaim::{
     CatalogRoot, Claims, ColdManifestInventory, Coverage, KeepReason, MissingColdEvidence, ReachEvidence, ReachReaders,
@@ -112,19 +111,13 @@ pub async fn load_cold_manifest_inventory(
     let mut inventory = ColdManifestInventory::default();
     for (heads, birth) in [(root_heads, false), (birth_heads, true)] {
         for &(root, head) in heads {
-            for archive in head.cold_index().tables().values() {
-                for summary in &archive.manifests {
-                    let key = summary.manifest_key.clone();
-                    let manifest = read_cold_manifest(store, &key, memory).await?;
-                    if manifest.summary(key.clone())? != *summary {
-                        return Err(Anomaly::from_code(crate::errors::ROOT_MISSING, "Cold inventory differs from root"));
-                    }
-                    let objects = manifest.referenced_objects()?;
-                    if birth {
-                        inventory.register_birth_manifest(root, key, objects);
-                    } else {
-                        inventory.register_root_manifest(root, key, objects);
-                    }
+            for summary in head.archived_manifests() {
+                let key = summary.manifest_key.clone();
+                let objects = summary.open(store, memory).await?.referenced_objects()?;
+                if birth {
+                    inventory.register_birth_manifest(root, key, objects);
+                } else {
+                    inventory.register_root_manifest(root, key, objects);
                 }
             }
         }
