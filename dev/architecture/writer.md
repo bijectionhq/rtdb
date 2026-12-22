@@ -432,6 +432,9 @@ The writer restores each request-local reservation guard before comparison.
 The speculative pipeline adopts the committed fold with its catalog, shared erase obligation and applied coordinates, then propagates the keeper lower bound to the remaining suffix.
 Control records and overlapping replay still require ordered anchor processing, and records that replace the writer fold rebuild the pipeline.
 The applied watch and placement callback run after installation of the prefix and exact mirror.
+`Publication::install` returns the result of applying the installed prefix to the speculative writer.
+If version conversion, a control edit, staged adoption or rebase fails, `acknowledge_publication` withdraws the writer and keeps the committed prefix.
+This also covers a failure after earlier controls have already changed the speculative metadata.
 The burst identifies groups of staged submits at this send, one frame per staged submit, so retries that only replay a receipt or join a pending submit contribute no new submit to the [grouping sample](log.md).
 The seat adapts its per-seat in-flight byte budget beneath the configured `pipelineDepth` hard slot ceiling.
 While in-flight groups already fill `pipelineDepth`, the seat's current in-flight byte budget, or a single-group ProbeRTT drain, the burst holds preparing and sending the next batch while still admitting arrivals into the staged queue so they coalesce instead of freezing into small unclaimed groups.

@@ -1565,3 +1565,7 @@ Written, not run (no cargo, no terraform under the owner rule):
   scoped-erase, window-pending, witnessed-assignment and xact-grouped remain unexecuted.
   The slot and order proofs use Verus standard collection contracts.
   The outer actor's operation selection, edits and receipt dispatch remain separate.
+- fix(writer): withdraw on every failed acknowledgement installation.
+  The native regression a_failed_control_after_a_witness_withdraws_only_the_writer
+  and multi-replay caller controls remain unexecuted.
+  The change to Publication::install and Writes::acknowledge_publication has source review only.

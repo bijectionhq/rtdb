@@ -2494,6 +2494,7 @@ class WriterShellTests(ShellCase):
 
     def test_publication_requires_checked_application_before_receipt_release(self):
         publication = "committed receipts are projected and acknowledged after successful application"
+        installation = "coordinate and control failures propagate through the same publication result"
         prefix = "the applied head and every staged receipt match before retiring the ordered prefix"
         capture = "one captured transaction state retains the new evidence and the writer policy"
         for law, original, mutant in (
@@ -2502,14 +2503,18 @@ class WriterShellTests(ShellCase):
             (publication, "(write.at, write.version, &mut write.entry, frame.charge)",
              "(write.at, write.version, &mut write.entry, 0)"),
             (publication, "\n                            occupant.withdraw();", "drop(occupant);"),
-            (publication, "if let Err(error) = self.database.install_committed(state).await {", "if false {"),
+            (publication, "if let Err(error) = self.database.install_committed(state, observed).await {", "if false {"),
             (publication, "Box::pin(self.database.write_view().keep_full_evidence_packs(writer_epoch, through)).await?;", ""),
             (publication, "receipts.len() == group_size", "!receipts.is_empty()"),
             (publication, "if state.head != through {", "if state.head < through {"),
             (publication, "let transactions = TransactState::captured(state)?;", "let transactions = state.transactions.clone();"),
-            (publication, "writer.pipeline.acknowledge_applied(stream.version(through)?, transactions, receipts, runtime.as_ref())",
+            (publication, "publication.install(&mut writer.pipeline, stream, through, runtime)", "Ok(Vec::new())"),
+            (publication, "self.withdraw_writer();\n                return Err(error);", "return Err(error);"),
+            (installation, "pipeline.acknowledge_applied(stream.version(through)?, transactions, receipts, runtime)",
              "Ok(receipts)"),
-            (publication, "writer.pipeline.acknowledge(stream.version(through)?.0)", "Ok(Vec::new())"),
+            (installation, "let version = stream.version(through)?;", "let version = Version(through.0);"),
+            (installation, "for anchor in anchors { anchor.apply(pipeline)?; }", ""),
+            (installation, "let receipts = pipeline.acknowledge(version.0)?;", "let receipts = Vec::new();"),
             (capture, "state.head = committed.capture_basis(state.head)?;", ""),
             (capture, "self.head = self.head.keeping_successors_of(&previous.head);", ""),
             (capture, "self.legal_erasure_bound = previous.legal_erasure_bound;", ""),

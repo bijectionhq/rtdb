@@ -760,6 +760,32 @@ enum Publication {
     Anchored { anchors: Vec<Anchor>, folded: HeadState },
 }
 
+impl Publication {
+    fn install(
+        self, pipeline: &mut SpeculativeHead, stream: FrameCoordinates, through: Lsn,
+        runtime: &dyn logkeeper_contract::effects::Monotonic,
+    ) -> Result<Vec<Receipt>> {
+        match self {
+            Self::Reload(replacement) => {
+                *pipeline = replacement;
+                Ok(Vec::new())
+            }
+            Self::Applied { transactions, receipts } => {
+                pipeline.acknowledge_applied(stream.version(through)?, transactions, receipts, runtime)
+            }
+            Self::Anchored { anchors, folded } => {
+                let version = stream.version(through)?;
+                for anchor in anchors { anchor.apply(pipeline)?; }
+                let receipts = pipeline.acknowledge(version.0)?;
+                if pipeline.durable().cut() == folded.cut() {
+                    pipeline.rebase_acknowledged(folded)?;
+                }
+                Ok(receipts)
+            }
+        }
+    }
+}
+
 impl Writes<'_> {
     pub(in crate::pipeline) async fn publish_staged(
         &mut self,
@@ -949,7 +975,6 @@ impl Writes<'_> {
         still_owned(self.database)?;
         let acknowledging = now();
         let state = self.database.state();
-        let stream = state.stream;
         let publication = if reload {
             Publication::Reload(self.database.write_view().new_pipeline()?)
         } else if receipts.len() == group_size && witnessed_only {
@@ -962,44 +987,7 @@ impl Writes<'_> {
             let folded = state.capture_basis(state.transactions.head().clone())?;
             Publication::Anchored { anchors, folded }
         };
-        let runtime = Arc::clone(&self.database.options.monotonic);
-        let writer = self.database.seat.phase
-            .serving_mut()
-            .filter(|writer| writer.writer_epoch.epoch == writer_epoch.epoch)
-            .ok_or_else(no_writer)?;
-        if let Some(gate) = &writer.hold_gate { gate.acknowledge(through); }
-        let result = match publication {
-            Publication::Reload(pipeline) => {
-                writer.pipeline = pipeline;
-                Ok(Vec::new())
-            }
-            Publication::Applied { transactions, receipts } => {
-                writer.pipeline.acknowledge_applied(stream.version(through)?, transactions, receipts, runtime.as_ref())
-            }
-            Publication::Anchored { anchors, folded } => {
-                for anchor in anchors {
-                    anchor.apply(&mut writer.pipeline)?;
-                }
-                // Control frames and overlap with a recovered prefix lack a complete set of fresh receipts.
-                writer.pipeline.acknowledge(stream.version(through)?.0).and_then(|receipts| {
-                    if writer.pipeline.durable().cut() == folded.cut() {
-                        writer.pipeline.rebase_acknowledged(folded)?;
-                    }
-                    Ok(receipts)
-                })
-            }
-        };
-        let receipts = match result {
-            Ok(receipts) => receipts,
-            Err(error) => {
-                self.withdraw_writer();
-                return Err(error);
-            }
-        };
-        writer.acknowledged = through;
-        if !receipts.is_empty() {
-            writer.idle_since = self.database.options.monotonic.now();
-        }
+        let receipts = self.acknowledge_publication(writer_epoch, through, publication)?;
         if let (Some(start), Some(apply), Some(install), Some(keep), Some(ack), Some(end)) =
             (started, applying, installing, evidence, acknowledging, now())
         {
@@ -1015,6 +1003,30 @@ impl Writes<'_> {
                 publish_ack_us = micros(end - ack));
         }
         Ok((receipts, full_evidence))
+    }
+
+    /// Any failed installation may have folded only a prefix of its anchors.
+    /// Keep the committed prefix and remove the speculative writer as a unit.
+    fn acknowledge_publication(
+        &mut self, writer_epoch: AppendAuthority, through: Lsn, publication: Publication,
+    ) -> Result<Vec<Receipt>> {
+        let stream = self.database.state().stream;
+        let runtime = self.database.options.monotonic.as_ref();
+        let writer = self.database.seat.phase
+            .serving_mut()
+            .filter(|writer| writer.writer_epoch.epoch == writer_epoch.epoch)
+            .ok_or_else(no_writer)?;
+        if let Some(gate) = &writer.hold_gate { gate.acknowledge(through); }
+        let receipts = match publication.install(&mut writer.pipeline, stream, through, runtime) {
+            Ok(receipts) => receipts,
+            Err(error) => {
+                self.withdraw_writer();
+                return Err(error);
+            }
+        };
+        writer.acknowledged = through;
+        if !receipts.is_empty() { writer.idle_since = runtime.now(); }
+        Ok(receipts)
     }
 
     pub(in crate::pipeline) async fn commit_one(
@@ -1477,6 +1489,28 @@ mod tests {
         assert!(!archive.contains(prefix).await.unwrap());
         work.run().await.unwrap();
         assert!(archive.contains(prefix).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn a_failed_control_after_a_witness_withdraws_only_the_writer() {
+        let cell = TestCell::new();
+        cell.create(DATABASE).await;
+        let mut writer = cell.writer(DATABASE, 1).await;
+        let epoch = writer.authority().unwrap();
+        let through = writer.state().head;
+        let folded = writer.state().transactions.head().clone();
+        let version = writer.state().stream.version(through).unwrap().0;
+        let section = rtdb_history::Section::from_parts(
+            "rtdb.test.NotAControl".to_owned(), rtdb_value::schema::SchemaId([0; 32]), Vec::new(),
+        );
+        let anchors = vec![Anchor::Witnessed(Timestamp(i64::MAX)), Anchor::Control { section, version }];
+        let change = Publication::Anchored { anchors, folded };
+        let prior = writer.state().transactions.head().meta.witnessed_lo();
+        assert!(writer.seat.phase.serving().is_some());
+        assert!(writer.writes().acknowledge_publication(epoch, through, change).is_err());
+        assert!(writer.seat.phase.writer().is_none());
+        assert_eq!(writer.state().head, through);
+        assert_eq!(writer.state().transactions.head().meta.witnessed_lo(), prior);
     }
 
     #[tokio::test]

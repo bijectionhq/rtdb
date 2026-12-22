@@ -760,6 +760,9 @@ rule GroupCommitQueuedWrites {
     -- The durable pipeline takes the immutable committed head at exactly the acknowledged version, including its erasure obligations.
     -- The surviving speculative suffix inherits the applied keeper lower bound without changing its generation.
     -- Ordered controls and overlap with a recovered prefix retain their separate anchor and acknowledgement checks.
+    -- A failed stream conversion, control anchor, staged adoption or rebase while installing the acknowledgement
+    -- withdraws the speculative writer before publishing any receipts or advancing the writer's acknowledged position.
+    -- The installed committed prefix remains available to recovery.
     -- The applied watch advances only after the committed prefix and its exact mirror are installed.
     -- A wholly definite failed suffix releases its claims before any resend.
     -- An uncertain drain retains the submitted extent in its observation without inferring quorum or application from it.
