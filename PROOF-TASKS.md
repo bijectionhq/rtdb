@@ -3175,6 +3175,9 @@ Model reseal as replacement by an injective generation unit and prove that closi
   This does not imply a common reachable history for an arbitrary collection of those entries.
   `writer_probe` applies the actual fresh writer edit and image lookup. `writer_residual` identifies the exact observations these probes distinguish.
   `writer_equivalence` proves that histories agreeing on all probes preserve every ordered field and the reply on retry, even if the historical visibility times differ.
+  `independent_writers` runs the production edit twice from one register over two such histories, with neither writer seeing the other's result.
+  The epoch, replies, scan hold, ordered winners and ordered pending holds are equal. Prior winners keep their stored order and replayed winners follow in position order.
+  Both writers receive the same epoch, uploads and required positions. Deriving those inputs from each writer's own state, and equality of the serialized bytes, remain open.
   Native object selection, I/O, publication ordering and retirement calls still require refinement.
 - [Writer selection](rust/crates/reclaim-ledger/src/collection/winners.rs) consumes requested positions once.
   A delayed same-epoch register wins each tie. On takeover only its sealed observations precede replay.

@@ -287,6 +287,37 @@ fn writer_equivalence(
     (book, retry, reply, answer)
 }
 
+/// Two writers take over the same register without seeing each other's
+/// result. Their histories may record different publication and coverage
+/// times. The stored fields then agree in value and order, so whichever
+/// conditional write lands first, the other proposes the same register.
+fn independent_writers(
+    prior: &register::RootRegister, left: &coverage::RootHistory, right: &coverage::RootHistory,
+    epoch: u64, newest: Option<RegisteredRoot>, staging: Option<RegisteredRoot>,
+    required: &std::collections::BTreeSet<u64>,
+) -> (out: (register::RootRegister, register::RootRegister, Option<RegisteredRoot>, Option<RegisteredRoot>))
+    requires
+        prior.consistent(), prior.epoch <= epoch, vstd::std_specs::btree::btree_set_inv(required),
+        coverage::ordered(left.covered@), coverage::ordered(right.covered@),
+        catalog_queries(left.covered@, right.covered@),
+    ensures
+        out.0.consistent(), out.1.consistent(),
+        out.0.epoch == epoch, out.1.epoch == epoch, out.2 == out.3,
+        out.0.first_split_scan == out.1.first_split_scan,
+        out.0.covered@ == out.1.covered@, out.0.pending@ == out.1.pending@,
+{
+    let (first, reply) = prior.for_writer(epoch, left, newest, staging, required);
+    let (second, answer) = prior.for_writer(epoch, right, newest, staging, required);
+    proof {
+        writer_residual(left.covered@, right.covered@);
+        winners::independent(prior.covered@, prior.epoch == epoch,
+            winners::demands(required@, newest, staging), left.covered@, right.covered@,
+            first.covered@, second.covered@);
+        if let Some(root) = newest { first.same_winner(&second, root.0); }
+    }
+    (first, second, reply, answer)
+}
+
 /// A lost writer reply followed by reopening the checkpoint and applying
 /// the just-published seals must preserve the reply and all register fields.
 fn writer_retry(

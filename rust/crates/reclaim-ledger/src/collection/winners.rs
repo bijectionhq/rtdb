@@ -402,6 +402,128 @@ proof fn joined(
     }
 }
 
+// The order of the stored vector matters to write suppression. A
+// predecessor can already be in arbitrary order. Preserve eligible
+// incumbents first and append still-needed observations in replay order.
+spec fn merged(
+    prior: Seq<RegisteredEntry>, all: bool, candidates: Seq<RegisteredEntry>,
+    wanted: Set<u64>, latest: Option<u64>,
+) -> Seq<RegisteredEntry> {
+    let targets = match latest { Some(p) => wanted.insert(p), None => wanted };
+    let remaining = targets.filter(|p: u64| offered(prior, all, p).is_none());
+    prior.filter(choose_record(all, targets)) + candidates.filter(choose_record(true, remaining))
+}
+
+#[verifier::opaque]
+spec fn materialized(
+    prior: Seq<RegisteredEntry>, all: bool, replay: Seq<CoveredRoot>,
+    wanted: Set<u64>, out: Seq<RegisteredEntry>,
+) -> bool {
+    exists|latest: Option<u64>| #[trigger] within(prior, all, replay, latest) &&
+        out == merged(prior, all, observations(replay), wanted, latest)
+}
+
+#[verifier::opaque]
+pub(super) closed spec fn arranged(
+    prior: Seq<RegisteredEntry>, all: bool, history: Seq<CoveredRoot>,
+    wanted: Set<u64>, out: Seq<RegisteredEntry>,
+) -> bool {
+    exists|hot: Seq<CoveredRoot>| #[trigger] projection::projects(history, u64::MAX, wanted, hot)
+        && materialized(prior, all, hot, wanted, out)
+}
+
+proof fn materialize(
+    prior: Seq<RegisteredEntry>, all: bool, replay: Seq<CoveredRoot>, requested: Set<u64>,
+    latest: Option<u64>, targets: Set<u64>, first: Seq<RegisteredEntry>, remaining: Set<u64>,
+    out: Seq<RegisteredEntry>, unused: Set<u64>,
+)
+    requires
+        within(prior, all, replay, latest),
+        targets == match latest { Some(at) => requested.insert(at), None => requested },
+        consumed(prior, all, targets, Seq::empty(), remaining, first),
+        consumed(observations(replay), true, remaining, first, unused, out),
+    ensures materialized(prior, all, replay, requested, out),
+{
+    reveal(materialized);
+    assert(first =~= prior.filter(choose_record(all, targets)));
+    assert(remaining =~= targets.filter(|p: u64| offered(prior, all, p).is_none()));
+    assert(out == merged(prior, all, observations(replay), requested, latest));
+}
+
+proof fn arrange(
+    prior: Seq<RegisteredEntry>, all: bool, history: Seq<CoveredRoot>, wanted: Set<u64>,
+    hot: Seq<CoveredRoot>, out: Seq<RegisteredEntry>,
+)
+    requires
+        projection::projects(history, u64::MAX, wanted, hot), materialized(prior, all, hot, wanted, out),
+    ensures arranged(prior, all, history, wanted, out),
+{
+    reveal(arranged);
+}
+
+// Selecting every stored position again leaves the vector as it was.
+proof fn stable(
+    prior: Seq<RegisteredEntry>, replay: Seq<CoveredRoot>, targets: Set<u64>,
+    first: Seq<RegisteredEntry>, remaining: Set<u64>, out: Seq<RegisteredEntry>, unused: Set<u64>,
+)
+    requires
+        positioned(prior), positioned(out), coverage::ordered(replay),
+        consumed(prior, true, targets, Seq::empty(), remaining, first),
+        consumed(observations(replay), true, remaining, first, unused, out),
+        forall|p: u64| #[trigger] lookup(prior, p) == #[trigger] lookup(out, p),
+    ensures out == prior,
+{
+    assert forall|p: u64| #[trigger] lookup(out, p).is_some() implies targets.contains(p) by {
+        joined(prior, true, replay, targets, first, remaining, out, unused);
+    }
+    assert(Seq::empty() + prior.filter(choose_record(true, targets)) =~=
+        prior.filter(choose_record(true, targets)));
+    unchanged(prior, targets, observations(replay).filter(choose_record(true, remaining)), out);
+}
+
+// The newest winner is the newest entry of the selection itself.
+proof fn same_peak(
+    prior: Seq<RegisteredEntry>, all: bool, replay: Seq<CoveredRoot>, targets: Set<u64>,
+    latest: Option<u64>, out: Seq<RegisteredEntry>,
+)
+    requires
+        within(prior, all, replay, latest),
+        latest matches Some(top) ==> targets.contains(top),
+        forall|p: u64| #[trigger] lookup(out, p) ==
+            if targets.contains(p) { winner(prior, all, replay, p) } else { None },
+    ensures
+        forall|p: u64| #[trigger] greatest(out, true, replay, p) == #[trigger] greatest(prior, all, replay, p),
+{
+    if let Some(top) = latest {
+        assert(winner(out, true, replay, top).is_some());
+    }
+    assert forall|p: u64| #[trigger] winner(out, true, replay, p).is_some() implies
+        latest.is_some() && p <= latest.unwrap() by {
+        assert(winner(prior, all, replay, p).is_some());
+    }
+    assert(within(out, true, replay, latest));
+    assert forall|p: u64| #[trigger] greatest(out, true, replay, p) == #[trigger] greatest(prior, all, replay, p) by {
+        last_peak(prior, all, replay, latest, p);
+        last_peak(out, true, replay, latest, p);
+    }
+}
+
+proof fn chosen(
+    prior: Seq<RegisteredEntry>, all: bool, replay: Seq<CoveredRoot>, requested: Set<u64>,
+    latest: Option<u64>, targets: Set<u64>, out: Seq<RegisteredEntry>, p: u64,
+)
+    requires
+        within(prior, all, replay, latest),
+        targets == match latest { Some(at) => requested.insert(at), None => requested },
+        lookup(out, p) == if targets.contains(p) { winner(prior, all, replay, p) } else { None },
+    ensures
+        lookup(out, p) == if requested.contains(p) || greatest(prior, all, replay, p) {
+            winner(prior, all, replay, p)
+        } else { None },
+{
+    last_peak(prior, all, replay, latest, p);
+}
+
 proof fn combined(
     prior: Seq<RegisteredEntry>, all: bool, replay: Seq<CoveredRoot>, requested: Set<u64>,
     latest: Option<u64>, targets: Set<u64>, first: Seq<RegisteredEntry>, remaining: Set<u64>,
@@ -414,29 +536,18 @@ proof fn combined(
         consumed(observations(replay), true, remaining, first, unused, out),
     ensures selects(prior, all, replay, requested, out),
 {
-    joined(prior, all, replay, targets, first, remaining, out, unused);
     assert forall|p: u64| #[trigger] lookup(out, p) ==
         if requested.contains(p) || greatest(prior, all, replay, p) { winner(prior, all, replay, p) }
         else { None } by {
-        last_peak(prior, all, replay, latest, p);
+        joined(prior, all, replay, targets, first, remaining, out, unused);
+        chosen(prior, all, replay, requested, latest, targets, out, p);
     }
-    if let Some(top) = latest {
-        assert(targets.contains(top));
-        assert(winner(out, true, replay, top).is_some());
-    }
-    assert forall|p: u64| #[trigger] winner(out, true, replay, p).is_some() implies
-        latest.is_some() && p <= latest.unwrap() by {
-        assert(winner(prior, all, replay, p).is_some());
-    }
-    assert(within(out, true, replay, latest));
-    assert forall|p: u64| #[trigger] greatest(out, true, replay, p) == #[trigger] greatest(prior, all, replay, p) by {
-        last_peak(prior, all, replay, latest, p);
-        last_peak(out, true, replay, latest, p);
+    assert(forall|p: u64| #[trigger] greatest(out, true, replay, p) == #[trigger] greatest(prior, all, replay, p)) by {
+        joined(prior, all, replay, targets, first, remaining, out, unused);
+        same_peak(prior, all, replay, targets, latest, out);
     }
     if all && (forall|p: u64| #[trigger] lookup(prior, p) == #[trigger] lookup(out, p)) {
-        assert(Seq::empty() + prior.filter(choose_record(true, targets)) =~=
-            prior.filter(choose_record(true, targets)));
-        unchanged(prior, targets, observations(replay).filter(choose_record(true, remaining)), out);
+        stable(prior, replay, targets, first, remaining, out, unused);
     }
 }
 }
@@ -455,7 +566,9 @@ fn request(wanted: &mut BTreeSet<u64>, at: u64) {
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires positioned(prior@), coverage::ordered(replay@), btree_set_inv(&wanted),
-    ensures selects(prior@, all, replay@, wanted@, out@),
+    ensures
+        selects(prior@, all, replay@, wanted@, out@),
+        materialized(prior@, all, replay@, wanted@, out@),
 ))]
 fn retain(
     prior: &[RegisteredEntry], all: bool, replay: &[CoveredRoot], mut wanted: BTreeSet<u64>,
@@ -488,6 +601,7 @@ fn retain(
     );
     #[cfg(verus_keep_ghost)]
     proof! {
+        materialize(prior@, all, replay@, requested, latest, targets, first, remaining, out@, wanted@);
         combined(prior@, all, replay@, requested, latest, targets, first, remaining, out@, wanted@);
     }
     out
@@ -557,6 +671,14 @@ proof fn projected(
     }
 }
 
+proof fn answered(
+    prior: Seq<RegisteredEntry>, all: bool, history: Seq<CoveredRoot>,
+    wanted: Set<u64>, out: Seq<RegisteredEntry>, p: u64,
+)
+    requires selects(prior, all, history, wanted, out), wanted.contains(p),
+    ensures lookup(out, p) == winner(prior, all, history, p),
+{}
+
 // Freezing first, then joining, makes exactly the same choices as
 // retaining against the full hot history, including a delayed publication.
 proof fn full_history(
@@ -578,6 +700,114 @@ proof fn full_history(
         projected(out, true, history, wanted, hot, p);
         assert(greatest(out, true, hot, p) == greatest(prior, all, hot, p));
     }
+}
+
+proof fn latest_in(
+    a: Seq<CoveredRoot>, b: Seq<CoveredRoot>, p: u64,
+)
+    requires
+        coverage::ordered(a), coverage::ordered(b),
+        forall|q: u64| #[trigger] observed(lookup(a, q)) == #[trigger] observed(lookup(b, q)),
+        projection::latest(a, u64::MAX, p),
+    ensures projection::latest(b, u64::MAX, p),
+{
+    visible(a, p);
+    visible(b, p);
+    assert(observed(lookup(a, p)) == observed(lookup(b, p)));
+    assert forall|q: u64| q > p implies #[trigger] projection::visible(b, u64::MAX, q).is_none() by {
+        visible(a, q);
+        visible(b, q);
+        assert(projection::visible(a, u64::MAX, q).is_none());
+        assert(observed(lookup(a, q)) == observed(lookup(b, q)));
+    }
+}
+
+proof fn observed_inclusion(a: Seq<CoveredRoot>, b: Seq<CoveredRoot>)
+    requires
+        coverage::ordered(a), coverage::ordered(b),
+        forall|p: u64| #[trigger] observed(lookup(a, p)) == #[trigger] observed(lookup(b, p)),
+    ensures
+        observations(a).len() <= observations(b).len(),
+        observations(a).len() == observations(b).len() ==> observations(a) == observations(b),
+{
+    let left = observations(a);
+    let right = observations(b);
+    assert forall|i: int, j: int| 0 <= i < j < left.len() implies
+        #[trigger] left[i].root.0 < #[trigger] left[j].root.0 by {
+        assert(a[i].root.0 < a[j].root.0);
+    }
+    assert forall|i: int, j: int| 0 <= i < j < right.len() implies
+        #[trigger] right[i].root.0 < #[trigger] right[j].root.0 by {
+        assert(b[i].root.0 < b[j].root.0);
+    }
+    assert forall|i: int| 0 <= i < left.len() implies right.contains(#[trigger] left[i]) by {
+        let p = a[i].root.0;
+        coverage::found(a, p, i);
+        assert(observed(lookup(a, p)) == observed(lookup(b, p)));
+        let j = choose|j: int| holds(b, p, j);
+        assert(left[i] == right[j]);
+    }
+    super::search::inclusion(left, right, |r: RegisteredEntry| r.root.0);
+}
+
+proof fn projected_observations(
+    left: Seq<CoveredRoot>, right: Seq<CoveredRoot>, wanted: Set<u64>,
+    a: Seq<CoveredRoot>, b: Seq<CoveredRoot>,
+)
+    requires
+        coverage::ordered(left), coverage::ordered(right),
+        forall|p: u64| #[trigger] observed(lookup(left, p)) == #[trigger] observed(lookup(right, p)),
+        projection::projects(left, u64::MAX, wanted, a),
+        projection::projects(right, u64::MAX, wanted, b),
+    ensures
+        forall|p: u64| #[trigger] observed(lookup(a, p)) == #[trigger] observed(lookup(b, p)),
+        observations(a) == observations(b),
+{
+    assert forall|p: u64| #[trigger] observed(lookup(a, p)) == #[trigger] observed(lookup(b, p)) by {
+        if projection::latest(left, u64::MAX, p) { latest_in(left, right, p); }
+        if projection::latest(right, u64::MAX, p) { latest_in(right, left, p); }
+        visible(left, p);
+        visible(right, p);
+        assert(observed(lookup(left, p)) == observed(lookup(right, p)));
+    }
+    observed_inclusion(a, b);
+    observed_inclusion(b, a);
+}
+
+// Two selections start from the same tagged value. Each can see a
+// different ordered replay, including entirely different control times.
+pub(super) proof fn independent(
+    prior: Seq<RegisteredEntry>, all: bool, wanted: Set<u64>,
+    left: Seq<CoveredRoot>, right: Seq<CoveredRoot>, x: Seq<RegisteredEntry>, y: Seq<RegisteredEntry>,
+)
+    requires
+        coverage::ordered(left), coverage::ordered(right),
+        forall|p: u64| #[trigger] observed(lookup(left, p)) == #[trigger] observed(lookup(right, p)),
+        arranged(prior, all, left, wanted, x), arranged(prior, all, right, wanted, y),
+    ensures x == y,
+{
+    reveal(arranged);
+    reveal(materialized);
+    let a = choose|hot: Seq<CoveredRoot>| projection::projects(left, u64::MAX, wanted, hot)
+        && materialized(prior, all, hot, wanted, x);
+    let b = choose|hot: Seq<CoveredRoot>| projection::projects(right, u64::MAX, wanted, hot)
+        && materialized(prior, all, hot, wanted, y);
+    projected_observations(left, right, wanted, a, b);
+    let l = choose|limit: Option<u64>| within(prior, all, a, limit) &&
+        x == merged(prior, all, observations(a), wanted, limit);
+    let r = choose|limit: Option<u64>| within(prior, all, b, limit) &&
+        y == merged(prior, all, observations(b), wanted, limit);
+    if let Some(p) = l {
+        assert(observed(lookup(a, p)) == observed(lookup(b, p)));
+        assert(winner(prior, all, b, p).is_some());
+        assert(r.is_some() && p <= r.unwrap());
+    }
+    if let Some(p) = r {
+        assert(observed(lookup(a, p)) == observed(lookup(b, p)));
+        assert(winner(prior, all, a, p).is_some());
+        assert(l.is_some() && p <= l.unwrap());
+    }
+    assert(l == r);
 }
 
 pub(super) proof fn repeat(
@@ -654,9 +884,12 @@ impl RootRegister {
             self.advanced(out.0, epoch), out.0.consistent(),
             selects(self.covered@, self.epoch == epoch, history.covered@,
                 demands(required@, newest, staging), out.0.covered@),
+            arranged(self.covered@, self.epoch == epoch, history.covered@,
+                demands(required@, newest, staging), out.0.covered@),
             out.1 == reply(self.covered@, self.epoch == epoch, history.covered@, newest),
             out.1 == match newest { Some(root) => out.0.occupant(root.0), None => None },
             out.0.settled_holds(required@, newest, staging),
+            out.0.pending@ == self.holds_in_order(epoch, out.0.covered@, required@, newest, staging),
             self.epoch == epoch && self.covered@ == out.0.covered@ && self.settled_holds(required@, newest, staging)
                 ==> out.0.pending@ == self.pending@,
             forall|r: RegisteredRoot| #[trigger] out.0.withheld(r) ==
@@ -678,8 +911,10 @@ impl RootRegister {
         proof! {
             let targets = demands(required@, newest, staging);
             full_history(self.covered@, same_epoch, history.covered@, targets, hot@, next.covered@);
+            arrange(self.covered@, same_epoch, history.covered@, targets, hot@, next.covered@);
             if let Some(root) = newest {
                 assert(targets.contains(root.0));
+                answered(self.covered@, same_epoch, history.covered@, targets, next.covered@, root.0);
                 next.winner_record(root.0);
             }
         }

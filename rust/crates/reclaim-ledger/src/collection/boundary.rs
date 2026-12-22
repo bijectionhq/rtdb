@@ -197,12 +197,14 @@ impl RootRegister {
         requires self.consistent(), self.staged(*next, self.epoch, root),
         ensures
             next.consistent(), next.epoch == self.epoch, next.first_split_scan == self.first_split_scan,
+            next.pending@ == Self::append_hold(self.covered@, self.pending@, Some(root)),
             self.withheld(root) || self.lookup(root).is_some() ==> next.pending@ == self.pending@,
             next.covered@ == self.covered@,
             forall|r: RegisteredRoot| #[trigger] next.withheld(r) ==
                 (self.withheld(r) || (r == root && self.lookup(root).is_none())),
     {
         self.stage_consistent(next, self.epoch, root);
+        self.read_position(root);
         self.winner_at(root);
         assert forall|r: RegisteredRoot| #[trigger] next.withheld(r) ==
             (self.withheld(r) || (r == root && self.lookup(root).is_none())) by {
@@ -222,6 +224,35 @@ impl RootRegister {
         ISet::new(|r: RegisteredRoot| required.contains(r.0) || newest == Some(r) || staging == Some(r))
     }
 
+    // The order is part of the stored value. Carry old protections in
+    // order, then append each missing request once, newest before staging.
+    spec fn pending_filter(
+        covered: Seq<RegisteredEntry>, wanted: ISet<RegisteredRoot>,
+    ) -> spec_fn(RegisteredRoot) -> bool {
+        |r: RegisteredRoot| wanted.contains(r) &&
+            super::register::reading(coverage::lookup(covered, r.0), r).is_none()
+    }
+
+    spec fn append_hold(
+        covered: Seq<RegisteredEntry>, held: Seq<RegisteredRoot>, candidate: Option<RegisteredRoot>,
+    ) -> Seq<RegisteredRoot> {
+        match candidate {
+            Some(r) => if super::register::reading(coverage::lookup(covered, r.0), r).is_some() ||
+                held.contains(r) { held } else { held.push(r) },
+            None => held,
+        }
+    }
+
+    pub(super) closed spec fn holds_in_order(
+        self, epoch: u64, covered: Seq<RegisteredEntry>, required: Set<u64>,
+        newest: Option<RegisteredRoot>, staging: Option<RegisteredRoot>,
+    ) -> Seq<RegisteredRoot> {
+        let before = if self.epoch == epoch {
+            self.pending@.filter(Self::pending_filter(covered, Self::requested(required, newest, staging)))
+        } else { Seq::empty() };
+        Self::append_hold(covered, Self::append_hold(covered, before, newest), staging)
+    }
+
     pub(super) closed spec fn settled_holds(
         self, required: Set<u64>, newest: Option<RegisteredRoot>, staging: Option<RegisteredRoot>,
     ) -> bool {
@@ -231,7 +262,8 @@ impl RootRegister {
     }
 
     spec fn filtered(self, next: Self, wanted: ISet<RegisteredRoot>, n: int) -> bool {
-        forall|r: RegisteredRoot| #[trigger] next.withheld(r) ==
+        &&& next.pending@ == self.pending@.take(n).filter(Self::pending_filter(next.covered@, wanted))
+        &&& forall|r: RegisteredRoot| #[trigger] next.withheld(r) ==
             (wanted.contains(r) && self.pending@.take(n).contains(r) && next.lookup(r).is_none())
     }
 
@@ -248,6 +280,8 @@ impl RootRegister {
     {
         let root = self.pending@[i];
         let seen = self.pending@.take(i);
+        before.read_position(root);
+        seen.lemma_filter_push(root, Self::pending_filter(before.covered@, wanted));
         assert(self.pending@.take(i + 1) =~= seen.push(root));
         if seen.contains(root) {
             let j = choose|j: int| 0 <= j < seen.len() && seen[j] == root;
@@ -614,6 +648,8 @@ impl RootRegister {
             final(next).consistent(), final(next).covered@ == old(next).covered@,
             final(next).epoch == old(next).epoch,
             final(next).first_split_scan == old(next).first_split_scan,
+            final(next).pending@ == self.pending@.filter(Self::pending_filter(final(next).covered@,
+                Self::requested(required@, newest, staging))),
             self.covered@ == final(next).covered@ && self.settled_holds(required@, newest, staging)
                 ==> final(next).pending@ == self.pending@,
             forall|r: RegisteredRoot| #[trigger] final(next).withheld(r) ==
@@ -625,7 +661,12 @@ impl RootRegister {
         newest: Option<RegisteredRoot>, staging: Option<RegisteredRoot>,
     ) {
         #[cfg(verus_keep_ghost)]
-        proof! { super::projection::key_order(); }
+        proof! {
+            super::projection::key_order();
+            assert(self.pending@.take(0).filter(Self::pending_filter(next.covered@,
+                Self::requested(required@, newest, staging))) =~= Seq::<RegisteredRoot>::empty());
+            assert(next.pending@ =~= Seq::<RegisteredRoot>::empty());
+        }
         let mut i = 0;
         #[cfg_attr(verus_keep_ghost, verus_spec(
             invariant
@@ -672,6 +713,7 @@ impl RootRegister {
         ensures
             self.advanced(out.0, epoch), out.0.consistent(), out.0.covered@ == covered@,
             out.0.settled_holds(required@, newest, staging),
+            out.0.pending@ == self.holds_in_order(epoch, covered@, required@, newest, staging),
             self.epoch == epoch && self.covered@ == covered@ && self.settled_holds(required@, newest, staging)
                 ==> out.0.pending@ == self.pending@,
             out.1 == match newest { Some(root) => out.0.occupant(root.0), None => None },
@@ -693,6 +735,7 @@ impl RootRegister {
         if let Some(root) = staging { let _ = next.protect(root); }
         #[cfg(verus_keep_ghost)]
         proof! {
+            if self.epoch != epoch { assert(carried@.pending@ =~= Seq::<RegisteredRoot>::empty()); }
             if let Some(root) = newest { carried@.protected_holds(&selected@, root); }
             if let Some(root) = staging { selected@.protected_holds(&next, root); }
             if let Some(root) = newest { carried@.same_winner(&next, root.0); }
