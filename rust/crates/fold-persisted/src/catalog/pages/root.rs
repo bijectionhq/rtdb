@@ -643,7 +643,7 @@ impl BoundedCatalog {
         Ok(())
     }
 
-    /// `σ_cat`: what an `RootPublish` names as `fold`, binding the top page with the intake high-water marks and the history
+    /// `σ_cat`: what an `RootPublish` names as `fold`, binding the top page with the last batch folded and the history
     /// floor, so replay to the same position reproduces it.
     /// Refuses as [`BoundedCatalog::top_digest`] does.
     pub fn fold_digest(&self, through: Lsn) -> Result<Digest> {
@@ -653,7 +653,7 @@ impl BoundedCatalog {
     fn publication_digests(&self, through: Lsn) -> Result<(Digest, Digest)> {
         let catalog = self.top_digest(through)?;
         let fold = sigma_cat(&CatalogMetadata {
-            catalog, intake: &self.root.fold.intake(), history_floor: Version(self.root.fold.history_floor),
+            catalog, folded: self.root.fold.folded(), history_floor: Version(self.root.fold.history_floor),
         });
         Ok((catalog, fold))
     }

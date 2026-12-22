@@ -1509,12 +1509,12 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 ## Pass B — redirect the retired log-machine proof sources
 
 - status: todo
-- note: the `admission_bounds`, `cursor_decision` and `intake` mounts and the `supported_codec` binding are still present.
+- note: the `admission_bounds` and `cursor_decision` mounts and the `supported_codec` binding are still present. The `intake` mount is deleted with its source, which only tests called.
 - In `verification/verus/fold/proof.rs`, replace the mounts for `admission_bounds`, `cursor_decision` and `intake` with a mount of the pure section-routing and snapshot-restore decisions once Pass P extracts their proof kernel.
 - In `verification/verus/fold/area.json`, replace the `proof::admission_bounds::*`, `proof::cursor_decision::*` and `proof::intake::*` required-function bindings and their mutation controls with section-fold controls for whole-entry refusal, unique family ownership and complete snapshots.
 - In `verification/verus/codec/proof.rs` and `verification/verus/codec/area.json`, replace the `supported_codec` mount and required-function binding with the owner schema readability decision.
 - The former `fold` oracle fixture belongs to the historical registration at `b4033d9565fb016431455682a23aba12fb63d3f5`.
-- The current `intake::Watermarks` data remains a catalog metadata dependency until `Head<R>` snapshots replace that image.
+- The catalog digest still binds `FoldImage::folded`, whose two fields production never sets. They go with the next change of the top page format.
 
 ## Pass C1 — `Standing::step`
 

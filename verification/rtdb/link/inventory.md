@@ -103,8 +103,7 @@ The [fold area notes](areas/fold/README.md) describe the ordering and encoding c
 | `link_readiness` | `link_readiness_code` relates the readiness verdicts. |
 | `link_may_acknowledge` | `link_may_acknowledge` relates the durable and applied cuts and the read-back verdict. |
 | `link_cover_edges` | `link_first_suffix_position` links the first position of the covered suffix. The full edge projection remains open. |
-| `link_intake_admit` | `link_advances_coordinate_order` relates admission against a prior source coordinate. |
-| `link_resume_point` | `link_next_ordinal` relates the successor ordinal, including the native bound. |
+| `link_intake_admit`, `link_resume_point` | Archived with `fold-core/src/intake.rs`, which only tests called. |
 | `link_changes` | Archived with `feeds/retained_changes.rs`, which nothing called. `link_is_owed` and `link_stays_clear` under `feed_delivery` relate the served feed. |
 
 The former `link_step` and `link_sigma_cat` fold differential and install-refusal fixture are archived at [RTDB revision b4033d9565](https://github.com/bijectionhq/rtdb/blob/b4033d9565fb016431455682a23aba12fb63d3f5/verification/rtdb/RTDB/Recovery/Oracle.lean).
@@ -152,7 +151,7 @@ These names come from the current area manifests and their matching equivalence 
 | `compaction_step` | `link_earlier`, `link_marker_may_elide`, `link_precedes`, `link_visible_cell`, `link_below_erase_position`, `link_cell_closed_by_horizon`, `link_balanced` |
 | `contributor_page` | `link_initial`, `link_through`, `link_progress`, `link_spend` |
 | `dated_file` | `link_meets`, `link_supersedes` |
-| `fold` | `link_may_acknowledge`, `link_advances_coordinate_order`, `link_next_ordinal`, `link_readiness_code`, `link_following`, `link_admits_checkpoint`, `link_admits_entry`, `link_admits_page_position`, `link_page_limit`, `link_page_start`, `link_observed_head`, `link_retained_span`, `link_retained_next`, `link_retained_retry`, `link_deliver`, `link_resume`, `link_anchor_matches`, `link_after_page`, `link_after_trim`, `link_publication_positioned`, `link_publication_on_stream`, `link_publication_facts_admit`, `link_publication_lease_within` |
+| `fold` | `link_may_acknowledge`, `link_readiness_code`, `link_following`, `link_admits_checkpoint`, `link_admits_entry`, `link_admits_page_position`, `link_page_limit`, `link_page_start`, `link_observed_head`, `link_retained_span`, `link_retained_next`, `link_retained_retry`, `link_deliver`, `link_resume`, `link_anchor_matches`, `link_after_page`, `link_after_trim`, `link_publication_positioned`, `link_publication_on_stream`, `link_publication_facts_admit`, `link_publication_lease_within` |
 | `iid_partition` | `link_valid_path` |
 | `interval_intersection` | `link_intersects`, `link_project` |
 | `key_state` | `link_creation_tag`, `link_destruction_tag` |

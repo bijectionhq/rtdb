@@ -1,5 +1,5 @@
 {
-  "summary": "Intake ordering, the SHARD-v1 acknowledgement and readiness models, signed frame coordinates, writer recovery position and the Multi journal replay cut, checkpoint scan, contiguity, exact byte charges and trim rules. The asynchronous open's decision on a prepared scan refuses a gap for want of a basis before an incomplete extent, and otherwise installs exactly the scan's image, a later image's basis and the interruption flag. Composed with preparation: the newest publication at or below the target is the only image ever opened; if reclamation removed part of its suffix the open refuses instead of falling back; otherwise its cut lies between the retained predecessor and the target, and a complete replay keeps exactly the retained frames through the target, which contain the image's whole suffix. Every prefix the replay builds steps one production visit, which admits only the next position under no older epoch, so a finished replay visited each position from its opening through its head once. When each step folds the log's record there and the image is the fold through its cut, the state is the fold of the whole log through the head. The retained read itself is one value that takes each frame at the next position only, restarts at a trimmed floor still owing its target, and ends only with an unbroken range from its floor through the target or up to a frame it cannot read.",
+  "summary": "The SHARD-v1 acknowledgement and readiness models, signed frame coordinates, writer recovery position and the Multi journal replay cut, checkpoint scan, contiguity, exact byte charges and trim rules. The asynchronous open's decision on a prepared scan refuses a gap for want of a basis before an incomplete extent, and otherwise installs exactly the scan's image, a later image's basis and the interruption flag. Composed with preparation: the newest publication at or below the target is the only image ever opened; if reclamation removed part of its suffix the open refuses instead of falling back; otherwise its cut lies between the retained predecessor and the target, and a complete replay keeps exactly the retained frames through the target, which contain the image's whole suffix. Every prefix the replay builds steps one production visit, which admits only the next position under no older epoch, so a finished replay visited each position from its opening through its head once. When each step folds the log's record there and the image is the fold through its cut, the state is the fold of the whole log through the head. The retained read itself is one value that takes each frame at the next position only, restarts at a trimmed floor still owing its target, and ends only with an unbroken range from its floor through the target or up to a frame it cannot read.",
   "caller_sources": [
     "rust/crates/fold-persisted/src/catalog/pages.rs",
     "rust/crates/fold-persisted/src/catalog/pages/root.rs",
@@ -67,8 +67,6 @@
     "proof::frame_index::offset": "rust/crates/tx/src/replay/frame_index.rs",
     "proof::frame_index::retain": "rust/crates/tx/src/replay/frame_index.rs",
     "proof::frame_index::window": "rust/crates/tx/src/replay/frame_index.rs",
-    "proof::intake::advances_coordinate": "rust/crates/fold-core/src/intake.rs",
-    "proof::intake::next_ordinal": "rust/crates/fold-core/src/intake.rs",
     "proof::journal_checkpoint::admitted_step_is_one_successor": "verification/verus/fold/journal_checkpoint.rs",
     "proof::journal_checkpoint::backfilled_tail": "verification/verus/fold/journal_checkpoint.rs",
     "proof::journal_checkpoint::birth_identity": "verification/verus/fold/journal_checkpoint.rs",
@@ -2461,23 +2459,6 @@
         {
           "file": "verification/verus/fold/ack.rs",
           "function": "may_acknowledge",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "stale_source_resolves_again": {
-      "defect": "A duplicate source coordinate is accepted for a second logical application.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-core/src/intake.rs",
-          "find": "    next_ordinal: u64,\n) -> bool {\n    previous_time < next_time || (previous_time == next_time && previous_ordinal < next_ordinal)\n}",
-          "replace": "    next_ordinal: u64,\n) -> bool {\n    previous_time < next_time || (previous_time == next_time && previous_ordinal <= next_ordinal)\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-core/src/intake.rs",
-          "function": "advances_coordinate",
           "category": "postcondition not satisfied"
         }
       ]

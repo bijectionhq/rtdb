@@ -34,14 +34,13 @@ use std::{collections::{BTreeMap, BTreeSet, HashSet}, sync::Arc};
 
 use bytes::Bytes;
 use imbl::OrdMap;
-use rtdb_fold_core::intake::Watermarks;
 use rtdb_catalog::{PublishRecord, proto::publication};
 use rtdb_blob::key::ObjectKey;
 use rtdb_format::trie::FileMeta;
 use {
     rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, ordered::StructFields, id::TableRef, timestamp::Timestamp, coord::{Lsn, Version}},
     rtdb_keys::lineage::ObjectNameKey,
-    rtdb_value::object::{ObjectName, ObjectRef}, rtdb_value::coord::SpaceId, rtdb_value::coord::Coord, rtdb_value::hash::Digest, rtdb_value::coord::Src,
+    rtdb_value::object::{ObjectName, ObjectRef}, rtdb_value::coord::SpaceId, rtdb_value::coord::Coord, rtdb_value::hash::Digest,
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
@@ -305,11 +304,8 @@ impl FoldImage {
         self.advance_floor(time.0);
     }
 
-    /// The database log intake watermark at `(t_through, intake_hw)`.
-    pub fn intake(&self) -> Watermarks {
-        let coordinate = Coord { t: Timestamp(self.t_through), ord: self.intake_hw };
-        Watermarks::from_checkpoint(BTreeMap::from([(Src::Source, coordinate)]))
-    }
+    /// The last source batch folded, at `(t_through, intake_hw)`.
+    pub fn folded(&self) -> Coord { Coord { t: Timestamp(self.t_through), ord: self.intake_hw } }
 }
 
 /// Bincode stores the object space, little-endian sequence and full digest inline.

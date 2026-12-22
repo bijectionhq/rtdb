@@ -124,12 +124,6 @@ pub enum EraseBy {
     Unknown,
 }
 
-/// The producer of an intake coordinate.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum Src {
-    Source,
-}
-
 /// A submitted predecessor or result on one database log.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, Serialize, Deserialize)]
 pub struct LogCut {

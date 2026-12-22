@@ -84,10 +84,6 @@
     }
   },
   "fold": {
-    "rust/crates/fold-core/src/intake.rs": {
-      "advances_coordinate_order": "RTDB.Core.Intake.admissible",
-      "next_ordinal": "RTDB.Core.Intake.resumePoint"
-    },
     "verification/verus/fold/ack.rs": {
       "may_acknowledge": "RTDB.Read.Ack.mayAcknowledge"
     },

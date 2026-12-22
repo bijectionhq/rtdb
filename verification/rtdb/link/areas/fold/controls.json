@@ -145,32 +145,6 @@
     "theorem": "link_readiness_code"
   },
   {
-    "name": "duplicate_intake_advances_watermark",
-    "file": "rust/crates/fold-core/src/intake.rs",
-    "find": "previous_ordinal < next_ordinal)\n}\n}",
-    "replace": "previous_ordinal <= next_ordinal)\n}\n}",
-    "theorem": "link_advances_coordinate_order"
-  },
-  {
-    "name": "lean_intake_ignores_next_ordinal",
-    "find": "\u27e8.source, \u27e8nextTime, nextOrd\u27e9\u27e9 = true",
-    "replace": "\u27e8.source, \u27e8nextTime, previousOrd\u27e9\u27e9 = true",
-    "theorem": "link_advances_coordinate_order"
-  },
-  {
-    "name": "resume_at_exhausted_ordinal",
-    "file": "rust/crates/fold-core/src/intake.rs",
-    "find": "if ordinal < u64::MAX",
-    "replace": "if ordinal <= u64::MAX",
-    "theorem": "link_next_ordinal"
-  },
-  {
-    "name": "lean_resume_exhausts_before_the_last_ordinal",
-    "find": "if resume.ord < 2 ^ 64",
-    "replace": "if resume.ord + 1 < 2 ^ 64",
-    "theorem": "link_next_ordinal"
-  },
-  {
     "name": "trim_keeps_a_prefix_below_the_floor",
     "file": "rust/crates/log/src/segment_log/replay_order.rs",
     "find": "floor == requested_from + 1 {",

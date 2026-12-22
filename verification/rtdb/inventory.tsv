@@ -91,7 +91,6 @@ rust/crates/fold-core/src/admission_bounds.rs	fold	verus	retire	r-w2-fold	classi
 rust/crates/fold-core/src/codec.rs	codec	verus	retire	r-w2-fold	moved to verification/verus/codec/codec.rs in rtdb-fold-endgame: no production caller	design	retired
 rust/crates/fold-core/src/cover.rs	fold	verus	retire	r-w2-fold	classic replication stub retired in rtdb-fold-endgame: production replay orders through log/src/segment_log/replay_order.rs and recovery opens the newest published root object	design	retired
 rust/crates/fold-core/src/cursor_decision.rs	fold	verus	retire	r-w2-fold	classic replication stub retired in rtdb-fold-endgame: production replay orders through log/src/segment_log/replay_order.rs and recovery opens the newest published root object	design	retired
-rust/crates/fold-core/src/intake.rs	fold	verus	keep	r-w2-fold	P25 retained source binding after classic replication removal	design	active
 rust/crates/fold-core/src/kafka/fence.rs	replica_admission	verus	retire	r-w2-fold	Classic term and barrier area archived at RTDB 96296767365; current authority is the won Logkeeper head	design	retired
 rust/crates/fold-core/src/publish_step.rs	catalog_publish	verus	keep	r-w5-compaction	RTDB.Repr.Catalog	design	active
 rust/crates/fold-core/src/ready.rs	fold	verus	retire	r-w2-fold	moved to verification/verus/fold/ready.rs in rtdb-fold-endgame: no production caller	design	retired

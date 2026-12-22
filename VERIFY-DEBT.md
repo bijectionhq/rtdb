@@ -3350,3 +3350,5 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes Verus `seat_ownership` and link `--area seat_ownership` (new `loss_can_land`, 1 control each), the Lean build of `RTDB.System.Multi.Succession`, and the shell gates `lifecycle-receipts`, `scoped-delivery` and `authz-deny-by-default` with their mutants.
   Regenerate `tools/crate-graph/persisted-names.json` for `ReceiptRecord.loss_plan`, `LossPlan`, `NamedRecord.succeeds_at` and `LifecycleOutcome::Lost.{writer_epoch,pool}`.
   No test runs a loss through the control process, restarts it inside a wait and repeats the key.
+- refactor(fold)!: `fold-core/src/intake.rs` is deleted with its Verus functions and links, and the catalog digest takes the last folded batch as a `Coord`. The bytes under the digest do not change. Nothing was compiled, proved or run.
+  Owes the build and tests of `rtdb-fold-core`, `rtdb-value` and `rtdb-fold-persisted` (`fold_metadata_and_sigma_cat_are_restored_by_install`), Verus `fold`, link `--area fold`, shell `multi-replay`, and the census.

@@ -15,8 +15,6 @@ pub mod coord {
 }
 
 mod ack;
-#[path = "../../../rust/crates/fold-core/src/intake.rs"]
-mod intake;
 mod laws;
 mod projections;
 mod ready;
