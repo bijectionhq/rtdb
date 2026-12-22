@@ -43,7 +43,7 @@ use rtdb_cell_membership::pool_envelope::{PlacementCapacity, placement_pool};
 use rtdb_cell_records::pool_class::PoolClass;
 use rtdb_cell_records::standing::ReceiptKey;
 use rtdb_cell_records::records::{
-    ControlRecords, DatabaseClass, DropOrigin, FounderRaise, HistoryPolicy,
+    ControlRecords, DatabaseClass, DropOrigin, EndEvidence, FounderRaise, HistoryPolicy,
     JournalReply, JournalRequest, LifecycleOutcome, NameRecord, NamedRecord, Provisioned, QuarantineBound, QuarantineRecord, QuarantineStatus,
     ReceiptBirth, ReceiptBirthOwner, RetryId, RouteAppender, RouteAppends,
     ScopeRef, ServingScope,
@@ -1153,6 +1153,15 @@ impl ControlPlane {
             Request::Members { pool: Some(pool) } => Ok(Reply::Members(
                 Membership::population(self.desk.records(), &pool, self.wall.as_ref()).await?,
             )),
+            Request::SettleMember { pool, node, instance, because } => {
+                let pool = rtdb_cell_records::pool_name::data_pool(pool.as_str())?;
+                let evidence = EndEvidence::stated(because, caller.principal().to_owned(), self.wall.now().as_millis())?;
+                self.require_operator(operator).await?;
+                let member = Membership::settle_ended(
+                    self.desk.records(), &pool, &node, instance, evidence, self.wall.as_ref(),
+                ).await?;
+                Ok(Reply::MemberSettled { pool, member })
+            }
             Request::RestorePoints { name } => {
                 let db_name = DatabaseName::parse(&name)?;
                 let pool = self.edge.route(&name).await?;

@@ -25,6 +25,8 @@ pub(crate) fn operation(request: &Request) -> OperatorOperation {
         Request::Move { name, to_pool } => OperatorTarget::Move { name: name.clone(), to_pool: to_pool.as_str().to_owned() },
         Request::Route { name, pool } => OperatorTarget::Route { name: name.clone(), pool: pool.as_str().to_owned() },
         Request::Members { pool } => OperatorTarget::Members { pool: pool.as_ref().map(|pool| pool.as_str().to_owned()) },
+        Request::SettleMember { pool, node, .. } =>
+            OperatorTarget::Node { pool: pool.as_str().to_owned(), node: node.as_str().to_owned() },
         Request::PoolSigner { name, pool } => OperatorTarget::PoolSigner { name: name.clone(), pool: pool.as_str().to_owned() },
         Request::Extension(payload) => OperatorTarget::Extension { family: payload.family().to_owned() },
     };
@@ -38,7 +40,7 @@ fn digest(request: &Request) -> [u8; 32] {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_store::register::{Db, Pool};
+    use rtdb_store::register::{Db, NodeId, Pool};
 
     use super::*;
 
@@ -54,6 +56,12 @@ mod tests {
         let members = super::operation(&Request::Members { pool: Some(Pool::new("blue")) });
         assert_eq!(members.target, OperatorTarget::Members { pool: Some("blue".into()) });
         assert_eq!(members.effect, OperatorEffect::Read);
+        let settle = |instance| super::operation(&Request::SettleMember {
+            pool: Pool::new("blue"), node: NodeId::new("n"), instance: uuid::Uuid::from_u128(instance), because: "stopped".into(),
+        });
+        assert_eq!(settle(1).target, OperatorTarget::Node { pool: "blue".into(), node: "n".into() });
+        assert_eq!(settle(1).effect, OperatorEffect::Write);
+        assert_ne!(settle(1).request, settle(2).request, "the permit covers one exact instance");
         let accept = Request::AcceptQuarantine { name: "orders".into(), db: Db(uuid::Uuid::from_u128(9)), seal: vec![1] };
         assert_eq!(super::operation(&accept).target, OperatorTarget::Quarantine {
             name: "orders".into(), database: Some(*uuid::Uuid::from_u128(9).as_bytes()),

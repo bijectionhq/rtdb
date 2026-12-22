@@ -32,6 +32,7 @@ async fn member_lookup_skips_unreadable_records_and_reports_a_truncated_prefix()
             utilization: 0.0,
             writer_append_capacity: None,
             placement_load: None,
+            evidence: None,
         };
         if index == 1 {
             let wrong_key = records.member_key(&pool, &NodeId::new("0000-copy")).unwrap();
@@ -272,6 +273,7 @@ fn member_role_carries_writer_key_only_on_node_and_checks_schema_eligibility() {
             appends: Some(DatabaseLoadCounts { total: 14, heaviest: vec![(Db(Uuid::from_u128(50)), 12)] }),
             reads: None,
         }),
+        evidence: None,
     };
     let worker = MemberRecord {
         node: NodeId::new("w1"),
@@ -289,6 +291,7 @@ fn member_role_carries_writer_key_only_on_node_and_checks_schema_eligibility() {
         utilization: 0.0,
         writer_append_capacity: None,
         placement_load: None,
+        evidence: None,
     };
     let control = MemberRecord {
         node: NodeId::new("c1"),
@@ -300,6 +303,7 @@ fn member_role_carries_writer_key_only_on_node_and_checks_schema_eligibility() {
         utilization: 0.0,
         writer_append_capacity: None,
         placement_load: None,
+        evidence: None,
     };
     assert_eq!(node.writer_key(), Some([1; 32]));
     assert_eq!(worker.writer_key(), None);
@@ -365,6 +369,7 @@ async fn member_lookup_and_summary_discovery_use_control_families_without_aliase
         utilization: 0.0,
         writer_append_capacity: None,
         placement_load: None,
+        evidence: None,
     };
     let key = records.member_key(&pool, &node).unwrap();
     records.members().create(&key, &record).await.unwrap();
@@ -443,6 +448,7 @@ async fn listing_members_reads_every_record_beyond_one_batch_of_concurrent_reads
             utilization: 0.0,
             writer_append_capacity: None,
             placement_load: None,
+            evidence: None,
         };
         records.members().create(&records.member_key(&pool, &node).unwrap(), &record).await.unwrap();
     }
@@ -489,7 +495,7 @@ fn a_later_name_page_progresses_while_earlier_point_reads_stall() {
                     addr: "[::1]:7000".into(), client: None, serves_cache: false, cache: None,
                     schemas: Default::default(), draining: false,
                 },
-                expires_at_millis: 100, utilization: 0.0, writer_append_capacity: None, placement_load: None,
+                expires_at_millis: 100, utilization: 0.0, writer_append_capacity: None, placement_load: None, evidence: None,
             };
             records.members().create(&key, &member).await.unwrap().applied().unwrap();
         }
@@ -561,7 +567,7 @@ fn a_node_advertises_its_client_address_as_a_checked_member_endpoint() {
     };
     let record = |client| MemberRecord {
         node: NodeId::new("n1"), instance: Uuid::from_u128(1), revision: None, zone: "z1".into(), role: role(client),
-        expires_at_millis: 100, utilization: 0.0, writer_append_capacity: None, placement_load: None,
+        expires_at_millis: 100, utilization: 0.0, writer_append_capacity: None, placement_load: None, evidence: None,
     };
     assert_eq!(record(Some("[fd00::1]:6543")).client(), Some("[fd00::1]:6543"));
     assert_eq!(record(None).client(), None);

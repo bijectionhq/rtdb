@@ -100,7 +100,7 @@ mod tests {
         let mut record = MemberRecord {
             node: node.clone(), instance: Uuid::from_u128(2), revision: None, zone: "control".into(),
             role: MemberRole::Control { addr: "[::1]:7000".into() },
-            expires_at_millis: 20, utilization: 0.0, writer_append_capacity: None, placement_load: None,
+            expires_at_millis: 20, utilization: 0.0, writer_append_capacity: None, placement_load: None, evidence: None,
         };
         standing.cas(None, &record, 1).await.unwrap().applied().unwrap();
         let earlier = FixedWall::at_micros(19_000);

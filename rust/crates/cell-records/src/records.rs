@@ -145,7 +145,8 @@ pub enum ControlFamily {
     TerminalSealEvidence,
     /// Cell-scoped create-only quarantine evidence referenced by `Standing`.
     QuarantineEvidence,
-    /// Pool-scoped self-owned member record (`member/<node>`, no `alias/`).
+    /// Pool-scoped member record (`member/<node>`, no `alias/`), written by its own process. Control writes it once more,
+    /// to settle a process that an operator states has ended.
     Member,
     /// Cell control replicas share one conditional roster in their reserved pool.
     ControlMembers,
@@ -811,7 +812,7 @@ struct MemberPage {
 
 pub use due_reports::{ApplyReportOutcome, DueItemState, DueReportRecord};
 pub use members::{
-    CensusCoverage, DatabaseLoadCounts, MemberAdvert, MemberChange, MemberLease, MemberPlacementLoad, MemberRecord, MemberRole,
+    CensusCoverage, DatabaseLoadCounts, EndEvidence, MemberAdvert, MemberChange, MemberLease, MemberPlacementLoad, MemberRecord, MemberRole,
     MembershipDelta, MembershipSummaryRecord, MembershipViewBucket, ReadPlacementLoad, WriterAppendCapacity,
     WriterSubmitGrouping, MEMBERSHIP_VIEW_BUCKETS, membership_view_bucket,
 };

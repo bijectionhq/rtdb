@@ -10,6 +10,8 @@
 //!   non-zero bounded deadline, and returns [`MembershipExit::Displaced`] so the process exits fatally.
 //! - Persistent renewal failure enters [`PresenceState::Lapsed`] with an incident; renewal
 //!   continues and nothing drains.
+//! - Control settles its record as ended when an operator states that the process ended. That record counts as foreign
+//!   here, so a process that returns after it stops instead of renewing.
 //! - Withdraws its own advertisement by observed `Tag` when stopping or draining.
 //! - Reads NO pool format floor (T41a).
 
@@ -241,7 +243,14 @@ impl MembershipAgent {
             utilization: *self.utilization.lock(),
             writer_append_capacity,
             placement_load,
+            evidence: None,
         }
+    }
+
+    /// Whether `record` is this process's own advertisement. Its own record that an operator settled as ended is not:
+    /// this process holds no tag of it, and never writes over it again.
+    fn owns(&self, record: &MemberRecord) -> bool {
+        record.node == self.node && record.instance == self.instance && record.evidence.is_none()
     }
 
     /// Executes one conditional advertisement step against this member’s current standing.
@@ -249,7 +258,8 @@ impl MembershipAgent {
     /// - Writes conditional on our own last observed [`Tag`] (or `Absent` on first write / rejoin).
     /// - On `CasOutcome::Conflict`, reads the key to distinguish a PRESENT foreign writer from an
     ///   ABSENT deleted/expired record:
-    ///   - PRESENT foreign record -> terminal [`PresenceState::Displaced`].
+    ///   - PRESENT foreign record, or our own that an operator settled as ended -> terminal
+    ///     [`PresenceState::Displaced`].
     ///   - ABSENT record -> re-registers via
     ///     an Absent-CAS rejoin without draining (or stays [`PresenceState::Lapsed`] with
     ///     `last_tag: None` if the rejoin cannot complete yet).
@@ -272,24 +282,25 @@ impl MembershipAgent {
                 RenewWriteOutcome::Applied { tag, expires_at_millis: record.expires_at_millis }
             }
             Ok(CasOutcome::Conflict) => match reg.read(self.wall.as_ref()).await {
-                Ok(Some(existing)) if existing.value.node == self.node && existing.value.instance == self.instance => {
+                Ok(Some(existing)) if self.owns(&existing.value) => {
                     match reg.cas(Some(&existing.tag), &record, now).await {
                         Ok(CasOutcome::Applied(tag)) => RenewWriteOutcome::Applied {
                             tag,
                             expires_at_millis: record.expires_at_millis,
                         },
                         Ok(CasOutcome::Conflict) => match reg.read(self.wall.as_ref()).await {
-                            Ok(Some(latest)) if latest.value.node == self.node && latest.value.instance == self.instance => {
+                            Ok(Some(latest)) if self.owns(&latest.value) => {
                                 RenewWriteOutcome::ConflictOwnPresent {
                                     tag: latest.tag,
                                     expires_at_millis: latest.value.expires_at_millis,
                                 }
                             }
-                            Ok(Some(_foreign)) => {
+                            Ok(Some(foreign)) => {
                                 tracing::error!(
                                     target: "rtdb::incident",
                                     pool = %self.pool,
                                     node = %self.node,
+                                    ended = foreign.value.evidence.is_some(),
                                     "Member key conflicted with a present foreign record after adopting own tag; entering terminal Displaced state"
                                 );
                                 RenewWriteOutcome::ConflictForeignPresent
@@ -306,11 +317,12 @@ impl MembershipAgent {
                         },
                     }
                 }
-                Ok(Some(_foreign)) => {
+                Ok(Some(foreign)) => {
                     tracing::error!(
                         target: "rtdb::incident",
                         pool = %self.pool,
                         node = %self.node,
+                        ended = foreign.value.evidence.is_some(),
                         "Member key conflicted with a present foreign record; entering terminal Displaced state"
                     );
                     RenewWriteOutcome::ConflictForeignPresent
@@ -330,17 +342,18 @@ impl MembershipAgent {
                             expires_at_millis: record.expires_at_millis,
                         },
                         Ok(CasOutcome::Conflict) => match reg.read(self.wall.as_ref()).await {
-                            Ok(Some(existing)) if existing.value.node == self.node && existing.value.instance == self.instance => {
+                            Ok(Some(existing)) if self.owns(&existing.value) => {
                                 RenewWriteOutcome::ConflictOwnPresent {
                                     tag: existing.tag,
                                     expires_at_millis: existing.value.expires_at_millis,
                                 }
                             }
-                            Ok(Some(_foreign)) => {
+                            Ok(Some(foreign)) => {
                                 tracing::error!(
                                     target: "rtdb::incident",
                                     pool = %self.pool,
                                     node = %self.node,
+                                    ended = foreign.value.evidence.is_some(),
                                     "Absent-CAS rejoin conflicted with a present foreign record; entering terminal Displaced state"
                                 );
                                 RenewWriteOutcome::ConflictForeignPresent
@@ -421,6 +434,8 @@ impl MembershipAgent {
 mod tests {
     use std::sync::atomic::{AtomicBool, Ordering};
 
+    use rtdb_cell_records::records::EndEvidence;
+
     use super::*;
     use crate::membership::{MemberStatus, PoolView};
 
@@ -476,6 +491,58 @@ mod tests {
         let exit = agent.run(CancellationToken::new()).await;
         assert_eq!(exit, MembershipExit::Displaced);
         assert!(drain.0.load(Ordering::SeqCst));
+    }
+
+    #[tokio::test]
+    async fn a_process_settled_as_ended_stops_when_it_returns_and_cannot_undo_it() {
+        let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
+        let (pool, node) = (Pool::new("p1"), NodeId::new("n1"));
+        let role = MemberRole::Follower {
+            addr: "[fd00::1]:1".into(), cache: None, schemas: Default::default(), draining: false,
+        };
+        let paused = Arc::new(RecordingDrain(AtomicBool::new(false)));
+        let start = |at_millis: i64, drain: Arc<dyn DisplacedDrain>| Arc::new(MembershipAgent::new(
+            rtdb_effects::system::entropy().as_ref(), rtdb_effects::manual::FixedWall::at_micros(at_millis * 1_000),
+            pool.clone(), node.clone(), "z1".into(), role.clone(), role.certified_as(),
+            MembershipConfig::new(Duration::from_secs(15), Duration::from_secs(5)).unwrap(), records.clone(), drain,
+        ).unwrap());
+        let agent = start(1_000, paused.clone());
+        assert!(matches!(agent.renew_once().await, PresenceState::Active { expires_at_millis: 16_000, .. }));
+
+        let wall = rtdb_effects::manual::FixedWall::at_micros(16_000_000);
+        let evidence = EndEvidence::stated("its host was terminated".into(), "operator.c.ops".into(), 16_000).unwrap();
+        let settled = records.member_standing(&pool, &node)
+            .settle_ended(agent.instance(), evidence, wall.as_ref()).await.unwrap();
+
+        // Its clock still shows a current lease and it holds the tag of its last renewal.
+        assert_eq!(Arc::clone(&agent).run(CancellationToken::new()).await, MembershipExit::Displaced);
+        assert!(paused.0.load(Ordering::SeqCst));
+        agent.withdraw().await;
+        // The name is not free for another process either, so nothing can withdraw the record later.
+        assert_eq!(start(20_000, Arc::new(StatelessDrain)).renew_once().await, PresenceState::Displaced);
+        assert_eq!(records.read_member(&pool, &node).await.unwrap().unwrap().value, settled);
+    }
+
+    #[tokio::test]
+    async fn a_clean_stop_after_the_statement_leaves_it() {
+        let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
+        let (pool, node) = (Pool::new("p1"), NodeId::new("n1"));
+        let role = MemberRole::Follower {
+            addr: "[fd00::1]:1".into(), cache: None, schemas: Default::default(), draining: false,
+        };
+        let agent = MembershipAgent::new(
+            rtdb_effects::system::entropy().as_ref(), rtdb_effects::manual::FixedWall::at_micros(1_000_000),
+            pool.clone(), node.clone(), "z1".into(), role.clone(), role.certified_as(),
+            MembershipConfig::new(Duration::from_secs(15), Duration::from_secs(5)).unwrap(), records.clone(),
+            Arc::new(StatelessDrain),
+        ).unwrap();
+        agent.renew_once().await;
+        let evidence = EndEvidence::stated("its host was terminated".into(), "operator.c.ops".into(), 16_000).unwrap();
+        records.member_standing(&pool, &node)
+            .settle_ended(agent.instance(), evidence, rtdb_effects::manual::FixedWall::at_micros(16_000_000).as_ref())
+            .await.unwrap();
+        agent.withdraw().await;
+        assert!(records.read_member(&pool, &node).await.unwrap().unwrap().value.evidence.is_some());
     }
 
     #[test]
@@ -574,6 +641,7 @@ mod tests {
             utilization: 0.1,
             writer_append_capacity: None,
             placement_load: None,
+            evidence: None,
         };
         let view = PoolView::published(1, 100, 5_100, vec![live.clone()]);
         assert_eq!(view.by_writer_key([3; 32], 200), MemberStatus::Live(live.clone()));

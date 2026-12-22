@@ -86,7 +86,19 @@ fn data_pool_members_read_the_control_roster_without_access_to_control_self_owne
     }
     let control = grant(Principal::Control, GrantClass::SelfOwned);
     assert_eq!(control.read, Some(Reach::EveryPool));
-    assert_eq!(control.write, None);
+    assert_eq!(control.write, Some((Write::Swap, Reach::EveryPool)));
+}
+
+#[test]
+fn control_swaps_a_member_record_and_neither_creates_nor_deletes_one() {
+    let control = [section(None, "control"), section(None, "bucket")].concat();
+    let key = format!("{REGISTERS}/registers/{}", ControlFamily::Member.key("p1", &["n1"]).unwrap());
+    let request = |header| [("aws:SecureTransport", "true"), ("aws:PrincipalArn", CONTROL_ROLE), header];
+    let (held, absent) = (request(("s3:if-match", "\"etag\"")), request(("s3:if-none-match", "*")));
+    assert!(s3_allowed(&control, "s3:PutObject", &key, &held));
+    assert!(!s3_allowed(&control, "s3:PutObject", &key, &absent));
+    assert!(!s3_allowed(&control, "s3:PutObject", &key, &held[..2]));
+    assert!(!s3_allowed(&control, "s3:DeleteObject", &key, &held));
 }
 
 #[test]

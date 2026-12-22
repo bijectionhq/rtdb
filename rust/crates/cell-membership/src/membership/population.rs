@@ -2,10 +2,11 @@
 //!
 //! The published summary answers who may take work, so it drops a member whose lease expired. That process may still
 //! run: a lapsed agent renews again and drains nothing. This reads the members' own records, which only a clean stop
-//! removes. A member missing here is therefore no evidence that its process ended.
+//! removes. A member missing here is therefore no evidence that its process ended. An operator who knows that a crashed
+//! process ended states it on its record, and it is then listed as ended.
 
 use logkeeper_contract::effects::WallClock;
-use rtdb_cell_records::records::{ControlRecords, MemberCensusRequest, MemberRecord, MemberRole};
+use rtdb_cell_records::records::{ControlRecords, EndEvidence, MemberCensusRequest, MemberRecord, MemberRole};
 use rtdb_store::register::{Millis, NodeId, Pool, RegisterRead};
 use rtdb_value::error::Result;
 use serde::{Deserialize, Serialize};
@@ -42,6 +43,8 @@ pub enum AdvertisedStanding {
     Draining,
     /// Its lease expired without a clean stop. The process may be gone, paused or cut off, and may resume.
     Lapsed,
+    /// An operator stated that this instance ended. It can never renew again.
+    Ended,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -55,11 +58,16 @@ pub struct AdvertisedMember {
     pub revision: Option<String>,
     pub standing: AdvertisedStanding,
     pub expires_at_millis: Millis,
+    /// The statement behind [`AdvertisedStanding::Ended`], and absent for every other standing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub evidence: Option<EndEvidence>,
 }
 
 impl AdvertisedMember {
     fn of(record: MemberRecord, now: Millis) -> Self {
-        let standing = if record.expires_at_millis <= now {
+        let standing = if record.evidence.is_some() {
+            AdvertisedStanding::Ended
+        } else if record.expires_at_millis <= now {
             AdvertisedStanding::Lapsed
         } else if record.draining() {
             AdvertisedStanding::Draining
@@ -73,6 +81,7 @@ impl AdvertisedMember {
             revision: record.revision,
             standing,
             expires_at_millis: record.expires_at_millis,
+            evidence: record.evidence,
         }
     }
 }
@@ -93,6 +102,15 @@ pub struct PoolPopulation {
 }
 
 impl Membership {
+    /// Settles the data member `node` of `pool` as ended, on an operator's statement about exactly `instance`.
+    pub async fn settle_ended(
+        records: &ControlRecords, pool: &Pool, node: &NodeId, instance: uuid::Uuid, evidence: EndEvidence,
+        wall: &dyn WallClock,
+    ) -> Result<AdvertisedMember> {
+        let settled = records.member_standing(pool, node).settle_ended(instance, evidence, wall).await?;
+        Ok(AdvertisedMember::of(settled, rtdb_cell_records::timing::wall_millis(wall)))
+    }
+
     /// Reads `pool`'s population from its members' own records, and those the published log names besides.
     pub async fn population(records: &ControlRecords, pool: &Pool, wall: &dyn WallClock) -> Result<PoolPopulation> {
         if pool.as_str() == rtdb_identity::CONTROL_POOL {
@@ -152,6 +170,7 @@ mod tests {
             utilization: 0.0,
             writer_append_capacity: None,
             placement_load: None,
+            evidence: None,
         }
     }
 
@@ -195,6 +214,27 @@ mod tests {
                 ("paused", Some(OLD), AdvertisedStanding::Lapsed),
             ],
         );
+    }
+
+    #[tokio::test]
+    async fn an_ended_member_stays_listed_with_its_evidence() {
+        let records = ControlRecords::on(RegisterStore::in_memory());
+        let pool = Pool::new("pool");
+        let crashed = member("crashed", Some(OLD), 10, false);
+        records.members().create(&records.member_key(&pool, &crashed.node).unwrap(), &crashed).await.unwrap().applied().unwrap();
+        let wall = FixedWall::at_micros(50_000);
+        let evidence = EndEvidence::stated("its task was stopped".into(), "operator.c.ops".into(), 50).unwrap();
+        let settled = Membership::settle_ended(
+            &records, &pool, &crashed.node, crashed.instance, evidence.clone(), wall.as_ref(),
+        ).await.unwrap();
+        assert_eq!((settled.standing, settled.evidence.as_ref()), (AdvertisedStanding::Ended, Some(&evidence)));
+        let read = Membership::population(&records, &pool, wall.as_ref()).await.unwrap();
+        assert_eq!((read.complete, read.members.as_slice()), (true, [settled.clone()].as_slice()));
+        let printed = serde_json::to_value(&settled).unwrap();
+        assert_eq!(printed["standing"], "ended");
+        assert_eq!(printed["evidence"], serde_json::json!({
+            "because": "its task was stopped", "by": "operator.c.ops", "at": 50,
+        }));
     }
 
     #[tokio::test]

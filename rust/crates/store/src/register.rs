@@ -152,7 +152,8 @@ impl fmt::Display for ScopeKind {
 /// `(role, scope kind, class)` without enumerating families (T45).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum GrantClass {
-    /// Process-owned key confined by a principal-tag IAM variable (e.g. member presence).
+    /// Process-owned key confined by a principal-tag IAM variable (e.g. member presence). Control may replace the value
+    /// it observed, and neither creates nor deletes one.
     SelfOwned,
     /// Pool-scoped create-only records (e.g. pool domain binding, immutable index pages).
     PoolCreateOnly,

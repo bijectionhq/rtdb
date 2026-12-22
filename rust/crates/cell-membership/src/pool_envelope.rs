@@ -241,6 +241,7 @@ mod tests {
             utilization,
             writer_append_capacity: None,
             placement_load: None,
+            evidence: None,
         }
     }
 

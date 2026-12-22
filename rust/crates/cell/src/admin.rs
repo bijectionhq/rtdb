@@ -3,14 +3,14 @@
 
 use std::num::NonZeroU64;
 
-use rtdb_store::register::{Db, Pool};
+use rtdb_store::register::{Db, NodeId, Pool};
 use rtdb_tx::founder_authority::{FounderAuthority, StaleWorkBound};
 use rtdb_domain::tenant::TenantSelectors;
 use serde::{Deserialize, Serialize};
 
 use rtdb_cell_records::restore_points::RestorePoints;
 use rtdb_cell_records::extension::ExtensionPayload;
-pub use rtdb_cell_membership::membership::PoolPopulation;
+pub use rtdb_cell_membership::membership::{AdvertisedMember, PoolPopulation};
 
 /// An operator's admin request.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -99,6 +99,9 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pool: Option<Pool>,
     },
+    /// State that the process of exactly `instance` ended, for a data member whose lease expired. `because` says how
+    /// that is known. The instance can never join again, and the statement decides no authority.
+    SettleMember { pool: Pool, node: NodeId, instance: uuid::Uuid, because: String },
     /// A critical operation interpreted by the installed operator extension.
     Extension(ExtensionPayload),
 }
@@ -111,7 +114,7 @@ impl Request {
             Self::Create { .. } | Self::Drop { .. } | Self::Fork { .. }
             | Self::Restore { .. } | Self::Move { .. } | Self::DeclareLoss { .. } | Self::Route { .. }
             | Self::SetHistoryWindow { .. } | Self::EditCensusRegister { .. } | Self::AcceptQuarantine { .. }
-            | Self::RotateFounderTrust { .. } | Self::RaiseStaleWorkBound { .. }
+            | Self::RotateFounderTrust { .. } | Self::RaiseStaleWorkBound { .. } | Self::SettleMember { .. }
             | Self::Extension(_) => true,
         }
     }
@@ -156,6 +159,8 @@ pub enum Reply {
     /// The control pool and every data pool of the Cell that holds or has published members.
     MemberPools { cell: String, pools: Vec<Pool> },
     Members(PoolPopulation),
+    /// The member as it is now settled, with the statement that stands: the first one made.
+    MemberSettled { pool: Pool, member: AdvertisedMember },
     Extension(ExtensionPayload),
 }
 
@@ -249,6 +254,14 @@ mod tests {
         assert_eq!(request, Request::Members { pool: None });
         let request: Request = serde_json::from_str(r#"{"operation":"members","pool":"p"}"#).unwrap();
         assert_eq!(request, Request::Members { pool: Some(Pool::new("p")) });
+        let wire = r#"{"operation":"settle_member","pool":"p","node":"n","instance":"00000000-0000-0000-0000-000000000007","because":"its task was stopped"}"#;
+        let request: Request = serde_json::from_str(wire).unwrap();
+        assert_eq!(request, Request::SettleMember {
+            pool: Pool::new("p"), node: NodeId::new("n"), instance: uuid::Uuid::from_u128(7), because: "its task was stopped".into(),
+        });
+        assert!(request.mutates());
+        assert!(serde_json::from_str::<Request>(r#"{"operation":"settle_member","pool":"p","node":"n","because":"gone"}"#).is_err(),
+            "a statement names one instance");
     }
 
     #[test]

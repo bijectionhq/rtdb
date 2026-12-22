@@ -87,6 +87,7 @@ impl ControlLease {
             utilization: 0.0,
             writer_append_capacity: None,
             placement_load: None,
+            evidence: None,
         }
     }
 }
@@ -223,6 +224,42 @@ impl MemberStanding<'_> {
         self.update_control(Some(expected), None, now).await
     }
 
+    /// Settles this data member as ended, on an operator's statement about exactly `instance`.
+    ///
+    /// The end is written into the member's own record, under the tag it was read at. That one write also closes it: the
+    /// process holds the tag of its last renewal, so its next write conflicts, and it finds an ended record where it
+    /// would adopt its own ([`MemberRecord::evidence`]). A deleted record would let it join again.
+    ///
+    /// The first statement stays, and a repeated one answers with it. The control roster keeps no expired replica, so a
+    /// control member has no record to settle.
+    pub async fn settle_ended(
+        &self, instance: Uuid, evidence: EndEvidence, wall: &dyn logkeeper_contract::effects::WallClock,
+    ) -> Result<MemberRecord> {
+        let key = self.records.member_key(self.pool, self.node)?;
+        let unnamed = || Anomaly::from_code(
+            crate::errors::MEMBER_INSTANCE, "The pool holds no record of this instance, which does not show that it ended",
+        );
+        let outcome = self.records.members().update(&key, DEFAULT_CAS_BUDGET, |observed| {
+            let held = observed.filter(|held| held.node == *self.node && held.instance == instance).ok_or_else(unnamed)?;
+            if held.evidence.is_some() {
+                return Ok(UpdateAction::Noop);
+            }
+            if held.expires_at_millis > crate::timing::wall_millis(wall) {
+                return Err(Anomaly::from_code(
+                    crate::errors::MEMBER_CURRENT, "The member renewed its lease and may still run; drain it instead",
+                ));
+            }
+            Ok(UpdateAction::Write(MemberRecord { evidence: Some(evidence.clone()), ..held.clone() }))
+        }).await?;
+        match outcome {
+            UpdateOutcome::Applied(settled) | UpdateOutcome::Unchanged(Some(settled)) => Ok(settled.value),
+            UpdateOutcome::Unchanged(None) => Err(unnamed()),
+            UpdateOutcome::Contended => Err(Anomaly::from_code(
+                crate::errors::MEMBERSHIP_LOG, "The member record kept changing while its end was stated",
+            )),
+        }
+    }
+
     async fn update_control(
         &self,
         expected: Option<&Tag>,
@@ -314,6 +351,7 @@ mod tests {
             utilization: 0.0,
             writer_append_capacity: None,
             placement_load: None,
+            evidence: None,
         };
         let invalid = MemberRecord {
             role: MemberRole::Control {
@@ -390,6 +428,67 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn an_end_is_stated_once_on_the_exact_instance_after_its_lease() {
+        use rtdb_effects::manual::FixedWall;
+
+        let records = ControlRecords::on(RegisterStore::in_memory());
+        let (pool, node, instance) = (Pool::new("p1"), NodeId::new("n1"), Uuid::from_u128(1));
+        let standing = records.member_standing(&pool, &node);
+        let evidence = |by: &str| EndEvidence::stated("its host was terminated".into(), by.into(), 20).unwrap();
+        let (before, expired) = (FixedWall::at_micros(19_000), FixedWall::at_micros(20_000));
+
+        let absent = standing.settle_ended(instance, evidence("a"), expired.as_ref()).await.unwrap_err();
+        assert_eq!(absent.code, crate::errors::MEMBER_INSTANCE, "a missing record settles nothing");
+
+        let record = MemberRecord {
+            node: node.clone(), instance, revision: Some("a".repeat(40)), zone: "z1".into(),
+            role: MemberRole::Follower {
+                addr: "[fd00::1]:1".into(), cache: None, schemas: Default::default(), draining: false,
+            },
+            expires_at_millis: 20, utilization: 0.5, writer_append_capacity: None, placement_load: None, evidence: None,
+        };
+        let renewed = standing.cas(None, &record, 0).await.unwrap().applied().unwrap();
+        for (named, wall, code) in [
+            (Uuid::from_u128(2), &expired, crate::errors::MEMBER_INSTANCE),
+            (instance, &before, crate::errors::MEMBER_CURRENT),
+        ] {
+            let refused = standing.settle_ended(named, evidence("a"), wall.as_ref()).await.unwrap_err();
+            assert_eq!(refused.code, code);
+        }
+        assert_eq!(records.read_member(&pool, &node).await.unwrap().unwrap().value, record);
+
+        let settled = standing.settle_ended(instance, evidence("a"), expired.as_ref()).await.unwrap();
+        assert_eq!(settled, MemberRecord { evidence: Some(evidence("a")), ..record.clone() }, "nothing else changes");
+        assert_eq!(standing.settle_ended(instance, evidence("b"), expired.as_ref()).await.unwrap(), settled);
+
+        // What the process still holds writes nothing: its last tag, the key's absence and a clean stop.
+        for expected in [Some(&renewed), None] {
+            assert!(matches!(standing.cas(expected, &record, 30).await.unwrap(), CasOutcome::Conflict));
+        }
+        assert!(!standing.withdraw(&renewed, 30).await.unwrap());
+        assert_eq!(records.read_member(&pool, &node).await.unwrap().unwrap().value, settled);
+    }
+
+    #[tokio::test]
+    async fn a_control_replica_has_no_record_to_settle() {
+        let records = ControlRecords::on(RegisterStore::in_memory());
+        let (pool, node) = (Pool::new(CONTROL_POOL), NodeId::new("control"));
+        let evidence = EndEvidence::stated("its host was terminated".into(), "a".into(), 20).unwrap();
+        let refused = records.member_standing(&pool, &node)
+            .settle_ended(Uuid::from_u128(1), evidence, rtdb_effects::manual::FixedWall::at_micros(20_000).as_ref())
+            .await.unwrap_err();
+        assert_eq!(refused.code, crate::errors::CONTROL_POOL);
+    }
+
+    #[test]
+    fn a_statement_says_in_one_line_how_the_end_is_known() {
+        for because in ["", "  ", "one\ntwo", &"x".repeat(EndEvidence::MAX_BECAUSE_BYTES + 1)] {
+            let refused = EndEvidence::stated(because.to_owned(), "a".into(), 1).unwrap_err();
+            assert_eq!(refused.code, crate::errors::MEMBER_EVIDENCE);
+        }
+    }
+
+    #[tokio::test]
     async fn control_roster_retains_every_live_peer_and_fences_old_registrations() {
         let records = ControlRecords::on(RegisterStore::in_memory());
         let pool = Pool::new(CONTROL_POOL);
@@ -408,6 +507,7 @@ mod tests {
                 utilization: 0.0,
                 writer_append_capacity: None,
                 placement_load: None,
+                evidence: None,
             };
             let tag = records
                 .member_standing(&pool, &node)

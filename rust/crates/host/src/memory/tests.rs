@@ -172,7 +172,7 @@ async fn control_retirement_refuses_the_same_unauthorized_order_before_membershi
         role: MemberRole::Node { writer_key: member.key().digest(), addr: "[::1]:7000".into(), client: None, serves_cache: false,
             cache: None, schemas: Default::default(), draining: false },
         expires_at_millis: now.as_millis() + 60_000, utilization: 0.0,
-        writer_append_capacity: None, placement_load: None,
+        writer_append_capacity: None, placement_load: None, evidence: None,
     };
     records.members().create(&key, &advertisement).await.unwrap().applied().unwrap();
     let populated = client.retire_pool(with_chain(request, &denied)).await.unwrap().into_inner();
@@ -1366,7 +1366,16 @@ async fn admin_create_provisions_the_kernel_only_on_the_commissioned_database() 
     let Reply::Members(members) = operator.request_admin(&address, Request::Members { pool: Some(pool.clone()) }).await.unwrap()
         else { panic!("expected the pool's members") };
     assert!(members.complete && members.unread.is_empty());
-    assert!(members.members.iter().any(|member| member.role == rtdb_cell_membership::membership::AdvertisedRole::Node));
+    let serving_node = members.members.iter()
+        .find(|member| member.role == rtdb_cell_membership::membership::AdvertisedRole::Node).expect("the serving node");
+    let settle = |instance| Request::SettleMember {
+        pool: pool.clone(), node: serving_node.node.clone(), instance, because: "its host was terminated".into(),
+    };
+    for instance in [serving_node.instance, uuid::Uuid::from_u128(1)] {
+        assert_eq!(operator.request_admin(&address, settle(instance)).await.unwrap_err().kind,
+            rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::Conflict),
+            "a serving member, or an instance nobody recorded, has no end to state");
+    }
 
     let client_address = serving.client.as_ref().unwrap();
     let (_, _, tls) = hosted_cell_client(&media, client_address, pool.as_str()).await;

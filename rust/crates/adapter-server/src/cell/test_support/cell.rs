@@ -828,6 +828,7 @@ async fn advertise(registers: &DueStore, pool: &Pool, name: &str, me: KeyDigest)
         utilization: 0.0,
         writer_append_capacity: None,
         placement_load: None,
+        evidence: None,
     };
     let records = registers.control_records();
     let key = records.member_key(pool, &node).expect("key");

@@ -53,6 +53,7 @@ impl Cluster {
             utilization: 0.0,
             writer_append_capacity: None,
             placement_load: None,
+            evidence: None,
         };
         let records = self.registers.control_records();
         let key = records.member_key(&pool, &node).unwrap();
@@ -240,6 +241,7 @@ async fn the_cell_resolves_local_names_and_admits_live_peer_nodes() {
         utilization: 0.0,
         writer_append_capacity: None,
         placement_load: None,
+        evidence: None,
     };
     let tag = records.members().create(&member_key, &record).await.unwrap().applied().unwrap();
     assert!(!admit(&peer).await.unwrap());

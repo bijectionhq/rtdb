@@ -1458,6 +1458,7 @@ mod tests {
             utilization,
             writer_append_capacity: None,
             placement_load: None,
+            evidence: None,
         }
     }
 
@@ -1541,6 +1542,7 @@ mod tests {
             utilization: 0.0,
             writer_append_capacity: None,
             placement_load: None,
+            evidence: None,
         };
         let members = vec![
             node, follower("f1", false, 100, 0.0), follower("f2", false, 100, 0.0), follower("f3", false, 100, 0.0),
@@ -1596,6 +1598,7 @@ mod tests {
             utilization: 0.0,
             writer_append_capacity: None,
             placement_load: None,
+            evidence: None,
         }
     }
 
@@ -2147,6 +2150,7 @@ mod tests {
             utilization: 0.0,
             writer_append_capacity: None,
             placement_load: None,
+            evidence: None,
         };
         let draining = view(10, vec![worker(true)]);
         assert!(draining.cache_peers("a", 5).is_empty());
@@ -2183,6 +2187,7 @@ mod tests {
             utilization: 0.0,
             writer_append_capacity: None,
             placement_load: None,
+            evidence: None,
         };
         let first = view(30, vec![node(2, 20)]);
         let replaced = view(30, vec![node(2, 20), node(3, 25)]);
@@ -2214,6 +2219,7 @@ mod tests {
                 utilization: 0.0,
                 writer_append_capacity: None,
                 placement_load: None,
+                evidence: None,
             },
             MemberRecord {
                 node: worker,
@@ -2227,6 +2233,7 @@ mod tests {
                 utilization: 0.0,
                 writer_append_capacity: None,
                 placement_load: None,
+                evidence: None,
             },
         ];
         let snapshot = view(10, members);
@@ -2257,6 +2264,7 @@ mod tests {
             utilization: 0.0,
             writer_append_capacity: None,
             placement_load: None,
+            evidence: None,
         }).collect();
         let snapshot = view(10, members);
         assert!(snapshot.rank(key, 5, None).is_empty());
@@ -2324,6 +2332,7 @@ mod tests {
             utilization: 0.0,
             writer_append_capacity: None,
             placement_load: None,
+            evidence: None,
         }).await;
         publish(&Membership::default(), &registers, &pool, wall.as_ref()).await;
         let membership = Membership::default();

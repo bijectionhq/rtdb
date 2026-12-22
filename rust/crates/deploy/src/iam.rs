@@ -110,6 +110,8 @@ pub enum Write {
     Conditional,
     /// Put subject to the bucket policy and delete under an observed ETag.
     Membership,
+    /// Put only over an observed ETag: it neither creates nor deletes.
+    Swap,
 }
 
 /// One principal's access to one grant class.
@@ -152,7 +154,7 @@ pub const fn grant(principal: Principal, class: GrantClass) -> Grant {
         (Ingress, SelfOwned) => Grant::read(EveryPool),
         (Ingress, CellCreateOnly | CellAdmin) => Grant::read(Scope),
         (Ingress, PoolCreateOnly | PoolMutable | CellMutable | CellTrustCreateOnly | DomainMutable) => Grant::NONE,
-        (Control, SelfOwned) => Grant::read(EveryPool),
+        (Control, SelfOwned) => Grant::write(EveryPool, Write::Swap, EveryPool),
         (Control, PoolMutable) => Grant::write(EveryPool, Write::Conditional, EveryPool),
         (Control, CellCreateOnly | CellAdmin) => Grant::write(Scope, Write::Conditional, Scope),
         (Control, CellTrustCreateOnly) => Grant::write(Scope, Write::CreateOnly, Scope),
@@ -321,6 +323,7 @@ fn role_statements(principal: Principal) -> Vec<Statement> {
             let (actions, condition) = match write {
                 Write::CreateOnly => (vec!["s3:PutObject"], Some(Condition::CreateOnly)),
                 Write::Conditional => (vec!["s3:PutObject", "s3:DeleteObject"], None),
+                Write::Swap => (vec!["s3:PutObject"], Some(Condition::CompareAndSwap)),
                 Write::Membership => {
                     statements.push(Statement::allow(
                         format!("{sid}Delete"), vec!["s3:DeleteObject"], vec![resource.clone()], Some(Condition::TaggedDelete),

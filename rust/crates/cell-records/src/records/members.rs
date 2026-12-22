@@ -102,7 +102,7 @@ impl MemberRole {
     }
 }
 
-/// Self-owned member record keyed at `member/<node>` (`ControlFamily::Member`, no `alias/`).
+/// The member's own record, keyed at `member/<node>` (`ControlFamily::Member`, no `alias/`).
 ///
 /// `node`, `instance`, `revision`, `zone` and `role` are what the member advertises, and change rarely; `expires_at_millis` and
 /// `utilization` and `writer_append_capacity` are its lease and load, and can change with every renewal.
@@ -123,6 +123,37 @@ pub struct MemberRecord {
     pub writer_append_capacity: Option<WriterAppendCapacity>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub placement_load: Option<MemberPlacementLoad>,
+    /// How this instance ended, once an operator stated it ([`MemberStanding::settle_ended`]). The record is then
+    /// final: no process renews, replaces or withdraws it. Only the list of an operator reads this. The lease, the role
+    /// and the writer key stay as the process left them, so placement and recovery judge an ended member as they judge
+    /// any member whose lease expired.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub evidence: Option<EndEvidence>,
+}
+
+/// A person's statement that one exact process ended.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EndEvidence {
+    /// What was looked at to know it.
+    pub because: String,
+    /// The authenticated operator who stated it.
+    pub by: String,
+    /// When it was stated, in wall-clock milliseconds. It decides nothing.
+    pub at: Millis,
+}
+
+impl EndEvidence {
+    pub const MAX_BECAUSE_BYTES: usize = 1024;
+
+    pub fn stated(because: String, by: String, at: Millis) -> Result<Self> {
+        if because.trim().is_empty() || because.len() > Self::MAX_BECAUSE_BYTES || because.chars().any(char::is_control) {
+            return Err(Anomaly::from_code(crate::errors::MEMBER_EVIDENCE, format!(
+                "The statement says in one line of at most {} bytes how the end of the process is known", Self::MAX_BECAUSE_BYTES,
+            )));
+        }
+        Ok(Self { because, by, at })
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -311,6 +342,7 @@ impl MemberRecord {
             utilization: lease.utilization,
             writer_append_capacity: lease.writer_append_capacity,
             placement_load: lease.placement_load.clone(),
+            evidence: None,
         }
     }
 }

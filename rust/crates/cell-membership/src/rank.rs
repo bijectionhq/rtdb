@@ -95,6 +95,7 @@ mod tests {
             utilization: 0.0,
             writer_append_capacity: None,
             placement_load: None,
+            evidence: None,
         })
     }
 

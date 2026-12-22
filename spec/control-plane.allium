@@ -516,6 +516,11 @@ entity MembershipLog {
     -- An operator reads a pool's population from the members' own records, which keep a member whose lease expired, since a lapsed member may still serve.
     -- The population names the log version only when it stood before and after the read, and the control pool names none because its roster drops expired replicas.
     -- A member missing from a population is never evidence that its process stopped.
+    -- An operator who knows that a crashed data member's process ended states it on that member's record, naming the exact instance and how the end is known.
+    -- The statement is refused for an instance no record names, and while the instance's lease is current.
+    -- The first statement stays, and the record is final: the instance's next write conflicts, it finds its record ended and it is displaced.
+    -- A population lists that member as ended with the statement.
+    -- The statement changes no lease, role or writer key, so no lookup, placement or recovery decision reads it.
     -- A publication, cache or scan negative never establishes a named writer's absence; it only triggers the exact read of that writer's own advertisement key (rule NamedWriterAbsenceSettled).
     through: Integer
     checkpoint: Integer

@@ -1096,7 +1096,7 @@ mod tests {
                 node: node.clone(), instance: Default::default(), revision: None, zone: "a".into(),
                 role: MemberRole::Node { writer_key, addr: address.clone(), client: None, serves_cache: false, cache: None,
                     schemas: Default::default(), draining: false },
-                expires_at_millis: now + 60_000, utilization: 0.0, writer_append_capacity: None, placement_load: None,
+                expires_at_millis: now + 60_000, utilization: 0.0, writer_append_capacity: None, placement_load: None, evidence: None,
             };
             membership.install_fixture(pool, None, PoolView::published(1, now, now + 60_000, vec![member]));
             membership.published_writer_peer(&Cell::new("cell-a"), pool, writer_key, now).unwrap()

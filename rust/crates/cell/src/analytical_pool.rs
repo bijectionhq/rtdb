@@ -395,6 +395,7 @@ mod tests {
                 utilization: 0.15,
                 writer_append_capacity: None,
                 placement_load: None,
+                evidence: None,
             },
             MemberRecord {
                 node: rtdb_store::register::NodeId::new(node(11).to_string()),
@@ -411,6 +412,7 @@ mod tests {
                 utilization: 0.10,
                 writer_append_capacity: None,
                 placement_load: None,
+                evidence: None,
             },
             MemberRecord {
                 node: rtdb_store::register::NodeId::new(node(12).to_string()),
@@ -430,6 +432,7 @@ mod tests {
                 utilization: 0.05,
                 writer_append_capacity: None,
                 placement_load: None,
+                evidence: None,
             },
             MemberRecord {
                 node: rtdb_store::register::NodeId::new(node(13).to_string()),
@@ -446,6 +449,7 @@ mod tests {
                 utilization: 0.0,
                 writer_append_capacity: None,
                 placement_load: None,
+                evidence: None,
             },
         ];
         let view = PoolView::published(1, now, now + 10_000, members);

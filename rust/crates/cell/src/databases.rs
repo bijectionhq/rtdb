@@ -248,7 +248,7 @@ mod tests {
                 addr: address.into(), serves_cache: false, cache: None, schemas: Default::default(), draining: false,
             },
             instance: Default::default(), revision: None, zone: "zone".into(),
-            expires_at_millis: now + 60_000, utilization: 0.0, writer_append_capacity: None, placement_load: None,
+            expires_at_millis: now + 60_000, utilization: 0.0, writer_append_capacity: None, placement_load: None, evidence: None,
         };
         let membership = Arc::new(Membership::default());
         let publish = |version, updated, refresh, member| {

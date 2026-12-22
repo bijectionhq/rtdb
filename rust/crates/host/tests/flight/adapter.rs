@@ -1749,6 +1749,7 @@ async fn signed_grant_root_rotation_through_a_tls_node_changes_the_rule_in_every
         utilization: 0.0,
         writer_append_capacity: None,
         placement_load: None,
+        evidence: None,
     };
     use rtdb_cell_membership::membership::agent::{MembershipAgent, MembershipConfig, PresenceState, StatelessDrain};
     let control_member = MembershipAgent::new(

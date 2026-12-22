@@ -1024,8 +1024,22 @@ The operator JSON request `members` lists the Cell's pools, or reads one pool's 
 A member states the RTDB commit compiled into its process, and a build without `RTDB_REVISION` states none.
 The population comes from the members' own records, because the published summary drops a member whose lease expired.
 Such a process may still serve, so it is listed as `lapsed`. Only a clean stop removes a data member's record.
+A crashed process never stops cleanly, so an operator states its end with the JSON request `settle_member`.
+It names the pool, the node, the exact instance and how the end is known (`because`), and Control adds the authenticated operator and the time.
+`MemberStanding::settle_ended` writes that evidence into the member's own record under the tag it read.
+That one write is both the end and the closure: the process holds the tag of its last renewal, so its next write conflicts, `MembershipAgent` finds an ended record where it would adopt its own, and it is displaced.
+A deleted record would instead let the process register again.
+The first statement stays, and a repeated request answers with it.
+A record that names another instance, or none, refuses `rtdb.cell/member-instance`: absence shows no end.
+A current lease refuses `rtdb.cell/member-current`, because a process that renews has not ended.
+An expired lease admits a statement and is never one.
+The member is then listed as `ended` with its evidence, and its node name is not used again.
+The lease, role and writer key stay as the process left them, so placement, writer lookup and recovery treat an ended member exactly as an expired one.
+The statement gives no authority: a process that was wrongly stated as ended can still finish work it already admitted until its own fences stop it.
+Control's role may put a member record only under an observed tag. It can neither create nor delete one.
+A build from before this field cannot read an ended record, so every process of the pool runs a build that has it before the first statement.
 A pool's `membership` is its log version when that stood before and after the read, and 0 otherwise.
-The control roster drops expired replicas at its next write, so the control pool always answers 0.
+The control roster drops expired replicas at its next write, so the control pool always answers 0, and a control replica has no record to settle.
 A member that is missing is not known to have stopped, and a later one can still join.
 An answer can therefore name a process on an old build, and never decides whether that build may still act.
 The population lists no keeper: the Logkeeper commit linked into RTDB is not the one a keeper runs.

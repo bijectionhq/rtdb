@@ -223,6 +223,7 @@ mod tests {
             utilization: 0.0,
             writer_append_capacity: None,
             placement_load: None,
+            evidence: None,
         };
         let target = Candidate::of(target_record.clone());
         let registers = Registers::in_memory();
@@ -303,6 +304,7 @@ mod tests {
             utilization: 0.0,
             writer_append_capacity: None,
             placement_load: None,
+            evidence: None,
         };
         let node = Membership::default();
         advertise(&registers, &pool, &record(0)).await;

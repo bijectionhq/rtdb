@@ -145,6 +145,12 @@ pub const ROW_DEADLINE_SLOT_MISSING: Code = Code::new("rtdb.cell/row-deadline-sl
 /// A member advertised a role its certificate does not name: a pool member cannot advertise a stateless analytical
 /// reader, and a reader or follower cannot advertise another role.
 pub const MEMBER_CERTIFICATE_ROLE: Code = Code::new("rtdb.cell/member-certificate-role", Kind::Incorrect(IncorrectKind::Invalid));
+/// An operator stated the end of a member whose lease is current. A process that still renews has not ended.
+pub const MEMBER_CURRENT: Code = Code::new("rtdb.cell/member-current", Kind::Conflict(ConflictKind::Conflict));
+/// The statement that a member ended does not say how that is known.
+pub const MEMBER_EVIDENCE: Code = Code::new("rtdb.cell/member-evidence", Kind::Incorrect(IncorrectKind::Invalid));
+/// No record names the exact process instance an operator asked about. That is no evidence that it ended.
+pub const MEMBER_INSTANCE: Code = Code::new("rtdb.cell/member-instance", Kind::Conflict(ConflictKind::Conflict));
 pub const ROW_DEADLINE_READ_MOVED: Code = Code::new("rtdb.cell/row-deadline-read-moved", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const SEAL: Code = Code::new("rtdb.multi/seal", Kind::Fault(FaultKind::Internal));
 pub const SEAL_TERMINAL: Code = Code::new("rtdb.multi/seal-terminal", Kind::Incorrect(IncorrectKind::Invalid));

@@ -129,8 +129,8 @@ inductive Cas (Tag : Type) where
   | error
   deriving DecidableEq
 
-/-- A read of the member key after a conflict: `Ok(Some(_))` naming this node and process instance (`own`, with its tag
-and expiry), `Ok(Some(_))` naming anyone else (`foreign`), `Ok(None)`, or an error. -/
+/-- A read of the member key after a conflict: `Ok(Some(_))` naming this node and process instance without a statement
+that it ended (`own`, with its tag and expiry), `Ok(Some(_))` naming anyone else or an ended instance (`foreign`), `Ok(None)`, or an error. -/
 inductive Readback (Tag : Type) where
   | own (tag : Tag) (expiresAt : Int)
   | foreign
