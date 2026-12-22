@@ -1574,9 +1574,21 @@ rule AdmitLifecycleReceipt {
 }
 
 rule LifecycleReadWritesNoReceipt {
-    -- LifecycleDesk answers LifecycleRead queries (Head, Suspension, RestorePoints, ForkBirth, ForkTime, RestoreTime, ReplayRestore, ReplayTerminal) under the same pool scope and AccessAuthorizer check without writing a receipt.
+    -- LifecycleDesk answers LifecycleRead queries (Head, Suspension, Forks, RestorePoints, ForkBirth, ForkTime, RestoreTime, ReplayRestore, ReplayTerminal) under the same pool scope and AccessAuthorizer check without writing a receipt.
     -- Suspension and ReplayRestore finish a restore whose record is committed before they answer, so neither is older than that restore.
     when: LifecycleReadDispatched(desk)
+
+    ensures:
+        desk.receipts == desk.receipts
+}
+
+rule ListTheForksOfADatabase {
+    -- The list holds every database born of this one and every attempt that may still bear one, whatever restore the database had since. A child leaves it only by its certified disposal, or because its birth was refused for good.
+    -- The parent's committed standing is read before its lineage register. A fork opens its edge in that register before the parent is judged for the last time, so a fork that is missing from the list is refused while that standing lasts.
+    -- A suspension pauses further forks while it stands. A Drop, a declared loss and the closing of the register by the disposal end them for good. A sealed or a split parent can be forked while its cut is retained.
+    -- The fork that a Restore keeps under the suspension and the successor of a declared loss are the two births that may follow.
+    -- A hosted caller is told only how many forks belong to another audience.
+    when: ForksListed(desk, database)
 
     ensures:
         desk.receipts == desk.receipts

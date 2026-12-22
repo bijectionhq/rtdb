@@ -7,8 +7,23 @@ use rtdb_store::register::Db;
 use rtdb_value::error::{Anomaly, Result};
 
 use super::LifecycleActs;
-use crate::lifecycle::desk::{LifecycleRead, LifecycleReadAnswer, TerminalReplay};
-use rtdb_cell_records::standing::{Standing, TerminalDecision};
+use crate::lifecycle::desk::{ForkEntry, ForkState, ForksView, LifecycleRead, LifecycleReadAnswer, TerminalReplay};
+use crate::lifecycle::fork_list_step::{self, ParentStands};
+use rtdb_cell_records::standing::{Service, Standing, TerminalDecision};
+
+/// Each entry of a page reads one head.
+const FORKS_PAGE: usize = 64;
+
+fn parent_stands(standing: &Standing) -> ParentStands {
+    match standing {
+        Standing::Live { service: Service::Suspended { .. }, .. } => ParentStands::Suspended,
+        // A begun suspension is not committed as one, and a decided resume makes the database serve.
+        Standing::Live { service: Service::Serving { .. } | Service::Suspending { .. } | Service::Resuming { .. }, .. } => ParentStands::Serving,
+        Standing::Ended(TerminalDecision::Dropped { .. }) => ParentStands::Dropped,
+        Standing::Ended(TerminalDecision::Lost { .. }) => ParentStands::Lost,
+        Standing::Ended(TerminalDecision::Sealed { .. } | TerminalDecision::Split { .. }) => ParentStands::Retained,
+    }
+}
 
 impl LifecycleActs {
     /// Answers one [`LifecycleRead`] dispatched by the control process's `LifecycleDesk`.
@@ -49,8 +64,41 @@ impl LifecycleActs {
                 self.settle_hidden_restore(db).await?;
                 LifecycleReadAnswer::Head(self.heads.head_view(db).await?)
             }
+            LifecycleRead::Forks { db, after } => {
+                self.settle_hidden_restore(db).await?;
+                LifecycleReadAnswer::Forks(self.forks(db, after).await?)
+            }
             LifecycleRead::LostErases { db } => LifecycleReadAnswer::LostErases(self.heads.lost_erases(db).await?),
         })
+    }
+
+    /// One page of the databases born of `parent`, in the order of their ids. The head is read before the lineage register
+    /// ([`fork_list_step`]). `None` before the parent's birth.
+    async fn forks(&self, parent: Db, after: Option<Db>) -> Result<Option<ForksView>> {
+        let Some(head) = self.heads.head_view(parent).await? else { return Ok(None) };
+        let recorded = self.heads.recorded_forks(parent).await?;
+        let growth = fork_list_step::growth(parent_stands(&head.standing), recorded.closed);
+        let mut rest = recorded.forks.into_iter().map(|(child, birth)| (Db(child), birth))
+            .filter(|(child, _)| after.is_none_or(|after| child.0 > after.0));
+        let page: Vec<_> = rest.by_ref().take(FORKS_PAGE).collect();
+        let next = if rest.next().is_some() { page.last().map(|(child, _)| *child) } else { None };
+        let forks = futures::future::join_all(page.into_iter().map(|(child, birth)| async move {
+            // A fork whose own head cannot be read, or that another pool serves, stays on the list of its parent.
+            let state = match self.heads.basis_view(child).await {
+                Ok(None) => ForkState::BirthUnderWay,
+                Ok(Some(view)) => match view.standing {
+                    Standing::Live { .. } => ForkState::Living,
+                    Standing::Ended(TerminalDecision::Lost { successor, .. }) => ForkState::Lost { successor: Db(successor) },
+                    Standing::Ended(_) => ForkState::Ended,
+                },
+                Err(error) => {
+                    tracing::warn!(%parent, %child, code = %error.code.name, "A fork is listed without its state");
+                    ForkState::Unread
+                }
+            };
+            ForkEntry { child, birth, state }
+        })).await;
+        Ok(Some(ForksView { head, growth, forks, next }))
     }
 
     /// Replays whatever terminal decision stands for `db` without mutating any state or writing a receipt.

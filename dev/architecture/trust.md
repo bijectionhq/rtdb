@@ -222,7 +222,7 @@ Every link of a chain under it carries an access field (Read 1, Write 2, Shape 4
 `access_step::admits` decides it, and the Verus area `lifecycle_access` proves that no other bit admits a verb that stops, wakes, rewinds or ends a database.
 The hosted cell checks the serving pool's admitted capability for freshness and requires cell coverage for general lifecycle authority.
 Copy can instead use a leaf confined to the source birth with all labels, Read, ReadProtected and Export.
-The signed access must include Read, Shape, Recover and Export even when the leaf covers the entire cell for fresh Attach.
+The signed access must include Read, Shape and Export even when the leaf covers the entire cell for fresh Attach.
 Fork access includes attaching or discarding a prepared fork.
 Pool retirement and drainage require cell resource coverage and a ceiling that admits the target pool, with explicit `retire-pool` and Recover for an assigned leaf.
 A feed-key interval leaf admits a database request only when the named database's birth feed key lies inside it.

@@ -1,0 +1,51 @@
+{
+  "summary": "A list of a database's forks says that no other fork follows only when the parent's committed standing or its closed lineage register refuses every fork, and says that none follows for now only under a standing suspension. A serving parent, and one that a seal ended with a retained cut, can always be forked again.",
+  "caller_sources": [
+    "rust/crates/cell/src/lifecycle/acts/reads.rs",
+    "rust/crates/cell/src/lifecycle/seats/fork.rs",
+    "rust/crates/lineage/src/lineage.rs",
+    "rust/crates/adapter-server/src/cell/lifecycle/hosted.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::fork_list_step::growth": "rust/crates/cell/src/lifecycle/fork_list_step.rs"
+  },
+  "controls": {
+    "a_retained_cut_is_final": {
+      "defect": "A list for a parent that a terminal seal ended says that no fork follows, although its retained cut can still be forked.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/fork_list_step.rs",
+          "find": "        ParentStands::Dropped | ParentStands::Lost => ForkGrowth::Never,\n        ParentStands::Suspended => ForkGrowth::Paused,\n        ParentStands::Serving | ParentStands::Retained => ForkGrowth::Open,",
+          "replace": "        ParentStands::Dropped | ParentStands::Lost | ParentStands::Retained => ForkGrowth::Never,\n        ParentStands::Suspended => ForkGrowth::Paused,\n        ParentStands::Serving => ForkGrowth::Open,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/fork_list_step.rs",
+          "function": "growth",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_serving_parent_is_paused": {
+      "defect": "A list for a serving parent says that no fork follows for now.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/fork_list_step.rs",
+          "find": "        ParentStands::Serving | ParentStands::Retained => ForkGrowth::Open,",
+          "replace": "        ParentStands::Serving | ParentStands::Retained => ForkGrowth::Paused,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/fork_list_step.rs",
+          "function": "growth",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -1162,6 +1162,44 @@ pub async fn forks_of_closed(store: &UnitStore, database: Uuid) -> Result<Forks>
     Ok(Forks::Born(born))
 }
 
+/// The databases born of one, as its register tells them ([`recorded_forks`]).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RecordedForks {
+    /// Each with how it was born, or `None` while only its edge stands, so that nobody knows yet whether it will be.
+    pub forks: BTreeMap<Uuid, Option<Parent>>,
+    /// No edge opens on the database any more, which lasts.
+    pub closed: bool,
+}
+
+/// Every database that was forked from `database` or succeeds it after a declared loss, and every one that an attempt under
+/// way may still bear. One whose certified disposal unlinked it, or whose birth was refused for good, is not among them.
+///
+/// The edges and the pending link are read before the children. An edge goes only after its child is linked or refused, so an
+/// attempt that opened its edge before this began is here, or ended without a child.
+pub async fn recorded_forks(store: &UnitStore, database: Uuid) -> Result<RecordedForks> {
+    let observed = lineage(store, database).await?;
+    let mut forks = BTreeMap::new();
+    let mut linked = 0;
+    for child in indexed(store, database, CHILDREN).await? {
+        let recorded = lineage(store, child).await?;
+        let Some(parent) = recorded.born_of.filter(|parent| parent.database == database && !recorded.unlinked) else { continue };
+        linked += 1;
+        if !recorded.birth_refused() { forks.insert(child, Some(parent)); }
+    }
+    let mut under_way = observed.edges.keys().map(|child| Uuid::parse_str(child).map_err(|_| malformed())).collect::<Result<BTreeSet<_>>>()?;
+    match observed.child_edit {
+        Some(edit) => { under_way.insert(edit.child); }
+        // An unlink that ran meanwhile makes the listing shorter than the count, and so does an index that lost an entry.
+        None if linked < observed.live_children => return Err(Anomaly::from_code(Kind::Busy(BusyKind::Busy).code(),
+            "The children of a database changed while they were listed")),
+        None => {}
+    }
+    for child in under_way {
+        if !forks.contains_key(&child) && !lineage(store, child).await?.birth_refused() { forks.insert(child, None); }
+    }
+    Ok(RecordedForks { forks, closed: observed.opens_no_edge() })
+}
+
 /// Spends the id of a birth attempt that recorded its parent and stopped before its link, once the parent is closed and no
 /// edge of the attempt is open: nothing can link it any more. Answers false, and changes nothing, for any other child.
 pub async fn forget_unborn(store: &UnitStore, child: Uuid) -> Result<bool> {
@@ -2068,6 +2106,30 @@ mod tests {
         assert!(other.swap(store.as_ref(), &observed, framed(FORMAT + 1, b"{}")).await.unwrap());
         let refused = lineage(store.as_ref(), Uuid::from_u128(3)).await.unwrap_err();
         assert_eq!((refused.category(), refused.code.name), (AnomalyCategory::Unsupported, crate::errors::LINEAGE_MANIFEST_FORMAT.name));
+    }
+
+    /// A fork whose edge alone stands is told as under way, a linked one with its birth, and a disposed or refused one not at
+    /// all.
+    #[tokio::test]
+    async fn the_recorded_forks_are_the_children_and_every_attempt_under_way() {
+        let store = rtdb_unit_store::memory::units();
+        let [parent, born, disposed, attempted, other] = [1, 2, 3, 4, 5].map(Uuid::from_u128);
+        assert_eq!(recorded_forks(&store, parent).await.unwrap(), RecordedForks::default());
+        record_child(&store, parent, born, FORK, None).await.unwrap();
+        record_child(&store, parent, disposed, FORK, None).await.unwrap();
+        record_child(&store, born, other, FORK, None).await.unwrap();
+        open_birth_edge(&store, parent, attempted, 100, Uuid::from_u128(9), 1_000, None).await.unwrap();
+        forget_child(&store, parent, disposed).await.unwrap();
+
+        let recorded = recorded_forks(&store, parent).await.unwrap();
+        assert!(!recorded.closed);
+        assert_eq!(recorded.forks.keys().copied().collect::<Vec<_>>(), [born, attempted]);
+        assert_eq!(recorded.forks[&born].map(|parent| parent.birth), Some(FORK));
+        assert_eq!(recorded.forks[&attempted], None);
+
+        // The deadline of the edge refuses the birth for good.
+        settle_expired_edges(&store, parent, Timestamp(2_000)).await.unwrap();
+        assert_eq!(recorded_forks(&store, parent).await.unwrap().forks.into_keys().collect::<Vec<_>>(), [born]);
     }
 
     #[tokio::test]

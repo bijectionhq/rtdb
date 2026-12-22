@@ -8,9 +8,10 @@ use std::time::Duration;
 use bytes::Bytes;
 use rtdb_cell::lifecycle::placement::InstallationCreate;
 use rtdb_cell::lifecycle::desk::{
-    CallerScope, DropScope, LifecycleDesk, LifecycleRead, LifecycleReadAnswer, LifecycleReadRequest,
+    CallerScope, DropScope, ForkEntry, ForkState, ForksView, LifecycleDesk, LifecycleRead, LifecycleReadAnswer, LifecycleReadRequest,
     LifecycleRequest, OutsiderStep, OwnOrder, TerminalReplay,
 };
+use rtdb_cell::lifecycle::fork_list_step::ForkGrowth;
 use rtdb_cell_records::name::DatabaseName;
 use rtdb_cell_records::standing::ReceiptKey;
 use rtdb_cell_records::records::{
@@ -18,7 +19,7 @@ use rtdb_cell_records::records::{
     ForkDiscardFence, ForkDiscardTarget, ForkSource, LifecycleOutcome, NameRecord, Pool, ScopeRef,
     ServingScope, TerminalSealEvidenceRecord,
 };
-use rtdb_cell_records::standing::{ResumeTarget, Service, Standing, SuspensionCut, SuspensionId, SuspensionParty};
+use rtdb_cell_records::standing::{ResumeTarget, Service, Standing, SuspensionCut, SuspensionId, SuspensionParty, TerminalDecision};
 use logkeeper_contract::effects::WallClock;
 use rtdb_domain::tenant::TenantSelector;
 use rtdb_log::sealed_frame::SealedBirth;
@@ -201,6 +202,59 @@ impl LifecycleApi {
         let binding = self.desk.records().binding(self.desk.cell(), database).await.map_err(|error| refusal(&error))?;
         Ok(binding.is_some_and(|binding| binding.access.admits(Some(member))
             && capability.covers_database(database.0.into_bytes(), &binding.birth.feed_key)))
+    }
+
+    /// One page of the forks of the database in `scope`. A fork that nobody was given yet is named, because it holds data of
+    /// this database. One in an audience that the caller is not in is only counted, also where its birth record is gone.
+    async fn list_forks(
+        &self, caller: &CallerScope, capability: Option<&AdmittedCapability>, actor: Option<&TenantSelector>,
+        scope: ScopeRef, mut after: Option<Db>,
+    ) -> Reply<proto::ForksPage> {
+        use proto::forks_page::More;
+        use rtdb_database::serving::AttachmentAccess;
+
+        let fault = |error: Anomaly| refusal(&error);
+        let name = self.resolve_name_for_db(scope.database_id).await.map_err(fault)?;
+        let member = capability.and_then(|capability| actor.and_then(|actor| actor.member_in(capability.cell())));
+        let mut page = proto::ForksPage::default();
+        // Those behind the last one named. The next page counts them, because its cursor is an id that the caller was told.
+        let mut trailing = 0;
+        loop {
+            let read = LifecycleReadRequest {
+                name: name.clone(), pool: self.pool.clone(), read: LifecycleRead::Forks { db: scope.database_id, after },
+            };
+            let view = match self.desk.read(caller, read).await {
+                Ok(LifecycleReadAnswer::Forks(Some(view))) => view,
+                Ok(LifecycleReadAnswer::Forks(None)) => return Err(gone(GoneCause::Unspecified)),
+                Ok(_) => return Err(unavailable()),
+                Err(error) => return Err(refusal(&error)),
+            };
+            let more = render_growth(scope, &view, &self.pool, self.desk.cell()).unwrap_or_else(|error| Err(refusal(&error)))?;
+            if page.more.is_none() || matches!(more, More::Open(_)) { page.more = Some(more); }
+            if let Standing::Ended(TerminalDecision::Lost { successor, .. }) = &view.head.standing {
+                page.successor = wire(Db(*successor));
+            }
+            for fork in &view.forks {
+                let access = self.desk.records().binding(self.desk.cell(), fork.child).await.map_err(fault)?.map(|binding| binding.access);
+                let attached = !matches!(&access, None | Some(AttachmentAccess::Closed));
+                let named = capability.is_none() || access.is_some_and(|access| !attached || access.admits(member));
+                if !named {
+                    trailing += 1;
+                    continue;
+                }
+                page.withheld += std::mem::take(&mut trailing);
+                page.forks.push(render_fork(fork, attached));
+            }
+            let Some(next) = view.next else {
+                page.withheld += trailing;
+                return Ok(page);
+            };
+            if let Some(last) = page.forks.last() {
+                page.next = last.database_id.clone();
+                return Ok(page);
+            }
+            after = Some(next);
+        }
     }
 
     /// Refuses a hosted caller that does not reach `database`, before anything of the database is read or changed. The
@@ -529,6 +583,10 @@ impl LifecycleApi {
                     Err(error) => Err(refusal(&error)),
                 }
             }
+            Request::ListForks(req) => {
+                self.require_reach(capability, creator, req.scope.database_id).await?;
+                self.list_forks(caller, capability, creator, req.scope, req.after).await.map(Done::ForksListed)
+            }
             Request::Resume(req) => {
                 let scope = req.scope;
                 let (now, key) = self.receipt_key(caller, &req.retry_key)?;
@@ -813,6 +871,46 @@ fn render_standing_read(asked: ScopeRef, standing: &Standing, pool: &Pool, cell:
         }
         Standing::Ended(_) => Err(gone(GoneCause::Ended)),
     })
+}
+
+/// Whether another fork can begin. A database that has not ended is judged for the scope `asked` as a read of its suspension
+/// is, so a page never answers for another suspension than the pages before it.
+fn render_growth(asked: ScopeRef, view: &ForksView, pool: &Pool, cell: &Cell) -> Result<Reply<proto::forks_page::More>> {
+    use proto::forks_page::More;
+
+    let receipt = if view.head.standing.is_ended() { None } else {
+        match render_standing_read(asked, &view.head.standing, pool, cell)? {
+            Ok(Done::SuspensionRead(SuspensionRead::Suspended(receipt))) => Some(receipt),
+            Ok(_) => None,
+            Err(reason) => return Ok(Err(reason)),
+        }
+    };
+    Ok(Ok(match (view.growth, receipt) {
+        (ForkGrowth::Never, _) => More::Never(Empty {}),
+        (ForkGrowth::Paused, Some(receipt)) => More::Suspended(receipt),
+        (ForkGrowth::Paused | ForkGrowth::Open, _) => More::Open(Empty {}),
+    }))
+}
+
+fn render_fork(fork: &ForkEntry, attached: bool) -> proto::ForkListing {
+    use proto::fork_listing::State;
+
+    let (state, successor) = match fork.state {
+        ForkState::BirthUnderWay => (State::BirthUnderWay, None),
+        ForkState::Living => (State::Living, None),
+        ForkState::Ended => (State::Ended, None),
+        ForkState::Lost { successor } => (State::Lost, Some(successor)),
+        ForkState::Unread => (State::Unread, None),
+    };
+    proto::ForkListing {
+        database_id: wire(fork.child),
+        state: state.into(),
+        cut_position: fork.birth.map(|parent| parent.source_through),
+        cut_time_micros: fork.birth.and_then(|parent| parent.birth.as_of()),
+        attached,
+        continues_parent: fork.birth.is_some_and(|parent| parent.birth.fork_at().is_none()),
+        successor: successor.map(wire).unwrap_or_default(),
+    }
 }
 
 fn render_suspension_receipt(

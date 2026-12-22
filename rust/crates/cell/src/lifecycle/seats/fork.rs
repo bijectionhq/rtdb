@@ -75,6 +75,35 @@ impl Seats {
         Ok(false)
     }
 
+    /// The committed head of `parent`, freshly read, and whether the parent moves, where this node may fork it at `version`.
+    async fn forkable_parent(
+        &self, parent: Db, log: &DatabaseLog, version: Version,
+    ) -> Result<(rtdb_log::scoped_head::HeadObservation, bool)> {
+        let observed = self.observe(parent).await?.ok_or_else(|| {
+            Anomaly::from_code(rtdb_cell_records::errors::UNKNOWN_DATABASE, format!("{parent} does not exist"))
+        })?;
+        let moving = self.require_fork_parent(log, &observed, version, None).await?;
+        match decide::place(&observed.head, self.me, &self.pool) {
+            Place::Ended { .. } if moving => {}
+            Place::Ended { .. } => {
+                if !self.retained_terminal_cut(log, parent, &observed.head, version).await? {
+                    return Err(Anomaly::gone(format!("{parent} has ended")));
+                }
+            }
+            Place::Writer(_) => {
+                return Err(Anomaly::from_code(rtdb_database::errors::DATABASE_NOT_HELD, format!("{parent}: another node writes it; its writer prepares its fork")));
+            }
+            Place::Here | Place::Parked { .. } => {}
+        }
+        Ok((observed, moving))
+    }
+
+    /// The databases born of `db`, and the attempts to bear one, as its lineage register tells them.
+    pub async fn recorded_forks(&self, db: Db) -> Result<rtdb_lineage::lineage::RecordedForks> {
+        let buffers = self.databases.opener().buffers();
+        rtdb_lineage::lineage::recorded_forks(buffers.object_store().as_ref(), db.0).await
+    }
+
     /// Prepares a two-phase fork (`PrepareFork` / `PrepareFilteredFork`): checks an existing child birth
     /// idempotently, verifies signed parent cut evidence and exact cut time (including a retained terminal
     /// parent cut), arms the fork expiry and edge markers, stages the birth root under a fork-staging
@@ -113,25 +142,8 @@ impl Seats {
         }
 
         let parent_log = self.log(parent);
-        let observed = self.observe(parent).await?.ok_or_else(|| {
-            Anomaly::from_code(rtdb_cell_records::errors::UNKNOWN_DATABASE, format!("{parent} does not exist"))
-        })?;
-        let moving = self.require_fork_parent(&parent_log, &observed, version, None).await?;
-        let current = observed.head.clone();
-        let place = decide::place(&current, self.me, &self.pool);
-        match &place {
-            Place::Ended { .. } if moving => {}
-            Place::Ended { .. } => {
-                if !self.retained_terminal_cut(&parent_log, parent, &current, version).await? {
-                    return Err(Anomaly::gone(format!("{parent} has ended")));
-                }
-            }
-            Place::Writer(_) => {
-                return Err(Anomaly::from_code(rtdb_database::errors::DATABASE_NOT_HELD, format!("{parent}: another node writes it; its writer prepares its fork")));
-            }
-            Place::Here | Place::Parked { .. } => {}
-        }
-        let fixed_parent = (moving || matches!(&current.value, Head::End { .. })).then_some(&observed);
+        let (observed, moving) = self.forkable_parent(parent, &parent_log, version).await?;
+        let fixed_parent = (moving || matches!(&observed.head.value, Head::End { .. })).then_some(&observed);
         if let Some(mark) = observed.undone_restore(&parent_log.db, rtdb_value::coord::Version(fork.cut.position))? {
             let cap_time = mark.cap_time_micros();
             return Err(Anomaly::cut_undone(*parent.0.as_bytes(), mark.at, mark.position, cap_time));
@@ -142,6 +154,12 @@ impl Seats {
         let expiry = DueMarker::of_db(self.pool.clone(), fork.expires_at, DueKind::Fork, child);
         self.registers.timers().arm_named(&expiry, self.node.as_str(), None).await?;
         let edge = self.arm_fork_edge(parent, child, false).await?;
+        // A list of the parent's forks reads the parent's head and then its edges. This attempt judges the parent again after its
+        // edge is open, so one that such a list does not name finds the parent suspended or ended here (`RTDB.Cell.ForkList`).
+        if let Err(error) = self.forkable_parent(parent, &parent_log, version).await {
+            self.abort_fork_edge(&edge).await;
+            return Err(error);
+        }
 
         let from = fork.cut.time_micros.map_or(ForkFrom::Position(fork.cut.position), |time_micros| {
             ForkFrom::Exact { position: fork.cut.position, time: Timestamp(time_micros) }

@@ -1105,6 +1105,24 @@ impl TryFrom<&proto::ReadSuspensionRequest> for DecodedReadSuspension {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DecodedListForks {
+    pub scope: ScopeRef,
+    /// The last database of the page before.
+    pub after: Option<Db>,
+}
+
+impl TryFrom<&proto::ListForksRequest> for DecodedListForks {
+    type Error = Status;
+
+    fn try_from(request: &proto::ListForksRequest) -> std::result::Result<Self, Status> {
+        let after = if request.after.is_empty() { None } else {
+            Some(Db(uuid::Uuid::from_bytes(decode_database_id(&request.after)?.0)))
+        };
+        Ok(Self { scope: decode_scope(request.scope.as_ref())?, after })
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DecodedResume {
     pub scope: ScopeRef,

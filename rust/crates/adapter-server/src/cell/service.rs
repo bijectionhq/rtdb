@@ -498,6 +498,7 @@ impl CellService {
     lifecycle!(seal_terminal, SealTerminal, proto::SealTerminalRequest, proto::SealTerminalReply);
     lifecycle!(suspend, Suspend, proto::SuspendRequest, proto::SuspendReply);
     lifecycle!(read_suspension, ReadSuspension, proto::ReadSuspensionRequest, proto::ReadSuspensionReply);
+    lifecycle!(list_forks, ListForks, proto::ListForksRequest, proto::ListForksReply);
     lifecycle!(resume, Resume, proto::ResumeRequest, proto::ResumeReply);
 }
 
@@ -631,9 +632,10 @@ mod tests {
         cell_paths::ROUTE_CHANGES, cell_paths::ROUTE_SNAPSHOT, cell_paths::POOL_ENVELOPE,
         cell_paths::CONFIRM_SCOPES, cell_paths::WRITER_CONTINUATION,
     ];
-    const LIFECYCLE: [&str; 10] = [
+    const LIFECYCLE: [&str; 11] = [
         cell_paths::CREATE, cell_paths::DROP, cell_paths::FORK, cell_paths::DISCARD_FORK, cell_paths::ATTACH,
-        cell_paths::RESTORE, cell_paths::SEAL_TERMINAL, cell_paths::SUSPEND, cell_paths::READ_SUSPENSION, cell_paths::RESUME,
+        cell_paths::RESTORE, cell_paths::SEAL_TERMINAL, cell_paths::SUSPEND, cell_paths::READ_SUSPENSION,
+        cell_paths::LIST_FORKS, cell_paths::RESUME,
     ];
 
     #[test]
@@ -698,6 +700,8 @@ mod tests {
             Verb::SealTerminal, Verb::Suspend, Verb::Resume, Verb::RotateGrantRoot] {
             assert_eq!(lifecycle_effect(verb), RefusalEffect::MayHaveApplied, "{verb:?}");
         }
-        assert_eq!(lifecycle_effect(Verb::ReadSuspension), RefusalEffect::NotApplied);
+        for verb in [Verb::ReadSuspension, Verb::ListForks] {
+            assert_eq!(lifecycle_effect(verb), RefusalEffect::NotApplied, "{verb:?}");
+        }
     }
 }

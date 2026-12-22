@@ -734,6 +734,9 @@ pub enum LifecycleRead {
     Suspension { db: Db },
     /// The erases of dropped relatives that `db` never got.
     LostErases { db: Db },
+    /// The databases born of `db` with an id above `after`, once a restore that hides its head is settled. A suspended or an
+    /// ended database answers too, and nothing is woken.
+    Forks { db: Db, after: Option<Db> },
 }
 
 /// What [`LifecycleRead::ReplayTerminal`] answers for a database.
@@ -760,7 +763,8 @@ impl LifecycleRead {
     pub fn db(&self) -> Option<&Db> {
         match self {
             Self::Head { db } | Self::Basis { db } | Self::RestorePoints { db } | Self::RestoreTime { db, .. }
-            | Self::ReplayTerminal { db } | Self::ReplayRestore { db, .. } | Self::Suspension { db } | Self::LostErases { db } => Some(db),
+            | Self::ReplayTerminal { db } | Self::ReplayRestore { db, .. } | Self::Suspension { db } | Self::LostErases { db }
+            | Self::Forks { db, .. } => Some(db),
             Self::ForkBirth { child, .. } => Some(child),
             Self::ForkTime { .. } => None,
         }
@@ -774,6 +778,39 @@ pub struct LostErases {
     pub owed: Vec<rtdb_lineage::lineage::owed_erase::OwedErase>,
     /// Relatives destroyed with a part of their log proven lost. An erase may have stood there.
     pub unread: Vec<rtdb_lineage::lineage::unread::DisposedUnread>,
+}
+
+/// What a [`LifecycleRead::Forks`] answers.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ForksView {
+    /// The parent as it stood before its register was read.
+    pub head: HeadView,
+    pub growth: crate::lifecycle::fork_list_step::ForkGrowth,
+    /// By id.
+    pub forks: Vec<ForkEntry>,
+    /// The last id of this page, when others follow.
+    pub next: Option<Db>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ForkEntry {
+    pub child: Db,
+    /// How it was born, or `None` while only an attempt stands.
+    pub birth: Option<rtdb_lineage::lineage::Parent>,
+    pub state: ForkState,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum ForkState {
+    /// It has no head yet. It may get one, or its attempt ends without it.
+    BirthUnderWay,
+    Living,
+    /// A Drop, a terminal seal or a split ended it. Its disposal takes it off the list.
+    Ended,
+    /// It was declared lost, and `successor` continues it, or will once it is born.
+    Lost { successor: Db },
+    /// The pool that was asked cannot tell.
+    Unread,
 }
 
 /// The committed head of a database as a [`LifecycleRead::Head`] answers it.
@@ -805,6 +842,8 @@ pub enum LifecycleReadAnswer {
     /// `None` when no head shows a restore by that order.
     Restore(Option<Box<LifecycleOutcome>>),
     LostErases(LostErases),
+    /// `None` before the database's birth.
+    Forks(Option<ForksView>),
 }
 
 impl LifecycleReadAnswer {

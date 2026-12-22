@@ -389,6 +389,10 @@ pub trait HeadAuthority: Send + Sync {
     async fn restore_points(&self, db: Db) -> Result<RestorePoints>;
     /// The erases of dropped relatives that `db` never got, as their disposals flagged them on it. Wakes nothing.
     async fn lost_erases(&self, db: Db) -> Result<LostErases>;
+    /// The databases born of `db`, and the attempts to bear one, as its lineage register tells them. Wakes nothing.
+    async fn recorded_forks(&self, _db: Db) -> Result<rtdb_lineage::lineage::RecordedForks> {
+        Err(Anomaly::from_code(rtdb_cell_records::errors::READ_ANSWER, "These heads have no lineage register"))
+    }
     /// The committed head of `db` and the `Standing` it carries; `None` before its birth.
     async fn head_view(&self, db: Db) -> Result<Option<HeadView>>;
     /// The head an act on `db` starts from. While a restore is pending that is its parked base, and the act ends the

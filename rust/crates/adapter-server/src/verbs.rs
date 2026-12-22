@@ -22,7 +22,7 @@ use tonic::Status;
 use crate::protocol::decode::cell::{
     DecodedArmedDeadlines, DecodedAttach, DecodedConfirmScopes, DecodedCreate, DecodedDirectoryDatabase, DecodedDrop,
     DecodedFeedPosition, DecodedFiredDeadlines, DecodedFork, DecodedForkFilterOpeningRequest, DecodedGrantRoots, DecodedHeadsRequest, DecodedPoolHeadReplay, DecodedPoolWatch,
-    DecodedReadSuspension, DecodedRestore, DecodedRestoreChain, DecodedResume, DecodedRouteChanges, DecodedRouteSnapshot, DecodedSealTerminal, DecodedSealsAfter,
+    DecodedListForks, DecodedReadSuspension, DecodedRestore, DecodedRestoreChain, DecodedResume, DecodedRouteChanges, DecodedRouteSnapshot, DecodedSealTerminal, DecodedSealsAfter,
     DecodedSuspend, DecodedWriterContinuation, LifecycleDecodeError,
 };
 use crate::cell::heads::route::{BoundHeads, NodeHeads, OpenedScope};
@@ -1707,6 +1707,22 @@ pub async fn read_suspension(
         Err(reason) => State::Refusal(proto::Refusal::for_verb(verb, reason, true)),
     };
     Ok(proto::ReadSuspensionReply { database_id, state: Some(state) })
+}
+
+pub async fn list_forks(backend: &BoundLifecycle, request: proto::ListForksRequest) -> Result<proto::ListForksReply, Status> {
+    use proto::{forks_page::More, list_forks_reply::Result as Answer};
+    let decoded = DecodedListForks::try_from(&request)?;
+    let database_id = Bytes::copy_from_slice(decoded.scope.database_id.0.as_bytes());
+    let result = match backend.list_forks(decoded).await {
+        Ok(page) => {
+            if let Some(More::Suspended(receipt)) = &page.more {
+                lifecycle::suspension_receipt(receipt, request.scope.as_ref(), None)?;
+            }
+            Answer::Page(page)
+        }
+        Err(reason) => Answer::Refusal(proto::Refusal::for_verb(Verb::ListForks, reason, true)),
+    };
+    Ok(proto::ListForksReply { database_id, result: Some(result) })
 }
 
 pub async fn resume(backend: &BoundLifecycle, request: proto::ResumeRequest) -> Result<proto::ResumeReply, Status> {

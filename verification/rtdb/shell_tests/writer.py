@@ -3067,10 +3067,7 @@ class WriterShellTests(ShellCase):
         reopen = "        if let Some((root, basis)) = self.prepared_fork_image(child, fork, selection.as_ref()).await? {"
         parent = (
             "        let parent_log = self.log(parent);\n"
-            "        let observed = self.observe(parent).await?.ok_or_else(|| {\n"
-            '            Anomaly::from_code(rtdb_cell_records::errors::UNKNOWN_DATABASE, format!("{parent} does not exist"))\n'
-            "        })?;\n"
-            "        let moving = self.require_fork_parent(&parent_log, &observed, version, None).await?;"
+            "        let (observed, moving) = self.forkable_parent(parent, &parent_log, version).await?;"
         )
         start = source.index(reopen, source.index("pub async fn prepare_fork("))
         end = source.index(parent, start)
@@ -3080,6 +3077,31 @@ class WriterShellTests(ShellCase):
             source[start:end] + parent,
             (f"{parent}\n\n{replay}",),
         )
+
+    def test_a_list_of_forks_misses_none(self):
+        for law, original, mutant in (
+            ("a fork judges its parent again once its edge is open, so a list of the parent's forks misses none",
+             "        if let Err(error) = self.forkable_parent(parent, &parent_log, version).await {\n",
+             "        if let Err(error) = Ok::<(), Anomaly>(()) {\n"),
+            ("the judgment of a fork's parent reads its head afresh and refuses a suspended one",
+             "        let moving = self.require_fork_parent(log, &observed, version, None).await?;",
+             "        let moving = false;"),
+            ("a fork in one step opens its edge before its parent is judged",
+             "BirthPlan::Forked { parent, .. } => Some(self.arm_fork_edge(parent.db(), db, false).await?),",
+             "BirthPlan::Forked { .. } => None,"),
+            ("a list of forks reads the parent's head before its lineage register",
+             "        let Some(head) = self.heads.head_view(parent).await? else { return Ok(None) };\n"
+             "        let recorded = self.heads.recorded_forks(parent).await?;\n",
+             "        let recorded = self.heads.recorded_forks(parent).await?;\n"
+             "        let Some(head) = self.heads.head_view(parent).await? else { return Ok(None) };\n"),
+            ("only a committed suspension pauses the forks of a parent",
+             "Service::Suspending { .. } | Service::Resuming { .. }, .. } => ParentStands::Serving,",
+             "Service::Suspending { .. } | Service::Resuming { .. }, .. } => ParentStands::Suspended,"),
+            ("a list of forks reads the edges and the pending link before the children",
+             "        Some(edit) => { under_way.insert(edit.child); }\n",
+             "        Some(_) => {}\n"),
+        ):
+            self.check_rejected_replacements("suspension", law, original, (mutant,))
 
     def test_suspension_routes_retries_and_retires_the_observed_head(self):
         for law, original, replacement in (

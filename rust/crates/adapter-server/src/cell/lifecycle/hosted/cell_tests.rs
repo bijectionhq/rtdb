@@ -24,6 +24,8 @@ use crate::protocol::proto;
 struct RecordingDispatcher {
     acts: Mutex<Vec<LifecycleAct>>,
     reads: Mutex<Vec<LifecycleRead>>,
+    /// The pages that the pool answers a fork list with, by the cursor.
+    forks: Mutex<std::collections::BTreeMap<Option<Db>, rtdb_cell::lifecycle::desk::ForksView>>,
 }
 
 #[async_trait]
@@ -92,6 +94,7 @@ impl ActDispatcher for RecordingDispatcher {
                 writer_epoch: 2,
                 standing: Standing::default(),
             }))),
+            LifecycleRead::Forks { after, .. } => Ok(LifecycleReadAnswer::Forks(self.forks.lock().get(&after).cloned())),
             LifecycleRead::ReplayRestore { .. } => Ok(LifecycleReadAnswer::Restore(None)),
             LifecycleRead::ReplayTerminal { .. } => Ok(LifecycleReadAnswer::Terminal(TerminalReplay::NoDecision)),
             other => panic!("unexpected read in hosted lifecycle test: {other:?}"),
@@ -547,6 +550,78 @@ async fn a_hosted_caller_suspends_and_resumes_only_a_database_of_its_own_audienc
     assert_eq!(identity.began_by, SuspensionParty::caller(owner.caller.principal()));
     assert_eq!(order.key.principal, owner.caller.principal());
     assert_eq!(suspension, &ResumeTarget { writer_epoch: 2, retry_key: issued_key(6).to_vec(), by: SuspensionParty::caller(owner.caller.principal()) });
+}
+
+/// The list names the forks of the caller's audience and the unattached ones. It counts every other fork once, whatever page
+/// it is on, and its cursor is never the id of one that it withheld.
+#[tokio::test]
+async fn a_fork_list_names_only_what_its_caller_reaches_and_counts_the_rest() {
+    use crate::protocol::decode::cell::DecodedListForks;
+    use proto::{fork_listing::State, forks_page::More};
+    use rtdb_cell::lifecycle::{desk::{ForkEntry, ForkState, ForksView}, fork_list_step::ForkGrowth};
+    use rtdb_cell_records::{records::NamedRecord, standing::{Service, SuspensionParty, TerminalDecision}};
+    use rtdb_database::attached::TenantAccess;
+    use rtdb_domain::tenant::TenantSelectors;
+    use rtdb_trust::{access::Access, capability::Coverage, rights::{Right, RightSet}};
+
+    let (api, dispatcher, records) = api_harness();
+    let bound = |seed, access| assigned(&api, seed, RightSet::only(Right::Read), access, Coverage::Cell);
+    let (owner, stranger) = (bound(8, Access::RECOVER), bound(9, Access::RECOVER));
+    let id = |id| Db(Uuid::from_u128(id));
+    let of = |caller: &super::super::BoundLifecycle|
+        TenantAccess::restricted(TenantSelectors::provision(caller.creator.clone(), None).unwrap(), Default::default());
+    for (db, access) in [
+        (id(1), of(&owner)), (id(2), of(&stranger)), (id(3), of(&stranger)), (id(4), of(&owner)), (id(5), of(&stranger)),
+        (id(6), TenantAccess::Hidden), (id(7), of(&stranger)),
+    ] {
+        records.create_named(&Cell::new("cell-1"), db, &NamedRecord {
+            birth_access: Some(access),
+            ..NamedRecord::new(db.to_string(), rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())
+        }).await.unwrap();
+    }
+    let suspended = Standing::Live {
+        service: Service::Suspended {
+            identity: SuspensionId { database_id: id(1).0, writer_epoch: 2, retry_key: vec![1; 16], began_by: SuspensionParty::caller("owner") },
+            fence: SuspensionCut { head_position: 0, head_version: 3, time_micros: None, frame_digest: None },
+            cut: SuspensionCut { head_position: 0, head_version: 3, time_micros: None, frame_digest: None },
+            verified_through: 0, non_erase_at: None, fence_sealed: None, retired_through: 1, relied_on: false,
+        },
+        quarantine: None, retired_move: None,
+    };
+    let head = |standing: &Standing| HeadView { version: 3, position: 0, time_micros: None, writer_epoch: 2, standing: standing.clone() };
+    let living = |child| ForkEntry { child: id(child), birth: None, state: ForkState::Living };
+    let page = |forks, next| ForksView { head: head(&suspended), growth: ForkGrowth::Paused, forks, next };
+    let lost = ForkEntry { state: ForkState::Lost { successor: id(9) }, ..living(4) };
+    *dispatcher.forks.lock() = [
+        (None, page(vec![living(2), living(3)], Some(id(3)))),
+        (Some(id(3)), page(vec![lost, living(5)], Some(id(5)))),
+        (Some(id(4)), page(vec![living(5), living(6), living(7), living(8)], None)),
+    ].into();
+    let list = |after: Option<u128>| DecodedListForks { scope: ScopeRef { database_id: id(1), writer_epoch: 2 }, after: after.map(id) };
+    let named = |page: &proto::ForksPage| page.forks.iter().map(|fork| (fork.database_id.clone(), fork.state(), fork.attached)).collect::<Vec<_>>();
+
+    let first = owner.list_forks(list(None)).await.unwrap();
+    assert!(matches!(first.more, Some(More::Suspended(_))));
+    assert_eq!(named(&first), [(super::wire(id(4)), State::Lost, true)]);
+    assert_eq!(first.forks[0].successor, super::wire(id(9)));
+    assert_eq!((first.withheld, &first.next), (2, &super::wire(id(4))), "the withheld fork behind the cursor is not counted yet");
+    let last = owner.list_forks(list(Some(4))).await.unwrap();
+    assert_eq!(named(&last), [(super::wire(id(6)), State::Living, false)]);
+    assert_eq!((last.withheld, last.next.is_empty()), (3, true), "one without a birth record is counted too");
+
+    // Another suspension than the one asked for ends the paging.
+    let later = DecodedListForks { scope: ScopeRef { database_id: id(1), writer_epoch: 3 }, ..list(Some(4)) };
+    assert!(matches!(owner.list_forks(later).await, Err(Reason::Suspended(_))));
+    // A dropped database answers under any epoch, and is final.
+    let dropped = ForksView { head: head(&Standing::Ended(TerminalDecision::Dropped { end_position: 0 })), growth: ForkGrowth::Never, ..page(vec![], None) };
+    dispatcher.forks.lock().insert(None, dropped);
+    let ended = owner.list_forks(DecodedListForks { after: None, ..later }).await.unwrap();
+    assert_eq!(ended.more, Some(More::Never(Empty {})));
+
+    let reads = dispatcher.reads.lock().len();
+    assert_eq!(stranger.list_forks(list(None)).await, Err(Reason::Forbidden(Empty {})));
+    assert_eq!(bound(8, Access::SHAPE).list_forks(list(None)).await, Err(Reason::Forbidden(Empty {})));
+    assert_eq!(dispatcher.reads.lock().len(), reads, "a refused call reaches no pool");
 }
 
 /// Two databases of one audience under a grant for the first, and a later database that takes the first one's name.

@@ -2,10 +2,37 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/cell/src/lifecycle/seats/birth.rs"
+      ],
+      "require": {
+        "a fork in one step opens its edge before its parent is judged": "BirthPlan::Forked \\{ parent, \\.\\. \\} => Some\\(self\\.arm_fork_edge\\(parent\\.db\\(\\), db, false\\)\\.await\\?\\),[\\s\\S]*?self\\.fork_root\\(parent\\.db\\(\\), db,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/acts/reads.rs"
+      ],
+      "require": {
+        "a list of forks reads the parent's head before its lineage register": "let Some\\(head\\) = self\\.heads\\.head_view\\(parent\\)\\.await\\? else \\{ return Ok\\(None\\) \\};\\s*let recorded = self\\.heads\\.recorded_forks\\(parent\\)\\.await\\?;\\s*let growth = fork_list_step::growth\\(parent_stands\\(&head\\.standing\\), recorded\\.closed\\);",
+        "only a committed suspension pauses the forks of a parent": "Service::Suspended \\{ \\.\\. \\}, \\.\\. \\} => ParentStands::Suspended,[\\s\\S]*?Service::Suspending \\{ \\.\\. \\} \\| Service::Resuming \\{ \\.\\. \\}, \\.\\. \\} => ParentStands::Serving,[\\s\\S]*?TerminalDecision::Split \\{ \\.\\. \\}\\) => ParentStands::Retained,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/lineage/src/lineage.rs"
+      ],
+      "require": {
+        "a list of forks reads the edges and the pending link before the children": "pub async fn recorded_forks\\([^{]*\\{\\s*let observed = lineage\\(store, database\\)\\.await\\?;[\\s\\S]*?in indexed\\(store, database, CHILDREN\\)\\.await\\?[\\s\\S]*?observed\\.edges\\.keys\\(\\)[\\s\\S]*?Some\\(edit\\) => \\{ under_way\\.insert\\(edit\\.child\\); \\}"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/cell/src/lifecycle/seats/fork.rs"
       ],
       "require": {
-        "replay verifies its admitted staged cut and settles create-only birth before checking fresh parent admission": "pub async fn prepare_fork\\([^}]*?\\{(?:(?!require_fork_parent)[\\s\\S])*?if let Some\\(\\(root, basis\\)\\) = self\\.prepared_fork_image\\(child, fork, selection\\.as_ref\\(\\)\\)\\.await\\? \\{\\s*self\\.verify_fork_log_cut\\(parent, fork\\.cut, seal\\)\\.await\\?;\\s*let adopted = self\\.adopt_fork_head\\(child, fork, selection\\.as_ref\\(\\), root, basis, feed_key\\)\\.await\\?;[\\s\\S]*?return self\\.born\\(child, adopted\\)\\.await;\\s*\\}[\\s\\S]*?let observed = self\\.observe\\(parent\\)\\.await\\?[\\s\\S]*?require_fork_parent\\(&parent_log, &observed, version, None\\)\\.await\\?;"
+        "replay verifies its admitted staged cut and settles create-only birth before checking fresh parent admission": "pub async fn prepare_fork\\([^}]*?\\{(?:(?!forkable_parent)[\\s\\S])*?if let Some\\(\\(root, basis\\)\\) = self\\.prepared_fork_image\\(child, fork, selection\\.as_ref\\(\\)\\)\\.await\\? \\{\\s*self\\.verify_fork_log_cut\\(parent, fork\\.cut, seal\\)\\.await\\?;\\s*let adopted = self\\.adopt_fork_head\\(child, fork, selection\\.as_ref\\(\\), root, basis, feed_key\\)\\.await\\?;[\\s\\S]*?return self\\.born\\(child, adopted\\)\\.await;\\s*\\}[\\s\\S]*?let \\(observed, moving\\) = self\\.forkable_parent\\(parent, &parent_log, version\\)\\.await\\?;",
+        "a fork judges its parent again once its edge is open, so a list of the parent's forks misses none": "let edge = self\\.arm_fork_edge\\(parent, child, false\\)\\.await\\?;\\s*(?://[^\\n]*\\s*)*if let Err\\(error\\) = self\\.forkable_parent\\(parent, &parent_log, version\\)\\.await \\{\\s*self\\.abort_fork_edge\\(&edge\\)\\.await;\\s*return Err\\(error\\);",
+        "the judgment of a fork's parent reads its head afresh and refuses a suspended one": "async fn forkable_parent\\([^{]*\\{\\s*let observed = self\\.observe\\(parent\\)\\.await\\?[\\s\\S]{0,240}?let moving = self\\.require_fork_parent\\(log, &observed, version, None\\)\\.await\\?;"
       }
     },
     {

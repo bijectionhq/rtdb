@@ -44,7 +44,7 @@ pub enum AccessVerb {
     Split,
     /// The suspension that stops a database's commits, before its Drop, its Restore or its Resume.
     Suspend,
-    /// The read of that suspension.
+    /// The read of that suspension, and of the forks that the database has.
     ReadSuspension,
     /// The end of a suspension that the caller's own order began.
     Resume,

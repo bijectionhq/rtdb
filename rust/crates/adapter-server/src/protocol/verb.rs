@@ -108,6 +108,7 @@ verbs! {
     SealTerminal,
     Suspend,
     ReadSuspension,
+    ListForks,
     Resume,
     CreateInstallation,
     DeleteInstallation,

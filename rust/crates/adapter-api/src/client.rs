@@ -100,6 +100,7 @@ pub mod cell_paths {
     pub const SEAL_TERMINAL: &str = "/rtdb.cell.v1.Cell/SealTerminal";
     pub const SUSPEND: &str = "/rtdb.cell.v1.Cell/Suspend";
     pub const READ_SUSPENSION: &str = "/rtdb.cell.v1.Cell/ReadSuspension";
+    pub const LIST_FORKS: &str = "/rtdb.cell.v1.Cell/ListForks";
     pub const RESUME: &str = "/rtdb.cell.v1.Cell/Resume";
 }
 
@@ -393,6 +394,7 @@ where
     unary!(seal_terminal, cell_paths::SEAL_TERMINAL, cell::SealTerminalRequest, cell::SealTerminalReply);
     unary!(suspend, cell_paths::SUSPEND, cell::SuspendRequest, cell::SuspendReply);
     unary!(read_suspension, cell_paths::READ_SUSPENSION, cell::ReadSuspensionRequest, cell::ReadSuspensionReply);
+    unary!(list_forks, cell_paths::LIST_FORKS, cell::ListForksRequest, cell::ListForksReply);
     unary!(resume, cell_paths::RESUME, cell::ResumeRequest, cell::ResumeReply);
 
 }
@@ -552,6 +554,7 @@ mod tests {
         client.seal_terminal(cell::SealTerminalRequest::default()).await.unwrap_err();
         client.suspend(cell::SuspendRequest::default()).await.unwrap_err();
         client.read_suspension(cell::ReadSuspensionRequest::default()).await.unwrap_err();
+        client.list_forks(cell::ListForksRequest::default()).await.unwrap_err();
         client.resume(cell::ResumeRequest::default()).await.unwrap_err();
         assert_eq!(*paths.lock().unwrap(), [
             cell_paths::WATCH_SESSION, cell_paths::HEADS, cell_paths::SEALS_AFTER, cell_paths::RESTORE_CHAIN,
@@ -560,7 +563,7 @@ mod tests {
             cell_paths::POOL_HEAD_REPLAY, cell_paths::ARMED_DEADLINES, cell_paths::FIRED_DEADLINES, cell_paths::SERVING_SCOPE, cell_paths::WRITER_CONTINUATION, cell_paths::ROUTE, cell_paths::ROUTE_CHANGES, cell_paths::ROUTE_SNAPSHOT, cell_paths::POOL_ENVELOPE,  cell_paths::CONFIRM_SCOPES,
             cell_paths::CREATE,
             cell_paths::DROP, cell_paths::FORK, cell_paths::DISCARD_FORK, cell_paths::ATTACH, cell_paths::RESTORE,
-            cell_paths::SEAL_TERMINAL, cell_paths::SUSPEND, cell_paths::READ_SUSPENSION, cell_paths::RESUME,
+            cell_paths::SEAL_TERMINAL, cell_paths::SUSPEND, cell_paths::READ_SUSPENSION, cell_paths::LIST_FORKS, cell_paths::RESUME,
         ]);
     }
 

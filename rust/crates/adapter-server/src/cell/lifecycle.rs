@@ -1,7 +1,7 @@
 mod hosted;
 
 use hosted::LifecycleApi;
-use crate::protocol::decode::cell::{hold_decision, DecodedAttach, DecodedCreate, DecodedDrop, DecodedFork, DecodedReadSuspension, DecodedRestore, DecodedResume, DecodedSealTerminal, DecodedSuspend};
+use crate::protocol::decode::cell::{hold_decision, DecodedAttach, DecodedCreate, DecodedDrop, DecodedFork, DecodedListForks, DecodedReadSuspension, DecodedRestore, DecodedResume, DecodedSealTerminal, DecodedSuspend};
 
 use std::{fmt, sync::Arc};
 
@@ -31,6 +31,7 @@ pub enum Verb {
     Split,
     Suspend,
     ReadSuspension,
+    ListForks,
     Resume,
 }
 
@@ -46,6 +47,7 @@ enum Request {
     SealTerminal(DecodedSealTerminal),
     Suspend(DecodedSuspend),
     ReadSuspension(DecodedReadSuspension),
+    ListForks(DecodedListForks),
     Resume(DecodedResume),
 }
 
@@ -60,6 +62,7 @@ enum Done {
     TerminalSealed(proto::TerminalSealed),
     Suspended(proto::SuspensionReceipt),
     SuspensionRead(SuspensionRead),
+    ForksListed(proto::ForksPage),
     Resumed(proto::ResumptionReceipt),
 }
 
@@ -84,6 +87,7 @@ impl Request {
             Self::SealTerminal(_) => Verb::SealTerminal,
             Self::Suspend(_) => Verb::Suspend,
             Self::ReadSuspension(_) => Verb::ReadSuspension,
+            Self::ListForks(_) => Verb::ListForks,
             Self::Resume(_) => Verb::Resume,
         }
     }
@@ -117,6 +121,8 @@ impl BoundLifecycle {
             Verb::Split => AccessVerb::Split,
             Verb::Suspend => AccessVerb::Suspend,
             Verb::ReadSuspension => AccessVerb::ReadSuspension,
+            // The list serves the Drop of the parent, as the read of its suspension does.
+            Verb::ListForks => AccessVerb::ReadSuspension,
             Verb::Resume => AccessVerb::Resume,
             // Refused to every caller. A Drop ends a database and carries the decision about its legal holds, and this order
             // carries none.
@@ -232,6 +238,13 @@ impl BoundLifecycle {
     pub async fn read_suspension(&self, request: DecodedReadSuspension) -> Reply<SuspensionRead> {
         match self.run(Request::ReadSuspension(request)).await? {
             Done::SuspensionRead(read) => Ok(read),
+            _ => Err(unavailable()),
+        }
+    }
+
+    pub async fn list_forks(&self, request: DecodedListForks) -> Reply<proto::ForksPage> {
+        match self.run(Request::ListForks(request)).await? {
+            Done::ForksListed(page) => Ok(page),
             _ => Err(unavailable()),
         }
     }

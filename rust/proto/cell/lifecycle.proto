@@ -690,6 +690,75 @@ message ReadSuspensionReply {
   }
 }
 
+// ListForks. The databases that were forked from the one in scope, whatever restore it had since, and the attempts that
+// may still make one, in the order of their ids and one page at a time. It needs the right and the place in the audience
+// that ReadSuspension needs, wakes nothing, and answers while the database is suspended and after it ended, until its
+// disposal is finished. A scope is judged as ReadSuspension judges it, except that an ended database answers under any
+// epoch.
+//
+// The list is direct. Ask again for each fork, after a Suspend of it, to follow the forks of forks.
+// It is complete when the last page has no next and no page said open. Read it once more after the Drop, because a
+// Restore under the same suspension can still have kept one.
+
+message ListForksRequest {
+  rtdb.data.v1.ScopeRef scope = 1;
+  // The next of the page before. Empty for the first page.
+  bytes after = 2;
+}
+
+message ListForksReply {
+  bytes database_id = 100;
+  oneof result {
+    ForksPage page = 1;
+    rtdb.data.v1.Refusal refusal = 2;
+  }
+}
+
+message ForksPage {
+  // Whether a fork can begin that the pages do not name.
+  oneof more {
+    // Not while this suspension stands. A fork begins only once it is lifted, and that retires its epoch.
+    SuspensionReceipt suspended = 1;
+    // Never. The database was dropped or declared lost, or its disposal closed it.
+    rtdb.data.v1.Empty never = 2;
+    // At any time: the database runs, or a seal or a split ended it and its last cut is retained.
+    rtdb.data.v1.Empty open = 3;
+  }
+  repeated ForkListing forks = 4;
+  // The forks of this page that belong to another audience. They are counted and not named.
+  uint64 withheld = 5;
+  // Asks for the next page. Empty on the last one.
+  bytes next = 6;
+  // The database that continues this one after a declared loss. It may not be born yet, also when more says never.
+  bytes successor = 7;
+}
+
+message ForkListing {
+  enum State {
+    STATE_UNSPECIFIED = 0;
+    // An attempt stands and may still make this database, or ends without it.
+    STATE_BIRTH_UNDER_WAY = 1;
+    STATE_LIVING = 2;
+    // A Drop, a terminal seal or a split ended it. Its disposal takes it off the list.
+    STATE_ENDED = 3;
+    // It was declared lost, and successor continues it.
+    STATE_LOST = 4;
+    // The pool cannot tell, for example because another pool serves it.
+    STATE_UNREAD = 5;
+  }
+  bytes database_id = 1;
+  State state = 2;
+  // The last position of the parent that this database inherited. Absent while only an attempt stands.
+  optional uint64 cut_position = 3;
+  // The time that the fork was cut at, when it was cut by time.
+  optional int64 cut_time_micros = 4;
+  // Attach gave it an audience. A fork without one is served to nobody.
+  bool attached = 5;
+  // It succeeds the parent after a declared loss, and is no fork of it.
+  bool continues_parent = 6;
+  bytes successor = 7;
+}
+
 // Resume. Clears the suspension of scope and admits a new
 // writer epoch at the database's current head, which lies past the fence
 // cut only by erases.

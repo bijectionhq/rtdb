@@ -702,7 +702,7 @@ Both are checked before anything of the database is read, for these verbs and fo
 
 | Verb | Grant over the cell | Grant over one database |
 | --- | --- | --- |
-| Suspend, ReadSuspension, Resume, Restore, Drop | Recover | Recover |
+| Suspend, ReadSuspension, ListForks, Resume, Restore, Drop | Recover | Recover |
 | Fork, DiscardFork, Attach | Shape or Recover | Recover, and only for a child of that database |
 | Fork and DiscardFork for a copy | Shape or Recover | also Read, Shape and Export, with the Export right at the source |
 | Attach with a fresh audience | Read, Shape and Export, with the Export right at the source | the same |
@@ -742,6 +742,22 @@ So a Drop that is refused leaves the caller able to resume, and one that was jud
 Control's own freeze carries the mark from the start, and Control marks a suspension that it finds.
 If the caller of a judged Drop never repeats it, the database stays stopped until any Drop ends it or the operator resumes it.
 `RTDB.Cell.HostedSuspension` states these rules.
+
+`ListForks` tells the one who deletes a database which copies of it live, because a fork that a Restore removed from the caller's own catalog is recorded nowhere else.
+It reads the lineage register, which names every direct child whatever restore came later, and each attempt that may still bear one.
+A child that is lost comes with its successor, and one whose disposal finished is not on the list.
+For forks of forks the caller suspends the fork and asks for it in turn.
+A caller sees the forks of its own audience and those that nobody was given yet, and only the number of the others.
+
+| `ForksPage.more` | A fork that the pages do not name |
+| --- | --- |
+| `suspended` | begins only after this suspension is lifted, which retires the epoch, so a later page is then refused |
+| `never` | never begins: the database was dropped, declared lost or closed for its disposal |
+| `open` | can begin at any time, also from the retained cut of a sealed or split database |
+
+A fork opens its edge in the register before it is judged by the parent's standing for the last time, and the list reads the standing before the register, so one of the two sees the other (`RTDB.Cell.ForkList`).
+Two births follow a paused list all the same: the fork that a Restore keeps under that suspension, and the successor that a lost database names.
+So the caller reads the list once more after the Drop, and that answer is final.
 SealTerminal with a single successor stays refused for everybody: it ends a database without a decision about its legal holds, and a Drop carries one.
 
 Drop receives the admitted scope and records its writer epoch with the original caller label.

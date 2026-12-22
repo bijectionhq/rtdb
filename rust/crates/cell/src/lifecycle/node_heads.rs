@@ -318,6 +318,10 @@ impl HeadAuthority for NodeHeads {
         })
     }
 
+    async fn recorded_forks(&self, db: Db) -> Result<rtdb_lineage::lineage::RecordedForks> {
+        self.seats.recorded_forks(db).await
+    }
+
     async fn head_view(&self, db: Db) -> Result<Option<HeadView>> {
         Ok(self.heads.read(db).await?.map(|committed| HeadView {
             version: committed.version(),
