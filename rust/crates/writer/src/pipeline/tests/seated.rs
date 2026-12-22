@@ -4899,8 +4899,7 @@ async fn n1_idle_floor_bounds_the_first_commit_of_a_fork_at_an_older_cut() {
     let (_, witness) = n1_idle_floor_read(&writer, &handle, later.basis.position()).await;
 
     world.set_time(2_000_000);
-    let window = rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW;
-    let birth = writer.fork_image(CHILD, ForkFrom::Position(kept.basis.position()), Some(window), window, None, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed)).await.unwrap();
+    let birth = writer.fork_image(CHILD, ForkFrom::Position(kept.basis.position()), None, None, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed)).await.unwrap();
     rtdb_fold_persisted::durable_roots::put_birth_root(cell.store.as_ref(), CHILD, &birth, None).await.unwrap();
     handle.sibling(CHILD).adopt_fork(birth.root, birth.basis).await.unwrap();
     let mut child = wake_db(&cell, &handle, CHILD).await;

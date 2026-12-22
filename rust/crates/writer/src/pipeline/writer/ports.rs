@@ -191,7 +191,6 @@ pub(super) enum AfterCutControl {
         child: Uuid,
         from: ForkFrom,
         window: Option<Duration>,
-        window_cap: Duration,
         selection: Option<(ForkFilter, Cut)>,
         staging: Option<WritingForkStaging>,
         terms: rtdb_history::lineage::BirthTerms,
@@ -674,11 +673,11 @@ impl AfterCutControl {
                 let result = db.seat_lifecycle().park_cold_with(certify.as_deref()).await;
                 finish(db, status, reply, result);
             }
-            Self::ForkImage { child, from, window, window_cap, selection, staging, terms, reply } => {
+            Self::ForkImage { child, from, window, selection, staging, terms, reply } => {
                 let result = async {
                     let mut forks = db.forks();
                     let origin = forks.fork_root(child, from).await?;
-                    let window = window.unwrap_or(origin.point.window).min(window_cap);
+                    let window = window.unwrap_or(origin.point.window);
                     match selection {
                         Some((filter, cut)) => forks.filtered_birth(child, &origin, window, &filter, cut, staging.as_ref(), terms).await,
                         None => forks.shared_birth(child, &origin, window, staging.as_ref(), terms).await,
@@ -1120,12 +1119,12 @@ impl WriterHandle {
 
     #[allow(clippy::too_many_arguments)]
     pub async fn fork_image(
-        &self, child: Uuid, from: ForkFrom, window: Option<Duration>, window_cap: Duration,
+        &self, child: Uuid, from: ForkFrom, window: Option<Duration>,
         selection: Option<(ForkFilter, Cut)>, staging: Option<WritingForkStaging>,
         terms: rtdb_history::lineage::BirthTerms,
     ) -> Result<ColdImage> {
         self.call_after_cut(|reply| AfterCutControl::ForkImage {
-            child, from, window, window_cap, selection, staging, terms, reply,
+            child, from, window, selection, staging, terms, reply,
         }).await
     }
 

@@ -201,7 +201,8 @@ pub enum ForkImageRequest {
     Cold {
         child: Uuid,
         from: ForkFrom,
-        window: Duration,
+        /// The window the child was asked to keep. `None` keeps its parent's.
+        window: Option<Duration>,
         selection: Option<(ForkFilter, rtdb_value::coord::TimedCut)>,
         staging: WritingForkStaging,
         birth_time: Timestamp,
@@ -212,7 +213,6 @@ pub enum ForkImageRequest {
         child: Uuid,
         from: ForkFrom,
         window: Option<Duration>,
-        window_cap: Duration,
         selection: Option<(ForkFilter, rtdb_value::coord::TimedCut)>,
         staging: Option<WritingForkStaging>,
         terms: rtdb_history::lineage::BirthTerms,
@@ -323,13 +323,14 @@ impl LifecyclePipeline for BasePipeline {
                 if let Some(floor) = witnessed_floor {
                     origin = origin.with_witnessed_floor(floor);
                 }
+                let window = window.unwrap_or(origin.point.window);
                 match selection {
                     Some((filter, cut)) => self.0.filtered_birth(child, &origin, window, &filter, cut, Some(staging), terms).await,
                     None => self.0.shared_birth(child, &origin, window, Some(staging), terms).await,
                 }
             }
-            ForkImageRequest::Ordinary { child, from, window, window_cap, selection, staging, terms } => {
-                self.0.fork_image(child, from, window, window_cap, selection, staging, terms).await
+            ForkImageRequest::Ordinary { child, from, window, selection, staging, terms } => {
+                self.0.fork_image(child, from, window, selection, staging, terms).await
             }
         }
     }

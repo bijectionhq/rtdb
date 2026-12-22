@@ -192,14 +192,14 @@ pub async fn with_family_ingress<T>(exercise: impl AsyncFnOnce(FamilyIngress) ->
     let local_id = Db(uuid::Uuid::new_v4());
     let local_name = rtdb_cell_records::name::DatabaseName::parse("family-local").unwrap();
     let local = nodes[0].1.node_agent().acts().fork(
-        root_id, local_id, &local_name, 0, None, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, None,
+        root_id, local_id, &local_name, 0, None, None, None,
     ).await.unwrap();
     assert!(matches!(local, rtdb_cell_records::records::LifecycleOutcome::Forked { child, pool, .. }
         if child == local_id && pool.as_str() == "pool-a"));
     let child_id = rtdb_store::register::Db(uuid::Uuid::new_v4());
     let child_name = rtdb_cell_records::name::DatabaseName::parse("family-child").unwrap();
     let fork = nodes[1].1.node_agent().acts().fork(
-        root_id, child_id, &child_name, 0, None, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, None,
+        root_id, child_id, &child_name, 0, None, None, None,
     ).await.unwrap();
     assert!(matches!(fork, rtdb_cell_records::records::LifecycleOutcome::Forked { child, pool, .. }
         if child == child_id && pool.as_str() == "pool-b"));

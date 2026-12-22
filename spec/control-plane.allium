@@ -1641,6 +1641,17 @@ rule ForkStatesItsAudience {
         child.statement = sent_statement ?? source.statement
 }
 
+rule ForkKeepsItsParentsWindow {
+    -- Every fork, the copy that a restore keeps and the successor of a declared loss keep the history window of their source.
+    -- Only an order that names a window sets another one, within the pool's history policy.
+    -- A new database that names none takes the default of the pool, and a fork never does.
+    when: ForkBorn(source, child, asked_window)
+    requires: asked_window = null or within_history_policy(asked_window)
+
+    ensures:
+        child.history_window = asked_window ?? source.history_window
+}
+
 rule AttachBindsTheSignedAudience {
     -- Attach refuses ForkAudience for an audience whose digest is not the one the fork's birth signed.
     when: ForkAttached(source, child, audience, ceilings)

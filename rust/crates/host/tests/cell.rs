@@ -3098,7 +3098,7 @@ async fn a_fork_of_a_closed_parent_is_refused_for_good_and_every_retry_says_so()
         evidence,
         filter: None,
         feed_key: b"range-child".to_vec(),
-        window: rtdb_history::history_pin::MAX_HISTORY_WINDOW,
+        window: None,
         expires_at: now_micros().div_euclid(1_000) + 60_000,
         custody_edep: None,
     };
@@ -3294,6 +3294,83 @@ async fn a_fork_of_an_awake_parent_at_a_cut_inside_its_history_carries_the_exact
     node.kill().await;
 }
 
+// A fork's history window.
+// Setup: one cell, one node, a parent that keeps 35 days, not the default seven.
+// Actions and assertions:
+// 1. Fork the parent awake, parked, and through the hosted prepare: no order names a window, and each child keeps the parent's.
+// 2. Fork it for a named window: that child keeps the named one.
+// 3. Restore the parent and keep its undone head: the kept copy and the restored database both keep the parent's.
+// Must NOT happen: a child that keeps the default window, whose history then ends before its parent's.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_fork_and_the_copy_a_restore_keeps_take_the_window_of_their_parent() {
+    use rtdb_value::coord::TerminalCut;
+
+    let long = Duration::from_secs(35 * 86_400);
+    assert!(long > rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW);
+    let cell = Cell::new();
+    let node = cell.start_node().await.unwrap();
+    let parent = cell.create("parent", &node).await.unwrap();
+    let window = |db: Db| {
+        let node = &node;
+        async move {
+            let _session = node.session(db).await.unwrap();
+            node.seats().restore_points(db).await.unwrap().readable_floor.history_window_secs
+        }
+    };
+    let session = node.session(parent).await.unwrap();
+    node.seats().held(parent).unwrap().maintenance().set_history_window(long).await.unwrap();
+    let (first, time) = node.put_recorded(parent, &[(1, "kept")]).await.unwrap();
+    node.put(parent, &[(2, "undone")]).await.unwrap();
+
+    let (awake, _) = node.fork(parent, "awake", Some(first), None).await.unwrap();
+    assert_eq!(window(awake).await, long.as_secs());
+
+    drop(session);
+    node.park(parent).await.unwrap();
+    let (parked, _) = node.fork(parent, "parked", Some(first), None).await.unwrap();
+    assert_eq!(window(parked).await, long.as_secs());
+
+    let evidence = node.seats().cut_seal_for(parent, Lsn(first)).await.unwrap().unwrap().bytes().unwrap();
+    let hosted = Db(uuid::Uuid::new_v4());
+    let order = PreparedFork {
+        purpose: rtdb_history::lineage::ForkPurpose::Branch,
+        terms: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed),
+        parent,
+        cut: TerminalCut { position: first, time_micros: Some(time) },
+        evidence,
+        filter: None,
+        feed_key: b"hosted".to_vec(),
+        window: None,
+        expires_at: now_micros().div_euclid(1_000) + 60_000,
+        custody_edep: None,
+    };
+    let prepared = node.acts().prepare_fork(hosted, order.clone()).await.unwrap();
+    assert_eq!(node.acts().prepare_fork(hosted, order).await.unwrap(), prepared, "a repeat finds the child whatever window it kept");
+    assert_eq!(window(hosted).await, long.as_secs());
+
+    let named = Db(uuid::Uuid::new_v4());
+    let day = Duration::from_secs(86_400);
+    node.acts().fork(parent, named, &DatabaseName::parse("named").unwrap(), first, None, Some(day), None).await.unwrap();
+    assert_eq!(window(named).await, day.as_secs());
+
+    let kept = Db(uuid::Uuid::new_v4());
+    let last_commit = node.last_commit(parent).await.unwrap();
+    node.acts().restore(parent, rtdb_cell::lifecycle::acts::RestoreOrder {
+        target: TerminalCut { position: first, time_micros: None },
+        statement: rtdb_cell_records::records::RestoreStatement {
+            restored: parent, basis: rtdb_cell_records::records::RestoreBasis::NoInstallation { last_commit },
+        },
+        sender: rtdb_cell_records::standing::SuspensionParty::operator("operator"),
+        keep_as: Some((DatabaseName::parse("before").unwrap(), kept)),
+        window: None,
+        retry_digest: [7; 32],
+        custody_edep: None,
+    }).await.unwrap();
+    assert_eq!(window(kept).await, long.as_secs());
+    assert_eq!(window(parent).await, long.as_secs());
+    node.kill().await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn discard_of_an_unsigned_fork_fences_the_child_root_lsn() {
     use rtdb_cell::lifecycle::acts::{BirthAdmission, BirthPlan, VerifiedDiscardBirth};
@@ -3313,7 +3390,7 @@ async fn discard_of_an_unsigned_fork_fences_the_child_root_lsn() {
     ).await.unwrap();
     let born = node.seats().birth(child, &BirthPlan::Forked {
         custody_edep: None, kept_by: None,
-        parent: source, cut_position: version, filter: None, window: rtdb_history::history_pin::MAX_HISTORY_WINDOW,
+        parent: source, cut_position: version, filter: None, window: None,
     }, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed), BirthAdmission::Fresh).await.unwrap();
     assert!(born.birth_bytes.is_empty());
     assert!(born.lsn > version);
@@ -3379,7 +3456,7 @@ async fn a_filtered_fork_hides_id_bounds_until_its_birth_record_is_opened() {
         evidence: parent_seal.bytes().unwrap(),
         filter: Some(filter.clone()),
         feed_key: b"filtered-fork".to_vec(),
-        window: rtdb_history::history_pin::MAX_HISTORY_WINDOW,
+        window: None,
         expires_at: now_micros().div_euclid(1_000) + 60_000,
         custody_edep: None,
     }).await.unwrap();
@@ -3589,7 +3666,7 @@ async fn a_sealed_parent_forks_from_retained_exact_cuts_until_its_hold_expires()
         evidence,
         filter: Some(filter.clone()),
         feed_key: b"retained-fork".to_vec(),
-        window: rtdb_history::history_pin::MAX_HISTORY_WINDOW,
+        window: None,
         expires_at: now_micros().div_euclid(1_000) + 60_000,
     };
     let prepare = |child, cut, evidence| node.acts().prepare_fork(child, fork(cut, evidence));
@@ -3629,7 +3706,7 @@ async fn a_sealed_parent_forks_from_retained_exact_cuts_until_its_hold_expires()
         evidence: end_evidence,
         filter: None,
         feed_key: b"retained-end-fork".to_vec(),
-        window: rtdb_history::history_pin::MAX_HISTORY_WINDOW,
+        window: None,
         expires_at: now_micros().div_euclid(1_000) + 60_000,
     }).await.unwrap() else { panic!("expected Forked outcome") };
     assert_eq!(prepared_end, end_child);
@@ -3662,7 +3739,7 @@ async fn a_plain_drop_cannot_supply_a_reserved_fork_even_with_exact_evidence() {
         evidence,
         filter: None,
         feed_key: b"dropped-fork".to_vec(),
-        window: rtdb_history::history_pin::MAX_HISTORY_WINDOW,
+        window: None,
         expires_at: now_micros().div_euclid(1_000) + 60_000,
         custody_edep: None,
     }).await;
@@ -3686,7 +3763,7 @@ async fn a_suspended_parent_replays_a_prepared_fork_and_refuses_a_fresh_fork() {
         evidence,
         filter: None,
         feed_key: b"reserved-before-suspension".to_vec(),
-        window: rtdb_history::history_pin::MAX_HISTORY_WINDOW,
+        window: None,
         expires_at: now_micros().div_euclid(1_000) + 60_000,
         custody_edep: None,
     };

@@ -190,6 +190,15 @@ fn history_policy_enforces_pool_cap_and_default() {
 }
 
 #[test]
+fn a_fork_that_asks_for_no_window_takes_no_default() {
+    let policy = HistoryPolicy::new(Duration::from_secs(3600), Duration::from_secs(86_400)).unwrap();
+    assert_eq!(policy.asked(None).unwrap(), None);
+    assert_eq!(policy.asked(Some(Duration::from_secs(7200))).unwrap(), Some(Duration::from_secs(7200)));
+    assert!(policy.asked(Some(Duration::ZERO)).is_err());
+    assert!(policy.asked(Some(Duration::from_secs(86_401))).is_err());
+}
+
+#[test]
 fn fork_retry_key_has_a_single_timestamp_and_nonce_encoding() {
     let mut bytes = [3; 32];
     bytes[..8].copy_from_slice(&123_i64.to_be_bytes());

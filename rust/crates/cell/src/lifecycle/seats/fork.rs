@@ -269,7 +269,7 @@ impl Seats {
 
     #[allow(clippy::too_many_arguments)]
     pub(super) async fn ordinary_fork_image(
-        &self, parent: Db, child: Db, from: ForkFrom, window: Duration, selection: Option<(ForkFilter, TimedCut)>,
+        &self, parent: Db, child: Db, from: ForkFrom, window: Option<Duration>, selection: Option<(ForkFilter, TimedCut)>,
         staging: WritingForkStaging, fixed_parent: Option<&rtdb_log::scoped_head::HeadObservation>,
         terms: rtdb_history::lineage::BirthTerms,
     ) -> Result<RootImage> {
@@ -287,7 +287,7 @@ impl Seats {
             Some(serving) => {
                 let runtime = serving.runtime().await?;
                 runtime.lifecycle.fork_image(ForkImageRequest::Ordinary {
-                    child: child.0, from, window: Some(window), window_cap: window, selection, staging: Some(staging), terms,
+                    child: child.0, from, window, selection, staging: Some(staging), terms,
                 }).await
             }
             None => {
@@ -354,7 +354,7 @@ impl Seats {
         use rtdb_fold_persisted::durable_roots::ForkCut;
         if let ColdRoot::Fork(image) = cold.decode()?
             && image.parent == fork.parent.0
-            && image.window == fork.window
+            && fork.window.is_none_or(|asked| image.window == asked)
             && image.custody_edep == fork.custody_edep
             && image.terms == fork.terms
             && image.filtered.is_none()
@@ -795,7 +795,7 @@ impl Seats {
     /// root. Every staged upload runs under a fork-staging attempt whose collection is armed before any write.
     #[allow(clippy::too_many_arguments)]
     pub(super) async fn fork_root(
-        &self, parent: Db, child: Db, cut_position: u64, filter: Option<&ForkFilter>, window: Duration,
+        &self, parent: Db, child: Db, cut_position: u64, filter: Option<&ForkFilter>, window: Option<Duration>,
         custody_edep: Option<u64>, terms: rtdb_history::lineage::BirthTerms, kept_by: Option<AdmittedRestore>,
     ) -> Result<(Bytes, RootBasis)> {
         let observed = self.observe(parent).await?.ok_or_else(no_head)?;

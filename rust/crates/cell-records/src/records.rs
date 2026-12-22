@@ -420,7 +420,16 @@ impl HistoryPolicy {
         Ok(())
     }
 
-    /// Resolves a creation/fork history window: validates `asked`, else returns `default_window`.
+    /// The window a fork, or the copy a restore keeps, was asked for. With none asked it keeps its parent's, which its
+    /// birth reads: the default of a pool says nothing about a history that is already kept.
+    pub fn asked(&self, asked: Option<Duration>) -> Result<Option<Duration>> {
+        if let Some(window) = asked {
+            self.check(window)?;
+        }
+        Ok(asked)
+    }
+
+    /// The window of a new database: validates `asked`, else returns `default_window`.
     pub fn resolve(&self, asked: Option<Duration>) -> Result<Duration> {
         match asked {
             Some(window) => {

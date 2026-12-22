@@ -261,7 +261,7 @@ impl LifecycleDesk {
                     return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK_EVIDENCE, "A filtered fork requires an exact cut time"));
                 }
             }
-            let window = self.policy.resolve(*history_window)?;
+            let window = self.policy.asked(*history_window)?;
             return self.with_receipt(pool_ref, receipt_key, now_millis, fingerprint, ReceiptClaim::Ordinary(planned),
                 |_, _| async move {
                     let expires_at = self.prepare_fork_expiry(pool_ref, receipt_key, fingerprint, budget).await?;
@@ -284,7 +284,7 @@ impl LifecycleDesk {
         }
         if let LifecycleRequest::Restore { db, target, statement, sender, keep_as, history_window, custody_edep, .. } = &request {
             let retry_digest = request.restore_digest(receipt_key)?;
-            let window = self.policy.resolve(*history_window)?;
+            let window = self.policy.asked(*history_window)?;
             return self.with_receipt(pool_ref, receipt_key, now_millis, fingerprint, ReceiptClaim::Ordinary(planned),
                 |_, selected| async move {
                     let keep_as = match (keep_as, selected) {
@@ -350,7 +350,7 @@ impl LifecycleDesk {
                 if let Some(filter) = filter {
                     rtdb_history::fork_filter::admit_fork_filter(filter)?;
                 }
-                let window = self.policy.resolve(*history_window)?;
+                let window = self.policy.asked(*history_window)?;
                 LifecycleAct::Fork {
                     custody_edep: *custody_edep,
                     child: child.clone(),

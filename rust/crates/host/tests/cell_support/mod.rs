@@ -325,7 +325,7 @@ impl ForkDesk {
             evidence: fork.evidence,
             filter: fork.filter,
             feed_key: fork.feed_key,
-            history_window: Some(fork.window),
+            history_window: fork.window,
             custody_edep: fork.custody_edep,
             purpose: fork.purpose,
         }).await?;
@@ -1460,7 +1460,7 @@ impl Node {
         };
         let child = Db(uuid::Uuid::new_v4());
         let name = DatabaseName::parse(child_name)?;
-        match self.acts().fork(parent, child, &name, cut, filter, rtdb_history::history_pin::MAX_HISTORY_WINDOW, None).await? {
+        match self.acts().fork(parent, child, &name, cut, filter, None, None).await? {
             LifecycleOutcome::Forked { child, birth_bytes, .. } => Ok((child, birth_bytes)),
             other => Err(Anomaly::from_code(FORK, format!("fork answered {other:?}"))),
         }
@@ -1504,7 +1504,7 @@ impl Node {
             target: TerminalCut { position: target_position, time_micros: None },
             statement: RestoreStatement { restored: db, basis: RestoreBasis::NoInstallation { last_commit } },
             sender: rtdb_cell_records::standing::SuspensionParty::operator("operator"),
-            keep_as: None, window: rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, retry_digest: digest, custody_edep: None,
+            keep_as: None, window: None, retry_digest: digest, custody_edep: None,
         }).await? {
             LifecycleOutcome::Restored { receipt, .. } => Ok(receipt.map(|r| *r)),
             other => Err(Anomaly::from_code(RESTORE, format!("restore answered {other:?}"))),

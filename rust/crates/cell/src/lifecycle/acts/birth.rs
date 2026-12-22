@@ -187,7 +187,7 @@ impl LifecycleActs {
         name: &DatabaseName,
         cut_position: u64,
         filter: Option<ForkFilter>,
-        window: Duration,
+        window: Option<Duration>,
         custody_edep: Option<u64>,
     ) -> Result<LifecycleOutcome> {
         let forked = async {
@@ -209,7 +209,7 @@ impl LifecycleActs {
         name: &DatabaseName,
         cut_position: u64,
         filter: Option<ForkFilter>,
-        window: Duration,
+        window: Option<Duration>,
         custody_edep: Option<u64>,
         kept_by: Option<AdmittedRestore>,
     ) -> Result<LifecycleOutcome> {

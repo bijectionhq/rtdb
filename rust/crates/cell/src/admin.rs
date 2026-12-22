@@ -40,7 +40,7 @@ pub enum Request {
     /// has moved. A quarantined database has no writer to suspend, and `ReadQuarantine` answers its epoch.
     Drop { name: String, writer_epoch: NonZeroU64, holds: rtdb_cell_records::records::HoldStatement },
     /// A new database `child`, forked from `parent` as of `(as_of_micros, valid_time_micros)` or at its head.
-    /// `window_secs` defaults to the parent's window, capped by the pool's `HistoryPolicy`.
+    /// `window_secs` defaults to the parent's window. One that is asked for is at most the pool's `HistoryPolicy::max_window`.
     Fork {
         parent: String,
         child: String,

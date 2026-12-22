@@ -802,7 +802,7 @@ async fn a_quarantined_parent_is_not_forked() {
 
     let child = Db(uuid::Uuid::from_u128(77));
     for cut in [0, 1] {
-        let refused = x.acts.fork(parent, child, &DatabaseName::parse("copy").unwrap(), cut, None, Duration::from_secs(3600), None)
+        let refused = x.acts.fork(parent, child, &DatabaseName::parse("copy").unwrap(), cut, None, None, None)
             .await.unwrap_err();
         assert_eq!(refused.code, rtdb_writer::errors::WRITER_QUARANTINED);
     }

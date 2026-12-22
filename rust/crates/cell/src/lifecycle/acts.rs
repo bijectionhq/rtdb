@@ -168,7 +168,8 @@ pub struct PreparedFork {
     pub feed_key: Vec<u8>,
     /// What the child's birth signs. Attach later binds only an audience with this digest.
     pub terms: rtdb_history::lineage::BirthTerms,
-    pub window: Duration,
+    /// The window the child was asked to keep. `None` keeps its parent's.
+    pub window: Option<Duration>,
     pub expires_at: rtdb_store::register::Millis,
     pub purpose: ForkPurpose,
 }
@@ -191,7 +192,8 @@ pub struct RestoreOrder {
     pub sender: SuspensionParty,
     /// The name and the id of the fork that keeps the undone head.
     pub keep_as: Option<(DatabaseName, Db)>,
-    pub window: Duration,
+    /// The window that fork was asked to keep. `None` keeps the one of the restored database.
+    pub window: Option<Duration>,
     /// Names the order, not only what it asks: two orders for the same cut are two restores.
     pub retry_digest: [u8; 32],
     pub custody_edep: Option<u64>,
@@ -203,9 +205,10 @@ pub enum BirthPlan {
     /// A new empty database, born with its class and census register.
     Created { founder: rtdb_cell_records::records::OpenedFounder, window: Duration, class: rtdb_history::lineage::DatabaseClass, census: CensusRegister, custody_edep: Option<u64> },
     /// A child of `parent` at its `cut_position`, optionally filtered to admitted key ranges.
+    /// It keeps `window`, or its parent's where none was asked.
     /// `kept_by` is the restore whose undone head the child keeps. It alone may copy the suspended database it restores.
     Forked {
-        parent: Rebuildable, cut_position: u64, filter: Option<ForkFilter>, window: Duration, custody_edep: Option<u64>,
+        parent: Rebuildable, cut_position: u64, filter: Option<ForkFilter>, window: Option<Duration>, custody_edep: Option<u64>,
         kept_by: Option<AdmittedRestore>,
     },
     /// The successor of a database declared lost, inheriting its newest durable root.

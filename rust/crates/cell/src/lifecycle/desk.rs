@@ -597,7 +597,9 @@ pub enum LifecycleAct {
     Fork {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         custody_edep: Option<u64>,
-        child: DatabaseName, db: Db, parent: Db, cut_position: u64, filter: Option<ForkFilter>, window: Duration },
+        child: DatabaseName, db: Db, parent: Db, cut_position: u64, filter: Option<ForkFilter>,
+        /// `None` keeps the parent's window, which the act reads with the image.
+        window: Option<Duration> },
     PrepareFork {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         custody_edep: Option<u64>,
@@ -607,7 +609,8 @@ pub enum LifecycleAct {
         evidence: Vec<u8>,
         filter: Option<ForkFilter>,
         feed_key: Vec<u8>,
-        window: Duration,
+        /// `None` keeps the parent's window.
+        window: Option<Duration>,
         expires_at: Millis,
         /// As the request sent them. The act reads the parent's, so that a parent whose birth record is gone is refused
         /// where the refusal can be made final.
@@ -626,7 +629,8 @@ pub enum LifecycleAct {
         statement: RestoreStatement,
         sender: SuspensionParty,
         keep_as: Option<(DatabaseName, Db)>,
-        window: Duration,
+        /// The kept fork's. `None` keeps the window of the restored database.
+        window: Option<Duration>,
         retry_digest: [u8; 32],
     },
     Suspend { db: Db, identity: SuspensionId },

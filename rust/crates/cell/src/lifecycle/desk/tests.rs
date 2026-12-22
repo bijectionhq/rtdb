@@ -1289,13 +1289,15 @@ async fn restore_and_prepare_fork_reuse_the_durable_plan_after_an_unsettled_disp
 
         async fn dispatch(&self, pool: &Pool, act: LifecycleAct, _budget: &DispatchBudget) -> Result<LifecycleOutcome> {
             match act {
-                LifecycleAct::Restore { db, keep_as: Some((_, child)), .. } => {
+                LifecycleAct::Restore { db, keep_as: Some((_, child)), window, .. } => {
+                    assert_eq!(window, None, "the copy a restore keeps takes the window of the restored database");
                     let mut restores = self.restores.lock();
                     restores.push(child);
                     if restores.len() == 1 { return Err(Anomaly::from_code(UNAVAILABLE, "restore reply lost")); }
                     Ok(LifecycleOutcome::Restored { database: db, writer_epoch: 7, kept: Some(child), marker_position: 20, receipt: None })
                 }
-                LifecycleAct::PrepareFork { parent, child, expires_at, .. } => {
+                LifecycleAct::PrepareFork { parent, child, expires_at, window, .. } => {
+                    assert_eq!(window, None, "a hosted fork takes its parent's window");
                     let mut forks = self.forks.lock();
                     forks.push(expires_at);
                     if forks.len() == 1 { return Err(Anomaly::from_code(UNAVAILABLE, "fork reply lost")); }

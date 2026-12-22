@@ -456,7 +456,7 @@ async fn a_named_fork_keeps_its_parents_tenant_access() {
     heads.insert_live(parent, 3, 12, 1);
 
     let name = DatabaseName::parse("orders-fork").unwrap();
-    acts.fork(parent, child, &name, 12, None, Duration::from_secs(3600), None).await.unwrap();
+    acts.fork(parent, child, &name, 12, None, None, None).await.unwrap();
     let source = records.binding(&cell, parent).await.unwrap().unwrap();
     let fork = records.binding(&cell, child).await.unwrap().unwrap();
     assert_eq!(fork.access, source.access);

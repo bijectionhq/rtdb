@@ -820,7 +820,7 @@ fn restore_to(db: Db, position: u64, retry: u8) -> super::RestoreOrder {
         target: TerminalCut { position, time_micros: None },
         statement: RestoreStatement { restored: db, basis: rtdb_cell_records::records::RestoreBasis::NoInstallation { last_commit: 10 } },
         sender: SuspensionParty::operator("operator"),
-        keep_as: None, window: Duration::from_secs(60), retry_digest: [retry; 32], custody_edep: None,
+        keep_as: None, window: None, retry_digest: [retry; 32], custody_edep: None,
     }
 }
 
@@ -1003,7 +1003,7 @@ async fn fork_records_its_parent_cut_and_a_restore_with_keep_as_forks_before_it_
     let parent = Db(Uuid::from_u128(30));
     let kept = Db(Uuid::from_u128(31));
     let fork = LifecycleAct::Fork {
-        custody_edep: None, child: name("orders-before"), db: kept, parent, cut_position: 6, filter: None, window: Duration::from_secs(60),
+        custody_edep: None, child: name("orders-before"), db: kept, parent, cut_position: 6, filter: None, window: None,
     };
     for unrecorded in [fork, restore_act(parent, 6, 1, Some((name("orders-before"), kept)))] {
         assert_eq!(acts.act(unrecorded).await.unwrap_err().code, rtdb_cell_records::errors::CLASS_UNRECORDED);
@@ -1944,7 +1944,7 @@ async fn a_terminal_seal_and_a_fork_settle_the_restore_another_caller_left() {
 
     let (trace, acts) = hidden().await;
     acts.act(LifecycleAct::Fork {
-        custody_edep: None, child: name("orders-fork"), db: child, parent: db, cut_position: 6, filter: None, window: Duration::from_secs(60),
+        custody_edep: None, child: name("orders-fork"), db: child, parent: db, cut_position: 6, filter: None, window: None,
     }).await.unwrap();
     assert!(!*trace.pending_restore.lock() && trace.births.lock().iter().any(|(born, _)| *born == child));
 
@@ -1952,7 +1952,7 @@ async fn a_terminal_seal_and_a_fork_settle_the_restore_another_caller_left() {
     *trace.lost_restore_keepers.lock() = vec![8, 9];
     let prepared = || super::PreparedFork {
         custody_edep: None, parent: db, cut: TerminalCut { position: 6, time_micros: None }, evidence: Vec::new(), filter: None,
-        feed_key: b"orders".to_vec(), terms: statement.over(Audience::Closed), window: Duration::from_secs(60), expires_at: 1,
+        feed_key: b"orders".to_vec(), terms: statement.over(Audience::Closed), window: None, expires_at: 1,
         purpose: super::ForkPurpose::Branch,
     };
     acts.prepare_fork(child, prepared()).await.unwrap_err();
