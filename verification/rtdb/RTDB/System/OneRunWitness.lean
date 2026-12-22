@@ -298,6 +298,10 @@ def FencedAt (i m S : Nat) (v : Vote Nat) : Prop :=
 /-- The writer's log reaches `e`. -/
 def Written (i S e : Nat) : Prop := ∃ g, (state i).gen S = some g ∧ e ≤ (state i).wlen S
 
+/-- A batch that the writer sealed ends in its log, on its own chain. `PageCode.signed` asks a reader for this. -/
+def Sealed (i S : Nat) (b : BatchSeal Digest) : Prop :=
+  b.WriterAttested H 0 (state i) S ∧ b.last ≤ (state i).wlen S
+
 def WalkedAt (i : Nat) (entries : List (Entry Digest)) : Prop :=
   (∀ e ∈ entries, ∃ sr, (state i).sealed e.segment = some sr ∧ sr.E = e.through ∧
     chainTo H 0 ((state i).log e.segment) e.through = e.chain) ∧ Carried entries
@@ -329,8 +333,8 @@ def calls : CallsAt Nat Nat Nat Nat Digest Nat where
   compared := fun f f' p => Compared H 0 f f' p
   walked := WalkedAt
   chained := fun i S => ∃ time, (state i).installed S = some time
-  attested := fun i S b => b.WriterAttested H 0 (state i) S
-  signsBatch := fun i S b => b.WriterAttested H 0 (state i) S
+  attested := Sealed
+  signsBatch := Sealed
   presented := fun p => p = ck
   confirmed := fun i j p => p = ck ∧ i ≤ j ∧ Ended i
 
@@ -387,7 +391,7 @@ theorem held : Held H 0 run calls where
   store := fun _ _ _ holds => holds
   code := {
     signs := fun _ _ _ made => made
-    signsBatch := fun _ _ _ made _ => made
+    signsBatch := fun _ _ _ made _ => made.1
     released := fun _ _ _ gave => gave
     offered := fun _ _ _ gave => gave
     recorded := fun _ _ read => read.1
