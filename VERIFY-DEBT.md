@@ -2276,3 +2276,6 @@ Written, not run (no cargo, no terraform under the owner rule):
   `cargo test --locked -p rtdb-pool-feed head_read`, `cargo test --locked -p rtdb-adapter-server an_owner_that_never_reports_an_advance_cannot_hide_it` and the rest of `-p rtdb-adapter-server -p rtdb-cell`,
   the `pool-feed`, `seal-evidence`, `authz-read-release` and `fork-filter-opening` shell gates, and a regenerated `verification/rtdb/census.tsv` for `pool-feed/src/head_read.rs`.
   No test drives a streaming pool feed through a hidden advance, nor a head read across a segment roll.
+- verify(recovery): a crash between any two durable writes recovers the acknowledged prefix (Lean `RTDB.System.Compose.CrashRecovery`). Unelaborated.
+  Owes `lake build RTDB.System.Compose.CrashRecovery` and `RTDB.System.Compose` in verification/rtdb (risks: the alternative names in `cases one`, the `rfl` steps of `Control`).
+  It has no link area. `held` for a root staged again after its release, while its old object is still listed, is a premise that production does not check before the stage.
