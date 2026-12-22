@@ -1,15 +1,19 @@
 {
-  "summary": "What a filter means over one row. The evaluator that decides which rows a read, a guard or a feed keeps answers exactly the three-valued truth of the filter: each test by the canonical order of its values, unknown beside a null, and And, Or and Not by the connectives of truth.rs. A row is kept only where the filter is true. A row that a filter selects has one of the ids that each pinning term of its conjunction names.",
+  "summary": "What a filter means over one row. The evaluator that decides which rows a read, a guard or a feed keeps answers exactly the three-valued truth of the filter: each test by the canonical order of its values, unknown beside a null, and And, Or and Not by the connectives of truth.rs. A row is kept only where the filter is true, whether it is tested alone or in the columns of a page. A row that a filter selects has one of the ids that each pinning term of its conjunction names.",
   "flags": [
     "--no-external-by-default",
     "--triggers-mode",
     "silent",
     "--verify-module",
-    "meaning"
+    "meaning",
+    "--verify-module",
+    "mask"
   ],
   "caller_sources": [
     "rust/crates/typed/src/filter.rs",
     "rust/crates/typed/src/filter/leaf.rs",
+    "rust/crates/typed/src/filter/kernels.rs",
+    "rust/crates/typed/src/read/primary.rs",
     "rust/crates/typed/src/index_projection.rs",
     "rust/crates/typed/src/seek.rs"
   ],
@@ -24,9 +28,47 @@
     "proof::meaning::within": "rust/crates/typed/src/filter/meaning.rs",
     "proof::meaning::each": "rust/crates/typed/src/filter/meaning.rs",
     "proof::meaning::one": "rust/crates/typed/src/filter/meaning.rs",
-    "proof::meaning::decided": "rust/crates/typed/src/filter/meaning.rs"
+    "proof::meaning::decided": "rust/crates/typed/src/filter/meaning.rs",
+    "proof::mask::one_more_value": "rust/crates/typed/src/filter/mask.rs",
+    "proof::mask::within": "rust/crates/typed/src/filter/mask.rs",
+    "proof::mask::joined": "rust/crates/typed/src/filter/mask.rs",
+    "proof::mask::masked": "rust/crates/typed/src/filter/mask.rs"
   },
   "controls": {
+    "a_page_keeps_a_null_outside_a_list": {
+      "defect": "NOT IN over a page keeps the rows without the field.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/filter/mask.rs",
+          "find": "kernels::filled(page, false) } else { kernels::present(page, column) };",
+          "replace": "kernels::filled(page, false) } else { kernels::filled(page, true) };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/filter/mask.rs",
+          "function": "within",
+          "category": "invariant not satisfied before loop"
+        }
+      ]
+    },
+    "a_page_negates_a_conjunction_term_by_term": {
+      "defect": "NOT over a conjunction keeps only the rows on which every term is false.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/filter/mask.rs",
+          "find": "joined(page, terms, want, want)",
+          "replace": "joined(page, terms, want, true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/filter/mask.rs",
+          "function": "masked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_id_is_left_out": {
       "defect": "A list of ids ends at its last id, so a guard never reads that row or its erase.",
       "mutate": [

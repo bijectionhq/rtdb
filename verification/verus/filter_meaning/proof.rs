@@ -12,6 +12,8 @@ pub mod seek { pub use crate::term; }
 
 pub mod leaf;
 
+pub mod kernels;
+
 /// The declarations that `meaning.rs` reads. Its matches name every filter, so they compile against this declaration and
 /// the crate's. Only the parts that it hands to `leaf` have another carrier here.
 pub mod filter {
@@ -54,5 +56,8 @@ pub mod model {
 
 #[path = "../../../rust/crates/typed/src/filter/meaning.rs"]
 pub mod meaning;
+
+#[path = "../../../rust/crates/typed/src/filter/mask.rs"]
+pub mod mask;
 
 fn main() {}

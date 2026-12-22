@@ -18,8 +18,12 @@ use rtdb_value::truth::{Order, Relation};
 use super::ordered_merge::page;
 use super::model::{ColumnType, MAX_FILTER_TERMS, Row, TableDef, TableName, ValidTime, Value};
 
+mod kernels;
 mod leaf;
+mod mask;
 mod meaning;
+
+pub(crate) use {kernels::Page, mask::masked};
 
 /// A column a predicate or an order names. `_place` is not one: places are selected by [`Predicate::places`] alone.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -88,18 +92,6 @@ impl Compare {
             Self::Le => Relation::LtEq,
             Self::Gt => Relation::Gt,
             Self::Ge => Relation::GtEq,
-        }
-    }
-
-    /// The comparison that holds exactly where this one does not, over operands that are ordered.
-    pub(crate) fn negated(self) -> Self {
-        match self {
-            Self::Eq => Self::Ne,
-            Self::Ne => Self::Eq,
-            Self::Lt => Self::Ge,
-            Self::Ge => Self::Lt,
-            Self::Gt => Self::Le,
-            Self::Le => Self::Gt,
         }
     }
 
@@ -439,6 +431,7 @@ impl Filter {
     /// Evaluate the row filter directly over a caller's image. Supply the same
     /// logical values as Column::value, including Null for an absent field.
     /// Place-set membership is resolved separately before evaluating its residual.
+    /// [`masked`] gives the same answer for each row of a columnar page.
     /// The answer is the filter's meaning, `meaning::truth`: true exactly when the filter is true of the row, and never when it is unknown.
     pub fn matches_columns<V: Borrow<Value>>(&self, read: &impl Fn(&Column) -> V) -> bool {
         meaning::decided(self, read, true)

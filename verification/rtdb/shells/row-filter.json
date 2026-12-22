@@ -17,6 +17,24 @@
       "require": {
         "the evaluator compares values in the canonical order": "fn compare\\(left: &Value, right: &Value\\) -> Ordering \\{ left\\.cmp\\(right\\) \\}\\s*pub\\(super\\) fn contains\\(values: &\\[Value\\], value: &Value\\) -> bool \\{ values\\.contains\\(value\\) \\}"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/filter/kernels.rs"
+      ],
+      "require": {
+        "a columnar comparison keeps no null and orders floats canonically": "(?s)Some\\(nulls\\) => known\\.values\\(\\) & nulls\\.inner\\(\\),.*?!cells\\.is_null\\(at\\) && op\\.holds\\(F64\\(cells\\.value\\(at\\)\\)\\.cmp\\(right\\)\\)",
+        "a row without an end or a field has no value there": "Column::Id \\| Column::Units \\| Column::ValidFrom => filled\\(page, true\\),\\s*_ => match column_array\\(page, column\\) \\{\\s*Ok\\(cells\\) => cells\\.nulls\\(\\)\\.map_or_else\\(\\|\\| filled\\(page, true\\), \\|nulls\\| nulls\\.inner\\(\\)\\.clone\\(\\)\\),\\s*Err\\(_\\) => filled\\(page, false\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/read/primary.rs"
+      ],
+      "require": {
+        "a page is filtered in columns by the verified evaluator": "Some\\(masked\\(&Page \\{ batch, def \\}, filter, true\\)\\)",
+        "a primary page counts the rows of the verified mask": "\\.map\\(\\|filter\\| masked\\(&Page \\{ batch, def: &self\\.defined\\.def \\}, filter, true\\)\\)\\.transpose\\(\\)\\?;"
+      }
     }
   ]
 }

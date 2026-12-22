@@ -2,7 +2,8 @@
 //!
 //! The Verus area `filter_meaning` replaces this file with a specification of the same functions. So the proof takes from
 //! production that a reader shows one value for a column however often it is asked, that `==` on values is a tie of their
-//! canonical order, that two ids tie only where they are the same bytes, and what the order, a prefix and a keyset
+//! canonical order, that a tie is mutual, that a null ties with a null alone and two ids
+//! only where they are the same bytes, and what the order, a prefix and a keyset
 //! position are.
 
 use std::{borrow::Borrow, cmp::Ordering};

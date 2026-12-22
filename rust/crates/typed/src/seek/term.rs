@@ -58,6 +58,21 @@ pub(crate) fn holds(op: Compare, ordering: Ordering) -> bool {
     }
 }
 
+/// The comparison that holds exactly where `op` does not.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures forall|ordering: Ordering| #[trigger] admits(out, ordering) == !admits(op, ordering),
+))]
+pub(crate) fn negated(op: Compare) -> Compare {
+    match op {
+        Compare::Eq => Compare::Ne,
+        Compare::Ne => Compare::Eq,
+        Compare::Lt => Compare::Ge,
+        Compare::Ge => Compare::Lt,
+        Compare::Gt => Compare::Le,
+        Compare::Le => Compare::Gt,
+    }
+}
+
 /// The instant after `at`. No instant follows the greatest one, so nothing excludes a row that expires at it.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == if at < i64::MAX { Some((at + 1) as i64) } else { None },

@@ -35,6 +35,15 @@ pub open spec fn holds_value(values: Seq<Value>, value: Value) -> bool {
     exists|i: int| 0 <= i < values.len() && leaf::order(#[trigger] values[i], value) == Ordering::Equal
 }
 
+/// `held` is a list that holds `value`.
+pub open spec fn contained(held: Value, value: Value) -> Option<bool> {
+    match held {
+        Value::Null => None,
+        Value::List(items) => membership(holds_null(items@), !null(value), holds_value(items@, value)),
+        _ => if null(value) { None } else { Some(false) },
+    }
+}
+
 /// The truth of `filter` over the row whose columns hold `row`. A place set is resolved before a row is tested, so it has
 /// no truth here, and no row passes it.
 pub open spec fn truth(filter: Filter, row: spec_fn(Column) -> Value) -> Option<bool>
@@ -48,11 +57,7 @@ pub open spec fn truth(filter: Filter, row: spec_fn(Column) -> Value) -> Option<
         Filter::Prefix { column, prefix } =>
             if null(row(column)) || null(prefix) { None } else { Some(leaf::prefixed(row(column), prefix)) },
         Filter::IsNull(column) => Some(null(row(column))),
-        Filter::Contains { column, value } => match row(column) {
-            Value::Null => None,
-            Value::List(items) => membership(holds_null(items@), !null(value), holds_value(items@, value)),
-            _ => if null(value) { None } else { Some(false) },
-        },
+        Filter::Contains { column, value } => contained(row(column), value),
         Filter::Keyset { order, key, side } => Some(match side {
             KeysetSide::After => leaf::placed(order@, key, row) == Ordering::Greater,
             KeysetSide::Through => leaf::placed(order@, key, row) != Ordering::Greater,
@@ -96,7 +101,7 @@ pub open spec fn one_is(terms: Seq<Filter>, row: spec_fn(Column) -> Value, n: na
 }
 
 /// Every one of the first `n` terms is `want` exactly when all but the last are and the last is. Dually for one of them.
-proof fn one_more(terms: Seq<Filter>, row: spec_fn(Column) -> Value, n: nat, want: bool)
+pub proof fn one_more(terms: Seq<Filter>, row: spec_fn(Column) -> Value, n: nat, want: bool)
     requires 0 < n <= terms.len(),
     ensures
         each_is(terms, row, n, want) == (each_is(terms, row, (n - 1) as nat, want) && truth(terms[n - 1], row) == Some(want)),
@@ -115,7 +120,7 @@ proof fn one_more(terms: Seq<Filter>, row: spec_fn(Column) -> Value, n: nat, wan
 }
 
 /// A conjunction is true where every term is and false where one term is. A disjunction is its dual.
-proof fn connectives(terms: Vec<Filter>, row: spec_fn(Column) -> Value, n: nat)
+pub proof fn connectives(terms: Vec<Filter>, row: spec_fn(Column) -> Value, n: nat)
     requires n <= terms@.len(),
     ensures
         (all_of(terms, row, n) == Some(true)) == each_is(terms@, row, n, true),
@@ -179,12 +184,12 @@ proof fn a_true_test_names_its_id(term: Filter, row: spec_fn(Column) -> Value, i
     ensures names(term, id@),
 {
     match term {
-        Filter::Compare { value, .. } => leaf::tied_ids_are_one(row(Column::Id), value),
+        Filter::Compare { value, .. } => leaf::ties(row(Column::Id), value),
         Filter::In { values, .. } => {
             assert(holds_value(values@, row(Column::Id)));
             let i = choose|i: int| 0 <= i < values@.len()
                 && leaf::order(#[trigger] values@[i], row(Column::Id)) == Ordering::Equal;
-            leaf::tied_ids_are_one(values@[i], row(Column::Id));
+            leaf::ties(values@[i], row(Column::Id));
             assert(is_id(values@[i], id@));
         }
         _ => {}
@@ -250,7 +255,7 @@ pub(super) fn named_ids(term: &Filter) -> Option<Vec<&Vec<u8>>> {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == null(*value)))]
-fn is_null(value: &Value) -> bool {
+pub(super) fn is_null(value: &Value) -> bool {
     match value {
         Value::Null => true,
         _ => false,
@@ -258,7 +263,7 @@ fn is_null(value: &Value) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == holds_null(values@)))]
-fn any_null(values: &[Value]) -> bool {
+pub(super) fn any_null(values: &[Value]) -> bool {
     let mut at = 0usize;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant

@@ -1201,6 +1201,17 @@ class ReadShellTests(ShellCase):
             ("a predicate pins the ids that each test of its top conjunction names",
              "Self::And(terms) => terms.iter().filter_map(pinned)",
              ("Self::And(terms) | Self::Or(terms) => terms.iter().filter_map(pinned)",)),
+            ("a columnar comparison keeps no null and orders floats canonically",
+             "Some(nulls) => known.values() & nulls.inner(),", ("Some(_) => known.values().clone(),",)),
+            ("a columnar comparison keeps no null and orders floats canonically",
+             "op.holds(F64(cells.value(at)).cmp(right))", ("op.holds(cells.value(at).total_cmp(&right.0))",)),
+            ("a row without an end or a field has no value there",
+             "Err(_) => filled(page, false),", ("Err(_) => filled(page, true),",)),
+            ("a page is filtered in columns by the verified evaluator",
+             "Some(masked(&Page { batch, def }, filter, true))", ("Some(Ok(BooleanBuffer::new_set(batch.num_rows())))",)),
+            ("a primary page counts the rows of the verified mask",
+             "masked(&Page { batch, def: &self.defined.def }, filter, true)",
+             ("masked(&Page { batch, def: &self.defined.def }, filter, false)",)),
         ):
             self.check_rejected_replacements("row-filter", law, original, mutants)
 
