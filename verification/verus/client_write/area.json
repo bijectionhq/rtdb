@@ -1,0 +1,215 @@
+{
+  "summary": "What a client's write may touch: no client writes the engine's tables, the typed registry, an index table, a bound table or the rows of a binding; a typed caller only puts and removes a hold's copies; an untyped write reaches no typed storage; no client attaches a bound unit or names an entry of a receipt.",
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent",
+    "--verify-module",
+    "gate",
+    "--verify-module",
+    "laws"
+  ],
+  "required_functions": {
+    "proof::gate::may_touch": "rust/crates/typed/src/client_write/gate.rs",
+    "proof::gate::may_name": "rust/crates/typed/src/client_write/gate.rs",
+    "proof::laws::no_client_writes_the_engine_s_tables": "verification/verus/client_write/laws.rs",
+    "proof::laws::no_client_writes_the_registry": "verification/verus/client_write/laws.rs",
+    "proof::laws::no_client_writes_an_index_table": "verification/verus/client_write/laws.rs",
+    "proof::laws::no_client_writes_a_bound_table": "verification/verus/client_write/laws.rs",
+    "proof::laws::no_client_writes_a_binding": "verification/verus/client_write/laws.rs",
+    "proof::laws::a_hold_is_only_put_and_removed": "verification/verus/client_write/laws.rs",
+    "proof::laws::an_untyped_write_reaches_no_typed_storage": "verification/verus/client_write/laws.rs",
+    "proof::laws::a_typed_write_reaches_only_typed_storage": "verification/verus/client_write/laws.rs",
+    "proof::laws::no_client_attaches_a_bound_unit": "verification/verus/client_write/laws.rs",
+    "proof::laws::no_client_names_an_entry_of_a_receipt": "verification/verus/client_write/laws.rs"
+  },
+  "controls": {
+    "engine_table_written": {
+      "defect": "A client writes a receipt, a batch time, a count, a unit marker or the catalog.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/client_write/gate.rs",
+          "find": "        Owner::Engine => false,",
+          "replace": "        Owner::Engine => typed,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/client_write/gate.rs",
+          "function": "may_touch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "registry_written": {
+      "defect": "A client writes the registry of typed definitions.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/client_write/gate.rs",
+          "find": "        Owner::Registry => false,",
+          "replace": "        Owner::Registry => typed,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/client_write/gate.rs",
+          "function": "may_touch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "index_written": {
+      "defect": "A client writes an index entry of a typed table.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/client_write/gate.rs",
+          "find": "        Owner::Index => false,",
+          "replace": "        Owner::Index => typed,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/client_write/gate.rs",
+          "function": "may_touch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "bound_written": {
+      "defect": "A client writes the ledger of a bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/client_write/gate.rs",
+          "find": "        Owner::Bounds => false,",
+          "replace": "        Owner::Bounds => typed,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/client_write/gate.rs",
+          "function": "may_touch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "binding_written": {
+      "defect": "A client writes the binding of an erasure unit.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/client_write/gate.rs",
+          "find": "        Owner::Bindings => typed && match act { Act::Define => true, _ => false },",
+          "replace": "        Owner::Bindings => typed,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/client_write/gate.rs",
+          "function": "may_touch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "hold_counted": {
+      "defect": "A counter, a bound put or a definition reaches the copies that holds keep.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/client_write/gate.rs",
+          "find": "        Owner::Hold => typed && match act { Act::Put | Act::Remove => true, _ => false },",
+          "replace": "        Owner::Hold => typed,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/client_write/gate.rs",
+          "function": "may_touch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "typed_storage_written_untyped": {
+      "defect": "An untyped write reaches a typed table and leaves no index entries.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/client_write/gate.rs",
+          "find": "        Owner::Typed => typed,",
+          "replace": "        Owner::Typed => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/client_write/gate.rs",
+          "function": "may_touch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "untyped_storage_written_typed": {
+      "defect": "A typed submission writes a table that has no typed definition.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/client_write/gate.rs",
+          "find": "        Owner::Untyped => !typed,",
+          "replace": "        Owner::Untyped => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/client_write/gate.rs",
+          "function": "may_touch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "bound_unit_attached": {
+      "defect": "A client attaches a unit that only a binding issues.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/client_write/gate.rs",
+          "find": "UnitUse::Attach => false },",
+          "replace": "UnitUse::Attach => true },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/client_write/gate.rs",
+          "function": "may_name",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "receipt_entry_named": {
+      "defect": "A client names an entry of a receipt, so one erase redacts the receipts that carry it.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/client_write/gate.rs",
+          "find": "        UnitName::Receipt => false,",
+          "replace": "        UnitName::Receipt => match used { UnitUse::Erase => true, UnitUse::Attach => false },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/client_write/gate.rs",
+          "function": "may_name",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "engine_contract_dropped": {
+      "defect": "The decision promises nothing about this row.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/client_write/gate.rs",
+          "find": "        owner is Engine ==> !out,\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/client_write/laws.rs",
+          "function": "no_client_writes_the_engine_s_tables",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

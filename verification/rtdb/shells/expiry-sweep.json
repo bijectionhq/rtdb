@@ -1,25 +1,40 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/typed/src/judge.rs"],
+      "paths": [
+        "rust/crates/typed/src/judge.rs"
+      ],
       "require": {
-        "only the writer submits a canonical sweep on its own": "if let Some\\(mutation\\) = submit\\.names_sweep\\(\\)\\s*&& \\(principal != SWEEP_PRINCIPAL \\|\\| submit\\.sweep_entries\\(\\)\\.is_none\\(\\)\\)\\s*\\{\\s*return Err\\(Refusal::InvalidMutation \\{ mutation \\}\\);",
         "the page waits for its assigned commit time": "entries\\.iter\\(\\)\\.any\\(\\|entry\\| entry\\.expires > view\\.time\\)",
         "every visible version must be expired for the ordinary delete over all valid time": "let mut visible: Vec<Option<i64>> = versions\\.iter\\(\\)\\.map\\(\\|row\\| row\\.expires\\)\\.collect\\(\\);\\s*let removes = crate::seek::swept\\(&visible, view\\.time\\);\\s*if removes \\{\\s*writes\\.push\\(Write::Delete \\{ table: table\\.clone\\(\\), key: key\\.clone\\(\\), valid: DeleteValidTime::All, units: BTreeSet::new\\(\\) \\}\\);",
         "entries still carried by a version of a kept row remain": "visible\\.clear\\(\\);\\s*\\}[\\s\\S]*?filter\\(\\|expires\\| crate::seek::unneeded\\(\\*expires, &visible\\)\\)"
       }
     },
     {
-      "paths": ["rust/crates/typed/src/submit.rs"],
+      "paths": [
+        "rust/crates/typed/src/submit.rs"
+      ],
       "require": {
         "a sweep page is nonempty and bounded": "!entries\\.is_empty\\(\\) && entries\\.len\\(\\) <= SWEEP_PAGE_SIZE"
       }
     },
     {
-      "paths": ["rust/crates/tx/src/transact/adapter_resolve.rs", "rust/crates/tx/src/transact/adapter_resolve/rows.rs", "rust/crates/tx/src/transact/adapter_resolve/lowering.rs"],
+      "paths": [
+        "rust/crates/tx/src/transact/adapter_resolve.rs",
+        "rust/crates/tx/src/transact/adapter_resolve/rows.rs",
+        "rust/crates/tx/src/transact/adapter_resolve/lowering.rs"
+      ],
       "require": {
         "expiry entry ends lower to ordinary deletes over all valid time": "let end = \\|index, key: Vec<u8>, place: Vec<u8>\\| if placed \\{\\s+LoweredOp::Row\\(RowEffect::DeletePlaced \\{[\\s\\S]{1,215}?\\}\\)\\s+\\} else \\{\\s+LoweredOp::Row\\(RowEffect::Delete \\{\\s+table: index, ids: vec!\\[entity_id\\(&key\\)\\], valid: Some\\(ValidTime::Literal\\(rtdb_value::time::Interval::ALL\\)\\),\\s+\\}\\)\\s+\\};\\s+entry\\.lower\\(put_entry, erase, end\\)",
         "a guard ignores before images already expired at its basis": "before\\.retain\\(\\|row\\|\\s*row\\.live_at\\(after\\.0\\)\\);[\\s\\S]*?changes\\.images\\.extend\\(before\\.into_iter\\(\\)\\.map\\(\\|row\\|\\s*\\(first,\\s*row\\)\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/client_write.rs"
+      ],
+      "require": {
+        "only the writer submits a canonical sweep on its own": "let page = submit\\.sweep_entries\\(\\)\\.is_some\\(\\) \\|\\| submit\\.bound_reclaim\\(\\)\\.is_some\\(\\) \\|\\| submit\\.bound_seed\\(\\)\\.is_some\\(\\)\\s*\\|\\| submit\\.index_stage_expiry\\(\\)\\.is_some\\(\\);\\s*if !\\(page && principal == SWEEP_PRINCIPAL\\)\\s*&& let Some\\(mutation\\) = submit\\.all_ops\\(\\)\\.position\\(\\|op\\| matches!\\(reach\\(op\\), Reach::Maintenance\\)\\)\\s*\\{\\s*return Err\\(Refusal::InvalidMutation \\{ mutation \\}\\);"
       }
     }
   ]

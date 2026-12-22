@@ -1,5 +1,6 @@
 //! One decision: the checks, guards and operations of a request, judged at a [`View`].
 
+use author::{Author, ClearedArm};
 use super::candidate::{Candidate, Decided};
 
 use rtdb_value::{coord::TimedCut as Cut, error::{ForbiddenKind, Kind}, labels::{DecisionSupport, DecisionVisibility}};
@@ -7,6 +8,7 @@ use crate::record_effect::Effect;
 use super::state::{Input, Rows, View};
 use super::*;
 
+pub(in crate::transact) mod author;
 pub(crate) mod resolve;
 pub(crate) mod router;
 pub(super) mod sql_indexes;
@@ -21,6 +23,7 @@ pub(crate) enum Decision {
         tx: ResolvedTransact,
         typed_puts: BTreeMap<usize, rtdb_typed::model::Row>,
         typed: Option<TypedArtifacts>,
+        author: Author,
     },
 }
 
@@ -119,7 +122,7 @@ pub(crate) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
         Err(error) => return Err(error),
     };
     sql_indexes::check(view, &decided, cut.system_time)?;
-    let Decided { metadata, effects } = decided;
+    let Decided { metadata, effects, author } = decided;
     // A session owns one key for the logical intent. Its internal
     // unchanged guard tests this resolution only, so another resolution
     // of an unread transaction may still use the key.
@@ -147,7 +150,7 @@ pub(crate) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
         adapter_frame: None, write_admission: None, reaction_retirements: None, kept_owner: None,
         opened: super::opened::Opened::requested(&canonical_request), appended: None,
     };
-    Ok(Decision::Append { tx, typed_puts: BTreeMap::new(), typed: None })
+    Ok(Decision::Append { tx, typed_puts: BTreeMap::new(), typed: None, author })
 }
 
 pub(super) struct OpsDecisionInput<'a> {
@@ -186,6 +189,8 @@ pub(super) fn decide_ops(view: &View<'_>, claims: &dyn ClaimVerifier, input: Ops
         return Err(crate::time_window::window_pending(retry_after));
     }
 
+    // Both arms are cleared, whichever the guards select.
+    let (then_arm, otherwise_arm) = (ClearedArm::of(&request.then)?, ClearedArm::of(&request.otherwise)?);
     let written = WrittenRows::of(request, view.meta(), visibility);
     let evaluate = |guard: &Guard, rows: &dyn Rows| guard.evaluate(rows, time, claims, visibility, &written);
     for (i, requirement) in request.requires.iter().enumerate() {
@@ -214,7 +219,7 @@ pub(super) fn decide_ops(view: &View<'_>, claims: &dyn ClaimVerifier, input: Ops
     }
     if failed.is_empty() {
         let mut then = Candidate::new(view, cut, scope)?;
-        then.execute(&request.then, visibility)?;
+        then.execute(&then_arm, visibility)?;
         for (i, guard) in request.guards.iter().enumerate().filter(|(_, guard)| guard.after()) {
             if !evaluate(guard, &then)? { failed.push(i); }
         }
@@ -224,7 +229,7 @@ pub(super) fn decide_ops(view: &View<'_>, claims: &dyn ClaimVerifier, input: Ops
         }
     }
     let mut otherwise = Candidate::new(view, cut, scope)?;
-    otherwise.execute(&request.otherwise, visibility)?;
+    otherwise.execute(&otherwise_arm, visibility)?;
     if !request.otherwise.is_empty() { otherwise.check_constraints(visibility)?; }
     Ok((Outcome::Otherwise { failed }, otherwise.into_decided()))
 }

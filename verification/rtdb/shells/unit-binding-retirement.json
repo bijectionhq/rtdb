@@ -29,8 +29,7 @@
       "require": {
         "AD1 ordered binding disclosure requires every selected write label": "fn materialize[^\\n]*[\\s\\S]*?if !defer_bindings && ops\\.iter\\(\\)\\.flat_map\\(Mutation::binding_refs\\)\\s*\\.any\\(\\|binding\\| !judged\\.visibility\\.admits_write_label\\(&binding\\.place\\)\\)\\s*\\{\\s*return Err\\(Refusal::ProtectedRowUnreadable\\);\\s*\\}\\s*let mut overlay = Overlay::new\\(judged\\);[\\s\\S]*?bind_carrier\\(&overlay,",
         "AD1 every ordered creation runs the mint admission check": "let append_binding = matches!\\(decision, BindingDecision::Create\\(_\\)\\) && !binding\\.intent\\.attach_only\\(\\);[\\s\\S]*?if append_binding \\{\\s*if !binding_time\\.admits_create\\(unit\\) \\{\\s*return Err\\(invalid\\(\\)\\);\\s*\\}\\s*let issued_at",
-        "AD1 a stale proposal refuses before the carrier reads binding state": "(?s)if let BindingIntent::Propose\\(unit\\) = binding\\.intent\\s*&& !binding_time\\.admits_proposal\\(unit\\)\\s*\\{\\s*return Err\\(Refusal::BindingProposalExpired \\{ mutation, binding_ref_index \\}\\);\\s*\\}\\s*\\}\\s*for \\(binding_ref_index, binding\\) in bindings\\.iter\\(\\)\\.enumerate\\(\\) \\{(?:(?!\\n\\}).)*?let evidence = overlay\\.view\\.view\\.unit_binding",
-        "AD1 a plain Put refuses a reserved dated binding unit": "Mutation::Put \\{ table, row \\} \\| Mutation::PutBound \\{ table, row, \\.\\. \\} => \\{[\\s\\S]*?if crate::erase::binding::is_system_table\\(table\\) \\|\\| row\\.units\\.iter\\(\\)\\.any\\(\\|unit\\| crate::erase::binding::BoundUnit::from_bytes\\(unit\\)\\.is_some\\(\\)\\) \\{\\s*return Err\\(Refusal::InvalidMutation \\{ mutation \\}\\);"
+        "AD1 a stale proposal refuses before the carrier reads binding state": "(?s)if let BindingIntent::Propose\\(unit\\) = binding\\.intent\\s*&& !binding_time\\.admits_proposal\\(unit\\)\\s*\\{\\s*return Err\\(Refusal::BindingProposalExpired \\{ mutation, binding_ref_index \\}\\);\\s*\\}\\s*\\}\\s*for \\(binding_ref_index, binding\\) in bindings\\.iter\\(\\)\\.enumerate\\(\\) \\{(?:(?!\\n\\}).)*?let evidence = overlay\\.view\\.view\\.unit_binding"
       }
     },
     {
@@ -170,6 +169,14 @@
       ],
       "require": {
         "AD2 a complete batch proves the ordered exact Live or NotLive outcomes": "pub fn check_probe_batch\\([^\\n]*\\{\\s*if bindings\\.len\\(\\) != results\\.len\\(\\) \\{ return Err\\(ProbeBatchError::Incomplete\\); \\}\\s*for \\(binding, result\\) in bindings\\.iter\\(\\)\\.zip\\(results\\) \\{\\s*match result \\{\\s*DescendantBindingProbe::Live \\{ unit, \\.\\. \\} if \\*unit == binding\\.intent\\.unit\\(\\) => \\{\\}\\s*DescendantBindingProbe::NotLive => \\{\\}\\s*DescendantBindingProbe::Live \\{ \\.\\. \\} => return Err\\(ProbeBatchError::Incomplete\\),\\s*DescendantBindingProbe::Freezing => return Err\\(ProbeBatchError::Freezing\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/client_write.rs"
+      ],
+      "require": {
+        "AD1 a plain Put refuses a reserved dated binding unit": "if BoundUnit::from_bytes\\(unit\\)\\.is_some\\(\\) \\{ return UnitName::Binding; \\}[\\s\\S]*?UnitUse::Erase \\} else \\{ UnitUse::Attach \\}"
       }
     }
   ]

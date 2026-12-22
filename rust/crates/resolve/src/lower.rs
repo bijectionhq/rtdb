@@ -21,7 +21,6 @@ use rtdb_fold_persisted::meta::IndexDefinition;
 use rtdb_format::derived::KindId;
 use rtdb_tx::{
     transact::{CatalogEffect, Cell, Declaration, PlacedEntity, Row, RowEffect, SideIndexDeclaration},
-    transaction_api::submission::refuses_untyped_write,
 };
 
 const ORDERED_KIND: KindId = KindId::literal("ordered-index");
@@ -42,7 +41,6 @@ fn declared_schema(columns: &StructFields<LogicalType>) -> StructFields<LogicalT
 pub(super) fn unnamed_entities(staged: &StagedWrite) -> Result<BTreeMap<TableRef, BTreeSet<Iid>>> {
     let mut unnamed = BTreeMap::new();
     for (table, write) in staged.tables() {
-        if refuses_untyped_write(&table.schema) { continue; }
         let events = table_events(write)?;
         let named = put_ids(&events)?;
         let iids: BTreeSet<Iid> = events.iter()
@@ -101,9 +99,6 @@ pub(super) fn session_ops(
         catalog.push(CatalogEffect::Declare { table: table.clone(), change: declaration });
     }
     for (table, write) in staged.tables() {
-        if refuses_untyped_write(&table.schema) {
-            return Err(Anomaly::from_code(crate::errors::SYSTEM_TABLE, "System tables cannot be written by Transact"));
-        }
         let events = table_events(write)?;
         let named = put_ids(&events)?;
         let id_of = |iid: &Iid| named.get(iid).or_else(|| ids.get(table).and_then(|ids| ids.get(iid))).cloned()

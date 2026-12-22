@@ -2334,7 +2334,7 @@ pub(crate) fn prepare(
     match result? {
         super::decide::Decision::Answer(receipt) => Ok(Resolved::Answered(receipt)),
         super::decide::Decision::NotYet { retry_after } => Ok(Resolved::NotYet { retry_after }),
-        super::decide::Decision::Append { mut tx, typed_puts, typed } => {
+        super::decide::Decision::Append { mut tx, typed_puts, typed, author } => {
             let cut = tx.receipt.timed_cut();
             if tx.adapter_frame.is_none() {
                 let cancelled = super::adapter_resolve::cancelled_deadlines(&view, &tx.row_removals());
@@ -2379,7 +2379,7 @@ pub(crate) fn prepare(
             };
             let route = Route::Author {
                 typed_puts: &typed_puts, publication_intent: typed.and_then(|typed| typed.publication_intent),
-                receipt_keys: receipt_keys.as_ref(),
+                receipt_keys: receipt_keys.as_ref(), author,
             };
             let judged = Judged::stage(tx, |mut tx| {
                 let Staged { write, meta, sections, ended_labels } = stage_record(head, &tx, route, memory, &reads)?;
@@ -2410,7 +2410,7 @@ pub(crate) fn prepare(
 enum Route<'a> {
     Author {
         typed_puts: &'a BTreeMap<usize, rtdb_typed::model::Row>, publication_intent: Option<[u8; 32]>,
-        receipt_keys: Option<&'a ReceiptKeys>,
+        receipt_keys: Option<&'a ReceiptKeys>, author: super::decide::author::Author,
     },
     Replay,
 }
@@ -2422,10 +2422,13 @@ fn stage_record(
     let appended = tx.appended.as_ref();
     let floor = || base.catalog().fold().read_floor();
     let (stored, typed_puts, text_erase, text_writes, row_addresses, ended_labels, floor) = match route {
-        Route::Author { typed_puts, publication_intent, receipt_keys } => (
-            StoredReceipt::new(tx, publication_intent), Some(typed_puts), None, RecordTextWrites::Author,
-            RecordRowAddresses::Author(receipt_keys), RecordEndedLabels::Author, floor(),
-        ),
+        Route::Author { typed_puts, publication_intent, receipt_keys, author } => {
+            author.stages(&tx.effects)?;
+            (
+                StoredReceipt::new(tx, publication_intent), Some(typed_puts), None, RecordTextWrites::Author,
+                RecordRowAddresses::Author(receipt_keys), RecordEndedLabels::Author, floor(),
+            )
+        }
         // A record read from an entry stages under the history floor its definitions were decided over, and must build
         // the metadata sections that entry carries: the same definitions and hold address.
         Route::Replay => (

@@ -3,6 +3,7 @@
 use rtdb_value::{coord::TimedCut as Cut, labels::DecisionVisibility};
 use super::db_writer::{DbHead, PlacedWrite, Reads, Version, visible};
 use crate::record_effect::{Effect, KeptCount};
+use super::decide::author::{Author, ClearedArm};
 use super::state::{Rows, View, current_generation};
 use super::*;
 use crate::erased_units;
@@ -49,6 +50,7 @@ pub(super) struct Candidate<'a> {
     /// The metadata this arm takes, which its record carries beside its effects.
     metadata: Metadata,
     effects: Vec<Effect>,
+    author: Author,
     own: BTreeMap<TableRef, BTreeMap<EntityId, Own>>,
     touched: BTreeSet<TableRef>,
     declared: BTreeSet<TableRef>,
@@ -69,11 +71,12 @@ pub(super) struct Candidate<'a> {
 }
 
 
-/// What one arm decided: its metadata, and its effects in the order its record carries them.
+/// What one arm decided: its metadata, its effects in the order its record carries them, and who wrote them.
 #[derive(Default)]
 pub(super) struct Decided {
     pub(super) metadata: Metadata,
     pub(super) effects: Vec<Effect>,
+    pub(super) author: Author,
 }
 
 impl Rows for Candidate<'_> {
@@ -167,7 +170,7 @@ impl<'a> Candidate<'a> {
     pub(super) fn new(view: &'a View<'a>, cut: Cut, scope: Option<&'a LabelScope>) -> Result<Self> {
         Ok(Self {
             view, meta: if cut == view.meta().head() { view.meta().clone() } else { view.meta().advance(cut)? },
-            cut, metadata: Metadata::default(), effects: Vec::new(), own: BTreeMap::new(),
+            cut, metadata: Metadata::default(), effects: Vec::new(), author: Author::Nobody, own: BTreeMap::new(),
             touched: BTreeSet::new(), declared: BTreeSet::new(), scope,
             affected_labels: BTreeSet::new(), single_label: false, before: BTreeMap::new(), counts: BTreeMap::new(),
             census_indexes: BTreeMap::new(), placements: BTreeMap::new(),
@@ -280,7 +283,7 @@ impl<'a> Candidate<'a> {
         self.effects.extend(std::mem::take(&mut self.census_indexes).into_iter()
             .filter(|(_, rows)| !rows.is_empty())
             .map(|(table, rows)| Effect::CensusIndex { table, rows }));
-        Decided { metadata: self.metadata, effects: self.effects }
+        Decided { metadata: self.metadata, effects: self.effects, author: self.author }
     }
 
     fn terms(&self) -> Cut {
@@ -301,32 +304,24 @@ impl<'a> Candidate<'a> {
 
     /// Applies a branch's catalog effects, then its row effects (Pass E §3.2): a definition takes effect at the
     /// transaction's start.
-    pub(super) fn execute(&mut self, effects: &Effects, visibility: &DecisionVisibility) -> Result<()> {
-        if effects.tables().any(|table| crate::transaction_api::submission::refuses_untyped_write(&table.schema)) {
-            return Err(Anomaly::from_code(crate::errors::SYSTEM_TABLE,
-                "A system table takes no write of a transaction, and a typed table only a typed submission's"));
-        }
+    pub(super) fn execute(&mut self, arm: &ClearedArm<'_>, visibility: &DecisionVisibility) -> Result<()> {
+        let effects = arm.effects();
+        self.author = arm.author();
         let cut = self.terms();
         for effect in &effects.catalog {
             self.execute_catalog(effect, false)?;
         }
         for effect in &effects.rows {
-            if let RowEffect::Put { rows, .. } = effect
-                && rows.iter().any(|row| match row.cells.get(rtdb_typed::model::UNITS) {
-                    Some(Cell::Value(units)) => erased_units::row_units(Some(units))
-                        .iter().any(|unit| rtdb_value::unit_digest::names_receipt_dependency(unit)
-                            || rtdb_typed::erase::binding::BoundUnit::from_bytes(unit).is_some()),
-                    _ => false,
-                })
-            {
-                return Err(write_scope_error());
-            }
             self.execute_row(effect, cut, visibility)?;
         }
         self.fold_tallies()
     }
 
-    pub(super) fn execute_adapter(&mut self, ops: Vec<super::adapter_resolve::LoweredOp>) -> Result<BTreeMap<usize, usize>> {
+    /// Applies the operations that a typed submission or a decision of the database's own lowers to.
+    pub(super) fn execute_adapter(
+        &mut self, ops: Vec<super::adapter_resolve::LoweredOp>, author: Author,
+    ) -> Result<BTreeMap<usize, usize>> {
+        self.author = author;
         let cut = self.terms();
         let mut typed_puts = BTreeMap::new();
         for op in ops {
@@ -1146,9 +1141,6 @@ pub(super) fn read_valid_from(meta: &DbHead, request: &GuardedWrite, cut: Cut) -
 }
 
 fn validate_table(table: &TableRef) -> Result<()> {
-    if crate::transaction_api::submission::is_reserved_write_schema(&table.schema) {
-        return Err(Anomaly::from_code(crate::errors::SYSTEM_TABLE, "System tables cannot be written by Transact"));
-    }
     if table.schema.is_empty() || table.table.is_empty() {
         return Err(Anomaly::from_code(crate::errors::INVALID_TABLE, "A table needs a schema and name"));
     }
@@ -1281,10 +1273,6 @@ mod registration_tests {
 
     #[test]
     fn an_untyped_arm_cannot_write_or_redeclare_a_system_or_typed_table() {
-        let head = head();
-        let set = rtdb_fold_persisted::persisted::ReadSet::empty(head.cut());
-        let reads = Reads::new(&set, &head, &rtdb_format::log_record::AlignedRecordFacts);
-        let view = View { head: &head, cut: head.cut(), reads: &reads };
         let held = rtdb_typed::model::legal_hold_definition().table;
         let typed = rtdb_typed::model::TableName::new("app", "docs").unwrap();
         for table in [
@@ -1298,29 +1286,19 @@ mod registration_tests {
             }], if_absent: false }]);
             let drop = Effects::catalog(vec![CatalogEffect::Declare { table, change: Declaration::Drop }]);
             for effects in [write, drop] {
-                let mut candidate = Candidate::new(&view, head.cut(), None).unwrap();
-                let error = candidate.execute(&effects, &DecisionVisibility::unrestricted()).unwrap_err();
-                assert_eq!(error.code, crate::errors::SYSTEM_TABLE);
-                assert!(candidate.effects.is_empty());
-                assert!(reads.misses().is_empty());
+                assert_eq!(ClearedArm::of(&effects).err().unwrap().code, crate::errors::SYSTEM_TABLE);
             }
         }
     }
 
     #[test]
     fn an_untyped_put_cannot_name_an_entry_of_a_receipt() {
-        let head = head();
-        let set = rtdb_fold_persisted::persisted::ReadSet::empty(head.cut());
-        let reads = Reads::new(&set, &head, &rtdb_format::log_record::AlignedRecordFacts);
-        let view = View { head: &head, cut: head.cut(), reads: &reads };
         let units = Value::list(vec![Value::Binary(rtdb_fold_core::erasure::dependency::withheld())]);
         let effects = Effects::rows(vec![RowEffect::Put { table: TableRef::new("public", "docs"), rows: vec![Row {
             id: EntityId::Binary(vec![1]), valid: None,
             cells: StructFields::from([(rtdb_typed::model::UNITS.to_owned(), Cell::Value(units))]),
         }], if_absent: false }]);
-        let mut candidate = Candidate::new(&view, head.cut(), None).unwrap();
-        assert_eq!(candidate.execute(&effects, &DecisionVisibility::unrestricted()).unwrap_err().code, write_scope_error().code);
-        assert!(candidate.effects.is_empty());
+        assert_eq!(ClearedArm::of(&effects).err().unwrap().code, write_scope_error().code);
     }
 
     #[test]

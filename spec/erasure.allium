@@ -225,6 +225,7 @@ entity EraseStatusAnswer {
 -- A receipt row keeps entries beside raw units, under the prefix rtdb.receipt-dependency.v1 (ReceiptsRedactWhatErasureCovers).
 -- No request names a unit with that prefix, in a put, a removal, a counter creation, an instant series edit or an erase.
 -- A typed submission is refused InvalidMutation, and an untyped put as a write outside its scope.
+-- One decision covers the tables and units of every client write, and it reads both arms of a condition, whichever is selected.
 
 rule EraseByUnit {
     -- An erase by unit is issued only by a database with no open fork ancestor.

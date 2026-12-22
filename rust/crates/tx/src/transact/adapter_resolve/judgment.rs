@@ -1,6 +1,8 @@
 //! Order a typed submission against its predecessor and interpret its verdict.
 
+use rtdb_typed::client_write;
 use rtdb_value::coord::HOME_OWNER;
+use super::super::decide::author::Author;
 use super::*;
 
 /// An answer that records nothing: a replay, a validation or an unrecorded refusal, at the decision's head.
@@ -47,6 +49,10 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
     if let Err(refusal) = super::receipt_admission::check_slot(view.cut, adapter, &request.key) {
         return Ok(Decision::Answer(answer(&request.key, view.cut, Evidence::Unrecorded(refusal))));
     }
+    let admitted = match client_write::admit(*principal, submit) {
+        Ok(admitted) => admitted,
+        Err(refusal) => return Ok(Decision::Answer(answer(&request.key, view.cut, Evidence::Unrecorded(refusal)))),
+    };
     match request.admit_key(now, view.meta()) {
         Ok(()) => {}
         Err(crate::ledger::SubmitRefusal::KeyExpired { .. }) => {
@@ -130,7 +136,7 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
             .clone()
     };
     let resolved = loop {
-        match SubmitJudge::judge_at_with_fences(&predecessor, visibility, *principal, submit, now, fingerprint, assign,
+        match SubmitJudge::judge_at_with_fences(&predecessor, visibility, admitted, now, fingerprint, assign,
             Some(Version(position)), adapter.work.as_ref(), adapter.generation_lease.as_ref().and_then(|lease| lease.at(census_moment?)),
             || fence_gate.judge(view.meta(), &adapter.fences.claims)) {
             Err(Refusal::ArmObservationsUnread(branch)) => {
@@ -237,12 +243,12 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
     // The tables the head places by their keys' places; a table this batch defines placed is placed from its define on.
     let placed = |table: &TableRef| view.head.snapshot().placement(table).placed_by_key_place();
     let cut = Cut { basis: Basis::new(view.cut.basis.database_id(), position), system_time: batch.time() };
-    let (outcome, Decided { metadata, effects }, positions) = match batch.outcome() {
+    let (outcome, Decided { metadata, effects, author }, positions) = match batch.outcome() {
         BatchOutcome::Writes { branch, writes, bindings, .. } => {
             let mut then = Candidate::new(view, cut, None)?;
 
             let closed = closed_units(submit.selected_ops(*branch).ok_or_else(invalid_record)?);
-            let positions = then.execute_adapter(lower(writes, &closed, position, cut.system_time, &placed)?)
+            let positions = then.execute_adapter(lower(writes, &closed, position, cut.system_time, &placed)?, Author::typed(&admitted))
                 .map_err(|error| {
                     let resolved = error.erased_unit().is_some_and(|unit| {
                         bindings.iter().any(|verdict| verdict.verdict.unit().bytes() == unit)
@@ -280,7 +286,7 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
         }
         BatchOutcome::Refused(cause) => {
             let effects = reclaim_effects(batch.reclaimed_bounds(), cut)?;
-            (Outcome::Refused { error: recorded_refusal(cause) }, Decided { effects, ..Decided::default() }, BTreeMap::new())
+            (Outcome::Refused { error: recorded_refusal(cause) }, Decided { effects, author: Author::typed(&admitted), ..Decided::default() }, BTreeMap::new())
         }
     };
     // The record keeps the arm this outcome applied, or the arm a bound had no room for, and commits to the rest.
@@ -329,6 +335,7 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
             opened: super::super::opened::Opened::requested(&input.canonical_request), appended: None,
         },
         typed: Some(typed),
+        author,
     })
 }
 
@@ -372,6 +379,7 @@ fn sources_retired(
             kept_owner: None, opened: super::super::opened::Opened::requested(&canonical_request), appended: None,
         },
         typed: None,
+        author: Author::Nobody,
     })
 }
 

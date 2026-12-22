@@ -39,14 +39,11 @@
       ],
       "require": {
         "a write that changes a bounded total is judged against its bound at the commit, in the same batch (SHARD-v2 R59, R45)": "let\\s+bounded\\s+=\\s+match\\s+bounds::spend\\(judged,\\s+\\&ordered,\\s+fit,\\s+reclaims\\)\\s+\\{[\\s\\S]*?Ok\\(bounds::Spend::Writes\\(bounded\\)\\)\\s+=>\\s+bounded,\\s*Ok\\(bounds::Spend::Refused\\(cause\\)\\)\\s+=>\\s+return\\s+Ok\\(Some\\(BatchOutcome::Refused\\(cause\\.at\\(branch\\.into\\(\\)\\)\\)\\)\\),\\s*Err\\(cause\\)\\s+=>\\s+return\\s+Err\\(cause\\),\\s*\\};\\s*writes\\.extend\\(bounded\\);",
-        "only the commit judge writes the tables a bound is held in (SHARD-v2 R59)": "if\\s+writes_bounds\\(op\\)\\s+\\{\\s+return\\s+Err\\(Refusal::InvalidMutation",
         "a listed owner's absent block contradicts the parent (SHARD-v2 R59)": "Read::Row\\(None\\)\\s+if\\s+!listed\\s+=>\\s+BlockRow::default\\(\\),",
         "a batch's refunds and spends of one bound settle as one net change, so a refund in the batch funds them (SHARD-v2 R59)": "let\\ spend\\ =\\ self\\.histories\\.settled\\(group\\.history\\)\\.ok_or\\(Refusal::EvidenceUnavailable\\)\\?;",
         "a definition records every bound generation it ends in its own commit (SHARD-v2 R59)": "let\\s+ended\\s+=\\s+bounds::ended\\(judged,\\s+&overlay,\\s+&writes\\)\\?;\\s+writes\\.extend\\(ended\\);[\\s\\S]{0,200}?let\\s+ordered\\s+=\\s+bounds::OrderedWrites\\s+\\{[^}]+\\};\\s*let\\s+fit\\s+=\\s+[^;]+;\\s*let\\s+bounded\\s+=\\s+match\\s+bounds::spend\\(judged,",
         "a reclamation deletes a ledger row only under the stored end of its generation (SHARD-v2 R59)": "if view\\.view\\.versions\\(&ends, &end\\)\\?\\.is_empty\\(\\) \\|\\| view\\.view\\.versions\\(table, key\\)\\?\\.is_empty\\(\\) \\{ continue; \\}",
         "a define begins a bound on stored rows only under a seed that counts them all (P11)": "Some\\(generation\\)\\s+if\\s+bounds::seed_row\\(judged,\\s+\\&def\\.table,\\s+\\&index\\.name,\\s+generation\\)\\?\\.whole\\s+=>\\s+generation,\\s+_\\s+=>\\s+return\\s+Err\\(Refusal::IndexBuilding\\s+\\{",
-        "only the writer's own page seeds a bound, alone in its submission (P11)": "names_bound_seed\\(\\)\\s+\\&\\&\\s+\\(principal\\s+!=\\s+SWEEP_PRINCIPAL\\s+\\|\\|\\s+submit\\.bound_seed\\(\\)\\.is_none\\(\\)\\)",
-        "only the writer's own page reclaims bound rows, alone in its submission (SHARD-v2 R59)": "names_bound_reclaim\\(\\)\\s*&& \\(principal != SWEEP_PRINCIPAL \\|\\| submit\\.bound_reclaim\\(\\)\\.is_none\\(\\)\\)",
         "a seeding page is judged only at the decision it was read at and where the seed stands (P11)": "if\\s+head\\.cut\\.through\\.0\\s+!=\\s+page\\.basis\\s+\\{\\s+return\\s+Ok\\(Vec::new\\(\\)\\);\\s+\\}[\\s\\S]*?if\\s+held\\.whole\\s+\\|\\|\\s+held\\.reached\\s+!=\\s+page\\.after\\s+\\{\\s+return\\s+Ok\\(Vec::new\\(\\)\\);\\s+\\}",
         "a write charges a seeding ledger exactly for the rows the seed counts (P11)": "if\\s+seed_row\\(view,\\s+table,\\s+\\&stage\\.index\\.name,\\s+generation\\)\\?\\.counts\\(key\\)\\s+\\{",
         "an ended bound leaves one row naming its generation, and none of its ledger rows is read or deleted (SHARD-v2 R59)": "let\\s*row\\s*=\\s*bound::end_row\\(table,\\s*index,\\s*generation\\)\\.ok_or\\(Refusal::EvidenceUnavailable\\)\\?;\\s*ends\\.push\\(Write::Put\\s*\\{\\s*table:\\s*bound::bound_ends_table\\(\\)\\.table,\\s*row\\s*\\}\\);",
@@ -185,6 +182,16 @@
       ],
       "require": {
         "native bound block effects follow their durable block holder": "(?s)if bound_blocks\\.as_ref\\(\\) == Some\\(table\\) \\{.*?block_owner_of_key\\(key\\).*?runtime\\.block_holder\\(view, holder\\) == owner"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/client_write.rs"
+      ],
+      "require": {
+        "only the writer's own page seeds a bound, alone in its submission (P11)": "let page = submit\\.sweep_entries\\(\\)\\.is_some\\(\\) \\|\\| submit\\.bound_reclaim\\(\\)\\.is_some\\(\\) \\|\\| submit\\.bound_seed\\(\\)\\.is_some\\(\\)\\s*\\|\\| submit\\.index_stage_expiry\\(\\)\\.is_some\\(\\);\\s*if !\\(page && principal == SWEEP_PRINCIPAL\\)\\s*&& let Some\\(mutation\\) = submit\\.all_ops\\(\\)\\.position\\(\\|op\\| matches!\\(reach\\(op\\), Reach::Maintenance\\)\\)\\s*\\{\\s*return Err\\(Refusal::InvalidMutation \\{ mutation \\}\\);",
+        "only the writer's own page reclaims bound rows, alone in its submission (SHARD-v2 R59)": "let page = submit\\.sweep_entries\\(\\)\\.is_some\\(\\) \\|\\| submit\\.bound_reclaim\\(\\)\\.is_some\\(\\) \\|\\| submit\\.bound_seed\\(\\)\\.is_some\\(\\)\\s*\\|\\| submit\\.index_stage_expiry\\(\\)\\.is_some\\(\\);\\s*if !\\(page && principal == SWEEP_PRINCIPAL\\)\\s*&& let Some\\(mutation\\) = submit\\.all_ops\\(\\)\\.position\\(\\|op\\| matches!\\(reach\\(op\\), Reach::Maintenance\\)\\)\\s*\\{\\s*return Err\\(Refusal::InvalidMutation \\{ mutation \\}\\);",
+        "only the commit judge writes the tables a bound is held in (SHARD-v2 R59)": "if crate::bound::is_bound_table\\(&table\\) \\{ return Owner::Bounds; \\}[\\s\\S]*?let table = match reach\\(op\\) \\{\\s*Reach::Table\\(table, act\\) => typed_may\\(table, act\\),"
       }
     }
   ]

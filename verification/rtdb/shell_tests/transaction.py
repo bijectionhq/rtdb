@@ -1595,11 +1595,11 @@ class TransactionShellTests(ShellCase):
             ("every reserved entry of a receipt starts with that prefix",
              "{ [DOMAIN, &[kind]].concat() }", "{ vec![kind] }"),
             ("no typed operation names an entry of a receipt as a unit",
-             "if crate::submit::supplied_units(op).into_iter().flatten().any(|unit| names_receipt_dependency(unit)) {", "if false {"),
+             "table && supplied_units(op).into_iter().flatten().all(|unit| may_name(used, unit_name(unit)))", "table"),
             ("no counter of a condition is created under an entry of a receipt",
-             "add.units_on_create.iter().any(|unit| names_receipt_dependency(unit)", "add.units_on_create.iter().any(|unit| false"),
+             "|| !add.units_on_create.iter().all(|unit| may_name(UnitUse::Attach, unit_name(unit)))", ""),
             ("no untyped put carries an entry of a receipt as a unit",
-             ".iter().any(|unit| rtdb_value::unit_digest::names_receipt_dependency(unit)", ".iter().any(|unit| false"),
+             "if !units.into_iter().all(|unit| may_name(UnitUse::Attach, unit_name(&unit))) { return Err(Denied::Unit); }", ""),
         ):
             self.check_rejected_replacements("erased-units", law, original, (mutant,))
 
@@ -1693,7 +1693,7 @@ class TransactionShellTests(ShellCase):
             ("the unit digest hashes the unit under its dedicated domain",
              '    digest.update(b"rtdb.erased-unit.v1\\0");\n', ""),
             ("no transaction writes the xt schema, so only an erase by unit closes a unit",
-             'matches!(schema, "xt" | ', 'matches!(schema, '),
+             '"store" | "xt" | ', '"store" | '),
             ("every row a decision puts is checked against the units closed at its head before it is written",
              "// No write lands a row carrying a unit an erase ordered at or before this decision closed.\n                    let units = erased_units::row_units(cells.get(rtdb_typed::model::UNITS));\n                    rtdb_typed::erase::check_units(&*self, units.iter().map(Vec::as_slice))?;\n", "// No write lands a row carrying a unit an erase ordered at or before this decision closed.\n                    let units = erased_units::row_units(cells.get(rtdb_typed::model::UNITS));\n"),
             ("every row a decision puts is checked against the units closed at its head before it is written",
@@ -3406,8 +3406,8 @@ class TransactionShellTests(ShellCase):
                     "refuses it (SHARD-v2 X3)")
         for law, original, replacement in (
             (judged, "assignment.map_err(Refusal::from)", "Ok(now)"),
-            (judged, "SubmitJudge::judge_at_with_fences(&predecessor, visibility, *principal, submit, now, fingerprint, assign,\n            Some(Version(position)), adapter.work.as_ref(), adapter.generation_lease.as_ref().and_then(|lease| lease.at(census_moment?)),\n            || fence_gate.judge(view.meta(), &adapter.fences.claims)) {",
-             "SubmitJudge::judge_at_with_fences(&predecessor, visibility, *principal, submit, now, fingerprint, |_| Ok(now),\n            Some(Version(position)), adapter.work.as_ref(), adapter.generation_lease.as_ref().and_then(|lease| lease.at(census_moment?)),\n            || fence_gate.judge(view.meta(), &adapter.fences.claims)) {"),
+            (judged, "SubmitJudge::judge_at_with_fences(&predecessor, visibility, admitted, now, fingerprint, assign,\n            Some(Version(position)), adapter.work.as_ref(), adapter.generation_lease.as_ref().and_then(|lease| lease.at(census_moment?)),\n            || fence_gate.judge(view.meta(), &adapter.fences.claims)) {",
+             "SubmitJudge::judge_at_with_fences(&predecessor, visibility, admitted, now, fingerprint, |_| Ok(now),\n            Some(Version(position)), adapter.work.as_ref(), adapter.generation_lease.as_ref().and_then(|lease| lease.at(census_moment?)),\n            || fence_gate.judge(view.meta(), &adapter.fences.claims)) {"),
             (answered,
              "return Ok(Decision::Answer(Receipt { reservation_guard, ..receipt }));",
              "return Err(invalid_record());"),
@@ -3647,7 +3647,7 @@ class TransactionShellTests(ShellCase):
              "let bounded = match bounds::spend(judged, &ordered, fit, reclaims) {",
              ("let bounded = match Ok::<_, Refusal>(bounds::Spend::Writes(Vec::new())) {",)),
             ("only the commit judge writes the tables a bound is held in (SHARD-v2 R59)",
-             "if writes_bounds(op) {", ("if false {",)),
+             "if crate::bound::is_bound_table(&table) { return Owner::Bounds; }", ("",)),
             ("a listed owner's absent block contradicts the parent (SHARD-v2 R59)",
              "Read::Row(None) if !listed => BlockRow::default(),", ("Read::Row(None) => BlockRow::default(),",)),
             ("a selected bound refuses CapacityExceeded on its earliest refusable signed-prefix crossing (P11)",
@@ -3711,7 +3711,7 @@ class TransactionShellTests(ShellCase):
     def test_retired_shard_movement_leaves_reserved_wire_numbers_and_bound_authority(self):
         for shell, law, original, mutants in (
             ("system-xact", "only the commit judge can write a bound table",
-             "if writes_bounds(op) {", ("if false {",)),
+             "if crate::bound::is_bound_table(&table) { return Owner::Bounds; }", ("",)),
             ("system-xact", "the retired system movement keeps its number and name reserved",
              'reserved 11;\n  reserved "move_bounds";', ("reserved 11;", 'reserved "move_bounds";')),
             ("system-xact", "a decoded mutation without an admitted kind is refused",
@@ -3739,7 +3739,7 @@ class TransactionShellTests(ShellCase):
             ("a define begins a bound on stored rows only under a seed that counts them all (P11)",
              "generation)?.whole => generation,", ("generation).is_ok() => generation,",)),
             ("only the writer's own page seeds a bound, alone in its submission (P11)",
-             "(principal != SWEEP_PRINCIPAL || submit.bound_seed().is_none())", ("submit.bound_seed().is_none()",)),
+             "if !(page && principal == SWEEP_PRINCIPAL)", ("if !page",)),
             ("a seeding page is judged only at the decision it was read at and where the seed stands (P11)",
              "if head.cut.through.0 != page.basis { return Ok(Vec::new()); }", ("",)),
             ("a seeding page is judged only at the decision it was read at and where the seed stands (P11)",
@@ -3747,7 +3747,7 @@ class TransactionShellTests(ShellCase):
             ("a write charges a seeding ledger exactly for the rows the seed counts (P11)",
              "generation)?.counts(key)", ("generation).is_ok()",)),
             ("only the writer's own page reclaims bound rows, alone in its submission (SHARD-v2 R59)",
-             "(principal != SWEEP_PRINCIPAL || submit.bound_reclaim().is_none())", ("submit.bound_reclaim().is_none()",)),
+             "if !(page && principal == SWEEP_PRINCIPAL)", ("if !page", "if principal != SWEEP_PRINCIPAL")),
             ("a drop, or a define anew, ends every bound of the table's committed definition (SHARD-v2 R59)",
              "let next = if overlay.fresh.contains(table) { None } else { overlay.definition(table)? };",
              ("let next = overlay.definition(table)?;",)),
@@ -4083,20 +4083,31 @@ class TransactionShellTests(ShellCase):
     def test_native_row_and_catalog_effects_cannot_bypass_the_hold_judge(self):
         self.check_rejected_replacements(
             "held-image-erasure", "native row and catalog effects cannot bypass the typed hold judge",
-            "effects.tables().any(|table| crate::transaction_api::submission::refuses_untyped_write(&table.schema))",
-            ("effects.rows.iter().map(RowEffect::table).any(|table| crate::transaction_api::submission::refuses_untyped_write(&table.schema))",
-             "effects.catalog.iter().map(CatalogEffect::table).any(|table| crate::transaction_api::submission::refuses_untyped_write(&table.schema))",
-             "effects.tables().any(|table| crate::transaction_api::submission::is_reserved_write_schema(&table.schema))",
-             "false"),
+            "clear_untyped(effects.tables(), units)",
+            ("clear_untyped(effects.rows.iter().map(RowEffect::table), units)",
+             "clear_untyped(effects.catalog.iter().map(CatalogEffect::table), units)",
+             "clear_untyped([], units)"),
         )
         self.check_rejected_replacements(
             "held-image-erasure", "an untyped write is refused every schema of the engine and of the typed tables",
-            "is_reserved_write_schema(schema) || rtdb_typed::model::SCHEMAS.contains(&schema)",
-            ("is_reserved_write_schema(schema)", "rtdb_typed::model::SCHEMAS.contains(&schema)"),
+            "may_touch(Caller::Untyped, owner(&table.schema, &table.table), Act::Put)",
+            ("true", "may_touch(Caller::Typed, owner(&table.schema, &table.table), Act::Put)"),
+        )
+        self.check_rejected_replacements(
+            "held-image-erasure", "an untyped write is applied only from an arm that was cleared whole",
+            "self.author = arm.author();", ("",),
+        )
+        self.check_rejected_replacements(
+            "held-image-erasure", "a decision stages effects only under the author that made them",
+            "author.stages(&tx.effects)?;", ("", "let _ = author.stages(&tx.effects);"),
+        )
+        self.check_rejected_replacements(
+            "held-image-erasure", "only the decisions of the database make the engine's author",
+            "pub(super) fn writes() -> Author", ("pub(crate) fn writes() -> Author",),
         )
         self.check_rejected_replacements(
             "held-image-erasure", "a statement is refused the schemas a native transact is refused",
-            "if refuses_untyped_write(&table.schema) {", ("if is_reserved_write_schema(&table.schema) {", "if false {"),
+            "if !untyped_may_write(table) {", ("if false {",),
         )
 
     def test_a_reaction_matches_after_applying_its_enrollment_edits(self):
@@ -4947,8 +4958,8 @@ class TransactionShellTests(ShellCase):
              "resolution_ops(view, &resolution.erase.units, cut)?",
              "resolution_ops(view, &resolution.erase.units, view.cut)?"),
             ("the family resolution applies the carry at the assigned erase cut",
-             "candidate.execute_adapter(ops)?;",
-             "candidate.execute_adapter(Vec::new())?;"),
+             "candidate.execute_adapter(ops, Engine::writes())?;",
+             "candidate.execute_adapter(Vec::new(), Engine::writes())?;"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 

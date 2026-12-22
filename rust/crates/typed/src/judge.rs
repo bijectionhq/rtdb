@@ -5,13 +5,13 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use {rtdb_value::hash::Digest, rtdb_value::coord::Version};
 use rtdb_value::{labels::{DecisionSupport, DecisionVisibility}, timestamp::Timestamp};
-use crate::submit::{erasure_id, AddResult, Alternative, BoundedAdd, Branch, ChangeError, Condition, Guard, Head, Instant, Key, Lineage, Mutation, Predecessor, PutRow, Recorded, Refusal, RetainedReceipt, RowDeadlineAddress, RowDeadlineCancelled, RowDeadlineEdit, RowDeadlineEdited, Submit, SubmitSite, TableChanges, Term, VersionAt, Write, DeleteValidTime, ExpiryEntry, SWEEP_PRINCIPAL};
+use crate::submit::{erasure_id, AddResult, Alternative, BoundedAdd, Branch, ChangeError, Condition, Guard, Head, Instant, Key, Lineage, Mutation, Predecessor, PutRow, Recorded, Refusal, RetainedReceipt, RowDeadlineAddress, RowDeadlineCancelled, RowDeadlineEdit, RowDeadlineEdited, Submit, SubmitSite, TableChanges, Term, VersionAt, Write, DeleteValidTime, ExpiryEntry};
+use crate::client_write::{self, Admitted};
 use crate::generation_floor::{GenerationFloors, LiveGenerations};
 use rtdb_index::{lifecycle::{Preparation, SectionCoverage, StageLease, stage_live_at}, total::Overflow};
 use crate::submit::{ExpiredEvent, ScopedHolder, ScopedHolderRead, ScopedUnique, SubmitWork, UniqueCondition, UniqueRead};
 use crate::{erase::{HELD_IMAGE, HOLD_ID, held_image, hold_unit, valid_held_attachments}, filter::{Predicate, ValidSelect}, model::{expiry_live_at, legal_hold_definition, ColumnType, Defined, Row, StagedIndex, TableDef, TableName, ValidTime, Value}};
 use rtdb_value::place::{row_key, with_row_key};
-use rtdb_value::unit_digest::names_receipt_dependency;
 use sha2::{Digest as _, Sha256};
 
 mod bounded_add;
@@ -417,12 +417,6 @@ fn checked_add(def: &TableDef, add: &BoundedAdd, mutation: usize) -> Result<(), 
     int64_column(def, &add.column, mutation)?;
     if add.min > add.max { return Err(Refusal::CounterBound { mutation }); }
     if add.expires.is_some() && !def.expires { return Err(Refusal::InvalidMutation { mutation }); }
-    if crate::erase::binding::is_system_table(&def.table)
-        || add.units_on_create.iter().any(|unit| names_receipt_dependency(unit)
-            || crate::erase::binding::BoundUnit::from_bytes(unit).is_some())
-    {
-        return Err(Refusal::InvalidMutation { mutation });
-    }
     if add.units_on_create.len() > crate::model::MAX_ROW_UNITS
         || add.units_on_create.iter().any(|unit| unit.is_empty() || unit.len() > crate::model::MAX_KEY_BYTES)
     {
@@ -496,7 +490,7 @@ fn conditional_adds<V: Predecessor>(view: &AtCommit<'_, V>, group: &crate::submi
     for (mutation, add) in adds.iter().enumerate() {
         if let Some(work) = view.work { work.mutation_checked(); }
         // A condition is judged before any binding is ordered, so its adds carry none.
-        if crate::bound::is_bound_table(&add.table) || !add.bindings.is_empty() { return Err(Refusal::InvalidMutation { mutation }); }
+        if !add.bindings.is_empty() { return Err(Refusal::InvalidMutation { mutation }); }
         let def = &view.definition(&add.table)?.ok_or_else(|| Refusal::UnknownTable { table: add.table.clone() })?.def;
         checked_add(def, add, mutation)?;
         let governed = live_plan.and_then(|_| view.view.label_column(&add.table));
@@ -992,21 +986,6 @@ fn stage(
     Ok(Write::Define { def: committed.def.clone(), lineage, visibility: None, uncovered_fields: committed.uncovered_fields.clone() })
 }
 
-/// Whether `op` defines, drops or writes an internal bound table ([`crate::bound`]).
-fn writes_bounds(op: &Mutation) -> bool {
-    let table = match op {
-        Mutation::Define(def) | Mutation::DefineGoverned { def, .. } | Mutation::DefineWithCoverage { def, .. } | Mutation::PrepareIndex { def, .. } => &def.table,
-        Mutation::DropTable { table, .. } | Mutation::Put { table, .. } | Mutation::PutBound { table, .. }
-        | Mutation::Delete { table, .. } | Mutation::Retract { table, .. } => table,
-        Mutation::InstantSeries(edit) => &edit.table,
-        Mutation::Delta(d) => &d.table,
-        Mutation::Add(add) => &add.table,
-        Mutation::Erase(_) | Mutation::RowDeadline(_) | Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_) | Mutation::SeedBound(_) | Mutation::ExpireIndexStage(_) | Mutation::RequireUnique(_) | Mutation::Observe(_) | Mutation::Reaction(_)
-        | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_) => return false,
-    };
-    crate::bound::is_bound_table(table)
-}
-
 /// Schema operations are unique across the submission's mutation arms.
 fn unique_schema_ops(submit: &Submit) -> Result<(), Refusal> {
     let mut tables = BTreeSet::new();
@@ -1085,8 +1064,7 @@ fn admit_removal(
     closing: &BTreeSet<Vec<u8>>, units: &BTreeSet<Vec<u8>>, mutation: usize,
 ) -> Result<(), Refusal> {
     if !crate::model::admitted_row_units(units)
-        || units.iter().any(|unit| unit.is_empty() || unit.len() > crate::model::MAX_KEY_BYTES
-            || crate::erase::binding::BoundUnit::from_bytes(unit).is_some())
+        || units.iter().any(|unit| unit.is_empty() || unit.len() > crate::model::MAX_KEY_BYTES)
     {
         return Err(Refusal::InvalidMutation { mutation });
     }
@@ -1382,13 +1360,6 @@ fn materialize<'v, V: Predecessor>(
         }
         if let Some(work) = judged.work && !matches!(op, Mutation::Observe(_)) { work.mutation_checked(); }
         let ordinal = u32::try_from(mutation).map_err(|_| Refusal::InvalidMutation { mutation })?;
-        // The bound rows are the commit judge's alone (SHARD-v2 R59): no operation defines, drops or writes their tables.
-        if writes_bounds(op) {
-            return Err(Refusal::InvalidMutation { mutation });
-        }
-        if crate::submit::supplied_units(op).into_iter().flatten().any(|unit| names_receipt_dependency(unit)) {
-            return Err(Refusal::InvalidMutation { mutation });
-        }
         let mut emitted = Vec::new();
         match op {
             Mutation::Define(def) | Mutation::DefineGoverned { def, .. } | Mutation::DefineWithCoverage { def, .. } | Mutation::PrepareIndex { def, .. } => {
@@ -1417,7 +1388,6 @@ fn materialize<'v, V: Predecessor>(
                 {
                     return Err(invalid());
                 }
-                if def.table == legal_hold_definition().table { return Err(invalid()); }
                 for key in view.declared_reaction_keys(&def.table) {
                     if !crate::changes::DeclaredReactionKey::bind(def, key.column()).is_ok_and(|bound| bound == *key) {
                         return Err(Refusal::Reaction(Box::new(key.changed())));
@@ -1515,7 +1485,6 @@ fn materialize<'v, V: Predecessor>(
             }
             Mutation::DropTable { table, .. } => {
                 if overlay.defined(table)?.instant_series() { return Err(Refusal::InvalidMutation { mutation }); }
-                if *table == legal_hold_definition().table || crate::erase::binding::is_system_table(table) { return Err(Refusal::InvalidMutation { mutation }); }
                 if let Some(key) = view.declared_reaction_keys(table).first() {
                     return Err(Refusal::Reaction(Box::new(key.changed())));
                 }
@@ -1527,17 +1496,12 @@ fn materialize<'v, V: Predecessor>(
                 let row = identity.row(&def, row, mutation)?;
                 if !row.live_at(identity.time.0) { return Err(Refusal::Expired { mutation }); }
                 let mut row = row;
-                if crate::erase::binding::is_system_table(table) || row.units.iter().any(|unit| crate::erase::binding::BoundUnit::from_bytes(unit).is_some()) {
-                    return Err(Refusal::InvalidMutation { mutation });
-                }
                 if let Mutation::PutBound { bindings, .. } = op && !defer_bindings {
-                    if table.is_legal_hold() { return Err(Refusal::InvalidMutation { mutation }); }
                     bind_carrier(&overlay, table, bindings, &mut issued_bindings, &closing, &mut row, &mut emitted, &mut binding_verdicts, mutation, identity.position)?;
                 }
                 emitted.push(Write::Put { table: table.clone(), row });
             }
             Mutation::Delete { table, place, id, units } => {
-                if crate::erase::binding::is_system_table(table) { return Err(Refusal::InvalidMutation { mutation }); }
                 let def = overlay.defined(table)?;
                 if def.instant_series() { return Err(Refusal::InvalidMutation { mutation }); }
                 admit_removal(view, &raised, judged.generations, &closing, units, mutation)?;
@@ -1548,7 +1512,6 @@ fn materialize<'v, V: Predecessor>(
                 }
             }
             Mutation::Retract { table, place, id, from, to, units } => {
-                if crate::erase::binding::is_system_table(table) { return Err(Refusal::InvalidMutation { mutation }); }
                 let def = overlay.defined(table)?;
                 let invalid = || Refusal::InvalidMutation { mutation };
                 if def.instant_series() || !def.valid_time() || place.is_empty() || id.is_empty()
@@ -1574,7 +1537,7 @@ fn materialize<'v, V: Predecessor>(
             }
             Mutation::Delta(d) => {
                 let def = overlay.defined(&d.table)?;
-                if def.instant_series() || crate::erase::binding::is_system_table(&d.table) || d.table.is_legal_hold()
+                if def.instant_series()
                     || d.place.is_empty() || d.place.len() > crate::model::MAX_KEY_BYTES
                     || d.id.is_empty() || d.id.len() > crate::model::MAX_KEY_BYTES
                 {
@@ -1622,7 +1585,6 @@ fn materialize<'v, V: Predecessor>(
                 // An add's bindings are judged on every add, as a bound put's are on every put. A created counter
                 // carries their units. A live counter keeps its own, which must already include each of them.
                 if bind {
-                    if add.table.is_legal_hold() { return Err(Refusal::InvalidMutation { mutation }); }
                     bind_carrier(&overlay, &add.table, &add.bindings, &mut issued_bindings, &closing, &mut row, &mut emitted, &mut binding_verdicts, mutation, identity.position)?;
                     if prior_units.is_some_and(|units| units != row.units) {
                         return Err(Refusal::InvalidMutation { mutation });
@@ -2101,7 +2063,7 @@ impl SubmitJudge {
         assign_time: impl FnOnce(Option<i64>) -> Result<Timestamp, Refusal>,
         work: Option<&SubmitWork>,
     ) -> Result<Resolution, Refusal> {
-        Self::judge_at_with_fences(view, visibility, principal, submit, observed, fingerprint, assign_time, None, work, None, || Ok(()))
+        Self::judge_at_with_fences(view, visibility, client_write::admit(principal, submit)?, observed, fingerprint, assign_time, None, work, None, || Ok(()))
     }
 
     /// Classifies the scoped slot using the canonical request fingerprint when it is comparable.
@@ -2135,13 +2097,12 @@ impl SubmitJudge {
         }
     }
 
-    /// Judge the common fence claims before either arm's row guards and mutations.
+    /// Judge an admitted submission: the common fence claims come before either arm's row guards and mutations.
     /// A hosted grant can assign a position beyond the next local predecessor position.
     pub fn judge_at_with_fences(
         view: &impl Predecessor,
         visibility: &DecisionVisibility,
-        principal: Digest,
-        submit: &Submit,
+        admitted: Admitted<'_>,
         observed: Timestamp,
         fingerprint: impl Fn(&Submit) -> Result<Digest, Refusal>,
         assign_time: impl FnOnce(Option<i64>) -> Result<Timestamp, Refusal>,
@@ -2150,32 +2111,12 @@ impl SubmitJudge {
         generations: Option<LiveGenerations<'_>>,
         fences: impl FnOnce() -> Result<(), crate::fence::FenceRefusal>,
     ) -> Result<Resolution, Refusal> {
+        let (principal, submit) = (admitted.principal(), admitted.submit());
         let head = view.head();
         if submit.database_id != head.cut.log.bytes() {
             return Err(Refusal::HistoryRegressed { head });
         }
         submit.validate_unit_ids().map_err(|_| Refusal::UnitIdTooShort)?;
-        // Only the writer sweeps, and a sweep is its submission's one operation.
-        if let Some(mutation) = submit.names_sweep()
-            && (principal != SWEEP_PRINCIPAL || submit.sweep_entries().is_none())
-        {
-            return Err(Refusal::InvalidMutation { mutation });
-        }
-        if let Some(mutation) = submit.names_bound_reclaim()
-            && (principal != SWEEP_PRINCIPAL || submit.bound_reclaim().is_none())
-        {
-            return Err(Refusal::InvalidMutation { mutation });
-        }
-        if let Some(mutation) = submit.names_bound_seed()
-            && (principal != SWEEP_PRINCIPAL || submit.bound_seed().is_none())
-        {
-            return Err(Refusal::InvalidMutation { mutation });
-        }
-        if let Some(mutation) = submit.names_index_expiry()
-            && (principal != SWEEP_PRINCIPAL || submit.index_stage_expiry().is_none())
-        {
-            return Err(Refusal::InvalidMutation { mutation });
-        }
         if submit.alternative.as_ref().is_some_and(|arm| matches!(&arm.condition,
             crate::submit::Condition::Guards(group) if group.guards().iter().any(|guard| matches!(guard, Guard::Global { .. }))
         )) {

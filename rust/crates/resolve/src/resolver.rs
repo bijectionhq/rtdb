@@ -1,4 +1,4 @@
-use rtdb_tx::transaction_api::submission::refuses_untyped_write;
+use rtdb_tx::transaction_api::submission::untyped_may_write;
 use std::sync::Arc;
 
 use rtdb_budget::memory::MemoryBudget;
@@ -199,7 +199,7 @@ fn table_ref_context(table: &TableRef) -> serde_json::Value {
 }
 
 fn check_table(table: &TableRef) -> Result<()> {
-    if refuses_untyped_write(&table.schema) {
+    if !untyped_may_write(table) {
         return Err(Anomaly::from_code(crate::errors::FORBIDDEN_TABLE, format!("Cannot write to table: {}/{}", table.schema, table.table))
             .with_context("table", table_ref_context(table)));
     }

@@ -1466,7 +1466,7 @@ fn ordered_binding_blindly_attaches_one_incarnation_and_preserves_generation_uni
         [1; 16], 4, Timestamp(121), [GenerationUnit { protection: [8; 32], generation: 7 }],
     ).unwrap();
     let judge = |view: &View, request: &Submit| SubmitJudge::judge_at_with_fences(
-        view, &scope, PRINCIPAL, request, Timestamp(120), super::fingerprint, |_| Ok(Timestamp(120)),
+        view, &scope, rtdb_typed::client_write::admit(PRINCIPAL, request)?, Timestamp(120), super::fingerprint, |_| Ok(Timestamp(120)),
         None, None, lease.at(Timestamp(120)), || Ok(()),
     );
     let Resolution::Append(batch) = judge(&view, &request).unwrap() else { panic!("expected bound puts") };
@@ -2394,7 +2394,7 @@ fn a_fence_refusal_records_before_either_arm_and_replays_its_current_value() {
     }) };
     let request = submit(Vec::new());
     let decide = |cause| SubmitJudge::judge_at_with_fences(
-        &View::default(), &DecisionVisibility::unrestricted(), PRINCIPAL, &request,
+        &View::default(), &DecisionVisibility::unrestricted(), rtdb_typed::client_write::admit(PRINCIPAL, &request)?,
         Timestamp(105), super::fingerprint, |_| Ok(Timestamp(105)), None, None, None, || Err(cause),
     );
     let Resolution::Append(batch) = decide(cause).unwrap() else { panic!("a definite refusal must be recorded") };

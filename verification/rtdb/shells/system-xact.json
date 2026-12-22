@@ -1,39 +1,53 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/typed/src/judge.rs"],
-      "require": {
-        "only the commit judge can write a bound table": "if writes_bounds\\(op\\) \\{\\s*return Err\\(Refusal::InvalidMutation \\{ mutation \\}\\);\\s*\\}"
-      }
-    },
-    {
-      "paths": ["rust/crates/typed/src/**/*.rs", "rust/crates/tx/src/**/*.rs", "rust/crates/adapter-api/src/typed/**/*.rs"],
+      "paths": [
+        "rust/crates/typed/src/**/*.rs",
+        "rust/crates/tx/src/**/*.rs",
+        "rust/crates/adapter-api/src/typed/**/*.rs"
+      ],
       "forbid": {
         "standalone system bound movement has no Rust entry point": "\\b(?:MoveBounds|SystemOrigin|SYSTEM_PRINCIPAL|system_move|names_system)\\b"
       }
     },
     {
-      "paths": ["rust/crates/tx/proto/outcome.proto"],
+      "paths": [
+        "rust/crates/tx/proto/outcome.proto"
+      ],
       "require": {
         "the retired system movement keeps its number and name reserved": "message Mutation \\{\\s*reserved 11;\\s*reserved \"move_bounds\";"
       }
     },
     {
-      "paths": ["rust/crates/tx/src/family/typed.rs"],
+      "paths": [
+        "rust/crates/tx/src/family/typed.rs"
+      ],
       "require": {
         "a decoded mutation without an admitted kind is refused": "fn mutation_of\\(mutation: proto::Mutation\\) -> Result<Mutation> \\{\\s*use proto::mutation::Kind;\\s*let kind = required\\(mutation\\.kind, \"a mutation's kind\"\\)\\?;"
       }
     },
     {
-      "paths": ["rust/proto/data/refusal.proto"],
+      "paths": [
+        "rust/proto/data/refusal.proto"
+      ],
       "require": {
         "the retired Data movement refusal keeps its number and name reserved": "message Refusal \\{[\\s\\S]*?reserved 125 to 128, 130 to 133;\\s*reserved \"slice_coordinate_malformed\", \"iid_collision\", \"shard_moved\","
       }
     },
     {
-      "paths": ["rust/proto/rtdb.error.v1.proto"],
+      "paths": [
+        "rust/proto/rtdb.error.v1.proto"
+      ],
       "require": {
         "the retired error kind keeps its number and name reserved": "reserved 101;\\s*reserved \"ERROR_KIND_CONFLICT_SHARD_MOVED\";"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/client_write.rs"
+      ],
+      "require": {
+        "only the commit judge can write a bound table": "if crate::bound::is_bound_table\\(&table\\) \\{ return Owner::Bounds; \\}[\\s\\S]*?let table = match reach\\(op\\) \\{\\s*Reach::Table\\(table, act\\) => typed_may\\(table, act\\),"
       }
     }
   ]

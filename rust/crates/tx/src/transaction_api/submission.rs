@@ -1,21 +1,12 @@
 use rtdb_budget::allocation::allocation_overflow;
 use std::sync::Arc;
 
+use rtdb_typed::client_write::{gate::Owner, owner};
+
 use {rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef}, timestamp::Timestamp, value::Value}, rtdb_budget::memory::{MemoryBudget, MemoryReservation}};
 
-/// The schemas no transaction writes. `rtdb` holds the retry receipts and the batch times, and `store` the counts of the
-/// constraints: a write there would let a key decide twice, or a constraint count rows it does not have.
-pub fn is_reserved_write_schema(schema: &str) -> bool {
-    matches!(schema, "rtdb" | "store" | "xt" | "information_schema" | "pg_catalog") || TableRef::retired_owned_schema(schema)
-}
-
-/// Whether an untyped write, a SQL statement or a native Transact, is refused `schema` by its name alone.
-/// Beside the schemas no transaction writes, those are the schemas of the typed tables. The judge of a typed submission
-/// writes the index entries of each row it changes, and guards, erasure by unit and feeds read those entries instead of
-/// the rows. An untyped write would leave none, so a guard would call its rows unchanged and an erase would miss them.
-pub fn refuses_untyped_write(schema: &str) -> bool {
-    is_reserved_write_schema(schema) || rtdb_typed::model::SCHEMAS.contains(&schema)
-}
+/// Whether a SQL statement may name a table for a write. The writer clears the same names again before it stages any.
+pub use rtdb_typed::client_write::untyped_may_write;
 
 pub enum MetadataErasureUnit {
     Table { table: TableRef, id: EntityId },
@@ -35,7 +26,7 @@ impl MetadataErasureUnit {
         let unit = match target {
             Some(Value::Utf8(table)) => {
                 let table = TableRef::parse(table)?;
-                if is_reserved_write_schema(&table.schema) { return Err(invalid()); }
+                if owner(&table.schema, &table.table) == Owner::Engine { return Err(invalid()); }
                 Self::Table { table, id }
             }
             _ => return Err(invalid()),

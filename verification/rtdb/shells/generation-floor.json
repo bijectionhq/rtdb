@@ -1,37 +1,49 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/tx/src/transact/db_writer.rs"],
+      "paths": [
+        "rust/crates/tx/src/transact/db_writer.rs"
+      ],
       "require": {
         "series masks derive from exact effects after folding edits": "let mut folded = metadata\\.fold\\([^;]*;[^;]*let closed = crate::record_effect::closed_by\\(effects\\);\\s*if !closed\\.is_empty\\(\\) \\{\\s*let series = folded\\.instant_series\\(\\)\\.close_at\\(cut\\.basis\\.version\\(\\), &closed\\.into_iter\\(\\)\\.collect\\(\\)\\)\\?;\\s*folded = folded\\.with_instant_series\\(series\\);"
       }
     },
     {
-      "paths": ["rust/crates/tx/proto/outcome.proto"],
+      "paths": [
+        "rust/crates/tx/proto/outcome.proto"
+      ],
       "require": {
         "shares reserve the former generation map": "message TransactionMetadata \\{[^}]*reserved 5;\\s*reserved \"generation_floors\";"
       }
     },
     {
-      "paths": ["rust/crates/tx/src/transact/opened.rs"],
+      "paths": [
+        "rust/crates/tx/src/transact/opened.rs"
+      ],
       "require": {
         "both record carriers derive raises from the applied branch": "let ops = request\\(\\)\\?\\.submission\\(\\)\\.and_then\\(\\|submission\\| submission\\.applied_ops\\(\\*branch\\)\\)\\.ok_or_else\\(invalid_record\\)\\?;\\s*Ok\\(GenerationFloors::of_arm\\(ops\\)\\)"
       }
     },
     {
-      "paths": ["rust/crates/tx/src/transact/adapter_resolve/replay.rs"],
+      "paths": [
+        "rust/crates/tx/src/transact/adapter_resolve/replay.rs"
+      ],
       "require": {
         "replay checks even an empty derived map after checking fences": "_ => return Err\\(invalid_record\\(\\)\\),\\s*\\}\\s*tx\\.metadata\\.check_generation_floors\\(ops\\)\\?;"
       }
     },
     {
-      "paths": ["rust/crates/tx/src/transact/entry.rs"],
+      "paths": [
+        "rust/crates/tx/src/transact/entry.rs"
+      ],
       "require": {
         "the selected arm determines both presence and the entire floor map": "let expected = GenerationFloors::of_arm\\(ops\\);\\s*if self\\.generation_floors\\(\\) != \\(!expected\\.is_empty\\(\\)\\)\\.then_some\\(&expected\\) \\{\\s*return Err\\(invalid_record\\(\\)\\);"
       }
     },
     {
-      "paths": ["rust/crates/tx/src/transact/state.rs"],
+      "paths": [
+        "rust/crates/tx/src/transact/state.rs"
+      ],
       "require": {
         "the family notice projects only the checked arm": "let purged = tx\\.metadata\\.generation_floors\\(\\)\\.map\\(\\|arm\\| arm\\.purged\\(\\)\\)\\.unwrap_or_default\\(\\);\\s*Ok\\(notice\\.with_erase_ordinals\\(ordinals\\)\\.with_purged_generations\\(purged\\)"
       }
@@ -53,7 +65,7 @@
         "rust/crates/typed-memory/src/memory/submissions.rs"
       ],
       "require": {
-        "embedded adjudication checks the same generation evidence at its ordered time": "(?s)let decided = self\\.decide_ordered\\(request, principal, visibility, time, turn, cover, lease\\);.*?let verdict = SubmitJudge::judge_at_with_fences\\(\\s*&view, visibility, principal, request, time, \\|request\\| fingerprint\\(request, cover\\),\\s*\\|previous\\| \\{\\s*if let Some\\(previous\\) = previous && time\\.0 <= previous \\{\\s*return Err\\(Refusal::NotAfterPredecessor \\{ predecessor: Timestamp\\(previous\\) \\}\\);\\s*\\}\\s*Ok\\(time\\)\\s*\\},\\s*None, None, lease\\.and_then\\(\\|lease\\| lease\\.at\\(time\\)\\), \\|\\| Ok\\(\\(\\)\\),\\s*\\);"
+        "embedded adjudication checks the same generation evidence at its ordered time": "(?s)let decided = self\\.decide_ordered\\(request, principal, visibility, time, turn, cover, lease\\);.*?let verdict = SubmitJudge::judge_at_with_fences\\(\\s*&view, visibility, admitted, time, \\|request\\| fingerprint\\(request, cover\\),\\s*\\|previous\\| \\{\\s*if let Some\\(previous\\) = previous && time\\.0 <= previous \\{\\s*return Err\\(Refusal::NotAfterPredecessor \\{ predecessor: Timestamp\\(previous\\) \\}\\);\\s*\\}\\s*Ok\\(time\\)\\s*\\},\\s*None, None, lease\\.and_then\\(\\|lease\\| lease\\.at\\(time\\)\\), \\|\\| Ok\\(\\(\\)\\),\\s*\\);"
       }
     },
     {

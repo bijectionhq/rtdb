@@ -270,9 +270,10 @@ impl MemoryDatabase {
             family.reflect(id, &self.state).map_err(|_| Refusal::EvidenceUnavailable)?
         };
         let mut view = PredecessorView::new(self, &reflected, request, &erased, &family, visibility, binding_time, principal, time)?;
+        let admitted = rtdb_typed::client_write::admit(principal, request)?;
         let resolution = loop {
             let verdict = SubmitJudge::judge_at_with_fences(
-                &view, visibility, principal, request, time, |request| fingerprint(request, cover),
+                &view, visibility, admitted, time, |request| fingerprint(request, cover),
                 |previous| {
                     if let Some(previous) = previous && time.0 <= previous {
                         return Err(Refusal::NotAfterPredecessor { predecessor: Timestamp(previous) });

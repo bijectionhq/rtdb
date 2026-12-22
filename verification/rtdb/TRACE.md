@@ -2292,7 +2292,7 @@ A read, a guard or an erase by unit that seeks an index finds a row only through
 | Clause | What production does | Evidence |
 | --- | --- | --- |
 | `posted` | `lowering::lower` is the one place where a typed `Write::Put` becomes effects, and it lowers `put_entries` beside the row for every table but the bound ledgers, whose rows carry no unit. | Verus `change_reach` for the entries and `try_lower`; the call in `lower` is read. |
-| No other writer of rows | `refuses_untyped_write` refuses every SQL, bulk load and native write or declaration in the schemas `app` and `sys` by name, at the resolver and in `Candidate::execute`. | Shell `held-image-erasure`; unit test `an_untyped_arm_cannot_write_or_redeclare_a_system_or_typed_table`. |
+| No other writer of rows | `client_write` clears no SQL, bulk load or native write or declaration in the schemas `app` and `sys`, and staging takes no effect without its `Author`. | Shell `held-image-erasure`; unit test `an_untyped_arm_cannot_write_or_redeclare_a_system_or_typed_table`. |
 | Bulk rows | `ColumnarSubmitBatch::put_row` yields the `PutRow` of a submit, so a bulk submit takes the judge and `lower` as any put. A list of units with a missing item is refused. A Flight SQL bulk ingest is an untyped write, so it is refused there. | Read. |
 | `unneeded` | A sweep ends only entries no kept version needs. An erase by unit takes the entries of the units it closes. | Verus `change_reach`; the erase is read. |
 
@@ -2987,28 +2987,34 @@ Logkeeper's `replaced_writer` and Bijection's flagship take the head CAS and the
 ### State that only RTDB writes
 
 The proofs assume that nobody but RTDB writes the state below.
-A client's request reaches the log in one of three ways, and each has one place that refuses these names.
-An untyped write is a SQL statement, a COPY, a bulk ingest or a native `Transact`. The resolver refuses it (`check_table`, `lower::session_ops`), and `Candidate::execute` refuses it again when it is decided.
-A typed write is a `Submit` or a publication. The judge refuses it, and `TableName::new` refuses its spelling first.
+One module decides what a client's write may touch: `rtdb_typed::client_write`.
+An untyped write is a SQL statement, a COPY, a bulk ingest or a native `Transact`. A typed write is a `Submit` or a publication.
+The module reads each table's name into its owner and each unit into its kind, and asks `gate::may_touch` and `gate::may_name`.
+What it admits is a value that has no other source. The judge takes an `Admitted`, `Candidate::execute` takes a `ClearedArm`, and a decision reaches staging with its `Author`.
+A new way in that names no author stages no effect: `Author::stages` refuses the entry.
+The database's own writes carry `Author::Engine`, which only the two decisions in `transact/decide` can make.
+Both arms of a condition are decided, whichever the guards select.
+Verus area `client_write` states one law and one control for each row below. That the module reads a name into the right owner is the unit test `each_table_that_the_proofs_reserve_has_its_owner`, and is not proved.
+The resolver still refuses a table early, with the same function, so that a statement fails where it stands.
 A control request changes a register and names no table.
 The database's own requests, `Request::Resolve`, `Request::Router` and `Request::RouterCalibration`, have no decoder on any wire.
 All of this was read, and the tests that go with it were not run.
 
 | State | Untyped write | Typed write |
 | --- | --- | --- |
-| `rtdb.receipts`, `rtdb.batches`, `rtdb.row_deadlines` | `is_reserved_write_schema` | `TableName::new` admits only `app` and `sys` |
+| `rtdb.receipts`, `rtdb.batches`, `rtdb.row_deadlines` | Refused: `Owner::Engine` | Refused, and `TableName::new` admits only `app` and `sys` |
 | `store.group_counts` | the same | the same |
 | `xt.erased_units`, `xt.count_constraints`, the two router tables, and the views `xt` serves | the same | the same. A unit's marker comes only from an erase by unit. |
 | `information_schema`, `pg_catalog`, the retired owned schemas | the same | the same |
-| `sys._tables` | `refuses_untyped_write` | `declared_identifier` refuses a name that starts with `_` |
-| Index tables of a typed table (`app.docs$units` and the others) | the same | `declared_identifier` refuses `$` |
-| `sys.bounds` and the four other bound tables | the same | `writes_bounds` refuses every operation that names one, a condition's add included |
-| `sys.unit_bindings`, `sys.unit_lineage_attachments` | the same | `is_system_table` at each operation. A definition must be the built-in one. |
-| Rows of `app` and `sys` tables, with their index entries | the same | The judge writes both. This is what the typed interface is for. |
-| `sys.held` | the same | **Open to a typed writer, by the specification.** A put must carry the hold's unit and an image, and a delete is admitted. No proof may say that only an erase writes this table. |
+| `sys._tables` | Refused: `Owner::Registry` | Refused, and `declared_identifier` refuses a name that starts with `_` |
+| Index tables of a typed table (`app.docs$units` and the others) | Refused: `Owner::Index` | Refused, and `declared_identifier` refuses `$` |
+| `sys.bounds` and the four other bound tables | Refused: `Owner::Bounds` | Refused for every operation, a condition's add included |
+| `sys.unit_bindings`, `sys.unit_lineage_attachments` | Refused: `Owner::Bindings` | Refused except a definition, which must be the built-in one. |
+| Rows of `app` and `sys` tables, with their index entries | Refused: `Owner::Typed` | The judge writes both. This is what the typed interface is for. |
+| `sys.held` | Refused: `Owner::Hold` | **Open to a typed put and a typed removal, by the specification.** A put must carry the hold's unit and an image, and a delete is admitted. No proof may say that only an erase writes this table. |
 | `_iid`, system times and event columns of any table | `validate_column`, and the resolver's list of the columns that a statement may set | `declared_identifier` |
-| Bound units (`BoundUnit`) in `_units` | `Candidate::execute` | The put, the removal and the counter creation each refuse one. An erase may name one. |
-| Entries of a receipt (`rtdb.receipt-dependency.v1`) in `_units` | `Candidate::execute` | The judge, for every operation. Until this round neither refused them. |
+| Bound units (`BoundUnit`) in `_units` | Refused: `UnitName::Binding` | Refused wherever it is attached. An erase may name one. |
+| Entries of a receipt (`rtdb.receipt-dependency.v1`) in `_units` | Refused: `UnitName::Receipt` | Refused for every operation. |
 
 An entry of a receipt was reachable.
 A closed unit stays closed, and `closes_dependency` asks that first, whatever the entry means.

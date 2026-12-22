@@ -7,7 +7,7 @@ use rtdb_value::retry_identity::same_slot;
 
 use crate::request::{FamilyResolution, resolution_namespace};
 
-use super::*;
+use super::{*, author::Engine};
 
 /// A resolution's canonical request is this tag, then its `rtdb.tx.ResolutionAdmission` message. 0xff names wire type
 /// 7, which no protobuf key takes, so no client's canonical request begins with it.
@@ -60,9 +60,9 @@ pub(crate) fn decide_resolution(view: &View<'_>, resolution: &FamilyResolution, 
     let cut = Cut { basis: Basis::new(view.cut.basis.database_id(), position), system_time: time };
     let mut candidate = Candidate::new(view, cut, None)?;
     let ops = super::super::adapter_resolve::erasure::resolution_ops(view, &resolution.erase.units, cut)?;
-    candidate.execute_adapter(ops)?;
+    candidate.execute_adapter(ops, Engine::writes())?;
     candidate.resolve_family(&resolution.erase);
-    let Decided { mut metadata, mut effects } = candidate.into_decided();
+    let Decided { mut metadata, mut effects, author } = candidate.into_decided();
     effects.extend(super::router::erase_models(view, &resolution.erase.units, Version(position))?);
     let dependency = view.head.snapshot().lineage_erasures().custody_edep(resolution.erase.issuer, resolution.erase.position);
     metadata.set_custody_edep(dependency, &effects);
@@ -92,7 +92,7 @@ pub(crate) fn decide_resolution(view: &View<'_>, resolution: &FamilyResolution, 
         write_admission: None, reaction_retirements: None, kept_owner: None, opened: Default::default(),
         appended: None,
     };
-    Ok(Decision::Append { tx, typed_puts: BTreeMap::new(), typed: None })
+    Ok(Decision::Append { tx, typed_puts: BTreeMap::new(), typed: None, author })
 }
 
 impl ResolvedTransact {

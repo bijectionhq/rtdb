@@ -1,0 +1,71 @@
+// What a client's write may touch: one law for each row of `verification/rtdb/TRACE.md`, "State that only RTDB writes".
+// `rtdb_typed::client_write` reads a table's name into its `Owner` and a unit's bytes into its `UnitName`, and admits
+// nothing that these functions refuse. That reading is tested by name and is not proved here.
+use crate::gate::{may_name, may_touch, Act, Caller, Owner, UnitName, UnitUse};
+use vstd::prelude::*;
+
+verus! {
+
+/// Receipts, batch times, counts, unit markers and the catalog.
+pub fn no_client_writes_the_engine_s_tables(caller: Caller, act: Act) {
+    let may = may_touch(caller, Owner::Engine, act);
+    assert(!may);
+}
+
+/// `sys._tables`.
+pub fn no_client_writes_the_registry(caller: Caller, act: Act) {
+    let may = may_touch(caller, Owner::Registry, act);
+    assert(!may);
+}
+
+/// `app.docs$units` and the others.
+pub fn no_client_writes_an_index_table(caller: Caller, act: Act) {
+    let may = may_touch(caller, Owner::Index, act);
+    assert(!may);
+}
+
+/// `sys.bounds` and the four other bound tables.
+pub fn no_client_writes_a_bound_table(caller: Caller, act: Act) {
+    let may = may_touch(caller, Owner::Bounds, act);
+    assert(!may);
+}
+
+/// `sys.unit_bindings` and `sys.unit_lineage_attachments`: a typed caller may define them and write no row.
+pub fn no_client_writes_a_binding(caller: Caller, act: Act)
+    requires !(act is Define),
+{
+    let may = may_touch(caller, Owner::Bindings, act);
+    assert(!may);
+}
+
+/// `sys.held`: a typed caller puts and removes, and does nothing else.
+pub fn a_hold_is_only_put_and_removed(caller: Caller, act: Act) {
+    let may = may_touch(caller, Owner::Hold, act);
+    assert(may ==> caller is Typed && (act is Put || act is Remove));
+}
+
+/// Rows of `app` and `sys` tables, whose index entries only the judge writes.
+pub fn an_untyped_write_reaches_no_typed_storage(owner: Owner, act: Act) {
+    let may = may_touch(Caller::Untyped, owner, act);
+    assert(may ==> owner is Untyped);
+}
+
+/// A typed submission writes typed storage and no other table.
+pub fn a_typed_write_reaches_only_typed_storage(owner: Owner, act: Act) {
+    let may = may_touch(Caller::Typed, owner, act);
+    assert(may ==> owner is Bindings || owner is Hold || owner is Typed);
+}
+
+/// Bound units in `_units`.
+pub fn no_client_attaches_a_bound_unit() {
+    let may = may_name(UnitUse::Attach, UnitName::Binding);
+    assert(!may);
+}
+
+/// Entries of a receipt in `_units`, and as a unit to erase.
+pub fn no_client_names_an_entry_of_a_receipt(used: UnitUse) {
+    let may = may_name(used, UnitName::Receipt);
+    assert(!may);
+}
+
+}

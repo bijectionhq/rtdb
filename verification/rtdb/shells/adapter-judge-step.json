@@ -1,20 +1,26 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/tx/src/transact/adapter_resolve/lowering.rs"],
+      "paths": [
+        "rust/crates/tx/src/transact/adapter_resolve/lowering.rs"
+      ],
       "require": {
         "indexed puts, deletes and erases lower mandatory entries independently of guard seeks": "(?s)adapter::Write::Put [{] table, row [}] => [{].*?if !is_bound [{].*?index::put_entries[(]table, row, position[)]\\s*.try_lower[(]&mut ops,.*?adapter::Write::Delete [{] table, key, valid, units [}] => [{].*?if !rtdb_typed::bound::is_bound_table[(]table[)] [{]\\s*let entries = index::removal_entries[(]table, key, position, false, units[)].ok_or_else[(]invalid_record[)][?];\\s*entries.try_lower[(]&mut ops,.*?adapter::Write::Erase [{].*?let entries = index::removal_entries[(]table, key, position, true, units[)].ok_or_else[(]invalid_record[)][?];\\s*entries.try_lower[(]&mut ops,"
       }
     },
     {
-      "paths": ["rust/crates/tx/src/transact/adapter_resolve/rows.rs"],
+      "paths": [
+        "rust/crates/tx/src/transact/adapter_resolve/rows.rs"
+      ],
       "require": {
         "temporal guards retain both new edges and reuse only recorded slices": "(?s)fn temporal_images[(].*?basis.sort_unstable_by_key[(][|]row[|] row.valid.from[)];.*?puts: put.is_some[(][)].*?moved[(]&spans, &steps[)].*?Source::Basis[(]index[)] => basis[[]index[]],\\s*Source::Put[(]index[)] => edits[[]index[]].2.as_ref[(][)][?],.*?Some[(][(]edits[[]edit[]].0, typed::Row [{] valid, ..row.clone[(][)] [}][)][)]",
         "the hosted image pass resolves one basis and refuses an ambiguous or regressing edit": "(?s)fn change_position[(].*?None if event.system_from < basis.system_time => Ok[(]None[)],\\s*None => Err[(]ChangeError::untold[(]basis.basis.version[(][)], latest[)][)].*?fn place_changes_after[(].*?for event in events.iter[(][)].rev[(][)].*?change_position[(]event, basis, latest[)].*?if at < previous [{] return Ok[(]Err[(]untold[)][)]; [}].*?judge_step::explained[(]!edits.is_empty[(][)], erased_since.is_some[(][)], superseded[)].*?None => return Ok[(]Err[(]untold[)][)],.*?cells::visible_rows[(]defined, id, earlier.iter[(][)].rev[(][)].map[(]Cow::as_ref[)][)].*?before.retain[(][|]row[|] row.live_at[(]after.0[)][)].*?temporal_images[(]&mut changes, &before, &edits[)]"
       }
     },
     {
-      "paths": ["rust/crates/tx/src/transact/adapter_resolve/replay.rs"],
+      "paths": [
+        "rust/crates/tx/src/transact/adapter_resolve/replay.rs"
+      ],
       "require": {
         "ordered replay consumes one erasure at each original erase ordinal": "(?s)let applied = frame\\.head\\(\\);.*?if !frame\\.matches_order\\(&order, local_predecessor\\).*?let ops = adapter\\.applied_ops\\(\\*branch\\)\\.ok_or_else\\(invalid_record\\)\\?;.*?let mut erased = erasures\\.as_slice\\(\\);.*?for \\(ordinal, op\\) in ops\\.iter\\(\\)\\.enumerate\\(\\).*?if matches!\\(op, adapter::Mutation::Erase\\(_\\)\\) \\{\\s*erased = erasures::take\\(erased, applied\\.cut\\.through, ordinal\\)\\.ok_or_else\\(invalid_record\\)\\?;\\s*\\}.*?if adds\\.next\\(\\)\\.is_some\\(\\) \\|\\| !erased\\.is_empty\\(\\) \\|\\| deadlines\\.next\\(\\)\\.is_some\\(\\) \\{\\s*return Err\\(invalid_record\\(\\)\\);",
         "a whole deletion must target the derived physical row or use the ordinary key at Home": "(?s)let delete_iid = .*?class.column[(][)].is_none_or.*?live::row_iid[(]snapshot.lineage_keys[(][)], table, class, id, cells[)].*?rows.next[(][)] != Some[(]&Effect::Place .*?fn check_delete[(].*?Effect::DeletePlaced .*?address != expected",
@@ -145,7 +151,7 @@
         "rust/crates/tx/src/transact/adapter_resolve/replay.rs"
       ],
       "require": {
-        "the hosted resolver supplies the append position to the same judge": "SubmitJudge::judge_at_with_fences\\(&predecessor, visibility, \\*principal, submit, now, fingerprint, assign,\\s*Some\\(Version\\(position\\)\\), adapter\\.work\\.as_ref\\(\\),\\s*adapter\\.generation_lease\\.as_ref\\(\\)\\.and_then\\(\\|lease\\| lease\\.at\\(census_moment\\?\\)\\),"
+        "the hosted resolver supplies the append position to the same judge": "SubmitJudge::judge_at_with_fences\\(&predecessor, visibility, admitted, now, fingerprint, assign,\\s*Some\\(Version\\(position\\)\\), adapter\\.work\\.as_ref\\(\\),\\s*adapter\\.generation_lease\\.as_ref\\(\\)\\.and_then\\(\\|lease\\| lease\\.at\\(census_moment\\?\\)\\),"
       }
     },
     {
@@ -153,7 +159,7 @@
         "rust/crates/tx/src/transact/adapter_resolve/judgment.rs"
       ],
       "require": {
-        "the submission judge uses the ordered grant and assigns an observed time only for a validation": "let time = GrantedTime::for_cut\\(view\\.cut, now, time\\)\\.ok_or_else\\(invalid_record\\)\\?;\\s*let assignment = time\\.assigned\\(\\);\\s*let assigned = assignment\\.ok\\(\\);\\s*let assign = \\|_\\| assignment\\.map_err\\(Refusal::from\\);[\\s\\S]*?SubmitJudge::judge_at_with_fences\\(&predecessor, visibility, \\*principal, submit, now, fingerprint, assign,"
+        "the submission judge uses the ordered grant and assigns an observed time only for a validation": "let time = GrantedTime::for_cut\\(view\\.cut, now, time\\)\\.ok_or_else\\(invalid_record\\)\\?;\\s*let assignment = time\\.assigned\\(\\);\\s*let assigned = assignment\\.ok\\(\\);\\s*let assign = \\|_\\| assignment\\.map_err\\(Refusal::from\\);[\\s\\S]*?SubmitJudge::judge_at_with_fences\\(&predecessor, visibility, admitted, now, fingerprint, assign,"
       }
     }
   ]
