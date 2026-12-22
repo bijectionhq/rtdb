@@ -34,8 +34,12 @@ pub struct ClaimEvidence {
     pub footprint: ClaimFootprint,
     #[serde(default)]
     pub binding: ClaimBinding,
-    /// The transaction time a write's statements judged each row's lifetime and current valid time at; absent where the claim's cut judged them.
-    pub judged_at: Option<Timestamp>,
+    /// The instant the statements judged each row's lifetime at; absent where the claim's cut judged it. A write judges it at
+    /// its transaction's time, and a read at its cut.
+    pub live_at: Option<Timestamp>,
+    /// The current valid time of the statements; absent where it is the time of the claim's cut. A write takes its
+    /// transaction's time, and a read the clock of its node, which is later than the cut or, on a slow clock, earlier.
+    pub valid_at: Option<Timestamp>,
 }
 
 pub trait ClaimVerifier: Send + Sync {
@@ -61,7 +65,8 @@ mod tests {
             basis,
             footprint: ClaimFootprint::default(),
             binding: ClaimBinding::Unbound,
-            judged_at: None,
+            live_at: None,
+            valid_at: None,
         };
         let payload = serde_json::to_vec(&evidence).unwrap();
         let sealer = TokenSealer::new(database);
@@ -75,7 +80,8 @@ mod tests {
             basis,
             footprint: ClaimFootprint::default(),
             binding: ClaimBinding::Grant([7; 32]),
-            judged_at: Some(Timestamp(300)),
+            live_at: Some(Timestamp(300)),
+            valid_at: Some(Timestamp(400)),
         };
         let bound_sealed = sealer.seal::<Claim>(1, &key, &serde_json::to_vec(&bound).unwrap()).unwrap().into_bytes();
         let bound_read = sealer.open::<Claim>(1, &key, &bound_sealed).unwrap();

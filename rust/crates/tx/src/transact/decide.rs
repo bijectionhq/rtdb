@@ -326,7 +326,7 @@ pub(super) fn crosses_expiry(judged: Timestamp, now: Timestamp, cells: &StructFi
 
 /// Nothing in the claim's footprint changed between its cut and `now`: no write, no erase, no
 /// redeclaration, and no row's valid time or lifetime begins or ends between the instant its statements judged it at and
-/// `now`, whichever of the two is later.
+/// `now`, whichever of the two is later. A read judges the two rules at different instants, so each has its own.
 /// A restricted caller's claim is judged only over rows it writes; a footprint over a table, an index range or the whole
 /// database names no closed set of rows and refuses before any version is read.
 pub(super) fn claim_unchanged(
@@ -348,15 +348,16 @@ pub(super) fn claim_unchanged(
     }
     let basis = claim.basis;
     let cut = state::claim_cut(rows.meta(), rows.reads(), rows.head(), basis)?;
-    let judged = claim.judged_at.unwrap_or(cut.system_time);
-    let (first, last) = (judged.min(now), judged.max(now));
+    let live_at = claim.live_at.unwrap_or(cut.system_time);
+    let valid_at = claim.valid_at.unwrap_or(cut.system_time);
+    let (first, last) = (valid_at.min(now), valid_at.max(now));
     let meta = rows.meta();
     let changed = |table, history: &[db_writer::Version]| -> Result<bool> {
         for version in history {
             require_version(visibility, rows.meta(), table, version)?;
         }
         for cells in history.iter().filter_map(|version| version.cells.as_ref()) {
-            if crosses_expiry(judged, now, cells)? { return Ok(true); }
+            if crosses_expiry(live_at, now, cells)? { return Ok(true); }
         }
         Ok(history.iter().any(|version| {
             version.written_after(cut) || crosses_valid_boundary(first, last, version.valid)

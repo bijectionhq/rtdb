@@ -3052,3 +3052,7 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes the rtdb-typed unit tests (`number_order_is_total_with_nan_last_and_zeros_equal`).
 - verify(query): `window.rs` `shifted_runs` splits each run into NULLs and targets by verified `window_target::lead_run_end`/`lag_run_start` (ensures stated by `lead_reads`/`lag_reads`) and takes the targets from `target`; its own saturating arithmetic is gone. Nothing was compiled, proved or run.
   Owes Verus `window_target` (5 controls), link `--area window_target`, the rtdb-query-operators unit tests (window page tests, `a_run_bound_is_the_per_row_decision`).
+- fix(native-api,tx)!: a tracked query's claim carries the two instants its statement judged time at (`ClaimEvidence::live_at`, `valid_at`). Nothing was compiled, elaborated or run.
+  Owes `cargo test --locked -p rtdb-keys -p rtdb-tx -p rtdb-resolve -p rtdb-unit-store -p rtdb-database -p rtdb-session -p rtdb-native-api`, `-p rtdb-host --test flight --test session_serving --test held_query_delivery --test noninterference`, the Lean build of `RTDB.Writer.SessionClaim` (new `TimedRead`), and the shell gate `funded-clock-range` with 5 new mutants.
+  New test: `a_tracked_querys_claim_judges_a_lifetime_from_its_cut_and_valid_time_from_its_clock`. No hosted test runs a tracked query whose node clock is past a boundary and commits its claim.
+  By reading only: a label-scoped query as of a time runs at the node's clock and not at that time, as before, and its claim says so.

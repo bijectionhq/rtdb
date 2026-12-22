@@ -276,7 +276,8 @@ impl Admitted<'_> {
 
     /// The read `at` admits for the statements of `sql`: unscoped, routed across shards by their bound scans; label
     /// scoped, at the raw cut its projected selection names. Its statements each open the tables they scan.
-    pub async fn query(&self, at: ReadSelector, sql: &str, track_labels: bool, now: Timestamp) -> Result<AdmittedQuery> {
+    /// `track_labels` is the current valid time of a tracked statement, which the claim of a label-scoped read carries.
+    pub async fn query(&self, at: ReadSelector, sql: &str, track_labels: Option<Timestamp>, now: Timestamp) -> Result<AdmittedQuery> {
         let ports = &self.ports;
         self.check_still_attached()?;
         let query = ports.database.serving().query();

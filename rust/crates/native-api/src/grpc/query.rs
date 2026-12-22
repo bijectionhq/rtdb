@@ -111,8 +111,9 @@ impl NativeService {
         at: ReadSelector,
         request: &proto::QueryRequest,
         now: Timestamp,
+        valid_at: Timestamp,
     ) -> Result<AdmittedQuery, Status> {
-        admitted.query(at, &request.sql, request.track, now).await.map_err(rtdb_wire::grpc::anomaly)
+        admitted.query(at, &request.sql, request.track.then_some(valid_at), now).await.map_err(rtdb_wire::grpc::anomaly)
     }
 
     pub async fn v1_query(
@@ -501,27 +502,27 @@ impl NativeService {
         let now = self.node().now();
         let exact = continuation.is_none() && matches!(selection, Some(Selection::Exactly(_)));
         let (at, clock, offset) = applied_at(selection, continuation, now)?;
+        let scoped_clock = continuation.map_or(now, |page| page.clock);
         let AdmittedQuery { read, cut: view_cut, claim: view_claim, reader_scope, key_generation } =
-            self.admit_query(&admitted, at, &request, now).await?;
+            self.admit_query(&admitted, at, &request, now, scoped_clock).await?;
         let cut = view_cut.recorded_time.unwrap_or(Timestamp::MIN);
         let erasure = continued_erasure(continuation.as_ref(), &read)?;
         let inflight = InflightBasis::of(&read);
         let held = HeldJudgement::new(self.node().monotonic());
         let mut shared_plans = None;
         let (context, clock) = if admitted.scope().is_some() {
-            let clock = continuation.map_or(now, |page| page.clock);
             let context = self.node().admit_cell_statement(
                 &call.database,
                 database.storage(),
                 read,
                 Arc::clone(call.memory()),
-                clock,
+                scoped_clock,
                 reader_scope,
                 None,
                 &call.cancellation,
             )
             .map_err(rtdb_wire::grpc::anomaly)?;
-            (context, clock)
+            (context, scoped_clock)
         } else {
             let clock = if exact { cut } else { clock };
             shared_plans = Some(self.node().shared_plans().clone());
@@ -573,7 +574,9 @@ impl NativeService {
                 basis: page.basis,
                 footprint,
                 binding: rtdb_keys::claims::ClaimBinding::Unbound,
-                judged_at: None,
+                // A committed read judges lifetimes at its cut (`rtdb_query_scan::expiry_instant`), whatever the clock says.
+                live_at: None,
+                valid_at: Some(clock),
             };
             let claim = issuer.seal_claim(&evidence).await.map_err(rtdb_wire::grpc::anomaly)?;
             Some(proto::Claim { value: claim.into_bytes() })

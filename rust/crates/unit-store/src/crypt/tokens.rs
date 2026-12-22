@@ -281,12 +281,16 @@ pub(crate) async fn open_scoped_claim(
     let (payload, _) = open_token::<Claim>(database_id, keys, claim.as_bytes()).await?;
     let payload = payload.strip_prefix(SCOPED_CLAIM_DOMAIN).ok_or_else(|| Claim::invalid())?;
     let (basis, rest) = payload.split_first_chunk::<{ Basis::WIDTH }>().ok_or_else(|| Claim::invalid())?;
+    let (valid_at, rest) = rest.split_first_chunk::<8>().ok_or_else(|| Claim::invalid())?;
     let (namespace, nonce) = rest.split_first_chunk::<16>().ok_or_else(|| Claim::invalid())?;
     let basis = Basis::from_bytes(basis).map_err(|_| Claim::invalid())?;
     if nonce.len() != 16 || basis.database_id() != *database_id.as_bytes()
         || *namespace != scope.main_read_database_id(*database_id.as_bytes())
     { return Err(Claim::invalid()); }
-    Ok(ClaimEvidence { basis, footprint: Default::default(), binding: ClaimBinding::Unbound, judged_at: None })
+    Ok(ClaimEvidence {
+        basis, footprint: Default::default(), binding: ClaimBinding::Unbound, live_at: None,
+        valid_at: Some(Timestamp(i64::from_be_bytes(*valid_at))),
+    })
 }
 
 #[cfg(test)]
@@ -379,13 +383,15 @@ impl TokenIssuer {
         self.seal_page_in(page, None, expires_at).await
     }
 
-    pub async fn seal_scoped_claim(&self, basis: Basis, scope: &LabelScope, entropy: &dyn Entropy) -> Result<Claim> {
+    /// The claim of a label-scoped query over all it could read at the raw `basis`, with `valid_at` as its current valid time.
+    pub async fn seal_scoped_claim(&self, basis: Basis, valid_at: Timestamp, scope: &LabelScope, entropy: &dyn Entropy) -> Result<Claim> {
         let database_id = *self.database_id.as_bytes();
         if basis.database_id() != database_id { return Err(Claim::invalid()); }
         let mut nonce = [0; 16];
         entropy.fill_bytes(&mut nonce).map_err(rtdb_effects::entropy_failed)?;
         let mut bytes = Zeroizing::new(SCOPED_CLAIM_DOMAIN.to_vec());
         bytes.extend_from_slice(&basis.to_bytes());
+        bytes.extend_from_slice(&valid_at.0.to_be_bytes());
         bytes.extend_from_slice(&scope.main_read_database_id(database_id));
         bytes.extend_from_slice(&nonce);
         Ok(Claim::from_bytes(seal_token::<Claim>(self.database_id, &self.material, &bytes)?))
@@ -547,11 +553,12 @@ mod tests {
         let other = LabelScope { read: [vec![2]].into(), ..Default::default() };
         let token_issuer = issuer(database, Arc::clone(&ring)).await.unwrap();
         let source = Basis::new(database_id, 129);
-        let first = token_issuer.seal_scoped_claim(source, &read, rtdb_effects::system::entropy().as_ref()).await.unwrap();
-        let second = token_issuer.seal_scoped_claim(source, &read, rtdb_effects::system::entropy().as_ref()).await.unwrap();
+        let first = token_issuer.seal_scoped_claim(source, Timestamp(13), &read, rtdb_effects::system::entropy().as_ref()).await.unwrap();
+        let second = token_issuer.seal_scoped_claim(source, Timestamp(13), &read, rtdb_effects::system::entropy().as_ref()).await.unwrap();
         assert_eq!(first.as_bytes().len(), second.as_bytes().len());
         assert_ne!(first, second);
-        assert_eq!(open_scoped_claim(database, ring.as_ref(), &first, &read).await.unwrap().basis, source);
+        let opened = open_scoped_claim(database, ring.as_ref(), &first, &read).await.unwrap();
+        assert_eq!((opened.basis, opened.live_at, opened.valid_at), (source, None, Some(Timestamp(13))));
         assert!(open_scoped_claim(database, ring.as_ref(), &first, &other).await.is_err());
         assert!(open_claim(database, ring.as_ref(), &first).await.is_err());
 

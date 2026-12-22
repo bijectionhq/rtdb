@@ -307,7 +307,8 @@ impl FeedPort<'_> {
 }
 
 impl QueryPort<'_> {
-    pub async fn query_scoped(&self, at: ReadSelector, track: bool, now: Timestamp,
+    /// `track` is the current valid time of a tracked statement, which its claim carries.
+    pub async fn query_scoped(&self, at: ReadSelector, track: Option<Timestamp>, now: Timestamp,
                           scope: &ServingScope, cancellation: &CancellationToken) -> Result<AdmittedQuery> {
         let placed = &self.0.placed;
         placed.admit_statement_cut(cancellation, || async {
@@ -316,8 +317,8 @@ impl QueryPort<'_> {
             let head = admission.mask(&head);
             let (mut query, raw) = scope.query(&head, placed.files(), placed.memory(), at, now).await?;
             admission.require_cut(raw.position())?;
-            if track {
-                query.claim = Some(placed.read_tokens().seal_scoped_claim(raw, &scope.labels).await?);
+            if let Some(valid_at) = track {
+                query.claim = Some(placed.read_tokens().seal_scoped_claim(raw, valid_at, &scope.labels).await?);
             }
             Ok(query)
         }).await

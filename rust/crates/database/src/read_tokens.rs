@@ -300,8 +300,8 @@ impl ReadTokens {
         Ok(cursor)
     }
 
-    pub async fn seal_scoped_claim(&self, basis: Basis, scope: &LabelScope) -> Result<Claim> {
-        tokens::issuer(self.database_id, Arc::clone(&self.keys)).await?.seal_scoped_claim(basis, scope, self.entropy.as_ref()).await
+    pub async fn seal_scoped_claim(&self, basis: Basis, valid_at: Timestamp, scope: &LabelScope) -> Result<Claim> {
+        tokens::issuer(self.database_id, Arc::clone(&self.keys)).await?.seal_scoped_claim(basis, valid_at, scope, self.entropy.as_ref()).await
     }
 
     pub async fn issuer(&self) -> Result<ReadTokenIssuer> {

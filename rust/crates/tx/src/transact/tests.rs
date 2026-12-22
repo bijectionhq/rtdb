@@ -990,7 +990,7 @@ async fn a_sql_claim_detects_later_writes_and_erases_at_its_system_time() -> Res
     for iid in iids {
         let claim = |version| ClaimEvidence {
             basis: cut(version).basis, footprint: ClaimFootprint::from_regions([ClaimRegion::Row { table: table.clone(), iid }]),
-            binding: Default::default(), judged_at: None,
+            binding: Default::default(), live_at: None, valid_at: None,
         };
         let visibility = DecisionVisibility::unrestricted();
         assert!(!decide::claim_unchanged(&view, &claim(1), Timestamp(10), &visibility, &decide::WrittenRows::default())?);
@@ -999,18 +999,18 @@ async fn a_sql_claim_detects_later_writes_and_erases_at_its_system_time() -> Res
     assert!(head.meta.table(&table).is_none());
     assert!(head.snapshot().contains_table(&table));
     let database_claim = |version| ClaimEvidence {
-        basis: cut(version).basis, footprint: ClaimFootprint::default(), binding: Default::default(), judged_at: None,
+        basis: cut(version).basis, footprint: ClaimFootprint::default(), binding: Default::default(), live_at: None, valid_at: None,
     };
     let visibility = DecisionVisibility::unrestricted();
     assert!(!decide::claim_unchanged(&view, &database_claim(1), Timestamp(10), &visibility, &decide::WrittenRows::default())?);
     assert!(decide::claim_unchanged(&view, &database_claim(2), Timestamp(10), &visibility, &decide::WrittenRows::default())?);
     let table_claim = ClaimEvidence {
         basis: cut(2).basis, footprint: ClaimFootprint::from_regions([ClaimRegion::Table(table.clone())]),
-        binding: Default::default(), judged_at: None,
+        binding: Default::default(), live_at: None, valid_at: None,
     };
     let point_claim = ClaimEvidence {
         basis: cut(2).basis, footprint: ClaimFootprint::from_regions([ClaimRegion::Row { table, iid: iids[0] }]),
-        binding: Default::default(), judged_at: None,
+        binding: Default::default(), live_at: None, valid_at: None,
     };
     let written = decide::WrittenRows::default();
     assert!(decide::claim_unchanged(&view, &table_claim, Timestamp(11), &visibility, &written)?);
@@ -1020,8 +1020,9 @@ async fn a_sql_claim_detects_later_writes_and_erases_at_its_system_time() -> Res
 }
 
 /// Holds one row at cut 10 and asserts [`decide::claim_unchanged`] for every footprint naming it. Each case is the
-/// instant the statements judged the row at (`None` for the claim's cut), the commit time, and whether the claim holds.
-async fn assert_claims_over_one_row(expires: Option<i64>, valid: Interval, cases: &[(Option<i64>, i64, bool)]) -> Result<()> {
+/// instants the statements judged the row's lifetime and its valid time at (`None` for the claim's cut), the commit time, and
+/// whether the claim holds.
+async fn assert_claims_over_one_row(expires: Option<i64>, valid: Interval, cases: &[((Option<i64>, Option<i64>), i64, bool)]) -> Result<()> {
     use rtdb_budget::memory::MemoryBudget;
     use rtdb_fold_persisted::live::TransactionBuffer;
     use rtdb_value::claim::{ClaimFootprint, ClaimRegion};
@@ -1058,12 +1059,13 @@ async fn assert_claims_over_one_row(expires: Option<i64>, valid: Interval, cases
         ClaimFootprint::from_regions([ClaimRegion::Table(table.clone())]),
         ClaimFootprint::default(),
     ] {
-        for &(judged_at, now, holds) in cases {
+        for &((live_at, valid_at), now, holds) in cases {
             let claim = ClaimEvidence {
-                basis: at.basis, footprint: footprint.clone(), binding: Default::default(), judged_at: judged_at.map(Timestamp),
+                basis: at.basis, footprint: footprint.clone(), binding: Default::default(),
+                live_at: live_at.map(Timestamp), valid_at: valid_at.map(Timestamp),
             };
             let unchanged = decide::claim_unchanged(&view, &claim, Timestamp(now), &DecisionVisibility::unrestricted(), &decide::WrittenRows::default())?;
-            assert_eq!(unchanged, holds, "judged at {judged_at:?}, decided at {now}");
+            assert_eq!(unchanged, holds, "lifetime judged at {live_at:?}, valid time at {valid_at:?}, decided at {now}");
         }
     }
     Ok(())
@@ -1072,8 +1074,9 @@ async fn assert_claims_over_one_row(expires: Option<i64>, valid: Interval, cases
 /// The row expires at 11.
 #[tokio::test]
 async fn a_sql_claim_fails_once_a_row_it_judged_alive_has_expired() -> Result<()> {
+    let at = |time| (Some(time), Some(time));
     assert_claims_over_one_row(Some(11), Interval::ALL, &[
-        (None, 10, true), (None, 11, false), (Some(10), 11, false), (Some(11), 12, true), (Some(11), 10, false),
+        ((None, None), 10, true), ((None, None), 11, false), (at(10), 11, false), (at(11), 12, true), (at(11), 10, false),
     ]).await
 }
 
@@ -1081,9 +1084,21 @@ async fn a_sql_claim_fails_once_a_row_it_judged_alive_has_expired() -> Result<()
 /// boundary the statement already read must not fail its claim.
 #[tokio::test]
 async fn a_sql_claim_holds_past_a_valid_time_boundary_its_statement_already_read() -> Result<()> {
+    let at = |time| (Some(time), Some(time));
     assert_claims_over_one_row(None, Interval::new(Timestamp(11), Timestamp(13))?, &[
-        (None, 10, true), (None, 11, false), (Some(10), 11, false), (Some(11), 12, true), (Some(12), 13, false),
-        (Some(13), 14, true), (Some(11), 10, false),
+        ((None, None), 10, true), ((None, None), 11, false), (at(10), 11, false), (at(11), 12, true), (at(12), 13, false),
+        (at(13), 14, true), (at(11), 10, false),
+    ]).await
+}
+
+/// A tracked query reads lifetimes at its cut, 10, and valid time at its node's clock. The first row expires at 11, so the
+/// query at 12 still showed it, and one instant for both rules would let the claim pass at 13.
+#[tokio::test]
+async fn a_tracked_querys_claim_judges_a_lifetime_from_its_cut_and_valid_time_from_its_clock() -> Result<()> {
+    assert_claims_over_one_row(Some(11), Interval::ALL, &[((None, Some(12)), 13, false), ((None, Some(12)), 10, true)]).await?;
+    // The second row is valid in [11, 13). The clock at 12 read past its start, and a clock ahead of the commit saw it early.
+    assert_claims_over_one_row(None, Interval::new(Timestamp(11), Timestamp(13))?, &[
+        ((None, Some(12)), 12, true), ((None, Some(12)), 13, false), ((None, Some(11)), 10, false), ((None, Some(9)), 10, true),
     ]).await
 }
 
@@ -2810,7 +2825,7 @@ async fn an_unknown_session_claim_basis_misses_without_deciding_the_retry_key() 
     struct Verified(Basis);
     impl ClaimVerifier for Verified {
         fn verify(&self, _: &Claim) -> Result<ClaimEvidence> {
-            Ok(ClaimEvidence { basis: self.0, footprint: Default::default(), binding: Default::default(), judged_at: None })
+            Ok(ClaimEvidence { basis: self.0, footprint: Default::default(), binding: Default::default(), live_at: None, valid_at: None })
         }
     }
 

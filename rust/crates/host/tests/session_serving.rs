@@ -356,7 +356,7 @@ async fn multi_serving_scoped_requires_preserves_projected_coordinates() {
     assert_eq!(receipt.outcome, Outcome::Then);
     assert_eq!(receipt.basis.position(), 1, "the first visible write advances the live projected basis");
     let raw = driver.write().transact(labelled(3, 2, 2).into(), &cancel).await.unwrap();
-    let view = driver.query().query_scoped(ReadSelector::linearizable(), true, Timestamp(11), &scope, &cancel).await.unwrap();
+    let view = driver.query().query_scoped(ReadSelector::linearizable(), Some(Timestamp(11)), Timestamp(11), &scope, &cancel).await.unwrap();
     assert_eq!(view.cut.basis, receipt.basis);
     assert_eq!(raw.outcome, Outcome::Then);
     assert_eq!(view.cut.basis.database_id(), raw.basis.database_id());
@@ -411,7 +411,7 @@ async fn multi_serving_scoped_requires_preserves_projected_coordinates() {
     transaction.requires.truncate(1);
     let query = driver.query();
     let next_visible = rtdb_value::coord::Cut::new(receipt.basis.database_id(), 2);
-    let mut waiting = Box::pin(query.query_scoped(ReadSelector::at_least(next_visible), false, Timestamp(11), &scope, &cancel));
+    let mut waiting = Box::pin(query.query_scoped(ReadSelector::at_least(next_visible), None, Timestamp(11), &scope, &cancel));
     assert!(tokio::time::timeout(Duration::from_millis(20), &mut waiting).await.is_err());
 
     let selected = driver.write().transact_scoped(transaction.into(), scope.clone(), &cancel).await.unwrap();
@@ -678,7 +678,7 @@ async fn native_decisions_refuse_unreadable_versions_and_occ_conflicts() {
     let claim = driver.placed().read_tokens().seal_claim(&ClaimEvidence {
         basis: base,
         footprint: ClaimFootprint::from_regions([ClaimRegion::Table(table.clone())]),
-        binding: Default::default(), judged_at: None,
+        binding: Default::default(), live_at: None, valid_at: None,
     }).await.unwrap();
 
     let mut put = write(2, "private", None);

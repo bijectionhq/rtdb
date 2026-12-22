@@ -278,6 +278,76 @@ theorem a_distinct_retry_key_can_force_the_next_grant_over_a_boundary :
     ¬ validHistory 1 4 6 [⟨some 10, .inl 1, 6, 9⟩]
   simp [validHistory, later, boundary, crosses]
 
+/-! ## A tracked read judges its two time rules at two instants
+
+A query outside a transaction shows a row if the row is valid at the clock of its node (`ReadSettings::at`) and had not expired
+at the cut of the read (`rtdb_query_scan::expiry_instant`). `ClaimEvidence` carries both as `valid_at` and `live_at`, and
+`claim_unchanged` compares each with the commit time `now`. The versions themselves are the subject of `validRange`. -/
+
+namespace TimedRead
+
+/-- The times of one stored version. -/
+structure Row where
+  validFrom : Int
+  validTo : Int
+  expires : Option Int
+
+/-- `expiry_live_at`. -/
+def alive (time : Int) (r : Row) : Bool :=
+  match r.expires with
+  | none => true
+  | some expires => decide (time < expires)
+
+/-- The read shows the row. The decision itself reads both rules at the commit time. -/
+def shown (validAt liveAt : Int) (r : Row) : Bool :=
+  decide (r.validFrom ≤ validAt) && decide (validAt < r.validTo) && alive liveAt r
+
+/-- `crosses_valid_boundary` between the two instants, whichever is later. -/
+def crossed (validAt now edge : Int) : Bool :=
+  decide (min validAt now < edge ∧ edge ≤ max validAt now)
+
+/-- The part of `claim_unchanged` that judges time. -/
+def holds (validAt liveAt now : Int) (r : Row) : Bool :=
+  !crossed validAt now r.validFrom && !crossed validAt now r.validTo && (alive liveAt r == alive now r)
+
+/-- A claim that holds misses no boundary: the commit sees exactly the rows that the read showed. -/
+theorem a_claim_that_holds_reads_the_same_rows {validAt liveAt now : Int} {r : Row}
+    (held : holds validAt liveAt now r = true) : shown validAt liveAt r = shown now now r := by
+  simp only [holds, crossed, Bool.and_eq_true, Bool.not_eq_true', decide_eq_false_iff_not, beq_iff_eq] at held
+  obtain ⟨⟨lower, upper⟩, life⟩ := held
+  have starts : decide (r.validFrom ≤ validAt) = decide (r.validFrom ≤ now) := decide_eq_decide.mpr (by omega)
+  have ends : decide (validAt < r.validTo) = decide (now < r.validTo) := decide_eq_decide.mpr (by omega)
+  unfold shown
+  rw [starts, ends, life]
+
+/-- Without a boundary after the instant that a rule was read at, time alone fails no claim, however old the cut is. -/
+theorem a_quiet_read_holds {validAt liveAt now : Int} {r : Row}
+    (starts : ¬ (min validAt now < r.validFrom ∧ r.validFrom ≤ max validAt now))
+    (ends : ¬ (min validAt now < r.validTo ∧ r.validTo ≤ max validAt now))
+    (life : alive liveAt r = alive now r) : holds validAt liveAt now r = true := by
+  simp only [holds, crossed, Bool.and_eq_true, Bool.not_eq_true', decide_eq_false_iff_not, beq_iff_eq]
+  exact ⟨⟨starts, ends⟩, life⟩
+
+/-- **Control.** The cut is at 10. One instant for both rules is wrong whichever it is.
+
+- The clock, 12: the row expired at 11, the read still showed it, and the claim passes at 13.
+- The cut, with the clock of the node ahead of the commit: the read at 12 showed a row that starts at 12, and the claim
+  passes at 11.
+- The cut, with a row that started at 11: the read at 12 showed it, nothing changed, and the claim fails at 13. -/
+theorem one_instant_for_both_rules_is_wrong :
+    let expiring : Row := ⟨0, 100, some 11⟩
+    let early : Row := ⟨12, 100, none⟩
+    let started : Row := ⟨11, 100, none⟩
+    (shown 12 10 expiring = true ∧ shown 13 13 expiring = false ∧
+        holds 12 12 13 expiring = true ∧ holds 12 10 13 expiring = false) ∧
+      (shown 12 10 early = true ∧ shown 11 11 early = false ∧
+        holds 10 10 11 early = true ∧ holds 12 10 11 early = false) ∧
+      (shown 12 10 started = shown 13 13 started ∧
+        holds 10 10 13 started = false ∧ holds 12 10 13 started = true) := by
+  decide
+
+end TimedRead
+
 end RTDB.Writer.SessionClaim
 
 namespace RTDB.Query.TypedRange

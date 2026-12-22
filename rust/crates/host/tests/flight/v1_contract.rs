@@ -840,6 +840,20 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
     running.stop().await;
 }
 
+/// Two reads of one cut claim the same rows. Their claims can differ in the current valid time alone: a linearizable read
+/// takes the node's clock, and a read of an exact basis the time of its cut.
+async fn assert_same_reads(running: &Running, actual: &Option<v1::Claim>, expected: &Option<v1::Claim>) {
+    assert_eq!(actual.is_some(), expected.is_some());
+    let (Some(actual), Some(expected)) = (actual, expected) else { return };
+    let authority = running.token_authority("rtdb");
+    let open = async |claim: &v1::Claim| {
+        authority.open_claim(&rtdb_keys::claims::Claim::from_bytes(claim.value.clone())).await.unwrap()
+    };
+    let (actual, expected) = (open(actual).await, open(expected).await);
+    assert_eq!((actual.basis, &actual.footprint, actual.live_at), (expected.basis, &expected.footprint, expected.live_at));
+    assert!(actual.valid_at.is_some() && expected.valid_at.is_some(), "a tracked query names the valid time it read at");
+}
+
 fn input(sql: &str) -> v1::QueryRequest {
     v1::QueryRequest {
         source: Some(v1::Source {
@@ -1234,7 +1248,7 @@ async fn query_parameter_binding_tracks_the_same_row_as_scalar_binding() {
     let (rows, actual) = query(&mut client, bound.clone()).await;
     assert_eq!(ints(&rows), [10]);
     assert_eq!(actual.basis, expected.basis);
-    assert_eq!(actual.claim, expected.claim);
+    assert_same_reads(&running, &actual.claim, &expected.claim).await;
     let authority = running.token_authority("rtdb");
     let evidence = authority.open_claim(&Claim::from_bytes(actual.claim.unwrap().value)).await.unwrap();
     let table = TableRef::new("public", "bound_claim_rows");
@@ -1283,7 +1297,7 @@ async fn tracked_query_retains_mixed_integer_list_parameters_without_changing_cl
     assert_eq!(ints(&rows), [10]);
     assert_eq!(integer(&rows[0], 1, 0), 2);
     assert_eq!(actual.basis, expected.basis);
-    assert_eq!(actual.claim, expected.claim);
+    assert_same_reads(&running, &actual.claim, &expected.claim).await;
     running.stop().await;
 }
 
@@ -1319,7 +1333,7 @@ async fn tracked_query_keeps_plain_byte_arguments_with_client_annotations() {
     assert_eq!(actual[0].schema_ref(), reference[0].schema_ref());
     assert_eq!(actual[0].column(1).as_any().downcast_ref::<BinaryArray>().unwrap().value(0), payload);
     assert_eq!(trailer.basis, reference_trailer.basis);
-    assert_eq!(trailer.claim, reference_trailer.claim);
+    assert_same_reads(&running, &trailer.claim, &reference_trailer.claim).await;
     running.stop().await;
 }
 
@@ -1357,7 +1371,7 @@ async fn scalar_run_query_conversion_preserves_rows_and_tracked_claims() {
         assert_eq!(integer(&rows[0], 1, 0), 7);
         assert_eq!(rows[0].schema_ref(), expected_rows[0].schema_ref());
         assert_eq!(actual.basis, expected.basis);
-        assert_eq!(actual.claim, expected.claim);
+        assert_same_reads(&running, &actual.claim, &expected.claim).await;
     }
     running.stop().await;
 }
@@ -1420,7 +1434,7 @@ async fn all_byte_run_query_bindings_preserve_the_scalar_result_and_claim() {
                 assert_eq!(read(&rows[0]), read(&expected_rows[0]));
             }
             assert_eq!(actual.basis, expected.basis);
-            assert_eq!(actual.claim, expected.claim);
+            assert_same_reads(&running, &actual.claim, &expected.claim).await;
         }
     }
     running.stop().await;
@@ -2771,7 +2785,7 @@ async fn protecting_rows_requires_the_read_protected_right_in_the_delegated_leaf
         let admitted = admission.admit_database(&caller, &database, Right::Read, &cancel).unwrap();
         let view = admitted.query(
             rtdb_database::read_selector::ReadSelector::linearizable(),
-            "SELECT 1::BIGINT FROM protected_rows", false, node.now(),
+            "SELECT 1::BIGINT FROM protected_rows", None, node.now(),
         ).await.unwrap();
         let context = node.admit_cell_statement(
             "rtdb", database.storage(), view.read, Arc::clone(node.memory()), node.now(), view.reader_scope,

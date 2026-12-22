@@ -125,7 +125,8 @@ impl ResolutionBatch for WriterBatch {
             basis: base.cut().basis,
             footprint: reads.footprint(),
             binding: ClaimBinding::Unbound,
-            judged_at,
+            live_at: judged_at,
+            valid_at: judged_at,
         };
         Ok(ResolvedWrite::new(catalog_effects, row_effects, evidence))
     }
