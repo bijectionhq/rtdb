@@ -819,14 +819,24 @@ impl Forks<'_> {
             let seat = Self::reserve_restore_segment(log, working.version, at).await?;
             let frame_log = self.restore_frame_log(log, seat.1.segment(), entry.epoch);
             let frame = if let Some(first) = first {
-                if matches!(first, rtdb_tx::log_entry::GenesisAppend::Forked { .. })
-                    && let Some(admission) = self.database.head().meta.inherited_birth_admission()?
-                {
+                let mut stored_census = None;
+                if matches!(first, rtdb_tx::log_entry::GenesisAppend::Forked { .. }) {
                     let mut sections = entry.sections.sections().to_vec();
-                    sections.push(rtdb_value::schema::Framed::encode(&admission)?);
+                    if let Some(admission) = self.database.head().meta.inherited_birth_admission()? {
+                        sections.push(rtdb_value::schema::Framed::encode(&admission)?);
+                    }
+                    let epoch = AppendAuthority::succeeding(base).ok_or_else(invalid_restore)?;
+                    if let Some((section, stored)) = self.database.persist_birth_census(epoch, at).await? {
+                        sections.push(section);
+                        stored_census = Some(stored);
+                    }
                     entry.sections = rtdb_history::Entry::new(sections)?;
                 }
-                frame_log.encode_genesis(at, stream, &mut entry, &first).await?
+                let frame = frame_log.encode_genesis(at, stream, &mut entry, &first).await?;
+                if let Some(stored) = &stored_census {
+                    self.database.claim_birth_census(at, stored).await?;
+                }
+                frame
             } else {
                 self.seal_restore_entry(&frame_log, at, &mut entry).await?
             };

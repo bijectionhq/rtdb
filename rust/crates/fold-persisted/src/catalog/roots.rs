@@ -277,7 +277,8 @@ async fn open_inherited_catalog(
     let mut meta = DbHead::fork_child_at_root_with_valid_time(parent_meta, *parent.as_bytes(), *database.as_bytes(), pin.root_lsn, root, Some(cut), pin.cap.or(selected.effective_cap()), valid_time, edge, catalogs.fold_meta_limits)
         .map_err(|error| refused(&error))?;
     let system_time = meta.head().system_time;
-    if pin.exact.is_some() || valid_time.is_some() {
+    // A cap this birth adds hides parent rows the parent's census counts, so that census is not the child's.
+    if meta.fork_caps().len() > parent_meta.fork_caps().len() {
         let deferred = Cut { basis: Basis::new(*database.as_bytes(), cut.basis.position()), system_time: cut.system_time };
         meta.census_fold_mut().defer_boundary(deferred);
     }

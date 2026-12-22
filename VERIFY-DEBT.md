@@ -2393,3 +2393,5 @@ Written, not run (no cargo, no terraform under the owner rule):
 - fix(restore, cold): the caps of a restore or fork are dropped by one decision over the live head, its catalog files and its cold archive (`history/settlement/decision.rs`).
   Owes Verus `cap_settlement` (baseline + 5 controls), link `--area cap_settlement` (2 controls), `lake build RTDB.System.Compose.CapSettlement`, a regenerated `census.tsv`,
   `cargo test --locked -p rtdb-fold-persisted settlement -p rtdb-maintenance -p rtdb-writer pipeline`, and the `owned-mask` shell gate with its mutants. Nothing was compiled, proved or run.
+- fix(fork): a capped fork's genesis names the persisted census of its cut, and every later record folds over it.
+  Owes `cargo test --locked -p rtdb-fold-persisted -p rtdb-tx -p rtdb-writer` and the `frame-commitment` shell gate. Nothing was compiled or run.

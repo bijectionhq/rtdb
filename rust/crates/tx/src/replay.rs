@@ -1542,6 +1542,8 @@ impl Committed {
         let missing = || Anomaly::from_code(rtdb_fold_persisted::errors::MISSING_SNAPSHOT, "The census transition carries no persisted census snapshot");
         let head = self.transactions.head();
         let census = match (restore, edit, mask) {
+            (None, None, None) if entry.fork.is_some() && head.meta.census_fold().deferred_boundary().is_some() =>
+                CensusTransition::Census(head.load_birth_census(snapshot.as_ref().ok_or_else(missing)?).await?),
             (None, None, None) if snapshot.is_none() => return Ok(None),
             (Some(restore), None, None) => {
                 let rtdb_history::lineage::Restored { cap, marker_commit_micros, position, at, root, kept, scope_change, previous_marker } = restore;
@@ -1814,6 +1816,10 @@ impl Committed {
             let inherited = meta.inherited_birth_admission()?;
             if admission != inherited {
                 return Err(invalid("The genesis does not admit exactly its inherited lazy families"));
+            }
+            if meta.census_fold().deferred_boundary().is_some() {
+                let census = self.take_prepared_census(frame_version)?;
+                self.transactions.rebase(self.transactions.head().clone().with_census(census))?;
             }
             self.pending_fork = None;
             self.forked = Some((parent, ForkPin { root_lsn: catalog.through, root: catalog.root, cap: catalog.cap_time.map(Timestamp), exact: None }));

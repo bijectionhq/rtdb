@@ -3319,12 +3319,23 @@ impl Writes<'_> {
         } else {
             None
         };
-        let mut write = self.reserve_control(writer_epoch, Record::Beacon)?;
+        let at = self.database.seat.phase.writer().ok_or_else(no_writer)?.next;
+        let census = self.database.persist_birth_census(writer_epoch, at).await?;
+        let mut sections = Vec::new();
         if let Some(admission) = inherited {
-            write.entry.sections = rtdb_history::Entry::single(&admission)?;
+            sections.push(rtdb_value::schema::Framed::encode(&admission)?);
         }
+        if let Some((section, _)) = &census {
+            sections.push(section.clone());
+        }
+        let mut write = self.reserve_control(writer_epoch, Record::Beacon)?;
+        write.entry.sections = rtdb_history::Entry::new(sections)?;
         write.genesis = Some(genesis);
-        self.commit_one(writer_epoch, write).await.map(drop)
+        self.commit_one(writer_epoch, write).await?;
+        if let Some((_, stored)) = &census {
+            self.database.claim_birth_census(at, stored).await?;
+        }
+        Ok(())
     }
 
     pub(super) async fn append_sections(

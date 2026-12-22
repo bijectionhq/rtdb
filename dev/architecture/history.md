@@ -112,6 +112,7 @@ To distinguish two such projections, request a single differing cut on a fresh r
 The live register also retains the positions of the newest and staged candidates.
 At a contested position it takes the installed seal first.
 Collection derives fork genesis release from the nonempty published set.
+A fork below its parent's root cannot use the parent's census, so its genesis carries a CensusSnapshot of the inherited cut, and creating the fork still reads no rows.
 The broader protected set can veto deletion through reachability and keyring custody without releasing a claim.
 Each conditional register edit selects winners and pending boundary uploads from its own tagged input, since a writerless recovery may operate under the same epoch.
 Only sealed observations can supplement the restored hot history on takeover or same-seat recovery.

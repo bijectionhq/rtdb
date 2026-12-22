@@ -599,6 +599,28 @@ impl WriterCore {
         Ok(())
     }
 
+    /// The persisted census a capped fork's genesis at `at` must name, `None` where the birth inherits its parent's.
+    /// Every later record folds over it, so the child counts its own rows from its first one.
+    pub(in crate::pipeline) async fn persist_birth_census(
+        &mut self, epoch: AppendAuthority, at: Lsn,
+    ) -> Result<Option<(rtdb_history::Section, StoredCensus)>> {
+        if self.state().transactions.head().meta.census_fold().deferred_boundary().is_none() { return Ok(None); }
+        self.erasure_work().refresh_ledgers_now().await?;
+        let Some(census) = self.head().birth_census(&self.buffers, &self.options.memory).await? else { return Ok(None) };
+        let stored = self.persist_census_snapshot(epoch, at, &census).await?;
+        let section = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::CensusSnapshot::base(stored.digest))?;
+        Ok(Some((section, stored)))
+    }
+
+    /// Promotes the claim of a birth census whose genesis committed at `at`.
+    pub(in crate::pipeline) async fn claim_birth_census(&self, at: Lsn, stored: &StoredCensus) -> Result<()> {
+        let version = self.state().stream.version(at)?;
+        if let Err(error) = self.claim_committed_census(version, stored).await {
+            tracing::warn!(database = %self.options.database, code = %error.code.name, "Could not claim a birth census at its version");
+        }
+        Ok(())
+    }
+
     pub async fn edit_census_register(&mut self, declaration: rtdb_format::census::CensusRegister) -> Result<()> {
         self.require_admitted(rtdb_tx::request::RequestKind::Write)?;
         self.refresh().await?;
@@ -845,20 +867,11 @@ impl WriterCore {
         let mut aggregate = Aggregate::empty(home.meta.census_register().clone());
         let masks = self.erasure_reader.current();
 
-        let mut fold = home.meta.census_fold().clone();
+        let mut fold = match self.erasure().masked(home).birth_census(&self.buffers, &self.options.memory).await? {
+            Some(birth) => birth,
+            None => home.meta.census_fold().clone(),
+        };
         fold.advance_at(time, moment_time)?;
-        if let Some(deferred_cut) = fold.deferred_boundary() {
-            let masked = self.erasure().masked(home);
-            fold = rtdb_fold_persisted::persisted::rebuild_census(
-                &masked,
-                &self.buffers,
-                &self.options.memory,
-                deferred_cut,
-                home.meta.census_register().clone(),
-            ).await?;
-            fold.start_moments(moment_time);
-            fold.advance_at(time, moment_time)?;
-        }
         let catalog = home.snapshot().table_catalog();
         let placed_masks = home.meta.source_erasures(&masks);
         let totals = fold.aggregate_with_erases(home.snapshot().lineage_keys(), catalog.entries().map(|entry| &entry.table), &placed_masks)?;

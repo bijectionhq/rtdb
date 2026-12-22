@@ -988,6 +988,50 @@ mod bitemporal_o1_tests {
         );
     }
 
+    /// The parent's census at its root counts what it wrote after the cut, so a capped child replaces it before its
+    /// first commit folds over it.
+    #[tokio::test]
+    async fn a_capped_fork_counts_its_own_rows_after_it_writes_and_reopens() {
+        const CONTROL: Uuid = Uuid::from_u128(0x0c0);
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        cell.create(CONTROL).await;
+        let mut parent = cell.writer(DATABASE, 1).await;
+        // The control writes only what the child inherits, then what the child writes.
+        let mut control = cell.writer(CONTROL, 1).await;
+        let counted = |db: &WriterCore| db.head().meta.census_aggregate().ungrouped().values();
+
+        cell.at(100);
+        let first = parent.apply_transaction(&put_with_valid(1, 1, "kept", 0, 1000)).await.unwrap();
+        control.apply_transaction(&put_with_valid(1, 1, "kept", 0, 1000)).await.unwrap();
+        let inherited = counted(&control);
+        cell.at(200);
+        parent.apply_transaction(&put_with_valid(2, 1, "longer than the inherited row", 0, 1000)).await.unwrap();
+        parent.apply_transaction(&put_with_valid(3, 2, "written after the cut", 0, 1000)).await.unwrap();
+
+        let basis = parent.forks().fork_root(CHILD, ForkFrom::Position(first.basis.position())).await.unwrap();
+        let forked = parent.forks().shared_birth(CHILD, &basis, DEFAULT_HISTORY_WINDOW, None).await.unwrap();
+        put_birth_root(cell.store.as_ref(), CHILD, &forked, None).await.unwrap();
+        cell.logs.observer(CHILD).adopt_fork(forked.root, basis.basis()).await.unwrap();
+        let unwritten = cell.reader(CHILD).await;
+        assert_eq!(unwritten.recorded_census(None).await.unwrap().ungrouped().values(), inherited);
+
+        cell.at(300);
+        let mut child = cell.writer(CHILD, 1).await;
+        assert_eq!(counted(&child), inherited, "the genesis installs the census of the cut");
+        child.apply_transaction(&put_with_valid(4, 3, "the child's", 0, 1000)).await.unwrap();
+        control.apply_transaction(&put_with_valid(4, 3, "the child's", 0, 1000)).await.unwrap();
+        let expected = counted(&control);
+        assert_eq!(counted(&child), expected);
+        assert_eq!(child.recorded_census(None).await.unwrap().ungrouped().values(), expected);
+
+        let replayed = cell.reader(CHILD).await;
+        assert_eq!(counted(&replayed), expected, "replay from the birth root loads the persisted census");
+        child.flush_writer().flush().await.unwrap();
+        let rooted = cell.reader(CHILD).await;
+        assert_eq!(rooted.recorded_census(None).await.unwrap().ungrouped().values(), expected);
+    }
+
     #[tokio::test]
     async fn historical_exact_fork_completes_in_o1_without_scanning_parent_data_pages() {
         let cell = Cell::new();

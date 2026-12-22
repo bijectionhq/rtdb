@@ -586,6 +586,30 @@ impl HeadState {
         Ok(census)
     }
 
+    /// The census of the cut a capped birth inherits, `None` where the fold already is this database's own.
+    /// The parent's fold counts rows the cap hides and misses rows the parent changed after the cut.
+    pub async fn birth_census(
+        &self, buffers: &Arc<rtdb_unit_store::cache::BufferPool>, memory: &Arc<rtdb_budget::memory::MemoryBudget>,
+    ) -> Result<Option<crate::census::CensusFold>> {
+        let owed = self.meta.census_fold();
+        let Some(cut) = owed.deferred_boundary() else { return Ok(None) };
+        let mut census = crate::persisted::rebuild_census(self, buffers, memory, cut, self.meta.census_register().clone()).await?;
+        census.start_moments(owed.moment_time());
+        Ok(Some(census))
+    }
+
+    /// The persisted census a capped fork's genesis names. Replay loads it, since a later rebuild could find rows purged.
+    pub async fn load_birth_census(&self, snapshot: &crate::sections::CensusSnapshot) -> Result<crate::census::CensusFold> {
+        let owed = self.meta.census_fold();
+        let census = self.read_census_snapshot(snapshot.base_digest()?).await?;
+        if owed.deferred_boundary().is_none_or(|cut| census.time() != cut.system_time)
+            || census.moment_time() != owed.moment_time() || census.aggregate().register() != self.meta.census_register()
+        {
+            return Err(Anomaly::from_code(crate::errors::SNAPSHOT_MISMATCH, "The persisted birth census disagrees with the inherited cut or register"));
+        }
+        Ok(census)
+    }
+
     pub async fn load_edited_census(
         &self, previous: u32, declaration: &rtdb_format::census::CensusRegister,
         snapshot: &crate::sections::CensusSnapshot,

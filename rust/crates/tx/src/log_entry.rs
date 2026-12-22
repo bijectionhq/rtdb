@@ -383,9 +383,10 @@ pub fn payload_body(plain: &[u8], header: &FrameHeader, at: Lsn) -> Result<(Writ
 
 fn genesis_qualifier(family: &str) -> bool {
     use rtdb_fold_persisted::history::custody_edep::{CustodyEdep, EdepHeadRestore};
+    use rtdb_fold_persisted::sections::CensusSnapshot;
     use rtdb_history::admission::SchemaAdmitted;
 
-    matches!(family, SchemaAdmitted::NAME | CustodyEdep::NAME | EdepHeadRestore::NAME)
+    matches!(family, SchemaAdmitted::NAME | CustodyEdep::NAME | EdepHeadRestore::NAME | CensusSnapshot::NAME)
 }
 
 fn genesis_qualifiers(entry: &HistoryEntry, forked: bool) -> Result<HistoryEntry> {
@@ -396,6 +397,10 @@ fn genesis_qualifiers(entry: &HistoryEntry, forked: bool) -> Result<HistoryEntry
         return Err(invalid_genesis());
     }
     if entry.decode_section::<SchemaAdmitted>()?.is_some_and(|admitted| !forked || admitted.is_empty()) {
+        return Err(invalid_genesis());
+    }
+    // Only a fork can owe the census of an inherited cut.
+    if !forked && entry.section(<rtdb_fold_persisted::sections::CensusSnapshot as Schema>::NAME).is_some() {
         return Err(invalid_genesis());
     }
     if EdepHeadRestore::read(entry)?.is_some() != entry.section(CustodyEdep::NAME).is_some() {
