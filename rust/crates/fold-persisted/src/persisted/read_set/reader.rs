@@ -1,6 +1,7 @@
 use super::*;
 use crate::persisted::page_reader::{PrefetchConfig, next_prefetched};
 use futures::stream::FuturesOrdered;
+use rtdb_format::key_bound::{WalkStep, walk_step};
 use rtdb_value::coord::Version;
 
 /// Batch IIDs sort by log position. A missing lower bound can never rule a file out.
@@ -776,7 +777,8 @@ impl<'a> Reader<'a> {
                             if !seek.meets(page.keys.as_ref()) {
                                 continue;
                             }
-                            if page.iids.is_some_and(|(first, last)| target_iid < first || target_iid > last) {
+                            let iids = page.iids.as_ref().map(|(first, last)| (first.0.as_slice(), last.0.as_slice()));
+                            if !rtdb_format::key_bound::may_hold_row(iids, &target_iid.0) {
                                 continue;
                             }
                             if !opened.admits_points(page.page, &[target_iid], &self.memory).await? {
@@ -919,8 +921,9 @@ impl<'a> Reader<'a> {
                             added += usize::from(candidates.insert((handle, iid)));
                         }
                     }
-                    if live_advanced { continue; }
-                    if settled < room && !unread.is_empty() {
+                    let step = walk_step(live_advanced, settled, room, !unread.is_empty());
+                    if matches!(step, WalkStep::Recount) { continue; }
+                    if matches!(step, WalkStep::ReadPage) {
                         let window = if unread.len() == pages.len() && seek.wanted.is_some_and(|w| w <= 2) {
                             lookahead.min(2)
                         } else {
@@ -995,7 +998,7 @@ impl<'a> Reader<'a> {
                         unread = &unread[1..];
                         continue;
                     }
-                    if settled == 0 { break; }
+                    if matches!(step, WalkStep::Drained) { break; }
                     let batch = (0..settled)
                         .filter_map(|_| if seek.reverse { candidates.pop_last() } else { candidates.pop_first() })
                         .collect::<Vec<_>>();
@@ -1041,8 +1044,10 @@ impl<'a> Reader<'a> {
                             added += usize::from(candidates.insert((handle, iid)));
                         }
                     }
-                    if live_advanced { continue; }
-                    if settled < room && let Some((trie, page, _)) = unread.first() {
+                    let step = walk_step(live_advanced, settled, room, !unread.is_empty());
+                    if matches!(step, WalkStep::Recount) { continue; }
+                    if matches!(step, WalkStep::ReadPage) {
+                        let (trie, page, _) = &unread[0];
                         let window = allowance.as_deref_mut().filter(|_| !decoded.contains_key(&(*trie, *page)));
                         let (events, _charge) = keyed[*trie].event_page(*page, &self.memory, Some(&identity), window).await?;
                         if let Some(s) = stats.as_deref_mut() {
@@ -1095,7 +1100,7 @@ impl<'a> Reader<'a> {
                         unread = &unread[1..];
                         continue;
                     }
-                    if settled == 0 { break; }
+                    if matches!(step, WalkStep::Drained) { break; }
                     let batch = (0..settled)
                         .filter_map(|_| if seek.reverse { candidates.pop_last() } else { candidates.pop_first() })
                         .collect::<Vec<_>>();

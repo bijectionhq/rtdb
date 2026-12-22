@@ -1,4 +1,4 @@
-use crate::key_bound::{encloses, trailing_page_holds_later_keys, trails};
+use crate::key_bound::{a_key_in_range_keeps_its_page, cut, encloses, overlaps, trailing_page_holds_later_keys, trails};
 use crate::key_walk::{after_row, apart, holds, leads, owed};
 use crate::lex;
 use crate::primary_order::{Coordinate, precedes_in};
@@ -126,9 +126,9 @@ pub proof fn a_settled_key_precedes_both_layers(
         let first = pages[0]->Some_0;
         let page = pages[i]->Some_0;
         if reverse {
-            under(page.1, first.1, crate::key_bound::cut(key));
+            under(page.1, first.1, cut(key));
         } else {
-            past(crate::key_bound::cut(key), first.0, page.0);
+            past(cut(key), first.0, page.0);
         }
         trailing_page_holds_later_keys(reverse, key, page, held);
     }
@@ -198,6 +198,274 @@ pub proof fn no_two_pages_deliver_a_slice(reverse: bool, stops: Seq<Coordinate>,
     if m < n - 1 {
         assert(precedes_in(reverse, stops[m], stops[n - 1]));
         slices_transitive(reverse, stops[m], stops[n - 1], slice);
+    }
+}
+
+/// One range of a seek between two steps. `pages` are the unread pages in reading order, with the keys each would
+/// nominate. `live` are the live keys not yet taken, in the walk's direction. `waiting` are the candidates, and `seen`
+/// the keys the seek has resolved and reported.
+pub ghost struct Page { pub bounds: Option<Range>, pub keys: Set<Seq<u8>> }
+
+pub ghost struct Seek { pub pages: Seq<Page>, pub live: Seq<Seq<u8>>, pub waiting: Set<Seq<u8>>, pub seen: Set<Seq<u8>> }
+
+pub open spec fn bounds(pages: Seq<Page>) -> Seq<Option<Range>> { Seq::new(pages.len(), |i: int| pages[i].bounds) }
+
+pub open spec fn on_page(pages: Seq<Page>, key: Seq<u8>) -> bool {
+    exists|i: int| 0 <= i < pages.len() && (#[trigger] pages[i]).keys.contains(key)
+}
+
+/// Whether the seek has still to report `key`.
+pub open spec fn left(seek: Seek, key: Seq<u8>) -> bool {
+    on_page(seek.pages, key) || seek.live.contains(key) || seek.waiting.contains(key)
+}
+
+pub open spec fn pages_sorted(reverse: bool, pages: Seq<Page>) -> bool {
+    forall|i: int, j: int| 0 <= i < j < pages.len() ==> no_later(reverse, (#[trigger] pages[i]).bounds, (#[trigger] pages[j]).bounds)
+}
+
+pub open spec fn pages_bounded(pages: Seq<Page>) -> bool {
+    forall|i: int, key: Seq<u8>| 0 <= i < pages.len() && (#[trigger] pages[i]).keys.contains(key)
+        ==> #[trigger] may_hold(pages[i].bounds, key)
+}
+
+pub open spec fn live_sorted(reverse: bool, live: Seq<Seq<u8>>) -> bool {
+    forall|i: int, j: int| 0 <= i < j < live.len() ==> !leads(reverse, #[trigger] live[j], #[trigger] live[i])
+}
+
+/// No stored key is lost, and the seek reported no key past one it has still to report.
+pub open spec fn sound(reverse: bool, stored: spec_fn(Seq<u8>) -> bool, seek: Seek) -> bool {
+    &&& pages_sorted(reverse, seek.pages)
+    &&& pages_bounded(seek.pages)
+    &&& live_sorted(reverse, seek.live)
+    &&& forall|key: Seq<u8>| #[trigger] stored(key) ==> seek.seen.contains(key) || left(seek, key)
+    &&& forall|a: Seq<u8>, b: Seq<u8>| #[trigger] seek.seen.contains(a) && #[trigger] left(seek, b) ==> leads(reverse, a, b)
+}
+
+/// The candidates one step resolves: settled, and before every candidate it leaves.
+pub open spec fn resolves(reverse: bool, seek: Seek, batch: Set<Seq<u8>>) -> bool {
+    &&& forall|key: Seq<u8>| #[trigger] batch.contains(key) ==>
+        seek.waiting.contains(key) && settles(reverse, key, bounds(seek.pages), seek.live)
+    &&& forall|key: Seq<u8>, other: Seq<u8>| #[trigger] batch.contains(key) && #[trigger] seek.waiting.contains(other)
+        && !batch.contains(other) ==> leads(reverse, key, other)
+}
+
+pub open spec fn takes_live(before: Seek, after: Seek) -> bool {
+    before.live.len() > 0
+        && after == (Seek { live: before.live.drop_first(), waiting: before.waiting.insert(before.live[0]), ..before })
+}
+
+pub open spec fn reads_page(before: Seek, after: Seek) -> bool {
+    before.pages.len() > 0
+        && after == (Seek { pages: before.pages.drop_first(), waiting: before.waiting.union(before.pages[0].keys), ..before })
+}
+
+pub open spec fn resolves_into(reverse: bool, before: Seek, batch: Set<Seq<u8>>, after: Seek) -> bool {
+    resolves(reverse, before, batch)
+        && after == (Seek { waiting: before.waiting.difference(batch), seen: before.seen.union(batch), ..before })
+}
+
+pub open spec fn steps(reverse: bool, before: Seek, after: Seek) -> bool {
+    ||| takes_live(before, after)
+    ||| reads_page(before, after)
+    ||| exists|batch: Set<Seq<u8>>| #[trigger] resolves_into(reverse, before, batch, after)
+}
+
+/// Where the first page or live key goes, every other keeps its place.
+proof fn only_the_first_moves(before: Seek, after: Seek, key: Seq<u8>)
+    requires takes_live(before, after) || reads_page(before, after),
+    ensures left(before, key) == left(after, key),
+{
+    if takes_live(before, after) {
+        if before.live.contains(key) {
+            let i = choose|i: int| 0 <= i < before.live.len() && before.live[i] == key;
+            if i > 0 { assert(after.live[i - 1] == key); }
+        }
+        if after.live.contains(key) {
+            let i = choose|i: int| 0 <= i < after.live.len() && after.live[i] == key;
+            assert(before.live[i + 1] == key);
+        }
+    } else {
+        if on_page(before.pages, key) {
+            let i = choose|i: int| 0 <= i < before.pages.len() && (#[trigger] before.pages[i]).keys.contains(key);
+            if i > 0 { assert(after.pages[i - 1].keys.contains(key)); }
+        }
+        if on_page(after.pages, key) {
+            let i = choose|i: int| 0 <= i < after.pages.len() && (#[trigger] after.pages[i]).keys.contains(key);
+            assert(before.pages[i + 1].keys.contains(key));
+        }
+        if before.pages[0].keys.contains(key) { assert(on_page(before.pages, key)); }
+    }
+}
+
+proof fn a_settled_candidate_leads(
+    reverse: bool, stored: spec_fn(Seq<u8>) -> bool, seek: Seek, batch: Set<Seq<u8>>, a: Seq<u8>, b: Seq<u8>,
+)
+    requires
+        sound(reverse, stored, seek), resolves(reverse, seek, batch), batch.contains(a),
+        on_page(seek.pages, b) || seek.live.contains(b),
+    ensures leads(reverse, a, b),
+{
+    let pages = bounds(seek.pages);
+    assert forall|i: int| 0 <= i < pages.len() implies no_later(reverse, pages[0], #[trigger] pages[i]) by {
+        if i > 0 {
+            assert(no_later(reverse, seek.pages[0].bounds, seek.pages[i].bounds));
+        } else if pages[0] is Some {
+            let own = pages[0]->Some_0;
+            lex::order(own.0, own.0);
+            lex::order(own.1, own.1);
+        }
+    }
+    assert forall|i: int| 0 <= i < seek.live.len() implies !leads(reverse, #[trigger] seek.live[i], seek.live[0]) by {
+        if i == 0 { lex::order(seek.live[0], seek.live[0]); }
+    }
+    a_settled_key_precedes_both_layers(reverse, a, pages, seek.live);
+    if on_page(seek.pages, b) {
+        let i = choose|i: int| 0 <= i < seek.pages.len() && (#[trigger] seek.pages[i]).keys.contains(b);
+        assert(may_hold(seek.pages[i].bounds, b));
+        assert(may_hold(pages[i], b));
+    } else {
+        let i = choose|i: int| 0 <= i < seek.live.len() && seek.live[i] == b;
+        assert(leads(reverse, a, seek.live[i]));
+    }
+}
+
+// LAW PRIMARY-WALK-9. No step of a seek loses a stored key or reports one out of turn.
+pub proof fn a_step_keeps_every_key(reverse: bool, stored: spec_fn(Seq<u8>) -> bool, before: Seek, after: Seek)
+    requires sound(reverse, stored, before), steps(reverse, before, after),
+    ensures sound(reverse, stored, after),
+{
+    if takes_live(before, after) || reads_page(before, after) {
+        assert forall|key: Seq<u8>| left(before, key) == #[trigger] left(after, key) by {
+            only_the_first_moves(before, after, key);
+        }
+        assert forall|key: Seq<u8>| #[trigger] stored(key) implies after.seen.contains(key) || left(after, key) by {
+            only_the_first_moves(before, after, key);
+        }
+        if takes_live(before, after) {
+            assert forall|i: int, j: int| 0 <= i < j < after.live.len()
+                implies !leads(reverse, #[trigger] after.live[j], #[trigger] after.live[i]) by {
+                assert(after.live[i] == before.live[i + 1] && after.live[j] == before.live[j + 1]);
+            }
+        } else {
+            assert forall|i: int, j: int| 0 <= i < j < after.pages.len()
+                implies no_later(reverse, (#[trigger] after.pages[i]).bounds, (#[trigger] after.pages[j]).bounds) by {
+                assert(after.pages[i] == before.pages[i + 1] && after.pages[j] == before.pages[j + 1]);
+            }
+            assert forall|i: int, key: Seq<u8>| 0 <= i < after.pages.len() && (#[trigger] after.pages[i]).keys.contains(key)
+                implies #[trigger] may_hold(after.pages[i].bounds, key) by {
+                assert(after.pages[i] == before.pages[i + 1]);
+                assert(may_hold(before.pages[i + 1].bounds, key));
+            }
+        }
+    } else {
+        let batch = choose|batch: Set<Seq<u8>>| #[trigger] resolves_into(reverse, before, batch, after);
+        assert forall|key: Seq<u8>| #[trigger] stored(key) implies after.seen.contains(key) || left(after, key) by {
+            assert(before.seen.contains(key) || left(before, key));
+        }
+        assert forall|a: Seq<u8>, b: Seq<u8>| #[trigger] after.seen.contains(a) && #[trigger] left(after, b)
+            implies leads(reverse, a, b) by {
+            assert(left(before, b));
+            if !before.seen.contains(a) {
+                assert(batch.contains(a));
+                if on_page(before.pages, b) || before.live.contains(b) {
+                    a_settled_candidate_leads(reverse, stored, before, batch, a, b);
+                }
+            }
+        }
+    }
+}
+
+// LAW PRIMARY-WALK-10. Nor does any number of steps.
+pub proof fn every_step_keeps_every_key(reverse: bool, stored: spec_fn(Seq<u8>) -> bool, states: Seq<Seek>, n: int)
+    requires
+        0 <= n < states.len(), sound(reverse, stored, states[0]),
+        forall|i: int, j: int| 0 <= i < states.len() - 1 && j == i + 1 ==>
+            steps(reverse, #[trigger] states[i], #[trigger] states[j]),
+    ensures sound(reverse, stored, states[n]),
+    decreases n,
+{
+    if n > 0 {
+        every_step_keeps_every_key(reverse, stored, states, n - 1);
+        assert(steps(reverse, states[n - 1], states[n]));
+        a_step_keeps_every_key(reverse, stored, states[n - 1], states[n]);
+    }
+}
+
+// LAW PRIMARY-WALK-11. A seek that stops has reported every stored key up to its last one. This is the report
+// `a_walk_misses_nothing` takes of the range the walk stands in.
+pub proof fn a_stopped_seek_reports_its_prefix(
+    reverse: bool, stored: spec_fn(Seq<u8>) -> bool, seek: Seek, frontier: Seq<u8>, key: Seq<u8>,
+)
+    requires sound(reverse, stored, seek), seek.seen.contains(frontier), stored(key), !leads(reverse, frontier, key),
+    ensures seek.seen.contains(key),
+{}
+
+/// What the shell knows when `walk_step` answers `Drained`: no page is unread, the least live key was not taken though
+/// there was room for it, and no candidate is settled.
+pub open spec fn stands_drained(reverse: bool, seek: Seek) -> bool {
+    &&& seek.pages.len() == 0
+    &&& seek.live.len() > 0 ==> !settles(reverse, seek.live[0], bounds(seek.pages), Seq::empty())
+    &&& forall|key: Seq<u8>| #[trigger] seek.waiting.contains(key) ==>
+        exists|least: Seq<u8>| seek.waiting.contains(least) && !#[trigger] settles(reverse, least, bounds(seek.pages), seek.live)
+}
+
+// LAW PRIMARY-WALK-12. A drained seek has reported every stored key. This is the report `a_walk_misses_nothing` takes of
+// each range the walk has left.
+pub proof fn a_drained_seek_reports_its_range(
+    reverse: bool, stored: spec_fn(Seq<u8>) -> bool, seek: Seek, key: Seq<u8>,
+)
+    requires sound(reverse, stored, seek), stands_drained(reverse, seek), stored(key),
+    ensures seek.seen.contains(key),
+{
+    assert(bounds(seek.pages).len() == 0);
+    if seek.live.len() > 0 {
+        assert(settles(reverse, seek.live[0], bounds(seek.pages), Seq::empty()));
+    }
+    if seek.waiting.contains(key) {
+        let least = choose|least: Seq<u8>| seek.waiting.contains(least)
+            && !#[trigger] settles(reverse, least, bounds(seek.pages), seek.live);
+        assert(settles(reverse, least, bounds(seek.pages), seek.live));
+    }
+}
+
+/// A page the exact point route meets, with the row identities on it and the keys it holds.
+pub ghost struct PointPage { pub bounds: Option<Range>, pub iids: Option<Range>, pub keys: Set<Seq<u8>> }
+
+/// The page is passed over: `key_bound::byte_bounds_meet` or `key_bound::may_hold_row` refuses it.
+pub open spec fn passed_over(page: PointPage, key: Seq<u8>, end: Seq<u8>, iid: Seq<u8>) -> bool {
+    ||| (page.bounds matches Some(b) && !overlaps(b, key, end))
+    ||| (page.iids matches Some(b) && (lex::before(iid, b.0) || lex::before(b.1, iid)))
+}
+
+// LAW PRIMARY-WALK-13. The exact point route gives the same report. `resolved` says that the history of `iid`, the one
+// row identity of `key`, was read: the shell reads it when a live run names the key or a page is not passed over.
+pub proof fn a_point_misses_nothing(
+    key: Seq<u8>, end: Seq<u8>, iid: Seq<u8>, live: Set<Seq<u8>>, pages: Seq<PointPage>,
+    stored: spec_fn(Seq<u8>) -> bool, resolved: bool, held: Seq<u8>,
+)
+    requires
+        end == key.push(0u8),
+        forall|k: Seq<u8>| #[trigger] stored(k) ==>
+            live.contains(k) || exists|i: int| 0 <= i < pages.len() && (#[trigger] pages[i]).keys.contains(k),
+        forall|i: int| 0 <= i < pages.len() && (#[trigger] pages[i]).keys.contains(key) ==>
+            may_hold(pages[i].bounds, key)
+            && (pages[i].iids matches Some(b) ==> !lex::before(iid, b.0) && !lex::before(b.1, iid)),
+        live.contains(key) ==> resolved,
+        forall|i: int| 0 <= i < pages.len() && (#[trigger] pages[i]).keys.contains(key)
+            && !passed_over(pages[i], key, end, iid) ==> resolved,
+        stored(held), holds((key, end), held),
+    ensures held == key, resolved,
+{
+    crate::key_walk::below_next(key, held);
+    crate::key_walk::below_next(key, key);
+    lex::order(held, key);
+    lex::order(key, key);
+    if !live.contains(key) {
+        let i = choose|i: int| 0 <= i < pages.len() && (#[trigger] pages[i]).keys.contains(key);
+        if pages[i].bounds is Some {
+            a_key_in_range_keeps_its_page(pages[i].bounds->Some_0, key, key, end);
+        }
+        assert(!passed_over(pages[i], key, end, iid));
     }
 }
 

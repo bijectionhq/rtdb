@@ -1108,7 +1108,7 @@ Estimates are marked.
 | --- | --- | --- | --- |
 | What is verified | A second pass that recomputes the keys of the answer's range | The decisions that say which keys are settled, which ranges are drained and what a page still owes | The row paths as they stand |
 | Lines under contract | About 600 for the checker, estimated, and the merge of (b) again inside it | About 1,500 for row pages, estimated, of which about 1,100 now have contracts | About 2,700 for the primary page alone, estimated, much of it async code that Verus cannot mount |
-| Added work per read | One more pass over the keys and version headers of the range, with no new fetch while the pages are cached | None in I/O; key comparisons in the settle and frontier decisions run byte by byte in the verified order instead of `memcmp` | None |
+| Added work per read | One more pass over the keys and version headers of the range, with no new fetch while the pages are cached | None. Key comparisons stay the library's, under a contract that states the verified order | None |
 | Authorization | Repeats the visibility decision for each candidate | Runs after the walk: a hidden winner still settles its key | Same as (b) |
 | Erased rows | Needs the same mask at the same cut | A hidden version still nominates or settles its key, and is dropped later | Same as (b) |
 | Valid time | Repeats the slice computation | The cursor keeps its key for the later slices, and the row test splits them | Same as (b) |
@@ -1123,17 +1123,24 @@ Three cheap completeness proofs were considered for the checker, and none works 
 
 So a checker without a second pass is (b) under another name, and a checker with one doubles key work and still trusts the page inventory.
 
-### Recommendation
+### Decision
 
-Take (b).
+The owner chose (b) on 22 December 2026.
 Row pages go through one walk, and the engine behind it only has to report keys in order and say when it is drained.
 The typed page and the Arrow page already share this walk.
-Leave SQL, joins, search and statistics outside the claim until each has its own argument.
+
+The claim covers primary row pages and point reads, on the premises listed below.
+Counts, totals, series and text, vector and spatial searches are outside it until each has its own argument, and so are SQL, joins and statistics.
+A guarantee that needs one of them stays open.
+The core grows in this order: point reads and row pages complete, then unit rows, then counts and totals, then series.
+A search first needs a statement of what it promises, since an approximate index does not promise that nothing is missing.
 
 ### The first slice
 
 [`key_walk`](../../rust/crates/typed/src/key_walk.rs) decides which ranges may follow each other, which key a source may report next, which staged rows a page includes and what a continuation still owes.
-[`key_bound`](../../rust/crates/format/src/key_bound.rs) decides when a key is settled across unread persisted pages and live keys, and the order in which pages are read.
+[`key_bound`](../../rust/crates/format/src/key_bound.rs) decides which pages may hold a key of the range, the order in which they are read, when a key is settled across unread pages and live keys, and which step a seek takes next.
+The laws carry these decisions through every step of a seek: one that stops has reported every stored key up to its last, and one that drains has reported them all.
+An exact point read gives the same report by another route: it derives the row's IID and reads its history unless every page is passed over.
 Production calls both.
 The laws are listed under [primary page completeness](../../verification/rtdb/TRACE.md#primary-page-completeness).
 
@@ -1141,13 +1148,15 @@ What the claim still takes on trust:
 
 - a merge keeps every version it does not elide, and a dated file is skipped only when it holds no version current at the floor;
 - the writer adds every present key of a page to the page's bounds, which then enclose them by proof;
-- a live run yields its keys in order, and the shell passes the first unread page and the least live key;
-- an exact point read does not use the settle decision: it derives the row's IID and relies on IID bounds and membership blocks;
+- the shell does what each step says: it takes the least live key, nominates every admitted key of the page it reads, and resolves the first settled candidates;
+- a live run yields its keys in order, and one key has one IID, which the point route derives;
+- a membership block names every IID on its page, and a page that a zone map skips holds nothing the query admits;
+- the library orders byte slices as the verified order does ([`lex_native`](../../rust/crates/value/src/lex_native.rs));
 - resolving a key gives its visible slices at the cut;
 - a page decodes to what was written, and the residual predicate means what Lean says it means.
 
 A full second pass over the keys remains possible as a sampled audit.
-It is not built and no production read runs one.
+It is not approved, it is not built and no production read runs one.
 
 ## Read consistency
 

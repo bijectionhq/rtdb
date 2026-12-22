@@ -7,7 +7,9 @@
 
 use std::cmp::Ordering;
 
+#[cfg(verus_keep_ghost)]
 use rtdb_value::lex;
+use rtdb_value::lex_native;
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
@@ -88,7 +90,7 @@ pub proof fn nearer(a: Seq<u8>, b: Seq<u8>)
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == lex::before(a@, b@),
 ))]
-fn precedes(a: &[u8], b: &[u8]) -> bool { matches!(lex::compare(a, b), Ordering::Less) }
+fn precedes(a: &[u8], b: &[u8]) -> bool { matches!(lex_native::compare(a, b), Ordering::Less) }
 
 /// Exclusive end of a single storage key, even when another id extends it.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

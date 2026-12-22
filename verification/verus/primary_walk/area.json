@@ -1,5 +1,5 @@
 {
-  "summary": "Completeness of a primary page: page bounds that enclose every key added to the page, disjoint key ranges walked in order, the keys a source may report, the settled frontier across unread persisted pages and live keys, the point range, the staged rows of a page and what a continuation still owes.",
+  "summary": "Completeness of a primary page: page bounds that enclose every key added to the page, disjoint key ranges walked in order, the keys a source may report, the settled frontier across unread persisted pages and live keys, the steps of a seek and of the exact point route, the point range, the staged rows of a page and what a continuation still owes. lex_native::compare is a trusted library specification.",
   "caller_sources": [
     "rust/crates/typed/src/read/primary.rs",
     "rust/crates/typed/src/seek.rs",
@@ -24,10 +24,13 @@
     "proof::key_bound::copied": "rust/crates/format/src/key_bound.rs",
     "proof::key_bound::cut_leads": "rust/crates/format/src/key_bound.rs",
     "proof::key_bound::cuts_order": "rust/crates/format/src/key_bound.rs",
+    "proof::key_bound::is_point": "rust/crates/format/src/key_bound.rs",
     "proof::key_bound::joined": "rust/crates/format/src/key_bound.rs",
+    "proof::key_bound::may_hold_row": "rust/crates/format/src/key_bound.rs",
     "proof::key_bound::page_order": "rust/crates/format/src/key_bound.rs",
     "proof::key_bound::settles": "rust/crates/format/src/key_bound.rs",
     "proof::key_bound::trailing_page_holds_later_keys": "rust/crates/format/src/key_bound.rs",
+    "proof::key_bound::walk_step": "rust/crates/format/src/key_bound.rs",
     "proof::key_bound::wider": "rust/crates/format/src/key_bound.rs",
     "proof::key_walk::after": "rust/crates/typed/src/key_walk.rs",
     "proof::key_walk::after_row": "rust/crates/typed/src/key_walk.rs",
@@ -38,12 +41,19 @@
     "proof::key_walk::precedes": "rust/crates/typed/src/key_walk.rs",
     "proof::key_walk::reports": "rust/crates/typed/src/key_walk.rs",
     "proof::key_walk::settled": "rust/crates/typed/src/key_walk.rs",
+    "proof::laws::a_drained_seek_reports_its_range": "verification/verus/primary_walk/laws.rs",
     "proof::laws::a_later_slice_is_in_an_owed_key": "verification/verus/primary_walk/laws.rs",
+    "proof::laws::a_point_misses_nothing": "verification/verus/primary_walk/laws.rs",
     "proof::laws::a_point_range_holds_its_key_alone": "verification/verus/primary_walk/laws.rs",
+    "proof::laws::a_settled_candidate_leads": "verification/verus/primary_walk/laws.rs",
     "proof::laws::a_settled_key_precedes_both_layers": "verification/verus/primary_walk/laws.rs",
+    "proof::laws::a_step_keeps_every_key": "verification/verus/primary_walk/laws.rs",
+    "proof::laws::a_stopped_seek_reports_its_prefix": "verification/verus/primary_walk/laws.rs",
     "proof::laws::a_walk_misses_nothing": "verification/verus/primary_walk/laws.rs",
+    "proof::laws::every_step_keeps_every_key": "verification/verus/primary_walk/laws.rs",
     "proof::laws::neighbours_apart_are_all_apart": "verification/verus/primary_walk/laws.rs",
     "proof::laws::no_two_pages_deliver_a_slice": "verification/verus/primary_walk/laws.rs",
+    "proof::laws::only_the_first_moves": "verification/verus/primary_walk/laws.rs",
     "proof::laws::past": "verification/verus/primary_walk/laws.rs",
     "proof::laws::ranges_apart_order_their_keys": "verification/verus/primary_walk/laws.rs",
     "proof::laws::slices_transitive": "verification/verus/primary_walk/laws.rs",
@@ -165,8 +175,8 @@
       "mutate": [
         {
           "file": "rust/crates/format/src/key_bound.rs",
-          "find": "lex::compare(prefix, min) }, Ordering::Less)",
-          "replace": "lex::compare(prefix, min) }, Ordering::Less | Ordering::Equal)"
+          "find": "lex_native::compare(prefix, min) }, Ordering::Less)",
+          "replace": "lex_native::compare(prefix, min) }, Ordering::Less | Ordering::Equal)"
         }
       ],
       "expect": [
@@ -199,8 +209,8 @@
       "mutate": [
         {
           "file": "rust/crates/format/src/key_bound.rs",
-          "find": "lex::compare(key, at) }, Ordering::Less)",
-          "replace": "lex::compare(key, at) }, Ordering::Less | Ordering::Equal)"
+          "find": "lex_native::compare(key, at) }, Ordering::Less)",
+          "replace": "lex_native::compare(key, at) }, Ordering::Less | Ordering::Equal)"
         }
       ],
       "expect": [
@@ -216,8 +226,8 @@
       "mutate": [
         {
           "file": "rust/crates/format/src/key_bound.rs",
-          "find": "lex::compare(right_max, left_max)",
-          "replace": "lex::compare(left_max, right_max)"
+          "find": "lex_native::compare(right_max, left_max)",
+          "replace": "lex_native::compare(left_max, right_max)"
         }
       ],
       "expect": [
@@ -267,14 +277,65 @@
       "mutate": [
         {
           "file": "rust/crates/format/src/key_bound.rs",
-          "find": "!matches!(lex::compare(bounds.1, byte_bound_prefix(lo)), Ordering::Less)",
-          "replace": "matches!(lex::compare(bounds.1, byte_bound_prefix(lo)), Ordering::Greater)"
+          "find": "!matches!(lex_native::compare(bounds.1, byte_bound_prefix(lo)), Ordering::Less)",
+          "replace": "matches!(lex_native::compare(bounds.1, byte_bound_prefix(lo)), Ordering::Greater)"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/format/src/key_bound.rs",
           "function": "byte_bounds_meet",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "point_of_any_length": {
+      "defect": "Route a longer range as the point of its first key.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/key_bound.rs",
+          "find": "hi.len() - 1 != n || hi[n] != 0",
+          "replace": "hi.len() - 1 != n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/key_bound.rs",
+          "function": "is_point",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "last_row_skipped": {
+      "defect": "Pass over a page whose greatest row identity is the point's.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/key_bound.rs",
+          "find": "!matches!(lex_native::compare(last, iid), Ordering::Less)",
+          "replace": "matches!(lex_native::compare(iid, last), Ordering::Less)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/key_bound.rs",
+          "function": "may_hold_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "drained_with_unread_pages": {
+      "defect": "End a range while a page is unread.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/key_bound.rs",
+          "find": "if settled < room && unread { return WalkStep::ReadPage; }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/key_bound.rs",
+          "function": "walk_step",
           "category": "postcondition not satisfied"
         }
       ]

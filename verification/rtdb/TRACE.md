@@ -2190,13 +2190,17 @@ It serves the completeness half of `ReferenceAnswer` for a point read and a prim
 | `a_page_encloses_its_keys` | The recorded bounds of a page enclose every byte key added to it, in any order, and joining two leaves keeps both. | `ByteBounds::with` in `statistics.rs` `fold`, `joined` in `KeyedPage::widen` |
 | `a_key_in_range_keeps_its_page` | A range that holds a key of the page meets its bounds, so no such page is skipped. | `byte_bounds_meet`, `byte_bounds_contain` |
 | `root_cover` `inventory_whole` | The files of a complete cut hold every row written at or below it. | `live/coverage.rs` `decide` |
+| `a_step_keeps_every_key`, `every_step_keeps_every_key` | Taking a live key, reading a page or resolving settled candidates loses no stored key and reports none out of turn. | both seek loops, `walk_step` |
+| `a_stopped_seek_reports_its_prefix`, `a_drained_seek_reports_its_range` | A seek that stops has reported every stored key up to its last one, and a drained seek has reported them all. | `walk_step`, `RangeSeek::exhausted` |
+| `a_point_misses_nothing` | The exact point route resolves the history of its key when a version of it is stored. | `is_point`, `byte_bounds_meet`, `may_hold_row` |
 | `a_point_range_holds_its_key_alone` | A point range selects one key, even where another id extends it. | `seek::after_row` |
 | `a_later_slice_is_in_an_owed_key` | A continuation's ranges hold every slice after its cursor. | `after` |
 | `some_page_delivers_each_slice`, `no_two_pages_deliver_a_slice` | A finished chain of pages delivers each slice once. | `primary_cmp` |
 
-`a_walk_misses_nothing` takes the source's report as its premise, and `a_settled_key_precedes_both_layers` supports it for one step of the seek.
-No law yet composes the steps of the seek loop into that report, so the two are joined by reading [the loop](../../rust/crates/fold-persisted/src/persisted/read_set/reader.rs), not by proof.
-The exact point route resolves a derived IID and does not call `settles`.
+`a_walk_misses_nothing` takes the source's report as its premise.
+`a_stopped_seek_reports_its_prefix`, `a_drained_seek_reports_its_range` and `a_point_misses_nothing` give that report.
+The three moves of a seek are stated in `steps`, and [the loop](../../rust/crates/fold-persisted/src/persisted/read_set/reader.rs) is matched to them by reading.
+`exhausted` also requires that no page, live key or candidate is left.
 Three facts about the page inventory remain premises: `fold` visits every present cell of the column, a merge writes every version of its inputs that it does not elide, and `TrieKey::may_hold_at` skips a dated file only when none of its versions is current at the floor.
 `RTDB.Read.VisibleWindow.primary_at_closure` and `RTDB.Query.RangeObservation.continuation_eq` state the matching facts about resolved histories and continuations in Lean. No mechanized link connects them to these laws.
 The other premises are listed under [answer completeness](../../dev/architecture/read.md#answer-completeness).
@@ -2483,7 +2487,7 @@ no-check ruling (source inspection only).
 No `assume(`, `admit(`, `external_body`, `external_fn_specification` or `assume_specification` occurs in
 `rust/crates/{writer,log,fold-persisted,tx,reclaim-ledger,cell,typed,value}` or in the flagship areas
 (`retained_watch_ack`, `reclaim_kernel`, `segment_boundary`, `fold`, `quarantine_bound`,
-`dependencies/segment_collection`) (source scan, 22 Dec). The only site under `verification/` is
+`dependencies/segment_collection`) (source scan, 22 Dec). `rust/crates/value/src/lex_native.rs` adds one `external_body`, the contract of the library's byte-slice comparison, mounted by `primary_walk` only and off this path (22 Dec). The only site under `verification/` is
 `verification/verus/trie_leaf_merge/laws.rs:9` (`Ord::cmp` on arrays), off the flagship path. The floor is zero.
 
 ### Models stated twice

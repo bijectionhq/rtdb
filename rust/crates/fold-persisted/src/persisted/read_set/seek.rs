@@ -40,7 +40,7 @@ impl KeySeek<'_> {
     /// The single binary entity id payload when the range selects exactly `[key, key || 0x00)`.
     pub(super) fn exact_binary_point(&self) -> Option<&[u8]> {
         let (lo, hi) = self.binary_payload()?;
-        (hi.strip_suffix(&[0]) == Some(lo)).then_some(lo)
+        rtdb_format::key_bound::is_point(lo, hi).then_some(lo)
     }
 
     /// The typed key and entity a put with `id` nominates in this range, if any. An id outside it that is not bytes

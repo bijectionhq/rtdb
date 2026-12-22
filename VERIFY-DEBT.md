@@ -2240,7 +2240,7 @@ Written, not run (no cargo, no terraform under the owner rule):
 - verify(query): one SQL truth in Lean; OuterJoin and ScalarTrace use RTDB.Query.Relational's.
   Owes `lake build RTDB.Query.All` (OuterJoin, ScalarTrace, SearchVisibility; risks: `decide` in `moving_nullable_side_where_can_create_a_row`, simp over `some (above ..)` in `word_exact` and the stock selection). Nothing was built.
 - refactor(read): decide what a primary page still owes in functions under contract.
-  Owes `python3 verification/rtdb/run_area.py primary_walk` with its ten controls, the other areas that mount `lex.rs` or `primary_order.rs` only if those files change, `python3 verification/rtdb/check_verus_bindings.py` and the `primary-row-page` shell gate with its mutants.
+  Owes `python3 verification/rtdb/run_area.py primary_walk` with its controls, the other areas that mount `lex.rs` or `primary_order.rs` only if those files change, `python3 verification/rtdb/check_verus_bindings.py` and the `primary-row-page` shell gate with its mutants.
   Owes `cargo test --locked -p rtdb-format`, `cargo test --locked -p rtdb-typed primary`, `cargo test --locked -p rtdb-fold-persisted read_set` and `cargo test --locked -p rtdb-database adapter_read`.
   Settle and frontier comparisons use the byte loop of `lex::compare`; its cost on long keys was not measured.
   Nothing was compiled, proved or run.
@@ -2328,3 +2328,6 @@ Written, not run (no cargo, no terraform under the owner rule):
   Nothing was compiled, proved or run. Owes `cargo test --locked -p rtdb-fold-persisted -p rtdb-tx -p rtdb-writer`,
   `run_area.py retry_identity` and `run_area.py receipt_lifetime`, each with the controls `replacement_forgets_floor` and `silent_replacement_covers`,
   `lake build RTDB.Core.DecidedOnce`, and the shell gates `window-pending` and `multi-replay`.
+- verify(read): a seek and an exact point read report every key they pass (`primary_walk` laws 9 to 13, `key_bound::{is_point, may_hold_row, walk_step}`), and `lex_native::compare` states the library order as a trusted contract.
+  Owes `python3 verification/rtdb/run_area.py primary_walk` with all its controls, `python3 verification/rtdb/check_verus_bindings.py`, a regenerated `census.tsv` with the new trusted function, and `cargo test --locked -p rtdb-value lex_native`, `-p rtdb-format key_bound`, `-p rtdb-format statistics` and `-p rtdb-fold-persisted seek`.
+  Nothing was compiled, proved or run.

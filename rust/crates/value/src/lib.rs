@@ -39,6 +39,7 @@ pub mod key_range;
 pub mod labels;
 pub mod lapse;
 pub mod lex;
+pub mod lex_native;
 pub mod relay;
 #[cfg(feature = "arrow")]
 pub mod list_value;

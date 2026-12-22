@@ -5,7 +5,9 @@
 
 use std::cmp::Ordering;
 
+#[cfg(verus_keep_ghost)]
 use rtdb_value::lex;
+use rtdb_value::lex_native;
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
@@ -200,12 +202,12 @@ impl ByteBounds {
         proof_decl! { let ghost before = bounds.bounds(); }
         #[cfg(verus_keep_ghost)]
         proof! { lex::order(before.0, before.0); lex::order(before.1, before.1); }
-        if matches!(lex::compare(prefix, bounds.min.as_slice()), Ordering::Less) {
+        if matches!(lex_native::compare(prefix, bounds.min.as_slice()), Ordering::Less) {
             #[cfg(verus_keep_ghost)]
             proof! { lex::order(prefix@, before.0); }
             bounds.min = copied(prefix);
         }
-        if matches!(lex::compare(prefix, bounds.max.as_slice()), Ordering::Greater) {
+        if matches!(lex_native::compare(prefix, bounds.max.as_slice()), Ordering::Greater) {
             #[cfg(verus_keep_ghost)]
             proof! { lex::order(before.1, prefix@); }
             bounds.max = copied(prefix);
@@ -243,8 +245,8 @@ pub fn joined(left: Option<(Vec<u8>, Vec<u8>)>, right: Option<(&[u8], &[u8])>) -
         lex::order(other_min@, before.0);
         lex::order(other_max@, before.1);
     }
-    if matches!(lex::compare(other_min, min.as_slice()), Ordering::Less) { min = copied(other_min); }
-    if matches!(lex::compare(other_max, max.as_slice()), Ordering::Greater) { max = copied(other_max); }
+    if matches!(lex_native::compare(other_min, min.as_slice()), Ordering::Less) { min = copied(other_min); }
+    if matches!(lex_native::compare(other_max, max.as_slice()), Ordering::Greater) { max = copied(other_max); }
     #[cfg(verus_keep_ghost)]
     proof! {
         wider(before, (min@, max@));
@@ -256,15 +258,44 @@ pub fn joined(left: Option<(Vec<u8>, Vec<u8>)>, right: Option<(&[u8], &[u8])>) -
 /// Whether a page whose byte column has `bounds` may hold a value in `[lo, hi)`, an empty `hi` leaving it unbounded.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == overlaps((bounds.0@, bounds.1@), lo@, hi@)))]
 pub fn byte_bounds_meet(bounds: (&[u8], &[u8]), lo: &[u8], hi: &[u8]) -> bool {
-    !matches!(lex::compare(bounds.1, byte_bound_prefix(lo)), Ordering::Less)
-        && (hi.is_empty() || matches!(lex::compare(bounds.0, hi), Ordering::Less))
+    !matches!(lex_native::compare(bounds.1, byte_bound_prefix(lo)), Ordering::Less)
+        && (hi.is_empty() || matches!(lex_native::compare(bounds.0, hi), Ordering::Less))
 }
 
 /// Whether a page whose byte column has `bounds` may hold a value equal to `target`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == encloses((bounds.0@, bounds.1@), target@)))]
 pub fn byte_bounds_contain(bounds: (&[u8], &[u8]), target: &[u8]) -> bool {
     let prefix = byte_bound_prefix(target);
-    !matches!(lex::compare(prefix, bounds.0), Ordering::Less) && !matches!(lex::compare(bounds.1, prefix), Ordering::Less)
+    !matches!(lex_native::compare(prefix, bounds.0), Ordering::Less) && !matches!(lex_native::compare(bounds.1, prefix), Ordering::Less)
+}
+
+/// Whether `[lo, hi)` is the range of the one key `lo`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (hi@ == lo@.push(0u8)),
+))]
+pub fn is_point(lo: &[u8], hi: &[u8]) -> bool {
+    let n = lo.len();
+    if hi.len() == 0 || hi.len() - 1 != n || hi[n] != 0 { return false; }
+    let head = &hi[0..n];
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(head@.push(0u8) =~= hi@);
+        assert(lo@.push(0u8).drop_last() =~= lo@);
+        assert(head@.push(0u8).drop_last() =~= head@);
+    }
+    matches!(lex_native::compare(head, lo), Ordering::Equal)
+}
+
+/// Whether a page may hold a version of the row `iid`, by the least and greatest row identity on it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (iids matches Some(b) ==> !lex::before(iid@, b.0@) && !lex::before(b.1@, iid@)),
+))]
+pub fn may_hold_row(iids: Option<(&[u8], &[u8])>, iid: &[u8]) -> bool {
+    match iids {
+        None => true,
+        Some((first, last)) => !matches!(lex_native::compare(iid, first), Ordering::Less)
+            && !matches!(lex_native::compare(last, iid), Ordering::Less),
+    }
 }
 
 /// Pages in the order a walk reads them: those without bounds first, then by the bound the walk approaches from.
@@ -280,7 +311,7 @@ pub fn page_order(reverse: bool, left: Option<(&[u8], &[u8])>, right: Option<(&[
         (None, Some(_)) => Ordering::Less,
         (Some(_), None) => Ordering::Greater,
         (Some((left_min, left_max)), Some((right_min, right_max))) => {
-            if reverse { lex::compare(right_max, left_max) } else { lex::compare(left_min, right_min) }
+            if reverse { lex_native::compare(right_max, left_max) } else { lex_native::compare(left_min, right_min) }
         }
     }
 }
@@ -300,14 +331,45 @@ pub fn settles(reverse: bool, key: &[u8], following: Option<Option<(&[u8], &[u8]
         Some(None) => false,
         Some(Some((min, max))) => {
             let prefix = byte_bound_prefix(key);
-            matches!(if reverse { lex::compare(max, prefix) } else { lex::compare(prefix, min) }, Ordering::Less)
+            matches!(if reverse { lex_native::compare(max, prefix) } else { lex_native::compare(prefix, min) }, Ordering::Less)
         }
     };
     if !pages { return false; }
     match live {
         None => true,
-        Some(at) => matches!(if reverse { lex::compare(at, key) } else { lex::compare(key, at) }, Ordering::Less),
+        Some(at) => matches!(if reverse { lex_native::compare(at, key) } else { lex_native::compare(key, at) }, Ordering::Less),
     }
+}
+
+/// What a walk does once it has taken the live keys it may take.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+pub enum WalkStep {
+    /// Live keys joined the candidates: count the settled ones again.
+    Recount,
+    /// Nominate the keys of the first unread page.
+    ReadPage,
+    /// Resolve the settled candidates.
+    Resolve,
+    /// No key of the range is left.
+    Drained,
+}
+
+/// The next step with `settled` of at most `room` candidates settled, `took` when the last live keys were just taken,
+/// and `unread` while a page is left.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires settled <= room, 0 < room,
+    ensures match out {
+        WalkStep::Recount => took,
+        WalkStep::ReadPage => !took && unread,
+        WalkStep::Resolve => !took && 0 < settled,
+        WalkStep::Drained => !took && !unread && settled == 0,
+    },
+))]
+pub fn walk_step(took: bool, settled: usize, room: usize, unread: bool) -> WalkStep {
+    if took { return WalkStep::Recount; }
+    if settled < room && unread { return WalkStep::ReadPage; }
+    if settled == 0 { WalkStep::Drained } else { WalkStep::Resolve }
 }
 
 #[cfg(test)]
@@ -350,5 +412,25 @@ mod tests {
         assert!(settles(false, b"a", Some(Some((b"b", b"c"))), Some(b"aa")));
         assert!(!settles(true, b"a", Some(Some((b"b", b"c"))), None));
         assert!(settles(true, b"d", Some(Some((b"b", b"c"))), Some(b"c")));
+    }
+
+    #[test]
+    fn a_walk_reads_on_until_its_room_is_settled() {
+        assert_eq!(walk_step(true, 0, 1, true), WalkStep::Recount);
+        assert_eq!(walk_step(false, 1, 2, true), WalkStep::ReadPage);
+        assert_eq!(walk_step(false, 2, 2, true), WalkStep::Resolve);
+        assert_eq!(walk_step(false, 1, 2, false), WalkStep::Resolve);
+        assert_eq!(walk_step(false, 0, 2, false), WalkStep::Drained);
+    }
+
+    #[test]
+    fn a_point_is_its_key_and_a_zero_byte() {
+        assert!(is_point(b"k", b"k\0"));
+        assert!(is_point(b"", b"\0"));
+        for hi in [b"".as_slice(), b"k", b"k\x01", b"j\0", b"k\0\0"] { assert!(!is_point(b"k", hi)); }
+        assert!(may_hold_row(None, b"b"));
+        assert!(may_hold_row(Some((b"b", b"b")), b"b"));
+        assert!(!may_hold_row(Some((b"c", b"d")), b"b"));
+        assert!(!may_hold_row(Some((b"a", b"a")), b"b"));
     }
 }
