@@ -134,6 +134,12 @@ impl Recorded {
         answer::parse(recorded::parse(self.payload()).unwrap().1).unwrap()
     }
 
+    pub(super) open spec fn canonical(&self) -> bool {
+        &&& self.payload() == recorded::prefix(self.origin()) + answer::bytes(self.answer())
+        &&& answer::declared(self.answer().outcome)
+        &&& answer::bytes(self.answer()).len() <= u64::MAX
+    }
+
     pub(super) open spec fn at_event(&self, position: u64, time: Timestamp) -> bool {
         direct(self.answer(), self.retired) ==>
             self.origin().position == position && Timestamp(self.origin().time) == time
@@ -178,7 +184,7 @@ impl<'a> Scope<'a> {
     fn accepts<'b>(self, key: &[u8], body: &'b Recorded) -> (out: Option<Opened<'b>>)
         ensures
             out == if self.identifies(key@, *body) { Some(body.opened()) } else { None },
-            out matches Some(o) ==> o.answer@ == body.payload(),
+            out matches Some(o) ==> o.answer@ == body.payload() && body.canonical(),
     {
         let place = address::decode(body.digest, body.id.as_slice())?;
         if !retained::same_row(self.anchor, key, self.namespace, place, body.column_key.as_slice(), body.column_namespace) {
@@ -190,6 +196,7 @@ impl<'a> Scope<'a> {
         let (payload, fields) = body::decode(ordinary)?;
         let (origin, answer) = recorded::Origin::split(payload)?;
         let decoded = answer::split(answer)?;
+        assert(answer@.len() == answer.len());
         let adapter = decoded.adapter.is_some();
         if !fields.admits(adapter) { return None; }
         if let Some(evidence) = decoded.adapter {
@@ -282,18 +289,18 @@ fn deliver<'a, G: Fn(Timestamp) -> Option<Timestamp>, M: Fn(u64) -> bool>(
     ensures
         out == expected_at(version, intent, key_horizon, expiry, mask, scope, key@),
         out matches Ok(ReceiptStep::Replay(bytes)) ==>
-            (version matches Some(ReceiptVersion::Body { cells, .. }) && bytes@ == cells.payload()),
+            (version matches Some(ReceiptVersion::Body { cells, .. }) && bytes@ == cells.payload() && cells.canonical()),
 {
     let decode = |row: &'a Recorded| -> (out: Result<Opened<'a>, Invalid>)
         ensures
             out == if scope.identifies(key@, *row) { Ok(row.opened()) } else { Err(Invalid::Identity) },
-            out matches Ok(o) ==> o.answer@ == row.payload(),
+            out matches Ok(o) ==> o.answer@ == row.payload() && row.canonical(),
     {
         if let Some(record) = scope.accepts(key, row) { Ok(record) } else { Err(Invalid::Identity) }
     };
     let raw = retained::from_read(version, decode)?;
     assert(version matches Some(ReceiptVersion::Body { cells, position, system_time }) ==>
-        scope.identifies(key@, *cells) && cells.opened().answer@ == cells.payload() &&
+        scope.identifies(key@, *cells) && cells.canonical() && cells.opened().answer@ == cells.payload() &&
             raw == Some(Retained::Body((cells.opened(), position, system_time))));
     let checked = match raw {
         None => None,
@@ -382,7 +389,7 @@ pub(super) fn retry_at<'a, U, G: Fn(Timestamp) -> Option<Timestamp>, M: Fn(u64) 
             out == expected_at(history@[i].presentation(), intent, key_horizon, expiry, mask, scope, key@),
         forall|i: int| #[trigger] wins(coordinates(history@), valid, system, i) ==>
             (out matches Ok(ReceiptStep::Replay(bytes)) ==>
-                (history@[i].op matches Operation::Put(body) && bytes@ == body.payload())),
+                (history@[i].op matches Operation::Put(body) && bytes@ == body.payload() && body.canonical())),
 {
     let (_, version) = read(history, valid, system);
     deliver(version, intent, key_horizon, expire, Ghost(expiry), lookup, Ghost(mask), scope, key)

@@ -2050,8 +2050,8 @@ rust/crates/value/src/position/key.rs	own_cut	verus	keep	r-w2-fold	Convert the c
 rust/crates/value/src/timestamp.rs	own_cut	verus	keep	r-w2-fold	Matching reader clock survives reopening without borrowing the writer clock	design	active
 verification/rtdb/dependencies/receipt_lifetime/area.json	-	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active
 verification/rtdb/dependencies/receipt_lifetime/area.json	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active
-verification/rtdb/dependencies/receipt_lifetime/proof.rs	-	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active
-verification/rtdb/dependencies/receipt_lifetime/proof.rs	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active
+verification/rtdb/dependencies/receipt_lifetime/proof.rs	-	verus	keep	r-w1-log-link	Exact lease lapse and retained replay observations across arbitrary read rounds [P7-05]	design	active
+verification/rtdb/dependencies/receipt_lifetime/proof.rs	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained replay observations across arbitrary read rounds [P7-05]	design	active
 rust/crates/value/src/lapse/deadline.rs	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active
 rust/crates/value/src/timestamp.rs	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active
 rust/crates/fold-persisted/src/history/witness.rs	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active

@@ -304,7 +304,7 @@ fn retry_after_reopen<'a, U>(
                     |p: u64| restores.undone(p), scope, key.wire()),
         forall|i: int| #[trigger] wins(coordinates(history@), valid, system, i) ==>
             (out matches Ok(ReceiptStep::Replay(bytes)) ==>
-                (history@[i].op matches Operation::Put(body) && bytes@ == body.payload())),
+                (history@[i].op matches Operation::Put(body) && bytes@ == body.payload() && body.canonical())),
 {
     if !restores.checked() { return Err(Invalid::Checkpoint); }
     let head = witness::HeadWitness(initial);
@@ -583,52 +583,74 @@ spec fn completed<T>(answer: Result<ReceiptStep<T>, Invalid>) -> Round<T> {
     }
 }
 
-fn read_request<'a, U>(
-    scope: Scope<'_>, key: &ledger::RetryIdentity, floor: Option<Timestamp>, span: (u64, u32),
-    restores: Restores<'_>, rows: &'a round::Rows<U>, valid: i64, system: Option<i64>, intent: [u8; 32],
-) -> (out: Round<&'a [u8]>)
-    requires key.valid(), round::ordered(rows),
-    ensures
-        !restores.admitted() ==> out == Err(Invalid::Checkpoint),
-        restores.admitted() && ledger::reached(ledger::deadline(key.wire()), floor)
-            ==> out == Ok(Lookup::Found(ReceiptStep::KeyExpired)),
-        out matches Ok(Lookup::NeedReads(missing)) ==> missing.deep_view() == set![round::index(scope, key.wire())],
-        (out matches Ok(Lookup::NeedReads(_))) <==>
-            restores.admitted() && !ledger::reached(ledger::deadline(key.wire()), floor)
-            && !rows.deep_view().contains_key(round::index(scope, key.wire())),
-        out matches Ok(Lookup::Found(ReceiptStep::Replay(bytes))) ==> ({
-            let id = round::index(scope, key.wire());
-            let history = rows.deep_view()[id];
-            rows.deep_view().contains_key(id) && exists|i: int|
-                #[trigger] wins(coordinates(history), valid, system, i) &&
-                (history[i].op matches Operation::Put(body) &&
-                    bytes@ == body.payload() && scope.identifies(key.wire(), body) &&
-                    (body.answer().adapter matches Some(a) && body.answer().outcome.agrees(a)) &&
-                    body.origin().position == history[i].position &&
-                    Timestamp(body.origin().time) == history[i].system_time &&
-                    !restores.undone(body.origin().position) &&
-                    body::parse(body.wire@).unwrap().1.intent == Some(intent))
-        }),
-        ({
-            let id = round::index(scope, key.wire());
-            let history = rows.deep_view()[id];
-            out == Ok(Lookup::Found(ReceiptStep::Proceed)) <==>
-                restores.admitted() && !ledger::reached(ledger::deadline(key.wire()), floor)
-                && rows.deep_view().contains_key(id)
-                && !(exists|i: int| #[trigger] wins(coordinates(history), valid, system, i)
-                     && history[i].occupied())
-        }),
-        ({
-            let id = round::index(scope, key.wire());
-            let history = rows.deep_view()[id];
-            restores.admitted() && !ledger::reached(ledger::deadline(key.wire()), floor)
-                && rows.deep_view().contains_key(id) ==>
-                forall|i: int| #[trigger] wins(coordinates(history), valid, system, i) ==>
-                    out == completed(delivery::expected_at(history[i].presentation(), intent,
-                        ledger::deadline(key.wire()), |time: Timestamp| deadline::due(time, span, floor),
-                        |p: u64| restores.undone(p), scope, key.wire()))
-        }),
+/// One caller's read at its own recovered cut. Consecutive reads may
+/// change every field, including the restore chain and the fetched map.
+struct Read<'a, U> {
+    scope: Scope<'a>,
+    floor: Option<Timestamp>,
+    span: (u64, u32),
+    restores: Restores<'a>,
+    rows: &'a round::Rows<U>,
+    valid: i64,
+    system: Option<i64>,
+    intent: [u8; 32],
+}
+
+impl<'a, U> Read<'a, U> {
+    /// An accessible original is characterized without reference to a
+    /// return value or to the delivery algorithm. All tests are on the
+    /// selected image, including liveness at this caller's own floor.
+    spec fn original(&self, key: Seq<u8>, i: int) -> bool {
+        let id = round::index(self.scope, key);
+        let history = self.rows.deep_view()[id];
+        let event = history[i];
+        &&& self.restores.admitted()
+        &&& self.rows.deep_view().contains_key(id)
+        &&& wins(coordinates(history), self.valid, self.system, i)
+        &&& comparable(self.scope, key, event, ledger::deadline(key), self.floor, self.span)
+        &&& !self.restores.undone(recording(event))
+        &&& event.op matches Operation::Put(body) &&
+            body::parse(body.wire@).unwrap().1.intent == Some(self.intent)
+    }
+
+    spec fn explains(&self, key: Seq<u8>, out: Round<&'a [u8]>) -> bool {
+        let id = round::index(self.scope, key);
+        let history = self.rows.deep_view()[id];
+        let late = ledger::reached(ledger::deadline(key), self.floor);
+        let admitted = self.restores.admitted();
+        let present = self.rows.deep_view().contains_key(id);
+        &&& !admitted ==> out == Err(Invalid::Checkpoint)
+        &&& admitted && late ==> out == Ok(Lookup::Found(ReceiptStep::KeyExpired))
+        &&& out matches Ok(Lookup::NeedReads(missing)) ==> missing.deep_view() == set![id]
+        &&& (out matches Ok(Lookup::NeedReads(_))) <==> admitted && !late && !present
+        &&& out == Ok(Lookup::Found(ReceiptStep::Proceed)) <==> admitted && !late && present
+            && !occupied_at(history, self.valid, self.system)
+        &&& admitted && !late && present ==>
+            forall|i: int| #[trigger] wins(coordinates(history), self.valid, self.system, i) ==>
+                out == completed(delivery::expected_at(history[i].presentation(), self.intent,
+                    ledger::deadline(key), |time: Timestamp| deadline::due(time, self.span, self.floor),
+                    |p: u64| self.restores.undone(p), self.scope, key))
+        &&& (out matches Ok(Lookup::Found(ReceiptStep::Replay(_)))) <==>
+            (exists|i: int| #[trigger] self.original(key, i))
+        &&& forall|i: int| #[trigger] self.original(key, i) ==>
+            (history[i].op matches Operation::Put(body) &&
+                (out matches Ok(Lookup::Found(ReceiptStep::Replay(bytes))) && bytes@ == body.payload()) &&
+                body.canonical() &&
+                (body.answer().adapter matches Some(a) && body.answer().outcome.agrees(a)) &&
+                body.origin().position == history[i].position &&
+                Timestamp(body.origin().time) == history[i].system_time)
+    }
+}
+
+spec fn occupied_at<U>(history: Seq<Event<Recorded, U>>, valid: i64, system: Option<i64>) -> bool {
+    exists|i: int| #[trigger] wins(coordinates(history), valid, system, i) && history[i].occupied()
+}
+
+fn read_request<'a, U>(read: &Read<'a, U>, key: &ledger::RetryIdentity) -> (out: Round<&'a [u8]>)
+    requires key.valid(), round::ordered(read.rows),
+    ensures read.explains(key.wire(), out),
 {
+    let Read { scope, floor, span, restores, rows, valid, system, intent } = *read;
     let mut misses = BTreeSet::new();
     let history: &'a [Event<Recorded, U>] = if restores.checked() && key.expired_horizon(floor).is_none() {
         match round::fetch(rows, scope, key.as_bytes(), &mut misses) {
@@ -651,18 +673,96 @@ fn read_request<'a, U>(
                 history@[i].occupied());
             let i = choose|i: int| #[trigger] wins(coordinates(history@), valid, system, i) &&
                 history@[i].occupied();
-            assert(history@[i].op matches Operation::Put(body) &&
-                bytes@ == body.payload() && scope.identifies(key.wire(), body) &&
-                (body.answer().adapter matches Some(a) && body.answer().outcome.agrees(a)) &&
-                body.origin().position == history@[i].position &&
-                Timestamp(body.origin().time) == history@[i].system_time &&
-                !restores.undone(body.origin().position) &&
-                body::parse(body.wire@).unwrap().1.intent == Some(intent));
+            assert(read.original(key.wire(), i));
         }
+    }
+    assert forall|i: int| #[trigger] read.original(key.wire(), i) implies
+        (response matches Ok(Lookup::Found(ReceiptStep::Replay(_)))) by {
+        assert(wins(coordinates(history@), valid, system, i));
+        assert(history@[i].op is Put);
     }
     response
 }
 
+
+spec fn same_original<U>(a: Read<'_, U>, b: Read<'_, U>, key: Seq<u8>, i: int, j: int) -> bool {
+    let p = a.rows.deep_view()[round::index(a.scope, key)][i];
+    let q = b.rows.deep_view()[round::index(b.scope, key)][j];
+    p.op matches Operation::Put(left) && q.op matches Operation::Put(right)
+        && left.origin() == right.origin() && left.answer() == right.answer()
+}
+
+/// Every observation uses its own selected map, checkpoint, witness,
+/// visibility cuts and intent. Even an invalid intermediate checkpoint
+/// cannot manufacture a successful result for a later observation.
+fn read_rounds<'a, U>(reads: &[Read<'a, U>], key: &ledger::RetryIdentity)
+    -> (out: Vec<Round<&'a [u8]>>)
+    requires
+        key.valid(),
+        forall|j: int| 0 <= j < reads.len() ==> round::ordered(#[trigger] reads@[j].rows),
+    ensures
+        out.len() == reads.len(),
+        forall|j: int| 0 <= j < reads.len() ==> reads@[j].explains(key.wire(), #[trigger] out@[j]),
+        forall|a: int, b: int, i: int, j: int|
+            #![trigger reads@[a].original(key.wire(), i), reads@[b].original(key.wire(), j)]
+            0 <= a < reads.len() && 0 <= b < reads.len()
+            && reads@[a].original(key.wire(), i) && reads@[b].original(key.wire(), j)
+            ==> ((out@[a] == out@[b]) <==> same_original(reads@[a], reads@[b], key.wire(), i, j)),
+        forall|i: int, j: int| #![trigger reads@[i], out@[j]]
+            0 <= i <= j < reads.len() && reads@[j].restores.admitted()
+            && ledger::reached(ledger::deadline(key.wire()), reads@[i].floor)
+            && (reads@[j].floor matches Some(w) && reads@[i].floor.unwrap().0 <= w.0)
+            ==> out@[j] == Ok(Lookup::Found(ReceiptStep::KeyExpired)),
+{
+    let mut out = Vec::new();
+    let mut n = 0;
+    while n < reads.len()
+        invariant
+            key.valid(),
+            n <= reads.len(),
+            out.len() == n,
+            forall|j: int| 0 <= j < reads.len() ==> round::ordered(#[trigger] reads@[j].rows),
+            forall|j: int| 0 <= j < n ==> reads@[j].explains(key.wire(), #[trigger] out@[j]),
+        decreases reads.len() - n,
+    {
+        let reply = read_request(&reads[n], key);
+        out.push(reply);
+        n += 1;
+    }
+    assert forall|a: int, b: int, i: int, j: int|
+        #![trigger reads@[a].original(key.wire(), i), reads@[b].original(key.wire(), j)]
+        0 <= a < reads.len() && 0 <= b < reads.len()
+        && reads@[a].original(key.wire(), i) && reads@[b].original(key.wire(), j)
+        implies ((out@[a] == out@[b]) <==> same_original(reads@[a], reads@[b], key.wire(), i, j)) by {
+        replay_equality(reads@[a], reads@[b], key.wire(), i, j, out@[a], out@[b]);
+    }
+    out
+}
+
+/// The same raw replay observation at two arbitrary reads is equivalent
+/// to the same original stamp and the same complete ordered answer.
+/// No equality between their restore histories or row bodies is needed.
+proof fn replay_equality<'a, U>(
+    a: Read<'a, U>, b: Read<'a, U>, key: Seq<u8>, i: int, j: int,
+    x: Round<&'a [u8]>, y: Round<&'a [u8]>,
+)
+    requires a.explains(key, x), b.explains(key, y), a.original(key, i), b.original(key, j),
+    ensures (x == y) <==> same_original(a, b, key, i, j),
+{
+    let p = a.rows.deep_view()[round::index(a.scope, key)][i];
+    let q = b.rows.deep_view()[round::index(b.scope, key)][j];
+    if let (Operation::Put(left), Operation::Put(right)) = (p.op, q.op) {
+        assert(left.canonical() && right.canonical());
+        if let (Ok(Lookup::Found(ReceiptStep::Replay(s))), Ok(Lookup::Found(ReceiptStep::Replay(t)))) = (x, y) {
+            assert(s@ == left.payload() && t@ == right.payload());
+            if left.payload() == right.payload() {
+                assert(s@.len() == s.len());
+                answer::receipt_injective(left.origin(), left.answer(), right.origin(), right.answer());
+                assert(s =~= t);
+            }
+        }
+    }
+}
 
 /// A successful prefetch at that same cut discharges the only
 /// dependency of this comparison. The replacement can contain an
@@ -674,17 +774,17 @@ fn repaired_read<U>(
 )
     requires key.valid(), round::ordered(&rows),
 {
-    let first = read_request(scope, key, floor, span, restores, &rows, valid, system, intent);
+    let first = read_request(&Read { scope, floor, span, restores, rows: &rows, valid, system, intent }, key);
     if let Ok(Lookup::NeedReads(request)) = first {
         let ghost id = round::index(scope, key.wire());
         assert(request.deep_view() == set![id]);
         assert(!rows.deep_view().contains_key(id));
         round::install(&mut rows, scope, key.as_bytes(), replacement);
-        let last = read_request(scope, key, floor, span, restores, &rows, valid, system, intent);
+        let last = read_request(&Read { scope, floor, span, restores, rows: &rows, valid, system, intent }, key);
         assert(!(last matches Ok(Lookup::NeedReads(_))));
+        assert(rows.deep_view()[id] == replacement.events@);
         assert(last == Ok(Lookup::Found(ReceiptStep::Proceed)) <==>
-            !(exists|i: int| #[trigger] wins(coordinates(replacement.events@), valid, system, i)
-                && replacement.events@[i].occupied()));
+            !occupied_at(replacement.events@, valid, system));
     }
 }
 

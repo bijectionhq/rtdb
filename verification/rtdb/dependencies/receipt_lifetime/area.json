@@ -1,5 +1,5 @@
 {
-  "summary": "Compose RTDB's deadline, checkpoint, compaction and reclamation rules with the actual Logkeeper grant and settlement at the shared Cargo and Lake revision. Replay the selected receipt through validation, undo, retention and intent comparison. Prove exact expiry after row reclamation. The production restore validator and interval search compute the mask at the selected position, including eviction and inheritance. Derive when an additional restore changes a retry. Time validity, duration projection, row ordering, nested payload interpretation, field projections and physical authority over the restore records remain caller obligations. Verify the full retry identity and namespace and locate inherited origins through every intervening fork. Decode the exact binary row address, then require the selected anchor, both key words and both namespaces. Digest calculation and projection from the column container are inputs. Under the standard ordered-map and set laws, an unfetched slot produces its exact repair key and every outstanding read suppresses provisional results. One successful prefetch installs the requested history. A live key needs one slot observation at an ordinary valid instant. An already expired key needs none. The exact reuse summary of arbitrary read rounds retains only the strongest effective valid-time bound and the addressable byte total. An empty receipt slot contributes its fixed entry size and the owned key length. Decode the canonical StoredReceipt envelope before comparing its actual namespace and publication intent. Authentication of the complete row is an input. Truncation succeeds exactly at complete field boundaries after the mandatory fingerprint. Critical extensions use one checked length before the ordinary body. Prove a unique split, denial without the interpreter and exact validation at the receipt position. The aligned delivery proof refuses every extended body. Both durable forms restore a single key, issuer, position and signed time before the ordered answer. The encoded sizes are exact, a strict prefix cannot replace the origin and separate lengths bound the two transaction writers. The reader derives its key, issuer and coordinates only from those bytes. Canonical answer decoding binds each outcome, typed refusal code and details, optional erasure time, adapter choice and ordered deadline payload to exactly one wire image. A replay returns precisely the selected receipt bytes. Physical redactions retain event coordinates. Undo and retention use the recorded coordinates, which must match the event for attached answers and frameless firing refusals. Recognizing the typed firing error and interpreting nested payloads are caller obligations. Otherwise carries one packed, nonempty, strictly increasing list of failed guard indices. The declaration and canonical decoder preserve exactly those list elements. A retained publication intent requires an adapter answer. Every publication replay carries the winning event's position and time. The two owners derive the exact joint size bound and all-or-nothing receipt output. Each nested writer is required only on the prefix it receives, and only if the previous checks pass. The time decoder preserves its supplied key, issuer, position and exact remaining answer. Exact byte counts and typed answer writes cover both durable owners. A log omits the retained row's adapter field. Generated encoders still supply the nested payload images. Under exact code and tag equality, a definite refusal has one canonical label. Named labels recover a unique code. Default labels require interpretation of the recovered details. Native anomaly projections remain inputs. Native and wire outcomes share one declaration. Conversion preserves the selected branch and passes through the active codec's error. Reopened adapter evidence agrees with the recorded outcome before a replay. Refusals charge their signed code and framed details once through the common length function. The writer emits exactly those nested fields before erasure. Both owners reject request-only replies. A replay marker is invalid after every canonical outcome and would cost two bytes in each nested answer.",
+  "summary": "Compose RTDB's deadline, checkpoint, compaction and reclamation rules with the actual Logkeeper grant and settlement at the shared Cargo and Lake revision. Replay the selected receipt through validation, undo, retention and intent comparison. Prove exact expiry after row reclamation. The production restore validator and interval search compute the mask at the selected position, including eviction and inheritance. Derive when an additional restore changes a retry. Time validity, duration projection, row ordering, nested payload interpretation, field projections and physical authority over the restore records remain caller obligations. Verify the full retry identity and namespace and locate inherited origins through every intervening fork. Decode the exact binary row address, then require the selected anchor, both key words and both namespaces. Digest calculation and projection from the column container are inputs. Under the standard ordered-map and set laws, an unfetched slot produces its exact repair key and every outstanding read suppresses provisional results. One successful prefetch installs the requested history. A live key needs one slot observation at an ordinary valid instant. An already expired key needs none. The exact reuse summary of arbitrary read rounds retains only the strongest effective valid-time bound and the addressable byte total. An empty receipt slot contributes its fixed entry size and the owned key length. Decode the canonical StoredReceipt envelope before comparing its actual namespace and publication intent. Authentication of the complete row is an input. Truncation succeeds exactly at complete field boundaries after the mandatory fingerprint. Critical extensions use one checked length before the ordinary body. Prove a unique split, denial without the interpreter and exact validation at the receipt position. The aligned delivery proof refuses every extended body. Both durable forms restore a single key, issuer, position and signed time before the ordered answer. The encoded sizes are exact, a strict prefix cannot replace the origin and separate lengths bound the two transaction writers. The reader derives its key, issuer and coordinates only from those bytes. Canonical answer decoding binds each outcome, typed refusal code and details, optional erasure time, adapter choice and ordered deadline payload to exactly one wire image. A replay returns precisely the selected receipt bytes. Physical redactions retain event coordinates. Undo and retention use the recorded coordinates, which must match the event for attached answers and frameless firing refusals. Recognizing the typed firing error and interpreting nested payloads are caller obligations. Otherwise carries one packed, nonempty, strictly increasing list of failed guard indices. The declaration and canonical decoder preserve exactly those list elements. A retained publication intent requires an adapter answer. Every publication replay carries the winning event's position and time. The two owners derive the exact joint size bound and all-or-nothing receipt output. Each nested writer is required only on the prefix it receives, and only if the previous checks pass. The time decoder preserves its supplied key, issuer, position and exact remaining answer. Exact byte counts and typed answer writes cover both durable owners. A log omits the retained row's adapter field. Generated encoders still supply the nested payload images. Under exact code and tag equality, a definite refusal has one canonical label. Named labels recover a unique code. Default labels require interpretation of the recovered details. Native anomaly projections remain inputs. Native and wire outcomes share one declaration. Conversion preserves the selected branch and passes through the active codec's error. Reopened adapter evidence agrees with the recorded outcome before a replay. Refusals charge their signed code and framed details once through the common length function. The writer emits exactly those nested fields before erasure. Both owners reject request-only replies. A replay marker is invalid after every canonical outcome and would cost two bytes in each nested answer. At every finite sequence of recovered cuts the fetched winning body replays exactly while it is admitted, identified, live, visible, aligned with its event and matches the intent. The original stamp and the complete canonical answer characterize equality of any two successful replay observations. Expiry survives every later admitted read covering a bounded key's witnessed horizon.",
   "flags": [
     "--edition",
     "2024",
@@ -284,7 +284,9 @@
     "proof::answer_writer::refusal_size": "rust/crates/tx/src/transact/answer_writer.rs",
     "proof::answer_writer::append_refusal": "rust/crates/tx/src/transact/answer_writer.rs",
     "proof::answer::marker_cost": "rust/crates/tx/src/transact/answer.rs",
-    "proof::transaction::request_only": "rust/crates/tx/src/transaction_api/settlement.rs"
+    "proof::transaction::request_only": "rust/crates/tx/src/transaction_api/settlement.rs",
+    "proof::read_rounds": "verification/rtdb/dependencies/receipt_lifetime/proof.rs",
+    "proof::replay_equality": "verification/rtdb/dependencies/receipt_lifetime/proof.rs"
   },
   "controls": {
     "truncate": {
@@ -2830,6 +2832,108 @@
         {
           "file": "rust/crates/tx/src/transaction_api/settlement.rs",
           "function": "request_only",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "first_cut": {
+      "defect": "Use the first image again after a restore or a changed visibility cut.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/receipt_lifetime/proof.rs",
+          "find": "let reply = read_request(&reads[n], key);",
+          "replace": "let reply = read_request(&reads[0], key);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/receipt_lifetime/proof.rs",
+          "function": "read_rounds",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "without_floor": {
+      "defect": "Assume reclamation remains invisible even when the new witness regresses.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/receipt_lifetime/proof.rs",
+          "find": "&& (reads@[j].floor matches Some(w) && reads@[i].floor.unwrap().0 <= w.0)",
+          "replace": "&& reads@[j].floor is Some"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/receipt_lifetime/proof.rs",
+          "function": "read_rounds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "without_intent": {
+      "defect": "Infer a replay from a body that carries a different publication intent.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/receipt_lifetime/proof.rs",
+          "find": "body::parse(body.wire@).unwrap().1.intent == Some(self.intent)",
+          "replace": "body::parse(body.wire@).unwrap().1.intent is Some"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/receipt_lifetime/proof.rs",
+          "function": "read_request",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "without_undo": {
+      "defect": "Assume a live body is still a replay after its transaction was undone.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/receipt_lifetime/proof.rs",
+          "find": "&&& !self.restores.undone(recording(event))",
+          "replace": "&&& true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/receipt_lifetime/proof.rs",
+          "function": "read_request",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "without_stamp": {
+      "defect": "Identify equal decisions at distinct original positions.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/receipt_lifetime/proof.rs",
+          "find": "left.origin() == right.origin() && left.answer() == right.answer()",
+          "replace": "left.answer() == right.answer()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/receipt_lifetime/proof.rs",
+          "function": "replay_equality",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "without_answer": {
+      "defect": "Identify different decisions at the same origin.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/receipt_lifetime/proof.rs",
+          "find": "left.origin() == right.origin() && left.answer() == right.answer()",
+          "replace": "left.origin() == right.origin()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/receipt_lifetime/proof.rs",
+          "function": "replay_equality",
           "category": "postcondition not satisfied"
         }
       ]
