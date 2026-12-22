@@ -219,14 +219,16 @@ structure HoldOrigin where
   founder : Option Db
   parent : Option Db
   ended : Option EndedBranch
+  /-- The writer epoch that the order names. -/
+  writerEpoch : Option Nat
 
 /-- `later_holds_step`: the one decision that the hold decision of a drop's order is still true. -/
 def laterHolds (o : HoldOrigin) : LaterHolds :=
-  match o.ended, o.parent, o.founder with
-  | some ended, some parent, _ =>
+  match o.ended, o.parent, o.founder, o.writerEpoch with
+  | some ended, some parent, _, _ =>
     if ended.branch = o.database ∧ ended.original = parent then .branchEndedFirst else .possible
-  | none, none, some founder => if founder = o.database then .closedBeforeOrder else .possible
-  | _, _, _ => .possible
+  | none, none, some founder, some _ => if founder = o.database then .closedBeforeOrder else .possible
+  | _, _, _, _ => .possible
 
 /-- `kernel_step::UnreadFacts`: what was established about a range that nothing certifies. -/
 structure Unread where

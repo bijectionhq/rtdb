@@ -105,6 +105,7 @@
     "proof::laws::a_hold_after_the_order_keeps_an_unread_range": "verification/verus/reclaim_kernel_step/laws.rs",
     "proof::production::later_holds_step": "rust/crates/reclaim/src/kernel_step.rs",
     "proof::laws::an_order_that_names_no_end_is_final_only_for_a_founder_without_a_parent": "verification/verus/reclaim_kernel_step/laws.rs",
+    "proof::laws::an_order_that_names_neither_a_writer_nor_an_end_is_never_final": "verification/verus/reclaim_kernel_step/laws.rs",
     "proof::laws::an_end_settles_only_the_branch_and_the_parent_it_names": "verification/verus/reclaim_kernel_step/laws.rs",
     "proof::laws::an_unknown_family_or_a_fork_under_way_keeps_an_unread_range": "verification/verus/reclaim_kernel_step/laws.rs",
     "proof::laws::an_unaccounted_range_is_kept_with_or_without_a_reader": "verification/verus/reclaim_kernel_step/laws.rs",
@@ -1050,6 +1051,23 @@
           "file": "rust/crates/reclaim/src/kernel_step.rs",
           "find": "            if ended.branch == origin.database && ended.original == parent {",
           "replace": "            if ended.branch == origin.database {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "function": "later_holds_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_order_that_names_no_writer_counts_as_final": {
+      "defect": "The live writer commits a hold after the decision was read, and an order that names no writer still excuses the range.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "        (None, None, Some(founder), Some(_)) => {",
+          "replace": "        (None, None, Some(founder), _) => {"
         }
       ],
       "expect": [

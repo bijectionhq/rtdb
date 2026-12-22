@@ -179,21 +179,21 @@ private def laterCode : RTDB.Reclaim.Kernel.LaterHolds → Int
   | .branchEndedFirst => 2
 
 /-- `later_holds_step` is `laterHolds` on an order that names no end. -/
-theorem link_later_code_without_an_end (database : Nat) (founder parent : Option Nat) (branch original : Nat) :
-    later_code database founder parent false branch original =
-      laterCode (RTDB.Reclaim.Kernel.laterHolds ⟨database, founder, parent, none⟩) := by
+theorem link_later_code_without_an_end (database : Nat) (founder parent writer : Option Nat) (branch original : Nat) :
+    later_code database founder parent false writer.isSome branch original =
+      laterCode (RTDB.Reclaim.Kernel.laterHolds ⟨database, founder, parent, none, writer⟩) := by
   cases parent with
   | some source => simp [later_code, RTDB.Reclaim.Kernel.laterHolds, laterCode]
   | none =>
     cases founder with
     | none => simp [later_code, RTDB.Reclaim.Kernel.laterHolds, laterCode]
     | some first =>
-      by_cases same : first = database <;> simp [later_code, RTDB.Reclaim.Kernel.laterHolds, laterCode, same]
+      cases writer <;> by_cases same : first = database <;> simp [later_code, RTDB.Reclaim.Kernel.laterHolds, laterCode, same]
 
 /-- `later_holds_step` is `laterHolds` on an order that names the end of a branch. -/
-theorem link_later_code_with_an_end (database : Nat) (founder parent : Option Nat) (branch original : Nat) :
-    later_code database founder parent true branch original =
-      laterCode (RTDB.Reclaim.Kernel.laterHolds ⟨database, founder, parent, some ⟨branch, original⟩⟩) := by
+theorem link_later_code_with_an_end (database : Nat) (founder parent writer : Option Nat) (branch original : Nat) :
+    later_code database founder parent true writer.isSome branch original =
+      laterCode (RTDB.Reclaim.Kernel.laterHolds ⟨database, founder, parent, some ⟨branch, original⟩, writer⟩) := by
   cases parent with
   | none => cases founder <;> simp [later_code, RTDB.Reclaim.Kernel.laterHolds, laterCode]
   | some source =>

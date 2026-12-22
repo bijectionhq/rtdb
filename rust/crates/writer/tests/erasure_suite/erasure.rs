@@ -3471,8 +3471,17 @@ async fn a_lone_dropped_database_with_a_gap_goes_only_on_a_hold_decision_and_lea
     assert_eq!(DisposedUnread::of(store, DATABASE).await.unwrap(), None);
     assert!(!cell.storage.disposed(DATABASE).await.unwrap());
 
-    let order = DropOrder { holds: OrderedHolds::Clear { decision: "none stands".into(), ended: None }, ..DropOrder::unknown() };
-    collector.dispose_ordered(&log, ended, order).await.unwrap();
+    // The owner reads "none stands", the live writer commits a hold, and an order that names no writer still arrives.
+    let order = |writer_epoch| DropOrder {
+        holds: OrderedHolds::Clear { decision: "none stands".into(), ended: None, writer_epoch }, ..DropOrder::unknown()
+    };
+    let kept = collector.dispose_ordered(&log, ended, order(None)).await.unwrap_err();
+    assert_eq!(kept.code.name, "rtdb.reclaim/uncertified-coverage");
+    assert!(kept.message.as_deref().is_some_and(|message| message.contains("writer epoch")), "the wait names its cause: {kept:?}");
+    assert_eq!(DisposedUnread::of(store, DATABASE).await.unwrap(), None);
+    assert!(!cell.storage.disposed(DATABASE).await.unwrap());
+
+    collector.dispose_ordered(&log, ended, order(Some(1))).await.unwrap();
     let incident = DisposedUnread::of(store, DATABASE).await.unwrap().expect("the lost range is on record");
     assert_eq!((incident.end, incident.holds.as_str()), (end, "none stands"));
     assert_eq!(incident.uncertified.last().map(|range| range.1), Some(end));

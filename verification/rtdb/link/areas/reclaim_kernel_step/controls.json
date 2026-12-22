@@ -77,6 +77,13 @@
     "replace": "if ended && original == source { 2 } else { 0 }"
   },
   {
+    "name": "an_order_without_a_writer_projected_as_final",
+    "theorem": "link_later_code_without_an_end",
+    "file": "verification/verus/reclaim_kernel_step/link_projection.rs",
+    "find": "if !ended && writer && first == database { 1 } else { 0 }",
+    "replace": "if !ended && first == database { 1 } else { 0 }"
+  },
+  {
     "name": "a_branch_without_a_named_end_projected_as_final",
     "theorem": "link_later_code_without_an_end",
     "file": "verification/verus/reclaim_kernel_step/link_projection.rs",

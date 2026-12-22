@@ -462,6 +462,16 @@ pub fn an_order_that_names_no_end_is_final_only_for_a_founder_without_a_parent(o
     assert(later is Possible);
 }
 
+/// The owner reads that no hold stands, the live writer commits one, and an order that names no writer still arrives.
+pub fn an_order_that_names_neither_a_writer_nor_an_end_is_never_final(origin: HoldOrigin)
+    requires
+        origin.ended is None,
+        origin.writer_epoch is None,
+{
+    let later = later_holds_step(&origin);
+    assert(later is Possible);
+}
+
 pub fn an_end_settles_only_the_branch_and_the_parent_it_names(origin: HoldOrigin)
     requires
         origin.ended is Some,

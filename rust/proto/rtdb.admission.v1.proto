@@ -73,7 +73,8 @@ message HoldDecision {
   bytes dropped_database_id = 5;
   // No hold stood at `position` of the database that records the owner's holds. That is not always the database the
   // order drops: the holds of a quarantined installation are read from its custody ledger. RTDB records both fields and
-  // does not judge them.
+  // does not judge them. If the order names no writer epoch, a hold may have been committed after `position`, so the
+  // database waits until its whole history is certified.
   message NoneStands {
     bytes database_id = 1;
     uint64 position = 2;

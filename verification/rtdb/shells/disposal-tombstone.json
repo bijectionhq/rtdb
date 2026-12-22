@@ -198,7 +198,7 @@
         "rust/crates/erasure/src/passes/collection/disposal_evidence.rs"
       ],
       "require": {
-        "the hold decision of an order is judged only by the verified step, against RTDB's own record of the origin": "later_holds_step\\(&HoldOrigin \\{\\s*database: database\\.as_u128\\(\\),\\s*founder: lineage_secrets::lineage_of\\(store, database\\)\\.await\\.ok\\(\\)\\.map\\(\\|founder\\| founder\\.as_u128\\(\\)\\),\\s*parent: manifest\\.parent\\(\\)\\.map\\(\\|parent\\| parent\\.as_u128\\(\\)\\),\\s*ended,\\s*\\}\\)[\\s\\S]*?let later_holds = later_holds\\(store, database, manifest, \\*ended\\)\\.await;\\s*if later_holds == LaterHolds::Possible \\{ return Ok\\(self\\.waits\\(UnreadWait::BranchHold\\)\\); \\}",
+        "the hold decision of an order is judged only by the verified step, against RTDB's own record of the origin": "later_holds_step\\(&HoldOrigin \\{\\s*database: database\\.as_u128\\(\\),\\s*founder: lineage_secrets::lineage_of\\(store, database\\)\\.await\\.ok\\(\\)\\.map\\(\\|founder\\| founder\\.as_u128\\(\\)\\),\\s*parent: manifest\\.parent\\(\\)\\.map\\(\\|parent\\| parent\\.as_u128\\(\\)\\),\\s*ended,\\s*writer_epoch,\\s*\\}\\)[\\s\\S]*?let later_holds = later_holds\\(store, database, manifest, \\*ended, \\*writer_epoch\\)\\.await;\\s*if later_holds == LaterHolds::Possible \\{ return Ok\\(self\\.waits\\(UnreadWait::LaterHold\\)\\); \\}",
         "a last segment that opens keeps the database, with or without a reader": "\\(Asked::LastSegment, false\\)[\\s\\S]*?let wait = match accounting \\{\\s*Ok\\(Accounting::Whole\\(history\\)\\) if history\\.last_segment_opens\\(\\) => UnreadWait::LastSegment,"
       }
     },
@@ -255,7 +255,7 @@
         "rust/crates/cell/src/disposal.rs"
       ],
       "require": {
-        "only a stored order that decided over a list of holds clears an unread range": "SelectedOrder::Record\\(record\\) => record == \\*stored,\\s*SelectedOrder::Unnamed \\| SelectedOrder::Discard => false,[\\s\\S]*?DropHolds::Unbound => OrderedHolds::Unknown,\\s*DropHolds::Ordered\\(statement\\) if statement\\.dropped != dropped \\|\\| statement\\.decision == HoldDecision::NoInstallation => OrderedHolds::Unknown,\\s*DropHolds::Ordered\\(statement\\) => match serde_json::to_string\\(statement\\) \\{\\s*Ok\\(decision\\) => OrderedHolds::Clear \\{ decision, ended: ended_branch\\(statement\\) \\},[\\s\\S]*?HoldDecision::BranchRetired \\{ database, \\.\\. \\} =>\\s*Some\\(EndedBranch \\{ branch: statement\\.dropped\\.0\\.as_u128\\(\\), original: database\\.0\\.as_u128\\(\\) \\}\\),"
+        "only a stored order that decided over a list of holds clears an unread range": "SelectedOrder::Record\\(record\\) => record == \\*stored,\\s*SelectedOrder::Unnamed \\| SelectedOrder::Discard => false,[\\s\\S]*?DropHolds::Unbound => OrderedHolds::Unknown,\\s*DropHolds::Ordered\\(statement\\) if statement\\.dropped != dropped \\|\\| statement\\.decision == HoldDecision::NoInstallation => OrderedHolds::Unknown,\\s*DropHolds::Ordered\\(statement\\) => match serde_json::to_string\\(statement\\) \\{\\s*Ok\\(decision\\) => OrderedHolds::Clear \\{\\s*decision, ended: ended_branch\\(statement\\), writer_epoch: stored\\.origin\\.scope_epoch,\\s*\\},[\\s\\S]*?HoldDecision::BranchRetired \\{ database, \\.\\. \\} =>\\s*Some\\(EndedBranch \\{ branch: statement\\.dropped\\.0\\.as_u128\\(\\), original: database\\.0\\.as_u128\\(\\) \\}\\),"
       }
     },
     {

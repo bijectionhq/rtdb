@@ -78,23 +78,26 @@ pub fn owed_projects_to_the_link(
 }
 
 /// `laterHolds` coded: 0 possible, 1 closed before the order, 2 the branch ended first. `branch` and `original` count only
-/// if the order names an end.
+/// if the order names an end. `writer` says that it names a writer epoch, whose value does not count.
 pub open spec fn later_code(
-    database: nat, founder: Option<nat>, parent: Option<nat>, ended: bool, branch: nat, original: nat,
+    database: nat, founder: Option<nat>, parent: Option<nat>, ended: bool, writer: bool, branch: nat, original: nat,
 ) -> int {
     match parent {
         Some(source) => if ended && branch == database && original == source { 2 } else { 0 },
         None => match founder {
-            Some(first) => if !ended && first == database { 1 } else { 0 },
+            Some(first) => if !ended && writer && first == database { 1 } else { 0 },
             None => 0,
         },
     }
 }
 
 pub fn later_holds_projects_to_the_link(
-    database: u128, founder: Option<u128>, parent: Option<u128>, ended: bool, branch: u128, original: u128,
+    database: u128, founder: Option<u128>, parent: Option<u128>, ended: bool, writer: bool, epoch: u64, branch: u128, original: u128,
 ) {
-    let origin = HoldOrigin { database, founder, parent, ended: if ended { Some(EndedBranch { branch, original }) } else { None } };
+    let origin = HoldOrigin {
+        database, founder, parent, ended: if ended { Some(EndedBranch { branch, original }) } else { None },
+        writer_epoch: if writer { Some(epoch) } else { None },
+    };
     let later = later_holds_step(&origin);
     let ghost observed = match later {
         LaterHolds::Possible => 0int,
@@ -104,7 +107,7 @@ pub fn later_holds_projects_to_the_link(
     };
     let ghost first: Option<nat> = match founder { Some(id) => Some(id as nat), None => None };
     let ghost source: Option<nat> = match parent { Some(id) => Some(id as nat), None => None };
-    assert(observed == later_code(database as nat, first, source, ended, branch as nat, original as nat));
+    assert(observed == later_code(database as nat, first, source, ended, writer, branch as nat, original as nat));
 }
 
 pub fn unread_projects_to_the_link(

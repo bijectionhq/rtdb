@@ -469,7 +469,11 @@ It needs all of these:
   No hold that covers that database can be committed after the read, unless no attempt of this drop order is ever sent.
   Bijection meets it in two ways: it freezes the writer when an installation retires, and it writes the closing record for the members of a lost ledger's lineage.
   The proof assumes the premise, RTDB cannot check it, and nothing here depends on which of the two carries it.
-  `drop_selected` also refuses a drop if the writer epoch it names has moved, which says nothing about holds.
+  The order must also name the writer epoch it was decided against (`DropOrigin::scope_epoch`), and `drop_selected` refuses the drop if another writer took over.
+  The epoch does not show the premise, because a named writer that nobody froze still takes holds.
+  Without an epoch nothing ties the decision to a writer: the owner reads "no hold", the live original commits one, and the drop still arrives.
+  So an original whose order names no epoch waits (`LaterHolds::Possible`).
+  An operator's `Drop` and `DeleteInstallation` name none.
   A branch needs more, because a hold placed on its original can cover it.
   Its order must carry `HoldDecision::BranchRetired`: the original recorded the end of the branch before the drop was sent, and a hold placed after that record does not cover the branch.
   `LaterHolds::BranchEndedFirst` excuses the wait for later holds, so the safety of that drop rests on the end that Bijection recorded.
@@ -477,6 +481,10 @@ It needs all of these:
   This is a premise too, which Bijection states as its law `BranchEnd.order`.
   A branch with any other decision waits (`LaterHolds::Possible`), and so does a database that its birth record does not prove to be the founder of its family.
   A repeated order keeps the first decision, so only certified coverage ends that wait.
+  One limit remains when the original is restored.
+  The drop of a branch can be admitted, and the original then restored in place to a position below its record of the branch's end.
+  The restored original has no such record, so a hold placed after the restore can cover the branch again.
+  The admitted drop still finishes under that hold, because its decision is stored and RTDB does not read the holds again.
 - `MaskingMarkRegisters::close` closed the masking mark after the End, so no erase of the database can still be published.
   The section below says what has to happen first.
 - No fork is being staged, and the family's permanent register names every relative.

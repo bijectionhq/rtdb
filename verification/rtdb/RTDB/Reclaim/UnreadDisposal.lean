@@ -206,12 +206,88 @@ theorem a_sent_order_carries_a_current_decision {o : Owner} {answer : Bool} (rea
       rw [same]
       exact ih fun id there => quiet id (List.mem_cons.mpr (Or.inr there))
 
-/-- A decision is used only for an original, or for a branch whose order names exactly that branch and the parent it was
+/-- The original of an installation as its orders meet it. `frozen` is the writer epoch that takes no hold any more. -/
+structure Original where
+  epoch : Nat
+  frozen : Option Nat
+  standing : List Nat
+
+/-- What can happen between the read of the holds and the drop. -/
+inductive Between where
+  | hold (id : Nat)
+  | takeover
+
+/-- A hold commits through the current writer, unless that one is frozen. The writer that takes over is not. -/
+def between (o : Original) : Between → Original
+  | .hold id => if o.frozen = some o.epoch then o else { o with standing := id :: o.standing }
+  | .takeover => { o with epoch := o.epoch + 1 }
+
+/-- `drop_selected`: a drop is refused if it names another writer epoch than the current one. One that names none is not. -/
+def accepts (named : Option Nat) (o : Original) : Bool :=
+  match named with
+  | some epoch => epoch == o.epoch
+  | none => true
+
+theorem epoch_grows (later : List Between) (o : Original) : o.epoch ≤ (later.foldl between o).epoch := by
+  induction later generalizing o with
+  | nil => exact Nat.le_refl _
+  | cons step rest ih =>
+    refine Nat.le_trans ?_ (ih (between o step))
+    cases step with
+    | hold id =>
+      by_cases closed : o.frozen = some o.epoch
+      · have same : between o (.hold id) = o := if_pos closed
+        exact Nat.le_of_eq (congrArg Original.epoch same.symm)
+      · have placed : between o (.hold id) = { o with standing := id :: o.standing } := if_neg closed
+        exact Nat.le_of_eq (congrArg Original.epoch placed.symm)
+    | takeover => exact Nat.le_succ _
+
+/-- How a frozen writer meets the premise of `ClosedBeforeOrder`: the drop that names it is accepted only while no hold
+followed the read. That the named writer was frozen is the owner's word, and nothing in RTDB checks it. -/
+theorem no_hold_follows_a_frozen_writer_that_the_order_names (later : List Between) {o : Original}
+    (closed : o.frozen = some o.epoch) (arrived : accepts (some o.epoch) (later.foldl between o) = true) :
+    (later.foldl between o).standing = o.standing := by
+  induction later with
+  | nil => rfl
+  | cons step rest ih =>
+    cases step with
+    | hold id =>
+      have same : between o (.hold id) = o := if_pos closed
+      rw [List.foldl_cons, same] at arrived
+      rw [List.foldl_cons, same]
+      exact ih arrived
+    | takeover =>
+      have grown := epoch_grows rest (between o .takeover)
+      have equal : o.epoch = (rest.foldl between (between o .takeover)).epoch := by
+        simpa only [accepts, List.foldl_cons, beq_iff_eq] using arrived
+      rw [← equal] at grown
+      exact absurd grown (Nat.not_succ_le_self o.epoch)
+
+/-- **Control.** The owner reads that no hold stands, the live original commits hold 7, and the drop arrives. If the order
+names no writer it is accepted, whether the original was never frozen or a new writer took over. So such an order leaves a
+later hold possible. The rule before did not look at the epoch and called it final. -/
+theorem an_order_that_names_no_writer_arrives_after_a_hold :
+    let live := [Between.hold 7].foldl between ⟨1, none, []⟩
+    let replaced := [Between.takeover, .hold 7].foldl between ⟨1, some 1, []⟩
+    accepts none live = true ∧ 7 ∈ live.standing ∧ accepts none replaced = true ∧ 7 ∈ replaced.standing ∧
+      accepts (some 1) replaced = false ∧
+      laterHolds ⟨1, some 1, none, none, none⟩ = .possible ∧
+      laterHolds ⟨1, some 1, none, none, some 1⟩ = .closedBeforeOrder := by
+  decide
+
+/-- **Control.** A named writer that nobody froze commits a hold, and the drop that names it is accepted. So the epoch alone
+does not show that the decision is still true: the premise about the owner stays. -/
+theorem a_named_writer_that_is_not_frozen_still_takes_a_hold :
+    let live := [Between.hold 7].foldl between ⟨1, none, []⟩
+    accepts (some 1) live = true ∧ 7 ∈ live.standing := by
+  decide
+
+/-- A decision is used only for an original whose order names a writer epoch, or for a branch whose order names exactly that branch and the parent it was
 forked from. -/
 theorem a_decision_is_final_only_with_its_origin {o : HoldOrigin} (settled : laterHolds o ≠ .possible) :
-    (o.ended = none ∧ o.parent = none ∧ o.founder = some o.database) ∨
+    (o.ended = none ∧ o.parent = none ∧ o.founder = some o.database ∧ ∃ epoch, o.writerEpoch = some epoch) ∨
       ∃ original, o.ended = some ⟨o.database, original⟩ ∧ o.parent = some original := by
-  obtain ⟨database, founder, parent, ended⟩ := o
+  obtain ⟨database, founder, parent, ended, writerEpoch⟩ := o
   cases ended with
   | none =>
     cases parent with
@@ -220,10 +296,13 @@ theorem a_decision_is_final_only_with_its_origin {o : HoldOrigin} (settled : lat
       cases founder with
       | none => exact (settled rfl).elim
       | some founder =>
-        by_cases same : founder = database
-        · subst same
-          exact .inl ⟨rfl, rfl, rfl⟩
-        · exact (settled (if_neg same)).elim
+        cases writerEpoch with
+        | none => exact (settled rfl).elim
+        | some epoch =>
+          by_cases same : founder = database
+          · subst same
+            exact .inl ⟨rfl, rfl, rfl, epoch, rfl⟩
+          · exact (settled (if_neg same)).elim
   | some ended =>
     obtain ⟨branch, original⟩ := ended
     cases parent with
@@ -237,11 +316,11 @@ theorem a_decision_is_final_only_with_its_origin {o : HoldOrigin} (settled : lat
 /-- Branch 2 of original 1. The end of a sibling, an end that another database recorded, and an order that names no end
 leave a later hold possible. So does the end of a branch in the order of its original. -/
 theorem the_end_of_another_branch_says_nothing :
-    laterHolds ⟨2, some 1, some 1, some ⟨2, 1⟩⟩ = .branchEndedFirst ∧
-      laterHolds ⟨2, some 1, some 1, some ⟨3, 1⟩⟩ = .possible ∧
-      laterHolds ⟨2, some 1, some 1, some ⟨2, 9⟩⟩ = .possible ∧
-      laterHolds ⟨2, some 1, some 1, none⟩ = .possible ∧
-      laterHolds ⟨1, some 1, none, some ⟨2, 1⟩⟩ = .possible := by
+    laterHolds ⟨2, some 1, some 1, some ⟨2, 1⟩, some 1⟩ = .branchEndedFirst ∧
+      laterHolds ⟨2, some 1, some 1, some ⟨3, 1⟩, some 1⟩ = .possible ∧
+      laterHolds ⟨2, some 1, some 1, some ⟨2, 9⟩, some 1⟩ = .possible ∧
+      laterHolds ⟨2, some 1, some 1, none, some 1⟩ = .possible ∧
+      laterHolds ⟨1, some 1, none, some ⟨2, 1⟩, some 1⟩ = .possible := by
   decide
 
 /-- A hold placed on the branch after the order: the stored decision still says that none stands, and one does. -/

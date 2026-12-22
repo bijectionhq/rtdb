@@ -296,15 +296,15 @@ pub open spec fn skips_coverage<S>(ending: EndingStep<S>) -> bool {
 }
 
 /// `laterHolds`: an order that ends a branch is judged only as that. It must name this database and the parent it was
-/// forked from. Every other order is final only for a founder without a parent.
+/// forked from. Every other order is final only for a founder without a parent, and only if it names a writer epoch.
 pub open spec fn later_holds_of(origin: HoldOrigin) -> LaterHolds {
-    match (origin.ended, origin.parent, origin.founder) {
-        (Some(ended), Some(parent), _) => if ended.branch == origin.database && ended.original == parent {
+    match (origin.ended, origin.parent, origin.founder, origin.writer_epoch) {
+        (Some(ended), Some(parent), _, _) => if ended.branch == origin.database && ended.original == parent {
             LaterHolds::BranchEndedFirst
         } else {
             LaterHolds::Possible
         },
-        (None, None, Some(founder)) => if founder == origin.database {
+        (None, None, Some(founder), Some(_)) => if founder == origin.database {
             LaterHolds::ClosedBeforeOrder
         } else {
             LaterHolds::Possible
@@ -1048,10 +1048,12 @@ pub struct UnreadFacts {
 pub enum LaterHolds {
     /// It can, or nothing is known.
     Possible,
-    /// The database is an original. The premise is about the owner of the holds, and nothing here checks it. The read saw
-    /// every hold committed before it that covers the dropped database. No hold that covers that database can be committed
-    /// after the read, unless no attempt of this drop order is ever sent. Bijection meets it with a frozen writer when an
-    /// installation retires, and with the closing record for the members of a lost ledger's lineage.
+    /// The database is an original, and its order names a writer epoch. The premise is about the owner of the holds, and
+    /// nothing here checks it. The read saw every hold committed before it that covers the dropped database. No hold that
+    /// covers that database can be committed after the read, unless no attempt of this drop order is ever sent. Bijection
+    /// meets it with a frozen writer when an installation retires, and with the closing record for the members of a lost
+    /// ledger's lineage. The epoch does not show the premise, but a frozen writer needs it: `drop_selected` refuses the drop
+    /// if another writer took over. An order without one can arrive after a live writer committed a hold.
     ClosedBeforeOrder,
     /// The database is a branch, and its original recorded the end of the branch before the drop was ordered. A hold placed
     /// after that record does not cover the branch, and one placed before it stops the record. This excuses the wait for
@@ -1079,6 +1081,8 @@ pub struct HoldOrigin {
     /// The database that its lineage says it was forked from.
     pub parent: Option<u128>,
     pub ended: Option<EndedBranch>,
+    /// The writer epoch that the order names. The drop was refused if another writer had taken over.
+    pub writer_epoch: Option<u64>,
 }
 
 /// The one decision that the hold decision of a drop's order is still true. A missing answer means that it may not be.
@@ -1086,15 +1090,15 @@ pub struct HoldOrigin {
     ensures out == later_holds_of(*origin),
 ))]
 pub fn later_holds_step(origin: &HoldOrigin) -> LaterHolds {
-    match (origin.ended, origin.parent, origin.founder) {
-        (Some(ended), Some(parent), _) => {
+    match (origin.ended, origin.parent, origin.founder, origin.writer_epoch) {
+        (Some(ended), Some(parent), _, _) => {
             if ended.branch == origin.database && ended.original == parent {
                 LaterHolds::BranchEndedFirst
             } else {
                 LaterHolds::Possible
             }
         }
-        (None, None, Some(founder)) => {
+        (None, None, Some(founder), Some(_)) => {
             if founder == origin.database {
                 LaterHolds::ClosedBeforeOrder
             } else {
@@ -1314,17 +1318,21 @@ mod tests {
 
     #[test]
     fn an_order_stays_true_only_for_an_original_or_for_the_branch_whose_end_it_names() {
-        let original = HoldOrigin { database: 1, founder: Some(1), parent: None, ended: None };
+        let original = HoldOrigin { database: 1, founder: Some(1), parent: None, ended: None, writer_epoch: Some(3) };
         assert_eq!(later_holds_step(&original), LaterHolds::ClosedBeforeOrder);
+        assert_eq!(later_holds_step(&HoldOrigin { writer_epoch: None, ..original }), LaterHolds::Possible,
+            "the live writer can commit a hold before an order that names no writer arrives");
         assert_eq!(later_holds_step(&HoldOrigin { founder: None, ..original }), LaterHolds::Possible, "no birth record");
         assert_eq!(later_holds_step(&HoldOrigin { founder: Some(9), ..original }), LaterHolds::Possible, "another founder");
         assert_eq!(later_holds_step(&HoldOrigin { ended: Some(EndedBranch { branch: 1, original: 1 }), ..original }), LaterHolds::Possible,
             "an original has no parent that could record its end");
 
-        let branch = HoldOrigin { database: 2, founder: Some(1), parent: Some(1), ended: None };
+        let branch = HoldOrigin { database: 2, founder: Some(1), parent: Some(1), ended: None, writer_epoch: Some(3) };
         let ended = |branch, original| Some(EndedBranch { branch, original });
         assert_eq!(later_holds_step(&branch), LaterHolds::Possible, "a hold can follow the order of a branch");
         assert_eq!(later_holds_step(&HoldOrigin { ended: ended(2, 1), ..branch }), LaterHolds::BranchEndedFirst);
+        assert_eq!(later_holds_step(&HoldOrigin { ended: ended(2, 1), writer_epoch: None, ..branch }), LaterHolds::BranchEndedFirst,
+            "the end was recorded in another database, so the branch's own writer does not matter");
         assert_eq!(later_holds_step(&HoldOrigin { ended: ended(3, 1), ..branch }), LaterHolds::Possible, "the end of a sibling");
         assert_eq!(later_holds_step(&HoldOrigin { ended: ended(2, 9), ..branch }), LaterHolds::Possible, "not recorded in its parent");
         assert_eq!(later_holds_step(&HoldOrigin { parent: None, ended: ended(2, 1), ..branch }), LaterHolds::Possible, "no known parent");

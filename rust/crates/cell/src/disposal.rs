@@ -66,7 +66,7 @@ enum SelectedOrder {
 /// What a drop's order says about legal holds: its decision, but only from the stored record, and only where the End
 /// selected exactly that record. Everything else is unknown, which counts as a hold. So does `NoInstallation`: it refers to
 /// no list of holds, so nothing says that such a list was complete. A decision about another database than `dropped` was
-/// refused with its order, and here it is unknown as well.
+/// refused with its order, and here it is unknown as well. The writer epoch is the one that the drop was accepted under.
 fn ordered_holds(dropped: Db, stored: Option<&DropRecord>, selected: &SelectedOrder) -> OrderedHolds {
     let Some(stored) = stored.filter(|stored| match selected {
         SelectedOrder::Record(record) => record == *stored,
@@ -78,7 +78,9 @@ fn ordered_holds(dropped: Db, stored: Option<&DropRecord>, selected: &SelectedOr
         DropHolds::Unbound => OrderedHolds::Unknown,
         DropHolds::Ordered(statement) if statement.dropped != dropped || statement.decision == HoldDecision::NoInstallation => OrderedHolds::Unknown,
         DropHolds::Ordered(statement) => match serde_json::to_string(statement) {
-            Ok(decision) => OrderedHolds::Clear { decision, ended: ended_branch(statement) },
+            Ok(decision) => OrderedHolds::Clear {
+                decision, ended: ended_branch(statement), writer_epoch: stored.origin.scope_epoch,
+            },
             Err(_) => OrderedHolds::Unknown,
         },
     }
@@ -372,7 +374,11 @@ fn only_the_stored_order_with_a_hold_decision_says_that_no_hold_applies() {
     let foreign = drop(DropHolds::Ordered(HoldStatement { dropped: ledger, decision: HoldDecision::Released { statement: [3; 32] } }));
     assert!(!clear(ordered_holds(Some(&foreign), &named(&foreign))), "a decision about another database");
     assert!(!clear(ordered_holds(Some(&ordered), &named(&other))), "another decision than the End selected");
-    assert!(matches!(ordered_holds(Some(&other), &named(&other)), OrderedHolds::Clear { ended: None, .. }), "it names no ended branch");
+    assert!(matches!(ordered_holds(Some(&other), &named(&other)), OrderedHolds::Clear { ended: None, writer_epoch: None, .. }),
+        "it names neither an ended branch nor a writer");
+    let scoped = DropRecord { origin: DropOrigin { scope_epoch: Some(6), ..DropOrigin::default() }, ..other.clone() };
+    assert!(matches!(ordered_holds(Some(&scoped), &named(&scoped)), OrderedHolds::Clear { ended: None, writer_epoch: Some(6), .. }));
+    assert!(!clear(ordered_holds(Some(&scoped), &named(&other))), "the End selected the order without a writer");
     let retired = drop(said(HoldDecision::BranchRetired { database: ledger, position: 9 }));
     assert!(matches!(ordered_holds(Some(&retired), &named(&retired)),
         OrderedHolds::Clear { ended: Some(EndedBranch { branch: 1, original: 4 }), .. }));

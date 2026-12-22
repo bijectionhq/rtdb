@@ -3097,3 +3097,6 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes Verus `live_row_address` and `live_iid_contents` (baseline + controls), `cargo test -p rtdb-fold-persisted live` (trie build), `cargo check -p rtdb-fold-persisted` (dead-code allow on `append_chunk`/`replace_last_two`).
 - verify(erase): `SegmentKeyCopies.recorded_hold` says that no process uses a retired segment key after the wait, and that the bytes are gone only where the timers that clear them ran (`Watched`). `Step.tick` no longer assumes the drop. Nothing was elaborated.
   Owes the Lean build of `RTDB.Erase.SegmentKeyCopies` and `RTDB.Erase.PlaintextPlaces`. No code changed.
+- fix(reclaim,cell)!: an original whose drop names no writer epoch waits for certified coverage (`HoldOrigin::writer_epoch`). Nothing was compiled, elaborated or run.
+  Owes Verus `reclaim_kernel_step` (new law and new control), link `--area reclaim_kernel_step` (both `link_later_code` theorems changed, new control), the Lean build of `RTDB.Reclaim.UnreadDisposal`, the shell gate `disposal-tombstone` with 2 new mutants, and the generated output of `rtdb.admission.v1.proto` (comment only).
+  Owes `cargo test --locked -p rtdb-reclaim -p rtdb-erasure -p rtdb-cell`, and `-p rtdb-writer` for `a_lone_dropped_database_with_a_gap_goes_only_on_a_hold_decision_and_leaves_its_incident`.
