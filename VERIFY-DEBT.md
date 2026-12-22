@@ -1914,3 +1914,6 @@ Written, not run (no cargo, no terraform under the owner rule):
 
 - verify(lean): the Logkeeper-backed backend consumes one exact request per served step and serves above RTDB's checkpoint floor.
   Owes: Lean `RTDB.System.Compose.LogkeeperJournal` (Serves/Moves case patterns, `journal_step` omega over `min`, `reachable`/`floor_mono` through `Next.log_project`, `headFresh` via `t2i_fresh_read_covers_acks`) and `RTDB.Log.Logkeeper.journal_eq_view`; Bijection's port onto the new `Service` state and `Act` labels.
+
+- verify(lean): a recovery tail reply over the keeper journal refines a recovered-image page.
+  Owes: Lean `RTDB.System.Multi.TailPage` (`tail_record` index arithmetic and prefix lift, `replyPage` via `VerifiedPage.ofHistory`, `Page.ofReply`, `Run.ofReply`) and the RTDB default target (new import in `RTDB.System.Multi`).
