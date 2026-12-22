@@ -5,9 +5,12 @@
 //! A conditional single-item put is a linearizable compare-and-set and a strongly consistent get is a
 //! quorum-confirmed fresh read, and both keep working in the two regions that survive the loss of any one.
 //! MRSC has no transactions, so every fact one protocol step must observe atomically lives in one item:
-//! the Cell record holds the issuer chain, the latest publication, the live bucket generations with their
-//! closures and floors, and the writer generation or its settled fence.
-//! Immutable facts (family revisions, barriers, manifests) are create-only items that never change once written.
+//! the Cell record holds the issuer chain, the latest publication and the writer generation or its settled fence.
+//! The live buckets lie in [`BucketPage`]s beside it, so the Cell record does not grow with the Cell. They need no common
+//! observation with it: a bucket is only ever closed and its floor only ever raised, so a page that is read after the Cell
+//! record can refuse a certificate and never admits one that the record did not name.
+//! Immutable facts (family revisions, barriers, manifests) are create-only items that never change once written. A barrier or
+//! manifest of a large Cell exceeds one item and is stored in parts ([`create_immutable`]).
 //! Witness time is the local wall clock read after the strongly consistent read returns, raised by the configured
 //! clock-error bound and never below the newest time written into the record it read.
 //! Witness time admits no reader: a recovery reader is admitted only on a fresh keeper round
@@ -17,9 +20,10 @@
 //! One host clock that runs fast still raises the record's witness time for every later reader, so coverage is refused until
 //! true time has caught up.
 
-use std::{num::NonZeroU64, sync::Arc, time::Duration};
+use std::{collections::BTreeSet, num::NonZeroU64, sync::Arc, time::Duration};
 
 use async_trait::async_trait;
+use futures::{StreamExt, TryStreamExt, stream};
 use logkeeper_contract::effects::WallClock;
 use rtdb_value::{
     error::{Anomaly, ConflictKind, Kind, NotFoundKind, Result},
@@ -49,11 +53,14 @@ pub mod authority;
 pub mod memory;
 pub mod tenure;
 
-/// The largest encoded Cell record the witness writes, below DynamoDB's 400 KB item limit with room for the key
-/// and version attributes.
+/// The largest value the witness writes in one item, below DynamoDB's 400 KB item limit with room for the key and version
+/// attributes.
 pub const MAX_RECORD_BYTES: usize = 350 * 1024;
 const ATTEMPTS: usize = 16;
-const RECORD: &[u8] = b"rtdb.recovery-witness-record/v1\0";
+/// How many bucket pages are read at once.
+const PAGE_READS: usize = 32;
+const RECORD: &[u8] = b"rtdb.recovery-witness-record/v2\0";
+const PARTS: &[u8] = b"rtdb.recovery-witness-parts/v1\0";
 const CHANGE: &[u8] = b"rtdb.recovery-witness-change/v1\0";
 
 /// One witness item's partition key: a kind and hex-encoded components, so no component can forge another's path.
@@ -78,6 +85,14 @@ impl WitnessKey {
 
     fn cell(cell: &str) -> Self {
         Self::new("cell", &[cell.as_bytes()])
+    }
+
+    fn buckets(cell: &str, page: u8) -> Self {
+        Self::new("buckets", &[cell.as_bytes(), &[page]])
+    }
+
+    fn part(cell: &str, digest: [u8; 32], index: u32) -> Self {
+        Self::new("part", &[cell.as_bytes(), &digest, &index.to_be_bytes()])
     }
 
     fn barrier(cell: &str, barrier: NonZeroU64) -> Self {
@@ -226,8 +241,51 @@ where
     Err(Anomaly::from_code(KEY_HOME, "The recovery witness register did not settle"))
 }
 
-/// Publish immutable bytes: create-only, and an existing item must hold the same bytes.
-async fn create_immutable(registers: &dyn WitnessRegisters, key: &WitnessKey, value: &[u8]) -> Result<()> {
+/// Names the parts of an immutable value that one item does not hold.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct PartsRecord {
+    digest: [u8; 32],
+    parts: u32,
+}
+
+/// Publish an immutable value of any size under `key`. One that exceeds an item is written in parts under its own digest
+/// first, and `key` then names them, so the item at `key` alone decides between two values, as it does for a small one.
+async fn create_immutable(registers: &dyn WitnessRegisters, cell: &str, key: &WitnessKey, value: &[u8]) -> Result<()> {
+    if value.len() <= MAX_RECORD_BYTES {
+        return create_item(registers, key, value).await;
+    }
+    let digest = Sha256::digest(value).into();
+    let mut parts = 0;
+    for part in value.chunks(MAX_RECORD_BYTES) {
+        create_item(registers, &WitnessKey::part(cell, digest, parts), part).await?;
+        parts += 1;
+    }
+    create_item(registers, key, &canonical(PARTS, &PartsRecord { digest, parts })?).await
+}
+
+/// The value that [`create_immutable`] published under `key`.
+async fn read_immutable(registers: &dyn WitnessRegisters, cell: &str, key: &WitnessKey) -> Result<Option<Vec<u8>>> {
+    let Some(stored) = registers.get(key).await? else { return Ok(None) };
+    if !stored.value.starts_with(PARTS) {
+        return Ok(Some(stored.value));
+    }
+    let named: PartsRecord = serde_json::from_slice(&stored.value[PARTS.len()..])
+        .map_err(|_| fault("Recovery witness parts do not decode"))?;
+    let mut value = Vec::new();
+    for index in 0..named.parts {
+        let part = registers.get(&WitnessKey::part(cell, named.digest, index)).await?
+            .ok_or_else(|| fault("A recovery witness value lacks a part"))?;
+        value.extend_from_slice(&part.value);
+    }
+    if <[u8; 32]>::from(Sha256::digest(&value)) != named.digest {
+        return Err(fault("The parts of a recovery witness value disagree with its digest"));
+    }
+    Ok(Some(value))
+}
+
+/// Create one immutable item: an existing one must hold the same bytes.
+async fn create_item(registers: &dyn WitnessRegisters, key: &WitnessKey, value: &[u8]) -> Result<()> {
     match compare_and_put(registers, key, None, value).await? {
         Settled::Applied => Ok(()),
         Settled::Superseded => match registers.get(key).await? {
@@ -282,12 +340,44 @@ impl LiveRecord {
     }
 }
 
-/// The highest destroyed epoch of one database's bucket key space; no generation at or below it can be registered again.
+/// The live buckets of those databases of one Cell whose identity hashes to this page ([`bucket_page`]).
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-struct ClosedRecord {
-    database: Uuid,
-    through_epoch: NonZeroU64,
+struct BucketPage {
+    cell: String,
+    page: u8,
+    live: Vec<LiveRecord>,
+    /// The latest expiry of a bucket that was destroyed on this page. A keeper round proved that it has passed, so no bucket
+    /// that expires by then is registered here again, and a closed bucket needs no record of its own.
+    closed_through: Timestamp,
+}
+
+/// The page of `database`'s buckets. A digest spreads the databases evenly, whatever their identities have in common.
+fn bucket_page(database: Uuid) -> u8 {
+    Sha256::digest(database.as_bytes())[0]
+}
+
+impl BucketPage {
+    /// The page as it was read, or the empty one that no registration wrote yet.
+    fn checked(read: Option<Self>, cell: &str, page: u8) -> Result<Self> {
+        match read {
+            None => Ok(Self { cell: cell.to_owned(), page, live: Vec::new(), closed_through: Timestamp::MIN }),
+            Some(read) if read.cell == cell && read.page == page => Ok(read),
+            Some(_) => Err(fault("A recovery bucket page names another Cell or page")),
+        }
+    }
+
+    fn live_bucket(&self, bucket: &Bucket) -> Option<&LiveRecord> {
+        self.live.iter().find(|live| live.bucket == *bucket)
+    }
+
+    fn holds_epoch(&self, bucket: &Bucket) -> bool {
+        self.live.iter().any(|live| live.bucket.database == bucket.database && live.bucket.epoch == bucket.epoch)
+    }
+
+    fn closed(&self, bucket: &Bucket) -> bool {
+        bucket.expires_at <= self.closed_through
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
@@ -310,17 +400,12 @@ struct CellRecord {
     cell: String,
     head: IssuerMark,
     latest: Option<PublicationRecord>,
-    live: Vec<LiveRecord>,
-    closed: Vec<ClosedRecord>,
     writer: WriterRecord,
     written_at: Timestamp,
 }
 
 #[derive(Serialize)]
 enum CellChange<'a> {
-    RegisterBucket(&'a LiveRecord),
-    AdvanceFloor { bucket: &'a Bucket, floor: u64 },
-    CloseBucket(&'a Bucket),
     AdmitLoss(&'a AdmittedRecord),
     RenewReader(&'a AdmittedRecord),
     Retire(&'a WriterFence),
@@ -340,16 +425,6 @@ impl CellRecord {
         Ok(())
     }
 
-    fn closed_through(&self, bucket: &Bucket) -> Option<NonZeroU64> {
-        self.closed.iter()
-            .find(|closed| closed.database == bucket.database)
-            .map(|closed| closed.through_epoch)
-    }
-
-    fn live_bucket(&self, bucket: &Bucket) -> Option<&LiveRecord> {
-        self.live.iter().find(|live| live.bucket == *bucket)
-    }
-
     fn generation(&self) -> WriterGeneration {
         match &self.writer {
             WriterRecord::Serving { generation, admitted } => WriterGeneration::Serving {
@@ -362,13 +437,13 @@ impl CellRecord {
         }
     }
 
-    fn view(&self, now: Timestamp) -> CellRecoveryView {
+    fn view(&self, now: Timestamp, live_buckets: Vec<LiveBucket>) -> CellRecoveryView {
         CellRecoveryView {
             cell: self.cell.clone(),
             head: self.head,
             now,
             latest: self.latest.as_ref().map(|latest| latest.digest),
-            live_buckets: self.live.iter().map(LiveRecord::live).collect(),
+            live_buckets,
             writer: self.generation(),
         }
     }
@@ -514,6 +589,44 @@ impl RecoveryWitness {
         }).await
     }
 
+    async fn read_page(&self, cell: &str, page: u8) -> Result<BucketPage> {
+        let stored = self.registers.get(&WitnessKey::buckets(cell, page)).await?;
+        BucketPage::checked(stored.map(|stored| decode(&stored.value)).transpose()?, cell, page)
+    }
+
+    async fn read_pages(&self, cell: &str, pages: Vec<u8>) -> Result<Vec<LiveBucket>> {
+        let pages: Vec<BucketPage> = stream::iter(pages).map(|page| self.read_page(cell, page))
+            .buffered(PAGE_READS).try_collect().await?;
+        Ok(pages.iter().flat_map(|page| &page.live).map(LiveRecord::live).collect())
+    }
+
+    /// Every live bucket of the Cell, which its lifecycle owner registers, raises and closes.
+    pub async fn live_buckets(&self, cell: &str) -> Result<Vec<LiveBucket>> {
+        self.read_pages(cell, (0..=u8::MAX).collect()).await
+    }
+
+    async fn live_buckets_of(&self, cell: &str, databases: BTreeSet<Uuid>) -> Result<Vec<LiveBucket>> {
+        let pages: BTreeSet<u8> = databases.iter().copied().map(bucket_page).collect();
+        let mut live = self.read_pages(cell, pages.into_iter().collect()).await?;
+        live.retain(|live| databases.contains(&live.bucket.database));
+        Ok(live)
+    }
+
+    async fn change_page(
+        &self, cell: &str, database: Uuid, mut decide: impl FnMut(&mut BucketPage) -> Result<()> + Send,
+        done: impl Fn(&BucketPage) -> bool + Send,
+    ) -> Result<()> {
+        let page = bucket_page(database);
+        update(self.registers(), &WitnessKey::buckets(cell, page), |read: Option<BucketPage>| {
+            let mut held = BucketPage::checked(read, cell, page)?;
+            if done(&held) {
+                return Ok(Step::Done(()));
+            }
+            decide(&mut held)?;
+            Ok(Step::Write(held, ()))
+        }).await
+    }
+
     /// Enroll the Cell's issuer chain and its first writer generation. An exact retry returns the original record.
     pub async fn enroll_cell(&self, cell: &str, issuer: Uuid, generation: NonZeroU64) -> Result<()> {
         if cell.is_empty() || issuer.is_nil() {
@@ -525,8 +638,6 @@ impl RecoveryWitness {
                 cell: cell.to_owned(),
                 head: IssuerMark { issuer, position: 0, chain: [0; 32] },
                 latest: None,
-                live: Vec::new(),
-                closed: Vec::new(),
                 writer: WriterRecord::Serving { generation, admitted: None },
                 written_at: now,
             }, ())),
@@ -535,63 +646,47 @@ impl RecoveryWitness {
         }).await
     }
 
-    /// Register one live bucket generation with its immutable class window and initial restorable floor.
+    /// Register one live bucket generation with its immutable class window and initial restorable floor. The caller created
+    /// its keys before, which the key home refuses for a generation that was ever destroyed.
     pub async fn register_bucket(&self, cell: &str, bucket: &Bucket, window: Window, floor: u64) -> Result<()> {
         bucket.check(window, bucket.start)?;
         let entry = LiveRecord {
             bucket: bucket.clone(), width_micros: window.width_micros, window_micros: window.window_micros,
             restorable_floor: floor,
         };
-        self.change_cell(cell, |record, now| {
-            if record.closed_through(bucket).is_some_and(|closed| bucket.epoch <= closed)
-                || record.live.iter().any(|live| {
-                    live.bucket.database == bucket.database && live.bucket.epoch == bucket.epoch
-                })
-            {
+        self.enrolled_cell(cell).await?;
+        self.change_page(cell, bucket.database, |page| {
+            if page.closed(bucket) || page.holds_epoch(bucket) {
                 return Err(fault("The bucket generation was destroyed or registered with other coordinates"));
             }
-            record.live.push(entry.clone());
-            record.live.sort_by(|left, right| {
-                (left.bucket.database, &left.bucket.class, left.bucket.epoch)
-                    .cmp(&(right.bucket.database, &right.bucket.class, right.bucket.epoch))
-            });
-            record.link(&CellChange::RegisterBucket(&entry), now)?;
+            page.live.push(entry.clone());
+            page.live.sort_by_key(|live| (live.bucket.database, live.bucket.epoch));
             Ok(())
-        }, |record| record.live_bucket(bucket).filter(|live| live.window() == window).map(|_| ())).await
+        }, |page| page.live_bucket(bucket).is_some_and(|live| live.window() == window)).await
     }
 
     /// Raise a live bucket's restorable floor. A lower or equal floor is already applied.
     pub async fn advance_floor(&self, cell: &str, bucket: &Bucket, floor: u64) -> Result<()> {
-        self.change_cell(cell, |record, now| {
-            let live = record.live.iter_mut().find(|live| live.bucket == *bucket)
+        self.change_page(cell, bucket.database, |page| {
+            let live = page.live.iter_mut().find(|live| live.bucket == *bucket)
                 .ok_or_else(|| Anomaly::from_code(Kind::NotFound(NotFoundKind::KeyExpired).code(), "The recovery bucket is not live"))?;
             live.restorable_floor = floor;
-            record.link(&CellChange::AdvanceFloor { bucket, floor }, now)?;
             Ok(())
-        }, |record| record.live_bucket(bucket).filter(|live| live.restorable_floor >= floor).map(|_| ())).await
+        }, |page| page.live_bucket(bucket).is_some_and(|live| live.restorable_floor >= floor)).await
     }
 
-    /// Record a bucket generation's destruction: it leaves the live set and its epoch can never be registered again.
+    /// Record a bucket generation's destruction: it leaves the live set, and nothing that expires by its expiry is
+    /// registered on its page again. That expiry has passed for certain, so no bucket that could still cover a cut is refused.
     pub async fn close_bucket(&self, cell: &str, destroyed: &DestroyedBucket) -> Result<()> {
         let bucket = destroyed.bucket();
-        self.change_cell(cell, |record, now| {
-            if record.live_bucket(bucket).is_none() {
+        self.change_page(cell, bucket.database, |page| {
+            if page.live_bucket(bucket).is_none() {
                 return Err(fault("Bucket closure requires the exact live registration"));
             }
-            record.live.retain(|live| live.bucket != *bucket);
-            match record.closed.iter_mut().find(|closed| closed.database == bucket.database) {
-                Some(closed) => closed.through_epoch = closed.through_epoch.max(bucket.epoch),
-                None => record.closed.push(ClosedRecord {
-                    database: bucket.database, through_epoch: bucket.epoch,
-                }),
-            }
-            record.link(&CellChange::CloseBucket(bucket), now)?;
+            page.live.retain(|live| live.bucket != *bucket);
+            page.closed_through = page.closed_through.max(bucket.expires_at);
             Ok(())
-        }, |record| {
-            (!record.live.iter().any(|live| live.bucket.database == bucket.database && live.bucket.epoch == bucket.epoch)
-                && record.closed_through(bucket).is_some_and(|closed| closed >= bucket.epoch))
-                .then_some(())
-        }).await
+        }, |page| !page.holds_epoch(bucket) && page.closed(bucket)).await
     }
 
     /// Record the confirmed shipment before the writer may fence and publish the Cold head. An
@@ -605,7 +700,8 @@ impl RecoveryWitness {
         if !matches!(record.writer, WriterRecord::Serving { .. }) {
             return Err(writer_fenced());
         }
-        let live = record.live_bucket(&cut.bucket).ok_or_else(|| fault("The park certificate has no live bucket"))?;
+        let page = self.read_page(cell, bucket_page(cut.bucket.database)).await?;
+        let live = page.live_bucket(&cut.bucket).ok_or_else(|| fault("The park certificate has no live bucket"))?;
         cut.check_live(&live.live(), now)?;
         update(self.registers(), &WitnessKey::parked(cell, park), |held: Option<DatabaseCut>| match held {
             Some(held) if held.bucket == cut.bucket && held.covered_position == park.through => Ok(Step::Done(())),
@@ -636,7 +732,8 @@ impl RecoveryWitness {
             return Err(fault("A Cell barrier needs its complete census in database order"));
         }
         self.enrolled_cell(&barrier.cell).await?;
-        create_immutable(self.registers(), &WitnessKey::barrier(&barrier.cell, barrier.barrier), &encode(&BarrierRecord::from(barrier))?).await
+        let record = encode(&BarrierRecord::from(barrier))?;
+        create_immutable(self.registers(), &barrier.cell, &WitnessKey::barrier(&barrier.cell, barrier.barrier), &record).await
     }
 
     /// Record a database's newest certificate publication for its family and writer generation.
@@ -688,20 +785,22 @@ impl RecoveryWitness {
         Ok(Some(decode::<TenureRecord>(&stored.value)?.evidence))
     }
 
-    /// The live bucket generation and the witness time of one fresh Cell observation.
+    /// The live bucket generation and the witness time of one fresh observation of its page.
     pub async fn live_bucket(&self, cell: &str, bucket: &Bucket) -> Result<(LiveBucket, Timestamp)> {
-        let (record, now) = self.enrolled_cell(cell).await?;
-        let live = record.live_bucket(bucket).ok_or_else(|| Anomaly::from_code(
+        let page = self.read_page(cell, bucket_page(bucket.database)).await?;
+        let now = self.time.after_read(page.closed_through);
+        let live = page.live_bucket(bucket).ok_or_else(|| Anomaly::from_code(
             Kind::NotFound(NotFoundKind::KeyExpired).code(), "The recovery bucket generation is not live",
         ))?;
         check_live_bucket(bucket, &live.bucket, live.window(), now)?;
         Ok((live.live(), now))
     }
 
-    /// The fresh Cell view in which an exposure is registered.
-    pub async fn view(&self, cell: &str) -> Result<CellRecoveryView> {
+    /// A fresh Cell view with the live buckets of `databases`.
+    pub async fn view(&self, cell: &str, databases: &[Uuid]) -> Result<CellRecoveryView> {
         let (record, now) = self.enrolled_cell(cell).await?;
-        Ok(record.view(now))
+        let live = self.live_buckets_of(cell, databases.iter().copied().collect()).await?;
+        Ok(record.view(now, live))
     }
 
     async fn read_family_revision(&self, family: &FamilyAddress, revision: u64) -> Result<Option<HeadIdentity>> {
@@ -723,6 +822,10 @@ impl RecoveryWitness {
             _ => Ok(Step::Write(FamilyTipRecord { revision }, ())),
         }).await
     }
+}
+
+fn covered_databases(manifest: &CellManifest) -> BTreeSet<Uuid> {
+    manifest.databases.iter().map(|cut| cut.bucket.database).collect()
 }
 
 fn writer_fenced() -> Anomaly {
@@ -843,9 +946,9 @@ impl WriterJournal for RecoveryWitness {
 #[async_trait]
 impl CoverageJournal for RecoveryWitness {
     async fn barrier(&self, cell: &str, barrier: NonZeroU64) -> Result<CellBarrier> {
-        let stored = self.registers.get(&WitnessKey::barrier(cell, barrier)).await?
+        let value = read_immutable(self.registers(), cell, &WitnessKey::barrier(cell, barrier)).await?
             .ok_or_else(|| Anomaly::from_code(KEY_HOME, "The Cell barrier is not reserved"))?;
-        let record = decode::<BarrierRecord>(&stored.value)?;
+        let record = decode::<BarrierRecord>(&value)?;
         if record.cell != cell || record.barrier != barrier {
             return Err(fault("The Cell barrier record names another cut"));
         }
@@ -863,7 +966,12 @@ impl CoverageJournal for RecoveryWitness {
         {
             return Err(fault("The Cell manifest disagrees with its witnessed barrier"));
         }
-        create_immutable(self.registers(), &WitnessKey::manifest(&manifest.cell, digest), &encode(manifest)?).await?;
+        create_immutable(
+            self.registers(), &manifest.cell, &WitnessKey::manifest(&manifest.cell, digest), &encode(manifest)?,
+        ).await?;
+        // A bucket that closes after this read leaves a publication that names it, which every reader then refuses.
+        let live = self.live_buckets_of(&manifest.cell, covered_databases(manifest)).await?;
+        let live = super::cell::buckets_by_database(&live);
         self.change_cell(&manifest.cell, |record, now| {
             if record.latest.as_ref().is_some_and(|latest| latest.barrier >= manifest.barrier) {
                 return Err(fault("The Cell manifest does not advance the current publication"));
@@ -872,8 +980,9 @@ impl CoverageJournal for RecoveryWitness {
                 return Err(writer_fenced());
             }
             for cut in &manifest.databases {
-                let live = record.live_bucket(&cut.bucket).ok_or_else(|| fault("The manifest names an unavailable bucket"))?;
-                cut.check_live(&live.live(), now)?;
+                let live = live.get(&cut.bucket.database).into_iter().flatten().find(|live| live.bucket == cut.bucket)
+                    .ok_or_else(|| fault("The manifest names an unavailable bucket"))?;
+                cut.check_live(live, now)?;
             }
             let before = record.head;
             let position = before.position.checked_add(1).ok_or_else(|| fault("Cell witness position exhausted"))?;
@@ -887,30 +996,33 @@ impl CoverageJournal for RecoveryWitness {
 
 #[async_trait]
 impl CellCoverageRead for RecoveryWitness {
-    /// The latest certificate and its view come from one strongly consistent read of the Cell record;
-    /// the manifest it names is immutable.
+    /// The latest certificate and its view come from one strongly consistent read of the Cell record. The manifest it names is
+    /// immutable, and the live buckets of its databases are read after it.
     async fn latest(&self, cell: &str) -> Result<Option<(CellCertificate, CellRecoveryView)>> {
         let Some((record, now)) = self.read_cell(cell).await? else { return Ok(None) };
         let Some(latest) = &record.latest else { return Ok(None) };
-        let stored = self.registers.get(&WitnessKey::manifest(cell, latest.digest)).await?
+        let value = read_immutable(self.registers(), cell, &WitnessKey::manifest(cell, latest.digest)).await?
             .ok_or_else(|| fault("The latest Cell publication has no manifest"))?;
-        let manifest = decode::<CellManifest>(&stored.value)?;
+        let manifest = decode::<CellManifest>(&value)?;
         if manifest.digest()? != latest.digest {
             return Err(fault("The Cell manifest disagrees with its publication digest"));
         }
+        let live = self.live_buckets_of(cell, covered_databases(&manifest)).await?;
         let certificate = CellCertificate {
             manifest,
             before: latest.before,
             successors: latest.successors.iter().cloned().map(ClosureLink::from).collect(),
         };
-        Ok(Some((certificate, record.view(now))))
+        Ok(Some((certificate, record.view(now, live))))
     }
 }
 
 #[async_trait]
 impl CellRecoveryRead for RecoveryWitness {
     async fn read_index(&self, manifest: &CellManifest) -> Result<CellRecoveryView> {
-        self.view(&manifest.cell).await
+        let (record, now) = self.enrolled_cell(&manifest.cell).await?;
+        let live = self.live_buckets_of(&manifest.cell, covered_databases(manifest)).await?;
+        Ok(record.view(now, live))
     }
 }
 

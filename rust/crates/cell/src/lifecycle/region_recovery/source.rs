@@ -215,7 +215,7 @@ impl WitnessCaptureBinding {
         let family = FamilyAddress { domain: self.domain.clone(), founder };
         let (head, header) = self.heads.founded(&family).await?;
         let state = self.heads.committed_state(&header).await?;
-        let view = self.witness.view(cell).await?;
+        let view = self.witness.view(cell, &[database]).await?;
         let bucket_time = recorded_time.unwrap_or(view.now);
         let bucket = covering(&view.live_buckets, database, bucket_time, &self.class, founder)?.clone();
         Ok(CaptureAuthority {

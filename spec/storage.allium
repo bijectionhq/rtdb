@@ -65,6 +65,8 @@
 -- The recovery witness is a DynamoDB global table in multi-Region strong consistency across the serving, recovery and a third region.
 -- Its compare-and-set, its fresh reads and its service after the loss of one region are rtdb.allium Premise ledger X-24 and X-25.
 -- The witness issues no transaction, TTL, index or eventually consistent read, and keeps every fact one step observes atomically in one item.
+-- The live buckets lie in pages of their own, read after the cell record: a bucket only closes and its floor only rises, so a later page refuses more and admits nothing more.
+-- The number of databases of a cell bounds no witness record: barriers and manifests that exceed one item are stored in parts under their digest.
 -- A write that fails other than by its condition has an unknown outcome, which applies only if the next version holds its exact bytes.
 -- Exactly one successor commits at each family revision, and the lost writer fence retires exactly the expected generation to its successor while the reader grant is live.
 -- While the lost writer still serves, an admitted loss's reader grant only moves to a later live expiry, and after the fence settles it never moves.
@@ -576,7 +578,7 @@ entity PublicationReceipt {
 -- The coverage journal commits the manifest link only after both regions' seals of every certificate and covered object open to the exact signed certificate and inventoried plaintext.
 -- The witness compares the whole database vector with the barrier before selecting it as the latest coverage.
 -- Verification checks the manifest link and all successors against a fresh independent key-home issuer mark.
--- The same observation supplies the live bucket generations, restorable floors and time for the whole manifest.
+-- A later observation supplies the live bucket generations and restorable floors of the manifest's databases, and the first one the time.
 -- Destroyed generations, cuts below the restorable floor and observations at or past bucket expiry refuse the certificate.
 -- A declared regional loss binds a dedicated, expiring reader to the selected database certificate's exact parent prefix in the partner region.
 -- The reader can open only object names under that prefix, list to establish an exact missing object and holds no write or key-home authority.

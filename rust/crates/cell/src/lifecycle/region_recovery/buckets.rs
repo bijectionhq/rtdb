@@ -130,15 +130,15 @@ impl RecoveryBuckets {
 impl BucketLedger {
     async fn pass(&self, census: Vec<Census>, now: OnlineBounds) -> Result<()> {
         let cell = self.cell.as_str();
-        let view = self.witness.view(cell).await?;
+        let live = self.witness.live_buckets(cell).await?;
         let mut first_error = None;
         for database in census {
-            if let Err(error) = self.settle_database(&database, Timestamp(now.latest_begin_us()), &view.live_buckets).await {
+            if let Err(error) = self.settle_database(&database, Timestamp(now.latest_begin_us()), &live).await {
                 tracing::warn!(cell, database = %database.database, code = %error.code.name, "recovery buckets did not settle");
                 first_error.get_or_insert(error);
             }
         }
-        for expired in view.live_buckets.iter().filter_map(|live| ExpiredBucket::of(live, now)) {
+        for expired in live.iter().filter_map(|live| ExpiredBucket::of(live, now)) {
             if let Err(error) = self.close(expired).await {
                 first_error.get_or_insert(error);
             }
@@ -264,7 +264,7 @@ mod tests {
         async fn with_host_clock(&self, now: i64, host: i64, floor: u64) -> Vec<LiveBucket> {
             self.clock.store(host, std::sync::atomic::Ordering::SeqCst);
             self.ledger.pass(vec![Census { database: DATABASE, founder: FOUNDER, floor }], round_at(now)).await.unwrap();
-            self.ledger.witness.view(CELL).await.unwrap().live_buckets
+            self.ledger.witness.live_buckets(CELL).await.unwrap()
         }
 
         async fn states(&self, bucket: &Bucket) -> Vec<GenerationState> {
@@ -288,7 +288,7 @@ mod tests {
         let live = pass.with_host_clock(5, first.expires_at.0 * 100, 4).await;
         assert_eq!(epochs(&live), vec![(1, 4), (2, 4)]);
         assert!(pass.states(&first).await.iter().all(|state| *state == GenerationState::Live));
-        // The raised floor stored the fast reading in the witness. A later pass with a right clock reads it and destroys nothing.
+        // The next pass, on a host whose clock is right, destroys nothing either.
         assert_eq!(epochs(&pass.at(6, 5).await), vec![(1, 5), (2, 5)]);
         assert!(pass.states(&first).await.iter().all(|state| *state == GenerationState::Live));
     }
@@ -315,6 +315,6 @@ mod tests {
         // A closed epoch is never registered again, in the witness or in the key home.
         assert!(pass.ledger.witness.register_bucket(CELL, &first, pass.ledger.schedule.window(), 7).await.is_err());
         assert!(pass.ledger.generations.create(&first).await.is_err());
-        assert!(pass.ledger.witness.view(CELL).await.unwrap().live_buckets.iter().all(|live| live.bucket != first));
+        assert!(pass.ledger.witness.live_buckets(CELL).await.unwrap().iter().all(|live| live.bucket != first));
     }
 }

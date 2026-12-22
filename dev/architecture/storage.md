@@ -452,10 +452,14 @@ The witness therefore issues only `GetItem` with `ConsistentRead` and single-ite
 A failed condition is a definitive refusal.
 Every other write failure, including a replicated write conflict, a timeout and a lost reply, leaves the outcome unknown: the witness reads the item again and counts the put as applied only if the next version holds its exact bytes, and otherwise reports the prior use as unknown for the protocol to settle by its own exact read.
 Because there are no transactions, every fact one protocol step observes atomically lives in one item.
-The Cell record holds the Cell's issuer chain, the latest publication with its successor links, the live bucket generations with their class windows and restorable floors, the closed-epoch marks, and the writer generation with its admitted loss or settled fence.
-`ReadCellRecovery`, the fence and import views and every live-bucket opening read that one item, so the latest manifest, the live generations and the fence come from the same strongly consistent observation.
-The record is bounded below the 400 KB item limit; a publication resets its successor links, and a write that would exceed the bound is refused.
-Family revisions, barriers and manifests are immutable create-only items.
+The Cell record holds the Cell's issuer chain, the latest publication with its successor links, and the writer generation with its admitted loss or settled fence, so the latest manifest and the fence come from the same strongly consistent observation.
+Its size does not depend on the number of databases, and a publication resets its successor links.
+The live bucket generations with their class windows and restorable floors lie in 256 bucket pages beside it, each database on the page that a digest of its identity selects.
+`ReadCellRecovery` and the fence and import views read the pages of the databases they name after the Cell record.
+That needs no common observation: a bucket is only ever closed and its floor only ever raised, so a later page can refuse a certificate and never admits one that the Cell record did not name.
+A page keeps the latest expiry of the buckets destroyed on it and refuses to register a bucket that expires by then, so closed epochs leave nothing behind.
+Each item is bounded below the 400 KB item limit, and a write that would exceed the bound is refused.
+Family revisions, barriers and manifests are immutable create-only items; a barrier or manifest that exceeds one item is written in parts under its digest first, and its own item then names them.
 A family head advances by creating the next revision's item after reading its committed predecessor, so exactly one successor commits at each revision, and a fresh head read probes successive revisions from a tip hint to the first absent one.
 A database's newest certificate publication keeps its bucket class and never moves its fixed expiry or covered position back, so an expired newest publication rules out every older one.
 

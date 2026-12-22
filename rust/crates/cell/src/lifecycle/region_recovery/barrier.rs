@@ -85,7 +85,7 @@ impl WitnessBarriers {
         Ok(Self { witness, cell, placement, logs, databases, records, holders })
     }
 
-    async fn census(&self, view: &CellRecoveryView) -> Result<(Vec<BarrierDatabase>, BTreeMap<uuid::Uuid, DatabaseCut>)> {
+    async fn census(&self) -> Result<(Vec<BarrierDatabase>, BTreeMap<uuid::Uuid, DatabaseCut>)> {
         let mut census = Vec::new();
         let mut parked = BTreeMap::new();
         for db in self.records.named_databases(&self.cell).await? {
@@ -94,7 +94,7 @@ impl WitnessBarriers {
             match &head.head.value {
                 Head::End { .. } => {}
                 Head::Cold(_) => {
-                    let cut = self.certified_park(db, &log, head, view).await?;
+                    let cut = self.certified_park(db, &log, head).await?;
                     census.push(BarrierDatabase::from(&cut));
                     parked.insert(db.0, cut);
                 }
@@ -114,10 +114,11 @@ impl WitnessBarriers {
     }
 
     async fn certified_park(
-        &self, db: Db, log: &DatabaseLog, head: HeadObservation, view: &CellRecoveryView,
+        &self, db: Db, log: &DatabaseLog, head: HeadObservation,
     ) -> Result<DatabaseCut> {
-        if let Some(cut) = self.reusable_park(db, &head, view).await?
-            && !rotation_due(&cut, view)
+        let view = self.witness.view(self.cell.as_str(), &[db.0]).await?;
+        if let Some(cut) = self.reusable_park(db, &head, &view).await?
+            && !rotation_due(&cut, &view)
         {
             return Ok(cut);
         }
@@ -129,7 +130,7 @@ impl WitnessBarriers {
             return Err(uncertifiable(db, Uncertifiable::Parked));
         }
         let head = observe(&log_after).await?;
-        let view = self.witness.view(self.cell.as_str()).await?;
+        let view = self.witness.view(self.cell.as_str(), &[db.0]).await?;
         if let Some(cut) = self.reusable_park(db, &head, &view).await? {
             return Ok(cut);
         }
@@ -185,9 +186,8 @@ impl BarrierReservation for WitnessBarriers {
         if cell != self.cell.as_str() {
             return Err(fault("The barrier reservation serves only its own Cell"));
         }
-        let view = self.witness.view(cell).await?;
-        let (databases, parked) = self.census(&view).await?;
-        let view = self.witness.view(cell).await?;
+        let (databases, parked) = self.census().await?;
+        let view = self.witness.view(cell, &[]).await?;
         let barrier = u64::try_from(view.now.0).ok().and_then(NonZeroU64::new)
             .ok_or_else(|| fault("The recovery witness time is not a barrier"))?;
         let BarrierPlacement { source_region, partner_region, .. } = &self.placement;

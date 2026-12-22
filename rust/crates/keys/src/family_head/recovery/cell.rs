@@ -246,8 +246,9 @@ pub struct LiveBucket {
 }
 
 /// Read independently of the certificate at a fresh quorum-confirmed ReadIndex.
-/// Every live bucket, the latest publication and the writer generation (the serving generation with its admitted
-/// loss, or the settled fence) come from this same authoritative observation.
+/// The latest publication and the writer generation (the serving generation with its admitted loss, or the settled fence)
+/// come from one authoritative observation. The live buckets are those of the databases that the reader asked for, read after
+/// it: a bucket that is absent there is closed for good, and a floor never falls.
 pub struct CellRecoveryView {
     pub cell: String,
     pub head: IssuerMark,
@@ -269,7 +270,7 @@ impl CellRecoveryView {
 
 #[async_trait]
 pub trait CellRecoveryRead: CellCoverageRead {
-    /// Return a fresh view for the exact source Cell and manifest, with only live generations.
+    /// Return a fresh view for the exact source Cell, with the live generations of the manifest's databases.
     async fn read_index(&self, manifest: &CellManifest) -> Result<CellRecoveryView>;
 }
 
@@ -332,6 +333,15 @@ impl<'a> VerifiedCellCut<'a> {
     }
 }
 
+/// `live` by database, since a large Cell has too many buckets to search them all for each cut.
+pub(super) fn buckets_by_database(live: &[LiveBucket]) -> BTreeMap<Uuid, Vec<&LiveBucket>> {
+    let mut held: BTreeMap<_, Vec<_>> = BTreeMap::new();
+    for live in live {
+        held.entry(live.bucket.database).or_default().push(live);
+    }
+    held
+}
+
 pub fn verify_cell_cut<'a>(
     certificate: &'a CellCertificate,
     expected_cell: &str,
@@ -355,8 +365,9 @@ pub fn verify_cell_cut<'a>(
     }
     verify_issuer_interval(manifest_link.after()?, view.head, &certificate.successors)?;
     let mut bucket_ends = Vec::with_capacity(manifest.databases.len());
+    let held = buckets_by_database(&view.live_buckets);
     for cut in &manifest.databases {
-        let mut matches = view.live_buckets.iter().filter(|live| live.bucket == cut.bucket);
+        let mut matches = held.get(&cut.bucket.database).into_iter().flatten().filter(|live| live.bucket == cut.bucket);
         let live = matches.next().ok_or_else(|| {
             Anomaly::from_code(
                 Kind::NotFound(NotFoundKind::KeyExpired).code(),
