@@ -781,6 +781,16 @@ pub fn commits_beyond_erasure(record: &Record, sections: &HistoryEntry, facts: &
     Ok(beyond)
 }
 
+/// Whether the entry erases at least one version this database stores. An erase that closes a unit with no stored version
+/// does not, so nothing else in its submit counts as erasure on its account.
+pub fn erases_stored_versions(record: &Record, sections: &HistoryEntry, facts: &dyn RecordFacts) -> Result<bool> {
+    Ok(committed_transactions(record, sections, facts)?.iter().any(|tx| tx.effects().iter().any(erases_versions)))
+}
+
+fn erases_versions(effect: &Effect) -> bool {
+    matches!(effect, Effect::EraseVersions { versions, .. } if !versions.is_empty())
+}
+
 #[cfg(test)]
 mod tests {
 

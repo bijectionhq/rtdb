@@ -2700,3 +2700,5 @@ Written, not run (no cargo, no terraform under the owner rule):
 - fix(writer): a database without a recovered prefix refuses its head (`WriterCore::applied_head`), and reads no erase ledger without the ancestors the prefix names.
   Owes `cargo test --locked -p rtdb-writer a_database_without_a_recovered_prefix`, the writer, cell and host suites, and the shell gate with its mutants for `database-runtime`, `view-cache`, `page-successors`, `change-feed`, `predicate-erasure`, `reservation-order`, `erasure-removal`, `owned-mask` and `version-time`.
   Nothing was compiled or run. The other callers of `WriterCore::state` still panic without a prefix.
+- A submit that erases a stored version draws on the erasure reserve whole. Nothing was compiled, proved or run.
+  Owes the tests `rtdb-writer log_pressure` and `rtdb-history frame_header`, the Verus area `retained_watch_ack` with its new controls `evidence_reserve_by_idle_erase` and `evidence_reserve_splits_an_erase`, and Lean `RTDB.Writer.LogHeadroom`.

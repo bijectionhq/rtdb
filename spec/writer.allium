@@ -729,7 +729,9 @@ rule GroupCommitQueuedWrites {
     -- A sum past the counter's width is refused like any other group over its limit.
     -- The log limits of a quota T, with r = min(T/16, 4096) bytes, rise by class: Client T - T/4, Control T - 3r, Settlement T - 2r and Flush T - r.
     -- Client commands and settings that can be changed later also wait while the retry evidence kept below the history floor holds 48 T bytes or more: they are refused rtdb/evidence-full, definite and unsent.
-    -- A client batch that commits nothing but erasure, by the rule a suspension admits it, does not wait for that room. While there is none it draws on a reserve of 2^24 records that only such batches spend, and past the reserve it is refused the same way.
+    -- A client batch does not wait for that room when it commits nothing but erasure, by the rule a suspension admits it, or when its judged effects erase at least one stored version, in which case all of its writes pass with the erase.
+    -- An erase that selects no stored version carries no other write through.
+    -- While there is no room such a batch draws on a reserve of 2^24 records that only such batches spend, and past the reserve it is refused the same way.
     -- The count returns to zero with the first client batch admitted after the stock has room, and a new writer starts at zero.
     -- A raise of the history floor is owed work, so an erase that needs one never waits for room.
     -- That evidence is the seal packs below the archive floor that collection has not deleted, by the lengths the archive manifest records.

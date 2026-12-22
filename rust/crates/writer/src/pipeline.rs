@@ -195,8 +195,8 @@ struct LogBudget {
 enum LogAppend {
     /// A client's command.
     Client,
-    /// Client work that is only erasure, by the rule a suspension admits it. It has the client's log ceiling and a reserve
-    /// of its own past the evidence limit.
+    /// Client work in which every record [`cut_evidence::takes_reserve`]: it is only erasure, or its submit also erases
+    /// stored versions. It has the client's log ceiling and a reserve of its own past the evidence limit.
     Erasure { records: u64 },
     /// A setting that can be changed later: no publication, revocation or erasure waits for it.
     Deferrable,

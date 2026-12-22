@@ -75,11 +75,22 @@ verus! {
     }
 }
 
+/// Whether a record may draw on the erasure reserve. `beyond` says that it commits more than erasure
+/// (`rtdb_tx::log_entry::commits_beyond_erasure`), and `erases` that it erases a version the database stores
+/// (`rtdb_tx::log_entry::erases_stored_versions`). A submit is atomic, so one with an effective erase draws whole. An erase
+/// that selects nothing carries no other work through.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (beyond ==> erases)))]
+pub(crate) fn takes_reserve(beyond: bool, erases: bool) -> bool {
+    !beyond || erases
+}
+
 /// The erasure records appended past the limit once a group of client work is admitted, or `None` when the group waits.
 ///
-/// `room` is [`evidence_has_room`]. `erasures` counts the group's records when all of it is erasure, and is `None` for any
-/// other client work. `spent` is the count before the group. The count is of erasures alone, so other work, however much
+/// `room` is [`evidence_has_room`]. `erasures` counts the group's records when each of them [`takes_reserve`], and is `None`
+/// for any other client work. `spent` is the count before the group. Work that carries no effective erase, however much
 /// evidence it left, takes nothing from what erasures may still append.
+/// The count bounds bytes too: the evidence of a record holds its header and one digest of its body, so its size does not
+/// depend on the operations of the submit.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == past(room, erasures, spent)))]
 pub(crate) fn spent_past_limit(room: bool, erasures: Option<u64>, spent: u64) -> Option<u64> {
     if room { return Some(0); }

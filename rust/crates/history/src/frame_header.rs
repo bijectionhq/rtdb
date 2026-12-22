@@ -235,6 +235,9 @@ const HEADER_VERSION: u8 = 10;
 /// no two coexist, and a control
 /// commitment's kind rides in its tag byte, R79 §3.1), each counted whether or not the others can occur with it.
 const CONTINUING_FRAME_HEADER_MAX_BYTES: usize = (1 + 1 + 16 + 32) + 1 + 8 + 8 + (4 + 8 + 8) + 4 + (1 + 32);
+/// Retained evidence keeps this header and the record leaf, never the body. `RTDB.Writer.LogHeadroom.openingBytes` is this
+/// limit for every client record, whatever its submit holds.
+const _: () = assert!(32 + CONTINUING_FRAME_HEADER_MAX_BYTES <= 160);
 /// Genesis uses the same fixed prefix and coordinates, with a canonical birth in place of time and restore or control commitment.
 const GENESIS_FRAME_HEADER_MAX_BYTES: usize = (1 + 1 + 16 + 32) + 1 + 8 + (4 + 8 + 8) + 4 + Birth::MAX_CANONICAL_BYTES;
 pub const FRAME_HEADER_MAX_BYTES: usize = if GENESIS_FRAME_HEADER_MAX_BYTES > CONTINUING_FRAME_HEADER_MAX_BYTES {

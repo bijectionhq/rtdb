@@ -119,7 +119,8 @@ async fn full_evidence_holds_back_a_new_write_until_a_measure_finds_room() {
     assert_eq!(visible_docs(&cell.writer(DATABASE, 2).await).await, 2);
 }
 
-/// An erase does not wait for the evidence of other writes to expire. Erases stop at a reserve that no other write draws on.
+/// An erase does not wait for the evidence of other writes to expire, and neither does the rest of a submit that erases a
+/// stored row. An erase that selects nothing carries no other write through. Erases stop at their reserve.
 #[tokio::test]
 async fn full_evidence_admits_an_erase_until_erasures_spend_their_reserve() {
     use rtdb_typed::submit::{EraseUnits, Mutation, Submit};
@@ -132,16 +133,36 @@ async fn full_evidence_admits_an_erase_until_erasures_spend_their_reserve() {
         retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([key; 16]).unwrap(),
         ops: [Mutation::Erase(EraseUnits { units: [vec![key]].into(), permit: [7; 32], hold: None })].into_iter().chain(more).collect(),
     });
-    let delete = Mutation::Delete {
-        table: rtdb_typed::model::TableName { schema: "public".into(), name: "notes".into() },
-        place: b"tenant".to_vec(), id: b"a".to_vec(), units: Default::default(),
+    let table = rtdb_typed::model::TableName { schema: "public".into(), name: "notes".into() };
+    let def = rtdb_typed::model::TableDef {
+        table: table.clone(),
+        columns: vec![rtdb_typed::model::ColumnDef {
+            name: "value".into(), ty: rtdb_typed::model::ColumnType::Binary, nullable: true, backfill: None,
+        }],
+        indexes: Vec::new(), valid_mode: false.into(), expires: false, place_by: None, domain: None,
     };
+    let row = |id: &[u8], unit: u8| Mutation::Put {
+        table: table.clone(),
+        row: rtdb_typed::submit::PutRow {
+            bound_debits: Default::default(), id: id.to_vec(), place: b"tenant".to_vec(), units: [vec![unit]].into(),
+            valid_from: None, valid_to: None, expires: None,
+            columns: [("value".to_owned(), rtdb_typed::submit::Term::Value(rtdb_typed::model::Value::Binary(vec![unit])))].into(),
+        },
+    };
+    writer.apply_transaction(&rtdb_tx::transact::GuardedWrite::adapter([4; 32], Submit {
+        fence_lineage: None, database_id, guards: vec![], alternative: None, within: None,
+        retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([9; 16]).unwrap(),
+        ops: vec![Mutation::Define(def), row(b"a", 5)],
+    })).await.unwrap();
     writer.kept_evidence.measured(u64::MAX);
     writer.apply_transaction(&erase(1, None)).await.expect("the evidence of other writes holds back no erase");
     assert_eq!(writer.kept_evidence.erasures_past_limit().get(), 1);
     assert_eq!(writer.apply_transaction(&put(2, 2, "new")).await.unwrap_err().code, crate::errors::EVIDENCE_FULL);
-    assert!(writer.apply_transaction(&erase(3, Some(delete))).await.is_err(), "an erase beside a write is a write");
+    let empty = writer.apply_transaction(&erase(3, Some(row(b"b", 6)))).await.unwrap_err();
+    assert_eq!(empty.code, crate::errors::EVIDENCE_FULL, "an erase that selects nothing opens no reserve for a write");
     assert_eq!(writer.kept_evidence.erasures_past_limit().get(), 1, "what waits spends nothing");
+    writer.apply_transaction(&erase(5, Some(row(b"b", 6)))).await.expect("a submit that erases a stored row commits whole");
+    assert_eq!(writer.kept_evidence.erasures_past_limit().get(), 2, "one submit is one record");
     writer.kept_evidence.erasures_past_limit().set(crate::pipeline::cut_evidence::ERASURE_RESERVE_RECORDS);
     assert_eq!(writer.apply_transaction(&erase(4, None)).await.unwrap_err().code, crate::errors::EVIDENCE_FULL);
 }

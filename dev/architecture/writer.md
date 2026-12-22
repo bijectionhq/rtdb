@@ -196,11 +196,15 @@ Nothing deletes evidence to make room: writes resume as the oldest packs expire 
 A retry of a decided key appends nothing, so it is answered at any stock.
 
 An erase does not wait for that room, because ordinary writes could otherwise fill the packs and hold it back for a day.
-At the limit a batch that commits only erasure draws on a reserve of 2^24 records (`ERASURE_RESERVE_RECORDS`), counted by `spent_past_limit`.
-Only such batches spend it, so an erase waits behind other erases and never behind ordinary writes, whatever evidence they left.
-`rtdb_tx::log_entry::commits_beyond_erasure` classifies the batch, the same rule that admits an erase to a suspended database: erases by unit, family resolutions and router retirements pass, and an erase in one submit with another write does not.
+At the limit a batch that commits only erasure, or that erases a stored version beside its other writes, draws on a reserve of 2^24 records (`ERASURE_RESERVE_RECORDS`), counted by `spent_past_limit`.
+Only such batches spend it, so an erase waits behind other erases and never behind writes that erase nothing, whatever evidence they left.
+`rtdb_tx::log_entry::commits_beyond_erasure` recognises a batch that is only erasure, the same rule that admits an erase to a suspended database: erases by unit, family resolutions and router retirements pass.
+A submit is atomic, so one that commits more draws on the reserve whole when `erases_stored_versions` finds that its resolved effects erase a stored version (`takes_reserve`).
+The writer decides this after it judges the submit, so an erase that selects nothing opens the reserve for no other write.
+A suspension is stricter and still refuses such a submit.
 A floor raise is owed work (`LogAppend::Control`) and is never held back.
 One such record keeps at most 160 bytes of opening and, alone in its batch, a 184-byte batch seal, so the whole reserve adds less than 6 GiB.
+The opening holds the record's header and one digest of its body, so its size does not depend on how many operations the submit carries.
 The reserve is whole again once the stock has room.
 Nothing else limits a flood of erases: only a principal with the erase right can send one, each erase is a batch of its own, and 2^24 records are 194 a second for a full day.
 Past the reserve an erase is refused `rtdb/evidence-full` until the oldest packs expire, at most 24 hours later.

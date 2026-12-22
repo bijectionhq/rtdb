@@ -39,15 +39,38 @@ theorem full_has_no_room (T : Nat) : room T (48 * T) = false := by
 /-- `ERASURE_RESERVE_RECORDS`. -/
 def erasureReserve : Nat := 2 ^ 24
 
+/-- `takes_reserve` (packs.rs), which has this value as its Verus contract: a record may draw on the reserve when it commits
+nothing beyond erasure, or when it also erases a version the database stores. -/
+def takes (beyond erases : Bool) : Bool := !beyond || erases
+
+/-- A submit commits whole, so one with an effective erase draws on the reserve with everything it writes. -/
+theorem effective_erase_takes (beyond : Bool) : takes beyond true = true := by simp [takes]
+
+/-- An erase that selects nothing carries no other write through. -/
+theorem idle_erase_carries_nothing : takes true false = false := rfl
+
+/-- The most bytes the evidence of one client record holds: its header and record leaf (asserted beside
+`CONTINUING_FRAME_HEADER_MAX_BYTES`) and the seal of a batch it is alone in. The body enters only through its digest, so
+this does not depend on the operations of the submit. -/
+def openingBytes : Nat := 160
+def batchSealBytes : Nat := 184
+
+/-- The whole reserve leaves less than 6 GiB of evidence. -/
+theorem reserve_bytes (records : Nat) (within : records ≤ erasureReserve) :
+    records * (openingBytes + batchSealBytes) < 6 * 2 ^ 30 := by
+  simp only [erasureReserve, openingBytes, batchSealBytes] at *
+  omega
+
 /-- `spent_past_limit` (packs.rs), which has this value as its Verus contract: the erasure records appended past the limit
-after a group of client work, or `none` when the group waits. `erasures` is `none` for work that is not all erasure. -/
+after a group of client work, or `none` when the group waits. `erasures` is `none` for a group with a record that
+does not `takes` the reserve. -/
 def past (room : Bool) (erasures : Option Nat) (spent : Nat) : Option Nat :=
   if room then some 0 else
     match erasures with
     | some n => if spent + n ≤ erasureReserve then some (spent + n) else none
     | none => none
 
-/-- Work that is not erasure never takes from the reserve: without room it waits. -/
+/-- Work that does not take the reserve waits without room. -/
 theorem ordinary_waits (spent : Nat) : past false none spent = none := rfl
 
 /-- The client groups in order while the stock has no room: `none` for other work, `some n` for `n` erasure records. A group

@@ -439,9 +439,11 @@ impl Authority {
             // Only a full stock tells erasure apart from other client work, so only then is the group read for it.
             let mut erasure = !self.budget.evidence_has_room;
             for Frame { write, .. } in &frames {
-                erasure = erasure && !write.records_client_command()
-                    && !rtdb_tx::log_entry::commits_beyond_erasure(&write.entry.record, write.sections(), self.db_log.record_facts())
-                        .map_err(AttemptError::BeforeAppend)?;
+                if !erasure { break; }
+                let (record, sections, facts) = (&write.entry.record, write.sections(), self.db_log.record_facts());
+                let beyond = rtdb_tx::log_entry::commits_beyond_erasure(record, sections, facts).map_err(AttemptError::BeforeAppend)?;
+                let erases = rtdb_tx::log_entry::erases_stored_versions(record, sections, facts).map_err(AttemptError::BeforeAppend)?;
+                erasure = !write.records_client_command() && crate::pipeline::cut_evidence::takes_reserve(beyond, erases);
             }
             if erasure { LogAppend::Erasure { records: frames.len() as u64 } } else { LogAppend::Client }
         } else {
