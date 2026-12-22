@@ -1594,11 +1594,16 @@ class LogShellTests(ShellCase):
              "certificate.verify(&segment, working.version, self.verifier.as_ref())", "Ok::<(), Refusal>(())"),
             ("a settled restore is given up only where its key records that it was",
              "if self.database.fork_history().given_up(committed.retry).await? {", "if true {"),
+            ("RTDB asks Logkeeper's own client for the key probe and the wake of its worker",
+             "log.probe_keys(&self.db, segment).await", "log.drop_orphan_key(&orphan).await"),
             ("a writer that asks the keepers for space appends a Beacon as a control",
              "Relief::Probe => Box::pin(database.writes().append_control(epoch, Record::Beacon)).await,", "Relief::Probe => Ok(()),"),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
         for law, original, mutants in (
+            ("RTDB asks Logkeeper's own client for nothing else",
+             "        log.probe_keys(&self.db, segment).await.map_err(crate::write_anomaly)",
+             ("        self.native.as_ref().unwrap().drop_orphan_key(&orphan).await.map_err(crate::write_anomaly)",)),
             ("the head handle has no act beside the four", "        self.0.set_annex(db, expected, annex).await",
              ("        self.0.replace_register(db, expected, annex).await",)),
             ("the head handle never leaves its type", "    pub(super) fn new(heads: Arc<dyn Heads>) -> Self { Self(heads) }",

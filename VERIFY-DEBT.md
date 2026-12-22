@@ -4064,3 +4064,6 @@ Written, not run (no cargo, no terraform under the owner rule):
 - proof(rtdb): the source rule `durable-writes` ties `DurableWrites.Writes` to the code. It lists the functions that append a record, put a root object or hand a record to a state, and binds the checks that keep the cut of a root at or below the stored records. A text scan found each rule and mutant text in the source. The gate, its mutants and Lean were not run.
   Owes the shell gate with `test_the_writes_that_recovery_reads_are_the_listed_ones`, and Lean over `RTDB/System/DurableWrites.lean` (comments only).
   Open: the list of the deletions and the trims, and any proof that joins the listed functions to the model's steps.
+- verify(system): each Logkeeper operation has its list of events, and each event its record. Nothing was compiled, tested or run.
+  Owes the Lean build of `RTDB.System.OperationEvents`, `RTDB.System.LogCalls` and what imports it, the printed axioms of both, and the shell gate `log-calls` (2 new rules, 2 new mutants).
+  A passing build does not show that the code makes the records of `OperationEvents.Event`. That is read from Logkeeper's code.

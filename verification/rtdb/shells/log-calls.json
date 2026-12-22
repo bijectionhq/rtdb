@@ -145,6 +145,17 @@
         "a writer that asks the keepers for space appends a Beacon as a control": "async\\s+fn\\s+relieve_log\\((?:(?!\\n    \\}\\n)[\\s\\S])*?Relief::Probe\\s+=>\\s+Box::pin\\(database\\.writes\\(\\)\\.append_control\\(epoch,\\s+Record::Beacon\\)\\)\\.await,",
         "a control append carries no decision": "fn\\s+reserve_control\\((?:(?!\\n    \\}\\n)[\\s\\S])*?decision:\\s+None,"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/database_scope.rs"
+      ],
+      "require": {
+        "RTDB asks Logkeeper's own client for the key probe and the wake of its worker": "if let Some\\(log\\) = &self\\.native \\{\\s*log\\.wake_retirements\\([\\s\\S]*?let log = self\\.native\\.as_ref\\(\\)\\.ok_or_else\\([^;]*;\\s*log\\.probe_keys\\(&self\\.db, segment\\)"
+      },
+      "forbid": {
+        "RTDB asks Logkeeper's own client for nothing else": "\\bself\\s*\\.\\s*native\\b(?!\\s*\\.\\s*clone\\(\\))(?:[\\s\\S]*?\\bself\\s*\\.\\s*native\\b(?!\\s*\\.\\s*clone\\(\\))){2}"
+      }
     }
   ]
 }

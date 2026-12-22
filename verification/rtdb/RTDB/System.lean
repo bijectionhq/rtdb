@@ -37,6 +37,7 @@ import RTDB.System.OneRun
 import RTDB.System.DurableWrites
 import RTDB.System.OneRunWitness
 import RTDB.System.OpenedHead
+import RTDB.System.OperationEvents
 import RTDB.System.Multi
 import RTDB.System.Params.ScopedJournal
 import RTDB.System.PresentedImage

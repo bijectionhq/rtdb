@@ -28,6 +28,7 @@ places where RTDB writes the head object itself.
 | `SegmentKeys::delete` | `DatabaseLog::delete_segment_key` (`dead_keys.rs`) | the delete of a `DeadKey`, which only Logkeeper makes |
 | `Maintenance` | `DatabaseLog` | `fence`, `drop_segment`, `release` |
 | `HeadReads`, `SegmentReads` | `DatabaseLog` | reads |
+| Logkeeper's own `Log`, kept as `native` | `PoolLog` and `DatabaseLog` (`log/src/database_scope.rs`) | `probe_keys` and `wake_retirements` |
 | The store of the head objects | `ScopedHeadRegisters` (`log/src/scoped_head.rs`) | what Logkeeper's operations carry, and three writes of its own: `commit_exact_control`, `write_head` for evidence, and `write_head` for the claim, the cancel and the publication of a private restore |
 | `KeeperPort` | `OwnKeepers` (`keeper_release.rs`); `SegmentShipper` (`recovery_history/segments.rs`) | `ask_empty`, an `Absence`; reads |
 
@@ -53,7 +54,7 @@ calls.
 | Premise | Owner | What supplies it |
 | --- | --- | --- |
 | `Performed.hands` | RTDB | The table above. That no other principal writes the head bucket, the key home or a keeper is the deployment's (X-27). |
-| `Performed.events` | Logkeeper | Each operation makes only events that `Act` describes. Logkeeper's CONTRACT 9.5 lists them for each operation, read from its code. |
+| `Performed.events` | Logkeeper | Each operation makes only events that `Act` describes. `OperationEvents.Called.performed` derives it from a record of each event: what the code had checked when the write left, and what it wrote. `OperationEvents` has the map of the operations. |
 | The commit in a recovered packet (`PacketTaken`) | Logkeeper | It is one that the writer had counted (`KeeperSlots.signed_noted`). |
 | `Backed` | As `NativeMoves` says: Logkeeper, the register and key home, cryptography, and `OneRun.InOrder.backed` for `images`, by induction over the run | |
 | `Counted` | RTDB and Logkeeper | A seal and a direct annex write carry the next version (`annex_step::{successor,accepts}`, asked by `put_head`), and so does a control write (`control::next_version`). Evidence carries the stored head unchanged (`write_head`). Each has a Verus contract. That these are the only writes is `Performed.hands`. |
@@ -101,6 +102,10 @@ inductive Operation where
   | release
   | deleteKey
   | read
+  /-- `Log::probe_keys`: it stores a key that no head can name, and deletes it. -/
+  | probe
+  /-- What the worker of a Logkeeper node does by itself: the orphan sweep, and the drops that a keeper missed. -/
+  | maintain
   deriving DecidableEq
 
 /-- Every call of RTDB that reaches a head, a segment, a key or a keeper. -/
@@ -126,6 +131,10 @@ inductive Call where
   | deleteKey
   /-- Every read of a head or a segment, the settlement of a lost reply among them. -/
   | read
+  /-- `DatabaseLog::probe_keys`, from the node's watch over its keys and from a promotion. -/
+  | probeKeys
+  /-- `PoolLog::wake_retirements`. It only hurries the worker, which runs without it as well. -/
+  | wakeRetirements
   /-- `ScopedHeadRegisters::commit_exact_control`: a control of a move, a resume or a standing, in the annex. -/
   | control
   /-- `ScopedHeadRegisters::{publish_birth, publish_last_restore}`. -/
@@ -150,6 +159,8 @@ def Call.operation : Call → Option Operation
   | .release => some .release
   | .deleteKey => some .deleteKey
   | .read => some .read
+  | .probeKeys => some .probe
+  | .wakeRetirements => some .maintain
   | .control => none
   | .evidence => none
   | .restore => none
