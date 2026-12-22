@@ -752,8 +752,6 @@ impl Predecessor for PredecessorView<'_> {
                 .map(|(role, armed)| HeldDeadline { row_key: row.row_key.clone(), role: role.to_owned(), armed })
         }).collect())
     }
-    /// A memory database is one owner: every row spends `Home`'s block.
-    fn bound_owner(&self, _: &TableName, _: &[u8]) -> u64 { 0 }
 }
 
 #[test]

@@ -12,7 +12,7 @@ use rtdb_typed::{
     submit::{
         Alternative, BoundContributors, BoundCrossing, BoundDebit, BoundDebits, BoundDisposition, BoundGroup, BoundedAdd, BoundedAddGroup, Branch, Capacity, CapacityDisclosure, Condition, AdmittedBoundFit,
         Mutation, PutRow, Refusal, Submit,
-        SubmitSite, Term, Write,
+        SubmitSite, Term, UnitVersion, Write,
     },
 };
 
@@ -849,28 +849,73 @@ fn the_first_crossing_can_belong_to_a_group_only_present_inside_the_arm() {
     }
 }
 
-/// SHARD-v2 R65: a group spent at two owners crosses where the merged signed prefix, ordered by the submitted mutations, first exceeds
-/// the group's room before the batch, whichever owner each mutation's row lies at. Written unrun; the fixture rows' owners are guesses.
+/// SHARD-v2 R65: a group's crossing counts every block's committed spend, and falls where the signed prefix of the submitted mutations
+/// first exceeds the room before the batch.
 #[test]
-fn the_first_crossing_merges_every_owners_effects_by_submitted_ordinal() {
-    let mut view = two_owners();
-    for id in [b"a", b"c", b"e"] {
-        view.owners.insert(seat(id, 0).key(), 7);
-    }
+fn the_first_crossing_counts_every_blocks_spend_and_follows_the_submitted_ordinals() {
     let ones: Vec<Mutation> = [b"a", b"b", b"c", b"d", b"e"].iter().map(|id| put_seat(*id, 1)).collect();
     assert_eq!(
-        denied(decide(&view, &submit(ones))),
+        denied(decide(&two_owners(), &submit(ones))),
         capacity(false, &[0, 1, 2, 3, 4], (4, 4)).at(SubmitSite::Primary),
-        "home nets 2 and shard 7 nets 3 against 4 free: only the fifth mutation, at shard 7, crosses",
+        "4 at home and 2 at shard 7 leave room for 4: the fifth mutation crosses",
     );
-    let mut sum = two_owners_for("amount");
-    sum.owners.insert(seat(b"a", 0).key(), 7);
     let threes = vec![put_seat(b"a", 3), put_seat(b"b", 3)];
     assert_eq!(
-        denied(decide(&sum, &submit(threes))),
+        denied(decide(&two_owners_for("amount"), &submit(threes))),
         capacity(false, &[0, 1], (1, 4)).at(SubmitSite::Primary),
-        "the refused owner's own net is 3, under the room of 4: the crossing is the group's, at the second mutation",
+        "the second mutation takes 6 against room for 4",
     );
+}
+
+/// `seats` bounded at `max` by a count that keeps erased rows, holding one row that carries `unit/a` and is charged.
+fn kept_count(max: u64) -> View {
+    let mut def = bounded(max, "");
+    def.indexes[0].kind = IndexKind::Total {
+        group_by: Vec::new(), sums: Vec::new(), keeps_erased: true,
+        overflow: Default::default(), on_expire: Default::default(), bound: Some(TotalBound::new(String::new(), max, Vec::new())),
+    };
+    let row = Row { units: [b"unit/a".to_vec()].into(), ..seat(b"a", 1) };
+    let mut view = View { definitions: [(seats(), Defined::fresh(def))].into(), ..View::default() };
+    view.rows.insert((seats(), row.key()), vec![row.clone()]);
+    view.unit_versions = vec![UnitVersion { table: seats(), ..super::carrying(row.clone(), 50) }];
+    let total = TotalBound::new(String::new(), max, Vec::new());
+    let group = BoundKey::of(&seats(), "charges", &total, &row).unwrap();
+    with_parent(&mut view, &group, &BoundRow { free: max - 1, blocks: [(0, 1)].into(), ..BoundRow::new(max) });
+    with_block(&mut view, &group, 0, &BlockRow { spent: 1, headroom: 0, lease_until: ALIVE, lent_under: max });
+    view
+}
+
+fn put_kept(id: &[u8]) -> Mutation {
+    let Mutation::Put { table, mut row } = put_seat(id, 1) else { unreachable!("a put") };
+    row.bound_debits = BoundDebits::new(vec![charge(Vec::new(), BoundDisposition::Refuse)]).unwrap();
+    Mutation::Put { table, row }
+}
+
+/// The ledger settles the change the crossing check judged. Comparing only the row before the batch with the row after it lost
+/// the erased row a kept count still holds.
+#[test]
+fn a_put_after_an_erase_at_one_key_is_charged_beside_the_row_the_count_keeps() {
+    let erase = super::erase_of(b"unit/a");
+    let (_, blocks) = moved(&writes(&kept_count(5), vec![erase.clone(), put_kept(b"a")]));
+    assert_eq!(blocks[&0].spent, 2, "the erased row and the new one");
+    assert_eq!(
+        moved(&writes(&kept_count(5), vec![erase.clone(), put_kept(b"a"), delete_seat(b"a")])), (None, BTreeMap::new()),
+        "the delete refunds the put alone",
+    );
+    assert!(matches!(
+        denied(decide(&kept_count(1), &submit(vec![erase, put_kept(b"a")]))), Refusal::CapacityExceeded(_) | Refusal::At { .. }
+    ), "a full bound has no room beside the kept row");
+}
+
+/// A bound begun by a definition is charged for the table's earlier edits in the same batch.
+#[test]
+fn a_bound_begun_within_a_batch_is_charged_for_the_edits_before_it() {
+    let mut view = view(5, "amount", &[]);
+    view.definitions.insert(seats(), Defined::fresh(TableDef { indexes: Vec::new(), ..bounded(5, "amount") }));
+    let Mutation::Put { table, mut row } = put_seat(b"x", 2) else { unreachable!("a put") };
+    row.bound_debits = BoundDebits::default();
+    let edits = vec![Mutation::Put { table, row }, Mutation::Define(bounded(5, "amount")), put_seat(b"y", 1)];
+    assert_eq!(moved(&writes(&view, edits)).1[&0].spent, 3);
 }
 
 /// The bound rows a batch's writes delete, by table and storage key.

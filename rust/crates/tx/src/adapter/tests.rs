@@ -36,8 +36,6 @@ struct View {
     /// The projections of staged indexes whose backfill has not covered their table.
     building: BTreeSet<[u8; 32]>,
     deadlines: Vec<(TableName, rtdb_typed::submit::HeldDeadline)>,
-    /// The shard each row (by storage key) spends a bound of (SHARD-v2 R59); a row absent here is `Home`'s.
-    owners: BTreeMap<Vec<u8>, u64>,
     /// Bound rows (by storage key) this view has not read: the judge asks for them (SHARD-v2 R59).
     bounds_unread: BTreeSet<Vec<u8>>,
     expiry_versions: BTreeMap<(TableName, Vec<u8>), rtdb_index::projection::VersionId>,
@@ -135,8 +133,6 @@ impl Predecessor for View {
             .map(|(_, held)| held.clone())
             .collect())
     }
-
-    fn bound_owner(&self, _: &TableName, key: &[u8]) -> u64 { self.owners.get(key).copied().unwrap_or(0) }
 }
 
 mod bounds;
@@ -1429,7 +1425,6 @@ fn a_predecessor_that_cannot_answer_for_a_unit_leaves_the_evidence_unavailable()
         fn row_deadlines(&self, table: &TableName, key: Option<&[u8]>) -> Result<Vec<rtdb_typed::submit::HeldDeadline>, Refusal> {
             self.0.row_deadlines(table, key)
         }
-        fn bound_owner(&self, table: &TableName, key: &[u8]) -> u64 { self.0.bound_owner(table, key) }
     }
     assert_eq!(decide_with(&Unread(defined()), &submit(vec![put_in(b"a", &[b"missing-unit-id"])])).unwrap_err(), Refusal::EvidenceUnavailable);
     assert!(matches!(decide_with(&Unread(defined()), &submit(vec![put(b"a", "ada")])), Ok(Resolution::Append(_))), "a row without units reads no unit");

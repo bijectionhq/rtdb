@@ -1753,3 +1753,9 @@ Written, not run (no cargo, no terraform under the owner rule):
   The 28 stale patterns under `verification/rtdb/dependencies/` and the mutation controls in `shell_tests/logkeeper.py` that quoted the same text now
   name source at Logkeeper b22b3c76. This was found by text search alone: neither
   `verification/rtdb/shell_gate.py --logkeeper-root <checkout>` nor its `--selftest` was run, and no mutant was applied.
+
+- fix(typed): settle a bound with the change its crossings were judged on.
+  Nothing was compiled, tested or proved. Run `cargo test --locked -p rtdb-typed judge::bounds`, `cargo test --locked -p rtdb-tx --lib adapter::tests::bounds`, `cargo test --locked -p rtdb-typed-memory` and `cargo check --locked --workspace --all-targets` for the removed `Predecessor::bound_owner`.
+  Run Verus `adapter_submit_judge` with its controls, including the new `debit_settles_first_group`, for `Prefix::total`, `Histories::settled` and `settled_change`.
+  Run the `bound-attribution` and `bound-judge` shell rules and their mutation tests in `shell_tests/transaction.py`; five laws were re-pointed, two of them renamed.
+  A passing test does not show that a ledger opened over existing rows, or one whose rows change with valid time, equals the stored quantity.

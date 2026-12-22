@@ -1,6 +1,5 @@
 //! Read selection and the typed predecessor supplied to the judge.
 
-use rtdb_value::coord::HOME_OWNER;
 use super::*;
 use rtdb_typed::submit::{ScopedHolder, ScopedHolderRead};
 
@@ -810,8 +809,6 @@ impl Predecessor for ViewPredecessor<'_, '_> {
         if !self.definitions.contains_key(table) { return Ok(Vec::new()); }
         self.deadlines.get(&(table.clone(), key.map(<[u8]>::to_vec))).cloned().ok_or(Refusal::EvidenceUnavailable)
     }
-
-    fn bound_owner(&self, _: &TableName, _: &[u8]) -> u64 { u64::from(HOME_OWNER) }
 }
 
 /// Reads coverage at the decision basis for the new projections of either definition arm.

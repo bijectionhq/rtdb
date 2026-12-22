@@ -579,6 +579,23 @@ impl<S: Copy> Histories<S> {
         Some(())
     }
 
+    /// What settlement charges the group: its net change over every recorded operation. `None` for a group never opened.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            out.is_some() == (group < self.count()),
+            forall|ops: Seq<Op<S>>| #[trigger] self.follows(ops) && group < self.count() ==>
+                out == Some(balance(history(ops, group as int), history(ops, group as int).len() as int) as i128)
+                    && i128::MIN <= balance(history(ops, group as int), history(ops, group as int).len() as int) <= i128::MAX,
+    ))]
+    pub(super) fn settled(&self, group: usize) -> Option<i128> {
+        if group >= self.0.len() { return None; }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|ops: Seq<Op<S>>| #[trigger] self.follows(ops) implies self.0@[group as int].summarizes(history(ops, group as int)) by {}
+        }
+        Some(self.0[group].total())
+    }
+
     /// The group's first refusable crossing from its opening exposure.
     /// `None` refuses a balance that cannot be stored, or a group never opened.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -658,6 +675,7 @@ mod tests {
         }
         assert_eq!(histories.first(groups[0], 0).unwrap().map(|found| *found.at), Some(3));
         assert_eq!(histories.first(groups[1], 0).unwrap().map(|found| *found.at), Some(1));
+        assert_eq!((histories.settled(groups[0]), histories.settled(groups[1]), histories.settled(2)), (Some(8), Some(9), None));
         assert!(histories.first(2, 0).is_none());
         assert!(histories.record(&[Debit { group: 2, max: 1, delta: 1 }], &[true], 4).is_none());
     }

@@ -98,6 +98,7 @@
     "proof::laws::fit_request": "verification/verus/adapter_submit_judge/laws.rs",
     "proof::prefix::Prefix::new": "rust/crates/typed/src/judge/bounds/prefix.rs",
     "proof::prefix::Prefix::record": "rust/crates/typed/src/judge/bounds/prefix.rs",
+    "proof::prefix::Prefix::total": "rust/crates/typed/src/judge/bounds/prefix.rs",
     "proof::prefix::Prefix::first": "rust/crates/typed/src/judge/bounds/prefix.rs",
     "proof::prefix::is_stored": "rust/crates/typed/src/judge/bounds/prefix.rs",
     "proof::exposure::spent": "rust/crates/typed/src/bound/exposure.rs",
@@ -125,10 +126,12 @@
     "proof::debits::Histories::new": "rust/crates/typed/src/judge/bounds/debits.rs",
     "proof::debits::Histories::open": "rust/crates/typed/src/judge/bounds/debits.rs",
     "proof::debits::Histories::record": "rust/crates/typed/src/judge/bounds/debits.rs",
+    "proof::debits::Histories::settled": "rust/crates/typed/src/judge/bounds/debits.rs",
     "proof::debits::Histories::first": "rust/crates/typed/src/judge/bounds/debits.rs",
     "proof::debits::crossing_is_overrun": "rust/crates/typed/src/judge/bounds/debits.rs",
     "proof::laws::net_is_row_change": "verification/verus/adapter_submit_judge/laws.rs",
     "proof::laws::record_operation": "verification/verus/adapter_submit_judge/laws.rs",
+    "proof::laws::settled_change": "verification/verus/adapter_submit_judge/laws.rs",
     "proof::laws::plan_operations": "verification/verus/adapter_submit_judge/laws.rs",
     "proof::laws::denied_writes": "verification/verus/adapter_submit_judge/laws.rs",
     "proof::rows::sole": "rust/crates/typed/src/judge/bounds/rows.rs",
@@ -1666,6 +1669,23 @@
         {
           "file": "rust/crates/typed/src/judge/bounds/debits.rs",
           "function": "open",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "debit_settles_first_group": {
+      "defect": "Settle every group with the first group's change.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/debits.rs",
+          "find": "Some(self.0[group].total())",
+          "replace": "Some(self.0[0].total())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/debits.rs",
+          "function": "settled",
           "category": "postcondition not satisfied"
         }
       ]

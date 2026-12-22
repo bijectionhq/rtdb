@@ -370,9 +370,13 @@ A zero change retains its ordinal and still opens the touched ledger, including 
 At five units, zero then six then a credit of one refuses at ordinal one, while moving the credit before the six settles five.
 The application balance is signed, distinct from a caller's gross publication cost and the physical writes of an ordered refusal.
 At limit ten, replacing eleven by four refuses at the first put while replacing nine by four fits from zero.
-Settlement uses the same addresses, now comparing opening to final by owner, and persists no additional index.
+Settlement charges each surviving group the net change of the history its crossings were judged on, and persists no additional index.
+An erase followed by a put at one key therefore charges the new row beside the erased row a kept total still counts.
+A group settles under the maximum the batch leaves it, and a group whose declaration ended settles nothing.
+A bound begun by a definition within the batch is first charged for the table's earlier edits in it, none of which refuses.
+Every row's charge settles in the block at `Home`.
 For a fixed schema and placement, the address and group maps take logarithmic lookup time per effect plus one opening scan per touched address.
-The plan retains two row images per address and the running signed change and extrema per group, including zero.
+The plan retains one row image per address, the earlier images of tables that begin a bound within the batch, and the running signed change and extrema per group, including zero.
 For each positive refusable change, subtract the cumulative change from that operation’s maximum.
 Only a strictly lower opening ceiling can become a new first crossing, as in `Compose.Physical.escrow_first_record`.
 Binary search finds the first ceiling below the opening in logarithmic time after both extrema fit.
@@ -406,7 +410,7 @@ The judge includes a positive operation even if a later overwrite or refund canc
 `CapacityExceeded.first_crossing` records the first mutation whose cumulative signed effect on the refused group exceeds the available headroom at judgement, and includes that headroom.
 The prefix follows the selected arm's submitted order after any successful condition's adds, including temporary spends and later refunds.
 A cleared group's prefix crossing refuses the arm even when the final net debit fits or the group disappears from the final overlay.
-The judge merges all owners' effects by their original submitted ordinal and chooses the earliest crossing across groups, breaking ties in bound-key order.
+The judge orders a group's effects by their submitted ordinal and chooses the earliest crossing across groups, breaking ties in bound-key order.
 An identity-free capacity refusal omits both index lists, the fit bit, the crossing and the bound's identity.
 An exact denied Publish retry reads its receipt before the staging directory, and Abandon can still release the denied manifest's parts.
 The single-owner data API issues `Answer.recorded_answer` for a complete row, count or group answer whose bounded recipe can be sealed.

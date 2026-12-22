@@ -290,6 +290,12 @@ impl<S> Prefix<S> {
         Some(())
     }
 
+    /// The net change of every recorded debit.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures forall|steps: Seq<Step<S>>| #[trigger] self.summarizes(steps) ==> out == balance(steps, steps.len() as int),
+    ))]
+    pub(super) fn total(&self) -> i128 { self.delta }
+
     /// The exact ordered decision from the group's opening exposure. `None` refuses a balance that cannot be stored.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures

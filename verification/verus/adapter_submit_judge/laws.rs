@@ -904,6 +904,16 @@ fn plan_operations(submitted: &Vec<Submitted>, count: usize) -> (out: Option<cra
     Some(histories)
 }
 
+/// Settlement charges a group exactly what the operations its crossings were judged on changed.
+pub(crate) fn settled_change(submitted: &Vec<Submitted>, count: usize, group: usize, Ghost(exposure): Ghost<int>) {
+    let Some(histories) = plan_operations(submitted, count) else { return };
+    let ghost ops = operations(submitted@);
+    let Some(delta) = histories.settled(group) else { return };
+    assert(crate::debits::sized(ops, group as int));
+    proof { crate::debits::crossing_is_overrun(ops, group as int, exposure); }
+    assert(exposure + delta == crate::debits::level(ops, group as int, exposure, ops.len() as int));
+}
+
 /// Whether some operation's own writes take the group past its maximum under a refusing disposition.
 pub(crate) open spec fn overrun(ops: Seq<crate::debits::Op<usize>>, group: int, exposure: int) -> bool {
     exists|n: int| 0 <= n < ops.len() && #[trigger] crate::debits::overruns(ops, group, exposure, n)

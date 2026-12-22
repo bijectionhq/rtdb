@@ -1781,9 +1781,6 @@ pub trait Predecessor: crate::erase::ErasedUnits {
     /// The row deadlines armed at the head (fired or not) on the row at storage key `key` of `table`, or with no key on
     /// every row of `table`, read for each row and table a branch may remove: the deadlines a removal cancels.
     fn row_deadlines(&self, table: &TableName, key: Option<&[u8]>) -> Result<Vec<HeldDeadline>, Refusal>;
-    /// The owner whose block of a bound the row at storage key `key` of `table` spends (SHARD-v2 R59): the shard that owns the
-    /// row's cell at the head, `Home` (0) for every row of a database with one owner.
-    fn bound_owner(&self, table: &TableName, key: &[u8]) -> u64;
 }
 
 mod evidence;
