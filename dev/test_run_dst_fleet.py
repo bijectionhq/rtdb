@@ -63,16 +63,42 @@ class FleetTests(unittest.TestCase):
 
     def test_build_environment(self):
         artifact = {"reason": "compiler-artifact", "target": {"name": "sim"}, "executable": "/sim"}
-        for initial, detect, expected in [({}, True, "/cache"), ({}, False, None),
+        for initial, detect, expected in [({}, True, "/bin/sccache"), ({}, False, None),
                                           ({"RUSTC_WRAPPER": "custom"}, True, "custom"),
                                           ({"RUSTC_WRAPPER": ""}, True, "")]:
-            with patch.dict(os.environ, initial, clear=True), patch.object(fleet.shutil, "which", return_value="/cache"), \
+            with patch.dict(os.environ, initial, clear=True), \
+                    patch.object(fleet.shutil, "which", return_value="/bin/sccache"), \
                     patch.object(fleet.subprocess, "run") as run, redirect_stdout(io.StringIO()):
                 run.return_value.returncode = 0
                 run.return_value.stdout = json.dumps(artifact)
                 fleet.build_test_binaries("dst", True, 2, ("sim",), use_sccache=detect)
-                self.assertEqual(run.call_args.kwargs["env"].get("RUSTC_WRAPPER"), expected)
+                env = run.call_args.kwargs["env"]
+                self.assertEqual(env.get("RUSTC_WRAPPER"), expected)
                 self.assertEqual(run.call_args.args[0][-2:], ["--features", "rtdb-effects/buggify"])
+                if expected and "sccache" in expected:
+                    self.assertEqual(env.get("CARGO_INCREMENTAL"), "0")
+                    rustflags = env.get("RUSTFLAGS", "") or env.get("CARGO_ENCODED_RUSTFLAGS", "")
+                    self.assertIn("--cfg", rustflags)
+                    self.assertIn("tokio_unstable", rustflags)
+                    self.assertIn(f"--remap-path-prefix={fleet.ROOT.resolve()}=/workspace", rustflags)
+
+        passthrough = {
+            "SCCACHE_BUCKET": "bijection-sccache-227022023689-eu-north-1",
+            "SCCACHE_REGION": "eu-north-1",
+            "SCCACHE_S3_KEY_PREFIX": "rust-v1/",
+            "CARGO_HOME": "/tmp/cargo-home",
+        }
+        with patch.dict(os.environ, passthrough, clear=True), \
+                patch.object(fleet.shutil, "which", return_value="/bin/sccache"), \
+                patch.object(fleet.subprocess, "run") as run, redirect_stdout(io.StringIO()):
+            run.return_value.returncode = 0
+            run.return_value.stdout = json.dumps(artifact)
+            fleet.build_test_binaries("dst", True, 2, ("sim",), use_sccache=True)
+            env = run.call_args.kwargs["env"]
+            for key, value in passthrough.items():
+                self.assertEqual(env.get(key), value)
+            rustflags = env.get("RUSTFLAGS", "") or env.get("CARGO_ENCODED_RUSTFLAGS", "")
+            self.assertIn(f"--remap-path-prefix={Path('/tmp/cargo-home').resolve()}=/cargo", rustflags)
 
     def test_modes_and_post_sweep_receipt(self):
         for mode in ("unique", "none", "inline"):

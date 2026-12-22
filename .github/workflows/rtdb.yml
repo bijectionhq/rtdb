@@ -85,8 +85,12 @@ jobs:
     name: Cargo workspace
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v5
+      - uses: ./.github/actions/setup-sccache
       - name: Set up Rust
         run: |
           rustup toolchain install 1.94.1 --profile minimal
@@ -101,6 +105,9 @@ jobs:
         run: cargo +1.94.1 test --locked --workspace --no-fail-fast
       - name: Verify allocation & I/O budget gate single-threaded
         run: cargo +1.94.1 test --locked -p rtdb-host --test alloc_and_io_budgets -- --test-threads=1
+      - name: Report sccache stats
+        if: always()
+        run: sccache --show-stats || true
 
   typed-wasi:
     name: Typed engine on WASI
@@ -126,27 +133,41 @@ jobs:
     name: Deterministic simulation
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v5
+      - uses: ./.github/actions/setup-sccache
       - run: rustup toolchain install 1.94.1 --profile minimal
       - name: Run the simulations
         run: |
           cargo +1.94.1 test --locked -p rtdb-host --test sim --test cell_media
+      - name: Report sccache stats
+        if: always()
+        run: sccache --show-stats || true
 
   dst-fleet:
     name: DST fleet and regression corpus
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    permissions:
+      contents: read
+      id-token: write
     env:
       RUSTUP_TOOLCHAIN: '1.94.1'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v5
+      - uses: ./.github/actions/setup-sccache
       - name: Set up Rust and protobuf
         run: |
           rustup toolchain install 1.94.1 --profile minimal
           sudo apt-get update && sudo apt-get install -y protobuf-compiler
       - name: Run the sharded fleet
         run: python3 dev/run-dst-fleet.py --profile dst --shards 4 --workers 4 --buggify --regression-corpus
+      - name: Report sccache stats
+        if: always()
+        run: sccache --show-stats || true
 
   acceptance:
     name: Driver acceptance (${{ matrix.case }})

@@ -98,6 +98,34 @@ def feature_args(buggify: bool, fast_crypto: bool) -> list[str]:
     return ["--features", ",".join(features)] if features else []
 
 
+def apply_sccache_env(env: dict[str, str], *, use_sccache: bool) -> None:
+    if use_sccache and "RUSTC_WRAPPER" not in env:
+        wrapper = shutil.which("sccache")
+        if wrapper:
+            env["RUSTC_WRAPPER"] = wrapper
+    if "sccache" not in os.path.basename(env.get("RUSTC_WRAPPER", "")):
+        return
+    env["CARGO_INCREMENTAL"] = "0"
+    if env.get("RTDB_DST_NO_REMAP_PATH") == "1":
+        return
+    encoded = "CARGO_ENCODED_RUSTFLAGS"
+    flags = env[encoded].split("\x1f") if encoded in env else env.get("RUSTFLAGS", "").split()
+    if any(flag.startswith("--remap-path-prefix") for flag in flags):
+        return
+    if encoded not in env and "RUSTFLAGS" not in env:
+        # Cargo stops merging [build].rustflags from .cargo/config.toml when RUSTFLAGS is set.
+        flags = ["--cfg", "tokio_unstable"]
+    cargo_home = Path(env.get("CARGO_HOME") or (Path.home() / ".cargo")).resolve()
+    extra = [
+        f"--remap-path-prefix={ROOT.resolve()}=/workspace",
+        f"--remap-path-prefix={cargo_home}=/cargo",
+    ]
+    if encoded in env or any(" " in flag for flag in extra):
+        env[encoded] = "\x1f".join([*flags, *extra])
+    else:
+        env["RUSTFLAGS"] = " ".join([*flags, *extra])
+
+
 def build_test_binaries(
     profile: str,
     buggify: bool,
@@ -128,10 +156,7 @@ def build_test_binaries(
     env.setdefault("CARGO_NET_GIT_FETCH_WITH_CLI", "true")
     if sys.platform == "darwin":
         env.setdefault("DEVELOPER_DIR", "/Library/Developer/CommandLineTools")
-    if use_sccache and "RUSTC_WRAPPER" not in env:
-        wrapper = shutil.which("sccache")
-        if wrapper:
-            env["RUSTC_WRAPPER"] = wrapper
+    apply_sccache_env(env, use_sccache=use_sccache)
     if build_jobs is not None:
         env["CARGO_BUILD_JOBS"] = str(build_jobs)
 
