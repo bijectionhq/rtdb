@@ -15,8 +15,19 @@ erase once, and a journal below is any order of resolutions. `between` is that a
   member's history, except one that another erase had ended before. That one is named by the entry of the other erase.
 * `the_members_own_entry_misses_an_inherited_row`: the issuer's entry and the member's own are not enough.
 
-The premise is that a resolution leaves out nothing else: `apply_resolution` reads the versions that carry a unit and that
-the masks of the chain do not hide.
+The second part is why a resolution leaves out nothing else. It finds a row through the posting of the unit, and an entry that
+ended versions of the row erased that posting as well.
+
+* `a_resolution_leaves_out_only_what_an_entry_names`: it names each version that carries the unit and that no entry named, as
+  long as an erased posting hides no version that its entry did not end (`whole`).
+* `an_erased_posting_over_an_own_version_loses_it`: the erase of a shared posting, taken by its time, also hides the posting
+  that a fork wrote later with the same key. Then the resolution names nothing.
+
+Premises, read in the source: a put and a delete post each unit they carry at their own version (`unit_postings`). `whole`
+holds for another database's erase because `for_family_resolution_reads` bounds it by the last version that the histories
+share, and the entry of that database, or an entry before it, named each of those. It holds for the member's own erase because
+that record names each version of the row that carries the unit. Outside this law: a row of an earlier generation of its table,
+which `unmasked` leaves out.
 -/
 
 namespace RTDB.Erase.NamingEntries
@@ -88,5 +99,36 @@ theorem the_members_own_entry_misses_an_inherited_row :
     exact hidden ⟨above, List.mem_singleton.mpr rfl, Nat.lt_succ_self 1, first⟩
   · rw [List.mem_singleton.mp before] at own
     exact absurd (show (1 : Nat) = 2 from own) (by decide)
+
+/-! ## What a resolution finds -/
+
+/-- The posting of a version shows: no erase of the row's posting reaches it. An erase is the last version it reaches. -/
+def Shows (erased : List Nat) (v : Nat) : Prop := ∀ through ∈ erased, through < v
+
+/-- What the resolution names of one row. `carries` are its versions with the unit, and `named` those that an entry of the
+chain names already. The row is read only where one of its postings shows. -/
+def Named (carries named : Nat → Prop) (erased : List Nat) (v : Nat) : Prop :=
+  (∃ found, carries found ∧ Shows erased found) ∧ carries v ∧ ¬ named v
+
+theorem a_resolution_leaves_out_only_what_an_entry_names {carries named : Nat → Prop} {erased : List Nat} {v : Nat}
+    (whole : ∀ through ∈ erased, ∀ w, carries w → w ≤ through → named w) (carried : carries v)
+    (left : ¬ Named carries named erased v) : named v := by
+  apply Classical.byContradiction
+  intro unnamed
+  refine left ⟨⟨v, carried, fun through listed => ?_⟩, carried, unnamed⟩
+  exact Nat.lt_of_not_le fun below => unnamed (whole through listed v carried below)
+
+/-- The row was written at 1 and the fork wrote it again at 3. The issuer's entry names 1. Taken by its time, its erase of the
+posting reaches 3. Bounded by the shared version 2, it does not. -/
+theorem an_erased_posting_over_an_own_version_loses_it :
+    let carries := fun v => v = 1 ∨ v = 3
+    (∀ v, ¬ Named carries (fun v => v = 1) [4] v) ∧ Named carries (fun v => v = 1) [2] 3 := by
+  refine ⟨?_, ⟨3, Or.inr rfl, ?_⟩, Or.inr rfl, by decide⟩
+  · rintro v ⟨⟨found, either, shows⟩, _⟩
+    have above : 4 < found := shows 4 (List.mem_singleton.mpr rfl)
+    rcases either with first | second <;> omega
+  · intro through listed
+    rw [List.mem_singleton.mp listed]
+    decide
 
 end RTDB.Erase.NamingEntries

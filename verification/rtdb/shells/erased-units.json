@@ -377,6 +377,22 @@
         "no counter of a condition is created under an entry of a receipt": "\\|\\| !add\\.units_on_create\\.iter\\(\\)\\.all\\(\\|unit\\| may_name\\(UnitUse::Attach, unit_name\\(unit\\)\\)\\)",
         "no untyped put carries an entry of a receipt as a unit": "if !units\\.into_iter\\(\\)\\.all\\(\\|unit\\| may_name\\(UnitUse::Attach, unit_name\\(&unit\\)\\)\\) \\{ return Err\\(Denied::Unit\\); \\}"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-core/src/erasure/mask.rs"
+      ],
+      "require": {
+        "a resolution lets an ancestor's erase of a posting hide only the postings of the shared history": "if\\s*self\\.shared_postings\\.contains\\(table\\)\\s*\\&\\&\\s*common\\.is_none_or\\(\\|through\\|\\s*boundary\\.version\\.0\\s*>\\s*through\\)\\s*\\{\\s*masks\\.erase_shared\\(iid,\\s*common\\.unwrap_or\\(0\\),\\s*time\\);\\s*continue;\\s*\\}[\\s\\S]*?if\\s*self\\.has_unresolved\\(\\)\\s*\\{\\s*masks\\.shared_postings\\s*=\\s*self\\.boundaries\\.keys\\(\\)\\.filter\\(\\|table\\|\\s*posts_units\\(table\\)\\)\\.cloned\\(\\)\\.collect\\(\\);\\s*masks\\.projected\\s*=\\s*None;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/writer/decisions.rs"
+      ],
+      "require": {
+        "a resolution reads the unit postings under its own masks": "let\\s*masks\\s*=\\s*head\\.snapshot\\(\\)\\.lineage_erasures\\(\\)\\.for_family_resolution_reads\\(rtdb_typed::seek::is_units\\);\\s*let\\s*head\\s*=\\s*head\\.with_lineage_erasures\\(Arc::new\\(masks\\)\\);"
+      }
     }
   ]
 }

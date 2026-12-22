@@ -5915,6 +5915,35 @@ async fn a_row_inherited_from_the_fork_between_is_named_by_whichever_of_the_two_
     }
 }
 
+/// The root and its fork both wrote the row with the unit. The root's erase ends its own version and the posting that both
+/// share the key of. The fork's resolution still finds the version that the fork wrote, and names only that one.
+#[tokio::test(start_paused = true)]
+async fn a_fork_that_wrote_an_inherited_row_again_names_its_own_version_in_its_resolution() {
+    use rtdb_fold_persisted::persisted::history::ForkFrom;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut root, root_epoch) = writer_with_history(&cell).await;
+    let written = submission(&cell, &root, 1, vec![], vec![put_in_family(b"ada", b"erase", &[UNIT])]);
+    assert!(matches!(submit(&mut root, root_epoch, written).await.adapter, Some(Evidence::Applied { .. })));
+    let (mut fork, fork_epoch) = forked_writer(&cell, &mut root, CHILD, ForkFrom::Head).await;
+    let again = submission(&cell, &fork, 2, vec![], vec![put_in_family(b"ada", b"again", &[UNIT])]);
+    let again = submit(&mut fork, fork_epoch, again).await;
+    assert!(matches!(again.adapter, Some(Evidence::Applied { .. })));
+    end_idle_hold(&fork).await;
+    let erase = submission(&cell, &root, 3, vec![], vec![erase_unit(UNIT)]);
+    assert!(matches!(submit(&mut root, root_epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
+    let position = newest_erase(&root, DATABASE).await;
+
+    fork.erasure_work().hold_family_closure().await.unwrap();
+    let resolved = resolution_of(&fork, CHILD, DATABASE, position).await.expect("holding the closure resolves the erase");
+    let (_, subjects) = rtdb_erase_ledger::erase_ledger::subjects(cell.store.as_ref(), &fork.options.domain, CHILD, resolved).await.unwrap();
+    let named: Vec<u64> = subjects.versions_of(&adapter_table().table_ref()).into_iter().flat_map(|rows| rows.values())
+        .flatten().map(|mark| mark.version).collect();
+    assert_eq!(named, [again.basis.position()]);
+    assert!(!adapter_rows(&fork).await.iter().any(|(id, _)| id == b"ada"));
+}
+
 #[tokio::test]
 async fn a_fork_can_erase_after_its_ancestor_ends() {
     use rtdb_fold_persisted::persisted::history::ForkFrom;

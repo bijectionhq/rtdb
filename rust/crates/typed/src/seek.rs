@@ -101,6 +101,11 @@ pub fn places_key(place: &[u8]) -> Vec<u8> { ordered_place(place) }
 /// The `units` entry of `unit` on the row at storage key `key`: the unit's digest, then the key.
 pub fn units_key(unit: &[u8], key: &[u8]) -> Vec<u8> { crate::key_walk::unit_entry(&UnitDigest::of(unit).0, key) }
 
+/// Whether `table` holds the `units` entries of a typed table.
+pub fn is_units(table: &TableRef) -> bool {
+    table.table.rsplit_once('$').is_some_and(|(_, suffix)| suffix == Index::Units.suffix())
+}
+
 /// The held-image postings also carry the hold's erasure attachments.
 pub fn is_held_units(table: &TableRef) -> bool {
     table.table.strip_suffix("$units").is_some_and(|name| rtdb_value::id::matches_legal_hold_table(&table.schema, name))

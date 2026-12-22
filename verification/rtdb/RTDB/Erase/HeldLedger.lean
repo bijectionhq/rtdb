@@ -1,5 +1,6 @@
 import RTDB.Erase.Lifetime
 import RTDB.System.Compose.EraseMark
+import RTDB.System.Compose.LineageChain
 
 /-!
 # A read opens its masks from marks that it reads afresh
@@ -12,11 +13,15 @@ keeps a ledger that it holds already where `alreadyHolds` says so, and otherwise
 * `a_refreshed_ledger_holds_every_counted_entry`: either way it holds each entry that the mark counts.
 * `a_refreshed_chain_hides_what_a_view_hides`: so the masks of the chain are at least those of `Lifetime.Step.open_`.
 * `an_acknowledged_erase_is_in_every_opened_mask`: and an erase that was acknowledged before is among them.
+* `a_new_reader_holds_every_counted_entry`: a process that lost everything reads the same, which is `Lifetime.Step.crash`.
+* `a_child_reads_every_ledger_of_its_parent`, `a_birth_keeps_every_mask`: a database born of another one reads at least the
+  ledgers that its parent reads, and hides at least what its parent hides, which is `Lifetime.Step.birth`.
 * `a_remembered_mark_leaves_an_entry_out`: with a mark from before the erase, the held ledger is kept without its entry.
 
 Premises, each at its use: `listed` is `LedgerCount.an_admitted_listing_is_whole`; `raised` says that an erase is entered
 before its mark is raised (`EraseMark.told_is_read`) and that the register was read after that, which a lease of the mark
-does not give; `held` starts empty, and later entries lie above the held ones (`LedgerCount.opened_in_order`).
+does not give; `above` is `DbHead::with_ancestors`, by which a child records its parent and then the parent's ancestors, and
+`holds` and `closed` are the contract of `closure` (Verus `lineage_chain`); `held` starts empty, and later entries lie above the held ones (`LedgerCount.opened_in_order`).
 -/
 
 namespace RTDB.Erase.HeldLedger
@@ -79,6 +84,33 @@ theorem a_refreshed_ledger_holds_every_counted_entry {ledger held listing : List
     | true => exact List.mem_append_left _ (holds e member reached)
     | false =>
       exact List.mem_append_right _ (List.mem_filter.mpr ⟨listed e member counted, by rw [reached]; rfl⟩)
+
+/-- **A crash carries nothing across.** The reader that a new process opens holds no ledger, and still holds each entry that the
+mark counts. -/
+theorem a_new_reader_holds_every_counted_entry {ledger listing : List Entry} {mark retired : Option Nat}
+    (listed : ∀ e ∈ ledger, reachesTo mark e.position = true → e ∈ listing) :
+    Holds ledger (refresh [] listing none mark retired) mark :=
+  a_refreshed_ledger_holds_every_counted_entry (nothing_is_held_through_nothing ledger) listed
+
+/-- **A child reads every ledger that its parent reads.** The losses are those that the child's walk found. -/
+theorem a_child_reads_every_ledger_of_its_parent {parent child : Nat} {chain ofParent ofChild : Nat → Prop}
+    {lost : Nat → Nat → Prop} (above : ∀ a, a = parent ∨ ofParent a → ofChild a)
+    (holds : ∀ a, ofChild a → LineageChain.Knows child chain a)
+    (closed : ∀ a b, lost a b → (LineageChain.Knows child chain a ↔ LineageChain.Knows child chain b)) {issuer : Nat}
+    (joined : LineageChain.Joined lost (fun a => a = parent ∨ ofParent a) issuer) :
+    LineageChain.Knows child chain issuer := by
+  refine LineageChain.chain_reads_all holds closed ?_
+  induction joined with
+  | start first => exact .start (Or.inr (above _ first))
+  | successor _ link ih => exact .successor ih link
+  | predecessor _ link ih => exact .predecessor ih link
+
+/-- **What the parent hides at the birth, the child hides.** -/
+theorem a_birth_keeps_every_mask {s : Lifetime.State} {parent child subject : Nat} (hidden : subject ∈ s.mask parent) :
+    subject ∈ (s.bear parent child).mask child := by
+  obtain ⟨m, raised, inChain, same⟩ := Lifetime.mem_mask.mp hidden
+  refine Lifetime.mem_mask.mpr ⟨m, raised, ?_, same⟩
+  simp [Lifetime.State.bear, inChain]
 
 /-- What a read applies: the subjects of every ledger of its chain. -/
 def opened (chain : List Nat) (held : Nat → List Entry) : List Nat :=

@@ -109,7 +109,8 @@ pub async fn retained_hold_versions(
 /// Every stored version, in every typed table, that carries a unit whose digest is one of `units` and that no erase
 /// already hides: what a fork family member's resolution of a family erase names, holding the units' digests alone.
 /// The versions its ancestors' histories hold are hidden already, by the entries of the erases that named them, so
-/// only those of its own history are found.
+/// only those of its own history are found. An ancestor's erase of the same row and unit hides no posting of the member's
+/// own here ([`rtdb_fold_core::erasure::LineageErasures::for_family_resolution_reads`]).
 fn digest_versions(view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, units: &BTreeSet<[u8; 32]>) -> Result<Vec<UnitVersion>> {
     let ranges: Vec<KeyRange> = units.iter().map(index::digest_entries).collect();
     carrying_versions(view, definitions, &ranges, |carried| carried.iter().any(|unit| units.contains(&rtdb_value::unit_digest::UnitDigest::of(unit).0)))

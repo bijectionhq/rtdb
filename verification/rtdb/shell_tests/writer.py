@@ -367,11 +367,11 @@ class WriterShellTests(ShellCase):
               "        self.erasure_work().hold_family_closure().await?;\n        let Some((masks, ledgers)) = self.erasure_reader.captured_masks() else { return Ok(false); };\n        if masks.has_unresolved() { return Ok(false); }\n        let Some(ledgers) = self.erasure_reader.read_mark() else { return Ok(false); };\n")),
             # The separating history: the recovered root redacts the row, and the resolution after it names nothing.
             ('k12-refreeze-after-clear', "a root cut without a writer keeps what the pending resolution must name",
-             "        let masks = applied.snapshot().lineage_erasures().before_resolution();\n        let applied = applied.with_lineage_erasures(Arc::new(masks));\n",
+             "        let masks = applied.snapshot().lineage_erasures().before_resolution(rtdb_typed::seek::is_units);\n        let applied = applied.with_lineage_erasures(Arc::new(masks));\n",
              ("", "        let masks = applied.snapshot().lineage_erasures().lasting().into_owned();\n        let applied = applied.with_lineage_erasures(Arc::new(masks));\n")),
             ('k12-refreeze-after-clear', "a root cut before the resolution leaves the pending units open and applies every other mask",
-             "self.for_family_resolution_reads().lasting().into_owned()",
-             ("self.lasting().into_owned()", "self.for_family_resolution_reads()", "Self::default()")),
+             "self.for_family_resolution_reads(posts_units).lasting().into_owned()",
+             ("self.lasting().into_owned()", "self.for_family_resolution_reads(posts_units)", "Self::default()")),
             ('k12-refreeze-after-clear', "E.9 a pending lineage mask does not substitute for the member's closure", ("self.closed.contains_key(unit) && !self.family.iter().any(|(key, units)| {\n"
                                                                                                                      "            !self.resolved.contains_key(key) && units.contains(unit)\n"
                                                                                                                      "        })"), ("self.closed.contains_key(unit)", "self.closes(unit)",),),

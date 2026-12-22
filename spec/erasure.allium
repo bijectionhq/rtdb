@@ -483,6 +483,8 @@ rule RootDigestHidesItsPage {
 rule MemberResolvesFamilyEraseInOrder {
     -- A member uses apply_resolution at its ordered head (R56 K12).
     -- It seeks its own unit index by digest, erases exactly the versions carrying a closed unit, and ends their unit index entries.
+    -- The issuer erased the posting of its own version whole. A member that wrote the same row again with the unit has a posting with the same key. For the resolution, an erase of a posting by another database hides only the postings of the shared history, so the member finds its own version (RTDB.Erase.NamingEntries.a_resolution_leaves_out_only_what_an_entry_names).
+    -- A root cut without a writer keeps those postings too.
     -- The same record refunds each bound for the rows it ends, except in a total that keeps erased rows.
     -- A row inherited from the issuer's history is masked rather than ended here, and its bound stays charged.
     -- An embedded member publishes the same resolution before it decides a write, or when its caller purges, and refunds the same rows there.

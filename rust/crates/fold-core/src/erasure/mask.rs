@@ -145,6 +145,9 @@ pub struct LineageErasures {
     /// The tables an erase issued by another database of the chain names, each with the latest such erase's `t_e`: no
     /// `Erase` of this database's own log drops their column sketches, which may hold its subjects' values.
     inherited: BTreeMap<TableRef, Timestamp>,
+    /// The posting tables whose whole erases by another database reach only the postings of the shared history
+    /// ([`Self::for_family_resolution_reads`]).
+    shared_postings: BTreeSet<TableRef>,
     /// The newest entry read of the reading database's own ledger, and of each other ledger by database id.
     own_read_through: Option<u64>,
     read_through: BTreeMap<[u8; 16], u64>,
@@ -207,6 +210,9 @@ impl Eq for Dependents {}
 pub struct ErasedIids {
     erased: BTreeMap<Iid, EraseMark>,
     versions: BTreeMap<Iid, BTreeMap<EraseMark, (Timestamp, u64)>>,
+    /// The postings that another database erased: the last version that the two histories share, and the latest `t_e`. Only
+    /// the reads of a family resolution hold any.
+    shared: BTreeMap<Iid, (u64, Timestamp)>,
 }
 
 /// Where an erase sits in its database's event order, `(system time, version, ordinal)` compared lexicographically: it covers
@@ -245,7 +251,14 @@ impl ErasedIids {
         *earliest = (*earliest).min(admission);
     }
 
+    fn erase_shared(&mut self, iid: Iid, through: u64, t_e: Timestamp) {
+        let (version, time) = self.shared.entry(iid).or_insert((through, t_e));
+        *version = (*version).max(through);
+        *time = (*time).max(t_e);
+    }
+
     fn merge(&mut self, other: &Self) {
+        for (&iid, &(through, t_e)) in &other.shared { self.erase_shared(iid, through, t_e); }
         for (iid, mark) in other.marks() { self.erase_through(iid, mark); }
         for (iid, source, admission) in other.exact() { self.erase_version(iid, source, admission); }
     }
@@ -267,7 +280,9 @@ impl ErasedIids {
     /// where an erase of its entity covers it, and a tombstone over its own valid-time slice, where an erase by unit
     /// named it exactly; `None` where no erase reaches it.
     pub fn slot(&self, iid: Iid, system_from: Timestamp, version: u64, ordinal: u64) -> Option<Slot> {
-        if self.erased.get(&iid).is_some_and(|mark| mark.covers(system_from, version, ordinal)) {
+        if self.erased.get(&iid).is_some_and(|mark| mark.covers(system_from, version, ordinal))
+            || self.shared.get(&iid).is_some_and(|(through, _)| version <= *through)
+        {
             return Some(Slot::Erased);
         }
         self.tombstoned_at(iid, system_from, version, ordinal).map(|_| Slot::Tombstone)
@@ -301,7 +316,7 @@ impl ErasedIids {
     /// The erased iids with their `t_e`.
     pub fn iter(&self) -> impl Iterator<Item = (Iid, Timestamp)> + '_ { self.erased.iter().map(|(iid, mark)| (*iid, mark.time)) }
 
-    pub fn is_empty(&self) -> bool { self.erased.is_empty() && self.versions.is_empty() }
+    pub fn is_empty(&self) -> bool { self.erased.is_empty() && self.versions.is_empty() && self.shared.is_empty() }
 
     /// Whether these masks hide every version `page` may hold, so that its lost key is explained.
     /// The summary names only the page's extreme iids, so a page of more than one iid is never explained: an iid between
@@ -310,7 +325,9 @@ impl ErasedIids {
         let (iid, upper) = page.iids;
         if iid != upper { return false; }
         let (_, newest) = page.system_from;
+        // The key of a member's own posting goes only after the member resolved the erase, so a lost one was shared.
         self.erased.get(&iid).is_some_and(|mark| mark.covers(newest, u64::MAX, u64::MAX))
+            || self.shared.get(&iid).is_some_and(|(_, t_e)| newest <= *t_e)
     }
 }
 
@@ -405,6 +422,10 @@ impl LineageErasures {
                     match &boundary.target {
                         LedgerTarget::Whole { ordinal } => {
                             let time = boundary.time;
+                            if self.shared_postings.contains(table) && common.is_none_or(|through| boundary.version.0 > through) {
+                                masks.erase_shared(iid, common.unwrap_or(0), time);
+                                continue;
+                            }
                             let mark = if common.is_some_and(|through| boundary.version.0 <= through) {
                                 EraseMark { time, version: boundary.version.0, ordinal: *ordinal }
                             } else if let Some(at) = reflection(boundary.issuer, boundary.version.0) {
@@ -513,8 +534,17 @@ impl LineageErasures {
     /// The inherited unit mask guards delivery immediately. Until the member
     /// records its own erase, the writer still needs to enumerate the versions
     /// that carry those units. Exact row masks still apply.
-    pub fn for_family_resolution_reads(&self) -> Self {
+    ///
+    /// The database that ended its versions of a row also erased the row's posting for the unit, whole. The member may have
+    /// written the same row again with the unit after it forked, and its posting has the same key. So in the tables that
+    /// `posts_units` such an erase hides the postings of the shared history alone, and the member finds its own row.
+    pub fn for_family_resolution_reads(&self, posts_units: impl Fn(&TableRef) -> bool) -> Self {
         let mut masks = self.clone();
+        if self.has_unresolved() {
+            masks.shared_postings = self.boundaries.keys().filter(|table| posts_units(table)).cloned().collect();
+            masks.projected = None;
+            masks.projected_entries = None;
+        }
         for (key, units) in &self.family {
             if !self.resolved.contains_key(key) {
                 for unit in units {
@@ -538,8 +568,8 @@ impl LineageErasures {
     /// The masks of a root written before this member resolved every family erase, which only a recovery without a
     /// writer does. The versions that carry a pending unit stay in its files, so the resolution can still name them.
     /// Every reader of the root hides them by the family mask. Exact row masks still apply.
-    pub fn before_resolution(&self) -> Self {
-        self.for_family_resolution_reads().lasting().into_owned()
+    pub fn before_resolution(&self, posts_units: impl Fn(&TableRef) -> bool) -> Self {
+        self.for_family_resolution_reads(posts_units).lasting().into_owned()
     }
 
     pub fn has_closed_units(&self) -> bool { !self.closed.is_empty() }
@@ -930,12 +960,12 @@ mod tests {
         assert!(!member.lasting().closes_dependency(&marker, 12), "a rewrite keeps what the resolution may open again");
         assert!(member.lasting().closes(&[7; 32]) && member.lasting().closes_dependency(&dependency::any_digest(), 7),
             "a rewrite applies what stays closed");
-        let kept = member.before_resolution();
+        let kept = member.before_resolution(|_| false);
         assert!(!kept.closes(&[7; 32]) && !kept.closes_dependency(&marker, 12), "the resolution still has to name what carries the unit");
         assert!(kept.closes_dependency(&dependency::any_digest(), 7), "what the issuer's entry names stays masked");
         assert_eq!(member.unresolved().len(), 1, "the member still owes the resolution");
         member.resolve([1; 16], 8, Version(10));
-        assert!(member.before_resolution().closes(&[7; 32]), "a resolved unit is masked for good");
+        assert!(member.before_resolution(|_| false).closes(&[7; 32]), "a resolved unit is masked for good");
         assert!(!member.closes_dependency(&marker, 12));
         let bound = member.on_history([2; 16], |_| Some(5), |_, _| Some(Version(10)));
         let unreflected = member.on_history([2; 16], |_| Some(5), |_, _| None);
@@ -949,6 +979,38 @@ mod tests {
         let beyond = beyond.on_history([2; 16], |_| Some(5), |_, _| Some(Version(10)));
         assert!(!beyond.closes_dependency(&dependency::aggregate_digest(&table), 9),
             "a source past the fork is no row of this history, and the member's own resolution names its own");
+    }
+
+    /// The issuer erased the posting of the unit and the row whole at version 8. The member forked at 5 and posted the same key
+    /// again at 7, before the erase. Its resolution finds that posting and not the inherited one.
+    #[test]
+    fn a_resolution_finds_the_members_own_posting_under_an_ancestors_erase_of_the_same_key() {
+        let (postings, other) = (TableRef::new("app", "rows$units"), TableRef::new("app", "rows$places"));
+        let iid = Iid([1; 16]);
+        let whole = |table: &TableRef| (table.clone(), BTreeMap::from([(iid, 0)]));
+        let mut issuer = LineageErasures::default();
+        issuer.record_boundaries([1; 16], &ErasedSubjects {
+            t_e: Timestamp(70), version: 8, tables: BTreeMap::from([whole(&postings), whole(&other)]), versions: BTreeMap::new(),
+        });
+        issuer.close_units([[7; 32]], Timestamp(75));
+        issuer.issue_family([1; 16], 8, [[7; 32]]);
+        let mut member = LineageErasures::default();
+        member.extend_inherited(&issuer);
+        let seen = |masks: &LineageErasures, shared: Option<u64>| {
+            let bound = masks.on_history([2; 16], |_| shared, |_, _| None).into_owned();
+            let hides = |table, time, version| bound.erases(table, iid, Timestamp(time), version, 0);
+            assert!(hides(&other, 60, 7), "another table keeps its mask");
+            let page = MissingPage { iids: (iid, iid), system_from: (Timestamp(10), Timestamp(10)), valid: (Timestamp(0), Timestamp(90)) };
+            assert!(bound.explains(&postings, &page), "the lost key of a shared page is explained");
+            [hides(&postings, 10, 3), hides(&postings, 60, 7)]
+        };
+        let units = |table: &TableRef| *table == postings;
+        assert_eq!(seen(&member, Some(5)), [true, true], "an ordinary read takes the closed posting from neither");
+        assert_eq!(seen(&member.for_family_resolution_reads(units), Some(5)), [true, false]);
+        assert_eq!(seen(&member.before_resolution(units), Some(5)), [true, false], "a root cut before the resolution keeps it");
+        assert_eq!(seen(&member.for_family_resolution_reads(units), None), [false, false], "nothing is shared");
+        member.resolve([1; 16], 8, Version(10));
+        assert_eq!(seen(&member.for_family_resolution_reads(units), Some(5)), [true, true]);
     }
 
     #[test]

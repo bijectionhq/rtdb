@@ -1557,6 +1557,19 @@ class TransactionShellTests(ShellCase):
         ):
             self.check_rejected_replacements("erased-units", law, original, (mutant,))
 
+    def test_a_resolution_finds_the_members_own_postings(self):
+        for law, original, mutants in (
+            ("a resolution lets an ancestor's erase of a posting hide only the postings of the shared history",
+             "if self.shared_postings.contains(table) && common.is_none_or(|through| boundary.version.0 > through) {", ("if false {",)),
+            ("a resolution lets an ancestor's erase of a posting hide only the postings of the shared history",
+             "masks.erase_shared(iid, common.unwrap_or(0), time);", ("masks.erase_shared(iid, u64::MAX, time);",)),
+            ("a resolution lets an ancestor's erase of a posting hide only the postings of the shared history",
+             "filter(|table| posts_units(table))", ("filter(|_| false)",)),
+            ("a resolution reads the unit postings under its own masks",
+             "for_family_resolution_reads(rtdb_typed::seek::is_units)", ("for_family_resolution_reads(|_| false)",)),
+        ):
+            self.check_rejected_replacements("erased-units", law, original, mutants)
+
     def test_ordered_binding_opens_only_the_admitted_minting_address(self):
         for law, original, mutant in (
             ("placement opens a binding address under its exact write grant",

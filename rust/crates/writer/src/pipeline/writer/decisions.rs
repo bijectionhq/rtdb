@@ -402,7 +402,7 @@ impl Writes<'_> {
         let grant = writer.grant_witnessed(stream, &witnessed, census_moment, rtdb_tx::time_window::TimeWindow::OPEN)?;
         let kernel = Request::Resolve(resolution.clone());
         let (head, reads) = writer.pipeline.read_keys_for(&kernel, None)?;
-        let masks = head.snapshot().lineage_erasures().for_family_resolution_reads();
+        let masks = head.snapshot().lineage_erasures().for_family_resolution_reads(rtdb_typed::seek::is_units);
         let head = head.with_lineage_erasures(Arc::new(masks));
         let frame = grant.frame().with_census_moment(census_moment.max(writer.pipeline.meta().census_fold().moment_time()))
             .with_witnessed_upper(witnessed.upper());
