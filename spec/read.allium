@@ -2104,6 +2104,10 @@ entity CutView {
 rule CaptureReadAtCut {
     -- Equal floors and heads can enclose different undone positions.
     -- Exact basis selection reports the first matching restore before comparing the floor and head.
+    -- A native change page is complete only where it gives the whole interval, up to the captured head when no end was asked.
+    -- A page that ends at a restore ahead of it is incomplete, and a descending page whose interval a restore holds back is refused rtdb/feed-restored.
+    -- A label scope counts its batches from the newest restore record at or below the cut, starting at that record's position.
+    -- So a scoped position that a restore undid is refused, and no later batch takes its number.
     -- Capturing a read refuses any cut strictly inside (cap, marker) of an in-place restore with Undone{marker, cap},
     -- requires the cut at or above restorable_floor and covered by the retained log, and attaches QueryClaim when tracked.
     when: ReadCaptured(session, target_cut, statement_instant, tracked, footprint, key_gen, census_ver, census_digest)

@@ -1,11 +1,15 @@
 {
-  "summary": "Which part of the change order one page of a feed answers. `owed` decides whether a delivery lies after a cursor, for the scan, the page builder and the check of each reply. Over any chain of cursors some page gives each delivery, no two pages give one, and pages are in order (RTDB Read.WholeAnswer `Reads`). `examined` lets a page that resumes inside a commit reach a new receipt. `restore_step` ends a page at the next restore, so a page holds no version a restore undid, and a cursor on one reads the marker instead of a page. `expired` refuses a cursor after which the histories have lost a version, for every feed and from every start (RTDB Read.Changes `admitWindow`). The times that rule compares do not fall along the version line, because a batch joins it only by `TransactionKey::advances` (`a_later_batch_is_no_older`).",
+  "summary": "Which part of the change order one page of a feed answers. `owed` decides whether a delivery lies after a cursor, for the scan, the page builder and the check of each reply. Over any chain of cursors some page gives each delivery, no two pages give one, and pages are in order (RTDB Read.WholeAnswer `Reads`). `examined` lets a page that resumes inside a commit reach a new receipt. `restore_step` ends a page at the next restore, so a page holds no version a restore undid, and a cursor on one reads the marker instead of a page. `expired` refuses a cursor after which the histories have lost a version, for every feed and from every start (RTDB Read.Changes `admitWindow`). The times that rule compares do not fall along the version line, because a batch joins it only by `TransactionKey::advances` (`a_later_batch_is_no_older`). `Interval` and its `Coverage` decide whether a change page gives all that was asked, so a page that a restore holds back never says so, and a descending one is refused. `scoped_number` numbers the cuts of a label scope so that no restore gives a number again.",
   "caller_sources": [
     "rust/crates/typed/src/changes.rs",
     "rust/crates/adapter-server/src/protocol/pages.rs",
     "rust/crates/adapter-server/src/protocol/fields.rs",
     "rust/crates/database/src/feeds/adapter_changes.rs",
-    "rust/crates/fold-persisted/src/history/restore.rs"
+    "rust/crates/fold-persisted/src/history/restore.rs",
+    "rust/crates/database/src/feeds/feed.rs",
+    "rust/crates/database/src/retained_batches.rs",
+    "rust/crates/session/src/visibility.rs",
+    "rust/crates/fold-persisted/src/persisted/read_set/seek.rs"
   ],
   "flags": [
     "--no-external-by-default",
@@ -30,7 +34,14 @@
     "proof::laws::an_admitted_cursor_has_every_later_version": "verification/verus/feed_delivery/laws.rs",
     "proof::position::TransactionKey::advances": "rust/crates/value/src/position/key.rs",
     "proof::laws::a_batch_joins_the_line": "verification/verus/feed_delivery/laws.rs",
-    "proof::laws::a_later_batch_is_no_older": "verification/verus/feed_delivery/laws.rs"
+    "proof::laws::a_later_batch_is_no_older": "verification/verus/feed_delivery/laws.rs",
+    "proof::coverage::Interval::new": "rust/crates/typed/src/changes/coverage.rs",
+    "proof::coverage::Interval::page": "rust/crates/typed/src/changes/coverage.rs",
+    "proof::coverage::Coverage::through": "rust/crates/typed/src/changes/coverage.rs",
+    "proof::coverage::Coverage::reach": "rust/crates/typed/src/changes/coverage.rs",
+    "proof::scoped_number::scoped_number": "rust/crates/typed/src/changes/scoped_number.rs",
+    "proof::laws::a_page_held_back_is_not_whole": "verification/verus/feed_delivery/laws.rs",
+    "proof::laws::a_restore_gives_no_number_again": "verification/verus/feed_delivery/laws.rs"
   },
   "controls": {
     "the_scan_skips_the_resumed_version": {
@@ -171,6 +182,74 @@
           "file": "verification/verus/feed_delivery/laws.rs",
           "function": "a_batch_joins_the_line",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "a_held_back_page_is_called_whole": {
+      "defect": "A page that ends at a restore says that it is whole.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/coverage.rs",
+          "find": "last.is_some() || self.read < self.end",
+          "replace": "last.is_some()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/coverage.rs",
+          "function": "page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_descending_page_skips_the_newest_part": {
+      "defect": "A descending page over a restore starts at its cap.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/coverage.rs",
+          "find": "        if descending && read < end { return None; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/coverage.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_end_above_the_head_is_whole": {
+      "defect": "A page is whole although its interval ends above the head.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/coverage.rs",
+          "find": "Some(until) => (head, until == head),",
+          "replace": "Some(_) => (head, true),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/coverage.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_scope_counts_from_the_start": {
+      "defect": "The number of a cut is a count that a restore lowers.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/scoped_number.rs",
+          "find": "{ restored.saturating_add(seen) }",
+          "replace": "{ let _ = restored; seen }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/scoped_number.rs",
+          "function": "scoped_number",
+          "category": "postcondition not satisfied"
         }
       ]
     }

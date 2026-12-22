@@ -12,7 +12,7 @@ use arrow_buffer::{Buffer, OffsetBuffer};
 use arrow_schema::{ArrowError, DataType, Field, Schema, TimeUnit as ArrowTime};
 use rtdb_auth::Right;
 use rtdb_history::lineage::RestoreMark;
-use rtdb_database::feeds::{ChangeImages, ChangeKind, ChangeOrder, Changes};
+use rtdb_database::feeds::{Reach, ChangeImages, ChangeKind, ChangeOrder, Changes};
 use rtdb_session::node_runtime::Database;
 use rtdb_value::{
     coord::Cut as Basis,
@@ -182,7 +182,7 @@ impl NativeService {
             yield proto::ChangesFrame {
                 frame: Some(proto::changes_frame::Frame::Trailer(proto::ChangesTrailer {
                     through: Some(through.into()),
-                    complete: page.complete,
+                    complete: page.coverage.reach() == Reach::Whole,
                 })),
             };
         });

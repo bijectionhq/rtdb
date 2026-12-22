@@ -33,7 +33,7 @@ pub async fn admit_scoped(
     let selector = match at.point {
         ReadPoint::Exact(projected) => {
             if let Some(floor) = at.floor {
-                storage.source_cut(head, memory, labels, floor).await?;
+                storage.scoped_cut(head, memory, labels, floor).await?;
                 if rtdb_value::cut_selection::cut_ahead(projected.position(), floor.position()) {
                     return Err(basis_ahead());
                 }
@@ -43,7 +43,7 @@ pub async fn admit_scoped(
         }
         ReadPoint::Head | ReadPoint::Linearizable | ReadPoint::AsOf(_) => {
             if let Some(floor) = at.floor {
-                storage.source_cut(head, memory, labels, floor).await?;
+                storage.scoped_cut(head, memory, labels, floor).await?;
             }
             at.with_floor(None)
         }

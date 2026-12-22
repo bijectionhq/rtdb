@@ -11,6 +11,10 @@ pub trait ReadBasis: Send + Sync + Sized {
     fn snapshot(&self) -> &Snapshot;
     fn cut(&self) -> Cut;
     fn check_not_undone(&self, position: u64) -> Result<()>;
+    /// The cap of the restore that undid `position`, if one did.
+    fn undone_cap(&self, position: u64) -> Option<u64>;
+    /// The position of the newest restore record at or below `position`, or 0.
+    fn restored_by(&self, position: u64) -> u64;
     fn unresident<'a>(&self, tables: impl IntoIterator<Item = &'a TableRef>) -> Vec<TableRef>;
     /// The anchor row held at the captured decision basis (SHARD-v2 §5.1 K2).
     fn unit_anchor(&self, unit: &UnitAnchorKey) -> Option<&UnitAnchor>;

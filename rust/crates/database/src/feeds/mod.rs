@@ -10,6 +10,7 @@ pub mod events {
 }
 mod follower_read;
 
+pub use rtdb_typed::changes::{Coverage, Reach};
 pub use feed::{BatchOrder, ChangeGroup, ChangeImages, ChangeKind, ChangeOrder, ChangePage, ChangeRow, ChangeSource, Changes, CHANGE_IMAGE_READ_BYTES, append_change_rows, change_page, cursor_expired};
 pub use adapter_read::{AdapterReadDelivery, AdapterReadEvidence, AdapterReadGrant, AdapterRows, ScanPage, plan_join_order_at, read_definition, read_typed};
 pub use adapter_changes::{AdapterChange, AdapterChanges, AdapterChangesRequest, AdapterTouch, ExpiredRestore, LineClock, read_adapter_changes, read_adapter_owner_changes, read_adapter_changes_from_floor, read_sealed_registry_window};

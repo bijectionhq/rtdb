@@ -9,7 +9,7 @@ use crate::read_files::DatabaseFiles;
 use crate::ordered_reads::RangeErasures;
 use super::batch_order::{Span, superseded};
 use rtdb_fold_core::temporal::time_map;
-use rtdb_typed::changes::{EraseNotice, ErasedRow, erase_notice};
+use rtdb_typed::changes::{Coverage, EraseNotice, ErasedRow, Reach, erase_notice};
 use crate::retained_batches::{AppliedBatch, BatchWrite, FeedHistory, read_applied_batches};
 use {
     rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, TableRef}, time::Interval, ordered::StructFields, timestamp::Timestamp, value::Value, coord::Cut as Basis},
@@ -70,7 +70,12 @@ impl Changes {
                 let answer = read().await?;
                 let page = answer.as_ref();
                 let remaining = self.wait.saturating_sub(now().saturating_duration_since(start));
-                if !page.groups.is_empty() || page.restored.is_some() || self.until.is_some() && page.complete || remaining.is_zero() {
+                let waits = match page.coverage.reach() {
+                    Reach::Whole => self.until.is_none(),
+                    Reach::More => false,
+                    Reach::Ahead => true,
+                };
+                if !waits || !page.groups.is_empty() || page.restored.is_some() || remaining.is_zero() {
                     return Ok(answer);
                 }
                 applied.changed(now() + remaining).await?;
@@ -88,7 +93,8 @@ pub struct ChangePage {
     /// (SHARD-v2 ix-interface 3): the query layer re-routes the live queries on the moved places and wakes them. Empty at
     /// N = 1 and for a page that crosses no `Place`.
     pub through: Basis,
-    pub complete: bool,
+    /// What the page gives of the interval that was asked. `through` is its position.
+    pub coverage: Coverage,
     pub key_generation: Option<u64>,
 }
 
@@ -394,6 +400,7 @@ pub async fn change_page(source: ChangeSource<'_>, request: &Changes, scope: &Re
     let bound = FeedHistory::from_head(source.head).bound(after, until.unwrap_or(u64::MAX).min(head))?;
     let upper = bound.through;
     let descending = request.order == ChangeOrder::Descending;
+    let interval = FeedHistory::interval(after, until, head, upper, descending, &bound)?;
     let applied = source.batches(&request.tables, after, upper).await?;
     let ends = source.erase_end(&request.tables, scope, request.after.is_none_or(|after| after.position() == 0), after, upper, |at, table, iid| {
         applied.iter().filter(|batch| batch.cut.basis.position() == at).flat_map(|batch| &batch.writes)
@@ -438,18 +445,16 @@ pub async fn change_page(source: ChangeSource<'_>, request: &Changes, scope: &Re
         if page.is_empty() { return Err(cursor_expired()); }
         next = Some(end);
     }
-    let through = match (descending, next, page.last()) {
-        (true, Some(next), _) => next,
-        (false, Some(_), Some(group)) => group.cut.basis.position(),
-        (true, None, _) => after,
-        _ => upper.max(after),
-    };
+    let coverage = interval.page(match (descending, page.last()) {
+        (true, _) => next,
+        (false, last) => next.and(last).map(|group| group.cut.basis.position()),
+    });
     Ok(ChangePage {
         restored: bound.restored,
         groups: page,
 
-        through: Basis::new(database_id, through),
-        complete: next.is_none() && until.is_none_or(|until| until <= head),
+        through: Basis::new(database_id, coverage.through()),
+        coverage,
         key_generation: source.generation,
     })
 }

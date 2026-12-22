@@ -3,6 +3,7 @@ use super::read_capture::CapturedHead;
 use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_fold_persisted::{HeadState, persisted::{self, KeySeek, RangeSeek, ReadKey, ReadSet, RowWindowAllowance}};
+pub use rtdb_fold_persisted::persisted::ScopedCut;
 use rtdb_catalog::{CatalogTrie, Admission};
 use rtdb_format::event::StoredEvent;
 use rtdb_format::batch::EventBatch;
@@ -260,6 +261,13 @@ impl DatabaseFiles {
         &self, head: &CapturedHead, memory: &Arc<MemoryBudget>, scope: &LabelScope, projected: Basis,
     ) -> Result<Cut> {
         persisted::source_cut(head.fold(), &self.0, memory, scope, projected).await
+    }
+
+    /// Where the cursor `projected` of a feed of `scope` lies on the line.
+    pub async fn scoped_cut(
+        &self, head: &CapturedHead, memory: &Arc<MemoryBudget>, scope: &LabelScope, projected: Basis,
+    ) -> Result<persisted::ScopedCut> {
+        persisted::scoped_cut(head.fold(), &self.0, memory, scope, projected).await
     }
 
     pub(crate) async fn seek_ranges(

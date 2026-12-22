@@ -602,12 +602,16 @@ pub(super) fn files_at<'s>(snapshot: &'s Snapshot, floor: Option<Timestamp>, tab
     }).collect()
 }
 
-/// The projected basis of `cut` under `scope`: how many batches at or below it wrote, ended or erased a row under a label
-/// the scope reads.
+/// The projected basis of `cut` under `scope`: how many batches wrote, ended or erased a row under a label the scope reads,
+/// from the newest restore record at or below the cut, whose position the count starts at ([`rtdb_typed::changes::scoped_number`]).
 pub async fn projected_basis(
     head: &impl ReadBasis, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, cut: Cut, scope: &LabelScope,
 ) -> Result<u64> {
-    counted_batches(head, storage, memory, cut, 0..=cut.basis.position(), scope).await.map(|counted| counted.meeting)
+    let through = cut.basis.position();
+    let restored = head.restored_by(through);
+    let first = if restored == 0 { 0 } else { restored.saturating_add(1) };
+    let seen = if first > through { 0 } else { counted_batches(head, storage, memory, cut, first..=through, scope).await?.meeting };
+    Ok(rtdb_typed::changes::scoped_number(restored, seen))
 }
 
 /// Whether the batch at `position` names a label that `scope` reads, or none where its row is not held.

@@ -230,6 +230,15 @@ fn definitions_set_by(definitions: &Map<TableRef, Arc<Vec<Defined>>>, cap: u64) 
     }).collect()
 }
 
+/// Refuses a change feed that `mark` interrupts: the consumer rebuilds from the restore's time, which the refusal carries.
+pub fn feed_restored(mark: RestoreMark) -> Anomaly {
+    Anomaly::from_code(crate::errors::FEED_RESTORED,
+        "The database was restored to a time before this position; rebuild from the restore's time")
+        .with_context("cap", mark.cap.0.into())
+        .with_context("position", mark.position.into())
+        .with_context("at", mark.at.into())
+}
+
 impl Lineage {
     /// Home's restore folded into the lineage: it must name its predecessor restore marker, it pins the restored root
     /// for the fork that keeps the undone head, it is recorded among the restores, and it caps every file the catalog
@@ -324,11 +333,7 @@ impl Lineage {
     /// restore for its kept fork, never what a feed learns of it.
     pub fn check_feed_resume(&self, after: u64) -> Result<()> {
         match self.undone_restore(after) {
-            Some(mark) => Err(Anomaly::from_code(crate::errors::FEED_RESTORED,
-                "The database was restored to a time before this position; rebuild from the restore's time")
-                .with_context("cap", mark.cap.0.into())
-                .with_context("position", mark.position.into())
-                .with_context("at", mark.at.into())),
+            Some(mark) => Err(feed_restored(mark)),
             None => Ok(()),
         }
     }

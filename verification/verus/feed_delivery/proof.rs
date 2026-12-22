@@ -3,6 +3,12 @@
 #[path = "../../../rust/crates/typed/src/changes/delivery.rs"]
 mod delivery;
 
+#[path = "../../../rust/crates/typed/src/changes/coverage.rs"]
+mod coverage;
+
+#[path = "../../../rust/crates/typed/src/changes/scoped_number.rs"]
+mod scoped_number;
+
 #[path = "../../../rust/crates/value/src/coord/line.rs"]
 mod line;
 pub mod coord {

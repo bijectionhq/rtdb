@@ -1,5 +1,7 @@
 //! The applied batches a change feed reads (bounded-writer-cutover §2.8): each batch's cut, from `rtdb$batches`, and the rows it wrote, read from the live index and the files of the head's catalog and its offloaded cold runs under a stated byte budget.
 
+use rtdb_fold_persisted::history::restore::{FeedBound, feed_restored};
+use rtdb_typed::changes::Interval;
 use super::read_capture::CapturedHead;
 
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
@@ -43,7 +45,7 @@ impl<'a> FeedHistory<'a> {
         Self(head)
     }
 
-    pub fn bound(&self, after: u64, upper: u64) -> Result<rtdb_fold_persisted::history::restore::FeedBound> {
+    pub fn bound(&self, after: u64, upper: u64) -> Result<FeedBound> {
         self.0.fold().meta.feed_bound(after, upper)
     }
 
@@ -61,8 +63,17 @@ impl<'a> FeedHistory<'a> {
         }
     }
 
-    pub fn restore_cap(&self, position: u64) -> Option<u64> {
-        self.0.fold().meta.undone_restore(position).map(|mark| mark.position)
+    /// Refuses `rtdb/feed-restored` for a cursor at `position` where a restore undid it.
+    pub fn check_resume(&self, position: u64) -> Result<()> { self.0.fold().meta.check_feed_resume(position) }
+
+    /// The part of `(after, until]` that a page answers from this head, where a restore can hold it back at `bound`.
+    /// `read` is where the page then ends, in the reader's coordinates. A descending page is refused there: its reader
+    /// would not see that the newest part is missing. The refusal names the restore, and the reader asks for the two sides.
+    pub fn interval(
+        after: u64, until: Option<u64>, head: u64, read: u64, descending: bool, bound: &FeedBound,
+    ) -> Result<Interval> {
+        Interval::new(after, until, head, read, descending)
+            .ok_or_else(|| bound.stop.or(bound.restored).map_or_else(crate::feeds::cursor_expired, feed_restored))
     }
 }
 

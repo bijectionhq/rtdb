@@ -29,11 +29,39 @@ pub async fn projected(
     Ok(Basis::new(cut.basis.database_id(), projected_basis(head, storage, memory, cut, scope).await?))
 }
 
-/// The last raw cut at which `scope` sees exactly `projected` batches, so that a projected cursor stands past every
-/// batch it cannot see, a restore's cap included. Projection rises with position, so this bisects.
+/// Where a projected basis lies on the line.
+pub enum ScopedCut {
+    /// The last cut of the current history at which the scope sees this number. It lies past every batch that the scope
+    /// cannot see, and at the cap of a restore that undid the batches after it.
+    At(Cut),
+    /// A restore undid the batch that this number named. The cut lies in the undone interval.
+    Undone(Cut),
+}
+
+/// The cut that `projected` names, for a read. Refuses a number whose batch a restore undid as a read at that batch's own
+/// position is refused.
 pub async fn source_cut(
     head: &impl ReadBasis, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, scope: &LabelScope, projected: Basis,
 ) -> Result<Cut> {
+    match scoped_cut(head, storage, memory, scope, projected).await? {
+        ScopedCut::At(cut) => Ok(cut),
+        ScopedCut::Undone(cut) => {
+            head.check_not_undone(cut.basis.position())?;
+            Err(unknown_number())
+        }
+    }
+}
+
+fn unknown_number() -> Anomaly {
+    Anomaly::from_code(crate::errors::FOREIGN_BASIS, "The basis names no batch of this read scope")
+}
+
+/// Finds the last cut whose number is at most `projected`. Numbers rise with position, so this bisects. They rise by one,
+/// except at the record of a restore: a number between the last one before the record and the record itself is one that the
+/// restore took back.
+pub async fn scoped_cut(
+    head: &impl ReadBasis, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, scope: &LabelScope, projected: Basis,
+) -> Result<ScopedCut> {
     let current = head.cut();
     if projected.database_id() != current.basis.database_id() {
         return Err(Anomaly::from_code(crate::errors::FOREIGN_BASIS, "The basis belongs to another read scope"));
@@ -49,7 +77,12 @@ pub async fn source_cut(
         let middle = low + (high - low).div_ceil(2);
         if at(middle).await?.1 <= projected.position() { low = middle } else { high = middle - 1 }
     }
-    Ok(at(low).await?.0)
+    let (cut, number) = at(low).await?;
+    if number != projected.position() { return Ok(ScopedCut::Undone(cut)); }
+    match head.undone_cap(low) {
+        Some(cap) => Ok(ScopedCut::At(at(cap).await?.0)),
+        None => Ok(ScopedCut::At(cut)),
+    }
 }
 
 pub fn basis_ahead() -> Anomaly {

@@ -906,6 +906,13 @@ impl crate::snapshot::ReadBasis for HeadState {
     fn snapshot(&self) -> &Snapshot { HeadState::snapshot(self) }
     fn cut(&self) -> Cut { HeadState::cut(self) }
     fn check_not_undone(&self, position: u64) -> Result<()> { self.meta.check_not_undone(position) }
+    fn undone_cap(&self, position: u64) -> Option<u64> { self.meta.undone_restore(position).map(|mark| mark.position) }
+    fn restored_by(&self, position: u64) -> u64 {
+        match self.meta.restore_coverage(position) {
+            crate::history::RestoreCoverage::Last(mark) => mark.at,
+            crate::history::RestoreCoverage::None => 0,
+        }
+    }
 
     fn unresident<'a>(&self, tables: impl IntoIterator<Item = &'a TableRef>) -> Vec<TableRef> {
         HeadState::unresident(self, tables)

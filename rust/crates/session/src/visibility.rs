@@ -5,7 +5,7 @@ use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_database::read_capture::CapturedHead;
 use rtdb_value::coord::TimedCut as Cut;
 use rtdb_database::visibility::{admit_scoped, event_visible, project_event_at_cut};
-use rtdb_database::read_files::DatabaseFiles;
+use rtdb_database::read_files::{DatabaseFiles, ScopedCut};
 use rtdb_value::labels::ReaderScope;
 use {
     rtdb_value::{labels::LabelScope, error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp, coord::Cut as Basis},
@@ -38,7 +38,8 @@ impl ServingScope {
 
     /// The change page in projected coordinates: only batches with a row visible to the scope count,
     /// and a row whose label leaves the scope closes its last visible image. A page ends with the expired answer where an
-    /// erase removed a row the scope may read, and passes every other erase.
+    /// erase removed a row the scope may read, and passes every other erase. A cursor from before a restore names either a
+    /// batch that the restore kept, or one that it undid, and is then refused (`rtdb_typed::changes::scoped_number`).
     pub async fn changes(&self, source: ChangeSource<'_>, request: &Changes) -> Result<ChangePage> {
         request.require_limit()?;
         let (head, storage, memory) = (source.head, source.storage, source.memory);
@@ -56,37 +57,34 @@ impl ServingScope {
         }
         let upper = until.unwrap_or(u64::MAX).min(projected_head.position());
         let history = FeedHistory::from_head(head);
+        if after > projected_head.position() {
+            return Err(Anomaly::from_code(rtdb_database::errors::CHANGE_BASIS_AHEAD, "The requested basis has not applied"));
+        }
         let raw_after = match request.after {
-            Some(basis) if after > projected_head.position() => Basis::new(basis.database_id(), head.cut().basis.position()),
-            Some(basis) => {
-                // The scope sees no batch a restore undid, so the last raw position of a cursor at a cap can lie inside
-                // the undone interval: the cursor stands at the cap, where it gets the marker.
-                let last = storage.source_cut(head, memory, &self.labels, basis).await?.basis;
-                if last.position() < source.floor { return Err(cursor_expired()); }
-                let cap = history.restore_cap(last.position());
-                Basis::new(last.database_id(), cap.unwrap_or(last.position()))
-            }
-            _ => Basis::new(projected_head.database_id(), 0),
+            Some(basis) => match storage.scoped_cut(head, memory, &self.labels, basis).await? {
+                ScopedCut::At(cut) if cut.basis.position() < source.floor => return Err(cursor_expired()),
+                ScopedCut::At(cut) => cut.basis,
+                ScopedCut::Undone(cut) => {
+                    history.check_resume(cut.basis.position())?;
+                    return Err(cursor_expired());
+                }
+            },
+            None => Basis::new(projected_head.database_id(), source.floor),
         };
         let raw_head = head.cut().basis;
         let bound = history.bound(raw_after.position(), raw_head.position())?;
-        let upper = match bound.stop {
-            Some(stop) => {
+        // Every number above a restore's record is at least the record's position, and every number below it is less.
+        let upper = match (bound.restored, bound.stop) {
+            // The interval ends in what the restore undid: the page carries the marker and stays at the cap.
+            (Some(mark), _) if upper < mark.at => after,
+            (_, Some(stop)) => {
                 let cap = Cut { basis: Basis::new(raw_head.database_id(), stop.position), system_time: stop.cap };
                 upper.min(storage.projected(head, memory, &self.labels, cap).await?.position())
             }
-            // The page carries the marker of a restore whose record lies past the head, so it reads no batch: it
-            // advances the reader to the cap, never past it into the undone interval.
-            None if bound.through < raw_head.position() => match bound.restored {
-                Some(mark) => {
-                    let cap = Cut { basis: Basis::new(raw_head.database_id(), mark.position), system_time: mark.cap };
-                    upper.min(storage.projected(head, memory, &self.labels, cap).await?.position()).max(after)
-                }
-                None => upper.min(after),
-            },
-            None => upper,
+            _ => upper,
         };
         let descending = request.order == ChangeOrder::Descending;
+        let interval = FeedHistory::interval(after, until, projected_head.position(), upper, descending, &bound)?;
         let scope = ReaderScope::scoped(self.labels.clone());
         let applied = source.batches(&request.tables, raw_after.position(), bound.through).await?;
         // The scope's own labels tell whether it may hold an erased row, and no image is left to show it by.
@@ -152,18 +150,16 @@ impl ServingScope {
             if groups.is_empty() { return Err(cursor_expired()); }
             more = true;
         }
-        let through = match (descending, more, groups.last()) {
-            (true, true, Some(group)) => group.cut.basis.position().saturating_sub(1),
-            (false, true, Some(group)) => group.cut.basis.position(),
-            (true, _, _) => after,
-            _ => upper.max(after),
-        };
+        let coverage = interval.page(groups.last().filter(|_| more).map(|group| {
+            let last = group.cut.basis.position();
+            if descending { last.saturating_sub(1) } else { last }
+        }));
         Ok(ChangePage {
             restored: bound.restored,
             groups,
 
-            through: Basis::new(projected_head.database_id(), through),
-            complete: !more && until.is_none_or(|until| until <= projected_head.position()),
+            through: Basis::new(projected_head.database_id(), coverage.through()),
+            coverage,
             key_generation: source.generation,
         })
     }

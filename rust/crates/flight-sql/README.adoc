@@ -264,6 +264,9 @@ Ascending requests advance `after` to `through`, and descending requests move `u
 A cursor below the retained checkpoint floor returns `rtdb/cursor-expired`.
 When the database was restored in place, a metadata-only frame whose `app_metadata` is a `ChangesFrame` carrying `ChangesRestored` precedes the first group above the restore: every change between its `position` and `at` was undone, and the database reads as of `cap_micros`.
 A cursor inside what a restore undid returns `rtdb/feed-restored`; rebuild from the restore's time.
+A page ends at the restore that lies ahead of it, with `complete` false, and the next page carries the `ChangesRestored` frame.
+A descending request whose interval holds a restore returns `rtdb/feed-restored`, since its newest changes would be missing: request the changes above the frame's `position` and those up to it separately.
+An interval that ends between `position` and `at` never becomes complete, because its end was undone.
 With the `changes.progress-only` capability, a request can set `progress_only` with `IMAGES_NONE` to receive only the schema and normal coverage trailer.
 Progress-only requests use the same table readers, group limits, interval bounds, and wait conditions.
 

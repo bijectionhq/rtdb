@@ -2537,6 +2537,10 @@ A resumed page reads its cursor's receipt again, for the interests that have not
 So `slots` lays the deliveries out by version, with an empty slot where a version wrote nothing here, and `a_feed_is_changes` gives the answer of `changes` over any interval between two whole versions.
 Its positions are versions. A client that counts the physical records of a segment misses changes (`physical_positions_miss_a_change`).
 A version that a restore undid is on no page (`an_undone_version_is_on_no_page`), so its slot is never read.
+A change page is whole only where `Interval::page` says so, from the bound, the head and the place where the page stopped (`coverage.rs`, `a_page_held_back_is_not_whole`).
+A page that ends at a restore has more, and a descending page over one is refused.
+A label scope numbers its cuts from the record of the newest restore (`scoped_number`), so a number that a restore took back names nothing afterwards (`a_restore_gives_no_number_again`).
+That `projected_basis` counts the batches above that record, and that `scoped_cut` tells an undone number by the gap below the record, are read in the source.
 The link `feed_delivery` relates `is_owed`, `is_within`, `stays_clear` and `is_expired` to the model.
 
 Two things that the model says and production does otherwise:

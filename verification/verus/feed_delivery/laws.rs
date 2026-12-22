@@ -1,6 +1,8 @@
 // What the pages of one feed give together. `rtdb_typed::changes::owed` decides both ends of a page: the page builder
 // (`adapter-server/src/protocol/pages.rs`), the scan (`AdapterChangesRequest::retains_event`) and the check of each reply
 // (`fields::change_groups`) use it.
+use crate::coverage::{Coverage, Interval, end_spec};
+use crate::scoped_number::scoped_number;
 use crate::delivery::{RestoreStep, examined, is_expired, is_owed, is_within, owed, restore_step, stays_clear};
 use crate::position::{TransactionKey, rises};
 use vstd::prelude::*;
@@ -216,6 +218,36 @@ pub fn an_undone_cursor_reads_no_page(after: u64, through: u64, cap: u64, marker
 {
     let step = restore_step(after, through, cap, marker, cap < after);
     assert(!(step is Through));
+}
+
+/// A page that ends at a restore says so: what follows is never called whole, in either order.
+fn a_page_held_back_is_not_whole(after: u64, until: Option<u64>, head: u64, read: u64, descending: bool) -> (out: Option<Coverage>)
+    requires after <= read < end_spec(until, head),
+    ensures
+        descending ==> out is None,
+        out matches Some(page) ==> !(page.reach_spec() is Whole),
+{
+    match Interval::new(after, until, head, read, descending) {
+        None => None,
+        Some(interval) => {
+            let page = interval.page(None);
+            proof {
+                let end = end_spec(until, head);
+                assert(interval.asks(end) && !interval.is_read(end));
+            }
+            Some(page)
+        }
+    }
+}
+
+/// A restore whose record is at `record` lies between the cuts `early` and `late`. A count is of batches at distinct
+/// positions above the last record, so it is at most the distance to the cut. The number of `early` is below that of `late`,
+/// whatever the restore took back: no number is given twice.
+fn a_restore_gives_no_number_again(first: u64, early: u64, early_seen: u64, record: u64, late: u64, late_seen: u64) -> (out: (u64, u64))
+    requires first <= early < record <= late, early_seen <= early - first, late_seen <= late - record,
+    ensures out.0 <= early < record <= out.1 <= late,
+{
+    (scoped_number(first, early_seen), scoped_number(record, late_seen))
 }
 
 } // verus!
