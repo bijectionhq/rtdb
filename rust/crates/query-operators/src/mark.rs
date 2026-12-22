@@ -21,7 +21,7 @@ use crate::{
     expressions::BatchRow,
     invalid,
     join_spill::{BlockWriter, Partitions, ReplayStats},
-    keys::{BatchKeyIndex, Key, KeyWork, NullEquality, direct_key_equal},
+    keys::{BatchKeyIndex, JoinHash, Key, KeyWork, NullEquality, direct_key_equal},
     spill::{SpillFile, SpillReader, SpillWriter},
     trace::{OperatorCounter, OperatorObservation},
 };
@@ -170,7 +170,7 @@ impl BatchMembership {
         let (probe_key, build_key) = self.keys;
         let schema = Schema::new(vec![build.schema().fields()[build_key].clone()])?;
         let BatchInput { batches: mut build, shape } = Self::open(build).await?;
-        let mut index = BatchKeyIndex::vector_hashing(context)?;
+        let mut index = BatchKeyIndex::membership(context)?;
         let mut held = Vec::new();
         let mut inventory = memory.reserve(0)?;
         let mut writer = None::<BlockWriter>;
@@ -262,7 +262,7 @@ impl MembershipSpill {
                 continue;
             }
             if self.index.is_none() {
-                let mut index = BatchKeyIndex::vector_hashing(context)?;
+                let mut index = BatchKeyIndex::membership(context)?;
                 if let Some(stats) = &mut mark.spill_replay {
                     stats.start_build_partition();
                 }
@@ -296,7 +296,7 @@ impl MembershipSpill {
 }
 
 pub fn membership_hash(batch: &ColumnBatch, row: usize, key: usize, context: &dyn KeyWork) -> Result<u32> {
-    Key::for_columns(batch, row, BatchShape::Native, &[key], context)?.vector_hash()
+    Key::for_columns(batch, row, BatchShape::Native, &[key], context)?.join_hash(JoinHash::in_zone(context.timezone()))
 }
 
 fn mark_size() -> Anomaly {

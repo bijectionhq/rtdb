@@ -1,4 +1,4 @@
-use std::{cmp::Ordering, convert::Infallible};
+use std::convert::Infallible;
 use arrow_array::{
     Array, BinaryArray, BooleanArray, Float32Array, Float64Array, Int8Array, Int16Array, Int32Array, Int64Array, StringArray,
     cast::AsArray,
@@ -240,19 +240,6 @@ impl<'a> ScalarKey<'a> {
             Self::Uuid(value) => Some(value),
             _ => None,
         }
-    }
-
-    pub fn ordered_compare(self, other: Self) -> Option<Ordering> {
-        Some(match (self, other) {
-            (Self::Signed(left), Self::Signed(right)) => left.cmp(&right),
-            (Self::Signed(left), Self::Float(right)) => rtdb_value::value::float_order(left as f64, right),
-            (Self::Float(left), Self::Signed(right)) => rtdb_value::value::float_order(left, right as f64),
-            (Self::Float(left), Self::Float(right)) => rtdb_value::value::float_order(left, right),
-            (Self::Bool(left), Self::Bool(right)) => left.cmp(&right),
-            (Self::Text(left), Self::Text(right)) => left.as_bytes().cmp(right.as_bytes()),
-            (Self::Bytes(left), Self::Bytes(right)) => left.cmp(right),
-            _ => return None,
-        })
     }
 
     pub fn hash_with(self, hash: fn(&[u8], u32) -> u32, seed: u32) -> u32 {

@@ -10,6 +10,38 @@ use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{logical::{LogicalType, ScalarType, TimeUnit}, error::Result, timestamp::Timestamp, value::Value};
 use tokio_util::sync::CancellationToken;
 
+fn zoned_context(timezone: &str, join_build_rows: i64) -> Arc<QueryContext> {
+    let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source);
+    let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
+    QueryContext::new(catalog, MemoryBudget::new(1 << 26), Timestamp(0), timezone, rtdb_value::labels::ReaderScope::Unrestricted,
+        QueryOptions { join_build_rows, batch_rows: 1, ..Default::default() }, &CancellationToken::new()).unwrap()
+}
+
+#[tokio::test]
+async fn an_equijoin_matches_keys_the_session_zone_places_at_one_instant() {
+    let timestamp = |value, unit, zone: Option<&str>| Value::Timestamp { value, unit, timezone: zone.map(str::to_owned) };
+    for (zone, left, right) in [
+        ("Asia/Tokyo", Value::DateDay(20_454), timestamp(1_767_193_200, TimeUnit::Second, Some("UTC"))),
+        ("Asia/Tokyo", timestamp(1_767_225_600, TimeUnit::Second, None), timestamp(1_767_193_200, TimeUnit::Second, Some("UTC"))),
+        ("Pacific/Apia", Value::DateDay(15_338), Value::DateDay(15_339)),
+        ("UTC", timestamp(1_835_899_331_714_642_000, TimeUnit::Nanosecond, Some("UTC")), timestamp(1_835_899_331_714_642, TimeUnit::Microsecond, Some("UTC"))),
+        ("UTC", Value::Uri("http://example.test/a".into()), Value::Uri("HTTP://EXAMPLE.test/a".into())),
+    ] {
+        let scalar = |value: &Value| { let LogicalType::Scalar(ty) = value.logical_type() else { unreachable!() }; ty };
+        let first = typed_rows(0, &[scalar(&left)], vec![vec![left.clone()]]);
+        let second = typed_rows(1, &[scalar(&right)], vec![vec![right.clone()], vec![Value::Null]]);
+        let key = Expr::binary(BinaryOp::Eq, first.schema().fields()[0].expression(), second.schema().fields()[0].expression());
+        for (kind, rows) in [(JoinKind::Inner, 1), (JoinKind::Semi, 1), (JoinKind::Anti, 0)] {
+            for join_build_rows in [i64::MAX, 1] {
+                let context = zoned_context(zone, join_build_rows);
+                let query = join(first.clone(), second.clone(), kind, key.clone());
+                assert_eq!(collect(&query, &context).await.unwrap().len(), rows, "{kind:?} {left:?} = {right:?} in {zone}");
+                support::assert_spill_released(|| context.spill_bytes()).await;
+            }
+        }
+    }
+}
+
 fn context(cancel: &CancellationToken) -> Arc<QueryContext> {
     join_context(cancel, i64::MAX)
 }
@@ -612,7 +644,7 @@ async fn an_inner_join_residual_is_evaluated_whole_for_every_key_matched_pair() 
 }
 
 #[tokio::test]
-async fn float_join_residuals_distinguish_unordered_values_from_nulls_and_order_signed_zero() {
+async fn a_float_join_residual_orders_values_as_a_filter_does() {
     let left = measured(0, &[(1, Some(-0.0)), (2, Some(f64::NAN)), (3, None), (4, Some(f64::NEG_INFINITY))]);
     let right = measured(2, &[(1, Some(0.0)), (2, Some(f64::NAN)), (3, Some(1.0)), (4, Some(f64::INFINITY))]);
     let expr = |op| Expr::binary(BinaryOp::And,
@@ -620,7 +652,7 @@ async fn float_join_residuals_distinguish_unordered_values_from_nulls_and_order_
         Expr::binary(op, left.schema().fields()[1].expression(), right.schema().fields()[1].expression()),
     );
     let context = context(&CancellationToken::new());
-    for (op, expected) in [(BinaryOp::NotEq, vec![2, 4]), (BinaryOp::Lt, vec![1, 4]), (BinaryOp::GtEq, vec![])] {
+    for (op, expected) in [(BinaryOp::NotEq, vec![2, 4]), (BinaryOp::Lt, vec![4]), (BinaryOp::GtEq, vec![1, 2])] {
         let query = join(left.clone(), right.clone(), JoinKind::Inner, expr(op));
         let rows = collect(&query, &context).await.unwrap();
         let keys: Vec<_> = rows.into_iter().map(|row| row[0].clone()).collect();

@@ -15,7 +15,7 @@ use arrow_array::{
 };
 use arrow_schema::{DataType, TimeUnit as ArrowTimeUnit};
 use {rtdb_columnar::{Column, ColumnBatch}, crate::ScalarKey};
-use rtdb_value::{error::{Anomaly, Result}, logical::{IntervalUnit, LogicalType, ScalarType, TimeUnit}, value::Value};
+use rtdb_value::{error::{Anomaly, Result}, logical::{IntervalUnit, LogicalType, ScalarType, TimeUnit}, order::{OrderKey, TotalF64}, value::Value, zone::ZoneId};
 
 fn invalid(code: rtdb_value::error::Code, message: impl std::fmt::Display) -> Anomaly {
     Anomaly::from_code(code, message.to_string())
@@ -54,6 +54,13 @@ impl ThetaKind {
             ScalarType::Interval(IntervalUnit::YearMonth) => Self::YearMonth,
             _ => return None,
         })
+    }
+
+    /// Whether stored values of this kind compare as SQL compares them in the session zone.
+    /// SQL places a date or a local timestamp there, and a zone whose offset changes can place two of them at one
+    /// instant or in the other order.
+    fn compares_as_stored(self, zone: ZoneId) -> bool {
+        !matches!(self, Self::DateDay | Self::DateMilli | Self::Timestamp(_, false)) || zone.fixed_offset().is_some()
     }
 
     fn temporal_ticks(self, array: &dyn Array, row: usize) -> Option<i64> {
@@ -149,18 +156,20 @@ impl ThetaNumber {
         }
     }
 
+    fn order_key(self) -> OrderKey<'static> {
+        match self {
+            Self::Integer(value) => OrderKey::Int(value),
+            Self::Float(value) => OrderKey::Float(TotalF64::new(value)),
+        }
+    }
+
+    /// The comparison SQL makes outside a join: exact between integers and floats, with one zero and NaN greatest.
+    /// Equality of a NaN is `None`, which `=` refuses and `<>` accepts.
     fn compare(self, other: Self, equality: bool) -> Option<Ordering> {
-        fn floats(left: f64, right: f64, equality: bool) -> Option<Ordering> {
-            if equality { return left.partial_cmp(&right); }
-            if left.is_nan() || right.is_nan() { return None; }
-            Some(left.total_cmp(&right))
-        }
-        match (self, other) {
-            (Self::Integer(left), Self::Integer(right)) => Some(left.cmp(&right)),
-            (Self::Integer(left), Self::Float(right)) => floats(left as f64, right, equality),
-            (Self::Float(left), Self::Integer(right)) => floats(left, right as f64, equality),
-            (Self::Float(left), Self::Float(right)) => floats(left, right, equality),
-        }
+        if let (Self::Integer(left), Self::Integer(right)) = (self, other) { return Some(left.cmp(&right)); }
+        let (left, right) = (self.order_key(), other.order_key());
+        if equality && left.sql_eq(&right) != Some(true) { return None; }
+        Some(left.cmp(&right))
     }
 }
 
@@ -204,7 +213,8 @@ impl ThetaTests {
     pub fn is_empty(&self) -> bool { self.tests.is_empty() }
     pub fn requires_residual_keys(&self) -> bool { self.use_residual_keys }
 
-    pub fn bind(build: &Schema, probe: &Schema, comparisons: &[Expr], memory: &Arc<MemoryBudget>) -> Option<Self> {
+    /// Binds comparisons this module decides as SQL does in `zone`; `None` leaves the whole residual to the evaluator.
+    pub fn bind(build: &Schema, probe: &Schema, comparisons: &[Expr], zone: ZoneId, memory: &Arc<MemoryBudget>) -> Option<Self> {
         fn operand<'a>(build: &'a Schema, probe: &'a Schema, expr: &Expr, memory: &Arc<MemoryBudget>)
             -> Option<(ThetaOperand, Cow<'a, LogicalType>)> {
             let operand = match expr {
@@ -244,18 +254,18 @@ impl ThetaTests {
                 _ => None,
             }
         }
-        fn tests(build: &Schema, probe: &Schema, expr: &Expr, output: &mut ThetaTests, memory: &Arc<MemoryBudget>) -> Option<()> {
+        fn tests(build: &Schema, probe: &Schema, expr: &Expr, zone: ZoneId, output: &mut ThetaTests, memory: &Arc<MemoryBudget>) -> Option<()> {
             let Expr::Binary { op, left, right } = expr else { return None; };
             if *op == BinaryOp::And {
-                tests(build, probe, left, output, memory)?;
-                return tests(build, probe, right, output, memory);
+                tests(build, probe, left, zone, output, memory)?;
+                return tests(build, probe, right, zone, output, memory);
             }
             if !matches!(op, BinaryOp::Eq | BinaryOp::NotEq | BinaryOp::Lt | BinaryOp::LtEq | BinaryOp::Gt | BinaryOp::GtEq) {
                 return None;
             }
             let (left, left_type) = operand(build, probe, left, memory)?;
             let (right, right_type) = operand(build, probe, right, memory)?;
-            let kind = comparison(&left_type, &right_type)?;
+            let kind = comparison(&left_type, &right_type).filter(|kind| kind.compares_as_stored(zone))?;
             let bytes = output.tests.len().checked_add(1)?.checked_mul(4 * size_of::<ThetaTest>())?;
             if let Some(reservation) = &mut output._reservation {
                 Arc::get_mut(reservation)?.grow_to(bytes).ok()?;
@@ -267,7 +277,7 @@ impl ThetaTests {
             Some(())
         }
         let mut output = ThetaTests::default();
-        for expr in comparisons { tests(build, probe, expr, &mut output, memory)?; }
+        for expr in comparisons { tests(build, probe, expr, zone, &mut output, memory)?; }
         Some(output)
     }
 
@@ -370,7 +380,38 @@ fn theta_binding_accepts_plain_comparable_types_and_declines_temporal_coercions(
         let left = input(0, left);
         let right = input(1, right);
         let condition = Expr::binary(BinaryOp::Lt, left.schema().fields()[0].expression(), right.schema().fields()[0].expression());
-        assert_eq!(ThetaTests::bind(left.schema(), right.schema(), std::slice::from_ref(&condition), &memory).is_some(), admitted, "{condition:?}");
+        assert_eq!(ThetaTests::bind(left.schema(), right.schema(), std::slice::from_ref(&condition), ZoneId::utc(), &memory).is_some(), admitted, "{condition:?}");
+    }
+    for (ty, placed) in [
+        (ScalarType::DateDay, true), (ScalarType::DateMilli, true), (timestamp(TimeUnit::Microsecond, None), true),
+        (timestamp(TimeUnit::Microsecond, Some("UTC")), false), (ScalarType::I64, false),
+    ] {
+        let (left, right) = (input(0, ty.clone()), input(1, ty));
+        let condition = Expr::binary(BinaryOp::Lt, left.schema().fields()[0].expression(), right.schema().fields()[0].expression());
+        for (zone, fixed) in [("UTC", true), ("+09:00", true), ("America/New_York", false)] {
+            let bound = ThetaTests::bind(left.schema(), right.schema(), std::slice::from_ref(&condition), ZoneId::parse(zone).unwrap(), &memory);
+            assert_eq!(bound.is_some(), fixed || !placed, "{condition:?} in {zone}");
+        }
     }
     assert_eq!(memory.used_bytes(), 0);
+}
+
+#[test]
+fn a_numeric_join_comparison_is_the_one_a_filter_makes() {
+    use rtdb_value::order::compare_predicate_values;
+
+    let exact = 1_i64 << 53;
+    let values = [
+        Value::F64(f64::NEG_INFINITY), Value::I64(-exact - 1), Value::F64(-(exact as f64)), Value::F64(-0.0), Value::F64(0.0),
+        Value::I64(0), Value::F32(0.1), Value::F64(0.1), Value::I64(exact), Value::F64(exact as f64), Value::I64(exact + 1),
+        Value::I64(i64::MAX), Value::F64(i64::MAX as f64), Value::F64(f64::INFINITY), Value::F64(f64::NAN), Value::F32(-f32::NAN),
+    ];
+    let scope = rtdb_budget::allocation::AllocationScope::new(&MemoryBudget::new(1 << 20)).unwrap();
+    for left in &values {
+        for right in &values {
+            let (l, r) = (ThetaNumber::from_value(left).unwrap(), ThetaNumber::from_value(right).unwrap());
+            assert_eq!(l.compare(r, false), Some(compare_predicate_values(left, right, ZoneId::utc()).unwrap()), "{left:?} against {right:?}");
+            assert_eq!(l.compare(r, true) == Some(Ordering::Equal), rtdb_lang::sql_eq(left, right, &scope).unwrap() == Some(true), "{left:?} = {right:?}");
+        }
+    }
 }

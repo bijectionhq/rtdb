@@ -575,6 +575,7 @@ entity TypedRead {
     -- An empty result authenticates the lower version, the answering cut and exact index bounds in the ordinary derived witness.
     -- Opening that witness as a live interest checks later ordered changes and has no row projection.
     -- FirstExpiry answers the first instant in a half-open interval, open below, at which a row stored at the cut expires.
+    -- A filter that admits the greatest instant bounds no expiry range above, because no exclusive end follows that instant.
     -- It includes rows whose expiry has passed and that no sweep has removed.
     -- An expiry index entry only nominates its row. The version visible at the cut decides whether the instant is still its expiry.
     -- It answers unknown, never an unproved instant, when the places or the resolved entries exceed their fixed limits.

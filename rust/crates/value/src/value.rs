@@ -65,20 +65,6 @@ impl Value {
         crate::calendar_value::physical_value(date).unwrap_or(Self::Date(date))
     }
 
-    /// The wall-clock microseconds a date or timestamp reads as in the session timezone.
-    pub fn local_micros(&self, timezone: &str) -> Option<i64> {
-        if let Some(days) = self.date_days() { return TimeUnit::Microsecond.midnight_ticks(days).ok(); }
-        let (value, unit, zone) = match self {
-            Self::Timestamp { value, unit, timezone: source } => {
-                let zone = source.as_ref().map(|_| crate::zone::ZoneId::parse(timezone)).transpose().ok()?;
-                (*value, *unit, zone)
-            }
-            Self::Duration { value, unit } | Self::Time { value, unit, .. } => (*value, *unit, None),
-            _ => return None,
-        };
-        unit.rescale_ticks(unit.local_ticks(value, zone.as_ref()).ok()?, TimeUnit::Microsecond).ok()
-    }
-
     /// Returns epoch days for calendar objects and physical date cells.
     /// A millisecond value resolves to the UTC calendar day containing it.
     pub fn date_days(&self) -> Option<i64> {

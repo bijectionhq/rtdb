@@ -45,11 +45,13 @@ fn mixed_join_hash_borrows_list_and_timestamp_under_the_decode_budget() {
     assert!(batch.columns[0].bound(0).unwrap() > memory.available_bytes());
 
     let raw = hash_values([&timestamp, &zero, &fallback, &list]).unwrap();
-    let canonical = hash_values([&timestamp, &Value::F64(0.0), &fallback, &list]).unwrap();
-    assert_ne!(raw, canonical);
+    let hashing = JoinHash::in_zone(context.timezone());
+    let joined = |zero: &Value| [&timestamp, zero, &fallback, &list].into_iter()
+        .fold(0, |hash, value| crate::keys::combine_cell_hash(hash, hashing.value(value).unwrap() as i32));
+    assert_eq!(joined(&zero), joined(&Value::F64(0.0)), "both zeros share a bucket beside a key of any type");
     let positions = [2, 1, 3, 0];
-    assert_eq!(hash_join_row(&batch, 0, &positions, BatchShape::Native, JoinHash::Vector, context).unwrap(), raw);
-    assert_eq!(hash_join_row(&batch, 0, &positions, BatchShape::Native, JoinHash::CanonicalZero, context).unwrap(), canonical);
+    assert_eq!(Key::for_columns(&batch, 0, BatchShape::Native, &positions, context).unwrap().vector_hash().unwrap(), raw);
+    assert_eq!(hash_join_row(&batch, 0, &positions, BatchShape::Native, hashing, context).unwrap(), joined(&zero));
 
     let key = Key::for_columns(&batch, 0, BatchShape::Native, &positions, context).unwrap();
     assert!(key.cached(0).is_none());
@@ -74,7 +76,7 @@ fn mixed_join_hash_reports_a_later_read_error_before_an_earlier_hash_error() {
     let mut batch = ColumnBatch::settled(vec![f16_col], 1, f16_charge).unwrap();
     let empty_selected = rtdb_columnar::SelectedColumn::new(vec![None], Arc::new(Vec::new()));
     batch.append_column(Column::Selected(empty_selected), context.0.reserve(256).unwrap(), &context.0).unwrap();
-    let hash = |positions: &[usize]| hash_join_row(&batch, 0, positions, BatchShape::Native, JoinHash::Vector, context);
+    let hash = |positions: &[usize]| hash_join_row(&batch, 0, positions, BatchShape::Native, JoinHash::in_zone("UTC"), context);
     hash(&[0]).expect("half-precision floats hash natively");
     {
         let _injected = hash_failure::fail_after(0);

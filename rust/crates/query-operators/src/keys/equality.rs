@@ -1,8 +1,8 @@
-use rtdb_value::{logical::LogicalType, value::Value};
+use rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, order::OrderKey, uri::UriParts, value::Value, zone::ZoneId};
 
 use crate::ScalarKey;
 #[cfg(test)]
-use {crate::keys::hash_values, rtdb_lang::null_eq_in_timezone, rtdb_value::error::Result, std::sync::Arc};
+use {crate::keys::hash_values, rtdb_lang::null_eq_in_timezone, std::sync::Arc};
 
 pub(super) fn has_uri(value: &Value) -> bool {
     match value {
@@ -32,8 +32,8 @@ fn rows_equal(left: &[Value], right: &[Value], timezone: &str, memory: &Arc<rtdb
     Ok(true)
 }
 /// Hashes rows under SQL equality in the session zone.
-/// A date or timestamp equals one of another unit or zone once the session zone localizes it, so it hashes as the
-/// wall-clock time it reads as there, at any depth inside lists and structs.
+/// A date or timestamp equals one of another unit or zone once the session zone places it, so it hashes as the
+/// instant it is placed at, at any depth inside lists and structs.
 #[cfg(test)]
 pub(super) fn equality_hash(values: &[Value], timezone: &str) -> u32 {
     values.iter().fold(0, |hash, value| combine_equality_hash(hash, equality_cell_hash(value, timezone)))
@@ -63,7 +63,7 @@ fn holds_temporal(value: &Value) -> bool {
 pub(super) fn equality_cell_hash(value: &Value, timezone: &str) -> u32 {
     match value {
         Value::Timestamp { .. } | Value::DateDay(_) | Value::DateMilli(_) =>
-            local_micros_equality_hash(value.local_micros(timezone)),
+            instant_hash(ZoneId::parse(timezone).and_then(|zone| OrderKey::from_value(value, zone))),
         // Lists and structs compare element by element under the session zone, so their date-times hash as above.
         Value::List(values) | Value::FixedSizeList(values) if holds_temporal(value) => values.iter()
             .fold(TEMPORAL_HASH ^ values.len() as u32, |hash, value| combine_equality_hash(hash, equality_cell_hash(value.as_ref(), timezone))),
@@ -77,8 +77,76 @@ pub(super) fn equality_cell_hash(value: &Value, timezone: &str) -> u32 {
     }
 }
 
-pub(super) fn local_micros_equality_hash(micros: Option<i64>) -> u32 {
-    micros.map_or(TEMPORAL_HASH, |value| ScalarKey::Signed(value).hash() ^ TEMPORAL_HASH)
+/// The hash of the instant a date or timestamp is placed at. Values that cannot be placed share one hash, and comparing
+/// them reports why.
+pub(super) fn instant_hash(placed: Result<OrderKey<'_>>) -> u32 {
+    let (seconds, nanos) = match placed {
+        Ok(OrderKey::Day(day)) => (day.wrapping_mul(86_400), 0),
+        Ok(OrderKey::Instant(instant)) => (instant.seconds(), instant.nanos()),
+        _ => return TEMPORAL_HASH,
+    };
+    fold_member(ScalarKey::Signed(seconds).hash(), nanos) ^ TEMPORAL_HASH
+}
+
+pub(super) fn fold_member(hash: u32, member: u32) -> u32 { hash.wrapping_mul(31).wrapping_add(member) }
+
+/// The hash a join or a membership test keys its table by.
+///
+/// A row outside the probe's bucket is skipped without being compared, so any two values SQL equality calls equal in
+/// the session zone share this hash. It may be coarser than equality and never finer.
+#[derive(Clone, Copy)]
+pub struct JoinHash { zone: Option<ZoneId> }
+
+impl JoinHash {
+    /// In a zone that does not parse nothing is placed, and comparing two date-times reports it.
+    pub fn in_zone(timezone: &str) -> Self { Self { zone: ZoneId::parse(timezone).ok() } }
+
+    /// Both zeros share a hash, and a URI hashes as its other spellings do.
+    pub fn scalar(self, key: ScalarKey<'_>) -> u32 {
+        match key {
+            ScalarKey::Float(value) if value == 0.0 => ScalarKey::Float(0.0).hash(),
+            ScalarKey::Uri(text) => UriParts::parse(text).map_or(0, |uri| uri.java_hash_code() as u32),
+            key => key.hash(),
+        }
+    }
+
+    pub(super) fn placed(self, place: impl FnOnce(ZoneId) -> Result<OrderKey<'static>>) -> u32 {
+        self.zone.map_or(TEMPORAL_HASH, |zone| instant_hash(place(zone)))
+    }
+
+    pub fn value(self, value: &Value) -> Result<u32> {
+        if let Some(key) = ScalarKey::from_value(value) { return Ok(self.scalar(key)); }
+        let integer = |value: i128| ScalarKey::Signed(value as i64).hash();
+        Ok(match value {
+            Value::F16(_) => self.scalar(rtdb_value::numeric::number(value).map_or(ScalarKey::Null, ScalarKey::Float)),
+            Value::Date(_) | Value::DateDay(_) | Value::DateMilli(_) | Value::Timestamp { .. } =>
+                self.zone.map_or(TEMPORAL_HASH, |zone| instant_hash(OrderKey::from_value(value, zone))),
+            // Two units, widths or splits of one length of time are equal.
+            Value::Time { .. } | Value::Duration { .. } | Value::IntervalYearMonth(_) | Value::IntervalDayTime { .. }
+            | Value::IntervalMonthDayNano { .. } | Value::IntervalMonthDayMicro { .. } => match OrderKey::from_value(value, ZoneId::utc()) {
+                Ok(OrderKey::TimeNanos(nanos) | OrderKey::DurationNanos(nanos) | OrderKey::IntervalDayNanos(nanos)) => integer(nanos),
+                Ok(OrderKey::IntervalYearMonth(months)) => integer(months.into()),
+                Ok(OrderKey::IntervalDayTime { days, millis }) => fold_member(integer(days.into()), integer(millis.into())),
+                Ok(OrderKey::IntervalMonthDayNano { months, days, nanos }) =>
+                    fold_member(fold_member(integer(months.into()), integer(days.into())), integer(nanos.into())),
+                _ => 0,
+            },
+            Value::List(values) | Value::FixedSizeList(values) => values.iter()
+                .try_fold(0, |hash, member| Ok::<_, Anomaly>(fold_member(hash, self.value(member.as_ref())?)))?,
+            // Members, entries and fields compare whatever order they arrive in, so their hashes add up.
+            Value::Set(values) => self.unordered(values.iter().map(|member| self.value(member)))?,
+            Value::Map { entries, .. } => self.unordered(entries.iter()
+                .map(|(key, value)| Ok::<_, Anomaly>(fold_member(self.value(key)?, self.value(value)?))))?,
+            Value::Struct(fields) => self.unordered(fields.iter()
+                .map(|(name, value)| Ok::<_, Anomaly>(fold_member(field_name_hash(name), self.value(value)?))))?,
+            Value::Uri(_) => 0,
+            value => rtdb_columnar::hash_value(value, 0)? as u32,
+        })
+    }
+
+    fn unordered(self, mut members: impl Iterator<Item = Result<u32>>) -> Result<u32> {
+        members.try_fold(0u32, |sum, member| Ok(sum.wrapping_add(combine_equality_hash(0, member?))))
+    }
 }
 
 /// A hash that a set's or map's members equal under `rows_equal` share whatever order they arrive in: set members and
@@ -211,5 +279,57 @@ mod equality_allocation_tests {
             .map(|second| equality_hash(&[wrapped(timestamp(second * 1_000_000, rtdb_value::logical::TimeUnit::Microsecond, None))], "UTC"))
             .collect();
         assert!(hashes.len() > 990, "{} distinct hashes", hashes.len());
+    }
+}
+
+#[cfg(test)]
+mod join_hash_tests {
+    use super::*;
+    use rtdb_value::{logical::TimeUnit::{Microsecond, Millisecond, Nanosecond, Second}, ordered::StructFields};
+
+    #[test]
+    fn values_sql_equality_calls_equal_share_a_join_hash() {
+        let timestamp = |value, unit, zone: Option<&str>| Value::Timestamp { value, unit, timezone: zone.map(str::to_owned) };
+        let fields = |reversed: bool| {
+            let fields = [("a".to_owned(), Value::F64(0.0)), ("b".to_owned(), Value::I64(1))];
+            Value::Struct(if reversed { let [a, b] = fields; StructFields::from([b, a]) } else { StructFields::from(fields) })
+        };
+        let mut values = vec![
+            // Midnight in Tokyo on 2026-01-01 as a date, an instant and a local time.
+            Value::DateDay(20_454), timestamp(1_767_193_200, Second, Some("UTC")), timestamp(1_767_225_600, Second, None),
+            timestamp(1_767_225_600_000, Millisecond, None),
+            // One instant whose seconds round apart in two units.
+            timestamp(1_835_899_331_714_642_000, Nanosecond, Some("UTC")), timestamp(1_835_899_331_714_642, Microsecond, Some("UTC")),
+            // A local time New York skips, and the one it is placed at.
+            timestamp(1_772_937_000, Second, None), timestamp(1_772_940_600, Second, None),
+            // Apia had no 2011-12-30.
+            Value::DateDay(15_338), Value::DateDay(15_339),
+            Value::F64(0.0), Value::F64(-0.0), Value::F32(-0.0), Value::F16(0x8000), Value::I64(0),
+            Value::I64(1 << 53), Value::F64((1_i64 << 53) as f64), Value::I64((1 << 53) + 1), Value::F64(f64::NAN),
+            Value::Uri("http://example.test/%ab".into()), Value::Uri("HTTP://EXAMPLE.test/%AB".into()),
+            Value::Utf8("k".into()), Value::Binary(b"k".to_vec()),
+            Value::Time { value: 1, unit: Second, bit_width: 32 }, Value::Time { value: 1_000_000, unit: Microsecond, bit_width: 64 },
+            Value::Duration { value: 1_835_899_331_714_642, unit: Microsecond }, Value::Duration { value: 1_835_899_331_714_642_000, unit: Nanosecond },
+            Value::IntervalMonthDayNano { months: 0, days: 1, nanoseconds: 0 },
+            Value::IntervalMonthDayNano { months: 0, days: 0, nanoseconds: 86_400_000_000_000 },
+            Value::list(vec![Value::F64(0.0)]), Value::list(vec![Value::F64(-0.0)]), Value::list(vec![Value::I64(0)]),
+            fields(false), fields(true),
+        ];
+        values.push(Value::list(vec![Value::DateDay(20_454)]));
+        values.push(Value::list(vec![timestamp(1_767_225_600, Second, None)]));
+        let scope = rtdb_budget::allocation::AllocationScope::new(&rtdb_budget::memory::MemoryBudget::new(1 << 20)).unwrap();
+        let mut met = 0;
+        for zone in ["UTC", "Asia/Tokyo", "America/New_York", "Pacific/Apia"] {
+            let hashing = JoinHash::in_zone(zone);
+            for (index, left) in values.iter().enumerate() {
+                for right in &values[index + 1..] {
+                    if rtdb_lang::sql_eq_in_timezone(left, right, zone, &scope).unwrap() == Some(true) {
+                        met += 1;
+                        assert_eq!(hashing.value(left).unwrap(), hashing.value(right).unwrap(), "{left:?} = {right:?} in {zone}");
+                    }
+                }
+            }
+        }
+        assert!(met > 40, "the values meet each other: {met}");
     }
 }

@@ -433,8 +433,9 @@ impl BatchJoin {
         let spill_stats = execution.context.observes_operators().then(JoinSpillStats::default);
         let shape = [build.shape, probe.shape];
         let build = build.batches;
+        let hash = JoinHash::in_zone(work.timezone());
         Self { state: State::Build { build, probe, layout }, spec: Spec { order, build_keys, probe_keys, widths, kind: JoinKind::Inner, count_only: false,
-            shape, swapped: false, _original_layout_charge: None, theta: ThetaTests::default(), residual: None, execution, work, hash: JoinHash::Vector,
+            shape, swapped: false, _original_layout_charge: None, theta: ThetaTests::default(), residual: None, execution, work, hash,
             spill_stats, morsel_config: MorselConfig::default(), observation: crate::trace::discarding_operator_observation() } }
     }
 
@@ -480,7 +481,6 @@ impl Spec {
     }
 
     async fn build(&mut self, build: BoxBatchCursor, probe: ProbeInput, layout: JoinLayout) -> Result<State> {
-        self.hash = self.hash_policy(&layout);
         let mut build = layout.left.project_batches(build, &self.execution)?;
         let memory = Arc::clone(self.work.memory());
         let threshold = self.work.join_build_rows();
@@ -582,28 +582,6 @@ impl Spec {
             && self.probe_keys.iter().all(|&position| position < self.widths[1])
     }
 
-    fn hash_policy(&self, layout: &JoinLayout) -> JoinHash {
-        fn scalar(ty: &LogicalType) -> bool {
-            match ty {
-                LogicalType::Null | LogicalType::Scalar(
-                    ScalarType::Bool | ScalarType::I8 | ScalarType::I16 | ScalarType::I32 | ScalarType::I64
-                    | ScalarType::F32 | ScalarType::F64 | ScalarType::Utf8 | ScalarType::Binary
-                ) => true,
-                LogicalType::Maybe(value) | LogicalType::RunEndEncoded { value, .. } => scalar(value),
-                LogicalType::Union(legs) => legs.iter().all(scalar),
-                _ => false,
-            }
-        }
-        if (self.kind != JoinKind::Anti || self.direct_anti_equality())
-            && self.build_keys.iter().all(|&key| scalar(&layout.left.schema.fields()[key].data_type))
-            && self.probe_keys.iter().all(|&key| scalar(&layout.right.schema.fields()[key].data_type))
-        {
-            JoinHash::CanonicalZero
-        } else {
-            JoinHash::Vector
-        }
-    }
-
     fn anti_build_layout(&self, batches: &[ColumnBatch]) -> Option<usize> {
         if !self.direct_anti_equality() {
             return None;
@@ -625,7 +603,7 @@ impl Spec {
         use AntiKeyKind::{Float, Null, Signed};
         self.build_keys.iter().zip(&self.probe_keys).all(|(&left, &right)| {
             match (AntiKeyKind::of(&build.columns[left]), probe.columns.get(right).and_then(AntiKeyKind::of)) {
-                (Some(Float), Some(Float | Signed | Null)) | (Some(Signed | Null), Some(Float)) => self.hash == JoinHash::CanonicalZero,
+                (Some(Float), Some(Float | Signed | Null)) | (Some(Signed | Null), Some(Float)) => true,
                 (Some(Float), _) | (_, Some(Float)) => false,
                 (Some(left), Some(right)) => left == right || left == Null || right == Null,
                 _ => false,

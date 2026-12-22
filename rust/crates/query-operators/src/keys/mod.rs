@@ -10,10 +10,11 @@ mod selection;
 
 pub(crate) use batch::{KeyHash, partition_hashes};
 
+pub use equality::JoinHash;
 pub use selection::compact_group_key_columns;
 
 pub use batch::{
-    BatchKeyIndex, BloomKey, JoinHash, Key, KeyColumns, TypedKeys,
+    BatchKeyIndex, BloomKey, Key, KeyColumns, TypedKeys,
     direct_bloom_hashes, direct_key_equal, validate_distinct_types,
 };
 #[cfg(test)]

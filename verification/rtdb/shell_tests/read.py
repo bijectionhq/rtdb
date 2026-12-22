@@ -883,6 +883,21 @@ class ReadShellTests(ShellCase):
             ("equal dates include the neighbouring day", "Comparison::Eq => (at(before).0, at(after).1),", ("Comparison::Eq => at(*day),",)),
             ("an unsigned value is keyed at the width SQL reads", "Self::Integer((*value as i64).into())", ("Self::Integer(i128::from(*value))",)),
             ("a named id reaches every id SQL finds equal to it", "Some(ids.into_iter().flat_map(|id| equal_ids(id, &column.data_type)).collect())", ("Some(ids)",)),
+            ("both zeros and every spelling of a URI share a join hash", "ScalarKey::Float(value) if value == 0.0 => ScalarKey::Float(0.0).hash(),", ("",)),
+            ("both zeros and every spelling of a URI share a join hash", "uri.java_hash_code() as u32", ("ScalarKey::Text(text).hash()",)),
+            ("a date-time hashes as the instant the session zone places it at", "|zone| instant_hash(OrderKey::from_value(value, zone))",
+             ("|_| rtdb_columnar::hash_value(value, 0).unwrap() as u32",)),
+            ("a direct reader hashes a date-time as its value does", "Self::Date(days) => hashing.placed(|zone| OrderKey::from_day(days, zone)),",
+             ("Self::Date(days) => hashing.scalar(ScalarKey::Signed(days * 86_400)),",)),
+            ("only the comparison refuses two stored dates or local timestamps", "(left == right).then_some(Some(true)),", ("Some(Some(left == right)),",)),
+            ("only the comparison refuses two stored dates or local timestamps", "(left.zoned || left.value == right.value).then_some(", ("true.then_some(",)),
+            ("a membership index keys by the join hash", "Self::with_hash(context, KeyHash::Join(JoinHash::in_zone(context.timezone())))",
+             ("Self::with_hash(context, KeyHash::Vector)",)),
+            ("every join keys its table by the join hash", "let hash = JoinHash::in_zone(work.timezone());", ('let hash = JoinHash::in_zone("UTC");',)),
+            ("a join comparison of numbers is the exact one", "Some(left.cmp(&right))\n    }\n}", ("Some(self.as_f64().total_cmp(&other.as_f64()))\n    }\n}",)),
+            ("a changing zone leaves dates and local timestamps to the evaluator", ".filter(|kind| kind.compares_as_stored(zone))?;", ("?;",)),
+            ("the greatest instant leaves an expiry range open", "Compare::Le => (None, at.checked_add(1)),", ("Compare::Le => (None, Some(at.saturating_add(1))),",)),
+            ("the greatest instant leaves an expiry range open", "Compare::Eq => (Some(*at), at.checked_add(1)),", ("Compare::Eq => (Some(*at), Some(at.saturating_add(1))),",)),
         ):
             with self.subTest(law=law):
                 self.check_rejected_replacements("page-exclusion", law, original, mutants)

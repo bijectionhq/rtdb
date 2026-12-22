@@ -343,8 +343,9 @@ pub fn expiry_range(filter: &Filter) -> Option<(Option<i64>, i64)> {
             Compare::Gt => (at.checked_add(1), None),
             Compare::Ge => (Some(*at), None),
             Compare::Lt => (None, Some(*at)),
-            Compare::Le => (None, Some(at.saturating_add(1))),
-            Compare::Eq => (Some(*at), Some(at.saturating_add(1))),
+            // No instant follows the greatest one, so nothing excludes a row that expires at it.
+            Compare::Le => (None, at.checked_add(1)),
+            Compare::Eq => (Some(*at), at.checked_add(1)),
             Compare::Ne => (None, None),
         };
         if let Some(lower) = lower { from = Some(from.map_or(lower, |from| from.max(lower))); }
@@ -1070,6 +1071,10 @@ mod tests {
         let between = Filter::And(vec![compare(Compare::Gt, 100), compare(Compare::Le, 200)]);
         assert_eq!(expiry_range(&between), Some((Some(101), 201)));
         assert_eq!(expiry_range(&compare(Compare::Gt, 100)), None, "an expiry unbounded above seeks the place");
+        for op in [Compare::Le, Compare::Eq] {
+            assert_eq!(expiry_range(&compare(op, i64::MAX)), None, "a row can expire at the greatest instant");
+            assert!(matches!(expiry_range(&compare(op, i64::MAX - 1)), Some((_, i64::MAX))));
+        }
         assert_eq!(expiry_range(&Filter::Or(vec![compare(Compare::Lt, 5)])), None, "only the top-level conjunction bounds");
     }
 

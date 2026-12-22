@@ -7,7 +7,7 @@ use arrow_schema::DataType;
 use rtdb_columnar::ArrowCell;
 use {
     rtdb_budget::{allocation::AllocationScope, memory::{MemoryBudget, MemoryReservation}},
-    rtdb_value::{logical::{ListKind, LogicalType, ScalarType, TimeUnit}, error::Result, id::StatsSeed, value::Value},
+    rtdb_value::{logical::{ListKind, LogicalType, ScalarType, TimeUnit}, error::Result, id::StatsSeed, order::OrderKey, value::Value, zone::ZoneId},
 };
 
 use rtdb_columnar::{Column, ColumnBatch, FloatVector, nonnull};
@@ -15,7 +15,7 @@ use crate::{ScalarColumn, ScalarKey, plain_key_metadata};
 use super::{KeyWork, NullEquality, combine_cell_hash};
 use super::selection::{compact_group_key_columns, select_keys};
 use rtdb_columnar::gather::{GatherCustody, gather_rows, SelectionCustody, project_columns};
-use super::equality::{combine_equality_hash, equality_cell_hash, has_uri, local_micros_equality_hash};
+use super::equality::{JoinHash, combine_equality_hash, equality_cell_hash, fold_member, has_uri, instant_hash};
 
 #[derive(Clone, Copy)]
 struct ArrowKey<'a> {
@@ -112,7 +112,7 @@ pub struct TypedKeys<'a> {
 
 impl TypedKeys<'_> {
     pub fn hash_vector_into(&self, hashes: &mut [u32], context: &dyn KeyWork) -> Result<()> {
-        self.hash_join_into(hashes, context, JoinHash::Vector)
+        self.hash_into(hashes, context, |key| key.hash(), |hash, cell| combine_cell_hash(hash, cell as i32))
     }
 
     pub fn hash_join_into(&self, hashes: &mut [u32], context: &dyn KeyWork, hashing: JoinHash) -> Result<()> {
@@ -123,6 +123,7 @@ impl TypedKeys<'_> {
         match hashing {
             KeyHash::Set => self.hash_into(hashes, context, |key| key.hash(), combine_equality_hash),
             KeyHash::Vector => self.hash_vector_into(hashes, context),
+            KeyHash::Join(hashing) => self.hash_join_into(hashes, context, hashing),
         }
     }
 
@@ -176,21 +177,7 @@ pub struct Key<'a> {
 pub(crate) enum KeyHash {
     Set,
     Vector,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum JoinHash {
-    Vector,
-    CanonicalZero,
-}
-
-impl JoinHash {
-    pub fn scalar(self, key: ScalarKey<'_>) -> u32 {
-        match key {
-            ScalarKey::Float(value) if self == Self::CanonicalZero && value == 0.0 => ScalarKey::Float(0.0).hash(),
-            _ => key.hash(),
-        }
-    }
+    Join(JoinHash),
 }
 
 #[derive(Clone)]
@@ -228,10 +215,10 @@ impl<'a> PlainListKey<'a> {
         Some(Self { fixed: matches!(kind, ListKind::FixedSizeList(_)), children, rows })
     }
 
-    fn hash(&self, hash_bytes: fn(&[u8], u32) -> u32, seed: u32) -> i32 {
-        let mut hash = 0i32;
+    fn hash(&self, hash_member: impl Fn(ScalarKey<'_>) -> u32) -> u32 {
+        let mut hash = 0;
         self.children.visit(self.rows.clone().map(Some), |key| {
-            hash = hash.wrapping_mul(31).wrapping_add(key.hash_with(hash_bytes, seed) as i32);
+            hash = fold_member(hash, hash_member(key));
             Ok::<_, Infallible>(())
         }).unwrap();
         hash
@@ -299,9 +286,8 @@ impl TimestampKey {
         Some(DirectKey::Timestamp(Self { value, unit: *unit, zoned: timezone.is_some() }))
     }
 
-    fn local_micros(self, timezone: &str) -> Option<i64> {
-        let zone = self.zoned.then(|| rtdb_value::zone::ZoneId::parse(timezone)).transpose().ok()?;
-        self.unit.rescale_ticks(self.unit.local_ticks(self.value, zone.as_ref()).ok()?, TimeUnit::Microsecond).ok()
+    fn placed(self, zone: ZoneId) -> Result<OrderKey<'static>> {
+        OrderKey::from_timestamp(self.value, self.unit, self.zoned, zone)
     }
 
     fn from_value(value: &Value) -> Option<Self> {
@@ -369,10 +355,11 @@ impl<'a> DirectKey<'a> {
                     vector.float_component(row).map_or(ScalarKey::Null, ScalarKey::Float)
                 })),
             (Self::ScalarList(_), _) | (_, Self::ScalarList(_)) => None,
-            (Self::Date(left), Self::Date(right)) => Some(Some(left == right)),
+            // Two stored dates or local timestamps can be placed at one instant, which only the comparison decides.
+            (Self::Date(left), Self::Date(right)) => (left == right).then_some(Some(true)),
             (Self::Date(_), _) | (_, Self::Date(_)) => None,
             (Self::Timestamp(left), Self::Timestamp(right)) if left.unit == right.unit && left.zoned == right.zoned =>
-                Some(Some(left.value == right.value)),
+                (left.zoned || left.value == right.value).then_some(Some(left.value == right.value)),
             (Self::Timestamp(_), Self::FloatList(_)) | (Self::FloatList(_), Self::Timestamp(_)) => Some(Some(false)),
             (Self::Timestamp(_), _) | (_, Self::Timestamp(_)) => None,
             (Self::FloatList(left), Self::FloatList(right)) => {
@@ -420,11 +407,21 @@ impl<'a> DirectKey<'a> {
 
     fn set_hash(self, timezone: &str) -> u32 {
         match self {
-            Self::Timestamp(key) => local_micros_equality_hash(
-                key.local_micros(timezone),
-            ),
-            Self::Date(days) => local_micros_equality_hash(days.checked_mul(86_400_000_000)),
+            Self::Timestamp(key) => instant_hash(ZoneId::parse(timezone).and_then(|zone| key.placed(zone))),
+            Self::Date(days) => instant_hash(ZoneId::parse(timezone).and_then(|zone| OrderKey::from_day(days, zone))),
             _ => self.hash() as u32,
+        }
+    }
+
+    /// [`JoinHash::value`] of the cell, read without decoding it.
+    fn join_hash(self, hashing: JoinHash) -> u32 {
+        match self {
+            Self::Scalar(key) => hashing.scalar(key),
+            Self::Timestamp(key) => hashing.placed(|zone| key.placed(zone)),
+            Self::Date(days) => hashing.placed(|zone| OrderKey::from_day(days, zone)),
+            Self::ScalarList(list) => list.hash(|key| hashing.scalar(key)),
+            Self::FloatList(vector) => vector.range.clone().fold(0, |hash, index| fold_member(hash,
+                hashing.scalar(vector.float_component(index).map_or(ScalarKey::Null, ScalarKey::Float)))),
         }
     }
 
@@ -433,7 +430,7 @@ impl<'a> DirectKey<'a> {
             Self::Scalar(key) => key.hash_with(hash_bytes, seed) as i32,
             Self::Timestamp(key) => ScalarKey::Float(key.value as f64 / key.unit.units_per_second() as f64).hash_with(hash_bytes, seed) as i32,
             Self::Date(days) => ScalarKey::Float(days.wrapping_mul(86_400) as f64).hash_with(hash_bytes, seed) as i32,
-            Self::ScalarList(list) => list.hash(hash_bytes, seed),
+            Self::ScalarList(list) => list.hash(|key| key.hash_with(hash_bytes, seed)) as i32,
             Self::FloatList(vector) => rtdb_columnar::hash_float_components(
                 vector.range.clone().map(|index| vector.float_component(index)), seed, hash_bytes,
             ),
@@ -525,17 +522,22 @@ impl<'a> Key<'a> {
     ) -> Result<(u32, Self)> {
         let KeyColumns { batch, positions } = columns.into();
         let key = Self::read(ArrowKey { columns: &batch.columns, row, shape }, positions, index_temporals, context)?;
-        let hash = match hashing {
-            KeyHash::Set => (0..key.len()).fold(0, |hash, index| {
-                let cell = match key.cached(index) {
+        let hash = key.hash_as(hashing, context)?;
+        Ok((hash, key))
+    }
+
+    fn hash_as(&self, hashing: KeyHash, context: &dyn KeyWork) -> Result<u32> {
+        match hashing {
+            KeyHash::Set => Ok((0..self.len()).fold(0, |hash, index| {
+                let cell = match self.cached(index) {
                     Some(value) => equality_cell_hash(value, context.timezone()),
-                    None => key.direct(index).expect("An unread key has a direct reader").set_hash(context.timezone()),
+                    None => self.direct(index).expect("An unread key has a direct reader").set_hash(context.timezone()),
                 };
                 combine_equality_hash(hash, cell)
-            }),
-            KeyHash::Vector => key.vector_hash()?,
-        };
-        Ok((hash, key))
+            })),
+            KeyHash::Vector => self.vector_hash(),
+            KeyHash::Join(hashing) => self.join_hash(hashing),
+        }
     }
 
     /// Whether every part of the key reads directly from its column, as the decoded comparison needs.
@@ -546,37 +548,30 @@ impl<'a> Key<'a> {
     }
 
     pub fn vector_hash(&self) -> Result<u32> {
-        self.join_hash(JoinHash::Vector)
+        self.fold_cells(|value| rtdb_columnar::hash_value(value, 0), |key| key.hash())
     }
 
     pub fn join_hash(&self, hashing: JoinHash) -> Result<u32> {
+        self.fold_cells(|value| hashing.value(value).map(|cell| cell as i32), |key| key.join_hash(hashing) as i32)
+    }
+
+    fn fold_cells(&self, value: impl Fn(&Value) -> Result<i32>, direct: impl Fn(DirectKey<'_>) -> i32) -> Result<u32> {
         (0..self.len()).try_fold(0, |hash, index| {
             #[cfg(test)]
             hash_failure::check()?;
-            let cell = match self.cached(index) {
-                Some(value) => {
-                    if hashing == JoinHash::CanonicalZero
-                        && let Some(key @ ScalarKey::Float(_)) = ScalarKey::from_value(value)
-                    {
-                        hashing.scalar(key) as i32
-                    } else {
-                        rtdb_columnar::hash_value(value, 0)?
-                    }
-                }
-                None => match self.direct(index).expect("An unread key has a direct reader") {
-                    DirectKey::Scalar(key) => hashing.scalar(key) as i32,
-                    key => key.hash(),
-                },
-            };
-            Ok(combine_cell_hash(hash, cell))
+            Ok(combine_cell_hash(hash, match self.cached(index) {
+                Some(cell) => value(cell)?,
+                None => direct(self.direct(index).expect("An unread key has a direct reader")),
+            }))
         })
     }
 
-    fn equals(&self, other: ArrowKey<'_>, positions: Option<&[usize]>, context: &dyn KeyWork) -> Result<bool> {
+    fn equals(&self, other: ArrowKey<'_>, positions: Option<&[usize]>, hashing: KeyHash, context: &dyn KeyWork) -> Result<bool> {
         if self.len() != positions.map_or(other.columns.len(), <[usize]>::len) { return Ok(false); }
         let right = Key::read(other, positions, self.index_temporals, context)?;
         // URI preflight can raise a hash error in a later cell even if an earlier cell compares unequal.
-        if self.has_uri || right.has_uri {
+        // Sets and groups keep the spellings of a URI apart. A membership test compares them as SQL equality does.
+        if (self.has_uri || right.has_uri) && !matches!(hashing, KeyHash::Join(_)) {
             let _scratch = context.memory().reserve(4096)?;
             if self.vector_hash()? != right.vector_hash()? { return Ok(false); }
         }
@@ -855,6 +850,11 @@ impl BatchKeyIndex {
         Self::with_hash(context, KeyHash::Vector)
     }
 
+    /// An index that answers whether SQL equality matches a key.
+    pub fn membership(context: &dyn KeyWork) -> Result<Self> {
+        Self::with_hash(context, KeyHash::Join(JoinHash::in_zone(context.timezone())))
+    }
+
     fn with_hash(context: &dyn KeyWork, hashing: KeyHash) -> Result<Self> {
         Ok(Self {
             batches: Vec::new(),
@@ -1009,7 +1009,7 @@ impl BatchKeyIndex {
         } {
             return Ok(None);
         }
-        self.matches_key(key.vector_hash()?, &key, false, context).map(Some)
+        self.matches_key(key.hash_as(self.hashing, context)?, &key, false, context).map(Some)
     }
 
     fn find(
@@ -1020,6 +1020,7 @@ impl BatchKeyIndex {
         context: &dyn KeyWork,
     ) -> Result<Option<usize>> {
         let batches = &self.batches;
+        let hashing = self.hashing;
         let decoded = &mut self.decoded;
         let direct = key.typed.is_none() && key.decodable();
         self.positions.find(u64::from(hash), all, context, |index, position| {
@@ -1030,7 +1031,7 @@ impl BatchKeyIndex {
             {
                 return Ok(equal);
             }
-            key.equals(ArrowKey { columns: &batch.columns, row: position.row, shape: *shape }, None, context)
+            key.equals(ArrowKey { columns: &batch.columns, row: position.row, shape: *shape }, None, hashing, context)
         })
     }
 
@@ -1195,7 +1196,7 @@ impl BatchKeyIndex {
                         return Ok(equal);
                     }
                 }
-                key.equals(ArrowKey { columns: &batch.columns, row: position.row, shape }, positions, context)
+                key.equals(ArrowKey { columns: &batch.columns, row: position.row, shape }, positions, self.hashing, context)
             })?;
             let index = previous
                 .checked_add(known.unwrap_or(current.rows.len()))
@@ -1418,14 +1419,14 @@ mod tests {
         for left in &pages {
             let typed_left = KeyColumns::projection(left, &projection).bind_typed(&context).unwrap().unwrap();
             let mut left_hashes = vec![0; left.len];
-            typed_left.hash_join_into(&mut left_hashes, &context, JoinHash::CanonicalZero).unwrap();
+            typed_left.hash_join_into(&mut left_hashes, &context, JoinHash::in_zone("UTC")).unwrap();
             for right in &pages {
                 let typed_right = KeyColumns::projection(right, &projection).bind_typed(&context).unwrap().unwrap();
                 let mut right_hashes = vec![0; right.len];
-                typed_right.hash_join_into(&mut right_hashes, &context, JoinHash::CanonicalZero).unwrap();
+                typed_right.hash_join_into(&mut right_hashes, &context, JoinHash::in_zone("UTC")).unwrap();
                 for (l, &hash) in left_hashes.iter().enumerate() {
                     let row = Key::for_columns(left, l, BatchShape::Native, &projection, &context).unwrap();
-                    assert_eq!(row.join_hash(JoinHash::CanonicalZero).unwrap(), hash);
+                    assert_eq!(row.join_hash(JoinHash::in_zone("UTC")).unwrap(), hash);
                     for (r, &right_hash) in right_hashes.iter().enumerate() {
                         let lvalue = left.columns[0].value(l).unwrap();
                         let rvalue = right.columns[0].value(r).unwrap();
@@ -1446,7 +1447,49 @@ mod tests {
         let positive = Key::for_columns(&pages[2], 0, BatchShape::Native, &[0], &context).unwrap();
         let negative = Key::for_columns(&pages[1], 0, BatchShape::Native, &[0], &context).unwrap();
         assert_ne!(positive.vector_hash().unwrap() & 3, negative.vector_hash().unwrap() & 3);
-        assert_eq!(positive.join_hash(JoinHash::CanonicalZero).unwrap(), negative.join_hash(JoinHash::CanonicalZero).unwrap());
+        assert_eq!(positive.join_hash(JoinHash::in_zone("UTC")).unwrap(), negative.join_hash(JoinHash::in_zone("UTC")).unwrap());
+    }
+
+    #[test]
+    fn a_direct_join_hash_is_the_hash_of_the_value_it_reads() {
+        let mut context = context();
+        context.timezone = "America/New_York";
+        let hashing = JoinHash::in_zone(context.timezone);
+        let timestamp = |value, unit, zone: Option<&str>| Value::Timestamp { value, unit, timezone: zone.map(str::to_owned) };
+        for value in [
+            Value::Null, Value::F32(-0.0), Value::I64((1 << 53) + 1), Value::Uri("HTTP://EXAMPLE.test/%ab".into()),
+            Value::list(vec![Value::F64(-0.0), Value::Null]), Value::list(vec![Value::I64(1), Value::I64(2)]),
+            Value::DateDay(20_000), Value::DateMilli(20_000 * rtdb_value::calendar::MILLIS_PER_DAY + 5),
+            timestamp(1_772_955_000, TimeUnit::Second, None), timestamp(i64::MAX, TimeUnit::Second, None),
+            timestamp(1_835_899_331_714_642_000, TimeUnit::Nanosecond, Some("UTC")),
+        ] {
+            let (column, lease) = rtdb_columnar::pack_evaluated_column(std::slice::from_ref(&value), &context.memory).unwrap();
+            let batch = ColumnBatch::settled(vec![column], 1, lease).unwrap();
+            let key = Key::for_columns(&batch, 0, BatchShape::Native, &[0], &context).unwrap();
+            assert_eq!(key.join_hash(hashing).unwrap(), combine_cell_hash(0, hashing.value(&value).unwrap() as i32), "{value:?}");
+        }
+    }
+
+    #[test]
+    fn a_membership_index_finds_every_key_sql_equality_finds() {
+        let mut context = context();
+        context.timezone = "America/New_York";
+        let local = |value| Value::Timestamp { value, unit: TimeUnit::Second, timezone: None };
+        let page = |value: &Value| {
+            let (column, lease) = rtdb_columnar::pack_evaluated_column(std::slice::from_ref(value), &context.memory).unwrap();
+            ColumnBatch::settled(vec![column], 1, lease).unwrap()
+        };
+        // 2026-03-08T02:30 does not exist in New York and is placed at 03:30.
+        for (build, probe, equal) in [
+            (local(1_772_937_000), local(1_772_940_600), true),
+            (local(1_772_937_000), local(1_772_940_601), false),
+            (Value::F64(0.0), Value::F64(-0.0), true),
+            (Value::Uri("http://example.test/a".into()), Value::Uri("HTTP://EXAMPLE.test/a".into()), true),
+        ] {
+            let mut index = BatchKeyIndex::membership(&context).unwrap();
+            index.build(page(&build), BatchShape::Native, &context).unwrap();
+            assert_eq!(index.mark_column(&page(&probe), 0, 0, BatchShape::Native, &context).unwrap(), Some(equal), "{probe:?} in {build:?}");
+        }
     }
 
     #[test]

@@ -109,6 +109,11 @@
 -- An infinite value is recorded as a bound, and a column has no numeric bound on a page only if it has no such value there.
 -- The key filter of a join covers byte values only and excludes no page holding another kind.
 -- A predicate that names an id selects every id of the column that SQL finds equal to it, including a keyword equal to a text.
+-- A join or membership test compares only rows whose keys share a hash, so every two values SQL equality calls equal in the session zone share it.
+-- Both signed zeros, one instant in two units, a date and the instant it is placed at, and two spellings of a URI are equal keys.
+-- A comparison that a join decides itself has the result a filter gives it: integers and floats compare exactly, the zeros are equal and NaN is the greatest number.
+-- A join decides dates and local timestamps itself only in a zone whose offset never changes.
+-- DISTINCT and set operations place dates and timestamps by the same instant.
 
 
 ---- Relational rewrites

@@ -69,6 +69,50 @@
       "require": {
         "a named id reaches every id SQL finds equal to it": "Some\\(ids\\.into_iter\\(\\)\\.flat_map\\(\\|id\\|\\ equal_ids\\(id,\\ \\&column\\.data_type\\)\\)\\.collect\\(\\)\\)"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/query-operators/src/keys/equality.rs"
+      ],
+      "require": {
+        "both zeros and every spelling of a URI share a join hash": "ScalarKey::Float\\(value\\)\\ if\\ value\\ ==\\ 0\\.0\\ =>\\ ScalarKey::Float\\(0\\.0\\)\\.hash\\(\\),\\s*ScalarKey::Uri\\(text\\)\\ =>\\ UriParts::parse\\(text\\)\\.map_or\\(0,\\ \\|uri\\|\\ uri\\.java_hash_code\\(\\)\\ as\\ u32\\),",
+        "a date-time hashes as the instant the session zone places it at": "Value::Date\\(_\\)\\ \\|\\ Value::DateDay\\(_\\)\\ \\|\\ Value::DateMilli\\(_\\)\\ \\|\\ Value::Timestamp\\ \\{\\ \\.\\.\\ \\}\\ =>\\s*self\\.zone\\.map_or\\(TEMPORAL_HASH,\\ \\|zone\\|\\ instant_hash\\(OrderKey::from_value\\(value,\\ zone\\)\\)\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/query-operators/src/keys/batch.rs"
+      ],
+      "require": {
+        "a direct reader hashes a date-time as its value does": "Self::Timestamp\\(key\\)\\ =>\\ hashing\\.placed\\(\\|zone\\|\\ key\\.placed\\(zone\\)\\),\\s*Self::Date\\(days\\)\\ =>\\ hashing\\.placed\\(\\|zone\\|\\ OrderKey::from_day\\(days,\\ zone\\)\\),",
+        "only the comparison refuses two stored dates or local timestamps": "\\(Self::Date\\(left\\),\\ Self::Date\\(right\\)\\)\\ =>\\ \\(left\\ ==\\ right\\)\\.then_some\\(Some\\(true\\)\\),(?s:.*?)\\(left\\.zoned\\ \\|\\|\\ left\\.value\\ ==\\ right\\.value\\)\\.then_some\\(Some\\(left\\.value\\ ==\\ right\\.value\\)\\),",
+        "a membership index keys by the join hash": "Self::with_hash\\(context,\\ KeyHash::Join\\(JoinHash::in_zone\\(context\\.timezone\\(\\)\\)\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/query-operators/src/batch_join.rs"
+      ],
+      "require": {
+        "every join keys its table by the join hash": "let\\ hash\\ =\\ JoinHash::in_zone\\(work\\.timezone\\(\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/query-operators/src/theta.rs"
+      ],
+      "require": {
+        "a join comparison of numbers is the exact one": "let\\ \\(left,\\ right\\)\\ =\\ \\(self\\.order_key\\(\\),\\ other\\.order_key\\(\\)\\);\\s*if\\ equality\\ \\&\\&\\ left\\.sql_eq\\(\\&right\\)\\ !=\\ Some\\(true\\)\\ \\{\\ return\\ None;\\ \\}\\s*Some\\(left\\.cmp\\(\\&right\\)\\)",
+        "a changing zone leaves dates and local timestamps to the evaluator": "zone\\.fixed_offset\\(\\)\\.is_some\\(\\)(?s:.*?)\\.filter\\(\\|kind\\|\\ kind\\.compares_as_stored\\(zone\\)\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/seek.rs"
+      ],
+      "require": {
+        "the greatest instant leaves an expiry range open": "Compare::Le\\ =>\\ \\(None,\\ at\\.checked_add\\(1\\)\\),\\s*Compare::Eq\\ =>\\ \\(Some\\(\\*at\\),\\ at\\.checked_add\\(1\\)\\),"
+      }
     }
   ]
 }
