@@ -1095,7 +1095,7 @@ rust/crates/erasure/src/passes/collection/catalog_candidates.rs	page_reach	verus
 rust/crates/erasure/src/passes/collection.rs	page_reach	verus	keep	r-w3-reclaim	Caller supplies observed claims and live page walks before regional, lineage, seal and lease checks	design	active
 rust/crates/blob/src/key.rs	page_reach	verus	keep	r-w3-reclaim	Ordering of catalog object keys supplied to candidate subtraction	design	active
 verification/verus/page_reach/pagination.rs	-	verus	keep	r-w3-reclaim	Accepted pages, row charges and first refusal	design	active
-verification/verus/page_reach/pagination.rs	page_reach	verus	keep	r-w3-reclaim	Prove exhaustion, refusal, capped charges and freshness for every translated child over paginated listings	design	active
+verification/verus/page_reach/pagination.rs	page_reach	verus	keep	r-w3-reclaim	Prove exhaustion, first bad register, exact projection work, capped charges and qualified child separation over arbitrary pages	design	active
 verification/verus/page_reach/retry.rs	-	verus	keep	r-w3-reclaim	Repeated preparation after a terminal admission and exact retry count	design	active
 verification/verus/page_reach/retry.rs	page_reach	verus	keep	r-w3-reclaim	Closed form and exact stop reason for arbitrary finite runs of terminal refusals, reader inversion and top-only saturation	design	active
 rust/crates/blob/src/object/listing.rs	page_reach	verus	keep	r-w3-reclaim	Verified continuation set update, comparison and initialization	design	active

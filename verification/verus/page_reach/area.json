@@ -138,7 +138,7 @@
     "proof::listing::ListingCursors::default": "rust/crates/blob/src/object/listing.rs",
     "proof::listing::ListingCursors::accept": "rust/crates/blob/src/object/listing.rs",
     "proof::pagination::follow": "verification/verus/page_reach/pagination.rs",
-    "proof::names::consume": "verification/verus/page_reach/names.rs",
+    "proof::pagination::consume": "verification/verus/page_reach/pagination.rs",
     "proof::pagination::extend": "verification/verus/page_reach/pagination.rs",
     "proof::pagination::fresh": "verification/verus/page_reach/pagination.rs",
     "proof::readback::shifted": "rust/crates/fold-persisted/src/catalog/readback.rs",
@@ -183,6 +183,57 @@
     "proof::permanent::project": "rust/crates/unit-store/src/retirement/permanent.rs"
   },
   "controls": {
+    "skip_bad_row": {
+      "defect": "Treat an invalid register as the last successful reply.",
+      "mutate": [
+        {
+          "file": "verification/verus/page_reach/pagination.rs",
+          "find": "return (i, Some(Err(Ghost((count + 1) as usize))), Ghost(work));",
+          "replace": "return (i, Some(Ok((next, billed))), Ghost(work));"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/page_reach/pagination.rs",
+          "function": "follow",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "free_failure": {
+      "defect": "Omit the first rejected row from the attempted projections.",
+      "mutate": [
+        {
+          "file": "verification/verus/page_reach/pagination.rs",
+          "find": "Some(Err(Ghost((count + 1) as usize)))",
+          "replace": "Some(Err(Ghost(count)))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/page_reach/pagination.rs",
+          "function": "follow",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "token_reads": {
+      "defect": "Read a register on a page already rejected by its token.",
+      "mutate": [
+        {
+          "file": "verification/verus/page_reach/pagination.rs",
+          "find": "if !accepted { return (i, Some(Err(Ghost(0usize))), Ghost(work)); }",
+          "replace": "if !accepted { return (i, Some(Err(Ghost(1usize))), Ghost(work)); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/page_reach/pagination.rs",
+          "function": "follow",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "unknown_admission": {
       "defect": "Lose the unknown logical name on a rejected register.",
       "mutate": [
@@ -460,8 +511,8 @@
       "mutate": [
         {
           "file": "verification/verus/page_reach/pagination.rs",
-          "find": "names::consume(directory, next, &page.entries, bound, billed)",
-          "replace": "names::consume(directory, next, &page.entries, bound, 0)"
+          "find": "consume(&root, directory, next, &page.entries, bound, billed)",
+          "replace": "consume(&root, directory, next, &page.entries, bound, 0)"
         }
       ],
       "expect": [
@@ -698,7 +749,7 @@
       "mutate": [
         {
           "file": "verification/verus/page_reach/pagination.rs",
-          "find": "let Some(page) = &pages[i] else { return (i, Some(Err(())), Ghost(work)); };",
+          "find": "let Some(page) = &pages[i] else { return (i, Some(Err(Ghost(0usize))), Ghost(work)); };",
           "replace": "let Some(page) = &pages[i] else { return (i, Some(Ok((next, billed))), Ghost(work)); };"
         }
       ],
@@ -749,8 +800,8 @@
       "mutate": [
         {
           "file": "verification/verus/page_reach/pagination.rs",
-          "find": "let (now, count, total) = names::consume(directory, next, &page.entries, bound, billed);",
-          "replace": "let (now, count, total) = names::consume(directory, base, &page.entries, bound, billed);"
+          "find": "let (count, result) = consume(&root, directory, next, &page.entries, bound, billed);",
+          "replace": "let (count, result) = consume(&root, directory, base, &page.entries, bound, billed);"
         }
       ],
       "expect": [
@@ -1062,7 +1113,7 @@
       "expect": [
         {
           "file": "verification/verus/page_reach/names.rs",
-          "function": "consume",
+          "function": "resume",
           "category": "invariant not satisfied before loop"
         }
       ]

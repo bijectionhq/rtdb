@@ -1705,22 +1705,26 @@ Racing attempts can still conflict at the immutable store.
 One page and the set of observed continuation tokens are retained independently of the allocation counter.
 The [token guard](../../rust/crates/blob/src/object/listing.rs) inserts exactly the previously unseen nonempty strings, assuming the standard comparison laws for owned strings.
 [Pagination](../verus/page_reach/pagination.rs) proves the longest accepted nonterminal prefix for any trace of replies in a started listing.
-The first failed page, empty token or repeated token refuses the listing.
+The first failed page, empty token, repeated token or invalid admission refuses the listing.
 Only a missing token on a successful page releases the cursor and a partial trace without a terminal reply returns no result.
+The model takes each mounted register page before checking its token or projecting its rows.
 `follow` runs the token guard and `consume` on each accepted page, including empty pages and the final one.
+`consume` runs `permanent::project` and `address::reservation` on the actual key bytes in order.
 Success returns the least cursor covering every observed raw child and the source.
-`fresh` excludes every entry of every consumed page from any subsequent successful allocation.
+`fresh` excludes the entire physical admission key of each subsequent successful allocation from every consumed page.
 `follow` also returns the exact number of consumed rows capped at the largest unsigned 64-bit integer.
 `after_scan` feeds both results into `retry::attempts`.
 If the retry budget expires before the page space does, the number of moves equals the *uncapped* number of observed rows.
 The saturation point exceeds the length of every possible strictly advancing run.
-For any child moved after a refusal, its encoded destination differs from every observed row, including those from previous pages.
+For any child moved after a refusal, its qualified registration key differs from every observed row, including those from previous pages.
 These statements concern the returned names even when the listing is incomplete relative to concurrent publications.
 The proof counts each raw observation on fully accepted pages, including those after the cursor saturates.
-A failed page can take additional work before its accumulated state is discarded.
+The first invalid register costs one attempt in addition to the successfully projected prefix of that page.
+A failed page read or a rejected token attempts zero projections on that page.
+Both earlier successful pages and the rejected page contribute to the work bound, even though no cursor is released.
 The [unit store](../../rust/crates/unit-store/src/retirement.rs) holds the provisional cursor inside the listing future and returns it only at explicit exhaustion.
-A provider or row validation failure is abstracted by a failed reply.
-Matching the raw callback names to the provider responses and propagating every failure through the asynchronous caller remain separate obligations.
+A failed provider page is abstracted by a failed reply.
+Matching the mounted pages to the provider responses and propagating every failure through the asynchronous caller remain separate obligations.
 `delta` characterizes fresh names by the difference in child eligibility between two images.
 `partition` derives additivity across an intermediate cut with no slot charged twice.
 The top encoder and decoder apply the direct-child predicate to all page roles.
