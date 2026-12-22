@@ -2193,17 +2193,27 @@ class ControlPlaneShellTests(ShellCase):
                 "let pages = state.pages + 1;",
             ),
             (
+                "an advance is told only to a reader that the audience of its database admits",
+                ".is_some_and(|held| held.admitted) &&",
+                ".is_some() &&",
+            ),
+            (
+                "a cursor that a request brought proves no audience",
+                "HeldCursor { cursor, admitted: false, _memory: None }",
+                "HeldCursor { cursor, admitted: true, _memory: None }",
+            ),
+            (
                 "a page is counted before it is sent",
                 "    *pages += 1;\n",
                 "",
             ),
             (
-                "a database asked for by id passes the decision of the head answers and the feed's intervals before its head is read",
+                "a database that only the request named passes the decision of the head answers and the feed's intervals before its head is read",
                 "watch.covered_birth(&self.node, &self.principal, database).await? else { return Ok(None) };",
                 "watch.pool.is_empty().then(Vec::new) else { return Ok(None) };",
             ),
             (
-                "a database asked for by id passes the decision of the head answers and the feed's intervals before its head is read",
+                "a database that only the request named passes the decision of the head answers and the feed's intervals before its head is read",
                 "if !self.ranges.iter().any(|range| range.contains(&birth)) {",
                 "if false {",
             ),

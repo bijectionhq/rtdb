@@ -236,9 +236,9 @@ message PoolWatchRequest {
   // them; PoolWatch refuses them InvalidRequest. After the feed position is
   // sampled, and then every 30 seconds, the node reads the head of each. The
   // first read that succeeds delivers the present head as a change, whether or
-  // not the database advanced, unless databases holds its cursor. From then on it is followed like one a page
-  // named. Its fired deadlines from before are not listed: the reader lists
-  // them.
+  // not the database advanced, unless databases holds its cursor. From then on
+  // it is followed like one a page named. Its fired deadlines from before are
+  // not listed: the reader lists them.
   // A page names in not_covered each of these databases that this feed does not
   // serve the caller. One that no page has named either way could not be read
   // yet and is read again.
@@ -272,6 +272,10 @@ message PoolWatchReply {
   }
 }
 
+// The feed tells an advance only of a database whose audience admits the
+// caller's proved member, as Heads, Subscribe and DatabaseRoute do. Another one
+// is left out without a word, also when a later attach admits the caller: the
+// reader then hears of the database at its next advance, or at once by id.
 message PoolWatchPage {
   reserved 1, 5, 6, 7, 12;
   reserved "next_name", "row_changes", "snapshot_complete", "snapshot_reset", "deadline_shards";
@@ -305,7 +309,7 @@ message PoolWatchPage {
   bytes from_feed_position = 11;
   // The pool signer's COSE_Sign1 statement over the registered selection and
   // this whole page: these are all the changes of these intervals after
-  // from_feed_position through position. Empty while the pool has no signer.
+  // from_feed_position through position that this reader may be told. Empty while the pool has no signer.
   // Check it with rtdb_adapter_api::evidence::cut::pool_page.
   //
   // It holds the serving node to its words and does not prove that nothing was

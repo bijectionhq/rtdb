@@ -52,6 +52,9 @@ struct PageChanges {
     by_database: BTreeMap<Bytes, EncodedChange>,
     /// The databases whose change on this page advanced their fired index.
     row_due: std::collections::BTreeSet<uuid::Uuid>,
+    /// The databases of this page whose audience does not admit the reader. A later page asks again, because the attach of
+    /// a fork gives it its audience.
+    left_out: std::collections::BTreeSet<uuid::Uuid>,
 }
 
 impl PageChanges {
@@ -83,6 +86,9 @@ struct EncodedChange {
 
 struct HeldCursor {
     cursor: proto::PoolWatchDatabaseCursor,
+    /// This feed itself found that the reader may be told of the database. A cursor that a request brought proves nothing.
+    /// The answer stands for the feed's life: a birth's audience never changes, and neither does the reader.
+    admitted: bool,
     _memory: Option<Arc<MemoryReservation>>,
 }
 
@@ -91,7 +97,7 @@ type DatabaseCursors = HashMap<Bytes, HeldCursor>;
 fn database_cursors(cursors: Vec<proto::PoolWatchDatabaseCursor>) -> DatabaseCursors {
     cursors
         .into_iter()
-        .map(|cursor| (cursor.database_id.clone(), HeldCursor { cursor, _memory: None }))
+        .map(|cursor| (cursor.database_id.clone(), HeldCursor { cursor, admitted: false, _memory: None }))
         .collect()
 }
 
@@ -163,12 +169,20 @@ enum FeedWindow<'a> {
     Replay(rtdb_pool_feed::FeedReplay<'a>),
 }
 
+/// Whom changes are applied for, and within which intervals.
+#[derive(Clone, Copy)]
+struct FeedReader<'a> {
+    node: &'a NodeHeads,
+    principal: &'a Principal,
+    capability: &'a AdmittedCapability,
+    verifier: &'a PoolFeedVerifier,
+    ranges: &'a [FeedInterval],
+}
+
 /// What one feed read is applied for.
 struct FeedRead<'a> {
     feed: &'a PoolFeed,
-    verifier: &'a PoolFeedVerifier,
-    capability: &'a AdmittedCapability,
-    ranges: &'a [FeedInterval],
+    reader: FeedReader<'a>,
     database: Option<uuid::Uuid>,
     cursors: &'a DatabaseCursors,
 }
@@ -303,9 +317,7 @@ impl PoolWatch {
         let cursors = DatabaseCursors::new();
         let read = FeedRead {
             feed,
-            verifier: &verifier,
-            capability: &capability,
-            ranges,
+            reader: FeedReader { node, principal, capability: &capability, verifier: &verifier, ranges },
             database: None,
             cursors: &cursors,
         };
@@ -358,7 +370,7 @@ impl PoolWatch {
         let sampled;
         let window = match window {
             FeedWindow::Live(start) if start.is_none_or(FeedPosition::is_empty) => {
-                sampled = read.feed.lookup(read.ranges).await.map_err(feed_poll_refusal)?;
+                sampled = read.feed.lookup(read.reader.ranges).await.map_err(feed_poll_refusal)?;
                 if sampled.is_empty() {
                     return Ok(AppliedPage {
                         changes: PageChanges::default(), from: Some(sampled.clone()), position: sampled, continuity: Continuity::Continuous,
@@ -376,8 +388,8 @@ impl PoolWatch {
         let mut limit = PER_SOURCE;
         loop {
             let page = match &window {
-                FeedWindow::Live(start) => read.feed.read_page(read.ranges, *start, limit).await,
-                FeedWindow::Replay(replay) => read.feed.read_replay_page(read.ranges, replay, limit).await,
+                FeedWindow::Live(start) => read.feed.read_page(read.reader.ranges, *start, limit).await,
+                FeedWindow::Replay(replay) => read.feed.read_replay_page(read.reader.ranges, replay, limit).await,
             }.map_err(feed_poll_refusal)?;
             let mut changes = PageChanges::default();
             let mut full_at = None;
@@ -386,7 +398,7 @@ impl PoolWatch {
                     continue;
                 }
                 match self
-                    .apply_feed_change(read.verifier, read.capability, read.ranges, change, None, read.cursors, &mut changes)
+                    .apply_feed_change(&read.reader, change, None, read.cursors, &mut changes)
                     .await?
                 {
                     Applied::Consumed => {}
@@ -443,9 +455,7 @@ impl PoolWatch {
             let prior_pos = request_position(node.access.cell(), &request)?;
             let read = FeedRead {
                 feed,
-                verifier: &verifier,
-                capability: &capability,
-                ranges,
+                reader: FeedReader { node, principal, capability: &capability, verifier: &verifier, ranges },
                 database,
                 cursors,
             };
@@ -512,17 +522,20 @@ impl PoolWatch {
     /// Applies one head change to its database's cursor and to the page.
     /// `quorum` is the end of `change`'s batch when this node itself read from a keeper quorum that it is committed.
     /// Otherwise the position is the one the writer's seal says is committed.
-    #[expect(clippy::too_many_arguments, reason = "the page, its cursors and the authority are separate borrows")]
+    ///
+    /// Coverage names no tenant, so an advance of a database whose audience does not admit the reader is left out: it would
+    /// tell that the database exists and when it is written, which the head answers and a subscription refuse. The audience
+    /// is asked where they ask it ([`Self::member_birth_key`]), once per database and feed while it admits. A dropped
+    /// database keeps its birth record as long as its drop record is retained, so its end is still told.
     async fn apply_feed_change(
         &self,
-        verifier: &PoolFeedVerifier,
-        capability: &AdmittedCapability,
-        ranges: &[FeedInterval],
+        reader: &FeedReader<'_>,
         change: &FeedChange,
         quorum: Option<Lsn>,
         cursors: &DatabaseCursors,
         changes: &mut PageChanges,
     ) -> Reply<Applied> {
+        let FeedReader { node, principal, capability, verifier, ranges } = *reader;
         if !ranges.iter().any(|range| range.contains(&change.feed_key)) {
             return Ok(Applied::Consumed);
         }
@@ -538,6 +551,16 @@ impl PoolWatch {
         }
 
         let id = Bytes::copy_from_slice(&db_id);
+        let database = uuid::Uuid::from_bytes(db_id);
+        if changes.left_out.contains(&database) {
+            return Ok(Applied::Consumed);
+        }
+        if !cursors.get(&id).is_some_and(|held| held.admitted) && !changes.by_database.contains_key(&id)
+            && self.member_birth_key(node, principal, database).await.map_err(|error| refusal(&error))?.is_none()
+        {
+            changes.left_out.insert(database);
+            return Ok(Applied::Consumed);
+        }
         let mut state = changes
             .cursor(cursors, &id)
             .cloned()
@@ -1129,5 +1152,40 @@ mod page_changes_tests {
         assert_eq!(limit.feed_item.and_then(|item| item.position), Some(Position::Cell(item)));
         assert!(empty.by_database.is_empty());
         assert!(empty.first.is_none());
+    }
+}
+
+#[cfg(test)]
+mod audience_tests {
+    use super::super::{test_fixtures::{Fixture, address, query}, tests::feed_range_reader};
+    use super::*;
+
+    /// Both databases lie in the reader's coverage. Coverage names no tenant.
+    #[tokio::test]
+    async fn a_pool_feed_leaves_out_an_advance_of_a_database_whose_audience_does_not_admit_the_reader() {
+        let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
+        let fixture = Fixture::with_registers(rtdb_cell_due::due_store::DueStore::new(store.clone()));
+        let within = |ordinal: u128| (u128::from(b'a') << 120) | ordinal;
+        let reader = feed_range_reader(&fixture, store).await;
+        let ranges = [FeedInterval { start: b"a".to_vec(), end: Some(b"b".to_vec()) }];
+        let admitted = fixture.create("admitted", within(1)).await;
+        let foreign = fixture.bind_with_birth_access("foreign", within(2), Some(rtdb_database::attached::TenantAccess::Hidden)).await;
+        fixture.log.birth(&address(foreign), logkeeper_contract::Birth::empty(address(foreign).db, Bytes::from_static(b"root"))).await.unwrap();
+
+        let (node, watch) = (&fixture.heads, fixture.heads.pool_watch.as_ref().unwrap());
+        let capability = reader.capability().unwrap();
+        let verifier = node.access.feed_verifier("pool").await.unwrap().unwrap();
+        let applied = async |database: uuid::Uuid, cursors: &DatabaseCursors| {
+            let change = node.access.read_feed_head("pool", database).await.unwrap().unwrap();
+            let mut changes = PageChanges::default();
+            let reader = FeedReader { node, principal: &reader, capability, verifier: &verifier, ranges: &ranges };
+            assert_eq!(watch.apply_feed_change(&reader, &change, None, cursors, &mut changes).await.unwrap(), Applied::Consumed);
+            changes.by_database.into_keys().collect::<Vec<_>>()
+        };
+        assert_eq!(applied(admitted.0, &DatabaseCursors::new()).await, [query(admitted).database_id]);
+        let brought = database_cursors(vec![proto::PoolWatchDatabaseCursor { database_id: query(foreign).database_id, ..Default::default() }]);
+        for cursors in [DatabaseCursors::new(), brought] {
+            assert!(applied(foreign.0, &cursors).await.is_empty(), "a cursor that the request brings admits nobody");
+        }
     }
 }

@@ -2532,7 +2532,7 @@ impl rtdb_pool_feed::KeeperAdvanceSource for ScriptedRanges {
 }
 
 /// A capability-chain reader of the feed interval `[a, b)` in `pool`.
-async fn feed_range_reader(fixture: &Fixture, store: rtdb_blob::RegisterSpace) -> Arc<Principal> {
+pub(super) async fn feed_range_reader(fixture: &Fixture, store: rtdb_blob::RegisterSpace) -> Arc<Principal> {
     use rtdb_cell_records::grant_roots::GrantRoots;
     use rtdb_crypto::{KeyDigest, PublicKey, signed::Signed};
     use rtdb_identity::NodeKey;

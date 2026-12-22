@@ -9,7 +9,7 @@
     {
       "paths": ["rust/crates/adapter-server/src/cell/heads/route/pool_watch/subscription.rs"],
       "require": {
-        "a capability feed obtains the birth key only for its proved member": "let key = self\\.member_birth_key\\(node, principal, db\\)\\.await\\?;\\s*self\\.confirm_key\\(node, principal, db, labels, key\\)\\s*\\}\\s*(?:///[^\\n]*\\s*)*async fn member_birth_key\\([^)]*\\) -> Result<Option<Vec<u8>>> \\{\\s*node\\.access\\.admitted_birth_feed_key\\(db, principal\\.tenant_member\\(\\)\\)\\.await\\s*\\}[\\s\\S]*?fn release_sealed_page\\([\\s\\S]*?let key = self\\.member_birth_key\\(node, principal, db\\)\\.await\\?\\.ok_or_else\\(forbidden\\)\\?;"
+        "a capability feed obtains the birth key only for its proved member": "let key = self\\.member_birth_key\\(node, principal, db\\)\\.await\\?;\\s*self\\.confirm_key\\(node, principal, db, labels, key\\)\\s*\\}\\s*(?:///[^\\n]*\\s*)*pub\\(super\\) async fn member_birth_key\\([^)]*\\) -> Result<Option<Vec<u8>>> \\{\\s*node\\.access\\.admitted_birth_feed_key\\(db, principal\\.tenant_member\\(\\)\\)\\.await\\s*\\}[\\s\\S]*?fn release_sealed_page\\([\\s\\S]*?let key = self\\.member_birth_key\\(node, principal, db\\)\\.await\\?\\.ok_or_else\\(forbidden\\)\\?;"
       }
     },
     {

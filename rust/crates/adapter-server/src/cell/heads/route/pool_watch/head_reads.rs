@@ -13,9 +13,7 @@ use super::*;
 
 /// What one database's head read is applied for.
 pub(super) struct HeadRead<'a> {
-    pub(super) verifier: &'a PoolFeedVerifier,
-    pub(super) capability: &'a AdmittedCapability,
-    pub(super) ranges: &'a [FeedInterval],
+    pub(super) reader: FeedReader<'a>,
     pub(super) database: uuid::Uuid,
     /// The position the follower started from. It is told of nothing at or below it.
     pub(super) from: u64,
@@ -70,11 +68,11 @@ impl PoolWatch {
         state: Option<&proto::PoolWatchDatabaseCursor>, cursors: &DatabaseCursors, changes: &mut PageChanges,
     ) -> Reply<()> {
         let applied = self
-            .apply_feed_change(read.verifier, read.capability, read.ranges, change, committed, cursors, changes)
+            .apply_feed_change(&read.reader, change, committed, cursors, changes)
             .await?;
         let (Applied::AwaitingPredecessor, Some(state)) = (applied, state) else { return Ok(()) };
-        let Some(Head::Hot { genesis, .. }) = cursor_head(read.verifier, &change.db, state)? else { return Ok(()) };
-        let Some(seal) = read.verifier.segment_end(&genesis).await.map_err(|error| refusal(&error))? else {
+        let Some(Head::Hot { genesis, .. }) = cursor_head(read.reader.verifier, &change.db, state)? else { return Ok(()) };
+        let Some(seal) = read.reader.verifier.segment_end(&genesis).await.map_err(|error| refusal(&error))? else {
             return Ok(());
         };
         let rest = FeedChange {
@@ -89,10 +87,10 @@ impl PoolWatch {
             birth: None,
         };
         let applied = self
-            .apply_feed_change(read.verifier, read.capability, read.ranges, &rest, Some(seal.last), cursors, changes)
+            .apply_feed_change(&read.reader, &rest, Some(seal.last), cursors, changes)
             .await?;
         if applied == Applied::Consumed {
-            self.apply_feed_change(read.verifier, read.capability, read.ranges, change, committed, cursors, changes)
+            self.apply_feed_change(&read.reader, change, committed, cursors, changes)
                 .await?;
         }
         Ok(())

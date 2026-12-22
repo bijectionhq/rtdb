@@ -1169,6 +1169,8 @@ entity FollowedDatabase {
     -- A database that no page ever named and no reader asked for is not followed: its discovery stays the range owner's word.
     -- A streaming pool feed takes at most 1024 databases by id, reads the head of each at once after its position and then once a period, and delivers the first head it reads.
     -- It serves one only if the head answers and a database subscription would (`covered_birth`: the database's audience and the capability's Read on its birth) and its birth lies in the feed's intervals.
+    -- A page tells an advance only of a database whose audience admits the reader, by the same question, and leaves another out without a word. PoolWatch and PoolHeadReplay do the same.
+    -- An audience never changes after the birth is published, so one answer that admits stands for the feed's life. One that does not is asked again: a reserved fork is hidden until its attach.
     -- It answers `not_covered` alike for a database that is absent, serves in another pool, lies outside the intervals or is not the reader's, all of them at the end of one sweep.
     -- A database that no page names either way could not be read yet. No completeness claim speaks of it.
     delivered_version: Integer

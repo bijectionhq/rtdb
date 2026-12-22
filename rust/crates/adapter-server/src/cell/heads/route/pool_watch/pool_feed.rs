@@ -126,10 +126,13 @@ impl PoolWatch {
                             return false;
                         };
                         let mut changes = PageChanges::default();
+                        let reader = FeedReader {
+                            node: &node, principal: &principal, capability: &capability, verifier: &verifier, ranges: &ranges,
+                        };
                         for change in &feed_page.changes {
                             loop {
                                 match watch
-                                    .apply_feed_change(&verifier, &capability, &ranges, change, None, cursors, &mut changes)
+                                    .apply_feed_change(&reader, change, None, cursors, &mut changes)
                                     .await
                                 {
                                     Ok(Applied::Consumed) => break,
@@ -212,6 +215,8 @@ struct HeadSweep {
 struct Round {
     /// The databases whose cursor is held. The sweep's claim counts them.
     followed: BTreeSet<uuid::Uuid>,
+    /// Those of `followed` that this feed has not found to be the reader's yet: it knows them from the request alone.
+    unproved: BTreeSet<uuid::Uuid>,
     /// The databases asked for by id whose cursor is not held. No claim speaks of them.
     unheld: BTreeSet<uuid::Uuid>,
 }
@@ -233,14 +238,15 @@ impl HeadSweep {
                 due = due.saturating_add(HEAD_READ_PERIOD).max(watch.monotonic.now());
                 watch.monotonic.sleep_until(due).await;
             }
-            let Round { followed, unheld } = self.begin(watch).await;
+            let Round { followed, unproved, unheld } = self.begin(watch).await;
+            let unproved = &unproved;
             // A change that named one took the statement back.
             told.retain(|database| !followed.contains(database));
             let sweep = &self;
             seen.retain(|database, _| followed.contains(database));
             let mut not_covered = BTreeSet::new();
             let mut heads = stream::iter(unheld)
-                .map(|database| async move { (database, sweep.read_by_id(watch, database).await) })
+                .map(|database| async move { (database, sweep.read_covered(watch, database).await) })
                 .buffer_unordered(HEAD_READS_IN_FLIGHT);
             while let Some((database, head)) = heads.next().await {
                 match head {
@@ -260,8 +266,8 @@ impl HeadSweep {
             drop(heads);
             let mut heads = stream::iter(followed)
                 .map(|database| async move {
-                    let head = if sweep.by_id.contains(&database) {
-                        sweep.read_by_id(watch, database).await
+                    let head = if unproved.contains(&database) {
+                        sweep.read_covered(watch, database).await
                     } else {
                         sweep.node.access.read_feed_head(&watch.pool, database).await
                     };
@@ -307,10 +313,10 @@ impl HeadSweep {
         }, PageChanges::default(), delivered.as_ref(), delivered.as_ref()).await
     }
 
-    /// The present head of a database asked for by id, or `None` when this feed does not serve it to the caller. The caller's
+    /// The present head of a database that only the request named, or `None` when this feed does not serve it to the caller. The caller's
     /// right to the database is the one decision of the head answers and of a database subscription
     /// ([`PoolWatch::covered_birth`]). The interval, and again the right, are those of every delivered advance.
-    async fn read_by_id(&self, watch: &PoolWatch, database: uuid::Uuid) -> Result<Option<FeedChange>> {
+    async fn read_covered(&self, watch: &PoolWatch, database: uuid::Uuid) -> Result<Option<FeedChange>> {
         let Some(birth) = watch.covered_birth(&self.node, &self.principal, database).await? else { return Ok(None) };
         if !self.ranges.iter().any(|range| range.contains(&birth)) {
             return Ok(None);
@@ -358,7 +364,9 @@ impl HeadSweep {
         state.sweeps.begin(sweep_start(watch, &self.verifier), pages, followed.len());
         let unheld = self.by_id.iter().copied()
             .filter(|database| !state.cursors.contains_key(database.as_bytes().as_slice())).collect();
-        Round { followed, unheld }
+        let unproved = followed.iter().copied()
+            .filter(|database| state.cursors.get(database.as_bytes().as_slice()).is_some_and(|held| !held.admitted)).collect();
+        Round { followed, unproved, unheld }
     }
 
     /// Delivers one head read at the feed's own position, which it does not move. Returns whether the feed goes on.
@@ -367,6 +375,8 @@ impl HeadSweep {
         if !matches!(head, Ok(Some(_))) {
             // Unreadable, or gone from this pool. The reader was not told of either, so nothing is shown.
             state.sweeps.missed();
+        } else if let Some(held) = state.cursors.get_mut(database.as_bytes().as_slice()) {
+            held.admitted = true;
         }
         if !self.deliver_head(watch, &mut state, database, head.ok().flatten(), seen, false).await {
             return false;
@@ -387,7 +397,11 @@ impl HeadSweep {
             return false;
         };
         let read = HeadRead {
-            verifier: &self.verifier, capability: &self.capability, ranges: &self.ranges, database, from: 0, by_id,
+            reader: FeedReader {
+                node: &self.node, principal: &self.principal, capability: &self.capability, verifier: &self.verifier,
+                ranges: &self.ranges,
+            },
+            database, from: 0, by_id,
         };
         let mut changes = PageChanges::default();
         if let Err(reason) = watch.settle_head(&read, change, seen, cursors, &mut changes).await {
@@ -529,7 +543,7 @@ async fn deliver(to: Delivery<'_>, changes: PageChanges, from: Option<&FeedPosit
         };
         cursors.insert(
             cursor.database_id.clone(),
-            HeldCursor { cursor: cursor.clone(), _memory: Some(mem) },
+            HeldCursor { cursor: cursor.clone(), admitted: true, _memory: Some(mem) },
         );
     }
     *pages += 1;

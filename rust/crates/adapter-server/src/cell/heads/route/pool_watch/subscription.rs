@@ -69,7 +69,7 @@ impl PoolWatch {
     }
 
     /// The birth key of `db`, read only for the caller's proved tenant member.
-    async fn member_birth_key(&self, node: &NodeHeads, principal: &Principal, db: uuid::Uuid) -> Result<Option<Vec<u8>>> {
+    pub(super) async fn member_birth_key(&self, node: &NodeHeads, principal: &Principal, db: uuid::Uuid) -> Result<Option<Vec<u8>>> {
         node.access.admitted_birth_feed_key(db, principal.tenant_member()).await
     }
 
@@ -327,7 +327,10 @@ impl Subscriber {
         let cursors = database_cursors(self.resume.database.iter().cloned().collect());
         let mut changes = PageChanges::default();
         let read = HeadRead {
-            verifier: &verifier, capability: &capability, ranges: std::slice::from_ref(&self.interval),
+            reader: super::FeedReader {
+                node, principal: &self.principal, capability: &capability, verifier: &verifier,
+                ranges: std::slice::from_ref(&self.interval),
+            },
             database: self.database, from: self.from, by_id: false,
         };
         let settled = watch.settle_head(&read, change, &mut self.heads, &cursors, &mut changes).await;

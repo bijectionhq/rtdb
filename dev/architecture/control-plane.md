@@ -848,6 +848,7 @@ Every `HEAD_READ_PERIOD` (30 s) a database subscription, and a streaming pool fe
 No range owner takes part in that read.
 A head ahead of the cursor is delivered from the log through the same continuity checks, and one still undelivered at the next read ends the stream with `incomplete_history`.
 While those reads succeed, an owner can therefore delay an advance by at most one period and hide it from the reader's knowledge for at most two.
+A pool feed tells an advance only of a database whose audience admits the reader, at a cost of one birth-register read per database and feed, and leaves another out without a word.
 A streaming pool feed follows the databases it was resumed with, those a page has named and at most 1024 that its request asks for by id (`PoolWatchRequest.follow`), at a cost of one register read and one keeper round per database and period, 16 at a time.
 A database asked for by id is read at once, after the feed's position, and its present head is delivered also when it is idle.
 Its reader needs what the head answers and a database subscription need, and the page names every other one in `not_covered`, without a reason.
