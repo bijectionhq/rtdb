@@ -805,34 +805,14 @@ fn compare_day_instant(day: i64, instant: Instant) -> Ordering {
         .then_with(|| 0u32.cmp(&instant.nanos()))
 }
 
+/// Decimals order by value: verified `decimal_order::decimals` within `i128` (Lean `Relational.decimalOrder`), and as
+/// big integers when a rescaled coefficient leaves `i128`.
 fn compare_decimals(a: &DecimalCoeff<'_>, scale_a: i32, b: &DecimalCoeff<'_>, scale_b: i32) -> Ordering {
-    let sign_a = a.sign();
-    let sign_b = b.sign();
-    if sign_a != sign_b {
-        return sign_a.cmp(&sign_b);
+    if let (Some(av), Some(bv)) = (a.as_i128(), b.as_i128())
+        && let Some(order) = crate::decimal_order::decimals(av, scale_a, bv, scale_b)
+    {
+        return order.into();
     }
-    if sign_a == Ordering::Equal {
-        return Ordering::Equal;
-    }
-
-    if let (Some(av), Some(bv)) = (a.as_i128(), b.as_i128()) {
-        if scale_a == scale_b {
-            return av.cmp(&bv);
-        }
-        let diff = i64::from(scale_a) - i64::from(scale_b);
-        if diff.unsigned_abs() <= 38 {
-            if let Some(factor) = 10_i128.checked_pow(diff.unsigned_abs() as u32) {
-                if diff > 0 {
-                    if let Some(scaled_b) = bv.checked_mul(factor) {
-                        return av.cmp(&scaled_b);
-                    }
-                } else if let Some(scaled_a) = av.checked_mul(factor) {
-                    return scaled_a.cmp(&bv);
-                }
-            }
-        }
-    }
-
     compare_bigint_decimals(&a.to_bigint(), i64::from(scale_a), &b.to_bigint(), i64::from(scale_b))
 }
 

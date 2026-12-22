@@ -1,0 +1,16 @@
+[
+  {
+    "name": "scale_ignored",
+    "file": "rust/crates/value/src/decimal_order.rs",
+    "find": "        by_value(left, right * ten_to((left_scale - right_scale) as nat))",
+    "replace": "        by_value(left, right)",
+    "theorem": "link_decimal_order"
+  },
+  {
+    "name": "power_of_nine",
+    "file": "rust/crates/value/src/decimal_order.rs",
+    "find": "    if exponent == 0 { 1 } else { 10 * ten_to((exponent - 1) as nat) }",
+    "replace": "    if exponent == 0 { 1 } else { 9 * ten_to((exponent - 1) as nat) }",
+    "theorem": "link_decimal_order"
+  }
+]

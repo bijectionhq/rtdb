@@ -19,6 +19,7 @@ pub mod cut_selection;
 #[cfg(feature = "arrow")]
 pub mod decimal_arrow;
 pub mod decimal_float;
+pub mod decimal_order;
 pub mod decimal_text;
 pub mod epoch_timestamp;
 pub mod epochs;

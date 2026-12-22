@@ -898,6 +898,61 @@ theorem key_equality_is_order {β : Type} (rank : β → Nat) (within : β → �
 theorem sorted_ascending {α : Type} (nullsFirst : Bool) (order : α → α → Ordering) (a b : α) :
     sorted false nullsFirst order (some a) (some b) = order a b := rfl
 
+/-! ### Decimals
+
+A decimal is `coefficient * 10^-scale`. Two decimals order as their coefficients do once both are written at the
+larger scale (`decimalOrder`), so a spelling with more trailing zeros orders as the same value
+(`decimalOrder_rescale`), while the unscaled coefficients would misorder (`coefficients_misorder`). Rust refinement:
+`rtdb_value::decimal_order::decimals` (Verus area `decimal_order`, link area `decimal_order`), called by
+`order.rs` `compare_decimals`. -/
+
+/-- The order of `left * 10^-leftScale` and `right * 10^-rightScale`. -/
+def decimalOrder (left leftScale right rightScale : Int) : Ordering :=
+  if rightScale ≤ leftScale then byValue left (right * 10 ^ (leftScale - rightScale).toNat)
+  else byValue (left * 10 ^ (rightScale - leftScale).toNat) right
+
+/-- A positive factor on both sides leaves the order. -/
+theorem byValue_mul_pos (a b c : Int) (positive : 0 < c) : byValue (a * c) (b * c) = byValue a b := by
+  unfold byValue
+  simp only [Int.mul_lt_mul_right positive]
+
+theorem decimalOrder_same (left right scale : Int) : decimalOrder left scale right scale = byValue left right := by
+  simp [decimalOrder]
+
+/-- Trailing zeros never move a decimal: `left * 10^k` at scale `leftScale + k` is the same value. -/
+theorem decimalOrder_rescale (left leftScale right rightScale : Int) (k : Nat) :
+    decimalOrder (left * 10 ^ k) (leftScale + k) right rightScale = decimalOrder left leftScale right rightScale := by
+  have ten : ∀ n : Nat, (0 : Int) < 10 ^ n := fun _ => Int.pow_pos (by decide)
+  unfold decimalOrder
+  by_cases h : rightScale ≤ leftScale
+  · have h' : rightScale ≤ leftScale + k := by omega
+    rw [ite_eq_left h', ite_eq_left h]
+    have split : (10 : Int) ^ (leftScale + k - rightScale).toNat = 10 ^ (leftScale - rightScale).toNat * 10 ^ k := by
+      rw [← Int.pow_add]
+      congr 1
+      omega
+    rw [split, ← Int.mul_assoc, byValue_mul_pos _ _ _ (ten k)]
+  · rw [ite_eq_right h]
+    by_cases h' : rightScale ≤ leftScale + k
+    · rw [ite_eq_left h']
+      have split : (10 : Int) ^ k =
+          10 ^ (rightScale - leftScale).toNat * 10 ^ (leftScale + k - rightScale).toNat := by
+        rw [← Int.pow_add]
+        congr 1
+        omega
+      rw [split, ← Int.mul_assoc, byValue_mul_pos _ _ _ (ten _)]
+    · rw [ite_eq_right h']
+      have split : (10 : Int) ^ (rightScale - leftScale).toNat =
+          10 ^ k * 10 ^ (rightScale - (leftScale + k)).toNat := by
+        rw [← Int.pow_add]
+        congr 1
+        omega
+      rw [split, Int.mul_assoc]
+
+/-- Control: unscaled, the coefficients misorder. `1.0` (coefficient 10, scale 1) lies below `2`, yet `10 > 2`. -/
+theorem coefficients_misorder : decimalOrder 10 1 2 0 = .lt ∧ byValue (10 : Int) 2 = .gt := by
+  decide
+
 /-! ### XTDB's byte comparator
 
 `compare` over text, keywords, UUIDs and binary values answers a number whose sign is the byte order: the first

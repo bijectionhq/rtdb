@@ -839,6 +839,13 @@
       "chunk_difference": "RTDB.Query.Relational.chunkDifference"
     }
   },
+  "decimal_order": {
+    "rust/crates/value/src/decimal_order.rs": {
+      "ten_to": null,
+      "by_value": null,
+      "decimal_order": "RTDB.Query.Relational.decimalOrder"
+    }
+  },
   "percentile": {
     "rust/crates/value/src/percentile.rs": {
       "discrete_ranks": "RTDB.Query.Aggregates.discreteRanks",
