@@ -14,7 +14,7 @@ use rtdb_history::writer_evidence::{BatchEnd, VerifiedSeal, admits_replay};
 use rtdb_value::error::{Anomaly, Kind, NotFoundKind, Result};
 use uuid::Uuid;
 
-use rtdb_fold_persisted::durable_roots::{ColdImage, ReplayBase, RootNamed, StoredRoots, newest_replay_base, object_at, publication::PublishedCheckpoint};
+use rtdb_fold_persisted::durable_roots::{ColdImage, RootNamed, StoredRoots, newest_replay_base, object_at, publication::PublishedCheckpoint};
 
 mod step;
 mod tail;
@@ -208,7 +208,7 @@ async fn walk_through_mode(
     }
     let through = if mode == WalkMode::Recorded { Some(current.genesis.predecessor_end()) } else { through };
     let newest = newest_replay_base(store, log.database(), through).await?;
-    let ReplayBase { image, damaged } = newest;
+    let (image, damaged) = newest.or_older();
     let walked = walk_from(log, store, current, through, mode, image).await;
     match (walked, damaged) {
         (Err(error), Some(damaged)) if unanswered(&error, &damaged) => Err(root_damaged(log.database(), &damaged, &error)),

@@ -2,6 +2,19 @@
 
 use super::*;
 
+/// Refuses while the store holds a root at `end`, the end of a segment that a loss would give up. A root object at or below
+/// `end` that does not open refuses too: once an older version of the object is put back, it can hold those records.
+async fn refuse_stored_end(store: &rtdb_unit_store::unit_store::UnitStore, db: Db, end: Lsn) -> Result<()> {
+    let stored = rtdb_fold_persisted::durable_roots::newest_replay_base(store, db.0, Some(end)).await?.undamaged()?;
+    if stored.is_some_and(|image| image.through >= end) {
+        return Err(Anomaly::from_code(rtdb_writer::errors::LOSS_BOUNDARY_PENDING, format!(
+            "{db}: the object store holds a root at {}, the end of the segment before the lost one, so its records are not lost. \
+             Nothing was declared; retry", end.0,
+        )));
+    }
+    Ok(())
+}
+
 impl Seats {
     /// The head of `db` at `version`, when `evidence` shows its hot segment lost ([`decide::loss`]).
     pub(in crate::lifecycle) async fn admit_loss(
@@ -171,13 +184,7 @@ impl Seats {
             return Err(log_error(refusal));
         }
         let buffers = self.databases.opener().buffers();
-        let stored = rtdb_fold_persisted::durable_roots::newest_replay_base(buffers.object_store().as_ref(), db.0, Some(end.through)).await?;
-        if stored.is_some_and(|image| image.through >= end.through) {
-            return Err(Anomaly::from_code(rtdb_writer::errors::LOSS_BOUNDARY_PENDING, format!(
-                "{db}: the object store holds a root at {}, the end of the segment before the lost one, so its records are not lost. \
-                 Nothing was declared; retry", end.through.0,
-            )));
-        }
+        refuse_stored_end(buffers.object_store().as_ref(), db, end.through).await?;
         let from = surviving.0.checked_add(1).map(Lsn).ok_or_else(|| log_error(Refusal::Exhausted))?;
         log.account_replaced(hot, from, evidence).await?.map_err(|waits| decide::replaced_stands(db, &waits))
     }
@@ -273,5 +280,29 @@ impl Seats {
             self.databases.opener().parent_roots().remember_object(parent.db.clone(), &image);
         }
         Ok((cold.root, basis))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Nobody published the object at the end of the replaced segment, and it does not open. The birth root below it is no sign
+    /// that nothing is stored.
+    #[tokio::test]
+    async fn a_damaged_root_at_the_end_of_a_replaced_segment_is_no_loss() {
+        use rtdb_fold_persisted::{durable_roots::{ColdImage, put_birth_root, root_key}, meta::DEFAULT_HISTORY_WINDOW};
+
+        let db = Db(uuid::Uuid::from_u128(1));
+        let store = rtdb_unit_store::memory::writer();
+        let terms = rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed);
+        put_birth_root(store.as_ref(), db.0, &ColdImage::empty(DEFAULT_HISTORY_WINDOW, terms).unwrap(), None).await.unwrap();
+        refuse_stored_end(store.as_ref(), db, Lsn(7)).await.unwrap();
+
+        let damaged = root_key(db.0, Lsn(7), 1, [8; 32], b"whole").unwrap();
+        store.put(&damaged, Bytes::from_static(b"damaged")).await.unwrap();
+        let refused = refuse_stored_end(store.as_ref(), db, Lsn(7)).await.unwrap_err();
+        assert_ne!(refused.code, rtdb_writer::errors::LOSS_BOUNDARY_PENDING, "the object does not open: {refused}");
+        refuse_stored_end(store.as_ref(), db, Lsn(6)).await.unwrap();
     }
 }

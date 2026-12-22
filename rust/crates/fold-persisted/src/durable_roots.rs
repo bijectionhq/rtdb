@@ -1425,7 +1425,7 @@ pub async fn newest_object_through(store: &UnitStore, db: Uuid, through: Option<
 /// The listing precedes the register read. A writer registers a root before it writes the object, so a listed root
 /// the register lacks was released.
 ///
-/// A damaged object is passed over, and [`ReplayBase::damaged`] says so. Below it only a root whose files are still kept
+/// A damaged object is passed over, and the [`ReplayBase`] says so to every caller. Below it only a root whose files are still kept
 /// answers: one the register holds, or a birth root while the register publishes none or where the birth was empty. Whether
 /// the log above that root is whole is for the caller's walk or scan to show.
 pub async fn newest_replay_base(store: &UnitStore, db: Uuid, through: Option<Lsn>) -> Result<ReplayBase> {
@@ -1435,20 +1435,25 @@ pub async fn newest_replay_base(store: &UnitStore, db: Uuid, through: Option<Lsn
     Ok(ReplayBase { image, damaged })
 }
 
-/// The root a replay can start from, and why a newer one was passed over.
+/// The root a replay can start from, and why a newer one was passed over. Neither can be taken without the other: the older
+/// root holds none of the records between the two.
 pub struct ReplayBase {
-    pub image: Option<ColdImage>,
-    pub damaged: Option<Anomaly>,
+    image: Option<ColdImage>,
+    damaged: Option<Anomaly>,
 }
 
 impl ReplayBase {
-    /// The base, for a caller whose own scan reads every record above it. A damaged object is never read as absent.
-    pub fn found(self) -> Result<Option<ColdImage>> {
-        match self {
-            Self { image: Some(image), .. } => Ok(Some(image)),
-            Self { image: None, damaged } => damaged.map_or(Ok(None), Err),
+    /// The newest root, for a caller that takes it for the whole of what is stored. A newer object that does not open refuses.
+    pub fn undamaged(self) -> Result<Option<ColdImage>> {
+        match self.damaged {
+            Some(damaged) => Err(damaged),
+            None => Ok(self.image),
         }
     }
+
+    /// The newest root that opens, and the refusal of the newest one that was passed over for it. Only a caller that reads every
+    /// record above the older root may go on from it.
+    pub fn or_older(self) -> (Option<ColdImage>, Option<Anomaly>) { (self.image, self.damaged) }
 }
 
 /// Whether the files of a root below a damaged one are still kept, by the root's name alone. The files of a released root
@@ -2278,7 +2283,7 @@ pub(crate) mod tests {
         Passthrough::birth_copy(db, 4).unwrap().write(store.as_ref(), Bytes::from_static(b"damaged too")).await.unwrap();
         restore_birth_object(store.as_ref(), db, 5, &image).await.unwrap();
         assert_eq!(birth_object(store.as_ref(), db).await.unwrap().unwrap().object(), image.object());
-        assert_eq!(newest_replay_base(store.as_ref(), db, None).await.unwrap().found().unwrap().unwrap().object(), image.object());
+        assert_eq!(newest_replay_base(store.as_ref(), db, None).await.unwrap().undamaged().unwrap().unwrap().object(), image.object());
         put_birth_root(store.as_ref(), db, &image, None).await.unwrap();
 
         restore_birth_object(store.as_ref(), db, 6, &image).await.unwrap();
@@ -2871,14 +2876,15 @@ pub(crate) mod tests {
             records.write_root_register(db, 1, [(4, [3; 32])], None).await.unwrap();
             let base = newest_replay_base(store, db, None).await.unwrap();
             assert!(base.damaged.is_none(), "a released root is no damage of the database");
-            let found = base.found().unwrap().unwrap();
+            let found = base.undamaged().unwrap().unwrap();
             assert_eq!((found.through, found.catalog().unwrap()), (Lsn(4), [3; 32]));
 
             // The register holds the damaged root, first as an upload and then as the newest one that it publishes.
             records.write_root_register(db, 1, [(4, [3; 32])], Some((7, [8; 32]))).await.unwrap();
             let base = newest_replay_base(store, db, None).await.unwrap();
             assert!(base.damaged.is_some(), "a supplied root that cannot be read is reported");
-            assert_eq!(base.image.unwrap().through, Lsn(4), "the root below it keeps its files");
+            assert_eq!(base.image.as_ref().unwrap().through, Lsn(4), "the root below it keeps its files");
+            assert!(base.undamaged().is_err(), "the older root is not the whole of what is stored");
             records.write_root_register(db, 1, [(4, [3; 32]), (7, [8; 32])], None).await.unwrap();
             assert_eq!(newest_replay_base(store, db, None).await.unwrap().image.unwrap().through, Lsn(4));
 
@@ -2886,7 +2892,7 @@ pub(crate) mod tests {
             records.write_root_register(db, 1, [(7, [8; 32])], None).await.unwrap();
             let base = newest_replay_base(store, db, None).await.unwrap();
             assert!(base.image.is_none());
-            assert!(base.found().is_err(), "a damaged root is never read as absent");
+            assert!(base.undamaged().is_err(), "a damaged root is never read as absent");
         }
 
         /// A birth root answers below a damaged root while no root is published. After that only an empty birth does.
