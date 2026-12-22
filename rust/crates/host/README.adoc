@@ -94,6 +94,7 @@ Publication, export-capture and signal-registration errors also close or join th
 Run the process declared by the deployment configuration with `rtdb run --config FILE`.
 The node applies indexing enablement, skipped transaction IDs, trie limits, flush policy, compactor options, GC options and database membership from its startup settings.
 `--memory-limit` or `RTDB_MEMORY_LIMIT_BYTES` controls the allocation ceiling shared by the cache and execution regions.
+A node or worker whose execution region is below 64 MiB does not start, because one page schema may need that much.
 Without either, it is half the memory the process may use: physical memory, lowered to the tightest `memory.max` (cgroup v2) or `memory.limit_in_bytes` (cgroup v1) on the process's own cgroup, as `/proc/self/cgroup` names it, or on any ancestor.
 A small container therefore gets a budget below one GiB rather than one the kernel would kill before it refuses; one GiB applies only when neither memory figure is known.
 `ParsedConfiguration` owns startup settings and their allocation reservations until they transfer into the execution region.

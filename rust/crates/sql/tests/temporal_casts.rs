@@ -105,6 +105,10 @@ async fn duration_literals_execute_at_microsecond_precision() {
 
 #[tokio::test]
 async fn keyword_literals_accept_one_optional_leading_colon() {
+    for spelling in ["in progress", "::example", ""] {
+        let refused = query(&format!("SELECT KEYWORD '{spelling}'"), "UTC").await.unwrap_err();
+        assert_eq!(refused.code.name, "rtdb.value/invalid-keyword", "a literal takes the spellings a cast takes: {spelling:?}");
+    }
     let (ty, value) = query("SELECT KEYWORD ':example' = KEYWORD 'example'", "UTC").await.unwrap();
     assert_eq!((ty, value), (LogicalType::Scalar(ScalarType::Bool), V::Bool(true)));
 }

@@ -331,9 +331,7 @@ impl ExpressionBinder<'_, '_> {
                             Expr::Literal(Value::Uri(value.clone()))
                         }
                         ast::DataType::Keyword => {
-                            Expr::Literal(Value::Keyword(rtdb_value::id::Keyword::from_name(
-                                value.strip_prefix(':').unwrap_or(value),
-                            )))
+                            Expr::Literal(Value::Keyword(rtdb_value::id::Keyword::parse(value)?))
                         }
                         ast::DataType::Duration(None) => Expr::DurationLiteral(
                             rtdb_value::temporal_text::DurationLiteral::parse(value).map_err(|message| {

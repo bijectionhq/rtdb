@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use rtdb_auth::AuthConfig;
 use rtdb_session::node_runtime::NodeOptions;
-use rtdb_value::error::Result;
+use rtdb_value::error::{Anomaly, Result};
 
 use super::{AnalyticalReaderMode, FlightSettings, NodeConfiguration, invalid, validate_analytical_endpoint_uri};
 
@@ -55,7 +55,9 @@ impl NodeConfiguration {
 
     /// The process's execution memory budget under `allocation_limit_bytes`.
     pub fn execution_memory(&self, allocation_limit_bytes: usize) -> Result<std::sync::Arc<rtdb_budget::memory::MemoryBudget>> {
-        Ok(rtdb_budget::memory::MemoryBudget::new(self.node_options(allocation_limit_bytes)?.execution_memory_bytes))
+        let bytes = self.node_options(allocation_limit_bytes)?.execution_memory_bytes;
+        require_page_schema(bytes)?;
+        Ok(rtdb_budget::memory::MemoryBudget::new(bytes))
     }
 
     /// Validates analytical reader mode, memory budget, parallel slices, endpoint URIs, and Flight SQL compatibility.
@@ -149,4 +151,27 @@ impl NodeConfiguration {
             ..Default::default()
         })
     }
+}
+
+/// Refuses an execution budget below the largest page schema that a database admits. Every node may have to lay out a table
+/// that another node admitted, so one with less memory would start and later fail to flush or read it.
+pub(crate) fn require_page_schema(execution_memory_bytes: usize) -> Result<()> {
+    use rtdb_format::batch::MAX_LAYOUT_BYTES;
+    if execution_memory_bytes < MAX_LAYOUT_BYTES {
+        return Err(Anomaly::from_code(crate::errors::INVALID_MEMORY_BUDGET, format!(
+            "The execution memory budget is {execution_memory_bytes} bytes, but one page schema may need {MAX_LAYOUT_BYTES} bytes. \
+             Raise the memory limit or lower the memory cache"
+        )));
+    }
+    Ok(())
+}
+
+#[test]
+fn an_execution_budget_below_the_largest_page_schema_is_refused_with_both_numbers() {
+    let bound = rtdb_format::batch::MAX_LAYOUT_BYTES;
+    require_page_schema(bound).unwrap();
+    let refused = require_page_schema(bound - 1).unwrap_err();
+    assert_eq!(refused.code, crate::errors::INVALID_MEMORY_BUDGET);
+    let message = refused.message.unwrap();
+    assert!(message.contains(&(bound - 1).to_string()) && message.contains(&bound.to_string()), "{message}");
 }

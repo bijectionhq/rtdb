@@ -184,6 +184,7 @@ impl ServerDriver {
         let options = config.node_options(allocation_limit_bytes)?;
         let execution_memory_bytes = options.execution_memory_bytes;
         if memory.limit_bytes() != options.execution_memory_bytes { return Err(Anomaly::from_code(crate::errors::INVALID_MEMORY_BUDGET, "Supplied execution budget differs from the configured allocation split")); }
+        crate::config::require_page_schema(execution_memory_bytes)?;
         let metrics = Registry::new(&config.node_id, Arc::clone(&memory), Arc::clone(effects.monotonic()))?;
         let telemetry = config.tracing.enabled.then(|| rtdb_outbound::binding::bind(
             rtdb_outbound::binding::ExportEndpoint {
@@ -481,7 +482,7 @@ mod tests {
             false,
             std::time::UNIX_EPOCH,
         ).unwrap();
-        let limit = 64 << 20;
+        let limit = 128 << 20;
         let memory = config.execution_memory(limit).unwrap();
         let effects = rtdb_effects::system::effects();
         let network: Arc<dyn Network> = Arc::new(rtdb_net::MemoryNetwork::new(Arc::clone(effects.monotonic())));
@@ -523,7 +524,7 @@ mod tests {
             false,
             std::time::UNIX_EPOCH,
         ).unwrap();
-        let limit = 64 << 20;
+        let limit = 128 << 20;
         let memory = config.execution_memory(limit).unwrap();
         let effects = rtdb_effects::system::effects();
         let network: Arc<dyn Network> = Arc::new(rtdb_net::MemoryNetwork::new(Arc::clone(effects.monotonic())));

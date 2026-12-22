@@ -3708,3 +3708,7 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes the build and tests of `rtdb-writer` (new: `a_fork_resolves_a_family_erase_before_a_rewrite_that_leaves_out_its_own_row`), and the shell gate `k12-refreeze-after-clear` with its three new mutants.
   No Verus contract states the order: the shell rule and the test hold it.
   Open: a root cut without a writer (`fork/boundary.rs`) is still written before any resolution.
+- fix(host): a node or worker whose execution memory cannot hold the largest admitted page schema is refused at start, with both numbers. Nothing was compiled or run.
+  Owes the build and tests of `rtdb-host` (new: `an_execution_budget_below_the_largest_page_schema_is_refused_with_both_numbers`), and of `rtdb-deploy` and `rtdb-ffi`, whose nodes start under the same check.
+- fix(sql): a KEYWORD literal takes the spellings a cast takes. Nothing was compiled or run.
+  Owes the build and tests of `rtdb-sql` (changed: `keyword_literals_accept_one_optional_leading_colon`).
