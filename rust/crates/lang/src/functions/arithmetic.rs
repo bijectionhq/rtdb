@@ -12,7 +12,7 @@ use rtdb_value::{
     instant_text::Instant,
     logical::{IntervalUnit, LogicalType, ScalarType, TimeUnit},
     numeric::{floating_value, integer, number},
-    order::{Direction, OrderKey},
+    order::OrderKey,
     temporal_text::{interval_parts, nanos},
     value::Value,
 };
@@ -632,7 +632,7 @@ fn eval_extremum(args: &[Value], ctx: &EvalContext<'_>, pick_greater: bool) -> R
         let replace = match &best {
             None => true,
             Some((cur, _)) => {
-                let ord = Direction::ASC_NULLS_LAST.compare_scalar(&key, cur)?;
+                let ord = key.compare_operand(cur)?;
                 if pick_greater { ord == Ordering::Greater } else { ord == Ordering::Less }
             }
         };

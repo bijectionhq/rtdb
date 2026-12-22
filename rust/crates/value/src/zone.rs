@@ -200,15 +200,35 @@ impl ZoneId {
         CivilDateTime::from_epoch_second(instant.seconds().checked_add(i64::from(offset.0)).ok_or_else(overflow)?, instant.nanos())
     }
 
+    /// The offset at which a local-clock second resolves and, if no clock in the zone showed it, the transition that skipped it.
+    pub(crate) fn locate(self, local_second: i64) -> Result<(FixedOffset, Option<i64>)> {
+        let offset = self.offset_for_local(local_second, None)?;
+        let ZoneKind::Region(Region { rules, .. }) = self.kind else { return Ok((offset, None)); };
+        let resolved = local_second.checked_sub(i64::from(offset.0)).ok_or_else(overflow)?;
+        if self.offset_at(resolved)? == offset { return Ok((offset, None)); }
+        let year = CivilDate::from_epoch_day(local_second.div_euclid(86_400))?.year();
+        Ok((offset, Some(rules.gap_transition(local_second, year)?.ok_or_else(overflow)?)))
+    }
+
+    /// One instant for every reading that a transition skipped: the transition itself. Any other instant stands for itself.
+    /// A skipped reading resolves to an instant less than the gap's length after its transition, which is at most a day.
+    pub fn gap_representative(self, second: i64) -> i64 {
+        let ZoneKind::Region(Region { rules, .. }) = self.kind else { return second; };
+        let offsets = self.offset_at(second.saturating_sub(86_400)).and_then(|before| Ok((before, self.offset_at(second)?)));
+        let Ok((before, after)) = offsets else { return second; };
+        if after <= before { return second; }
+        let skipped = second.saturating_add(i64::from(before.0));
+        CivilDate::from_epoch_day(skipped.div_euclid(86_400))
+            .and_then(|date| rules.gap_transition(skipped, date.year()))
+            .ok().flatten().unwrap_or(second)
+    }
+
     /// Resolves the first valid instant of a calendar day.
     /// A midnight gap starts at the transition instant, including transitions that skip an entire date.
     pub fn start_of_day(self, date: CivilDate) -> Result<i64> {
         let midnight = date.epoch_day() * 86_400;
-        let offset = self.offset_for_local(midnight, None)?;
-        let resolved = midnight - i64::from(offset.0);
-        if self.offset_at(resolved)? == offset { return Ok(resolved); }
-        let ZoneKind::Region(Region { rules, .. }) = self.kind else { return Ok(resolved); };
-        rules.gap_transition(midnight, date.year())?.ok_or_else(overflow)
+        let (offset, skipped) = self.locate(midnight)?;
+        Ok(skipped.unwrap_or(midnight - i64::from(offset.0)))
     }
 }
 

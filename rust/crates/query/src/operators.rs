@@ -542,8 +542,7 @@ async fn build_complex_batches_inner(
             layout.resolve_types(runtime.child(build_side)?.schema(),runtime.child(probe_side)?.schema(),&execution.expressions())?;
             let Some(order) = rtdb_query_operators::batch_join::key_order(&layout) else { return Ok(None) };
             let (theta, residual) = match rtdb_query_operators::theta::ThetaTests::bind(
-                &layout.left.schema, &layout.right.schema, &layout.comparisons[layout.left.key_count()..],
-                rtdb_value::zone::ZoneId::parse(rtdb_query_operators::keys::KeyWork::timezone(&*execution.context))?, &execution.context.memory,
+                &layout.left.schema, &layout.right.schema, &layout.comparisons[layout.left.key_count()..], &execution.context.memory,
             ) {
                 Some(theta) => (theta, None),
                 None => (Default::default(), Some(rtdb_query_operators::batch_join::Residual::new(&layout, &execution.context.memory)?)),

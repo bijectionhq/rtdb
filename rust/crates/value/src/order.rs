@@ -5,8 +5,8 @@
 //! - Decimals compare exactly across arbitrary signed 32-bit scales and 128/256-bit coefficients.
 //! - Floats (`TotalF64`) compare exactly against integers and decimals by mathematical value:
 //!   `-inf < exact/finite < +inf < NaN`, with `-0.0 == +0.0 == 0` and all `NaN` values equal.
-//! - Temporals (`Date`, local `Timestamp`, zoned `Timestamp`) resolve to instants under an explicit
-//!   [`ZoneId`] (with `Day` comparing at UTC midnight against `Instant` for consistency).
+//! - Two dates or local timestamps compare as stored, and two zoned timestamps as instants.
+//!   Only a date or local timestamp beside a zoned one is placed in an explicit [`ZoneId`].
 //! - Nested collections (`List`, `Set`, `Map`, `Struct`) have a stated lexicographic total order.
 //! - [`TotalOrder`], [`RowOrderKey`], and [`OrderBound`] provide the `(OrderKey, Iid)` total order
 //!   with explicit [`Direction`] used by sorts, cursors, and side-index bounds.
@@ -185,6 +185,43 @@ impl<'a> DecimalCoeff<'a> {
     }
 }
 
+/// A date or local timestamp: the reading as stored, and where the session zone places it.
+///
+/// A zone can skip a reading. Two skipped readings, or a skipped one and a later one, may then resolve to one instant or
+/// to instants in the other order, so the instant never decides between two readings.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct LocalTime {
+    reading: Instant,
+    /// The instant a predicate compares with a zoned timestamp.
+    instant: Instant,
+    /// The transition that skipped the reading.
+    skipped_at: Option<Instant>,
+}
+
+impl LocalTime {
+    fn placed(local: CivilDateTime, zone: ZoneId) -> Result<Self> {
+        let second = local.epoch_second();
+        let (offset, skipped_at) = zone.locate(second)?;
+        Ok(Self {
+            reading: Instant::new(second, local.nano())?,
+            instant: Instant::new(second.saturating_sub(i64::from(offset.seconds())), local.nano())?,
+            skipped_at: skipped_at.map(|transition| Instant::new(transition, 0)).transpose()?,
+        })
+    }
+
+    pub const fn instant(self) -> Instant {
+        self.instant
+    }
+
+    /// The place among instants that keeps readings in order: a skipped reading comes just before its transition.
+    fn cmp_instant(self, instant: Instant) -> Ordering {
+        match self.skipped_at {
+            Some(transition) => transition.cmp(&instant).then(Ordering::Less),
+            None => self.instant.cmp(&instant),
+        }
+    }
+}
+
 /// Structural order key: the sole total order over RTDB values.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum OrderKey<'a> {
@@ -194,6 +231,7 @@ pub enum OrderKey<'a> {
     Decimal { unscaled: DecimalCoeff<'a>, scale: i32 },
     Float(TotalF64),
     Day(i64),
+    Local(LocalTime),
     Instant(Instant),
     TimeNanos(i128),
     DurationNanos(i128),
@@ -239,6 +277,7 @@ impl<'a> OrderKey<'a> {
             },
             Self::Float(f) => OrderKey::Float(f),
             Self::Day(d) => OrderKey::Day(d),
+            Self::Local(local) => OrderKey::Local(local),
             Self::Instant(i) => OrderKey::Instant(i),
             Self::TimeNanos(t) => OrderKey::TimeNanos(t),
             Self::DurationNanos(d) => OrderKey::DurationNanos(d),
@@ -285,6 +324,7 @@ impl<'a> OrderKey<'a> {
             },
             Self::Float(f) => OrderKey::Float(*f),
             Self::Day(d) => OrderKey::Day(*d),
+            Self::Local(local) => OrderKey::Local(*local),
             Self::Instant(i) => OrderKey::Instant(*i),
             Self::TimeNanos(t) => OrderKey::TimeNanos(*t),
             Self::DurationNanos(d) => OrderKey::DurationNanos(*d),
@@ -329,13 +369,13 @@ impl<'a> OrderKey<'a> {
     }
 
     /// Coarse type-family rank used to order heterogeneous union keys consistently.
-    /// Numeric variants share one rank (`2`); date and instant share one temporal rank (`3`).
+    /// Numeric variants share one rank (`2`); dates, local times and instants share one temporal rank (`3`).
     const fn family_rank(&self) -> u8 {
         match self {
             Self::Null => 0,
             Self::Bool(_) => 1,
             Self::Int(_) | Self::Decimal { .. } | Self::Float(_) => 2,
-            Self::Day(_) | Self::Instant(_) => 3,
+            Self::Day(_) | Self::Local(_) | Self::Instant(_) => 3,
             Self::TimeNanos(_) => 4,
             Self::DurationNanos(_) => 5,
             Self::IntervalYearMonth(_) => 6,
@@ -417,7 +457,21 @@ impl<'a> OrderKey<'a> {
                 }
                 if unknown { None } else { Some(true) }
             }
+            (Self::Local(local), Self::Instant(instant)) | (Self::Instant(instant), Self::Local(local)) =>
+                Some(local.instant == *instant),
             _ => Some(self.cmp(other) == Ordering::Equal),
+        }
+    }
+
+    /// Orders the operands of a SQL comparison, nulls last.
+    ///
+    /// It differs from the total order only for a local time that the zone skipped beside a zoned timestamp: there a
+    /// predicate uses the instant the local time resolves to.
+    pub fn compare_operand(&self, other: &OrderKey<'a>) -> Result<Ordering> {
+        match (self, other) {
+            (Self::Local(local), Self::Instant(instant)) => Ok(local.instant.cmp(instant)),
+            (Self::Instant(instant), Self::Local(local)) => Ok(instant.cmp(&local.instant)),
+            _ => Direction::ASC_NULLS_LAST.compare_scalar(self, other),
         }
     }
 }
@@ -468,11 +522,17 @@ impl Ord for OrderKey<'_> {
                 compare_decimal_float(unscaled, *scale, *a).reverse()
             }
 
-            // Unified temporal order: Day (at UTC midnight) and Instant
+            // Dates and local times compare by their readings, in whatever zone they were placed.
             (Self::Day(a), Self::Day(b)) => a.cmp(b),
+            (Self::Local(a), Self::Local(b)) => a.reading.cmp(&b.reading),
+            (Self::Day(day), Self::Local(local)) => compare_day_instant(*day, local.reading),
+            (Self::Local(local), Self::Day(day)) => compare_day_instant(*day, local.reading).reverse(),
+            // A key outside UTC holds its date as `Local`, so a bare day meets an instant only at UTC midnight.
             (Self::Instant(a), Self::Instant(b)) => a.cmp(b),
             (Self::Day(d), Self::Instant(inst)) => compare_day_instant(*d, *inst),
             (Self::Instant(inst), Self::Day(d)) => compare_day_instant(*d, *inst).reverse(),
+            (Self::Local(local), Self::Instant(instant)) => local.cmp_instant(*instant),
+            (Self::Instant(instant), Self::Local(local)) => local.cmp_instant(*instant).reverse(),
 
             (Self::TimeNanos(a), Self::TimeNanos(b)) => a.cmp(b),
             (Self::DurationNanos(a), Self::DurationNanos(b)) => a.cmp(b),
@@ -519,6 +579,11 @@ impl Hash for OrderKey<'_> {
             Self::Day(d) => {
                 (i128::from(*d) * 86_400).hash(state);
                 0u32.hash(state);
+            }
+            Self::Local(local) => {
+                let place = local.skipped_at.unwrap_or(local.instant);
+                i128::from(place.seconds()).hash(state);
+                place.nanos().hash(state);
             }
             Self::Instant(inst) => {
                 i128::from(inst.seconds()).hash(state);
@@ -1022,31 +1087,30 @@ fn hash_canonical_float<H: Hasher>(value: TotalF64, state: &mut H) {
 
 impl<'a> OrderKey<'a> {
     /// Converts a calendar epoch day into an [`OrderKey`] under an explicit timezone.
-    /// Under UTC this produces [`OrderKey::Day`]; under a non-UTC zone it resolves the start of
-    /// day to an [`OrderKey::Instant`].
+    /// Under UTC this produces [`OrderKey::Day`]; elsewhere it is the reading of the day's midnight, placed at the
+    /// first instant of the day.
     pub fn from_day(epoch_day: i64, zone: ZoneId) -> Result<Self> {
         if zone.fixed_offset() == Some(crate::zone::FixedOffset::UTC) {
             return Ok(Self::Day(epoch_day));
         }
         let date = CivilDate::from_epoch_day(epoch_day)?;
-        let start_sec = zone.start_of_day(date)?;
-        Ok(Self::Instant(Instant::new(start_sec, 0)?))
+        let mut midnight = LocalTime::placed(CivilDateTime::midnight(date), zone)?;
+        midnight.instant = midnight.skipped_at.unwrap_or(midnight.instant);
+        Ok(Self::Local(midnight))
     }
 
-    /// Converts a timestamp tick count (`zoned` = has explicit timezone, otherwise local) into an
-    /// [`OrderKey::Instant`] under `zone`.
+    /// Converts a timestamp tick count into an [`OrderKey::Instant`] if it is `zoned`, and otherwise into an
+    /// [`OrderKey::Local`] placed in `zone`.
     pub fn from_timestamp(value: i64, unit: TimeUnit, zoned: bool, zone: ZoneId) -> Result<Self> {
         let per_sec = unit.units_per_second();
         let secs = value.div_euclid(per_sec);
         let rem = value.rem_euclid(per_sec);
         let nanos = (rem * (1_000_000_000 / per_sec)) as u32;
-        let instant = if zoned {
-            Instant::new(secs, nanos)?
+        Ok(if zoned {
+            Self::Instant(Instant::new(secs, nanos)?)
         } else {
-            let local = CivilDateTime::from_epoch_second(secs, nanos)?;
-            zone.resolve_local(local, None)?
-        };
-        Ok(Self::Instant(instant))
+            Self::Local(LocalTime::placed(CivilDateTime::from_epoch_second(secs, nanos)?, zone)?)
+        })
     }
 
     /// Converts a time-of-day tick count into [`OrderKey::TimeNanos`].
@@ -1102,7 +1166,7 @@ mod arrow_support {
                 return Ok(left.iter().map(|&byte| byte as i8).cmp(right.iter().map(|&byte| byte as i8)));
             }
         }
-        Direction::ASC_NULLS_LAST.compare_scalar(&left, &right)
+        left.compare_operand(&right)
     }
 
     fn interval_unit_name(value: &Value) -> Option<&'static str> {
@@ -1731,6 +1795,66 @@ mod tests {
         let ny_day = OrderKey::from_day(0, ny).unwrap();
         // 1970-01-01T00:00:00-05:00 = 1970-01-01T05:00:00Z
         assert_eq!(ny_day, OrderKey::Instant(Instant::new(5 * 3600, 0).unwrap()));
+    }
+
+    #[test]
+    fn local_times_compare_as_stored_and_meet_a_zoned_timestamp_in_the_session_zone() {
+        let new_york = ZoneId::parse("America/New_York").unwrap();
+        let at = |second, zoned| OrderKey::from_timestamp(second, TimeUnit::Second, zoned, new_york).unwrap();
+        // New York skipped 02:00 to 03:00 on 2026-03-08, so 02:30 resolves to the instant of 03:30.
+        let (skipped, shown, instant) = (at(1_772_937_000, false), at(1_772_940_600, false), at(1_772_955_000, true));
+        assert_eq!(skipped.sql_eq(&shown), Some(false));
+        assert_eq!(skipped.compare_operand(&shown).unwrap(), Ordering::Less);
+        assert_eq!(skipped.cmp(&shown), Ordering::Less);
+        assert_eq!(skipped.sql_eq(&instant), Some(true));
+        assert_eq!(instant.sql_eq(&shown), Some(true));
+        // 02:45 resolves after 03:15 does, and is still the earlier reading.
+        let (skipped, shown) = (at(1_772_937_900, false), at(1_772_939_700, false));
+        assert_eq!(skipped.compare_operand(&shown).unwrap(), Ordering::Less);
+        assert_eq!(skipped.compare_operand(&instant).unwrap(), Ordering::Greater);
+        assert_eq!(shown.compare_operand(&instant).unwrap(), Ordering::Less);
+
+        // Samoa skipped 2011-12-30.
+        let apia = ZoneId::parse("Pacific/Apia").unwrap();
+        let day = |day| OrderKey::from_day(day, apia).unwrap();
+        assert_eq!(day(15_338).cmp(&day(15_339)), Ordering::Less);
+        assert_eq!(day(15_338).sql_eq(&day(15_339)), Some(false));
+        for zone in [apia, new_york, ZoneId::utc()] {
+            for bound in 15_336..15_342 {
+                for stored in 15_336..15_342 {
+                    assert_eq!(OrderKey::Day(bound).cmp(&OrderKey::from_day(stored, zone).unwrap()), bound.cmp(&stored));
+                }
+                let midnight = OrderKey::from_timestamp(bound * 86_400, TimeUnit::Second, false, zone).unwrap();
+                assert_eq!(OrderKey::from_day(bound, zone).unwrap().sql_eq(&midnight), Some(true));
+            }
+        }
+    }
+
+    #[test]
+    fn local_and_zoned_times_share_one_total_order_around_every_transition() {
+        // Each zone with the UTC reading of a second near a transition. Toronto skipped 23:30 to 00:30 over a midnight.
+        for (zone, around) in [
+            ("America/New_York", 1_772_935_200), ("America/New_York", 1_793_498_400), ("Pacific/Apia", 15_338 * 86_400),
+            ("America/Toronto", -1_601_769_600),
+        ] {
+            let zone = ZoneId::parse(zone).unwrap();
+            let mut keys = Vec::new();
+            for quarter in -104..=104 {
+                let second = around + quarter * 900;
+                keys.push(OrderKey::from_timestamp(second, TimeUnit::Second, false, zone).unwrap());
+                keys.push(OrderKey::from_timestamp(second, TimeUnit::Second, true, zone).unwrap());
+                if second.rem_euclid(86_400) == 0 { keys.push(OrderKey::from_day(second.div_euclid(86_400), zone).unwrap()); }
+            }
+            keys.sort();
+            for (index, left) in keys.iter().enumerate() {
+                for right in &keys[index..] {
+                    assert!(left <= right && right >= left, "{left:?} {right:?}");
+                    if left == right { assert_eq!(hash_of(left), hash_of(right), "{left:?} {right:?}"); }
+                    let readings = matches!((left, right), (OrderKey::Local(_), OrderKey::Local(_)) | (OrderKey::Instant(_), OrderKey::Instant(_)));
+                    if readings { assert_eq!(left.compare_operand(right).unwrap(), left.cmp(right)); }
+                }
+            }
+        }
     }
 
     #[test]

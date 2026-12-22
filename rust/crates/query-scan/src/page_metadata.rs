@@ -26,8 +26,8 @@ use rtdb_value::{
 
 use crate::{RowVisibility, coverage::{COL_PLACE, COL_UNITS}};
 
-/// How far, in seconds, a session zone can move two date-times apart from their distance in UTC: a date or local
-/// timestamp becomes an instant at one of the zone's offsets, and each offset is at most eighteen hours.
+/// How far, in seconds, a session zone can move a date or local timestamp from a zoned one: it becomes an instant at one
+/// of the zone's offsets, and each offset is at most eighteen hours.
 const ZONE_SLACK: f64 = 36.0 * 3_600.0;
 
 /// What a comparison needs to know about its column and session besides the page.
@@ -59,7 +59,7 @@ pub enum PageTest {
 
 impl PageTest {
     /// `seed` is the stats seed the scanned database's meta-file blooms were written under.
-    /// `zone` is the session zone, in which the residual filter places dates and local timestamps.
+    /// `zone` is the session zone, in which the residual filter places a date or local timestamp beside a zoned one.
     pub async fn for_scan<'scan, F>(scan: &'scan Scan, seed: StatsSeed, zone: ZoneId, evaluate: impl Fn(&'scan Expr) -> F) -> Result<Self>
     where F: Future<Output = Result<Value>> {
         let mut tests = Vec::with_capacity(scan.predicates.len());
@@ -225,11 +225,16 @@ impl PageTest {
         let slack = match flavour {
             "numbers" => 0.0,
             _ => {
-                let zoned = matches!(value, Value::Timestamp { timezone: Some(_), .. })
-                    && !compared.data_type.any_scalar_leg(is_placed_by_the_session);
+                // Two dates or local timestamps compare as stored, and so do two zoned ones.
+                let zoned = matches!(value, Value::Timestamp { timezone: Some(_), .. });
+                let mixed = compared.data_type.any_scalar_leg(|leg| match leg {
+                    ScalarType::Timestamp { timezone: Some(_), .. } => !zoned,
+                    ScalarType::DateDay | ScalarType::DateMilli | ScalarType::Timestamp { timezone: None, .. } => zoned,
+                    _ => false,
+                });
                 // Equal readings in two units can round apart, so only a separation beyond rounding counts.
                 let rounding = seconds.abs() * f64::EPSILON * 4.0;
-                let placed = flavour == "date-times" && !zoned && compared.zone.fixed_offset() != Some(FixedOffset::UTC);
+                let placed = flavour == "date-times" && mixed && compared.zone.fixed_offset() != Some(FixedOffset::UTC);
                 if placed { rounding + ZONE_SLACK } else { rounding }
             }
         };
@@ -346,11 +351,6 @@ fn may_hold_bytes(column: ColumnStatistics<'_>, bytes: &[u8], positions: &[u32; 
     let prefix = byte_bound_prefix(bytes);
     if !column.bytes().may_meet(Bound::Included(prefix), Bound::Included(prefix)) { return Ok(false); }
     column.bloom().map_or(Ok(true), |bloom| BloomFilter::contains_serialized_positions(bloom, positions))
-}
-
-/// A date or local timestamp, whose instant depends on the session zone.
-fn is_placed_by_the_session(leg: &ScalarType) -> bool {
-    matches!(leg, ScalarType::DateDay | ScalarType::DateMilli | ScalarType::Timestamp { timezone: None, .. })
 }
 
 fn is_byte_backed(leg: &ScalarType) -> bool {
@@ -492,10 +492,12 @@ mod tests {
             Value::Uri("http://example.test/%ab".into()), Value::Uri("HTTP://EXAMPLE.test/%AB".into()),
             at(instant, Microsecond, true), at(instant * 1000, Nanosecond, true), at(midnight, Second, true),
             at(midnight, Second, false), at(1_774_751_400, Second, false), at(1_774_754_100, Second, false),
+            // 02:30 and 03:30 on the day New York skipped the first, and the instant of both.
+            at(1_772_937_000, Second, false), at(1_772_940_600, Second, false), at(1_772_955_000, Second, true),
             Value::DateDay(20_454), Value::DateDay(20_453), Value::Bool(true), Value::Bool(false),
         ];
         let mut excluded = 0;
-        for zone in ["UTC", "Asia/Tokyo", "Europe/Paris"] {
+        for zone in ["UTC", "Asia/Tokyo", "Europe/Paris", "America/New_York"] {
             let zone = ZoneId::parse(zone).unwrap();
             for op in [BinaryOp::Eq, BinaryOp::Lt, BinaryOp::LtEq, BinaryOp::Gt, BinaryOp::GtEq] {
                 for value in values.iter().filter(|value| !matches!(value, Value::Null)) {
@@ -519,6 +521,7 @@ mod tests {
         let utc = ZoneId::utc();
         let tokyo = ZoneId::parse("Asia/Tokyo").unwrap();
         let zoned = |value, unit| Value::Timestamp { value, unit, timezone: Some("UTC".into()) };
+        let local = |value| Value::Timestamp { value, unit: Second, timezone: None };
         let infinite = Value::F64(f64::INFINITY);
         for (op, cell, value, zone) in [
             // The page's least value is infinite, not missing.
@@ -542,6 +545,9 @@ mod tests {
             (BinaryOp::Gt, Value::I64(5), Value::I64(6)),
             (BinaryOp::Eq, Value::Utf8("a".into()), Value::I64(5)),
             (BinaryOp::GtEq, zoned(1_767_211_199, Second), zoned(1_767_211_200, Second)),
+            // Two local times or dates need no zone, so the page excludes them exactly.
+            (BinaryOp::GtEq, local(1_772_937_000), local(1_772_940_600)),
+            (BinaryOp::Eq, Value::DateDay(20_453), Value::DateDay(20_454)),
             (BinaryOp::Lt, Value::Utf8("z".into()), Value::Utf8("m".into())),
             (BinaryOp::Gt, Value::Null, Value::I64(0)),
         ] {

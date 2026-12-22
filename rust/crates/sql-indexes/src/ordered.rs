@@ -207,23 +207,10 @@ fn extract_ordered_predicate(
 }
 
 /// The stored keys at one place whose leading value can answer the predicate.
-///
-/// SQL compares two dates by the instants at which they start in the session zone. A zone that skipped a whole day
-/// starts it with the next one, so a comparison that admits equal dates also reads the neighbouring day.
 fn section_range(place: &[u8], predicate: Option<&(Comparison, Atom)>) -> KeyRange {
     let place = ordered_place(place);
     match predicate {
         None => prefix_range(place),
-        Some((op, Atom::Day(day))) => {
-            let at = |day| compared_range(&place, *op, Atom::Day(day).borrowed().scalar());
-            let (before, after) = (day.saturating_sub(1), day.saturating_add(1));
-            match op {
-                Comparison::Eq => (at(before).0, at(after).1),
-                Comparison::LtEq => at(after),
-                Comparison::GtEq => at(before),
-                Comparison::Lt | Comparison::Gt => at(*day),
-            }
-        }
         Some((op, atom)) => compared_range(&place, *op, atom.borrowed().scalar()),
     }
 }
@@ -531,12 +518,11 @@ mod tests {
     }
 
     #[test]
-    fn a_date_range_holds_every_date_the_session_zone_finds_equal() {
+    fn a_date_range_holds_exactly_the_dates_that_answer_in_every_session_zone() {
         use rtdb_value::zone::ZoneId;
 
         let skipped = 15_338; // 2011-12-30, which Samoa skipped.
         let apia = ZoneId::parse("Pacific/Apia").unwrap();
-        assert_eq!(OrderKey::from_day(skipped, apia).unwrap(), OrderKey::from_day(skipped + 1, apia).unwrap());
         for zone in [apia, ZoneId::utc()] {
             for op in [Comparison::Eq, Comparison::Lt, Comparison::LtEq, Comparison::Gt, Comparison::GtEq] {
                 for bound in skipped - 2..=skipped + 3 {
@@ -551,8 +537,7 @@ mod tests {
                         KeyCodec::encode_atom(Atom::Day(day).borrowed(), &mut key);
                         key.extend([0xFF; 24]);
                         let within = key >= range.0 && key < range.1;
-                        assert!(within || !answers, "{day} {op:?} {bound} in {zone:?}");
-                        assert!(!within || (day - bound).abs() <= 1 || answers, "{day} {op:?} {bound} in {zone:?}");
+                        assert_eq!(within, answers, "{day} {op:?} {bound} in {zone:?}");
                     }
                 }
             }

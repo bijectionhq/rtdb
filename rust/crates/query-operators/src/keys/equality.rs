@@ -63,7 +63,7 @@ fn holds_temporal(value: &Value) -> bool {
 pub(super) fn equality_cell_hash(value: &Value, timezone: &str) -> u32 {
     match value {
         Value::Timestamp { .. } | Value::DateDay(_) | Value::DateMilli(_) =>
-            instant_hash(ZoneId::parse(timezone).and_then(|zone| OrderKey::from_value(value, zone))),
+            JoinHash::in_zone(timezone).placed(|zone| OrderKey::from_value(value, zone)),
         // Lists and structs compare element by element under the session zone, so their date-times hash as above.
         Value::List(values) | Value::FixedSizeList(values) if holds_temporal(value) => values.iter()
             .fold(TEMPORAL_HASH ^ values.len() as u32, |hash, value| combine_equality_hash(hash, equality_cell_hash(value.as_ref(), timezone))),
@@ -75,17 +75,6 @@ pub(super) fn equality_cell_hash(value: &Value, timezone: &str) -> u32 {
         value if holds_temporal(value) => TEMPORAL_HASH,
         value => rtdb_columnar::hash_value(value, 0).map_or(0x5bd1_e995, |cell| cell as u32),
     }
-}
-
-/// The hash of the instant a date or timestamp is placed at. Values that cannot be placed share one hash, and comparing
-/// them reports why.
-pub(super) fn instant_hash(placed: Result<OrderKey<'_>>) -> u32 {
-    let (seconds, nanos) = match placed {
-        Ok(OrderKey::Day(day)) => (day.wrapping_mul(86_400), 0),
-        Ok(OrderKey::Instant(instant)) => (instant.seconds(), instant.nanos()),
-        _ => return TEMPORAL_HASH,
-    };
-    fold_member(ScalarKey::Signed(seconds).hash(), nanos) ^ TEMPORAL_HASH
 }
 
 pub(super) fn fold_member(hash: u32, member: u32) -> u32 { hash.wrapping_mul(31).wrapping_add(member) }
@@ -110,8 +99,20 @@ impl JoinHash {
         }
     }
 
-    pub(super) fn placed(self, place: impl FnOnce(ZoneId) -> Result<OrderKey<'static>>) -> u32 {
-        self.zone.map_or(TEMPORAL_HASH, |zone| instant_hash(place(zone)))
+    /// The hash of the instant a date or timestamp is placed at. Values that cannot be placed share one hash, and
+    /// comparing them reports why.
+    ///
+    /// Two readings that a zone skipped can resolve to different instants, one of them equal to a date and one to a local
+    /// time of that same midnight, so every instant that stands for a skipped reading hashes as the transition.
+    pub(super) fn placed<'a>(self, place: impl FnOnce(ZoneId) -> Result<OrderKey<'a>>) -> u32 {
+        let Some(zone) = self.zone else { return TEMPORAL_HASH; };
+        let (seconds, nanos) = match place(zone) {
+            Ok(OrderKey::Day(day)) => (day.wrapping_mul(86_400), 0),
+            Ok(OrderKey::Local(local)) => (local.instant().seconds(), local.instant().nanos()),
+            Ok(OrderKey::Instant(instant)) => (instant.seconds(), instant.nanos()),
+            _ => return TEMPORAL_HASH,
+        };
+        fold_member(ScalarKey::Signed(zone.gap_representative(seconds)).hash(), nanos) ^ TEMPORAL_HASH
     }
 
     pub fn value(self, value: &Value) -> Result<u32> {
@@ -120,7 +121,7 @@ impl JoinHash {
         Ok(match value {
             Value::F16(_) => self.scalar(rtdb_value::numeric::number(value).map_or(ScalarKey::Null, ScalarKey::Float)),
             Value::Date(_) | Value::DateDay(_) | Value::DateMilli(_) | Value::Timestamp { .. } =>
-                self.zone.map_or(TEMPORAL_HASH, |zone| instant_hash(OrderKey::from_value(value, zone))),
+                self.placed(|zone| OrderKey::from_value(value, zone)),
             // Two units, widths or splits of one length of time are equal.
             Value::Time { .. } | Value::Duration { .. } | Value::IntervalYearMonth(_) | Value::IntervalDayTime { .. }
             | Value::IntervalMonthDayNano { .. } | Value::IntervalMonthDayMicro { .. } => match OrderKey::from_value(value, ZoneId::utc()) {
@@ -300,8 +301,11 @@ mod join_hash_tests {
             timestamp(1_767_225_600_000, Millisecond, None),
             // One instant whose seconds round apart in two units.
             timestamp(1_835_899_331_714_642_000, Nanosecond, Some("UTC")), timestamp(1_835_899_331_714_642, Microsecond, Some("UTC")),
-            // A local time New York skips, and the one it is placed at.
-            timestamp(1_772_937_000, Second, None), timestamp(1_772_940_600, Second, None),
+            // A local time New York skips, the later one it resolves with, and their instant.
+            timestamp(1_772_937_000, Second, None), timestamp(1_772_937_000_000, Millisecond, None), timestamp(1_772_940_600, Second, None),
+            timestamp(1_772_955_000, Second, Some("UTC")),
+            // Toronto skipped 23:30 to 00:30 over this midnight, here with both instants that stand for it.
+            Value::DateDay(-18_539), timestamp(-1_601_769_600, Second, None), timestamp(-1_601_753_400, Second, Some("UTC")), timestamp(-1_601_751_600, Second, Some("UTC")),
             // Apia had no 2011-12-30.
             Value::DateDay(15_338), Value::DateDay(15_339),
             Value::F64(0.0), Value::F64(-0.0), Value::F32(-0.0), Value::F16(0x8000), Value::I64(0),
@@ -319,7 +323,7 @@ mod join_hash_tests {
         values.push(Value::list(vec![timestamp(1_767_225_600, Second, None)]));
         let scope = rtdb_budget::allocation::AllocationScope::new(&rtdb_budget::memory::MemoryBudget::new(1 << 20)).unwrap();
         let mut met = 0;
-        for zone in ["UTC", "Asia/Tokyo", "America/New_York", "Pacific/Apia"] {
+        for zone in ["UTC", "Asia/Tokyo", "America/New_York", "America/Toronto", "Pacific/Apia"] {
             let hashing = JoinHash::in_zone(zone);
             for (index, left) in values.iter().enumerate() {
                 for right in &values[index + 1..] {

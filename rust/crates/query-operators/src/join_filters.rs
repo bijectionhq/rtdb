@@ -401,7 +401,10 @@ impl PushdownBuilder {
                 let database = scan.map_or(context.default_database(), |scan| scan.table.name.database.as_str());
                 context.stats_seed(database)
             }).flatten();
+            // A page's Bloom filter holds the spelling of a URI, and a URI equals its other spellings.
+            let holds_uri = |data_type: &LogicalType| data_type.any_scalar_leg(|leg| matches!(leg, ScalarType::Uri));
             visit_join_keys(condition, build, probe, |expression, field| {
+                let blooms = blooms.filter(|_| !(holds_uri(&expression.data_type()) && holds_uri(&field.data_type)));
                 let iids = IidCandidates::for_probe(field, iid_limit, probe_iids.as_ref());
                 if blooms.is_none() && iids.is_none() { return Ok(false); }
                 let dense = blooms.is_some() && rows > DENSE_ROWS;
@@ -512,8 +515,8 @@ fn size_error() -> rtdb_value::error::Anomaly { invalid(crate::errors::PUSHDOWN_
 
 #[cfg(test)]
 mod tests {
-    use super::{BloomFilter, ColumnBatch, ColumnFilter, ColumnId, Field, Iid, IidCandidates, IidEntries, Key,
-        LogicalType, MemoryBudget, Pending, PushdownBuilder, Pushdowns, RecordedIntegers, ScalarType, Schema, SeededBloom,
+    use super::{BatchWork, BloomFilter, ColumnBatch, ColumnFilter, ColumnId, Expr, Field, Iid, IidCandidates, IidEntries, JoinProbe, Key,
+        LogicalType, MemoryBudget, Pending, PushdownBuilder, Pushdowns, RecordedIntegers, Relation, ScalarType, Schema, SeededBloom,
         SortedIidProbe, StatsSeed, Value, iid_candidate_limit};
     use rtdb_format::metadata::LeafColumns;
     use rtdb_columnar::gather::{GatherCustody, gather_rows};
@@ -826,6 +829,56 @@ mod tests {
         let field = Field { id: ColumnId(0), name: "d".into(), qualifier: None, qualified_only: false, unnamed: false,
             data_type: LogicalType::from_legs([LogicalType::Scalar(ScalarType::Utf8), LogicalType::Scalar(ScalarType::DateMilli)]) };
         assert!(filters.page_matches(&[field], &stats, seed(), &memory).unwrap());
+    }
+
+    struct SeededProbe(Arc<MemoryBudget>);
+
+    impl BatchWork for SeededProbe {
+        fn memory(&self) -> &Arc<MemoryBudget> { &self.0 }
+        fn check_cancelled(&self) -> rtdb_value::error::Result<()> { Ok(()) }
+    }
+
+    impl JoinProbe for SeededProbe {
+        fn default_database(&self) -> &str { "rtdb" }
+        fn table_rows(&self, _: &rtdb_plan::QualifiedTable) -> Option<u64> { None }
+        fn table_iids(&self, _: &rtdb_plan::QualifiedTable) -> Option<TableIids> { None }
+        fn stats_seed(&self, _: &str) -> Option<StatsSeed> { Some(seed()) }
+    }
+
+    #[test]
+    fn a_join_reads_a_page_that_holds_another_spelling_of_its_uri() {
+        let memory = MemoryBudget::new(4 << 20);
+        let (built, stored) = ("HTTP://EXAMPLE.test/a", "http://example.test/a");
+        let uri = LogicalType::Scalar(ScalarType::Uri);
+        let mixed = LogicalType::from_legs([uri.clone(), LogicalType::Scalar(ScalarType::Utf8)]);
+        let text = LogicalType::Scalar(ScalarType::Utf8);
+        for (build_type, probe_type, value, read) in [
+            (uri.clone(), uri.clone(), Value::Uri(built.into()), true),
+            (uri, mixed, Value::Uri(built.into()), true),
+            (text.clone(), text, Value::Utf8(built.into()), false),
+        ] {
+            let field = |id, name: &str, data_type: &LogicalType| Field { id: ColumnId(id), name: name.into(), qualifier: None,
+                qualified_only: false, unnamed: false, data_type: data_type.clone() };
+            let (build, probe) = (field(0, "b", &build_type), field(1, "k", &probe_type));
+            let condition = Expr::binary(rtdb_plan::BinaryOp::Eq, build.expression(), probe.expression());
+            let build_schema = Schema::new(vec![build]).unwrap();
+            let relation = Relation::empty(Schema::new(vec![probe.clone()]).unwrap());
+            let mut builder = PushdownBuilder::new(Some(&condition), &build_schema, relation.schema(), &relation, 1, true,
+                &SeededProbe(Arc::clone(&memory))).unwrap();
+            let (column, charge) = rtdb_columnar::pack_evaluated_column(&[value], &memory).unwrap();
+            let batch = ColumnBatch::settled(vec![column], 1, charge).unwrap();
+            builder.insert_arrow(&build_schema, &batch, 0, &memory).unwrap();
+            let filters = builder.finish(&memory).unwrap();
+            let mut bloom = BloomFilter::default();
+            bloom.insert_value(&Value::Utf8(stored.into()), seed()).unwrap();
+            let page = LeafColumns::new(vec![Value::Struct(StructFields::from([
+                ("col-name".into(), Value::Utf8("k".into())),
+                ("root-col?".into(), Value::Bool(true)),
+                ("bytes".into(), Value::Struct(StructFields::from([("bloom".into(), Value::Binary(bloom.to_bytes().unwrap()))]))),
+            ]))]);
+            let reads = filters.is_none_or(|filters| filters.page_matches(&[probe], &page.statistics().unwrap(), seed(), &memory).unwrap());
+            assert_eq!(reads, read, "{build_type:?} joined to {probe_type:?}");
+        }
     }
 
     #[test]

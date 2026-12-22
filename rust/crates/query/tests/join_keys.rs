@@ -23,7 +23,9 @@ async fn an_equijoin_matches_keys_the_session_zone_places_at_one_instant() {
     for (zone, left, right) in [
         ("Asia/Tokyo", Value::DateDay(20_454), timestamp(1_767_193_200, TimeUnit::Second, Some("UTC"))),
         ("Asia/Tokyo", timestamp(1_767_225_600, TimeUnit::Second, None), timestamp(1_767_193_200, TimeUnit::Second, Some("UTC"))),
-        ("Pacific/Apia", Value::DateDay(15_338), Value::DateDay(15_339)),
+        // New York skipped 02:30 on 2026-03-08, which resolves to the instant of 03:30.
+        ("America/New_York", timestamp(1_772_937_000, TimeUnit::Second, None), timestamp(1_772_955_000, TimeUnit::Second, Some("UTC"))),
+        ("America/New_York", timestamp(1_772_940_600, TimeUnit::Second, None), timestamp(1_772_955_000, TimeUnit::Second, Some("UTC"))),
         ("UTC", timestamp(1_835_899_331_714_642_000, TimeUnit::Nanosecond, Some("UTC")), timestamp(1_835_899_331_714_642, TimeUnit::Microsecond, Some("UTC"))),
         ("UTC", Value::Uri("http://example.test/a".into()), Value::Uri("HTTP://EXAMPLE.test/a".into())),
     ] {
@@ -36,6 +38,37 @@ async fn an_equijoin_matches_keys_the_session_zone_places_at_one_instant() {
                 let context = zoned_context(zone, join_build_rows);
                 let query = join(first.clone(), second.clone(), kind, key.clone());
                 assert_eq!(collect(&query, &context).await.unwrap().len(), rows, "{kind:?} {left:?} = {right:?} in {zone}");
+                support::assert_spill_released(|| context.spill_bytes()).await;
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn an_equijoin_and_its_residual_compare_two_local_times_as_stored() {
+    let local = |value| Value::Timestamp { value, unit: TimeUnit::Second, timezone: None };
+    // New York skipped 02:30 and 02:45 on 2026-03-08. Samoa skipped the first of the two dates.
+    for (zone, earlier, later) in [
+        ("America/New_York", local(1_772_937_000), local(1_772_940_600)),
+        ("America/New_York", local(1_772_937_900), local(1_772_939_700)),
+        ("Pacific/Apia", Value::DateDay(15_338), Value::DateDay(15_339)),
+    ] {
+        let scalar = |value: &Value| { let LogicalType::Scalar(ty) = value.logical_type() else { unreachable!() }; ty };
+        let ty = scalar(&earlier);
+        let left = residual_input(0, ty.clone(), vec![earlier.clone()]);
+        let right = residual_input(3, ty, vec![earlier, later]);
+        let column = |input: &Arc<Relation>, position: usize| input.schema().fields()[position].expression();
+        let payloads = |op| Expr::binary(op, column(&left, 1), column(&right, 1));
+        let keyed = |op| Expr::binary(BinaryOp::And, Expr::binary(BinaryOp::Eq, column(&left, 0), column(&right, 0)), payloads(op));
+        for (condition, expected) in [
+            (payloads(BinaryOp::Eq), vec![0]), (keyed(BinaryOp::Eq), vec![0]), (keyed(BinaryOp::NotEq), vec![1]),
+            (keyed(BinaryOp::Lt), vec![1]), (keyed(BinaryOp::GtEq), vec![0]),
+        ] {
+            for join_build_rows in [i64::MAX, 1] {
+                let context = zoned_context(zone, join_build_rows);
+                let query = join(left.clone(), right.clone(), JoinKind::Inner, condition.clone());
+                let positions: Vec<_> = collect(&query, &context).await.unwrap().into_iter().map(|row| row[5].clone()).collect();
+                assert_eq!(positions, expected.iter().map(|position| Value::I64(*position)).collect::<Vec<_>>(), "{condition:?} in {zone}");
                 support::assert_spill_released(|| context.spill_bytes()).await;
             }
         }

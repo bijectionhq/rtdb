@@ -15,7 +15,7 @@ use crate::{ScalarColumn, ScalarKey, plain_key_metadata};
 use super::{KeyWork, NullEquality, combine_cell_hash};
 use super::selection::{compact_group_key_columns, select_keys};
 use rtdb_columnar::gather::{GatherCustody, gather_rows, SelectionCustody, project_columns};
-use super::equality::{JoinHash, combine_equality_hash, equality_cell_hash, fold_member, has_uri, instant_hash};
+use super::equality::{JoinHash, combine_equality_hash, equality_cell_hash, fold_member, has_uri};
 
 #[derive(Clone, Copy)]
 struct ArrowKey<'a> {
@@ -355,11 +355,10 @@ impl<'a> DirectKey<'a> {
                     vector.float_component(row).map_or(ScalarKey::Null, ScalarKey::Float)
                 })),
             (Self::ScalarList(_), _) | (_, Self::ScalarList(_)) => None,
-            // Two stored dates or local timestamps can be placed at one instant, which only the comparison decides.
-            (Self::Date(left), Self::Date(right)) => (left == right).then_some(Some(true)),
+            (Self::Date(left), Self::Date(right)) => Some(Some(left == right)),
             (Self::Date(_), _) | (_, Self::Date(_)) => None,
             (Self::Timestamp(left), Self::Timestamp(right)) if left.unit == right.unit && left.zoned == right.zoned =>
-                (left.zoned || left.value == right.value).then_some(Some(left.value == right.value)),
+                Some(Some(left.value == right.value)),
             (Self::Timestamp(_), Self::FloatList(_)) | (Self::FloatList(_), Self::Timestamp(_)) => Some(Some(false)),
             (Self::Timestamp(_), _) | (_, Self::Timestamp(_)) => None,
             (Self::FloatList(left), Self::FloatList(right)) => {
@@ -407,8 +406,7 @@ impl<'a> DirectKey<'a> {
 
     fn set_hash(self, timezone: &str) -> u32 {
         match self {
-            Self::Timestamp(key) => instant_hash(ZoneId::parse(timezone).and_then(|zone| key.placed(zone))),
-            Self::Date(days) => instant_hash(ZoneId::parse(timezone).and_then(|zone| OrderKey::from_day(days, zone))),
+            Self::Timestamp(_) | Self::Date(_) => self.join_hash(JoinHash::in_zone(timezone)),
             _ => self.hash() as u32,
         }
     }
@@ -1475,14 +1473,18 @@ mod tests {
         let mut context = context();
         context.timezone = "America/New_York";
         let local = |value| Value::Timestamp { value, unit: TimeUnit::Second, timezone: None };
+        let zoned = |value| Value::Timestamp { value, unit: TimeUnit::Second, timezone: Some("UTC".into()) };
         let page = |value: &Value| {
             let (column, lease) = rtdb_columnar::pack_evaluated_column(std::slice::from_ref(value), &context.memory).unwrap();
             ColumnBatch::settled(vec![column], 1, lease).unwrap()
         };
-        // 2026-03-08T02:30 does not exist in New York and is placed at 03:30.
+        // New York skipped 02:30 on 2026-03-08, which resolves to the instant of 03:30 and is another reading.
         for (build, probe, equal) in [
-            (local(1_772_937_000), local(1_772_940_600), true),
-            (local(1_772_937_000), local(1_772_940_601), false),
+            (local(1_772_937_000), local(1_772_937_000), true),
+            (local(1_772_937_000), local(1_772_940_600), false),
+            (local(1_772_937_000), zoned(1_772_955_000), true),
+            (local(1_772_940_600), zoned(1_772_955_000), true),
+            (local(1_772_940_600), zoned(1_772_940_600), false),
             (Value::F64(0.0), Value::F64(-0.0), true),
             (Value::Uri("http://example.test/a".into()), Value::Uri("HTTP://EXAMPLE.test/a".into()), true),
         ] {

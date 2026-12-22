@@ -2,7 +2,7 @@
 //! run states (Pass I §3.4, §3.6, I06-17, I06-41).
 
 use crate::{BatchInput, BatchShape};
-use std::{borrow::Cow, cmp::Ordering, mem::size_of, sync::Arc};
+use std::{cmp::Ordering, mem::size_of, sync::Arc};
 
 use async_trait::async_trait;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
@@ -731,17 +731,6 @@ pub(super) struct MemoryRun {
     pub(super) _scratch: Arc<MemoryReservation>,
 }
 
-/// The bound as the sort compares it, or `None` for a day the session's zone cannot place.
-/// An index states a day without a zone, while the sort places a day at its start in the session's zone.
-/// Two days can start at one instant there, so a moved bound covers every row at its key and names no `_iid`.
-fn in_session(bound: &OrderBound, zone: ZoneId) -> Option<Cow<'_, OrderBound>> {
-    let OrderKey::Day(day) = bound.key() else { return Some(Cow::Borrowed(bound)) };
-    Some(match OrderKey::from_day(*day, zone).ok()? {
-        OrderKey::Day(_) => Cow::Borrowed(bound),
-        moved => Cow::Owned(OrderBound::new(moved, None, bound.direction())),
-    })
-}
-
 pub(super) fn cutoff_precedes<'a>(
     plan: &SortPlan,
     columns: &[usize],
@@ -775,7 +764,6 @@ pub(super) fn cutoff_precedes<'a>(
     let value = batch.columns[columns[0]].execution_value(row, shape.admits_dates())?;
     let zone = ZoneId::parse(plan.work.timezone())?;
     let key = OrderKey::from_value(&value, zone)?;
-    let Some(bound) = in_session(bound, zone) else { return Ok(false) };
     if matches!(&key, OrderKey::Float(value) if !value.get().is_finite()) {
         return Ok(false);
     }

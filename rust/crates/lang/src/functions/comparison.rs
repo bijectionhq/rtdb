@@ -14,7 +14,7 @@ use rtdb_value::{
     errors::OVERFLOW_ERROR,
     logical::{LogicalType, ScalarType},
     numeric::{integer, number},
-    order::{Direction, OrderKey, compare_predicate_values, compare_values},
+    order::{OrderKey, compare_predicate_values, compare_values},
     value::Value,
 };
 
@@ -154,13 +154,13 @@ pub fn try_compare_arrow(
                 continue;
             }
             // Native Arrow float ordering distinguishes signed zeros and NaN payloads.
-            // Temporal keys admit calendar ranges and resolve dates and local timestamps in the session zone.
+            // Temporal keys admit calendar ranges and place a date or local timestamp only beside a zoned one.
             let lhs = comparison_key(lhs, row, ctx)?;
             let rhs = comparison_key(rhs, row, ctx)?;
             let result = if matches!(id, S::Eq | S::NotEq) {
                 lhs.sql_eq(&rhs).map(|equal| equal == (id == S::Eq))
             } else {
-                let order = Direction::ASC_NULLS_LAST.compare_scalar(&lhs, &rhs)?;
+                let order = lhs.compare_operand(&rhs)?;
                 Some(match id {
                     S::Lt => order.is_lt(),
                     S::LtEq => order.is_le(),

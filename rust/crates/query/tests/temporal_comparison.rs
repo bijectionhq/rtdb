@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use rtdb_columnar::read_value;
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_plan::{AggregateExpr, AggregateFunction, ColumnId, Expr, Field, NamedExpr, Relation, RelationNode, Schema, SetOperator, SortExpr, WindowExpr, WindowFunction};
+use rtdb_plan::{AggregateExpr, AggregateFunction, BinaryOp, ColumnId, Expr, Field, NamedExpr, Relation, RelationNode, Schema, SetOperator, SortExpr, WindowExpr, WindowFunction};
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{logical::{LogicalType, ScalarType, TimeUnit}, error::Result, timestamp::Timestamp, value::Value};
@@ -10,10 +10,11 @@ use tokio_util::sync::CancellationToken;
 
 fn timestamp(value: i64, zoned: bool) -> Value { Value::Timestamp { value, unit: TimeUnit::Second, timezone: zoned.then(|| "UTC".into()) } }
 fn field(id: u32, name: &str, data_type: LogicalType) -> Field { Field { id: ColumnId(id), name: name.into(), qualifier: None, qualified_only: false, unnamed: false, data_type } }
-fn context() -> Arc<QueryContext> {
+fn context() -> Arc<QueryContext> { zoned_context("+02:00") }
+fn zoned_context(timezone: &str) -> Arc<QueryContext> {
     let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source);
     let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
-    QueryContext::new(catalog, MemoryBudget::new(1 << 24), Timestamp(0), "+02:00",
+    QueryContext::new(catalog, MemoryBudget::new(1 << 24), Timestamp(0), timezone,
         rtdb_value::labels::ReaderScope::Unrestricted,
         QueryOptions { batch_rows: 1, sort_memory_bytes: 1, ..Default::default() }, &CancellationToken::new()).unwrap()
 }
@@ -55,6 +56,69 @@ async fn spilled_sort_uses_session_order_and_extrema_reject_mixed_timestamp_vect
     assert_eq!(error.message.as_deref(), Some(format!("Incomparable types in min/max aggregate: {from_type}").as_str()));
     let json = serde_json::to_value(rtdb_value::diagnostics::JsonAnomaly::from(&error)).unwrap();
     assert_eq!(json["data"]["from-type"], from_type);
+}
+
+#[tokio::test]
+async fn two_local_times_or_dates_compare_as_stored_where_the_session_zone_skipped_one() {
+    // New York skipped 02:30 on 2026-03-08, which resolves to the instant of 03:30. Samoa skipped 2011-12-30.
+    for (zone, earlier, later) in [
+        ("America/New_York", timestamp(1_772_937_000, false), timestamp(1_772_940_600, false)),
+        ("Pacific/Apia", Value::DateDay(15_338), Value::DateDay(15_339)),
+    ] {
+        let context = zoned_context(zone);
+        let input = values(vec![later.clone(), earlier.clone(), earlier.clone()]);
+        let schema = input.schema().clone();
+        let data_type = schema.fields()[0].data_type.clone();
+        let column = schema.fields()[0].expression();
+        let (first, second) = (vec![earlier.clone()], vec![later.clone()]);
+
+        for (op, expected) in [
+            (BinaryOp::Eq, vec![second.clone()]), (BinaryOp::Lt, vec![first.clone(), first.clone()]), (BinaryOp::GtEq, vec![second.clone()]),
+        ] {
+            let predicate = Expr::binary(op, column.clone(), Expr::Literal(later.clone()));
+            let filter = Arc::new(Relation::new(schema.clone(), RelationNode::Filter { input: Arc::clone(&input), predicate }).unwrap());
+            assert_eq!(collect(filter, &context).await.unwrap(), expected, "{op:?} in {zone}");
+        }
+
+        for (descending, expected) in [(false, [&first, &first, &second]), (true, [&second, &first, &first])] {
+            let order_by = vec![SortExpr { expr: column.clone(), descending, nulls_first: false }];
+            let sort = Arc::new(Relation::new(schema.clone(), RelationNode::Sort { input: Arc::clone(&input), order_by }).unwrap());
+            assert_eq!(collect(sort, &context).await.unwrap(), expected.map(Clone::clone), "in {zone}");
+        }
+
+        let aggregates = [AggregateFunction::Min, AggregateFunction::Max].into_iter().enumerate().map(|(index, function)| AggregateExpr {
+            field: field(1 + index as u32, "extreme", data_type.clone().maybe()), function,
+            argument: Some(column.clone()), distinct: false, filter: None, order_by: vec![],
+        }).collect::<Vec<_>>();
+        let extremes = Schema::new(aggregates.iter().map(|aggregate| aggregate.field.clone()).collect()).unwrap();
+        let aggregate = Arc::new(Relation::new(extremes, RelationNode::Aggregate { input: Arc::clone(&input), groups: vec![], aggregates }).unwrap());
+        assert_eq!(collect(aggregate, &context).await.unwrap(), vec![vec![earlier.clone(), later.clone()]], "in {zone}");
+
+        let group = NamedExpr { field: field(1, "group", data_type), expr: column };
+        let count = AggregateExpr { field: field(2, "n", LogicalType::Scalar(ScalarType::I64)), function: AggregateFunction::CountStar,
+            argument: None, distinct: false, filter: None, order_by: vec![] };
+        let counted = Schema::new(vec![group.field.clone(), count.field.clone()]).unwrap();
+        let grouped = Arc::new(Relation::new(counted, RelationNode::Aggregate { input: Arc::clone(&input), groups: vec![group], aggregates: vec![count] }).unwrap());
+        assert_eq!(collect(grouped, &context).await.unwrap(), vec![vec![later.clone(), Value::I64(1)], vec![earlier.clone(), Value::I64(2)]], "in {zone}");
+
+        let distinct = Arc::new(Relation::new(schema.clone(), RelationNode::Distinct { input: Arc::clone(&input) }).unwrap());
+        assert_eq!(collect(distinct, &context).await.unwrap(), vec![second.clone(), first.clone()], "in {zone}");
+        for (operator, expected) in [(SetOperator::Intersect, vec![first.clone()]), (SetOperator::Except, vec![second.clone()])] {
+            let set = Arc::new(Relation::new(schema.clone(), RelationNode::Set {
+                left: Arc::clone(&input), right: values(vec![earlier.clone()]), operator, all: false,
+            }).unwrap());
+            assert_eq!(collect(set, &context).await.unwrap(), expected, "in {zone}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_local_time_meets_a_zoned_one_at_the_instant_it_resolves_to() {
+    let context = zoned_context("America/New_York");
+    let input = values(vec![timestamp(1_772_937_000, false), timestamp(1_772_940_600, false), timestamp(1_772_940_601, false)]);
+    let predicate = Expr::binary(BinaryOp::Eq, input.schema().fields()[0].expression(), Expr::Literal(timestamp(1_772_955_000, true)));
+    let filter = Arc::new(Relation::new(input.schema().clone(), RelationNode::Filter { input, predicate }).unwrap());
+    assert_eq!(collect(filter, &context).await.unwrap(), vec![vec![timestamp(1_772_937_000, false)], vec![timestamp(1_772_940_600, false)]]);
 }
 
 #[tokio::test]

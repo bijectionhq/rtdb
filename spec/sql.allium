@@ -102,18 +102,20 @@
 -- A scan may skip a page only if no row on it can satisfy the predicate under the engine's own comparison.
 -- A bound excludes only by a proven separation, and an unknown bound excludes nothing.
 -- An ordering between two kinds of value follows the order of kinds, so a page holding another kind stays eligible.
--- Dates and local timestamps are placed in the session zone, and page bounds are wide enough for every zone offset.
+-- Two dates, two local timestamps, or a date and a local timestamp compare as stored, in filters, sorts, extremes, groups and joins alike.
+-- Only a date or local timestamp beside a zoned one is placed in the session zone, and for that pair page bounds are wide enough for every zone offset.
+-- A sort of a column that mixes them puts a local time that the zone skipped just before the transition that skipped it, so that local times stay in order.
 -- One instant recorded in two units may round to two bounds, and that difference excludes nothing.
 -- Text, keywords, binary values and UUIDs compare with each other as signed bytes, for which no page bound exists.
 -- A URI equals its other spellings, so its bytes exclude nothing.
 -- An infinite value is recorded as a bound, and a column has no numeric bound on a page only if it has no such value there.
 -- The key filter of a join covers byte values only and excludes no page holding another kind.
+-- A join key that can hold a URI on both sides has no Bloom filter.
 -- A predicate that names an id selects every id of the column that SQL finds equal to it, including a keyword equal to a text.
 -- A join or membership test compares only rows whose keys share a hash, so every two values SQL equality calls equal in the session zone share it.
 -- Both signed zeros, one instant in two units, a date and the instant it is placed at, and two spellings of a URI are equal keys.
 -- A comparison that a join decides itself has the result a filter gives it: integers and floats compare exactly, the zeros are equal and NaN is the greatest number.
--- A join decides dates and local timestamps itself only in a zone whose offset never changes.
--- DISTINCT and set operations place dates and timestamps by the same instant.
+-- DISTINCT and set operations hash dates and timestamps as a join does and decide them with the same equality.
 
 
 ---- Relational rewrites

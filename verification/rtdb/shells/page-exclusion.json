@@ -42,7 +42,8 @@
         "rust/crates/query-operators/src/join_filters.rs"
       ],
       "require": {
-        "a join key filter excludes only pages its Bloom covers": "if\\ !column\\.holds_only\\(\"bytes\"\\)\\ \\{\\ continue;\\ \\}"
+        "a join key filter excludes only pages its Bloom covers": "if\\ !column\\.holds_only\\(\"bytes\"\\)\\ \\{\\ continue;\\ \\}",
+        "a join on a URI builds no Bloom filter": "let\\ blooms\\ =\\ blooms\\.filter\\(\\|_\\|\\ !\\(holds_uri\\(\\&expression\\.data_type\\(\\)\\)\\ \\&\\&\\ holds_uri\\(\\&field\\.data_type\\)\\)\\);"
       }
     },
     {
@@ -51,7 +52,7 @@
       ],
       "require": {
         "a bound of another family narrows nothing": "Ok\\(atom\\.filter\\(\\|atom\\|\\ atom\\.family\\(\\)\\ ==\\ Some\\(\\*family\\)\\ \\&\\&\\ atom\\.borrowed\\(\\)\\.is_bound\\(\\)\\)\\.map\\(\\|atom\\|\\ \\(\\*op,\\ atom\\)\\)\\)",
-        "equal dates include the neighbouring day": "Comparison::Eq\\ =>\\ \\(at\\(before\\)\\.0,\\ at\\(after\\)\\.1\\),\\s*Comparison::LtEq\\ =>\\ at\\(after\\),\\s*Comparison::GtEq\\ =>\\ at\\(before\\),"
+        "a range holds exactly the leading values that answer": "Some\\(\\(op,\\ atom\\)\\)\\ =>\\ compared_range\\(\\&place,\\ \\*op,\\ atom\\.borrowed\\(\\)\\.scalar\\(\\)\\),"
       }
     },
     {
@@ -76,7 +77,8 @@
       ],
       "require": {
         "both zeros and every spelling of a URI share a join hash": "ScalarKey::Float\\(value\\)\\ if\\ value\\ ==\\ 0\\.0\\ =>\\ ScalarKey::Float\\(0\\.0\\)\\.hash\\(\\),\\s*ScalarKey::Uri\\(text\\)\\ =>\\ UriParts::parse\\(text\\)\\.map_or\\(0,\\ \\|uri\\|\\ uri\\.java_hash_code\\(\\)\\ as\\ u32\\),",
-        "a date-time hashes as the instant the session zone places it at": "Value::Date\\(_\\)\\ \\|\\ Value::DateDay\\(_\\)\\ \\|\\ Value::DateMilli\\(_\\)\\ \\|\\ Value::Timestamp\\ \\{\\ \\.\\.\\ \\}\\ =>\\s*self\\.zone\\.map_or\\(TEMPORAL_HASH,\\ \\|zone\\|\\ instant_hash\\(OrderKey::from_value\\(value,\\ zone\\)\\)\\),"
+        "a date-time hashes as the instant the session zone places it at": "Value::Date\\(_\\)\\ \\|\\ Value::DateDay\\(_\\)\\ \\|\\ Value::DateMilli\\(_\\)\\ \\|\\ Value::Timestamp\\ \\{\\ \\.\\.\\ \\}\\ =>\\s*self\\.placed\\(\\|zone\\|\\ OrderKey::from_value\\(value,\\ zone\\)\\),",
+        "every reading a transition skipped shares one hash": "ScalarKey::Signed\\(zone\\.gap_representative\\(seconds\\)\\)\\.hash\\(\\)"
       }
     },
     {
@@ -85,8 +87,9 @@
       ],
       "require": {
         "a direct reader hashes a date-time as its value does": "Self::Timestamp\\(key\\)\\ =>\\ hashing\\.placed\\(\\|zone\\|\\ key\\.placed\\(zone\\)\\),\\s*Self::Date\\(days\\)\\ =>\\ hashing\\.placed\\(\\|zone\\|\\ OrderKey::from_day\\(days,\\ zone\\)\\),",
-        "only the comparison refuses two stored dates or local timestamps": "\\(Self::Date\\(left\\),\\ Self::Date\\(right\\)\\)\\ =>\\ \\(left\\ ==\\ right\\)\\.then_some\\(Some\\(true\\)\\),(?s:.*?)\\(left\\.zoned\\ \\|\\|\\ left\\.value\\ ==\\ right\\.value\\)\\.then_some\\(Some\\(left\\.value\\ ==\\ right\\.value\\)\\),",
-        "a membership index keys by the join hash": "Self::with_hash\\(context,\\ KeyHash::Join\\(JoinHash::in_zone\\(context\\.timezone\\(\\)\\)\\)\\)"
+        "a membership index keys by the join hash": "Self::with_hash\\(context,\\ KeyHash::Join\\(JoinHash::in_zone\\(context\\.timezone\\(\\)\\)\\)\\)",
+        "two dates or two local timestamps are equal as stored": "\\(Self::Date\\(left\\),\\ Self::Date\\(right\\)\\)\\ =>\\ Some\\(Some\\(left\\ ==\\ right\\)\\),(?s:.*?)if\\ left\\.unit\\ ==\\ right\\.unit\\ \\&\\&\\ left\\.zoned\\ ==\\ right\\.zoned\\ =>\\s*Some\\(Some\\(left\\.value\\ ==\\ right\\.value\\)\\),",
+        "DISTINCT and set operations hash a date-time as a join does": "Self::Timestamp\\(_\\)\\ \\|\\ Self::Date\\(_\\)\\ =>\\ self\\.join_hash\\(JoinHash::in_zone\\(timezone\\)\\),"
       }
     },
     {
@@ -102,8 +105,7 @@
         "rust/crates/query-operators/src/theta.rs"
       ],
       "require": {
-        "a join comparison of numbers is the exact one": "let\\ \\(left,\\ right\\)\\ =\\ \\(self\\.order_key\\(\\),\\ other\\.order_key\\(\\)\\);\\s*if\\ equality\\ \\&\\&\\ left\\.sql_eq\\(\\&right\\)\\ !=\\ Some\\(true\\)\\ \\{\\ return\\ None;\\ \\}\\s*Some\\(left\\.cmp\\(\\&right\\)\\)",
-        "a changing zone leaves dates and local timestamps to the evaluator": "zone\\.fixed_offset\\(\\)\\.is_some\\(\\)(?s:.*?)\\.filter\\(\\|kind\\|\\ kind\\.compares_as_stored\\(zone\\)\\)\\?;"
+        "a join comparison of numbers is the exact one": "let\\ \\(left,\\ right\\)\\ =\\ \\(self\\.order_key\\(\\),\\ other\\.order_key\\(\\)\\);\\s*if\\ equality\\ \\&\\&\\ left\\.sql_eq\\(\\&right\\)\\ !=\\ Some\\(true\\)\\ \\{\\ return\\ None;\\ \\}\\s*Some\\(left\\.cmp\\(\\&right\\)\\)"
       }
     },
     {
@@ -120,6 +122,15 @@
       ],
       "require": {
         "no selection starts where an index marks an open end": "if\\ !def\\.instant_series\\(\\)\\ \\&\\&\\ self\\.valid\\.section_window\\(\\)\\.width\\(\\)\\ ==\\ 0\\ \\{\\s*return Err\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/value/src/order.rs"
+      ],
+      "require": {
+        "two dates or local timestamps order by their stored readings": "\\(Self::Day\\(a\\),\\ Self::Day\\(b\\)\\)\\ =>\\ a\\.cmp\\(b\\),\\s*\\(Self::Local\\(a\\),\\ Self::Local\\(b\\)\\)\\ =>\\ a\\.reading\\.cmp\\(\\&b\\.reading\\),\\s*\\(Self::Day\\(day\\),\\ Self::Local\\(local\\)\\)\\ =>\\ compare_day_instant\\(\\*day,\\ local\\.reading\\),\\s*\\(Self::Local\\(local\\),\\ Self::Day\\(day\\)\\)\\ =>\\ compare_day_instant\\(\\*day,\\ local\\.reading\\)\\.reverse\\(\\),",
+        "only a zoned timestamp meets a local one at an instant": "\\(Self::Local\\(local\\),\\ Self::Instant\\(instant\\)\\)\\ \\|\\ \\(Self::Instant\\(instant\\),\\ Self::Local\\(local\\)\\)\\ =>\\s*Some\\(local\\.instant\\ ==\\ \\*instant\\),(?s:.*?)\\(Self::Local\\(local\\),\\ Self::Instant\\(instant\\)\\)\\ =>\\ Ok\\(local\\.instant\\.cmp\\(instant\\)\\),\\s*\\(Self::Instant\\(instant\\),\\ Self::Local\\(local\\)\\)\\ =>\\ Ok\\(instant\\.cmp\\(\\&local\\.instant\\)\\),"
       }
     }
   ]
