@@ -508,7 +508,10 @@
     "proof::visit::Replayed::covered": "rust/crates/tx/src/replay/visit.rs",
     "proof::replay_order::following": "rust/crates/log/src/segment_log/replay_order.rs",
     "proof::admitted_park": "verification/rtdb/dependencies/segment_collection/proof.rs",
-    "proof::boundary::kept_by_cuts": "rust/crates/reclaim-ledger/src/collection/boundary.rs"
+    "proof::boundary::kept_by_cuts": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+    "proof::annex_step::is": "rust/crates/log/src/scoped_head/annex_step.rs",
+    "proof::annex_step::accounted": "rust/crates/log/src/scoped_head/annex_step.rs",
+    "proof::annex_step::installs": "rust/crates/log/src/scoped_head/annex_step.rs"
   },
   "controls": {
     "replay_answers_without_its_coverage": {
@@ -6730,6 +6733,23 @@
         {
           "file": "rust/crates/log/src/trim_cut.rs",
           "function": "limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unrecorded_install": {
+      "defect": "Let a head swap open a segment whose keepers are not on record.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/annex_step.rs",
+          "find": "accounted(next.0, held, recorded) && accounted(next.1, held, recorded)",
+          "replace": "accounted(next.0, held, recorded)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/annex_step.rs",
+          "function": "installs",
           "category": "postcondition not satisfied"
         }
       ]

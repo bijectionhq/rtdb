@@ -10,12 +10,14 @@ The log is Logkeeper's own system, so an installation here is a head swap there.
 
 The places where a segment could be missed, and what closes each:
 
-- *Installation.* `put_head` awaits the record before it sends the swap. This is the `gate` of `Move.log`.
+- *Installation.* `commit_head` sends every head swap, and refuses one that opens a segment which neither the replaced
+  object nor a `KeepersOnRecord` names (Verus `annex_step::installs`). This is the `gate` of `Move.log`.
 - *A lost or crashed swap.* It leaves a record for a segment that was never installed, which only asks its keepers.
 - *A predecessor that no keeper describes.* The walk of the ended log stops there. The record does not depend on it.
 - *A key found by listing.* A listing names no member. `take_over_installed` and `take_over_listed` run before the sweeps
   delete such a key, and turn the record into a row (`Move.owe`).
-- *The hand-over.* `take_over_segment` forgets a record only after the row is stored (the premise of `Move.forget`).
+- *The hand-over.* `hand_over_installed` is the only path that removes an entry, and it does so after its caller's store of
+  the row succeeded (the premise of `Move.forget`).
 - *The journal.* It can tile an ended log while a segment outside it still has a live key.
   `release::journal_settles_log` refuses that, and the key listing runs.
 - *The row.* `release::release_complete` ends it only on a dead key and settled members (`Move.settle`).

@@ -186,31 +186,19 @@ impl CollectionRecords<'_> {
     pub(super) async fn take_over_segment(&self, log: &DatabaseLog, kept: SegmentKeepers) -> Result<()> {
         let segment = kept.segment;
         self.owe_keeper_release(kept).await?;
-        log.forget_installed_keepers(&[segment]).await.map_err(rtdb_log::log_error)
+        log.hand_over_installed(Some(segment), |kept| self.owe_keeper_release(kept)).await
     }
 
     /// Does the same for every segment that `log` still records, before a sweep deletes keys that a listing found. Such a
     /// listing names no keeper. For an ended log nothing can be installed later, so the ledger then names every segment
     /// that ever held a record.
     pub(super) async fn take_over_installed(&self, log: &DatabaseLog) -> Result<()> {
-        let installed = log.installed_keepers().await.map_err(rtdb_log::log_error)?;
-        let segments: Vec<_> = installed.iter().map(|kept| kept.segment).collect();
-        for kept in installed {
-            self.owe_keeper_release(kept).await?;
-        }
-        if segments.is_empty() {
-            return Ok(());
-        }
-        log.forget_installed_keepers(&segments).await.map_err(rtdb_log::log_error)
+        log.hand_over_installed(None, |kept| self.owe_keeper_release(kept)).await
     }
 
     /// Does the same for the listed `segment` of a live log, whose key a sweep is about to delete.
     pub async fn take_over_listed(&self, log: &DatabaseLog, segment: SegmentId) -> Result<()> {
-        let installed = log.installed_keepers().await.map_err(rtdb_log::log_error)?;
-        match installed.into_iter().find(|kept| kept.segment == segment) {
-            Some(kept) => self.take_over_segment(log, kept).await,
-            None => Ok(()),
-        }
+        log.hand_over_installed(Some(segment), |kept| self.owe_keeper_release(kept)).await
     }
 
     /// Whether a row of `database` names a segment outside `journal`.

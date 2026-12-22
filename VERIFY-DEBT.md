@@ -2737,3 +2737,5 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes `lake build RTDB.System.Compose RTDB.Core.DecidedOnce` and the inventory check.
 - fix(cell): attach a prepared fork whose head was quarantined after its destination adopted it, so that its move ends and it can be dropped. Nothing was compiled or run, and no test drives this history.
   Owes `cargo test --locked -p rtdb-cell` and the `route-journal` shell gate.
+- refactor(log,reclaim)!: `commit_head` takes a `KeepersOnRecord`, and `hand_over_installed` is the only path that forgets an installed segment. Nothing was compiled, proved or run.
+  Owes the Verus area `segment_collection` (new: `annex_step::{is, accounted, installs}`, control `unrecorded_install`), the shell gates `shard-disposal`, `restorable-floor`, `scoped-head-cas`, `seal-evidence`, `terminal-successor`, `inherited-restore`, `frame-facts` and `row-deadline-head` with their mutants, the Lean build of `SegmentCustody` (text only), the census, and the tests of `rtdb-log` and `rtdb-reclaim-ledger`.

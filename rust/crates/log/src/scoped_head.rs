@@ -7,6 +7,7 @@ mod marks;
 mod restore;
 mod restore_debt;
 mod revision;
+use installed_keepers::KeepersOnRecord;
 use restore::PendingRestore;
 use evidence::{BirthEvidence, split_birth};
 use revision::WIDTH as HEADER_SIZE;
@@ -767,7 +768,7 @@ impl ScopedHeadRegisters {
         let birth = register.evidence()?;
         let bytes = encode_with_birth(observed.writer_epoch, observed.cut, &record.bytes(), birth, observed.last_seal)
             .map_err(read_error)?;
-        match self.commit_head(&register.key, Some((&register.stored, &register.tag)), bytes).await {
+        match self.commit_head(&register.key, Some((&register.stored, &register.tag)), bytes, &KeepersOnRecord::nothing()).await {
             Ok(_) => Ok(record.into()),
             Err(RegisterError::Lost) => {
                 let current = self.read(db, None).await?.head;
@@ -854,12 +855,20 @@ impl ScopedHeadRegisters {
             }
             Self::carried_annex(Some(&head.annex), &next.annex)?;
         }
-        self.commit_head(key, Some((before, &tag)), bytes).await
+        self.commit_head(key, Some((before, &tag)), bytes, &KeepersOnRecord::nothing()).await
     }
 
     /// The revision comes from the complete object named by the condition.
     /// The selected restore view can have a much older version and header.
-    async fn commit_head(&self, key: &str, held: Option<(&[u8], &Tag)>, bytes: Bytes) -> Result<(Bytes, Tag), RegisterError> {
+    ///
+    /// Every write of head bytes goes through here, and none opens a segment whose keepers `on_record` does not name.
+    async fn commit_head(
+        &self, key: &str, held: Option<(&[u8], &Tag)>, bytes: Bytes, on_record: &KeepersOnRecord,
+    ) -> Result<(Bytes, Tag), RegisterError> {
+        let before = held.map(|(raw, _)| open_segments(raw)).transpose()?.unwrap_or_default();
+        if !on_record.serves(key) && !annex_step::installs(open_segments(&bytes)?, before, on_record.segment(key)) {
+            return Err(malformed());
+        }
         let mut next = bytes::BytesMut::from(bytes);
         revision::stamp(held.map(|(raw, _)| raw), &mut next).map_err(|error| match error {
             revision::Failure::Short => malformed(),
@@ -1124,6 +1133,20 @@ pub(crate) fn decode(bytes: &[u8]) -> Option<(HeadRecord, u64, RecordedCut, &[u8
         && cut.pending.is_none_or(|(position, _)| position <= head.head.recorded())
         && (head.head.recorded() != Lsn(0) || cut == RecordedCut::default());
     valid.then_some((head, epoch, cut, record, last_seal))
+}
+
+/// The segments that a stored register object has open: of its public head, and of its private working head.
+fn open_segments(bytes: &[u8]) -> Result<(Option<u128>, Option<u128>), RegisterError> {
+    let open = |base| -> Result<Option<u128>, RegisterError> {
+        let (selected, _) = restore::select(bytes, base).ok_or_else(malformed)?;
+        let (head, ..) = decode(selected).ok_or_else(malformed)?;
+        Ok(match &head.head {
+            Head::Hot { genesis, .. } => Some(genesis.id().0),
+            _ => None,
+        })
+    };
+    let public = open(true)?;
+    Ok((public, if restore::marked(bytes) { open(false)? } else { public }))
 }
 
 fn visible<'a>(bytes: &'a [u8], view: HeadView<'_>) -> Result<(HeadRecord, u64, RecordedCut, &'a [u8], HeadVersion), RegisterError> {
@@ -1638,19 +1661,19 @@ impl ScopedHeadRegisters {
             let turn = envelope.map(RestoreTurn::from_seal).transpose()?.flatten();
             let register_input = envelope.and_then(SealEnvelope::register_input);
             let roll = envelope.and_then(SealEnvelope::roll);
-            let current = match &condition {
+            let (current, on_record) = match &condition {
                 Condition::Matches(expected) => {
                     // A segment's members are durable before the swap that installs it, so a segment that can hold a
                     // record can always be dropped from its keepers. The two calls run together to save a round trip.
                     let installs = async {
-                        if envelope.is_some() { self.record_installed_keepers(&next).await } else { Ok(()) }
+                        if envelope.is_some() { self.record_installed_keepers(&next).await } else { Ok(KeepersOnRecord::nothing()) }
                     };
-                    let (held, ()) = futures::try_join!(self.store.get(key), installs)?;
+                    let (held, on_record) = futures::try_join!(self.store.get(key), installs)?;
                     let Some((before, tag)) = held else { return Err(RegisterError::Lost); };
                     if &tag != expected { return Err(RegisterError::Lost); }
-                    Some((before, tag))
+                    (Some((before, tag)), on_record)
                 }
-                Condition::Absent => None,
+                Condition::Absent => (None, KeepersOnRecord::nothing()),
             };
             let held = current.as_ref().map(|(bytes, tag)| (bytes.as_ref(), tag));
             let prior = held.map(|(bytes, _)| bytes);
@@ -1744,7 +1767,7 @@ impl ScopedHeadRegisters {
                     return Err(malformed());
                 }
                 let annex = encode_with_birth(*epoch, *cut, &bytes, birth, *last_seal)?;
-                return self.commit_head(key, held, annex).await.map(|(_, tag)| tag);
+                return self.commit_head(key, held, annex, &on_record).await.map(|(_, tag)| tag);
             }
             let roll_epoch = match (roll, before.as_ref(), &next.head) {
                 (
@@ -1911,14 +1934,14 @@ impl ScopedHeadRegisters {
                 };
                 let working = encode_with_birth(epoch, cut, &bytes, birth, next.version)?;
                 let staged = PendingRestore { working: &working, ..pending }.encode()?;
-                return self.commit_head(key, held, staged).await.map(|(_, tag)| tag);
+                return self.commit_head(key, held, staged, &on_record).await.map(|(_, tag)| tag);
             }
             let (epoch, birth) = match roll_epoch {
                 Some(epoch) => (epoch, birth),
                 None => (next.version.0, birth.after_seal(&next.head, next.version.0)),
             };
             let encoded = encode_with_birth(epoch, cut, &bytes, birth, next.version)?;
-            let (_, tag) = self.commit_head(key, held, encoded).await?;
+            let (_, tag) = self.commit_head(key, held, encoded, &on_record).await?;
             if let Some((predecessor, ..)) = before {
                 self.retire_seal_preparations(&next.db, predecessor.version).await;
             }
@@ -2244,7 +2267,12 @@ mod tests {
 
     #[tokio::test]
     async fn an_unacknowledged_head_write_wins_only_on_exact_readback() {
-        let next = encode_with_birth(1, RecordedCut::default(), b"written head and annex", BirthEvidence::default(), HeadVersion(1)).unwrap();
+        let db = DbRef { cell: CellId::new("c").unwrap(), pool: logkeeper_testkit::test_pool("p"), db: DbId(1) };
+        let head = HeadRecord {
+            feed_key: logkeeper_contract::FeedKey::for_database(db.db), db, version: HeadVersion(1), nonce: 1, annex: Bytes::new(),
+            head: Head::Cold(logkeeper_contract::ColdImage::empty(Bytes::new())),
+        };
+        let next = encode_with_birth(1, RecordedCut::default(), &head.bytes(), BirthEvidence::default(), HeadVersion(1)).unwrap();
         let tag = Tag("observed".into());
         for (observed, expected) in [
             (Ok(Some((next.clone(), tag.clone()))), Ok(tag.clone())),
@@ -2253,7 +2281,7 @@ mod tests {
             (Err(RegisterError::Busy), Err(RegisterError::Ambiguous)),
         ] {
             let registers = ScopedHeadRegisters::new(Arc::new(UnacknowledgedHead { observed }));
-            assert_eq!(registers.commit_head("head", None, next.clone()).await.map(|(_, tag)| tag), expected);
+            assert_eq!(registers.commit_head("head", None, next.clone(), &KeepersOnRecord::nothing()).await.map(|(_, tag)| tag), expected);
         }
     }
 

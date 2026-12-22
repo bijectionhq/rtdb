@@ -5,7 +5,7 @@
 //! drops a record, and only its own answer says that the bytes are gone. A successful `drop_segment` says nothing about
 //! them: from another pool it sends the keepers nothing.
 
-use std::{sync::Arc, time::Duration};
+use std::{future::Future, sync::Arc, time::Duration};
 
 use futures::future::{Either, join_all, select};
 use logkeeper::KeeperPort;
@@ -236,7 +236,7 @@ impl DatabaseLog {
     }
 
     /// The keepers of every segment that a head of this database installed or tried to install, until
-    /// [`Self::forget_installed_keepers`]. A segment that is in neither this answer nor the collection ledger never held
+    /// [`Self::hand_over_installed`]. A segment that is in neither this answer nor the collection ledger never held
     /// a record. Empty on a handle without the head registers, which installs through none.
     pub async fn installed_keepers(&self) -> ReadResult<Vec<SegmentKeepers>> {
         match &self.scoped_heads {
@@ -245,10 +245,16 @@ impl DatabaseLog {
         }
     }
 
-    /// Forgets the keepers of `segments`, for which the collection ledger already holds a row.
-    pub async fn forget_installed_keepers(&self, segments: &[SegmentId]) -> ReadResult<()> {
+    /// Hands the recorded keepers of `only`, or of every recorded segment, to the collection ledger. `owe` stores the row
+    /// that asks one segment's keepers to drop it. The log forgets an entry only after `owe` stored its row.
+    pub async fn hand_over_installed<F>(
+        &self, only: Option<SegmentId>, owe: impl Fn(SegmentKeepers) -> F,
+    ) -> rtdb_value::error::Result<()>
+    where
+        F: Future<Output = rtdb_value::error::Result<()>>,
+    {
         match &self.scoped_heads {
-            Some(heads) => heads.forget_installed_keepers(&self.db, segments).await,
+            Some(heads) => heads.hand_over_installed(&self.db, only, owe).await,
             None => Ok(()),
         }
     }

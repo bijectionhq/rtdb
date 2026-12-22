@@ -29,14 +29,6 @@
     },
     {
       "paths": [
-        "rust/crates/log/src/scoped_head.rs"
-      ],
-      "require": {
-        "a segment's keepers are on record before the swap that installs it": "(?s)fn put_head<'a>\\(.*?let installs = async \\{\\s+if envelope\\.is_some\\(\\) \\{ self\\.record_installed_keepers\\(&next\\)\\.await \\} else \\{ Ok\\(\\(\\)\\) \\}\\s+\\};\\s+let \\(held, \\(\\)\\) = futures::try_join!\\(self\\.store\\.get\\(key\\), installs\\)\\?;.*?self\\.commit_head\\("
-      }
-    },
-    {
-      "paths": [
         "rust/crates/reclaim-ledger/src/collection.rs"
       ],
       "require": {
@@ -49,7 +41,7 @@
         "rust/crates/reclaim-ledger/src/collection/keeper_release.rs"
       ],
       "require": {
-        "a recorded segment is forgotten only after its row is stored": "(?s)async fn take_over_segment\\(.*?self\\.owe_keeper_release\\(kept\\)\\.await\\?;\\s+log\\.forget_installed_keepers\\(&\\[segment\\]\\).*?async fn take_over_installed\\(.*?for kept in installed \\{\\s+self\\.owe_keeper_release\\(kept\\)\\.await\\?;\\s+\\}.*?log\\.forget_installed_keepers\\(&segments\\)"
+        "only a stored row takes over a recorded segment": "(?s)async fn take_over_segment\\(.*?log\\.hand_over_installed\\(Some\\(segment\\), \\|kept\\| self\\.owe_keeper_release\\(kept\\)\\)\\.await.*?async fn take_over_installed\\(.*?log\\.hand_over_installed\\(None, \\|kept\\| self\\.owe_keeper_release\\(kept\\)\\)\\.await.*?async fn take_over_listed\\(.*?log\\.hand_over_installed\\(Some\\(segment\\), \\|kept\\| self\\.owe_keeper_release\\(kept\\)\\)\\.await"
       }
     },
     {

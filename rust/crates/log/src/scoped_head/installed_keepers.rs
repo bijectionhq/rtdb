@@ -2,11 +2,11 @@
 //!
 //! A segment takes its first record only after a head swap installs it, and its members are here before that swap is sent.
 //! So a segment that is not here never held a record. The chain of predecessors names the members too, but it breaks
-//! where no keeper describes a segment, and everything older is then unknown. An entry goes only once the collection
-//! ledger holds the row that asks those keepers to drop the segment. A swap that lost leaves an entry behind, whose
+//! where no keeper describes a segment, and everything older is then unknown. An entry goes only through
+//! `hand_over_installed`, once the collection ledger holds the row that asks those keepers to drop the segment. A swap that lost leaves an entry behind, whose
 //! keepers are asked like any other and answer that they store nothing.
 
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, future::Future};
 
 use logkeeper_contract::{KeeperId, Member, PoolName, SegmentGenesis, StoreIncarnation, Zone};
 
@@ -85,6 +85,33 @@ impl InstalledKeepers {
     }
 }
 
+/// What a write of head bytes knows about the segments in them. `commit_head` takes one with every write and refuses a
+/// segment that is neither in the object it replaces nor named here. Only this module makes one that names a segment, after
+/// that segment's members are stored.
+pub(super) struct KeepersOnRecord(OnRecord);
+
+enum OnRecord {
+    Nothing,
+    Segment { head: String, segment: SegmentId },
+    /// A node's own served log is born, rolled and kept by that node alone and never ends, so it has no record.
+    Served { head: String },
+}
+
+impl KeepersOnRecord {
+    /// For a write that opens no segment.
+    pub(super) fn nothing() -> Self { Self(OnRecord::Nothing) }
+
+    /// The segment of the head at `key` whose members are stored.
+    pub(super) fn segment(&self, key: &str) -> Option<u128> {
+        match &self.0 {
+            OnRecord::Segment { head, segment } if head == key => Some(segment.0),
+            _ => None,
+        }
+    }
+
+    pub(super) fn serves(&self, key: &str) -> bool { matches!(&self.0, OnRecord::Served { head } if head == key) }
+}
+
 impl ScopedHeadRegisters {
     /// The object is there from the database's birth, so a missing one is a fault and never an empty set.
     pub(super) async fn provision_installed_keepers(&self, db: &DbRef) -> Result<(), RegisterError> {
@@ -116,15 +143,18 @@ impl ScopedHeadRegisters {
         Err(RegisterError::Busy)
     }
 
-    /// Records the members of the segment that `next` would install. The head swap that installs it may be sent only after
-    /// this returns. A node's own served log is born, rolled and kept by that node alone and never ends, so it has none.
-    pub(super) async fn record_installed_keepers(&self, next: &HeadRecord) -> Result<(), RegisterError> {
-        let Head::Hot { genesis, .. } = &next.head else { return Ok(()); };
+    /// Records the members of the segment that `next` would install. The head swap that installs it takes the answer.
+    pub(super) async fn record_installed_keepers(&self, next: &HeadRecord) -> Result<KeepersOnRecord, RegisterError> {
+        let Head::Hot { genesis, .. } = &next.head else { return Ok(KeepersOnRecord::nothing()); };
+        let head = head_key(&next.db);
         if self.source.get().is_some_and(|bound| matches!(bound.cut_source(&next.db), CutSource::Served)) {
-            return Ok(());
+            return Ok(KeepersOnRecord(OnRecord::Served { head }));
         }
-        let segment = Uuid::from_u128(genesis.id().0);
-        self.update_installed_keepers(&next.db, |installed| installed.record(segment, InstalledSegment::of(genesis))).await
+        let segment = genesis.id();
+        self.update_installed_keepers(&next.db, |installed| {
+            installed.record(Uuid::from_u128(segment.0), InstalledSegment::of(genesis))
+        }).await?;
+        Ok(KeepersOnRecord(OnRecord::Segment { head, segment }))
     }
 
     /// Every segment that a head installed or tried to install, and that the collection ledger has not taken over.
@@ -134,9 +164,24 @@ impl ScopedHeadRegisters {
             .map(|(segment, entry)| entry.keepers(db, segment).ok_or(Refusal::Corrupted)).collect()
     }
 
-    /// Drops the entries of `segments`. The caller already stored what each one's keepers owe.
-    pub(crate) async fn forget_installed_keepers(&self, db: &DbRef, segments: &[SegmentId]) -> ReadResult<()> {
-        self.update_installed_keepers(db, |installed| Ok(installed.forget(segments))).await.map_err(read_error)
+    /// Gives `owe` each entry, of `only` when it names a segment, and forgets those entries once every call succeeded. No
+    /// other path removes an entry. A crash in between leaves both, which only asks the keepers again.
+    pub(crate) async fn hand_over_installed<F>(
+        &self, db: &DbRef, only: Option<SegmentId>, owe: impl Fn(SegmentKeepers) -> F,
+    ) -> rtdb_value::error::Result<()>
+    where
+        F: Future<Output = rtdb_value::error::Result<()>>,
+    {
+        let mut owed = Vec::new();
+        for kept in self.installed_keepers(db).await.map_err(crate::log_error)? {
+            if only.is_some_and(|only| only != kept.segment) { continue; }
+            let segment = kept.segment;
+            owe(kept).await?;
+            owed.push(segment);
+        }
+        if owed.is_empty() { return Ok(()); }
+        self.update_installed_keepers(db, |installed| Ok(installed.forget(&owed))).await
+            .map_err(|error| crate::log_error(read_error(error)))
     }
 }
 
@@ -173,9 +218,16 @@ mod tests {
         let held = registers.installed_keepers(&moved).await.unwrap();
         assert_eq!(held.iter().map(|kept| (kept.segment.0, kept.db.pool.name.as_str(), kept.members[0].store.0)).collect::<Vec<_>>(),
             [(7, "p1", 7), (8, "p2", 8)]);
-        registers.forget_installed_keepers(&db, &[SegmentId(7), SegmentId(99)]).await.unwrap();
-        let left = registers.installed_keepers(&db).await.unwrap();
-        assert_eq!(left.iter().map(|kept| kept.segment.0).collect::<Vec<_>>(), [8]);
+        let left = async || {
+            registers.installed_keepers(&db).await.unwrap().iter().map(|kept| kept.segment.0).collect::<Vec<_>>()
+        };
+        let refuse = |_| std::future::ready(Err(crate::log_error(Refusal::Busy)));
+        assert!(registers.hand_over_installed(&db, None, refuse).await.is_err());
+        assert_eq!(left().await, [7, 8], "nobody took them over");
+        registers.hand_over_installed(&db, Some(SegmentId(99)), |_| std::future::ready(Ok(()))).await.unwrap();
+        assert_eq!(left().await, [7, 8]);
+        registers.hand_over_installed(&db, Some(SegmentId(7)), |_| std::future::ready(Ok(()))).await.unwrap();
+        assert_eq!(left().await, [8]);
     }
 
     #[test]
