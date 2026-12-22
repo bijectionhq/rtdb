@@ -2,7 +2,7 @@ use rtdb_history::row_deadline::{FiredKey, RowRange};
 use prost::Message;
 use rtdb_cell::head_access::{PendingResume, PendingRowDuesError, PendingRowPosition, PendingScope, PendingWatermark, SealedChangesError};
 use rtdb_cell::head_access::{ArmedDeadlinePosition, Db, FiredDatabasePage, FiredDatabasePosition, FiredDue, FiredDueGate, FiredDuePosition, FiredRowDue, FiredSelection, FiredTables, HeadAccess, ListedDeadline, Pool, RowDeadlineTimer, StandingDeadlines};
-use rtdb_database::feeds::ExpiredRestore;
+use rtdb_database::feeds::{ExpiredRestore, MissedRestores};
 use rtdb_trust::trust_roots::AdmittedCapability;
 use rtdb_value::{id::TableRef, labels::ReaderScope, timestamp::Timestamp};
 use sha2::{Digest, Sha256};
@@ -130,9 +130,9 @@ impl BoundHeads {
                 return Err(cursor_expired(proto::Cut {
                     database_id, position: resumed_cut, time_micros: None,
                 },
-                last_restore.map(|mark| ExpiredRestore {
+                last_restore.map_or(MissedRestores::Never, |mark| MissedRestores::Last(ExpiredRestore {
                     cap: mark.cap.0, at: mark.at.0, cap_time: mark.cap_time_micros.map(Timestamp),
-                })));
+                }))));
             }
             Err(error) => return Err(capture_error(error)),
         };

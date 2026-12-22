@@ -1078,9 +1078,9 @@ impl ReadCall {
             match progress {
                 AdapterChanges::Restored { past, cap_time } =>
                     RowChangeResponse::Restored { cap: past.cap(), at: past.at(), cap_time_micros: cap_time.map(|time| time.0) },
-                AdapterChanges::Expired { floor, floor_time, last_restore } => {
+                AdapterChanges::Expired { floor, floor_time, restores } => {
                     let floor = proto::Cut { database_id: to_wire(database), position: floor, time_micros: floor_time.map(|time| time.0) };
-                    return Err(crate::protocol::pages::cursor_expired(floor, last_restore));
+                    return Err(crate::protocol::pages::cursor_expired(floor, restores));
                 }
                 AdapterChanges::Touches { through, times, owner_evidence, .. } => RowChangeResponse::Page(proto::RowChangePage {
                     edep_evidence: edep::encode(

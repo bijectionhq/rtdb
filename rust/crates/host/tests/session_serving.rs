@@ -4581,7 +4581,7 @@ async fn named_global_feed_changes_incarnation_when_home_applies_a_restore() {
 
 #[tokio::test]
 async fn adapter_changes_page_across_a_flush_and_mark_a_cursor_inside_a_restore() {
-    use rtdb_database::feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest};
+    use rtdb_database::feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest, MissedRestores};
 
     let (cell, clock) = HostedClock::new(100);
     let id = Uuid::from_u128(1);
@@ -4649,12 +4649,13 @@ async fn adapter_changes_page_across_a_flush_and_mark_a_cursor_inside_a_restore(
     seat.maintenance().set_history_window(std::time::Duration::from_micros(5)).await.unwrap();
     seat.maintenance().retained_root(None).await.unwrap();
     let expired = driver.adapter_changes(request(first.basis.position(), None), &cancel).await.unwrap();
-    let AdapterChanges::Expired { floor, floor_time, last_restore } = expired else { panic!("a cursor below the floor expires: {expired:?}") };
+    let AdapterChanges::Expired { floor, floor_time, restores } = expired else { panic!("a cursor below the floor expires: {expired:?}") };
     assert!(floor > first.basis.position());
     assert!(floor_time.is_none_or(|time| time > first.system_time), "the floor's batch time is above the expired cursor's");
-    match last_restore {
-        Some(restore) => assert_eq!((restore.cap, restore.at), (cap, at), "the restore whose record lies at or below the floor"),
-        None => assert!(at > floor, "only a restore above the floor is left for the feed to report"),
+    match restores {
+        MissedRestores::Last(restore) => assert_eq!((restore.cap, restore.at), (cap, at), "the restore whose record lies at or below the floor"),
+        MissedRestores::Never => assert!(at > floor, "only a restore above the floor is left for the feed to report"),
+        MissedRestores::Unread => panic!("the feed reads the history that it refuses from"),
     }
 }
 
@@ -4662,7 +4663,7 @@ async fn adapter_changes_page_across_a_flush_and_mark_a_cursor_inside_a_restore(
 /// erase, and the feed resumes after the marker, so the reader is told to rebuild. The answer names the restore.
 #[tokio::test]
 async fn adapter_changes_give_no_marker_over_an_erase_the_reader_may_hold() {
-    use rtdb_database::feeds::{AdapterChanges, AdapterChangesRequest};
+    use rtdb_database::feeds::{AdapterChanges, AdapterChangesRequest, MissedRestores};
     use rtdb_typed::submit::Mutation;
 
     let (cell, clock) = HostedClock::new(100);
@@ -4696,7 +4697,7 @@ async fn adapter_changes_give_no_marker_over_an_erase_the_reader_may_hold() {
         seat.maintenance().restore_to(first.system_time).await.unwrap();
         for ranges in [Vec::new(), place(b"public")] {
             let answer = driver.adapter_changes(request(cap, ranges), &cancel).await.unwrap();
-            let AdapterChanges::Expired { floor, last_restore: Some(restore), .. } = answer else {
+            let AdapterChanges::Expired { floor, restores: MissedRestores::Last(restore), .. } = answer else {
                 panic!("the reader never hears of the erase again: {answer:?}")
             };
             assert_eq!(restore.cap, cap);

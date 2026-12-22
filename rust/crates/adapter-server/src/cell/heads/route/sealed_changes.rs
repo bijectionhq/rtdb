@@ -2,7 +2,7 @@ use rtdb_adapter_api::evidence::edep;
 use rtdb_auth::{AnswerRelease, ConfiguredRead};
 use rtdb_value::labels::ReaderScope;
 use rtdb_cell::head_access::{ArchiveOwnerCertificate, ArchiveOwnerCut, OwnerArchive, SealedChangesError, SealedDatabase};
-use rtdb_database::feeds::{AdapterChanges, AdapterChangesRequest, LineClock, read_adapter_changes_from_floor, read_adapter_owner_changes,
+use rtdb_database::feeds::{AdapterChanges, AdapterChangesRequest, LineClock, MissedRestores, read_adapter_changes_from_floor, read_adapter_owner_changes,
     read_definition, read_sealed_registry_window};
 use rtdb_database::read_capture::CapturedHead;
 use rtdb_history::certificate::Selection;
@@ -132,10 +132,10 @@ impl BoundHeads {
                 };
                 (rows, Some((window, memory)))
             }
-            Some(Err(AdapterChanges::Expired { floor, floor_time, last_restore })) => {
+            Some(Err(AdapterChanges::Expired { floor, floor_time, restores })) => {
                 let cut = proto::Cut { database_id: Bytes::copy_from_slice(&database.0), position: floor,
                     time_micros: floor_time.map(|time| time.0) };
-                return Err(cursor_expired(cut, last_restore));
+                return Err(cursor_expired(cut, restores));
             }
             Some(Err(AdapterChanges::Restored { past, cap_time })) => {
                 (RowChangeResponse::Restored { cap: past.cap(), at: past.at(), cap_time_micros: cap_time.map(|time| time.0) }, None)
@@ -210,7 +210,7 @@ impl BoundHeads {
         if request.after < floor.position {
             return Err(cursor_expired(proto::Cut {
                 database_id: Bytes::copy_from_slice(&request.database.0), position: floor.position, time_micros: floor.time_micros,
-            }, None));
+            }, MissedRestores::of(home, floor.position)));
         }
         home.check_not_undone(request.after).map_err(|error| refusal(&error))?;
         let table = owner.table.table_ref();

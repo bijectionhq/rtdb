@@ -12,7 +12,7 @@ use rtdb_adapter_api::typed::{self as typed_wire, changes::{EncodedChanges, Host
 use std::{collections::BTreeMap, sync::Arc};
 
 use {
-    rtdb_database::feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest, AdapterRows},
+    rtdb_database::feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest, AdapterRows, MissedRestores},
 };
 use rtdb_value::coord::{DatabaseId, Version};
 use rtdb_typed::changes::{ChangeAction, ChangeGroup, ChangeLimits, PastRestore, RowChange, group_limit, owed, retain_latest_rows};
@@ -164,9 +164,9 @@ async fn project_change_window<A>(
             AdapterChanges::Restored { past, cap_time } => {
                 if restored.is_none_or(|(held, _)| past.at() < held.at()) { restored = Some((past, cap_time)); }
             }
-            AdapterChanges::Expired { floor, floor_time, last_restore } => {
+            AdapterChanges::Expired { floor, floor_time, restores } => {
                 let floor = proto::Cut { database_id: to_wire(database), position: floor, time_micros: floor_time.map(|time| time.0) };
-                return Err(cursor_expired(floor, last_restore));
+                return Err(cursor_expired(floor, restores));
             }
             // A place that moved owners changes where its touches were read, never which touches the page holds: interests
             // select by place, so the placement events (`placements`) need no re-routing here and the page's wire shape is unchanged.
@@ -475,13 +475,13 @@ fn oversized_row_page(page: &proto::RowChangePage) -> Reason {
 pub fn feed_pin_refusal(database: DatabaseId, error: &rtdb_value::error::Anomaly) -> Reason {
     if error.is(&rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::CutRetired)) {
         let position = error.context.get("position").and_then(|position| position.as_u64()).unwrap_or(0);
-        return cursor_expired(proto::Cut { database_id: to_wire(database), position, time_micros: None }, None);
+        return cursor_expired(proto::Cut { database_id: to_wire(database), position, time_micros: None }, MissedRestores::Unread);
     }
     crate::protocol::anomaly_refusal(error).unwrap_or(Reason::Unavailable(proto::Empty {}))
 }
 
 pub fn feed_pin_replaced(database: DatabaseId, from: u64) -> Reason {
-    cursor_expired(proto::Cut { database_id: to_wire(database), position: from, time_micros: None }, None)
+    cursor_expired(proto::Cut { database_id: to_wire(database), position: from, time_micros: None }, MissedRestores::Unread)
 }
 
 pub(crate) fn restore_marker(restore: rtdb_database::feeds::ExpiredRestore) -> proto::ChangesRestored {
@@ -492,14 +492,15 @@ pub(crate) fn restore_marker(restore: rtdb_database::feeds::ExpiredRestore) -> p
     }
 }
 
-/// The refusal of a cursor below the floor, with the newest restore it missed, or the confirmation that it missed none.
-pub fn cursor_expired(floor: proto::Cut, last_restore: Option<rtdb_database::feeds::ExpiredRestore>) -> Reason {
+/// The refusal of a cursor below the floor. It confirms that no restore was missed only where the history was read.
+pub fn cursor_expired(floor: proto::Cut, restores: MissedRestores) -> Reason {
     use proto::refusal::cursor_expired::Restores;
-    let restores = match last_restore {
-        Some(restore) => Restores::LastRestore(restore_marker(restore)),
-        None => Restores::NoRestore(proto::Empty {}),
+    let restores = match restores {
+        MissedRestores::Last(restore) => Some(Restores::LastRestore(restore_marker(restore))),
+        MissedRestores::Never => Some(Restores::NoRestore(proto::Empty {})),
+        MissedRestores::Unread => None,
     };
-    Reason::CursorExpired(proto::refusal::CursorExpired { floor: Some(floor), restores: Some(restores) })
+    Reason::CursorExpired(proto::refusal::CursorExpired { floor: Some(floor), restores })
 }
 
 /// `exact` as a reply carries it, its genesis inlined so that it verifies with nothing else, or `SealUnavailable`.

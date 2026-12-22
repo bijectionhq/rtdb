@@ -74,13 +74,10 @@ impl BoundHeads {
             if cursor.incarnation.as_ref() != incarnation
                 || cursor.writer_epoch != epoch
             {
+                let position = archive.home().cut().basis.position();
                 return Err(crate::protocol::pages::cursor_expired(
-                    proto::Cut {
-                        database_id: request.database_id,
-                        position: archive.home().cut().basis.position(),
-                        time_micros: None,
-                    },
-                    None,
+                    proto::Cut { database_id: request.database_id, position, time_micros: None },
+                    rtdb_database::feeds::MissedRestores::of(archive.home(), position),
                 ));
             }
             Some(cursor.after_owner)

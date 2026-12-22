@@ -5,7 +5,7 @@ use std::{future::pending, time::Duration};
 use rtdb_adapter_api::typed::changes::keyed::KeyedRows;
 use rtdb_auth::chain::ChainAdmission;
 use rtdb_cell::head_access::{LiveOwner, OwnerArchive};
-use rtdb_database::read_capture::CapturedHead;
+use rtdb_database::{feeds::MissedRestores, read_capture::CapturedHead};
 use logkeeper_contract::effects::{Monotonic, Tick, WallClock, WallTime};
 use rtdb_auth::AnswerRelease;
 use rtdb_trust::{authorization::{Authorized, DatabaseTarget}, trust_roots::AdmittedCapability};
@@ -153,7 +153,7 @@ impl OwnerSnapshot {
         if after < floor.position {
             return Err(cursor_expired(proto::Cut {
                 database_id: to_wire(authority.database()), position: floor.position, time_micros: floor.time_micros,
-            }, None));
+            }, MissedRestores::of(archive.home(), floor.position)));
         }
         let seat = archive.live_owner(&scope.cells).await.map_err(archive_refusal)?;
         authority.require_local_owner(&seat, local_pool)?;

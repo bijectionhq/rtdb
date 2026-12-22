@@ -308,15 +308,38 @@ pub struct ExpiredRestore {
     pub cap_time: Option<Timestamp>,
 }
 
+impl From<rtdb_history::lineage::RestoreMark> for ExpiredRestore {
+    fn from(mark: rtdb_history::lineage::RestoreMark) -> Self {
+        Self { cap: mark.position, at: mark.at, cap_time: mark.cap_time_micros().map(Timestamp) }
+    }
+}
+
+/// What a refusal says of the restores that an expired cursor missed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MissedRestores {
+    /// The history was read, and no restore's record lies at or below the floor.
+    Never,
+    /// The newest restore whose record lies at or below the floor.
+    Last(ExpiredRestore),
+    /// The history was not read, so the refusal says nothing.
+    Unread,
+}
+
+impl MissedRestores {
+    /// What `head`'s history holds of the restores at or below `floor`.
+    pub fn of(head: &CapturedHead, floor: u64) -> Self {
+        FeedHistory::from_head(head).coverage(floor).map_or(Self::Never, |mark| Self::Last(mark.into()))
+    }
+}
+
 #[derive(Debug)]
 pub enum AdapterChanges {
     /// The cursor is at or inside the undone interval `[cap, at)` of a restore; `cap_time` is the batch time at `cap`.
     Restored { past: PastRestore, cap_time: Option<Timestamp> },
     /// The cursor precedes the retained history, whose oldest position is `floor`, at batch time `floor_time` while
-    /// that batch still reads. `last_restore` is the newest restore whose record lies at or below the floor, or none
-    /// where the database never folded one. A feed that an erase ends answers this with the applied head as the floor, also where
+    /// that batch still reads. `restores` names the newest restore whose record lies at or below the floor. A feed that an erase ends answers this with the applied head as the floor, also where
     /// a restore undid the batch of the erase.
-    Expired { floor: u64, floor_time: Option<Timestamp>, last_restore: Option<ExpiredRestore> },
+    Expired { floor: u64, floor_time: Option<Timestamp>, restores: MissedRestores },
     /// The touches in `(after, through]`, ascending by position, with the batch time of every position a page can
     /// end at. `seen` is the applied head.
     Touches {
@@ -502,7 +525,8 @@ async fn owner_time(head: &CapturedHead, storage: &DatabaseFiles, line: &dyn Lin
     if current.basis.position() == version {
         return Ok(current.system_time);
     }
-    Ok(storage.recorded_time(head, version).await?.unwrap_or(Timestamp::MIN))
+    storage.recorded_time(head, version).await?.ok_or_else(||
+        Anomaly::from_code(crate::errors::BASIS_UNRETAINED, "No retained batch gives the time of the requested version"))
 }
 
 /// Projects a single certified owner archive. Cell membership comes from the stored IID or the signed row address before
@@ -536,10 +560,12 @@ pub async fn read_adapter_owner_changes(
         let Some(past) = past_restore(owner, home.fold(), storage, after, mark, Follows::Rows(request), cells).await? else {
             return expired_floor(&history, complete.max(mark.at), &time).await;
         };
-        let cap_time = if mark.position == 0 { None } else { Some(time(mark.position).await?) };
+        let cap_time = if mark.position == 0 { None } else { optional_batch_time(&time, mark.position).await? };
         return Ok(AdapterChanges::Restored { past, cap_time });
     }
-    let after_time = time(after).await?;
+    let Some(after_time) = optional_batch_time(&time, after).await? else {
+        return expired_floor(&history, floor().await?, &time).await;
+    };
     if cursor_expired(home, storage, after, min_floor, after_time, floor_time).await? {
         return expired_floor(&history, floor().await?, &time).await;
     }
@@ -1358,7 +1384,7 @@ async fn change_window(
         let Some(past) = past_restore(head, head.fold(), storage, after, mark, follows, None).await? else {
             return expired_floor(&history, seen.max(mark.at), &time).await.map(ChangeWindow::Stopped);
         };
-        let cap_time = if mark.position == 0 { None } else { Some(time(mark.position).await?) };
+        let cap_time = if mark.position == 0 { None } else { optional_batch_time(&time, mark.position).await? };
         return Ok(ChangeWindow::Stopped(AdapterChanges::Restored { past, cap_time }));
     }
     if after > seen {
@@ -1586,9 +1612,9 @@ async fn optional_batch_time<Fut: Future<Output = Result<Timestamp>> + Send>(
 async fn expired_floor<Fut: Future<Output = Result<Timestamp>> + Send>(
     history: &FeedHistory<'_>, floor: u64, time: &(impl Fn(u64) -> Fut + Sync),
 ) -> Result<AdapterChanges> {
-    let last_restore = match history.coverage(floor) {
-        None => None,
-        Some(mark) => Some(ExpiredRestore {
+    let restores = match history.coverage(floor) {
+        None => MissedRestores::Never,
+        Some(mark) => MissedRestores::Last(ExpiredRestore {
             cap: mark.position,
             at: mark.at,
             cap_time: if mark.position == 0 {
@@ -1599,7 +1625,7 @@ async fn expired_floor<Fut: Future<Output = Result<Timestamp>> + Send>(
         }),
     };
     let floor_time = optional_batch_time(time, floor).await?;
-    Ok(AdapterChanges::Expired { floor, floor_time, last_restore })
+    Ok(AdapterChanges::Expired { floor, floor_time, restores })
 }
 
 /// What a page learned of one erasing batch.

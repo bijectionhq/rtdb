@@ -2,19 +2,11 @@
 
 use rtdb_adapter_api::evidence::edep;
 use rtdb_adapter_api::typed::owner_counter::{address_from_wire, address_to_wire};
-use rtdb_database::delivery::cleared::{Cleared, NoErasable};
+use rtdb_database::{delivery::cleared::{Cleared, NoErasable}, feeds::{ExpiredRestore, MissedRestores}};
 use rtdb_database::read_tokens::MAX_OWNER_COUNTER_CURSOR_BYTES;
 use rtdb_value::labels::ReaderScope;
 
 use super::*;
-
-fn counter_restore(mark: rtdb_history::lineage::RestoreMark) -> rtdb_database::feeds::ExpiredRestore {
-    rtdb_database::feeds::ExpiredRestore {
-        cap: mark.position,
-        at: mark.at,
-        cap_time: mark.cap_time_micros().map(rtdb_value::timestamp::Timestamp),
-    }
-}
 
 impl DataService {
     pub(super) async fn owner_counter_page(
@@ -87,7 +79,7 @@ impl DataService {
                 )
                 .await?
                 .map_err(pre)?;
-                let last_restore = held.last_restore.map(counter_restore);
+                let last_restore = held.last_restore.map(ExpiredRestore::from);
                 let incarnation = held.incarnation.bytes();
                 if cursor.is_some_and(|cursor| {
                     cursor.incarnation.as_ref() != incarnation
@@ -102,7 +94,7 @@ impl DataService {
                             position: held.cut.basis.position(),
                             time_micros: None,
                         },
-                        last_restore,
+                        last_restore.map_or(MissedRestores::Never, MissedRestores::Last),
                     )));
                 }
                 let continuation = match held.page.next.as_ref() {
@@ -169,11 +161,16 @@ fn the_counter_page_and_an_expired_cursor_report_the_same_optional_cap_time() {
     use rtdb_value::timestamp::Timestamp;
 
     for (position, cap, expected) in [(0, 5, None), (3, i64::MIN, None), (3, 5, Some(5))] {
-        let captured = counter_restore(RestoreMark { position, cap: Timestamp(cap), at: 7 });
+        let captured = ExpiredRestore::from(RestoreMark { position, cap: Timestamp(cap), at: 7 });
         let page = restore_marker(captured);
         assert_eq!(page, proto::ChangesRestored { cap: Some(position), at: Some(7), cap_time_micros: expected });
-        let refusal = cursor_expired(proto::Cut::default(), Some(captured));
+        let refusal = cursor_expired(proto::Cut::default(), MissedRestores::Last(captured));
         let Reason::CursorExpired(expired) = refusal else { panic!("expected an expired cursor") };
         assert_eq!(expired.restores, Some(Restores::LastRestore(page)));
+    }
+    // A refusal claims that no restore was missed only where the history was read.
+    for (missed, expected) in [(MissedRestores::Never, Some(Restores::NoRestore(proto::Empty {}))), (MissedRestores::Unread, None)] {
+        let Reason::CursorExpired(expired) = cursor_expired(proto::Cut::default(), missed) else { panic!("expected an expired cursor") };
+        assert_eq!(expired.restores, expected);
     }
 }

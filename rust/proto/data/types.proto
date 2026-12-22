@@ -619,7 +619,8 @@ message ChangesRestored {
   optional uint64 cap = 1;
   // The commit position of the restore's own record.
   optional uint64 at = 2;
-  // The system time of the batch at cap, for display. Absent for the empty prefix.
+  // The system time of the batch at cap, for display. Absent for the empty prefix
+  // and once that batch is no longer readable.
   optional sint64 cap_time_micros = 3;
 }
 
