@@ -1839,6 +1839,13 @@ impl WriterCore {
         Ok(SettledPrefix { authority: epoch, state: self.require_prefix()?, policy: &self.flush_cut })
     }
 
+    /// Whether a burst takes a new group now ([`crate::acknowledged::takes_group`]).
+    fn takes_group(&self) -> bool {
+        crate::acknowledged::takes_group(
+            self.erasure_reader.current().has_unresolved(), self.settled_prefix().is_ok(),
+        )
+    }
+
     fn require_settled_epoch(&self, epoch: AppendAuthority) -> Result<()> {
         if self.settled_prefix()?.authority.epoch != epoch.epoch { return Err(no_writer()); }
         Ok(())

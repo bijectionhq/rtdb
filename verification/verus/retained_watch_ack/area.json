@@ -44,6 +44,8 @@
     "proof::acknowledged::Acknowledged::into_parts": "rust/crates/writer/src/acknowledged.rs",
     "proof::acknowledged::admits_entry": "rust/crates/writer/src/acknowledged.rs",
     "proof::acknowledged::settled": "rust/crates/writer/src/acknowledged.rs",
+    "proof::acknowledged::takes_group": "rust/crates/writer/src/acknowledged.rs",
+    "proof::an_owed_resolution_gets_its_turn": "verification/verus/retained_watch_ack/proof.rs",
     "proof::acknowledged::bind": "rust/crates/writer/src/acknowledged.rs",
     "proof::acknowledged::belongs_to": "rust/crates/writer/src/acknowledged.rs",
     "proof::charge::retained_charge": "rust/crates/log/src/segment_log/charge.rs",
@@ -314,6 +316,19 @@
       "expect": [{
         "file": "rust/crates/writer/src/acknowledged.rs",
         "function": "settled",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "take_groups_while_a_resolution_waits": {
+      "defect": "The writer goes on taking groups while a family erase waits, so under steady load it never settles and the erase never gets its position.",
+      "mutate": [{
+        "file": "rust/crates/writer/src/acknowledged.rs",
+        "find": "    !resolution_owed || settled",
+        "replace": "    true"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/acknowledged.rs",
+        "function": "takes_group",
         "category": "postcondition not satisfied"
       }]
     },

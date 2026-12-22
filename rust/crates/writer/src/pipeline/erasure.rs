@@ -176,6 +176,20 @@ impl ErasureWork<'_> {
         resolved
     }
 
+    /// Resolves the family erase that a burst met with writes in flight, once they landed. The erase then waits neither
+    /// for the refused callers to return nor for the next flush. A failure leaves it to the next write or flush.
+    /// Answers whether there was one to resolve.
+    pub(super) async fn resolve_after_burst(&mut self) -> bool {
+        if !self.database.erasure_reader.current().has_unresolved() || self.database.settled_prefix().is_err() {
+            return false;
+        }
+        if let Err(error) = self.resolve_family_erasures().await {
+            tracing::warn!(database = %self.database.options.database, code = %error.code,
+                "A family erase met in a burst waits for the next write or flush");
+        }
+        true
+    }
+
     /// Checks the single-log flush gate retained by SHARD-v2 §5.1 K12.
     /// A retryable refusal leaves the flush pending until the local resolution entry is committed.
     pub fn require_family_resolved(&self) -> Result<()> {

@@ -301,6 +301,13 @@ pub(crate) fn settled(head: Lsn, acknowledged: Lsn, next: Lsn, in_flight: usize)
     in_flight == 0 && acknowledged.0 == head.0 && head.0.checked_add(1) == Some(next.0)
 }
 
+/// Whether the writer takes a new group. While a family erase waits for its resolution, only a settled writer does:
+/// nothing then takes a position behind the writes in flight, so once they landed the resolution takes the next one.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (!resolution_owed || settled)))]
+pub(crate) fn takes_group(resolution_owed: bool, settled: bool) -> bool {
+    !resolution_owed || settled
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     with Ghost(stamps): Ghost<Seq<Stamp>>
     requires projects(frames@, project, stamps),

@@ -423,6 +423,10 @@ pub(super) async fn burst(
     let mut time = BurstTime::default();
     let before = database.write_state.unpublished.unpublished();
     drive(database, status, input, barrier, controls, pending, revocations, Box::new(first), turn, pipeline_depth, &mut time).await;
+    // Every write of the burst returned. Control work goes first, and a successor resolves what this writer leaves.
+    if pending.is_none() && Box::pin(database.erasure_work().resolve_after_burst()).await {
+        status.publish(database);
+    }
     #[cfg(feature = "test-support")]
     drop(database.write_state.observe_pair.take());
     let elapsed = clock.now().saturating_duration_since(started);
@@ -615,7 +619,7 @@ async fn drive(
             }
         }
         let limit = if stage.allows_intake() && pending.is_none() && barrier.is_none() && side.held.is_empty()
-            && !turn.yield_due(database) && !GroupBudget::open(database, &staged).full()
+            && !turn.yield_due(database) && !GroupBudget::open(database, &staged).full() && database.takes_group()
         {
             decision_window(database, intake.limit(admitted))
         } else { 0 };
@@ -1103,6 +1107,7 @@ async fn stage_ready(
         if admitted == limit { break "resident_limit"; }
         if budget.full() { break "cost_limit"; }
         if barrier.is_some() { break "barrier"; }
+        if !database.takes_group() { break "family_erase"; }
         if side.has_priority() { break "refresh"; }
         if input.is_empty() { break "idle"; }
         if !controls.is_empty() { break "control"; }
@@ -3358,13 +3363,10 @@ mod tests {
     async fn burst_pipelines_small_groups_up_to_pipeline_depth_and_coalesces_at_cap() {
         use std::num::NonZeroUsize;
         use std::sync::Mutex;
-        use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+        use std::sync::atomic::{AtomicU64, Ordering};
         use std::time::Duration;
-        use futures::future::BoxFuture;
-        use logkeeper_contract::{
-            BatchSeal, Checkpoint, Digest32, Next, Pending, ReadResult, Record, ResealFailed,
-            SealEnvelope, Sealed, SegmentRef, Stamps, TenureSigner, WriteResult, Writer,
-        };
+        use logkeeper_contract::{Next, SealEnvelope, Sealed};
+        use crate::pipeline::test_support::gated::{Gate, GatedWriter};
         use rtdb_fold_persisted::durable_roots::ColdImage;
         use rtdb_log::{PoolLog, append_capacity::AppendCapacity};
 
@@ -3390,64 +3392,6 @@ mod tests {
             fn cooperate(&self) -> logkeeper_contract::effects::Pause<'_> { Box::pin(tokio::task::consume_budget()) }
         }
 
-        struct Gate {
-            armed: AtomicBool,
-            group_sizes: Mutex<Vec<usize>>,
-            releases: Mutex<VecDeque<oneshot::Sender<()>>>,
-            sent: watch::Sender<usize>,
-        }
-
-        impl Gate {
-            fn release_oldest(&self) {
-                self.releases.lock().unwrap().pop_front().expect("a pending group to release").send(()).unwrap();
-            }
-        }
-
-        struct GatedWriter {
-            inner: Box<dyn Writer>,
-            gate: Arc<Gate>,
-        }
-
-        impl Writer for GatedWriter {
-            fn segment(&self) -> &SegmentRef { self.inner.segment() }
-            fn installed_head(&self) -> &logkeeper_contract::Versioned<logkeeper_contract::Head> { self.inner.installed_head() }
-            fn ready(&self) -> BoxFuture<'_, ()> { self.inner.ready() }
-            fn append_with_ceiling(&self, at: Lsn, records: Vec<Record>, max_wall_us: Option<i64>) -> WriteResult<Pending> {
-                let len = records.len();
-                let pending = self.inner.append_with_ceiling(at, records, max_wall_us)?;
-                if !self.gate.armed.load(Ordering::Acquire) {
-                    return Ok(pending);
-                }
-                let (release_tx, release_rx) = oneshot::channel();
-                let count = {
-                    let mut sizes = self.gate.group_sizes.lock().unwrap();
-                    sizes.push(len);
-                    self.gate.releases.lock().unwrap().push_back(release_tx);
-                    sizes.len()
-                };
-                self.gate.sent.send_replace(count);
-                Ok(pending.map_outcome(|outcome| Box::pin(async move {
-                    let _ = release_rx.await;
-                    outcome.await
-                })))
-            }
-            fn checkpoint(&self, through: Lsn, root: Digest32, last_masking: Lsn) -> ReadResult<Checkpoint> {
-                self.inner.checkpoint(through, root, last_masking)
-            }
-            fn stamps(&self) -> BoxFuture<'_, ReadResult<Stamps>> { self.inner.stamps() }
-            fn settle_live(&self) -> BoxFuture<'_, logkeeper_contract::WriteResult<logkeeper_contract::LiveSettlement>> {
-                self.inner.settle_live()
-            }
-            fn tenure_signer(&self) -> ReadResult<TenureSigner> { self.inner.tenure_signer() }
-            fn committed_seal(&self, through: Lsn) -> ReadResult<BatchSeal> { self.inner.committed_seal(through) }
-            fn committed_seal_holding(&self, at: Lsn) -> ReadResult<BatchSeal> { self.inner.committed_seal_holding(at) }
-            fn crowded(&self) -> bool { self.inner.crowded() }
-            fn needs_reseal(&self) -> bool { self.inner.needs_reseal() }
-            fn reseal(self: Box<Self>, checkpoint: Option<Checkpoint>) -> BoxFuture<'static, std::result::Result<Box<dyn Writer>, ResealFailed>> {
-                self.inner.reseal(checkpoint)
-            }
-        }
-
         let cell = Cell::new();
         cell.create(DATABASE).await;
         let step_clock = Arc::new(StepClock {
@@ -3471,13 +3415,8 @@ mod tests {
         let Sealed::Hot { head, writer } = log.heads.seal(
             SealEnvelope::new(&log.db, current.version, Next::Hot { checkpoint: None, last_allowed: None }),
         ).await.unwrap() else { panic!("expected hot seal") };
-        let (sent_tx, mut sent_rx) = watch::channel(0usize);
-        let gate = Arc::new(Gate {
-            armed: AtomicBool::new(false),
-            group_sizes: Mutex::new(Vec::new()),
-            releases: Mutex::new(VecDeque::new()),
-            sent: sent_tx,
-        });
+        let gate = Gate::new();
+        let mut sent_rx = gate.sent.subscribe();
         let gated = Box::new(GatedWriter { inner: writer, gate: Arc::clone(&gate) });
         let mut database = cell.storage.writer_state(DATABASE).await.unwrap();
         database.options.monotonic = Arc::clone(&step_clock) as Arc<dyn logkeeper_contract::effects::Monotonic>;
@@ -3489,7 +3428,7 @@ mod tests {
         }).await.unwrap();
         assert_eq!(capacity.pipeline_depth().get(), 2);
         assert_eq!(capacity.in_flight_byte_budget(), rtdb_log::append_capacity::MIN_INFLIGHT_BYTES);
-        gate.armed.store(true, Ordering::Release);
+        gate.arm();
 
         let epoch = database.writes().adapter_writer().await.unwrap().epoch;
         let basis = database.seat.phase.writer().unwrap().pipeline.generation();
@@ -3602,13 +3541,10 @@ mod tests {
     async fn burst_coalesces_arrivals_while_in_flight_bytes_fill_byte_budget() {
         use std::num::NonZeroUsize;
         use std::sync::Mutex;
-        use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+        use std::sync::atomic::{AtomicU64, Ordering};
         use std::time::Duration;
-        use futures::future::BoxFuture;
-        use logkeeper_contract::{
-            BatchSeal, Checkpoint, Lsn, Next, Pending, ReadResult, Record, ResealFailed, SealEnvelope,
-            Sealed, SegmentRef, Stamps, TenureSigner, WriteResult, Writer,
-        };
+        use logkeeper_contract::{Next, SealEnvelope, Sealed};
+        use crate::pipeline::test_support::gated::{Gate, GatedWriter};
         use rtdb_fold_persisted::durable_roots::ColdImage;
         use rtdb_log::{PoolLog, append_capacity::AppendCapacity};
 
@@ -3628,62 +3564,6 @@ mod tests {
             }
             fn yield_now(&self) -> logkeeper_contract::effects::Pause<'_> { Box::pin(tokio::task::yield_now()) }
             fn cooperate(&self) -> logkeeper_contract::effects::Pause<'_> { Box::pin(tokio::task::consume_budget()) }
-        }
-
-        struct Gate {
-            armed: AtomicBool,
-            group_sizes: Mutex<Vec<usize>>,
-            releases: Mutex<VecDeque<oneshot::Sender<()>>>,
-            sent: watch::Sender<usize>,
-        }
-        impl Gate {
-            fn release_oldest(&self) {
-                self.releases.lock().unwrap().pop_front().expect("a pending group to release").send(()).unwrap();
-            }
-        }
-
-        struct GatedWriter {
-            inner: Box<dyn Writer>,
-            gate: Arc<Gate>,
-        }
-        impl Writer for GatedWriter {
-            fn segment(&self) -> &SegmentRef { self.inner.segment() }
-            fn installed_head(&self) -> &logkeeper_contract::Versioned<logkeeper_contract::Head> { self.inner.installed_head() }
-            fn ready(&self) -> BoxFuture<'_, ()> { self.inner.ready() }
-            fn append_with_ceiling(&self, at: Lsn, records: Vec<Record>, max_wall_us: Option<i64>) -> WriteResult<Pending> {
-                let len = records.len();
-                let pending = self.inner.append_with_ceiling(at, records, max_wall_us)?;
-                if !self.gate.armed.load(Ordering::Acquire) {
-                    return Ok(pending);
-                }
-                let (release_tx, release_rx) = oneshot::channel();
-                let count = {
-                    let mut sizes = self.gate.group_sizes.lock().unwrap();
-                    sizes.push(len);
-                    self.gate.releases.lock().unwrap().push_back(release_tx);
-                    sizes.len()
-                };
-                self.gate.sent.send_replace(count);
-                Ok(pending.map_outcome(|outcome| Box::pin(async move {
-                    let _ = release_rx.await;
-                    outcome.await
-                })))
-            }
-            fn checkpoint(&self, through: Lsn, root: logkeeper_contract::Digest32, last_masking: Lsn) -> ReadResult<Checkpoint> {
-                self.inner.checkpoint(through, root, last_masking)
-            }
-            fn stamps(&self) -> BoxFuture<'_, ReadResult<Stamps>> { self.inner.stamps() }
-            fn settle_live(&self) -> BoxFuture<'_, logkeeper_contract::WriteResult<logkeeper_contract::LiveSettlement>> {
-                self.inner.settle_live()
-            }
-            fn tenure_signer(&self) -> ReadResult<TenureSigner> { self.inner.tenure_signer() }
-            fn committed_seal(&self, through: Lsn) -> ReadResult<BatchSeal> { self.inner.committed_seal(through) }
-            fn committed_seal_holding(&self, at: Lsn) -> ReadResult<BatchSeal> { self.inner.committed_seal_holding(at) }
-            fn crowded(&self) -> bool { self.inner.crowded() }
-            fn needs_reseal(&self) -> bool { self.inner.needs_reseal() }
-            fn reseal(self: Box<Self>, checkpoint: Option<Checkpoint>) -> BoxFuture<'static, std::result::Result<Box<dyn Writer>, ResealFailed>> {
-                self.inner.reseal(checkpoint)
-            }
         }
 
         let cell = Cell::new();
@@ -3709,13 +3589,8 @@ mod tests {
         let Sealed::Hot { head, writer } = log.heads.seal(
             SealEnvelope::new(&log.db, current.version, Next::Hot { checkpoint: None, last_allowed: None }),
         ).await.unwrap() else { panic!("expected hot seal") };
-        let (sent_tx, mut sent_rx) = watch::channel(0usize);
-        let gate = Arc::new(Gate {
-            armed: AtomicBool::new(false),
-            group_sizes: Mutex::new(Vec::new()),
-            releases: Mutex::new(VecDeque::new()),
-            sent: sent_tx,
-        });
+        let gate = Gate::new();
+        let mut sent_rx = gate.sent.subscribe();
         let gated = Box::new(GatedWriter { inner: writer, gate: Arc::clone(&gate) });
         let mut database = cell.storage.writer_state(DATABASE).await.unwrap();
         database.options.monotonic = Arc::clone(&step_clock) as Arc<dyn logkeeper_contract::effects::Monotonic>;
@@ -3725,7 +3600,7 @@ mod tests {
         database.seat_lifecycle().open_writer(crate::recovery::Won {
             log, writer: gated, version: head.version, root, tail: Vec::new(),
         }).await.unwrap();
-        gate.armed.store(true, Ordering::Release);
+        gate.arm();
 
         let epoch = database.writes().adapter_writer().await.unwrap().epoch;
         let basis = database.seat.phase.writer().unwrap().pipeline.generation();

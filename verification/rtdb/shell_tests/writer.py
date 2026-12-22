@@ -1366,6 +1366,7 @@ class WriterShellTests(ShellCase):
             (keys, "queued.extend(retries);", ""),
             (drain, "staged.is_empty() && side.is_empty()", "staged.is_empty()"),
             (drain, "barrier.is_none() && side.held.is_empty()", "barrier.is_none()"),
+            (drain, ".full() && database.takes_group()", ".full()"),
             (drain, "time.stage(clock.now() - deciding, 0);", "time.stage(clock.now() - deciding, 1);"),
             (drain, "queued = side.ready(), if stage.allows_intake()", "queued = side.ready(), if limit > 0"),
             (priority, "barrier.is_none() && !side.has_priority()", "barrier.is_none()"),
@@ -1431,6 +1432,16 @@ class WriterShellTests(ShellCase):
             "group-commit", "serial transaction answers only its original applied occurrence",
             "submission::applied_receipt(self, &request.key, original, receipts).map_err(Anomaly::with_prior_use_unknown)?",
             ("receipts.into_iter().next().ok_or_else(missing_receipt)?",))
+        self.check_rejected_replacements(
+            "group-commit", "a waiting family resolution closes intake until the writer is settled",
+            'if !database.takes_group() { break "family_erase"; }', ("",))
+        self.check_rejected_replacements(
+            "group-commit", "a waiting family resolution closes intake until the writer is settled",
+            "self.erasure_reader.current().has_unresolved(), self.settled_prefix().is_ok(),",
+            ("false, self.settled_prefix().is_ok(),", "self.erasure_reader.current().has_unresolved(), true,"))
+        self.check_rejected_replacements(
+            "group-commit", "a burst that drained resolves the family erase it met",
+            "pending.is_none() && Box::pin(database.erasure_work().resolve_after_burst()).await", ("pending.is_none()",))
         self.check_rejected_replacements(
             "group-commit", "a family resolution takes its position only behind every write in flight",
             "let authority = self.database.settled_prefix()?.authority;\n        let writer = self.database.seat.phase.writer().ok_or_else(no_writer)?;\n        let witnessed = writer.keeper_time.witness().await?;",

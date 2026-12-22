@@ -396,6 +396,7 @@ rule ReleaseAbandonedPublication {
 -- A leased Stage or renewal decides strictly before both the proposed deadline and any deadline of the replaced leaf, and cannot remove a held lease.
 -- Lapse requires a committed cut whose ordered time is at or above the held deadline.
 -- The clock record of a lapse takes a position only when no write is in flight. A burst that meets the lapse earlier refuses the publication Busy.
+-- Publish is ordered alone: it closes intake, and the burst before it drains first, so the clock record waits for at most the writes already in flight.
 -- If an attempted lease decision first reaches the deadline, an ordered time record establishes lapse while leaving the root and stock held.
 -- A keeper observation alone cannot establish lapse.
 -- An ambiguous append is resolved at its original cut before a retry can receive another ordered time.

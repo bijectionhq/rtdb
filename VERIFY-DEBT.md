@@ -3206,3 +3206,5 @@ Written, not run (no cargo, no terraform under the owner rule):
 - fix(read): the fold of a grouped read, the merger of its pages and `LiveMin` share one order of values and one verified extremum rule, which moved to `rtdb_value::extremum`. Nothing was compiled, elaborated, proved or run.
   Owes the build and tests of `rtdb-value`, `rtdb-query-operators` and `rtdb-typed` (new: `pages_put_keys_together_as_one_fold_does`), Verus and link area `extremum` at the new path, the Lean build of `RTDB.Read.WholeAggregate` (new), and the census.
   No law covers the pages of a spatial or nearest join.
+- fix(writer): a waiting family resolution closes the burst's intake, and the drained writer resolves it. Nothing was compiled, proved or run.
+  Owes the tests of `rtdb-writer`, with `a_full_pipeline_drains_for_a_family_resolution` and the two burst tests that now share `test_support::gated`, Verus `retained_watch_ack` with its new control, and shell `group-commit` with its new mutants.

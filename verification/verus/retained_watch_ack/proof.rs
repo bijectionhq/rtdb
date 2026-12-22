@@ -188,7 +188,7 @@ mod promotion;
 #[path = "../../../rust/crates/writer/src/pipeline/writer/stages/queue.rs"]
 mod queue;
 
-use acknowledged::{Cut, Frame, Settled, admits_entry, belongs_to, bind, projects, settled};
+use acknowledged::{Cut, Frame, Settled, admits_entry, belongs_to, bind, projects, settled, takes_group};
 use coord::DatabaseId;
 use vstd::prelude::*;
 
@@ -1349,6 +1349,29 @@ fn a_settled_writer_appends_a_record_of_its_own(head: Lsn, acknowledged: Lsn, ne
     }
     let behind = settled(Lsn(9), Lsn(9), Lsn(13), 3);
     assert(!behind);
+}
+
+/// A resolution that waits gets its turn after at most as many landings as there were writes in flight. No group is taken
+/// meanwhile, so `next` stays, each landing leaves fewer writes, and the last one leaves the writer settled. Each write
+/// holds one position. That every batch in flight lands or fails is the log's promise and not proved here.
+fn an_owed_resolution_gets_its_turn(start: u64, next: u64, writes: usize)
+    requires start < next, writes as int == next as int - start as int - 1,
+{
+    let mut head = start;
+    let mut in_flight = writes;
+    while in_flight > 0
+        invariant start <= head < next, in_flight as int == next as int - head as int - 1,
+        decreases in_flight,
+    {
+        let now = settled(Lsn(head), Lsn(head), Lsn(next), in_flight);
+        let taken = takes_group(true, now);
+        assert(!taken);
+        head = head + 1;
+        in_flight = in_flight - 1;
+    }
+    let now = settled(Lsn(head), Lsn(head), Lsn(next), in_flight);
+    let taken = takes_group(true, now);
+    assert(now && taken);
 }
 
 }

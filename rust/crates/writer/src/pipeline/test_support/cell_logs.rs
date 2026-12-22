@@ -15,6 +15,7 @@ use uuid::Uuid;
 
 use rtdb_fold_persisted::durable_roots::{ColdImage, ColdRoot, ForkCut, ForkRoot};
 use crate::recovery::Won;
+use super::gated::{Gate, GatedWriter};
 use crate::{DatabaseOpener, pipeline::WriterCore};
 
 /// The node that only reads the register: it seals nothing, so its key is never a segment's writer.
@@ -290,10 +291,22 @@ impl CellLogs {
     where
         L: logkeeper_contract::LogNode + Heads + HeadReads + SegmentReads + Maintenance + Clock + 'static,
     {
-        let log = self.database_log(log, db_id);
+        self.open_writer_on(db_id, node, self.database_log(log, db_id), grant, None).await
+    }
+
+    /// [`Self::writer`], with `depth` append groups in flight at most and their outcomes held at `gate`.
+    pub(crate) async fn gated_writer(&self, db_id: Uuid, node: u8, depth: std::num::NonZeroUsize, gate: &Arc<Gate>) -> Result<WriterCore> {
+        let capacity = rtdb_log::append_capacity::AppendCapacity::new(depth, rtdb_effects::system::monotonic());
+        let log = self.pool_log(Arc::new(self.handle(node))).with_append_capacity(Arc::new(capacity)).database(db_id);
+        self.open_writer_on(db_id, node, log, None, Some(gate)).await
+    }
+
+    async fn open_writer_on(
+        &self, db_id: Uuid, node: u8, log: DatabaseLog, grant: Option<crate::SeatGrant>, gate: Option<&Arc<Gate>>,
+    ) -> Result<WriterCore> {
         let current = log.head().await.map_err(log_anomaly)?;
         checked_head(&log, &current.value)?;
-        let won = match current.value.clone() {
+        let mut won = match current.value.clone() {
             Head::Cold(..) => {
                 let sealed = log.heads.seal(logkeeper_contract::SealEnvelope::new(&log.db, current.version, Next::Hot { checkpoint: None, last_allowed: None })).await.map_err(write_anomaly)?;
                 let Sealed::Hot { head, writer } = sealed else { return Err(no_writer()) };
@@ -312,6 +325,9 @@ impl CellLogs {
             }
             Head::End { .. } => return Err(Anomaly::gone("The database has ended")),
         };
+        if let Some(gate) = gate {
+            won.writer = Box::new(GatedWriter { inner: won.writer, gate: Arc::clone(gate) });
+        }
         let mut database = self.storage.writer_state(db_id).await?;
         match grant {
             Some(grant) => database.seat_lifecycle().open_writer_with_grant(won, grant).await?,

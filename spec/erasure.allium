@@ -426,6 +426,7 @@ rule MemberResolvesFamilyEraseInOrder {
     -- Before admitting uploaded files it refreshes the family closure and uploads again under the new mask if a resolution tainted a table.
     -- A member resolves on its next write or flush without an erase-specific wake.
     -- A burst that meets the erase while its earlier writes are in flight refuses the new group Busy, and the resolution takes its position once those writes landed.
+    -- Until then the writer takes no further group, so the resolution waits for at most the writes that were in flight when it was met. The drained writer resolves it without waiting for another write or a flush.
     when: FamilyEraseResolved(member)
     requires: member.unresolved_family_erase
     ensures:

@@ -5085,14 +5085,19 @@ async fn a_submit_never_puts_a_unit_its_own_erase_closes() {
 
 /// A writer of `child`, a fork of `parent` taken from `from` and born now, with its adapter epoch.
 async fn forked_writer(cell: &Cell, parent: &mut WriterCore, child: Uuid, from: rtdb_fold_persisted::persisted::history::ForkFrom) -> (WriterCore, u64) {
+    fork_database(cell, parent, child, from).await;
+    let mut writer = cell.writer(child, 1).await;
+    let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+    (writer, epoch)
+}
+
+/// Creates `child` as a fork of `parent`, parked.
+async fn fork_database(cell: &Cell, parent: &mut WriterCore, child: Uuid, from: rtdb_fold_persisted::persisted::history::ForkFrom) {
     use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, durable_roots::put_birth_root};
     let origin = parent.forks().fork_root(child, from).await.unwrap();
     let birth = parent.forks().shared_birth(child, &origin, DEFAULT_HISTORY_WINDOW, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed)).await.unwrap();
     put_birth_root(cell.store.as_ref(), child, &birth, None).await.unwrap();
     cell.logs.observer(child).adopt_fork(birth.root, birth.basis).await.unwrap();
-    let mut writer = cell.writer(child, 1).await;
-    let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
-    (writer, epoch)
 }
 
 /// Whether a typed put of a row carrying `unit` on `writer` is refused `Erased` naming it; a put that applies answers
@@ -5314,6 +5319,55 @@ async fn a_family_resolution_waits_for_the_writes_in_flight() {
     let rows = adapter_rows(&fork).await;
     assert!(rows.iter().any(|(id, _)| id == b"kept"), "the write in flight landed");
     assert!(!rows.iter().any(|(id, _)| id == b"own"));
+}
+
+/// A family erase met by a full pipeline is resolved after the writes in flight, although writes keep arriving: the
+/// writer takes no group behind them, and it resolves without the next flush. The writes in flight and the one that
+/// waited outside are applied.
+#[tokio::test(start_paused = true)]
+async fn a_full_pipeline_drains_for_a_family_resolution() {
+    use crate::pipeline::test_support::gated::Gate;
+    use rtdb_fold_persisted::persisted::history::ForkFrom;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut root, root_epoch) = writer_with_history(&cell).await;
+    fork_database(&cell, &mut root, CHILD, ForkFrom::Head).await;
+    let gate = Gate::new();
+    let mut fork = cell.logs.gated_writer(CHILD, 1, std::num::NonZeroUsize::new(2).unwrap(), &gate).await.unwrap();
+    let fork_epoch = fork.writes().adapter_writer().await.unwrap().epoch;
+    assert!(!put_refused(&cell, &mut fork, fork_epoch, 1, b"own", UNIT).await);
+    end_idle_hold(&fork).await;
+
+    gate.arm();
+    let mut sent = gate.sent.subscribe();
+    let handle = std::sync::Arc::new(crate::WriterHandle::new(fork));
+    let write = |key: u8| {
+        let handle = std::sync::Arc::clone(&handle);
+        tokio::spawn(async move { handle.transact(put(key, i64::from(key), "steady")).await })
+    };
+    let first = write(11);
+    sent.wait_for(|count| *count == 1).await.unwrap();
+    let second = write(12);
+    sent.wait_for(|count| *count == 2).await.unwrap();
+
+    let erase = submission(&cell, &root, 1, vec![], vec![erase_unit(UNIT)]);
+    assert!(matches!(submit(&mut root, root_epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
+    let position = newest_erase(&root, DATABASE).await;
+    let met = write(13).await.unwrap().unwrap_err();
+    assert_eq!(met.code, crate::errors::FLUSH_UNSETTLED);
+
+    let waiting = write(14);
+    for _ in 0..64 { tokio::task::yield_now().await; }
+    assert!(!waiting.is_finished(), "the writer takes no group while the resolution waits");
+    assert_eq!(*sent.borrow(), 2, "nothing is sent behind the writes in flight");
+    assert_eq!(resolution_of(&root, CHILD, DATABASE, position).await, None);
+
+    gate.open();
+    let landed = [first.await.unwrap().unwrap(), second.await.unwrap().unwrap()].map(|receipt| receipt.basis.position());
+    let after = waiting.await.unwrap().unwrap().basis.position();
+    let resolved = resolution_of(&root, CHILD, DATABASE, position).await.expect("the drained writer resolves the erase");
+    assert!(landed[0] < landed[1] && landed[1] < resolved && resolved < after);
 }
 
 #[tokio::test(start_paused = true)]
