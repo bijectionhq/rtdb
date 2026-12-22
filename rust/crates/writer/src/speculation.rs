@@ -260,20 +260,12 @@ impl DeadlineReader {
     }
 }
 
-struct InFlight {
-    key: TxKey,
-    batch: StagedBatch,
-    write: Arc<StagedWrite>,
-    meta: Arc<DbHead>,
-    cut: Cut,
-}
+type InFlight = order::Pending<StagedBatch, Arc<StagedWrite>, Arc<DbHead>>;
 
 impl InFlight {
-    fn position(&self) -> u64 { self.cut.basis.position() }
-
     fn matches_identity(&self, receipt: &Receipt) -> bool {
         self.key.matches_staged(
-            self.cut, self.write.tx_key(), Cut { basis: receipt.basis, system_time: receipt.system_time },
+            self.cut(), self.write.tx_key(), Cut { basis: receipt.basis, system_time: receipt.system_time },
             &receipt.key, self.batch.transaction().receipt_namespace(), receipt.replayed,
         )
     }
@@ -290,7 +282,7 @@ pub(crate) struct UnpublishedDecision {
 }
 
 impl UnpublishedDecision {
-    pub(crate) fn cut(&self) -> Cut { self.pending.cut }
+    pub(crate) fn cut(&self) -> Cut { self.pending.cut() }
 
     pub(crate) fn write(&self) -> &StagedWrite { &self.pending.write }
 }
@@ -674,7 +666,7 @@ impl SpeculativeHead {
         staging_room: u64,
     ) -> Result<SpeculationDecision> {
         if let Some(resident) = resident
-            && (!matches!(request, Request::Router(_) | Request::RouterCalibration(_)) || self.in_flight.back().map_or_else(|| self.durable.cut(), |last| last.cut) != resident.cut())
+            && (!matches!(request, Request::Router(_) | Request::RouterCalibration(_)) || self.in_flight.back().map_or_else(|| self.durable.cut(), InFlight::cut) != resident.cut())
         {
             return Err(order_error("A router decision requires its resident speculative head"));
         }
@@ -751,7 +743,7 @@ impl SpeculativeHead {
         };
         let meta = Arc::clone(prepared.meta());
         let (batch, deferred, entry) = StagedBatch::from_decision_deferred(prepared)?;
-        let pending = InFlight { key: identity, batch, write, meta, cut };
+        let pending = InFlight::new(cut, identity, batch, write, meta);
         Ok(UnpublishedDecision {
             generation: self.generation(),
             predecessor: Arc::clone(self.predecessor_meta()),
@@ -784,10 +776,11 @@ impl SpeculativeHead {
         if self.is_deciding(&pending.key) {
             return Err(pending_error());
         }
+        let pending = order::stage(&mut self.in_flight, pending)
+            .ok_or_else(|| order_error("A staged decision must follow every pending position"))?;
         let tx = pending.batch.transaction_arc();
         self.conflicts.record_written(footprint, Arc::clone(&pending.write));
         self.conflicts.mark_deciding(pending.key.clone());
-        self.in_flight.push_back(pending);
         Ok((entry, deferred, tx))
     }
 
@@ -817,8 +810,7 @@ impl SpeculativeHead {
         writes: impl ExactSizeIterator<Item = (Lsn, Version, &'a mut Entry<Record>, u64)>,
     ) -> Result<Option<Vec<Receipt>>> {
         let count = writes.len();
-        if count == 0 || self.in_flight.partition_point(|entry| entry.position() <= through.0) != count
-            || self.in_flight[count - 1].position() != through.0
+        if order::prefix(&self.in_flight, count, through).is_none()
             || self.durable.cut() != state.transactions.cut()
             || self.durable.head().snapshot().tx_basis() != state.transactions.head().snapshot().tx_basis()
         {
@@ -830,7 +822,7 @@ impl SpeculativeHead {
                 return Ok(None);
             }
             frames.push(StagedFrame {
-                at, entry, charge, batch: &pending.batch, write: &pending.write, meta: &pending.meta, cut: pending.cut,
+                at, entry, charge, batch: &pending.batch, write: &pending.write, meta: &pending.meta, cut: pending.cut(),
             });
         }
         state.apply_staged_group(log, &mut frames)
@@ -842,9 +834,9 @@ impl SpeculativeHead {
         &mut self, through: Version, mut applied: TransactState, folded: HeadState, mut receipts: Vec<Receipt>,
         runtime: &dyn logkeeper_contract::effects::Monotonic,
     ) -> Result<Vec<Receipt>> {
-        let count = self.in_flight.partition_point(|entry| entry.position() <= through.0);
-        if count == 0 || count != receipts.len() || folded.applied_version() != through
-            || folded.cut().basis.version() != through || self.in_flight[count - 1].cut != folded.cut()
+        let count = receipts.len();
+        if folded.applied_version() != through
+            || order::prefix(&self.in_flight, count, through) != Some(folded.cut())
         {
             return Err(invalid_record());
         }
@@ -868,7 +860,7 @@ impl SpeculativeHead {
         let witnessed = folded.meta.witnessed_lo();
         applied.rebase(folded.keeping_successors_of(self.durable.head()))?;
         self.durable = applied.with_legal_erasure_bound(self.durable.legal_erasure_bound());
-        let drained: Vec<InFlight> = self.in_flight.drain(..count).collect();
+        let drained = order::retire(&mut self.in_flight, count);
         for entry in &drained {
             self.conflicts.retire_deciding(&entry.key);
         }
@@ -896,10 +888,10 @@ impl SpeculativeHead {
         let mut released = Vec::new();
         while let Some(entry) = self.in_flight.front().filter(|entry| entry.position() <= through) {
             let receipt = self.durable.adopt_staged(
-                entry.batch.transaction(), Arc::clone(&entry.write), Arc::clone(&entry.meta), entry.cut,
+                entry.batch.transaction(), Arc::clone(&entry.write), Arc::clone(&entry.meta), entry.cut(),
             )?;
             self.conflicts.retire_deciding(&entry.key);
-            self.in_flight.pop_front();
+            let _ = order::retire_first(&mut self.in_flight);
             released.push(receipt);
         }
         Ok(released)
@@ -913,13 +905,10 @@ impl SpeculativeHead {
     /// Ends the current generation, then removes unacknowledged decisions at or above `position`.
     pub fn end_generation_and_withdraw_from(&mut self, position: u64) -> Vec<TxKey> {
         self.next_generation();
-        let mut dropped = Vec::new();
-        while self.in_flight.back().is_some_and(|entry| entry.position() >= position) {
-            let entry = self.in_flight.pop_back().expect("checked back");
-            self.conflicts.retire_deciding(&entry.key);
-            dropped.push(entry.key);
+        let dropped = order::withdraw_from(&mut self.in_flight, position);
+        for key in dropped.iter().rev() {
+            self.conflicts.retire_deciding(key);
         }
-        dropped.reverse();
         dropped
     }
 }
@@ -1433,7 +1422,7 @@ mod tests {
         let mut applied = head.durable().clone();
         let mut receipts = Vec::new();
         for entry in head.in_flight.iter().take(2) {
-            receipts.push(applied.adopt_staged(entry.batch.transaction(), Arc::clone(&entry.write), Arc::clone(&entry.meta), entry.cut)?);
+            receipts.push(applied.adopt_staged(entry.batch.transaction(), Arc::clone(&entry.write), Arc::clone(&entry.meta), entry.cut())?);
         }
         applied.fold_control(|meta| Ok(meta.witnessed(Timestamp(2000))))?;
         let folded = applied.head().clone();
@@ -1465,9 +1454,9 @@ mod tests {
         let mut head = speculative(&store);
         decide_at(&mut head, &store, Frame::at(Version(5)), &delete(&[1; 16])).await.unwrap();
         let original = head.durable().cut();
-        let pending = head.in_flight.front_mut().unwrap();
+        let pending = head.in_flight.pop_front().unwrap();
         let key = pending.key.clone();
-        pending.cut = original;
+        head.in_flight.push_front(InFlight::new(original, pending.key, pending.batch, pending.write, pending.meta));
         assert!(head.acknowledge(5).is_err());
         assert_eq!(head.in_flight(), 1);
         assert!(head.is_deciding(&key));

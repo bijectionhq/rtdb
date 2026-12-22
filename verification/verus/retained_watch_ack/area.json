@@ -1,5 +1,5 @@
 {
-  "summary": "The writer confirms the longest admissible queue prefix. The pending cut determines its conflict position, signed live-index key and physical receipt origin. Publication binds the receipt slot, canonical request and any admission to the waiter. Every retained slot probe then agrees with the caller.",
+  "summary": "The pending deque stays strictly ordered across arbitrary staging, withheld applications, retirement and withdrawal. One indexed boundary lookup selects exactly the eligible prefix. Its timed cut determines the conflict position, signed live-index key and physical receipt origin. Each confirmed frame binds the complete request and retry slot to its waiter.",
   "caller_sources": [
     "rust/crates/writer/src/pipeline/writer/append.rs",
     "rust/crates/writer/src/pipeline/writer/row_deadlines.rs",
@@ -73,7 +73,17 @@
     "proof::identity::TxKey::matches_staged": "rust/crates/tx/src/model/identity.rs",
     "proof::order::candidate_position": "rust/crates/writer/src/speculation/order.rs",
     "proof::staged_origin": "verification/verus/retained_watch_ack/proof.rs",
-    "proof::version_line::version": "rust/crates/history/src/frame_header/version_line.rs"
+    "proof::version_line::version": "rust/crates/history/src/frame_header/version_line.rs",
+    "proof::order::Pending::cut": "rust/crates/writer/src/speculation/order.rs",
+    "proof::order::Pending::new": "rust/crates/writer/src/speculation/order.rs",
+    "proof::order::Pending::position": "rust/crates/writer/src/speculation/order.rs",
+    "proof::order::stage": "rust/crates/writer/src/speculation/order.rs",
+    "proof::order::prefix": "rust/crates/writer/src/speculation/order.rs",
+    "proof::order::retire_first": "rust/crates/writer/src/speculation/order.rs",
+    "proof::order::retire": "rust/crates/writer/src/speculation/order.rs",
+    "proof::order::subrange_order": "rust/crates/writer/src/speculation/order.rs",
+    "proof::order::withdraw_from": "rust/crates/writer/src/speculation/order.rs",
+    "proof::pending_history": "verification/verus/retained_watch_ack/proof.rs"
   },
   "controls": {
     "accept_a_different_group_head": {
@@ -1401,6 +1411,202 @@
       "expect": [{
         "file": "verification/verus/retained_watch_ack/proof.rs",
         "function": "staged_origin",
+        "category": "assertion failed"
+      }]
+    },
+    "pending_overwrite_time": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/speculation/order.rs",
+        "find": "Self { cut, key, batch, write, meta }",
+        "replace": "Self { cut: TimedCut { system_time: crate::timestamp::Timestamp(0), ..cut }, key, batch, write, meta }"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/speculation/order.rs",
+        "function": "new",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "pending_zero_position": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/speculation/order.rs",
+        "find": "pub(super) fn position(&self) -> u64 { self.cut.basis.position() }",
+        "replace": "pub(super) fn position(&self) -> u64 { 0 }"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/speculation/order.rs",
+        "function": "position",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "stage_allow_duplicate": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/speculation/order.rs",
+        "find": "q[n - 1].position() >= decision.position()",
+        "replace": "q[n - 1].position() > decision.position()"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/speculation/order.rs",
+        "function": "stage",
+        "category": "assertion failed"
+      }, {
+        "file": "rust/crates/writer/src/speculation/order.rs",
+        "function": "stage",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "stage_forbid_first": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/speculation/order.rs",
+        "find": "if n != 0 && q[n - 1].position()",
+        "replace": "if n == 0 || q[n - 1].position()"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/speculation/order.rs",
+        "function": "stage",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "stage_return_wrong_tail": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/speculation/order.rs",
+        "find": "Some(&q[n])",
+        "replace": "Some(&q[0])"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/speculation/order.rs",
+        "function": "stage",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "prefix_forbid_exact_tail": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/speculation/order.rs",
+        "find": "if count == 0 || count > q.len()",
+        "replace": "if count == 0 || count >= q.len()"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/speculation/order.rs",
+        "function": "prefix",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "prefix_allow_gap": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/speculation/order.rs",
+        "find": "if cut.basis.position() != through.0",
+        "replace": "if cut.basis.position() > through.0"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/speculation/order.rs",
+        "function": "prefix",
+        "category": "assertion failed"
+      }, {
+        "file": "rust/crates/writer/src/speculation/order.rs",
+        "function": "prefix",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "prefix_choose_start": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/speculation/order.rs",
+        "find": "let cut = q[count - 1].cut();",
+        "replace": "let cut = q[0].cut();"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/speculation/order.rs",
+        "function": "prefix",
+        "category": "assertion failed"
+      }, {
+        "file": "rust/crates/writer/src/speculation/order.rs",
+        "function": "prefix",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "retire_from_tail": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/speculation/order.rs",
+        "find": "let first = q.pop_front();",
+        "replace": "let first = q.pop_back();"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/speculation/order.rs",
+        "function": "retire_first",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "retire_nothing": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/speculation/order.rs",
+        "find": "while retired.len() < count {",
+        "replace": "while false {"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/speculation/order.rs",
+        "function": "retire",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "withdraw_above_only": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/speculation/order.rs",
+        "find": "q[q.len() - 1].position() >= position",
+        "replace": "q[q.len() - 1].position() > position"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/speculation/order.rs",
+        "function": "withdraw_from",
+        "category": "assertion failed"
+      }]
+    },
+    "withdraw_backwards": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/speculation/order.rs",
+        "find": "    dropped.reverse();",
+        "replace": ""
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/speculation/order.rs",
+        "function": "withdraw_from",
+        "category": "assertion failed"
+      }]
+    },
+    "history_release_unchecked": {
+      "mutate": [{
+        "file": "verification/verus/retained_watch_ack/proof.rs",
+        "find": "if end.is_some() && release {",
+        "replace": "if end.is_some() || release {"
+      }],
+      "expect": [{
+        "file": "verification/verus/retained_watch_ack/proof.rs",
+        "function": "pending_history",
+        "category": "assertion failed"
+      }, {
+        "file": "verification/verus/retained_watch_ack/proof.rs",
+        "function": "pending_history",
+        "category": "precondition not satisfied"
+      }]
+    },
+    "history_withdraw_everything": {
+      "mutate": [{
+        "file": "verification/verus/retained_watch_ack/proof.rs",
+        "find": "let keys = order::withdraw_from(&mut q, position);",
+        "replace": "let keys = order::withdraw_from(&mut q, 0);"
+      }],
+      "expect": [{
+        "file": "verification/verus/retained_watch_ack/proof.rs",
+        "function": "pending_history",
+        "category": "assertion failed"
+      }]
+    },
+    "history_shift_boundary": {
+      "mutate": [{
+        "file": "verification/verus/retained_watch_ack/proof.rs",
+        "find": "let end = order::prefix(&q, n, through);",
+        "replace": "let end = order::prefix(&q, n, line::Version(0));"
+      }],
+      "expect": [{
+        "file": "verification/verus/retained_watch_ack/proof.rs",
+        "function": "pending_history",
         "category": "assertion failed"
       }]
     }

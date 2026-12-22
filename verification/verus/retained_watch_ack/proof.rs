@@ -36,6 +36,7 @@ mod coord {
 mod position;
 #[path = "../../../rust/crates/tx/src/model/identity.rs"]
 mod identity;
+use identity::TxKey;
 #[path = "../../../rust/crates/writer/src/speculation/order.rs"]
 mod order;
 
@@ -199,6 +200,84 @@ fn staged_origin<F: Fn() -> Option<canonical::CanonicalRequest>>(
         assert((version == Some(tx.version)) == (original == Some(at)));
         assert((original == Some(at)) == (at + offset == write.tx_id.0 as int));
         assert(owner.namespace == caller.request.namespace && owner.key.wire() == caller.request.key.wire());
+    }
+}
+
+/// Structural actions on the pending deque. A caller that stops before
+/// releasing a checked prefix can leave the queue untouched at that turn.
+enum Turn<B, W, M> {
+    Stage(cut::TimedCut, TxKey, B, W, M),
+    Checked(usize, line::Version, bool),
+    AdoptedOne,
+    Withdraw(u64),
+}
+
+/// Exercise the production deque operations over arbitrary finite histories.
+/// No premises on order, cardinality, gaps, or uniqueness of offered cuts.
+fn pending_history<B, W, M>(mut turns: std::collections::VecDeque<Turn<B, W, M>>) {
+    let mut q = std::collections::VecDeque::<order::Pending<B, W, M>>::new();
+    while turns.len() > 0
+        invariant order::ordered(q@),
+        decreases turns.len(),
+    {
+        let ghost before = q@;
+        match turns.pop_front().unwrap() {
+            Turn::Stage(cut, key, batch, write, meta) => {
+                let next = order::Pending::new(cut, key, batch, write, meta);
+                let staged = order::stage(&mut q, next).is_some();
+                assert(staged == (forall|i: int| 0 <= i < before.len() ==>
+                    (#[trigger] before[i]).cut_value().basis.version.0 < cut.basis.version.0)) by {
+                    if before.len() > 0 {
+                        let j = before.len() - 1;
+                        if staged {
+                            assert forall|i: int| 0 <= i < before.len() implies
+                                (#[trigger] before[i]).cut_value().basis.version.0 < cut.basis.version.0 by {
+                                assert(before[i].cut_value().basis.version.0 <= before[j].cut_value().basis.version.0);
+                            }
+                        } else {
+                            assert(cut.basis.version.0 <= before[j].cut_value().basis.version.0);
+                        }
+                    }
+                }
+                assert(!staged ==> q@ == before);
+                assert(staged ==> q@.last().parts() == (key, batch, write, meta));
+            },
+            Turn::Checked(n, through, release) => {
+                let end = order::prefix(&q, n, through);
+                assert(end.is_some() == order::exact(before, n as int, through));
+                if end.is_some() && release {
+                    let retired = order::retire(&mut q, n);
+                    assert(retired@ + q@ == before);
+                    assert(retired@.last().cut_value() == end.unwrap());
+                    assert forall|i: int| 0 <= i < retired@.len() implies
+                        (#[trigger] retired@[i]).cut_value().basis.version.0 <= through.0 by {
+                        assert(retired@[i] == before[i]);
+                    }
+                    assert forall|i: int| 0 <= i < q@.len() implies
+                        (#[trigger] q@[i]).cut_value().basis.version.0 > through.0 by {
+                        assert(q@[i] == before[n + i]);
+                    }
+                } else {
+                    assert(q@ == before);
+                }
+            },
+            Turn::AdoptedOne => {
+                let first = order::retire_first(&mut q);
+                assert(first.is_some() ==> seq![first.unwrap()] + q@ == before);
+                assert(first.is_none() ==> q@ == before);
+            },
+            Turn::Withdraw(position) => {
+                let keys = order::withdraw_from(&mut q, position);
+                assert forall|i: int| 0 <= i < before.len() implies
+                    ((i < q@.len()) == ((#[trigger] before[i]).cut_value().basis.version.0 < position)) by {
+                    if i < q@.len() {
+                        assert(q@[i] == before[i]);
+                    } else {
+                        assert(keys@[i - q@.len()] == before[i].parts().0);
+                    }
+                }
+            },
+        }
     }
 }
 

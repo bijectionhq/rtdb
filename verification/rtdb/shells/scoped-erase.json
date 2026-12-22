@@ -55,7 +55,7 @@
         "rust/crates/writer/src/speculation.rs"
       ],
       "require": {
-        "withdrawing an observed decision suffix ends the Home writer's generation": "pub fn end_generation_and_withdraw_from\\(&mut self, position: u64\\) -> Vec<TxKey> \\{\\s*self\\.next_generation\\(\\);\\s*let mut dropped = Vec::new\\(\\);"
+        "withdrawing an observed decision suffix ends the Home writer's generation": "pub fn end_generation_and_withdraw_from\\(&mut self, position: u64\\) -> Vec<TxKey> \\{\\s*self\\.next_generation\\(\\);\\s*let dropped = order::withdraw_from\\(&mut self\\.in_flight, position\\);"
       }
     },
     {

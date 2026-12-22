@@ -1426,3 +1426,9 @@ Written, not run (no cargo, no terraform under the owner rule):
   multi-replay, window-pending and xact-grouped shell controls are unexecuted.
   Extraction of the staged values and physical publication remain outside the
   checked identity and signed translation laws.
+- refactor(writer): select the exact pending prefix from its count and
+  endpoint. Native mixed retirement, stale-candidate and withdrawal regressions
+  and the group-commit, multi-replay, reservation-order, scoped-erase,
+  window-pending and xact-grouped shell controls are unexecuted.
+  Caller-side installation, metadata updates and the deciding-key index
+  still need refinement to the checked pending-deque transitions.

@@ -230,12 +230,13 @@ class WriterShellTests(ShellCase):
              "RetryWindow::TooLong(_) => Ok(()),"),
             (stage, "!Arc::ptr_eq(&predecessor, self.predecessor_meta())", "false"),
             (stage, "generation != self.generation() || !Arc::ptr_eq", "!Arc::ptr_eq"),
+            (stage, "order::stage(&mut self.in_flight, pending)", "Some(&pending)"),
             (stage, "pending.write.predecessor() != self.tx_basis()", "false"),
             ("pending position and staged ownership come from the same timed cut",
              "self.batch.transaction().receipt_namespace(), receipt.replayed,", "None, receipt.replayed,"),
             ("pending position and staged ownership come from the same timed cut",
-             "self.cut, self.write.tx_key(), Cut { basis: receipt.basis, system_time: receipt.system_time },",
-             "self.cut, self.write.tx_key(), self.cut,"),
+             "self.cut(), self.write.tx_key(), Cut { basis: receipt.basis, system_time: receipt.system_time },",
+             "self.cut(), self.write.tx_key(), self.cut(),"),
             ("missing decision reads take precedence over any provisional append",
              "let misses = reads.misses();\n    if !misses.is_empty() || matches!(&result,",
              "let misses = reads.misses();\n    if matches!(&result,"),
@@ -1781,9 +1782,9 @@ class WriterShellTests(ShellCase):
         shell = "xact-grouped"
         for law, original, replacement in (
             ("a partial withdraw drops the decisions at a position and above and keeps those below",
-             "entry.position() >= position) {\n            let entry = self.in_flight.pop_back()", "entry.position() > position) {\n            let entry = self.in_flight.pop_back()"),
+             "order::withdraw_from(&mut self.in_flight, position)", "order::withdraw_from(&mut self.in_flight, 0)"),
             ("a partial withdraw drops the decisions at a position and above and keeps those below",
-             "self.conflicts.retire_deciding(&entry.key);\n            dropped.push(entry.key);", "dropped.push(entry.key);"),
+             "self.conflicts.retire_deciding(key);", ""),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -2479,13 +2480,14 @@ class WriterShellTests(ShellCase):
              "Ok(receipts)"),
             (publication, "writer.pipeline.acknowledge(stream.version(through)?.0)", "Ok(Vec::new())"),
             (prefix, "pending.position() != version.0", "false"),
-            (prefix, "count != receipts.len()", "count < receipts.len()"),
+            (prefix, "let count = receipts.len();", "let count = self.in_flight.len();"),
+            (prefix, "order::prefix(&self.in_flight, count, through).is_none()", "false"),
             (prefix, "folded.applied_version() != through", "false"),
-            (prefix, "self.in_flight[count - 1].cut != folded.cut()", "false"),
+            (prefix, "order::prefix(&self.in_flight, count, through) != Some(folded.cut())", "false"),
             (prefix, "entry.write.predecessor() != predecessor", "false"),
             (prefix, "decided != receipt", "false"),
             (prefix, "predecessor != folded.snapshot().tx_basis()", "false"),
-            (prefix, "self.in_flight.drain(..count)", "self.in_flight.drain(..)"),
+            (prefix, "order::retire(&mut self.in_flight, count)", "order::retire(&mut self.in_flight, 0)"),
             (prefix, "entry.meta = Arc::new(entry.meta.witnessed(lo));", ""),
         ):
             self.check_rejected_replacements("multi-replay", law, original, (mutant,))
@@ -3133,7 +3135,7 @@ class WriterShellTests(ShellCase):
             ("a deferred hosted submission orders again after progress or the blocking lapse",
              "result = applied.local_changed() => if result.is_err() { return Err(expired) },", ""),
             ("withdrawing a published tail ends its speculative generation",
-             "self.next_generation();\n        let mut dropped = Vec::new();", "let mut dropped = Vec::new();"),
+             "self.next_generation();\n        let dropped = order::withdraw_from(&mut self.in_flight, position);", "let dropped = order::withdraw_from(&mut self.in_flight, position);"),
             ("a ticket of an earlier single-log incarnation returns the restore refusal",
              "&& ticket.sequence() <= mark.at", "&& false"),
             ("a ticket of an earlier single-log incarnation returns the restore refusal",
