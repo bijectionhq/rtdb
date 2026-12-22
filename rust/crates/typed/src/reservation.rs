@@ -263,8 +263,8 @@ impl Footprint {
         Self::codec().deserialize(bytes).map_err(|_| Refusal::InvalidFootprint)
     }
 
-    /// A footprint that every change of `footprint` changes too, and that names tables and index sections only: no place, key,
-    /// filter or value. A turn over it yields nothing `footprint` would hold, so its holder loses nothing; other writers of
+    /// A footprint that every change of `footprint` changes too (`RTDB.Writer.WidenedTurn`), and that names tables and index
+    /// sections only: no place, key, filter or value. A turn over it yields nothing `footprint` would hold, so its holder loses nothing; other writers of
     /// those tables wait for it until it ends or lapses.
     pub fn widened(footprint: &[Footprint]) -> Vec<Footprint> {
         let every = |table: TableName| Predicate {
@@ -744,6 +744,65 @@ mod tests {
         let changed = |footprint: &[Footprint]| footprint.iter().any(|one| one.changed(&BTreeMap::new(), &delta, &BTreeSet::new()));
         assert!(changed(&wide) && !changed(&held));
         assert_eq!(Footprint::encode_all(&Footprint::widened(&wide)).unwrap(), bytes, "widening twice changes nothing");
+    }
+
+    /// Each shape a guard can have, with one commit that changes it. The commit changes the widened footprint too, and a
+    /// commit to another table does not.
+    #[test]
+    fn a_commit_that_changes_a_footprint_of_any_shape_changes_it_widened() {
+        use rtdb_index::projection::VersionId;
+        use rtdb_index_witness::witness::{MembershipRange, PlaceCensusHold};
+        use rtdb_value::{coord::Version, index_key::{FieldValue, ordered_field, ordered_place}};
+
+        let items = footprint(b"a").predicate().clone();
+        let registry = TableRef::new("app", "registry");
+        let own = SectionKey { table: items.table.table_ref(), identity: [3; 32], generation: 1 };
+        let members = SectionKey { table: registry.clone(), identity: [4; 32], generation: 1 };
+        let entry = |key: Vec<u8>| SignedEntry {
+            key, version: VersionId { iid: [1; 16], system_from: 7, version: 1, ordinal: 0 }, at: 3, time: 7, sign: Sign::Plus,
+            payload: Vec::new(), summary: rtdb_index::section::Summary { rows: 1, ..Default::default() },
+        };
+        let member = || {
+            let mut key = ordered_place(b"registry");
+            assert!(ordered_field(&FieldValue::Binary(b"team\0ada"), &mut key));
+            key
+        };
+        let range = || vec![prefix_range(ordered_place(b"a"))];
+        let membership = || MembershipRange {
+            section: members.clone(), range: prefix_range(ordered_place(b"registry")), place: b"registry".to_vec(),
+            family: b"team".to_vec(), arity: 1, member_column: 0, valid: None,
+        };
+        let changed_whole = |table: &TableRef| BTreeMap::from([(TableName::new(&table.schema, &table.table).unwrap(),
+            TableChanges { wholesale: Some(Version(9)), ..Default::default() })]);
+        let posted = |section: &SectionKey, key| (BTreeMap::new(), IndexDelta::from([(section.clone(), vec![entry(key)])]));
+        let census = || DerivedFootprint::place_census_range(registry.clone(), 2, [0; 32],
+            (ordered_place(b"a"), ordered_place(b"b")), PlaceCensusHold { name: "held".into(), opened: Version(2), from: Version(1) });
+        let registered = || DerivedFootprint::rows(BTreeSet::new(), None).with_membership(membership());
+        type Commit = (BTreeMap<TableName, TableChanges>, IndexDelta);
+        let shapes: Vec<(&str, DerivedFootprint<SummaryWitness>, Commit)> = vec![
+            ("ranges", DerivedFootprint::ranges(own.clone(), range()), posted(&own, ordered_place(b"a"))),
+            ("exact vector", DerivedFootprint::exact_vector_ranges(own.clone(), range()), posted(&own, ordered_place(b"a"))),
+            ("summary", DerivedFootprint::summary(own.clone(), range(), SummaryWitness::EmptyRange { after: Version(1) }),
+                posted(&own, ordered_place(b"a"))),
+            ("places", DerivedFootprint::new([(own.clone(), [b"a".to_vec()].into())].into(),
+                rtdb_index_witness::footprint::Footprint::keys(range())), posted(&own, ordered_place(b"a"))),
+            ("registry entry", registered(), posted(&members, member())),
+            ("registry table", registered(), (changed_whole(&registry), IndexDelta::new())),
+            ("census", census(), posted(&rtdb_index::occupancy::key(registry.clone()), ordered_place(b"a"))),
+            ("census table", census(), (changed_whole(&registry), IndexDelta::new())),
+            ("rows", DerivedFootprint::rows([b"a".to_vec()].into(), None), (changed_whole(&own.table), IndexDelta::new())),
+        ];
+        let away = SectionKey { table: TableRef::new("app", "away"), ..own.clone() };
+        let changed = |footprint: &[Footprint], (changes, delta): &Commit| {
+            footprint.iter().any(|one| one.changed(changes, delta, &BTreeSet::new()))
+        };
+        for (shape, dependency, commit) in shapes {
+            let held = [Footprint::Signed { predicate: items.clone(), dependency }];
+            let wide = Footprint::widened(&held);
+            assert!(changed(&held, &commit), "{shape}: the commit changes the original");
+            assert!(changed(&wide, &commit), "{shape}: the commit changes the widened one");
+            assert!(!changed(&wide, &posted(&away, ordered_place(b"a"))), "{shape}: another table is free");
+        }
     }
 
     /// SHARD-v2 R40: a footprint a durable record carries decodes to the footprint it encoded, and bytes that are not exactly one

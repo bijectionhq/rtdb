@@ -2106,6 +2106,7 @@ verification/rtdb/RTDB/Writer/SessionClaim.lean	-	lean	keep	r-w6-tenure	RTDB.Wri
 verification/rtdb/RTDB/Writer/Suspension.lean	-	lean	keep	r-w6-tenure	RTDB.Writer.Suspension (a_transition_never_unretires_an_epoch, clearing_retires_the_observed_head_and_requires_the_verified_cut) [spec/writer.allium; rtdb-writer]	design	active
 verification/rtdb/RTDB/Writer/SuspensionKind.lean	-	lean	keep	r-w6-tenure	RTDB.Writer.SuspensionKind (erases_only_of_submit, kind_of_some) [spec/writer.allium; rtdb-writer]	design	active
 verification/rtdb/RTDB/Writer/Tenure.lean	-	lean	keep	r-w6-tenure	RTDB.Writer.Tenure (released_refuses, retired_refuses, revalidate, exclusive, unique_append, displaced, succession (scoped tenure, unchecked)) [spec/log.allium; spec/writer.allium; rtdb-writer]	design	active
+verification/rtdb/RTDB/Writer/WidenedTurn.lean	-	lean	keep	r-w7-erase	RTDB.Writer.WidenedTurn (a_widened_footprint_covers_the_original, a_widened_turn_defers_what_the_original_would, tables_alone_miss_an_entry) [spec/erasure.allium PurgeWaitsForTurns; rtdb-typed reservation, rtdb-index-witness]	design	active
 verification/rtdb/RTDB/Writer/Window.lean	-	lean	keep	r-w6-tenure	RTDB.Writer.Window (assign_ge_hi, pendingWindow_some) [spec/writer.allium; rtdb-writer]	design	active
 verification/rtdb/RTDB.lean	-	lean	keep	r-w10-system	RTDB import composition [spec/rtdb.allium; Lake RTDB library]	design	active
 verification/rtdb/RTDB/Recovery/Oracle.lean	-	lean	retire	r-w10-system	Foreign-source fold fixture generator at b4033d9565fb016431455682a23aba12fb63d3f5	design	retired

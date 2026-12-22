@@ -145,7 +145,9 @@
         "rust/crates/typed/src/reservation.rs"
       ],
       "require": {
-        "a ticket must carry the authority issued lapse": "Some\\(turn\\) if turn\\.principal == principal && turn\\.lapse == ticket\\.lapse => Ok\\(Some\\(ticket\\.sequence\\)\\)"
+        "a ticket must carry the authority issued lapse": "Some\\(turn\\) if turn\\.principal == principal && turn\\.lapse == ticket\\.lapse => Ok\\(Some\\(ticket\\.sequence\\)\\)",
+        "A widened footprint holds every table and every section the original depends on": "tables\\.insert\\(table\\.clone\\(\\)\\);[\\s\\S]*?for\\s+section\\s+in\\s+dependency\\.sections\\(\\)\\s+\\{\\s+tables\\.extend\\(TableName::new\\(\\&section\\.table\\.schema,\\s+\\&section\\.table\\.table\\)\\);\\s+sections\\.entry\\(section\\.clone\\(\\)\\)\\.or_insert_with\\(\\|\\|\\s+table\\.clone\\(\\)\\);\\s+\\}[\\s\\S]*?rows\\.chain\\(entries\\)\\.collect\\(\\)",
+        "A widened section is held over its whole range": "vec!\\[crate::seek::whole_range\\(\\)\\]"
       }
     },
     {
