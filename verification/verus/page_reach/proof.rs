@@ -5,6 +5,7 @@ mod catalog_candidates;
 #[path = "../../../rust/crates/fold-persisted/src/catalog/pages/walk.rs"]
 mod tasks;
 mod schedule;
+mod visits;
 
 use std::collections::BTreeSet;
 use catalog_candidates::{member, same};

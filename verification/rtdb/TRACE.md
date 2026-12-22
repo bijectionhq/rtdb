@@ -1324,7 +1324,17 @@ The index walk drops only sketch slots, so a page also needed by a register rema
 No child task reopens a top page.
 Census descendants retain their recursive role and table children terminate.
 `descendants` proves that expansion keeps every prior task and adds exactly the directory's children in order.
-Top field extraction, mapping each reference to an object key, cache contents, successful fetches and traversal of every pending task are caller obligations.
+The [finite path proof](../verus/page_reach/visits.rs) composes the production scheduler, descendant expansion and candidate subtraction.
+`projection` derives equality of two predicates for any target key.
+One uses the published direct references and finite paths through its tables or census.
+The other starts at any pending task on the scheduled stack.
+`prefix` proves that a reachable candidate still present after any number of steps has a path from a remaining task.
+A drained stack rules out such a candidate, and read or address failures leave no candidates.
+The step limit observes a prefix of the proof harness.
+It imposes no timeout on the asynchronous stream.
+Successful directory reads must include all direct dependencies, and successful address lookup must give the target key for each reference known to name it.
+Distinct references can address the same key.
+Top field extraction, cache correctness, the actual fetch and key conversions, asynchronous control flow and progress remain caller obligations.
 
 The [catalog sweep](../verus/page_reach/proof.rs) follows the production [candidate subtraction](../../rust/crates/erasure/src/passes/collection/catalog_candidates.rs) for any ordered key type.
 `unaccounted` inserts one representative of each listed key outside the observed claims and retirement records.
@@ -1334,7 +1344,7 @@ A failed read empties it and returns the same error.
 The working set during traversal stores at most one key per unaccounted candidate, independent of the number of unrelated pages reached.
 This bound excludes the listing and observation ledger used at construction, the page cache and the walk's own traversal stack.
 The proof assumes a lawful ordering and a well-formed accounting set.
-The [asynchronous sweep](../../rust/crates/erasure/src/passes/collection.rs) owns the completeness and freshness of listings, live roots and page visits.
+The [asynchronous sweep](../../rust/crates/erasure/src/passes/collection.rs) owns the completeness and freshness of listings and live roots, and execution of the walk for every live root.
 A candidate is an input to the later regional, lineage, seal and lease checks.
 Those checks and the retirement effect remain separate obligations.
 

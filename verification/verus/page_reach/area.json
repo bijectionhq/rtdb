@@ -1,5 +1,5 @@
 {
-  "summary": "Prove publication and reachability enumerate the same catalog dependencies, role-correct descendant expansion and exact subtraction of visited pages from reclamation candidates.",
+  "summary": "Prove candidate subtraction, local role and reference correspondence, and preservation of every finite path from a live root through arbitrary walk prefixes.",
   "flags": [
     "--edition",
     "2024",
@@ -36,7 +36,15 @@
     "proof::schedule::present": "verification/verus/page_reach/schedule.rs",
     "proof::schedule::placement": "verification/verus/page_reach/schedule.rs",
     "proof::schedule::scheduled": "verification/verus/page_reach/schedule.rs",
-    "proof::schedule::descendants": "verification/verus/page_reach/schedule.rs"
+    "proof::schedule::descendants": "verification/verus/page_reach/schedule.rs",
+    "proof::schedule::published": "verification/verus/page_reach/schedule.rs",
+    "proof::visits::transfer": "verification/verus/page_reach/visits.rs",
+    "proof::visits::initial": "verification/verus/page_reach/visits.rs",
+    "proof::visits::expanded": "verification/verus/page_reach/visits.rs",
+    "proof::visits::expand": "verification/verus/page_reach/visits.rs",
+    "proof::visits::visit": "verification/verus/page_reach/visits.rs",
+    "proof::visits::prefix": "verification/verus/page_reach/visits.rs",
+    "proof::visits::projection": "verification/verus/page_reach/visits.rs"
   },
   "controls": {
     "accounted": {
@@ -205,6 +213,74 @@
         {
           "file": "rust/crates/fold-persisted/src/catalog/pages/walk.rs",
           "function": "descend",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "index_only": {
+      "defect": "Protect a full root using only its index walk.",
+      "mutate": [
+        {
+          "file": "verification/verus/page_reach/visits.rs",
+          "find": "let mut pending = d.schedule(true);",
+          "replace": "let mut pending = d.schedule(false);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/page_reach/visits.rs",
+          "function": "prefix",
+          "category": "invariant not satisfied before loop"
+        }
+      ]
+    },
+    "skip_siblings": {
+      "defect": "Discard pending siblings before descending into a directory.",
+      "mutate": [
+        {
+          "file": "verification/verus/page_reach/visits.rs",
+          "find": "    tasks::descend(pending, &rows, recursive);",
+          "replace": "    pending.clear();\n    tasks::descend(pending, &rows, recursive);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/page_reach/visits.rs",
+          "function": "expand",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "wrong_key": {
+      "defect": "Protect the root key again instead of the popped child.",
+      "mutate": [
+        {
+          "file": "verification/verus/page_reach/visits.rs",
+          "find": "visit(&mut keys, node.1, opened,",
+          "replace": "visit(&mut keys, root, opened,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/page_reach/visits.rs",
+          "function": "prefix",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "lost_directory": {
+      "defect": "Continue past a failed directory read with no descendants.",
+      "mutate": [
+        {
+          "file": "verification/verus/page_reach/visits.rs",
+          "find": "Err(error) => return Err(error),",
+          "replace": "Err(_) => return Ok(()),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/page_reach/visits.rs",
+          "function": "expand",
           "category": "postcondition not satisfied"
         }
       ]

@@ -39,7 +39,7 @@ proof fn present<P>(slot: Option<P>, p: P)
     }
 }
 
-proof fn placement<P>(d: &TopDependencies<P>, sketches: bool, job: Task, p: P)
+pub(super) proof fn placement<P>(d: &TopDependencies<P>, sketches: bool, job: Task, p: P)
     ensures d.pending(sketches).contains((job, p)) == match job {
         Task::Top => false,
         Task::Table => d.tables@.contains(p),
@@ -59,20 +59,30 @@ proof fn placement<P>(d: &TopDependencies<P>, sketches: bool, job: Task, p: P)
     assert(Seq::<P>::empty().contains(p) == false);
 }
 
+pub(super) proof fn published<P>(d: &TopDependencies<P>, sketches: bool, p: P)
+    ensures d.direct().contains(p) == (d.pending(sketches).contains((Task::Census, p))
+        || d.pending(sketches).contains((Task::Table, p))
+        || d.pending(sketches).contains((Task::Page, p))
+        || (!sketches && d.sketches@.contains(p))),
+{
+    broadcast use vstd::seq_lib::lemma_seq_concat_contains_all_elements;
+    placement(d, sketches, Task::Census, p);
+    placement(d, sketches, Task::Table, p);
+    placement(d, sketches, Task::Page, p);
+    present(d.census, p);
+    present(d.stats, p);
+    present(d.schema, p);
+}
+
 // Run both production projections. An index-only walk can skip exactly
 // those sketches that are not also named by a mandatory dependency.
 fn scheduled<P: Copy>(d: &TopDependencies<P>, sketches: bool, p: P) {
     let written = d.children();
     let todo = d.schedule(sketches);
     proof {
-        broadcast use vstd::seq_lib::lemma_seq_concat_contains_all_elements;
+        published(d, sketches, p);
         placement(d, sketches, Task::Top, p);
-        placement(d, sketches, Task::Census, p);
-        placement(d, sketches, Task::Table, p);
         placement(d, sketches, Task::Page, p);
-        present(d.census, p);
-        present(d.stats, p);
-        present(d.schema, p);
         let visits = todo@.contains((Task::Census, p)) || todo@.contains((Task::Table, p))
             || todo@.contains((Task::Page, p));
         assert(!todo@.contains((Task::Top, p)));
