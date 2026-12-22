@@ -101,6 +101,16 @@ impl Effect {
         }
     }
 
+    /// Whether staging this effect stages one row. Every other effect stages none.
+    pub(crate) fn stages_row(&self) -> bool {
+        match self {
+            Self::Put { .. } | Self::Delete { .. } | Self::DeletePlaced { .. } | Self::Erase { .. } | Self::EraseIid { .. }
+            | Self::CountGroup { .. } => true,
+            Self::EraseVersions { .. } | Self::FamilyErase { .. } | Self::LineageAttach(_) | Self::BindingPremise { .. }
+            | Self::FoldExpired { .. } | Self::Place { .. } | Self::CensusIndex { .. } => false,
+        }
+    }
+
     /// Whether it is fold state its record's row writes moved, rather than a change of its own.
     pub(crate) fn is_tally(&self) -> bool {
         matches!(self, Self::CountGroup { .. } | Self::CensusIndex { .. } | Self::FoldExpired { .. })

@@ -31,6 +31,7 @@ use rtdb_typed::{
     submit::reaction::DeclaredReactionKeys,
 };
 use crate::{record_effect::{Effect, KeptCount}, typed::derive::RowHistories};
+use super::row_step::RowStep;
 use rtdb_fold_persisted::persisted::CountRange as CountKey;
 use rtdb_fold_core::temporal::time_map::{RECEIPT_ADMISSION, RECEIPT_BODY, RECEIPT_DECISION, RECEIPT_KEY, RECEIPT_NAMESPACE, RECEIPT_UNITS, anchored_receipt_id, is_receipts_table, receipt_anchor, receipts_columns};
 use rtdb_fold_core::temporal::time_map::receipts_table;
@@ -779,6 +780,7 @@ fn stage_over(
     }
     let mut counts_declared = false;
     let mut reindexed = Vec::new();
+    let mut rows = RowStep::at(buffer.staged_events());
     for (index, effect) in effects.iter().enumerate() {
         if !metadata.defines().is_empty()
             && crate::typed::bound_places::definition_delete(base, effect).is_some_and(|owner| owner != kept_owner)
@@ -903,6 +905,7 @@ fn stage_over(
             }
             Effect::CensusIndex { table, rows } => reindexed.push((table, rows)),
         }
+        rows = rows.after(effect.stages_row(), buffer.staged_events()).ok_or_else(crate::errors::invalid_record)?;
         if typed_put.is_none() && let Some(admission) = write_admission && let Some(table) = application_event_table(effect) {
             buffer.record_last_write_admission(table, admission)?;
         }
@@ -972,7 +975,9 @@ fn stage_over(
             }
         }
     }
+    let rows = RowStep::at(buffer.staged_events());
     receipt.append(cut, &mut buffer)?;
+    rows.after(true, buffer.staged_events()).ok_or_else(crate::errors::invalid_record)?;
     let renewed = renewed_tables(before, metadata);
     labels.extend(ended.iter().cloned());
     let write = buffer.stage()?.with_labels(labels).with_renewed_tables(renewed.clone());

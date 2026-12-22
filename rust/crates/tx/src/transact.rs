@@ -82,6 +82,7 @@ use crate::ledger::admit_key as _;
 pub use receipts::{Lookup, ReceiptMatch, RetryVerdict, optional_receipt, read_until, require_retained_staging_release};
 pub use adapter_resolve::probe_single_log_descendant_bindings;
 mod held;
+mod row_step;
 pub(crate) mod judged;
 pub(crate) mod state;
 pub use state::{

@@ -247,7 +247,9 @@
     "proof::phase::Phase::put_back": "rust/crates/writer/src/pipeline/seat/phase.rs",
     "proof::phase::Health::split_ready": "rust/crates/writer/src/pipeline/seat/phase.rs",
     "proof::occupancy::SeatEpochs::seat": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
-    "proof::occupancy::Seated::epoch": "rust/crates/writer/src/pipeline/seat/occupancy.rs"
+    "proof::occupancy::Seated::epoch": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
+    "proof::order::Queue::last_decided": "rust/crates/writer/src/speculation/order.rs",
+    "proof::order::Queue::next_position": "rust/crates/writer/src/speculation/order.rs"
   },
   "controls": {
     "seat_ack_off_the_credential": {
@@ -1390,8 +1392,8 @@
     "drop_canonical_bytes": {
       "mutate": [{
         "file": "rust/crates/tx/src/family/request/canonical.rs",
-        "find": "ensures out@ == self.wire()",
-        "replace": "ensures out@.len() == self.wire().len()"
+        "find": "impl CanonicalRequest {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.wire()))]",
+        "replace": "impl CanonicalRequest {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@.len() == self.wire().len()))]"
       }],
       "expect": [{
         "file": "rust/crates/writer/src/pipeline/writer/stages/binding.rs",
@@ -4628,6 +4630,57 @@
         {
           "file": "rust/crates/writer/src/pipeline/seat/phase.rs",
           "function": "vacate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_decision_after_the_durable_head_only": {
+      "defect": "A burst places each decision after the durable head, so two of its decisions can share a position or go back in time.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/speculation/order.rs",
+          "find": "if pending == 0 { durable }",
+          "replace": "if true { durable }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/speculation/order.rs",
+          "function": "last_decided",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_decision_after_the_first_pending_one": {
+      "defect": "The writer places a decision after the first pending one and not after the last.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/speculation/order.rs",
+          "find": "self.entries[pending - 1].cut()",
+          "replace": "self.entries[0].cut()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/speculation/order.rs",
+          "function": "last_decided",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_candidate_placed_without_the_queue": {
+      "defect": "A candidate is compared with the durable head and not with the decisions in flight.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/speculation/order.rs",
+          "find": "candidate_position(self.last_decided(durable), cut, issued, footprint)",
+          "replace": "candidate_position(durable, cut, issued, footprint)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/speculation/order.rs",
+          "function": "next_position",
           "category": "postcondition not satisfied"
         }
       ]

@@ -3195,3 +3195,6 @@ Written, not run (no cargo, no terraform under the owner rule):
   A later group of a batch whose first group was sent still ends unknown and recovers.
 - fix(log)!: pin Logkeeper 72415d05. Nothing was compiled, proved or run, and both locks were edited by hand. It owes what the bullet of the pin f3afdae3 lists, at this revision.
   No test of RTDB meets a takeover that Logkeeper refuses `Equivocated` because of a rival batch found by a repair.
+- verify(writer,tx): the writer places each decision after its own last one, and each row effect of a record stages one row. Nothing was compiled, proved or run.
+  Owes the tests of `rtdb-writer`, `rtdb-tx` and `rtdb-fold-persisted`, Verus `retained_watch_ack` and `decided_once` with their six new controls, and the shell gates `group-commit` and `anchored-receipts` with their mutants.
+  If a replay refuses a record as invalid after `RowStep::after`, an effect stages more or fewer rows than `Effect::stages_row` says.

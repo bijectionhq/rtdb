@@ -437,12 +437,12 @@ impl SpeculativeHead {
 
     /// The highest position decided.
     pub(crate) fn decided_through(&self) -> u64 {
-        self.in_flight.entries().back().map_or_else(|| self.durable.cut().basis.position(), |last| last.position())
+        self.predecessor().basis.position()
     }
 
     /// The cut the next decision reads its predecessor from.
     pub(crate) fn predecessor(&self) -> Cut {
-        self.in_flight.entries().back().map_or_else(|| self.durable.head().cut(), |last| last.meta.head())
+        self.in_flight.last_decided(self.durable.cut())
     }
 
     /// The time every next grant is strictly after. It covers the erases the lineage chain issued, whose stamps are
@@ -743,7 +743,8 @@ impl SpeculativeHead {
     ) -> Result<UnpublishedDecision> {
         if let Some(request) = request { request.decide_append(); }
         let cut = prepared.cut();
-        let position = order::candidate_position(self.predecessor(), cut, frame.position, footprint.as_ref().map(ReadFootprint::position))
+        let position = self.in_flight
+            .next_position(self.durable.cut(), cut, frame.position, footprint.as_ref().map(ReadFootprint::position))
             .ok_or_else(|| order_error("The prepared cut must follow the last decision and match the candidate's version and conflict footprint"))?;
         let footprint = match footprint {
             Some(existing) => existing,

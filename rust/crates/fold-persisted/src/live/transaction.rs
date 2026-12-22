@@ -290,6 +290,9 @@ impl<S: TransactionBase> TransactionBuffer<S> {
         Ok(put)
     }
 
+    /// The events staged so far. Each takes the next ordinal.
+    pub fn staged_events(&self) -> u64 { self.next_event_ordinal }
+
     pub fn append(&mut self, table: TableRef, event: StoredEvent) -> Result<()> { self.append_to(&table, event) }
     /// As `append`, copying the table reference only for the table's first write.
     pub fn append_to(&mut self, table: &TableRef, mut event: StoredEvent) -> Result<()> {

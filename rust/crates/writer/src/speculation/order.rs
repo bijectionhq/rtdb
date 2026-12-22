@@ -129,6 +129,11 @@ verus! {
         pub(super) open spec fn indexed(&self) -> bool {
             self.represented() && names(self@).no_duplicates()
         }
+
+        /// The cut of the last pending decision, or the durable head's.
+        pub(super) open spec fn last_cut(&self, durable: TimedCut) -> TimedCut {
+            if self@.len() == 0 { durable } else { self@.last().cut_value() }
+        }
     }
 
     proof fn remove_name(xs: Seq<Slot>, i: int)
@@ -175,6 +180,25 @@ impl<B, M> Queue<B, M> {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self@))]
     pub(super) fn entries(&self) -> &VecDeque<Pending<B, M>> {
         &self.entries
+    }
+
+    /// The cut that the next decision follows, over a durable head at `durable`.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.last_cut(durable)))]
+    pub(super) fn last_decided(&self, durable: TimedCut) -> TimedCut {
+        let pending = self.entries.len();
+        if pending == 0 { durable } else { self.entries[pending - 1].cut() }
+    }
+
+    /// The position of a candidate that follows the last decision ([`candidate_position`]).
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == if cut.after(self.last_cut(durable)) && cut.basis.version == issued
+            && (footprint.is_none() || footprint == Some(issued.0))
+        { Some(issued.0) } else { None },
+    ))]
+    pub(super) fn next_position(
+        &self, durable: TimedCut, cut: TimedCut, issued: Version, footprint: Option<u64>,
+    ) -> Option<u64> {
+        candidate_position(self.last_decided(durable), cut, issued, footprint)
     }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -503,11 +527,15 @@ fn the_prefix_endpoint_is_exact_across_gaps_and_mixed_retirements() {
     };
     let offer = |v, n| Pending::new(at(v), key(n), n, ());
     let mut q = Queue::new();
+    assert_eq!(q.last_decided(at(1)), at(1));
     assert!(prefix(&q, 0, Version(0)).is_none());
     for (v, n) in [(2, 1), (5, 2), (6, 3), (10, 4)] {
         assert!(stage(&mut q, offer(v, n)).is_ok());
         assert!(q.is_deciding(&key(n)));
     }
+    assert_eq!(q.last_decided(at(1)), at(10));
+    assert_eq!(q.next_position(at(1), at(9), Version(9), None), None);
+    assert_eq!(q.next_position(at(1), at(11), Version(11), None), Some(11));
     assert!(matches!(stage(&mut q, offer(10, 5)), Err(Refused::Regressed)));
     assert!(matches!(stage(&mut q, offer(9, 6)), Err(Refused::Regressed)));
     assert!(matches!(stage(&mut q, offer(10, 1)), Err(Refused::Occupied)));

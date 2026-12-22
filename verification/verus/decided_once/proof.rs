@@ -76,12 +76,16 @@ mod held;
 #[path = "../../../rust/crates/tx/src/replay/quiet.rs"]
 mod quiet;
 
+#[path = "../../../rust/crates/tx/src/transact/row_step.rs"]
+mod row_step;
+
 use coord::{TimedCut, Version};
 use fork_cap::ForkCap;
 use ledger::RetryIdentity;
 use held::{Held, Records};
 use model::RecordOrder;
 use retained::Retained;
+use row_step::RowStep;
 use timestamp::Timestamp;
 use vstd::prelude::*;
 use witness::HeadWitness;
@@ -808,6 +812,44 @@ proof fn a_recovered_log_rises(times: Times, cut: TimedCut, end: nat)
         forall|p: nat| cut.basis.version.0 < p <= end ==> (#[trigger] times(p)) is None,
     ensures rises(times, end),
 {
+}
+
+/// The rows that the first `n` effects stage.
+spec fn rows_before(writes: Seq<bool>, n: nat) -> nat
+    decreases n,
+{
+    if n == 0 { 0 } else { rows_before(writes, (n - 1) as nat) + row_step::rows(writes[n - 1]) }
+}
+
+/// The loop of `stage_over`. `writes` says which effects stage a row, and `staged` is what the buffer counts after each
+/// of them. An accepted record has one row for each row effect, in the order of the effects, and no other.
+fn stages_each_row(first: u64, writes: &Vec<bool>, staged: &Vec<u64>) -> (out: Option<RowStep>)
+    requires writes@.len() == staged@.len(),
+    ensures
+        out matches Some(step) ==> {
+            &&& step.count() == first as nat + rows_before(writes@, writes@.len())
+            &&& forall|j: int| 0 <= j < staged@.len() ==>
+                #[trigger] staged@[j] as nat == first as nat + rows_before(writes@, (j + 1) as nat)
+        },
+{
+    let mut step = RowStep::at(first);
+    let mut i: usize = 0;
+    while i < writes.len()
+        invariant
+            i <= writes@.len(),
+            writes@.len() == staged@.len(),
+            step.count() == first as nat + rows_before(writes@, i as nat),
+            forall|j: int| 0 <= j < i ==>
+                #[trigger] staged@[j] as nat == first as nat + rows_before(writes@, (j + 1) as nat),
+        decreases writes@.len() - i,
+    {
+        let Some(next) = step.after(writes[i], staged[i]) else { return None };
+        assert(rows_before(writes@, (i + 1) as nat)
+            == rows_before(writes@, i as nat) + row_step::rows(writes@[i as int]));
+        step = next;
+        i += 1;
+    }
+    Some(step)
 }
 
 } // verus!

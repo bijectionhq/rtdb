@@ -21,7 +21,7 @@
         "rust/crates/writer/src/speculation.rs"
       ],
       "require": {
-        "the predecessor is the newest staged decision while any is staged": "pub\\(crate\\)\\ fn\\ predecessor\\(\\&self\\)\\ \\->\\ Cut\\ \\{\\s*self\\.in_flight\\.entries\\(\\)\\.back\\(\\)\\.map_or_else\\(\\|\\|\\ self\\.durable\\.head\\(\\)\\.cut\\(\\),\\ \\|last\\|\\ last\\.meta\\.head\\(\\)\\)\\s*\\}",
+        "the predecessor is the newest staged decision while any is staged": "pub\\(crate\\)\\ fn\\ predecessor\\(\\&self\\)\\ \\->\\ Cut\\ \\{\\s*self\\.in_flight\\.last_decided\\(self\\.durable\\.cut\\(\\)\\)\\s*\\}",
         "a witnessed time steps past the pipeline's predecessor": "fn grant_predecessor_time\\(&self\\) -> Option<Timestamp> \\{\\s*self\\.durable\\.head\\(\\)\\.meta\\.grant_predecessor\\(self\\.predecessor\\(\\)\\.predecessor_time\\(\\), self\\.erasures\\.latest_inherited\\(\\)\\)\\s*\\}"
       }
     },

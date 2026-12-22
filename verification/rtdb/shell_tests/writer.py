@@ -18,6 +18,25 @@ class WriterShellTests(ShellCase):
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 
+    def test_a_decision_is_placed_and_recorded_by_the_queue(self):
+        shell = "group-commit"
+        for law, original, mutant in (
+            ("the writer's last decision is the queue's, over the durable cut",
+             "self.in_flight.last_decided(self.durable.cut())", "self.durable.cut()"),
+            ("a candidate's record leaves it only once the queue holds its entry",
+             "let pending = order::stage(&mut self.in_flight, pending).map_err(|why| match why {",
+             "let pending = Ok(&pending).map_err(|why| match why {"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (mutant,))
+        made = "let (batch, decision) = StagedBatch::from_decision(prepared)?;"
+        self.check_forbidden_replacements(
+            shell, "one place makes the record of a decision", made, (made + "\n        " + made,),
+        )
+        self.check_forbidden_replacements(
+            shell, "only a candidate of the speculative head makes the record of a decision",
+            "pub(crate) fn candidate_position(", ("use rtdb_tx::replay::StagedBatch::from_decision;\npub(crate) fn candidate_position(",),
+        )
+
     def test_signed_position_cutover_mutants(self):
         self.check_rejected_replacements(
             "window-pending", "prepared time is checked against its live stand and retained clock",
@@ -507,7 +526,7 @@ class WriterShellTests(ShellCase):
             ("a witnessed time is the verified automatic assignment over the witnessed upper bound and the predecessor",
              "let time = GrantedTime { predecessor: previous,", "let time = GrantedTime { predecessor: None,"),
             ("the predecessor is the newest staged decision while any is staged",
-             "|last| last.meta.head()", "|_| self.durable.head().cut()"),
+             "self.in_flight.last_decided(self.durable.cut())", "self.durable.cut()"),
             ("a witnessed time steps past the pipeline's predecessor",
              "self.durable.head().meta.grant_predecessor(self.predecessor().predecessor_time(), self.erasures.latest_inherited())",
              "self.durable.head().meta.grant_predecessor(self.durable.head().cut().predecessor_time(), self.erasures.latest_inherited())"),
@@ -1085,9 +1104,9 @@ class WriterShellTests(ShellCase):
             ("a witnessed grant starts strictly above the last taken version at the next log position and assigns time after the pipeline predecessor",
              "self.sequencer.grant(first, self.pipeline.grant_predecessor_time(), floor, window)",
              "self.sequencer.grant(first, None, floor, window)"),
-            ("the grant's predecessor is the durable head's cut while nothing is staged, else the staged metadata's head",
-             "self.in_flight.entries().back().map_or_else(|| self.durable.head().cut(), |last| last.meta.head())",
-             "self.durable.head().cut()"),
+            ("the grant's predecessor is the durable head's cut while nothing is staged, else the last staged decision's cut",
+             "self.in_flight.last_decided(self.durable.cut())",
+             "self.durable.cut()"),
             ("an appended decision takes its grant at the next log position and moves past its last",
              "self.sequencer.took(grant.version);",
              "self.sequencer.took(Version(next.0));"),

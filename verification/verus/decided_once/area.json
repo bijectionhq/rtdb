@@ -1,5 +1,5 @@
 {
-  "summary": "The production receipt lookup, compaction filter, head replacement, checkpoint and birth bounds are steps of RTDB.Core.DecidedOnce. A lookup answers absence exactly where its slot may be decided: at the head's own cut, with an empty row, above the retry floor. A birth reads its source's receipts through its cut, whole, so a key decided at or below the cut is never decided again. A transaction state changes its head only by the steps of `held`, so its head remembers exactly the decisions of the log it applied, and a lookup there is the check that `DecidedKeys.Judged` of Bijection asks for at each write. System time does not go back along the log, whichever writer appends.",
+  "summary": "The production receipt lookup, compaction filter, head replacement, checkpoint and birth bounds are steps of RTDB.Core.DecidedOnce. A lookup answers absence exactly where its slot may be decided: at the head's own cut, with an empty row, above the retry floor. A birth reads its source's receipts through its cut, whole, so a key decided at or below the cut is never decided again. A transaction state changes its head only by the steps of `held`, so its head remembers exactly the decisions of the log it applied, and a lookup there is the check that `DecidedKeys.Judged` of Bijection asks for at each write. System time does not go back along the log, whichever writer appends. Each row effect of a record stages exactly one row, in order, and the record stages one receipt.",
   "caller_sources": [
     "rust/crates/tx/src/transact/receipts.rs",
     "rust/crates/tx/src/transact/state.rs",
@@ -12,7 +12,8 @@
     "rust/crates/maintenance/src/merge.rs",
     "rust/crates/fold-persisted/src/history/lineage.rs",
     "rust/crates/tx/src/replay.rs",
-    "rust/crates/writer/src/speculation.rs"
+    "rust/crates/writer/src/speculation.rs",
+    "rust/crates/tx/src/transact/db_writer.rs"
   ],
   "flags": [
     "--edition",
@@ -75,7 +76,10 @@
     "proof::restores_to_its_end": "verification/verus/decided_once/proof.rs",
     "proof::a_control_record_keeps_the_cut": "verification/verus/decided_once/proof.rs",
     "proof::a_cut_moved_over_a_decision_forgets_it": "verification/verus/decided_once/proof.rs",
-    "proof::a_restore_to_its_end_does_not_go_back": "verification/verus/decided_once/proof.rs"
+    "proof::a_restore_to_its_end_does_not_go_back": "verification/verus/decided_once/proof.rs",
+    "proof::row_step::RowStep::at": "rust/crates/tx/src/transact/row_step.rs",
+    "proof::row_step::RowStep::after": "rust/crates/tx/src/transact/row_step.rs",
+    "proof::stages_each_row": "verification/verus/decided_once/proof.rs"
   },
   "controls": {
     "a_decision_before_the_last_one": {
@@ -329,6 +333,57 @@
         {
           "file": "rust/crates/tx/src/transact/held.rs",
           "function": "restored_to_its_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_effect_with_a_second_row": {
+      "defect": "An effect stages a row that no effect of the record names, so the rows of a record are not those of its effects.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/row_step.rs",
+          "find": "staged - self.staged != row",
+          "replace": "staged - self.staged < row"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/row_step.rs",
+          "function": "after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_row_effect_without_a_row": {
+      "defect": "A row effect stages nothing, and every replay skips the write that its caller was told of.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/row_step.rs",
+          "find": "staged - self.staged != row",
+          "replace": "staged - self.staged > row"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/row_step.rs",
+          "function": "after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_row_count_that_stands_still": {
+      "defect": "The step keeps the count from before the effect, so the next effect is compared with the wrong one.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/row_step.rs",
+          "find": "Some(Self { staged })",
+          "replace": "Some(self)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/row_step.rs",
+          "function": "after",
           "category": "postcondition not satisfied"
         }
       ]
