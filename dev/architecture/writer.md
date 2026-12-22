@@ -422,6 +422,9 @@ The serving writer can promote a contiguous prefix of staged application transac
 Each decision binds its encoded `TxBatch` and optional co-folded `StagingRootEdit` with a SHA-256 digest.
 A staging settlement renews that binding only if the staged receipt remains unchanged.
 Before promotion the writer checks every frame against that binding, the log order, epoch, stream version, receipt, cut and staged predecessor.
+The [pairing pass](../../rust/crates/writer/src/speculation/promotion.rs) borrows each acknowledged entry with its original charge.
+Matching all versions against the ordered pending prefix determines the endpoint from the last frame.
+If any decision fails to match, every entry, charge and digest remains available for replay.
 An overlap, birth, segment boundary requiring a cut, prepared census, control or unmatched frame sends the entire group through ordinary replay.
 The receipt supplies the frame's timed cut after its metadata and write predecessor pass the promotion checks.
 The transaction fold borrows the same frames, checks every signed write key and carries the highest witnessed lower bound into the last metadata image.

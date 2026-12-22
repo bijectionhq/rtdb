@@ -41,6 +41,10 @@ pub(in crate::pipeline) struct Append {
 impl Append {
     pub(super) fn stamp(&self) -> (u64, u64) { (self.at.0, self.entry.epoch.0) }
 
+    pub(in crate::pipeline) fn promotion_entry(&mut self) -> (Lsn, Version, &mut Entry<Record>) {
+        (self.at, self.version, &mut self.entry)
+    }
+
     /// Compare the canonical ordered request, including both arms, operation order
     /// and client admission commitment. A scoped retry key alone can collide.
     pub(super) fn matches_request(&self, database: [u8; 16], request: &GuardedWrite, namespace: Option<[u8; 32]>) -> bool {
@@ -882,14 +886,9 @@ impl Writes<'_> {
             && let Some(live) = &occupant
             && live.mode == crate::pipeline::seat::WriterMode::Serving
             && live.writer.writer_epoch.epoch == writer_epoch.epoch && live.writer.acknowledged == state.head
-            && let Some(last) = frames.last()
         {
             live.writer.pipeline.apply_staged_group(
-                &mut state, &self.database.db_log, last.write.version,
-                frames.iter_mut().map(|frame| {
-                    let write = &mut frame.write;
-                    (write.at, write.version, &mut write.entry, frame.charge)
-                }),
+                &mut state, &self.database.db_log, &mut frames, Append::promotion_entry,
             )
         } else {
             Ok(None)

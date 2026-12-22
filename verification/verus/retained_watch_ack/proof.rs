@@ -106,6 +106,23 @@ mod segment_log {
 
 #[path = "../../../rust/crates/writer/src/acknowledged.rs"]
 mod acknowledged;
+// The writer and transaction fold share the native mutable frame.
+// The paired payloads below are borrowed without inspecting their internals.
+use std::sync::Arc;
+use line::Version;
+type StagedBatch = Payload<12>;
+type StagedWrite = Payload<13>;
+type DbHead = Payload<14>;
+type Lsn = Payload<15>;
+type Record = Payload<16>;
+struct Entry<R>(R, Payload<17>);
+type InFlight = order::Pending<StagedBatch, Arc<StagedWrite>, Arc<DbHead>>;
+type PendingQueue = order::Queue<StagedBatch, Arc<StagedWrite>, Arc<DbHead>>;
+#[path = "../../../rust/crates/tx/src/replay/staged.rs"]
+mod staged;
+use staged::StagedFrame;
+#[path = "../../../rust/crates/writer/src/speculation/promotion.rs"]
+mod promotion;
 #[path = "../../../rust/crates/writer/src/pipeline/writer/stages/queue.rs"]
 mod queue;
 

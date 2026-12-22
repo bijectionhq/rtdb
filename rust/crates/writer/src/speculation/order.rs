@@ -79,6 +79,13 @@ impl<B, W, M> Pending<B, W, M> {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.cut_value()))]
     pub(super) fn cut(&self) -> TimedCut { self.cut }
 
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        *out.0 == self.parts().1, *out.1 == self.parts().2, *out.2 == self.parts().3,
+    ))]
+    pub(super) fn contents(&self) -> (&B, &W, &M) {
+        (&self.batch, &self.write, &self.meta)
+    }
+
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.cut_value().basis.version.0))]
     pub(super) fn position(&self) -> u64 { self.cut.basis.position() }
 

@@ -174,18 +174,33 @@ async fn a_substituted_batch_leaves_the_entire_prefix_and_frames_available_for_r
         stage_local(&mut writer, put(3, 3, "last")).await,
     ];
     for write in &mut writes { write.entry.coordinates = prefix.stream; }
-    let sections = writes[0].entry.sections.clone();
-    writes[1].entry.sections = sections.clone();
+    let mut frames = writes.map(|write| crate::acknowledged::Frame { write, charge: 1, digest: [0; 32] });
+    frames[1].charge = 47;
+    frames[1].digest = [1; 32];
+    let sections = frames[0].write.entry.sections.clone();
+    let last = frames[1].write.entry.sections.clone();
+    let version = frames[1].write.version;
     let pipeline = &writer.seat.phase.serving().unwrap().pipeline;
+    frames[1].write.version = frames[0].write.version;
+    let mismatch = pipeline.apply_staged_group(
+        &mut prefix, &writer.db_log, &mut frames, writer::Append::promotion_entry,
+    ).unwrap();
+    assert!(mismatch.is_none());
+    assert_eq!(frames[0].write.entry.sections, sections);
+    assert_eq!(frames[1].write.entry.sections, last);
+    assert_eq!((frames[1].charge, frames[1].digest), (47, [1; 32]));
+    assert_eq!(prefix.head, writer.state().head);
+    assert_eq!(pipeline.in_flight(), 2);
+    frames[1].write.version = version;
+    frames[1].write.entry.sections = sections.clone();
     let result = pipeline.apply_staged_group(
-        &mut prefix, &writer.db_log, writes[1].version,
-        writes.iter_mut().map(|write| (write.at, write.version, &mut write.entry, 1)),
+        &mut prefix, &writer.db_log, &mut frames, writer::Append::promotion_entry,
     ).unwrap();
     assert!(result.is_none());
     assert_eq!(prefix.head, writer.state().head);
     assert_eq!(prefix.transactions.cut(), pipeline.durable().cut());
     assert_eq!(pipeline.in_flight(), 2);
-    assert!(writes.iter().all(|write| write.entry.sections == sections));
+    assert!(frames.iter().all(|frame| frame.write.entry.sections == sections));
 }
 
 #[tokio::test]

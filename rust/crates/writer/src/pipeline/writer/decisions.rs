@@ -2437,15 +2437,17 @@ pub(super) mod tests {
         for write in &mut writes {
             write.entry.coordinates = stream;
         }
-        let charges = vec![256u64; writes.len()];
+        let mut frames: Vec<_> = writes.into_iter().map(|write| crate::acknowledged::Frame {
+            write, charge: 256, digest: [0; 32],
+        }).collect();
         let (state_opt, occupant) = db.seat.phase.take_prefix();
         let mut fast_state = state_opt.unwrap();
         let live = occupant.as_ref().unwrap();
         let promoted = live.writer.pipeline.apply_staged_group(
             &mut fast_state,
             &db.db_log,
-            through,
-            writes.iter_mut().zip(&charges).map(|(w, &c)| (w.at, w.version, &mut w.entry, c)),
+            &mut frames,
+            Append::promotion_entry,
         ).unwrap();
         let receipts = promoted.expect("typed adapter writes with RowAddresses must fast-promote");
         assert_eq!(receipts.len(), 8);

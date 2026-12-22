@@ -753,6 +753,8 @@ rule GroupCommitQueuedWrites {
     -- The stream maps the speculative decision version to a log position, and only a sent group extends the submitted tail.
     -- The exact successful oldest landing confirms its group before publication advances the applied prefix.
     -- The serving writer may promote a contiguous group of fresh application batches only when every frame matches its staged decision, cut and predecessor under the acknowledged epoch.
+    -- The last acknowledged frame determines the endpoint. Each position lends its entry with that frame's original charge.
+    -- Failure to match any decision leaves all entries, charges and digests available to ordinary replay.
     -- Only keeper witnesses and the transaction's own staging release may accompany those batches.
     -- The batch receipt supplies the staged frame's timed cut. The metadata must agree with that cut.
     -- The fold adopts the checked frames in order and applies their witnessed lower bound to the last metadata image.

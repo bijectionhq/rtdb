@@ -49,6 +49,8 @@ mod charges;
 mod cut;
 mod evidence;
 mod frame_index;
+mod staged;
+pub use staged::StagedFrame;
 pub use cut::{BoundaryError, OwnTip, SegmentOpening, SegmentStart};
 use cut::{CutReplay, FrameSegment, Misplaced, OwnError};
 
@@ -288,16 +290,6 @@ impl StagedBatch {
         hash.update(batch.bytes());
         Some(hash.finalize().into())
     }
-}
-
-/// A writer's staged application and the acknowledged frame it proposes to promote.
-pub struct StagedFrame<'a> {
-    pub at: Lsn,
-    pub entry: &'a mut Entry<Record>,
-    pub charge: u64,
-    pub batch: &'a StagedBatch,
-    pub write: &'a StagedWrite,
-    pub meta: &'a Arc<DbHead>,
 }
 
 struct CheckedEntry {

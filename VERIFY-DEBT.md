@@ -1608,3 +1608,8 @@ Written, not run (no cargo, no terraform under the owner rule):
   Unexecuted shell checks include `python3.14 -B verification/rtdb/shell_gate.py registered-retained-roots first-split-live-scan` and `python3.14 -B verification/rtdb/shell_gate.py --selftest`.
   Verus now covers the winner choice, epoch transition, seal replay and repeated register edit directly.
   The proof starts with decoded inputs and counts explicit position entries. Serialization, tagged storage, demands from the live seat and the physical installation sequence still require refinement.
+
+- refactor(writer): exercise the late version mismatch and substituted batch in
+  `a_substituted_batch_leaves_the_entire_prefix_and_frames_available_for_replay`,
+  the typed grouped promotion comparison and the `multi-replay` shell controls.
+  These remain unexecuted. Verus checks pairing under the two projection contracts.

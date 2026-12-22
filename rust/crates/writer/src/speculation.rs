@@ -41,6 +41,7 @@ mod adoption;
 mod applied;
 mod conflict_window;
 mod order;
+mod promotion;
 
 pub(crate) use self::conflict_window::SnapshotMark;
 use self::conflict_window::{ConflictWindow, WindowPremise};
@@ -262,6 +263,7 @@ impl DeadlineReader {
     }
 }
 
+type PendingQueue = order::Queue<StagedBatch, Arc<StagedWrite>, Arc<DbHead>>;
 type InFlight = order::Pending<StagedBatch, Arc<StagedWrite>, Arc<DbHead>>;
 
 impl InFlight {
@@ -291,7 +293,7 @@ impl UnpublishedDecision {
 pub struct SpeculativeHead {
     durable: TransactState,
     /// The pending queue owns the retry slots, writes, metadata and cuts.
-    in_flight: order::Queue<StagedBatch, Arc<StagedWrite>, Arc<DbHead>>,
+    in_flight: PendingQueue,
     /// The sliding conflict window spans both sides of the acknowledgement boundary.
     conflicts: ConflictWindow,
     max_in_flight: usize,
@@ -807,26 +809,19 @@ impl SpeculativeHead {
     }
 
     /// Bind exactly the pending prefix, leaving its keys in flight through installation and evidence publication.
-    pub(crate) fn apply_staged_group<'a>(
-        &'a self, state: &mut Committed, log: &SegmentLog, through: Version,
-        writes: impl ExactSizeIterator<Item = (Lsn, Version, &'a mut Entry<Record>, u64)>,
+    pub(crate) fn apply_staged_group<'a, W: 'a>(
+        &'a self, state: &mut Committed, log: &SegmentLog,
+        writes: &'a mut [crate::acknowledged::Frame<W>],
+        open: impl Fn(&mut W) -> (Lsn, Version, &mut Entry<Record>),
     ) -> Result<Option<Vec<Receipt>>> {
-        let count = writes.len();
-        if order::prefix(&self.in_flight, count, through).is_none()
-            || self.durable.cut() != state.transactions.cut()
+        if self.durable.cut() != state.transactions.cut()
             || self.durable.head().snapshot().tx_basis() != state.transactions.head().snapshot().tx_basis()
         {
             return Ok(None);
         }
-        let mut frames = Vec::with_capacity(count);
-        for (pending, (at, version, entry, charge)) in self.in_flight.entries().iter().zip(writes) {
-            if pending.position() != version.0 || !pending.owns_original(InFlight::opening) {
-                return Ok(None);
-            }
-            frames.push(StagedFrame {
-                at, entry, charge, batch: &pending.batch, write: &pending.write, meta: &pending.meta,
-            });
-        }
+        let Some(mut frames) = promotion::pair(&self.in_flight, writes, InFlight::opening, open) else {
+            return Ok(None);
+        };
         state.apply_staged_group(log, &mut frames)
     }
 
