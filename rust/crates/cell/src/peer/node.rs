@@ -72,6 +72,24 @@ pub struct NodeHandler {
     pub images: Option<Arc<crate::lifecycle::region_recovery::shipping::HeldImages>>,
 }
 
+impl NodeHandler {
+    async fn open_served_claims(&self) -> Result<()> {
+        let own = self.served.claims().own().ok_or_else(|| {
+            Anomaly::from_code(rtdb_cell_records::errors::SERVED_CLAIMS, "This node keeps no served log")
+        })?;
+        own.open().await.map(|_| ())
+    }
+
+    async fn keep_served_claim(&self, peer: &Certified, db: Db, segment: uuid::Uuid, position: u64) -> Result<()> {
+        if !rtdb_cell_membership::membership::Membership::admits_reader(
+            &self.records, self.node.seats().cell(), self.node.pool(), self.wall.as_ref(), peer,
+        ).await? {
+            return Err(peer::unauthenticated());
+        }
+        self.served.keep_for_reader(db.0, SegmentId(segment.as_u128()), Lsn(position)).await
+    }
+}
+
 #[async_trait::async_trait]
 impl Handler for NodeHandler {
     fn pool_membership(&self) -> Option<&rtdb_cell_membership::membership::Membership> { Some(&self.membership) }
