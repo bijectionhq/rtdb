@@ -1,0 +1,72 @@
+{
+  "summary": "Whether a node of a cell with regional recovery answers a read: only under an observation of the recovery witness that found the cell serving and is younger than its life (RTDB Read.ReturnedRegion).",
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent",
+    "--verify-module",
+    "region_answer",
+    "--verify-module",
+    "laws"
+  ],
+  "required_functions": {
+    "proof::region_answer::region_answer": "rust/crates/log/src/region_answer.rs",
+    "proof::laws::a_replaced_cell_never_answers": "verification/verus/region_answer/laws.rs",
+    "proof::laws::an_observation_ends": "verification/verus/region_answer/laws.rs",
+    "proof::laws::an_unwitnessed_node_answers_nothing": "verification/verus/region_answer/laws.rs",
+    "proof::laws::a_healthy_region_answers": "verification/verus/region_answer/laws.rs"
+  },
+  "controls": {
+    "an_observation_never_ends": {
+      "defect": "A region cut off from the witness answers for ever, also after it was replaced.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/region_answer.rs",
+          "find": "    } else if witnessed && age_us < lives_us {",
+          "replace": "    } else if witnessed {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/region_answer.rs",
+          "function": "region_answer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_replacement_is_forgotten": {
+      "defect": "A region answers under an older observation after a newer one found it replaced.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/region_answer.rs",
+          "find": "    if replaced {\n",
+          "replace": "    if replaced && !witnessed {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/region_answer.rs",
+          "function": "region_answer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unreached_witness_admits": {
+      "defect": "A node that never reached the witness answers.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/region_answer.rs",
+          "find": "    } else if witnessed && age_us < lives_us {",
+          "replace": "    } else if age_us < lives_us {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/region_answer.rs",
+          "function": "region_answer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

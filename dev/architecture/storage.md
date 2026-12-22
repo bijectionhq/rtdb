@@ -296,13 +296,16 @@ A sibling output with the same unit has its own scope, so a compartment label al
 - A caller learns after a loss what did not survive: the replacement is another database in another Cell, and its signed birth names the source and the certified cut. A commit of the source with a later version is not in it.
   The old Cell's address never leads to the replacement, so no caller reads a shorter history without knowing it.
 - The old region gets no second writer. The committed fence retires the source Cell's writer generation for good, in a witness that a majority of three regions keeps. An enrolled writer reads it before each send and again before each acknowledgement, so a commit that lands after the fence is never acknowledged.
+- A source that returns answers no read. Its nodes read the same witness before they serve, and once a second while they serve (`region_recovery/enrollment.rs`). A retired generation refuses every answer for good (`rtdb/region-replaced`), and such a node still starts, so that its maintenance runs.
+  A node that was running when its region was cut off answers for at most 30 seconds after it last reached the witness (`OBSERVATION_LIVES`), and an answer it released then may still be on its way for the 30 seconds of its delivery window.
+  The check stands where every read is admitted and again where every answer that can hold a row is released (`WriterHandle::read_masks`). Replies that name positions, routes and leases but no row are not refused.
+  This makes a healthy region depend on the witness. Its writes already stop at the first failed witness read. Its reads now stop too, 30 seconds later (`rtdb/region-unwitnessed`), and no new node starts until the witness answers. That needs the loss of the witness table for this region: either DynamoDB fails here, or this region is cut off from both others.
 - The old region still holds rows that the replacement erases later, under live keys. `inherit_birth` records that region for the whole fork family before the family's first birth here, and `replaced_region` reads it for every member.
   `rtdb_erasure` `settlement/source_region.rs` then keeps each erase of the family pending. Once this storage domain owes nothing, the status names the region with the time of the certified cut (`ErasePending.replica_unavailable` on the wire).
 
 Not built, and each blocks the activation of regional recovery:
 
 - Nothing ends that pending state. It needs a signed receipt of an operator who destroyed the source's key replica and buckets, or the source's own collector discharging the erase once its region answers. There is no such request, record or check, and the replacement's erase is never sent to the source.
-- A source that returns stops writing and does not stop reading. `StoreAdmission` holds the enrollment for writes only, so a node of the old Cell still answers a read of the old database, also of a row erased since in the replacement.
 - The birth root of a replacement asks for no masking mark, unlike every other root, and the certificate does not state how far the source's mark had come.
   So the newest erase of the image may never have been published to the source's descendants, and nobody publishes it after the import. Either the certificate states the mark and the image is refused above it, or the birth owes that erase.
 - An image does not carry the region that its own source was imported from. After a second loss the status names the last region only.

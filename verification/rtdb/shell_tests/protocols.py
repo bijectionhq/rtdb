@@ -1312,6 +1312,9 @@ class ProtocolsShellTests(ShellCase):
             ("a feed page clears only while no ancestor erase has passed its baseline",
              "if let Some(basis) = basis && self.adapter_feed_family_advanced(basis).await? {",
              ("if false {",)),
+            ("a feed page clears only while no ancestor erase has passed its baseline",
+             "self.handle.require_region()?;\n        Ok(Some(Cleared::checked(page)))",
+             ("Ok(Some(Cleared::checked(page)))",)),
             ("the live family probe shares read admission and checks again without a local apply",
              "let masks = self.handle.observe_family_mask().await?;",
              ("let masks = self.handle.admit_replica_read(None).await?.family_closure().clone();",)),
@@ -2252,8 +2255,10 @@ class ProtocolsShellTests(ShellCase):
              ("&chain, snapshot.erase_ledger_bytes,\n            rtdb_erase_ledger::erase_ledger::AncestorMarks::Leased,",)),
             ("speculative admission reads the live seat floor and fresh complete masking chain without joining the writer queue",
              ("self.check_snapshot_scope(&snapshot, epoch, pool).await?;\n"
+              "        self.require_region()?;\n"
               "        Ok((floor, masks))"),
-             ("Ok((floor, masks))",)),
+             ("self.require_region()?;\n        Ok((floor, masks))",
+              "self.check_snapshot_scope(&snapshot, epoch, pool).await?;\n        Ok((floor, masks))")),
         ):
             self.check_rejected_replacements(shell, law, original, replacements)
 

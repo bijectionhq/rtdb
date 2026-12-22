@@ -2270,6 +2270,18 @@ invariant UndoneCutNeverAnswered {
                      and session.current_read.basis.version.value < link.marker.value))
 }
 
+invariant ReplacedRegionAnswersNoRead {
+    -- A cell with regional recovery can be lost, replaced in another region, and come back. The replacement orders erases that no log of the old cell holds.
+    -- The recovery witness holds the cell's writer generation. A loss retires it for good before the replacement is born, and the old cell's nodes read it.
+    -- A node answers a read only under an observation of the witness that found the generation serving and that began less than 30 seconds before (OBSERVATION_LIVES). The first observation of the retired generation is kept for good.
+    -- So a node started after the loss answers nothing, and one cut off by the loss answers for less than 30 seconds after the fence, plus the delivery window of what it released.
+    -- A healthy region that cannot reach the witness stops too. The rule prefers no answer to a row that the replacement erased.
+    -- It covers every answer that can hold a row, at the admission of the read and at the release of the answer. A reply without a row, such as a route or a position, is not refused.
+    -- Lean: RTDB.Read.ReturnedRegion. Rust: log region_answer.rs, cell lifecycle/region_recovery/enrollment.rs, WriterHandle::read_masks.
+    for answer in ReadAnswers where answer.may_hold_a_row:
+        answer.cell.region_recovery = none or answer.released_at < answer.cell.last_seen_serving_began + observation_life
+}
+
 invariant ClaimFootprintIndependentOfRowCount {
     -- A tracked read's claim binds basis and footprint even when zero rows match.
     for r in CapturedRead:

@@ -119,6 +119,8 @@ impl HeadAccess {
                 Judgement::Beyond => { beyond.insert(db); }
             }
         }
+        // No mask read precedes the slots of a founder, so the cell's region is asked for here.
+        self.logs.of(&pool).await?.require_region()?;
         let deadlines = listed.into_iter().enumerate().filter_map(|(at, deadline)| {
             let database = judged.get(&deadline.database())?;
             database.standing.contains(&at).then_some((deadline, database.lineage))

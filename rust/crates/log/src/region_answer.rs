@@ -1,0 +1,48 @@
+//! Whether a node may answer a read in a cell that takes part in regional recovery.
+//!
+//! A lost region can come back. Its cell was replaced by then, and the replacement orders later writes and erases that
+//! the old cell never learns of. The retired writer generation in the recovery witness is what tells it, so a node of an
+//! enrolled cell answers only under an observation of that witness, and only for a bounded time after it began.
+//!
+//! `verification/verus/region_answer` mounts this file; the link area `region_answer` proves `serves` equal to that of
+//! Lean `RTDB.Read.ReturnedRegion`.
+
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RegionAnswer {
+    Served,
+    /// The cell's writer generation is retired: another region replaced this one, for good.
+    Replaced,
+    /// No observation of the witness is young enough to answer under.
+    Unwitnessed,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+pub open spec fn serves(replaced: bool, witnessed: bool, age_us: u64, lives_us: u64) -> bool {
+    witnessed && !replaced && age_us < lives_us
+}
+
+}
+
+/// `replaced` is whether any observation showed the generation retired, `witnessed` whether one ever showed it serving,
+/// and `age_us` the time since the newest of those began.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Served <==> serves(replaced, witnessed, age_us, lives_us),
+        out is Replaced <==> replaced,
+))]
+pub fn region_answer(replaced: bool, witnessed: bool, age_us: u64, lives_us: u64) -> RegionAnswer {
+    if replaced {
+        RegionAnswer::Replaced
+    } else if witnessed && age_us < lives_us {
+        RegionAnswer::Served
+    } else {
+        RegionAnswer::Unwitnessed
+    }
+}

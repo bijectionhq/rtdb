@@ -1,0 +1,9 @@
+[
+  {
+    "name": "observation_without_a_life",
+    "file": "rust/crates/log/src/region_answer.rs",
+    "find": "    witnessed && !replaced && age_us < lives_us\n",
+    "replace": "    witnessed && !replaced\n",
+    "theorem": "link_serves"
+  }
+]

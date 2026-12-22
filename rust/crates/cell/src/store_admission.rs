@@ -129,8 +129,8 @@ impl CellWriteFence for StoreAdmission {
         Some((*self.observed.borrow()).map_or(i64::MIN, |observed| observed.append_ceiling))
     }
 
-    fn enrolls_cell(&self) -> bool {
-        self.enrollment.as_ref().is_some_and(|enrollment| enrollment.enrolls_cell())
+    fn region(&self) -> Option<rtdb_log::region_answer::RegionAnswer> {
+        self.enrollment.as_ref().and_then(|enrollment| enrollment.region())
     }
 }
 

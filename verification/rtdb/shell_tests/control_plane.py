@@ -3463,6 +3463,23 @@ class ControlPlaneShellTests(ShellCase):
             (gate + "\n        let instant = self.options.wall.now();",),
         )
 
+    def test_a_replaced_region_answers_no_read(self):
+        shell = "region-answer"
+        for law, original, mutants in (
+            ("every admission and release of a read asks for the cell's region after it read the masks",
+             "let masks = self.committed_masks().await?;\n        self.require_region()?;\n        Ok(masks)",
+             ("let masks = self.committed_masks().await?;\n        Ok(masks)",)),
+            ("a recorded census asks for the cell's region after its masks were confirmed",
+             "self.require_region()?;\n        Ok(confirmed)", ("Ok(confirmed)",)),
+            ("listed deadlines leave only from a cell whose region still answers",
+             "self.logs.of(&pool).await?.require_region()?;\n", ("",)),
+            ("a retired generation stays observed, and an observation is dated before its request",
+             "            observed.replaced = true;", ("            observed.serving = None;",)),
+            ("every node role keeps observing the writer generation, a stateless reader too",
+             "if let Some(region) = region {", ("if let Some(region) = region.filter(|_| !stateless_analytical) {",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
     def test_seat_failover_chooses_from_pool_membership_by_rendezvous(self):
         shell = "seat-candidates"
         for law, original, mutants in (

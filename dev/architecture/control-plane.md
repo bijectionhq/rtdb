@@ -1297,7 +1297,7 @@ A call that was relayed, queued or admitted under an older generation therefore 
 An exclusion found before the send is definite, and one found after it withholds the acknowledgement, so the outcome is unknown under the same key.
 Reads and answers from an existing receipt append nothing and are not refused.
 An excluded node drains, hands its databases to admitted nodes, withdraws its member record and exits, and an excluded build does not start.
-A region loss fences the writer without that drain.
+A region loss fences the writer without that drain, and refuses every read ([What a region recovery promises](storage.md#what-a-region-recovery-promises)).
 
 An observation takes a keeper round first and reads the record second.
 Each append made under it carries the round's lower bound plus a 20 second term as its keeper ceiling, and a keeper refuses the append once its own clock is past that ceiling.

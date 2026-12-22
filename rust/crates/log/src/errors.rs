@@ -30,6 +30,11 @@ pub const IDLE_BEACON_SUPERSEDED: Code = Code::new("rtdb.clock/idle-beacon-super
 pub const INVALID_KEEPERS: Code = Code::new("rtdb.log/invalid-keepers", Kind::Incorrect(IncorrectKind::Invalid));
 pub const KEEPER_MEDIA: Code = Code::new("rtdb.log/keeper-media", Kind::Fault(FaultKind::Internal));
 pub const KEEPER_OPEN: Code = Code::new("rtdb.log/keeper-open", Kind::Fault(FaultKind::Internal));
+/// A read in a cell whose region was lost and replaced: the replacement holds what was written and erased since.
+pub const REGION_REPLACED: Code = Code::new("rtdb/region-replaced", Kind::Conflict(ConflictKind::Fenced));
+/// A read in a cell with regional recovery whose node could not reach the recovery witness for longer than an observation of
+/// it serves. The cell may have been replaced meanwhile, so nothing is answered until the witness answers.
+pub const REGION_UNWITNESSED: Code = Code::new("rtdb/region-unwitnessed", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const RESUMING: Code = Code::new("rtdb/resuming", Kind::Busy(BusyKind::Busy));
 /// A writer equivocation quarantined the database: only a resolution seals over its head.
 pub const WRITER_QUARANTINED: Code =

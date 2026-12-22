@@ -413,6 +413,11 @@
       "answers": "RTDB.Read.ReadNode.answers"
     }
   },
+  "region_answer": {
+    "rust/crates/log/src/region_answer.rs": {
+      "serves": "RTDB.Read.ReturnedRegion.serves"
+    }
+  },
   "source_region": {
     "rust/crates/erasure/src/settlement/source_region.rs": {
       "purges": "RTDB.Erase.ReplacedRegion.purges"

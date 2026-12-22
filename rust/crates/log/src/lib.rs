@@ -18,6 +18,7 @@ pub mod database_scope;
 pub mod segment_log;
 pub mod limits;
 pub mod refusal;
+pub mod region_answer;
 pub mod restorable_floor;
 pub mod recovery_history;
 mod retry;

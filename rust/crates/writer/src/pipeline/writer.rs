@@ -1107,6 +1107,7 @@ impl WriterHandle {
         ).await?;
         let snapshot = self.live_snapshot(generation)?;
         self.check_snapshot_scope(&snapshot, epoch, pool).await?;
+        self.require_region()?;
         Ok((floor, masks))
     }
 

@@ -280,7 +280,7 @@ impl PartnerRecovery {
                     replacement.into(), source.basis.database, ForkPoint { cut: source, filter: None }, root, terms,
                 )?;
                 let log = node.seats().pool_log().database(replacement);
-                let generation = log.cell_write_fence().filter(|fence| fence.enrolls_cell())
+                let generation = log.cell_write_fence().filter(|fence| fence.region().is_some())
                     .ok_or_else(|| recovery_unavailable("The recovery pool has no Cell writer enrollment"))?;
                 generation.check(&log.db.cell).await.map_err(rtdb_log::log_error)?;
                 let current = log.observe_head().await.map_err(rtdb_log::log_error)?;

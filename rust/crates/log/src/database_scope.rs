@@ -543,8 +543,24 @@ pub trait CellWriteFence: Send + Sync {
     /// pauses after [`Self::check`] is refused. `None` when the fence bounds no append.
     fn append_ceiling(&self) -> Option<i64> { None }
 
-    /// Whether the fence also holds the process to the cell's region-loss writer enrollment.
-    fn enrolls_cell(&self) -> bool { true }
+    /// Whether a node may answer reads in a cell enrolled in regional recovery. `None` when the fence holds no such
+    /// enrollment, so that no replacement of the cell exists or can be made.
+    fn region(&self) -> Option<crate::region_answer::RegionAnswer> { None }
+}
+
+/// Refuses every read of a cell that another region replaced, or that may have been replaced since its node last reached the
+/// recovery witness ([`crate::region_answer`]). A cell without regional recovery always passes.
+fn require_region(fence: Option<&dyn CellWriteFence>) -> Result<()> {
+    use crate::region_answer::RegionAnswer;
+    match fence.and_then(|fence| fence.region()) {
+        None | Some(RegionAnswer::Served) => Ok(()),
+        Some(RegionAnswer::Replaced) => Err(Anomaly::from_code(
+            crate::errors::REGION_REPLACED, "Another region replaced this cell; its databases answer no read here",
+        )),
+        Some(RegionAnswer::Unwitnessed) => Err(Anomaly::from_code(
+            crate::errors::REGION_UNWITNESSED, "The recovery witness did not answer in time, so this cell may have been replaced",
+        )),
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -721,6 +737,9 @@ impl PoolLog {
         self.cell_write_fence = Some(fence);
         self
     }
+
+    /// Whether this node may answer a read of the pool's databases ([`require_region`]).
+    pub fn require_region(&self) -> Result<()> { require_region(self.cell_write_fence.as_deref()) }
 
     pub fn with_segment_key_reconciliation(mut self, port: Arc<dyn SegmentKeyReconciliation>) -> Self {
         self.segment_key_reconciliation = Some(port);
@@ -932,6 +951,9 @@ impl DatabaseLog {
     pub fn append_capacity(&self) -> Option<&Arc<AppendCapacity>> { self.append_capacity.as_ref() }
 
     pub fn cell_write_fence(&self) -> Option<&Arc<dyn CellWriteFence>> { self.cell_write_fence.as_ref() }
+
+    /// Whether this node may answer a read of the database ([`require_region`]).
+    pub fn require_region(&self) -> Result<()> { require_region(self.cell_write_fence.as_deref()) }
 
     /// `ceiling` tightened to the instant the cell's write fence allows an append until.
     pub fn bounded_append(&self, ceiling: Option<i64>) -> Option<i64> {

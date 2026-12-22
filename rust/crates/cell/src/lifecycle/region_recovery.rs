@@ -3,14 +3,13 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use logkeeper_contract::{BoxFuture, CellId, ReadResult, Refusal};
 use rtdb_blob::ObjectKey;
 use rtdb_keys::family_head::recovery::{
     CertificateReadRefusal, CertificateReadReport, RecoveryActivation, RecoveryAuthority, RecoveryRead,
     RegionalFamilyRead,
     cell::{
         AdmittedLoss, BirthBinding, CellCertificate, CellCoverageRead, CellRecoveryRead, CellRecoveryView,
-        DeclaredLossBirth, KeeperClock, RegionLoss, VerifiedCellCut, WriterAuthority, WriterFence, WriterJournal,
+        DeclaredLossBirth, KeeperClock, RegionLoss, VerifiedCellCut, WriterAuthority, WriterFence,
         reader_live, verify_cell_cut, verify_fenced_database_cut,
     },
 };
@@ -26,12 +25,15 @@ use uuid::Uuid;
 pub mod assembly;
 pub mod barrier;
 pub mod buckets;
+pub mod enrollment;
 pub mod history;
 pub mod installer;
 pub mod partner;
 pub mod root;
 pub mod shipping;
 pub mod source;
+
+pub use enrollment::CellWriterEnrollment;
 
 pub struct ImportRequest {
     pub certificate: CellCertificate,
@@ -218,38 +220,6 @@ impl RecoveryLifecycle {
             return Err(out_of_scope("Regional recovery must run on the named replacement Cell in the partner region"));
         }
         Ok(())
-    }
-}
-
-/// Serves the local writer checks from the same independent authority used to settle a regional loss.
-pub struct CellWriterEnrollment {
-    _active: Arc<RecoveryActivation>,
-    journal: Arc<dyn WriterJournal>,
-    cell: CellId,
-    generation: std::num::NonZeroU64,
-}
-
-impl CellWriterEnrollment {
-    pub fn new(
-        active: Arc<RecoveryActivation>,
-        journal: Arc<dyn WriterJournal>,
-        cell: CellId,
-        generation: std::num::NonZeroU64,
-    ) -> Self {
-        Self { _active: active, journal, cell, generation }
-    }
-}
-
-impl rtdb_log::database_scope::CellWriteFence for CellWriterEnrollment {
-    fn check(&self, cell: &CellId) -> BoxFuture<'_, ReadResult<()>> {
-        let matches = cell == &self.cell;
-        Box::pin(async move {
-            if !matches {
-                return Err(Refusal::Fenced);
-            }
-            let current = self.journal.read_generation(self.cell.as_str()).await.map_err(|_| Refusal::Unreachable)?;
-            current.admit(self.generation).map_err(|_| Refusal::Fenced)
-        })
     }
 }
 

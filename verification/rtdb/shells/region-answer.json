@@ -1,0 +1,37 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/writer/ports.rs"
+      ],
+      "require": {
+        "every admission and release of a read asks for the cell's region after it read the masks": "pub async fn read_masks\\(&self\\)[^{]*\\{\\s*let masks = self\\.committed_masks\\(\\)\\.await\\?;\\s*self\\.require_region\\(\\)\\?;\\s*Ok\\(masks\\)\\s*\\}",
+        "a recorded census asks for the cell's region after its masks were confirmed": "let confirmed = self\\.call_control\\(\\|reply\\| WriterControl::ConfirmRecordedMasks \\{ recorded, reply \\}\\)\\.await\\?;\\s*self\\.require_region\\(\\)\\?;\\s*Ok\\(confirmed\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/head_access/listed_deadlines.rs"
+      ],
+      "require": {
+        "listed deadlines leave only from a cell whose region still answers": "self\\.logs\\.of\\(&pool\\)\\.await\\?\\.require_region\\(\\)\\?;\\s*let deadlines = listed\\.into_iter\\(\\)[\\s\\S]*?Judged::StandingRows"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/region_recovery/enrollment.rs"
+      ],
+      "require": {
+        "a retired generation stays observed, and an observation is dated before its request": "let begun = \\(self\\.monotonic\\.now\\(\\), RelayAnchor::sample\\(&self\\.monotonic\\)\\);\\s*let current = self\\.journal\\.read_generation\\(self\\.cell\\.as_str\\(\\)\\)\\.await\\?;\\s*let serving = current\\.admit\\(self\\.expected\\)\\.is_ok\\(\\);\\s*let mut observed = self\\.observed\\.lock\\(\\);\\s*if !serving \\{\\s*observed\\.replaced = true;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/host/src/process.rs"
+      ],
+      "require": {
+        "every node role keeps observing the writer generation, a stateless reader too": "driver\\.spawn\\(async move \\{ admission\\.run\\(admission_time, admission_cancellation\\)\\.await; Ok\\(\\(\\)\\) \\}\\);[^\\n]*\\n\\s*//[^\\n]*\\n\\s*if let Some\\(region\\) = region \\{\\s*let cancellation = cancellation\\.clone\\(\\);\\s*driver\\.spawn\\(async move \\{ region\\.run\\(cancellation\\)\\.await; Ok\\(\\(\\)\\) \\}\\);"
+      }
+    }
+  ]
+}

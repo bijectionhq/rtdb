@@ -29,7 +29,7 @@ use rtdb_keys::{
         recovery::{
             RecoveryActivation, RecoveryAuthority, RecoveryRead, RegionalFamilyRead, Window,
             buckets::{BucketGenerations, BucketSchedule},
-            cell::{JournalWriterAuthority, WriterGeneration, WriterJournal},
+            cell::JournalWriterAuthority,
             custody::RegionalCustody,
             family_state::{FamilyHeads, RegionalFamilyMaterial, RegionalMedium},
             witness::{
@@ -42,7 +42,7 @@ use rtdb_keys::{
 };
 use rtdb_outbound::AwsScope;
 use rtdb_s3::witness_registers::DynamoWitnessRegisters;
-use rtdb_value::error::{Anomaly, ConflictKind, ForbiddenKind, Kind, NotFoundKind, Result};
+use rtdb_value::error::{Anomaly, ForbiddenKind, Kind, NotFoundKind, Result};
 
 use super::Bound;
 use crate::deployment::{Cloud, Deployment, KmsKeyArn, RecoveryPartner, RecoveryShipping, RecoveryWitnessTable};
@@ -69,15 +69,12 @@ pub(super) async fn node_ports(
     let Deployment::Cloud(cloud) = bound.deployment() else { return Ok(None) };
     let Ok(active) = RecoveryActivation::require() else { return Ok(None) };
     let witness = witness(bound.aws()?, Arc::clone(bound.effects().wall()), &cloud.recovery_witness)?;
-    let generation = match WriterJournal::read_generation(witness.as_ref(), cell.as_str()).await? {
-        WriterGeneration::Serving { generation, .. } => generation,
-        WriterGeneration::Retired(_) => {
-            return Err(Anomaly::from_code(Kind::Conflict(ConflictKind::Fenced).code(), "The Cell's writer generation is retired"));
-        }
-    };
     let cell = CellId::new(cell.as_str())
         .ok_or_else(|| Anomaly::from_code(crate::errors::CELL, "The node certificate names no valid cell"))?;
     let active = Arc::new(active);
+    let writer = Arc::new(
+        CellWriterEnrollment::enroll(active.clone(), witness.clone(), cell, Arc::clone(bound.effects().monotonic())).await?,
+    );
     let shipping = match &cloud.recovery_shipping {
         Some(shipping) => {
             let keeper = Arc::new(KeeperTenures::new(witness.clone(), keepers));
@@ -96,7 +93,7 @@ pub(super) async fn node_ports(
         None => None,
     };
     Ok(Some(NodeRecoveryPorts {
-        writer: Arc::new(CellWriterEnrollment::new(active, witness.clone(), cell, generation)),
+        writer,
         coverage: witness,
         shipping,
     }))

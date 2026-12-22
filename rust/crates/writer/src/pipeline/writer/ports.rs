@@ -985,9 +985,23 @@ impl WriterHandle {
         self.call_control(WriterControl::EraseSite).await
     }
 
-    /// Reads the masking marks in force for a captured read, including this database's own ledger.
+    /// Refuses every answer of a cell that another region replaced or may have replaced ([`rtdb_log::DatabaseLog::require_region`]).
+    /// A database opened at no head register is in no cell.
+    pub fn require_region(&self) -> Result<()> {
+        let register = self.register.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        register.as_ref().map_or(Ok(()), rtdb_log::DatabaseLog::require_region)
+    }
+
+    /// Reads the masking marks in force for a captured read or its release, including this database's own ledger.
     /// While the writer serves a live snapshot, refreshes on the caller's task without queueing a write barrier.
+    /// A cell that was replaced has no masks in force: the replacement orders erases that no ledger here shows.
     pub async fn read_masks(&self) -> Result<std::sync::Arc<rtdb_fold_core::erasure::LineageErasures>> {
+        let masks = self.committed_masks().await?;
+        self.require_region()?;
+        Ok(masks)
+    }
+
+    async fn committed_masks(&self) -> Result<std::sync::Arc<rtdb_fold_core::erasure::LineageErasures>> {
         let snapshot = if self.input.is_closed() { None } else { self.snapshot.borrow().clone() };
         if let Some(snapshot) = snapshot.filter(|snapshot| snapshot.decision.is_live()) {
             let descent = snapshot.decision.head().meta.descent();
@@ -1347,7 +1361,9 @@ impl WriterHandle {
     }
 
     pub async fn confirm_recorded_masks(&self, recorded: u64) -> Result<bool> {
-        self.call_control(|reply| WriterControl::ConfirmRecordedMasks { recorded, reply }).await
+        let confirmed = self.call_control(|reply| WriterControl::ConfirmRecordedMasks { recorded, reply }).await?;
+        self.require_region()?;
+        Ok(confirmed)
     }
 
     pub async fn retention_floor(&self, witnessed: Option<Timestamp>) -> Result<RestorableFloor> {

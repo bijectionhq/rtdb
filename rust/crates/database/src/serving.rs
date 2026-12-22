@@ -1819,11 +1819,12 @@ impl HostedDatabase {
     }
 
     /// Clears a feed page read since `basis` was taken: `None` once an ancestor's erase advanced past it. A database
-    /// with no ancestor has no basis, and no family erase reaches its pages.
+    /// with no ancestor has no basis, and no family erase reaches its pages. A cell that was replaced clears none.
     pub async fn adapter_clear_feed<T>(&self, basis: Option<&FeedFamilyBasis>, page: T) -> Result<Option<Cleared<T>>> {
         if let Some(basis) = basis && self.adapter_feed_family_advanced(basis).await? {
             return Ok(None);
         }
+        self.handle.require_region()?;
         Ok(Some(Cleared::checked(page)))
     }
 

@@ -133,6 +133,9 @@ impl ReplicaRead {
 }
 
 impl DatabaseHandle {
+    /// Refuses an answer that no mask check precedes, in a cell that another region replaced or may have replaced.
+    pub(crate) fn require_region(&self) -> Result<()> { self.writes.require_region() }
+
     /// Certifies a pool read's cut under this database's current writer.
     pub async fn certify_read_index(&self, scope: Option<rtdb_typed::read::ReadIndexScope>) -> Result<rtdb_value::coord::Cut> {
         self.writes.certify_read_index(scope).await.map(rtdb_writer::ReadIndex::basis)

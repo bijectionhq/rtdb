@@ -696,8 +696,8 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders,
     records.require_versioned_terminal_evidence(&cell).await?;
     records.require_versioned_terminal_receipts(&pool).await?;
     let runtime = database_runtime::install();
-    let enrollment = region_recovery.as_ref()
-        .map(|recovery| recovery.writer.clone() as Arc<dyn rtdb_log::database_scope::CellWriteFence>);
+    let region = region_recovery.as_ref().map(|recovery| Arc::clone(&recovery.writer));
+    let enrollment = region.clone().map(|region| region as Arc<dyn rtdb_log::database_scope::CellWriteFence>);
     let admission = Arc::new(rtdb_cell::store_admission::StoreAdmission::new(
         registers.control_records(), cell.clone(), rtdb_adapter_server::verbs::capabilities().revision,
         Arc::clone(effects.monotonic()), enrollment,
@@ -762,6 +762,11 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders,
     let cancellation = driver.cancellation();
     let admission_cancellation = cancellation.clone();
     driver.spawn(async move { admission.run(admission_time, admission_cancellation).await; Ok(()) });
+    // Every node role answers reads, so each one keeps asking whether another region replaced its cell.
+    if let Some(region) = region {
+        let cancellation = cancellation.clone();
+        driver.spawn(async move { region.run(cancellation).await; Ok(()) });
+    }
     if !stateless_analytical {
         let (served, cancellation) = (Arc::clone(&logs), cancellation.clone());
         driver.spawn(async move { served.run_served(cancellation).await });

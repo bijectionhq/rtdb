@@ -100,12 +100,16 @@ async fn an_observation_serves_no_check_past_its_life() {
 
 #[tokio::test]
 async fn the_region_loss_enrollment_must_hold_as_well() {
+    use rtdb_log::region_answer::RegionAnswer;
+
     struct Lost;
 
     impl CellWriteFence for Lost {
         fn check(&self, _: &CellId) -> BoxFuture<'_, ReadResult<()>> {
             Box::pin(async { Err(Refusal::Fenced) })
         }
+
+        fn region(&self) -> Option<RegionAnswer> { Some(RegionAnswer::Replaced) }
     }
 
     let fixture = Fixture::new();
@@ -113,6 +117,6 @@ async fn the_region_loss_enrollment_must_hold_as_well() {
     enrolled.observe(&fixture.time).await.unwrap();
     assert_eq!(enrolled.check(&fixture.cell).await, Err(Refusal::Fenced));
     assert!(*enrolled.admitted().borrow(), "a lost region does not make the node drain as an excluded build");
-    assert!(enrolled.enrolls_cell());
-    assert!(!alone.enrolls_cell());
+    assert_eq!(enrolled.region(), Some(RegionAnswer::Replaced));
+    assert_eq!(alone.region(), None);
 }
