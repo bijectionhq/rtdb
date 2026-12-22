@@ -321,7 +321,9 @@ async fn publish_fork_staged(
             if fork.record_allocation(&upload, token.clone()).await.is_err() {
                 match units.cancel_fork(key, upload.id, &token).await {
                     Ok(answer) if answer.releases_allocation() => {}
-                    outcome => tracing::warn!(%key, operation = %upload.id.0, ?outcome, "Empty fork session needs provider cleanup"),
+                    Ok(_) => tracing::warn!(%key, operation = %upload.id.0, "Empty fork session needs provider cleanup"),
+                    Err(error) => tracing::warn!(%key, operation = %upload.id.0, code = %rtdb_value::error::Anomaly::from(error).code.name,
+                        "Empty fork session needs provider cleanup"),
                 }
             }
             return Err(error.into());

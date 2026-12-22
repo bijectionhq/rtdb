@@ -3533,3 +3533,8 @@ Written, not run (no cargo, no terraform under the owner rule):
 - docs(transaction): the client chooses the anchor of a retry key, and the spec says which retries are safe. The Verus `Slot` of `decided_once` names the anchor. Nothing was compiled, proved or run.
   Owes the Verus area `decided_once` with its controls, the link run for it, and the Lean build of `RTDB.System.CommitStep` (comments only).
   A passing proof does not show once per key across anchors. That rests on the binding in Control (`host/src/key_births.rs`) and on `require_home` outside a cell, which no Lean theorem states.
+  Owes the Verus area `decided_once` with its controls, the link run for it, and the Lean build of `RTDB.System.CommitStep` and `RTDB.System.OneDecision` (comments only).
+  A passing proof does not show once per key across anchors. In a cell that rests on the binding in Control (`host/src/key_births.rs`), which no Lean theorem states.
+- fix(log-lines): a log line tells a refusal by its code and a stopped task by its kind. Nothing was compiled or run.
+  Owes the build and tests of `rtdb-effects` (`a_stopped_task_is_told_without_the_text_of_its_panic`), `rtdb-lineage` (`the_text_of_a_named_erase_shows_no_row_id_and_no_unit_digest`), `rtdb-blob`, `rtdb-read-tiers`, `rtdb-scratch`, `rtdb-cli`, `rtdb-ffi`, `rtdb-host`, `rtdb-pgwire`, `rtdb-session`, `rtdb-writer`, `rtdb-unit-store` and `rtdb-erasure`, and the shell `plaintext-egress` with its mutants.
+  The shell reads names in the source: an error held under a name it does not list, or an enum whose text quotes a value, passes it.

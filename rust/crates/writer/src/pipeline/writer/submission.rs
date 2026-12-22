@@ -56,7 +56,7 @@ impl EvidenceArchiver {
     async fn ready(&mut self) -> Result<()> {
         let task = self.active.as_mut().expect("guarded by is_active");
         let outcome = task.await.unwrap_or_else(|stopped| {
-            Err(order_error(&format!("The task that archives seal packs stopped before it answered: {stopped}")))
+            Err(order_error(&format!("The task that archives seal packs stopped before it answered: {}", rtdb_effects::task_stopped(&stopped))))
         });
         self.active = None;
         if let Some(next) = self.pending.take() {

@@ -245,8 +245,11 @@ async fn run_local(
     result
 }
 
+/// How a serving process ended. `main` prints this to the process's log, so a failure keeps its code and loses its text,
+/// which can quote what the process served.
 fn driver_result(finished: std::result::Result<Result<()>, tokio::task::JoinError>) -> Result<()> {
-    finished.map_err(|error| Anomaly::from_code(crate::errors::DRIVER, error.to_string()))?
+    finished.map_err(|error| Anomaly::from_code(crate::errors::DRIVER, rtdb_effects::task_stopped(&error)))?
+        .map_err(|error| Anomaly::from_code(error.code, "The process failed. Its text is withheld because it can quote data"))
 }
 
 /// Every role logs through one `tracing` subscriber: a local cell's processes write to stderr, beside the

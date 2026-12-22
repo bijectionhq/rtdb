@@ -183,7 +183,7 @@ impl ConnectionDriver {
         drop(receiver);
         let reader_result = reader_task
             .await
-            .map_err(|error| Anomaly::from_code(crate::errors::READER_TASK, error.to_string()))?;
+            .map_err(|error| Anomaly::from_code(crate::errors::READER_TASK, rtdb_effects::task_stopped(&error)))?;
         drop(registration);
         outcome.and(reader_result)
     }

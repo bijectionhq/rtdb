@@ -590,7 +590,7 @@ impl IoRegion {
             drop(operation);
         })
         .await
-        .map_err(|error| Error::Task(error.to_string()))?;
+        .map_err(|error| Error::Task(rtdb_effects::task_stopped(&error).into()))?;
         receiver.await.map_err(|error| Error::Task(error.to_string()))?
     }
 }

@@ -3,29 +3,87 @@
     {
       "paths": [
         "rust/crates/adapter-server/src/**/*.rs",
-        "rust/crates/cell/src/**/*.rs",
+        "rust/crates/catalog/src/**/*.rs",
         "rust/crates/cell-due/src/**/*.rs",
         "rust/crates/cell-membership/src/**/*.rs",
         "rust/crates/cell-records/src/**/*.rs",
+        "rust/crates/cell/src/**/*.rs",
         "rust/crates/database/src/**/*.rs",
         "rust/crates/erasure/src/**/*.rs",
         "rust/crates/flight-sql/src/**/*.rs",
+        "rust/crates/fold-persisted/src/**/*.rs",
+        "rust/crates/history/src/**/*.rs",
+        "rust/crates/host/src/**/*.rs",
         "rust/crates/lineage/src/**/*.rs",
+        "rust/crates/log/src/**/*.rs",
         "rust/crates/maintenance/src/**/*.rs",
         "rust/crates/pgwire/src/**/*.rs",
-        "rust/crates/query/src/**/*.rs",
         "rust/crates/query-operators/src/**/*.rs",
+        "rust/crates/query-scan/src/**/*.rs",
+        "rust/crates/query/src/**/*.rs",
         "rust/crates/resolve/src/**/*.rs",
+        "rust/crates/scratch/src/**/*.rs",
         "rust/crates/session/src/**/*.rs",
         "rust/crates/tx/src/**/*.rs",
+        "rust/crates/typed/src/**/*.rs",
+        "rust/crates/unit-store/src/**/*.rs",
         "rust/crates/writer/src/**/*.rs"
       ],
       "exclude": [
         "rust/crates/adapter-server/src/admin/root_admin.rs",
-        "rust/crates/cell/src/peer/idle_owner.rs"
+        "rust/crates/cell/src/peer/idle_owner.rs",
+        "rust/crates/host/src/logkeeper_logs.rs",
+        "rust/crates/host/src/peer_cache_server.rs",
+        "rust/crates/log/src/memory/fixture.rs",
+        "rust/crates/log/src/memory/simulated.rs",
+        "rust/crates/unit-store/src/plaintext_cache.rs"
       ],
       "forbid": {
-        "a crate that reads rows logs a refusal by its code, never by its text": "tracing::(?:trace|debug|info|warn|error)!\\((?:(?!\\);)[\\s\\S])*?(?:[%?](?:error|err|anomaly)\\s*[,)]|(?:error|err|anomaly)\\.message|\\{(?:error|err|anomaly)[:}])"
+        "a crate that reads rows logs a refusal by its code, never by its text": "tracing::(?:trace|debug|info|warn|error)!\\((?:(?!\\);)[\\s\\S])*?(?:[%?](?:\\w+\\.)*(?:error|err|anomaly|gap|failure|outcome|panicked|stopped|joined)\\s*[,)]|\\b(?:error|err|anomaly|gap|failure|outcome|panicked|stopped|joined)\\.message\\b|\\b(?:error|err|anomaly|gap|failure|outcome|panicked|stopped|joined)\\.to_string\\(\\)|\\{(?:error|err|anomaly|gap|failure|outcome|panicked|stopped|joined)[:}]|\"[^\"]*\\{(?::[^}]*)?\\}[^\"]*\",(?:[^;\"]*,)?\\s*(?:error|err|anomaly|gap|failure|outcome|panicked|stopped|joined)\\s*[,)])"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/blob/src/**/*.rs",
+        "rust/crates/cell/src/**/*.rs",
+        "rust/crates/cli/src/**/*.rs",
+        "rust/crates/database/src/**/*.rs",
+        "rust/crates/erasure/src/**/*.rs",
+        "rust/crates/ffi/src/**/*.rs",
+        "rust/crates/flight-sql/src/**/*.rs",
+        "rust/crates/host/src/**/*.rs",
+        "rust/crates/keys/src/**/*.rs",
+        "rust/crates/log/src/**/*.rs",
+        "rust/crates/maintenance/src/**/*.rs",
+        "rust/crates/pgwire/src/**/*.rs",
+        "rust/crates/query/src/**/*.rs",
+        "rust/crates/query-operators/src/**/*.rs",
+        "rust/crates/query-scan/src/**/*.rs",
+        "rust/crates/read-tiers/src/**/*.rs",
+        "rust/crates/scratch/src/**/*.rs",
+        "rust/crates/session/src/**/*.rs",
+        "rust/crates/tx/src/**/*.rs",
+        "rust/crates/unit-store/src/**/*.rs",
+        "rust/crates/writer/src/**/*.rs"
+      ],
+      "forbid": {
+        "a stopped task is told by its kind, never by the text of its panic": "(?:JoinError>\\)[^;]{0,200}?\\|(\\w+)\\|[^;]{0,200}?(?:\\b\\1\\.to_string\\(\\)|\\{\\1[:}]|\\{(?::[^}]*)?\\}[^;]{0,60},\\s*\\1\\b)|(?:\\b\\w*(?:task|driver|handle)\\w*|\\btask\\.0|self\\.0|spawn(?:_blocking)?\\((?:(?!\\n    \\}\\n)[\\s\\S])*?\\})\\)*\\s*\\.await\\s*\\.(?:map_err|unwrap_or_else)\\(\\|(\\w+)\\|[^;]{0,200}?(?:\\b\\2\\.to_string\\(\\)|\\{\\2[:}]|\\{(?::[^}]*)?\\}[^;]{0,60},\\s*\\2\\b)|(?:join_next\\(\\)|\\bErr\\((?:panicked|stopped|joined)\\))[^;]{0,200}?\\b(?:error|panicked|stopped|joined)\\.to_string\\(\\))"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cli/src/main.rs"
+      ],
+      "require": {
+        "a serving process prints the code of its failure and withholds the text": "fn driver_result\\([^{]*\\{\\s*finished\\.map_err\\([^;]*?\\)\\?\\s*\\.map_err\\(\\|error\\| Anomaly::from_code\\(error\\.code, \"[^\"{]*\"\\)\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/lineage/src/lineage/owed_erase.rs"
+      ],
+      "require": {
+        "the text of an owed erase counts its rows and units and names none": "impl std::fmt::Debug for NamedErase \\{(?:(?!\\n\\}\\n)[\\s\\S])*?\\.field\\(\"rows\", &self\\.rows\\.values\\(\\)\\.map\\([^)]*\\)\\.sum::<usize>\\(\\)\\)\\s*\\.field\\(\"units\", &self\\.units\\.len\\(\\)\\)\\.finish_non_exhaustive\\(\\)"
       }
     },
     {
@@ -43,7 +101,7 @@
         "rust/crates/host/src/process_runtime.rs"
       ],
       "require": {
-        "a panic prints only text that the program holds as a constant": "(?s)std::panic::set_hook\\(.*?constant_panic_text\\(panic\\.payload\\(\\)\\).*?fn constant_panic_text\\(payload: &dyn std::any::Any\\) -> &'static str \\{\\s*payload\\.downcast_ref::<&'static str>\\(\\)\\.copied\\(\\)\\.unwrap_or\\(\"[^\"{]*\"\\)\\s*\\}"
+        "a panic prints only text that the program holds as a constant": "(?s)std::panic::set_hook\\((?:(?!\\n\\}\\n).)*?Some\\(at\\) => (?:(?!=>).)*?constant_panic_text\\(panic\\.payload\\(\\)\\), std::backtrace(?:(?!\\n\\}\\n).)*?None => (?:(?!=>).)*?constant_panic_text\\(panic\\.payload\\(\\)\\)\\).*?fn constant_panic_text\\(payload: &dyn std::any::Any\\) -> &'static str \\{\\s*payload\\.downcast_ref::<&'static str>\\(\\)\\.copied\\(\\)\\.unwrap_or\\(\"[^\"{]*\"\\)\\s*\\}"
       }
     },
     {

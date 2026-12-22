@@ -121,6 +121,13 @@ pub fn entropy_failed(_: logkeeper_contract::effects::EntropyFailed) -> rtdb_val
     rtdb_value::error::Anomaly::from_code(errors::ENTROPY, "Could not draw random bytes from the entropy source")
 }
 
+/// Why a joined task gave no answer. Tokio's own text for a [`tokio::task::JoinError`] quotes the panic, which can quote a
+/// row, a key or a statement, so a refusal or a log line takes this text and never that one. The panic hook prints where
+/// the panic happened.
+pub fn task_stopped(error: &tokio::task::JoinError) -> &'static str {
+    if error.is_panic() { "The task panicked" } else { "The task was cancelled" }
+}
+
 /// Yields the current async task to the executor once.
 pub async fn yield_now() {
     tokio::task::yield_now().await;
@@ -162,6 +169,18 @@ mod tests {
         fn now(&self) -> WallTime {
             WallTime::from_micros(self.0.load(Ordering::Relaxed))
         }
+    }
+
+    #[test]
+    fn a_stopped_task_is_told_without_the_text_of_its_panic() {
+        let runtime = tokio::runtime::Builder::new_current_thread().build().unwrap();
+        let row = String::from("alice@example.com");
+        let panicked = runtime.block_on(runtime.spawn(async move { std::panic::panic_any(row) })).unwrap_err();
+        assert!(panicked.to_string().contains("alice@example.com"), "tokio's text quotes the panic: {panicked}");
+        assert_eq!(task_stopped(&panicked), "The task panicked");
+        let waiting = runtime.spawn(std::future::pending::<()>());
+        waiting.abort();
+        assert_eq!(task_stopped(&runtime.block_on(waiting).unwrap_err()), "The task was cancelled");
     }
 
     #[test]

@@ -204,7 +204,7 @@ impl ServerDriver {
                 Arc::clone(effects.wall()),
                 Arc::clone(effects.entropy()),
                 export,
-            )) { Ok(tracing) => Some(tracing), Err(error) => { ::tracing::warn!("Failed to create tracer; tracing is disabled: {error}"); None } }
+            )) { Ok(tracing) => Some(tracing), Err(error) => { ::tracing::warn!(code = %error.code.name, "Failed to create tracer; tracing is disabled"); None } }
         } else { None };
         let tracer = tracing.as_ref().map(|(handle, _)| handle.recorder().clone() as Arc<dyn rtdb_observe::Tracer>);
         let oidc = match &config.auth {
@@ -444,7 +444,7 @@ impl ServerDriver {
         if !node_finished { remember(&mut failure, joined(node.await)); }
         if let Some(tracing) = tracing { tracing.close(); }
         if let Some(metric_export) = metric_export { metric_export.close(); }
-        while let Some(result) = exporters.join_next().await { if let Err(error) = result { remember(&mut failure, Err(Anomaly::from_code(crate::errors::TRACING_TASK, error.to_string()))); } }
+        while let Some(result) = exporters.join_next().await { if let Err(error) = result { remember(&mut failure, Err(Anomaly::from_code(crate::errors::TRACING_TASK, rtdb_effects::task_stopped(&error)))); } }
         if let Some(cache) = &self.handle.disk_cache { cache.close_and_wait().await; }
         drop(guard);
         failure.map_or(Ok(()), Err)
@@ -454,7 +454,7 @@ impl ServerDriver {
 struct ShutdownGuard { node: Node, cancellation: CancellationToken }
 impl Drop for ShutdownGuard { fn drop(&mut self) { self.cancellation.cancel(); self.node.shutdown(); } }
 
-fn joined(result: std::result::Result<Result<()>, JoinError>) -> Result<()> { result.map_err(|error| Anomaly::from_code(crate::errors::SERVER_TASK, error.to_string()))? }
+fn joined(result: std::result::Result<Result<()>, JoinError>) -> Result<()> { result.map_err(|error| Anomaly::from_code(crate::errors::SERVER_TASK, rtdb_effects::task_stopped(&error)))? }
 fn unexpected(component: &str) -> Anomaly { Anomaly::from_code(crate::errors::COMPONENT_STOPPED, format!("Server {component} stopped before shutdown was requested")) }
 fn remember(first: &mut Option<Anomaly>, result: Result<()>) { if let Err(error) = result { if first.is_none() && error.category() != AnomalyCategory::Interrupted { *first = Some(error); } } }
 

@@ -11,7 +11,7 @@ pub(super) const OWED_ERASES: &str = "owed-erases";
 
 /// An owed erase whose ledger entry was written before the database ended. It holds no plaintext: each value is what a
 /// caller can compute from the row or unit that it asked to erase.
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct NamedErase {
     pub position: u64,
@@ -21,6 +21,16 @@ pub struct NamedErase {
     pub rows: BTreeMap<String, BTreeSet<String>>,
     /// The digests of the units that the erase closed (`rtdb_value::unit_digest::UnitDigest`), in hex.
     pub units: Vec<String>,
+}
+
+/// Leaves the row ids and unit digests out: whoever guesses an erased value can confirm it against either, and an incident's
+/// text goes to a log that outlives the erase. The record names them.
+impl std::fmt::Debug for NamedErase {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("NamedErase").field("position", &self.position).field("erase_ids", &self.erase_ids)
+            .field("rows", &self.rows.values().map(std::collections::BTreeSet::len).sum::<usize>())
+            .field("units", &self.units.len()).finish_non_exhaustive()
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -107,4 +117,14 @@ async fn a_stored_owed_erase_is_flagged_on_every_living_relative_and_outlives_th
     assert!(OwedErase::flagged(&store, relative).await.unwrap().is_empty());
     remove(&store, dropped).await.unwrap();
     assert_eq!(OwedErase::of(&store, dropped).await.unwrap(), Some(owed));
+}
+
+#[cfg(test)]
+#[test]
+fn the_text_of_a_named_erase_shows_no_row_id_and_no_unit_digest() {
+    let named = NamedErase {
+        position: 5, erase_ids: vec!["0e".into()], rows: BTreeMap::from([("public.docs".into(), BTreeSet::from(["a11ce0".into(), "b0b0".into()]))]),
+        units: vec!["d19e57".into()],
+    };
+    assert_eq!(format!("{named:?}"), "NamedErase { position: 5, erase_ids: [\"0e\"], rows: 2, units: 1, .. }");
 }

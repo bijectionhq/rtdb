@@ -571,7 +571,7 @@ fn names_all(db: Uuid, walked: &Walked<super::erasure::Replaced, Anomaly>) -> bo
     match walked {
         Walked::Whole(_) => true,
         Walked::Gapped(_, gap) => {
-            tracing::warn!(database = %db, code = %gap.code.name, reason = %gap,
+            tracing::warn!(database = %db, code = %gap.code.name,
                 "Keeping a retirement record open because a retired object is gone and nothing records its removal");
             false
         }

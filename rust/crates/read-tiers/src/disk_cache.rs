@@ -836,7 +836,7 @@ impl DiskCache {
                 tempfile::tempfile_in(&path).map_err(|error| Error::io(path, error))
             })
             .await
-            .map_err(|error| Error::Task(error.to_string()))??
+            .map_err(|error| Error::Task(rtdb_effects::task_stopped(&error).into()))??
         };
         Ok(Some(Staged {
             file: tokio::fs::File::from_std(file),

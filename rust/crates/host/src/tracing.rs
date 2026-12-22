@@ -83,7 +83,7 @@ impl TraceExporter {
                     self.receiver.exported_batch(count - rejected);
                     self.receiver.failed_batch(rejected);
                 }
-                Err(error) => { self.receiver.failed_batch(count); ::tracing::warn!("Trace export of {count} span(s) failed: {error}"); }
+                Err(error) => { self.receiver.failed_batch(count); ::tracing::warn!(count, code = %error.code.name, "Trace export failed"); }
             }
             batch.clear();
         }

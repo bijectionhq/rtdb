@@ -123,7 +123,7 @@ impl Publisher {
                 result = self.publish(metrics.as_ref(), clock.as_ref(), wall.as_ref()) => {
                     if let Err(error) = result {
                         self.stats.errors.fetch_add(1, Ordering::Relaxed);
-                        tracing::warn!("OTLP metric export failed: {error}");
+                        tracing::warn!(code = %error.code.name, "OTLP metric export failed");
                     }
                 }
             }

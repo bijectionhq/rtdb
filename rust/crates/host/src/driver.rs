@@ -230,7 +230,7 @@ impl HostDriver {
                         Ok(Ok(())) => {}
                         Ok(Err(error)) if error.category() == AnomalyCategory::Interrupted => {}
                         Ok(Err(error)) => break HostExit::Failed(error),
-                        Err(panicked) => break HostExit::Failed(Anomaly::from_code(crate::errors::COMPONENT, panicked.to_string())),
+                        Err(panicked) => break HostExit::Failed(Anomaly::from_code(crate::errors::COMPONENT, rtdb_effects::task_stopped(&panicked))),
                     },
                 }
             };

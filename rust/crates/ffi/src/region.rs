@@ -19,7 +19,7 @@ struct EphemeralResources {
 impl EphemeralResources {
     async fn close(self) -> Result<()> {
         self.control.shutdown();
-        self.control_driver.await.map_err(|error| Anomaly::from_code(crate::errors::TASK, error.to_string()))?
+        self.control_driver.await.map_err(|error| Anomaly::from_code(crate::errors::TASK, rtdb_effects::task_stopped(&error)))?
     }
 }
 
@@ -226,7 +226,7 @@ impl EmbeddedRegion {
         let task = runtime.spawn(async move { Box::pin(work()).await });
         runtime.block_on(task).map_err(|error| {
             if error.is_panic() { Anomaly::from_code(crate::errors::PANIC, "A native call panicked") }
-            else { Anomaly::from_code(crate::errors::TASK, error.to_string()) }
+            else { Anomaly::from_code(crate::errors::TASK, rtdb_effects::task_stopped(&error)) }
         })?
     }
     /// Cancels admitted work and waits for it, then releases the database and drains the node.
@@ -239,7 +239,7 @@ impl EmbeddedRegion {
             drop(attachment);
             self.handle.shutdown();
             self.run(move || async move {
-                let node_result = driver.await.map_err(|error| Anomaly::from_code(crate::errors::TASK, error.to_string())).and_then(|result| result);
+                let node_result = driver.await.map_err(|error| Anomaly::from_code(crate::errors::TASK, rtdb_effects::task_stopped(&error))).and_then(|result| result);
                 let control_result = match ephemeral {
                     Some(ephemeral) => ephemeral.close().await,
                     None => Ok(()),

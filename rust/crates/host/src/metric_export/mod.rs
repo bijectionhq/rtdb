@@ -221,7 +221,7 @@ fn publish(
     }.boxed()
 }
 fn invalid(message: impl Into<String>) -> Anomaly { Anomaly::from_code(crate::errors::METRICS_EXPORT, message) }
-fn report(result: Result<()>) { if let Err(error) = result { ::tracing::warn!("Metric export failed: {error}"); } }
+fn report(result: Result<()>) { if let Err(error) = result { ::tracing::warn!(code = %error.code.name, "Metric export failed"); } }
 
 #[cfg(test)]
 mod tests {

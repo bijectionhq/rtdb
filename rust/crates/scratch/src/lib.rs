@@ -53,7 +53,7 @@ pub async fn offload_blocking<T: Send + 'static>(
         return Ok(work());
     }
     let mut task = AbortBlocking(tokio::task::spawn_blocking(work));
-    (&mut task.0).await.map_err(|error| error.to_string())
+    (&mut task.0).await.map_err(|error| rtdb_effects::task_stopped(&error).to_owned())
 }
 
 /// Drops a blocking scratch handle off the async worker pool when inside a multi-threaded Tokio runtime.
