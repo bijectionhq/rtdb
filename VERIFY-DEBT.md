@@ -2897,7 +2897,6 @@ Written, not run (no cargo, no terraform under the owner rule):
 
 - proof(system): state that RTDB's calls are the events of the execution. Nothing was elaborated or run.
   Owes the Lean build of `RTDB.System.LogCalls`, `RTDB.System.WriterReplacement` and `RTDB.System.SuccessorCut` with their `#print axioms`, `cargo test --locked -p rtdb-log` for `keeper_release`, and the shell gate `disposal-tombstone` (3 new rules without mutants).
-  Not shown: annex writes have no step in Logkeeper's model, so an execution that deletes a key which only an annex write passed is not covered, nor one that cancels a private restore after it replaced its head.
 - verify(format,fold-persisted): `leaf_find_step::rows_of_iid` replaces two hand-written searches of a leaf, `event_revision::claim` assigns event ordinals, and `RTDB.Read.LiveFold` is new. Nothing was compiled, proved or run.
   Owes the build and tests of `rtdb-format`, `rtdb-fold-persisted` and `rtdb-query-scan`, Verus `trie_leaf_merge` and `system_time` with three new controls, and the Lean build of `RTDB`.
   Five controls whose text no longer occurred exactly once were given a unique one: `weak_clock`, `witness_time_at_the_before_bound`, `checkpoint_substitutes_a_later_image`, `roots_rename_drops_older` and `roots_rename_keeps_current`. Owes `system_time`, `retained_watch_ack` and `fold`.
@@ -3482,3 +3481,6 @@ Written, not run (no cargo, no terraform under the owner rule):
 - fix(fold-persisted,writer)!: the reservation book drops receipts that no redemption can ask for and refuses a grant that a root could not carry, `write_root` reads every root back before it stores a page, and the area `reservation_grants` states that an image and its log agree on every grant. Nothing was compiled, proved or run.
   Owes the area `reservation_grants` with its controls, the shell rules and mutants of `reservation-order`, and the tests of `rtdb-fold-persisted`, `rtdb-writer`, `rtdb-tx` and `rtdb-maintenance`, first `a_book_takes_no_more_than_a_root_carries`, `a_grant_drops_the_receipts_that_no_redemption_can_ask_for` and `a_root_that_no_reader_opens_is_not_stored`.
   Open: a book that is full of live receipts empties only when the history floor rises.
+- proof(system): control writes, evidence and a private restore have an author in `LogCalls.Made`, and the version of the stored head follows the model's (`Performed.counted`, `timeline_of_calls`). `RTDB.System.PrivateRestore` is new. Nothing was elaborated or run.
+  Owes the Lean build of `RTDB.System.PrivateRestore` and `RTDB.System.LogCalls` with their `#print axioms` (risks: `cases` over `Landed` with `rename_i after`, and the `rfl` alternatives of `version_of_moved`), and the link area `seat_ownership` with `link_cancels` and its control `nonempty_restore_cancelled`.
+  Not shown: the order of public reads between a private restore's claim and its publication, and that the restore's handle touches only its own segments.

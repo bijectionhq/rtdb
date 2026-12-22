@@ -2,6 +2,7 @@ import RTDB.Link.Generated
 import RTDB.Log.RecordedEpochs
 import RTDB.System.Multi.SeatOwnership
 import RTDB.System.Multi.Succession
+import RTDB.System.PrivateRestore
 
 /-! Seat ownership. `cell/src/lifecycle/tenure.rs` and `cell-membership/src/membership/absence_step.rs` decide which writer
 a residency installs, keeps, parks or replaces, and `log/src/scoped_head/ownership.rs` which seat a head names, which epoch
@@ -59,6 +60,17 @@ theorem link_unsealed (before next : Nat × Nat) (same_head was_private still_pr
       RTDB.Log.RecordedEpochs.unsealed before next same_head was_private still_private = true := by
   cases same_head <;> cases was_private <;> cases still_private <;>
     simp [unsealed, RTDB.Log.RecordedEpochs.unsealed]
+
+/-! `log/src/scoped_head/restore.rs`. -/
+
+theorem link_cancels (held fenced : Nat × Nat) (stop : Nat) (same_genesis same_writer : Bool) :
+    cancels held fenced stop same_genesis same_writer <->
+      RTDB.System.PrivateRestore.cancels held fenced stop same_genesis same_writer = true := by
+  obtain ⟨segment, first⟩ := held
+  obtain ⟨named, start⟩ := fenced
+  have cast : (stop : Int) + 1 = (first : Int) <-> stop + 1 = first := by omega
+  cases same_genesis <;> cases same_writer <;>
+    simp [cancels, RTDB.System.PrivateRestore.cancels, cast, and_assoc]
 
 def hotOf (hot : HotHead) : SeatOwnership.HotHead (Vector UInt8 32) :=
   ⟨hot.segment, hot.writer, hot.opened_segment, hot.opened_writer, hot.opened_node⟩
@@ -179,6 +191,7 @@ theorem link_adoption (landing : Succession.Landing) (committed : Bool) :
 #print axioms link_held_back
 #print axioms link_sealed_epoch
 #print axioms link_unsealed
+#print axioms link_cancels
 #print axioms link_binds
 #print axioms link_names
 #print axioms link_covers

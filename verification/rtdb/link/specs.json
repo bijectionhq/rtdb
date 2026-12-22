@@ -635,6 +635,9 @@
       "sealed_epoch": "RTDB.Log.RecordedEpochs.sealedEpoch",
       "unsealed": "RTDB.Log.RecordedEpochs.unsealed"
     },
+    "rust/crates/log/src/scoped_head/restore.rs": {
+      "cancels": "RTDB.System.PrivateRestore.cancels"
+    },
     "rust/crates/cell/src/lifecycle/succession.rs": {
       "stand": "RTDB.System.Multi.Succession.stand",
       "end_route": "RTDB.System.Multi.Succession.endRoute",

@@ -37,6 +37,7 @@ import RTDB.System.OpenedHead
 import RTDB.System.Multi
 import RTDB.System.Params.ScopedJournal
 import RTDB.System.PresentedImage
+import RTDB.System.PrivateRestore
 import RTDB.System.PublishedPoint
 import RTDB.System.RecoveredState
 import RTDB.System.RetentionSafety

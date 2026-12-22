@@ -1,4 +1,5 @@
 import Logkeeper.NativeMoves
+import RTDB.System.PrivateRestore
 import RTDB.System.WriterReplacement
 
 set_option autoImplicit false
@@ -10,7 +11,7 @@ set_option autoImplicit false
 that from what its code checks (`NativeMoves.Performs`), if nothing else changes the database. This file
 states RTDB's half. `Call` lists every way in which RTDB reaches a head, a segment, a key or a keeper, and
 `Performed.hands` says that each event was made by one of them, by a keeper that restarted, or by a device
-that lost a store. A keeper that restarts can take a whole packet, one that it had synced and never showed.
+that lost a store. Something that changes nothing public is `Event.rest`, and `PrivateRestore.Rested` lists its authors. A keeper that restarts can take a whole packet, one that it had synced and never showed.
 No call made that event, and the writer never heard an answer to it. That is the packet of `LostReply`. `replacement_of_calls` is the writer replacement from there.
 
 ## Why the list is complete
@@ -25,12 +26,25 @@ Each handle is private to one Rust type, so a new call needs a change there. The
 | `SegmentKeys::delete` | `DatabaseLog::delete_segment_key` (`dead_keys.rs`) | the delete of a `DeadKey`, which only Logkeeper makes |
 | `Maintenance` | `DatabaseLog` | `fence`, `drop_segment`, `release` |
 | `HeadReads`, `SegmentReads` | `DatabaseLog` | reads |
+| The store of the head objects | `ScopedHeadRegisters` (`log/src/scoped_head.rs`) | what Logkeeper's operations carry, and three writes of its own: `commit_exact_control`, `write_head` for evidence, and `write_head` for the claim, the cancel and the publication of a private restore |
 | `KeeperPort` | `OwnKeepers` (`keeper_release.rs`); `SegmentShipper` (`recovery_history/segments.rs`) | `ask_empty`, an `Absence`; reads |
 
 `OwnKeepers::ask_empty` is the one request that RTDB sends beside Logkeeper. It asks whether a member stores
 nothing of a segment whose key may still live. It is a read (`law::absence_answer`): the store after the
-answer is the store before it. So it makes no event, and every event that a call of RTDB makes is made by an
-operation of Logkeeper.
+answer is the store before it. So it makes no event.
+
+RTDB writes the head object itself in three cases. A control write (`Call.control`) keeps the head and takes the next
+version, which is the event of `set_annex` (`ControlWritten`). Evidence of a birth or a restore (`Call.evidence`) keeps
+the head and the version. A private restore (`Call.restore`) changes what only the restore sees. Every other event of
+a call is made by an operation of Logkeeper.
+
+## The versions
+
+`Counted` says how the version of the stored head moves: by one with every write that Logkeeper's model counts, and
+not otherwise. `Performed.counted` derives that the two numberings never drift apart, across annex writes too. So the
+epoch that a new tenure records is a rising function of the model's version (`opens`), which is what
+`Log.RecordedEpochs` asks of its `number`. `timeline_of_calls` is the history with the recorded epochs, from RTDB's
+calls.
 
 ## The premises
 
@@ -40,17 +54,19 @@ operation of Logkeeper.
 | `Performed.events` | Logkeeper | Each operation makes only events that `Act` describes. Logkeeper's CONTRACT 9.5 lists them for each operation, read from its code. |
 | The commit in a recovered packet (`PacketTaken`) | Logkeeper | It is one that the writer had counted (`KeeperSlots.signed_noted`). |
 | `Backed` | As `NativeMoves` says: Logkeeper, the register and key home, cryptography, and `PresentedImage.Folded.folds` for `images` | |
+| `Counted` | RTDB and Logkeeper | A seal and a direct annex write carry the next version (`annex_step::{successor,accepts}`, asked by `put_head`), and so does a control write (`control::next_version`). Evidence carries the stored head unchanged (`write_head`). Each has a Verus contract. That these are the only writes is `Performed.hands`. |
+| `ControlWritten` | RTDB, `commit_exact_control` | It writes over the tag of the object that it judged (`commit_head`), and `annex_step::selects` refuses an ended head. |
+| `Rested` | RTDB | `PrivateRestore` lists what supplies each part. |
 | `recovered` of `contract_of_calls` | Logkeeper | Verus `held_recovery`: each row of the certificate stands at the held batch. |
 
 ## What this does not cover
 
-* **RTDB's own annex writes.** `HeadActs::set_annex` is Logkeeper's operation, and its event is `annexed`: the
-  head keeps its value and takes the next version. The control writes of `log/src/scoped_head.rs` do the same
-  to the register, but Logkeeper does not make them. That each of them is an `annexed` event is read from
-  the code.
-* **A private restore.** `log/src/scoped_head.rs` stages a working head that only the restore sees, and
-  either exposes it or drops it. The register that the model has is the public one. An execution in which a
-  restore replaced its private head and was then cancelled is not covered.
+* **The order of public reads around a published restore.** The execution of a restore that publishes has the working
+  head as its register. A public read between the claim and the publication sees the parked base, so it has to stand
+  before the claim. `PrivateRestore` says why that order should exist. No theorem makes it.
+* **Both executions of a cancelled restore.** In the public one the restore's moves are `Event.rest`. In the one of
+  the view they are events like any others, and `PrivateRestore.cancelled_restore_keeps` speaks there. That one run of
+  the code gives both is read from the code.
 
 Lean was not run on this file.
 -/
@@ -59,11 +75,12 @@ namespace RTDB.System.LogCalls
 
 open _root_.Logkeeper.Ideal
 open _root_.Logkeeper.NativeRun (Native Built Begins)
-open _root_.Logkeeper.NativeMoves (Act Moved Performs Backed runCalls)
+open _root_.Logkeeper.NativeMoves (Act Moved Landed Performs Backed runCalls)
 open _root_.Logkeeper.ReplacedWriter (CallsAt KeeperMovesAt Chosen Vote Setting Places Given Computed Storage
   Available Looks inRun)
 open RTDB.Log.Logkeeper (Timeline)
 open WriterReplacement (Execution Replaced RtdbOwes)
+open PrivateRestore (Rested)
 
 variable {W R D X : Type} {H : ChainHash D R} {d0 : D}
 
@@ -105,11 +122,18 @@ inductive Call where
   | deleteKey
   /-- Every read of a head or a segment, the settlement of a lost reply among them. -/
   | read
+  /-- `ScopedHeadRegisters::commit_exact_control`: a control of a move, a resume or a standing, in the annex. -/
+  | control
+  /-- `ScopedHeadRegisters::{publish_birth, publish_last_restore}`. -/
+  | evidence
+  /-- The claim and the cancel of a private restore, and each call through its handle. -/
+  | restore
   /-- `OwnKeepers::ask_empty`: keeper `k` is asked about segment `S`. -/
   | askEmpty (k S : Nat)
   deriving DecidableEq
 
-/-- The operation that carries a call, or none for the request that RTDB sends itself. -/
+/-- The operation that carries a call, or none for what RTDB does itself. The calls through a restore's handle are
+operations too, but of the restore's own execution. -/
 def Call.operation : Call → Option Operation
   | .replace _ => some .seal
   | .birth => some .birth
@@ -121,13 +145,20 @@ def Call.operation : Call → Option Operation
   | .release => some .release
   | .deleteKey => some .deleteKey
   | .read => some .read
+  | .control => none
+  | .evidence => none
+  | .restore => none
   | .askEmpty _ _ => none
 
-/-- The question to a keeper is the only call that goes past Logkeeper's client. It is a read, so `Made` has no
-case for it. -/
-theorem direct_is_ask {call : Call} (direct : call.operation = none) : ∃ k S, call = .askEmpty k S := by
+/-- What goes past Logkeeper's client. The question to a keeper is a read, so `Made` has no case for it. The others
+are `Made.control` and `Made.rested`. -/
+theorem direct_calls {call : Call} (direct : call.operation = none) :
+    call = .control ∨ call = .evidence ∨ call = .restore ∨ ∃ k S, call = .askEmpty k S := by
   cases call with
-  | askEmpty k S => exact ⟨k, S, rfl⟩
+  | control => exact .inl rfl
+  | evidence => exact .inr (.inl rfl)
+  | restore => exact .inr (.inr (.inl rfl))
+  | askEmpty k S => exact .inr (.inr (.inr ⟨k, S, rfl⟩))
   | _ => cases direct
 
 /-! ## Who made an event -/
@@ -145,6 +176,12 @@ def PacketTaken (c : CallsAt Nat Nat W R D X) (n : Nat) (s u : Sys Nat W R X) : 
     s.acc k S + m ≤ e ∧ note ≤ max (s.cseen k S) (s.wcommit S) ∧
     u = _root_.Logkeeper.KeeperPacket.took s k S m note
 
+/-- RTDB wrote a control into the annex of an open head, over exactly the object that it had read. The clauses are
+those of Logkeeper's `LogMovesAt.annexed`: the head stays, and its version is the next one. -/
+def ControlWritten (c : CallsAt Nat Nat W R D X) (n : Nat) (s u : Sys Nat W R X) : Prop :=
+  ∃ (h : Head R) (version : Nat), c.head n n h version ∧ h ≠ .done ∧
+    u = { s with ver := s.ver + 1, now := s.now + 1 }
+
 /-- Event `n` has an author. `Produces op n` says that operation `op` of Logkeeper made it. -/
 inductive Made (t : Execution W R X) (c : CallsAt Nat Nat W R D X) (Produces : Operation → Nat → Prop)
     (n : Nat) : Prop
@@ -158,6 +195,10 @@ inductive Made (t : Execution W R X) (c : CallsAt Nat Nat W R D X) (Produces : O
       (change : PacketTaken c n (t.state n) (t.state (n + 1)))
   | device (event : t.event n = .move) (still : (t.state (n + 1)).sealed = (t.state n).sealed)
       (change : StoreLost (t.state n) (t.state (n + 1)))
+  /-- `Call.control`. -/
+  | control (event : t.event n = .move) (change : ControlWritten c n (t.state n) (t.state (n + 1)))
+  /-- `Call.evidence` and `Call.restore`. -/
+  | rested (event : t.event n = .rest) (change : Rested (t.state n) (t.state (n + 1)))
 
 /-- An execution of RTDB over Logkeeper. -/
 structure Performed (policy : _root_.Logkeeper.QuorumMeet.Policy) (H : ChainHash D R) (d0 : D)
@@ -183,6 +224,16 @@ theorem PacketTaken.moved {s u : Sys Nat W R X} (taken : PacketTaken c n s u) : 
   obtain ⟨k, S, e, m, note, slot, store, unfenced, signed, some_, grows, counted, after⟩ := taken
   exact .packet k S e m note slot store unfenced signed some_ grows counted after
 
+theorem ControlWritten.moved {s u : Sys Nat W R X} (written : ControlWritten c n s u) : Moved policy H d0 c n s u := by
+  obtain ⟨h, version, won, live, after⟩ := written
+  subst after
+  exact .log (.annexed h version won live)
+
+theorem ControlWritten.still {s u : Sys Nat W R X} (written : ControlWritten c n s u) : u.sealed = s.sealed := by
+  obtain ⟨h, version, won, live, after⟩ := written
+  subst after
+  rfl
+
 theorem act_of_move (event : t.event n = .move)
     (still : (t.state (n + 1)).sealed = (t.state n).sealed)
     (moved : Moved policy H d0 c n (t.state n) (t.state (n + 1))) : Act policy H d0 t c n := by
@@ -204,10 +255,110 @@ theorem Performed.performs (performed : Performed policy H d0 t c Produces) :
     | keeper event still change => exact act_of_move event still (.keeper change)
     | recovered event still change => exact act_of_move event still change.moved
     | device event still change => exact act_of_move event still change.moved
+    | control event change => exact act_of_move event change.still change.moved
+    | rested event change =>
+      unfold Act
+      rw [event]
+      exact change.same
 
 theorem Performed.native (performed : Performed policy H d0 t c Produces) (back : Backed H d0 t c) :
     Native H d0 t :=
   performed.performs.native back
+
+/-! ## The versions -/
+
+theorem version_of_moved {s u : Sys Nat W R X} (moved : Moved policy H d0 c n s u) :
+    u.ver = s.ver ∨ u.ver = s.ver + 1 := by
+  cases moved with
+  | keeper move => cases move <;> exact .inl rfl
+  | packet k S e m note slot store unfenced signed some_ grows counted after =>
+    subst after
+    exact .inl rfl
+  | writer move => cases move <;> exact .inl rfl
+  | log move => cases move <;> first | exact .inl rfl | exact .inr rfl
+  | reclaim move => cases move <;> exact .inl rfl
+  | outside move changed => cases move <;> exact .inl rfl
+  | wiped k S g body after =>
+    subst after
+    exact .inl rfl
+
+theorem version_of_landed {u : Sys Nat W R X} (landed : Landed policy H d0 t c n u) :
+    u.ver = (t.state n).ver ∨ u.ver = (t.state n).ver + 1 := by
+  cases landed <;> (rename_i after; subst after; first | exact .inl rfl | exact .inr rfl)
+
+/-- One event moves the version by one or not at all. -/
+theorem version_of_act (act : Act policy H d0 t c n) :
+    (t.state (n + 1)).ver = (t.state n).ver ∨ (t.state (n + 1)).ver = (t.state n).ver + 1 := by
+  unfold Act at act
+  cases event : t.event n with
+  | move =>
+    rw [event] at act
+    exact act.1.elim version_of_moved version_of_landed
+  | ask q =>
+    rw [event] at act
+    exact .inl (congrArg Sys.ver act.1)
+  | look q k S =>
+    rw [event] at act
+    exact .inl (congrArg Sys.ver act.1)
+  | «seal» q S F E nx destination =>
+    rw [event] at act
+    exact .inr (congrArg Sys.ver act.1)
+  | answer q x =>
+    rw [event] at act
+    exact .inl (congrArg Sys.ver act.1)
+  | rest =>
+    rw [event] at act
+    exact .inl (congrArg Sys.ver act)
+
+/-- `version n` is the version of the stored head before event `n`. A head write that the model counts takes the next
+one, and nothing else changes it. `first`: a database is born at version 1. The model starts an empty database at 0,
+and an image at 2. -/
+structure Counted (t : Execution W R X) (version : Nat → Nat) : Prop where
+  first : (t.state 0).ver ≤ version 0 + 1
+  next : ∀ n, n < t.length → (t.state (n + 1)).ver ≠ (t.state n).ver → version (n + 1) = version n + 1
+  kept : ∀ n, n < t.length → (t.state (n + 1)).ver = (t.state n).ver → version (n + 1) = version n
+
+/-- The version that a head records if it replaces the model's version `v`, which is the epoch of a new tenure. -/
+def opens (t : Execution W R X) (version : Nat → Nat) (v : Nat) : Nat := version 0 + v + 1 - (t.state 0).ver
+
+theorem Counted.rises {version : Nat → Nat} (counted : Counted t version) :
+    ∀ v w, v < w → opens t version v < opens t version w := by
+  intro v w less
+  have first := counted.first
+  unfold opens
+  omega
+
+/-- **The two numberings never drift apart**, whatever the calls were. -/
+theorem Performed.counted (performed : Performed policy H d0 t c Produces) {version : Nat → Nat}
+    (counted : Counted t version) (length : n ≤ t.length) :
+    version n + (t.state 0).ver = version 0 + (t.state n).ver := by
+  induction n with
+  | zero => rfl
+  | succ n ih =>
+    have before := ih (by omega)
+    rcases version_of_act (performed.performs.act n length) with same | up
+    · have := counted.kept n length same
+      omega
+    · have := counted.next n length (by omega)
+      omega
+
+/-- A seal at `n` that opens a tenure records the version that it writes. -/
+theorem Performed.opens_next (performed : Performed policy H d0 t c Produces) {version : Nat → Nat}
+    (counted : Counted t version) (length : n ≤ t.length) : opens t version (t.state n).ver = version n + 1 := by
+  have := performed.counted counted length
+  unfold opens
+  omega
+
+/-- **One installed history with the recorded epochs, from RTDB's calls.** `records` is the rule of `sealed_epoch` for
+each head that the execution installed. -/
+theorem timeline_of_calls (performed : Performed policy H d0 t c Produces) (back : Backed H d0 t c)
+    {key : W → Nat} (keyInj : ∀ w1 w2, key w1 = key w2 → w1 = w2) {version epoch : Nat → Nat}
+    (counted : Counted t version) (length : n ≤ t.length)
+    (records : ∀ G, Built H d0 t n G → RTDB.Log.RecordedEpochs.Recorded (opens t version) epoch (inRun t G n)) :
+    ∃ G, Built H d0 t n G ∧ ∃ line : Timeline H d0 key (fun i => inRun t G (min i n)),
+      ∀ i S k, (inRun t G (min i n)).installed S = some k → (line.prefixAt i).tenure.epochOf S = epoch S := by
+  obtain ⟨G, b⟩ := _root_.Logkeeper.NativeRun.one_ideal_run (performed.native back) back.hash n length
+  exact ⟨G, b, WriterReplacement.recorded_timeline back.hash keyInj counted.rises b (records G b)⟩
 
 /-! ## The replacement -/
 
@@ -250,6 +401,8 @@ theorem contract_of_calls (performed : Performed policy H d0 t c Produces) (back
 end
 
 #print axioms Performed.performs
+#print axioms Performed.counted
+#print axioms timeline_of_calls
 #print axioms replacement_of_calls
 #print axioms contract_of_calls
 

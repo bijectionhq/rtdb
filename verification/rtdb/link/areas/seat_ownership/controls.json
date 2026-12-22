@@ -131,5 +131,12 @@
     "find": "    ensures out == (quarantined && placed_elsewhere && !routed),",
     "replace": "    ensures out == (quarantined && placed_elsewhere),",
     "theorem": "link_ends_unplaced"
+  },
+  {
+    "name": "nonempty_restore_cancelled",
+    "file": "rust/crates/log/src/scoped_head/restore.rs",
+    "find": "        held.0 == fenced.0 && held.1 == fenced.1 && end as int + 1 == held.1\n",
+    "replace": "        held.0 == fenced.0 && held.1 == fenced.1 && end as int + 1 >= held.1\n",
+    "theorem": "link_cancels"
   }
 ]
