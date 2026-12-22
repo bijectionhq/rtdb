@@ -2173,3 +2173,5 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes `lake build RTDB.Query.Relational` and `RTDB.Query.All` in verification/rtdb (risks: `decide` over the local `forallTruth` instance, `simp_all` in `select_conj`, `omega` after `simp` in `select_partition`, `select_cross` simp order). Nothing was built.
 - fix(writer): an anchored status reports a key still being decided as pending. Nothing was compiled or run.
   Owes `cargo test --locked -p rtdb-writer`, including `every_status_reports_a_key_still_being_decided_as_pending`, and the `window-pending`, `multi-replay` and `anchored-receipts` shell gates with their mutants.
+- docs(verification): TRACE.md gains the RTDB trusted base (#rtdb-trusted-base), every flagship assumption with file:line and its discharge.
+  Owes nothing to run; the Verus trust-site scan it cites is a source scan.

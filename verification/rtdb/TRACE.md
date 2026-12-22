@@ -2403,3 +2403,74 @@ SQL truth has three values, with conjunction the minimum and disjunction the max
 `index_scan_exact` composes the range contract of `ordered_selection`'s `compared_range` with an order-preserving key: the rows an index range nominates are exactly the rows `WHERE column op bound` keeps.
 That the column's values share the bound's variant and that SQL compares them as the key orders them remain caller obligations of `rtdb-sql-indexes`.
 The module has not been built.
+## RTDB trusted base
+
+<a id="rtdb-trusted-base"></a>
+
+This is the one list of what RTDB's flagship path still takes rather than proves: writer seat and
+succession, quarantine, the log seat and segment log, transaction replay, the fold-persisted
+checkpoint, readback and durable roots, the root register, and recovery from a newly installed
+checkpoint after reclamation. Each row names the file and line that takes the assumption and what
+would discharge it. Logkeeper's own list is `#logkeeper-trusted-base` in Logkeeper's
+`verification/formal-inventory.md`; rows below that Logkeeper discharges point there. Closure is this
+list with every row discharged or accepted by the owner, the Verus trust-site floor held at zero
+and every area, link area and Lean module checked. Nothing here has been run since the 22 Dec
+no-check ruling (source inspection only).
+
+### Checkers
+
+| Trusted | Where | What would discharge it |
+| --- | --- | --- |
+| Lean 4 kernel `v4.35.0` | `verification/rtdb/lean-toolchain:1` | Accepted. Axiom audit (`verification/rtdb/audit_axioms.py`) owed for every flagship module; a source scan of 22 Dec finds no `axiom`, `sorry` or `native_decide` under `verification/rtdb/RTDB`. |
+| Verus `0.2026.11.20.9da409b`, Z3 `4.16.0`, rustc `1.100.0` | `verification/rtdb/tools.env:7` | Accepted. Verus erases ghost code under `cfg(verus_keep_ghost)`, so the shipped and checked text are the same. |
+| vstd specifications of `std` (`Vec`, slices, `Option`, `Set`, `Seq`, integer operations) | every area | Accepted per use. |
+| The Logkeeper pins differ: Rust `6f8d451c0` (`Cargo.toml:92`), Lean `2edb7c2` (`verification/rtdb/lakefile.lean:7`) | both | One pin. Logkeeper `ebea220a` changed every chain hash premise's type, so moving Lean ports about 27 RTDB files (VERIFY-DEBT). |
+
+### Verus trust sites
+
+No `assume(`, `admit(`, `external_body`, `external_fn_specification` or `assume_specification` occurs in
+`rust/crates/{writer,log,fold-persisted,tx,reclaim-ledger,cell,typed,value}` or in the flagship areas
+(`retained_watch_ack`, `reclaim_kernel`, `segment_boundary`, `fold`, `quarantine_bound`,
+`dependencies/segment_collection`) (source scan, 22 Dec). The only site under `verification/` is
+`verification/verus/trie_leaf_merge/laws.rs:9` (`Ord::cmp` on arrays), off the flagship path. The floor is zero.
+
+### Models stated twice
+
+| Trusted | Where | What would discharge it |
+| --- | --- | --- |
+| The writer seat machine: `SeatEvent` (occupy, withdraw, take, reoccupy, ack) is read off `seat.rs` `SeatPhase::{occupy, withdraw, take_prefix, reoccupy}` and `append.rs` `acknowledge_publication`, not bound to them | `verification/verus/retained_watch_ack/proof.rs:922`; Lean `verification/rtdb/RTDB/System/SuccessorCut.lean:158` | Make `SeatPhase` itself the machine: verified transitions over a ghost `SeatModel` (each method `ensures` its `seat_step`), so the Rust type system carries the take token; then a link area proving the Lean `Seat.step` equal to the Verus `seat_step`. |
+| `Final`'s Lean and Verus statements (`final_acknowledgement` in both) are matched by name | as above | A link area over `ackMove`/`acked_end`, like `quarantine_bound`. |
+| Call sites bound by source patterns, not proofs (`opening`, `bind_settled`, `install_committed`, `acknowledge`) | `verification/rtdb/shells/native-decisions.json`, `multi-replay.json` | Carve the async callers until each decision is a verified function whose result the glue only forwards. |
+
+### Unit store and object store
+
+| Trusted | Where | What would discharge it |
+| --- | --- | --- |
+| A tagged read returns the bytes of the last conditional write under that key | `rust/crates/reclaim-ledger/src/collection.rs:450` (`observe_root`, `get_tagged`) | Provider qualification (Atlas, when the owner asks). |
+| The abstract register names the winner of the register whose bytes the reader decoded (`UnitStoreRegister`) | `verification/rtdb/RTDB/System/Multi/NativeOpening.lean:128` | Nothing RTDB-side remains: `RootRegister::stored` (`collection/validation.rs:254`) admits exactly the writer's encoding of a consistent register. A Lean store model whose register is the decoded bytes would make this the previous row. |
+| The object and catalog pages `put_root` wrote are returned (`StoreRead`) | `verification/rtdb/RTDB/System/Multi/NativeOpening.lean:165` | As the first row. |
+| Content addressing behind `Completion.matched`: an object found under a reference's key is the one whose digest it names | `verification/rtdb/RTDB/System/Multi/NativeOpening.lean:180` | Digest collision resistance (next table) plus the first row. |
+| Conditional writes are atomic and write identities fresh | `verification/rtdb/dependencies/segment_collection/area.json` (summary) | Provider qualification. |
+
+### Codecs, hashing and identity
+
+| Trusted | Where | What would discharge it |
+| --- | --- | --- |
+| Header and catalog-page codecs accept only canonical bytes (`Decoded`) | `verification/rtdb/RTDB/System/Multi/NativeOpening.lean:216` | Verified decoders with `from_bytes`/`to_bytes` inverse contracts, as `RootRegister::stored` has for the register. |
+| Header hash and page digest are injective on valid inputs (`Binding`) | `verification/rtdb/RTDB/System/Multi/RecoveredImage.lean:1448` | Cryptographic; accepted (SHA-256). |
+| Chain injectivity over one run's inputs (`ChainInjective H`) | `verification/rtdb/RTDB/System/Multi/RecoveredImage.lean:1484` | Logkeeper X-1 (`#logkeeper-trusted-base`, cryptography). |
+
+### Logkeeper contracts
+
+| Trusted | Where | What would discharge it |
+| --- | --- | --- |
+| Seal obligations of `Heads::seal` (`SealObligations`) | `verification/rtdb/RTDB/System/SuccessorCut.lean:486` (`converges`, `lk`) | Logkeeper `replace_across_crash`; Phase 2 states it as the narrowest Logkeeper interface and proves Logkeeper's Verus results refine it. |
+| A protected checkpoint verifies (`cp.Verified`) | `verification/rtdb/RTDB/System/Multi/RecoveredImage.lean:1461` (`Protected.verified`) | Logkeeper checkpoint judgment; as above. |
+
+### Recovery premises still supplied by a caller
+
+| Premise | Where | Owner and what would discharge it |
+| --- | --- | --- |
+| The reclamation placement map | `verification/rtdb/RTDB/System/Multi/ReaderRelease.lean:93`, `HistoryReclamation.lean:134` | RTDB: derive it from `durable_roots` object naming (`object_keys_at`). |
+| The run to the cut (`Run`) and its fold (`materialize`) | `verification/rtdb/RTDB/System/Multi/RecoveredImage.lean:417`, `:403` | RTDB: tx replay (`NativeReplay`) and the `fold` area; the replay naming and anchor decisions are the open carve. |
+| `Protected` fields other than `verified`: `mapped`, `raised`, `bounded`, `park`, `emitted`, `registered` | `verification/rtdb/RTDB/System/Multi/RecoveredImage.lean:1461` | RTDB writer: link `emitted` and the masking fields to the writer's encoding (`durable_roots::ColdImage`, `admits_masking`), `registered` to the publication cycle (`PublicationCycle`). |
