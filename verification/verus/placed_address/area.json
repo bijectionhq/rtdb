@@ -1,0 +1,72 @@
+{
+  "summary": "An address that a record states for a deleted or erased row is the address of that row: its bytes follow from the row's id, and its place from the row's locality value where that is known.",
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent",
+    "--verify-module",
+    "placed",
+    "--verify-module",
+    "laws"
+  ],
+  "required_functions": {
+    "proof::placed::at": "rust/crates/value/src/id/placed.rs",
+    "proof::placed::addresses": "rust/crates/value/src/id/placed.rs",
+    "proof::laws::the_address_of_a_put_is_accepted": "verification/verus/placed_address/laws.rs",
+    "proof::laws::no_address_serves_two_rows": "verification/verus/placed_address/laws.rs",
+    "proof::laws::a_known_place_is_the_only_one": "verification/verus/placed_address/laws.rs"
+  },
+  "controls": {
+    "any_address_accepted": {
+      "defect": "A delete or an erase reaches the row that its record's address names, whatever row the record means.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/id/placed.rs",
+          "find": "    expected == stated\n",
+          "replace": "    true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/id/placed.rs",
+          "function": "addresses",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "known_place_ignored": {
+      "defect": "A typed row is removed at a place where its key does not put it.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/id/placed.rs",
+          "find": "        Some(place) => place,",
+          "replace": "        Some(_) => [stated[0], stated[1], stated[2], stated[3]],"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/id/placed.rs",
+          "function": "addresses",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "row_byte_dropped": {
+      "defect": "Two rows whose bytes differ in the last one share an address.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/id/placed.rs",
+          "find": "home[10], home[11],",
+          "replace": "home[10], home[10],"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/id/placed.rs",
+          "function": "at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -7,7 +7,7 @@ set_option autoImplicit false
 
 What the fold leaves in the live index is the journal's writes, and a key's rows there are the key's log.
 
-A write reaches a reader in four steps, and each has its part here.
+A write reaches a reader in five steps, and each has its part here.
 
 * A transaction keeps rows and runs of rows as they come, and stages them as one batch. The batch holds them in the order
   they came (`a_row_is_last`, `a_run_is_last`: `PendingTable::assemble_since`).
@@ -15,6 +15,9 @@ A write reaches a reader in four steps, and each has its part here.
   writes newest first (`newest_row_first`).
 * The trie places a row under its key, and a search for the key reaches it (`a_row_is_found_by_its_key`: `insert_rows`,
   `insert_row` and `LiveTable::iid_rows`).
+* The index keeps the rows of each table apart. Verus `install::install` says what every table shows after a group of
+  records, and that is the group appended to the records of the active segment (`a_group_is_appended_to_each_table`,
+  `with_applied_is_the_step`: `Snapshot::with_applied_group`).
 * The live index is a list of segments. Applying a record, sealing a segment and absorbing one leave the log of what is
   above the flushed cut (`segments_are_the_log`, `applied`, `files_and_live`).
 
@@ -196,6 +199,62 @@ theorem files_and_live [DecidableEq K] (k : K) (flushed : List (List (Write K V)
     live k flushed.length segments ++ keyLog 0 flushed k = keyLog 0 (flushed ++ segments.flatten) k := by
   rw [segments_are_the_log, keyLog_append, Nat.zero_add]
 
+/-! ## Tables
+
+The rows of the active segment lie in one list for each table, and `table` gives the table of a key. -/
+
+theorem rowsOf_append : ∀ (older newer : List (List (Write K V))) (n : Nat),
+    rowsOf n (older ++ newer) = rowsOf n older ++ rowsOf (n + older.length) newer
+  | [], newer, n => by simp [rowsOf]
+  | record :: rest, newer, n => by
+    have moved : n + 1 + rest.length = n + (rest.length + 1) := by omega
+    simp only [List.cons_append, rowsOf, rowsOf_append rest newer (n + 1), List.length_cons, moved, List.append_assoc]
+
+variable {T : Type}
+
+/-- What a table shows when the segment holds `records`, the first of them at `n + 1`. -/
+def shown [DecidableEq T] (table : K → T) (n : Nat) (records : List (List (Write K V))) (t : T) : List (K × Version V) :=
+  (rowsOf n records).filter fun row => decide (table row.1 = t)
+
+/-- `installs` is the contract of `install::install`: each table shows the rows it had and then those the group holds for
+it. So the tables hold the records of the segment followed by those of the group. -/
+theorem a_group_is_appended_to_each_table [DecidableEq T] (table : K → T) (n : Nat)
+    (active group : List (List (Write K V))) (before after : T → List (K × Version V))
+    (held : ∀ t, before t = shown table n active t)
+    (installs : ∀ t, after t = before t ++ shown table (n + active.length) group t) (t : T) :
+    after t = shown table n (active ++ group) t := by
+  rw [installs, held]
+  simp only [shown, rowsOf_append, List.filter_append]
+
+/-- A key's rows in its own table, from the highest row number down, are its log. -/
+theorem a_read_of_its_table [DecidableEq K] [DecidableEq T] (table : K → T) (n : Nat) (records : List (List (Write K V)))
+    (k : K) : (((shown table n records (table k)).filter fun row => decide (row.1 = k)).map Prod.snd).reverse
+      = keyLog n records k := by
+  have own : (shown table n records (table k)).filter (fun row => decide (row.1 = k))
+      = (rowsOf n records).filter fun row => decide (row.1 = k) := by
+    rw [shown, List.filter_filter]
+    apply List.filter_congr
+    intro row _
+    by_cases at_key : row.1 = k <;> simp [at_key]
+  rw [own, newest_row_first]
+
+/-- `Snapshot::with_applied_group` is the step of this file. It leaves the sealed segments, and after it a read of the
+active tables above a read of the sealed ones is the read of the index whose active segment took the group. -/
+theorem with_applied_is_the_step [DecidableEq K] [DecidableEq T] (table : K → T) (k : K) (n : Nat)
+    (sealed_ : List (List (List (Write K V)))) (active group : List (List (Write K V)))
+    (before after : T → List (K × Version V))
+    (held : ∀ t, before t = shown table (n + sealed_.flatten.length) active t)
+    (installs : ∀ t, after t = before t ++ shown table (n + sealed_.flatten.length + active.length) group t) :
+    (((after (table k)).filter fun row => decide (row.1 = k)).map Prod.snd).reverse ++ live k n sealed_
+      = live k n (sealed_ ++ [active ++ group]) := by
+  have joined : (sealed_ ++ [active ++ group]).flatten = sealed_.flatten ++ (active ++ group) := by simp
+  rw [a_group_is_appended_to_each_table table _ active group before after held installs, a_read_of_its_table,
+    segments_are_the_log, segments_are_the_log, joined, keyLog_append k sealed_.flatten (active ++ group) n]
+
+/-- Control: a step that put a group below the rows that a table had would show the older write as the newer. -/
+theorem rows_below_change_the_read :
+    ([1] ++ [(2 : Nat)]).reverse ≠ ([(2 : Nat)] ++ [1]).reverse := by decide
+
 /-! ## Receipts
 
 The receipts are the rows of one table, and a retry slot is a key of it. A snapshot shows the newest row of a slot, so
@@ -243,6 +302,7 @@ end Segments
 #print axioms a_row_is_found_by_its_key
 #print axioms newest_row_first
 #print axioms files_and_live
+#print axioms with_applied_is_the_step
 #print axioms earlier_receipts_are_kept
 #print axioms its_receipt_is_newest
 

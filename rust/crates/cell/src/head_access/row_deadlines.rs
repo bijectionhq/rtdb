@@ -715,8 +715,8 @@ mod tests {
             for version in 1..=2 {
                 let transaction = TransactionKey { tx_id: TxId(version), system_time: Timestamp(version * 10) };
                 let mut batch = TransactionBuffer::new(rows.snapshot(), transaction, Arc::clone(&memory)).unwrap();
-                if let Some(iid) = newest.map(|event: rtdb_value::time::EventHeader| event.iid).filter(|_| deletes) {
-                    batch.delete_iid(&table, iid, Interval::ALL).unwrap();
+                if newest.is_some() && deletes {
+                    batch.delete(table.clone(), &rtdb_value::id::EntityId::Binary(key.clone()), Interval::ALL).unwrap();
                 } else {
                     batch.put_byte_key(table.clone(), StructFields::from([
                         ("_id".into(), Value::Binary(key.clone())),

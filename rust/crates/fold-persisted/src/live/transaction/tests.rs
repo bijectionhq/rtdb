@@ -106,7 +106,7 @@ fn staged_row_and_arrow_events_preserve_their_own_addresses_and_admission() {
         iid, system_from: key.system_time, valid_time: Interval::ALL, op: EventOp::Put,
         position: None, commit_position: 0,
     };
-    transaction.append_funded_put_document(&table, document, header, Some(&admission)).unwrap();
+    transaction.append_funded_put_document(&table, &EntityId::Integer(2), None, document, Interval::ALL, Some(&admission)).unwrap();
     let addressed = transaction.last_buffered_event(&table).unwrap();
     assert_eq!(addressed, EventHeader { position: Some(EventPosition { transaction: key.tx_id, ordinal: 1 }), ..header });
     assert!(transaction.record_last_write_admission(&table, &admission).is_err());

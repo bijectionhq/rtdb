@@ -29,7 +29,7 @@
       ],
       "require": {
         "stage stamps only application events and excludes engine bookkeeping": "(?s)if typed_put\\.is_none\\(\\) && let Some\\(admission\\) = write_admission && let Some\\(table\\) = application_event_table\\(effect\\) \\{\\s*buffer\\.record_last_write_admission\\(table, admission\\)\\?;.*?fn application_event_table\\(.*?\\&\\& \\*table != receipts_table\\(\\)\\)\\.then_some\\(table\\)",
-        "Arrow puts carry only the ordered application admission": "let admission = write_admission\\.filter\\(\\|_\\| application_event_table\\(effect\\)\\.is_some\\(\\)\\);\\s*buffer\\.append_funded_put_document\\(table, document, header, admission\\)\\?;"
+        "Arrow puts carry only the ordered application admission": "let admission = write_admission\\.filter\\(\\|_\\| application_event_table\\(effect\\)\\.is_some\\(\\)\\);\\s*buffer\\.append_funded_put_document\\(table, &EntityId::Binary\\(key\\.clone\\(\\)\\), Some\\(cells\\), document, \\*valid, admission\\)\\?;"
       }
     },
     {

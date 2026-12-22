@@ -233,7 +233,10 @@ async fn erased_under_view_cap_cannot_mask_an_erasure_in_the_cut() -> Result<()>
         },
         Arc::clone(&memory),
     )?;
-    write.erase_iid(&table, events[1].iid)?;
+    write.append_to(&table, rtdb_format::event::StoredEvent {
+        admission: None, position: None, origin: None, commit_position: 0, entity_key: None, iid: events[1].iid, system_from: erase_time,
+        valid_time: rtdb_value::time::Interval::ALL, operation: rtdb_format::event::StoredOperation::Erase, recency: None,
+    })?;
     state.apply(&write.stage()?)?;
 
     let snapshot = masked_snapshot(

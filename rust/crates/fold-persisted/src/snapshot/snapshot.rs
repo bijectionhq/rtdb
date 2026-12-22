@@ -630,32 +630,11 @@ impl Snapshot {
 
     /// This snapshot with `write`, a committed transaction's, applied to its durable live index, where a flush cut
     /// finds and freezes it; [`Self::with_staged`] only layers a decided write over the durable head.
-    pub fn with_applied(&self, write: &StagedWrite) -> Result<Self> {
-        let mut next = self.clone();
-        next.mutate_visible(|visible| {
-            if !visible.layered.is_empty() {
-                return Err(Anomaly::from_code(crate::errors::OVERLAY_ORDER, "A committed write applies under no staged overlay"));
-            }
-            if write.predecessor() != visible.basis {
-                return Err(Anomaly::from_code(crate::errors::OVERLAY_ORDER, "A committed write does not follow the snapshot basis"));
-            }
-            visible.durable = Arc::new(visible.durable.apply(write)?);
-            if write.registers_tables(&visible.table_catalog) {
-                visible.table_catalog = Arc::new(write.register_tables(&visible.table_catalog)?);
-            }
-            visible.basis = Some(write.tx_key());
-            visible.system_time_cap = Some(write.tx_key().system_time);
-            Ok(())
-        })?;
-        Ok(next)
-    }
+    pub fn with_applied(&self, write: &StagedWrite) -> Result<Self> { self.with_applied_group(&[write]) }
 
     /// This snapshot with a contiguous group of committed transactions applied to its durable live index in one step.
     pub fn with_applied_group(&self, writes: &[&StagedWrite]) -> Result<Self> {
         let Some(last) = writes.last() else { return Ok(self.clone()) };
-        if writes.len() == 1 {
-            return self.with_applied(writes[0]);
-        }
         let mut next = self.clone();
         next.mutate_visible(|visible| {
             if !visible.layered.is_empty() {
@@ -679,7 +658,8 @@ impl Snapshot {
             if let Some(catalog) = catalog_owned {
                 visible.table_catalog = Arc::new(catalog);
             }
-            visible.basis = Some(last.tx_key());
+            // The clock that ordered the writes gives the basis, so the two cannot part.
+            visible.basis = visible.durable.latest_completed_tx();
             visible.system_time_cap = Some(last.tx_key().system_time);
             Ok(())
         })?;

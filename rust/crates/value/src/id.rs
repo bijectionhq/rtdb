@@ -27,17 +27,13 @@ impl Iid {
         Ok((self.0[depth / 4] >> (6 - (depth % 4) * 2)) & 3)
     }
 
-    /// The iid of a placed row: its place's four bytes, then the first twelve of its entity digest.
-    pub fn placed(place: [u8; 4], entity: &[u8]) -> Self {
-        let mut bytes = [0; 16];
-        bytes[..4].copy_from_slice(&place);
-        bytes[4..].copy_from_slice(&entity[..12]);
-        Self(bytes)
-    }
+    /// The iid of a placed row: its place's four bytes, then the first twelve of `home`, its iid at `Home`.
+    pub fn placed(place: [u8; 4], home: &Self) -> Self { Self(placed::at(place, &home.0)) }
 }
 
 mod place;
 pub use place::Place;
+mod placed;
 
 /// The refusal of a placement declaration that changes a table's class: a class, `Home` included, never changes once
 /// the table holds a declaration or a row.
@@ -475,7 +471,7 @@ impl TableIids {
 
     /// A placed IID starts with its place and uses the first twelve bytes of the row's IID at `Home`.
     pub fn placed(&self, place: [u8; 4], id: &EntityId) -> Iid {
-        Iid::placed(place, self.of(id).as_bytes())
+        Iid::placed(place, &self.of(id))
     }
 
     /// The place of a row under the table's placement class.
@@ -551,6 +547,20 @@ impl RowKeying for RowIids {
     fn place(&self, locality: &EntityId) -> Place { self.place(locality) }
 
     fn iid_at(&self, place: Place, id: &EntityId) -> Iid { self.iids.at(place, id) }
+}
+
+impl RowIids {
+    /// Whether `stated` addresses the row `id` of a table placed by another column. Its place follows from `locality`
+    /// where the caller knows that. Elsewhere it is what `stated` says, and only the row's own bytes are compared.
+    /// A row of a home table or of a table placed by id has no stated address.
+    pub fn states(&self, id: &EntityId, locality: Option<&EntityId>, stated: Iid) -> bool {
+        let place = match (self.locality_column(), locality.map(|locality| self.place(locality))) {
+            (None, _) | (_, Some(Place::Home)) => return false,
+            (Some(_), Some(Place::At(place))) => Some(place),
+            (Some(_), None) => None,
+        };
+        placed::addresses(place, &self.iids.of(id).0, &stated.0)
+    }
 }
 
 #[cfg(test)]
@@ -661,8 +671,8 @@ mod placement_tests {
 
     #[test]
     fn a_placed_iid_is_its_place_then_twelve_bytes_of_its_entity_digest() {
-        let digest: Vec<u8> = (0..32).collect();
-        let iid = Iid::placed([0xaa, 0xbb, 0xcc, 0xdd], &digest);
+        let home = Iid(std::array::from_fn(|byte| byte as u8));
+        let iid = Iid::placed([0xaa, 0xbb, 0xcc, 0xdd], &home);
         assert_eq!(iid.to_string(), "aabbccdd000102030405060708090a0b");
     }
 

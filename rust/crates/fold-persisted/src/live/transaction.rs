@@ -15,7 +15,7 @@ use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_format::batch::{EventBatch, owned_event_batch};
 use rtdb_format::trie::TrieConfig;
 use {
-    rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, PLACEMENT_IMMUTABLE, PLACEMENT_LOCALITY, Place, PlacementClass, TableIids, TableRef}, time::{EventHeader, EventOp, EventPosition, Interval, RowVersion}, logical::LogicalType, timestamp::Timestamp, position::TransactionKey, value::Value},
+    rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, PLACEMENT_IMMUTABLE, PLACEMENT_LOCALITY, Place, PlacementClass, RowIids, TableIids, TableRef}, time::{EventHeader, EventOp, EventPosition, Interval, RowVersion}, logical::LogicalType, timestamp::Timestamp, position::TransactionKey, value::Value},
 };
 
 use crate::live::{IndexBatch, LiveTable, SqlIndexEdit, StagedWrite, TableWrite, document_type_bytes};
@@ -248,16 +248,32 @@ impl<S: TransactionBase> TransactionBuffer<S> {
         let iid = self.row_iid(&table, id, None)?;
         self.append(table, StoredEvent { admission: None, position: None, origin: None, commit_position: 0, entity_key: None, iid, system_from: self.tx_key.system_time, valid_time, operation: StoredOperation::DELETE, recency: None })
     }
-    /// Deletes the row keyed at `iid` over `valid_time`: how a row of a table placed by a column other than `_id`, keyed
-    /// by its locality value as well as its `_id` (SHARD-v1 §7), is deleted at its place.
-    pub fn delete_iid(&mut self, table: &TableRef, iid: Iid, valid_time: Interval) -> Result<()> {
+    /// The address that a record states for the row `id` of `table`, which is placed by a column other than `_id`
+    /// (SHARD-v1 §7). Refuses an address of any other row, and one at another place where `locality` is known.
+    fn stated_iid(&self, table: &TableRef, id: &EntityId, locality: Option<&EntityId>, stated: Iid) -> Result<Iid> {
+        if !RowIids::new(self.iids(table), self.placement(table)).states(id, locality, stated) {
+            return Err(invalid(format!("A stated address in {table} is not the address of its row")));
+        }
+        Ok(stated)
+    }
+    /// Deletes the row `id` over `valid_time` at the address `stated` for it: how a row that is keyed by its locality
+    /// value as well as its `_id` is deleted at its place.
+    pub fn delete_placed(
+        &mut self, table: &TableRef, id: &EntityId, locality: Option<&EntityId>, stated: Iid, valid_time: Interval,
+    ) -> Result<()> {
+        let iid = self.stated_iid(table, id, locality, stated)?;
         self.append_to(table, StoredEvent { admission: None, position: None, origin: None, commit_position: 0, entity_key: None, iid, system_from: self.tx_key.system_time, valid_time, operation: StoredOperation::DELETE, recency: None }).map(drop)
     }
     pub fn erase(&mut self, table: TableRef, id: &EntityId) -> Result<()> {
         let iid = self.row_iid(&table, id, None)?;
         self.erase_iid(&table, iid)
     }
-    pub fn erase_iid(&mut self, table: &TableRef, iid: Iid) -> Result<()> {
+    /// Erases the row `id` at the address `stated` for it: see [`Self::delete_placed`].
+    pub fn erase_placed(&mut self, table: &TableRef, id: &EntityId, locality: Option<&EntityId>, stated: Iid) -> Result<()> {
+        let iid = self.stated_iid(table, id, locality, stated)?;
+        self.erase_iid(table, iid)
+    }
+    fn erase_iid(&mut self, table: &TableRef, iid: Iid) -> Result<()> {
         self.append_to(table, StoredEvent { admission: None, position: None, origin: None, commit_position: 0, entity_key: None, iid, system_from: self.tx_key.system_time, valid_time: Interval::ALL, operation: StoredOperation::Erase, recency: None }).map(drop)
     }
     pub fn puts_metadata_unit(&self, table: &TableRef, iid: Iid, key: Option<(u8, &[u8])>) -> Result<bool> {
@@ -345,10 +361,15 @@ impl<S: TransactionBase> TransactionBuffer<S> {
 
     /// Stages a row-derived put whose Arrow buffers already carry memory grants.
     /// Their observed cells contribute to the table schema as rows, with no additional declaration.
+    /// The row lies at the address of `id`, as [`Self::put`] keys it. `cells` hold its locality value.
     pub fn append_funded_put_document(
-        &mut self, table: &TableRef, document: rtdb_columnar::FundedColumn, header: EventHeader,
-        admission: Option<&rtdb_format::event::EventAdmission>,
+        &mut self, table: &TableRef, id: &EntityId, cells: Option<&StructFields<Value>>, document: rtdb_columnar::FundedColumn,
+        valid_time: Interval, admission: Option<&rtdb_format::event::EventAdmission>,
     ) -> Result<()> {
+        let header = EventHeader {
+            iid: self.row_iid(table, id, cells)?, system_from: self.tx_key.system_time, valid_time, op: EventOp::Put,
+            position: None, commit_position: 0,
+        };
         self.append_written_puts(table, vec![header], Some(&StructFields::new()), |headers, budget| {
             let batch = rtdb_format::batch::funded_put_batch(Arc::clone(document.array()), headers, budget)?;
             match admission {

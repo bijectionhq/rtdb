@@ -1639,7 +1639,7 @@ mod tests {
                 Some(score) => batch.put_byte_key(table.clone(), StructFields::from([
                     ("_id".into(), Value::Binary(key.clone())), ("score".into(), Value::I64(score)),
                 ]), valid).unwrap(),
-                None => batch.delete_iid(&table, last.unwrap().iid, valid).unwrap(),
+                None => batch.delete(table.clone(), &rtdb_value::id::EntityId::Binary(key.clone()), valid).unwrap(),
             }
             last = batch.last_buffered_event(&table);
             rows.apply(&batch.stage().unwrap()).unwrap();
@@ -1773,7 +1773,7 @@ mod tests {
         let rows = PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys()).unwrap();
         let memory = MemoryBudget::new(1 << 20);
         let table = TableRef::new("app", "jobs");
-        let route = |version, id: u8, delete: Option<Iid>| {
+        let route = |version, id: u8, delete: bool| {
             let key = TransactionKey { tx_id: TxId(version), system_time: Timestamp(version * 10) };
             let mut batch = TransactionBuffer::new(rows.snapshot(), key, Arc::clone(&memory)).unwrap();
             let mut put = |id| batch.put_byte_key(table.clone(), StructFields::from([
@@ -1782,8 +1782,8 @@ mod tests {
                 ("notes".into(), Value::Binary(vec![0; 32 << 10])),
             ]), Interval::ALL).unwrap();
             put(b'z');
-            if let Some(iid) = delete {
-                batch.delete_iid(&table, iid, Interval::ALL).unwrap();
+            if delete {
+                batch.delete(table.clone(), &rtdb_value::id::EntityId::Binary(row_key(b"queue", &[id])), Interval::ALL).unwrap();
             } else {
                 put(id);
             }
@@ -1794,9 +1794,9 @@ mod tests {
                 iid: event.iid, access: Access::default(),
             }
         };
-        let first = route(1, b'a', None);
-        let second = route(2, b'a', None);
-        let deleted = route(3, b'a', Some(second.iid));
+        let first = route(1, b'a', false);
+        let second = route(2, b'a', false);
+        let deleted = route(3, b'a', true);
         assert_eq!(first.iid, second.iid);
         let position = deleted.position;
         let through = rtdb_value::coord::TimedCut { basis: Basis::new(database, 3), system_time: Timestamp(30) };

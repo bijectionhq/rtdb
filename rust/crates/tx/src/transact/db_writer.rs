@@ -75,6 +75,13 @@ pub(crate) fn point(lineage_keys: &LineageKeys, table: &TableRef, id: &EntityId)
 /// Whether `table` is a typed table, never one of the index tables (`name$index`) that hold its entries.
 pub(crate) fn typed_data_table(table: &TableRef) -> bool { rtdb_typed::model::typed_table(&table.schema, &table.table) }
 
+/// The locality value that the key of a typed row carries. The key of any other row carries none.
+fn key_place(table: &TableRef, id: &EntityId) -> Option<EntityId> {
+    let EntityId::Binary(key) = id else { return None };
+    if !typed_data_table(table) { return None; }
+    rtdb_value::place::split_key(key).map(|(place, _)| EntityId::Binary(place.to_vec()))
+}
+
 /// The read of the typed row stored at `key` of `table`, whose placement class is `class`, at the iid it lies under
 /// (SHARD-v2): at the place its key carries where the class places the table by it, and at `Home` otherwise. A key that
 /// names no place in a placed table is read at `Home`, where nothing lies: the decision that keys it refuses it.
@@ -802,14 +809,9 @@ fn stage_over(
                 }
                 if let Some(row) = typed_put {
                     let Some(Value::Binary(key)) = cells.get("_id") else { return Err(crate::errors::invalid_record()); };
-                    let iid = buffer.row_iid(table, &EntityId::Binary(key.clone()), Some(cells))?;
                     let document = crate::typed::cells::document(row, key, cut.basis, memory)?;
-                    let header = rtdb_value::time::EventHeader {
-                        iid, system_from: cut.system_time, valid_time: *valid, op: rtdb_value::time::EventOp::Put,
-                        position: None, commit_position: 0,
-                    };
                     let admission = write_admission.filter(|_| application_event_table(effect).is_some());
-                    buffer.append_funded_put_document(table, document, header, admission)?;
+                    buffer.append_funded_put_document(table, &EntityId::Binary(key.clone()), Some(cells), document, *valid, admission)?;
                 } else if adapter_batch && *table != crate::typed::routers::router_generations_table() {
                     buffer.put_byte_key(table.clone(), cells.clone(), *valid)?;
                 } else {
@@ -820,16 +822,16 @@ fn stage_over(
                 buffer.delete(table.clone(), id, *valid)?;
                 buffer.record_last_delete_units(table, DeleteUnits::of(units.iter().map(Vec::as_slice)))?;
             }
-            Effect::DeletePlaced { table, iid, valid, units, .. } => {
-                buffer.delete_iid(table, *iid, *valid)?;
+            Effect::DeletePlaced { table, id, iid, valid, units } => {
+                buffer.delete_placed(table, id, key_place(table, id).as_ref(), *iid, *valid)?;
                 buffer.record_last_delete_units(table, DeleteUnits::of(units.iter().map(Vec::as_slice)))?;
             }
             Effect::Erase { table, id } => {
                 buffer.erase(table.clone(), id)?;
                 meta = meta.record_erase(erase_by()?)?;
             }
-            Effect::EraseIid { table, iid, .. } => {
-                buffer.erase_iid(table, *iid)?;
+            Effect::EraseIid { table, id, iid } => {
+                buffer.erase_placed(table, id, key_place(table, id).as_ref(), *iid)?;
                 meta = meta.record_erase(erase_by()?)?;
             }
             Effect::EraseVersions { table, id, iid, versions, ends_visible, kept_counts } => {

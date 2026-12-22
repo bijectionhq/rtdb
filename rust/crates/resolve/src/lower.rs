@@ -271,7 +271,10 @@ mod tests {
         let class = rtdb_value::id::PlacementClass::PlaceBy { column: "customer".into() };
         let placed = keys.table(&orders).at(keys.place_of(&class, &EntityId::String("acme".into())), &EntityId::Integer(1));
         let mut buffer = buffer(now);
-        buffer.erase_iid(&orders, placed).unwrap();
+        buffer.append_to(&orders, rtdb_format::event::StoredEvent {
+            admission: None, position: None, origin: None, commit_position: 0, entity_key: None, iid: placed, system_from: now,
+            valid_time: Interval::ALL, operation: rtdb_format::event::StoredOperation::Erase, recency: None,
+        }).unwrap();
         buffer.erase(docs(), &EntityId::Integer(2)).unwrap();
         let staged = buffer.stage().unwrap();
         let home = keys.table(&docs()).of(&EntityId::Integer(2));
@@ -297,7 +300,10 @@ mod tests {
         let placed = keys.table(&orders).at(keys.place_of(&class, &EntityId::String("acme".into())), &EntityId::Integer(1));
         let valid = Interval::new(Timestamp(10), Timestamp::MAX).unwrap();
         let mut buffer = buffer(now);
-        buffer.delete_iid(&orders, placed, valid).unwrap();
+        buffer.append_to(&orders, rtdb_format::event::StoredEvent {
+            admission: None, position: None, origin: None, commit_position: 0, entity_key: None, iid: placed, system_from: now,
+            valid_time: valid, operation: rtdb_format::event::StoredOperation::DELETE, recency: None,
+        }).unwrap();
         buffer.delete(docs(), &EntityId::Integer(2), valid).unwrap();
         let staged = buffer.stage().unwrap();
         let home = keys.table(&docs()).of(&EntityId::Integer(2));

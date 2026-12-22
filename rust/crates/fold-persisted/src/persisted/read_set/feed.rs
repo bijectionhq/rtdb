@@ -337,7 +337,7 @@ pub fn feed_iid_bounds(row_iids: &RowIids, lo: &[u8], hi: Option<&[u8]>) -> std:
         && end.as_deref().is_none_or(|end| hi.is_some_and(|hi| hi <= end))
         && let Place::At(prefix) = row_iids.place(&EntityId::Binary(place.to_vec()))
     {
-        return Iid::placed(prefix, &Iid::MIN.0)..=Iid::placed(prefix, &Iid::MAX.0);
+        return Iid::placed(prefix, &Iid::MIN)..=Iid::placed(prefix, &Iid::MAX);
     }
     Iid::MIN..=Iid::MAX
 }
