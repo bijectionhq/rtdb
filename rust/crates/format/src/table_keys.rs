@@ -236,7 +236,7 @@ impl TrieKey {
     /// recency is the last instant at which it can, and a historical file holds none past its date. A file without a
     /// date bounds nothing.
     pub fn may_hold_at(&self, floor: Timestamp) -> bool {
-        self.recency.and_then(|date| date.epoch_day().checked_mul(86_400_000_000)).is_none_or(|end| floor.0 < end)
+        crate::dated_file::may_hold(self.recency.and_then(|date| date.epoch_day().checked_mul(86_400_000_000)), floor.0)
     }
     pub fn part(&self) -> &[u8] { &self.part }
     pub fn through(&self) -> Version { self.through }

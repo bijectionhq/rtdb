@@ -1,5 +1,5 @@
 {
-  "summary": "The fenced tail a recovery replays. A walk from the segment a writer continues takes an older segment only when it ends right before the oldest one held, and opens only with a root that reaches the oldest segment. So for any walk every position above the root and below the writer's own segment is in exactly one segment of the tail: recovery misses no record and applies none twice.",
+  "summary": "The fenced tail a recovery replays. A walk from the segment a writer continues takes an older segment only when it ends right before the oldest one held, and opens only with a root that reaches the oldest segment. So for any walk every position above the root and below the writer's own segment is in exactly one segment of the tail: recovery misses no record and applies none twice. At each segment the walk opens the listed root only when that root reaches the segment.",
   "caller_sources": [
     "rust/crates/writer/src/recovery.rs"
   ],
@@ -10,7 +10,9 @@
     "--verify-module",
     "tail",
     "--verify-module",
-    "laws"
+    "laws",
+    "--verify-module",
+    "step"
   ],
   "required_functions": {
     "proof::tail::FencedTail::below": "rust/crates/writer/src/recovery/tail.rs",
@@ -19,7 +21,8 @@
     "proof::laws::holder": "verification/verus/recovery_tail/laws.rs",
     "proof::laws::above": "verification/verus/recovery_tail/laws.rs",
     "proof::laws::once": "verification/verus/recovery_tail/laws.rs",
-    "proof::laws::recovers": "verification/verus/recovery_tail/laws.rs"
+    "proof::laws::recovers": "verification/verus/recovery_tail/laws.rs",
+    "proof::step::next": "rust/crates/writer/src/recovery/step.rs"
   },
   "controls": {
     "a_gap_is_walked_over": {
@@ -52,6 +55,23 @@
         {
           "file": "rust/crates/writer/src/recovery/tail.rs",
           "function": "opened",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_root_below_the_walk_is_opened": {
+      "defect": "The listed root is opened although it ends below the predecessor.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/recovery/step.rs",
+          "find": "    if reached { return Step::Open; }\n",
+          "replace": "    if listed.is_some() { return Step::Open; }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/recovery/step.rs",
+          "function": "next",
           "category": "postcondition not satisfied"
         }
       ]

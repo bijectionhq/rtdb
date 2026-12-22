@@ -7,6 +7,7 @@
     "proof::decision_step::retains_cell": "rust/crates/maintenance/src/compact/decision_step.rs",
     "proof::decision_step::emission": "rust/crates/maintenance/src/compact/decision_step.rs",
     "proof::horizon_step::system_cell_closed": "rust/crates/maintenance/src/compact/horizon_step.rs",
+    "proof::laws::a_closed_cell_is_never_read": "verification/verus/compaction_step/laws.rs",
     "proof::laws::strict_key_is_total": "verification/verus/compaction_step/laws.rs",
     "proof::laws::ordered_keys_are_transitive": "verification/verus/compaction_step/laws.rs",
     "proof::laws::duplicate_leaves_the_prior_key_unchanged": "verification/verus/compaction_step/laws.rs"

@@ -483,7 +483,9 @@ fn fold(field: &Field, array: &dyn Array, mask: &Mask, with_bloom: bool, blooms:
     if byte_backed {
         statistics.bytes_seen = true;
         for row in mask.rows(array.len()) {
-            let Some(value) = byte_cell(array, row) else { continue };
+            if array.is_null(row) { continue; }
+            // A cell left out would let a read skip a page that holds it.
+            let value = byte_cell(array, row).ok_or_else(|| invalid("Metadata array and field disagree"))?;
             statistics.byte_bounds = Some(ByteBounds::with(statistics.byte_bounds.take(), value));
         }
         if with_bloom {

@@ -161,10 +161,14 @@ impl LeafStatistics<'_> {
         self.columns().find(|column| column.name() == Some(name) && column.flag("root-col?") == Some(true))
     }
 
-    /// Resolves the element column summary of a root list or set column (such as `_units`), if recorded.
+    /// Resolves the element column summary of a root list or set column (such as `_units`), if one summary covers every
+    /// element. A column that holds both lists and sets has two, and neither says what the other holds.
     pub fn list_element_column(&self, name: &str) -> Option<ColumnStatistics<'_>> {
         let column = self.root_column(name)?;
-        let child = column.child_index("list").or_else(|| column.child_index("set"))?;
+        let child = match (column.child_index("list"), column.child_index("set")) {
+            (Some(child), None) | (None, Some(child)) => child,
+            _ => return None,
+        };
         let local = usize::try_from(child).ok()?.checked_sub(self.base_offset())?;
         self.column_at(local)
     }
@@ -1766,6 +1770,35 @@ mod metadata_wave_tests {
         drop(file);
         drop(bytes);
         assert_eq!(n.values().as_ref(), &[-1, 4, 6]);
+    }
+
+    #[test]
+    fn a_column_of_lists_and_sets_has_no_one_element_summary() {
+        let put = |iid: u8, units: Value| StoredEvent {
+            admission: None, position: None, origin: None, commit_position: 0, entity_key: None,
+            iid: Iid([iid; 16]), system_from: Timestamp(10), valid_time: Interval::ALL,
+            operation: StoredOperation::Put(StructFields::from([("_units".to_owned(), units)])), recency: None,
+        };
+        let listed = Value::list(vec![Value::Binary(b"a".to_vec())]);
+        let set = Value::Set(vec![Value::Binary(b"z".to_vec())]);
+        for (events, one) in [
+            (vec![put(1, listed.clone())], true), (vec![put(2, set.clone())], true), (vec![put(1, listed), put(2, set)], false),
+        ] {
+            let types = events.iter().map(|event| match &event.operation {
+                StoredOperation::Put(row) => row.get("_units").unwrap().logical_type(),
+                _ => unreachable!(),
+            }).collect::<Vec<_>>();
+            let fields = StructFields::from([("_units".to_owned(), LogicalType::join_all(&types))]);
+            let page = crate::batch::build_event_batch(&events, Some(fields), None).unwrap();
+            let mut builder = MetadataBuilder::new(false, true, StatsSeed::from_subkey(&[0x3c; 32]));
+            builder.write_leaf(&page).unwrap();
+            let (file, _) = builder.finish(35 * 86_400_000_000).unwrap();
+            let columns = file.nodes().iter().find_map(|node| match node {
+                MetadataNode::Leaf { columns, .. } => Some(columns),
+                _ => None,
+            }).unwrap();
+            assert_eq!(columns.statistics().unwrap().list_element_column("_units").is_some(), one);
+        }
     }
 
     #[test]

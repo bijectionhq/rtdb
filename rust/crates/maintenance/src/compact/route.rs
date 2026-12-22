@@ -24,3 +24,22 @@ pub fn recency_partition(recency: Timestamp, partition: RecencyPartition) -> Res
         RecencyPartition::Year => CivilDate::from_ymd(date.year() + 1, 1, 1),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A read skips a file whose date is at or before its floor, so the date must not precede the recency of any row.
+    #[test]
+    fn a_partition_date_is_never_before_the_recency_it_holds() {
+        const DAY: i64 = 86_400_000_000;
+        for day in (-800..800).chain(10_950..12_050) {
+            for micros in [day * DAY, day * DAY + 1, day * DAY + DAY - 1] {
+                for partition in [RecencyPartition::Week, RecencyPartition::Month, RecencyPartition::Quarter, RecencyPartition::Year] {
+                    let date = recency_partition(Timestamp(micros), partition).unwrap();
+                    assert!(date.epoch_day() * DAY >= micros, "{partition:?} {micros} {date:?}");
+                }
+            }
+        }
+    }
+}

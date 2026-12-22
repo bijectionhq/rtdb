@@ -1,4 +1,5 @@
 use crate::decision_step::{Key, KeyAdvance, advance, before};
+use crate::horizon_step::cell_closed_by_horizon;
 use vstd::prelude::*;
 
 verus! {
@@ -20,6 +21,14 @@ pub proof fn ordered_keys_are_transitive(first: Key, second: Key, third: Key)
 pub fn duplicate_leaves_the_prior_key_unchanged(key: Key) {
     let outcome = advance(Some(key), key);
     assert(outcome == KeyAdvance::DuplicateKey(key));
+}
+
+/// A merge drops a version only when each of its cells is closed. `horizon` is the last time before the first readable
+/// one, so no read at a valid and a system time finds a closed cell current.
+pub proof fn a_closed_cell_is_never_read(lower: int, upper: int, system_to: int, horizon: int, valid: int, system: int)
+    requires cell_closed_by_horizon(lower, upper, system_to, horizon), horizon < system,
+    ensures !(lower <= valid < upper && system < system_to),
+{
 }
 
 }

@@ -16,7 +16,9 @@ use uuid::Uuid;
 
 use rtdb_fold_persisted::durable_roots::{ColdImage, RootNamed, StoredRoots, newest_replay_base, object_at, publication::PublishedCheckpoint};
 
+mod step;
 mod tail;
+use step::{Link, Step};
 use tail::FencedTail;
 
 /// A `Hot` head this node's CAS installed, with the capability to write its segment that the seal returned: the one
@@ -210,49 +212,32 @@ async fn walk_through_mode(
     let mut tail = FencedTail::below(current.genesis.base.0);
     let mut segment = current.clone();
     let root = loop {
-        let covering = newest.as_ref().filter(|image| image.through >= segment.genesis.predecessor_end());
-        let woken;
-        let covering = match &segment.genesis.predecessor {
-            // The register can lack a parked root whose writer stopped before its register edit. The genesis names it.
-            predecessor @ Predecessor::Checkpoint(cp) if through.is_none_or(|limit| cp.through <= limit)
-                && covering.is_none_or(|image| names(predecessor, image) == Some(false)) =>
-            {
+        let end = segment.genesis.predecessor_end();
+        let predecessor = &segment.genesis.predecessor;
+        let listed = newest.as_ref().map(|image| image.through.0);
+        let other = newest.as_ref().is_some_and(|image| names(predecessor, image) == Some(false));
+        let link = match predecessor {
+            Predecessor::Segment { .. } => Link::Segment,
+            Predecessor::Checkpoint(cp) => Link::Parked(cp.through.0),
+            Predecessor::Root { .. } | Predecessor::Empty => Link::Birth,
+        };
+        // A database's birth root carries its window, so only its root object, written before its first append, can stand
+        // for it.
+        let missing = || Anomaly::from_code(crate::errors::ROOT_MISSING, "The root a genesis continues has no root object");
+        let parked;
+        let image = match (step::next(end.0, listed, link, through.map(|limit| limit.0), other), &newest, predecessor) {
+            (Step::Open, Some(image), _) => image,
+            (Step::ReadParked, _, Predecessor::Checkpoint(cp)) => {
                 match object_at(store, log.database(), cp.through, RootNamed::Checkpoint(&cp.reference())).await {
-                    Ok(image) => { woken = image; Some(&woken) }
-                    Err(error) if covering.is_none() && error.is(&Kind::NotFound(NotFoundKind::MissingObject)) => None,
+                    Ok(image) => parked = image,
+                    Err(error) if listed.is_none_or(|listed| listed < end.0) && error.is(&Kind::NotFound(NotFoundKind::MissingObject)) => {
+                        return Err(missing());
+                    }
                     Err(error) => return Err(error),
                 }
+                &parked
             }
-            _ => covering,
-        };
-        match (&segment.genesis.predecessor, covering) {
-            (predecessor, Some(image)) => {
-                if let Predecessor::Checkpoint(cp) = predecessor {
-                    if !matches!(cp.evidence, logkeeper_contract::CheckpointEvidence::Sealed { .. })
-                        || cp.verify_evidence(verifier).is_err()
-                    {
-                        return Err(Anomaly::from_code(crate::errors::PREDECESSOR_UNSIGNED, "The wake checkpoint failed verification"));
-                    }
-                }
-                check_replay_base(log, image)?;
-                let owner = image.basis.checkpoint().map(|cp| (cp.genesis().id(), cp.through));
-                if !admits_replay(segment.id, segment.genesis.base, segment.genesis.last_allowed, image.through, owner) {
-                    // A successor can publish between the head read and an unbounded listing.
-                    if through.is_none() && owner.is_some_and(|(id, at)| id != segment.id && at == image.through) {
-                        return Err(Anomaly::from_code(crate::errors::ROOT_OVERTAKEN, "Another segment published beyond the observed replay head"));
-                    }
-                    return Err(Anomaly::from_code(rtdb_fold_persisted::errors::ROOT_MISMATCH, "The replay image skips positions outside its segment"));
-                }
-                check_fenced_image(log, &segment.genesis, image)?;
-                if names(predecessor, image) == Some(false) {
-                    return Err(Anomaly::from_code(rtdb_fold_persisted::errors::ROOT_MISMATCH, "The root object is not the root the genesis continues"));
-                }
-                if mode == WalkMode::WriterRecovery {
-                    walk_covered_predecessors(log, store, &segment, Some(&mut tail)).await?;
-                }
-                break image.clone();
-            }
-            (Predecessor::Segment { .. }, None) => {
+            (Step::WalkOlder, ..) => {
                 let older = match reads.predecessor(&segment).await {
                     Ok(Some(older)) => older,
                     Ok(None) | Err(Refusal::NotFound | Refusal::Punctured | Refusal::Lapsed) => {
@@ -266,13 +251,34 @@ async fn walk_through_mode(
                 let end = check_predecessor(log, &segment, &older)?;
                 extend_tail(&mut tail, &older, end)?;
                 segment = older;
+                continue;
             }
-            // A database's birth root carries its window, so only its root object, written before its first append,
-            // can stand for it.
-            (Predecessor::Root { .. } | Predecessor::Checkpoint(_) | Predecessor::Empty, None) => {
-                return Err(Anomaly::from_code(crate::errors::ROOT_MISSING, "The root a genesis continues has no root object"));
+            (Step::Open | Step::ReadParked | Step::Missing, ..) => return Err(missing()),
+        };
+        if let Predecessor::Checkpoint(cp) = predecessor {
+            if !matches!(cp.evidence, logkeeper_contract::CheckpointEvidence::Sealed { .. })
+                || cp.verify_evidence(verifier).is_err()
+            {
+                return Err(Anomaly::from_code(crate::errors::PREDECESSOR_UNSIGNED, "The wake checkpoint failed verification"));
             }
         }
+        check_replay_base(log, image)?;
+        let owner = image.basis.checkpoint().map(|cp| (cp.genesis().id(), cp.through));
+        if !admits_replay(segment.id, segment.genesis.base, segment.genesis.last_allowed, image.through, owner) {
+            // A successor can publish between the head read and an unbounded listing.
+            if through.is_none() && owner.is_some_and(|(id, at)| id != segment.id && at == image.through) {
+                return Err(Anomaly::from_code(crate::errors::ROOT_OVERTAKEN, "Another segment published beyond the observed replay head"));
+            }
+            return Err(Anomaly::from_code(rtdb_fold_persisted::errors::ROOT_MISMATCH, "The replay image skips positions outside its segment"));
+        }
+        check_fenced_image(log, &segment.genesis, image)?;
+        if names(predecessor, image) == Some(false) {
+            return Err(Anomaly::from_code(rtdb_fold_persisted::errors::ROOT_MISMATCH, "The root object is not the root the genesis continues"));
+        }
+        if mode == WalkMode::WriterRecovery {
+            walk_covered_predecessors(log, store, &segment, Some(&mut tail)).await?;
+        }
+        break image.clone();
     };
     let through = root.through;
     tail.opened(root, through.0).ok_or_else(|| {

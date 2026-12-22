@@ -1,0 +1,59 @@
+{
+  "summary": "The test that lets a read skip a historical file by its date. A file whose date passes the last coordinate of each version is never skipped while one of them can answer.",
+  "caller_sources": [
+    "rust/crates/format/src/table_keys.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::dated_file::a_current_version_is_never_skipped": "rust/crates/format/src/dated_file.rs",
+    "proof::dated_file::may_hold": "rust/crates/format/src/dated_file.rs"
+  },
+  "controls": {
+    "an_undated_file_is_skipped": {
+      "defect": "A file without a date is skipped.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/dated_file.rs",
+          "find": "        Some(end) => floor < end,\n        None => true,\n    }\n}\n\n/// A file",
+          "replace": "        Some(end) => floor < end,\n        None => false,\n    }\n}\n\n/// A file"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/dated_file.rs",
+          "function": "a_current_version_is_never_skipped",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/format/src/dated_file.rs",
+          "function": "may_hold",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_date_one_past_the_floor_is_skipped": {
+      "defect": "A file is skipped although its date passes the floor by one.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/dated_file.rs",
+          "find": "        Some(end) => floor < end,\n        None => true,\n    }\n}\n\n/// A file",
+          "replace": "        Some(end) => floor + 1 < end,\n        None => true,\n    }\n}\n\n/// A file"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/dated_file.rs",
+          "function": "a_current_version_is_never_skipped",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/format/src/dated_file.rs",
+          "function": "may_hold",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

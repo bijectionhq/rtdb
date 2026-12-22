@@ -598,6 +598,17 @@ impl ColdImage {
         RootObject { root: self.root.clone(), basis: self.basis.clone() }
     }
 
+    /// The object `name` gives this image's bytes, with those bytes, once a read of it gives this image back. A recovery
+    /// refuses an object that reads as anything else, so none is written.
+    fn named_object(&self, db: Uuid, name: impl FnOnce(&[u8]) -> Result<Passthrough>) -> Result<(Passthrough, Bytes)> {
+        let bytes = self.object().encode()?;
+        let object = name(&bytes)?;
+        if RootObject::stored(db, object.key(), &bytes)? != *self {
+            return Err(malformed("a root object does not read back as its image"));
+        }
+        Ok((object, bytes))
+    }
+
     /// The image of the `Cold` head a seal installed, which carries the basis the log gave it; `None` for any other head.
     pub fn of_cold_head(head: &Head) -> Option<Self> {
         match head {
@@ -1510,6 +1521,7 @@ pub async fn put_birth_root(
     witnessed: Option<Witnessed>,
 ) -> Result<()> {
     let root = cold.decode()?;
+    let (object, bytes) = cold.named_object(child, |_| birth_object_path(child))?;
     let parent = root.lost().or(match &root { ColdRoot::Fork(fork) => Some(fork.parent), _ => None });
     rtdb_lineage::lineage::require_birth_open(store, child, parent).await?;
     let settled = birth_object(store, child).await?.is_some_and(|birth| birth.object() == cold.object());
@@ -1569,7 +1581,7 @@ pub async fn put_birth_root(
         }
         return Err(error);
     }
-    birth_object_path(child)?.write(store, cold.object().encode()?).await?;
+    object.write(store, bytes).await?;
     // §2.10-H.19 G7: the child is registered before its first slot read, and births are never refused by a fence
     // instance. An eraser's post-create scan finds it, or its first slot read follows the create and gates it by its
     // ancestry; its inherited versions lie at or below its parent's settled cut.

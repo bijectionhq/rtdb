@@ -2326,7 +2326,6 @@ Written, not run (no cargo, no terraform under the owner rule):
   Nothing was compiled or run.
 - verify(format): page key bounds are built, joined and tested by functions under contract, and the files of a complete cut hold every row at or below it. Unexecuted.
   Owes the `primary_walk` area with controls `page_keeps_its_first_key_as_least`, `joined_page_keeps_one_leaf` and `range_misses_the_last_key`, the `root_cover` area with `inventory_whole`, and `cargo test -p rtdb-format key_bound statistics` and `-p rtdb-fold-persisted page_reader`.
-  The bound comparisons now go byte by byte over at most 64 bytes per key; the flush cost is unmeasured.
 - verify(recovery): the frame of a root object has one reading (`durable_roots/object_frame.rs`). Unexecuted.
   Owes the `root_frame` area with its three controls and `cargo test -p rtdb-fold-persisted durable_roots`. The bytes of the format are unchanged.
 - fix(tx): every head installed over another keeps the keeper bound the replaced head folded, and a replaced pipeline must cover it.
@@ -2471,3 +2470,9 @@ Written, not run (no cargo, no terraform under the owner rule):
 - fix(fork, recovery, cold): a rebuilt root names no archived run of the state it was rebuilt from (`DbHead::rebuilt`).
   Nothing was compiled, proved or run. Owes `cargo test --locked -p rtdb-fold-persisted catalog::pages -p rtdb-writer pipeline`, first `a_filtered_fork_holds_the_archived_versions_it_selects_and_no_other`, and the `inherited-restore` shell gate with its mutants.
   Open: nothing in production removes a cold manifest from a head (`ColdArchiveIndex::retire_compartment` has only test callers), so the cap of a restore over an archive, and a fork's parent edge, last until a root is rebuilt. A job that rewrites the archive under its cap would end them.
+- verify(format): a dated file is skipped only when no version in it can answer. Unexecuted.
+  Owes the `dated_file` area with its two controls, the Lean build of `RTDB.Read.DatedFile`, and `cargo test -p rtdb-format persistence statistics metadata`.
+  A column that holds both lists and sets pruned pages by its lists alone. It now prunes nothing (`a_column_of_lists_and_sets_has_no_one_element_summary`).
+- verify(recovery): the step a recovery walk takes is one function under contract, and a root object is read back before it is stored. Unexecuted.
+  Owes the `recovery_tail` area with `a_root_below_the_walk_is_opened`, the `compaction_step` area with `a_closed_cell_is_never_read`, and `cargo test -p rtdb-writer recovery`, `-p rtdb-fold-persisted durable_roots` and `-p rtdb-maintenance route`.
+  A birth root object has no digest of its own. A changed empty birth that still decodes is not detected.

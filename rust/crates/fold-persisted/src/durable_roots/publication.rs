@@ -113,6 +113,9 @@ pub async fn put_root_leased(
     if checkpoint.root != root_digest(&image.root) || checkpoint.last_masking != root.last_masking {
         return Err(malformed("a root's checkpoint names other root bytes"));
     }
+    if !matches!(image.decode()?, ColdRoot::Root(read) if read == *root) {
+        return Err(malformed("a root does not read back from its bytes"));
+    }
     put_object(store, db, epoch, expires, &image, (root.root_publish.through.0, root.root_publish.root)).await?;
     Ok(stored::stored(root.root_publish.clone(), expires))
 }
@@ -125,8 +128,7 @@ pub async fn put_cold(store: &UnitStore, db: Uuid, epoch: u64, image: &ColdImage
         return Err(malformed("a parked root object requires a Checkpoint basis"));
     };
     image.require_owner(db)?;
-    let bytes = image.object().encode()?;
-    let object = root_object(db, image.through, epoch, &bytes)?;
+    let (object, bytes) = image.named_object(db, |bytes| root_object(db, image.through, epoch, bytes))?;
     CollectionRecords::new(store).store_parked(db, epoch, checkpoint, &object, bytes).await
 }
 
@@ -148,8 +150,7 @@ async fn put_object(
     store: &UnitStore, db: Uuid, epoch: u64, expires: u64, image: &ColdImage, held: RegisteredRoot,
 ) -> Result<()> {
     image.require_owner(db)?;
-    let bytes = image.object().encode()?;
-    let root = root_object(db, image.through, epoch, &bytes)?;
+    let (root, bytes) = image.named_object(db, |bytes| root_object(db, image.through, epoch, bytes))?;
     let records = CollectionRecords::new(store);
     records.claim(db, rtdb_unit_store::publication::claims::Claimant::WriterEpoch { epoch, projected: 0, expires }, None, root.key().clone()).await?;
     if records.read_root_register(db).await?.is_some_and(|register| register.epoch > epoch || !register.supplies(held)) {
