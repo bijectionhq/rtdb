@@ -3191,6 +3191,9 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - `Won::failover` may open the newest listed object.
   The register update through `RootRegister::for_writer` protects a staged image separately from the replayed winners.
   Prove promotion from the recovered log or installed seal against the erase ledgers.
+- `segment_collection::publication_restart` checks the production publication list across trim, checkpoint selection and replay.
+  At every image cut from the opening onward the same references pass the recovered publication guard.
+  This also proves a unique shortest ordered list for those queries. Coverage validation, application of the log records and the register write still require composition.
 - mutation-controls (to register, not run): return `some` for a pending root in `of` (fails `a_drop_rests_on_the_published_root_not_a_newer_unpublished_one`); match by catalog digest instead of the publication in `of` (an overtaken twin answers, same test); hand over `newest_checkpoint` in `roll` (fails `a_self_roll_after_an_uncommitted_catalog_only_root_retires_its_segment`); drop before the register promotes the root (coverage is `none` and the segment stays, `an_idle_self_roll_publishes_its_empty_boundary_root_and_retires_the_old_segment_at_once`).
 - maps-to: `spec/reclamation.allium` `SegmentRetirement.DropRestsOnAPublishedRoot`; Logkeeper CONTRACT §4 "Certified is not published".
 - [Seat roll](verification/rtdb/shells/seat-roll.json) guards the `PublishedCheckpoint::newest_in` call.

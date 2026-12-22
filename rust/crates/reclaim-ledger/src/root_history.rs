@@ -7,6 +7,9 @@ use crate::collection::{Coverage, CoveredRoot, RegisteredRoot};
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 
+mod publication;
+use publication::Publication;
+
 impl CoveredRoot {
     // A replay image can precede both controls that make it usable.
     // The writer's newest_covered limit instead constrains only the image.
@@ -25,7 +28,7 @@ impl CoveredRoot {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RootHistory {
-    publications: Vec<(u64, RegisteredRoot)>,
+    publications: Vec<Publication>,
     // Strictly ordered by physical cut, independent of publication order.
     covered: Vec<CoveredRoot>,
 }
@@ -36,12 +39,13 @@ pub struct RootHistory {
 #[serde(deny_unknown_fields)]
 pub struct RootCheckpoint {
     covered: Vec<CoveredRoot>,
-    publication: Option<(u64, RegisteredRoot)>,
+    publication: Option<Publication>,
 }
 
 impl RootCheckpoint {
     pub fn resume(&self, through: u64) -> Result<RootHistory> {
-        let mut history = RootHistory::default();
+        let publications = publication::resume(self.publication, through).ok_or_else(malformed)?;
+        let mut history = RootHistory { publications, covered: Vec::new() };
         for &record in &self.covered {
             if !record.valid() || record.root.0 > through
                 || !record.coverage_visible_at(through)
@@ -51,10 +55,6 @@ impl RootCheckpoint {
             }
             history.covered.push(record);
         }
-        if let Some((at, root)) = self.publication {
-            if at > through { return Err(malformed()); }
-            history.publish(at, root)?;
-        }
         Ok(history)
     }
 }
@@ -62,8 +62,7 @@ impl RootCheckpoint {
 impl RootHistory {
     pub fn checkpoint(&self, through: u64, required: &BTreeSet<u64>) -> RootCheckpoint {
         let covered = self.projection(through, required);
-        let end = self.publications.partition_point(|(at, _)| *at <= through);
-        let publication = self.publications[..end].last().copied();
+        let publication = publication::latest(&self.publications, through);
         RootCheckpoint { covered, publication }
     }
 
@@ -109,19 +108,14 @@ impl RootHistory {
     }
 
     pub fn publish(&mut self, at: u64, root: RegisteredRoot) -> Result<()> {
-        if self.publications.last() == Some(&(at, root)) { return Ok(()); }
-        if at <= root.0 || self.publications.last().is_some_and(|(previous, _)| at <= *previous) {
-            return Err(malformed());
-        }
-        self.publications.push((at, root));
-        Ok(())
+        publication::record(&mut self.publications, (at, root)).then_some(()).ok_or_else(malformed)
     }
 
     /// The reference identifies the exact committed record. A repeated observation
     /// keeps the first evidence, even across a later publication of the same image.
     pub fn cover(&mut self, at: u64, publication: u64, root: RegisteredRoot) -> Result<()> {
         let record = CoveredRoot { root, evidence: Coverage::Log { publication, covered: at } };
-        if !record.valid() || self.publications.last() != Some(&(publication, root)) {
+        if !record.valid() || !publication::refers_to(&self.publications, (publication, root)) {
             return Err(malformed());
         }
         self.observe(record)
@@ -172,8 +166,7 @@ impl RootHistory {
     }
 
     pub fn trim(&mut self, floor: u64) {
-        let publications = self.publications.partition_point(|entry| entry.0 < floor);
-        self.publications.drain(..publications.min(self.publications.len().saturating_sub(1)));
+        publication::trim(&mut self.publications, floor);
         let covered = self.covered.partition_point(|record| record.root.0 < floor.saturating_sub(1));
         self.covered.drain(..covered.min(self.covered.len().saturating_sub(1)));
     }
@@ -216,6 +209,57 @@ mod tests {
         replacement.trim(16);
         assert_eq!(replacement.newest_covered(Some(14)), None);
         assert!(replacement.covers((15, [5; 32])));
+    }
+
+    #[test]
+    fn trim_keeps_the_publication_needed_by_an_opening_before_a_later_publish() {
+        let old = (1, [1; 32]);
+        let pending = (5, [2; 32]);
+        let later = (8, [3; 32]);
+        let mut history = RootHistory::default();
+        history.publish(3, old).unwrap();
+        history.cover(4, 3, old).unwrap();
+        history.publish(6, pending).unwrap();
+        history.cover(7, 6, pending).unwrap();
+        history.publish(10, later).unwrap();
+        history.cover(11, 10, later).unwrap();
+        let original = history.clone();
+        let required = BTreeSet::new();
+        history.trim(7);
+        assert_eq!(history.publications, [(6, pending), (10, later)]);
+        for through in 6..=11 {
+            assert_eq!(history.checkpoint(through, &required).publication,
+                original.checkpoint(through, &required).publication);
+        }
+        let mut reopened = history.checkpoint(6, &required).resume(6).unwrap();
+        assert!(reopened.cover(7, 6, later).is_err());
+        reopened.cover(7, 6, pending).unwrap();
+        assert!(reopened.covers(pending));
+        reopened.publish(10, later).unwrap();
+        reopened.cover(11, 10, later).unwrap();
+        assert_eq!(reopened.checkpoint(11, &required), original.checkpoint(11, &required));
+        history.trim(10);
+        assert_eq!(history.publications, [(6, pending), (10, later)]);
+        history.trim(11);
+        assert_eq!(history.publications, [(10, later)]);
+        history.trim(u64::MAX);
+        assert_eq!(history.publications, [(10, later)]);
+    }
+
+    #[test]
+    fn a_checkpoint_cannot_supply_a_publication_at_or_before_its_catalog_cut() {
+        let through = u64::MAX;
+        let mut checkpoint = RootCheckpoint::default();
+        assert!(checkpoint.resume(through).is_ok());
+        checkpoint.publication = Some((through, (through, [1; 32])));
+        assert!(checkpoint.resume(through).is_err());
+        checkpoint.publication = Some((through, (through - 1, [1; 32])));
+        assert!(checkpoint.resume(through - 1).is_err());
+        let mut replay = checkpoint.resume(through).unwrap();
+        assert!(replay.publish(through, (through - 1, [1; 32])).is_ok());
+        assert!(replay.publish(through, (through - 1, [2; 32])).is_err());
+        replay.trim(0);
+        assert_eq!(replay.checkpoint(through, &BTreeSet::new()), checkpoint);
     }
 
     #[test]

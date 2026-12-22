@@ -157,6 +157,10 @@
 -- Append RootCovered only after all chain erase jobs ran or were armed.
 -- Re-observing coverage keeps its first evidence and republishing an image leaves that evidence intact.
 -- The certified root checkpoints the latest and still required covered identities plus the last publication through the image cut.
+-- Trimming at the first retained physical record f must preserve the last publication through every cut from max(0, f - 1) onward.
+-- Keep the publication at the opening when it exists and all later publications, even if a later record republishes that same catalog.
+-- A checkpoint opened before a resident later publication must resume with the earlier reference so its next RootCovered can still name it.
+-- Among strictly ordered publication lists these observations determine a unique shortest list. Search visits at most one position plus the bound for half the remaining list, with no visits on an empty list.
 -- Replay all records above through, including writes before p, even when the image already incorporates later file publications.
 -- An unacknowledged coverage that landed therefore survives a crash before any register edit.
 -- Fork selection takes the newest covered identity within its physical bound, including checkpointed observations whose publication frames precede the replay opening.

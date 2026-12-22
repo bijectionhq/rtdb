@@ -1482,3 +1482,8 @@ Written, not run (no cargo, no terraform under the owner rule):
   shell controls, remain unexecuted. Verus checks the typed answer projector
   given a deterministic error projection. The concrete error kind and the
   asynchronous call sites have had source review only.
+- `fix(recovery): retain the opening publication when trimming an advanced history`.
+  The unexecuted native regressions are `cargo test --locked -p rtdb-reclaim-ledger trim_keeps_the_publication_needed_by_an_opening_before_a_later_publish`
+  and `cargo test --locked -p rtdb-reclaim-ledger a_checkpoint_cannot_supply_a_publication_at_or_before_its_catalog_cut`.
+  Unexecuted shell checks include `python3.14 -B verification/rtdb/shell_gate.py registered-retained-roots` and `python3.14 -B verification/rtdb/shell_gate.py --selftest`.
+  The checked publication theorem assumes strict order and image positions below their publications. It does not establish log order, availability of required covered roots or full replay.

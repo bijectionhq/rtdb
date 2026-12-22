@@ -80,6 +80,9 @@ mod register;
 #[path = "../../../../rust/crates/fold-persisted/src/durable_roots/retained/selection.rs"]
 mod selection;
 
+#[path = "../../../../rust/crates/reclaim-ledger/src/root_history/publication.rs"]
+mod publication;
+
 #[path = "../../../../rust/crates/reclaim-ledger/src/collection/retirement.rs"]
 mod retirement;
 
@@ -95,10 +98,48 @@ use laws::{
     Scan, admissible_cut, backed_range, collection_receipt_matches_journal, released_range, sampled, sampled_range, terminal_trace,
 };
 use retirement::{Row, SegmentRetirementState::Settled};
+use publication::Publication;
 use timestamp::Timestamp;
 use vstd::prelude::*;
 
 verus! {
+
+/// Trim an advanced writer, build an older checkpoint and restart it.
+/// The first coverage check uses precisely the publication visible in the
+/// original history at that opening, including when a later one is resident.
+fn publication_restart(
+    entries: &mut Vec<Publication>, floor: u64, cut: u64, wanted: Publication,
+) -> (ok: bool)
+    requires publication::ordered(old(entries)@), publication::first_cut(floor) <= cut,
+    ensures
+        ok == publication::observes(old(entries)@, cut, wanted),
+        forall|other: Seq<Publication>| publication::ordered(other)
+            && #[trigger] publication::same_from(old(entries)@, other, publication::first_cut(floor))
+            ==> final(entries)@.len() <= other.len()
+                && (final(entries)@.len() == other.len() ==> final(entries)@ == other),
+{
+    publication::trim(entries, floor);
+    let opening = publication::latest(entries, cut);
+    let recovered = publication::resume(opening, cut);
+    assert(recovered.is_some());
+    let restored = recovered.unwrap();
+    proof {
+        let first = publication::first_cut(floor);
+        assert(publication::observes(old(entries)@, cut, wanted) == publication::observes(entries@, cut, wanted));
+        assert forall|other: Seq<Publication>| publication::ordered(other)
+            && #[trigger] publication::same_from(old(entries)@, other, first)
+            implies entries@.len() <= other.len()
+                && (entries@.len() == other.len() ==> entries@ == other) by {
+            assert forall|at: u64, p: Publication| at >= first implies
+                #[trigger] publication::observes(entries@, at, p) == #[trigger] publication::observes(other, at, p) by {
+                assert(publication::observes(old(entries)@, at, p) == publication::observes(entries@, at, p));
+                assert(publication::observes(old(entries)@, at, p) == publication::observes(other, at, p));
+            }
+            publication::least(entries@, other, first);
+        }
+    }
+    publication::refers_to(&restored, wanted)
+}
 
 const ZERO_DIGEST: [u8; 32] = [
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,

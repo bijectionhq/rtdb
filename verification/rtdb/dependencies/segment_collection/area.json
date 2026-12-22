@@ -1,5 +1,5 @@
 {
-  "summary": "Prove expired settlement of every local position and every competing copy in a certified physical range using the actual Logkeeper deadline decision. Once the last identity and position have checked, judging the terminal maximum is equivalent to judging every row in the journal. If every signed point interval is observable, the earlier endpoint distinguishes every pair of unequal terminal deadlines. Keeper interval authenticity, complete journal enumeration, UUID conversion and the caller projections remain external. A scan with authentic per-key delivery histories before the first physical sweep supplies an actual settlement delivery for each expired segment. A candidate exists exactly for a strictly newer version and an admissible physical cut. Valid gaps preserve the preceding prefix even at the last representable position. An omitted empty pending rival changes the answer at exact expiry. The second clean pass applies a new keeper witness to the earlier head candidate. It releases at most that claim, arms a stronger one with the checked key lease and leaves the previous pair untouched on overflow. Authenticated fields, clock inputs, the async caller and successful head comparison remain external. The collection section uses zero, eight or twenty-four bytes in both head layouts. A restart recovers its exact fields with any bounded suffix. A clean pass at a signed point separates any two held claims if all such probes are permitted. A direct conditional update must preserve the open head, placement, feed and seal nonce and offer the exact successor version. The pinned head transition and settlement laws decide admission and ambiguous readback on those projections. Scope, head decoding, authentic identity comparisons and the object comparison remain external. Over arbitrary deliveries to one head, recover both clean comparisons for every positive collection answer. A stronger pass releases the old claim and can simultaneously arm the next one. Seals and direct floor raises must preserve the collection section. A private restore may expose several versions at once. Direct changes to the pair have exactly the shape of a release for some callback answers. Their authenticity remains a caller obligation. The collection observer needs no initial nonce or log position. Arbitrary prefixes with identical projected inputs agree on versions, terminal status, protected history and change decisions. A delayed empty fence cancels only the same private segment. Any representation answering that cancellation must distinguish different segments at one base. A checked 128-bit revision advances under the complete object tag. Delayed writes cannot cross cancellation even on a content-tagged store. Exact-byte readback identifies one intervening installation, though equivalent senders remain indistinguishable. An unstarted claim retains the observed or submitted bytes and tag. Its release cannot displace a later claim with identical retry and epoch. Reloading a new tag admits such a displacement even with strictly increasing revisions. The same parked revision, retry and epoch determine a private reader and seal input across all working edits. A later reservation has a different base revision, so neither the public gap nor any new claim can admit the old input. A private dependency stamp and a masking rewind are mutually exclusive. Prove the exact exposed epoch against the decoded Logkeeper batch, including endpoint, genesis position and parked chain. The last masking position changes this decision even when all other projections match. Authentication, matching frame and cut construction and delivery of the final comparison remain external. Private seals require an untouched cold base or a hot writer at exactly the first new position. Every admitted hot writer can park either outcome. A replacement needs room for its own later park. A parked private image cannot be sealed again. Compose the admitted cold wake, empty replacement and parked singleton with Logkeeper transition. Its last position is reserved. Installing a private replacement requires the actual recovered end to be exactly one below the working base. A birth and a rewind use one singleton batch predicate. Given the genesis and frame projections, a valid attached birth can only publish a stamp at the old serving epoch. Authentication, preparation storage and the projected headers remain external. The production cut codec consumes one descriptor plus exactly the selected eight-byte words. It separates a head or birth suffix uniquely. Eight descriptor values are necessary when the raw field payloads are fixed and every suffix is allowed. Park normalizes the empty log and accepts an attachment only with a private frame digest. Count installed comparisons over any delivery interval. Construct capacity witnesses for every header, then append claim, any positive number of writer installs, Park and exposure with the production guards and stamp. Exact capacity concerns the counters and arbitrary supplied payloads. It does not imply progress or authenticate a draft. For repeated untouched claims and cancellations, construct all public images until the four-write reserve closes admission. The delivery of a previously legal comparison separates every pair. Exactly 2^127 - 1 public states occur starting at revision zero. The public rank on this path is the revision divided by two. A private claim stores the public base once, with a different tag octet for an edit. Both tags require a nonempty base of exactly the declared length. An edit also needs a nonempty, different working head. Any prefix from the complete private tag through the end of the base refuses both views and cancellation unless it is the entire claim. A single pass through the root register admits exactly the matching covered publication and its optional sealed image. The lookup charges through the first match, even on image rejection. An absent catalog costs the full covered prefix. Absence, an unconstrained publication and each sealed digest have pairwise distinguishable image answers. Register I/O, content naming, enumeration and native drop and erasure callers remain external. Taking a retained publication preserves the same catalog identity and its installed seal. Combining it with a checkpoint or further pin observations admits exactly their intersection, including across arbitrarily many rechecks. Logkeeper reference comparison includes placement, chain and masking position. The native retry loop, asynchronous source reads, image lookup and register validity remain external.",
+  "summary": "Prove expired settlement of every local position and every competing copy in a certified physical range using the actual Logkeeper deadline decision. Once the last identity and position have checked, judging the terminal maximum is equivalent to judging every row in the journal. If every signed point interval is observable, the earlier endpoint distinguishes every pair of unequal terminal deadlines. Keeper interval authenticity, complete journal enumeration, UUID conversion and the caller projections remain external. A scan with authentic per-key delivery histories before the first physical sweep supplies an actual settlement delivery for each expired segment. A candidate exists exactly for a strictly newer version and an admissible physical cut. Valid gaps preserve the preceding prefix even at the last representable position. An omitted empty pending rival changes the answer at exact expiry. The second clean pass applies a new keeper witness to the earlier head candidate. It releases at most that claim, arms a stronger one with the checked key lease and leaves the previous pair untouched on overflow. Authenticated fields, clock inputs, the async caller and successful head comparison remain external. The collection section uses zero, eight or twenty-four bytes in both head layouts. A restart recovers its exact fields with any bounded suffix. A clean pass at a signed point separates any two held claims if all such probes are permitted. A direct conditional update must preserve the open head, placement, feed and seal nonce and offer the exact successor version. The pinned head transition and settlement laws decide admission and ambiguous readback on those projections. Scope, head decoding, authentic identity comparisons and the object comparison remain external. Over arbitrary deliveries to one head, recover both clean comparisons for every positive collection answer. A stronger pass releases the old claim and can simultaneously arm the next one. Seals and direct floor raises must preserve the collection section. A private restore may expose several versions at once. Direct changes to the pair have exactly the shape of a release for some callback answers. Their authenticity remains a caller obligation. The collection observer needs no initial nonce or log position. Arbitrary prefixes with identical projected inputs agree on versions, terminal status, protected history and change decisions. A delayed empty fence cancels only the same private segment. Any representation answering that cancellation must distinguish different segments at one base. A checked 128-bit revision advances under the complete object tag. Delayed writes cannot cross cancellation even on a content-tagged store. Exact-byte readback identifies one intervening installation, though equivalent senders remain indistinguishable. An unstarted claim retains the observed or submitted bytes and tag. Its release cannot displace a later claim with identical retry and epoch. Reloading a new tag admits such a displacement even with strictly increasing revisions. The same parked revision, retry and epoch determine a private reader and seal input across all working edits. A later reservation has a different base revision, so neither the public gap nor any new claim can admit the old input. A private dependency stamp and a masking rewind are mutually exclusive. Prove the exact exposed epoch against the decoded Logkeeper batch, including endpoint, genesis position and parked chain. The last masking position changes this decision even when all other projections match. Authentication, matching frame and cut construction and delivery of the final comparison remain external. Private seals require an untouched cold base or a hot writer at exactly the first new position. Every admitted hot writer can park either outcome. A replacement needs room for its own later park. A parked private image cannot be sealed again. Compose the admitted cold wake, empty replacement and parked singleton with Logkeeper transition. Its last position is reserved. Installing a private replacement requires the actual recovered end to be exactly one below the working base. A birth and a rewind use one singleton batch predicate. Given the genesis and frame projections, a valid attached birth can only publish a stamp at the old serving epoch. Authentication, preparation storage and the projected headers remain external. The production cut codec consumes one descriptor plus exactly the selected eight-byte words. It separates a head or birth suffix uniquely. Eight descriptor values are necessary when the raw field payloads are fixed and every suffix is allowed. Park normalizes the empty log and accepts an attachment only with a private frame digest. Count installed comparisons over any delivery interval. Construct capacity witnesses for every header, then append claim, any positive number of writer installs, Park and exposure with the production guards and stamp. Exact capacity concerns the counters and arbitrary supplied payloads. It does not imply progress or authenticate a draft. For repeated untouched claims and cancellations, construct all public images until the four-write reserve closes admission. The delivery of a previously legal comparison separates every pair. Exactly 2^127 - 1 public states occur starting at revision zero. The public rank on this path is the revision divided by two. A private claim stores the public base once, with a different tag octet for an edit. Both tags require a nonempty base of exactly the declared length. An edit also needs a nonempty, different working head. Any prefix from the complete private tag through the end of the base refuses both views and cancellation unless it is the entire claim. A single pass through the root register admits exactly the matching covered publication and its optional sealed image. The lookup charges through the first match, even on image rejection. An absent catalog costs the full covered prefix. Absence, an unconstrained publication and each sealed digest have pairwise distinguishable image answers. Register I/O, content naming, enumeration and native drop and erasure callers remain external. Taking a retained publication preserves the same catalog identity and its installed seal. Combining it with a checkpoint or further pin observations admits exactly their intersection, including across arbitrarily many rechecks. Logkeeper reference comparison includes placement, chain and masking position. The native retry loop, asynchronous source reads, image lookup and register validity remain external. The publication list keeps the unique shortest ordered representation of all last-publication answers from the first retained opening onward. Trimming an advanced writer, checking an earlier cut and restarting it preserves the exact publication part of the coverage guard. The search uses at most the halving recurrence, attained by the empty opening. The covered-root set and its reachability remain separate.",
   "flags": [
     "--edition",
     "2024",
@@ -271,7 +271,22 @@
     "proof::database::DbRef::clone": "verification/rtdb/dependencies/segment_collection/database.rs",
     "proof::root_reference::RootReference::matches": "verification/rtdb/dependencies/segment_collection/root_reference.rs",
     "proof::root_reference::RootReference::eq": "verification/rtdb/dependencies/segment_collection/root_reference.rs",
-    "proof::root_reference::RootReference::clone": "verification/rtdb/dependencies/segment_collection/root_reference.rs"
+    "proof::root_reference::RootReference::clone": "verification/rtdb/dependencies/segment_collection/root_reference.rs",
+    "proof::publication::remains_ordered": "rust/crates/reclaim-ledger/src/root_history/publication.rs",
+    "proof::publication::shifted": "rust/crates/reclaim-ledger/src/root_history/publication.rs",
+    "proof::publication::least": "rust/crates/reclaim-ledger/src/root_history/publication.rs",
+    "proof::publication::rank": "rust/crates/reclaim-ledger/src/root_history/publication.rs",
+    "proof::publication::same_position": "rust/crates/reclaim-ledger/src/root_history/publication.rs",
+    "proof::publication::latest": "rust/crates/reclaim-ledger/src/root_history/publication.rs",
+    "proof::publication::monotone": "rust/crates/reclaim-ledger/src/root_history/publication.rs",
+    "proof::publication::past": "rust/crates/reclaim-ledger/src/root_history/publication.rs",
+    "proof::publication::record": "rust/crates/reclaim-ledger/src/root_history/publication.rs",
+    "proof::publication::resume": "rust/crates/reclaim-ledger/src/root_history/publication.rs",
+    "proof::publication::read": "rust/crates/reclaim-ledger/src/root_history/publication.rs",
+    "proof::publication::witness": "rust/crates/reclaim-ledger/src/root_history/publication.rs",
+    "proof::publication::trim": "rust/crates/reclaim-ledger/src/root_history/publication.rs",
+    "proof::publication::refers_to": "rust/crates/reclaim-ledger/src/root_history/publication.rs",
+    "proof::publication_restart": "verification/rtdb/dependencies/segment_collection/proof.rs"
   },
   "controls": {
     "strict": {
@@ -3355,6 +3370,210 @@
         {
           "file": "rust/crates/fold-persisted/src/durable_roots/retained/selection.rs",
           "function": "registered",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "publication_before": {
+      "defect": "Take the publication before an exact match at the checkpoint cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/root_history/publication.rs",
+          "find": "if end == 0 { None } else { Some(entries[end - 1]) }",
+          "replace": "if end <= 1 { None } else { Some(entries[end - 2]) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/root_history/publication.rs",
+          "function": "latest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "publication_forget": {
+      "defect": "Drop the pre-floor publication when a later one is resident.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/root_history/publication.rs",
+          "find": "let end = past(entries, first, #[cfg(verus_keep_ghost)] &mut inspected);",
+          "replace": "let n = past(entries, first, #[cfg(verus_keep_ghost)] &mut inspected);\n    let end = if n < entries.len() { n + 1 } else { n };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/root_history/publication.rs",
+          "function": "trim",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "publication_not_minimal": {
+      "defect": "Keep two pre-floor references even when only one can ever be selected.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/root_history/publication.rs",
+          "find": "if end > 1 {",
+          "replace": "if end > 2 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/root_history/publication.rs",
+          "function": "trim",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "publication_floor": {
+      "defect": "Allow the first replayed record to replace its predecessor in the opening.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/root_history/publication.rs",
+          "find": "let first = floor.saturating_sub(1);",
+          "replace": "let first = floor;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/root_history/publication.rs",
+          "function": "trim",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "publication_digest": {
+      "defect": "Accept another catalog digest at the same physical positions.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/root_history/publication.rs",
+          "find": "&& previous.1.1 == wanted.1.1;",
+          "replace": ";"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/root_history/publication.rs",
+          "function": "refers_to",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "publication_target": {
+      "defect": "Accept coverage of another physical image with the same digest.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/root_history/publication.rs",
+          "find": " && previous.1.0 == wanted.1.0",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/root_history/publication.rs",
+          "function": "refers_to",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "publication_position": {
+      "defect": "Accept a repeated catalog at a different publication position.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/root_history/publication.rs",
+          "find": "previous.0 == wanted.0 && previous.1.0 == wanted.1.0",
+          "replace": "previous.1.0 == wanted.1.0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/root_history/publication.rs",
+          "function": "refers_to",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "publication_reissue": {
+      "defect": "Reject replay of exactly the latest publication.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/root_history/publication.rs",
+          "find": "if refers_to(entries, entry) { return true; }",
+          "replace": "if refers_to(entries, entry) { return false; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/root_history/publication.rs",
+          "function": "record",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "publication_self": {
+      "defect": "Allow a publication at the image position itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/root_history/publication.rs",
+          "find": "if entry.0 <= entry.1.0 ||",
+          "replace": "if entry.0 < entry.1.0 ||"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/root_history/publication.rs",
+          "function": "record",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "publication_rewind": {
+      "defect": "Accept a new publication at an already occupied position.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/root_history/publication.rs",
+          "find": "entry.0 <= entries[entries.len() - 1].0",
+          "replace": "entry.0 < entries[entries.len() - 1].0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/root_history/publication.rs",
+          "function": "record",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "publication_overrun": {
+      "defect": "Resume with a publication beyond the checked prefix.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/root_history/publication.rs",
+          "find": "if p.0 > through || !record(&mut history, p)",
+          "replace": "if !record(&mut history, p)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/root_history/publication.rs",
+          "function": "resume",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "publication_absent": {
+      "defect": "Forget a valid publication at restart.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/root_history/publication.rs",
+          "find": "if let Some(p) = entry {",
+          "replace": "if let Some(p) = None::<Publication> {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/root_history/publication.rs",
+          "function": "resume",
           "category": "postcondition not satisfied"
         }
       ]
