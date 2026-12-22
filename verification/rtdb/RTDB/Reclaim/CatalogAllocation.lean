@@ -1,0 +1,216 @@
+import RTDB.Reclaim.CatalogWalk
+
+set_option autoImplicit false
+
+/-!
+Which deltas can a catalog publish while a stale mark from a previous
+root is outstanding? Only local child names are subject to this cursor.
+Top keys, inherited pages and other dependencies can still mediate paths.
+The names in the graph distinguish complete storage keys.
+-/
+
+namespace RTDB.Reclaim.CatalogAllocation
+
+open CatalogWalk PageReach
+
+def capacity : Nat := 2 ^ 62
+
+def page (space : Incarnation) (i : Nat) : Name := .obj ⟨space, 2 ^ 63 + i⟩
+
+theorem page_injective {a b : Incarnation} {i j : Nat} :
+    page a i = page b j ↔ a = b ∧ i = j := by
+  constructor
+  · intro same
+    obtain ⟨owner, seq⟩ := fresh_name_injective same
+    exact ⟨owner, Nat.add_left_cancel seq⟩
+  · rintro ⟨rfl, rfl⟩
+    rfl
+
+structure Image where
+  roots : List Name
+  edges : EdgeRel
+  count : Nat
+
+def Image.live (s : Image) : Names := Reach s.edges (seeds s.roots)
+
+def Image.layout (s : Image) (space : Incarnation) : Layout Nat where
+  frontier := s.count
+  reachable i := i < capacity ∧ s.live (page space i)
+
+def Image.Valid (s : Image) (space : Incarnation) : Prop :=
+  s.count ≤ capacity ∧ ∀ i, (s.layout space).reachable i → i < s.count
+
+/-- Only references between two surviving versions of an immutable
+page are relevant. Pages outside either closure are unconstrained. -/
+def Frozen (start finish : Image) : Prop :=
+  ∀ p, start.live p → finish.live p → ∀ q, finish.edges p q → start.edges p q
+
+/-- Check each new root and the outgoing references of each supplied
+directory against either the prior mark or the supplied set. -/
+structure Patch (space : Incarnation) (start finish : Image) (added : Names) : Prop where
+  roots : ∀ p ∈ finish.roots, start.live p ∨ added p
+  links : ∀ p, added p → ∀ q, finish.edges p q → start.live q ∨ added q
+  fresh : ∀ i, i < capacity → added (page space i) → start.count ≤ i ∧ i < finish.count
+
+variable {start finish : Image} {space : Incarnation} {added : Names}
+  {reader : Reader} {fuel : Nat} {seen : List Name}
+
+/-- The patch need only check the supplied directory edges. The older
+closure follows through every shared page without a rescan. -/
+theorem Patch.covers (patch : Patch space start finish added) (same : Frozen start finish)
+    {p : Name} (live : finish.live p) : start.live p ∨ added p := by
+  induction live with
+  | seed root => exact patch.roots _ root
+  | edge before link ih =>
+    rcases ih with old | new
+    · exact .inl (.edge old (same _ old before _ link))
+    · exact patch.links _ new _ link
+
+def changed (start finish : Image) : Names := fun p => finish.live p ∧ ¬ start.live p
+
+theorem Patch.required (patch : Patch space start finish added) (same : Frozen start finish) :
+    Subset (changed start finish) added :=
+  fun _ h => (patch.covers same h.1).resolve_left h.2
+
+theorem Patch.advances (patch : Patch space start finish added) (same : Frozen start finish)
+    (ordered : start.count ≤ finish.count) :
+    Advances Nat.succ (start.layout space) (finish.layout space) := by
+  refine ⟨ordered, ?_⟩
+  rintro i ⟨bound, live⟩
+  rcases patch.covers same live with old | written
+  · exact .inl ⟨bound, old⟩
+  · obtain ⟨lo, hi⟩ := patch.fresh i bound written
+    exact .inr ⟨Nat.succ_le_succ lo, hi⟩
+
+/-- Sweep any candidate list at the old image. Even a failed walk must be safe.
+Only the marked namespace and the ordinals below its cursor are covered. -/
+def Safe (space : Incarnation) (start finish : Image) (reader : Reader) (fuel : Nat) : Prop :=
+  ∀ i, i < start.count → ∀ names, page space i ∈ sweep reader fuel start.roots names →
+    ¬finish.live (page space i)
+
+theorem safe (ok : Local reader start.edges) (bound : start.count ≤ capacity)
+    (next : Advances Nat.succ (start.layout space) (finish.layout space)) (n : Nat) :
+    Safe space start finish reader n := by
+  intro i past names remove live
+  have old := older_page_is_shared _ _ _ next i past ⟨Nat.lt_of_lt_of_le past bound, live⟩
+  exact protects ok n names old.2 remove
+
+theorem Patch.safe (patch : Patch space start finish added) (same : Frozen start finish)
+    (ordered : start.count ≤ finish.count) (ok : Local reader start.edges)
+    (bound : start.count ≤ capacity) (n : Nat) : Safe space start finish reader n :=
+  CatalogAllocation.safe ok bound (patch.advances same ordered) n
+
+private theorem mark (ok : Local reader start.edges)
+    (done : trace reader fuel start.roots = some seen) (p : Name) :
+    start.live p ∨ ¬start.live p := by
+  by_cases mem : p ∈ seen
+  · exact .inl ((coverage ok done p).mp mem)
+  · exact .inr fun live => mem ((coverage ok done p).mpr live)
+
+/-- A completed walk supplies decidability of the mark. A single unseen
+slot is enough to witness an unsafe publication. -/
+theorem safe_iff (ok : Local reader start.edges)
+    (done : trace reader fuel start.roots = some seen)
+    (ordered : start.count ≤ finish.count) (valid : finish.Valid space) :
+    Safe space start finish reader fuel ↔
+      Advances Nat.succ (start.layout space) (finish.layout space) := by
+  refine ⟨?_, fun next => safe ok (Nat.le_trans ordered valid.1) next fuel⟩
+  intro guarded
+  have decided : ∀ i, (start.layout space).reachable i ∨ ¬(start.layout space).reachable i := by
+    intro i
+    by_cases small : i < capacity
+    · rcases mark ok done (page space i) with live | missed
+      · exact .inl ⟨small, live⟩
+      · exact .inr fun h => missed h.2
+    · exact .inr fun h => small h.1
+  refine (advances_iff ordered valid.2 decided).mpr ?_
+  rintro i ⟨past, missed⟩ ⟨bound, live⟩
+  have absent : page space i ∉ seen := fun h => missed ⟨bound, (coverage ok done _).mp h⟩
+  apply guarded i past [page space i] _ live
+  rw [streamed, done]
+  simp [absent]
+
+/-- Every safe publication admits the least patch, the exact difference
+of the closures. This direction needs a complete old traversal. -/
+theorem least_patch (ok : Local reader start.edges)
+    (done : trace reader fuel start.roots = some seen)
+    (ordered : start.count ≤ finish.count) (valid : finish.Valid space)
+    (guarded : Safe space start finish reader fuel) :
+    Patch space start finish (changed start finish) := by
+  have next := (safe_iff ok done ordered valid).mp guarded
+  have split : ∀ p, finish.live p → start.live p ∨ changed start finish p := by
+    intro p live
+    rcases mark ok done p with old | missed
+    · exact .inl old
+    · exact .inr ⟨live, missed⟩
+  refine ⟨fun p root => split p (.seed root), fun _ h q e => split q (.edge h.1 e), ?_⟩
+  rintro i bound ⟨live, missed⟩
+  rcases next.source i ⟨bound, live⟩ with old | written
+  · exact False.elim (missed old.2)
+  · exact ⟨Nat.le_of_succ_le_succ written.1, written.2⟩
+
+theorem patch_iff (ok : Local reader start.edges)
+    (done : trace reader fuel start.roots = some seen)
+    (ordered : start.count ≤ finish.count) (valid : finish.Valid space)
+    (same : Frozen start finish) :
+    (∃ additions, Patch space start finish additions) ↔ Safe space start finish reader fuel := by
+  constructor
+  · rintro ⟨_, patch⟩
+    exact patch.safe same ordered ok (Nat.le_trans ordered valid.1) fuel
+  · intro guarded
+    exact ⟨_, least_patch ok done ordered valid guarded⟩
+
+/-- Materialize the least patch from two successful traversals. Repetitions
+on a shared path do not change the required set of names. -/
+def additions (prior current : List Name) : List Name :=
+  current.filter fun p => decide (p ∉ prior)
+
+theorem exact_additions (ok : Local reader start.edges)
+    (done : trace reader fuel start.roots = some seen)
+    {nextReader : Reader} {fuel' : Nat} {visited : List Name}
+    (ok' : Local nextReader finish.edges)
+    (next : trace nextReader fuel' finish.roots = some visited) (p : Name) :
+    p ∈ additions seen visited ↔ changed start finish p := by
+  simp [additions, changed, Image.live, coverage ok done, coverage ok' next]
+
+/-- Reusing an old page need not change its contents or either cursor.
+Admitting one new root suffices to make a stale removal unsafe. -/
+theorem reuse (space : Incarnation) (i : Nat) (room : i < capacity) :
+    ∃ (before after : Image) (scan : Reader),
+      before.count = i + 1 ∧ before.count = after.count ∧
+      before.Valid space ∧ after.Valid space ∧ Frozen before after ∧
+      Local scan before.edges ∧ trace scan 0 before.roots = some [] ∧
+      ¬Safe space before after scan 0 := by
+  let root : Name := .pos 1
+  let leaf := page space i
+  let links : EdgeRel := fun p q => p = root ∧ q = leaf
+  let scan : Reader := fun p => some (if p = root then [leaf] else [])
+  let before : Image := ⟨[], links, i + 1⟩
+  let after : Image := ⟨[root], links, i + 1⟩
+  have narrow : ∀ s : Image, s.edges = links → (∀ p ∈ s.roots, p = root) →
+      ∀ p, s.live p → p = root ∨ p = leaf := by
+    intro s eq seeds' p live
+    induction live with
+    | seed member => exact .inl (seeds' _ member)
+    | edge _ link _ =>
+      rw [eq] at link
+      exact .inr link.2
+  have valid (s : Image) (eq : s.edges = links) (seeds' : ∀ p ∈ s.roots, p = root)
+      (count : s.count = i + 1) : s.Valid space := by
+    refine ⟨count.symm ▸ room, ?_⟩
+    rintro j ⟨_, live⟩
+    rcases narrow s eq seeds' _ live with impossible | same
+    · simp [root, page] at impossible
+    · exact (page_injective.mp same).2 ▸ count.symm ▸ Nat.lt_succ_self _
+  refine ⟨before, after, scan, rfl, rfl,
+    valid before rfl (by simp [before]) rfl, valid after rfl (by simp [after]) rfl,
+    fun _ _ _ _ h => h, ?_, rfl, ?_⟩
+  · intro p todo read q
+    simp [scan] at read
+    rw [← read]
+    by_cases h : p = root <;> simp [h, before, links]
+  · intro no
+    apply no i (Nat.lt_succ_self i) [leaf] (by simp [before, sweep, leaf])
+    exact .edge (x := root) (.seed List.mem_cons_self) ⟨rfl, rfl⟩
+
+end RTDB.Reclaim.CatalogAllocation

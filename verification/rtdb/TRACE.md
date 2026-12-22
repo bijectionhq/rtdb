@@ -1314,6 +1314,17 @@ For a decidable mark, a nondecreasing counter and an issued final image, `advanc
 Exactly the older pages still needed in the final image must have been reachable at the mark.
 This condition does not assert that a writer meeting only the counter checks preserves that property.
 
+[Catalog allocation](RTDB/Reclaim/CatalogAllocation.lean) selects local child names by incarnation and their 62-bit ordinal.
+A patch covers new roots and every outgoing edge from a supplied page, reusing the prior mark or naming another supplied page.
+Its local additions lie in the allocation interval.
+Provided shared references remain immutable, `Patch.safe` rules out stale release of any live local child for every walk budget, including failed walks.
+With a completed old walk and valid advancing counters, `patch_iff` proves that every safe image admits such a patch.
+`Patch.required` and `least_patch` identify the unique least set as the difference of the closures.
+`exact_additions` computes its membership from any two successful traversals.
+`reuse` witnesses failure with equal valid cursors and immutable edges when one new root admits an unseen old slot.
+The implementation must still establish closure of every written directory, the old mark used for shared references, and the identity and immutability of retained keys.
+The theorem does not authorize removal of a foreign or top page.
+
 The [catalog worklist](RTDB/Reclaim/CatalogWalk.lean) reads a stack of references.
 Its only correspondence premise is that a successful page expansion names exactly the direct dependencies of that page.
 `local_decoded` constructs such a reader for a graph with a partial decoder.
