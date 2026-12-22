@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use bytes::Bytes;
 use keyhome::{Error, Key32, Kms, Result};
+use logkeeper_contract::effects::Entropy;
 use logkeeper_proto::{Bucket, Condition};
 use rtdb_domain::names::{CellName, DomainName, PoolName};
 
@@ -22,14 +23,16 @@ pub(crate) struct PoolKeys {
     primary: Arc<dyn Bucket>,
     replica: Arc<dyn Bucket>,
     kms: Arc<dyn Kms>,
+    entropy: Arc<dyn Entropy>,
 }
 
 impl PoolKeys {
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn new(
         purpose: &'static PoolKeyPurpose, domain: &DomainName, cell: &CellName, pool: &PoolName,
-        primary: Arc<dyn Bucket>, replica: Arc<dyn Bucket>, kms: Arc<dyn Kms>,
+        primary: Arc<dyn Bucket>, replica: Arc<dyn Bucket>, kms: Arc<dyn Kms>, entropy: Arc<dyn Entropy>,
     ) -> Self {
-        Self { purpose, prefix: format!("keys/{domain}/{}/v1/{cell}/{pool}", purpose.name), primary, replica, kms }
+        Self { purpose, prefix: format!("keys/{domain}/{}/v1/{cell}/{pool}", purpose.name), primary, replica, kms, entropy }
     }
 
     pub(crate) fn path(&self, version: u64) -> String { format!("{}/{version}", self.prefix) }
@@ -42,7 +45,7 @@ impl PoolKeys {
         let (wrapped, generated) = match self.primary.get(&path).await? {
             Some((wrapped, _)) => (wrapped, None),
             None => {
-                let key = Key32::random()?;
+                let key = Key32::draw(self.entropy.as_ref())?;
                 let ciphertext = self.kms.wrap(&self.context(&path), &key).await?;
                 let wrapped = Bytes::from([self.purpose.format, &ciphertext].concat());
                 match self.primary.put_if(&path, wrapped.clone(), Condition::Absent).await.map_err(Error::from) {

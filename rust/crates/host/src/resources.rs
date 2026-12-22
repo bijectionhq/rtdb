@@ -154,6 +154,7 @@ impl KeyHomeMedia {
         let pool = rtdb_domain::names::PoolName::try_from(pool.to_owned())?;
         let keys = rtdb_unit_store::crypt::due_signing::DueSigningKeys::new(
             &domain, &cell, &pool, Arc::clone(&self.primary), Arc::clone(&self.secondary), Arc::clone(&self.kms),
+            Arc::clone(&self.runtime.entropy),
         );
         Ok(crate::due_signing::DueSigningCustody::new(keys))
     }
@@ -165,6 +166,7 @@ impl KeyHomeMedia {
         let pool = rtdb_domain::names::PoolName::try_from(pool.to_owned())?;
         Ok(rtdb_unit_store::crypt::session_state::SessionStateKeys::new(
             &domain, &cell, &pool, Arc::clone(&self.primary), Arc::clone(&self.secondary), Arc::clone(&self.kms),
+            Arc::clone(&self.runtime.entropy),
         ))
     }
 

@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use keyhome::{Kms, Result};
+use logkeeper_contract::effects::Entropy;
 use logkeeper_proto::Bucket;
 use rtdb_trust::capability::PoolSigner;
 use rtdb_domain::names::{CellName, DomainName, PoolName};
@@ -21,9 +22,9 @@ pub struct DueSigningKeys {
 impl DueSigningKeys {
     pub fn new(
         domain: &DomainName, cell: &CellName, pool: &PoolName,
-        primary: Arc<dyn Bucket>, replica: Arc<dyn Bucket>, kms: Arc<dyn Kms>,
+        primary: Arc<dyn Bucket>, replica: Arc<dyn Bucket>, kms: Arc<dyn Kms>, entropy: Arc<dyn Entropy>,
     ) -> Self {
-        Self { keys: PoolKeys::new(&DUE_SIGNING, domain, cell, pool, primary, replica, kms) }
+        Self { keys: PoolKeys::new(&DUE_SIGNING, domain, cell, pool, primary, replica, kms, entropy) }
     }
 
     /// Stages a key in both buckets before its public key can be published.
@@ -52,7 +53,7 @@ mod tests {
         let domain = DomainName::try_from("domain".to_owned()).unwrap();
         let cell = CellName::try_from("cell".to_owned()).unwrap();
         let pool = PoolName::try_from("pool".to_owned()).unwrap();
-        let home = || DueSigningKeys::new(&domain, &cell, &pool, primary.clone(), replica.clone(), kms.clone());
+        let home = || DueSigningKeys::new(&domain, &cell, &pool, primary.clone(), replica.clone(), kms.clone(), rtdb_effects::system::entropy());
         let first = home();
         let second = home();
         let (a, b) = tokio::join!(first.stage(1), second.stage(1));
@@ -75,7 +76,7 @@ mod tests {
             &CellName::try_from("cell".to_owned()).unwrap(),
             &PoolName::try_from("pool".to_owned()).unwrap(),
             primary.clone(),
-            Arc::new(MemoryKeyBucket::new("replica")), kms.clone(),
+            Arc::new(MemoryKeyBucket::new("replica")), kms.clone(), rtdb_effects::system::entropy(),
         );
         let path = home.keys.path(1);
         let unframed = kms.wrap(&home.keys.context(&path), &Key32::new([5; 32])).await.unwrap();
