@@ -542,7 +542,7 @@ Object versions and backups kept by the storage provider remain outside store ev
 
 A drop, a new definition and a restore in place hide rows and delete none of them. An erase by unit must still reach them.
 
-- **A dropped table and an earlier generation.** Their unit index entries stay stored, so the decision finds the rows by one seek for each unit and table and reads only those rows. No table is scanned. The ledger entry names each version, and the purge visits the table's files. No production code deletes the files of a dropped table, so its rows stay stored until an erase reaches them.
+- **A dropped table and an earlier generation.** Their unit index entries stay stored, so the decision finds the rows by one seek for each unit and table and reads only those rows. No table is scanned. The ledger entry names each version, and the purge visits the table's files. Until compaction leaves those rows out ([compaction](compaction.md#rows-of-a-dropped-table)), only an erase takes them.
 - **A version that a restore undid.** No decision reads it, so no entry names it. The erase pass searches for it by unit (`Erased::undone_files`), in the newest root where the restore's cap lies below the rows of a file, and in an older root where the file overlaps an undone interval. For a table's rows the unit filter of each file excludes most files. A file of unit index entries has no such filter, so each of its pages is read.
 
 A database that was never restored pays one look at its lineage for each pass. For another one the search ends once compaction has rewritten the capped files and the older roots are collected. The writer does none of this work.

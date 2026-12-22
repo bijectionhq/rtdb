@@ -587,6 +587,8 @@ impl DomainJobs {
         let owing: std::collections::BTreeSet<String> = keys.iter().filter(|key| key.table == *table)
             .flat_map(|key| unsectioned(head.snapshot(), key)).map(|trie| trie.key.to_string()).collect();
         let tries = catalog.tries(table).await?;
+        // No rewrite reaches an archived run, so a file with rows that a drop hides, or will hide, stays where one does.
+        let hidden = head.meta.dead_below(table, rtdb_value::timestamp::Timestamp::MAX);
         let erase_settled_through = tries.last_erase().unwrap_or(rtdb_value::coord::Version(0));
         let mut compartment_units = std::collections::BTreeMap::new();
         let mut remaining = 512 * 1024;
@@ -598,6 +600,7 @@ impl DomainJobs {
             if file.tainted
                 || file.serving_cells.is_some()
                 || hits.get(&file.meta.object.name).is_some()
+                || hidden.is_some_and(|below| file.first < below)
                 || head.meta.inherited_file_cap(table, file.capped_at).is_some()
                 || (head.meta.fork_edge().is_some() && file.admitted == rtdb_value::coord::Version(0))
                 || file.meta.class != rtdb_format::trie::FileClass::Historical

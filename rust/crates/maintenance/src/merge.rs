@@ -401,6 +401,13 @@ impl SegmentCompactor {
         if let Some(owned) = &input.owned {
             events.retain(|event| stays(Found::Cell { owned: owned.holds(rtdb_value::cell::Cell::At(event.header().iid.cell())) }));
         }
+        // Rows that a drop of the table hides. A row without a recorded transaction has no version to judge it by.
+        if let Some(below) = job.dropped_below {
+            events.retain(|event| {
+                let header = event.header();
+                stays(Found::Generation { dead: header.position.is_some() && header.transaction_version() < below })
+            });
+        }
         if input.key.level() == 0 && needs_same_time_resolution(&events) {
             let (resolved, reservations) = resolve_same_time(&events, &self.memory, &mut stays)?;
             events = resolved;
@@ -578,6 +585,7 @@ impl SegmentCompactor {
             let grants = Grants {
                 cap: input.cap.is_some(), cells: input.owned.is_some(), level_zero: input.key.level() == 0,
                 retry_floor: job.retry_floor.is_some(), mask: job.mask.is_some(), marker, horizon: job.horizon.is_some(),
+                generation: job.dropped_below.is_some(),
             };
             let grants = if rtdb_fold_core::temporal::time_map::is_receipts_table(&job.table) { grants.of_receipts() } else { grants };
             accounted = match accounted.settle(input.name, tally, grants, input.rows) {

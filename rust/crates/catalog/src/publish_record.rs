@@ -309,6 +309,7 @@ pub struct Rewrite {
     pub absorbs_erase: Option<Version>,
     pub horizon: Option<Timestamp>,
     pub retry_floor: Option<Timestamp>,
+    pub dropped_below: Option<Version>,
 }
 
 /// The rows that `files` record that they hold, or `None` if one records no count.
@@ -334,23 +335,23 @@ impl TryFrom<&publication::RowAccount> for Tally {
     type Error = Anomaly;
 
     fn try_from(wire: &publication::RowAccount) -> Result<Self> {
-        let publication::RowAccount { read, split, kept, capped, unowned, overwritten, expired, masked, marked, superseded } = *wire;
+        let publication::RowAccount { read, split, kept, capped, unowned, overwritten, expired, masked, marked, superseded, dropped } = *wire;
         let count = |rows: Option<u64>| rows.ok_or_else(|| missing("count of a source's rows"));
         Ok(Self {
             read: count(read)?, split: count(split)?, kept: count(kept)?, capped: count(capped)?, unowned: count(unowned)?,
             overwritten: count(overwritten)?, expired: count(expired)?, masked: count(masked)?, marked: count(marked)?,
-            superseded: count(superseded)?,
+            superseded: count(superseded)?, dropped: count(dropped)?,
         })
     }
 }
 
 impl From<Tally> for publication::RowAccount {
     fn from(tally: Tally) -> Self {
-        let Tally { read, split, kept, capped, unowned, overwritten, expired, masked, marked, superseded } = tally;
+        let Tally { read, split, kept, capped, unowned, overwritten, expired, masked, marked, superseded, dropped } = tally;
         Self {
             read: Some(read), split: Some(split), kept: Some(kept), capped: Some(capped), unowned: Some(unowned),
             overwritten: Some(overwritten), expired: Some(expired), masked: Some(masked), marked: Some(marked),
-            superseded: Some(superseded),
+            superseded: Some(superseded), dropped: Some(dropped),
         }
     }
 }
@@ -375,6 +376,9 @@ fn accounts(wire: &proto::Publication, publication: &Publication, moves: bool) -
     }
     if wire.retry_floor.is_some() && (moves || publication.inputs.is_empty()) {
         return Err(invalid_publication("Only a rewrite reclaims receipts"));
+    }
+    if wire.dropped_below.is_some() && (moves || publication.inputs.is_empty()) {
+        return Err(invalid_publication("Only a rewrite leaves out the rows of a dropped table"));
     }
     Ok(rows)
 }
@@ -952,7 +956,7 @@ impl PublishRecord {
 
     /// The record of a rewrite: `outputs` hold the rows that `kept` says were kept of the files it retires.
     pub fn rewrite(kept: KeptRows<ObjectName>, rewrite: Rewrite, outputs: Vec<publication::File>) -> Result<Self> {
-        let Rewrite { table_oid, base, absorbs_erase, horizon, retry_floor } = rewrite;
+        let Rewrite { table_oid, base, absorbs_erase, horizon, retry_floor, dropped_below } = rewrite;
         let (inputs, rows) = kept.into_parts();
         Self::try_from(proto::Publication {
             table_oid: Some(table_oid),
@@ -962,6 +966,7 @@ impl PublishRecord {
             absorbs_erase: absorbs_erase.map(|erase| erase.0),
             horizon: horizon.map(|horizon| horizon.0),
             retry_floor: retry_floor.map(|floor| floor.0),
+            dropped_below: dropped_below.map(|below| below.0),
             rows: rows.into_iter().map(Into::into).collect(),
             ..Default::default()
         })
@@ -1007,6 +1012,7 @@ impl PublishRecord {
         let record = Self::try_from(proto::Publication {
             rows,
             retry_floor: None,
+            dropped_below: None,
             table_oid: Some(*table_oid),
             base: Some(base.0),
             inputs: inputs.iter().map(|name| (*name).into()).collect(),
@@ -1043,6 +1049,9 @@ impl PublishRecord {
 
     /// The witnessed time at which this rewrite reclaimed expired receipts.
     pub fn retry_floor(&self) -> Option<Timestamp> { self.wire.retry_floor.map(Timestamp) }
+
+    /// The version below which this rewrite left out every row, because a drop of the table hides them all.
+    pub fn dropped_below(&self) -> Option<Version> { self.wire.dropped_below.map(Version) }
 
     pub fn pruning_horizon(&self) -> Option<Timestamp> { self.wire.pruning_horizon.map(Timestamp) }
 

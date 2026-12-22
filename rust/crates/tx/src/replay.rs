@@ -1739,6 +1739,10 @@ impl Committed {
             CatalogEvent::Publish(record) if record.cold_successor().is_some() => {
                 self.transactions.head().holds_cold_successor(record.cold_successor().expect("checked above"))
             }
+            // A rewrite that kept no row names no output to know it by, so its inputs say when they were retired.
+            CatalogEvent::Publish(record) if record.publication().outputs.is_empty() && !record.publication().inputs.is_empty() => {
+                catalog.retired_at(record, version)
+            }
             _ => matches!(catalog.step(version, event),
                 Err(CatalogRefusal(BoundedCatalogDecision::Table(rtdb_catalog::Decision::AlreadyApplied)))),
         })
@@ -2200,6 +2204,10 @@ impl Committed {
                         }
                         if publication.publication().horizon.is_some_and(|horizon| horizon > self.compaction_horizon()) {
                             return Err(invalid("A publication drops versions a hold or the history floor still keeps"));
+                        }
+                        let head = self.transactions.head();
+                        if !rtdb_fold_persisted::catalog::drops_only_dead(head.catalog(), &head.meta, &publication, self.compaction_horizon()) {
+                            return Err(invalid("A publication drops rows of a table that a read before its last drop can still show"));
                         }
                         self.step_catalog(frame_version, CatalogEvent::Publish(publication))?;
                         self.unrooted_publication = true;

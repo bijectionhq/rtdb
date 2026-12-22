@@ -139,6 +139,9 @@ pub struct CompactionJob {
     /// of every bounded key whose horizon it reached. Every head that can read the job's output folds this root or a
     /// later one, so it refuses such a key before it reads the missing row.
     pub(crate) retry_floor: Option<Timestamp>,
+    /// For a job that takes a file with rows from before the last drop of its table: every row below this version is left
+    /// out, because no read at or after the planning horizon shows one (`DbHead::dead_below`).
+    pub(crate) dropped_below: Option<Version>,
     /// The one lineage erasure mask this merge applies to every input row.
     pub mask: Option<Arc<LineageErasures>>,
     /// For a job that takes a file holding a closed unit (SHARD-v2 §5.1 K11): the earliest rewrite deadline of the units its
@@ -196,6 +199,17 @@ impl CompactionJob {
             && matches!(self.inputs.as_slice(), [input] if input.meta.level >= 1)
     }
 
+    /// Whether this job rewrites one quiet file alone to leave out the rows that a drop of its table hides.
+    pub fn is_drop_rewrite(&self) -> bool {
+        self.dropped_below.is_some()
+            && self.absorbs_erase.is_none()
+            && self.purge.is_none()
+            && self.horizon.is_none()
+            && !self.is_mask_rewrite()
+            && !self.is_cap_rewrite()
+            && matches!(self.inputs.as_slice(), [input] if input.meta.level >= 1)
+    }
+
     /// Whether this job rewrites one aged warm historical (`r<date>`) Arrow IPC file alone
     /// to graduate it into cold Parquet.
     pub fn is_cold_graduation_rewrite(&self) -> bool {
@@ -222,6 +236,7 @@ impl CompactionJob {
         else if self.is_cap_rewrite() { if indexed { JobRank::RestoreIndexes } else { JobRank::Materialize } }
         else if self.is_horizon_rewrite() { JobRank::Horizon }
         else if self.is_receipt_reclamation_rewrite() { JobRank::ReceiptReclamation }
+        else if self.is_drop_rewrite() { JobRank::DroppedTable }
         else if self.is_cold_graduation_rewrite() { JobRank::ColdGraduation }
         else { JobRank::Compaction }
     }
@@ -270,6 +285,9 @@ pub enum JobRank {
     /// A rewrite of one quiet `rtdb$receipts` file whose earliest bounded retry horizon the folded witnessed bound
     /// reached, below ordinary compaction and horizon pruning and withheld when closed-unit removal is behind.
     ReceiptReclamation,
+    /// A rewrite of one quiet file that holds rows from before the last drop of its table, once no retained read shows them,
+    /// below ordinary compaction and withheld when closed-unit removal is behind.
+    DroppedTable,
     /// A rewrite of one aged warm historical (`r<date>`) Arrow IPC file to graduate it to cold Parquet,
     /// below ordinary compaction, horizon pruning, and receipt reclamation, and withheld when closed-unit removal is behind.
     ColdGraduation,
@@ -354,6 +372,7 @@ pub(crate) async fn plan_catalog_tables<'a>(
 ) -> Result<Vec<CompactionJob>> {
     let base = catalog.at();
     let idle = held.idle();
+    let first_read = horizon;
     // Completeness compares versions: the image's frontier, never the catalog position a job is planned at.
     let horizon = horizon.filter(|_| catalog.image_complete(catalog.frontier()));
     let meta = catalog.head_image_with(codec, &codec.inventory()?)?;
@@ -411,6 +430,13 @@ pub(crate) async fn plan_catalog_tables<'a>(
                 job.retry_floor = retry_floor;
             }
         }
+        // The files keep no row past the catalog's position, which is all that a dropped table needs.
+        let dead_below = first_read.and_then(|first| meta.as_ref()?.dead_below(table, first))
+            .map(|below| below.min(Version(base.0.saturating_add(1))));
+        if let Some(below) = dead_below {
+            let taken = taken(&jobs[planned..], &idle);
+            jobs.extend(plan_dropped_table_jobs(&tries, base, witness, mask.as_ref(), &taken, meta.as_ref(), below, turn)?);
+        }
         if let Some((policy, explicit_now)) = cold
             && let Some(now) = explicit_now.or_else(|| meta.as_ref().and_then(DbHead::witnessed_lo))
         {
@@ -421,6 +447,12 @@ pub(crate) async fn plan_catalog_tables<'a>(
         }
         let redated = redate_capped(jobs.split_off(planned), &tries, witness, hits, meta.as_ref(), &held.withheld)?;
         jobs.extend(redated);
+        if let Some(below) = dead_below {
+            let older = before_drop(&tries, below);
+            for job in &mut jobs[planned..] {
+                job.dropped_below = job.names().any(|name| older.contains(&name)).then_some(below);
+            }
+        }
     }
     Ok(offer(jobs, &indexed, exclusive))
 }
@@ -555,7 +587,7 @@ fn plan_pruning_job(
     let output = TrieKey::compacted(1, None, Vec::new(), inputs.iter().map(|input| &input.trie.key))?.with_epoch(epoch);
     Ok(Some(CompactionJob {
         table: tries.table().clone(), base, inputs, part: Vec::new(), output, recency_mode: RecencyMode::Partition,
-        absorbs_erase: witness, horizon: Some(horizon), certifies_pruning: true, retry_floor: None, mask: mask.cloned(), purge: None,
+        absorbs_erase: witness, horizon: Some(horizon), certifies_pruning: true, retry_floor: None, dropped_below: None, mask: mask.cloned(), purge: None,
     }))
 }
 
@@ -648,7 +680,7 @@ fn plan_trial_jobs(
         let output = input.trie.key.clone().with_epoch(epoch);
         jobs.push(CompactionJob {
             table: tries.table().clone(), base, part: file.meta.part.clone(), output, recency_mode: RecencyMode::Preserve,
-            inputs: vec![input], absorbs_erase: None, horizon: None, certifies_pruning: false, retry_floor: None, mask: None, purge: None,
+            inputs: vec![input], absorbs_erase: None, horizon: None, certifies_pruning: false, retry_floor: None, dropped_below: None, mask: None, purge: None,
         });
     }
     Ok(jobs)
@@ -688,7 +720,7 @@ fn roll_up(tries: &TableTries, base: Version, inputs: Vec<CompactionInput>, fold
     }
     Ok(CompactionJob {
         table: tries.table().clone(), base, inputs, part: Vec::new(), output, recency_mode: RecencyMode::Partition, absorbs_erase: None,
-        horizon: None, certifies_pruning: false, retry_floor: None, mask: None, purge: None,
+        horizon: None, certifies_pruning: false, retry_floor: None, dropped_below: None, mask: None, purge: None,
     })
 }
 
@@ -714,7 +746,7 @@ pub fn plan_fork_cap_jobs(
             let output = input.trie.key.clone().with_epoch(input.trie.key.epoch().saturating_add(1));
             Ok(CompactionJob {
                 table: tries.table().clone(), base, part: meta.part.clone(), output, recency_mode: RecencyMode::Preserve,
-                inputs: vec![input], absorbs_erase: None, horizon: None, certifies_pruning: false, retry_floor: None, mask: None, purge: None,
+                inputs: vec![input], absorbs_erase: None, horizon: None, certifies_pruning: false, retry_floor: None, dropped_below: None, mask: None, purge: None,
             })
         })
         .collect()
@@ -766,8 +798,43 @@ pub fn plan_receipt_reclamation_jobs(
                 horizon: None,
                 certifies_pruning: false,
                 retry_floor: Some(retry_floor),
+                dropped_below: None,
                 mask: mask.cloned(),
                 purge: None,
+            })
+        })
+        .collect()
+}
+
+/// The most quiet files of one table rewritten alone per plan to leave out what a drop of the table hides.
+const DROPPED_TABLE_REWRITES_PER_PLAN: usize = 4;
+
+/// The files of `tries` that can hold a row below `below`.
+fn before_drop(tries: &TableTries, below: Version) -> BTreeSet<ObjectName> {
+    tries.files().iter().filter(|file| file.first < below).map(|file| file.meta.object.name).collect()
+}
+
+/// Pure planner for the files above level 0 that can hold a row below `below`, hidden by a drop of the table, and that no
+/// job in `taken` takes: each alone under the next epoch of its trie key, at most [`DROPPED_TABLE_REWRITES_PER_PLAN`]. A file
+/// that keeps nothing is not written again, and one that keeps later rows says so, so none is offered twice.
+#[expect(clippy::too_many_arguments, reason = "pure planner inputs mirror plan_receipt_reclamation_jobs")]
+fn plan_dropped_table_jobs(
+    tries: &TableTries, base: Version, witness: Option<Version>, mask: Option<&Arc<LineageErasures>>,
+    taken: &BTreeSet<ObjectName>, fold: Option<&DbHead>, below: Version, turn: u64,
+) -> Result<Vec<CompactionJob>> {
+    planning_order(tries.files(), turn)
+        .filter(|file| file.meta.level >= 1 && file.first < below && !taken.contains(&file.meta.object.name)
+            && (witness.is_some() || !file.tainted))
+        .take(DROPPED_TABLE_REWRITES_PER_PLAN)
+        .map(|file| {
+            let input = CompactionInput::from_file(file, tries.table(), fold)?;
+            let epoch = input.trie.key.epoch().checked_add(1).filter(|epoch| *epoch <= i64::MAX as u64)
+                .ok_or_else(|| crate::invalid("Compaction epoch overflow"))?;
+            let output = input.trie.key.clone().with_epoch(epoch);
+            Ok(CompactionJob {
+                table: tries.table().clone(), base, part: file.meta.part.clone(), output, recency_mode: RecencyMode::Preserve,
+                inputs: vec![input], absorbs_erase: if file.tainted { witness } else { None }, horizon: None,
+                certifies_pruning: false, retry_floor: None, dropped_below: Some(below), mask: mask.cloned(), purge: None,
             })
         })
         .collect()
@@ -837,6 +904,7 @@ pub fn plan_cold_graduation_jobs(
                 horizon: None,
                 certifies_pruning: false,
                 retry_floor: None,
+                dropped_below: None,
                 mask: mask.cloned(),
                 purge: None,
             })
@@ -865,7 +933,7 @@ pub fn plan_mask_jobs(
             let output = input.trie.key.clone().with_epoch(input.trie.key.epoch().saturating_add(1));
             Ok(CompactionJob {
                 table: tries.table().clone(), base, part: meta.part.clone(), output, recency_mode: RecencyMode::Preserve,
-                inputs: vec![input], absorbs_erase: None, horizon: None, certifies_pruning: false, retry_floor: None, mask: None, purge: None,
+                inputs: vec![input], absorbs_erase: None, horizon: None, certifies_pruning: false, retry_floor: None, dropped_below: None, mask: None, purge: None,
             })
         })
         .collect()
@@ -924,7 +992,7 @@ pub fn plan_compaction_jobs(
         taken.extend(inputs.iter().map(|input| input.meta.object.name));
         jobs.push(CompactionJob {
             table: table.clone(), base, inputs, part, output, recency_mode: RecencyMode::Preserve,
-            absorbs_erase: None, horizon: None, certifies_pruning: false, retry_floor: None, mask: None, purge: None,
+            absorbs_erase: None, horizon: None, certifies_pruning: false, retry_floor: None, dropped_below: None, mask: None, purge: None,
         });
     }
     // A skipped tainted file could stand between two candidates in scan precedence.
@@ -971,7 +1039,7 @@ pub fn plan_compaction_jobs(
             jobs.push(CompactionJob {
                 table: table.clone(), base, inputs: run.to_vec(), part: last.part().to_vec(),
                 output: last.clone().with_epoch(epoch), recency_mode: RecencyMode::Preserve,
-                absorbs_erase: None, horizon: None, certifies_pruning: false, retry_floor: None, mask: None, purge: None,
+                absorbs_erase: None, horizon: None, certifies_pruning: false, retry_floor: None, dropped_below: None, mask: None, purge: None,
             });
         }
     }
@@ -1010,7 +1078,7 @@ pub(crate) mod tests {
         let table = TableRef::new("public", table);
         CompactionJob {
             output: TrieKey::l0(Version(99)).unwrap(), table, base: Version(1), inputs, part: Vec::new(), recency_mode: RecencyMode::Preserve,
-            absorbs_erase, horizon, certifies_pruning: false, retry_floor: None, mask: None, purge: None,
+            absorbs_erase, horizon, certifies_pruning: false, retry_floor: None, dropped_below: None, mask: None, purge: None,
         }
     }
 

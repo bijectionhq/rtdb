@@ -122,9 +122,9 @@ rule PlanAvailableJob {
     -- That rewrite takes an epoch above its planning base, so no archived run of the slot shares its trie key, and the writer admits it as a cap rewrite.
     -- An ancestor's erase ledger with entries and no masking mark refuses the plan and the publication with rtdb.erasure/masking-mark-missing, as it refuses a read.
     -- A rewrite publishes only when it accounts for every row its inputs record: each is in an output or left out for a reason the job was granted.
-    -- The reasons are a cap, the cells another file is read for, a same-time write in a level-0 file, a passed retry horizon, an erasure mask, an erase the rewrite keeps, and the horizon.
+    -- The reasons are a cap, the cells another file is read for, a same-time write in a level-0 file, a passed retry horizon, an erasure mask, an erase the rewrite keeps, the horizon, and a drop of the table.
     -- One function decides the fate of a row at each step of a rewrite and counts it by that fate, so no count comes from elsewhere.
-    -- An erase is left out only behind a newer erase of its entity, or where its cell is another file's.
+    -- An erase is left out only behind a newer erase of its entity, where its cell is another file's, or with every row it covers behind a drop of the table.
     -- A row lost for no reason, a page not read or an input not counted refuses the rewrite with rtdb.maintenance/unaccounted-row, and its inputs stay live.
     -- The publication takes the inputs it retires from the evidence of that account, which names the database, and never from the job.
     -- A flush publishes a table only when its file records every frozen row, because the log may end below its tail. No reason excuses a row there.
@@ -223,6 +223,12 @@ rule ExecuteAndPublishCompaction {
 -- This evidence covers versions whose system-time visibility ended strictly before the horizon.
 -- It leaves out the versions of a row that an archived run also holds, where the table maintains an index: the merge keeps them (`spec/index.allium` `RebuildSectionsAtPruning`).
 -- Reclamation must settle the superseded copies separately.
+-- A drop of a table hides its rows and deletes none. Once the compaction horizon has passed the drop, every rewrite of the table leaves those rows out, so no pin, hold, restore point or read inside the history window can still ask for one.
+-- The bound is the generation of the newest definition set strictly before the horizon. For a table that stays dropped it is every row (RTDB.Erase.DroppedRows.a_dead_row_is_never_shown). A table defined again keeps the rows of its later generation.
+-- The record names the bound. The writer refuses it above what its head and horizon give when it orders it, and so does every replay.
+-- At most four quiet files of a table are rewritten alone per plan for it, below receipt reclamation. A file left with no row is not written again, and the files it replaces go by the collection of replaced files, with their keys. A fork or an image that still names a file keeps that file.
+-- The history window is measured from the newest commit. A database that takes no write after the drop still answers a read from before it, and keeps the rows.
+-- The offload to the cold archive takes no file with rows that a drop hides. A run archived before the drop is never rewritten and stays.
 
 ---- Invariants
 

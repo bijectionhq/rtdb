@@ -75,6 +75,21 @@ An exact cut at the horizon can still see a version superseded later at the same
 The rewrite keeps erase markers until all older inputs have been rewritten.
 Row removal settles deadlines before history collection, which reclaims superseded versions and preserves the settled head's deadline roots.
 
+## Rows of a dropped table
+
+A drop hides the rows of its table and deletes none, because a read of an earlier instant can still ask for them.
+They go once the compaction horizon has passed the drop: the history window is over, and no pin, hold or restore point holds an earlier instant.
+A new definition of the table counts the same for the rows before it.
+
+1. `DbHead::dead_below` gives the version below which no admitted read shows a row of the table.
+2. Every job of the table that takes an older file carries it (`CompactionJob::dropped_below`). At most four quiet files per plan are rewritten alone for it (`JobRank::DroppedTable`).
+3. The merge leaves the rows out under a reason of their own, and the erases with them. Index sections of an ended generation are not carried.
+4. The writer and every replay compare the bound of the record with what their own head gives (`drops_only_dead`).
+5. A file left with no row is not written again. Collection deletes the replaced files and their keys as it does for any other rewrite. A fork, an image or a retained root that still names a file keeps it.
+
+The window is measured from the newest commit, so a database that takes no write after the drop keeps the rows, and its reads can still show them.
+With `domainStorage.coldTier` enabled, a run that was archived before the drop stays, because no rewrite reaches the archive.
+
 ## Historical fragmentation
 
 When no L0 roll-up or current split is planned, ordinary compaction can offer one four-file historical merge per table.

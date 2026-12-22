@@ -238,6 +238,40 @@
         }
       ]
     },
+    "leave_out_a_dropped_generation_ungranted": {
+      "defect": "Rows count as hidden by a drop of the table in a rewrite that names no drop.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/account.rs",
+          "find": "(tally.dropped == 0 || grants.generation)",
+          "replace": "(tally.dropped == 0 || true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/account.rs",
+          "function": "agrees",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "leave_out_a_row_after_the_drop": {
+      "defect": "A row written after the last drop of its table is left out as one the drop hides.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/row_fate.rs",
+          "find": "Found::Generation { dead } => if dead {",
+          "replace": "Found::Generation { dead } => if !dead {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/row_fate.rs",
+          "function": "fate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "prune_without_a_horizon": {
       "defect": "A superseded version is left out of a rewrite that has no horizon.",
       "mutate": [

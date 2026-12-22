@@ -235,6 +235,7 @@ fn every_row_is_written_or_left_for_a_true_reason(rows: &[Vec<Found>]) -> (out: 
     let mut fates: Vec<Fate> = Vec::new();
     let mut tally = Tally {
         read: 0, split: 0, kept: 0, capped: 0, unowned: 0, overwritten: 0, expired: 0, masked: 0, marked: 0, superseded: 0,
+        dropped: 0,
     };
     let mut row: usize = 0;
     while row < rows.len()

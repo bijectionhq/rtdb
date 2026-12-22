@@ -15,4 +15,4 @@ pub use pages::{
     root_name, root_ref, write_census_snapshot,
 };
 pub use pages::read::{DEFAULT_SKETCH_FETCHES, PAGE_AGE, PageCache, reachable_index_pages, reachable_pages};
-pub use pages::publication_view::{PublicationView, reclaims_below};
+pub use pages::publication_view::{PublicationView, drops_only_dead, reclaims_below};

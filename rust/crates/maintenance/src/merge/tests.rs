@@ -126,7 +126,7 @@ async fn compact_retains_erase_in_current_without_an_admitted_floor() -> Result<
         let job = CompactionJob {
             table, base: Version(4), inputs: Vec::new(), part: Vec::new(),
             output: TrieKey::compacted(1, None, Vec::new(), [&inputs[0].key])?, recency_mode,
-            absorbs_erase: None, horizon: None, certifies_pruning: false, retry_floor: None, mask: None, purge: None,
+            absorbs_erase: None, horizon: None, certifies_pruning: false, retry_floor: None, dropped_below: None, mask: None, purge: None,
         };
         let initial = MergeOutput::pending(spill_region(0), None, &[], schema.clone());
         let output = compactor.merge_tasks(&job, &mut inputs, &plan, initial, None, &CancellationToken::new()).await?.outputs;
@@ -153,6 +153,32 @@ async fn merged_receipts(rows: &[StoredEvent], floor: Option<Timestamp>) -> Resu
         job.table = rtdb_fold_core::temporal::time_map::receipts_table();
         job.retry_floor = floor;
     }).await
+}
+
+/// Unrun.
+#[tokio::test]
+async fn a_merge_leaves_out_every_row_below_the_last_drop_and_an_erase_with_the_rows_it_covers() -> Result<()> {
+    use rtdb_value::{position::TxId, time::EventPosition};
+
+    let event = |iid: u8, transaction: i64, operation: StoredOperation| StoredEvent {
+        admission: None, position: Some(EventPosition { transaction: TxId(transaction), ordinal: 0 }), origin: None,
+        commit_position: 0, entity_key: None, iid: Iid([iid; 16]), system_from: Timestamp(transaction * 10),
+        valid_time: Interval::ALL, recency: None, operation,
+    };
+    let versions = |events: Vec<StoredEvent>| events.into_iter()
+        .map(|event| (event.iid.0[0], event.position.unwrap().transaction.0)).collect::<Vec<_>>();
+    let rows = [
+        event(1, 7, StoredOperation::DELETE), event(1, 3, StoredOperation::Erase), event(1, 2, StoredOperation::DELETE),
+        event(2, 5, StoredOperation::Erase), event(2, 4, StoredOperation::DELETE),
+    ];
+    let below = |below: Option<u64>| merged_by(&rows, None, move |job| {
+        job.table = TableRef::new("public", "docs");
+        job.dropped_below = below.map(rtdb_value::coord::Version);
+    });
+    assert_eq!(versions(below(None).await?), [(1, 7), (1, 3), (2, 5)], "without a drop an erase stays");
+    assert_eq!(versions(below(Some(5)).await?), [(1, 7), (2, 5)], "an erase in the later generation stays");
+    assert_eq!(versions(below(Some(8)).await?), []);
+    Ok(())
 }
 
 /// [`merged_under`], with the input a fork ancestor's file read under `cap`.
@@ -190,7 +216,7 @@ async fn merged_recording(
     let mut job = CompactionJob {
         table: TableRef::new("xt", "idempotency_receipts"), base: Version(4), inputs: Vec::new(), part: Vec::new(),
         output: TrieKey::compacted(1, None, Vec::new(), [&inputs[0].key])?, recency_mode: RecencyMode::Preserve,
-        absorbs_erase: None, horizon: None, certifies_pruning: false, retry_floor: None, mask: None, purge: None,
+        absorbs_erase: None, horizon: None, certifies_pruning: false, retry_floor: None, dropped_below: None, mask: None, purge: None,
     };
     alter(&mut job);
     let schema = OutputSchema {
@@ -402,7 +428,7 @@ async fn a_closed_unit_reads_as_erased_before_and_after_compaction() -> Result<(
     let job = CompactionJob {
         table: TableRef::new("public", "docs"), base: Version(5), inputs: Vec::new(), part: Vec::new(),
         output: TrieKey::compacted(1, None, Vec::new(), [&inputs[0].key])?, recency_mode: RecencyMode::Preserve,
-        absorbs_erase: None, horizon: None, certifies_pruning: false, retry_floor: None, mask: Some(Arc::clone(&erased)), purge: Some(Timestamp(5)),
+        absorbs_erase: None, horizon: None, certifies_pruning: false, retry_floor: None, dropped_below: None, mask: Some(Arc::clone(&erased)), purge: Some(Timestamp(5)),
     };
     let cancellation = CancellationToken::new();
     let schema = OutputSchema {
@@ -492,7 +518,7 @@ async fn an_erasure_rewrite_recomputes_the_bounds_and_bloom_its_erased_rows_set(
     let job = CompactionJob {
         table, base: Version(5), inputs: vec![input], part: Vec::new(),
         output: TrieKey::compacted(1, None, Vec::new(), [&inputs[0].key])?, recency_mode: RecencyMode::Preserve,
-        absorbs_erase: Some(Version(5)), horizon: None, certifies_pruning: false, retry_floor: None, mask: Some(Arc::new(erased)), purge: None,
+        absorbs_erase: Some(Version(5)), horizon: None, certifies_pruning: false, retry_floor: None, dropped_below: None, mask: Some(Arc::new(erased)), purge: None,
     };
     let initial = MergeOutput::pending(spill_region(u64::MAX), None, &[], schema);
     let output = compactor.merge_tasks(&job, &mut inputs, &plan, initial, None, &CancellationToken::new()).await?.outputs;
@@ -2072,6 +2098,7 @@ async fn compaction_merges_mixed_arrow_and_parquet_inputs_and_seals_cold_parquet
         horizon: None,
         certifies_pruning: false,
         retry_floor: None,
+        dropped_below: None,
         mask: None,
         purge: None,
     };
@@ -2283,6 +2310,7 @@ async fn a_port_without_an_executor_runs_the_merge_on_its_caller_so_paused_timer
         horizon: None,
         certifies_pruning: false,
         retry_floor: None,
+        dropped_below: None,
         mask: None,
         purge: None,
     };

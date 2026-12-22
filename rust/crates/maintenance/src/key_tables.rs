@@ -50,9 +50,9 @@ impl SegmentCompactor {
             return Err(unaccounted_inputs(job, format!("A rewrite of {} inputs writes {written} rows and accounts for {counted}", job.inputs.len())));
         };
         let mut outputs = outputs.into_iter().map(|output| output.finish(&self.memory, cancellation)).collect::<Result<Vec<_>>>()?;
-        // A file emptied by the system-time horizon or receipt reclamation is dropped rather than published,
+        // A file emptied by the system-time horizon, receipt reclamation or a dropped table is dropped rather than published,
         // or the next plan would offer it again.
-        if job.horizon.is_some() || job.retry_floor.is_some() {
+        if job.horizon.is_some() || job.retry_floor.is_some() || job.dropped_below.is_some() {
             outputs.retain(|output| !output.leaves.is_empty());
         }
         // Keep the publication's historical-then-primary order, and record the primary's routing index explicitly.
@@ -150,6 +150,7 @@ impl SegmentCompactor {
             absorbs_erase: job.absorbs_erase,
             horizon: job.horizon,
             retry_floor: job.retry_floor,
+            dropped_below: job.dropped_below,
         }, files)?;
         if job.certifies_pruning { record.certify_pruning() } else { Ok(record) }
     }
@@ -168,7 +169,10 @@ impl SegmentCompactor {
             .flat_map(|input| input.trie().index_sections().sections.iter().map(|((identity, generation), _)| SectionKey {
                 table: job.table.clone(), identity: *identity, generation: *generation,
             }))
-            .filter(|key| !maintained.contains(key) && !routers.contains(&key.identity)).collect();
+            .filter(|key| !maintained.contains(key) && !routers.contains(&key.identity))
+            // Every entry of a generation that a drop ended is of a row that this merge leaves out.
+            .filter(|key| rtdb_index::occupancy::is_occupancy(key) || job.dropped_below.is_none_or(|below| key.generation >= below.0))
+            .collect();
         'keys: for key in keys {
             let mut sections = Vec::with_capacity(job.inputs.len());
             for input in &job.inputs {

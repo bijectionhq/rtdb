@@ -18,6 +18,10 @@ impl PublicationView<'_> {
         check_bounds(record, self.compaction_horizon, last_restore, self.meta.effective_retry_floor())?;
         let decision = self.catalog.decide(at, record).into_table()?;
         if decision != Decision::Applied { return Ok(decision); }
+        if !drops_only_dead(self.catalog, self.meta, record, self.compaction_horizon) {
+            return Err(Anomaly::from_code(crate::errors::HORIZON_ABOVE_HOLDS,
+                "The publication drops rows of a table that a read before its last drop can still show"));
+        }
         // The catalog alone compared the counts, on every replay too. The reasons it cannot judge are judged here, once,
         // before the record is ordered.
         let unaccounted = self.catalog.unaccounted(record, |table, capped_at, erase| {
@@ -44,6 +48,13 @@ fn granted(table: &TableRef, capped: bool, recorded: bool, planned: &LedgerMark)
 /// A head below it would report such a key absent and could decide it again, so replay asks this of each record it reads.
 pub fn reclaims_below(record: &PublishRecord, retry_floor: Option<Timestamp>) -> bool {
     record.retry_floor().is_none_or(|floor| retry_floor.is_some_and(|witnessed| floor <= witnessed))
+}
+
+/// Whether every row that `record` leaves out as hidden by a drop is below what the definitions of `meta` hide from each
+/// read at or after `horizon`. A bound that no head gives any more only refuses the record. Replay asks this again.
+pub fn drops_only_dead(catalog: &BoundedCatalog, meta: &DbHead, record: &PublishRecord, horizon: Timestamp) -> bool {
+    let Some(below) = record.dropped_below() else { return true };
+    catalog.published_table(record).ok().and_then(|table| meta.dead_below(table, horizon)).is_some_and(|dead| below <= dead)
 }
 
 fn check_bounds(

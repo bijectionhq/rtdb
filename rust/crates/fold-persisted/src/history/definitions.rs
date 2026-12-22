@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp, coord::Cut as Basis};
+use rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp, coord::{Cut as Basis, Version}};
 
 use rtdb_value::coord::TimedCut as Cut;
 
@@ -52,6 +52,18 @@ impl Definitions {
     /// The tables whose newest definition is a drop. A drop deletes no stored row of its table.
     pub fn dropped_tables(&self) -> impl Iterator<Item = &TableRef> {
         self.tables.iter().filter(|(_, defined)| defined.last().is_some_and(|defined| defined.definition.dropped)).map(|(table, _)| table)
+    }
+
+    /// The version below which no read at or after `horizon` shows a row of `table`: a drop hides every row written before
+    /// it from each definition that follows, and the reads that resolve to an earlier definition are over. With a later
+    /// `horizon` the bound only rises. A dropped table that was not defined again shows no row at all. `None` where no such
+    /// drop is known.
+    pub fn dead_below(&self, table: &TableRef, horizon: Timestamp) -> Option<Version> {
+        let history = self.tables.get(table)?;
+        let in_force = history.iter().rposition(|defined| Defined::superseded_by(defined, horizon))?;
+        let definition = &history[in_force].definition;
+        if definition.dropped && in_force + 1 == history.len() { return Some(Version(u64::MAX)); }
+        (definition.generation > 0).then_some(Version(definition.generation))
     }
 
     /// The basis of the newest definition of `table`, if any.
@@ -137,4 +149,33 @@ fn evict_superseded(history: &mut Vec<Defined>, floor: Timestamp) {
         older[offset].carry_into(&mut newer[0]);
     }
     history.drain(..evicted);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_drop_hides_older_rows_once_no_read_resolves_to_a_definition_before_it() {
+        let table = TableRef::new("public", "docs");
+        let mut definitions = Definitions::default();
+        let define = |at: u64, generation: u64, dropped: bool, definitions: &mut Definitions| {
+            let cut = Cut { basis: Basis::new([1; 16], at), system_time: Timestamp(at as i64 * 10) };
+            let definition = BranchTable { generation, dropped, ..BranchTable::default() };
+            definitions.define(table.clone(), definition, cut, Timestamp::MIN, 16).unwrap();
+        };
+        define(2, 0, false, &mut definitions);
+        assert_eq!(definitions.dead_below(&table, Timestamp(1_000)), None, "no drop");
+        define(5, 5, true, &mut definitions);
+        assert_eq!(definitions.dead_below(&table, Timestamp(50)), None, "a read at the time of the drop is still possible");
+        assert_eq!(definitions.dead_below(&table, Timestamp(51)), Some(Version(u64::MAX)));
+        define(8, 5, false, &mut definitions);
+        assert_eq!(definitions.dead_below(&table, Timestamp(50)), None);
+        assert_eq!(definitions.dead_below(&table, Timestamp(51)), Some(Version(5)), "a new row can follow the drop");
+        assert_eq!(definitions.dead_below(&table, Timestamp(81)), Some(Version(5)));
+        define(9, 9, true, &mut definitions);
+        assert_eq!(definitions.dead_below(&table, Timestamp(90)), Some(Version(5)), "the second drop is still in the window");
+        assert_eq!(definitions.dead_below(&table, Timestamp(91)), Some(Version(u64::MAX)));
+        assert_eq!(definitions.dead_below(&TableRef::new("public", "other"), Timestamp::MAX), None);
+    }
 }

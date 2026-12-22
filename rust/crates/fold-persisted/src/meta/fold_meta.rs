@@ -866,6 +866,11 @@ impl DbHead {
     /// The tables a drop ended whose stored rows no live definition leads to any more.
     pub fn dropped_tables(&self) -> impl Iterator<Item = &TableRef> { self.index.definitions.dropped_tables() }
 
+    /// The version below which no read at or after `horizon` shows a row of `table`, because a drop hides them all.
+    pub fn dead_below(&self, table: &TableRef, horizon: Timestamp) -> Option<rtdb_value::coord::Version> {
+        self.index.definitions.dead_below(table, horizon)
+    }
+
     pub fn explain_missing_key(&self, erased: bool) -> Result<Absence> {
         crate::history::explain_missing_key(erased)
     }

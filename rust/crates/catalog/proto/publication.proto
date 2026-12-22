@@ -194,10 +194,14 @@ message Publication {
         optional uint64 masked = 8;
         optional uint64 marked = 9;
         optional uint64 superseded = 10;
+        optional uint64 dropped = 11;
     }
     repeated RowAccount rows = 17;
     // The witnessed time, in microseconds, that a rewrite of `rtdb$receipts` reclaimed expired receipts at.
     optional int64 retry_floor = 18;
+    // A drop of the table hides every row written below this version from every read at or after the compaction horizon, so a
+    // rewrite left those rows out.
+    optional uint64 dropped_below = 19;
     message ColdReplacement {
         optional bytes database = 1;
         optional string schema = 2;

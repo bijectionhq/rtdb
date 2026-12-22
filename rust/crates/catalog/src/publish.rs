@@ -535,6 +535,7 @@ impl TableCat {
                 level_zero: file.meta().level == 0,
                 retry_floor: record.retry_floor().is_some(),
                 horizon: record.publication().horizon.is_some(),
+                generation: record.dropped_below().is_some(),
                 ..Grants::every()
             };
             let grants = known.and(others(life.capped_at(own, file), erase));
@@ -555,6 +556,8 @@ impl TableCat {
         if record.cold_successor().is_some() { return Ok(self.clone()); }
         let first = p.inputs.iter().filter_map(|input| self.life_of(input)).map(|life| life.first)
             .chain(p.tail.map(|(lo, _)| Version(lo.0.saturating_add(1)))).min().unwrap_or(at);
+        // The outputs hold no row below it, and a file that still said so would be rewritten again for ever.
+        let first = record.dropped_below().map_or(first, |below| first.max(below));
         let mut next = self.clone();
         for input in &p.inputs {
             next.leaves.edit(input, |leaf| {
@@ -975,6 +978,27 @@ mod tests {
         assert_eq!(catalog.unaccounted(PRODUCER, &counted(&compact(6, &[1], 2), 1, 4,
             vec![Tally { kept: 4, capped: 1, ..whole }], None), |_, _| Grants { cap: false, ..Grants::every() }),
             Some(Decision::Unaccounted { name: name(1), recorded: 5, read: 5 }), "a cap only the head knows of");
+    }
+
+    #[test]
+    fn a_rewrite_leaves_out_the_rows_of_a_dropped_table_only_below_the_version_it_names_and_its_output_starts_there() {
+        use crate::account::Tally;
+        let catalog = TableCat::default()
+            .publish(Version(6), PRODUCER, PRODUCER, &counted(&flush(0, 5, 1), 0, 5, vec![], None), MergeFence::NONE).unwrap();
+        let rewrite = |below: Option<u64>| {
+            let mut wire = counted(&compact(6, &[1], 2), 1, 4, vec![Tally { read: 5, kept: 4, dropped: 1, ..Tally::default() }], None)
+                .wire().clone();
+            wire.dropped_below = below;
+            PublishRecord::try_from(wire).unwrap()
+        };
+        assert_eq!(catalog.decide(Version(9), PRODUCER, &rewrite(None), MergeFence::NONE),
+            Decision::Unaccounted { name: name(1), recorded: 5, read: 5 }, "the record names no drop");
+        let rewritten = catalog.publish(Version(9), PRODUCER, PRODUCER, &rewrite(Some(4)), MergeFence::NONE).unwrap();
+        assert_eq!(catalog.life_of(&name(1)).unwrap().first, Version(1));
+        assert_eq!(rewritten.life_of(&name(2)).unwrap().first, Version(4), "or the file would be rewritten for ever");
+        let mut flushed = counted(&flush(0, 5, 1), 0, 5, vec![], None).wire().clone();
+        flushed.dropped_below = Some(4);
+        assert!(PublishRecord::try_from(flushed).is_err(), "a flush leaves out no row");
     }
 
     #[test]

@@ -18,6 +18,7 @@ crate::pipeline::test_support::cases::typed_submission_fixture!();
 
 /// The erasure unit the versions an erase reaches carry.
 const UNIT: &[u8] = b"unit/subject";
+const OTHER_UNIT: &[u8] = b"unit/other";
 
 #[tokio::test]
 async fn ordered_binding_survives_retry_and_refuses_the_erased_incarnation() {
@@ -6722,6 +6723,59 @@ async fn an_erase_names_and_purges_the_rows_of_a_dropped_table_and_of_an_earlier
         root.forks().retained_root(None).await.unwrap();
         purge_newest(&cell, &root).await;
         assert_eq!(stored_with_unit(&cell, &root, UNIT).await, 0, "defined again: {defined_again}");
+    }
+}
+
+/// Unrun. A drop leaves the rows of its table to reads of earlier instants. Once the history window and the last pin have
+/// passed the drop, ordinary compaction leaves the rows out and collection deletes their files. The rows of a later
+/// generation stay.
+#[tokio::test]
+async fn the_rows_of_a_dropped_table_go_once_no_retained_read_shows_them() {
+    for defined_again in [false, true] {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let (mut root, epoch) = writer_with_history(&cell).await;
+        root.set_history_window(Duration::from_micros(1)).await.unwrap();
+        cell.at(1_000_000);
+        let old = submission(&cell, &root, 1, vec![], vec![put_unit(b"old", b"private", UNIT)]);
+        submit(&mut root, epoch, old).await;
+        root.flush_writer().flush().await.unwrap().unwrap();
+        let old_files = table_files(root.head().catalog(), &adapter_table().table_ref()).await;
+        assert!(!old_files.is_empty());
+        let before = root.head().cut().system_time;
+        root.forks().pin_time("audit", before, Timestamp(3_600_000_000)).await.unwrap();
+
+        cell.at(2_000_000);
+        let drop = submission(&cell, &root, 2, vec![], vec![drop_adapter_table()]);
+        assert!(matches!(submit(&mut root, epoch, drop).await.adapter, Some(Evidence::Applied { .. })));
+        if defined_again {
+            let define = submission(&cell, &root, 3, vec![], vec![define(), put_unit(b"live", b"kept", OTHER_UNIT)]);
+            assert!(matches!(submit(&mut root, epoch, define).await.adapter, Some(Evidence::Applied { .. })));
+        }
+        for (key, at) in [(31, 3_000_000), (32, 4_000_000)] {
+            cell.at(at);
+            publish_root(&mut root, key).await;
+        }
+        compact_all(&cell, DATABASE, &mut root).await;
+        assert!(stored_with_unit(&cell, &root, UNIT).await > 0, "the pin still reads the instant before the drop");
+        root.forks().release_pin("audit").await.unwrap();
+
+        for (key, at) in [(33, 11_000_000), (34, 12_000_000)] {
+            cell.at(at);
+            publish_root(&mut root, key).await;
+        }
+        compact_all(&cell, DATABASE, &mut root).await;
+        assert_eq!(stored_with_unit(&cell, &root, UNIT).await, 0, "defined again: {defined_again}");
+        assert_eq!(stored_with_unit(&cell, &root, OTHER_UNIT).await > 0, defined_again, "a later generation keeps its rows");
+        for (key, at) in [(35, 13_000_000), (36, 14_000_000)] {
+            cell.at(at);
+            publish_root(&mut root, key).await;
+        }
+        compact_all(&cell, DATABASE, &mut root).await;
+        collect_all(&cell).await;
+        for file in old_files {
+            assert!(!cell.stored(&file).await, "defined again: {defined_again}");
+        }
     }
 }
 
