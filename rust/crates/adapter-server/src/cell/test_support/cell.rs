@@ -399,9 +399,13 @@ impl TestLog {
             roots: Arc::clone(roots),
         };
         let keys = self.world.world().segment_keys();
+        let identities = self.world.world().identities();
+        let keepers = rtdb_log::memory::BytelessKeepers::new(move |member| {
+            Box::new(identities.issue(member.keeper, member.zone.clone()))
+        });
         (
             PoolLog::over(rtdb_effects::system::monotonic(), Arc::new(hooked), keys, self.world.verifier(), rtdb_log::CellLimits::TEST_DEFAULT, scope)
-                .with_own_keepers(Arc::new(rtdb_log::memory::BytelessKeepers)),
+                .with_own_keepers(Arc::new(keepers)),
             handle,
         )
     }

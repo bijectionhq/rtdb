@@ -591,6 +591,19 @@ impl SimulatedKeepers {
         }
     }
 
+    /// Takes the checkpoint that `keeper`'s interval would start, which leaves its files without the dropped records.
+    fn checkpoint(&self, process: &Arc<()>, keeper: KeeperId) -> std::result::Result<(), PortError> {
+        let mut guard = self.slots.get(&keeper).ok_or(PortError::Unreachable)?.lock();
+        let Some(running) = guard.running.as_mut().filter(|running| Arc::ptr_eq(process, &running.process)) else {
+            return Err(PortError::Unreachable);
+        };
+        let wall_us = running.clock.now().as_micros();
+        match running.store.checkpoint(self.now_ms(), wall_us) {
+            Ok(()) => Ok(()),
+            Err(_) => Err(Self::crash_on_disk_fault(&mut guard)),
+        }
+    }
+
     fn step(
         &self,
         process: &Arc<()>,
@@ -728,12 +741,20 @@ impl KeeperPort for SimulatedKeeperPort {
                 let deadline = clock.now().saturating_add(bound);
                 while clock.now() < deadline {
                     match self.shared.step(&process, &self.caller, keeper, request.clone(), Some(deadline))? {
+                        // Every test would wait out the same checkpoint interval.
+                        Held::Answer(SegReply::Refused(SegRefusal::Erasing)) => {
+                            self.shared.checkpoint(&process, keeper)?;
+                            break;
+                        }
                         Held::Answer(reply) => return Ok(reply),
                         Held::Key(name) => {
-                            return match self.shared.keys.retired(name).await {
-                                Some(key) => self.shared.drop_retired(&process, &self.caller, keeper, key),
-                                None => Ok(SegReply::Refused(SegRefusal::KeyNotRetired)),
+                            let Some(key) = self.shared.keys.retired(name).await else {
+                                return Ok(SegReply::Refused(SegRefusal::KeyNotRetired));
                             };
+                            match self.shared.drop_retired(&process, &self.caller, keeper, key)? {
+                                SegReply::Refused(SegRefusal::Erasing) => {}
+                                reply => return Ok(reply),
+                            }
                         }
                         Held::Wait(wake) => tokio::select! {
                             biased;

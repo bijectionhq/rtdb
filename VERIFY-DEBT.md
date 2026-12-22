@@ -2719,3 +2719,6 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes `cargo test --locked -p rtdb-columnar -p rtdb-plan -p rtdb-query-scan -p rtdb-query -p rtdb-fold-persisted -p rtdb-resolve -p rtdb-sql -p rtdb-database -p rtdb-tx`, and `-p rtdb-host --test session_serving --test sql_search_visibility --test search`.
   New tests: `scan::tests::expiry`, `only_the_target_of_an_erase_includes_expired_rows`, `a_statement_acts_on_no_expired_row_before_its_sweep`, `a_change_row_shows_no_image_of_a_row_expired_at_its_batch`, `sql_and_typed_reads_of_one_cut_agree_on_expired_rows`, `an_expired_document_changes_no_rank_and_no_corpus_statistic`.
   Untested by any case: the calibrated vector top-K over a table with a lifetime, a peer fragment, and an `ERASE` that reaches an expired row end to end. Nothing was compiled, proved or run.
+- fix(log): the test keepers sign a drop, and a replaced store no longer answers for the one it replaced. Nothing was compiled or run.
+  Owes the tests of `rtdb-log`, `rtdb-erasure`, `rtdb-writer`, `rtdb-cell`, `rtdb-adapter-server` and `rtdb-host`.
+  The in-process keepers on disk sign `Dropped` in place of `Erasing`, because the real store signs only after its 30 s checkpoint and has no setting for it. Only the simulated keepers take that checkpoint and sign themselves.

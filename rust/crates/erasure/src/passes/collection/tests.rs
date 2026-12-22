@@ -169,8 +169,12 @@ impl Fixture {
 
     fn observer(&self, db: Uuid) -> rtdb_log::DatabaseLog {
         let identities = self.world.lock().unwrap().identities();
+        let issuer = Arc::clone(&identities);
+        let keepers = rtdb_log::memory::BytelessKeepers::new(move |member| {
+            Box::new(issuer.issue(member.keeper, member.zone.clone()))
+        });
         rtdb_log::PoolLog::over(rtdb_effects::system::monotonic(), Arc::new(self.handle(0)), self.world.lock().unwrap().segment_keys(), identities, rtdb_log::CellLimits::TEST_DEFAULT, Self::scope())
-            .with_own_keepers(Arc::new(rtdb_log::memory::BytelessKeepers))
+            .with_own_keepers(Arc::new(keepers))
             .database(db)
     }
 

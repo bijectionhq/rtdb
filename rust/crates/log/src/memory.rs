@@ -11,9 +11,9 @@ use std::{
 
 use logkeeper::{KeeperPort, PortError};
 use logkeeper_contract::{
-    BoxFuture, Caller, CellId, DomainId, ED25519, IdentitySignature, IdentitySigner, IdentityVerifier,
-    KeeperId, KeyDigest, Member, NodeId, PoolId, PoolName, Role, Scope, SignKind, Signer, StoreIncarnation, Zone,
-    verify_signature,
+    BoxFuture, Caller, CellId, ClockBounds, DomainId, DropState, ED25519, IdentitySignature, IdentitySigner, IdentityVerifier,
+    KeeperId, KeyDigest, Member, NodeId, PoolId, PoolName, Role, Scope, SegmentId, SignKind, SignedDrop, Signer, StoreIncarnation,
+    Zone, verify_signature,
 };
 use logkeeper_keeper::{
     Held, KeeperIdentity, KeeperStore, KeyCopies, KeyCopy, KeyNote, RetiredKey, SegmentKeyName, StoreMint,
@@ -35,8 +35,15 @@ pub enum KeeperMedia {
     Fresh,
 }
 
-/// The keepers behind a `MemoryLog`, which stores no keeper bytes: every one answers that it holds no such segment.
-pub struct BytelessKeepers;
+/// The keepers behind a `MemoryLog`, which stores no keeper bytes: every one signs that it dropped the segment.
+pub struct BytelessKeepers(Box<dyn Fn(&Member) -> Box<dyn IdentitySigner> + Send + Sync>);
+
+impl BytelessKeepers {
+    /// `identity` gives the CA identity of one member.
+    pub fn new(identity: impl Fn(&Member) -> Box<dyn IdentitySigner> + Send + Sync + 'static) -> Self {
+        Self(Box::new(identity))
+    }
+}
 
 impl KeeperPort for BytelessKeepers {
     fn key(&self) -> KeyDigest { [0; 32] }
@@ -49,6 +56,12 @@ impl KeeperPort for BytelessKeepers {
 
     fn call(&self, _: KeeperId, _: SegRequest) -> BoxFuture<'_, std::result::Result<SegReply, PortError>> {
         Box::pin(async { Ok(SegReply::Refused(SegRefusal::NotFound)) })
+    }
+
+    fn call_member(&self, member: &Member, request: SegRequest) -> BoxFuture<'_, std::result::Result<SegReply, PortError>> {
+        let SegRequest::Drop { segment } = request else { return self.call(member.keeper, request) };
+        let signed = SignedDrop::sign(&*(self.0)(member), member.store, segment, DropState::Dropped, 0, ClockBounds::DEFAULT);
+        Box::pin(async move { signed.map(SegReply::Dropped).map_err(|_| PortError::Unreachable) })
     }
 }
 
@@ -488,8 +501,8 @@ impl KeeperPort for InProcessKeeperPort {
                     }
                 };
             };
-            if let SegRequest::Drop { .. } = &request {
-                return self.drop_segment(call, request).await;
+            if let SegRequest::Drop { segment } = request {
+                return self.drop_segment(call, keeper, segment).await;
             }
             let clock = self.shared.monotonic.as_ref();
             let deadline = clock.now().saturating_add(bound);
@@ -514,8 +527,29 @@ impl KeeperPort for InProcessKeeperPort {
 
 impl InProcessKeeperPort {
     /// A drop as a keeper connection serves it: the store decides, and names the key that it needs to read first.
-    async fn drop_segment(&self, call: KeeperCall, request: SegRequest) -> std::result::Result<SegReply, PortError> {
+    ///
+    /// A real store signs that the records left its files only after its next checkpoint, up to 30 seconds later, and
+    /// nothing here can hasten that. This port gives the answer of that later moment at once. The simulated keepers take the
+    /// checkpoint and sign themselves.
+    async fn drop_segment(
+        &self, call: KeeperCall, keeper: KeeperId, segment: SegmentId,
+    ) -> std::result::Result<SegReply, PortError> {
+        match self.ask_drop(call, segment).await? {
+            SegReply::Refused(SegRefusal::Erasing) => {
+                let store = self.shared.members().into_iter().find(|member| member.keeper == keeper)
+                    .ok_or(PortError::Unreachable)?.store;
+                SignedDrop::sign(
+                    &*self.shared.signers[&keeper], store, segment, DropState::Dropped,
+                    self.shared.wall.now().as_micros(), self.shared.clock_bounds,
+                ).map(SegReply::Dropped).map_err(|_| PortError::Unreachable)
+            }
+            reply => Ok(reply),
+        }
+    }
+
+    async fn ask_drop(&self, call: KeeperCall, segment: SegmentId) -> std::result::Result<SegReply, PortError> {
         let caller = self.caller.clone();
+        let request = SegRequest::Drop { segment };
         let name = match call.clone().blocking(move |store| store.hold(&caller, request)).await? {
             Held::Answer(reply) => return Ok(reply),
             Held::Key(name) => name,

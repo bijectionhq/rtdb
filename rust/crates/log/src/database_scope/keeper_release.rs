@@ -74,7 +74,7 @@ impl MemberReleased {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Owing {
     pub(crate) member: Member,
-    /// It gave another answer, so its store exists and may hold the segment.
+    /// Its own store gave another answer, so that store exists and may hold the segment.
     pub(crate) answered: bool,
 }
 
@@ -132,6 +132,16 @@ fn gave_up(
     matches!(answer, Some(SegReply::Dropped(signed)) if signed.settles(member, segment, issued_by_ms, verifier))
 }
 
+/// Whether `answer` can come from the exact store of `member`. A signed answer names its store: one that replaced the
+/// member's says that the member's is gone from that keeper, so an operator's record of its destruction still counts.
+fn answered(answer: Option<&SegReply>, member: &Member) -> bool {
+    match answer {
+        None => false,
+        Some(SegReply::Dropped(signed)) => signed.store == member.store,
+        Some(_) => true,
+    }
+}
+
 impl PoolLog {
     /// Lets this handle ask the keepers of its own pool to release dropped segments. A handle of another pool gets none.
     pub fn with_own_keepers(mut self, port: Arc<dyn KeeperPort>) -> Self {
@@ -156,7 +166,7 @@ impl DatabaseLog {
         let answers = join_all(members.iter().map(|member| async move {
             let reply = keepers.call(monotonic, member, SegRequest::Drop { segment }).await;
             let empty = gave_up(reply.as_ref(), member, segment, issued_by_ms, verifier);
-            (!empty).then(|| Owing { member: member.clone(), answered: reply.is_some() })
+            (!empty).then(|| Owing { member: member.clone(), answered: answered(reply.as_ref(), member) })
         })).await;
         Ok(answers.into_iter().flatten().collect())
     }
@@ -297,5 +307,8 @@ mod tests {
             assert!(!judged(Some(SegReply::Refused(owing))));
         }
         assert!(!judged(None), "silence is no answer");
+        assert!(answered(Some(&signed(1, 1, 9, DropState::Absent, issued_ms)), &member(1)));
+        assert!(!answered(Some(&signed(1, 2, 9, DropState::Absent, issued_ms)), &member(1)), "a store that replaced the member's");
+        assert!(!answered(None, &member(1)));
     }
 }
