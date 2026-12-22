@@ -237,9 +237,62 @@
     "proof::clock_envelope::ClockEnvelope::widen": "rust/crates/log/src/clock_envelope.rs",
     "proof::clock_envelope::ClockEnvelope::observe": "rust/crates/log/src/clock_envelope.rs",
     "proof::clock_envelope::ClockEnvelope::fleet_bounds": "rust/crates/log/src/clock_envelope.rs",
-    "proof::clock_envelope::ClockEnvelope::authenticated": "rust/crates/log/src/clock_envelope.rs"
+    "proof::clock_envelope::ClockEnvelope::authenticated": "rust/crates/log/src/clock_envelope.rs",
+    "proof::carried::carried_end": "rust/crates/log/src/segment_continuity/carried.rs",
+    "proof::carried::carried_end_is_carried": "rust/crates/log/src/segment_continuity/carried.rs"
   },
   "controls": {
+    "carried_gap_unchecked": {
+      "defect": "A successor that does not begin right after the carried end is taken as its continuation.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_continuity/carried.rs",
+          "find": "    if end == u64::MAX || end + 1 != base {\n        return Err(ContinuityRefusal::Gap);",
+          "replace": "    if end == u64::MAX {\n        return Err(ContinuityRefusal::Gap);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_continuity/carried.rs",
+          "function": "carried_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "carried_members_ignored": {
+      "defect": "A fenced predecessor with other members still carries its end.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_continuity/carried.rs",
+          "find": "            if !same_members {\n                return Err(ContinuityRefusal::WrongMembers);\n            }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_continuity/carried.rs",
+          "function": "carried_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "carried_checkpoint_any_end": {
+      "defect": "A checkpoint is read as carrying any end, not its own cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_continuity/carried.rs",
+          "find": "        Carried::Checkpoint { through, chain: c } => through == end && c == chain,",
+          "replace": "        Carried::Checkpoint { through: _, chain: c } => c == chain,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_continuity/carried.rs",
+          "function": "carried_end_is_carried",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "frame_moved": {
       "defect": "A frame opens at a position that its place in the batch does not give it.",
       "mutate": [

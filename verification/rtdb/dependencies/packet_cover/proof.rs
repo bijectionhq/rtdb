@@ -63,6 +63,8 @@ mod cover;
 mod selection;
 #[path = "../../../../rust/crates/log/src/clock_envelope.rs"]
 mod clock_envelope;
+#[path = "../../../../rust/crates/log/src/segment_continuity/carried.rs"]
+mod carried;
 #[path = "../../../../rust/crates/history/src/writer_evidence/path.rs"]
 mod path;
 use path as writer_evidence;

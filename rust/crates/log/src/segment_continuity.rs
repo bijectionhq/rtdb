@@ -3,6 +3,11 @@ use logkeeper_contract::{
 };
 use rtdb_history::writer_evidence::{BatchEnd, SealVerificationError, VerifiedSeal};
 
+mod carried;
+
+use carried::{Carried, carried_end};
+pub use carried::ContinuityRefusal;
+
 /// A Cold wake has no prior segment to roll from.
 /// The installed genesis must reproduce all four fields of the plan for the selected Cold head.
 pub(crate) fn matches_cold_install(
@@ -10,22 +15,6 @@ pub(crate) fn matches_cold_install(
 ) -> bool {
     genesis.base == base && genesis.last_allowed == last_allowed
         && &genesis.predecessor == predecessor && genesis.masking_base == masking
-}
-
-/// The first failed continuity check.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ContinuityRefusal {
-    OtherPredecessor,
-    Gap,
-    WrongMembers,
-    MalformedGenesis,
-    WrongEnd,
-    BadSignature,
-    BadSpan,
-    Unfenced,
-    BadCheckpoint,
-    ResealMismatch,
-    HeldBehind,
 }
 
 impl From<SealVerificationError> for ContinuityRefusal {
@@ -60,24 +49,24 @@ impl SegmentContinuation for SegmentGenesis {
         }
         let prior_header = prior.header();
         let prior_id = prior_header.id();
-        let (end, final_seal) = match &self.predecessor {
-            Predecessor::Segment { id, base, end, members, chain, seal, .. } => {
-                if *id != prior_id || *base != prior.base {
-                    return Err(OtherPredecessor);
-                }
-                if members != &prior.members {
-                    return Err(WrongMembers);
-                }
-                (BatchEnd { segment: prior_id, last: *end, chain: *chain }, seal.as_ref())
-            }
+        // The carried end and the gap are decided by the verified `carried_end`.
+        let (carried, final_seal) = match &self.predecessor {
+            Predecessor::Segment { id, base, end, members, chain, seal, .. } => (
+                Carried::Segment {
+                    names_prior: *id == prior_id && *base == prior.base,
+                    same_members: members == &prior.members,
+                    end: end.0,
+                    chain: *chain,
+                },
+                seal.as_ref(),
+            ),
             Predecessor::Checkpoint(checkpoint) if checkpoint.genesis() == &prior_header && checkpoint.db.same_database(&prior.db) => {
-                (BatchEnd { segment: prior_id, last: checkpoint.through, chain: checkpoint.chain }, None)
+                (Carried::Checkpoint { through: checkpoint.through.0, chain: checkpoint.chain }, None)
             }
-            _ => return Err(OtherPredecessor),
+            _ => (Carried::Other, None),
         };
-        if end.last.0.checked_add(1) != Some(self.base.0) {
-            return Err(Gap);
-        }
+        let (last, chain) = carried_end(carried, self.base.0)?;
+        let end = BatchEnd { segment: prior_id, last: Lsn(last), chain };
         let replication = verifier.map_or(logkeeper_contract::Replication::Standard, IdentityVerifier::replication);
         // The header alone omits the checkpoint carried by a wake or handover.
         // A bare terminal or split fence cannot supply either reference.
