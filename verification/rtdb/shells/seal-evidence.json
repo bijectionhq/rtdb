@@ -538,6 +538,12 @@
       "require": {
         "the restore beacon and saved singleton marker stay authenticated": "(?s)if seal\\.previous_last != through \\|\\| seal\\.last != at \\|\\| seal\\.chain != keeper_chain\\s+\\|\\| VerifiedSeal::verify\\(&segment\\.genesis, &seal\\)\\.is_err\\(\\).*?let sealed_restore = rtdb_log::sealed_frame::SealedRestore::decode_with_replication\\(&recorded\\.sealed_restore, facts, replication\\)\\.map_err\\(restore_proof_error\\)\\?;.*?\\|\\| sealed_restore\\.sealed != seal\\s+\\|\\| !seal\\.seal\\.is_some_and\\(\\|batch\\| batch\\.last == at\\)"
       }
+    },
+    {
+      "paths": ["rust/crates/log/src/seal_pack.rs"],
+      "require": {
+        "the archive seek binds the selected block boundaries to its exact byte range": "(?s)pub fn seals_at\\(.*?let block = ends\\.partition_point\\(\\|end\\| Lsn\\(u64::from_be_bytes\\(\\*end\\)\\) < position\\);\\s+let ordinal = block as u32 \\* INDEX_STRIDE;\\s+let remaining = self\\.count\\.checked_sub\\(ordinal\\)\\.ok_or_else\\(malformed\\)\\?;.*?let span = through\\.checked_sub\\(before\\)\\.ok_or_else\\(malformed\\)\\?;\\s+let offset = position\\.0\\.checked_sub\\(before\\)\\.and_then\\(\\|d\\| d\\.checked_sub\\(1\\)\\)\\.ok_or_else\\(malformed\\)\\?;\\s+let \\(skip, len\\) = seek::select\\(\\s+remaining\\.min\\(INDEX_STRIDE\\), span, offset, remaining, max, self\\.birth && block == 0,\\s+\\)\\.ok_or_else\\(malformed\\)\\?;\\s+self\\.seals\\(ordinal \\+ skip, len as usize\\).*?let base = self\\.offsets_end\\(\\) \\+ u64::from\\(self\\.opening_bytes\\);\\s+let \\(start, end\\) = seek::extent\\(base, self\\.count, ordinal, max\\)\\.ok_or_else\\(malformed\\)\\?;\\s+Ok\\(start\\.\\.end\\)"
+      }
     }
   ]
 }

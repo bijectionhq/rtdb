@@ -1929,6 +1929,7 @@ rust/crates/log/src/deadline.rs	packet_cover	verus	keep	r-w1-log-link	RTDB.Log.P
 rust/crates/log/src/seal_pack.rs	packet_cover	verus	keep	r-w1-log-link	Use one signed admission rule for encoding and the indexed range reply	design	active
 rust/crates/log/src/seal_pack/window.rs	packet_cover	verus	keep	r-w1-log-link	Exact ordered window admission, first rejection cost and unique per-position coverage	design	active
 rust/crates/reclaim-ledger/src/seal_archive.rs	packet_cover	verus	keep	r-w1-log-link	Bind the selected segment, window limits and archive reply to storage reads	design	active
+rust/crates/log/src/seal_pack/seek.rs	packet_cover	verus	keep	r-w1-log-link	Smallest contiguous archive read and exact fixed-width byte extent	design	active
 rust/crates/history/src/writer_evidence.rs	packet_cover	verus	keep	r-w1-log-link	RTDB.Log.PacketCover bounded signed seal admission and exact path residual	design	active
 rust/crates/history/src/writer_evidence/path.rs	packet_cover	verus	keep	r-w1-log-link	RTDB.Log.PacketCover bounded signed seal admission and exact path residual	design	active
 rust/crates/log/src/database_scope.rs	packet_cover	verus	keep	r-w1-log-link	RTDB.Log.PacketCover bounded signed seal admission and exact path residual	design	active
@@ -1963,6 +1964,8 @@ verification/rtdb/dependencies/packet_cover/area.json	-	verus	keep	r-w1-log-link
 verification/rtdb/dependencies/packet_cover/area.json	packet_cover	verus	keep	r-w1-log-link	Production packet overlap against mounted Logkeeper commitments	design	active
 verification/rtdb/dependencies/packet_cover/handoff.rs	-	verus	keep	r-w1-log-link	Owned suffix, verified receipt spans and Logkeeper roll traversal	design	active
 verification/rtdb/dependencies/packet_cover/handoff.rs	packet_cover	verus	keep	r-w1-log-link	Owned suffix, verified receipt spans and Logkeeper roll traversal	design	active
+verification/rtdb/dependencies/packet_cover/seek_laws.rs	-	verus	keep	r-w1-log-link	Construct all feasible batch owners and derive the least sufficient archive read	design	active
+verification/rtdb/dependencies/packet_cover/seek_laws.rs	packet_cover	verus	keep	r-w1-log-link	Construct all feasible batch owners and derive the least sufficient archive read	design	active
 verification/rtdb/dependencies/packet_cover/proof.rs	-	verus	keep	r-w1-log-link	Production packet overlap against mounted Logkeeper commitments	design	active
 verification/rtdb/dependencies/packet_cover/proof.rs	packet_cover	verus	keep	r-w1-log-link	Production packet overlap against mounted Logkeeper commitments	design	active
 verification/rtdb/dependencies/own_cut/area.json	-	verus	keep	r-w2-fold	Canonical cut and catalog head bytes, complete consumption, exact seal and matching local key	design	active

@@ -70,6 +70,9 @@ mod advance;
 mod codec;
 #[path = "../../../../rust/crates/log/src/seal_pack/window.rs"]
 mod window;
+#[path = "../../../../rust/crates/log/src/seal_pack/seek.rs"]
+mod seek;
+mod seek_laws;
 mod handoff;
 
 fn main() {}

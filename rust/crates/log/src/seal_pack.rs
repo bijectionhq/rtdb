@@ -8,6 +8,7 @@ use rtdb_history::writer_evidence::VerifiedSeal;
 
 use {rtdb_value::error::{Anomaly, Result}, rtdb_history::frame_header::FrameOpening, crate::writer_seal::WriterSeal};
 
+mod seek;
 mod window;
 use window::Window;
 
@@ -134,16 +135,23 @@ impl Header {
             return Err(malformed());
         }
         let block = ends.partition_point(|end| Lsn(u64::from_be_bytes(*end)) < position);
-        self.seals(block as u32 * INDEX_STRIDE, max.saturating_add(INDEX_STRIDE as usize - 1))
+        let ordinal = block as u32 * INDEX_STRIDE;
+        let remaining = self.count.checked_sub(ordinal).ok_or_else(malformed)?;
+        let before = if block == 0 { self.first.0.checked_sub(1).ok_or_else(malformed)? }
+            else { u64::from_be_bytes(ends[block - 1]) };
+        let through = u64::from_be_bytes(*ends.get(block).ok_or_else(malformed)?);
+        let span = through.checked_sub(before).ok_or_else(malformed)?;
+        let offset = position.0.checked_sub(before).and_then(|d| d.checked_sub(1)).ok_or_else(malformed)?;
+        let (skip, len) = seek::select(
+            remaining.min(INDEX_STRIDE), span, offset, remaining, max, self.birth && block == 0,
+        ).ok_or_else(malformed)?;
+        self.seals(ordinal + skip, len as usize)
     }
 
     fn seals(&self, ordinal: u32, max: usize) -> Result<Range<u64>> {
-        if ordinal >= self.count { return Err(malformed()); }
-        let size = BATCH_SEAL_BYTES as u64;
         let base = self.offsets_end() + u64::from(self.opening_bytes);
-        let len = max.min((self.count - ordinal) as usize) as u64;
-        let start = base + u64::from(ordinal) * size;
-        Ok(start..start + len * size)
+        let (start, end) = seek::extent(base, self.count, ordinal, max).ok_or_else(malformed)?;
+        Ok(start..end)
     }
 }
 
@@ -283,7 +291,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn the_batch_index_seeks_to_the_block_that_holds_the_cut() {
+    fn the_batch_index_reads_only_the_possible_owners_and_requested_suffix() {
         let header = Header {
             first: Lsn(1),
             last: Lsn(513),
@@ -295,9 +303,33 @@ pub(crate) mod tests {
         let index = [256u64, 512, 513].into_iter().flat_map(u64::to_be_bytes).collect::<Vec<_>>();
         let start = header.offsets_end() + u64::from(header.opening_bytes);
         let size = BATCH_SEAL_BYTES as u64;
-        assert_eq!(header.seals_at(&index, Lsn(256), 2).unwrap(), start..start + 257 * size);
-        assert_eq!(header.seals_at(&index, Lsn(257), 2).unwrap(), start + 256 * size..start + 513 * size);
+        assert_eq!(header.seals_at(&index, Lsn(256), 2).unwrap(), start + 255 * size..start + 257 * size);
+        assert_eq!(header.seals_at(&index, Lsn(257), 2).unwrap(), start + 256 * size..start + 258 * size);
         assert_eq!(header.seals_at(&index, Lsn(513), 2).unwrap(), start + 512 * size..start + 513 * size);
+        assert_eq!(header.seals_at(&index, Lsn(513), usize::MAX).unwrap(), start + 512 * size..start + 513 * size);
+        assert_eq!(header.seals_at(&index, Lsn(1), 0).unwrap(), start..start);
+    }
+
+    #[test]
+    fn ambiguous_boundaries_and_a_singleton_birth_have_distinct_read_costs() {
+        let mut header = Header {
+            first: Lsn(1), last: Lsn(7), count: 4, genesis_bytes: 64,
+            opening_bytes: 7 * FrameOpening::MIN_CONTINUING_BYTES as u32, birth: false,
+        };
+        let index = 7u64.to_be_bytes();
+        let start = header.offsets_end() + u64::from(header.opening_bytes);
+        let size = BATCH_SEAL_BYTES as u64;
+        assert_eq!(header.seals_at(&index, Lsn(2), 1).unwrap(), start..start + 2 * size);
+        assert_eq!(header.seals_at(&index, Lsn(4), 1).unwrap(), start..start + 4 * size);
+        assert_eq!(header.seals_at(&index, Lsn(6), 1).unwrap(), start + 2 * size..start + 4 * size);
+        header.birth = true;
+        assert_eq!(header.seals_at(&index, Lsn(1), 1).unwrap(), start..start + size);
+        assert_eq!(header.seals_at(&index, Lsn(2), 1).unwrap(), start + size..start + 2 * size);
+        assert_eq!(header.seals_at(&index, Lsn(4), 1).unwrap(), start + size..start + 4 * size);
+        assert!(seek::select(2, 8193, 0, 2, 1, false).is_none());
+        assert_eq!(seek::select(2, 8192, 4095, 2, 1, false), Some((0, 1)));
+        assert_eq!(seek::select(2, 8192, 4096, 2, 1, false), Some((1, 1)));
+        assert!(seek::select(2, 4098, 0, 2, 1, true).is_none());
     }
 
     #[test]
