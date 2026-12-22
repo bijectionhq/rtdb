@@ -457,7 +457,12 @@ It needs all of these:
   RTDB cannot check that the list was complete, and it does not read the holds again.
   Without a later decision, a hold placed after the order does not stop the disposal of a certified database, so whoever orders a drop must keep such a hold from being promised over the dropped data.
 - No hold can have been placed after that decision.
-  An original is closed to holds before its order reads them.
+  For an original the writer fence shows this.
+  Bijection freezes the writer before it reads the holds, a hold commits through that writer, and `drop_selected` refuses the drop if the writer epoch it names has moved.
+  That epoch is part of the receipt's fingerprint, so a retry cannot name another one.
+  Bijection's deletion fence is not the reason: it expires, and an abort lifts it.
+  This is a premise about the owner of the holds, which the proof assumes.
+  An order that names no writer epoch, from an operator or for a hosted installation, leaves the whole premise to whoever sends it.
   A branch is not, so a branch waits (`LaterHolds::Possible`), and so does every database that its birth record does not prove to be the founder of its family.
   A later decision from the owner of the holds would end that wait, but none can be supplied yet.
 - `MaskingMarkRegisters::close` closed the masking mark after the End, so no erase of the database can still be published.

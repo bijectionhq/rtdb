@@ -111,8 +111,10 @@ structure Owner where
   standing : List Nat
   decision : Option Bool
 
-/-- `closed` says that the database takes no hold once its drop is ordered. An original is closed before its order reads
-the holds. A branch is not: a hold on the installation is acknowledged during the drop. -/
+/-- `closed` says that the database takes no hold once its drop is ordered. It is a premise, and nothing here proves it.
+For an original the writer fence carries it: Bijection freezes the writer before it reads the holds, a hold commits
+through that writer, and RTDB refuses the drop if the writer epoch it names has moved. A branch has no such fence: a hold
+on the installation commits in the original, whose writer goes on during the drop. -/
 def act (closed : Bool) (o : Owner) : Event → Owner
   | .hold id =>
     match closed, o.decision with
@@ -147,7 +149,8 @@ theorem act_current {o : Owner} (now : Current o) (e : Event) : Current (act tru
         have answer : some false = some true := clear
         cases answer
 
-/-- `LaterHolds::ClosedBeforeOrder`: the decision of an original stays true, whatever is asked for later. -/
+/-- `LaterHolds::ClosedBeforeOrder`: the decision of an original stays true, whatever is asked for later. The theorem
+assumes that no hold follows the order (`act true`) and does not prove it. The writer fence is the reason, see `act`. -/
 theorem an_originals_decision_stays_current {o : Owner} (now : Current o) (later : List Event) :
     Current (later.foldl (act true) o) := by
   induction later generalizing o with

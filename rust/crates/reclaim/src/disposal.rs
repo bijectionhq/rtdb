@@ -44,7 +44,10 @@ pub enum LaterHolds {
     /// A decision that the owner of the holds read later ends this wait. It enters here, as a variant that carries it.
     #[default]
     Possible,
-    /// The database is an original. It was closed to new holds before its order read them.
+    /// The database is an original, and its order names the writer that was frozen before its holds were read. A hold is
+    /// committed by that writer, so none came later. The premise is about the owner of the holds, and nothing here checks it:
+    /// Bijection freezes the writer first, in `begin_rtdb_disposal`. RTDB's part is `drop_selected`, which refuses the drop if
+    /// another writer took over. Bijection's deletion fence does not carry this: it expires, and an abort lifts it.
     ClosedBeforeOrder,
 }
 
