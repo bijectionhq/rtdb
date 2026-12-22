@@ -245,7 +245,7 @@
         "rust/crates/host/src/process.rs"
       ],
       "require": {
-        "the node cell heads receive the cell registers without a node fallback": "let\\s+registers\\s+=\\s+DueStore::on\\(rtdb_cell_records::registers::Registers::new\\(store\\.clone\\(\\)\\), effects\\.entropy\\(\\)\\.clone\\(\\)\\);[\\s\\S]*?HeadAccess::new\\(\\s+registers\\.clone\\(\\),"
+        "the node cell heads receive the cell registers without a node fallback": "let\\s+registers\\s+=\\s+DueStore::on\\(\\s*rtdb_cell_records::registers::Registers::new\\(store\\.clone\\(\\)\\), effects\\.entropy\\(\\)\\.clone\\(\\), Some\\(domain\\.storage\\.database_secrets\\(&effects\\)\\),\\s*\\);[\\s\\S]*?HeadAccess::new\\(\\s+registers\\.clone\\(\\),"
       }
     },
     {
@@ -253,7 +253,7 @@
         "rust/crates/host/src/follower.rs"
       ],
       "require": {
-        "the follower cell heads receive the cell registers without a node fallback": "let\\s+registers\\s+=\\s+DueStore::on\\(rtdb_cell_records::registers::Registers::new\\(store\\.clone\\(\\)\\), effects\\.entropy\\(\\)\\.clone\\(\\)\\);[\\s\\S]*?HeadAccess::new\\(\\s+registers\\.clone\\(\\),"
+        "the follower cell heads receive the cell registers without a node fallback": "let\\s+registers\\s+=\\s+DueStore::on\\(\\s*rtdb_cell_records::registers::Registers::new\\(store\\.clone\\(\\)\\), effects\\.entropy\\(\\)\\.clone\\(\\), Some\\(storage\\.database_secrets\\(&effects\\)\\),\\s*\\);[\\s\\S]*?HeadAccess::new\\(\\s+registers\\.clone\\(\\),"
       }
     },
     {

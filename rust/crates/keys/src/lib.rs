@@ -7,6 +7,7 @@ pub mod claims;
 pub mod compartment;
 pub mod contract;
 pub mod database_keys;
+pub mod database_secret;
 pub mod family_head;
 #[cfg(any(test, feature = "test-support"))]
 pub mod faulty;

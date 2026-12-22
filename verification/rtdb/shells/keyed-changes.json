@@ -306,7 +306,7 @@
         "rust/crates/cell-due/src/due_runner/row_deadlines.rs"
       ],
       "require": {
-        "conversion reserves successors before the head CAS (R74)": "(?s)reader_at_head\\(log\\.clone\\(\\), observed\\.clone\\(\\),.*?head\\.newest_reaction_cursor\\(&due\\.table, place, key, lane\\).*?for successor in &converted\\.armed \\{\\s*arm\\(registers, &Cell::new\\(log\\.db\\.cell\\.as_str\\(\\)\\), pool, db, successor, \"keyed-reaction-conversion\"\\)\\.await\\?;\\s*\\}.*?compare_row_deadline_roots\\(observed, converted\\.roots\\)\\.await.*?Err\\(WriteError::Definite\\(Refusal::HeadMoved \\{ \\.\\. \\}\\)\\) => continue"
+        "conversion reserves successors before the head CAS (R74)": "(?s)reader_at_head\\(log\\.clone\\(\\), observed\\.clone\\(\\),.*?head\\.newest_reaction_cursor\\(&named\\.row\\.table, place, key, lane\\).*?for successor in &converted\\.armed \\{\\s*arm\\(registers, &Cell::new\\(log\\.db\\.cell\\.as_str\\(\\)\\), pool, db, successor, \"keyed-reaction-conversion\"\\)\\.await\\?;\\s*\\}.*?compare_row_deadline_roots\\(observed, converted\\.roots\\)\\.await.*?Err\\(WriteError::Definite\\(Refusal::HeadMoved \\{ \\.\\. \\}\\)\\) => continue"
       }
     },
     {

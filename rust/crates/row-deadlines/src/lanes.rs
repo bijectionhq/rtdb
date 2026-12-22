@@ -337,12 +337,13 @@ mod tests {
     use super::*;
     use crate::RestoredDeadlines;
     use rtdb_budget::memory::MemoryBudget;
-    use rtdb_store::register::{Db, RegisterStore};
+    use crate::DeadlineStore;
+    use rtdb_store::register::Db;
     use rtdb_typed::{changes::lanes::LaneCount, model::TableName, submit::reaction::ReactionInterest};
     use rtdb_value::{error::{ConflictKind, Kind}, timestamp::Timestamp};
 
     struct Fixture {
-        store: RegisterStore,
+        store: DeadlineStore,
         memory: Arc<MemoryBudget>,
         address: ReactionAddress,
         interest: ReactionInterest,
@@ -356,7 +357,7 @@ mod tests {
             let table = TableName::new("app", "jobs").unwrap();
             let id = Uuid::from_u128(2);
             Self {
-                store: RegisterStore::in_memory(),
+                store: DeadlineStore::in_memory(),
                 memory: MemoryBudget::new(1 << 22),
                 address: ReactionAddress::new(table.table_ref(), b"queue", id).unwrap(),
                 interest: ReactionInterest::new_keyed(id, table, None, KeySelector::RowId, LaneCount::try_from(2).unwrap()).unwrap(),

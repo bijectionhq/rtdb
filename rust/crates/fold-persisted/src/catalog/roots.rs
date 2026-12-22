@@ -833,15 +833,15 @@ mod tests {
 
     #[tokio::test]
     async fn a_single_stream_fork_keeps_reactions_at_its_inherited_version() {
-        use rtdb_row_deadlines::RowDeadlineIndex;
+        use rtdb_row_deadlines::{DeadlineStore, RowDeadlineIndex};
         use rtdb_log::deadline::RowDeadlineRoots;
-        use rtdb_store::register::{Db, RegisterStore};
+        use rtdb_store::register::Db;
         use rtdb_typed::{model::TableName, submit::reaction::ReactionInterest};
 
         let catalogs = catalogs();
         let pin = pinned_at(&catalogs, &parent_meta(), Lsn(1)).await;
         let fork = open_pinned_fork(pin, &catalogs).await.unwrap();
-        let objects = RegisterStore::in_memory();
+        let objects = DeadlineStore::in_memory();
         let source = RowDeadlineIndex::new(&objects, &catalogs.memory, "cell", Db(PARENT));
         let target = RowDeadlineIndex::new(&objects, &catalogs.memory, "cell", Db(CHILD));
         let id = Uuid::from_u128(3);

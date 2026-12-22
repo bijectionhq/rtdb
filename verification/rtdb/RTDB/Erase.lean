@@ -57,4 +57,5 @@ import RTDB.Erase.PlaintextPlaces
 import RTDB.Erase.SliceRefund
 import RTDB.Erase.ReplacedRegion
 import RTDB.Erase.Review
+import RTDB.Erase.SealedCopies
 import RTDB.Erase.UnopenedDrop

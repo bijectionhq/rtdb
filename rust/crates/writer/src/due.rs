@@ -12,6 +12,7 @@ use std::future::Future;
 use std::pin::Pin;
 
 pub use rtdb_row_deadlines::DueTarget;
+use rtdb_row_deadlines::{EventTimer, TimerId};
 use rtdb_value::{coord::Lsn, error::Result, id::TableRef, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -20,8 +21,10 @@ use uuid::Uuid;
 /// clock in microseconds. Rewinds on in-place restore with a marker-derived `event_id`, stays
 /// deferred (never dropped) while suspended, fires once after Resume, and fires only in the
 /// destination after a pool move.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+///
+/// It names a row by its key, so it stays in memory. The control plane stores its
+/// [`rtdb_row_deadlines::EventTimer`] instead.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RowDeadlineDue {
     pub table: TableRef,
     pub row_key: Vec<u8>,
@@ -29,7 +32,6 @@ pub struct RowDeadlineDue {
     pub at_micros: i64,
     pub event_id: Uuid,
     /// Where the pool routes the deadline when it fires (SHARD-v2 R4): `Unsharded` at N = 1, and then absent.
-    #[serde(default, skip_serializing_if = "DueTarget::is_unsharded")]
     pub target: DueTarget,
 }
 
@@ -275,7 +277,7 @@ pub enum DuePurpose {
     /// Earliest bounded retry horizon in `rtdb$receipts` whose reclamation wakes a quiet database.
     ReceiptReclamation { at_micros: i64 },
     /// Row deadline slot in Store microseconds (binding Amendment 7).
-    RowDeadline(RowDeadlineDue),
+    RowDeadline(EventTimer),
     /// Single application-contributed due entry.
     App(AppDue),
     /// Pool-level lifecycle hygiene: end an unbound head.
@@ -325,11 +327,7 @@ impl DuePurpose {
             Self::PinExpiry { .. } => DueKey::PinExpiry,
             Self::RowExpiry { .. } => DueKey::RowExpiry,
             Self::ReceiptReclamation { .. } => DueKey::ReceiptReclamation,
-            Self::RowDeadline(row) => DueKey::RowDeadline {
-                table: row.table.clone(),
-                row_key: row.row_key.clone(),
-                role: row.role.clone(),
-            },
+            Self::RowDeadline(timer) => DueKey::RowDeadline(timer.id),
             Self::App(_) => DueKey::App,
             Self::Unbound { .. } => DueKey::Unbound,
             Self::Fork { .. } => DueKey::Fork,
@@ -407,7 +405,7 @@ pub enum DueKey {
     Erase,
     Collect,
     PinExpiry,
-    RowDeadline { table: TableRef, row_key: Vec<u8>, role: String },
+    RowDeadline(TimerId),
     App,
     Unbound,
     Fork,
@@ -614,8 +612,6 @@ pub struct DeriveInput {
     pub earliest_pin_expiry_micros: Option<i64>,
     pub row_expiry_micros: Option<i64>,
     pub earliest_receipt_reclamation_micros: Option<i64>,
-    /// Active row deadlines in Store microseconds (kept per binding Amendment 7).
-    pub row_deadlines: Vec<RowDeadlineDue>,
     /// Optional single application due entry.
     pub app_due: Option<AppDue>,
     /// Optional disposal instant for `Ended(Dropped)`.
@@ -651,9 +647,6 @@ pub fn derive(input: &DeriveInput, disposition: Disposition) -> DueSet {
     }
     if let Some(at_micros) = input.earliest_receipt_reclamation_micros {
         items.push(DuePurpose::ReceiptReclamation { at_micros });
-    }
-    for row in &input.row_deadlines {
-        items.push(DuePurpose::RowDeadline(row.clone()));
     }
     if let Some(app) = &input.app_due {
         items.push(DuePurpose::App(app.clone()));
@@ -1045,18 +1038,10 @@ mod tests {
     }
 
     #[test]
-    fn derive_respects_dispositions_and_row_deadlines() {
+    fn derive_respects_dispositions() {
         let input = DeriveInput {
             has_open_erase: true,
             erase_due_micros: Some(100),
-            row_deadlines: vec![RowDeadlineDue {
-                target: rtdb_row_deadlines::DueTarget::Unsharded,
-                table: TableRef::new("public", "jobs"),
-                row_key: vec![9],
-                role: "retry".into(),
-                at_micros: 42_000,
-                event_id: Uuid::from_u128(3),
-            }],
             row_expiry_micros: Some(33),
             app_due: Some(AppDue { at_micros: 99, opaque: vec![5] }),
             dispose_at_micros: Some(1_000),
@@ -1064,12 +1049,6 @@ mod tests {
         };
 
         let serving = derive(&input, Disposition::Serving).by_key();
-        assert!(serving.contains_key(&DueKey::RowDeadline {
-            table: TableRef::new("public", "jobs"),
-            row_key: vec![9],
-            role: "retry".into(),
-        }));
-
         let parked = derive(&input, Disposition::Parked).by_key();
         assert!(!serving.contains_key(&DueKey::RowExpiry));
         assert_eq!(parked.get(&DueKey::RowExpiry), Some(&DuePurpose::RowExpiry { at_micros: 33 }));

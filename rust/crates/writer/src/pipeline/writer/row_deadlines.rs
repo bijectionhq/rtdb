@@ -4,7 +4,7 @@ use rtdb_value::coord::HOME_OWNER;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use logkeeper_contract::{Head, Lsn, Refusal, SegmentId, VerifiedAppendError, Versioned, WriteError};
-use rtdb_row_deadlines::{DeadlineTransition, ExpiryDeadline, RestoredDeadlines, RowDeadlineIndex, RowRemovals, enrollments::ReactionEnrollment};
+use rtdb_row_deadlines::{DeadlineStore, DeadlineTransition, ExpiryDeadline, RestoredDeadlines, RowDeadlineIndex, RowRemovals, enrollments::ReactionEnrollment};
 use rtdb_history::row_deadline::{REACTION_PURPOSE, RowAddress};
 use rtdb_keys::lineage::LineageKeys;
 use rtdb_budget::memory::MemoryBudget;
@@ -15,7 +15,7 @@ use {
     },
     rtdb_history::row_deadline::{Armed, Slot, Slots, Refusal as SlotRefusal},
 };
-use rtdb_store::register::{Db, RegisterStore};
+use rtdb_store::register::Db;
 use crate::due::{DueReporter, DueTarget, RowDeadlineDue};
 use {
     rtdb_typed::{judge::BatchOutcome, submit::{DeadlinePreviewError, Mutation, RowDeadlineEdit, RowDeadlineEdited}},
@@ -363,7 +363,7 @@ impl DeadlineBatch {
     }
 
     pub(super) fn from_writes(
-        frames: &mut [Frame<Append>], objects: Option<&RegisterStore>, restore: u64, reactions: Option<&OwnerReactions>,
+        frames: &mut [Frame<Append>], objects: Option<&DeadlineStore>, restore: u64, reactions: Option<&OwnerReactions>,
     ) -> Result<Option<Self>> {
         let edits = frames.iter().map(|frame| DeadlineEdits::from_append(&frame.write, restore, reactions, objects.is_some())).collect::<Result<Vec<_>>>()?;
         if objects.is_none() {
@@ -595,7 +595,7 @@ pub struct DeadlineWriter {
     /// The database the pool knows the deadlines under (SHARD-v2 R4): home's, never a shard database, whose id carries no
     /// marker the pool could tell it by. It is `db` itself for a database of one shard.
     reported: Db,
-    objects: RegisterStore,
+    objects: DeadlineStore,
     memory: Arc<MemoryBudget>,
     reporter: Option<Arc<dyn DueReporter>>,
     lineage_keys: LineageKeys,
@@ -980,7 +980,7 @@ pub(super) struct ReservedRowDeadlines {
     ended: Vec<RowDeadlineDue>,
     /// The timers armed and the fired slots recorded for this append before it was sent.
     armed: Vec<RowDeadlineDue>,
-    objects: RegisterStore,
+    objects: DeadlineStore,
     memory: Arc<MemoryBudget>,
     reporter: Option<Arc<dyn DueReporter>>,
 }
@@ -1437,7 +1437,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_matching_cursor_commit_rearms_through_its_own_write_in_the_deadline_append() {
-        let objects = RegisterStore::in_memory();
+        let objects = DeadlineStore::in_memory();
         let memory = MemoryBudget::new(1 << 20);
         let index = RowDeadlineIndex::new(&objects, &memory, "cell", Db(Uuid::from_u128(1)))
             .with_lineage(&rtdb_keys::memory::lineage_keys());
@@ -1479,7 +1479,7 @@ mod tests {
     async fn a_never_placed_lane_reservation_rejects_a_superseded_firing_before_its_revision() {
         use rtdb_typed::{changes::lanes::LaneCount, model::TableName, submit::reaction::ReactionInterest};
 
-        let objects = RegisterStore::in_memory();
+        let objects = DeadlineStore::in_memory();
         let memory = MemoryBudget::new(1 << 20);
         let index = RowDeadlineIndex::new(&objects, &memory, "cell", Db(Uuid::from_u128(1)))
             .with_lineage(&rtdb_keys::memory::lineage_keys());
@@ -1622,7 +1622,7 @@ mod tests {
                 },
                 db: Db(database),
                 reported: Db(database),
-                objects: RegisterStore::in_memory(),
+                objects: DeadlineStore::in_memory(),
                 memory: MemoryBudget::new(1 << 20),
                 reporter: None,
                 lineage_keys: rtdb_keys::memory::lineage_keys(),
@@ -1722,7 +1722,7 @@ mod tests {
             seat: seated,
             db: Db(database),
             reported: Db(database),
-            objects: RegisterStore::in_memory(),
+            objects: DeadlineStore::in_memory(),
             memory: MemoryBudget::new(1 << 20),
             reporter: None,
             lineage_keys: rtdb_keys::memory::lineage_keys(),
@@ -1790,7 +1790,7 @@ mod tests {
             },
             db: Db(database),
             reported: Db(database),
-            objects: RegisterStore::in_memory(),
+            objects: DeadlineStore::in_memory(),
             memory: MemoryBudget::new(1 << 20),
             reporter: None,
             lineage_keys: rtdb_keys::memory::lineage_keys(),

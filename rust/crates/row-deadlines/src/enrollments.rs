@@ -258,13 +258,14 @@ fn owner_key(principal: [u8; 32]) -> Vec<u8> {
 mod tests {
     use super::*;
     use rtdb_budget::memory::MemoryBudget;
-    use rtdb_store::register::{Db, RegisterStore};
+    use crate::DeadlineStore;
+    use rtdb_store::register::Db;
     use rtdb_typed::{model::TableName, submit::reaction::MAX_OWNER_INTERESTS};
     use rtdb_value::error::{BusyKind, ForbiddenKind, Kind};
 
     #[tokio::test]
     async fn a_reaction_enrollment_charges_its_principal_and_releases_stock_on_withdrawal() {
-        let objects = RegisterStore::in_memory();
+        let objects = DeadlineStore::in_memory();
         let memory = MemoryBudget::new(1 << 22);
         let db = Db(Uuid::from_u128(1));
         let index = RowDeadlineIndex::new(&objects, &memory, "cell", db);

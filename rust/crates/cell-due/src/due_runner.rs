@@ -339,7 +339,7 @@ pub trait DueExecutor: Send + Sync {
     async fn park_if_idle(&self, db: Db) -> Result<()>;
     async fn reseat(&self, db: Db) -> Result<()>;
     async fn maintain(&self, db: Db, work: &MaintenanceWork) -> Result<FireOutcome>;
-    async fn fire_row_deadline(&self, db: Db, row: &RowDeadlineDue) -> Result<()>;
+    async fn fire_row_deadline(&self, db: Db, timer: &rtdb_row_deadlines::EventTimer) -> Result<()>;
     async fn convert_reaction_firings(
         &self, db: Db, enrollment: Uuid, generation: rtdb_value::coord::Version,
     ) -> Result<FireOutcome>;
@@ -1033,8 +1033,12 @@ impl DueReporter for CellDueReporter {
         database: Uuid,
         row: &'a RowDeadlineDue,
     ) -> Pin<Box<dyn Future<Output = Result<()>> + Send + 'a>> {
-        let due = crate::fired_dues::FiredDue { db: Db(database), timer: rtdb_row_deadlines::RowDeadlineTimer::from(row) };
-        Box::pin(async move { self.registers.fired_dues().record(&self.pool, &due).await })
+        let timer = rtdb_row_deadlines::RowDeadlineTimer::from(row);
+        Box::pin(async move {
+            let db = Db(database);
+            let timer = self.registers.deadlines().timer_names(self.cell.as_str(), db).await?.timer(&timer);
+            self.registers.fired_dues().record(&self.pool, &crate::fired_dues::FiredDue { db, timer }).await
+        })
     }
 
     fn reconcile_row_deadlines<'a>(
@@ -1046,8 +1050,10 @@ impl DueReporter for CellDueReporter {
             let db = Db(database);
             let stored = row_deadlines::StoredCopies::list(&self.registers, &self.pool, db).await?;
             let Some(slots) = slots.await? else { return Ok(()) };
-            row_deadlines::reconcile_timers(&self.registers, &self.cell, &self.pool, db, &stored.timers, &slots.armed, &self.armed_by).await?;
-            self.registers.fired_dues().reconcile(&self.pool, db, &stored.fired, &slots.fired, &slots.armed).await
+            let armed = row_deadlines::event_timers(&self.registers, self.cell.as_str(), db, &slots.armed).await?;
+            let fired = row_deadlines::event_timers(&self.registers, self.cell.as_str(), db, &slots.fired).await?;
+            row_deadlines::reconcile_timers(&self.registers, &self.cell, &self.pool, db, &stored.timers, &armed, &self.armed_by).await?;
+            self.registers.fired_dues().reconcile(&self.pool, db, &stored.fired, &fired, &armed).await
         })
     }
 
@@ -1060,8 +1066,9 @@ impl DueReporter for CellDueReporter {
         Box::pin(async move {
             let (timers, fired) = (self.registers.timers(), self.registers.fired_dues());
             let (mut stored, mut recorded) = (Vec::new(), Vec::new());
-            for due in ended {
-                let timer = rtdb_row_deadlines::RowDeadlineTimer::from(due);
+            let ended: Vec<_> = ended.iter().map(rtdb_row_deadlines::RowDeadlineTimer::from).collect();
+            let names = row_deadlines::event_timers(&self.registers, self.cell.as_str(), Db(database), &ended).await?;
+            for (due, timer) in ended.iter().zip(names) {
                 let marker = DueMarker::of_row_deadline(self.pool.clone(), Db(database), &timer);
                 for listed in timers.listed_deadlines_under(&self.pool, &marker.id).await? { stored.push((due.event_id, listed)); }
                 let listed = fired.listed(&self.pool, crate::fired_dues::FiredDue { db: Db(database), timer }).await?;

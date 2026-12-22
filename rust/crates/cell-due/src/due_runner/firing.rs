@@ -8,8 +8,8 @@ impl DueRunner {
     /// - Bounded wake concurrency for wake-requiring purposes.
     pub async fn fire_purpose(&self, db: Db, purpose: &DuePurpose) -> Result<FireOutcome> {
         match purpose {
-            DuePurpose::RowDeadline(row) => {
-                row_deadlines::require_home_target(row.target)?;
+            DuePurpose::RowDeadline(timer) => {
+                row_deadlines::require_home_target(timer.target)?;
                 // Amendment 7: deferred (never dropped!) while Suspended; destination-only after move.
                 match self.executor.head_state(db).await? {
                     HeadFireState::Suspended => Ok(FireOutcome::Deferred),
@@ -18,7 +18,7 @@ impl DueRunner {
                     }
                     HeadFireState::Hot | HeadFireState::Cold => {
                         let _permit = self.wake_permits.acquire().await.expect("semaphore open");
-                        self.executor.fire_row_deadline(db, row).await?;
+                        self.executor.fire_row_deadline(db, timer).await?;
                         Ok(FireOutcome::Done)
                     }
                 }
@@ -274,8 +274,8 @@ impl DueRunner {
             }
             DueKind::RowDeadline => {
                 let Some(payload) = timers.marker_name(claimed).await? else { return Ok(FireOutcome::Superseded) };
-                let (db, row) = row_payload(marker, &payload)?;
-                return self.fire_purpose(db, &DuePurpose::RowDeadline(row)).await;
+                let (db, timer) = row_payload(marker, &payload)?;
+                return self.fire_purpose(db, &DuePurpose::RowDeadline(timer)).await;
             }
             DueKind::ForkEdge => {
                 let payload = timers.marker_name(claimed).await?.ok_or_else(|| malformed("fork edge"))?;
@@ -406,15 +406,15 @@ impl DueRunner {
     }
 }
 
-fn row_payload(marker: &DueMarker, payload: &str) -> Result<(Db, RowDeadlineDue)> {
-    let (db, event_id) = marker.row_deadline_subject().ok_or_else(|| malformed(marker, "row deadline"))?;
-    let timer: rtdb_row_deadlines::RowDeadlineTimer =
+fn row_payload(marker: &DueMarker, payload: &str) -> Result<(Db, rtdb_row_deadlines::EventTimer)> {
+    let (db, id) = marker.row_deadline_subject().ok_or_else(|| malformed(marker, "row deadline"))?;
+    let timer: rtdb_row_deadlines::EventTimer =
         serde_json::from_str(payload).map_err(|_| malformed(marker, "row deadline payload"))?;
     row_deadlines::require_home_target(timer.target)?;
-    if timer.event_id != event_id {
+    if timer.id != id {
         return Err(malformed(marker, "matching row deadline payload"));
     }
-    Ok((db, RowDeadlineDue::from(&timer)))
+    Ok((db, timer))
 }
 
 fn after_erase_payload(marker: &DueMarker, payload: &str) -> Result<crate::due::AfterErase> {

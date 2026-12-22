@@ -9,7 +9,8 @@ use rtdb_unit_store::unit_store::UnitStore;
 use futures::StreamExt;
 use logkeeper_contract::{Head, Versioned};
 use rtdb_log::{deadline::RowDeadlineRoots, no_writer, restorable_floor::{DeadlineTrim, RestorableFloor}};
-use rtdb_store::register::{Db, RegisterStore};
+use rtdb_row_deadlines::DeadlineStore;
+use rtdb_store::register::Db;
 use super::fork::RetentionSnapshot;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
 
@@ -299,7 +300,7 @@ pub(super) struct RetentionPlan {
     observed: Versioned<Head>,
     tip: CutTip,
     consumed: rtdb_log::segment_log::ImageEnd,
-    objects: Option<RegisterStore>,
+    objects: Option<DeadlineStore>,
     memory: Arc<MemoryBudget>,
     clock: Arc<dyn logkeeper_contract::effects::Monotonic>,
     #[cfg(test)]

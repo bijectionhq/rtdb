@@ -251,6 +251,7 @@ impl Collector {
                     (None, None) => records.final_retirement(member).await?.and_then(|record| record.unread_loss(now)).map(CopyBasis::Unread),
                 };
                 let copies = match basis {
+                    Some(CopyBasis::Unread(unread)) => self.clear_unread_deadlines(log, unread).await?,
                     Some(basis) => self.storage.clear_ended_deadlines(self.time.cell().as_str(), member, log, basis).await?,
                     None if self.storage.keeps_deadline_copies() => EndedCopies::Stored,
                     None => EndedCopies::Cleared,

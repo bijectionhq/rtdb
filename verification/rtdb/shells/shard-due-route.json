@@ -22,16 +22,7 @@
         "rust/crates/row-deadlines/src/lib.rs"
       ],
       "require": {
-        "a retained due target keeps the Home default and the retired owner payload": "pub enum DueTarget\\s*\\{(?:\\s*///[^\\n]*)*\\s*#\\[default\\]\\s*Unsharded,(?:\\s*///[^\\n]*)*\\s*Shard\\(u32\\),\\s*\\}",
-        "a timer of a database of one shard encodes without a target, so its bytes are today's (SHARD-v2 R4)": "#\\[serde\\(default,\\s*skip_serializing_if\\s*=\\s*\"DueTarget::is_unsharded\"\\)\\]\\s*pub target:\\s*DueTarget,"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/writer/src/due.rs"
-      ],
-      "require": {
-        "a due of a database of one shard encodes without a target, so its bytes are today's (SHARD-v2 R4)": "#\\[serde\\(default,\\s*skip_serializing_if\\s*=\\s*\"DueTarget::is_unsharded\"\\)\\]\\s*pub target:\\s*DueTarget,"
+        "a retained due target keeps the Home default and the retired owner payload": "pub enum DueTarget\\s*\\{(?:\\s*///[^\\n]*)*\\s*#\\[default\\]\\s*Unsharded,(?:\\s*///[^\\n]*)*\\s*Shard\\(u32\\),\\s*\\}"
       }
     },
     {
@@ -39,7 +30,7 @@
         "rust/crates/cell/src/node_dues.rs"
       ],
       "require": {
-        "The runner fires against the database's own slots and retries a competing reaction conversion": "(?s)async fn fire_row_deadline\\([^{]*\\{\\s*if self\\.work\\.convert_reaction_due\\(db, row\\)\\.await\\? \\{ return Ok\\(\\(\\)\\); \\}\\s*let fired = row_deadlines::fire_due\\(&self\\.registers, &self\\.log, &self\\.pool, db, row, &self\\.memory\\)\\.await\\?;\\s*if !fired && !self\\.work\\.convert_reaction_due\\(db, row\\)\\.await\\? \\{\\s*return Err\\(log_error\\(Refusal::Busy\\)\\);\\s*\\}\\s*Ok\\(\\(\\)\\)"
+        "The runner fires against the database's own slots and retries a competing reaction conversion": "(?s)async fn fire_row_deadline\\([^{]*\\{\\s*if self\\.work\\.convert_reaction_due\\(db, due\\)\\.await\\? \\{ return Ok\\(\\(\\)\\); \\}\\s*let fired = row_deadlines::fire_due\\(&self\\.registers, &self\\.log, &self\\.pool, db, due, &self\\.memory\\)\\.await\\?;\\s*if !fired && !self\\.work\\.convert_reaction_due\\(db, due\\)\\.await\\? \\{\\s*return Err\\(log_error\\(Refusal::Busy\\)\\);\\s*\\}\\s*Ok\\(\\(\\)\\)"
       }
     },
     {
@@ -47,7 +38,7 @@
         "rust/crates/cell-due/src/due_runner/row_deadlines.rs"
       ],
       "require": {
-        "Home matches the deadline event and records the fire before the head CAS": "async fn fire_timer\\([^}]*?let event_id = due\\.event_id;\\s*let log = logs\\.database\\(db\\.0\\);[\\s\\S]*?RowDeadlineIndex::new\\(registers\\.directory\\(\\)\\.shared\\(\\)\\.objects\\(\\),\\s*memory,\\s*log\\.db\\.cell\\.as_str\\(\\),\\s*db\\);\\s*let row = RowAddress[\\s\\S]*?if now < due\\.at_micros[\\s\\S]*?index\\.stage_fire\\(roots, row\\.clone\\(\\), &due\\.role, event_id, now\\)\\.await\\? else \\{[\\s\\S]*?return Ok\\(true\\);\\s*\\};[\\s\\S]*?registers\\.fired_dues\\(\\)\\.record\\(pool, &FiredDue \\{ db, timer: due\\.clone\\(\\) \\}\\)\\.await\\?;\\s*match log\\.publish_row_deadline_fire\\(observed, next\\)\\.await \\{[\\s\\S]*?Refusal::HeadMoved \\{ current \\} \\| Refusal::Ended \\{ current \\}\\)\\) =>\\s*observed = \\*current,"
+        "Home matches the deadline event and records the fire before the head CAS": "async fn fire_timer\\([^}]*?let log = logs\\.database\\(db\\.0\\);[\\s\\S]*?RowDeadlineIndex::new\\(registers\\.deadlines\\(\\),\\s*memory,\\s*log\\.db\\.cell\\.as_str\\(\\),\\s*db\\);[\\s\\S]*?let named = index\\.named_slot\\(roots, due\\.id\\)\\.await\\?;[\\s\\S]*?if now < due\\.at_micros[\\s\\S]*?Some\\(named\\) => index\\.stage_fire\\(roots, named\\.row\\.clone\\(\\), &named\\.role, named\\.slot\\.schedule\\(\\)\\.event_id, now\\)\\.await\\?,\\s*None => None,\\s*\\};\\s*let Some\\(\\(next, _fired\\)\\) = staged else \\{[\\s\\S]*?return Ok\\(true\\);\\s*\\};[\\s\\S]*?registers\\.fired_dues\\(\\)\\.record\\(pool, &FiredDue \\{ db, timer: due\\.clone\\(\\) \\}\\)\\.await\\?;\\s*match log\\.publish_row_deadline_fire\\(observed, next\\)\\.await \\{[\\s\\S]*?Refusal::HeadMoved \\{ current \\} \\| Refusal::Ended \\{ current \\}\\)\\) =>\\s*observed = \\*current,"
       }
     },
     {
@@ -80,7 +71,7 @@
         "rust/crates/cell/src/head_access/row_deadlines.rs"
       ],
       "require": {
-        "fired and reaction-debt reads use the selected database's own slots": "(?s)async fn fired_standing\\([^\\n]*\\).*?let log = self\\.logs\\.of\\(pool\\)\\.await\\?\\.database\\(due\\.db\\.0\\);.*?RowDeadlineIndex::new\\(self\\.registers\\.directory\\(\\)\\.shared\\(\\)\\.objects\\(\\), &memory, self\\.cell\\.as_str\\(\\), due\\.db\\).*?pub async fn reaction_debt\\(.*?let holder = Db\\(database\\);.*?index\\.reaction_debt\\(roots, place\\)\\.await\\?;"
+        "fired and reaction-debt reads use the selected database's own slots": "(?s)async fn fired_standing\\([^\\n]*\\).*?let log = self\\.logs\\.of\\(pool\\)\\.await\\?\\.database\\(due\\.db\\.0\\);.*?RowDeadlineIndex::new\\(self\\.registers\\.deadlines\\(\\), &memory, self\\.cell\\.as_str\\(\\), due\\.db\\).*?pub async fn reaction_debt\\(.*?let holder = Db\\(database\\);.*?index\\.reaction_debt\\(roots, place\\)\\.await\\?;"
       }
     },
     {
@@ -88,7 +79,15 @@
         "rust/crates/cell-due/src/due_runner/row_deadlines.rs"
       ],
       "require": {
-        "firing reads the home head and retries while the head is missing": "(?s)async fn fire_timer\\(.*?let log = logs\\.database\\(db\\.0\\);.*?let mut observed = log\\.head\\(\\)\\.await\\.map_err\\(\\|error\\| \\{\\s*rtdb_log::log_error\\(if error == Refusal::NotFound \\{ Refusal::Busy \\} else \\{ error \\}\\)\\s*\\}\\)\\?;.*?RowDeadlineIndex::new\\(registers\\.directory\\(\\)\\.shared\\(\\)\\.objects\\(\\), memory, log\\.db\\.cell\\.as_str\\(\\), db\\)"
+        "firing reads the home head and retries while the head is missing": "(?s)async fn fire_timer\\(.*?let log = logs\\.database\\(db\\.0\\);.*?let mut observed = log\\.head\\(\\)\\.await\\.map_err\\(\\|error\\| \\{\\s*rtdb_log::log_error\\(if error == Refusal::NotFound \\{ Refusal::Busy \\} else \\{ error \\}\\)\\s*\\}\\)\\?;.*?RowDeadlineIndex::new\\(registers\\.deadlines\\(\\), memory, log\\.db\\.cell\\.as_str\\(\\), db\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/row-deadlines/src/store.rs"
+      ],
+      "require": {
+        "a timer of a database of one shard encodes without a target, so its bytes are today's (SHARD-v2 R4)": "pub struct EventTimer \\{\\s*pub id: TimerId,\\s*pub table: TableRef,\\s*pub role: String,\\s*pub at_micros: i64,\\s*(?:///[^\\n]*\\s*)*#\\[serde\\(default,\\s*skip_serializing_if\\s*=\\s*\"DueTarget::is_unsharded\"\\)\\]\\s*pub target:\\s*DueTarget,"
       }
     }
   ]

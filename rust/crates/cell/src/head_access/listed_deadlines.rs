@@ -6,39 +6,33 @@ use std::collections::{BTreeMap, BTreeSet};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_cell_records::standing::Standing;
 use rtdb_database::{delivery::cleared::Judged, read_progress::InflightBasis};
-use rtdb_history::row_deadline::{RowAddress, Slot};
+use rtdb_history::row_deadline::RowAddress;
 use rtdb_log::deadline::RowDeadlineHead;
-use rtdb_row_deadlines::RowDeadlineIndex;
+use rtdb_row_deadlines::{NamedSlot, RowDeadlineIndex, TimerId};
 use rtdb_value::error::Kind;
 
 use super::*;
 
-/// One deadline a pool index listed: the slot it names in its database.
+/// One deadline a pool index listed: the name it gives a slot of its database. The database's index resolves the row.
 pub trait ListedDeadline: Send + Sync {
     fn database(&self) -> Db;
-    fn row(&self) -> RowAddress;
-    fn purpose(&self) -> &str;
-    fn event(&self) -> Uuid;
+    fn id(&self) -> TimerId;
 }
 
 impl ListedDeadline for ArmedRowDeadline {
     fn database(&self) -> Db { self.db }
-    fn row(&self) -> RowAddress { RowAddress { table: self.timer.table.clone(), row_key: self.timer.row_key.clone() } }
-    fn purpose(&self) -> &str { &self.timer.role }
-    fn event(&self) -> Uuid { self.timer.event_id }
+    fn id(&self) -> TimerId { self.timer.id }
 }
 
 impl ListedDeadline for FiredRowDue {
     fn database(&self) -> Db { self.db }
-    fn row(&self) -> RowAddress { self.row.row.clone() }
-    fn purpose(&self) -> &str { &self.row.role }
-    fn event(&self) -> Uuid { self.row.slot.armed.event_id }
+    fn id(&self) -> TimerId { self.id }
 }
 
-/// The listed deadlines whose rows stand, in their listed order, each with its database's fork family.
+/// The listed deadlines whose rows stand, in their listed order, each with its slot and its database's fork family.
 #[derive(Debug)]
 pub struct StandingDeadlines<D> {
-    pub deadlines: Vec<(D, [u8; 16])>,
+    pub deadlines: Vec<(D, NamedSlot, [u8; 16])>,
     /// The databases whose deadlines could not be judged now. None of theirs is listed.
     pub unjudged: BTreeSet<Db>,
     /// The fork databases whose deadlines were not judged because the page had already opened [`FORK_OPENS_PER_PAGE`].
@@ -83,11 +77,11 @@ impl ForkSource {
 /// One database's part of a page: its fork family and the listed deadlines whose rows stand.
 struct JudgedDatabase {
     lineage: [u8; 16],
-    standing: BTreeSet<usize>,
+    standing: BTreeMap<usize, NamedSlot>,
 }
 
 impl HeadAccess {
-    /// Keeps the deadlines of `listed` whose rows stand at their databases' current heads, for delivery.
+    /// Keeps the deadlines of `listed` whose rows stand at their databases' current heads and pass `admits`, for delivery.
     ///
     /// Each distinct database is judged once for the whole page. Its head is read once and each listed slot looked up in
     /// it: an erase of its own cancels the row's slots in the commit that erases (Lean `RTDB.Erase.StandingSlot`). A member of a fork family other than
@@ -101,7 +95,7 @@ impl HeadAccess {
     /// A database with no open head here or no birth record is left out whole, and so is such a member while it is
     /// quarantined, moving or entering or leaving a suspension, and a database whose head or rows cannot be decoded.
     pub async fn clear_deadlines<D: ListedDeadline>(
-        &self, reader: &SealedChangesReader, pool: &str, listed: Vec<D>,
+        &self, reader: &SealedChangesReader, pool: &str, listed: Vec<D>, admits: impl Fn(&RowAddress) -> bool + Send + Sync,
     ) -> Result<Cleared<StandingDeadlines<D>>> {
         let pool = Pool::new(pool);
         if *reader.views.pool() != pool { return Err(keeper_refusal(Refusal::Unreachable)); }
@@ -114,7 +108,7 @@ impl HeadAccess {
         let mut beyond = BTreeSet::new();
         let mut opens = FORK_OPENS_PER_PAGE;
         for (db, places) in databases {
-            let judgement = match self.judge_database(reader, &pool, db, &listed, &places, &mut opens).await {
+            let judgement = match self.judge_database(reader, &pool, db, &listed, &places, &admits, &mut opens).await {
                 // It answers no read of its rows either, and it must not end the page of every other database.
                 Err(error) if matches!(error.kind, Kind::Fault(_)) => {
                     tracing::warn!(database = %db, code = %error.code.name, "The listed deadlines of a database cannot be judged");
@@ -131,15 +125,15 @@ impl HeadAccess {
         // No mask read precedes the slots of a founder, so the cell's region is asked for here.
         let region = self.logs.of(&pool).await?.require_region()?;
         let deadlines = listed.into_iter().enumerate().filter_map(|(at, deadline)| {
-            let database = judged.get(&deadline.database())?;
-            database.standing.contains(&at).then_some((deadline, database.lineage))
+            let database = judged.get_mut(&deadline.database())?;
+            database.standing.remove(&at).map(|slot| (deadline, slot, database.lineage))
         }).collect();
         Ok(Cleared::judged(StandingDeadlines { deadlines, unjudged, beyond }, Judged::StandingRows, region))
     }
 
     async fn judge_database<D: ListedDeadline>(
         &self, reader: &SealedChangesReader, pool: &Pool, db: Db, listed: &[D], places: &[usize],
-        opens: &mut usize,
+        admits: &(impl Fn(&RowAddress) -> bool + Send + Sync), opens: &mut usize,
     ) -> Result<Judgement> {
         let log = self.logs.of(pool).await?.database(db.0);
         let observed = match log.observe_head().await {
@@ -157,17 +151,10 @@ impl HeadAccess {
             Err(error) => return Err(error),
         };
         let memory = MemoryBudget::new(1 << 20);
-        let index = RowDeadlineIndex::new(self.registers.directory().shared().objects(), &memory, log.db.cell.as_str(), db);
-        let mut standing = BTreeSet::new();
+        let index = RowDeadlineIndex::new(self.registers.deadlines(), &memory, log.db.cell.as_str(), db);
+        let mut standing = BTreeMap::new();
         for &at in places {
-            let deadline = &listed[at];
-            let slots = index.slots(roots, &deadline.row()).await?;
-            let held = match slots.get(deadline.purpose()) {
-                Some(Slot::Armed(armed)) => Some(armed.event_id),
-                Some(Slot::FiredPending(slot)) => Some(slot.armed.event_id),
-                None => None,
-            };
-            if held == Some(deadline.event()) { standing.insert(at); }
+            if let Some(slot) = index.named_slot(roots, listed[at].id()).await? && admits(&slot.row) { standing.insert(at, slot); }
         }
         if standing.is_empty() || lineage == *db.0.as_bytes() {
             return Ok(Judgement::Judged(JudgedDatabase { lineage, standing }));
@@ -195,10 +182,10 @@ impl HeadAccess {
                 (head, ForkSource::Viewed(view))
             }
         };
-        let mut unmasked = BTreeSet::new();
-        for at in standing {
-            if row_deadlines::row_event_stands(&head, &source.handle().files(), &listed[at].row(), |_| true).await? {
-                unmasked.insert(at);
+        let mut unmasked = BTreeMap::new();
+        for (at, slot) in standing {
+            if row_deadlines::row_event_stands(&head, &source.handle().files(), &slot.row, |_| true).await? {
+                unmasked.insert(at, slot);
             }
         }
         let judged = JudgedDatabase { lineage, standing: unmasked };

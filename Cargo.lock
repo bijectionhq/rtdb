@@ -3807,6 +3807,7 @@ dependencies = [
  "rtdb-database",
  "rtdb-effects",
  "rtdb-history",
+ "rtdb-keys",
  "rtdb-log",
  "rtdb-reclaim",
  "rtdb-row-deadlines",

@@ -603,7 +603,7 @@ An in-flight due keeps its claim until it returns or the claim expires.
 The destination first adopts the single Home head, and only then arms what that head and its catalog owe and records its pending fires: the set of the newest root, the row deadlines, the reaction conversions and the leases of staged indexes.
 It reads no queue of the source, because a node may list only its own pool's.
 The adoption arms before the route names the destination, so its reports do not go through the route: it writes no cover, and its exact report writes only the record of its own pool.
-A move that is given up before the adoption therefore leaves no row key in the destination.
+A move that is given up before the adoption therefore leaves no deadline in the destination.
 The head's selected move names both pools until the source's copies are gone, so without one only the head's pool holds timers and fired entries (`RTDB.Erase.MovedCopies`).
 A stager checks its move again after its last write, against the head that must still select it.
 When the move is over, the stager clears from its pool what the head does not name.
@@ -619,7 +619,24 @@ So a due that was reported as armed is in the pool that holds the database, or i
 Each arm costs two reads of the route.
 A process that stops between its write and the second read can leave a due in a pool that does not hold the database.
 The runner of that pool hands it over when it is due: it arms the due where the head is, and removes its own copy after that (`DueRunner::hand_over`).
-Until then a row deadline left in this way keeps its row key in that pool, and no review of an erase finds it.
+Until then a row deadline left in this way stays in that pool, and no review of an erase finds it.
+A fired entry left in this way has no time and no runner. A reader of that pool forgets it once the route names another pool.
+Neither names a row. A timer and a fired entry carry the table, the purpose, the time and a `TimerId`.
+That id is a digest of the row, the role and the event under a key of the database, so nobody without the key can check a guess of the row with it (`RTDB.Erase.SealedCopies.Names`).
+The event id would not do, because it is a digest without a key.
+Only the index at the head resolves the id, and a timer whose id the head does not name ends without a fire.
+The pages of the index hold row keys, and so do their inner nodes. Each is sealed by another key of the database, for the one name under which it is stored.
+Both keys come from one random secret of the database (`rtdb_keys::database_secret`), which generation 1 of the database's key series wraps.
+The secret is created once by a conditional write. A record that cannot be read or opened is an error, so the work stays due, and nothing takes it for a database without deadlines.
+A process holds an opened secret for at most 30 seconds from the start of the read, like every other key.
+Only the disposal of the database destroys generation 1: no rotation, no retirement of another generation and no declared loss does.
+After it no page of the database opens, also one that a stopped process stores later.
+The disposal destroys keys only where key retirement is configured. Elsewhere the listing alone removes the pages.
+While the database lives, the erase of one row destroys no key. So the review still deletes the pages that hold the row, and the erase waits for it.
+Until the review took them, the table, the purpose and the time of an erased row's timer stay readable, and its row does not.
+A fork and the successor of a lost database each have their own secret and stage their own index from what they inherit.
+They read the parent's index only until their head stands, so the disposal of the parent keeps the index and the secret while a birth from it has no head (`Collector::clear_unread_deadlines`).
+A restore in place and a pool move keep the database's id, and with it the index and the secret.
 A node may write only its own pool's queue on AWS, so it asks a node of the pool that holds the database (`PoolDues`, peer request `ArmDues`).
 The request names the database, the database it is made for and the work, from a closed list: the erase, a collection, a maintenance pass, a follow-up of an erase at its position, and the close of a hold.
 It carries no time, no payload, no permission and no result, so nothing that it says is taken on trust.
@@ -662,8 +679,8 @@ A timer that is armed again keeps its generation, so a removal by generation is 
 The whole index and the timers of a dropped or lost database go only after the last write of its fenced writer can have landed: the end of its leases, and then `REQUEST_IN_FLIGHT`.
 The row-deadline index belongs to the cell and the database, not to a pool, so a move copies and deletes no page.
 Timers and fired entries stay by pool: a pool finds its work by listing its own queue, and a node may list and write only its own pool.
-The row keys in the index are not sealed by a key of the database.
 A process that was suspended before it stored a page can store it after the last listing of an ended database, and no later pass lists it.
+It opens nowhere once the disposal destroyed the key that sealed it (`RTDB.Erase.SealedCopies.Ends`).
 Pool-local admission, seat and cleanup invitations keep their original owners.
 The destination runner holds the routed database's invitations until publication, and until the head selects no move.
 The desk reopens the existing move identity for an authorized keyless retry while the intent is selected.
@@ -865,7 +882,7 @@ A later restore preserves a rekeyed event when its marker survives at the cap, a
 `rtdb.cell.v1` `ArmedDeadlines` answers a pool-wide question from the due queue alone: one page of the pool's armed row deadlines by due time, table, row-key prefix and purpose (`HeadAccess::armed_row_deadlines` over `DueRegisters::armed_row_deadlines`), paging the shards' time indexes in name order with at most 1024 examined entries, listing an entry only while its subject indexes that generation at that shard, and only for databases whose feed the capability reads (`AccessTarget::FeedOf`); a fired deadline leaves it, its pending slot read per database by `PendingRowDues`, so a reader watching many databases' deadlines pays per due shard, never per database.
 The fired index is keyed by row (table, then row key) and then firing, so `pending_row_dues` reads only the fired range of the rows its selection names and pages in that order.
 The adapter passes a typed database and half-open selection into this read, preserving the selection bytes used to bind continuations.
-The pool's fired index (`rtdb_cell_due::fired_dues::FiredDues`, register family `row-due-fired`) projects every database's fired, unclaimed row deadlines pool-wide, under `row/<table digest>/<purpose>/<row key head>.<db>.<event>` and `db/<db>/<event>`.
+The pool's fired index (`rtdb_cell_due::fired_dues::FiredDues`, register family `row-due-fired`) projects every database's fired, unclaimed row deadlines pool-wide, under `row/<table digest>/<purpose>/<db>.<timer>` and `db/<db>/<timer>`.
 During a pool move, fired-deadline discovery hides the fenced source and admitted destination entries while retaining both projections until the destination route is published.
 It is a superset of the heads' pending fired slots, never a subset, ordered around the head CAS that is the only commit: a fire records its entry before the CAS that publishes it, a write that claims, re-arms or moves a fired slot or deletes its row forgets the entry after its append settled (`DueReporter::row_deadlines_ended`), a restore or pool move re-indexes the database's pending fires (`FiredDues::reconcile`), and register disposal forgets a disposed database's entries.
 `NoDeadlineOutlivesItsRow` binds both deadline roots to the append removing a row, including a table drop and the fork-family resolution of an erase by unit.

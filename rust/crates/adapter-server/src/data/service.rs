@@ -3132,7 +3132,7 @@ mod tests {
         let db_uuid = Uuid::from_bytes(db_id.0);
         cell.create(db_uuid).await;
         let logs = cell.logs().with_storage(cell.storage().reattached(|ports| {
-            ports.row_deadline_store = Some(registers.directory().shared().objects().clone());
+            ports.row_deadline_store = Some(registers.deadlines().clone());
             ports.census_fence_reader = Some(Arc::new(registers.control_records()));
         }));
         let seat = Seat::new(logs.writer(db_uuid, 1).await.unwrap());
@@ -3455,7 +3455,7 @@ mod tests {
         let db_uuid = Uuid::from_bytes(db_id.0);
         cell.create(db_uuid).await;
         let logs = cell.logs().with_storage(cell.storage().reattached(|ports| {
-            ports.row_deadline_store = Some(registers.directory().shared().objects().clone());
+            ports.row_deadline_store = Some(registers.deadlines().clone());
             ports.census_fence_reader = Some(Arc::new(registers.control_records()));
         }));
         let seat = Seat::new(logs.writer(db_uuid, 1).await.unwrap());
@@ -3736,7 +3736,7 @@ mod tests {
         let db_uuid = Uuid::from_bytes(db_id.0);
         cell.create(db_uuid).await;
         let logs = cell.logs().with_storage(cell.storage().reattached(|ports| {
-            ports.row_deadline_store = Some(registers.directory().shared().objects().clone());
+            ports.row_deadline_store = Some(registers.deadlines().clone());
             ports.census_fence_reader = Some(Arc::new(registers.control_records()));
         }));
         let seat = Seat::new(logs.writer(db_uuid, 1).await.unwrap());
@@ -4102,7 +4102,7 @@ mod tests {
         let db_uuid = Uuid::from_bytes(db_id.0);
         cell.create(db_uuid).await;
         let logs = cell.logs().with_storage(cell.storage().reattached(|ports| {
-            ports.row_deadline_store = Some(registers.directory().shared().objects().clone());
+            ports.row_deadline_store = Some(registers.deadlines().clone());
             ports.census_fence_reader = Some(Arc::new(registers.control_records()));
         }));
         let seat = Seat::new(logs.writer(db_uuid, 1).await.unwrap());

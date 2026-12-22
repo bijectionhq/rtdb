@@ -130,12 +130,13 @@ fn stale(message: &str) -> Anomaly {
 mod tests {
     use super::*;
     use rtdb_budget::memory::MemoryBudget;
-    use rtdb_store::register::{Db, RegisterStore};
+    use crate::DeadlineStore;
+    use rtdb_store::register::Db;
     use rtdb_typed::{model::TableName, submit::reaction::ReactionInterest};
 
     #[tokio::test]
     async fn member_progress_is_reaction_cut_state_rewound_at_restore_and_removed_on_withdraw() {
-        let objects = RegisterStore::in_memory();
+        let objects = DeadlineStore::in_memory();
         let memory = MemoryBudget::new(1 << 22);
         let index = RowDeadlineIndex::new(&objects, &memory, "cell", Db(Uuid::from_u128(1)))
             .with_lineage(&rtdb_keys::memory::lineage_keys());
@@ -163,7 +164,7 @@ mod tests {
     /// Progress stays after the last row of its place is erased, so its key holds a digest and no byte of the place.
     #[tokio::test]
     async fn progress_names_its_place_by_a_keyed_digest_only() {
-        let objects = RegisterStore::in_memory();
+        let objects = DeadlineStore::in_memory();
         let memory = MemoryBudget::new(1 << 22);
         let plain = || RowDeadlineIndex::new(&objects, &memory, "cell", Db(Uuid::from_u128(1)));
         let index = plain().with_lineage(&rtdb_keys::memory::lineage_keys());

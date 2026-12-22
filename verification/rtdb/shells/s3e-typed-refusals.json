@@ -92,7 +92,7 @@
       ],
       "require": {
         "Every explicit retired row target refuses even when it names owner zero": "fn require_home_target\\(target: crate::due::DueTarget\\) -> Result<\\(\\)> \\{\\s*if !target\\.is_unsharded\\(\\) \\{\\s*return Err\\(super::firing::extension_required\\(\\)\\);",
-        "Direct row fire refuses the target before publishing a fire": "pub async fn fire_due\\(\\s*registers:[\\s\\S]*?let due = RowDeadlineTimer::from\\(row\\);\\s*require_home_target\\(due\\.target\\)\\?;[\\s\\S]*?fire_timer\\("
+        "Direct row fire refuses the target before publishing a fire": "pub async fn fire_due\\(\\s*registers:[\\s\\S]*?require_home_target\\(due\\.target\\)\\?;[\\s\\S]*?fire_timer\\("
       }
     },
     {

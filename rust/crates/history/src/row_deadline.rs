@@ -194,6 +194,11 @@ impl Slots {
         })
     }
 
+    /// Every slot with its current event, armed or fired.
+    pub fn events(&self) -> impl Iterator<Item = (&str, Uuid)> {
+        self.0.iter().map(|(role, slot)| (role.as_str(), slot.slot().schedule().event_id))
+    }
+
     pub fn edit(&mut self, role: &str, edit: Edit, new_event: impl FnOnce() -> Uuid)
         -> Result<Option<Armed>, Refusal>
     {
@@ -455,6 +460,8 @@ pub enum KeyNamespace {
     ReactionMemberProgress = 15,
     /// What a forked database took of its parent's deadlines at birth.
     Birth = 16,
+    /// The row and role of each slot, under the name that its timer carries outside the index.
+    NamedSlot = 17,
     MaskedArming = 255,
 }
 

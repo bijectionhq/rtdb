@@ -1,5 +1,9 @@
 //! Removes the row keys that ended deadlines leave in the stored index.
 //!
+//! Every page is sealed by the secret of its database, which lives as long as the database. So the seal ends the pages of a
+//! disposed database and not those of one erased row: a page that names the row still opens, until this sweep deletes it.
+//! Lean `RTDB.Erase.SealedCopies.an_erase_that_relies_on_the_seal_leaves_a_readable_page`.
+//!
 //! A deadline transition copies the pages it changes and leaves the old ones, and a reaction checkpoint keeps the whole
 //! slot tree of its version. Both still name every row that had a deadline then, an erased one included.
 //! The slot tree at the head never does: the append that erases a row ends its deadlines
@@ -25,7 +29,7 @@ use rtdb_value::{coord::Version, error::Result};
 use uuid::Uuid;
 
 use super::{
-    ROW_DEADLINE_SLOT_FORMAT, RowDeadlineIndex, TreeEdits, prefix_keys,
+    NAMED_SLOT_FORMAT, ROW_DEADLINE_SLOT_FORMAT, RowDeadlineIndex, TreeEdits, prefix_keys,
     reaction_cuts::{cut_key, encode_cut, inline_cut, stored_cut},
 };
 
@@ -73,7 +77,7 @@ impl RowDeadlineIndex<'_> {
         let Some(root) = self.pages.root(roots.slots).await? else { return Ok(None) };
         if let Some(found) = self.wake_in(&root, kept.erased, places).await? { return Ok(Some(found)); }
         for (_, checkpoint) in self.cuts_through(&root, kept.oldest).await? {
-            let (base, _) = self.pages.root_at(PageDigest(checkpoint)).await?;
+            let base = self.pages.root_at(PageDigest(checkpoint)).await?;
             if let Some(found) = self.wake_in(&base, kept.erased, places).await? { return Ok(Some(found)); }
         }
         Ok(None)
@@ -104,11 +108,16 @@ impl RowDeadlineIndex<'_> {
 
     /// The deletions of `checkpoint`'s application rows and automatic expiries, `None` where it holds none.
     async fn checkpoint_rows(&self, checkpoint: [u8; 32]) -> Result<Option<(RootRef, TreeEdits)>> {
-        let (base, _) = self.pages.root_at(PageDigest(checkpoint)).await?;
+        let base = self.pages.root_at(PageDigest(checkpoint)).await?;
         let mut edits = TreeEdits::new();
         let rows = RowRange { table: None, start: &[], end: None }.fired_keys();
         rtdb_cow_tree::visit(&self.pages, &base, rows, self.memory, |row| {
             let (address, _): (RowAddress, Slots) = decode_value(ROW_DEADLINE_SLOT_FORMAT, &row.value)?;
+            if ReactionAddress::parts(&address.row_key).is_none() { edits.insert(row.key, None); }
+            Ok(true)
+        }).await?;
+        rtdb_cow_tree::visit(&self.pages, &base, prefix_keys(KeyNamespace::NamedSlot.key()), self.memory, |row| {
+            let (address, _): (RowAddress, String) = decode_value(NAMED_SLOT_FORMAT, &row.value)?;
             if ReactionAddress::parts(&address.row_key).is_none() { edits.insert(row.key, None); }
             Ok(true)
         }).await?;
@@ -132,9 +141,10 @@ impl RowDeadlineIndex<'_> {
         roots.extend(self.reaction_cut_roots(RowDeadlineRoots { slots: retained, fired: None }).await?);
         roots.extend([live.slots, live.fired, retained].into_iter().flatten());
         let mut references = Vec::with_capacity(roots.len());
-        let mut kept = BTreeSet::new();
+        // The secret opens what stays, so it goes only with the whole index.
+        let mut kept = BTreeSet::from([self.pages.secret_key()]);
         for root in roots.into_iter().map(PageDigest) {
-            references.push(self.pages.root_at(root).await?.0);
+            references.push(self.pages.root_at(root).await?);
             kept.insert(self.pages.key(root, "roots"));
         }
         kept.extend(rtdb_cow_tree::reachable_many(&self.pages, references).await?.iter().map(|page| self.pages.page_key(page.address)));
@@ -143,7 +153,7 @@ impl RowDeadlineIndex<'_> {
         for key in stored.0.iter().filter(|key| !kept.contains(*key)) {
             if !key.starts_with(&pages) {
                 let Some((bytes, _)) = self.pages.objects.get_tagged(key).await? else { continue };
-                if kept.contains(&self.pages.page_key(RootRef::decode(&bytes)?.address)) { continue; }
+                if kept.contains(&self.pages.page_key(self.pages.open_root(bytes).await?.address)) { continue; }
             }
             self.pages.objects.delete(key).await?;
             deleted += 1;
@@ -152,7 +162,11 @@ impl RowDeadlineIndex<'_> {
     }
 
     /// Deletes the whole index of a database whose head can name none of it again. `_ended` is what says so.
+    ///
+    /// The secret goes first, so that nothing left by a stop halfway opens. A fork that is still being born reads the index of
+    /// its parent, and the caller waits for it before it comes here.
     pub async fn delete_all(&self, _ended: UnreadHead) -> Result<()> {
+        self.pages.objects.delete(&self.pages.secret_key()).await?;
         for key in self.list_stored().await?.0 { self.pages.objects.delete(&key).await?; }
         Ok(())
     }
@@ -165,7 +179,8 @@ mod tests {
 
     use rtdb_budget::memory::MemoryBudget;
     use rtdb_history::row_deadline::Edit;
-    use rtdb_store::register::{Db, RegisterStore};
+    use crate::DeadlineStore;
+    use rtdb_store::register::Db;
     use rtdb_value::id::TableRef;
 
     fn row(key: &[u8]) -> RowAddress { RowAddress { table: TableRef::new("public", "holds"), row_key: key.to_vec() } }
@@ -176,19 +191,25 @@ mod tests {
         slots
     }
 
-    async fn stores(objects: &RegisterStore, key: &[u8]) -> bool {
-        for name in objects.list_all("rtdb/").await.unwrap() {
-            let (bytes, _) = objects.get_tagged(&name).await.unwrap().unwrap();
-            if bytes.windows(key.len()).any(|part| part == key) { return true; }
+    /// Whether an object of the index names `key` once it is opened. None of them does while it is sealed.
+    async fn stores(index: &RowDeadlineIndex<'_>, key: &[u8]) -> bool {
+        let keys = index.pages.subkeys().await.unwrap();
+        let mut found = false;
+        for name in index.list_stored().await.unwrap().0 {
+            let (sealed, _) = index.pages.objects.get_tagged(&name).await.unwrap().unwrap();
+            assert!(!sealed.windows(key.len()).any(|part| part == key), "a stored object names a row in plain");
+            if name == index.pages.secret_key() { continue; }
+            let place = if name.contains("/pages/") { name } else { index.pages.root_place() };
+            found |= keys.open(&place, sealed).unwrap().windows(key.len()).any(|part| part == key);
         }
-        false
+        found
     }
 
     /// The erased row's key leaves the store with the superseded pages and the scrubbed checkpoint, and the rows the head
     /// still names stay readable.
     #[tokio::test]
     async fn no_stored_object_names_an_ended_row_after_the_sweep() {
-        let objects = RegisterStore::in_memory();
+        let objects = DeadlineStore::in_memory();
         let memory: Arc<MemoryBudget> = MemoryBudget::new(1 << 24);
         let index = RowDeadlineIndex::new(&objects, &memory, "cell", Db(Uuid::from_u128(1)));
         let (gone, kept) = (row(b"erased-row-key"), row(b"kept-row-key"));
@@ -197,14 +218,14 @@ mod tests {
         ).await.unwrap();
         let checkpointed = index.record_reaction_cut(armed_roots, Version(3)).await.unwrap();
         let ended = index.stage_rows(checkpointed, BTreeMap::from([(gone.clone(), Slots::default())])).await.unwrap();
-        assert!(stores(&objects, b"erased-row-key").await);
+        assert!(stores(&index, b"erased-row-key").await);
 
         let live = index.scrub_reaction_cuts(ended, Version(9)).await.unwrap();
         assert!(!index.owes_scrub(live, Version(9)).await.unwrap());
         let stored = index.list_stored().await.unwrap();
         assert!(index.delete_unreached(stored, live, None).await.unwrap() > 0);
 
-        assert!(!stores(&objects, b"erased-row-key").await);
+        assert!(!stores(&index, b"erased-row-key").await);
         assert_eq!(index.slots(live, &kept).await.unwrap(), armed(2));
         assert_eq!(index.reaction_cut(live, Version(9)).await.unwrap().unwrap().0, Version(3));
     }
@@ -212,7 +233,7 @@ mod tests {
     /// An object staged after the listing belongs to a publication the moved head can still accept, so it stays.
     #[tokio::test]
     async fn a_transition_staged_after_the_listing_survives_the_sweep() {
-        let objects = RegisterStore::in_memory();
+        let objects = DeadlineStore::in_memory();
         let memory: Arc<MemoryBudget> = MemoryBudget::new(1 << 24);
         let index = RowDeadlineIndex::new(&objects, &memory, "cell", Db(Uuid::from_u128(1)));
         let live = index.stage_rows(RowDeadlineRoots::default(), BTreeMap::from([(row(b"a"), armed(1))])).await.unwrap();
@@ -227,7 +248,7 @@ mod tests {
     /// could return to. A wake for a later change does not, and neither does an older wake on any other place or table.
     #[tokio::test]
     async fn a_wake_at_or_before_the_erase_holds_the_review_until_no_kept_root_has_it() {
-        let objects = RegisterStore::in_memory();
+        let objects = DeadlineStore::in_memory();
         let memory: Arc<MemoryBudget> = MemoryBudget::new(1 << 24);
         let index = RowDeadlineIndex::new(&objects, &memory, "cell", Db(Uuid::from_u128(1)));
         let enrollment = Uuid::from_u128(7);
@@ -264,6 +285,6 @@ mod tests {
         assert_eq!(index.wake_of_erased(trimmed, kept(8, 5), &erased).await.unwrap(), None);
         let stored = index.list_stored().await.unwrap();
         index.delete_unreached(stored, trimmed, None).await.unwrap();
-        assert!(!stores(&objects, b"erased-place").await);
+        assert!(!stores(&index, b"erased-place").await);
     }
 }

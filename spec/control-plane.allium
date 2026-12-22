@@ -2972,7 +2972,7 @@ rule AReactionCursorRearmsForUncoveredWork {
 }
 
 value FiredIndexEntry {
-    -- One entry of the pool's fired index (wave 46 R7): a fired row deadline named by its database, table, purpose, row key and event.
+    -- One entry of the pool's fired index (wave 46 R7): a fired row deadline named by its database, table, purpose and timer id, a digest of its row and event under a key of the database.
     -- A duty's database and row key name its member and place (R63).
     -- Firing and discovery verify the slot for that row and purpose against the database head.
     -- A fire that discovers a changed database head during publication keeps the invitation for retry.
@@ -3033,7 +3033,7 @@ entity FiredDeadlinePage {
     -- Unreadable entries are skipped before counting, verification or choosing a resume position, so they contribute no table names, page boundaries or continuation positions.
     -- FiredDeadlines is discovery of readable dues, so omitting unreadable matches preserves its contract.
     -- R18 decision reads must refuse when an unreadable protected row could affect the decision (trust.allium).
-    -- Pages follow index key order: the row key's first 128 bytes, database and event, with table name first for a prefix selection, and database order for one due per database.
+    -- Pages follow index key order: database and timer id, with table name first for a prefix selection, and database order for one due per database.
     -- One continuation binds the full selection and resumes strictly after the last entry counted.
     -- R83: register-backed continuation bounds account for the full position and the fields of the cursor encoding.
     -- A page sequence is no snapshot: a readable deadline fired and unclaimed for the whole sequence is listed exactly once; one that fires or is claimed while it runs may be listed or not.

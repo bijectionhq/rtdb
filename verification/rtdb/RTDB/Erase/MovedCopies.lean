@@ -1,9 +1,10 @@
 import Std
 
 /-!
-# A pool move leaves no copy of a row key behind
+# A pool move leaves no copy of a deadline behind
 
-The timers and the fired entries of a database hold row keys, and they are stored by pool. A review clears the pool of
+The timers and the fired entries of a database are stored by pool. They name the table, the purpose and the time of a
+deadline, and its row only by a digest under a key of the database (`RTDB.Erase.SealedCopies`). A review clears the pool of
 the head. So no other pool may hold a copy once no move is selected.
 
 A copy is written only by a stager. It starts in the pool that holds the head (`Seats::stage_moved_dues` after
@@ -17,9 +18,9 @@ stored by database, so a move copies no page.
 
 A stager can stop at any point before the database leaves its pool. The premise that remains is `dies`: one that is
 suspended until its pool was left, writes, and then stops before it looks again, leaves its last copy. A finisher writes
-no such copy: it asks the destination only for work that holds no row key (`retire_move`). Such a timer runs nothing where
+no such copy: it asks the destination only for work that names no deadline (`retire_move`). Such a timer runs nothing where
 it is, because the database is elsewhere. When its time comes, the runner of that pool hands it over to the pool that
-holds the database (`Followed`). Until that time it stays, and with it the row key it carries: no review lists that pool.
+holds the database (`Followed`). Until that time it stays, and no review lists that pool. It names no row.
 A reader forgets such a fired entry.
 
 The call that ends a move first empties the source, and takes the move off the head after that (`Generations`). It has the

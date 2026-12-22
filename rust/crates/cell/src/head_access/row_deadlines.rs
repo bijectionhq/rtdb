@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use rtdb_fold_persisted::history::RestoreCoverage;
 use rtdb_writer::cut_evidence::{CutOpening, HOME_OWNER};
-use rtdb_row_deadlines::{RowDeadlineIndex};
+use rtdb_row_deadlines::{EventTimer, NamedSlot, RowDeadlineIndex, TimerId};
 use rtdb_history::row_deadline::{FiredKey, FiredRow, RowAddress, RowRange};
 use rtdb_budget::memory::MemoryBudget;
 use {
@@ -184,6 +184,8 @@ pub const FIRED_DEADLINE_SCAN: usize = 1024;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FiredRowDue {
     pub db: Db,
+    /// The name its slot has outside the index.
+    pub id: TimerId,
     pub writer_epoch: u64,
     pub owner: u32,
     pub row: FiredRow,
@@ -207,7 +209,7 @@ pub struct FiredDuePage {
 /// What a database's head says of one entry of the pool's fired index.
 enum FiredStanding {
     /// Its slot holds the entry's event fired and pending: it is listed.
-    Pending { writer_epoch: u64, slot: FiredPending },
+    Pending { writer_epoch: u64, row: FiredRow },
     /// The fire or its new placement can still publish the event. Keep the entry hidden until then.
     Undecided,
     /// The head no longer holds the event (claimed, re-armed, cleared, its fire undone or lost) or can never be claimed
@@ -220,11 +222,11 @@ impl HeadAccess {
     /// One page of `pool`'s armed row deadlines whose due time lies in `window` (inclusive, Store microseconds) and
     /// that `select` admits: read from the due queue's per-shard time index ([`rtdb_cell_due::due_queue::DueRegisters::armed_row_deadlines`]),
     /// never from a database's own log, so a page costs one list per due shard it reaches and one subject read per
-    /// listed entry, at most [`ARMED_DEADLINE_SCAN`] entries, whatever the number of databases. The queue may still name
-    /// an erased row, so a page leaves only through [`Self::clear_deadlines`].
+    /// listed entry, at most [`ARMED_DEADLINE_SCAN`] entries, whatever the number of databases. The queue names no row and
+    /// may still name an ended deadline, so a page leaves only through [`Self::clear_deadlines`], which resolves the rows.
     pub async fn armed_row_deadlines(
         &self, pool: &str, window: (i64, i64), resume: Option<&ArmedDeadlinePosition>, limit: usize,
-        select: impl Fn(Db, &RowDeadlineTimer) -> bool,
+        select: impl Fn(Db, &EventTimer) -> bool,
     ) -> Result<ArmedDeadlinePage> {
         let window = (rtdb_cell_due::pacing::pacing_millis(window.0), window.1.div_euclid(1_000));
         self.registers.timers()
@@ -232,7 +234,8 @@ impl HeadAccess {
     }
 
     /// One page of `pool`'s fired, unclaimed row deadlines for one table or a table-name prefix, purpose and row-key prefix.
-    /// The fired index orders the results by row-key head, database and event, with table name first for a prefix.
+    /// The fired index orders the results by database and timer, with table name first for a prefix. It names no row, so
+    /// the row-key prefix is judged on the slot that the database's head resolves.
     /// Each hit is verified against the head that owns its slot and listed only while that event is fired and pending.
     ///
     /// A page examines at most [`FIRED_DEADLINE_SCAN`] entries and lists at most `limit`; each examined entry costs one
@@ -267,6 +270,7 @@ impl HeadAccess {
                 after = scan.clone();
                 if !selection.admits(&due) { continue; }
                 let Some(due) = self.verified_fired(&pool, due).await? else { continue };
+                if !selection.admits_row(&due.row.row) { continue; }
                 dues.push(due);
                 if dues.len() >= limit {
                     return Ok(FiredDuePage { dues, resume: after });
@@ -300,7 +304,9 @@ impl HeadAccess {
     /// entry of a deadline that a restore made pending meanwhile.
     pub(super) async fn verified_fired(&self, pool: &Pool, due: FiredDue) -> Result<Option<FiredRowDue>> {
         match self.fired_standing(pool, &due).await? {
-            FiredStanding::Pending { writer_epoch, slot } => Ok(Some(listed(due, writer_epoch, slot))),
+            FiredStanding::Pending { writer_epoch, row } => Ok(Some(FiredRowDue {
+                db: due.db, id: due.timer.id, writer_epoch, owner: HOME_OWNER, row,
+            })),
             FiredStanding::Undecided => Ok(None),
             FiredStanding::Spurious => {
                 let fired = self.registers.fired_dues();
@@ -337,13 +343,12 @@ impl HeadAccess {
             RowDeadlineHead::Frozen { .. } | RowDeadlineHead::Gone => return Ok(FiredStanding::Spurious),
         };
         let memory = MemoryBudget::new(1 << 20);
-        let index = RowDeadlineIndex::new(self.registers.directory().shared().objects(), &memory, self.cell.as_str(), due.db);
-        let row = RowAddress { table: due.timer.table.clone(), row_key: due.timer.row_key.clone() };
-        Ok(match index.slots(roots, &row).await?.get(&due.timer.role) {
-            Some(Slot::FiredPending(slot)) if slot.armed.event_id == due.timer.event_id =>
-                FiredStanding::Pending { writer_epoch: observed.writer_epoch, slot },
-            Some(Slot::Armed(armed)) if armed.event_id == due.timer.event_id => FiredStanding::Undecided,
-            _ => FiredStanding::Spurious,
+        let index = RowDeadlineIndex::new(self.registers.deadlines(), &memory, self.cell.as_str(), due.db);
+        Ok(match index.named_slot(roots, due.timer.id).await? {
+            Some(NamedSlot { row, role, slot: Slot::FiredPending(slot) }) =>
+                FiredStanding::Pending { writer_epoch: observed.writer_epoch, row: FiredRow { row, role, slot } },
+            Some(NamedSlot { slot: Slot::Armed(_), .. }) => FiredStanding::Undecided,
+            None => FiredStanding::Spurious,
         })
     }
 
@@ -397,7 +402,7 @@ impl HeadAccess {
         let tables = std::slice::from_ref(&place.ordinary().table);
         head.check_erasure_pending(head.cut(), tables).await?;
         let roots = read.roots;
-        let index = RowDeadlineIndex::new(self.registers.directory().shared().objects(), &reader.views.opener().settings().memory, self.cell.as_str(), holder);
+        let index = RowDeadlineIndex::new(self.registers.deadlines(), &reader.views.opener().settings().memory, self.cell.as_str(), holder);
         let debt = index.reaction_debt(roots, place).await?;
         read.confirm().await?;
         let debt = ReactionDebtRead { holder, through: head.cut(), slots_root: roots.slots, debt };
@@ -509,10 +514,14 @@ impl PendingDuesRead<'_> {
             PendingResume::Cursor(position) => position.after,
             PendingResume::Watermark(watermark) => watermark.after,
         });
-        let list = |row| FiredRowDue { db: Db(database), writer_epoch, owner: HOME_OWNER, row };
         let mut rows = Vec::new();
-        if let Some(roots) = home_roots {
-            let index = RowDeadlineIndex::new(access.registers.directory().shared().objects(), memory, access.cell.as_str(), Db(database));
+        // A database that never set a deadline has no index, and so no names.
+        if let Some(roots) = home_roots.filter(|roots| roots.fired.is_some() || roots.slots.is_some()) {
+            let index = RowDeadlineIndex::new(access.registers.deadlines(), memory, access.cell.as_str(), Db(database));
+            let names = index.names().await?;
+            let list = |row: FiredRow| FiredRowDue {
+                db: Db(database), id: names.id(&row.row, &row.role, row.slot.armed.event_id), writer_epoch, owner: HOME_OWNER, row,
+            };
             let mut fired_after = start_after.clone();
             while rows.len() <= limit {
                 let mut scanned = Vec::new();
@@ -594,14 +603,6 @@ impl PendingDuesRead<'_> {
             terminal, opening, last_restore: last_restore.filter(|_| raw_progress),
             inherited_restore: head.state().meta.inherited_restore().filter(|_| raw_progress), rows, resume, watermark,
         })
-    }
-}
-
-fn listed(due: FiredDue, writer_epoch: u64, slot: FiredPending) -> FiredRowDue {
-    let FiredDue { db, timer } = due;
-    FiredRowDue {
-        db, writer_epoch, owner: HOME_OWNER,
-        row: FiredRow { row: RowAddress { table: timer.table, row_key: timer.row_key }, role: timer.role, slot },
     }
 }
 

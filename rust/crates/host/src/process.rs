@@ -703,7 +703,9 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders,
         local_compaction, drain_within, agent, history_policy, pool_class, max_nodes, follower_read_target,
     } = sections;
     let configuration = configuration.with_cloudwatch(cloudwatch);
-    let registers = DueStore::on(rtdb_cell_records::registers::Registers::new(store.clone()), effects.entropy().clone());
+    let registers = DueStore::on(
+        rtdb_cell_records::registers::Registers::new(store.clone()), effects.entropy().clone(), Some(domain.storage.database_secrets(&effects)),
+    );
     let cell = rtdb_store::register::Cell::new(identity.scope().cell.to_string());
     let pool = rtdb_cell::peer::own_pool(&identity.scope())?;
     let records = registers.control_records();

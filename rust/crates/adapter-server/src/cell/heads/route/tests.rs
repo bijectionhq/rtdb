@@ -2759,7 +2759,8 @@ use rtdb_row_deadlines::{DueTarget, RowDeadlineIndex, RowDeadlineTimer};
     let memory = MemoryBudget::new(1 << 20);
     let storage = crate::cell::test_support::hosted_cell::HostedCell::new(Arc::new(|| rtdb_value::timestamp::Timestamp(0)));
     let fixture = Fixture::with_sealed_changes(DueStore::new(store.clone()), storage.storage().clone());
-    let objects = fixture.registers.directory().shared().objects();
+    let deadlines = fixture.registers.deadlines();
+    let mut timer_of_b = None;
     let log = fixture.logs.of(&pool).await.unwrap();
     for (name, feed, ordinal) in [
         ("leases_a", b'b', 1_u128),
@@ -2775,14 +2776,14 @@ use rtdb_row_deadlines::{DueTarget, RowDeadlineIndex, RowDeadlineTimer};
         let event_id = Uuid::from_u128(ordinal);
         let mut slots = Slots::default();
         slots.edit(purpose, Edit::Set { at_micros: 10 }, || event_id).unwrap();
-        let index = RowDeadlineIndex::new(objects, &memory, "cell", db);
+        let index = RowDeadlineIndex::new(deadlines, &memory, "cell", db);
         let armed = index.stage_rows(Default::default(), BTreeMap::from([(row.clone(), slots)])).await.unwrap();
         let (fired, _) = index.stage_fire(armed, row, purpose, event_id, 10).await.unwrap().unwrap();
-        fixture.registers.fired_dues().record(&pool, &FiredDue {
-            db, timer: RowDeadlineTimer {
-                table, row_key, role: purpose.into(), at_micros: 10, event_id, target: DueTarget::Unsharded,
-            },
-        }).await.unwrap();
+        let timer = deadlines.timer_names("cell", db).await.unwrap().timer(&RowDeadlineTimer {
+            table, row_key, role: purpose.into(), at_micros: 10, event_id, target: DueTarget::Unsharded,
+        });
+        if name == "leases_b" { timer_of_b = Some(timer.id); }
+        fixture.registers.fired_dues().record(&pool, &FiredDue { db, timer }).await.unwrap();
         let db_log = log.database(db.0);
         db_log.publish_row_deadline_fire(db_log.head().await.unwrap(), fired).await.unwrap();
     }
@@ -2812,7 +2813,7 @@ use rtdb_row_deadlines::{DueTarget, RowDeadlineIndex, RowDeadlineTimer};
     assert_eq!(due.lineage_id.as_deref(), Some(due.scope.as_ref().unwrap().r#ref.as_ref().unwrap().database_id.as_ref()), "a founder names its own family");
     let Some(Remainder::Continuation(continuation)) = first.remainder else { panic!("expected a continuation"); };
     let cursor = proto::FiredDeadlinesCursor::decode(continuation.clone()).unwrap();
-    assert!(cursor.after.ends_with(&Uuid::from_u128(2).simple().to_string()));
+    assert!(cursor.after.ends_with(&timer_of_b.unwrap().to_string()));
 
     let one_each = proto::FiredDeadlinesRequest { pool: pool.to_string(), one_per_database: true, limit: 1, ..Default::default() };
     assert!(backend.fired_deadlines(proto::FiredDeadlinesRequest {

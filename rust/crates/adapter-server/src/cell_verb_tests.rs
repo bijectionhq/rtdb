@@ -210,15 +210,16 @@ async fn restricted_deadline_discovery_refuses_before_cursors_or_watch_pages() {
         at_micros: 1_000_000,
         event_id: Uuid::from_u128(62),
     };
-    let marker = DueMarker::of_row_deadline(Pool::new("pool"), db, &timer);
-    let payload = serde_json::to_string(&timer).unwrap();
+    let named = fixture.registers.deadlines().timer_names("cell", db).await.unwrap().timer(&timer);
+    let marker = DueMarker::of_row_deadline(Pool::new("pool"), db, &named);
+    let payload = serde_json::to_string(&named).unwrap();
     let due = [rtdb_cell_due::database_dues::DatabaseDue::named(marker.clone(), "n", payload)];
     fixture.registers.arm_database_dues(&Cell::new("cell"), db, Some(&Pool::new("pool")), &due).await.unwrap();
     let mut slots = Slots::default();
     slots.edit(&timer.role, Edit::Set { at_micros: timer.at_micros }, || timer.event_id).unwrap();
     let memory = MemoryBudget::new(1 << 20);
     let pool = Pool::new("pool");
-    let roots = RowDeadlineIndex::new(fixture.registers.directory().shared().objects(), &memory, "cell", db).stage_rows(
+    let roots = RowDeadlineIndex::new(fixture.registers.deadlines(), &memory, "cell", db).stage_rows(
         Default::default(),
         BTreeMap::from([(RowAddress { table: timer.table.clone(), row_key: timer.row_key.clone() }, slots)]),
     ).await.unwrap();

@@ -1955,7 +1955,7 @@ mod writer_scope {
         cell.create(DATABASE).await;
         let logs = cell.logs().with_storage(
             cell.storage().reattached(|ports| {
-                ports.row_deadline_store = Some(registers.directory().shared().objects().clone());
+                ports.row_deadline_store = Some(registers.deadlines().clone());
                 ports.census_fence_reader = Some(Arc::new(registers.control_records()));
             }),
         );
@@ -2413,7 +2413,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
         cell.create(DATABASE).await;
         let logs = cell.logs().with_storage(cell.storage().reattached(|ports| {
-            ports.row_deadline_store = Some(registers.directory().shared().objects().clone());
+            ports.row_deadline_store = Some(registers.deadlines().clone());
             ports.census_fence_reader = Some(Arc::new(registers.control_records()));
         }));
         let seat = Seat::new(logs.writer(DATABASE, 1).await.unwrap());
@@ -2759,7 +2759,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         }));
         let registers = crate::fixtures::cell::registers();
         let logs = cell.logs().with_storage(cell.storage().reattached(|ports| {
-            ports.row_deadline_store = Some(registers.directory().shared().objects().clone());
+            ports.row_deadline_store = Some(registers.deadlines().clone());
             ports.due_reporter = Some(CellDueReporter::new(registers.clone(), rtdb_store::register::Cell::new("cell"), Pool::new("pool"), "reaction-test"));
         })).with_scoped_heads();
         logs.create(DATABASE).await.unwrap();
@@ -2931,7 +2931,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let registers = crate::fixtures::cell::registers();
         let stock = StockLimit { count: NonZeroU32::new(2).unwrap(), lease_micros: NonZeroU64::new(100_000).unwrap() };
         let logs = cell.logs().with_storage(cell.storage().reattached(|ports| {
-            ports.row_deadline_store = Some(registers.directory().shared().objects().clone());
+            ports.row_deadline_store = Some(registers.deadlines().clone());
             ports.census_fence_reader = Some(Arc::new(registers.control_records()));
             ports.reservation_policy = rtdb_writer::ReservationPolicy::Fixed(Some(ChargingLimits {
                 attempt_lease_micros: stock.lease_micros, stock,

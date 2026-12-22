@@ -405,6 +405,9 @@ impl KeeperTime {
 
     pub fn cell(&self) -> &logkeeper_contract::CellId { &self.log.db.cell }
 
+    /// The log of `database`, asked through the same pool.
+    pub fn log_of(&self, database: uuid::Uuid) -> crate::DatabaseLog { self.log.sibling(database) }
+
     /// Consume evidence only on its original live seat and segment, re-applying the active
     /// policy floor so any stricter clock policy installed after preparation governs the witness.
     /// A concurrent lower bound survives the meet, even beyond the fresh ceiling.

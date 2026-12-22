@@ -418,7 +418,7 @@ impl ControlPlane {
                 records: registers.control_records(), dialer: dialer.clone(), instance, wall: Arc::clone(&wall),
             }),
         );
-        let registers = DueStore::on(registers.with_route_appender(Arc::clone(&route_appender)), effects.entropy().clone());
+        let registers = DueStore::on(registers.with_route_appender(Arc::clone(&route_appender)), effects.entropy().clone(), None);
         let edge = Arc::new(CellRouter::new(registers.directory().clone(), cell.clone(), EDGE_TTL, None, Arc::clone(&wall)));
         let heads = Arc::new(heads);
         let dispatcher: Arc<dyn ActDispatcher> = Arc::new(ControlDispatcher {
@@ -478,7 +478,7 @@ impl ControlPlane {
                 records: registers.control_records(), dialer: dialer.clone(), instance, wall: Arc::clone(&wall),
             }),
         );
-        let registers = DueStore::on(registers.with_route_appender(Arc::clone(&route_appender)), effects.entropy().clone());
+        let registers = DueStore::on(registers.with_route_appender(Arc::clone(&route_appender)), effects.entropy().clone(), None);
         let edge = Arc::new(CellRouter::new(registers.directory().clone(), cell.clone(), EDGE_TTL, None, Arc::clone(&wall)));
         let heads = Arc::new(heads);
         let desk = LifecycleDesk::new(

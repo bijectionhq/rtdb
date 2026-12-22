@@ -20,6 +20,7 @@ rtdb-cell-records.workspace = true
 rtdb-database.workspace = true
 rtdb-effects.workspace = true
 rtdb-history.workspace = true
+rtdb-keys.workspace = true
 rtdb-log.workspace = true
 rtdb-reclaim.workspace = true
 rtdb-row-deadlines.workspace = true

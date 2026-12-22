@@ -22,10 +22,10 @@ pub(super) async fn stage_imported(
     storage: &rtdb_writer::DatabaseOpener, cell: &str, child: Db, imported: &ImportedRoot, root: &Bytes,
     inherited: &InheritedDeadlines,
 ) -> Result<RowDeadlineRoots> {
-    let Some(objects) = storage.row_deadline_store() else { return Ok(RowDeadlineRoots::default()) };
+    let Some(deadlines) = storage.row_deadline_store() else { return Ok(RowDeadlineRoots::default()) };
     let armings = storage.reader_state(child.0).await?.imported_birth_deadlines(imported).await?;
     let birth = ChildBirth { child, root: logkeeper_contract::root_digest(root), at: imported.birth_version() };
-    RowDeadlineIndex::new(objects, &storage.settings().memory, cell, child).stage_continued_birth(inherited, armings, birth).await
+    RowDeadlineIndex::new(deadlines, &storage.settings().memory, cell, child).stage_continued_birth(inherited, armings, birth).await
 }
 
 /// Arms the timers of the deadlines that a born, still parked database holds. The head put published the slots, so a

@@ -48,7 +48,7 @@ pub use rtdb_cell_due::fired_dues::{FiredDatabasePosition, FiredDue, FiredDuePos
 pub use rtdb_cell_due::due_queue::{ArmedDeadlinePage, ArmedDeadlinePosition, ArmedRowDeadline};
 pub use rtdb_store::register::{Db, Pool};
 pub use rtdb_fold_persisted::census::GroupTotals;
-pub use rtdb_row_deadlines::RowDeadlineTimer;
+pub use rtdb_row_deadlines::{EventTimer, NamedSlot, TimerId};
 
 /// Opens the control section and supplies the lifecycle state the pool feed needs.
 pub fn decode_feed_standing(bytes: &[u8]) -> Result<FeedStanding> {

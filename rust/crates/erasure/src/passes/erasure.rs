@@ -40,7 +40,7 @@ use rtdb_unit_store::keyrings::{KeyringRead, PublicationKeys, Successor};
 use rtdb_reclaim_ledger::collection::{Claim, CollectionRecords};
 use rtdb_unit_store::retirement::RetirementState;
 use {rtdb_value::{error::{Anomaly, ConflictKind, Kind, Result}, timestamp::Timestamp}, rtdb_value::object::ObjectName, rtdb_keys::names::UnitSeal};
-use rtdb_log::{DeadlineVerdict, KeeperTime, deadline::{CopyBasis, EndedCopies}};
+use rtdb_log::{DeadlineVerdict, KeeperTime, deadline::EndedCopies};
 use uuid::Uuid;
 
 use self::audit::{AuditRecord, EraseAudit, ErasureAudit, record_coverage};
@@ -1487,7 +1487,7 @@ impl Collector {
                 // A writer that the End cut off can still store an index page that no head names. It loses its keys and then its
                 // last request ends, so the listing that discharges the erase comes after both.
                 let Some(unread) = receipt.unread(*database, now) else { return Ok(None) };
-                if self.storage.clear_ended_deadlines(self.time.cell().as_str(), *database, None, CopyBasis::Unread(unread)).await? != EndedCopies::Cleared {
+                if self.clear_unread_deadlines(None, unread).await? != EndedCopies::Cleared {
                     return Ok(None);
                 }
             }

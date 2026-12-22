@@ -151,7 +151,9 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
     let pool = rtdb_cell::peer::own_pool(&identity.scope())?;
     let cell = Cell::new(identity.scope().cell.to_string());
     let node = NodeId::new(identity.node().to_string());
-    let registers = DueStore::on(rtdb_cell_records::registers::Registers::new(store.clone()), effects.entropy().clone());
+    let registers = DueStore::on(
+        rtdb_cell_records::registers::Registers::new(store.clone()), effects.entropy().clone(), Some(storage.database_secrets(&effects)),
+    );
     let records = registers.control_records();
     records.require_versioned_terminal_evidence(&cell).await?;
     let runtime = database_runtime::install();

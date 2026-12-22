@@ -200,13 +200,14 @@ mod tests {
     use crate::RestoredDeadlines;
     use rtdb_budget::memory::MemoryBudget;
     use rtdb_history::row_deadline::{Slot, restored_deadline_event_id};
-    use rtdb_store::register::{Db, RegisterStore};
+    use crate::DeadlineStore;
+    use rtdb_store::register::Db;
     use rtdb_typed::{model::TableName, submit::reaction::ReactionInterest};
     use uuid::Uuid;
 
     #[tokio::test]
     async fn a_rewind_edits_only_the_keys_changed_since_its_checkpoint() {
-        let objects = RegisterStore::in_memory();
+        let objects = DeadlineStore::in_memory();
         let memory = MemoryBudget::new(1 << 24);
         let index = RowDeadlineIndex::new(&objects, &memory, "cell", Db(Uuid::from_u128(1)));
         let key = |i: u32| [KeyNamespace::ReactionMemberProgress.key(), i.to_be_bytes().to_vec()].concat();
@@ -235,7 +236,7 @@ mod tests {
 
     #[tokio::test]
     async fn trimming_retires_more_than_one_batch_of_checkpoints() {
-        let objects = RegisterStore::in_memory();
+        let objects = DeadlineStore::in_memory();
         let memory = MemoryBudget::new(1 << 22);
         let index = RowDeadlineIndex::new(&objects, &memory, "cell", Db(Uuid::from_u128(1)));
         let mut roots = RowDeadlineRoots::default();
@@ -254,7 +255,7 @@ mod tests {
 
     #[tokio::test]
     async fn trimming_can_keep_a_rewind_checkpoint_of_empty_reaction_state() {
-        let objects = RegisterStore::in_memory();
+        let objects = DeadlineStore::in_memory();
         let memory = MemoryBudget::new(1 << 20);
         let index = RowDeadlineIndex::new(&objects, &memory, "cell", Db(Uuid::from_u128(1)));
         let legacy = index.record_reaction_cut(RowDeadlineRoots::default(), Version(2)).await.unwrap();
@@ -269,7 +270,7 @@ mod tests {
 
     #[tokio::test]
     async fn trimming_keeps_the_floor_anchor_and_the_retained_checkpoint_roots() {
-        let objects = RegisterStore::in_memory();
+        let objects = DeadlineStore::in_memory();
         let memory = MemoryBudget::new(1 << 22);
         let db = Db(Uuid::from_u128(1));
         let source = RowDeadlineIndex::new(&objects, &memory, "cell", db);
@@ -310,7 +311,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_fork_projects_a_single_exact_parent_checkpoint() {
-        let objects = RegisterStore::in_memory();
+        let objects = DeadlineStore::in_memory();
         let memory = MemoryBudget::new(1 << 22);
         let parent = RowDeadlineIndex::new(&objects, &memory, "cell", Db(Uuid::from_u128(1)));
         let child = RowDeadlineIndex::new(&objects, &memory, "cell", Db(Uuid::from_u128(2)));
@@ -356,7 +357,7 @@ mod tests {
     async fn a_moved_reaction_index_rewinds_enrollment_and_slot_to_the_exact_version() {
         use rtdb_typed::submit::reaction::{ReactionDebt, ReactionDebtSelection};
 
-        let objects = RegisterStore::in_memory();
+        let objects = DeadlineStore::in_memory();
         let memory = MemoryBudget::new(1 << 22);
         let db = Db(Uuid::from_u128(1));
         let source = RowDeadlineIndex::new(&objects, &memory, "cell", db);
@@ -402,7 +403,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_pool_move_preserves_the_pending_reaction_and_unconsumed_position() {
-        let objects = RegisterStore::in_memory();
+        let objects = DeadlineStore::in_memory();
         let memory = MemoryBudget::new(1 << 22);
         let db = Db(Uuid::from_u128(1));
         let source = RowDeadlineIndex::new(&objects, &memory, "cell", db);

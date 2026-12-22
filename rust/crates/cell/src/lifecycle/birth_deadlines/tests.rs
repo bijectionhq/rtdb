@@ -7,7 +7,7 @@ use rtdb_history::{
 };
 use rtdb_keys::family_head::recovery::replaced::{ReplacedRegion, ReplacedRegions};
 use rtdb_keys::keyrings::{Key32, LineageKey};
-use rtdb_row_deadlines::RowDeadlineTimer;
+use rtdb_row_deadlines::{EventTimer, RowDeadlineTimer, TimerId};
 use rtdb_store::register::{CasOutcome, Cell, NodeId};
 use rtdb_typed::{
     model::{ColumnDef, ColumnType, TableDef, TableName, Value},
@@ -60,7 +60,7 @@ impl Timed {
         let pool = Pool::new(cell.logs().observer_pool().scope.pool.name.as_str());
         let storage = cell.storage().reattached(|ports| {
             ports.due_reporter = Some(CellDueReporter::new(registers.clone(), rtdb_store::register::Cell::new("cell"), pool.clone(), "node-1"));
-            ports.row_deadline_store = Some(registers.directory().shared().objects().clone());
+            ports.row_deadline_store = Some(registers.deadlines().clone());
             ports.census_fence_reader = Some(Arc::new(registers.control_records()));
         });
         let logs = cell.logs().with_storage(storage);
@@ -95,18 +95,17 @@ impl Timed {
         let log = self.logs.observer(db);
         let head = log.head().await.unwrap();
         let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&head).await.unwrap() else { panic!("the head is open") };
-        let objects = self.registers.directory().shared().objects();
-        RowDeadlineIndex::new(objects, &self.cell.memory, "cell", Db(db)).slots(roots, &row()).await.unwrap().get(role)
+        RowDeadlineIndex::new(self.registers.deadlines(), &self.cell.memory, "cell", Db(db)).slots(roots, &row()).await.unwrap().get(role)
     }
 
-    /// The events of the timers armed for `db`.
-    async fn timers(&self, db: Uuid) -> Vec<Uuid> {
-        let mut events = Vec::new();
+    /// The names of the timers armed for `db`.
+    async fn timers(&self, db: Uuid) -> Vec<TimerId> {
+        let mut names = Vec::new();
         for (marker, _) in self.registers.timers().row_deadline_markers_of(&self.pool, Db(db)).await.unwrap() {
             let payload = self.registers.timers().marker_name(&marker).await.unwrap().expect("a deadline marker has a payload");
-            events.push(serde_json::from_str::<RowDeadlineTimer>(&payload).unwrap().event_id);
+            names.push(serde_json::from_str::<EventTimer>(&payload).unwrap().id);
         }
-        events
+        names
     }
 
     /// `db` holds the deadline that `armed` continues, armed at `at_micros` under an event of its own, and it fires.
@@ -114,14 +113,15 @@ impl Timed {
         let root = birth_object(self.cell.store().as_ref(), db).await.unwrap().unwrap();
         let event_id = continued_deadline_event_id(armed, db, logkeeper_contract::root_digest(&root.root));
         assert_eq!(self.slot(db, "kept").await, Some(Slot::Armed(Armed { at_micros, event_id })));
-        assert_eq!(self.timers(db).await, vec![event_id], "the birth arms the timer of each deadline it holds, and no other");
-        self.cell.set_keeper_interval(100_000, 100_001);
         let row = row();
         let timer = RowDeadlineTimer {
             target: rtdb_row_deadlines::DueTarget::Unsharded,
             table: row.table, row_key: row.row_key, role: "kept".into(), at_micros, event_id,
         };
-        assert!(fire_due(&self.registers, &self.logs.observer_pool(), &self.pool, Db(db), &(&timer).into(), &self.cell.memory).await.unwrap());
+        let timer = self.registers.deadlines().timer_names("cell", Db(db)).await.unwrap().timer(&timer);
+        assert_eq!(self.timers(db).await, vec![timer.id], "the birth arms the timer of each deadline it holds, and no other");
+        self.cell.set_keeper_interval(100_000, 100_001);
+        assert!(fire_due(&self.registers, &self.logs.observer_pool(), &self.pool, Db(db), &timer, &self.cell.memory).await.unwrap());
         assert!(matches!(self.slot(db, "kept").await, Some(Slot::FiredPending(fired)) if fired.armed.event_id == event_id));
     }
 }

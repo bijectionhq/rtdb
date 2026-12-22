@@ -3,8 +3,8 @@ use std::sync::Arc;
 use rtdb_value::coord::HOME_OWNER;
 use logkeeper_contract::{Head, Refusal, WriteError};
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_row_deadlines::{ErasedPlaces, RowDeadlineIndex, RowDeadlineTimer};
-use rtdb_history::row_deadline::{RowAddress, RowRange};
+use rtdb_row_deadlines::{ErasedPlaces, EventTimer, RowDeadlineIndex, RowDeadlineTimer, TimerId};
+use rtdb_history::row_deadline::RowRange;
 use rtdb_log::{DatabaseLog, KeeperTime, PoolLog, deadline::{CopyBasis, EndedCopies, KeptHistory, RowDeadlineHead, RowDeadlineRoots, UnreadHead}};
 use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_value::error::{Anomaly, Result};
@@ -18,12 +18,28 @@ use crate::selected_move::SelectedMove;
 
 /// `pool` is the caller's, for a database that has no route yet.
 pub async fn arm(registers: &DueStore, cell: &Cell, pool: &Pool, db: Db, row: &RowDeadlineTimer, armed_by: &str) -> Result<()> {
-    registers.arm_database_dues(cell, db, Some(pool), &[row_due(pool, db, row, armed_by)?]).await.map(drop)
+    let timer = registers.deadlines().timer_names(cell.as_str(), db).await?.timer(row);
+    arm_timer(registers, cell, pool, db, &timer, armed_by).await
 }
 
-fn row_due(pool: &Pool, db: Db, row: &RowDeadlineTimer, armed_by: &str) -> Result<DatabaseDue> {
-    let payload = serde_json::to_string(row).map_err(|error| invalid(error.to_string()))?;
-    Ok(DatabaseDue::named(DueMarker::of_row_deadline(pool.clone(), db, row), armed_by, payload))
+pub(super) async fn arm_timer(
+    registers: &DueStore, cell: &Cell, pool: &Pool, db: Db, timer: &EventTimer, armed_by: &str,
+) -> Result<()> {
+    registers.arm_database_dues(cell, db, Some(pool), &[row_due(pool, db, timer, armed_by)?]).await.map(drop)
+}
+
+fn row_due(pool: &Pool, db: Db, timer: &EventTimer, armed_by: &str) -> Result<DatabaseDue> {
+    let payload = serde_json::to_string(timer).map_err(|error| invalid(error.to_string()))?;
+    Ok(DatabaseDue::named(DueMarker::of_row_deadline(pool.clone(), db, timer), armed_by, payload))
+}
+
+/// What the pool stores of `deadlines`, which an index of `db` names. A database without a deadline has no index and no names.
+pub(super) async fn event_timers(
+    registers: &DueStore, cell: &str, db: Db, deadlines: &[RowDeadlineTimer],
+) -> Result<Vec<EventTimer>> {
+    if deadlines.is_empty() { return Ok(Vec::new()); }
+    let names = registers.deadlines().timer_names(cell, db).await?;
+    Ok(deadlines.iter().map(|deadline| names.timer(deadline)).collect())
 }
 
 /// The timers and fired entries a pool stores for one database, listed before its head is read. What the head does not
@@ -50,7 +66,7 @@ impl StoredCopies {
 /// The head read shows every publication that arms first, by its reservation, except a reaction conversion's. A reaction
 /// timer is left to its fire, which moves the head before it ends one.
 pub(super) async fn reconcile_timers(
-    registers: &DueStore, cell: &Cell, pool: &Pool, db: Db, stored: &[ListedDeadline], armed: &[RowDeadlineTimer], armed_by: &str,
+    registers: &DueStore, cell: &Cell, pool: &Pool, db: Db, stored: &[ListedDeadline], armed: &[EventTimer], armed_by: &str,
 ) -> Result<()> {
     let mut desired = std::collections::BTreeSet::new();
     let mut dues = Vec::with_capacity(armed.len());
@@ -62,7 +78,7 @@ pub(super) async fn reconcile_timers(
     if !dues.is_empty() { registers.arm_database_dues(cell, db, Some(pool), &dues).await?; }
     let timers = registers.timers();
     for listed in stored {
-        let ordinary = listed.payload.as_deref().and_then(|payload| serde_json::from_str::<RowDeadlineTimer>(payload).ok())
+        let ordinary = listed.payload.as_deref().and_then(|payload| serde_json::from_str::<EventTimer>(payload).ok())
             .is_some_and(|timer| timer.role != rtdb_history::row_deadline::REACTION_PURPOSE);
         if ordinary && !desired.contains(&(listed.marker.id.clone(), listed.deadline)) {
             // One armed or claimed since is another writer's, or its fire ends it.
@@ -78,12 +94,12 @@ pub async fn reconcile_restored(
     registers: &DueStore, pool: &Pool, log: &DatabaseLog, stored: &StoredCopies, roots: RowDeadlineRoots, armed_by: &str, memory: &Arc<MemoryBudget>,
 ) -> Result<()> {
     let db = Db(log.database());
-    let index = RowDeadlineIndex::new(registers.directory().shared().objects(), memory, log.db.cell.as_str(), db);
+    let index = RowDeadlineIndex::new(registers.deadlines(), memory, log.db.cell.as_str(), db);
     let slots = index.all_slots(roots).await?;
-    let armed = rtdb_row_deadlines::armed_timers(&slots);
+    let armed = event_timers(registers, log.db.cell.as_str(), db, &rtdb_row_deadlines::armed_timers(&slots)).await?;
     let cell = Cell::new(log.db.cell.as_str());
     reconcile_timers(registers, &cell, pool, db, &stored.timers, &armed, armed_by).await?;
-    let pending = rtdb_row_deadlines::pending_timers(&slots);
+    let pending = event_timers(registers, log.db.cell.as_str(), db, &rtdb_row_deadlines::pending_timers(&slots)).await?;
     registers.fired_dues().reconcile(pool, db, &stored.fired, &pending, &armed).await
 }
 
@@ -91,7 +107,7 @@ pub async fn arm_fork(
     registers: &DueStore, pool: &Pool, log: &DatabaseLog, roots: RowDeadlineRoots, armed_by: &str, memory: &Arc<MemoryBudget>,
 ) -> Result<()> {
     let db = Db(log.database());
-    let index = RowDeadlineIndex::new(registers.directory().shared().objects(), memory, log.db.cell.as_str(), db);
+    let index = RowDeadlineIndex::new(registers.deadlines(), memory, log.db.cell.as_str(), db);
     let cell = Cell::new(log.db.cell.as_str());
     let cell = &cell;
     index.visit_armed(roots, |row| async move { arm(registers, cell, pool, db, &row, armed_by).await }).await?;
@@ -104,7 +120,7 @@ pub async fn arm_fork(
         });
         Ok(true)
     }).await?;
-    for timer in pending { registers.fired_dues().record(pool, &FiredDue { db, timer }).await?; }
+    for timer in event_timers(registers, cell.as_str(), db, &pending).await? { registers.fired_dues().record(pool, &FiredDue { db, timer }).await?; }
     Ok(())
 }
 
@@ -174,7 +190,7 @@ async fn stage_copies(
     let roots = owed.roots;
     let db = guard.database();
     let to = guard.destination();
-    let index = RowDeadlineIndex::new(registers.directory().shared().objects(), memory, log.db.cell.as_str(), db);
+    let index = RowDeadlineIndex::new(registers.deadlines(), memory, log.db.cell.as_str(), db);
     let timers = registers.timers();
     let timers = &timers;
     for due in crate::due::due_commit(&owed.set) {
@@ -184,9 +200,11 @@ async fn stage_copies(
         let payload = serde_json::to_string(expiry).map_err(|error| invalid(error.to_string()))?;
         timers.arm_at_move(&DueMarker::index_expiry(to.clone(), db, expiry), armed_by, Some(&payload), guard).await?;
     }
+    let cell = log.db.cell.as_str();
     index.visit_armed(roots, |row| async move {
-        let payload = serde_json::to_string(&row).map_err(|error| invalid(error.to_string()))?;
-        let marker = DueMarker::of_row_deadline(to.clone(), db, &row);
+        let timer = registers.deadlines().timer_names(cell, db).await?.timer(&row);
+        let payload = serde_json::to_string(&timer).map_err(|error| invalid(error.to_string()))?;
+        let marker = DueMarker::of_row_deadline(to.clone(), db, &timer);
         timers.arm_at_move(&marker, armed_by, Some(&payload), guard).await
     }).await?;
     let mut pending = Vec::new();
@@ -202,6 +220,7 @@ async fn stage_copies(
         let marker = DueMarker::reaction_conversion(to.clone(), db, enrollment, generation);
         timers.arm_at_move(&marker, armed_by, None, guard).await?;
     }
+    let pending = event_timers(registers, cell, db, &pending).await?;
     registers.fired_dues().reconcile_move(guard, &pending).await
 }
 
@@ -224,7 +243,7 @@ async fn clear_unselected(registers: &DueStore, log: &DatabaseLog, pool: &Pool, 
                 Err(error) => return Err(rtdb_log::write_error(error)),
             }
         }
-        let index = RowDeadlineIndex::new(registers.directory().shared().objects(), memory, log.db.cell.as_str(), db);
+        let index = RowDeadlineIndex::new(registers.deadlines(), memory, log.db.cell.as_str(), db);
         let named = NamedCopies::read(&index, pool, db, annex.row_deadlines, false).await?;
         // A selected move freezes the head, so nothing can publish then. Otherwise the head moves first, as in a review.
         if log.move_control(&observed).await.map_err(rtdb_log::log_error)?.is_none() {
@@ -242,39 +261,45 @@ async fn clear_unselected(registers: &DueStore, log: &DatabaseLog, pool: &Pool, 
 }
 
 /// What the slots of one head keep in its pool.
+#[derive(Default)]
 struct NamedCopies {
     /// The armed deadlines, each by its marker and the time it is armed for.
     timers: std::collections::BTreeSet<(String, rtdb_store::register::Millis)>,
-    /// The events fired and not yet claimed, and the armed ones, because a fire records its entry before the head CAS that publishes it.
-    events: std::collections::BTreeSet<uuid::Uuid>,
+    /// The timers fired and not yet claimed, and the armed ones, because a fire records its entry before the head CAS that publishes it.
+    fired: std::collections::BTreeSet<TimerId>,
 }
 
 impl NamedCopies {
     async fn read(index: &RowDeadlineIndex<'_>, pool: &Pool, db: Db, roots: RowDeadlineRoots, ended: bool) -> Result<Self> {
         let armed = if ended { Vec::new() } else { rtdb_row_deadlines::armed_timers(&index.all_slots(roots).await?) };
+        let mut pending = Vec::new();
+        index.visit_fired(roots.fired, RowRange { table: None, start: b"", end: None }, None, |slot| {
+            pending.push((slot.row, slot.role, slot.slot.armed.event_id));
+            Ok(true)
+        }).await?;
+        if armed.is_empty() && pending.is_empty() { return Ok(Self::default()); }
+        let names = index.names().await?;
+        let armed: Vec<_> = armed.iter().map(|deadline| names.timer(deadline)).collect();
         let timers = armed.iter().map(|timer| {
             let marker = DueMarker::of_row_deadline(pool.clone(), db, timer);
             (marker.id, marker.at)
         }).collect();
-        let mut events: std::collections::BTreeSet<_> = armed.iter().map(|timer| timer.event_id).collect();
-        index.visit_fired(roots.fired, RowRange { table: None, start: b"", end: None }, None, |slot| {
-            events.insert(slot.slot.armed.event_id);
-            Ok(true)
-        }).await?;
-        Ok(Self { timers, events })
+        let fired = armed.iter().map(|timer| timer.id)
+            .chain(pending.iter().map(|(row, role, event)| names.id(row, role, *event))).collect();
+        Ok(Self { timers, fired })
     }
 
     /// The listed copies that the head does not name.
     fn unnamed<'c>(&self, copies: &'c StoredCopies) -> (Vec<&'c ListedDeadline>, Vec<&'c ListedFired>) {
         let timers = copies.timers.iter()
             .filter(|listed| !self.timers.contains(&(listed.marker.id.clone(), listed.deadline))).collect();
-        let fired = copies.fired.iter().filter(|listed| !self.events.contains(&listed.due.timer.event_id)).collect();
+        let fired = copies.fired.iter().filter(|listed| !self.fired.contains(&listed.due.timer.id)).collect();
         (timers, fired)
     }
 }
 
-/// Clears the stored copies of `db`'s ended deadlines, whose payloads and names hold row keys, and answers whether none
-/// is left. The database has resolved every erase the caller asks for, so its committed slots name no erased row.
+/// Clears the stored copies of `db`'s ended deadlines and answers whether none is left. The index pages name rows under
+/// the seal of the database, and the timers and fired entries name only tables, purposes and times. The database has resolved every erase the caller asks for, so its committed slots name no erased row.
 ///
 /// `basis` is the history the database still answers from, or the record that nothing reads it again: then all its copies
 /// go. A copy written after this read names a row the resolved slots name, except by a process that read the slots
@@ -318,7 +343,7 @@ pub async fn clear_ended_copies(
     for _ in 0..8 {
         let pool = Pool::new(head.pool.name.as_str());
         if registers.control_records().holds_incoming_dues(&route_cell, &pool, db).await? { return Ok(EndedCopies::Stored); }
-        let index = RowDeadlineIndex::new(registers.directory().shared().objects(), memory, cell, db);
+        let index = RowDeadlineIndex::new(registers.deadlines(), memory, cell, db);
         // Every copy is listed before the head is read, so a copy the head does not name had ended by then.
         let stored = index.list_stored().await?;
         let copies = StoredCopies::list(registers, &pool, db).await?;
@@ -399,21 +424,19 @@ pub async fn forget_copies(
     let timers = registers.timers();
     for (marker, _) in timers.row_deadline_markers_of(pool, db).await? { timers.clear_disposed(&marker).await?; }
     registers.fired_dues().forget_database(pool, db).await?;
-    RowDeadlineIndex::new(registers.directory().shared().objects(), memory, cell, db).delete_all(unread).await
+    RowDeadlineIndex::new(registers.deadlines(), memory, cell, db).delete_all(unread).await
 }
 
 /// Forgets a fired entry recorded for a fire that no head took: the publication lost its head, and then the row's
 /// deadline ended. The head is read again after the listing, because a restore can have brought the slot back.
 async fn forget_unpublished_fire(
-    registers: &DueStore, log: &DatabaseLog, index: &RowDeadlineIndex<'_>, pool: &Pool, db: Db, due: &RowDeadlineTimer,
+    registers: &DueStore, log: &DatabaseLog, index: &RowDeadlineIndex<'_>, pool: &Pool, db: Db, due: &EventTimer,
 ) -> Result<()> {
     let listed = registers.fired_dues().listed(pool, FiredDue { db, timer: due.clone() }).await?;
     let observed = log.head().await.map_err(rtdb_log::log_error)?;
     if observed.pool != log.db.pool { return Ok(()); }
-    let row = RowAddress { table: due.table.clone(), row_key: due.row_key.clone() };
     for roots in log.nameable_row_deadline_roots(&observed).await.map_err(rtdb_log::log_error)? {
-        let slot = index.slots(roots, &row).await?.get(&due.role);
-        if slot.is_some_and(|slot| slot.schedule().event_id == due.event_id) { return Ok(()); }
+        if index.named_slot(roots, due.id).await?.is_some() { return Ok(()); }
     }
     registers.fired_dues().forget_listed(&listed).await.map(drop)
 }
@@ -426,23 +449,22 @@ pub fn require_home_target(target: crate::due::DueTarget) -> Result<()> {
 }
 
 pub async fn fire_due(
-    registers: &DueStore, logs: &PoolLog, pool: &Pool, db: Db, row: &crate::due::RowDeadlineDue, memory: &Arc<MemoryBudget>,
+    registers: &DueStore, logs: &PoolLog, pool: &Pool, db: Db, due: &EventTimer, memory: &Arc<MemoryBudget>,
 ) -> Result<bool> {
     if pool.as_str() != logs.scope.pool.name.as_str() {
         return Err(invalid("The deadline pool does not match this pool log"));
     }
-    let due = RowDeadlineTimer::from(row);
     require_home_target(due.target)?;
     if due.at_micros < 0 {
         return Err(invalid("The row deadline timestamp is negative"));
     }
-    fire_timer(registers, logs, pool, db, &due, memory).await
+    fire_timer(registers, logs, pool, db, due, memory).await
 }
 
+/// The timer names no row. The index at the head resolves it, and a timer that the head does not name ends without a fire.
 async fn fire_timer(
-    registers: &DueStore, logs: &PoolLog, pool: &Pool, db: Db, due: &RowDeadlineTimer, memory: &Arc<MemoryBudget>,
+    registers: &DueStore, logs: &PoolLog, pool: &Pool, db: Db, due: &EventTimer, memory: &Arc<MemoryBudget>,
 ) -> Result<bool> {
-    let event_id = due.event_id;
     let log = logs.database(db.0);
     let controls = registers.control_records();
     let cell = Cell::new(log.db.cell.as_str());
@@ -452,8 +474,7 @@ async fn fire_timer(
         rtdb_log::log_error(if error == Refusal::NotFound { Refusal::Busy } else { error })
     })?;
 
-    let index = RowDeadlineIndex::new(registers.directory().shared().objects(), memory, log.db.cell.as_str(), db);
-    let row = RowAddress { table: due.table.clone(), row_key: due.row_key.clone() };
+    let index = RowDeadlineIndex::new(registers.deadlines(), memory, log.db.cell.as_str(), db);
 
     for _ in 0..8 {
         log.check_head(&observed.value).map_err(rtdb_log::log_error)?;
@@ -478,8 +499,10 @@ async fn fire_timer(
             }
             Err(error) => return Err(rtdb_log::log_error(error)),
         };
-        if due.role == rtdb_history::row_deadline::REACTION_PURPOSE
-            && let Some((_, id, generation, _)) = rtdb_typed::submit::reaction::ReactionAddress::lane_parts(&row.row_key)
+        let named = index.named_slot(roots, due.id).await?;
+        if let Some(named) = &named
+            && named.role == rtdb_history::row_deadline::REACTION_PURPOSE
+            && let Some((_, id, generation, _)) = rtdb_typed::submit::reaction::ReactionAddress::lane_parts(&named.row.row_key)
             && index.reaction_enrollment(roots, id).await?.and_then(|entry| entry.layout())
                 .is_some_and(|layout| layout.generation > generation)
         {
@@ -490,10 +513,13 @@ async fn fire_timer(
         if now < due.at_micros {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::ROW_DEADLINE_EARLY, "The witnessed lower bound has not reached the row deadline"));
         }
-        let Some((next, _fired)) = index.stage_fire(roots, row.clone(), &due.role, event_id, now).await? else {
+        let staged = match &named {
+            Some(named) => index.stage_fire(roots, named.row.clone(), &named.role, named.slot.schedule().event_id, now).await?,
+            None => None,
+        };
+        let Some((next, _fired)) = staged else {
             // The event was re-armed, cancelled, already fired, or ended with its row.
-            let named = index.slots(roots, &row).await?.get(&due.role).is_some_and(|slot| slot.schedule().event_id == event_id);
-            if !named && due.role == rtdb_history::row_deadline::REACTION_PURPOSE {
+            if named.is_none() && due.role == rtdb_history::row_deadline::REACTION_PURPOSE {
                 // A conversion arms before its head CAS and holds no reservation. The move makes one still in flight
                 // lose that CAS and arm again, so this fire ends no wake that the head is about to name.
                 match log.compare_row_deadline_roots(observed, roots).await {
@@ -523,7 +549,7 @@ async fn fire_timer(
 
 /// Converts one exact keyed wake at the committed head. True consumes the old invitation.
 pub async fn convert_reaction_due(
-    registers: &DueStore, log: &DatabaseLog, pool: &Pool, db: Db, opener: &rtdb_writer::DatabaseOpener, due: &RowDeadlineTimer,
+    registers: &DueStore, log: &DatabaseLog, pool: &Pool, db: Db, opener: &rtdb_writer::DatabaseOpener, due: &EventTimer,
 ) -> Result<bool> {
     use rtdb_history::row_deadline::REACTION_PURPOSE;
     use rtdb_typed::submit::reaction::{ReactionAddress, ReactionFiring};
@@ -531,10 +557,8 @@ pub async fn convert_reaction_due(
     if due.role != REACTION_PURPOSE || !matches!(due.target, rtdb_row_deadlines::DueTarget::Unsharded) {
         return Ok(false);
     }
-    let Some(firing) = ReactionFiring::new(due.table.clone(), &due.row_key, due.event_id) else { return Ok(false); };
-    let (place, id) = ReactionAddress::parts(&due.row_key).ok_or_else(|| invalid("Invalid keyed reaction address"))?;
     let memory = &opener.settings().memory;
-    let index = RowDeadlineIndex::new(registers.directory().shared().objects(), memory, log.db.cell.as_str(), db)
+    let index = RowDeadlineIndex::new(registers.deadlines(), memory, log.db.cell.as_str(), db)
         .with_lineage(&opener.lineage_keys(db.0).await?);
     let buffers = opener.buffers();
     for _ in 0..8 {
@@ -542,17 +566,22 @@ pub async fn convert_reaction_due(
         if observed.pool != log.db.pool { return Err(rtdb_log::log_error(Refusal::Busy)); }
         let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&observed).await.map_err(rtdb_log::log_error)?
             else { return Ok(false); };
+        // The fire that follows ends the timer of a slot that is gone.
+        let Some(named) = index.named_slot(roots, due.id).await? else { return Ok(false); };
+        let event_id = named.slot.schedule().event_id;
+        let Some(firing) = ReactionFiring::new(named.row.table.clone(), &named.row.row_key, event_id) else { return Ok(false); };
+        let (place, id) = ReactionAddress::parts(&named.row.row_key).ok_or_else(|| invalid("Invalid keyed reaction address"))?;
         let Some(entry) = index.reaction_enrollment(roots, id).await? else { return Ok(false); };
         let Some(layout) = entry.layout() else { return Ok(false); };
         if layout.generation <= firing.generation() { return Ok(false); }
-        if index.reaction_firing_slot(roots, &firing).await?.is_none_or(|slot| slot.schedule().event_id != due.event_id) {
+        if index.reaction_firing_slot(roots, &firing).await?.is_none_or(|slot| slot.schedule().event_id != event_id) {
             return Ok(true);
         }
         let cursor = opener.reader_at_head(log.clone(), observed.clone(), buffers.object_store().as_ref()).await?;
         let head = rtdb_database::DatabaseHandle::open(std::sync::Arc::new(cursor)).applied_head().await?;
         let at = head.cut().basis.version();
         let Some(converted) = index.stage_reaction_conversion(roots, &firing, at, due.target, |key, lane| {
-            head.newest_reaction_cursor(&due.table, place, key, lane)
+            head.newest_reaction_cursor(&named.row.table, place, key, lane)
         }).await? else { return Ok(true); };
         // Arm first. A lost CAS can leave an invitation for an absent exact UUID, which is a quiet fire.
         for successor in &converted.armed {
@@ -581,16 +610,17 @@ pub async fn convert_reaction_firings(
     if observed.pool != log.db.pool { return Ok(super::FireOutcome::Rerouted); }
     let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&observed).await.map_err(rtdb_log::log_error)?
         else { return Ok(super::FireOutcome::Superseded); };
-    let index = RowDeadlineIndex::new(registers.directory().shared().objects(), &opener.settings().memory, log.db.cell.as_str(), db);
+    let index = RowDeadlineIndex::new(registers.deadlines(), &opener.settings().memory, log.db.cell.as_str(), db);
     let Some(entry) = index.reaction_enrollment(roots, enrollment).await? else { return Ok(super::FireOutcome::Superseded); };
     if entry.layout().is_none_or(|layout| layout.generation < generation) {
         return Ok(super::FireOutcome::Superseded);
     }
     let limit = std::num::NonZeroUsize::new(32).expect("a reaction page is nonempty");
     let page = index.superseded_reaction_firings(roots, &entry, None, limit).await?;
+    let page: Vec<_> = page.into_iter().map(|(_, due)| due).collect();
     let mut failure = None;
-    for (_, due) in &page {
-        if let Err(error) = convert_reaction_due(registers, log, pool, db, opener, due).await {
+    for due in event_timers(registers, log.db.cell.as_str(), db, &page).await? {
+        if let Err(error) = convert_reaction_due(registers, log, pool, db, opener, &due).await {
             failure.get_or_insert(error);
         }
     }

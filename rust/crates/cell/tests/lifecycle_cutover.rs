@@ -1338,7 +1338,7 @@ struct RecordingPoolWork {
 
 #[async_trait]
 impl rtdb_cell::node_dues::PoolDueWork for RecordingPoolWork {
-    async fn convert_reaction_due(&self, _: Db, _: &rtdb_cell_due::due::RowDeadlineDue) -> Result<bool> {
+    async fn convert_reaction_due(&self, _: Db, _: &rtdb_row_deadlines::EventTimer) -> Result<bool> {
         panic!("this fixture does not install keyed reaction custody")
     }
     async fn convert_reaction_firings(
@@ -1641,7 +1641,7 @@ async fn a_due_finishes_the_restore_that_hides_its_head() {
 
 #[tokio::test]
 async fn node_due_executor_classifies_heads_and_defers_suspended_rows() {
-    use rtdb_cell_due::due::{DuePurpose, RowDeadlineDue};
+    use rtdb_cell_due::due::DuePurpose;
     use rtdb_cell_due::due_runner::{DueExecutor, FireOutcome, HeadFireState};
     use rtdb_cell_records::standing::{StandingEvent, SuspensionCut, SuspensionId};
 
@@ -1682,7 +1682,10 @@ async fn node_due_executor_classifies_heads_and_defers_suspended_rows() {
     assert_eq!(executor.head_state(missing_db).await.unwrap(), HeadFireState::OtherEnd);
 
     // Amendment 7: row deadlines defer while Suspended and supersede on EndMoved / EndDropped.
-    let row = RowDeadlineDue { target: rtdb_row_deadlines::DueTarget::Unsharded, table: TableRef::new("public", "t"), row_key: vec![1], role: "due".into(), at_micros: 100, event_id: Uuid::from_u128(9) };
+    let row = rtdb_row_deadlines::EventTimer {
+        id: rtdb_row_deadlines::TimerId::of_test(9), target: rtdb_row_deadlines::DueTarget::Unsharded,
+        table: TableRef::new("public", "t"), role: "due".into(), at_micros: 100,
+    };
     assert_eq!(runner.fire_purpose(susp_db, &DuePurpose::RowDeadline(row.clone())).await.unwrap(), FireOutcome::Deferred);
     assert_eq!(runner.fire_purpose(moved_db, &DuePurpose::RowDeadline(row.clone())).await.unwrap(), FireOutcome::Superseded);
     assert_eq!(runner.fire_purpose(dropped_db, &DuePurpose::RowDeadline(row)).await.unwrap(), FireOutcome::Superseded);

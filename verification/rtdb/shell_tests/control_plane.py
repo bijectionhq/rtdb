@@ -501,8 +501,8 @@ class ControlPlaneShellTests(ShellCase):
              "self.owner.is_none_or(|owner| owner == HOME_OWNER)",
              ("true",)),
             ("never-placed deadline reads open no shard roots",
-             "if let Some(roots) = home_roots {\n            let index = RowDeadlineIndex::new(access.registers.directory().shared().objects(), memory, access.cell.as_str(), Db(database));",
-             ("if let Some(roots) = home_roots {\n            let index = RowDeadlineIndex::new(access.registers.directory().shared().objects(), memory, access.cell.as_str(), Db(other));",)),
+             "RowDeadlineIndex::new(access.registers.deadlines(), memory, access.cell.as_str(), Db(database));",
+             ("RowDeadlineIndex::new(access.registers.deadlines(), memory, access.cell.as_str(), Db(other));",)),
             ("a snapshot checks the visibility of each pending home slot before keeping it",
              "scope.admits_coordinate(due_coordinate(head, &row.row)?) && self.row_visible(&row.row).await?",
              ("true", "scope.admits_coordinate(due_coordinate(head, &row.row)?)")),
@@ -584,7 +584,8 @@ class ControlPlaneShellTests(ShellCase):
              "row_deadlines::admit_deadline_disclosure(&capability)?;\n        let feed",
              "let feed"),
             ("a listed deadline leaves only while its row stands under the family mask in force",
-             "if held == Some(deadline.event()) { standing.insert(at); }", "standing.insert(at);"),
+             "if let Some(slot) = index.named_slot(roots, listed[at].id()).await? && admits(&slot.row) { standing.insert(at, slot); }",
+             "if let Some(slot) = index.named_slot(roots, listed[at].id()).await? { standing.insert(at, slot); }"),
             ("a listed deadline leaves only while its row stands under the family mask in force",
              "if standing.is_empty() || lineage == *db.0.as_bytes() {", "if true {"),
             ("a listed deadline leaves only while its row stands under the family mask in force",
@@ -596,9 +597,9 @@ class ControlPlaneShellTests(ShellCase):
             ("a pool feed page judges its row dues and names each database it could not judge",
              "clipped.extend(standing.beyond);", ""),
             ("armed, fired and pool feed deadlines pass one judgement",
-             "self.heads.clear_deadlines(request.pool.as_str(), readable).await?.split()", "old(readable)"),
+             "self.heads.clear_deadlines(request.pool.as_str(), readable, |row| {", "old(readable, |row| {"),
             ("armed, fired and pool feed deadlines pass one judgement",
-             "self.heads.clear_deadlines(request.pool.as_str(), page.dues).await?.split()", "old(page.dues)"),
+             "self.heads.clear_deadlines(request.pool.as_str(), page.dues, |_| true).await?.split()", "old(page.dues)"),
             ("a pool feed page judges its row dues and names each database it could not judge",
              "clipped.extend(standing.unjudged);", ""),
         ):
@@ -1595,8 +1596,25 @@ class ControlPlaneShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "fired-row-dues", "an awake restore re-indexes the restored pending fires",
-            "self.registers.fired_dues().reconcile(&self.pool, db, &stored.fired, &slots.fired, &slots.armed).await", ("Ok(())",),
+            "self.registers.fired_dues().reconcile(&self.pool, db, &stored.fired, &fired, &armed).await", ("Ok(())",),
         )
+        for law, original, mutant in (
+            ("an index without its secret is damaged and never empty",
+             "self.secrets()?.open(self.database, self).await?.ok_or_else(", "self.secrets()?.open(self.database, self).await?.unwrap_or_else("),
+            ("a page of the deadline index is stored sealed for its own name",
+             "let sealed = self.written_subkeys().await?.seal(&key, &bytes)?;", "let sealed = bytes;"),
+            ("a root of the deadline index is stored sealed",
+             "let sealed = self.written_subkeys().await?.seal(&self.root_place(), &root.encode())?;", "let sealed = root.encode();"),
+            ("a timer names its row only by a digest under a key of the database",
+             "TimerId(uuid::Builder::from_custom_bytes(self.0.keyed_name(&slot)).into_uuid())", "TimerId(event)"),
+            ("the secret of a database is created once and read back",
+             "record.create(wrapped.into()).await?;", ""),
+        ):
+            self.check_rejected_replacements("deadline-copies", law, original, (mutant,))
+        for original in ("if born.is_none() { return Ok(Some(child)); }", "Err(Refusal::NotFound) => return Ok(Some(child)),"):
+            self.check_rejected_replacements(
+                "deadline-copies", "the deadlines of an ended database stay until every birth from it has its head", original, ("",),
+            )
         self.check_rejected_replacements(
             "deadline-copies", "an arm of a row deadline always writes its register",
             "if rearmed || marker.kind == DueKind::RowDeadline {", ("if rearmed {",),
@@ -1772,13 +1790,13 @@ class ControlPlaneShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "fired-row-dues", "a reader lists an entry only while its slot holds that event fired and pending",
-            "Some(Slot::FiredPending(slot)) if slot.armed.event_id == due.timer.event_id =>",
-            ("Some(Slot::FiredPending(slot)) =>",),
+            "match index.named_slot(roots, due.timer.id).await? {",
+            ("match index.first_slot(roots).await? {",),
         )
         self.check_rejected_replacements(
             "fired-row-dues", "a reader keeps an entry whose fire or adoption may still land",
-            "Some(Slot::Armed(armed)) if armed.event_id == due.timer.event_id => FiredStanding::Undecided,",
-            ("Some(Slot::Armed(armed)) if armed.event_id == due.timer.event_id => FiredStanding::Spurious,",),
+            "Some(NamedSlot { slot: Slot::Armed(_), .. }) => FiredStanding::Undecided,",
+            ("Some(NamedSlot { slot: Slot::Armed(_), .. }) => FiredStanding::Spurious,",),
         )
         self.check_rejected_replacements(
             "fired-row-dues", "a reader keeps an entry whose fire or adoption may still land",
@@ -1810,7 +1828,7 @@ class ControlPlaneShellTests(ShellCase):
             ("a walk of the databases with a fire leaves a database only at a pending due or at its last entry",
              "Ok(None) => {}", ("Ok(None) => return Ok(FirstFired::Nothing),",)),
             ("a walk of the databases with a fire leaves a database only at a pending due or at its last entry",
-             "return Ok(FirstFired::Stopped(event));", ("return Ok(FirstFired::Nothing);",)),
+             "return Ok(FirstFired::Stopped(timer));", ("return Ok(FirstFired::Nothing);",)),
             ("a page of one fired due per database passes the common judgement and goes on at the first due it withheld",
              "stopped.or(resume)", ("resume",)),
         ):
@@ -4088,18 +4106,16 @@ class ControlPlaneShellTests(ShellCase):
             ("a deadline arms with the hint of the shard whose frame decided it (SHARD-v2 R4)",
              "let timer = |armed: Armed| RowDeadlineDue {\n                target,", "let timer = |armed: Armed| RowDeadlineDue {\n                target: DueTarget::Unsharded,"),
             ("a timer of a database of one shard encodes without a target, so its bytes are today's (SHARD-v2 R4)",
-             "#[serde(default, skip_serializing_if = \"DueTarget::is_unsharded\")]\n    pub target: DueTarget,\n}\n\n/// The folded",
-             "pub target: DueTarget,\n}\n\n/// The folded"),
-            ("a due of a database of one shard encodes without a target, so its bytes are today's (SHARD-v2 R4)",
              "#[serde(default, skip_serializing_if = \"DueTarget::is_unsharded\")]\n    pub target: DueTarget,",
              "pub target: DueTarget,"),
             ("The runner fires against the database's own slots and retries a competing reaction conversion",
-             "row_deadlines::fire_due(&self.registers, &self.log, &self.pool, db, row, &self.memory).await?",
-             "row_deadlines::fire_due(&self.registers, &self.log, &self.pool, other, row, &self.memory).await?"),
+             "row_deadlines::fire_due(&self.registers, &self.log, &self.pool, db, due, &self.memory).await?",
+             "row_deadlines::fire_due(&self.registers, &self.log, &self.pool, other, due, &self.memory).await?"),
             ("The runner fires against the database's own slots and retries a competing reaction conversion",
-             "if !fired && !self.work.convert_reaction_due(db, row).await? {", "if !fired {"),
+             "if !fired && !self.work.convert_reaction_due(db, due).await? {", "if !fired {"),
             ("Home matches the deadline event and records the fire before the head CAS",
-             "index.stage_fire(roots, row.clone(), &due.role, event_id, now)", "index.stage_fire(roots, row.clone(), &due.role, Uuid::nil(), now)"),
+             "index.stage_fire(roots, named.row.clone(), &named.role, named.slot.schedule().event_id, now)",
+             "index.stage_fire(roots, named.row.clone(), &named.role, Uuid::nil(), now)"),
             ("Home matches the deadline event and records the fire before the head CAS",
              "        registers.fired_dues().record(pool, &FiredDue { db, timer: due.clone() }).await?;\n", ""),
         ):
@@ -5265,13 +5281,13 @@ class ControlPlaneShellTests(ShellCase):
         pending = "pending dues retain the Home ordinal and the captured lineage"
         for law, original, mutants in (
             (pending, "let lineage = head.state().meta.lineage_id().0;", ("let lineage = *database.as_bytes();",)),
-            (pending, "owner: HOME_OWNER, row", ("owner: 1, row",)),
+            (pending, "row.slot.armed.event_id), writer_epoch, owner: HOME_OWNER, row,", ("row.slot.armed.event_id), writer_epoch, owner: 1, row,",)),
             ("the shared due event encoder emits the owner and lineage",
              "owner: Some(owner), lineage_id: Some(Bytes::copy_from_slice(&lineage))",
              ("owner: Some(0), lineage_id: Some(Bytes::copy_from_slice(&lineage))",
               "owner: Some(owner), lineage_id: None")),
             ("fired discovery returns the owner of the verified slot (R82)",
-             "listed(due, writer_epoch, slot)", ("listed(due, 0, slot)",)),
+             "db: due.db, id: due.timer.id, writer_epoch, owner: HOME_OWNER, row,", ("db: due.db, id: due.timer.id, writer_epoch, owner: 0, row,",)),
         ):
             self.check_rejected_replacements("due-coordinates", law, original, mutants)
 

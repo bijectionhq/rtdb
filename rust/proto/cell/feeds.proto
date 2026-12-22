@@ -157,12 +157,13 @@ message ArmedDeadlinesCursor {
 // Read. Entries outside that authority are skipped before they can be counted,
 // verified or named by a continuation.
 // A page counts at most 1024 authorized index entries and returns at most limit dues.
-// Order is the row key's first 128 bytes, then database and event, with table
-// name first for a prefix selection. The single continuation resumes strictly
+// Order is the database and then an id that says nothing about the row, with
+// table name first for a prefix selection. It is not the order of the row keys.
+// Entries outside row_key_prefix count too, because an entry names no row. The single continuation resumes strictly
 // after the last entry counted. A page sequence is no snapshot: a readable
 // deadline fired and unclaimed for the whole sequence is listed exactly once;
 // one that fires or is claimed while it runs may be listed or not.
-// one_per_database lists the first due by event of each database that has one,
+// one_per_database lists one due of each database that has one,
 // of any table and purpose, in database order. It answers which databases owe
 // work, so a database with a large backlog takes one place of a page. A page
 // can end early, also without a due, and then carries a continuation. A

@@ -65,7 +65,7 @@ pub fn pool_ports(
         )),
         census_fence_reader: Some(Arc::new(registers.control_records())),
         reservation_policy: rtdb_writer::ReservationPolicy::Controlled(Arc::new(registers.control_records())),
-        row_deadline_store: Some(registers.directory().shared().objects().clone()),
+        row_deadline_store: Some(registers.deadlines().clone()),
         fence_registers: Some(Arc::new(rtdb_cell_records::fences::HostedFenceRegisters::new(registers.directory().shared().objects().clone()))),
         principal_revocations: Some(Arc::new(registers.control_records())),
         // The serving host injects the cell's grant-root observation (`rtdb_host::process::node_domain`).

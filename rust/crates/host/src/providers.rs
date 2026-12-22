@@ -189,6 +189,13 @@ pub struct StorageMedia {
     pub keyrings: Arc<UnitKeyrings>,
 }
 
+impl StorageMedia {
+    /// The secrets that seal the deadline indexes of the domain's databases.
+    pub(crate) fn database_secrets(&self, effects: &rtdb_effects::Effects) -> Arc<rtdb_keys::database_secret::DatabaseSecrets> {
+        Arc::new(rtdb_keys::database_secret::DatabaseSecrets::new(Arc::clone(self.keys.service()), effects))
+    }
+}
+
 /// A process's key service (cross-pass X13-p, X13-p'): shared, or, for the role that disposes of databases, held inside
 /// the retirement capability separated from it at the same open, so no second copy of the service can disagree with it.
 pub enum Keys {

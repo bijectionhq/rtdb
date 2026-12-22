@@ -211,11 +211,11 @@ impl Seats {
 
         let ColdRoot::Imported(imported) = ColdRoot::decode(root)? else { return Ok(RowDeadlineRoots::default()) };
         let storage = self.databases.opener();
-        let Some(objects) = storage.row_deadline_store() else { return Ok(RowDeadlineRoots::default()) };
+        let Some(deadlines) = storage.row_deadline_store() else { return Ok(RowDeadlineRoots::default()) };
         let log = self.log(lost);
         let observed = log.head().await.map_err(log_error)?;
         let slots = log.lost_deadline_slots(&observed, None).await.map_err(log_error)?;
-        let inherited = rtdb_row_deadlines::RowDeadlineIndex::new(objects, &storage.settings().memory, log.db.cell.as_str(), lost)
+        let inherited = rtdb_row_deadlines::RowDeadlineIndex::new(deadlines, &storage.settings().memory, log.db.cell.as_str(), lost)
             .inherited(RowDeadlineRoots { slots, fired: None }, imported.birth_version()).await?;
         crate::lifecycle::birth_deadlines::stage_imported(storage, self.cell.as_str(), successor, &imported, root, &inherited).await
     }

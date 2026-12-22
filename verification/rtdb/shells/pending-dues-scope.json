@@ -62,7 +62,7 @@
         "rust/crates/cell/src/head_access/row_deadlines.rs"
       ],
       "require": {
-        "never-placed deadline reads open no shard roots": "if let Some\\(roots\\) = home_roots \\{\\s*let index = RowDeadlineIndex::new\\(access\\.registers\\.directory\\(\\)\\.shared\\(\\)\\.objects\\(\\), memory, access\\.cell\\.as_str\\(\\), Db\\(database\\)\\);"
+        "never-placed deadline reads open no shard roots": "if let Some\\(roots\\) = home_roots\\.filter\\(\\|roots\\| roots\\.fired\\.is_some\\(\\) \\|\\| roots\\.slots\\.is_some\\(\\)\\) \\{\\s*let index = RowDeadlineIndex::new\\(access\\.registers\\.deadlines\\(\\), memory, access\\.cell\\.as_str\\(\\), Db\\(database\\)\\);"
       }
     },
     {
@@ -94,7 +94,7 @@
         "rust/crates/cell/src/head_access/row_deadlines.rs"
       ],
       "require": {
-        "a snapshot checks the visibility of each pending home slot before keeping it": "(?s)let home_roots = scope\\.admits_home\\(\\)\\.then_some\\(read\\.roots\\);.*?if let Some\\(roots\\) = home_roots \\{.*?index\\.visit_fired\\(roots\\.fired, selection, fired_after\\.as_ref\\(\\).*?scope\\.admits_coordinate\\(due_coordinate\\(head, &row\\.row\\)\\?\\) && self\\.row_visible\\(&row\\.row\\)\\.await\\?"
+        "a snapshot checks the visibility of each pending home slot before keeping it": "(?s)let home_roots = scope\\.admits_home\\(\\)\\.then_some\\(read\\.roots\\);.*?if let Some\\(roots\\) = home_roots\\.filter\\(.*?index\\.visit_fired\\(roots\\.fired, selection, fired_after\\.as_ref\\(\\).*?scope\\.admits_coordinate\\(due_coordinate\\(head, &row\\.row\\)\\?\\) && self\\.row_visible\\(&row\\.row\\)\\.await\\?"
       }
     },
     {

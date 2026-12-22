@@ -9,7 +9,7 @@ use std::{sync::Arc, time::Duration};
 use rtdb_erase_ledger::erase_ledger::MaskingMarks;
 use rtdb_log::{PoolLog, segment_log::SegmentLog};
 use rtdb_maintenance::jobs::SuccessorSource;
-use rtdb_store::register::RegisterStore;
+use rtdb_row_deadlines::DeadlineStore;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_keys::{KeyService, StorageDomain, database_keys::DatabaseKeys};
 use rtdb_lineage::lineage_secrets;
@@ -93,7 +93,7 @@ pub struct PoolPorts {
     /// Control's live reservation charging limits, read when the writer admits a new grant.
     pub reservation_policy: ReservationPolicy,
     /// Where the writers stage Amendment 7 row-deadline index pages.
-    pub row_deadline_store: Option<RegisterStore>,
+    pub row_deadline_store: Option<DeadlineStore>,
     /// The cell authority used by rare, home-ordered tenure fence writes.
     pub fence_registers: Option<Arc<dyn crate::FenceRegisters>>,
     pub principal_revocations: Option<Arc<dyn crate::PrincipalRevocationReader>>,
@@ -428,7 +428,7 @@ impl DatabaseOpener {
     pub fn census_fence_reader(&self) -> Option<&Arc<dyn CensusFenceReader>> { self.ports.census_fence_reader.as_ref() }
 
     /// Where the writers stage row-deadline index pages.
-    pub fn row_deadline_store(&self) -> Option<&RegisterStore> { self.ports.row_deadline_store.as_ref() }
+    pub fn row_deadline_store(&self) -> Option<&DeadlineStore> { self.ports.row_deadline_store.as_ref() }
 
 
     /// The writer's upward call to report its due set.

@@ -15,7 +15,7 @@
         "a fire that found its event ended takes back the entry it recorded": "forget_unpublished_fire\\(registers,\\s+\\&log,\\s+\\&index,\\s+pool,\\s+db,\\s+due\\)\\.await\\?;\\s+(?://[^\\n]*\\s+)*return\\s+Ok\\(true\\);",
         "a wake on an erased place keeps the review owed": "return\\s+Ok\\(waits_for_wake\\(\\&index,\\s+db,\\s+\\[roots,\\s+retained\\],\\s+kept,\\s+places\\)\\.await\\?\\.unwrap_or\\(EndedCopies::Cleared\\)\\);",
         "a review clears timers only after the head moved": "index\\.delete_unreached\\(stored,\\s+roots,\\s+annex\\.retained_deadline_slots\\)\\.await\\?;\\s+(?://[^\\n]*\\s+)*if\\s+!clear_unnamed\\(registers,\\s+\\&unnamed,\\s+\\&unfired\\)\\.await\\?\\s+\\{\\s+head\\s+=\\s+moved;\\s+continue;\\s+\\}",
-        "a fire moves the head before it ends an unnamed reaction": "if\\s+!named\\s+\\&\\&\\s+due\\.role\\s+==\\s+rtdb_history::row_deadline::REACTION_PURPOSE\\s+\\{\\s+(?://[^\\n]*\\s+)*match\\s+log\\.compare_row_deadline_roots\\(observed,\\s+roots\\)\\.await\\s+\\{"
+        "a fire moves the head before it ends an unnamed reaction": "if\\s+named\\.is_none\\(\\)\\s+\\&\\&\\s+due\\.role\\s+==\\s+rtdb_history::row_deadline::REACTION_PURPOSE\\s+\\{\\s+(?://[^\\n]*\\s+)*match\\s+log\\.compare_row_deadline_roots\\(observed,\\s+roots\\)\\.await\\s+\\{"
       },
       "forbid": {
         "no timer is cleared without the write it was listed at": "\\.clear\\(&"
@@ -26,7 +26,7 @@
         "rust/crates/cell-due/src/fired_dues.rs"
       ],
       "require": {
-        "the database's own key is recorded before the keys the row names": "self\\.write\\(\\&db_key\\(pool,\\s+due\\.db,\\s+due\\.timer\\.event_id\\)\\?,\\s+due\\)\\.await\\?;\\s+(?://[^\\n]*\\s+)*if\\s+let\\s+Some\\(key\\)\\s+=\\s+family_key\\(pool,\\s+due\\)\\?\\s+\\{",
+        "the database's own key is recorded before the keys the table names": "self\\.write\\(\\&db_key\\(pool,\\s+due\\.db,\\s+due\\.timer\\.id\\)\\?,\\s+due\\)\\.await\\?;\\s+(?://[^\\n]*\\s+)*if\\s+let\\s+Some\\(key\\)\\s+=\\s+family_key\\(pool,\\s+due\\)\\?\\s+\\{",
         "every record writes its keys also where they stand": "while\\s+self\\.store\\.cas\\(key,\\s+stored\\.as_ref\\(\\),\\s+encode_envelope\\(FIRED_FORMAT,\\s+due\\)\\?\\)\\.await\\?\\s+==\\s+CasOutcome::Conflict\\s+\\{",
         "a fired entry is forgotten only at the writes it was listed at": "for\\s+\\(key,\\s+tag\\)\\s+in\\s+\\&listed\\.writes\\s+\\{\\s+(?://[^\\n]*\\s+)*if\\s+!self\\.store\\.delete_tagged\\(key,\\s+tag\\)\\.await\\?\\.is_absent\\(\\)\\s+\\{\\s+return\\s+Ok\\(false\\);\\s+\\}"
       }
@@ -36,9 +36,9 @@
         "rust/crates/erasure/src/passes/erasure/images.rs"
       ],
       "require": {
-        "a member retires its images only once its ended deadline copies are gone": "\\(None, Some\\(receipt\\)\\) => receipt\\.unread\\(member, now\\)\\.map\\(CopyBasis::Unread\\),\\s*\\(None, None\\) => records\\.final_retirement\\(member\\)\\.await\\?\\.and_then\\(\\|record\\| record\\.unread_loss\\(now\\)\\)\\.map\\(CopyBasis::Unread\\),[\\s\\S]*?None if self\\.storage\\.keeps_deadline_copies\\(\\) => EndedCopies::Stored,[\\s\\S]*?match copies \\{\\s*EndedCopies::Cleared\\s+=>\\s+\\{\\}\\s+EndedCopies::Stored\\s+=>\\s+return\\s+Ok\\(Standing::owed\\(ImagesHeld::Deadlines,\\s+entry\\.erase_by,\\s+now\\)\\),\\s+EndedCopies::Wake\\s+\\{\\s+enrollment\\s+\\}\\s+=>\\s+\\{\\s+return\\s+Ok\\(Standing::owed\\(ImagesHeld::Wake\\s+\\{\\s+enrollment\\s+\\},\\s+entry\\.erase_by,\\s+now\\)\\);\\s+\\}\\s+\\}",
-        "a member retires its images only once no kept census declaration names an erased row": "if\\s+let\\s+Some\\(\\(_,\\s+places,\\s+entries\\)\\)\\s+=\\s+&kept\\s+&&\\s+let\\s+Some\\(held\\)\\s+=\\s+self\\.census_names_erased\\(member,\\s+issuer,\\s+position,\\s+reflected_at,\\s+entries\\.as_deref\\(\\),\\s+places\\)\\.await\\?\\s+\\{\\s+return\\s+Ok\\(Standing::owed\\(held,\\s+entry\\.erase_by,\\s+now\\)\\);\\s+\\}",
-        "a member retires its images only once no kept root holds a turn from before the erase": "if\\s+kept\\.is_some\\(\\)\\s+\\&\\&\\s+let\\s+Some\\(held\\)\\s+=\\s+self\\.turns_before\\(member,\\s+reflected_at\\)\\.await\\?\\s+\\{\\s+return\\s+Ok\\(Standing::owed\\(held,\\s+entry\\.erase_by,\\s+now\\)\\);\\s+\\}",
+        "a member retires its images only once its ended deadline copies are gone": "\\(None, Some\\(receipt\\)\\) => receipt\\.unread\\(member, now\\)\\.map\\(CopyBasis::Unread\\),\\s*\\(None, None\\) => records\\.final_retirement\\(member\\)\\.await\\?\\.and_then\\(\\|record\\| record\\.unread_loss\\(now\\)\\)\\.map\\(CopyBasis::Unread\\),[\\s\\S]*?None if self\\.storage\\.keeps_deadline_copies\\(\\) => EndedCopies::Stored,[\\s\\S]*?match copies \\{\\s*EndedCopies::Cleared\\s+=>\\s+\\{\\}\\s+EndedCopies::Stored\\s+=>\\s+return\\s+Ok\\(Standing::owed\\(ImagesHeld::Deadlines,\\s+due,\\s+now\\)\\),\\s+EndedCopies::Wake\\s+\\{\\s+enrollment\\s+\\}\\s+=>\\s+\\{\\s+return\\s+Ok\\(Standing::owed\\(ImagesHeld::Wake\\s+\\{\\s+enrollment\\s+\\},\\s+due,\\s+now\\)\\);\\s+\\}\\s+\\}",
+        "a member retires its images only once no kept census declaration names an erased row": "if\\s+let\\s+Some\\(\\(_,\\s+places,\\s+entries\\)\\)\\s+=\\s+&kept\\s+&&\\s+let\\s+Some\\(held\\)\\s+=\\s+self\\.census_names_erased\\(member,\\s+issuer,\\s+position,\\s+reflected_at,\\s+entries\\.as_deref\\(\\),\\s+places\\)\\.await\\?\\s+\\{\\s+return\\s+Ok\\(Standing::owed\\(held,\\s+due,\\s+now\\)\\);\\s+\\}",
+        "a member retires its images only once no kept root holds a turn from before the erase": "if\\s+kept\\.is_some\\(\\)\\s+\\&\\&\\s+let\\s+Some\\(held\\)\\s+=\\s+self\\.turns_before\\(member,\\s+reflected_at\\)\\.await\\?\\s+\\{\\s+return\\s+Ok\\(Standing::owed\\(held,\\s+due,\\s+now\\)\\);\\s+\\}",
         "a root that cannot be read counts as one that holds a turn": "\\.is_none_or\\(\\|image\\|\\s+image\\.reservation_register\\(\\)\\.holds_turn_from\\(reflected_at\\)\\);",
         "an erase whose rows nothing records can have ended one at any place": "None\\s+if\\s+self\\.shares_erase\\(member,\\s+issuer,\\s+position\\)\\.await\\?\\s+=>\\s+\\{\\}\\s+None\\s+=>\\s+return\\s+Ok\\(None\\),[\\s\\S]*?let\\s+Some\\(entries\\)\\s+=\\s+entries\\s+else\\s+\\{\\s+return\\s+Ok\\(ErasedPlaces::unrecorded\\(keys\\)\\)\\s+\\};",
         "an erase by unit is proven on another history only past a resolution that lies in it": "(?s)\\.filter\\(\\|&\\(database, &at\\)\\| image\\.contains_origin\\(Basis::new\\(\\*database\\.as_bytes\\(\\), at\\)\\)\\)\\s*\\.map\\(\\|\\(_, &at\\)\\| at\\)\\.min\\(\\);\\s*super::frame_bound::ordered\\(shared, self\\.position, mask, self\\.entries\\.is_some\\(\\), resolution\\).*?pub\\(super\\) fn resolved\\(.*?super::frame_bound::reflected\\(image\\.head\\(\\)\\.basis\\.version\\(\\)\\.0, resolutions\\.order\\(image\\)\\);",
@@ -52,7 +52,8 @@
         "rust/crates/erasure/src/passes/collector.rs"
       ],
       "require": {
-        "a disposal clears its deadline copies before anything is destroyed": "if\\s+matches!\\(verdict,\\s+DisposalVerdict::Gone\\(_\\)\\s+\\|\\s+DisposalVerdict::Retire\\(_\\)\\s+\\|\\s+DisposalVerdict::Sweep\\)\\s+\\&\\&\\s+self\\.storage\\.clear_ended_deadlines\\(log\\.db\\.cell\\.as_str\\(\\),\\s+database,\\s+Some\\(log\\),\\s+CopyBasis::Unread\\(UnreadHead::of_ended\\(&ended\\)\\)\\)\\.await\\?\\s+!=\\s+EndedCopies::Cleared\\s+\\{"
+        "the deadlines of an ended database stay until every birth from it has its head": "async fn clear_unread_deadlines\\([^{]*\\{\\s*let database = unread\\.database\\(\\);\\s*if self\\.storage\\.keeps_deadline_copies\\(\\)\\s*&& let Some\\(child\\) = self\\.birth_without_head\\(database\\)\\.await\\?\\s*\\{[\\s\\S]*?return Ok\\(EndedCopies::Stored\\);\\s*\\}\\s*self\\.storage\\.clear_ended_deadlines\\(self\\.time\\.cell\\(\\)\\.as_str\\(\\), database, log, CopyBasis::Unread\\(unread\\)\\)\\.await[\\s\\S]*?async fn birth_without_head\\([^{]*\\{\\s*for \\(child, born\\) in lineage::recorded_forks\\([^;{]*\\.await\\?\\.forks \\{\\s*if born\\.is_none\\(\\) \\{ return Ok\\(Some\\(child\\)\\); \\}\\s*match self\\.time\\.log_of\\(child\\)\\.head\\(\\)\\.await \\{\\s*Ok\\(_\\) \\| Err\\(Refusal::RetiredUnborn \\{ \\.\\. \\}\\) => \\{\\}\\s*Err\\(Refusal::NotFound\\) => return Ok\\(Some\\(child\\)\\),",
+        "a disposal clears its deadline copies before anything is destroyed": "if matches!\\(verdict, DisposalVerdict::Gone\\(_\\) \\| DisposalVerdict::Retire\\(_\\) \\| DisposalVerdict::Sweep\\)\\s*&& self\\.clear_unread_deadlines\\(Some\\(log\\), UnreadHead::of_ended\\(&ended\\)\\)\\.await\\? != EndedCopies::Cleared\\s*\\{"
       }
     },
     {
@@ -256,6 +257,32 @@
    "require": {
     "the record of an ended database carries the leases of its fenced writer": "let leases = rtdb_log::WitnessedDeadline::after_key_lease\\(self\\.time\\.witness_scope\\(\\)\\.await\\?\\)\\?;\\s*let record = FinalRetirement::from_keys\\(db_id, ending, leases, retired\\)\\?;"
    }
-  }
+  },
+{
+ "paths": [
+  "rust/crates/row-deadlines/src/lib.rs"
+ ],
+ "require": {
+  "an index without its secret is damaged and never empty": "async fn subkeys\\(&self\\) -> Result<Arc<DatabaseSubkeys>> \\{\\s*self\\.secrets\\(\\)\\?\\.open\\(self\\.database, self\\)\\.await\\?\\.ok_or_else\\(",
+  "a page of the deadline index is stored sealed for its own name": "let key = self\\.page_key\\(name\\);\\s*let sealed = self\\.written_subkeys\\(\\)\\.await\\?\\.seal\\(&key, &bytes\\)\\?;\\s*self\\.create\\(&key, sealed\\)\\.await\\?;",
+  "a root of the deadline index is stored sealed": "let sealed = self\\.written_subkeys\\(\\)\\.await\\?\\.seal\\(&self\\.root_place\\(\\), &root\\.encode\\(\\)\\)\\?;\\s*let digest = digest\\(&sealed\\);\\s*self\\.create\\(&self\\.key\\(digest, \\\"roots\\\"\\), sealed\\)\\.await\\?;"
+ }
+},
+{
+ "paths": [
+  "rust/crates/row-deadlines/src/store.rs"
+ ],
+ "require": {
+  "a timer names its row only by a digest under a key of the database": "TimerId\\(uuid::Builder::from_custom_bytes\\(self\\.0\\.keyed_name\\(&slot\\)\\)\\.into_uuid\\(\\)\\)"
+ }
+},
+{
+ "paths": [
+  "rust/crates/keys/src/database_secret.rs"
+ ],
+ "require": {
+  "the secret of a database is created once and read back": "let series = series\\(keys, database\\);\\s*series\\.create\\(GENERATION\\)\\.await\\?;[\\s\\S]*?record\\.create\\(wrapped\\.into\\(\\)\\)\\.await\\?;\\s*\\}\\s*self\\.open\\(database, record\\)\\.await\\?"
+ }
+}
   ]
 }

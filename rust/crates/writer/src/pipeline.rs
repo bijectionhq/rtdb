@@ -138,7 +138,7 @@ pub struct WriterOptions {
     /// The database's census read fence, which the writer honours when attached.
     pub census_fence_reader: Option<Arc<dyn crate::CensusFenceReader>>,
     /// Where the writer stages Amendment 7 row-deadline index pages, when attached.
-    pub row_deadline_store: Option<rtdb_store::register::RegisterStore>,
+    pub row_deadline_store: Option<rtdb_row_deadlines::DeadlineStore>,
     pub fence_registers: Option<Arc<dyn fences::FenceRegisters>>,
     pub principal_revocations: Option<Arc<dyn fences::PrincipalRevocationReader>>,
     /// The cell's grant-root observation the firing gate re-authorizes a gated reaction arm's sources against. Without it

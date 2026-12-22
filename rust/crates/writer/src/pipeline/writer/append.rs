@@ -71,7 +71,7 @@ impl Append {
 pub(in crate::pipeline) struct Authority {
     pub(super) db_log: SegmentLog,
     pub(super) hold_gate: Option<Arc<HoldGate>>,
-    pub(super) row_deadline_store: Option<RegisterStore>,
+    pub(super) row_deadline_store: Option<DeadlineStore>,
     pub(super) reaction_head: Option<rtdb_tx::transact::HeadState>,
     pub(super) owner_reactions: Option<row_deadlines::OwnerReactions>,
     pub(super) restore: u64,

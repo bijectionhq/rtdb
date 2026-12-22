@@ -23,8 +23,8 @@ use rtdb_log::{DatabaseLog, deadline::RowDeadlineRoots, log_error, restorable_fl
 use rtdb_maintenance::jobs::SuccessorSource;
 use rtdb_observe::IncidentSink;
 use rtdb_read_tiers::cache::CacheBudget;
-use rtdb_row_deadlines::RowDeadlineIndex;
-use rtdb_store::register::{Db, RegisterStore};
+use rtdb_row_deadlines::{DeadlineStore, RowDeadlineIndex};
+use rtdb_store::register::Db;
 use rtdb_tx::replay::Committed;
 use rtdb_unit_store::{cache::BufferPool, unit_store::UnitStore};
 use rtdb_value::{
@@ -52,7 +52,7 @@ pub struct ParkedFloorParts {
     pub adapter_receipt_retention: Duration,
     pub successors: Arc<dyn SuccessorSource>,
     pub masking_marks: Option<MaskingMarks>,
-    pub row_deadline_store: Option<RegisterStore>,
+    pub row_deadline_store: Option<DeadlineStore>,
     pub due_reporter: Option<Arc<dyn crate::due::DueReporter>>,
     pub frame_facts: &'static dyn FrameFacts,
     pub head_codec: &'static dyn rtdb_fold_persisted::HeadExtension,
@@ -79,7 +79,7 @@ pub struct ParkedFloor {
     adapter_receipt_retention: Duration,
     successors: Arc<dyn SuccessorSource>,
     masking_marks: Option<MaskingMarks>,
-    row_deadline_store: Option<RegisterStore>,
+    row_deadline_store: Option<DeadlineStore>,
     due_reporter: Option<Arc<dyn crate::due::DueReporter>>,
     frame_facts: &'static dyn FrameFacts,
     head_codec: &'static dyn rtdb_fold_persisted::HeadExtension,

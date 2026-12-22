@@ -24,7 +24,8 @@ use crate::databases::WriterDatabases;
 use rtdb_writer::reclaim::DomainReclaim as _;
 use rtdb_cell_membership::outcome::Outcome;
 use crate::decide::Place;
-use rtdb_cell_due::due::{AfterErase, AppDue, DuePurpose, HoldFenceClose, RowDeadlineDue, ScopeJobDue};
+use rtdb_cell_due::due::{AfterErase, AppDue, DuePurpose, HoldFenceClose, ScopeJobDue};
+use rtdb_row_deadlines::EventTimer;
 use rtdb_cell_due::database_dues::DatabaseDue;
 use rtdb_cell_due::due_queue::{DueKind, DueMarker};
 use rtdb_cell_membership::dispatch::DispatchBudget;
@@ -75,7 +76,7 @@ pub trait PoolDueWork: Send + Sync {
     /// reclamation obligations, or [`FireOutcome::Done`] once the attempt is physically settled.
     async fn collect_fork_staging(&self, child: Db, attempt: Uuid) -> Result<FireOutcome>;
     /// Converts the exact superseded event if this keyed wake belongs to an older layout.
-    async fn convert_reaction_due(&self, db: Db, due: &RowDeadlineDue) -> Result<bool>;
+    async fn convert_reaction_due(&self, db: Db, due: &EventTimer) -> Result<bool>;
     /// Visits one bounded page of superseded, fired-pending invitations from durable custody.
     async fn convert_reaction_firings(
         &self, db: Db, enrollment: Uuid, generation: rtdb_value::coord::Version,
@@ -364,10 +365,10 @@ fn router_retirement_pending() -> Anomaly {
 
 #[async_trait]
 impl PoolDueWork for NodePoolDueWork {
-    async fn convert_reaction_due(&self, db: Db, due: &RowDeadlineDue) -> Result<bool> {
+    async fn convert_reaction_due(&self, db: Db, due: &EventTimer) -> Result<bool> {
         row_deadlines::convert_reaction_due(
             &self.registers, &self.log.database(db.0), &self.pool, db,
-            self.databases.opener(), &rtdb_row_deadlines::RowDeadlineTimer::from(due),
+            self.databases.opener(), due,
         ).await
     }
 
@@ -1049,10 +1050,10 @@ impl DueExecutor for NodeDueExecutor {
         }
     }
 
-    async fn fire_row_deadline(&self, db: Db, row: &RowDeadlineDue) -> Result<()> {
-        if self.work.convert_reaction_due(db, row).await? { return Ok(()); }
-        let fired = row_deadlines::fire_due(&self.registers, &self.log, &self.pool, db, row, &self.memory).await?;
-        if !fired && !self.work.convert_reaction_due(db, row).await? {
+    async fn fire_row_deadline(&self, db: Db, due: &EventTimer) -> Result<()> {
+        if self.work.convert_reaction_due(db, due).await? { return Ok(()); }
+        let fired = row_deadlines::fire_due(&self.registers, &self.log, &self.pool, db, due, &self.memory).await?;
+        if !fired && !self.work.convert_reaction_due(db, due).await? {
             return Err(log_error(Refusal::Busy));
         }
         Ok(())

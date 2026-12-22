@@ -1,5 +1,6 @@
 use rtdb_erase_ledger::{erase_ledger::MaskingMarks, masking_mark::{ClosedMark, MarkStanding}};
 use rtdb_keys::KeyRetirement;
+use logkeeper_contract::Refusal;
 use rtdb_log::{DatabaseLog, KeeperTime, deadline::{CopyBasis, EndedCopies, UnreadHead}};
 use rtdb_reclaim_ledger::{collection::CollectionRecords, collection::DisposalEnd};
 use rtdb_reclaim::{AwaitReason, CheckedEnding, DisposalVerdict, MarkCloseAdmission, OrderedHolds, Witness, retention_hold_active};
@@ -134,7 +135,7 @@ impl Collector {
         // From these verdicts on nothing reads the database again. Its deadline copies name its rows, so they go before a
         // settled disposal can discharge an erase.
         if matches!(verdict, DisposalVerdict::Gone(_) | DisposalVerdict::Retire(_) | DisposalVerdict::Sweep)
-            && self.storage.clear_ended_deadlines(log.db.cell.as_str(), database, Some(log), CopyBasis::Unread(UnreadHead::of_ended(&ended))).await? != EndedCopies::Cleared
+            && self.clear_unread_deadlines(Some(log), UnreadHead::of_ended(&ended)).await? != EndedCopies::Cleared
         {
             return reclamation.disposal_progress(database).await;
         }
@@ -187,6 +188,34 @@ impl Collector {
             }
             DisposalVerdict::Sweep => reclamation.collect_disposed(log).await,
         }
+    }
+
+    /// Clears the deadline index of a database that nothing reads again, with its timers. A birth reads that index until its
+    /// head stands, so it stays while a child has none, and the disposal or the erase that asked waits. The birth ends when
+    /// a retry gives it its head or when its id is spent.
+    /// Lean `RTDB.Erase.SealedCopies.a_birth_opens_the_pages_it_reads`.
+    pub(super) async fn clear_unread_deadlines(&self, log: Option<&DatabaseLog>, unread: UnreadHead) -> Result<EndedCopies> {
+        let database = unread.database();
+        if self.storage.keeps_deadline_copies()
+            && let Some(child) = self.birth_without_head(database).await?
+        {
+            tracing::warn!(%database, %child, "The deadlines of an ended database are kept, because a birth from it has no head yet");
+            return Ok(EndedCopies::Stored);
+        }
+        self.storage.clear_ended_deadlines(self.time.cell().as_str(), database, log, CopyBasis::Unread(unread)).await
+    }
+
+    /// A child or a successor of `database` that may still be born.
+    async fn birth_without_head(&self, database: Uuid) -> Result<Option<Uuid>> {
+        for (child, born) in lineage::recorded_forks(self.storage.store().as_ref(), database).await?.forks {
+            if born.is_none() { return Ok(Some(child)); }
+            match self.time.log_of(child).head().await {
+                Ok(_) | Err(Refusal::RetiredUnborn { .. }) => {}
+                Err(Refusal::NotFound) => return Ok(Some(child)),
+                Err(error) => return Err(rtdb_log::log_error(error)),
+            }
+        }
+        Ok(None)
     }
 
     /// Closes the masking mark of the ended database and removes the fence instances it issued, which nobody else will. The

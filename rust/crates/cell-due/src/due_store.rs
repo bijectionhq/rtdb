@@ -3,6 +3,8 @@
 use std::sync::Arc;
 
 use rtdb_blob::RegisterSpace;
+use rtdb_keys::database_secret::DatabaseSecrets;
+use rtdb_row_deadlines::DeadlineStore;
 
 use crate::asked_dues::PoolDues;
 use crate::due_queue::{DueBucketMaps, DueRegisters};
@@ -15,6 +17,7 @@ use rtdb_cell_records::registers::Registers;
 #[derive(Clone)]
 pub struct DueStore {
     directory: Registers,
+    deadlines: DeadlineStore,
     entropy: Arc<dyn logkeeper_contract::effects::Entropy>,
     timer_maps: Arc<DueBucketMaps>,
     timer_notices: Arc<LocalTimerNotices>,
@@ -22,12 +25,21 @@ pub struct DueStore {
 }
 
 impl DueStore {
-    pub fn new(space: RegisterSpace) -> Self { Self::on(Registers::new(space), rtdb_effects::system::entropy()) }
+    /// A store for tests: its deadline indexes are sealed by the secrets of memory media.
+    pub fn new(space: RegisterSpace) -> Self { Self::memory_over(Registers::new(space)) }
 
-    pub fn in_memory() -> Self { Self::on(Registers::in_memory(), rtdb_effects::system::entropy()) }
+    pub fn in_memory() -> Self { Self::memory_over(Registers::in_memory()) }
 
-    pub fn on(directory: Registers, entropy: Arc<dyn logkeeper_contract::effects::Entropy>) -> Self {
-        Self { directory, entropy, timer_maps: Arc::default(), timer_notices: Arc::default(), peers: None }
+    fn memory_over(directory: Registers) -> Self {
+        Self::on(directory, rtdb_effects::system::entropy(), Some(Arc::new(DatabaseSecrets::memory())))
+    }
+
+    /// `secrets` seal the deadline indexes. A process that opens no database holds none.
+    pub fn on(
+        directory: Registers, entropy: Arc<dyn logkeeper_contract::effects::Entropy>, secrets: Option<Arc<DatabaseSecrets>>,
+    ) -> Self {
+        let deadlines = DeadlineStore::new(directory.shared().objects().clone(), secrets);
+        Self { directory, deadlines, entropy, timer_maps: Arc::default(), timer_notices: Arc::default(), peers: None }
     }
 
     /// A node's store: it writes its own pool's queue and asks the others through `peers`.
@@ -36,6 +48,9 @@ impl DueStore {
     pub(crate) fn peers(&self) -> Option<&dyn PoolDues> { self.peers.as_deref() }
 
     pub fn directory(&self) -> &Registers { &self.directory }
+
+    /// The deadline indexes of the cell's databases.
+    pub fn deadlines(&self) -> &DeadlineStore { &self.deadlines }
 
     pub fn control_records(&self) -> ControlRecords { self.directory.control_records() }
 

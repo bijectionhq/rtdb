@@ -671,7 +671,7 @@ async fn logical_census_fences_the_first_batch_after_a_wake_and_after_a_resume()
     let database = fixture.log.database();
     let shared_logs = fixture.cell.logs().with_storage(
         fixture.cell.storage().reattached(|ports| {
-            ports.row_deadline_store = Some(fixture.access.registers.directory().shared().objects().clone());
+            ports.row_deadline_store = Some(fixture.access.registers.deadlines().clone());
             ports.census_fence_reader = Some(Arc::new(fixture.access.registers.control_records()));
         }),
     );

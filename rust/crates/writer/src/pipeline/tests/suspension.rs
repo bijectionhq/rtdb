@@ -119,7 +119,7 @@ fn a_scoped_read_uses_held_admission_without_register_reads_and_skips_the_head_u
     det.block_on(async move {
         let cell = Cell::new();
         cell.create(DATABASE).await;
-        let logs = cell.logs.with_storage(cell.storage.reattached(|ports| ports.row_deadline_store = Some(RegisterStore::new(cell.marks_space()))));
+        let logs = cell.logs.with_storage(cell.storage.reattached(|ports| ports.row_deadline_store = Some(rtdb_row_deadlines::DeadlineStore::memory_over(RegisterStore::new(cell.marks_space())))));
         let mut writer = logs.writer(DATABASE, 1).await.unwrap();
         let Role::Writer(epoch) = writer.role() else { panic!("expected a writer") };
         let heads = super::seated::count_scope_heads(&mut writer);

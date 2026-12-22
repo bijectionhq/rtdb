@@ -2017,7 +2017,7 @@ mod tests {
         async fn writer(cell: &HostedCell, registers: &DueStore) -> (Arc<HostedDatabase>, u64, Seat) {
             cell.create(DATABASE).await;
             let logs = cell.logs().with_storage(cell.storage().reattached(|ports| {
-                ports.row_deadline_store = Some(registers.directory().shared().objects().clone());
+                ports.row_deadline_store = Some(registers.deadlines().clone());
                 ports.census_fence_reader = Some(Arc::new(registers.control_records()));
             }));
             let seat = Seat::new(logs.writer(DATABASE, 1).await.unwrap());

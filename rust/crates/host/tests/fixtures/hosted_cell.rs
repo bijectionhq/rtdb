@@ -201,7 +201,7 @@ impl HostedCell {
         let ports = PoolPorts {
             masking_marks: Some(masking_marks),
             fence_registers,
-            row_deadline_store: Some(registers.objects().clone()),
+            row_deadline_store: Some(rtdb_row_deadlines::DeadlineStore::memory_over(registers.objects().clone())),
             ..PoolPorts::isolated()
         };
         let opener = DatabaseOpener::new(OpenerParts {

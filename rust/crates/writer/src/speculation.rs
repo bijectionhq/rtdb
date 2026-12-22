@@ -13,7 +13,7 @@ use std::sync::{Arc, Weak};
 use rtdb_fold_core::erasure::LineageErasures;
 use rtdb_fold_persisted::{live::StagedWrite, history::DbHead, persisted::{FootprintIndex, ReadFootprint, ReadKey, ReadSet, UnsettledArmings, prefetch, prefetch_from}};
 use rtdb_log::{deadline::RowDeadlineHead, segment_log::SegmentLog};
-use rtdb_row_deadlines::RowDeadlineIndex;
+use rtdb_row_deadlines::{DeadlineStore, RowDeadlineIndex};
 use rtdb_store::register::Db;
 use rtdb_catalog::Admission;
 use rtdb_unit_store::cache::BufferPool;
@@ -227,7 +227,7 @@ impl DecisionSnapshot {
 /// Armings above that boundary still belong to the speculative suffix.
 pub(crate) struct DeadlineReader {
     log: rtdb_log::DatabaseLog,
-    objects: rtdb_store::register::RegisterStore,
+    objects: DeadlineStore,
     durable: Cut,
 }
 
@@ -301,7 +301,7 @@ pub struct SpeculativeHead {
     max_in_flight: usize,
     /// The erases of the database's lineage chain, which every head a decision reads applies.
     erasures: Arc<LineageErasures>,
-    deadline_index: Option<(rtdb_log::DatabaseLog, rtdb_store::register::RegisterStore)>,
+    deadline_index: Option<(rtdb_log::DatabaseLog, DeadlineStore)>,
     /// Complete snapshots at the ends of the binary decomposition of the in-flight prefix.
     /// Each layer shares its predecessors and is merged only at the next power-of-two boundary.
     speculative_cache: std::sync::Mutex<Vec<(usize, HeadState)>>,
@@ -328,7 +328,7 @@ impl SpeculativeHead {
     }
 
     pub(crate) fn with_deadline_index(
-        mut self, log: rtdb_log::DatabaseLog, objects: rtdb_store::register::RegisterStore,
+        mut self, log: rtdb_log::DatabaseLog, objects: DeadlineStore,
     ) -> Self {
         self.deadline_index = Some((log, objects));
         self

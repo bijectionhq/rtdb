@@ -12,6 +12,8 @@ mod reaction_cuts;
 mod reaction_debt;
 mod ended_copies;
 pub use ended_copies::StoredIndex;
+mod store;
+pub use store::{DeadlineStore, EventTimer, NamedSlot, TimerId, TimerNames};
 pub use rtdb_keys::lineage::ErasedPlaces;
 mod head_fence;
 pub use head_fence::fences_publication;
@@ -21,7 +23,7 @@ use bytes::Bytes;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_value::object::PhysicalObjectName;
 use rtdb_format::cow_page::{PageDescriptor, PageDigest, RootRef, Row, digest};
-use rtdb_keys::lineage::LineageKeys;
+use rtdb_keys::{database_secret::{DatabaseSecrets, DatabaseSubkeys, SecretRecord}, lineage::LineageKeys};
 use rtdb_log::deadline::RowDeadlineRoots;
 use rtdb_typed::submit::reaction::{ReactionAddress, ReactionDebtChange};
 use rtdb_history::lineage::ForkPurpose;
@@ -40,6 +42,7 @@ const EXPIRY_DEADLINE_FORMAT: u32 = 6;
 const FOLDED_ROW_DEADLINE_FORMAT: u32 = 7;
 const BIRTH_FORMAT: u32 = 10;
 const INHERITED_FORMAT: u32 = 11;
+const NAMED_SLOT_FORMAT: u32 = 12;
 
 /// One automatic expiry of a typed row. Multiple valid-time slices can share a deadline.
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
@@ -97,18 +100,16 @@ impl DueTarget {
     pub fn is_unsharded(&self) -> bool { matches!(self, Self::Unsharded) }
 }
 
-/// One armed row-deadline slot as the due runner arms it (binding Amendment 7): the row's table and
-/// key, the deadline role, its Store-microsecond time, and the event id it fires under.
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+/// One row-deadline slot as the index holds it: the row's table and key, the deadline role, its Store-microsecond time,
+/// and the event id it fires under. It holds the row's key, so it stays in memory and in the sealed index. What the pool
+/// stores is its [`EventTimer`].
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RowDeadlineTimer {
     pub table: TableRef,
     pub row_key: Vec<u8>,
     pub role: String,
     pub at_micros: i64,
     pub event_id: Uuid,
-    /// Absent for a database of one shard (SHARD-v2 R4): its timers encode as they always did.
-    #[serde(default, skip_serializing_if = "DueTarget::is_unsharded")]
     pub target: DueTarget,
 }
 
@@ -338,20 +339,51 @@ fn table_rows(table: &TableRef) -> Range<Vec<u8>> {
     start..end
 }
 
-/// The pages and roots of every database's index. Any node of the cell writes them, because a database's head can be in any
-/// of its pools.
+/// The pages and roots of every database's index, each sealed by the secret of its database, and that secret, wrapped. Any
+/// node of the cell writes them, because a database's head can be in any of its pools.
 const INDEX_PAGES: RegisterFamily = RegisterFamily::new(
-    GrantClass::CellMutable, WriteDiscipline::CreateThenDelete, rtdb_store::register_owner!(persisted "rtdb-cell"), "row-deadline-index", 1,
+    GrantClass::CellMutable, WriteDiscipline::CreateThenDelete, rtdb_store::register_owner!(persisted "rtdb-cell"), "row-deadline-index", 2,
 );
 
 struct DeadlinePages<'a> {
     objects: &'a RegisterStore,
+    secrets: Option<&'a DatabaseSecrets>,
+    database: Uuid,
     prefix: String,
     allocation: Uuid,
     next: AtomicU64,
 }
 
-impl DeadlinePages<'_> {
+impl<'a> DeadlinePages<'a> {
+    fn new(store: &'a DeadlineStore, cell: &str, database: Db) -> Self {
+        let prefix = INDEX_PAGES.key(cell, &[&database.to_string()]).expect("a cell's name is a register scope").into_string();
+        Self {
+            objects: store.objects(), secrets: store.secrets(), database: database.0, prefix,
+            allocation: Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes()), next: AtomicU64::new(0),
+        }
+    }
+
+    fn secret_key(&self) -> String { format!("{}/secret", self.prefix) }
+
+    fn secrets(&self) -> Result<&'a DatabaseSecrets> {
+        self.secrets.ok_or_else(|| invalid("This process holds no keys for a deadline index"))
+    }
+
+    /// The keys of an index that stands. An index without its secret is damaged and not empty.
+    async fn subkeys(&self) -> Result<Arc<DatabaseSubkeys>> {
+        self.secrets()?.open(self.database, self).await?.ok_or_else(|| invalid("The secret of the deadline index is missing"))
+    }
+
+    /// The keys for a write, which can be the first one.
+    async fn written_subkeys(&self) -> Result<Arc<DatabaseSubkeys>> { self.secrets()?.ensure(self.database, self).await }
+
+    /// What a root is sealed for. Its name is the digest of the sealed bytes, so the name cannot enter them.
+    fn root_place(&self) -> String { format!("{}/roots", self.prefix) }
+
+    async fn open_root(&self, sealed: Bytes) -> Result<RootRef> {
+        RootRef::decode(&self.subkeys().await?.open(&self.root_place(), sealed)?)
+    }
+
     fn key(&self, digest: PageDigest, kind: &str) -> String {
         use std::fmt::Write;
         let [shard, ..] = digest.0;
@@ -383,21 +415,41 @@ impl DeadlinePages<'_> {
 
     async fn root(&self, root: Option<[u8; 32]>) -> Result<Option<RootRef>> {
         let Some(expected) = root.map(PageDigest) else { return Ok(None) };
-        Ok(Some(self.root_at(expected).await?.0))
+        Ok(Some(self.root_at(expected).await?))
     }
 
-    async fn root_at(&self, expected: PageDigest) -> Result<(RootRef, Bytes)> {
-        let bytes = self.get(&self.key(expected, "roots")).await?;
-        if digest(&bytes) != expected { return Err(invalid("The deadline index root differs from its address")); }
-        let root = RootRef::decode(&bytes)?;
-        Ok((root, bytes))
+    async fn root_at(&self, expected: PageDigest) -> Result<RootRef> {
+        let sealed = self.get(&self.key(expected, "roots")).await?;
+        if digest(&sealed) != expected { return Err(invalid("The deadline index root differs from its address")); }
+        self.open_root(sealed).await
+    }
+
+    async fn put_root(&self, root: &RootRef) -> Result<[u8; 32]> {
+        let sealed = self.written_subkeys().await?.seal(&self.root_place(), &root.encode())?;
+        let digest = digest(&sealed);
+        self.create(&self.key(digest, "roots"), sealed).await?;
+        Ok(digest.0)
     }
 }
 
 #[async_trait::async_trait]
+impl SecretRecord for DeadlinePages<'_> {
+    fn name(&self) -> String { self.secret_key() }
+
+    async fn read(&self) -> Result<Option<Bytes>> {
+        Ok(self.objects.get_tagged(&self.secret_key()).await?.map(|(bytes, _)| bytes))
+    }
+
+    async fn create(&self, wrapped: Bytes) -> Result<()> { self.objects.create(&self.secret_key(), wrapped).await.map(drop) }
+}
+
+#[async_trait::async_trait]
 impl PageReader for DeadlinePages<'_> {
+    /// The page's name is what it was sealed for, so another page of this database and any page of another one is refused.
     async fn get_page(&self, page: &RootRef) -> Result<Bytes> {
-        self.get(&self.page_key(page.address)).await
+        let key = self.page_key(page.address);
+        let sealed = self.get(&key).await?;
+        Ok(Bytes::copy_from_slice(&self.subkeys().await?.open(&key, sealed)?))
     }
 }
 
@@ -408,7 +460,9 @@ impl AllocatedPageStore for DeadlinePages<'_> {
             database_id: self.allocation,
             sequence: self.next.fetch_add(1, Ordering::Relaxed),
         };
-        self.create(&self.page_key(name), bytes).await?;
+        let key = self.page_key(name);
+        let sealed = self.written_subkeys().await?.seal(&key, &bytes)?;
+        self.create(&key, sealed).await?;
         Ok(name)
     }
 }
@@ -442,12 +496,27 @@ impl<'a> RowDeadlineIndex<'a> {
     /// A page is named by the handle that wrote it and by its number there, so no page name is used twice, and a root names
     /// its page. A root that no head reaches therefore never becomes a head's root again
     /// (`RTDB.Erase.DeadlineSweep.content_names_lose_a_live_page` is what a name taken from the bytes would allow).
-    pub fn new(objects: &'a RegisterStore, memory: &'a Arc<MemoryBudget>, cell: &str, database: Db) -> Self {
-        let prefix = INDEX_PAGES.key(cell, &[&database.to_string()]).expect("a cell's name is a register scope").into_string();
-        Self {
-            pages: DeadlinePages { objects, prefix, allocation: Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes()), next: AtomicU64::new(0) },
-            memory,
-            lineage: None,
+    pub fn new(store: &'a DeadlineStore, memory: &'a Arc<MemoryBudget>, cell: &str, database: Db) -> Self {
+        Self { pages: DeadlinePages::new(store, cell, database), memory, lineage: None }
+    }
+
+    /// The names of this index's timers. The index stands, since something names a deadline of it.
+    pub async fn names(&self) -> Result<TimerNames> { Ok(TimerNames(self.pages.subkeys().await?)) }
+
+    /// The names for a write of the index, which can be its first one and then makes the secret.
+    pub async fn written_names(&self) -> Result<TimerNames> { Ok(TimerNames(self.pages.written_subkeys().await?)) }
+
+    /// The slot that `id` names at `roots`, armed or fired; `None` once it ended there.
+    pub async fn named_slot(&self, roots: RowDeadlineRoots, id: TimerId) -> Result<Option<NamedSlot>> {
+        let Some(root) = self.pages.root(roots.slots).await? else { return Ok(None) };
+        let key = named_slot_key(id);
+        let found = rtdb_cow_tree::scan(&self.pages, &root, key.clone()..strictly_after(key), self.memory).await?;
+        let Some(found) = found.first() else { return Ok(None) };
+        let (row, role): (RowAddress, String) = decode_value(NAMED_SLOT_FORMAT, &found.value)?;
+        let slot = self.read_slots(&root, &slot_key(&row)).await?.get(&role);
+        match slot {
+            Some(slot) if self.names().await?.id(&row, &role, slot.schedule().event_id) == id => Ok(Some(NamedSlot { row, role, slot })),
+            _ => Err(invalid("A named deadline differs from its slot")),
         }
     }
 
@@ -612,6 +681,8 @@ impl<'a> RowDeadlineIndex<'a> {
         &self, base: Option<&RootRef>, changes: BTreeMap<RowAddress, Slots>, transition: DeadlineTransition,
         upgrade_debt: bool, edits: &mut DeadlineEdits,
     ) -> Result<()> {
+        if changes.is_empty() { return self.edit_reaction_debt(base, Vec::new(), upgrade_debt, &mut edits.slots).await; }
+        let names = self.written_names().await?;
         let mut debt_changes = Vec::new();
         for (row, next) in changes {
             let key = slot_key(&row);
@@ -625,6 +696,13 @@ impl<'a> RowDeadlineIndex<'a> {
                 for event in before.arming_events() {
                     edits.slots.insert(masked_arming_key(event), Some(Vec::new()));
                 }
+            }
+            // Every slot is found by the name of its timer for as long as it stands, armed or fired.
+            let named = |slots: &Slots| slots.events().map(|(role, event)| (names.id(&row, role, event), role.to_owned())).collect::<BTreeMap<_, _>>();
+            let (held, stands) = (named(&before), named(&next));
+            for id in held.keys().filter(|id| !stands.contains_key(*id)) { edits.slots.insert(named_slot_key(*id), None); }
+            for (id, role) in stands.iter().filter(|(id, _)| !held.contains_key(*id)) {
+                edits.slots.insert(named_slot_key(*id), Some(encode_value(NAMED_SLOT_FORMAT, &(&row, role))?));
             }
             let previous = before.pending().collect::<BTreeMap<_, _>>();
             let pending = next.pending().collect::<BTreeMap<_, _>>();
@@ -931,10 +1009,7 @@ impl<'a> RowDeadlineIndex<'a> {
             return Ok(None);
         };
         root.summary = inline_cut.map(|version| version.0.to_be_bytes().to_vec()).unwrap_or_default();
-        let bytes = Bytes::from(root.encode());
-        let digest = digest(&bytes);
-        self.pages.create(&self.pages.key(digest, "roots"), bytes).await?;
-        Ok(Some(digest.0))
+        self.pages.put_root(&root).await.map(Some)
     }
 }
 
@@ -945,6 +1020,12 @@ fn slot_key(row: &RowAddress) -> Vec<u8> { row_prefix(row) }
 fn masked_arming_key(event: Uuid) -> Vec<u8> {
     let mut key = KeyNamespace::MaskedArming.key();
     key.extend_from_slice(event.as_bytes());
+    key
+}
+
+fn named_slot_key(id: TimerId) -> Vec<u8> {
+    let mut key = KeyNamespace::NamedSlot.key();
+    key.extend_from_slice(id.as_bytes());
     key
 }
 
@@ -983,7 +1064,7 @@ mod tests {
 
     #[tokio::test]
     async fn automatic_expiry_pages_only_fired_deadlines_and_reopens_the_unconsumed_prefix() {
-        let objects = RegisterStore::in_memory();
+        let objects = DeadlineStore::in_memory();
         let memory = MemoryBudget::new(1 << 20);
         let db = Db(Uuid::from_u128(1));
         let index = RowDeadlineIndex::new(&objects, &memory, "cell", db);
@@ -1011,7 +1092,7 @@ mod tests {
 
     #[tokio::test]
     async fn automatic_expiry_removal_clears_the_row_and_table_orders_before_rearming() {
-        let objects = RegisterStore::in_memory();
+        let objects = DeadlineStore::in_memory();
         let memory = MemoryBudget::new(1 << 20);
         let index = RowDeadlineIndex::new(&objects, &memory, "cell", Db(Uuid::from_u128(1)));
         let removed = ExpiryDeadline::row(row(b"x"), 10);
@@ -1032,7 +1113,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_handoff_reads_the_moved_rows_automatic_expiries_by_row_and_adopting_them_twice_changes_nothing() {
-        let objects = RegisterStore::in_memory();
+        let objects = DeadlineStore::in_memory();
         let memory = MemoryBudget::new(1 << 20);
         let giver = RowDeadlineIndex::new(&objects, &memory, "cell", Db(Uuid::from_u128(1)));
         let receiver = RowDeadlineIndex::new(&objects, &memory, "cell", Db(Uuid::from_u128(2)));
@@ -1100,7 +1181,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_selected_key_range_decodes_only_its_own_fired_slots_and_resumes_after_the_last_fired_key() {
-        let objects = RegisterStore::in_memory();
+        let objects = DeadlineStore::in_memory();
         let memory = MemoryBudget::new(1 << 20);
         let index = RowDeadlineIndex::new(&objects, &memory, "cell", Db(Uuid::from_u128(1)));
         let seats = TableRef::new("public", "seats");
@@ -1138,7 +1219,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_cold_reader_lists_fired_slots_in_row_order_until_they_are_acknowledged_or_deleted() {
-        let objects = RegisterStore::in_memory();
+        let objects = DeadlineStore::in_memory();
         let memory = MemoryBudget::new(1 << 20);
         let db = Db(Uuid::from_u128(1));
         let first = row(b"first");
@@ -1178,7 +1259,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_claim_a_rearm_and_a_row_deletion_each_end_their_pending_fired_slot_and_an_armed_edit_ends_none() {
-        let objects = RegisterStore::in_memory();
+        let objects = DeadlineStore::in_memory();
         let memory = MemoryBudget::new(1 << 20);
         let index = RowDeadlineIndex::new(&objects, &memory, "cell", Db(Uuid::from_u128(1)));
         let (claimed, rearmed, deleted, armed) = (row(b"claimed"), row(b"rearmed"), row(b"deleted"), row(b"armed"));
@@ -1254,7 +1335,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_removal_empties_its_rows_and_every_row_of_a_dropped_table_and_ends_their_fired_slots() {
-        let objects = RegisterStore::in_memory();
+        let objects = DeadlineStore::in_memory();
         let memory = MemoryBudget::new(1 << 20);
         let index = RowDeadlineIndex::new(&objects, &memory, "cell", Db(Uuid::from_u128(1)));
         let seats = TableRef::new("app", "seats");
@@ -1375,7 +1456,7 @@ mod tests {
 
     #[tokio::test]
     async fn an_ancestor_mask_ends_the_original_arming_across_rewind_and_pool_transfer() {
-        let objects = RegisterStore::in_memory();
+        let objects = DeadlineStore::in_memory();
         let memory = MemoryBudget::new(1 << 20);
         let db = Db(Uuid::from_u128(1));
         let source = RowDeadlineIndex::new(&objects, &memory, "cell", db);
@@ -1447,7 +1528,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_continuing_child_owns_every_deadline_live_at_the_cut_and_no_other() {
-        let objects = RegisterStore::in_memory();
+        let objects = DeadlineStore::in_memory();
         let memory = MemoryBudget::new(1 << 20);
         let parent = RowDeadlineIndex::new(&objects, &memory, "cell", PARENT);
         let child = RowDeadlineIndex::new(&objects, &memory, "cell", CHILD);
@@ -1502,7 +1583,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_continuing_child_of_a_parent_that_holds_no_slot_root_takes_its_armings() {
-        let objects = RegisterStore::in_memory();
+        let objects = DeadlineStore::in_memory();
         let memory = MemoryBudget::new(1 << 20);
         let parent = RowDeadlineIndex::new(&objects, &memory, "cell", PARENT);
         let child = RowDeadlineIndex::new(&objects, &memory, "cell", CHILD);
@@ -1516,7 +1597,7 @@ mod tests {
 
     #[tokio::test]
     async fn an_arming_a_branch_did_not_inherit_stays_ended_across_its_restore_and_its_loss() {
-        let objects = RegisterStore::in_memory();
+        let objects = DeadlineStore::in_memory();
         let memory = MemoryBudget::new(1 << 20);
         let branch = RowDeadlineIndex::new(&objects, &memory, "cell", CHILD);
         let successor = RowDeadlineIndex::new(&objects, &memory, "cell", GRANDCHILD);
@@ -1543,7 +1624,7 @@ mod tests {
 
     #[tokio::test]
     async fn an_arming_an_ancestor_mask_ended_stays_ended_in_a_continuing_child() {
-        let objects = RegisterStore::in_memory();
+        let objects = DeadlineStore::in_memory();
         let memory = MemoryBudget::new(1 << 20);
         let parent = RowDeadlineIndex::new(&objects, &memory, "cell", PARENT);
         let child = RowDeadlineIndex::new(&objects, &memory, "cell", CHILD);

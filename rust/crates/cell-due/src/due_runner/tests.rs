@@ -1,5 +1,6 @@
 use super::*;
 use crate::due::DueKey;
+use rtdb_row_deadlines::EventTimer;
 use rtdb_value::{coord::Lsn, id::TableRef};
 
 struct MockExecutor {
@@ -7,7 +8,7 @@ struct MockExecutor {
     move_fenced: Mutex<bool>,
     /// The pool that holds the head, where that is not the runner's.
     elsewhere: Mutex<Option<Pool>>,
-    row_fires: Mutex<Vec<Uuid>>,
+    row_fires: Mutex<Vec<rtdb_row_deadlines::TimerId>>,
     reseats: Mutex<Vec<Db>>,
     purposes: Mutex<Vec<Db>>,
     fired: Mutex<Vec<DuePurpose>>,
@@ -88,8 +89,8 @@ impl DueExecutor for MockExecutor {
     ) -> Result<FireOutcome> {
         panic!("this executor fixture does not install keyed reaction custody")
     }
-    async fn fire_row_deadline(&self, _db: Db, row: &RowDeadlineDue) -> Result<()> {
-        self.row_fires.lock().push(row.event_id);
+    async fn fire_row_deadline(&self, _db: Db, timer: &EventTimer) -> Result<()> {
+        self.row_fires.lock().push(timer.id);
         Ok(())
     }
     async fn settle_restore(&self, db: Db, due_since: Millis) -> Result<FireOutcome> {
@@ -109,6 +110,13 @@ impl DueExecutor for MockExecutor {
     }
 }
 
+fn hold_timer(at_micros: i64, id: u128) -> EventTimer {
+    EventTimer {
+        target: rtdb_row_deadlines::DueTarget::Unsharded, id: rtdb_row_deadlines::TimerId::of_test(id),
+        table: TableRef::new("public", "seats"), role: "hold".into(), at_micros,
+    }
+}
+
 #[tokio::test]
 async fn a_claimed_fire_reads_its_payload_from_the_claim_and_disposes_the_armed_invitation() {
     let exec = Arc::new(MockExecutor::default());
@@ -116,17 +124,13 @@ async fn a_claimed_fire_reads_its_payload_from_the_claim_and_disposes_the_armed_
     let pool = Pool::new("p");
     let timers = registers.timers();
     let db = Db(Uuid::from_u128(79));
-    let row = rtdb_row_deadlines::RowDeadlineTimer {
-        target: rtdb_row_deadlines::DueTarget::Unsharded,
-        table: TableRef::new("public", "seats"), row_key: b"seat".to_vec(), role: "hold".into(), at_micros: 0,
-        event_id: Uuid::from_u128(80),
-    };
-    row_deadlines::arm(&registers, &Cell::new("cell"), &pool, db, &row, "n").await.unwrap();
+    let row = hold_timer(0, 80);
+    row_deadlines::arm_timer(&registers, &Cell::new("cell"), &pool, db, &row, "n").await.unwrap();
     let marker = DueMarker::of_row_deadline(pool.clone(), db, &row);
     let work = timers.due(&pool, &marker.prefix(), 0, 8).await.unwrap().into_iter()
         .find(|work| work.marker == marker).unwrap();
     runner.fire_work(&work, false).await.unwrap();
-    assert_eq!(*exec.row_fires.lock(), vec![row.event_id], "the row deadline fired from the payload its claim carries");
+    assert_eq!(*exec.row_fires.lock(), vec![row.id], "the row deadline fired from the payload its claim carries");
     assert!(timers.markers_of(&pool, &marker.id).await.unwrap().is_empty());
 
     let disposed = Db(Uuid::from_u128(81));
@@ -232,7 +236,6 @@ async fn a_condemned_rewrite_is_due_at_the_readers_current_pool() {
 async fn retired_payloads_refuse_before_relocation_move_wait_or_claim() {
     use crate::due::{AfterErase, DueTarget};
     use crate::due_queue::Invitation;
-    use rtdb_row_deadlines::RowDeadlineTimer;
 
     let pool = Pool::new("p");
     let db = Db(Uuid::from_u128(79));
@@ -242,17 +245,14 @@ async fn retired_payloads_refuse_before_relocation_move_wait_or_claim() {
         *exec.move_fenced.lock() = true;
         let (registers, runner) = runner(exec.clone());
         let timers = registers.timers();
-        let base = RowDeadlineTimer {
-            target: DueTarget::Unsharded, table: TableRef::new("public", "seats"), row_key: b"seat".to_vec(),
-            role: "hold".into(), at_micros: 0, event_id: Uuid::from_u128(90 + u128::from(owner)),
-        };
+        let base = hold_timer(0, 90 + u128::from(owner));
         let marker = DueMarker::of_row_deadline(pool.clone(), db, &base);
-        row_deadlines::arm(&registers, &Cell::new("cell"), &pool, db, &base, "n").await.unwrap();
+        row_deadlines::arm_timer(&registers, &Cell::new("cell"), &pool, db, &base, "n").await.unwrap();
         let stale = timers.due(&pool, &marker.prefix(), 0, 8).await.unwrap().pop().unwrap();
         timers.clear(&marker).await.unwrap();
 
-        let row = RowDeadlineTimer { target: DueTarget::Shard(owner), ..base };
-        row_deadlines::arm(&registers, &Cell::new("cell"), &pool, db, &row, "n").await.unwrap();
+        let row = EventTimer { target: DueTarget::Shard(owner), ..base };
+        row_deadlines::arm_timer(&registers, &Cell::new("cell"), &pool, db, &row, "n").await.unwrap();
         let work = timers.due(&pool, &marker.prefix(), 0, 8).await.unwrap().pop().unwrap();
         assert_ne!(work, stale);
         runner.fire_work(&stale, false).await.unwrap();
@@ -261,7 +261,7 @@ async fn retired_payloads_refuse_before_relocation_move_wait_or_claim() {
         assert_eq!(runner.fire_work(&work, true).await.unwrap_err().code, rtdb_cell_records::errors::EXTENSION_UNSUPPORTED);
         assert!(timers.due(&pool, &marker.prefix(), 0, 8).await.unwrap().contains(&work));
         assert_eq!(timers.invitation(&marker).await.unwrap(), Invitation::Armed { claim: None });
-        assert_eq!(runner.fire_purpose(db, &DuePurpose::RowDeadline(RowDeadlineDue::from(&row))).await.unwrap_err().code,
+        assert_eq!(runner.fire_purpose(db, &DuePurpose::RowDeadline(row.clone())).await.unwrap_err().code,
             rtdb_cell_records::errors::EXTENSION_UNSUPPORTED);
         assert!(exec.row_fires.lock().is_empty());
     }
@@ -290,7 +290,7 @@ async fn retired_payloads_refuse_before_relocation_move_wait_or_claim() {
 async fn a_retired_erase_key_does_not_strand_a_home_deadline_on_rebuild_or_repair() {
     use crate::due_queue::Invitation;
     use rtdb_cell_records::records::ControlFamily;
-    use rtdb_row_deadlines::{DueTarget, RowDeadlineTimer};
+    use rtdb_row_deadlines::DueTarget;
 
     let exec = Arc::new(MockExecutor::default());
     let (registers, runner) = runner(exec.clone());
@@ -305,16 +305,12 @@ async fn a_retired_erase_key_does_not_strand_a_home_deadline_on_rebuild_or_repai
     });
     registers.timers().arm_in_pool(&retired, "n", Some(&payload.to_string())).await.unwrap();
 
-    let row = RowDeadlineTimer {
-        target: DueTarget::Unsharded,
-        table: TableRef::new("public", "seats"), row_key: b"seat".to_vec(), role: "hold".into(), at_micros: 0,
-        event_id: Uuid::from_u128(1),
-    };
+    let row = hold_timer(0, 1);
     let home = DueMarker::of_row_deadline(pool.clone(), issuer, &row);
     let bucket = retired.prefix();
     assert_eq!(bucket.as_str(), "0111");
     assert_eq!(home.prefix(), bucket);
-    row_deadlines::arm(&registers, &Cell::new("cell"), &pool, issuer, &row, "n").await.unwrap();
+    row_deadlines::arm_timer(&registers, &Cell::new("cell"), &pool, issuer, &row, "n").await.unwrap();
 
     let restarted = DueStore::new(registers.directory().shared().objects().space().clone());
     let store = restarted.directory().shared().objects();
@@ -343,7 +339,7 @@ async fn a_retired_erase_key_does_not_strand_a_home_deadline_on_rebuild_or_repai
     assert_eq!(page.deadlines[0].timer, row);
 
     runner.fire_work(&rebuilt[0], false).await.unwrap();
-    assert_eq!(*exec.row_fires.lock(), vec![row.event_id]);
+    assert_eq!(*exec.row_fires.lock(), vec![row.id]);
     assert_eq!(timers.invitation(&home).await.unwrap(), Invitation::Absent);
     assert_eq!(timers.invitation(&retired).await.unwrap(), Invitation::Absent);
     assert!(store.list(&prefix, None, 3).await.unwrap().is_empty());
@@ -455,15 +451,7 @@ async fn amendment_7_row_deadlines_defer_while_suspended_and_fire_after_resume()
     let exec = Arc::new(MockExecutor::default());
     let (_registers, runner) = runner(exec.clone());
     let db = Db(Uuid::from_u128(3));
-    let event_id = Uuid::from_u128(99);
-    let row = RowDeadlineDue {
-        target: rtdb_row_deadlines::DueTarget::Unsharded,
-        table: TableRef::new("public", "tasks"),
-        row_key: vec![1],
-        role: "due".into(),
-        at_micros: 123_456,
-        event_id,
-    };
+    let row = hold_timer(123_456, 99);
 
     *exec.head.lock() = HeadFireState::Suspended;
     assert_eq!(runner.fire_purpose(db, &DuePurpose::RowDeadline(row.clone())).await.unwrap(), FireOutcome::Deferred);
@@ -471,7 +459,7 @@ async fn amendment_7_row_deadlines_defer_while_suspended_and_fire_after_resume()
 
     *exec.head.lock() = HeadFireState::Cold;
     assert_eq!(runner.fire_purpose(db, &DuePurpose::RowDeadline(row.clone())).await.unwrap(), FireOutcome::Done);
-    assert_eq!(*exec.row_fires.lock(), vec![event_id]);
+    assert_eq!(*exec.row_fires.lock(), vec![row.id]);
 
     *exec.head.lock() = HeadFireState::EndMoved;
     assert_eq!(runner.fire_purpose(db, &DuePurpose::RowDeadline(row)).await.unwrap(), FireOutcome::Superseded);
@@ -854,12 +842,8 @@ async fn reconciling_row_deadlines_keeps_a_claimed_deadline_and_clears_only_one_
     let pool = Pool::new("p");
     let timers = registers.timers();
     let db = Db(Uuid::from_u128(92));
-    let row = rtdb_row_deadlines::RowDeadlineTimer {
-        target: rtdb_row_deadlines::DueTarget::Unsharded,
-        table: TableRef::new("public", "seats"), row_key: b"seat".to_vec(), role: "hold".into(), at_micros: 0,
-        event_id: Uuid::from_u128(93),
-    };
-    row_deadlines::arm(&registers, &Cell::new("cell"), &pool, db, &row, "n").await.unwrap();
+    let row = hold_timer(0, 93);
+    row_deadlines::arm_timer(&registers, &Cell::new("cell"), &pool, db, &row, "n").await.unwrap();
     let marker = DueMarker::of_row_deadline(pool.clone(), db, &row);
     let work = timers.due(&pool, &marker.prefix(), 0, 8).await.unwrap().into_iter()
         .find(|work| work.marker == marker).unwrap();
@@ -884,18 +868,14 @@ async fn a_review_does_not_clear_a_deadline_that_a_restore_armed_again_since() {
     let pool = Pool::new("p");
     let timers = registers.timers();
     let db = Db(Uuid::from_u128(94));
-    let row = rtdb_row_deadlines::RowDeadlineTimer {
-        target: rtdb_row_deadlines::DueTarget::Unsharded,
-        table: TableRef::new("public", "seats"), row_key: b"seat".to_vec(), role: "hold".into(), at_micros: 5_000_000,
-        event_id: Uuid::from_u128(95),
-    };
+    let row = hold_timer(5_000_000, 95);
     let marker = DueMarker::of_row_deadline(pool.clone(), db, &row);
-    row_deadlines::arm(&registers, &Cell::new("cell"), &pool, db, &row, "n").await.unwrap();
+    row_deadlines::arm_timer(&registers, &Cell::new("cell"), &pool, db, &row, "n").await.unwrap();
     let review = timers.listed_row_deadlines(&pool, db).await.unwrap();
     let [listed] = review.as_slice() else { panic!("one timer is stored") };
 
     // The timer already stands, so this arm changes nothing but the register's write.
-    row_deadlines::arm(&registers, &Cell::new("cell"), &pool, db, &row, "n").await.unwrap();
+    row_deadlines::arm_timer(&registers, &Cell::new("cell"), &pool, db, &row, "n").await.unwrap();
     assert!(!timers.clear_listed(listed).await.unwrap());
     row_deadlines::reconcile_timers(&registers, &Cell::new("cell"), &pool, db, &review, &[], "n").await.unwrap();
     assert_eq!(timers.markers_of(&pool, &marker.id).await.unwrap(), [marker.clone()], "an older reconciliation keeps it too");
@@ -904,7 +884,7 @@ async fn a_review_does_not_clear_a_deadline_that_a_restore_armed_again_since() {
     assert!(timers.clear_listed(&review[0]).await.unwrap());
     assert!(timers.markers_of(&pool, &marker.id).await.unwrap().is_empty());
     assert!(timers.clear_listed(&review[0]).await.unwrap(), "a repeat finds it gone");
-    row_deadlines::arm(&registers, &Cell::new("cell"), &pool, db, &row, "n").await.unwrap();
+    row_deadlines::arm_timer(&registers, &Cell::new("cell"), &pool, db, &row, "n").await.unwrap();
     assert!(!timers.clear_listed(&review[0]).await.unwrap(), "a timer armed after the clear is another write");
 }
 
@@ -914,11 +894,7 @@ async fn a_reconciliation_keeps_the_fired_entry_of_an_armed_deadline_whose_fire_
 
     let (registers, _runner) = runner(Arc::new(MockExecutor::default()));
     let (pool, db, fired) = (Pool::new("p"), Db(Uuid::from_u128(96)), registers.fired_dues());
-    let timer = rtdb_row_deadlines::RowDeadlineTimer {
-        target: rtdb_row_deadlines::DueTarget::Unsharded,
-        table: TableRef::new("public", "seats"), row_key: b"seat".to_vec(), role: "hold".into(), at_micros: 0,
-        event_id: Uuid::from_u128(97),
-    };
+    let timer = hold_timer(0, 97);
     fired.record(&pool, &FiredDue { db, timer: timer.clone() }).await.unwrap();
     let recorded = fired.of_database(&pool, db, 8).await.unwrap();
     let stored = fired.listed_of(&pool, db).await.unwrap();

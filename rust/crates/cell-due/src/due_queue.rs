@@ -21,6 +21,7 @@ use rtdb_blob::Tag;
 use rtdb_blob::TaggedObject;
 use rtdb_store::register::{CasOutcome, Db, Millis, NodeId, Pool, RegisterRead, RegisterStore, Tagged};
 use rtdb_store::register::{check_component, decode_envelope, encode_envelope};
+use rtdb_row_deadlines::{EventTimer, TimerId};
 
 async fn read_env<T: DeserializeOwned>(store: &RegisterStore, key: &str, format: u32) -> Result<Option<Tagged<T>>> {
     let Some((bytes, tag)) = store.get_tagged(key).await? else { return Ok(None) };
@@ -294,15 +295,16 @@ impl DueMarker {
             .then_some((self.db()?, enrollment, rtdb_value::coord::Version(generation)))
     }
 
-    pub fn of_row_deadline(pool: Pool, db: Db, row: &rtdb_row_deadlines::RowDeadlineTimer) -> Self {
-        Self { pool, at: pacing_millis(row.at_micros), kind: DueKind::RowDeadline, id: format!("{db}-{}", row.event_id.simple()) }
+    /// The marker is a key of the pool, so it names the deadline by its keyed id and never by its row or its event.
+    pub fn of_row_deadline(pool: Pool, db: Db, timer: &EventTimer) -> Self {
+        Self { pool, at: pacing_millis(timer.at_micros), kind: DueKind::RowDeadline, id: format!("{db}-{}", timer.id) }
     }
 
-    pub fn row_deadline_subject(&self) -> Option<(Db, uuid::Uuid)> {
+    pub fn row_deadline_subject(&self) -> Option<(Db, TimerId)> {
         if self.kind != DueKind::RowDeadline { return None; }
-        let (db, event) = self.id.split_once('-')?;
-        let parse = |value: &str| (value.len() == 32).then(|| uuid::Uuid::try_parse(value).ok()).flatten();
-        Some((Db(parse(db)?), parse(event)?))
+        let (db, timer) = self.id.split_once('-')?;
+        let db = (db.len() == 32).then(|| uuid::Uuid::try_parse(db).ok()).flatten()?;
+        Some((Db(db), TimerId::parse(timer)?))
     }
 
     /// The database this marker is about, when it is about one.
@@ -425,7 +427,7 @@ pub struct DueClaim {
 #[derive(Clone, Debug)]
 pub struct ListedDeadline {
     pub marker: DueMarker,
-    /// The serialized [`rtdb_row_deadlines::RowDeadlineTimer`] it was armed with.
+    /// The serialized [`EventTimer`] it was armed with.
     pub payload: Option<String>,
     /// The deadline it was armed for: a claimed or backed-off one is indexed under a later time.
     pub deadline: Millis,
@@ -633,12 +635,12 @@ impl DueBucketSummary {
 }
 
 /// One armed row deadline the due queue indexes: its database, the time the queue next fires it (milliseconds) and
-/// the deadline itself (its row, purpose, time and event).
+/// the timer itself. The index of the database resolves its row.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ArmedRowDeadline {
     pub db: Db,
     pub due_at: Millis,
-    pub timer: rtdb_row_deadlines::RowDeadlineTimer,
+    pub timer: EventTimer,
 }
 
 /// Where a page of [`DueRegisters::armed_row_deadlines`] stopped: the shard it was paging and the last time-index key
@@ -1348,7 +1350,7 @@ impl DueRegisters<'_> {
     /// not at all, so a reader polls.
     pub async fn armed_row_deadlines(
         &self, pool: &Pool, window: (Millis, Millis), resume: Option<&ArmedDeadlinePosition>, limit: usize, scan: usize,
-        select: impl Fn(Db, &rtdb_row_deadlines::RowDeadlineTimer) -> bool,
+        select: impl Fn(Db, &EventTimer) -> bool,
     ) -> Result<ArmedDeadlinePage> {
         check_component(pool.as_str())?;
         let (from, through) = (window.0.max(0), window.1);
@@ -1375,13 +1377,12 @@ impl DueRegisters<'_> {
                     if work.marker.at > through { break 'shard; }
                     after = key;
                     if work.marker.kind != DueKind::RowDeadline { continue; }
-                    let Some((db, event_id)) = work.marker.row_deadline_subject() else { continue };
+                    let Some((db, id)) = work.marker.row_deadline_subject() else { continue };
                     let Some(entry) = self.entry(&work.marker).await? else { continue };
                     if entry.generation != work.generation || entry.shard != work.shard { continue; }
                     let Some(payload) = entry.body.name else { continue };
-                    let timer: rtdb_row_deadlines::RowDeadlineTimer = serde_json::from_str(&payload)
-                        .map_err(|_| invalid_key(&after))?;
-                    if timer.event_id != event_id || !select(db, &timer) { continue; }
+                    let timer: EventTimer = serde_json::from_str(&payload).map_err(|_| invalid_key(&after))?;
+                    if timer.id != id || !select(db, &timer) { continue; }
                     deadlines.push(ArmedRowDeadline { db, due_at: work.marker.at, timer });
                     if deadlines.len() >= limit {
                         return Ok(ArmedDeadlinePage { deadlines, resume: Some(ArmedDeadlinePosition { shard, after }) });
@@ -1811,7 +1812,7 @@ mod tests {
         let first = timers.collection_pass(&pool).await.unwrap();
         timers.finish_collection_pass(first, Ok(Some(next.clone()))).await.unwrap();
         let stale = timers.collection_pass(&pool).await.unwrap();
-        let restarted = DueStore::on(store.directory().clone(), rtdb_effects::system::entropy());
+        let restarted = DueStore::on(store.directory().clone(), rtdb_effects::system::entropy(), None);
         let timers = restarted.timers();
         assert!(timers.collection_pass(&Pool::new("destination")).await.unwrap().after().is_none());
         let resumed = timers.collection_pass(&pool).await.unwrap();
@@ -2073,7 +2074,7 @@ mod tests {
             }
         }
         let registers = DueStore::on(rtdb_cell_records::registers::Registers::in_memory(),
-            std::sync::Arc::new(Sequence(1.into())));
+            std::sync::Arc::new(Sequence(1.into())), None);
         let pool = Pool::new("p");
         let timers = registers.timers();
         let marker = DueMarker::of_db(pool.clone(), 20, DueKind::Erasure, db(1));
@@ -2334,18 +2335,16 @@ mod tests {
 
     #[tokio::test]
     async fn armed_row_deadlines_page_the_pool_by_due_time_and_selection_and_skip_other_kinds_and_cleared_ones() {
-        use rtdb_row_deadlines::RowDeadlineTimer;
         use rtdb_value::id::TableRef;
 
         let registers = DueStore::in_memory();
         let pool = Pool::new("p");
         let timers = registers.timers();
-        let timer = |row_key: &[u8], role: &str, at_millis: i64, event: u128| RowDeadlineTimer {
-            target: rtdb_row_deadlines::DueTarget::Unsharded,
-            table: TableRef::new("app", "ranges"), row_key: row_key.to_vec(), role: role.into(),
-            at_micros: at_millis * 1_000, event_id: uuid::Uuid::from_u128(event),
+        let timer = |role: &str, at_millis: i64, id: u128| EventTimer {
+            target: rtdb_row_deadlines::DueTarget::Unsharded, id: TimerId::of_test(id),
+            table: TableRef::new("app", "ranges"), role: role.into(), at_micros: at_millis * 1_000,
         };
-        let arm = |db: Db, row: RowDeadlineTimer| {
+        let arm = |db: Db, row: EventTimer| {
             let timers = registers.timers();
             let pool = pool.clone();
             async move {
@@ -2354,18 +2353,18 @@ mod tests {
                 marker
             }
         };
-        let owner_a = arm(db(1), timer(b"timer/a", "owner", 1_000, 11)).await;
-        arm(db(2), timer(b"timer/b", "owner", 2_000, 12)).await;
-        arm(db(3), timer(b"timer/c", "owner", 9_000, 13)).await;
-        arm(db(4), timer(b"other", "lease", 1_500, 14)).await;
+        let owner_a = arm(db(1), timer("owner", 1_000, 11)).await;
+        arm(db(2), timer("owner", 2_000, 12)).await;
+        arm(db(3), timer("owner", 9_000, 13)).await;
+        arm(db(4), timer("lease", 1_500, 14)).await;
         timers.arm_in_pool(&DueMarker::of_db(pool.clone(), 1_200, DueKind::Fork, db(5)), "n", None).await.unwrap();
 
-        let owners = |_: Db, row: &RowDeadlineTimer| row.role == "owner" && row.row_key.starts_with(b"timer/");
+        let owners = |_: Db, timer: &EventTimer| timer.role == "owner";
         let page = timers.armed_row_deadlines(&pool, (0, 3_000), None, 64, 1024, owners).await.unwrap();
         assert_eq!(page.resume, None);
-        let mut listed: Vec<_> = page.deadlines.iter().map(|armed| (armed.db, armed.timer.row_key.clone(), armed.due_at)).collect();
+        let mut listed: Vec<_> = page.deadlines.iter().map(|armed| (armed.db, armed.timer.id, armed.due_at)).collect();
         listed.sort();
-        assert_eq!(listed, [(db(1), b"timer/a".to_vec(), 1_000), (db(2), b"timer/b".to_vec(), 2_000)]);
+        assert_eq!(listed, [(db(1), TimerId::of_test(11), 1_000), (db(2), TimerId::of_test(12), 2_000)]);
 
         let mut paged = Vec::new();
         let mut resume = None;

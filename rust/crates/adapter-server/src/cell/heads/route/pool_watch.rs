@@ -732,11 +732,11 @@ impl PoolWatch {
         if fired.is_empty() {
             return Ok(Cleared::unerasable(RowDues { events: Vec::new(), clipped: names(clipped) }, NoErasable::Directory));
         }
-        let (standing, closure) = node.clear_deadlines(&self.pool, fired).await?.split();
+        let (standing, closure) = node.clear_deadlines(&self.pool, fired, |_| true).await?.split();
         clipped.extend(standing.unjudged);
         clipped.extend(standing.beyond);
         let events = standing.deadlines.into_iter()
-            .map(|(due, lineage)| self.wire_row_due(node, principal, due, lineage)).collect::<Reply<_>>()?;
+            .map(|(due, _, lineage)| self.wire_row_due(node, principal, due, lineage)).collect::<Reply<_>>()?;
         Ok(closure.over(RowDues { events, clipped: names(clipped) }))
     }
 }
