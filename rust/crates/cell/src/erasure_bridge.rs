@@ -123,6 +123,9 @@ impl DomainCollection {
             .with_head_codec(floor.head_codec())
     }
 
+    /// The incident sink shared with the domain's writers.
+    pub fn incidents(&self) -> &Arc<dyn IncidentSink> { &self.incidents }
+
     /// The standing of every database's physical removal: the registry the domain's removal job writes and its writers' admission
     /// reads (SHARD-v2 §5.1 K11).
     pub fn erasure_behind_registry(&self) -> &Arc<rtdb_catalog::ErasureBehindRegistry> {

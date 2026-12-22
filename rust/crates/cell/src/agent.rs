@@ -1,6 +1,7 @@
 //! Wires the serving node to the cell lifecycle, whose head seals decide writer authority.
 
 pub mod admission;
+pub mod key_watch;
 pub mod mover;
 pub mod pool_acts;
 pub mod residency;
@@ -495,6 +496,7 @@ impl Agent {
             self.presence.run_agent(|| self.residency.utilization(), &self.exit, cancellation.clone()),
             self.presence.run_membership(&self.membership_client, cancellation.clone()),
             mover::watch_standing(&self.mover, cancellation.clone()),
+            key_watch::watch_segment_keys(&self.mover, cancellation.clone()),
             mover::watch_store_admission(&self.mover, self.store_admitted.clone(), cancellation.clone()),
             Arc::clone(&self.due_runner).run(cancellation.clone()),
             self.run_idle_reclamation(cancellation.clone()),

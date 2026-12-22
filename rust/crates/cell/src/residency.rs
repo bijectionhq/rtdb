@@ -364,6 +364,18 @@ impl Holdings {
         }).collect()
     }
 
+    /// The seats whose segment key this node may be unable to read, each with its writer epoch and that segment
+    /// (`rtdb_writer::WriterStatus::key_in_doubt`).
+    pub(crate) fn in_key_doubt(&self) -> Vec<(DatabaseId, u64, logkeeper_contract::SegmentId)> {
+        self.entries.iter().filter_map(|(&db, entry)| match (&entry.state, &entry.attachment) {
+            (TenancyState::Held(seated), Some(attachment)) if attachment.erase_only.is_none() => {
+                let segment = seated.seat.writer().status().key_in_doubt()?;
+                Some((DatabaseId::from(db.0), seated.writer_epoch(), segment))
+            }
+            _ => None,
+        }).collect()
+    }
+
     pub(crate) fn next_due(&self) -> Option<Instant> { self.deadlines.next() }
 
     /// Idle serving databases (`Usage::Serving(0)`) eligible for pressure eviction, ordered oldest `idle_since` first.

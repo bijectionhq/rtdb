@@ -1,6 +1,6 @@
 use std::{sync::{Arc, Weak, atomic::{AtomicU64, Ordering}}, time::Duration};
 
-use logkeeper_contract::{Head, HeadVersion, KeyDigest};
+use logkeeper_contract::{Head, HeadVersion, KeyDigest, SegmentId};
 use rtdb_identity::Standing;
 use rtdb_log::{PoolLog, log_error};
 use rtdb_store::register::Db;
@@ -23,6 +23,7 @@ use rtdb_cell_due::{due_queue::{DueKind, DueMarker}, due_runner::MIN_TICK};
 use super::{
     AgentOptions,
     admission::{Activation, Admission, Admitted, Load, store_prefix},
+    key_watch::KeySeat,
     NodePresence,
 };
 
@@ -161,6 +162,24 @@ impl NodeServing {
             .collect()
     }
 
+    pub(super) fn seats_in_key_doubt(&self) -> Vec<(DatabaseId, KeySeat)> {
+        self.residency.holdings.lock().in_key_doubt().into_iter()
+            .map(|(db_id, writer_epoch, segment)| (db_id, KeySeat { writer_epoch, segment }))
+            .collect()
+    }
+
+    /// This node read the key of `seat`, so a send that was refused for want of it says nothing any more.
+    pub(super) fn key_was_read(&self, db_id: DatabaseId, seat: KeySeat) {
+        if let Some((seated, _)) = self.residency.holdings.lock().get(&db_id).filter(|(seated, _)| seated.writer_epoch() == seat.writer_epoch) {
+            seated.seat.writer().status().key_was_read(seat.segment);
+        }
+    }
+
+    pub(super) fn incidents(&self) -> &Arc<dyn rtdb_observe::IncidentSink> { self.databases.collection().incidents() }
+    pub(super) fn entropy(&self) -> &dyn logkeeper_contract::effects::Entropy {
+        self.databases.opener().store().keys().entropy().as_ref()
+    }
+
     pub(super) fn next_deadline(&self) -> Option<Instant> { self.residency.holdings.lock().next_due() }
     pub(super) async fn rescheduled(&self) { self.residency.rescheduled.notified().await; }
 
@@ -260,6 +279,25 @@ impl NodeServing {
         let handed = Handed { version: handed.0, last_writer };
         let budget = budget.clone();
         to_its_end(async move { node.take_handoff(db, handed, &budget).await }).await
+    }
+
+    /// Uses this node's segment keys once for `asker`, the writer of the head that `asked` names, as a takeover would:
+    /// it reads that segment's key, then creates and deletes one of its own (`logkeeper::Log::probe_keys`). `Ok` is about
+    /// this moment. A node that would refuse the handoff proves nothing.
+    pub async fn prove_keys(&self, asked: &crate::peer::ProbeKeys, asker: KeyDigest) -> Result<()> {
+        if self.presence.is_draining() || !self.standing.borrow().may_hold() || asked.successor != self.seats.me() {
+            return Err(not_held());
+        }
+        let segment = SegmentId(asked.segment.as_u128());
+        DispatchBudget::standard(&self.monotonic).run(async {
+            let head = self.seats.observe(asked.db).await?.ok_or_else(not_held)?.head;
+            let named = head.version.0 == asked.head && head.value.segment().is_some_and(|current| current.id == segment)
+                && matches!(&head.value, Head::Hot { writer, .. } if *writer == asker);
+            if !named {
+                return Err(Anomaly::from_code(rtdb_cell_records::errors::WRITER_MOVING, "The head is not the one the question names"));
+            }
+            self.log().database(asked.db.0).probe_keys(segment).await
+        }).await.ok_or_else(dispatch_unavailable)?
     }
 
     async fn take_handoff(&self, db: Db, handed: Handed, budget: &DispatchBudget) -> Result<(Verdict, Option<InUse>)> {

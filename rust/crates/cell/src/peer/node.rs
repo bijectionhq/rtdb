@@ -112,7 +112,7 @@ impl Handler for NodeHandler {
     async fn handle(&self, request: Request, mut channel: CellChannel) {
         let peer = channel.peer().clone();
         let needs_member = match &request {
-            Request::SealHandoff { .. } | Request::Maintain { .. } | Request::RunScopeJob { .. } => true,
+            Request::SealHandoff { .. } | Request::ProbeKeys(_) | Request::Maintain { .. } | Request::RunScopeJob { .. } => true,
             Request::Act(act) => !peer.scope.is_control() && act.follows_pool_writer(),
             Request::Read(_) => !peer.scope.is_control(),
             _ => false,
@@ -141,6 +141,10 @@ impl Handler for NodeHandler {
                 }
             }
             Request::SealHandoff { .. } => Answer::refused(&Anomaly::from_code(rtdb_cell_records::errors::TAKEOVER_POOL, "Only a node of this pool seals over a handoff")),
+            Request::ProbeKeys(asked) if live_member => match self.node.residency().prove_keys(&asked, peer.key).await {
+                Ok(()) => Answer::KeysProved(asked),
+                Err(error) => Answer::refused(&error),
+            },
             Request::Maintain { db, work } if live_member => {
                 let claimant = NodeId::new(peer.node.to_string());
                 match self.node.mover().maintain_here(db, &work, &claimant).await {
@@ -155,7 +159,7 @@ impl Handler for NodeHandler {
                     Err(error) => Answer::refused(&error),
                 }
             }
-            Request::Maintain { .. } | Request::RunScopeJob { .. } => Answer::refused(&peer::unauthenticated()),
+            Request::ProbeKeys(_) | Request::Maintain { .. } | Request::RunScopeJob { .. } => Answer::refused(&peer::unauthenticated()),
             // Control dispatches any act or read; a same-pool node forwards only pool-hosted acts and reads.
             Request::Act(act) if peer.scope.is_control() || live_member => {
                 let acts = self.node.acts();
@@ -344,7 +348,7 @@ impl Handler for FollowerHandler {
                 (self.roots_rotated)(version);
                 Answer::Done
             }
-            Request::SealHandoff { .. }
+            Request::SealHandoff { .. } | Request::ProbeKeys(_)
             | Request::Act(_) | Request::Read(_) | Request::FenceRecovery(_) | Request::PartnerRecovery(_)
             | Request::ShipRecoveryImage(_) | Request::RefreshParkRecovery { .. } | Request::Maintain { .. } | Request::RunScopeJob { .. }
             | Request::OpenServedClaims | Request::KeepServedClaim { .. } => {
@@ -370,7 +374,7 @@ pub struct AnalyticalReaderHandler;
 impl Handler for AnalyticalReaderHandler {
     async fn handle(&self, request: Request, mut channel: CellChannel) {
         let answer = match request {
-            Request::SealHandoff { .. } | Request::Act(_) | Request::Read(_) | Request::FenceRecovery(_)
+            Request::SealHandoff { .. } | Request::ProbeKeys(_) | Request::Act(_) | Request::Read(_) | Request::FenceRecovery(_)
             | Request::PartnerRecovery(_) | Request::ShipRecoveryImage(_) | Request::RefreshParkRecovery { .. }
             | Request::Maintain { .. } | Request::RunScopeJob { .. } | Request::RootsRotated { .. }
             | Request::OpenServedClaims | Request::KeepServedClaim { .. } => {

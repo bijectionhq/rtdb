@@ -607,7 +607,7 @@ pub struct PoolLog {
     pub maintenance: Arc<dyn Maintenance>,
     pub(crate) segment_keys: Arc<dyn SegmentKeys>,
     segment_key_reconciliation: Option<Arc<dyn SegmentKeyReconciliation>>,
-    retirement_scheduler: Option<Arc<logkeeper::Log>>,
+    native: Option<Arc<logkeeper::Log>>,
     pub(crate) monotonic: Arc<dyn logkeeper_contract::effects::Monotonic>,
     pub clock: Arc<dyn Clock>,
     pub verifier: Arc<dyn IdentityVerifier>,
@@ -643,7 +643,7 @@ impl PoolLog {
     pub fn new(log: Arc<logkeeper::Log>, verifier: Arc<dyn IdentityVerifier>, limits: CellLimits, scope: Scope) -> Self {
         let keys = Arc::clone(log.segment_keys());
         let mut pool = Self::over(log.monotonic().clone(), log.clone(), keys, verifier, limits, scope);
-        pool.retirement_scheduler = Some(log);
+        pool.native = Some(log);
         pool
     }
 
@@ -668,7 +668,7 @@ impl PoolLog {
         claims: ClaimKeeper,
     ) -> Self {
         let mut pool = Self::assemble(log.monotonic().clone(), log.clone(), log.segment_keys().clone(), verifier, limits, scope, claims);
-        pool.retirement_scheduler = Some(log);
+        pool.native = Some(log);
         pool
     }
 
@@ -688,7 +688,7 @@ impl PoolLog {
             maintenance: Arc::clone(&log) as Arc<dyn Maintenance>,
             segment_keys,
             segment_key_reconciliation: None,
-            retirement_scheduler: None,
+            native: None,
             monotonic,
             clock: log as Arc<dyn Clock>,
             verifier,
@@ -810,7 +810,7 @@ impl PoolLog {
     /// Re-offer a known database to the native keeper worker. Separately supplied
     /// roles have no native queue. Admission never certifies a retirement.
     pub fn wake_retirements(&self, database: Uuid) -> Result<()> {
-        if let Some(log) = &self.retirement_scheduler {
+        if let Some(log) = &self.native {
             log.wake_retirements(&log_address::db_ref(&self.scope, database)).map_err(crate::log_error)?;
         }
         Ok(())
@@ -825,7 +825,7 @@ impl PoolLog {
             maintenance: Arc::clone(&self.maintenance),
             segment_keys: Arc::clone(&self.segment_keys),
             segment_key_reconciliation: self.segment_key_reconciliation.clone(),
-            retirement_scheduler: self.retirement_scheduler.clone(),
+            native: self.native.clone(),
             monotonic: Arc::clone(&self.monotonic),
             clock: Arc::clone(&self.clock),
             verifier: Arc::clone(&self.verifier),
@@ -853,7 +853,7 @@ pub struct DatabaseLog {
     pub maintenance: Arc<dyn Maintenance>,
     pub(crate) segment_keys: Arc<dyn SegmentKeys>,
     segment_key_reconciliation: Option<Arc<dyn SegmentKeyReconciliation>>,
-    retirement_scheduler: Option<Arc<logkeeper::Log>>,
+    native: Option<Arc<logkeeper::Log>>,
     pub(crate) monotonic: Arc<dyn logkeeper_contract::effects::Monotonic>,
     pub clock: Arc<dyn Clock>,
     pub verifier: Arc<dyn IdentityVerifier>,
@@ -1013,7 +1013,7 @@ impl DatabaseLog {
             maintenance: Arc::clone(&self.maintenance),
             segment_keys: Arc::clone(&self.segment_keys),
             segment_key_reconciliation: self.segment_key_reconciliation.clone(),
-            retirement_scheduler: self.retirement_scheduler.clone(),
+            native: self.native.clone(),
             monotonic: Arc::clone(&self.monotonic),
             clock: Arc::clone(&self.clock),
             verifier: Arc::clone(&self.verifier),
@@ -1545,6 +1545,19 @@ impl DatabaseLog {
             return Err(crate::log_error(Refusal::Busy));
         }
         Ok(())
+    }
+
+    /// Reads the stored key of `segment` past every copy in memory, and keeps nothing of it. A key that is gone was read:
+    /// no other node could use it either.
+    pub async fn read_stored_key(&self, segment: SegmentId) -> Result<()> {
+        self.segment_keys.inspect_live(self.db.db, segment).await.map(|_| ()).map_err(segment_key_error_to_anomaly)
+    }
+
+    /// Whether this node can use the keys that a takeover of the hot head on `segment` needs, just now
+    /// (`logkeeper::Log::probe_keys`). Separately supplied roles have no such probe and prove nothing.
+    pub async fn probe_keys(&self, segment: SegmentId) -> Result<()> {
+        let log = self.native.as_ref().ok_or_else(|| crate::log_error(Refusal::Unreachable))?;
+        log.probe_keys(&self.db, segment).await.map_err(crate::write_anomaly)
     }
 
     /// When no process can use a segment key any more whose regional deletion was acknowledged before this call

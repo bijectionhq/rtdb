@@ -651,6 +651,20 @@ impl WriterStatus {
             occupancy: seat.occupancy(),
         }
     }
+
+    /// The segment whose key the node should try to read: a send was refused for want of it, or the writer owes a roll,
+    /// which needs the key home too.
+    pub fn key_in_doubt(&self) -> Option<logkeeper_contract::SegmentId> {
+        let stand = self.seat.as_ref()?.stand();
+        (self.needs_reseal || stand.key_refused()).then_some(stand.segment.id)
+    }
+
+    /// The node read the key of `segment`: a refusal before that says nothing any more.
+    pub fn key_was_read(&self, segment: logkeeper_contract::SegmentId) {
+        if let Some(stand) = self.seat.as_ref().map(|seat| seat.stand()).filter(|stand| stand.segment.id == segment) {
+            stand.clear_key_refused();
+        }
+    }
 }
 
 struct Observations {

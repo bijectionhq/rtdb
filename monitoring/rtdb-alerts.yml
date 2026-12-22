@@ -41,6 +41,14 @@ groups:
         expr: increase(logkeeper_writer_key_rival_batches_total{job="rtdb"}[1h]) > 0
         annotations:
           summary: Two different batches of one segment carry the signature of the same writer key, so the key is in other hands
+      - alert: RtdbSeatWithoutKey
+        expr: increase(rtdb_seat_without_key_total{job="rtdb"}[5m]) > 0
+        annotations:
+          summary: A node writes a database whose segment key it cannot read, and the database stays there
+      - alert: RtdbSeatMovedOften
+        expr: increase(rtdb_seat_moved_often_total{job="rtdb"}[1h]) > 0
+        annotations:
+          summary: A database moved several times within a day because its nodes cannot read its segment key, so their access to the key home has to be checked
       - alert: RtdbRewriteUnaccounted
         expr: increase(rtdb_rewrite_unaccounted_total{job="rtdb"}[15m]) > 0
         annotations:

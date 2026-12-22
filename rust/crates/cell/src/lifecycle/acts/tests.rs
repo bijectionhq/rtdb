@@ -132,6 +132,7 @@ impl HeadAuthority for Trace {
         self.events.lock().push(match target {
             MoveFenceTarget::AnyHeld => "fence-for-move".into(),
             MoveFenceTarget::ExpectedTenure { writer_epoch, .. } => format!("fence-for-move:e{writer_epoch}"),
+            MoveFenceTarget::UnreadTenure { writer_epoch, .. } => format!("fence-unread:e{writer_epoch}"),
         });
         Ok(None)
     }

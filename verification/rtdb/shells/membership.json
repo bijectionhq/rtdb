@@ -353,7 +353,24 @@
         "rust/crates/cell/src/lifecycle/seats/movement.rs"
       ],
       "require": {
-        "a move releases the seat only when its fence is confirmed or unknown": "let\\s+fenced\\s+=\\s+match\\s+serving\\.fence_for_move\\(rtdb_writer::MoveBasis::Settled\\)\\.await\\s+\\{\\s+Ok\\(rtdb_writer::FencedForMove::NotFenced\\(error\\)\\)\\s+=>\\s+return\\s+Err\\(error\\),\\s+fenced\\s+=>\\s+fenced,\\s+\\};\\s+self\\.release\\(db\\)\\.await;\\s+let\\s+cut\\s+=\\s+fenced\\?\\.confirmed\\(\\)\\?;"
+        "a move releases the seat only when its fence is confirmed or unknown": "let\\s+fenced\\s+=\\s+match\\s+serving\\.fence_for_move\\(target\\.basis\\(\\)\\)\\.await\\s+\\{\\s+Ok\\(rtdb_writer::FencedForMove::NotFenced\\(error\\)\\)\\s+=>\\s+return\\s+Err\\(error\\),\\s+fenced\\s+=>\\s+fenced,\\s+\\};\\s+self\\.release\\(db\\)\\.await;\\s+let\\s+cut\\s+=\\s+fenced\\?\\.confirmed\\(\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/agent/key_watch.rs"
+      ],
+      "require": {
+        "a database moves for want of a key only on the proof of the node it goes to": "let proof = self\\.ask_successor\\(db_id, seat, budget\\)\\.await;\\s*let unread_us = match self\\.own_key_read\\(db_id, seat, budget\\)\\.await \\{\\s*Ok\\(\\(\\)\\) => None,[\\s\\S]*?key_act\\(unread_us, answered, wait_us, good_us\\), proof\\) \\{\\s*\\(KeyAct::Move, Ok\\(proof\\)\\) => \\{[\\s\\S]*?self\\.hand_over_proved\\(proof, budget\\)\\.await[\\s\\S]*?async fn hand_over_proved\\(&self, proof: KeyProof, budget: &DispatchBudget\\) -> Result<\\(\\)> \\{\\s*let KeyProof \\{ db_id, seat: KeySeat \\{ writer_epoch, segment \\}, successor \\} = proof;\\s*self\\.hand_over_for\\(db_id, &successor, budget, MoveFenceTarget::UnreadTenure \\{ writer_epoch, segment \\}\\)\\.await",
+        "a key proof repeats the whole question that this node drew": "asked: rtdb_effects::entropy::uuid_from\\(self\\.residency\\.entropy\\(\\)\\)[\\s\\S]*?match self\\.dialer\\.request_writer_peer\\(&successor, &Request::ProbeKeys\\(question\\.clone\\(\\)\\), budget\\)\\.await\\? \\{\\s*Answer::KeysProved\\(answered\\) if answered == question => Ok\\(KeyProof \\{ db_id, seat, successor \\}\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/agent/residency.rs"
+      ],
+      "require": {
+        "a node proves its keys only to the writer of the head that the question names": "asked\\.successor != self\\.seats\\.me\\(\\)[\\s\\S]*?let named = head\\.version\\.0 == asked\\.head && head\\.value\\.segment\\(\\)\\.is_some_and\\(\\|current\\| current\\.id == segment\\)\\s*&& matches!\\(&head\\.value, Head::Hot \\{ writer, \\.\\. \\} if \\*writer == asker\\);\\s*if !named \\{\\s*return Err\\([\\s\\S]*?self\\.log\\(\\)\\.database\\(asked\\.db\\.0\\)\\.probe_keys\\(segment\\)\\.await"
       }
     }
   ]

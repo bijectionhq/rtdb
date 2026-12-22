@@ -106,6 +106,8 @@ pub fn advertised(bound: &NetAddress, host: Option<&str>) -> Result<String> {
 pub enum Request {
     /// Ask the successor to seal over the exact Hot head the source writer fenced.
     SealHandoff { db_id: DatabaseId, handed: u64, last_writer: [u8; 32] },
+    /// A writer whose node cannot read its segment's key asks the ranked successor whether it can use its keys.
+    ProbeKeys(ProbeKeys),
     /// The control process's lifecycle desk: one act on this node's pool, which its `LifecycleActs` runs.
     Act(crate::lifecycle::desk::LifecycleAct),
     /// The control process's lifecycle desk: one read of this node's pool, which its `LifecycleActs` answers.
@@ -146,6 +148,19 @@ pub enum Request {
     RegisterReceiptPolicy(rtdb_cell_records::timing::ValidatedClockBounds),
     /// Live data-pool node advances Control's monotone keeper-witnessed floor (with exact policy/effective bounds) and sweeps up to `limit` expired bounded births.
     ReclaimReceiptBirths { witness: rtdb_cell_records::timing::ForkTimeWitness, limit: u32 },
+}
+
+/// What one proof of a successor's keys is for. The answer repeats it whole.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProbeKeys {
+    pub db: Db,
+    /// The version of the head that names `segment`, whose writer asks.
+    pub head: u64,
+    pub segment: uuid::Uuid,
+    /// The writer key of the node asked.
+    pub successor: [u8; 32],
+    /// Drawn for this question, so no answer to an earlier one passes for its answer.
+    pub asked: [u8; 16],
 }
 
 /// A node another process can dial: its id and, when known, its peer address.
@@ -221,6 +236,8 @@ pub enum MaintenanceProgress {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Answer {
     Verdict(Verdict),
+    /// The node used its keys once for exactly this question.
+    KeysProved(ProbeKeys),
     Done,
     Acted(rtdb_cell_records::records::LifecycleOutcome),
     GrantRootRotated(u64),
@@ -259,7 +276,7 @@ pub fn admits(own: &PoolAddress, peer: &Certified, request: &Request) -> bool {
         _ if !sender => false,
         Request::SealHandoff { last_writer, .. } =>
             !own.is_control() && peer.scope.same_pool(own) && peer.key == *last_writer,
-        Request::Maintain { .. } | Request::RunScopeJob { .. } =>
+        Request::ProbeKeys(_) | Request::Maintain { .. } | Request::RunScopeJob { .. } =>
             !own.is_control() && peer.scope.same_pool(own),
         Request::DisposeRegisters { .. } | Request::RotateGrantRoot(_)
         | Request::ClaimRoute { .. } | Request::SucceedRoute { .. } | Request::CreateInstallation { .. }
@@ -788,6 +805,19 @@ mod tests {
         assert!(!admits(&pool_b, &other_writer, &seal));
         assert!(!admits(&pool_b, &certified("pool-a"), &seal));
         assert!(!admits(&pool_b, &certified(CONTROL_POOL), &seal), "the control plane writes no database");
+    }
+
+    #[test]
+    fn only_a_member_of_the_same_pool_asks_a_node_to_prove_its_keys() {
+        let own = PoolAddress::new("cell-a", "pool-a").unwrap();
+        let ask = Request::ProbeKeys(ProbeKeys {
+            db: Db(uuid::Uuid::from_u128(7)), head: 3, segment: uuid::Uuid::from_u128(9), successor: [2; 32], asked: [4; 16],
+        });
+        assert!(admits(&own, &certified("pool-a"), &ask));
+        assert!(!admits(&own, &certified("pool-b"), &ask));
+        assert!(!admits(&own, &certified(CONTROL_POOL), &ask));
+        assert!(!admits(&own, &Certified { role: rtdb_identity::PoolRole::Follower, ..certified("pool-a") }, &ask));
+        assert_eq!(serde_json::from_slice::<Request>(&serde_json::to_vec(&ask).unwrap()).unwrap(), ask);
     }
 
     #[tokio::test]

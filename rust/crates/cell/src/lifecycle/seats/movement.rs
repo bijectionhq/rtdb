@@ -5,7 +5,7 @@ use super::*;
 impl Seats {
     /// Fences the held writer and returns its checked predecessor only after the fence confirms. This node stops serving
     /// and releases the seat when the segment is closed or may be. A failure before any fence was sent leaves both.
-    /// When `target` is [`MoveFenceTarget::ExpectedTenure`], verifies under the database turn that
+    /// When `target` names a tenure, verifies under the database turn that
     /// both the held seat and observed head still match `(writer_epoch, segment)` before stopping
     /// or fencing, refusing `HEAD_MOVED` if the writer rolled, moved away, or returned on a newer epoch.
     pub async fn fence_for_move(
@@ -13,14 +13,14 @@ impl Seats {
         db: Db,
         target: crate::lifecycle::acts::MoveFenceTarget,
     ) -> Result<Option<Handed>> {
-        let serving = match target {
-            crate::lifecycle::acts::MoveFenceTarget::AnyHeld => {
+        let serving = match target.expected() {
+            None => {
                 let Some(serving) = self.held(db) else { return Ok(None) };
                 serving
             }
-            crate::lifecycle::acts::MoveFenceTarget::ExpectedTenure { writer_epoch, segment } => {
+            Some((writer_epoch, segment)) => {
                 let Some(seated) = self.residency.get(db).and_then(|tenancy| tenancy.held()) else {
-                    return Err(head_moved(db, "the pre-warmed writer is no longer held"));
+                    return Err(head_moved(db, "the writer this move is for is no longer held"));
                 };
                 let observed = self.observe(db).await?.ok_or_else(no_head)?;
                 let decided = Decision { epoch: writer_epoch, basis: Basis::Segment(segment.0) };
@@ -30,12 +30,12 @@ impl Seats {
                     || !current.is_some_and(|current| tenure::authorizes(decided, current))
                     || self.names_tenure(&observed, &seated.seat, writer_epoch).is_none()
                 {
-                    return Err(head_moved(db, "the pre-warmed head moved before cutover"));
+                    return Err(head_moved(db, "the head moved before this move's cutover"));
                 }
                 seated.seat
             }
         };
-        let fenced = match serving.fence_for_move(rtdb_writer::MoveBasis::Settled).await {
+        let fenced = match serving.fence_for_move(target.basis()).await {
             Ok(rtdb_writer::FencedForMove::NotFenced(error)) => return Err(error),
             fenced => fenced,
         };

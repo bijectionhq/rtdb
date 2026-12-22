@@ -146,8 +146,8 @@ impl LifecycleActs {
         self.move_writer_for(db, MoveFenceTarget::AnyHeld, budget).await
     }
 
-    /// Fences the local writer under the database turn subject to `target` (for pre-warmed cutovers,
-    /// verifying that the held seat and observed head still belong to the pre-warmed epoch and segment).
+    /// Fences the local writer under the database turn subject to `target` (for a target that names a
+    /// tenure, verifying that the held seat and observed head still belong to its epoch and segment).
     pub async fn move_writer_for(
         &self, db: Db, target: MoveFenceTarget, budget: &DispatchBudget,
     ) -> Result<Option<Handed>> {

@@ -173,6 +173,8 @@ pub struct Stand {
     undecided: Arc<Mutex<Option<crate::time::WitnessedDeadline>>>,
     /// The keeper votes of the last acknowledged append of `segment`, stored before the segment is fenced.
     votes: Arc<Mutex<Option<KeptVotes>>>,
+    /// The last send was refused because the key home did not give the segment key back, and no read of it worked since.
+    key_refused: Arc<AtomicBool>,
 }
 
 /// How [`Seat::recover_append`] settled the unknown appends of its segment.
@@ -245,7 +247,7 @@ impl Stand {
         Self {
             segment, installed_head, tail, own_segments, installed, witnesses: Default::default(),
             fence_seen: Arc::default(), unknown_seen: Arc::default(), retained_claims: Arc::default(),
-            head_lease: Arc::default(), undecided: Arc::default(), votes: Arc::default(),
+            head_lease: Arc::default(), undecided: Arc::default(), votes: Arc::default(), key_refused: Arc::default(),
         }
     }
 
@@ -260,6 +262,7 @@ impl Stand {
             own_segments: self.own_segments.clone(), installed: self.installed, witnesses: Default::default(),
             fence_seen: Arc::default(), unknown_seen: Arc::default(), retained_claims: Arc::default(),
             head_lease: Arc::default(), undecided: Arc::default(), votes: Arc::clone(&self.votes),
+            key_refused: Arc::clone(&self.key_refused),
         }
     }
 
@@ -274,6 +277,13 @@ impl Stand {
     /// An observation that an append outcome on this segment is uncertain (rejected, wrong-end, unbound, or lost task),
     /// ending the head lease, blocking ordinary in-place rolls, and requiring fenced recovery.
     pub fn mark_unknown(&self) { self.unknown_seen.store(true, Ordering::Release); }
+
+    /// A send was refused for want of the segment key. It bears on no authority: the writer keeps its segment.
+    pub(crate) fn mark_key_refused(&self) { self.key_refused.store(true, Ordering::Release); }
+
+    pub fn clear_key_refused(&self) { self.key_refused.store(false, Ordering::Release); }
+
+    pub fn key_refused(&self) -> bool { self.key_refused.load(Ordering::Acquire) }
 
     /// Retain the original packet even when another unresolved claim starts earlier.
     pub fn mark_unknown_claim(&self, claim: AppendExpectation) {
@@ -928,6 +938,9 @@ impl Seat {
         let outcome = observed(&stand, writer.append_with_ceiling(at, records, max_wall_us));
         if let (Some((capacity, round)), Err(WriteError::Unknown(_))) = (&round, &outcome) {
             capacity.unknown(round);
+        }
+        if matches!(&outcome, Err(WriteError::Definite(Refusal::KeyUnavailable))) {
+            stand.mark_key_refused();
         }
         if matches!(&outcome, Err(WriteError::Unknown(_))) {
             stand.mark_unknown_claim(caller_expected);

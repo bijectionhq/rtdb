@@ -13,7 +13,7 @@ use crate::peer::{Answer, Dialer, NodeRef, Request, Verdict};
 
 use super::{NodePresence, residency::{InUse, NodeServing, WakeKind, not_held}};
 
-const TAKEOVER_WITHIN: Duration = Duration::from_secs(30);
+pub(super) const TAKEOVER_WITHIN: Duration = Duration::from_secs(30);
 /// How long a read waits for a follower to accept its relay before it tries the next one.
 const FOLLOWER_DIAL_WITHIN: Duration = Duration::from_secs(2);
 /// How many of a database's placed followers a read tries before this node serves it itself.
@@ -41,13 +41,13 @@ pub enum AdapterWriter {
 
 pub struct Mover {
     wall: Arc<dyn WallClock>,
-    residency: Arc<NodeServing>,
-    presence: Arc<NodePresence>,
-    dialer: Dialer,
+    pub(super) residency: Arc<NodeServing>,
+    pub(super) presence: Arc<NodePresence>,
+    pub(super) dialer: Dialer,
     /// Dials the followers reads are relayed to.
     followers: Dialer,
     pace: Duration,
-    exit: CancellationToken,
+    pub(super) exit: CancellationToken,
 }
 
 impl Mover {
@@ -310,7 +310,7 @@ impl Mover {
         self.hand_over_for(db_id, candidate, budget, crate::lifecycle::acts::MoveFenceTarget::AnyHeld).await
     }
 
-    async fn hand_over_for(
+    pub(super) async fn hand_over_for(
         &self,
         db_id: DatabaseId,
         candidate: &WriterPeer,
@@ -318,11 +318,15 @@ impl Mover {
         target: crate::lifecycle::acts::MoveFenceTarget,
     ) -> Result<()> {
         if budget.expired() { return Err(dispatch_unavailable()); }
-        let expected_epoch = match target {
-            crate::lifecycle::acts::MoveFenceTarget::AnyHeld => None,
-            crate::lifecycle::acts::MoveFenceTarget::ExpectedTenure { writer_epoch, .. } => Some(writer_epoch),
-        };
-        self.residency.plan_jobs_for_epoch(db_id, expected_epoch).await?;
+        let expected_epoch = target.expected().map(|(writer_epoch, _)| writer_epoch);
+        let planned = budget.run(self.residency.plan_jobs_for_epoch(db_id, expected_epoch)).await.ok_or_else(dispatch_unavailable)?;
+        match target.basis() {
+            rtdb_writer::MoveBasis::Settled => planned?,
+            // The successor plans what the database owes after it has replayed the log, as after a node's death.
+            rtdb_writer::MoveBasis::Unread => if let Err(error) = planned {
+                tracing::warn!(%db_id, code = %error.code.name, "A writer that cannot read its key left its jobs to the successor");
+            },
+        }
         let Some(fenced) = self.residency.acts().move_writer_for(Db(db_id.uuid()), target, budget).await? else { return Ok(()) };
         let request = Request::SealHandoff { db_id, handed: fenced.version, last_writer: fenced.last_writer };
         match self.dialer.request_writer_peer(candidate, &request, budget).await? {
@@ -341,7 +345,7 @@ impl Mover {
         self.exit.cancel();
     }
 
-    fn successor(&self, db_id: DatabaseId) -> Option<WriterPeer> {
+    pub(super) fn successor(&self, db_id: DatabaseId) -> Option<WriterPeer> {
         let seats = self.residency.seats();
         let key = Db(db_id.uuid()).to_string();
         let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());

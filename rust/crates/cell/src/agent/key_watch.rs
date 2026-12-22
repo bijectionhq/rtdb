@@ -1,0 +1,261 @@
+//! A writer whose node cannot read its segment's key. The node keeps the seat, asks the ranked successor whether it can use
+//! its keys, and hands the database over only on a proof ([`key_act`] decides each step).
+
+use std::{collections::HashMap, time::Duration};
+
+use futures::StreamExt;
+use logkeeper_contract::{KEY_WATCH, L_KEY, SegmentId, effects::Tick};
+use rtdb_cell_membership::{dispatch::DispatchBudget, membership::WriterPeer};
+use rtdb_observe::Incident;
+use rtdb_store::register::Db;
+use rtdb_value::{coord::DatabaseId, error::{Anomaly, Code, Result}};
+use tokio_util::sync::CancellationToken;
+
+use super::mover::{Mover, TAKEOVER_WITHIN};
+use crate::lifecycle::{acts::MoveFenceTarget, dispatch_unavailable, succession::{KeyAct, KeyQuestion, key_act}};
+use crate::peer::{Answer, ProbeKeys, Request};
+
+/// How long a node's own reads of a segment's key fail before it asks the successor, and the least time between two
+/// questions for one database.
+///
+/// It is as long as a key copy can stay in memory after its last proof, so a key home that is away for less moves nothing.
+/// It is no shorter than one whole move, so a database is never asked about while an earlier answer can still move it.
+pub(super) const SEAT_WITHOUT_KEY_FOR: Duration = L_KEY.saturating_add(KEY_WATCH);
+const _: () = assert!(SEAT_WITHOUT_KEY_FOR.as_nanos() >= L_KEY.as_nanos() + KEY_WATCH.as_nanos());
+const _: () = assert!(SEAT_WITHOUT_KEY_FOR.as_nanos() >= TAKEOVER_WITHIN.as_nanos());
+
+/// How long a node remembers that it gave a database away for want of a key.
+const MOVES_COUNTED_FOR: Duration = Duration::from_secs(24 * 60 * 60);
+/// From this many moves on, an operator is told. The second one means that the database came back in between, so it has
+/// moved at least three times.
+const MOVES_TOLD: usize = 2;
+
+/// The wait before the next question after `moves` moves within [`MOVES_COUNTED_FOR`]: twice as long for each.
+///
+/// Two nodes whose keys fail in turn would otherwise pass a database back and forth for ever. The waits of one node are
+/// sums of a doubling series, so it gives a database away at most eleven times within a day.
+fn wait_after(moves: usize) -> Duration {
+    u32::try_from(moves).ok().and_then(|moves| 1_u32.checked_shl(moves))
+        .map_or(Duration::MAX, |times| SEAT_WITHOUT_KEY_FOR.saturating_mul(times))
+}
+
+/// How often a node reads the keys of the seats that are in doubt.
+const LOOK_EVERY: Duration = Duration::from_secs(5);
+/// How long one own read may take. A slower one has failed.
+const KEY_READ_WITHIN: Duration = Duration::from_secs(5);
+/// How many seats one look treats at once.
+const SEATS_AT_ONCE: usize = 16;
+
+/// Seats that kept a segment whose key this node cannot read, because no successor proved that it can or because the
+/// longer wait after earlier moves still runs.
+pub const SEAT_WITHOUT_KEY_TOTAL: &str = "rtdb_seat_without_key_total";
+
+/// Moves for want of a key by a node that had already given the same database away within the last day.
+pub const SEAT_MOVED_OFTEN_TOTAL: &str = "rtdb_seat_moved_often_total";
+
+/// Metric name and anomaly code for each series a host registers at startup.
+pub const METRICS: [(&str, Code); 2] = [
+    (SEAT_WITHOUT_KEY_TOTAL, rtdb_log::errors::SEGMENT_KEY_UNAVAILABLE),
+    (SEAT_MOVED_OFTEN_TOTAL, rtdb_log::errors::SEGMENT_KEY_UNAVAILABLE),
+];
+
+/// A held writer and the segment whose key it needs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct KeySeat {
+    pub(super) writer_epoch: u64,
+    pub(super) segment: SegmentId,
+}
+
+/// What this node remembers of one database between two looks.
+#[derive(Clone, Default)]
+struct Doubt {
+    /// The seat, and when the first of its failed reads began. `None` once a read worked.
+    unread: Option<(KeySeat, Tick)>,
+    /// When the last question to a successor began. It outlives the seat, so a database that comes back is not asked about
+    /// again at once.
+    asked: Option<Tick>,
+    /// When an operator was last told that the seat stays.
+    told: Option<Tick>,
+    /// When this node gave the database away for want of a key, within [`MOVES_COUNTED_FOR`]. Only this node's own moves,
+    /// and only since it started.
+    moves: Vec<Tick>,
+}
+
+/// The answer of `successor` that it could use its keys for one database at one head version. [`Mover::ask_successor`]
+/// alone makes it and [`Mover::hand_over_proved`] uses it up, so no proof serves two moves.
+struct KeyProof {
+    db_id: DatabaseId,
+    seat: KeySeat,
+    successor: WriterPeer,
+}
+
+fn micros(duration: Duration) -> u64 { u64::try_from(duration.as_micros()).unwrap_or(u64::MAX) }
+
+/// Looks at the seats in doubt until the node stops. A look treats every seat to its end before the next one begins.
+pub(super) async fn watch_segment_keys(mover: &Mover, cancellation: CancellationToken) {
+    let clock = mover.dialer.monotonic();
+    let mut doubts = HashMap::new();
+    loop {
+        tokio::select! {
+            biased;
+            _ = cancellation.cancelled() => return,
+            _ = mover.exit.cancelled() => return,
+            () = async {
+                clock.sleep(LOOK_EVERY).await;
+                mover.look_at_keys(&mut doubts).await;
+            } => {}
+        }
+    }
+}
+
+impl Mover {
+    async fn look_at_keys(&self, doubts: &mut HashMap<DatabaseId, Doubt>) {
+        // A drain already moves every database.
+        if self.presence.is_draining() { return; }
+        let now = self.dialer.monotonic().now();
+        let seats = self.residency.seats_in_key_doubt();
+        let looks: Vec<_> = seats.into_iter().map(|(db_id, seat)| {
+            let mut doubt = doubts.remove(&db_id).unwrap_or_default();
+            if doubt.unread.is_some_and(|(of, _)| of != seat) { doubt.unread = None; }
+            doubt.moves.retain(|moved| now.saturating_duration_since(*moved) < MOVES_COUNTED_FOR);
+            (db_id, seat, doubt)
+        }).collect();
+        // The other databases keep only what still delays a question: its last one and the moves of the last day.
+        doubts.retain(|_, doubt| {
+            doubt.unread = None;
+            doubt.moves.retain(|moved| now.saturating_duration_since(*moved) < MOVES_COUNTED_FOR);
+            !doubt.moves.is_empty()
+                || doubt.asked.is_some_and(|asked| now.saturating_duration_since(asked) < SEAT_WITHOUT_KEY_FOR)
+        });
+        let looked: Vec<_> = futures::stream::iter(looks)
+            .map(|(db_id, seat, doubt)| async move { (db_id, self.look_at_key(db_id, seat, doubt).await) })
+            .buffer_unordered(SEATS_AT_ONCE)
+            .collect().await;
+        doubts.extend(looked);
+    }
+
+    async fn look_at_key(&self, db_id: DatabaseId, seat: KeySeat, mut doubt: Doubt) -> Doubt {
+        let clock = self.dialer.monotonic();
+        let since = |from: Tick| micros(clock.now().saturating_duration_since(from));
+        let (wait_us, good_us) = (micros(wait_after(doubt.moves.len())), micros(TAKEOVER_WITHIN));
+
+        let began = clock.now();
+        if self.own_key_read(db_id, seat, &DispatchBudget::within(clock, KEY_READ_WITHIN)).await.is_ok() {
+            self.residency.key_was_read(db_id, seat);
+            doubt.unread = None;
+            return doubt;
+        }
+        let (_, failing_since) = *doubt.unread.get_or_insert((seat, began));
+        let idle = KeyQuestion::Idle { since_us: doubt.asked.map(since) };
+        if key_act(Some(since(failing_since)), idle, wait_us, good_us) != KeyAct::Ask {
+            let told = doubt.told.max(doubt.asked).max(Some(failing_since));
+            if !doubt.moves.is_empty() && told.is_some_and(|told| since(told) >= micros(SEAT_WITHOUT_KEY_FOR)) {
+                doubt.told = Some(clock.now());
+                self.alarm(db_id, format!("The next question waits longer, after {} moves within a day", doubt.moves.len()));
+            }
+            return doubt;
+        }
+
+        // The question, the second read, the fence and the successor's seal spend this one budget, which starts before the
+        // question is sent.
+        let asked = clock.now();
+        doubt.asked = Some(asked);
+        let budget = &DispatchBudget::within(clock, TAKEOVER_WITHIN);
+        let proof = self.ask_successor(db_id, seat, budget).await;
+        let unread_us = match self.own_key_read(db_id, seat, budget).await {
+            Ok(()) => None,
+            Err(_) => Some(since(failing_since)),
+        };
+        let answered = KeyQuestion::Answered { proved: proof.is_ok(), age_us: since(asked) };
+        match (key_act(unread_us, answered, wait_us, good_us), proof) {
+            (KeyAct::Move, Ok(proof)) => {
+                let successor = proof.successor.node().clone();
+                // A move that fails counts too, because the seat can already be gone.
+                doubt.moves.push(clock.now());
+                if doubt.moves.len() >= MOVES_TOLD { self.moved_often(db_id, doubt.moves.len()); }
+                match self.hand_over_proved(proof, budget).await {
+                    Ok(()) => tracing::warn!(%db_id, %successor, "This node could not read a segment key and handed the database to a node that can"),
+                    Err(error) => self.alarm(db_id, format!("The move to {successor}, which can use the keys, failed: {error}")),
+                }
+            }
+            (KeyAct::Keep, _) => {
+                self.residency.key_was_read(db_id, seat);
+                doubt.unread = None;
+            }
+            (_, Err(error)) => self.alarm(db_id, format!("No successor proved that it can use the keys: {error}")),
+            (_, Ok(proof)) => self.alarm(db_id, format!("The proof of {} came too late for a move", proof.successor.node())),
+        }
+        doubt
+    }
+
+    /// The writer stays where it is, and an operator is told: once for each question, so the count rises while it lasts.
+    fn alarm(&self, db_id: DatabaseId, detail: String) {
+        tracing::error!(%db_id, detail, "This node writes the database and cannot read its segment key");
+        self.residency.incidents().record(
+            Incident::new(SEAT_WITHOUT_KEY_TOTAL, rtdb_log::errors::SEGMENT_KEY_UNAVAILABLE.name, detail).with_database(db_id.to_string()),
+        );
+    }
+
+    /// Tells an operator that the database goes back and forth.
+    fn moved_often(&self, db_id: DatabaseId, moves: usize) {
+        let detail = format!("This node gave the database away {moves} times within a day because it could not read the segment key");
+        tracing::error!(%db_id, detail, "A database moves between nodes that cannot read its segment key");
+        self.residency.incidents().record(
+            Incident::new(SEAT_MOVED_OFTEN_TOTAL, rtdb_log::errors::SEGMENT_KEY_UNAVAILABLE.name, detail).with_database(db_id.to_string()),
+        );
+    }
+
+    /// One read of the stored key, past every copy in memory, that ends within [`KEY_READ_WITHIN`] and `budget`.
+    async fn own_key_read(&self, db_id: DatabaseId, seat: KeySeat, budget: &DispatchBudget) -> Result<()> {
+        let log = self.residency.seats().pool_log().database(db_id.uuid());
+        let read = rtdb_net::timeout(self.dialer.monotonic().as_ref(), KEY_READ_WITHIN, log.read_stored_key(seat.segment));
+        budget.run(read).await.flatten().ok_or_else(dispatch_unavailable)?
+    }
+
+    /// Asks the ranked successor of `db_id` to use its keys once, for the head as it is now. The answer must repeat the
+    /// question, with its random value.
+    async fn ask_successor(&self, db_id: DatabaseId, seat: KeySeat, budget: &DispatchBudget) -> Result<KeyProof> {
+        let successor = self.successor(db_id).ok_or_else(|| no_proof("no other node of the pool can take the database"))?;
+        let db = Db(db_id.uuid());
+        let seats = self.residency.seats();
+        let observed = budget.run(seats.observe(db)).await.ok_or_else(dispatch_unavailable)??
+            .filter(|observed| observed.head.value.segment().is_some_and(|segment| segment.id == seat.segment))
+            .ok_or_else(|| no_proof("the head left the segment"))?;
+        let question = ProbeKeys {
+            db,
+            head: observed.head.version.0,
+            segment: uuid::Uuid::from_u128(seat.segment.0),
+            successor: successor.writer(),
+            asked: rtdb_effects::entropy::uuid_from(self.residency.entropy()).map_err(rtdb_effects::entropy_failed)?,
+        };
+        match self.dialer.request_writer_peer(&successor, &Request::ProbeKeys(question.clone()), budget).await? {
+            Answer::KeysProved(answered) if answered == question => Ok(KeyProof { db_id, seat, successor }),
+            Answer::Refused(error) => Err(error),
+            _ => Err(no_proof("the answer is to another question")),
+        }
+    }
+
+    /// The planned move to the node that gave `proof`, for the tenure and segment it names and no other.
+    async fn hand_over_proved(&self, proof: KeyProof, budget: &DispatchBudget) -> Result<()> {
+        let KeyProof { db_id, seat: KeySeat { writer_epoch, segment }, successor } = proof;
+        self.hand_over_for(db_id, &successor, budget, MoveFenceTarget::UnreadTenure { writer_epoch, segment }).await
+    }
+}
+
+fn no_proof(reason: &'static str) -> Anomaly {
+    Anomaly::from_code(rtdb_cell_records::errors::TAKEOVER, reason)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_move_within_a_day_doubles_the_wait_and_eleven_fill_the_day() {
+        assert_eq!(wait_after(0), SEAT_WITHOUT_KEY_FOR);
+        for moves in 0..40 { assert!(wait_after(moves + 1) >= wait_after(moves).saturating_mul(if moves < 31 { 2 } else { 1 })); }
+        let spent = |moves: usize| (1..moves).map(wait_after).sum::<Duration>();
+        assert!(spent(11) < MOVES_COUNTED_FOR, "the eleventh move still fits");
+        assert!(spent(12) >= MOVES_COUNTED_FOR, "the twelfth does not");
+    }
+}

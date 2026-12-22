@@ -4648,6 +4648,24 @@ class ControlPlaneShellTests(ShellCase):
         ):
             self.check_rejected_replacements("membership", law, original, (replacement,))
 
+    def test_a_seat_without_its_key_moves_only_on_a_proof(self):
+        for law, original, replacement in (
+            ("a database moves for want of a key only on the proof of the node it goes to",
+             "(KeyAct::Move, Ok(proof)) => {", "(_, Ok(proof)) => {"),
+            ("a database moves for want of a key only on the proof of the node it goes to",
+             "let unread_us = match self.own_key_read(db_id, seat, budget).await {\n            Ok(()) => None,",
+             "let unread_us = match self.own_key_read(db_id, seat, budget).await {\n            Ok(()) => Some(since(failing_since)),"),
+            ("a database moves for want of a key only on the proof of the node it goes to",
+             "MoveFenceTarget::UnreadTenure { writer_epoch, segment }", "MoveFenceTarget::AnyHeld"),
+            ("a key proof repeats the whole question that this node drew",
+             "Answer::KeysProved(answered) if answered == question =>", "Answer::KeysProved(_) =>"),
+            ("a node proves its keys only to the writer of the head that the question names",
+             "Head::Hot { writer, .. } if *writer == asker);", "Head::Hot { .. });"),
+            ("a node proves its keys only to the writer of the head that the question names",
+             "self.log().database(asked.db.0).probe_keys(segment).await", "Ok(())"),
+        ):
+            self.check_rejected_replacements("membership", law, original, (replacement,))
+
     def test_planned_handoff_uses_the_caller_cutoff_at_the_turn(self):
         self.check_rejected_replacements(
             "membership", "a source waiting for its database turn spends the caller deadline before fencing",

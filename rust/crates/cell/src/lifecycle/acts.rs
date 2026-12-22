@@ -447,6 +447,29 @@ pub enum MoveFenceTarget {
         writer_epoch: u64,
         segment: logkeeper_contract::SegmentId,
     },
+    /// As `ExpectedTenure`, for a writer whose node cannot read the key of `segment`. A successor has proved that it can.
+    UnreadTenure {
+        writer_epoch: u64,
+        segment: logkeeper_contract::SegmentId,
+    },
+}
+
+impl MoveFenceTarget {
+    /// The writer epoch and segment the fence is for, or `None` for whichever writer is held.
+    pub fn expected(self) -> Option<(u64, logkeeper_contract::SegmentId)> {
+        match self {
+            Self::AnyHeld => None,
+            Self::ExpectedTenure { writer_epoch, segment } | Self::UnreadTenure { writer_epoch, segment } => Some((writer_epoch, segment)),
+        }
+    }
+
+    /// What the writer does before its fence.
+    pub fn basis(self) -> rtdb_writer::MoveBasis {
+        match self {
+            Self::AnyHeld | Self::ExpectedTenure { .. } => rtdb_writer::MoveBasis::Settled,
+            Self::UnreadTenure { .. } => rtdb_writer::MoveBasis::Unread,
+        }
+    }
 }
 
 /// Passive executor running pure `decide` / [`SealPlan`] plans under each database's single
