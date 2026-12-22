@@ -13,8 +13,10 @@ mod body;
 mod query;
 mod retained;
 mod status;
+mod vacant;
 pub(super) use query::require;
 pub(crate) use retained::Retained;
+pub(crate) use vacant::{Slot, Vacant};
 pub(super) use retained::{from_read, same_row};
 
 use super::db_writer::{ReceiptRow, Reads};
@@ -417,7 +419,7 @@ impl TransactState {
 
     /// The durable receipt of a family erase resolution, where the member resolved the erase already.
     pub fn resolution_retry(&self, set: &ReadSet, resolution: &crate::request::FamilyResolution) -> Result<Lookup<Option<Receipt>>> {
-        lookup_view(set, self.head(), |view| super::decide::resolve::retry_receipt(view, resolution))
+        lookup_view(set, self.head(), |view| super::decide::resolve::retry_receipt(view, resolution).map(Slot::taken))
     }
 
     /// The receipt read key for any closed kernel request that records a receipt in `rtdb$receipts`.
@@ -467,11 +469,11 @@ impl TransactState {
             Request::Publication(_) => Ok(Lookup::Found(None)),
             Request::Router(router) => {
                 let key = router.retry()?;
-                lookup_view(set, self.head(), |view| super::decide::router::retry_receipt(view, &key))
+                lookup_view(set, self.head(), |view| super::decide::router::retry_receipt(view, &key).map(Slot::taken))
             }
             Request::RouterCalibration(router) => {
                 let key = router.retry()?;
-                lookup_view(set, self.head(), |view| super::decide::router::retry_receipt(view, &key))
+                lookup_view(set, self.head(), |view| super::decide::router::retry_receipt(view, &key).map(Slot::taken))
             }
         }
     }

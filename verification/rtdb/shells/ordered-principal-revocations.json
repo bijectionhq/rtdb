@@ -13,7 +13,7 @@
         "rust/crates/tx/src/transact/decide.rs"
       ],
       "require": {
-        "fresh namespace actors use the ordered revocation checkpoint after exact receipt comparison": "let stored = view\\.receipt_at\\(request\\.anchor, receipt_namespace, &request\\.key\\)\\?;\\s*if request\\.adapter\\.is_some\\(\\) \\{\\s*let canonical_request = request\\.canonical_request\\(\\)\\?;\\s*if let Some\\(stored\\) = stored \\{\\s*return adapter_resolve::retry_adapter\\(view\\.cut, view\\.meta\\(\\), request, stored, adapter_receipt_retention\\)\\s*\\.map\\(Decision::Answer\\);\\s*\\}\\s*return adapter_resolve::resolve_adapter\\(view, adapter_resolve::AdapterResolve \\{\\s*request, position, time, census_moment, witnessed_lower, witnessed_upper, now,\\s*canonical_request, typed_places, counter_epoch, answer_replays,\\s*committed_fence_head, legal_erasure_bound, firing,\\s*\\}\\);\\s*\\}"
+        "fresh namespace actors use the ordered revocation checkpoint after exact receipt comparison": "let stored = view\\.receipt_at\\(request\\.anchor, receipt_namespace, &request\\.key\\)\\?;\\s*if request\\.adapter\\.is_some\\(\\) \\{\\s*let canonical_request = request\\.canonical_request\\(\\)\\?;\\s*let vacant = match stored \\{\\s*Slot::Taken\\(stored\\) => \\{\\s*return adapter_resolve::retry_adapter\\(view\\.cut, view\\.meta\\(\\), request, stored, adapter_receipt_retention\\)\\s*\\.map\\(Decision::Answer\\);\\s*\\}\\s*Slot::Vacant\\(vacant\\) => vacant,\\s*\\};\\s*return adapter_resolve::resolve_adapter\\(view, vacant, adapter_resolve::AdapterResolve \\{\\s*request, position, time, census_moment, witnessed_lower, witnessed_upper, now,\\s*canonical_request, typed_places, counter_epoch, answer_replays,\\s*committed_fence_head, legal_erasure_bound, firing,\\s*\\}\\);\\s*\\}"
       }
     },
     {
@@ -21,7 +21,7 @@
         "rust/crates/tx/src/transact/adapter_resolve/judgment.rs"
       ],
       "require": {
-        "the fresh judgment applies the ordered revocation checkpoint": "fn resolve_adapter\\([\\s\\S]*?if\\s+revoked_action\\(view\\.meta\\(\\)\\.principal_revocations\\(\\),\\s+principal,\\s+submit\\.has_fence_writes\\(\\),\\s+\\&adapter\\.fences\\)\\s+\\{\\s+return\\s+Ok\\(Decision::Answer\\(answer\\(\\&request\\.key,\\s+view\\.cut,\\s+Evidence::Unrecorded\\(\\s+Refusal::Unauthorized,\\s+\\)\\)\\)\\);\\s+\\}[\\s\\S]*?\\(writes_fence\\s+\\|\\|\\s+!fences\\.claims\\.is_empty\\(\\)\\)\\s+\\&\\&\\s+revocations\\.get\\(principal\\)\\.is_some\\(\\)"
+        "the fresh judgment applies the ordered revocation checkpoint": "fn resolve_adapter<'v>\\([\\s\\S]*?if\\s+revoked_action\\(view\\.meta\\(\\)\\.principal_revocations\\(\\),\\s+principal,\\s+submit\\.has_fence_writes\\(\\),\\s+\\&adapter\\.fences\\)\\s+\\{\\s+return\\s+Ok\\(Decision::Answer\\(answer\\(\\&request\\.key,\\s+view\\.cut,\\s+Evidence::Unrecorded\\(\\s+Refusal::Unauthorized,\\s+\\)\\)\\)\\);\\s+\\}[\\s\\S]*?\\(writes_fence\\s+\\|\\|\\s+!fences\\.claims\\.is_empty\\(\\)\\)\\s+\\&\\&\\s+revocations\\.get\\(principal\\)\\.is_some\\(\\)"
       }
     },
     {

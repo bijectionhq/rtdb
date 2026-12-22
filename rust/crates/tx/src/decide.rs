@@ -213,17 +213,17 @@ pub fn dispatch_request(
 }
 
 /// The result of dispatching any [`Request`] through [`dispatch`].
-pub(crate) enum DispatchOutcome {
-    Transaction(TxDecision),
+pub(crate) enum DispatchOutcome<'v> {
+    Transaction(TxDecision<'v>),
     Publication(PublicationDecision),
 }
 
 /// Dispatches any closed [`Request`] through one exhaustive `match`.
-pub(crate) fn dispatch(
-    view: &View<'_>,
+pub(crate) fn dispatch<'v>(
+    view: &View<'v>,
     request: &Request,
     context: DecisionContext<'_>,
-) -> Result<DispatchOutcome> {
+) -> Result<DispatchOutcome<'v>> {
     match request {
         Request::Write(write) => {
             let input = Input {

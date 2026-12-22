@@ -76,7 +76,7 @@ pub mod peer;
 pub(crate) mod frame;
 mod publication;
 pub(crate) mod receipts;
-use receipts::{StoredReceipt, unknown_receipt};
+use receipts::{Slot, StoredReceipt, Vacant, unknown_receipt};
 use crate::ledger::admit_key as _;
 pub use receipts::{Lookup, ReceiptMatch, RetryVerdict, optional_receipt, read_until, require_retained_staging_release};
 pub use adapter_resolve::probe_single_log_descendant_bindings;

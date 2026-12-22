@@ -58,18 +58,23 @@ pub(in crate::transact) fn validate_admission(tx: &ResolvedTransact) -> Result<(
     Ok(())
 }
 
-pub(in crate::transact) fn retry_receipt(view: &View<'_>, key: &TxKey) -> Result<Option<Receipt>> {
-    let Some(stored) = view.receipt(key.namespace, &key.key)? else { return Ok(None); };
-    let stored = stored.body()?;
+pub(in crate::transact) fn retry_receipt<'v>(view: &View<'v>, key: &TxKey) -> Result<Slot<'v, Receipt>> {
+    let stored = match view.receipt(key.namespace, &key.key)? {
+        Slot::Taken(stored) => stored.body()?,
+        Slot::Vacant(vacant) => return Ok(Slot::Vacant(vacant)),
+    };
     let fingerprint = router_fingerprint(&key.key)?;
     // The key is the request's fingerprint, so a stored row under it with another fingerprint is corrupt, not a conflict.
     if !stored.compare(fingerprint) { return Err(invalid_record()); }
-    Ok(Some(stored.receipt.into_replay()))
+    Ok(Slot::Taken(stored.receipt.into_replay()))
 }
 
-pub(crate) fn decide_router(view: &View<'_>, request: &RouterCommit, frame: Frame, now: Timestamp) -> Result<Decision> {
+pub(crate) fn decide_router<'v>(view: &View<'v>, request: &RouterCommit, frame: Frame, now: Timestamp) -> Result<Decision<'v>> {
     let key = request.retry()?;
-    if let Some(receipt) = retry_receipt(view, &key)? { return Ok(Decision::Answer(receipt)); }
+    let vacant = match retry_receipt(view, &key)? {
+        Slot::Taken(receipt) => return Ok(Decision::Answer(receipt)),
+        Slot::Vacant(vacant) => vacant,
+    };
     if request.basis != view.cut.basis {
         return Err(Anomaly::from_code(crate::errors::REQUIREMENT_FAILED, "The router plan's basis is no longer the writer's head"));
     }
@@ -137,14 +142,17 @@ pub(crate) fn decide_router(view: &View<'_>, request: &RouterCommit, frame: Fram
     if let Some(training) = training {
         effects.push(Effect::Put { table: router_models_table(), valid: Interval::ALL, cells: training_cells(generation.id(), training)? });
     }
-    append_router(view, key, effects, frame, now)
+    append_router(view, vacant, key, effects, frame, now)
 }
 
-pub(crate) fn decide_calibration(
-    view: &View<'_>, request: &RouterCalibrationCommit, frame: Frame, now: Timestamp,
-) -> Result<Decision> {
+pub(crate) fn decide_calibration<'v>(
+    view: &View<'v>, request: &RouterCalibrationCommit, frame: Frame, now: Timestamp,
+) -> Result<Decision<'v>> {
     let key = request.retry()?;
-    if let Some(receipt) = retry_receipt(view, &key)? { return Ok(Decision::Answer(receipt)); }
+    let vacant = match retry_receipt(view, &key)? {
+        Slot::Taken(receipt) => return Ok(Decision::Answer(receipt)),
+        Slot::Vacant(vacant) => vacant,
+    };
     let active_at = request.calibration.activated_at();
     if request.basis.order(view.cut.basis).is_none_or(std::cmp::Ordering::is_gt)
         || active_at > request.basis.version()
@@ -174,10 +182,12 @@ pub(crate) fn decide_calibration(
         return Err(Anomaly::from_code(rtdb_index::errors::INVALID_PROJECTION, "The calibration uses erased sample units"));
     }
     let cells = calibrated_cells(row, request, measured_in)?;
-    append_router(view, key, vec![Effect::Put { table, valid: Interval::ALL, cells }], frame, now)
+    append_router(view, vacant, key, vec![Effect::Put { table, valid: Interval::ALL, cells }], frame, now)
 }
 
-fn append_router(view: &View<'_>, key: TxKey, effects: Vec<Effect>, frame: Frame, now: Timestamp) -> Result<Decision> {
+fn append_router<'v>(
+    view: &View<'v>, vacant: Vacant<'v>, key: TxKey, effects: Vec<Effect>, frame: Frame, now: Timestamp,
+) -> Result<Decision<'v>> {
     let time = frame.time.ok_or_else(invalid_record)?.assigned().map_err(crate::system_time::time_refusal)?;
     let census_moment = frame.census_moment.ok_or_else(invalid_record)?;
     let fingerprint = router_fingerprint(&key.key)?;
@@ -192,7 +202,7 @@ fn append_router(view: &View<'_>, key: TxKey, effects: Vec<Effect>, frame: Frame
         admitted_at: now, census_moment, request: Some(RecordedRequest::order([ADMISSION_DOMAIN, &canonical].concat(), None)),
         adapter_frame: None, write_admission: None, reaction_retirements: None, kept_owner: None, opened: Default::default(), appended: None,
     };
-    Ok(Decision::Append { tx, typed: None, author: super::author::Engine::writes() })
+    Ok(Decision::Append { tx, typed: None, author: super::author::Engine::writes(), vacant })
 }
 
 /// Include each affected learned model in the same version-exact erase and taint its lifecycle row.

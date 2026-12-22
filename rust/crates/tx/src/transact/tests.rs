@@ -1663,7 +1663,8 @@ fn ordered_erase_replay(
     };
     let resolved = super::state::prepare(&head, &memory, &ReadSet::empty(before), None, |_| {
         let author = super::decide::author::ClearedArm::of(&Effects::default())?.author();
-        Ok(super::decide::Decision::Append { tx: record, typed: None, author })
+        let vacant = Vacant::assumed(&record);
+        Ok(super::decide::Decision::Append { tx: record, typed: None, author, vacant })
     })?;
     let Resolved::Decided(append) = resolved else { panic!("erase should need no row reads") };
     let encoded = append.entry()?;

@@ -1816,7 +1816,8 @@ class TransactionShellTests(ShellCase):
              "| AnomalyCategory::NotFound | AnomalyCategory::Forbidden | AnomalyCategory::Conflict)",
              "| AnomalyCategory::NotFound | AnomalyCategory::Forbidden)"),
             ("a decided transaction's frame holds its transaction's entry alone",
-             "            sections: entry,\n", "            sections: rtdb_history::Entry::default(),\n"),
+             "            sections: rtdb_history::Entry::default(),\n            witnessed: Vec::new(),\n            coordinates: Default::default(),\n        },\n",
+             "            sections: entry,\n            witnessed: Vec::new(),\n            coordinates: Default::default(),\n        },\n"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -3593,8 +3594,6 @@ class TransactionShellTests(ShellCase):
              ("|time| super::adapter_resolve::expired_deadline(time, retention, None),",)),
             ("expiry retains the deadline of the original or redacted row",
              "key.expired_horizon(meta.effective_retry_floor())", ("key.expired_horizon(None)", "key.horizon()")),
-            ("expiry retains the deadline of the original or redacted row",
-             "return Ok(Some(Retained::Expired { horizon }));", ("return Ok(None);",)),
             ("the read-only database port carries the exact request fingerprint to anchored status",
              "self.writes.anchored_receipt(key, None, anchor, rtdb_tx::transact::ReceiptMatch::AdapterFingerprint(fingerprint))",
              ("self.writes.anchored_receipt(key, None, anchor, rtdb_tx::transact::ReceiptMatch::Key)",)),

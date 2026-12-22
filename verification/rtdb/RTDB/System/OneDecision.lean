@@ -35,7 +35,7 @@ decided is fresh there (`OpenedHead.Control.a_filtered_child_decides_again`).
 
 | Premise | Owner | What supplies it |
 | --- | --- | --- |
-| `Judges` at the later instant | RTDB, transactions | Verus `decided_once` and link area `decided_once` (`judged_of_lookup`) for one lookup. `OpenedHead.decides_after_opening` for a writer that opened a root. That each decision is staged right after its lookup is bound by the source rule `decision-lookup`. |
+| `Judges` at the later instant | RTDB, transactions | Verus `decided_once` and link area `decided_once` (`judged_of_lookup`) for one lookup. `OpenedHead.decides_after_opening` for a writer that opened a root. That each decision is staged right after its lookup is a type (`receipts/vacant.rs`). The source rule `decision-lookup` binds a decision that moves to a later position. |
 | `kept` | Operator | Past a declared loss, only the positions up to its durable point. Without a loss it holds of itself. |
 | `Recovered` | As `RecoveredState` says | `recovered_state`. |
 | The root's retry floor, for `recovery_keeps_the_bound`, `lapsed_stays_refused` and `lapsed_in_run` | Recovery lane | No premise of its own. It is part of `Recovered`: the opened root holds the fold of the history to its cut, its floor included. That the bytes of the root decode to that fold is what `RecoveredState` asks of every other field too. Production also tests it where a lower floor would let a key be decided twice: a root whose head records a lower floor than its merges reclaimed under opens nowhere (`head_image_with`), and `checked_root_remembers` says what that test is worth by itself. |

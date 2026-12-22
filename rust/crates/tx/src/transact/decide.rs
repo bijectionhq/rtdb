@@ -13,7 +13,7 @@ pub(crate) mod resolve;
 pub(crate) mod router;
 pub(super) mod sql_indexes;
 
-pub(crate) enum Decision {
+pub(crate) enum Decision<'v> {
     Answer(Receipt),
     /// Non-terminal refusal when `witnessed_lo < not_before`: writes nothing and receipts nothing.
     NotYet { retry_after: std::time::Duration },
@@ -23,6 +23,8 @@ pub(crate) enum Decision {
         tx: ResolvedTransact,
         typed: Option<TypedArtifacts>,
         author: Author,
+        /// The lookup that found the record's own receipt slot empty in the view it was decided at.
+        vacant: Vacant<'v>,
     },
 }
 
@@ -41,22 +43,26 @@ fn session_resolution(request: &GuardedWrite) -> bool {
         && request.otherwise.is_empty()
 }
 
-pub(crate) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_retention: std::time::Duration) -> Result<Decision> {
+pub(crate) fn decide_request<'v>(view: &View<'v>, input: Input<'_>, adapter_receipt_retention: std::time::Duration) -> Result<Decision<'v>> {
     let Input { request, position, time, census_moment, witnessed_lower, witnessed_upper, now, features, claims, authority, visibility, typed_places, counter_epoch, legal_erasure_bound, answer_replays, committed_fence_head, firing } = input;
     if let Some((_, submit)) = request.adapter_submit() {
         submit.validate_unit_ids()?;
     }
-    let receipt_namespace = authority.map(|authority| authority.receipt_namespace);
+    // An adapter's receipt has no namespace, under any authority ([`adapter_resolve::resolve_adapter`]).
+    let receipt_namespace = authority.filter(|_| request.adapter.is_none()).map(|authority| authority.receipt_namespace);
     // A typed submission on a table placed by its key's place is decided at the place's owner, and its receipt is anchored
     // there (SHARD-v2): an adapter request names the place of its rows as its anchor, as an ordinary transaction does.
     let stored = view.receipt_at(request.anchor, receipt_namespace, &request.key)?;
     if request.adapter.is_some() {
         let canonical_request = request.canonical_request()?;
-        if let Some(stored) = stored {
-            return adapter_resolve::retry_adapter(view.cut, view.meta(), request, stored, adapter_receipt_retention)
-                .map(Decision::Answer);
-        }
-        return adapter_resolve::resolve_adapter(view, adapter_resolve::AdapterResolve {
+        let vacant = match stored {
+            Slot::Taken(stored) => {
+                return adapter_resolve::retry_adapter(view.cut, view.meta(), request, stored, adapter_receipt_retention)
+                    .map(Decision::Answer);
+            }
+            Slot::Vacant(vacant) => vacant,
+        };
+        return adapter_resolve::resolve_adapter(view, vacant, adapter_resolve::AdapterResolve {
             request, position, time, census_moment, witnessed_lower, witnessed_upper, now,
             canonical_request, typed_places, counter_epoch, answer_replays,
             committed_fence_head, legal_erasure_bound, firing,
@@ -65,14 +71,17 @@ pub(crate) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
     if firing.is_some() {
         return Err(invalid_record());
     }
-    if let Some(retained) = stored {
-        // A redacted receipt still occupies the key: the request is unverifiable at its position, never executed again.
-        let stored = retained.body()?;
-        if !stored.compare(request.retry_fingerprint(&request.canonical_request()?)) {
-            return Err(super::receipts::conflicting_key());
+    let vacant = match stored {
+        Slot::Taken(retained) => {
+            // A redacted receipt still occupies the key: the request is unverifiable at its position, never executed again.
+            let stored = retained.body()?;
+            if !stored.compare(request.retry_fingerprint(&request.canonical_request()?)) {
+                return Err(super::receipts::conflicting_key());
+            }
+            return Ok(Decision::Answer(stored.receipt.into_replay()));
         }
-        return Ok(Decision::Answer(stored.receipt.into_replay()));
-    }
+        Slot::Vacant(vacant) => vacant,
+    };
     let canonical_request = request.canonical_request()?;
     let fingerprint = request.retry_fingerprint(&canonical_request);
     let Window { not_before, before: window_before } = request.window;
@@ -149,7 +158,7 @@ pub(crate) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
         adapter_frame: None, write_admission: None, reaction_retirements: None, kept_owner: None,
         opened: super::opened::Opened::requested(&canonical_request), appended: None,
     };
-    Ok(Decision::Append { tx, typed: None, author })
+    Ok(Decision::Append { tx, typed: None, author, vacant })
 }
 
 pub(super) struct OpsDecisionInput<'a> {

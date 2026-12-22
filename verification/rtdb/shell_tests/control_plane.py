@@ -4587,8 +4587,8 @@ class ControlPlaneShellTests(ShellCase):
     def test_retained_submit_precedes_fresh_fence_admission(self):
         self.check_rejected_replacements(
             "tenure-fences", "every retained keyed Submit reaches exact receipt comparison before fresh fence admission (F1)",
-            "        if let Some(stored) = stored {\n            return adapter_resolve::retry_adapter",
-            ("        if let Some(stored) = stored.filter(|_| request.adapter_submit().is_some_and(|(_, submit)| submit.has_fence_writes())) {\n            return adapter_resolve::retry_adapter",),
+            "            Slot::Taken(stored) => {\n                return adapter_resolve::retry_adapter",
+            ("            Slot::Taken(stored) if request.adapter_submit().is_some_and(|(_, submit)| submit.has_fence_writes()) => {\n                return adapter_resolve::retry_adapter",),
         )
 
     def test_tenure_fences_refuse_a_different_issuer_and_keep_the_stamp_floor(self):

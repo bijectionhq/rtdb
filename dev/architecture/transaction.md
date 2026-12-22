@@ -619,6 +619,8 @@ A false condition contributes no deltas to that receipt.
 Retained receipts replay the recorded results at the original cut.
 Both prepare and replay call `StoredReceipt::row` with the erasure units alone.
 The stored namespace determines the row address alongside its key and anchor.
+A decision that appends takes a `Vacant`, the value of a lookup of its own view that found nothing (`receipts/vacant.rs`).
+`prepare` refuses a record that writes its receipt into another slot than the one looked up.
 The persisted body and addressed cells are separately readable, so `find_receipt_at` still checks their agreement and the original basis against the selected history.
 A write cancelled before ordering and a rolled-back refusal can leave the same application value and no reply.
 Only the former leaves the slot vacant before expiry.

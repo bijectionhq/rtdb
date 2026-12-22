@@ -86,7 +86,7 @@
       "require": {
         "a decision reads its request's receipt at the request's anchor": "let\\s+stored\\s+=\\s+view\\.receipt_at\\(request\\.anchor,\\s+receipt_namespace,\\s+\\&request\\.key\\)\\?;",
         "a request's read keys hold its receipt at its anchor": "keys\\.insert\\(ReceiptRow::read_key_at\\(request\\.anchor,\\s+namespace,\\s+\\&request\\.key\\)\\);",
-        "the view's receipt is the reads' at the same anchor": "super::receipts::find_receipt_at\\(self\\.reads, anchor, key, namespace\\)"
+        "the view's receipt is the reads' at the same anchor": "-> Result<Slot<'v>> \\{\\s*Slot::read\\(self, anchor, namespace, key\\)"
       }
     },
     {

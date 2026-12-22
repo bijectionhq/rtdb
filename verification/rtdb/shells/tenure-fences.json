@@ -124,7 +124,7 @@
         "rust/crates/tx/src/transact/decide.rs"
       ],
       "require": {
-        "every retained keyed Submit reaches exact receipt comparison before fresh fence admission (F1)": "let stored = view\\.receipt_at\\(request\\.anchor, receipt_namespace, &request\\.key\\)\\?;\\s*if request\\.adapter\\.is_some\\(\\) \\{\\s*let canonical_request = request\\.canonical_request\\(\\)\\?;\\s*if let Some\\(stored\\) = stored \\{\\s*return adapter_resolve::retry_adapter\\(view\\.cut, view\\.meta\\(\\), request, stored, adapter_receipt_retention\\)\\s*\\.map\\(Decision::Answer\\);\\s*\\}\\s*return adapter_resolve::resolve_adapter\\(view, adapter_resolve::AdapterResolve \\{\\s*request, position, time, census_moment, witnessed_lower, witnessed_upper, now,\\s*canonical_request, typed_places, counter_epoch, answer_replays,\\s*committed_fence_head, legal_erasure_bound, firing,\\s*\\}\\);\\s*\\}"
+        "every retained keyed Submit reaches exact receipt comparison before fresh fence admission (F1)": "let stored = view\\.receipt_at\\(request\\.anchor, receipt_namespace, &request\\.key\\)\\?;\\s*if request\\.adapter\\.is_some\\(\\) \\{\\s*let canonical_request = request\\.canonical_request\\(\\)\\?;\\s*let vacant = match stored \\{\\s*Slot::Taken\\(stored\\) => \\{\\s*return adapter_resolve::retry_adapter\\(view\\.cut, view\\.meta\\(\\), request, stored, adapter_receipt_retention\\)\\s*\\.map\\(Decision::Answer\\);\\s*\\}\\s*Slot::Vacant\\(vacant\\) => vacant,\\s*\\};\\s*return adapter_resolve::resolve_adapter\\(view, vacant, adapter_resolve::AdapterResolve \\{\\s*request, position, time, census_moment, witnessed_lower, witnessed_upper, now,\\s*canonical_request, typed_places, counter_epoch, answer_replays,\\s*committed_fence_head, legal_erasure_bound, firing,\\s*\\}\\);\\s*\\}"
       }
     },
     {
@@ -135,7 +135,7 @@
       "require": {
         "the expected incarnation precedes the submit judge (R84 F2)": "if let Err\\(refusal\\) = fence_gate\\.require_incarnation\\(adapter\\.fences\\.expected_incarnation\\) \\{\\s*return Ok\\(Decision::Answer\\(answer\\(&request\\.key, view\\.cut, Evidence::Unrecorded\\(refusal\\)\\)\\)\\);\\s*\\}[\\s\\S]*?SubmitJudge::judge_at_with_fences",
         "claims wait for the ordered enrollment of the current open (R84 F5)": "if let Some\\(fence\\) = fence_gate\\.unready\\(view\\.meta\\(\\), &adapter\\.fences\\.claims\\)\\? \\{\\s*let refusal = Refusal::Fence\\(rtdb_typed::fence::FenceRefusal::FencesUnenrolled \\{ fence \\}\\);\\s*return Ok\\(Decision::Answer\\(answer\\(&request\\.key, view\\.cut, Evidence::Unrecorded\\(refusal\\)\\)\\)\\);",
-        "the fresh judgment checks incarnation and enrollment before the submit judge": "fn resolve_adapter\\([\\s\\S]*?fence_gate\\.require_incarnation\\(adapter\\.fences\\.expected_incarnation\\)[\\s\\S]*?fence_gate\\.unready\\(view\\.meta\\(\\), &adapter\\.fences\\.claims\\)\\?[\\s\\S]*?SubmitJudge::judge_at_with_fences\\("
+        "the fresh judgment checks incarnation and enrollment before the submit judge": "fn resolve_adapter<'v>\\([\\s\\S]*?fence_gate\\.require_incarnation\\(adapter\\.fences\\.expected_incarnation\\)[\\s\\S]*?fence_gate\\.unready\\(view\\.meta\\(\\), &adapter\\.fences\\.claims\\)\\?[\\s\\S]*?SubmitJudge::judge_at_with_fences\\("
       }
     },
     {

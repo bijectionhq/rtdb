@@ -41,7 +41,7 @@ pub(in crate::transact) struct AdapterResolve<'a> {
 
 /// One adapter submission, decided at `view`. A submission that resolves to writes records them, and its submit frame,
 /// at `position`, at the time its grant assigned.
-pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Result<Decision> {
+pub(in crate::transact) fn resolve_adapter<'v>(view: &View<'v>, vacant: Vacant<'v>, input: AdapterResolve<'_>) -> Result<Decision<'v>> {
     let AdapterResolve { request, position, time, census_moment, witnessed_lower, witnessed_upper, now, typed_places, counter_epoch, answer_replays, committed_fence_head, legal_erasure_bound, firing, .. } = input;
     let adapter = request.adapter.as_ref().ok_or_else(invalid_record)?;
     let principal = &adapter.principal;
@@ -67,7 +67,7 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
     }
     request.require_reaction_admission()?;
     if let Some(firing) = firing {
-        return sources_retired(view, request, adapter, position, time, census_moment, now, input.canonical_request, firing);
+        return sources_retired(view, vacant, request, adapter, position, time, census_moment, now, input.canonical_request, firing);
     }
     let fence_gate = super::super::FenceGate::for_predecessor(view.meta(), adapter.fence_gate);
     if let Err(refusal) = fence_gate.require_incarnation(adapter.fences.expected_incarnation) {
@@ -329,6 +329,7 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
         },
         typed: Some(typed),
         author,
+        vacant,
     })
 }
 
@@ -336,11 +337,11 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
 /// no metadata, no effect and no judged arm, whose only owner edits are the keyed retirements it carries. Its receipt is
 /// the typed Submit's own (key and ordered fingerprint), so an exact retry replays it and any other body conflicts.
 #[allow(clippy::too_many_arguments)]
-fn sources_retired(
-    view: &View<'_>, request: &GuardedWrite, adapter: &super::super::AdapterSubmission, position: u64,
+fn sources_retired<'v>(
+    view: &View<'v>, vacant: Vacant<'v>, request: &GuardedWrite, adapter: &super::super::AdapterSubmission, position: u64,
     time: Option<GrantedTime>, census_moment: Option<Timestamp>, now: Timestamp, canonical_request: CanonicalRequest,
     firing: &super::super::FiringRefusal,
-) -> Result<Decision> {
+) -> Result<Decision<'v>> {
     let fingerprint = match crate::adapter::ordered_fingerprint(adapter, &adapter.submit, request.client_admission_digest()) {
         Ok(fingerprint) => fingerprint,
         Err(refusal) => return Ok(Decision::Answer(answer(&request.key, view.cut, Evidence::Unrecorded(refusal)))),
@@ -372,6 +373,7 @@ fn sources_retired(
         },
         typed: None,
         author: Author::Nobody,
+        vacant,
     })
 }
 

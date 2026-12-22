@@ -1461,16 +1461,16 @@ pub(crate) struct View<'a> {
     pub(crate) reads: &'a Reads<'a>,
 }
 
-impl View<'_> {
+impl<'v> View<'v> {
     pub(crate) fn meta(&self) -> &DbHead { &self.head.meta }
 
-    pub(crate) fn receipt(&self, namespace: Option<[u8; 32]>, key: &RetryIdentity) -> Result<Option<super::receipts::Retained<StoredReceipt>>> {
+    pub(crate) fn receipt(&self, namespace: Option<[u8; 32]>, key: &RetryIdentity) -> Result<Slot<'v>> {
         self.receipt_at(Place::Home, namespace, key)
     }
 
     /// The stored receipt under `(namespace, key)` at `anchor`, its body or its redacted occupancy.
-    pub(crate) fn receipt_at(&self, anchor: Place, namespace: Option<[u8; 32]>, key: &RetryIdentity) -> Result<Option<super::receipts::Retained<StoredReceipt>>> {
-        super::receipts::find_receipt_at(self.reads, anchor, key, namespace)
+    pub(crate) fn receipt_at(&self, anchor: Place, namespace: Option<[u8; 32]>, key: &RetryIdentity) -> Result<Slot<'v>> {
+        Slot::read(self, anchor, namespace, key)
     }
 
     /// The cut of an applied basis, including the control records after the last batch.
@@ -2270,7 +2270,7 @@ pub(super) fn resolve(
 /// Commits the request's admission evidence with each application event a decision appends, and releases it with that
 /// decision's receipt. A refused or event-free decision commits none. Every recorded typed decision, a refusal included,
 /// takes the binding its commitment is signed with.
-pub(crate) fn record_admission(decision: &mut super::decide::Decision, request: &GuardedWrite) -> Result<()> {
+pub(crate) fn record_admission(decision: &mut super::decide::Decision<'_>, request: &GuardedWrite) -> Result<()> {
     let super::decide::Decision::Append { tx, .. } = decision else { return Ok(()) };
     if tx.carries_application_events() {
         tx.write_admission = request.write_admission.clone();
@@ -2283,7 +2283,7 @@ pub(crate) fn record_admission(decision: &mut super::decide::Decision, request: 
 pub(crate) fn prepare(
     head: &HeadState, memory: &Arc<MemoryBudget>, set: &ReadSet,
     submit: Option<&rtdb_typed::submit::Submit>,
-    decide: impl FnOnce(&View<'_>) -> Result<super::decide::Decision>,
+    decide: impl for<'a, 'v> FnOnce(&'a View<'v>) -> Result<super::decide::Decision<'v>>,
 ) -> Result<Resolved> {
     let reads = Reads::new(set, head);
     let view = View { head, cut: head_cut(head), reads: &reads };
@@ -2295,7 +2295,9 @@ pub(crate) fn prepare(
     match result? {
         super::decide::Decision::Answer(receipt) => Ok(Resolved::Answered(receipt)),
         super::decide::Decision::NotYet { retry_after } => Ok(Resolved::NotYet { retry_after }),
-        super::decide::Decision::Append { mut tx, typed, author } => {
+        super::decide::Decision::Append { mut tx, typed, author, vacant } => {
+            // The lookup was of this view (`'v`). It must also be of the slot this record writes.
+            if !vacant.is_slot_of(&tx) { return Err(invalid_record()); }
             let cut = tx.receipt.timed_cut();
             if tx.adapter_frame.is_none() {
                 let cancelled = super::adapter_resolve::cancelled_deadlines(&view, &tx.row_removals());

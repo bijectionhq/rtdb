@@ -46,11 +46,12 @@ fn canonical_resolution(resolution: &FamilyResolution, dependency: Option<u64>) 
     RecordedRequest::order(payload, dependency)
 }
 
-pub(crate) fn decide_resolution(view: &View<'_>, resolution: &FamilyResolution, frame: Frame, now: Timestamp, legal_erasure_bound: std::time::Duration,
-) -> Result<Decision> {
-    if let Some(receipt) = retry_receipt(view, resolution)? {
-        return Ok(Decision::Answer(receipt));
-    }
+pub(crate) fn decide_resolution<'v>(view: &View<'v>, resolution: &FamilyResolution, frame: Frame, now: Timestamp, legal_erasure_bound: std::time::Duration,
+) -> Result<Decision<'v>> {
+    let vacant = match retry_receipt(view, resolution)? {
+        Slot::Taken(receipt) => return Ok(Decision::Answer(receipt)),
+        Slot::Vacant(vacant) => vacant,
+    };
     let (key, fingerprint) = resolution.retry();
     let position = frame.position.0;
     let time = frame.time.ok_or_else(invalid_record)?.assigned().map_err(crate::system_time::time_refusal)?;
@@ -92,7 +93,7 @@ pub(crate) fn decide_resolution(view: &View<'_>, resolution: &FamilyResolution, 
         write_admission: None, reaction_retirements: None, kept_owner: None, opened: Default::default(),
         appended: None,
     };
-    Ok(Decision::Append { tx, typed: None, author })
+    Ok(Decision::Append { tx, typed: None, author, vacant })
 }
 
 impl ResolvedTransact {
@@ -105,14 +106,16 @@ impl ResolvedTransact {
 }
 
 /// The receipt of the member's resolution of the same erase, where it committed one: a resolution decides once.
-pub(in crate::transact) fn retry_receipt(view: &View<'_>, resolution: &FamilyResolution) -> Result<Option<Receipt>> {
+pub(in crate::transact) fn retry_receipt<'v>(view: &View<'v>, resolution: &FamilyResolution) -> Result<Slot<'v, Receipt>> {
     let (key, fingerprint) = resolution.retry();
-    let Some(stored) = view.receipt(key.namespace, &key.key)? else { return Ok(None) };
-    let stored = stored.body()?;
+    let stored = match view.receipt(key.namespace, &key.key)? {
+        Slot::Taken(stored) => stored.body()?,
+        Slot::Vacant(vacant) => return Ok(Slot::Vacant(vacant)),
+    };
     if !stored.compare(fingerprint) {
         return Err(crate::transact::receipts::conflicting_key());
     }
-    Ok(Some(stored.receipt.into_replay()))
+    Ok(Slot::Taken(stored.receipt.into_replay()))
 }
 
 #[cfg(test)]
