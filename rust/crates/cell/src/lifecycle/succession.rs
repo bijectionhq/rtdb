@@ -100,6 +100,26 @@ pub fn ends_unplaced(quarantined: bool, placed_elsewhere: bool, routed: bool) ->
     quarantined && placed_elsewhere && !routed
 }
 
+/// Whether the seal of a declared loss can still land on a head that is at `version`. `seals_at` is the version that the
+/// seal replaces, as the successor's birth record states it, and `None` where nobody recorded it. The successor may end
+/// only when this is false: an End that names an ended successor would leave the database without a continuation.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match stage {
+        Stage::Hot => match seals_at { Some(sealed) => version <= sealed, None => true },
+        Stage::Cold => false,
+        Stage::End => false,
+    },
+))]
+pub fn loss_can_land(stage: Stage, version: u64, seals_at: Option<u64>) -> bool {
+    match stage {
+        Stage::Hot => match seals_at {
+            Some(sealed) => version <= sealed,
+            None => true,
+        },
+        Stage::Cold | Stage::End => false,
+    }
+}
+
 /// What a declared loss does with a head.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
@@ -257,6 +277,13 @@ mod tests {
         assert_eq!(loss_route(Stage::Cold, true, true, true), LossRoute::NotLost);
         assert_eq!(loss_route(Stage::End, false, false, true), LossRoute::Declared);
         assert_eq!(loss_route(Stage::End, true, true, false), LossRoute::NotHot);
+    }
+
+    #[test]
+    fn a_loss_can_land_until_the_head_passes_the_version_it_replaces() {
+        assert!(loss_can_land(Stage::Hot, 7, Some(7)) && !loss_can_land(Stage::Hot, 8, Some(7)));
+        assert!(loss_can_land(Stage::Hot, 8, None), "an unrecorded version keeps the successor");
+        assert!(!loss_can_land(Stage::Cold, 7, Some(7)) && !loss_can_land(Stage::End, 7, None));
     }
 
     #[test]

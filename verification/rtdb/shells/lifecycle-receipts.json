@@ -90,7 +90,26 @@
         "rust/crates/cell/src/lifecycle/desk.rs"
       ],
       "require": {
-        "the base loss keeps tag 12 and tag 22 binds the database and length-framed extension identity and payload": "Self::DeclareLost \\{ \\.\\. \\} => 12,[\\s\\S]*?Self::Extension \\{ \\.\\. \\} => 22,[\\s\\S]*?h\\.update\\(name\\.as_str\\(\\)\\.as_bytes\\(\\)\\);[\\s\\S]*?h\\.update\\(self\\.pool\\(\\)\\.as_str\\(\\)\\.as_bytes\\(\\)\\);[\\s\\S]*?Self::Extension \\{ db, order, \\.\\. \\} => \\{\\s*h\\.update\\(db\\.0\\.as_bytes\\(\\)\\);\\s*let \\(family, payload\\) = order\\.parts\\(\\);\\s*for bytes in \\[family\\.as_bytes\\(\\), payload\\] \\{\\s*h\\.update\\(\\(bytes\\.len\\(\\) as u64\\)\\.to_be_bytes\\(\\)\\);\\s*h\\.update\\(bytes\\);"
+        "tag 22 binds the database and length-framed extension identity and payload": "Self::Extension \\{ \\.\\. \\} => 22,[\\s\\S]*?h\\.update\\(name\\.as_str\\(\\)\\.as_bytes\\(\\)\\);[\\s\\S]*?h\\.update\\(self\\.pool\\(\\)\\.as_str\\(\\)\\.as_bytes\\(\\)\\);[\\s\\S]*?Self::Extension \\{ db, order, \\.\\. \\} => \\{\\s*h\\.update\\(db\\.0\\.as_bytes\\(\\)\\);\\s*let \\(family, payload\\) = order\\.parts\\(\\);\\s*for bytes in \\[family\\.as_bytes\\(\\), payload\\] \\{\\s*h\\.update\\(\\(bytes\\.len\\(\\) as u64\\)\\.to_be_bytes\\(\\)\\);\\s*h\\.update\\(bytes\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/desk/loss.rs"
+      ],
+      "require": {
+        "a loss key belongs to one statement and its plan is recorded before the first act": "let\\s+scope\\s+=\\s+Pool::new\\(rtdb_identity::CONTROL_POOL\\);[\\s\\S]*?Some\\(record\\)\\s+=>\\s+recorded_plan\\(record\\.value,\\s+fingerprint\\)\\?,\\s+None\\s+=>\\s+\\{\\s+let\\s+Some\\(\\(pool,\\s+database\\)\\)\\s+=\\s+locate\\.await\\?\\s+else\\s+\\{\\s+return\\s+Ok\\(None\\)\\s+\\};\\s+self\\.plan_loss\\(pool,\\s+database,\\s+budget\\)\\.await\\?\\s+\\}\\s+\\};[\\s\\S]*?self\\.with_receipt\\(&scope,\\s+receipt,\\s+now_millis,\\s+fingerprint,\\s+ReceiptClaim::Loss\\(plan\\),\\s+move\\s+\\|_,\\s+_,\\s+_\\|\\s+async\\s+move\\s+\\{",
+        "every call under a loss key dispatches the recorded successor and head version": "let\\s+record\\s+=\\s+self\\.records\\.receipts\\(\\)\\.read\\(key\\)\\.await\\?[\\s\\S]*?let\\s+LossPlan\\s+\\{\\s+database,\\s+pool,\\s+successor,\\s+expected_version,\\s+window\\s+\\}\\s+=\\s+recorded_plan\\(record\\.value,\\s+fingerprint\\)\\?;[\\s\\S]*?self\\.dispatch\\(&pool,\\s+LifecycleAct::DeclareLost\\s+\\{\\s+custody_edep,\\s+successor:\\s+\\(name\\.clone\\(\\),\\s+successor\\),\\s+name,\\s+db:\\s+database,\\s+expected_version,\\s+window,\\s+evidence,\\s+\\},\\s+budget\\)\\.await",
+        "a loss key refuses another statement": "fn\\s+recorded_plan\\(record:\\s+ReceiptRecord,\\s+fingerprint:\\s+\\[u8;\\s+32\\]\\)\\s+\\->\\s+Result<LossPlan>\\s+\\{\\s+if\\s+record\\.request_fingerprint\\s+!=\\s+fingerprint\\s+\\{\\s+return\\s+Err\\(",
+        "operators share the retry record of a loss": "Ok\\(ReceiptKey\\s+\\{\\s+issued_at_millis,\\s+principal:\\s+LOSS_PRINCIPAL\\.to_owned\\(\\),\\s+key:\\s+rtdb_value::ordered_hex::hex_bytes\\(retry_key\\),\\s+\\}\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/desk/admission.rs"
+      ],
+      "require": {
+        "the create-only receipt of a declared loss carries its plan": "loss_plan:\\s+match\\s+&claim\\s+\\{\\s+ReceiptClaim::Loss\\(plan\\)\\s+=>\\s+Some\\(plan\\.clone\\(\\)\\),"
       }
     },
     {

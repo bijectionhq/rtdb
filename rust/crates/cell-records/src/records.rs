@@ -539,6 +539,10 @@ pub struct NamedRecord {
     /// For a loss successor, the database it succeeds.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub succeeds: Option<Db>,
+    /// For a loss successor, the version of the lost head that its loss seal replaces. Once that head is at a later
+    /// version, no seal to this successor can land. A regional replacement records none: its source is in another Cell.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub succeeds_at: Option<u64>,
 }
 
 impl NamedRecord {
@@ -559,6 +563,7 @@ impl NamedRecord {
             fork_source: None,
             fork_reservation_pool: None,
             succeeds: None,
+            succeeds_at: None,
         }
     }
 
@@ -842,7 +847,7 @@ pub fn check_receipt_admission(key: &ReceiptKey, now_millis: i64, max_future_ske
 }
 
 mod receipts;
-pub use receipts::{RetryId, DropPlan, LifecycleOutcome, ResumeEvidence, ForkRetryKey, ReceiptRecord};
+pub use receipts::{RetryId, DropPlan, LifecycleOutcome, LossPlan, ResumeEvidence, ForkRetryKey, ReceiptRecord};
 
 /// Passive typed facade over all `rtdb-cell` control-plane families.
 #[derive(Clone)]

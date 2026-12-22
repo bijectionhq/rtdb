@@ -90,13 +90,15 @@ pub enum LifecycleOutcome {
         end_position: u64,
         route_generation: RouteGeneration,
     },
-    /// A declared loss: `End{Lost}` at `end_position`, continued by the born `successor`.
+    /// A declared loss: `End{Lost}` at `end_position`, continued by the `successor`, born in `pool` at `writer_epoch`.
     ///
     /// The loss of home of a database of shards (SHARD-v2 R60 S7, H1–H5) also states the cut `C` its successor `D′` continues, the
     /// interval of the version line it undid and its cause. A loss at N = 1 states none of them, and its receipt's bytes are today's.
     Lost {
         database: Db,
         successor: Db,
+        writer_epoch: u64,
+        pool: Pool,
         end_position: u64,
         birth_bytes: Vec<u8>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -189,6 +191,18 @@ pub struct DropPlan {
     pub record: DropRecord,
 }
 
+/// What an operator's retry key fixes about a declared loss before anything irreversible: the lost database, the one
+/// successor every call under the key uses, and the version of the lost head that the loss seal replaces.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LossPlan {
+    pub database: Db,
+    pub pool: Pool,
+    pub successor: Db,
+    pub expected_version: u64,
+    pub window: std::time::Duration,
+}
+
 /// One persisted idempotent lifecycle receipt (`ControlFamily::Receipt`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -200,6 +214,8 @@ pub struct ReceiptRecord {
     pub fork_expires_at: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub drop_plan: Option<DropPlan>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub loss_plan: Option<LossPlan>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub outcome: Option<LifecycleOutcome>,
     pub issued_at_millis: i64,

@@ -42,7 +42,7 @@ impl Seats {
         {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::LOSS_DURABLE, format!(
                 "{db}'s durable point is not the one its loss successor {successor} was born from; nothing was declared, \
-                 declare the loss again to a new successor",
+                 declare the loss again under a new retry key",
             )));
         }
         let continued = Continued {

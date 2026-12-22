@@ -35,7 +35,7 @@ use crate::lifecycle::dispatch_unavailable;
 use crate::lifecycle::placement::{InstallationCreate, PlacedAttach, PlacedAttachAudience, PlacedCreate};
 use crate::lifecycle::desk::{
     ActDispatcher, AllowAuthorized, CallerScope, DropScope, FounderProvision, GenesisDatabase, IdClaim, LifecycleAct, LifecycleDesk,
-    LifecycleRead, LifecycleReadAnswer, LifecycleReadRequest, LifecycleRequest, PoolRetirement,
+    LifecycleRead, LifecycleReadAnswer, LifecycleReadRequest, LifecycleRequest, LossDeclaration, PoolRetirement,
 };
 use rtdb_cell_membership::membership::{ControlQuery, ControlRank, DispatchResolution, Membership, WriterPeer};
 use rtdb_cell_records::name::DatabaseName;
@@ -996,55 +996,30 @@ impl ControlPlane {
                     Err(error) => Err(error),
                 }
             }
-            Request::DeclareLoss { name, keepers, terminated, statement, confirmed, custody_edep } => {
-                let db_name = DatabaseName::parse(&name)?;
-                let pool = self.edge.route(&name).await?;
-                let Some(db) = self.bound(&pool, &name).await? else { return Ok(Reply::Gone) };
-                let evidence = LossEvidence::from_operator(keepers, terminated, statement, confirmed)?;
-                let (now, key) = self.receipt_key(operator).await?;
-                match self
-                    .desk
-                    .admit_until(
-                        caller,
-                        &key,
-                        now,
-                        LifecycleRequest::DeclareLost {
-                            name: db_name.clone(),
-                            pool: pool.clone(),
-                            db,
-                            successor: (db_name.clone(), Db(crate::fresh_uuid(self.desk.entropy())?)),
-                            custody_edep,
-                            history_window: None,
-                            evidence,
+            Request::DeclareLoss { name, keepers, terminated, statement, confirmed, retry_key, custody_edep } => {
+                let declaration = LossDeclaration {
+                    name: DatabaseName::parse(&name)?,
+                    evidence: LossEvidence::from_operator(keepers, terminated, statement, confirmed)?,
+                    custody_edep,
+                };
+                self.require_operator(operator).await?;
+                let locate = async {
+                    let pool = self.edge.route(&name).await?;
+                    Ok(self.bound(&pool, &name).await?.map(|db| (pool, db)))
+                };
+                let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
+                match self.desk.declare_loss(caller, &retry_key, now, declaration, locate, budget).await? {
+                    None => Ok(Reply::Gone),
+                    Some(LifecycleOutcome::Lost { successor, writer_epoch, pool, .. }) => Ok(Reply::Created {
+                        name,
+                        db: successor,
+                        scope: ServingScope {
+                            r#ref: ScopeRef { database_id: successor, writer_epoch },
+                            pool,
+                            cell: self.control.cell.clone(),
                         },
-                        budget,
-                    )
-                    .await?
-                {
-                    LifecycleOutcome::Lost { successor, .. } => {
-                        let writer_epoch = match self
-                            .desk
-                            .read_until(caller, LifecycleReadRequest {
-                                name: db_name,
-                                pool: pool.clone(),
-                                read: LifecycleRead::Head { db: successor },
-                            }, budget)
-                            .await?
-                        {
-                            LifecycleReadAnswer::Head(Some(view)) => view.writer_epoch,
-                            _ => 1,
-                        };
-                        Ok(Reply::Created {
-                            name,
-                            db: successor,
-                            scope: ServingScope {
-                                r#ref: ScopeRef { database_id: successor, writer_epoch },
-                                pool,
-                                cell: self.control.cell.clone(),
-                            },
-                        })
-                    }
-                    other => Err(unexpected_outcome(&other)),
+                    }),
+                    Some(other) => Err(unexpected_outcome(&other)),
                 }
             }
             Request::Route { name, pool } => {

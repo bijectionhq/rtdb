@@ -540,7 +540,7 @@ async fn resume_keeps_its_order_across_a_seat_failure_and_a_lost_completion() {
     assert!(matches!(&replayed, LifecycleOutcome::Resumed { identity, successor_epoch: 23, resumed_position: 10, .. } if identity == &id));
     let pool = Pool::new("p1");
     let rival = rtdb_cell_records::records::ReceiptRecord {
-        request_fingerprint: [2; 32], planned: None, fork_expires_at: None, drop_plan: None,
+        request_fingerprint: [2; 32], planned: None, fork_expires_at: None, drop_plan: None, loss_plan: None,
         outcome: None, issued_at_millis: order.key.issued_at_millis,
     };
     assert!(acts.records.begin_receipt(&pool, &order.key, &rival).await.unwrap().is_ok());
@@ -822,6 +822,7 @@ async fn a_ledger_is_born_with_its_class_and_refuses_fork_restore_and_declared_l
             name: name("journal"),
             db: ledger,
             successor: (name("journal"), Db(Uuid::from_u128(28))),
+            expected_version: 4,
             window,
             evidence: crate::decide::LossEvidence {
                 keepers: vec![1, 2],
@@ -1388,6 +1389,7 @@ async fn declared_loss_waits_the_quiet_window_births_the_successor_then_ends_the
             name: name("orders"),
             db: lost,
             successor: (name("orders"), successor),
+            expected_version: 4,
             window: Duration::from_secs(60),
             evidence: crate::decide::LossEvidence {
                 keepers: vec![1, 2],
@@ -1405,7 +1407,8 @@ async fn declared_loss_waits_the_quiet_window_births_the_successor_then_ends_the
     assert_eq!(events[0], "quiet");
     assert_eq!(events[1], format!("birth:{successor}"));
     assert!(events.iter().position(|event| event == "lost:v5") > events.iter().position(|event| *event == format!("birth:{successor}")));
-    assert_eq!(records.binding(&Cell::new("c1"), successor).await.unwrap().unwrap().birth.succeeds, Some(lost));
+    let birth = records.binding(&Cell::new("c1"), successor).await.unwrap().unwrap().birth;
+    assert_eq!((birth.succeeds, birth.succeeds_at), (Some(lost), Some(4)));
     assert_eq!(
         records.name(&Pool::new("p1"), "orders").await.unwrap().unwrap().value.serving(),
         Some(successor),

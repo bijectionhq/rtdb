@@ -480,7 +480,7 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
         fingerprint: [2; 32], retry_key: vec![1; 16],
     };
     registers.control_records().begin_receipt(&from, &resume_order.key, &rtdb_cell_records::records::ReceiptRecord {
-        request_fingerprint: resume_order.fingerprint, planned: None, fork_expires_at: None, drop_plan: None,
+        request_fingerprint: resume_order.fingerprint, planned: None, fork_expires_at: None, drop_plan: None, loss_plan: None,
         outcome: None, issued_at_millis: 1,
     }).await.unwrap().unwrap();
     assert!(matches!(source.resume(db, epoch, expected, resume_order, rtdb_cell_due::due::DueSet::empty()).await.unwrap(), LifecycleOutcome::Resumed { .. }));

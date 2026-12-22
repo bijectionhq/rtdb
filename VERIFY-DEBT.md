@@ -3345,3 +3345,8 @@ Written, not run (no cargo, no terraform under the owner rule):
 - fix(writer): a restore whose started append is refused for certain is declined, and an error that leaves the mark says that the restore may have been applied. Nothing was compiled, proved or run.
   Owes the tests of `rtdb-writer` (new: `a_started_append_that_the_log_refuses_for_certain_returns_the_head`, `a_started_append_with_an_unknown_outcome_keeps_the_mark`, `a_refusal_over_a_segment_that_holds_the_record_keeps_the_mark`) and shell `hold-private-rewind` with its three new mutants.
   No test refuses a started append with an equivocation.
+- feat(cell)!: a declared loss needs the operator's retry key, and one key gives one successor. Nothing was compiled, elaborated, proved or run.
+  Owes `cargo test -p rtdb-cell-records -p rtdb-cell -p rtdb-cli` and `-p rtdb-host --test cell` (new: `calls_under_one_loss_key_share_one_successor_and_one_outcome`, `two_calls_that_race_for_a_fresh_loss_key_dispatch_one_plan`, `a_loss_key_refuses_another_statement_and_a_negative_time`, `two_calls_for_one_recorded_loss_answer_one_outcome`, `a_loss_recorded_for_an_earlier_head_is_refused_before_it_waits_or_births`).
+  Owes Verus `seat_ownership` and link `--area seat_ownership` (new `loss_can_land`, 1 control each), the Lean build of `RTDB.System.Multi.Succession`, and the shell gates `lifecycle-receipts`, `scoped-delivery` and `authz-deny-by-default` with their mutants.
+  Regenerate `tools/crate-graph/persisted-names.json` for `ReceiptRecord.loss_plan`, `LossPlan`, `NamedRecord.succeeds_at` and `LifecycleOutcome::Lost.{writer_epoch,pool}`.
+  No test runs a loss through the control process, restarts it inside a wait and repeats the key.

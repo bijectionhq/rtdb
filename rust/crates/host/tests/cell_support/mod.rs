@@ -1482,11 +1482,13 @@ impl Node {
         evidence: LossEvidence,
     ) -> Result<LifecycleOutcome> {
         let db_name = DatabaseName::parse(name)?;
+        let (version, _, _) = self.acts().heads().read_standing(db).await?;
         self.acts()
             .declare_lost(
                 db,
                 &db_name,
                 (db_name.clone(), successor),
+                version,
                 rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW,
                 evidence,
                 None,

@@ -517,8 +517,16 @@ pub fn not_hot(name: &str) -> Anomaly {
     Anomaly::from_code(rtdb_cell_records::errors::LOSS_NOT_HOT, format!("{name} is not awake: an ended database has no keeper state to lose"))
 }
 
+/// A declared loss of `db` was recorded for the head at `expected`, which the head at `found` has replaced.
+pub fn loss_superseded(db: Db, expected: u64, found: u64) -> Anomaly {
+    Anomaly::from_code(rtdb_cell_records::errors::LIFECYCLE_CONFLICT, format!(
+        "This retry key declares the loss of {db} at head version {expected}, and the head is now at version {found}. Nothing was \
+         declared. If the database is still lost, declare the loss again under a new retry key",
+    ))
+}
+
 pub fn successor_ended(successor: Db) -> Anomaly {
-    Anomaly::from_code(rtdb_cell_records::errors::LOSS_SUCCESSOR_ENDED, format!("The loss successor {successor} was ended before the loss was sealed; declare the loss again"))
+    Anomaly::from_code(rtdb_cell_records::errors::LOSS_SUCCESSOR_ENDED, format!("The loss successor {successor} was ended before the loss was sealed; declare the loss again under a new retry key"))
 }
 
 /// Whether a declared loss of `name`'s database `db` may continue `durable`: while the head is `Hot` on a segment based

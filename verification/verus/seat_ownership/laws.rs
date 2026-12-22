@@ -6,7 +6,7 @@
 use crate::absence::{Advertised, ExactNegative, covers, exact_negative};
 use crate::ownership::{HeldTenure, HotHead, Named, SeatName, held_back, unsealed};
 use crate::tenure::{Basis, Decision, Permit, SealOver, SealedTenure, Serving, Tenure, authorizes, begins_after, floor};
-use crate::succession::{Landing, MoveStep, Stage, adoption, end_route, ends_unplaced, loss_route, loss_waits_fit, move_step, stand};
+use crate::succession::{Landing, MoveStep, Stage, adoption, end_route, ends_unplaced, loss_can_land, loss_route, loss_waits_fit, move_step, stand};
 use vstd::prelude::*;
 
 verus! {
@@ -202,6 +202,14 @@ pub fn a_loss_ends_no_parked_or_ended_head(stage: Stage, covered: bool, onward: 
 {
     let route = loss_route(stage, covered, onward, declared);
     assert(!(route is Declare));
+}
+
+// A successor may not end while the hot head is at the version its loss seal replaces, or while nobody recorded that version.
+pub fn a_loss_that_can_land_keeps_its_successor(version: u64) {
+    let recorded = loss_can_land(Stage::Hot, version, Some(version));
+    assert(recorded);
+    let unrecorded = loss_can_land(Stage::Hot, version, None);
+    assert(unrecorded);
 }
 
 // This node's wait and Logkeeper's follow each other inside one call, and half of the call is left for the work.

@@ -73,8 +73,8 @@ impl LifecycleActs {
             LifecycleAct::Extension { .. } => Err(rtdb_cell_records::extension::unsupported()),
             LifecycleAct::ClearQuarantine { db, seal, .. } => self.clear_quarantine(db, &seal).await,
             LifecycleAct::SealTerminal { db, evidence, .. } => return Ok(ActDispatch::SealTerminal(TerminalSeal { db, evidence })),
-            LifecycleAct::DeclareLost { name, db, successor, window, evidence, custody_edep } => {
-                self.declare_lost(db, &name, successor, window, evidence, custody_edep).await
+            LifecycleAct::DeclareLost { name, db, successor, expected_version, window, evidence, custody_edep } => {
+                self.declare_lost(db, &name, successor, expected_version, window, evidence, custody_edep).await
             }
         }?;
         Ok(ActDispatch::Completed(outcome))

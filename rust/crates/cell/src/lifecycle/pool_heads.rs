@@ -952,15 +952,19 @@ impl PoolHeads {
         }
     }
 
-    /// Classifies `lost`'s committed head relative to a candidate declared-loss `successor`.
-    pub async fn loss_successor_status(&self, lost: Db, successor: Db) -> Result<super::acts::LossSuccessorStatus> {
+    /// Classifies `lost`'s committed head relative to a candidate declared-loss `successor`, whose seal replaces the
+    /// version `seals_at`.
+    pub async fn loss_successor_status(
+        &self, lost: Db, successor: Db, seals_at: Option<u64>,
+    ) -> Result<super::acts::LossSuccessorStatus> {
         let log = self.log(lost);
         match log.head().await {
             Ok(head) => match &head.value {
                 Head::End { cause: EndCause::Lost { successor: Some((_, id)) }, .. }
                     if id.0 == successor.0.as_u128() => Ok(super::acts::LossSuccessorStatus::Accepted),
-                Head::Hot { .. } => Ok(super::acts::LossSuccessorStatus::LossStillHot),
-                Head::Cold(_) | Head::End { .. } => Ok(super::acts::LossSuccessorStatus::Superseded),
+                value if super::succession::loss_can_land(crate::decide::stage(value), head.version.0, seals_at) =>
+                    Ok(super::acts::LossSuccessorStatus::SealPending),
+                _ => Ok(super::acts::LossSuccessorStatus::Superseded),
             },
             Err(Refusal::NotFound | Refusal::RetiredUnborn { .. }) => Ok(super::acts::LossSuccessorStatus::Superseded),
             Err(error) => Err(log_error(error)),

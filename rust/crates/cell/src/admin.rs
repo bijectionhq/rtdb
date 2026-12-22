@@ -65,13 +65,16 @@ pub enum Request {
     /// Declare `name`'s awake database lost (its segment's keepers gone beyond a quorum). Operator only: `keepers` names
     /// the lost members of its current segment, each once and nobody else (keeper ids in hex): two or three of three, or
     /// the single local keeper. `terminated` names their instances, `statement` says how the termination was
-    /// established, and `confirmed` that they are terminated for good, not merely unreachable.
+    /// established, and `confirmed` that they are terminated for good, not merely unreachable. `retry_key` starts with its
+    /// big-endian issue time in Unix milliseconds. Repeat a call without an answer with the same key and statement: any
+    /// operator then gets the one outcome. The key refuses any other statement, and a head that moved on needs a new key.
     DeclareLoss {
         name: String,
         keepers: Vec<String>,
         terminated: Vec<String>,
         statement: String,
         confirmed: bool,
+        retry_key: [u8; 32],
         #[serde(default, skip_serializing_if = "Option::is_none")]
         custody_edep: Option<u64>,
     },
@@ -240,11 +243,14 @@ mod tests {
     fn admin_requests_read_as_operators_write_them() {
         let request: Request = serde_json::from_str(r#"{"operation":"restore","name":"orders","as_of_micros":5,"keep_undone":"orders-undone"}"#).unwrap();
         assert_eq!(request, Request::Restore { name: "orders".into(), as_of_micros: 5, keep_undone: Some("orders-undone".into()) });
-        let wire = r#"{"operation":"declare_loss","name":"orders","keepers":["1","2"],"terminated":["i-1"],"statement":"console","confirmed":true}"#;
-        let request: Request = serde_json::from_str(wire).unwrap();
-        assert!(matches!(request, Request::DeclareLoss { confirmed: true, .. }));
+        let key = serde_json::to_string(&[7u8; 32]).unwrap();
+        let wire = format!(r#"{{"operation":"declare_loss","name":"orders","keepers":["1","2"],"terminated":["i-1"],"statement":"console","confirmed":true,"retry_key":{key}}}"#);
+        let request: Request = serde_json::from_str(&wire).unwrap();
+        assert!(matches!(request, Request::DeclareLoss { confirmed: true, retry_key: [7, ..], .. }));
+        let keyless = wire.replace(&format!(r#","retry_key":{key}"#), "");
+        assert!(serde_json::from_str::<Request>(&keyless).is_err(), "an operator can repeat only a loss with a retry key");
         assert_eq!(serde_json::to_string(&request).unwrap(), wire);
-        assert!(serde_json::from_str::<Request>(r#"{"operation":"declare_loss","name":"orders","keepers":["1","2"],"terminated":["i-1"],"statement":"console","confirmed":true,"shard":2}"#).is_err());
+        assert!(serde_json::from_str::<Request>(&wire.replace(r#""confirmed":true"#, r#""confirmed":true,"shard":2"#)).is_err());
         assert!(serde_json::from_str::<Request>(r#"{"operation":"create","name":"x"}"#).is_err(), "a create names its pool");
         for statement in [String::new(), "00".repeat(32), "5A".repeat(32), "5a".repeat(31)] {
             let wire = format!(r#"{{"operation":"create","name":"x","pool":"p","statement":"{statement}"}}"#);
@@ -392,7 +398,8 @@ mod tests {
     }
     #[test]
     fn declare_loss_accepts_present_zero_and_rejects_the_retired_object() {
-        let request = r#"{"operation":"declare_loss","name":"orders","keepers":[],"terminated":[],"statement":"","confirmed":true"#;
+        let key = serde_json::to_string(&[7u8; 32]).unwrap();
+        let request = format!(r#"{{"operation":"declare_loss","name":"orders","keepers":[],"terminated":[],"statement":"","confirmed":true,"retry_key":{key}"#);
         let decode = |field| serde_json::from_str::<Request>(&format!("{request}{field}}}"));
         assert!(matches!(decode(r#","custody_edep":0"#).unwrap(), Request::DeclareLoss { custody_edep: Some(0), .. }));
         assert!(matches!(decode("").unwrap(), Request::DeclareLoss { custody_edep: None, .. }));

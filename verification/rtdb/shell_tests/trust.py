@@ -251,7 +251,7 @@ class TrustShellTests(ShellCase):
             ("a genesis retry verifies the permanent birth grant before completing",
              "&& birth.statement == Some(statement)",
              ("",)),
-            ("plain and genesis create record a creator grant before publishing the name",
+            ("a birth record that stands must carry the same grant and statement",
              "|| bound.birth.statement != named.statement",
              ("",)),
             ("plain and genesis create record a creator grant before publishing the name",

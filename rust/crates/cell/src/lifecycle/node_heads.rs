@@ -370,8 +370,10 @@ impl HeadAuthority for NodeHeads {
         self.seats.loss_predecessor(db).await
     }
 
-    async fn loss_successor_status(&self, lost: Db, successor: Db) -> Result<super::acts::LossSuccessorStatus> {
-        self.heads.loss_successor_status(lost, successor).await
+    async fn loss_successor_status(
+        &self, lost: Db, successor: Db, seals_at: Option<u64>,
+    ) -> Result<super::acts::LossSuccessorStatus> {
+        self.heads.loss_successor_status(lost, successor, seals_at).await
     }
 
     /// A declared loss can seal without a fence quorum: one quiet window from the keepers' required limits,

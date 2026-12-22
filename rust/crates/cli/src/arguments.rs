@@ -46,7 +46,7 @@ the keepers' writer silence q, and keepers.zones the cell's keeper zones, where 
 OPERATOR is --trust FILE and either --identity-url URL --identity-ca FILE (the issuance function and its pinned CA bundle) or --certificate FILE --private-key FILE\n\
 (a PKCS#8 DER key; the certificate is not renewed).\n\
 An admin JSON request is one of {\"operation\":\"create\",\"name\":N,\"pool\":P} (window_secs, tenant_grants), drop (writer_epoch, holds), fork\n\
-(tier, window_secs), restore (keep_undone), move (to_pool), declare_loss (keepers, terminated, statement, confirmed),\n\
+(tier, window_secs), restore (keep_undone), move (to_pool), declare_loss (keepers, terminated, statement, confirmed, retry_key),\n\
 route, set_history_window (window_secs, bounded by the pool's HistoryPolicy)\n\
 resolve, restore_points, pool_signer (pool), members (pool) or settle_member (pool, node, instance, because); see `admin::Request`.\n\
 drop needs three steps in this order. Suspend the database with the Suspend call of rtdb.cell.v1. Then look at its legal\n\
@@ -54,6 +54,10 @@ holds. Then send drop with writer_epoch, the epoch in the suspension receipt, an
 decided. RTDB refuses a drop without an epoch, and one whose epoch has moved because the database was resumed: suspend it\n\
 and look at the holds again. It cannot check that no hold was placed between the look and the suspension, so never look\n\
 first. A quarantined database cannot be suspended: read_quarantine (name) answers the writer_epoch to name.\n\
+declare_loss needs a retry_key of 32 bytes, as raise_stale_work_bound does. When no answer came, repeat the same request\n\
+with the same key: it answers the one outcome, for any operator, and never makes a second successor. Each repeated call\n\
+can take the whole wait again. The key refuses a changed statement. If the database has moved on, the call says so and\n\
+declares nothing: look at the database again, and use a new key only if it is still lost.\n\
 members prints every process advertised in the Cell's pools with the RTDB commit it was built from, as one JSON object.\n\
 A process whose lease lapsed is listed, because it may still run. One that is missing is not known to have stopped.\n\
 settle_member states that a lapsed process ended, by the pool, node and instance that members prints, and because says how\n\

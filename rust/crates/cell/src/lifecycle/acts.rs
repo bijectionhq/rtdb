@@ -281,9 +281,10 @@ pub enum AbandonedUnborn {
 pub enum LossSuccessorStatus {
     /// The lost database's `End{Lost}` accepted this successor; it must never be ended as unbound.
     Accepted,
-    /// The lost database is still `Hot`; a born `Cold` successor must wait rather than race `declare_lost`.
-    LossStillHot,
-    /// The lost database moved off `Hot` without accepting this successor.
+    /// A seal to this successor can still land ([`loss_can_land`](crate::lifecycle::succession::loss_can_land)), so it
+    /// must not end.
+    SealPending,
+    /// The lost head moved past the version the seal replaces, or ended without accepting this successor.
     Superseded,
 }
 
@@ -373,8 +374,9 @@ pub trait HeadAuthority: Send + Sync {
     async fn arm_unborn_disposal(&self, _db: Db) -> Result<()> { Ok(()) }
     /// The declared-loss predecessor recorded in `db`'s lineage manifest, if any.
     async fn loss_predecessor(&self, _db: Db) -> Result<Option<Db>> { Ok(None) }
-    /// Whether `lost`'s committed head accepted `successor`, is still `Hot`, or moved on without it.
-    async fn loss_successor_status(&self, _lost: Db, _successor: Db) -> Result<LossSuccessorStatus> {
+    /// Whether `lost`'s committed head accepted `successor`, can still accept it at the version `seals_at`, or moved on
+    /// without it.
+    async fn loss_successor_status(&self, _lost: Db, _successor: Db, _seals_at: Option<u64>) -> Result<LossSuccessorStatus> {
         Ok(LossSuccessorStatus::Superseded)
     }
     /// Waits out the declared-loss [`QuietWindow`](crate::decide::QuietWindow) built from the keepers'

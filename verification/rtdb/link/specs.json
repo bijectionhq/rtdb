@@ -619,6 +619,7 @@
       "end_route": "RTDB.System.Multi.Succession.endRoute",
       "ends_unplaced": "RTDB.System.Multi.Succession.endsUnplaced",
       "loss_route": "RTDB.System.Multi.Succession.lossRoute",
+      "loss_can_land": "RTDB.System.Multi.Succession.lossCanLand",
       "loss_waits_fit": "RTDB.System.Multi.Succession.lossWaitsFit",
       "move_step": "RTDB.System.Multi.Succession.moveStep",
       "adoption": "RTDB.System.Multi.Succession.adoption"

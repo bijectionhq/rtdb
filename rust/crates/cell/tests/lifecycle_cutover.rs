@@ -338,7 +338,7 @@ impl HeadAuthority for FakeHeads {
     async fn loss_predecessor(&self, db: Db) -> Result<Option<Db>> {
         Ok(self.loss_predecessors.lock().get(&db).copied())
     }
-    async fn loss_successor_status(&self, lost: Db, successor: Db) -> Result<LossSuccessorStatus> {
+    async fn loss_successor_status(&self, lost: Db, successor: Db, _: Option<u64>) -> Result<LossSuccessorStatus> {
         Ok(self
             .loss_statuses
             .lock()
@@ -1554,13 +1554,18 @@ async fn unbound_and_fork_expiry_retire_abandoned_unborn_births_and_protect_acce
     );
     assert!(matches!(heads.heads.lock().get(&accepted_successor).unwrap().3, Standing::Live { .. }));
 
-    // Born Cold loss successor whose predecessor is still Hot is deferred retryably instead of racing declare_lost.
+    // A born loss successor whose seal can still land is deferred retryably instead of racing declare_lost. So is one that
+    // is still unborn, because a retry under its key births it.
     heads.insert_live(pending_successor, 1, 5, 1);
     heads.loss_predecessors.lock().insert(pending_successor, lost);
-    heads.loss_statuses.lock().insert((lost, pending_successor), LossSuccessorStatus::LossStillHot);
+    heads.loss_statuses.lock().insert((lost, pending_successor), LossSuccessorStatus::SealPending);
     let err = runner.fire_purpose(pending_successor, &DuePurpose::Unbound { at_micros: 0 }).await.unwrap_err();
     assert_eq!(err.code, rtdb_log::errors::LOG_BUSY);
     assert!(matches!(heads.heads.lock().get(&pending_successor).unwrap().3, Standing::Live { .. }));
+    heads.heads.lock().remove(&pending_successor);
+    let err = runner.fire_purpose(pending_successor, &DuePurpose::Unbound { at_micros: 0 }).await.unwrap_err();
+    assert_eq!(err.code, rtdb_log::errors::LOG_BUSY);
+    assert!(!heads.retired_unborn.lock().contains(&pending_successor));
 
     // Attempt-scoped ForkEdge waits for keeper time >= at_micros and dispatches close_fork_edge_attempt.
     *heads.fork_time_lo.lock() = 4_000;

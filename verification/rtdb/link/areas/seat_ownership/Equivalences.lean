@@ -131,6 +131,10 @@ theorem link_loss_route (stage : Succession.Stage) (covered onward declared : Bo
   cases stage <;> cases covered <;> cases onward <;> cases declared <;>
     simp [loss_route, Succession.lossRoute, stageOf, lossRouteOf]
 
+theorem link_loss_can_land (stage : Succession.Stage) (version : Nat) (sealsAt : Option Nat) :
+    loss_can_land (stageOf stage) version sealsAt <-> Succession.lossCanLand stage version sealsAt = true := by
+  cases stage <;> cases sealsAt <;> simp [loss_can_land, Succession.lossCanLand, stageOf]
+
 theorem link_loss_waits_fit (wait call : Nat) :
     loss_waits_fit wait call <-> Succession.lossWaitsFit wait call = true := by
   unfold loss_waits_fit Succession.lossWaitsFit
@@ -167,6 +171,7 @@ theorem link_adoption (landing : Succession.Landing) (committed : Bool) :
 #print axioms link_end_route
 #print axioms link_ends_unplaced
 #print axioms link_loss_route
+#print axioms link_loss_can_land
 #print axioms link_loss_waits_fit
 #print axioms link_move_step
 #print axioms link_adoption

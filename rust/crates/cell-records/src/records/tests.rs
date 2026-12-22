@@ -76,19 +76,21 @@ async fn member_lookup_skips_unreadable_records_and_reports_a_truncated_prefix()
     assert!(matches!(absent, ProbeCoverage::Complete));
 }
 
-/// SHARD-v2 R60 §8: a declared loss at N = 1 states no cut, interval or cause, and its receipt encodes exactly the bytes it
-/// encoded before S7, and decodes from them.
+/// SHARD-v2 R60 §8: a declared loss at N = 1 states no cut, interval or cause, and its receipt names none of them.
 #[test]
-fn an_n1_loss_receipt_is_byte_identical_and_decodes_its_old_bytes() {
+fn an_n1_loss_receipt_names_no_cut_interval_or_cause() {
     #[derive(Serialize)]
-    enum Before {
-        Lost { database: Db, successor: Db, end_position: u64, birth_bytes: Vec<u8> },
+    enum Stated {
+        Lost { database: Db, successor: Db, writer_epoch: u64, pool: Pool, end_position: u64, birth_bytes: Vec<u8> },
     }
     let (database, successor) = (Db(Uuid::from_u128(7)), Db(Uuid::from_u128(8)));
-    let today = LifecycleOutcome::Lost { database, successor, end_position: 41, birth_bytes: vec![1, 2], cut: None, undone: None, cause: None };
-    let before = serde_json::to_vec(&Before::Lost { database, successor, end_position: 41, birth_bytes: vec![1, 2] }).unwrap();
-    assert_eq!(serde_json::to_vec(&today).unwrap(), before);
-    assert_eq!(serde_json::from_slice::<LifecycleOutcome>(&before).unwrap(), today);
+    let pool = Pool::new("p1");
+    let lost = LifecycleOutcome::Lost {
+        database, successor, writer_epoch: 3, pool: pool.clone(), end_position: 41, birth_bytes: vec![1, 2], cut: None, undone: None, cause: None,
+    };
+    let stated = serde_json::to_vec(&Stated::Lost { database, successor, writer_epoch: 3, pool, end_position: 41, birth_bytes: vec![1, 2] }).unwrap();
+    assert_eq!(serde_json::to_vec(&lost).unwrap(), stated);
+    assert_eq!(serde_json::from_slice::<LifecycleOutcome>(&stated).unwrap(), lost);
 }
 
 /// SHARD-v2 R60 S7: a home-loss receipt carries its cut, its undone interval and its cause, and round-trips them.
@@ -96,7 +98,7 @@ fn an_n1_loss_receipt_is_byte_identical_and_decodes_its_old_bytes() {
 fn a_home_loss_receipt_states_its_cut_interval_and_cause() {
     let (database, successor) = (Db(Uuid::from_u128(7)), Db(Uuid::from_u128(8)));
     let lost = LifecycleOutcome::Lost {
-        database, successor, end_position: 41, birth_bytes: vec![1],
+        database, successor, writer_epoch: 3, pool: Pool::new("p1"), end_position: 41, birth_bytes: vec![1],
         cut: Some(LossCut { version: 30, time_micros: Some(5) }),
         undone: Some(UndoneInterval { after: 30, through: 44, owners: vec![0, 2] }),
         cause: Some(LostHome { lost: database, successor, first_version: (1 << 32) + 1 }),
@@ -614,7 +616,7 @@ async fn due_report_record_and_typed_receipt_round_trip() {
     assert_eq!(superseded, vec![expiry_key]);
 
     let rkey = ReceiptKey { issued_at_millis: 500, principal: "p".into(), key: "k".into() };
-    let initial = ReceiptRecord { request_fingerprint: [3; 32], planned: Some(db), fork_expires_at: None, drop_plan: None, outcome: None, issued_at_millis: 500 };
+    let initial = ReceiptRecord { request_fingerprint: [3; 32], planned: Some(db), fork_expires_at: None, drop_plan: None, loss_plan: None, outcome: None, issued_at_millis: 500 };
     assert!(records.begin_receipt(&pool, &rkey, &initial).await.unwrap().is_ok());
     let outcome = LifecycleOutcome::Forked { child: db, parent: Db(Uuid::from_u128(1)), writer_epoch: 1, pool: pool.clone(), birth_bytes: vec![1] };
     assert!(outcome.admits_fork(db));
@@ -983,7 +985,7 @@ async fn delete_unfinished_receipt_keeps_receipt_finished_between_read_and_delet
     let initial = ReceiptRecord {
         request_fingerprint: fingerprint,
         planned: Some(Db(Uuid::from_u128(1))),
-        fork_expires_at: None, drop_plan: None,
+        fork_expires_at: None, drop_plan: None, loss_plan: None,
         outcome: None,
         issued_at_millis: 1_000,
     };
@@ -1067,6 +1069,7 @@ fn control_records_settle_lost_ack_creates_and_deletes_via_logkeeper_law() {
             planned: Some(Db(Uuid::from_u128(9))),
             fork_expires_at: None,
             drop_plan: None,
+            loss_plan: None,
             outcome: None,
             issued_at_millis: 2_000,
         };

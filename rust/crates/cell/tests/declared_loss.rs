@@ -33,6 +33,8 @@ use uuid::Uuid;
 const NOT_FOUND: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb/not-found", rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::NotFound));
 
 const QUIET_MS: u64 = 100;
+/// The version of every hot head here.
+const HOT_VERSION: u64 = 2;
 
 struct NoopReporter;
 impl DueReporter for NoopReporter {
@@ -49,17 +51,19 @@ impl DueReporter for NoopReporter {
 struct QuietHeads {
     monotonic: Arc<dyn Monotonic>,
     standings: parking_lot::Mutex<std::collections::BTreeMap<Db, (u64, u64, Standing)>>,
+    /// The order each loss seal carried.
+    orders: parking_lot::Mutex<std::collections::BTreeMap<Db, rtdb_cell::lifecycle::acts::LossOrder>>,
     /// Whether the evidence fails to show the hot segment lost.
     unproven: std::sync::atomic::AtomicBool,
 }
 
 impl QuietHeads {
     fn new(monotonic: Arc<dyn Monotonic>) -> Self {
-        Self { monotonic, standings: Default::default(), unproven: Default::default() }
+        Self { monotonic, standings: Default::default(), orders: Default::default(), unproven: Default::default() }
     }
 
     fn insert_hot(&self, db: Db) {
-        self.standings.lock().insert(db, (2, 10, Standing::default()));
+        self.standings.lock().insert(db, (HOT_VERSION, 10, Standing::default()));
     }
 }
 
@@ -86,7 +90,9 @@ impl HeadAuthority for QuietHeads {
     }
     async fn selected_drop(&self, _: Db, _: u64) -> Result<rtdb_cell::lifecycle::acts::DropEvidence> { unreachable!() }
     async fn resume_cut(&self, _: Db, _: u64, _: rtdb_cell_records::standing::SuspensionCut) -> Result<rtdb_cell::lifecycle::acts::ResumeCut> { unreachable!() }
-    async fn selected_loss(&self, _: Db, _: u64) -> Result<rtdb_cell::lifecycle::acts::LossOrder> { unreachable!() }
+    async fn selected_loss(&self, db: Db, _: u64) -> Result<rtdb_cell::lifecycle::acts::LossOrder> {
+        Ok(self.orders.lock().get(&db).expect("the End selects its order").clone())
+    }
     async fn admit_loss(&self, db: Db, version: u64, _: Db, _: &LossEvidence) -> Result<()> {
         assert_eq!(self.read_standing(db).await?.0, version);
         match self.unproven.load(std::sync::atomic::Ordering::SeqCst) {
@@ -98,9 +104,13 @@ impl HeadAuthority for QuietHeads {
         let mut map = self.standings.lock();
         let entry = map.entry(db).or_insert((1, 0, Standing::default()));
         match op {
-            SealOp::DeclareLost { order, end_position, .. } => {
+            SealOp::DeclareLost { expected_version, order, end_position } => {
+                if entry.0 != expected_version {
+                    return Err(Anomaly::from_code(rtdb_log::errors::HEAD_MOVED, "the head moved"));
+                }
                 entry.0 += 1;
                 entry.2 = Standing::Ended(TerminalDecision::Lost { successor: order.successor.0, end_position });
+                self.orders.lock().insert(db, *order);
             }
             _ => entry.0 += 1,
         }
@@ -216,6 +226,7 @@ fn a_declared_loss_waits_out_the_segment_head_lease() {
                 db,
                 &name,
                 (name.clone(), successor),
+                HOT_VERSION,
                 Duration::from_secs(60),
                 evidence(),
                 None,
@@ -248,12 +259,54 @@ fn an_unproven_loss_is_refused_before_it_waits_or_births() {
             heads.unproven.store(true, std::sync::atomic::Ordering::SeqCst);
             let refused = tokio::time::timeout(
                 Duration::from_millis(QUIET_MS - 1),
-                acts.declare_lost(db, &name, (name.clone(), successor), Duration::from_secs(60), evidence(), None),
+                acts.declare_lost(db, &name, (name.clone(), successor), HOT_VERSION, Duration::from_secs(60), evidence(), None),
             )
             .await
             .expect("refused without waiting out the quiet window");
             assert_eq!(refused.unwrap_err().code, rtdb_cell_records::errors::LOSS_EVIDENCE);
             assert_eq!(heads.read_standing(db).await.unwrap().0, 2, "the head did not move");
+            assert!(heads.read_standing(successor).await.is_err(), "no successor was born");
+        })
+    });
+}
+
+/// Two calls under one retry key carry the same successor and head version. Both wait. One seal lands, and the call whose
+/// seal finds the head moved answers the same loss and leaves the successor alone.
+#[test]
+fn two_calls_for_one_recorded_loss_answer_one_outcome() {
+    deterministic(|effects| {
+        Box::pin(async move {
+            let (heads, acts, records) = harness(&effects);
+            let (db, successor) = (Db(Uuid::from_u128(7)), Db(Uuid::from_u128(8)));
+            let name = DatabaseName::parse("twice").unwrap();
+            publish_source(&heads, &acts, &records, db, &name).await;
+            let call = || acts.declare_lost(db, &name, (name.clone(), successor), HOT_VERSION, Duration::from_secs(60), evidence(), None);
+            let (first, second) = tokio::join!(call(), call());
+            let outcome = first.unwrap();
+            assert_eq!(second.unwrap(), outcome);
+            assert_eq!(heads.read_standing(db).await.unwrap().0, HOT_VERSION + 1, "one seal landed");
+            assert!(matches!(heads.read_standing(successor).await.unwrap().2, Standing::Live { .. }));
+            assert_eq!(call().await.unwrap(), outcome);
+        })
+    });
+}
+
+/// A plan names the head version it was made for. Once the head has moved on, the call refuses without a wait or a birth.
+#[test]
+fn a_loss_recorded_for_an_earlier_head_is_refused_before_it_waits_or_births() {
+    deterministic(|effects| {
+        Box::pin(async move {
+            let (heads, acts, records) = harness(&effects);
+            let (db, successor) = (Db(Uuid::from_u128(9)), Db(Uuid::from_u128(10)));
+            let name = DatabaseName::parse("moved").unwrap();
+            publish_source(&heads, &acts, &records, db, &name).await;
+            let refused = tokio::time::timeout(
+                Duration::from_millis(QUIET_MS - 1),
+                acts.declare_lost(db, &name, (name.clone(), successor), HOT_VERSION - 1, Duration::from_secs(60), evidence(), None),
+            )
+            .await
+            .expect("refused without waiting out the quiet window");
+            assert_eq!(refused.unwrap_err().code, rtdb_cell_records::errors::LIFECYCLE_CONFLICT);
             assert!(heads.read_standing(successor).await.is_err(), "no successor was born");
         })
     });
@@ -272,6 +325,7 @@ fn a_declared_loss_leaves_the_database_turn_available_to_wake_while_waiting_quie
                 db,
                 &name,
                 (name.clone(), successor),
+                HOT_VERSION,
                 Duration::from_secs(60),
                 evidence(),
                 None,
@@ -300,9 +354,9 @@ fn a_declared_loss_waits_concurrently_with_another_databases_loss() {
             let n2 = DatabaseName::parse("later").unwrap();
             publish_source(&heads, &acts, &records, d1, &n1).await;
             publish_source(&heads, &acts, &records, d2, &n2).await;
-            let mut earlier = std::pin::pin!(acts.declare_lost(d1, &n1, (n1.clone(), s1), Duration::from_secs(60), evidence(), None));
+            let mut earlier = std::pin::pin!(acts.declare_lost(d1, &n1, (n1.clone(), s1), HOT_VERSION, Duration::from_secs(60), evidence(), None));
             assert!(tokio::time::timeout(Duration::from_millis(40), &mut earlier).await.is_err());
-            let mut later = std::pin::pin!(acts.declare_lost(d2, &n2, (n2.clone(), s2), Duration::from_secs(60), evidence(), None));
+            let mut later = std::pin::pin!(acts.declare_lost(d2, &n2, (n2.clone(), s2), HOT_VERSION, Duration::from_secs(60), evidence(), None));
             assert!(tokio::time::timeout(Duration::from_millis(40), &mut later).await.is_err());
 
             assert!(matches!(tokio::time::timeout(Duration::from_millis(30), &mut earlier).await.unwrap().unwrap(), LifecycleOutcome::Lost { .. }));

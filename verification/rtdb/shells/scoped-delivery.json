@@ -56,7 +56,18 @@
         "rust/crates/cell/src/lifecycle/acts/terminal.rs"
       ],
       "require": {
+        "a declared loss acts only on the head version its retry record names": "if\\s+version\\s+!=\\s+expected_version\\s+\\{\\s+return\\s+Err\\(crate::decide::loss_superseded\\(db,\\s+expected_version,\\s+version\\)\\);\\s+\\}",
+        "a loss successor records the head version its seal replaces": "succeeds:\\s+Some\\(db\\),\\s+succeeds_at:\\s+Some\\(version\\),",
+        "a loss successor never ends while its seal can still land": "match\\s+self\\.heads\\.loss_successor_status\\(lost,\\s+db,\\s+seals_at\\)\\.await\\?\\s+\\{[\\s\\S]*?super::LossSuccessorStatus::SealPending\\s+=>\\s+true,[\\s\\S]*?Ok\\(None\\)\\s+if\\s+seal_pending\\s+=>\\s+return\\s+Err\\(loss_seal_pending\\(db\\)\\),[\\s\\S]*?if\\s+seal_pending\\s+\\{[\\s\\S]*?return\\s+Err\\(loss_seal_pending\\(db\\)\\);[\\s\\S]*?self\\.drop_unbound_locked\\(db,\\s+tenancy,\\s+view\\)\\.await\\?;",
         "a declared loss awaits the quiet window before birthing its successor and sealing the lost head": "self\\.heads\\.await_quiet\\(db\\)\\.await\\?;\\s*let\\s+ordering\\s*=\\s*self\\.records\\.named\\(&self\\.cell, db\\)\\.await\\?\\.ok_or_else\\(\\|\\| birth_conflict\\(db\\)\\)\\?\\.value\\.ordering;\\s*let\\s+statement\\s*=\\s*self\\.records\\.birth_terms\\(&self\\.cell, db\\)\\.await\\?\\.statement;\\s*let\\s+named\\s*=[\\s\\S]*?self\\.execute_birth\\(successor,[\\s\\S]*?SealOp::DeclareLost\\s*\\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/pool_heads.rs"
+      ],
+      "require": {
+        "whether a loss can still land is judged from the lost head and the recorded version": "value\\s+if\\s+super::succession::loss_can_land\\(crate::decide::stage\\(value\\),\\s+head\\.version\\.0,\\s+seals_at\\)\\s+=>\\s+Ok\\(super::acts::LossSuccessorStatus::SealPending\\),"
       }
     },
     {

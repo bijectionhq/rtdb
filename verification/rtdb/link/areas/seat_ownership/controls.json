@@ -63,6 +63,13 @@
     "theorem": "link_loss_route"
   },
   {
+    "name": "successor_ended_at_its_loss",
+    "file": "rust/crates/cell/src/lifecycle/succession.rs",
+    "find": "Some(sealed) => version <= sealed, None => true }",
+    "replace": "Some(sealed) => version < sealed, None => true }",
+    "theorem": "link_loss_can_land"
+  },
+  {
     "name": "one_loss_wait_counted",
     "file": "rust/crates/cell/src/lifecycle/succession.rs",
     "find": "    ensures out == (4 * wait_us <= call_us),",

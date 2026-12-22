@@ -51,6 +51,8 @@
     "proof::succession::ends_unplaced": "rust/crates/cell/src/lifecycle/succession.rs",
     "proof::laws::a_reachable_or_unmarked_fork_never_ends_by_itself": "verification/verus/seat_ownership/laws.rs",
     "proof::succession::loss_route": "rust/crates/cell/src/lifecycle/succession.rs",
+    "proof::succession::loss_can_land": "rust/crates/cell/src/lifecycle/succession.rs",
+    "proof::laws::a_loss_that_can_land_keeps_its_successor": "verification/verus/seat_ownership/laws.rs",
     "proof::succession::loss_waits_fit": "rust/crates/cell/src/lifecycle/succession.rs",
     "proof::laws::both_loss_waits_leave_half_the_call": "verification/verus/seat_ownership/laws.rs",
     "proof::succession::move_step": "rust/crates/cell/src/lifecycle/succession.rs",
@@ -389,6 +391,23 @@
         {
           "file": "rust/crates/cell/src/lifecycle/succession.rs",
           "function": "loss_route",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "successor_ended_at_its_loss": {
+      "defect": "A successor may end while the lost head is still at the version that its loss seal replaces.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "find": "            Some(sealed) => version <= sealed,\n",
+          "replace": "            Some(sealed) => version < sealed,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "function": "loss_can_land",
           "category": "postcondition not satisfied"
         }
       ]

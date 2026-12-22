@@ -49,11 +49,23 @@ fn require_terminal_standing(db: Db, standing: &Standing, decision: &TerminalDec
     Ok(())
 }
 
-fn loss_outcome(database: Db, successor: Db, end_position: u64, born: super::Born) -> LifecycleOutcome {
+fn loss_outcome(pool: &Pool, database: Db, successor: Db, end_position: u64, born: super::Born) -> LifecycleOutcome {
     let cut = born.loss_cut.as_ref().map(|record| rtdb_cell_records::records::LossCut {
         version: record.surviving.position, time_micros: record.surviving.time_micros,
     });
-    LifecycleOutcome::Lost { database, successor, end_position, birth_bytes: born.birth_bytes, cut, undone: None, cause: None }
+    LifecycleOutcome::Lost {
+        database, successor, writer_epoch: born.writer_epoch, pool: pool.clone(), end_position,
+        birth_bytes: born.birth_bytes, cut, undone: None, cause: None,
+    }
+}
+
+/// The name passes from the lost database `db` to its born `successor`.
+fn succession_records(name: &DatabaseName, db: Db, successor: Db, born: &super::Born) -> Vec<PostSealRecord> {
+    vec![PostSealRecord::Name(NameWrite::Succeed { name: name.clone(), lost: db, successor, loss_cut: born.loss_cut.clone() })]
+}
+
+fn loss_seal_pending(db: Db) -> Anomaly {
+    Anomaly::from_code(rtdb_log::errors::LOG_BUSY, format!("The loss that {db} was born to succeed can still be sealed; retry unbound cleanup"))
 }
 
 /// Whether a read of a prepared fork's head says that the fork is on its way to its pool, there already, or ended there.
@@ -226,35 +238,37 @@ impl LifecycleActs {
     /// Declared loss: judges the evidence against the hot segment, waits the non-zero quiet window, births the successor from the lost
     /// database's newest durable root, then seals `End{Lost{successor}}`; `name` passes from the
     /// lost database to the successor after the seal.
+    ///
+    /// The caller recorded `successor` and `expected_version`, the version of the lost head, under the operator's retry key,
+    /// and calls with the same ones each time. A call that finds the loss sealed answers it. Any other call waits the whole
+    /// quiet window: nothing durable proves an earlier wait. The seal replaces `expected_version` alone, so of all the calls
+    /// for one version one seal lands.
     pub async fn declare_lost(
         &self,
         db: Db,
         name: &DatabaseName,
         successor: (DatabaseName, Db),
+        expected_version: u64,
         window: Duration,
         evidence: LossEvidence,
         custody_edep: Option<u64>,
     ) -> Result<LifecycleOutcome> {
         let (successor_name, successor) = successor;
         let (version, lsn, current) = self.heads.read_standing(db).await?;
-        let after = self.heads.derive(db, Disposition::Ended(EndDisposition::Moved)).await?;
-        let records = |loss_cut| vec![PostSealRecord::Name(NameWrite::Succeed { name: name.clone(), lost: db, successor, loss_cut })];
-        if let Standing::Ended(TerminalDecision::Lost { successor: sealed, end_position }) = &current {
-            if *sealed != successor.0 {
-                return Err(ended(db));
-            }
-            let original = self.heads.selected_loss(db, version).await?;
-            if &original.name != name || original.successor_name != successor_name || original.successor != successor
-                || original.window != window || original.custody_edep != custody_edep || original.evidence != evidence
-            {
-                return Err(ended(db));
-            }
-            self.finish_standing_seal(db, version, *end_position, &after, records(original.born.loss_cut.clone())).await?;
-            return Ok(loss_outcome(db, successor, *end_position, original.born));
+        let declared = |original: &LossOrder| {
+            &original.name == name && original.successor_name == successor_name && original.successor == successor
+                && original.window == window && original.custody_edep == custody_edep && original.evidence == evidence
+        };
+        if let Some(outcome) = self.finish_declared_loss(db, version, &current, name, successor, &declared).await? {
+            return Ok(outcome);
         }
+        let after = self.heads.derive(db, Disposition::Ended(EndDisposition::Moved)).await?;
         let decision = TerminalDecision::Lost { successor: successor.0, end_position: lsn };
         current.step(StandingEvent::End(decision)).map_err(|refusal| refusal.into_anomaly())?;
         let source = self.records.require_rebuildable(&self.cell, db).await?;
+        if version != expected_version {
+            return Err(crate::decide::loss_superseded(db, expected_version, version));
+        }
         self.retain_completed_resume(db, &current).await?;
         self.heads.admit_loss(db, version, successor, &evidence).await?;
         self.heads.await_quiet(db).await?;
@@ -262,6 +276,7 @@ impl LifecycleActs {
         let statement = self.records.birth_terms(&self.cell, db).await?.statement;
         let named = NamedRecord {
             succeeds: Some(db),
+            succeeds_at: Some(version),
             ordering,
             birth_access: Some(self.inherited_tenant_access(db).await?),
             ..NamedRecord::new(successor_name.as_str(), statement)
@@ -273,25 +288,56 @@ impl LifecycleActs {
             SealOp::DeclareLost {
                 expected_version: version, end_position: lsn,
                 order: Box::new(LossOrder {
-                    name: name.clone(), successor_name, successor, window, custody_edep, evidence, born: born.clone(),
+                    name: name.clone(), successor_name: successor_name.clone(), successor, window, custody_edep,
+                    evidence: evidence.clone(), born: born.clone(),
                 }),
             },
             after,
             version + 1,
         );
-        match self.execute_seal_plan(db, plan, records(born.loss_cut.clone())).await {
-            Ok(SealOutcome::Sealed { lsn, .. }) => Ok(loss_outcome(db, successor, lsn, born)),
+        match self.execute_seal_plan(db, plan, succession_records(name, db, successor, &born)).await {
+            Ok(SealOutcome::Sealed { lsn, .. }) => Ok(loss_outcome(&self.pool, db, successor, lsn, born)),
             Ok(SealOutcome::Equivocated(_)) => Err(quarantined_during("declared loss")),
             Err(error)
                 if error.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::LossRefuted))
                     || error.code == rtdb_cell_records::errors::LOSS_DURABLE
                     || error.code == rtdb_log::errors::HEAD_MOVED =>
             {
-                let _ = self.end_rejected_loss_successor(successor).await;
-                Err(error)
+                let (found, _, standing) = self.heads.read_standing(db).await?;
+                // A concurrent call under the same retry key can have sealed this very loss.
+                if let Some(outcome) = self.finish_declared_loss(db, found, &standing, name, successor, &declared).await? {
+                    return Ok(outcome);
+                }
+                // Ends the successor only if no seal to it can land any more. Otherwise its timer does that later.
+                let _ = self.end_unbound(successor).await;
+                Err(if error.code == rtdb_log::errors::HEAD_MOVED && found != version {
+                    crate::decide::loss_superseded(db, version, found)
+                } else {
+                    error
+                })
             }
             Err(error) => Err(error),
         }
+    }
+
+    /// The outcome of the loss that already ended `db`, when `declared` says that its order is the caller's. Completes the
+    /// records that a crash after the seal left out. `None` when `db` did not end in a loss.
+    async fn finish_declared_loss(
+        &self, db: Db, version: u64, current: &Standing, name: &DatabaseName, successor: Db,
+        declared: &(dyn Fn(&LossOrder) -> bool + Send + Sync),
+    ) -> Result<Option<LifecycleOutcome>> {
+        let Standing::Ended(TerminalDecision::Lost { successor: sealed, end_position }) = current else { return Ok(None) };
+        if *sealed != successor.0 {
+            return Err(ended(db));
+        }
+        let original = self.heads.selected_loss(db, version).await?;
+        if !declared(&original) {
+            return Err(ended(db));
+        }
+        let after = self.heads.derive(db, Disposition::Ended(EndDisposition::Moved)).await?;
+        let records = succession_records(name, db, successor, &original.born);
+        self.finish_standing_seal(db, version, *end_position, &after, records).await?;
+        Ok(Some(loss_outcome(&self.pool, db, successor, *end_position, original.born)))
     }
 
     /// Accepts the history bounded by the held batch `seal` of a quarantined database and clears
@@ -365,7 +411,7 @@ impl LifecycleActs {
         let ended = {
             let tenancy = self.residency.tenancy(db);
             let _turn = tenancy.lock_turn().await;
-            self.end_unbound_locked(db, &tenancy, false).await
+            self.end_unbound_locked(db, &tenancy).await
         };
 
         ended
@@ -428,13 +474,7 @@ impl LifecycleActs {
         Ok(true)
     }
 
-    async fn end_rejected_loss_successor(&self, db: Db) -> Result<bool> {
-        let tenancy = self.residency.tenancy(db);
-        let _turn = tenancy.lock_turn().await;
-        self.end_unbound_locked(db, &tenancy, true).await
-    }
-
-    async fn end_unbound_locked(&self, db: Db, tenancy: &Tenancy, allow_hot_loss: bool) -> Result<bool> {
+    async fn end_unbound_locked(&self, db: Db, tenancy: &Tenancy) -> Result<bool> {
         for _ in 0..2 {
             let named = self.records.named(&self.cell, db).await?.map(|observed| observed.value);
             if let Some(named) = &named {
@@ -471,10 +511,11 @@ impl LifecycleActs {
                 Some(lost) => Some(lost),
                 None => self.heads.loss_predecessor(db).await?,
             };
-            let loss_still_hot = if let Some(lost) = loss_predecessor {
-                match self.heads.loss_successor_status(lost, db).await? {
+            let seal_pending = if let Some(lost) = loss_predecessor {
+                let seals_at = named.as_ref().and_then(|record| record.succeeds_at);
+                match self.heads.loss_successor_status(lost, db, seals_at).await? {
                     super::LossSuccessorStatus::Accepted => return Ok(false),
-                    super::LossSuccessorStatus::LossStillHot => true,
+                    super::LossSuccessorStatus::SealPending => true,
                     super::LossSuccessorStatus::Superseded => false,
                 }
             } else {
@@ -482,6 +523,8 @@ impl LifecycleActs {
             };
             let view = match self.heads.head_view(db).await {
                 Ok(Some(view)) => view,
+                // A retry under the same key still births this id.
+                Ok(None) if seal_pending => return Err(loss_seal_pending(db)),
                 Ok(None) => match self.heads.retire_abandoned_unborn(db).await? {
                     super::AbandonedUnborn::Retired => {
                         self.heads.arm_unborn_disposal(db).await?;
@@ -502,14 +545,10 @@ impl LifecycleActs {
                 self.finish_unbound_drop_locked(db, &view, decision).await?;
                 return Ok(false);
             }
-            if loss_still_hot && !allow_hot_loss {
-                // Never drop a born Cold loss successor while `lost` is still Hot during background cleanup:
-                // a delayed `End{Lost{db}}` could still land on `lost`. Keep the due item armed until `lost`
-                // either accepts `db` or moves on (explicit `declare_lost` rejection passes `allow_hot_loss`).
-                return Err(Anomaly::from_code(
-                    rtdb_log::errors::LOG_BUSY,
-                    format!("{db}'s declared-loss predecessor is still hot; retry unbound cleanup"),
-                ));
+            if seal_pending {
+                // A delayed `End{Lost{db}}` could still land on the lost head, from this node or another. The due item
+                // stays armed until that head either accepts `db` or moves past the version the seal replaces.
+                return Err(loss_seal_pending(db));
             }
             self.drop_unbound_locked(db, tenancy, view).await?;
             return Ok(true);

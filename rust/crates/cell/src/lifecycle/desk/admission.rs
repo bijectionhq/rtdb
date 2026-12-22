@@ -10,6 +10,7 @@ pub(super) enum ReceiptClaim {
     Ordinary(Option<Db>),
     Move(Db),
     Drop(rtdb_cell_records::records::DropPlan),
+    Loss(rtdb_cell_records::records::LossPlan),
 }
 
 impl ReceiptClaim {
@@ -17,6 +18,7 @@ impl ReceiptClaim {
         match self {
             Self::Ordinary(planned) => *planned,
             Self::Move(database) => Some(*database),
+            Self::Loss(plan) => Some(plan.successor),
             Self::Drop(_) => None,
         }
     }
@@ -324,18 +326,6 @@ impl LifecycleDesk {
                 }
                 LifecycleAct::SealTerminal { name: name.clone(), db: *db, evidence: evidence.clone() }
             }
-            LifecycleRequest::DeclareLost { name, db, successor, history_window, evidence, custody_edep, .. } => {
-                check_loss_evidence(evidence)?;
-                let window = self.policy.resolve(*history_window)?;
-                LifecycleAct::DeclareLost {
-                    custody_edep: *custody_edep,
-                    name: name.clone(),
-                    db: *db,
-                    successor: successor.clone(),
-                    window,
-                    evidence: evidence.clone(),
-                }
-            }
             LifecycleRequest::EditCensusRegister { name, db, declaration, .. } => {
                 LifecycleAct::EditCensusRegister { name: name.clone(), db: *db, declaration: declaration.clone() }
             }
@@ -433,7 +423,11 @@ impl LifecycleDesk {
             fork_expires_at: None,
             drop_plan: match &claim {
                 ReceiptClaim::Drop(record) => Some(record.clone()),
-                ReceiptClaim::Ordinary(_) | ReceiptClaim::Move(_) => None,
+                ReceiptClaim::Ordinary(_) | ReceiptClaim::Move(_) | ReceiptClaim::Loss(_) => None,
+            },
+            loss_plan: match &claim {
+                ReceiptClaim::Loss(plan) => Some(plan.clone()),
+                ReceiptClaim::Ordinary(_) | ReceiptClaim::Move(_) | ReceiptClaim::Drop(_) => None,
             },
             outcome: None,
             issued_at_millis: receipt_key.issued_at_millis,

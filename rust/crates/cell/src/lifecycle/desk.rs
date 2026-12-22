@@ -41,7 +41,7 @@ use rtdb_cell_records::records::{
 };
 use rtdb_format::census::CensusRegister;
 use rtdb_history::fork_filter::ForkFilter;
-use crate::decide::{LossEvidence, check_loss_evidence};
+use crate::decide::LossEvidence;
 use rtdb_cell_records::standing::SuspensionId;
 pub use super::receipt_step::{
     ExistingReceipt, FinishReceiptStep, ReceiptAdmissionStep, admit_receipt_step, finish_receipt_step,
@@ -265,16 +265,6 @@ pub enum LifecycleRequest {
         db: Db,
         evidence: TerminalSealEvidenceRecord,
     },
-    DeclareLost {
-        custody_edep: Option<u64>,
-        name: DatabaseName,
-        pool: Pool,
-        db: Db,
-        successor: (DatabaseName, Db),
-        history_window: Option<Duration>,
-        /// The operator's evidence that the lost keepers' instances are terminated.
-        evidence: LossEvidence,
-    },
     EditCensusRegister {
         name: DatabaseName,
         pool: Pool,
@@ -294,7 +284,6 @@ impl LifecycleRequest {
             | Self::EditHistoryWindow { name, .. }
             | Self::ClearQuarantine { name, .. }
             | Self::SealTerminal { name, .. }
-            | Self::DeclareLost { name, .. }
             | Self::EditCensusRegister { name, .. }
             | Self::Extension { name, .. } => LifecycleTarget::Name(name),
             Self::Resume { db, .. } => LifecycleTarget::Database(*db),
@@ -327,7 +316,6 @@ impl LifecycleRequest {
             | Self::EditHistoryWindow { pool, .. }
             | Self::ClearQuarantine { pool, .. }
             | Self::SealTerminal { pool, .. }
-            | Self::DeclareLost { pool, .. }
             | Self::EditCensusRegister { pool, .. }
             | Self::Extension { pool, .. } => pool,
             Self::MovePool { from_pool, .. } => from_pool,
@@ -348,18 +336,16 @@ impl LifecycleRequest {
             Self::EditHistoryWindow { .. } => LifecycleVerb::EditHistoryWindow,
             Self::ClearQuarantine { .. } => LifecycleVerb::ClearQuarantine,
             Self::SealTerminal { .. } => LifecycleVerb::SealTerminal,
-            Self::DeclareLost { .. } => LifecycleVerb::DeclareLost,
             Self::EditCensusRegister { .. } => LifecycleVerb::EditCensusRegister,
             Self::Extension { .. } => return None,
         })
     }
 
-    /// The database whose state the request would re-create from an earlier cut: a fork's parent,
-    /// a restore's subject, or the database a declared loss would be succeeded from.
+    /// The database whose state the request would re-create from an earlier cut: a fork's parent or a restore's subject.
     fn base_rebuilds(&self) -> Option<Db> {
         match self {
             Self::Fork { parent_db, .. } | Self::PrepareFork { parent_db, .. } => Some(*parent_db),
-            Self::Restore { db, .. } | Self::DeclareLost { db, .. } => Some(*db),
+            Self::Restore { db, .. } => Some(*db),
             _ => None,
         }
     }
@@ -369,7 +355,6 @@ impl LifecycleRequest {
             Self::Create { planned, .. } | Self::Fork { planned, .. } => Some(*planned),
             Self::PrepareFork { child, .. } | Self::Attach { child, .. } => Some(*child),
             Self::Restore { keep_as: Some(_), .. } => Some(Db(crate::fresh_uuid(entropy)?)),
-            Self::DeclareLost { successor: (_, successor), .. } => Some(*successor),
             _ => None,
         })
     }
@@ -400,7 +385,7 @@ impl LifecycleRequest {
             Self::ClearQuarantine { .. } => 9,
             Self::DiscardFork { .. } => 10,
             Self::SealTerminal { .. } => 11,
-            Self::DeclareLost { .. } => 12,
+            // 12 was retired with the operator's retry key for a declared loss, whose statement has its own digest.
             Self::EditCensusRegister { .. } => 13,
             Self::PrepareFork { .. } => 16,
             Self::Attach { .. } => 17,
@@ -510,25 +495,6 @@ impl LifecycleRequest {
                 h.update(db.0.as_bytes());
                 h.update(evidence.digest());
             }
-            Self::DeclareLost { db, successor: (successor_name, successor), history_window, evidence, .. } => {
-                h.update(db.0.as_bytes());
-                h.update(successor_name.as_str().as_bytes());
-                h.update([0]);
-                h.update(successor.0.as_bytes());
-                window(&mut h, *history_window);
-                h.update((evidence.keepers.len() as u64).to_be_bytes());
-                for keeper in &evidence.keepers {
-                    h.update(keeper.to_be_bytes());
-                }
-                h.update((evidence.terminated.len() as u64).to_be_bytes());
-                for instance in &evidence.terminated {
-                    h.update((instance.len() as u64).to_be_bytes());
-                    h.update(instance.as_bytes());
-                }
-                h.update((evidence.statement.len() as u64).to_be_bytes());
-                h.update(evidence.statement.as_bytes());
-                h.update([u8::from(evidence.confirmed)]);
-            }
             Self::EditCensusRegister { db, declaration, .. } => {
                 h.update(db.0.as_bytes());
                 json(&mut h, declaration)?;
@@ -566,8 +532,7 @@ impl LifecycleRequest {
         }
         let custody_edep = match self {
             Self::Create { custody_edep, .. } | Self::Fork { custody_edep, .. } |
-            Self::PrepareFork { custody_edep, .. } | Self::Restore { custody_edep, .. } |
-            Self::DeclareLost { custody_edep, .. } => custody_edep,
+            Self::PrepareFork { custody_edep, .. } | Self::Restore { custody_edep, .. } => custody_edep,
             _ => &None,
         };
         if let Some(cover) = custody_edep {
@@ -657,7 +622,10 @@ pub enum LifecycleAct {
     DeclareLost {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         custody_edep: Option<u64>,
-        name: DatabaseName, db: Db, successor: (DatabaseName, Db), window: Duration, evidence: LossEvidence },
+        name: DatabaseName, db: Db, successor: (DatabaseName, Db),
+        /// The version of the lost head that the loss seal replaces.
+        expected_version: u64,
+        window: Duration, evidence: LossEvidence },
     EditCensusRegister { name: DatabaseName, db: Db, declaration: CensusRegister },
     Extension { name: DatabaseName, db: Db, order: ExtensionPayload },
 }
@@ -936,7 +904,9 @@ impl LifecycleDesk {
 }
 
 mod admission;
+mod loss;
 mod operations;
+pub(crate) use loss::LossDeclaration;
 
 #[cfg(test)]
 mod tests;

@@ -83,7 +83,7 @@ async fn a_prepared_fork_is_adopted_before_its_first_route_is_published() {
     records.begin_receipt(&source, &owner, &ReceiptRecord {
         request_fingerprint: [0; 32],
         planned: Some(child),
-        fork_expires_at: None, drop_plan: None,
+        fork_expires_at: None, drop_plan: None, loss_plan: None,
         outcome: Some(LifecycleOutcome::Forked {
             child, parent: Db(Uuid::from_u128(1)), writer_epoch: 1, pool: source.clone(), birth_bytes: birth_bytes.clone(),
         }),
@@ -728,7 +728,7 @@ async fn a_pool_move_keeps_its_recorded_outcome_across_receipt_expiry() {
         if start == Start::Selected {
             records.begin_receipt(&source, &key, &ReceiptRecord {
                 request_fingerprint: request.fingerprint().unwrap(), planned: Some(db),
-                fork_expires_at: None, drop_plan: None,
+                fork_expires_at: None, drop_plan: None, loss_plan: None,
                 outcome: None, issued_at_millis: key.issued_at_millis,
             }).await.unwrap().unwrap();
             let reservation = records.reserve_route_move(
@@ -803,7 +803,7 @@ async fn a_pending_move_loser_records_its_conflict_after_the_route_returns() {
     };
     records.begin_receipt(&source, &retry, &ReceiptRecord {
         request_fingerprint: request.fingerprint().unwrap(), planned: Some(db),
-        fork_expires_at: None, drop_plan: None,
+        fork_expires_at: None, drop_plan: None, loss_plan: None,
         outcome: None, issued_at_millis: retry.issued_at_millis,
     }).await.unwrap().unwrap();
     let winning_intent = Relocation::Balance(Uuid::from_u128(13));
@@ -943,16 +943,17 @@ async fn a_desk_refuses_a_fork_restore_or_declared_loss_of_a_ledger_before_any_r
         keep_as: None,
         history_window: None,
     };
-    let LifecycleRequest::DeclareLost { pool, successor, history_window, evidence, .. } = declared_loss(complete_evidence()) else {
-        unreachable!()
-    };
-    let lost = LifecycleRequest::DeclareLost { custody_edep: None, name: journal, pool, db: ledger, successor, history_window, evidence };
-    for (index, request) in [fork, restore, lost].into_iter().enumerate() {
+    for (index, request) in [fork, restore].into_iter().enumerate() {
         let key = ReceiptKey { issued_at_millis: 1_000, principal: "alice".into(), key: format!("ledger-{index}") };
         let refused = desk.admit(&caller, &key, 1_000, request).await.unwrap_err();
         assert_eq!(refused.code, rtdb_cell_records::errors::LEDGER_CLASS);
         assert!(records.receipts().read(&records.receipt_key(&Pool::new("p1"), &key).unwrap()).await.unwrap().is_none());
     }
+    let operator = CallerScope::Control { principal: "operator.c1.alice".into() };
+    let lost = LossDeclaration { name: journal, evidence: complete_evidence(), custody_edep: None };
+    let refused = desk.declare_loss(&operator, &loss_key(1), 1_000, lost, async { Ok(Some((Pool::new("p1"), ledger))) },
+        &DispatchBudget::standard(rtdb_effects::system::effects().monotonic())).await.unwrap_err();
+    assert_eq!(refused.code, rtdb_cell_records::errors::LEDGER_CLASS);
     assert_eq!(dispatcher.0.load(Ordering::SeqCst), 0);
 }
 
@@ -1026,16 +1027,15 @@ fn hex_digest(hex: &str) -> [u8; 32] {
     std::array::from_fn(|index| u8::from_str_radix(&hex[2 * index..2 * index + 2], 16).unwrap())
 }
 
-fn declared_loss(evidence: LossEvidence) -> LifecycleRequest {
-    LifecycleRequest::DeclareLost {
-        custody_edep: None,
-        name: DatabaseName::parse("orders").unwrap(),
-        pool: Pool::new("p1"),
-        db: Db(Uuid::from_u128(1)),
-        successor: (DatabaseName::parse("orders").unwrap(), Db(Uuid::from_u128(2))),
-        history_window: None,
-        evidence,
-    }
+fn declared_loss(evidence: LossEvidence) -> LossDeclaration {
+    LossDeclaration { name: DatabaseName::parse("orders").unwrap(), evidence, custody_edep: None }
+}
+
+/// A retry key issued at 1000 ms.
+fn loss_key(nonce: u8) -> [u8; 32] {
+    let mut key = [nonce; 32];
+    key[..8].copy_from_slice(&1_000i64.to_be_bytes());
+    key
 }
 
 fn complete_evidence() -> LossEvidence {
@@ -1048,27 +1048,133 @@ fn complete_evidence() -> LossEvidence {
 }
 
 #[test]
-fn a_declared_loss_fingerprint_binds_its_operator_evidence() {
+fn a_loss_digest_binds_every_part_of_the_statement() {
     let base = declared_loss(complete_evidence());
-    assert_eq!(base.fingerprint().unwrap(), hex_digest("e59b5f45cb4841fb9b834a61665ffd65dae06119d783f84db1724c509bb794ff"));
+    assert_eq!(base.digest(), base.clone().digest());
+    let evidence = complete_evidence();
+    let others = [
+        LossDeclaration { name: DatabaseName::parse("other").unwrap(), ..base.clone() },
+        LossDeclaration { custody_edep: Some(0), ..base.clone() },
+        declared_loss(LossEvidence { statement: "another statement".into(), ..evidence.clone() }),
+        declared_loss(LossEvidence { keepers: vec![1, 3], ..evidence.clone() }),
+        declared_loss(LossEvidence { terminated: vec!["i-1i-2".into()], ..evidence.clone() }),
+        declared_loss(LossEvidence { confirmed: false, ..evidence }),
+    ];
+    for other in others {
+        assert_ne!(base.digest(), other.digest(), "{other:?}");
+    }
+}
+
+/// A pool whose lost head stands at version 7. It records each loss it is asked to declare. The replies to the first
+/// `unanswered` of them are lost.
+struct LosingPool {
+    asked: parking_lot::Mutex<Vec<(Pool, Db, u64)>>,
+    unanswered: AtomicUsize,
+}
+
+#[async_trait]
+impl ActDispatcher for LosingPool {
+    async fn dispatch(&self, pool: &Pool, act: LifecycleAct, _budget: &DispatchBudget) -> Result<LifecycleOutcome> {
+        let LifecycleAct::DeclareLost { db, successor: (_, successor), expected_version, .. } = act else { panic!("unexpected act {act:?}") };
+        self.asked.lock().push((pool.clone(), successor, expected_version));
+        tokio::task::yield_now().await;
+        if self.unanswered.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |left| left.checked_sub(1)).is_ok() {
+            return Err(Anomaly::from_code(rtdb_store::errors::OUTCOME_UNKNOWN, "the reply was lost"));
+        }
+        Ok(LifecycleOutcome::Lost {
+            database: db, successor, writer_epoch: 5, pool: pool.clone(), end_position: 9, birth_bytes: vec![1],
+            cut: None, undone: None, cause: None,
+        })
+    }
+    async fn read(&self, _pool: &Pool, read: LifecycleRead, _budget: &DispatchBudget) -> Result<LifecycleReadAnswer> {
+        assert!(matches!(read, LifecycleRead::Head { .. }));
+        Ok(LifecycleReadAnswer::Head(Some(HeadView {
+            version: 7, position: 9, time_micros: None, writer_epoch: 4, standing: Default::default(),
+        })))
+    }
+}
+
+fn losing_desk(unanswered: usize) -> (Arc<LosingPool>, LifecycleDesk, DispatchBudget) {
+    let effects = rtdb_effects::system::effects();
+    let policy = HistoryPolicy::new(Duration::from_secs(3600), Duration::from_secs(86_400)).unwrap();
+    let pool = Arc::new(LosingPool { asked: Default::default(), unanswered: AtomicUsize::new(unanswered) });
+    let desk = LifecycleDesk::new(&effects, Cell::new("c1"), ControlRecords::on(rtdb_store::register::RegisterStore::in_memory()), policy, 30_000,
+        Arc::new(AllowAll), pool.clone(), rtdb_history::erasure_time::LEGAL_ERASURE_BOUND);
+    (pool, desk, DispatchBudget::standard(effects.monotonic()))
+}
+
+#[tokio::test]
+async fn calls_under_one_loss_key_share_one_successor_and_one_outcome() {
+    let (pool, desk, budget) = losing_desk(1);
+    let (alice, bob) = (
+        CallerScope::Control { principal: "operator.c1.alice".into() },
+        CallerScope::Control { principal: "operator.c1.bob".into() },
+    );
+    let lost = Db(Uuid::from_u128(1));
+    let bound = |pool: &'static str| async move { Ok(Some((Pool::new(pool), lost))) };
+    let key = loss_key(1);
+
+    // The reply of the first call is lost. The name then leads to another pool, and the plan stays.
+    desk.declare_loss(&alice, &key, 1_000, declared_loss(complete_evidence()), bound("p1"), &budget).await.unwrap_err();
+    let (first, second) = tokio::join!(
+        desk.declare_loss(&alice, &key, 1_000, declared_loss(complete_evidence()), bound("p2"), &budget),
+        desk.declare_loss(&bob, &key, 1_000, declared_loss(complete_evidence()), bound("p2"), &budget),
+    );
+    let outcome = first.unwrap().unwrap();
+    assert_eq!(second.unwrap().unwrap(), outcome);
+    let asked = pool.asked.lock().clone();
+    assert!(asked.iter().all(|ask| *ask == asked[0]), "every dispatch carries the recorded plan: {asked:?}");
+    assert_eq!((asked[0].0.clone(), asked[0].2), (Pool::new("p1"), 7));
+    assert!(matches!(&outcome, LifecycleOutcome::Lost { successor, .. } if *successor == asked[0].1));
+
+    // Later the name binds nothing the caller would find, and the outcome is still the first one, without an act.
+    let replayed = desk.declare_loss(&bob, &key, 9_000, declared_loss(complete_evidence()), async { Ok(None) }, &budget).await.unwrap();
+    assert_eq!(replayed, Some(outcome));
+    assert_eq!(pool.asked.lock().len(), asked.len());
+}
+
+#[tokio::test]
+async fn two_calls_that_race_for_a_fresh_loss_key_dispatch_one_plan() {
+    let (pool, desk, budget) = losing_desk(0);
+    let operator = CallerScope::Control { principal: "operator.c1.alice".into() };
+    let key = loss_key(2);
+    let bound = || async { Ok(Some((Pool::new("p1"), Db(Uuid::from_u128(1))))) };
+    let (first, second) = tokio::join!(
+        desk.declare_loss(&operator, &key, 1_000, declared_loss(complete_evidence()), bound(), &budget),
+        desk.declare_loss(&operator, &key, 1_000, declared_loss(complete_evidence()), bound(), &budget),
+    );
+    assert_eq!(first.unwrap(), second.unwrap());
+    let asked = pool.asked.lock().clone();
+    assert!(asked.iter().all(|ask| *ask == asked[0]), "{asked:?}");
+}
+
+#[tokio::test]
+async fn a_loss_key_refuses_another_statement_and_a_negative_time() {
+    let (pool, desk, budget) = losing_desk(0);
+    let operator = CallerScope::Control { principal: "operator.c1.alice".into() };
+    let bound = || async { Ok(Some((Pool::new("p1"), Db(Uuid::from_u128(1))))) };
+    let key = loss_key(3);
+    desk.declare_loss(&operator, &key, 1_000, declared_loss(complete_evidence()), bound(), &budget).await.unwrap();
     let other = declared_loss(LossEvidence { statement: "another statement".into(), ..complete_evidence() });
-    assert_ne!(base.fingerprint().unwrap(), other.fingerprint().unwrap());
-    assert_eq!(base.fingerprint().unwrap(), base.clone().fingerprint().unwrap());
+    let refused = desk.declare_loss(&operator, &key, 1_000, other, bound(), &budget).await.unwrap_err();
+    assert_eq!(refused.code, rtdb_cell_records::errors::RETRY_CONFLICT);
+    let refused = desk.declare_loss(&operator, &[0xff; 32], 1_000, declared_loss(complete_evidence()), bound(), &budget).await.unwrap_err();
+    assert_eq!(refused.code, rtdb_cell_records::errors::RECEIPT_SKEW);
+    let tenant = CallerScope::Pool { principal: "alice".into(), pool: Pool::new("p1") };
+    let refused = desk.declare_loss(&tenant, &loss_key(4), 1_000, declared_loss(complete_evidence()), bound(), &budget).await.unwrap_err();
+    assert_eq!(refused.code, rtdb_cell_records::errors::ACCESS_DENIED);
+    assert_eq!(pool.asked.lock().len(), 1);
 }
 
 #[tokio::test]
 async fn a_declared_loss_without_complete_evidence_is_refused_before_any_dispatch() {
-    let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
-    let policy = HistoryPolicy::new(Duration::from_secs(3600), Duration::from_secs(86_400)).unwrap();
-    let dispatcher = Arc::new(CountingDispatcher(AtomicUsize::new(0)));
-    let desk = LifecycleDesk::new(&rtdb_effects::system::effects(), Cell::new("c1"), records, policy, 30_000, Arc::new(AllowAll), dispatcher.clone(), rtdb_history::erasure_time::LEGAL_ERASURE_BOUND);
-    let caller = CallerScope::Pool { principal: "alice".into(), pool: Pool::new("p1") };
-    let key = ReceiptKey { issued_at_millis: 1_000, principal: "alice".into(), key: "lost-1".into() };
-
+    let (pool, desk, budget) = losing_desk(0);
+    let operator = CallerScope::Control { principal: "operator.c1.alice".into() };
     let unconfirmed = declared_loss(LossEvidence { confirmed: false, ..complete_evidence() });
-    let refused = desk.admit(&caller, &key, 1_000, unconfirmed).await.unwrap_err();
+    let locate = async { Err(Anomaly::from_code(UNAVAILABLE, "the evidence is judged before the name is read")) };
+    let refused = desk.declare_loss(&operator, &loss_key(5), 1_000, unconfirmed, locate, &budget).await.unwrap_err();
     assert_eq!(refused.code.name, "rtdb.multi/loss-unconfirmed");
-    assert_eq!(dispatcher.0.load(Ordering::SeqCst), 0);
+    assert!(pool.asked.lock().is_empty());
 }
 
 #[test]

@@ -1764,7 +1764,15 @@ rule DeclareLostWaitsQuietWindowAndCleansUpOnNotLost {
     -- The exact due report replaces the predecessor's standing dues after the seal.
     -- The End CAS checks that the exact head annex it replaces is well formed, including on an annex-only retry.
     -- The lost database's due report uses EndDisposition.moved so declared loss does not arm disposal on the lost database.
-    -- If a quorum answers the fence (NOT_LOST), the prepared unbound successor is ended and disposed cleanly.
+    -- The operator supplies a retry key with its issue time, and a call without one is refused. All operators of the Cell share the key's record.
+    -- The first call records a plan create-only before any act: the lost database, its pool, one fresh successor id and the version of the lost head. Every call under the key dispatches the recorded plan.
+    -- The same key with the same statement answers the first outcome, also after a lost reply, a restart during a wait, a change of the name or two calls at once. The key refuses any other statement.
+    -- A finished loss is answered from its record or from its End. Any other repeated call waits the whole quiet window again, because no earlier wait is recorded.
+    -- The seal replaces the recorded head version alone. A call that finds another version refuses, and the operator declares again under a new key.
+    -- The record lies in the control scope, whose receipts no sweep removes.
+    -- The successor's birth record comes before its birth. It names the lost database and the head version that the seal replaces.
+    -- A successor ends as unbound only when no seal to it can land: the lost head is past that version, or ended or parked without it. Until then its timer waits, also for a successor that is not born yet.
+    -- If a quorum answers the fence (NOT_LOST), nothing is declared, and the prepared unbound successor ends once the lost head has moved past that version.
     when: LossDeclared(db)
     requires: db.standing != ended and db.class != ledger
 
@@ -3406,7 +3414,7 @@ entity ScopeDueAdvance {
 -- The payload is checked against the invitation generation and the claim still compares that generation.
 -- Direct row firing and fired-index verification refuse an explicit placed target before publishing a fire or forgetting the entry.
 -- Firing reads the database's own deadline slots from its head and retries while adoption has staged its invitation ahead of that head.
--- Database-wide declared loss keeps its base authorization, private JSON, and retry fingerprint.
+-- Database-wide declared loss keeps its base authorization and private JSON. Its retry key belongs to the digest of the operator's statement.
 -- Terminal split keeps its own lifecycle order and verified evidence.
 -- A peer enters a registered protocol only after the common certificate checks and the protocol's own admission checks.
 -- The fork-family hold-fence firing remains a common due operation.

@@ -85,6 +85,66 @@ def adoption (landing : Landing) (committed : Bool) : Adoption :=
   | .another => if committed then .unsettled else .lost
   | .unclear => .unsettled
 
+/-! ## The plan of a declared loss
+
+An operator repeats a declaration under one retry key. `LifecycleDesk::declare_loss` records a plan under the key, and
+every call dispatches the recorded one. The record is created only where none stands, and it lies in the control scope,
+whose receipts have no watermark, so nothing removes it (shell rules `lifecycle-receipts`). `P` is the plan with its
+successor. -/
+
+/-- One step of any call under the key, in any order between the calls. -/
+inductive PlanStep (P : Type) where
+  /-- Create the record with a plan of the call's own. -/
+  | create (fresh : P)
+  /-- Read the record and dispatch its plan. Without a record nothing is dispatched. -/
+  | dispatch
+
+/-- The plans that the steps dispatch. -/
+def dispatched {P : Type} : Option P → List (PlanStep P) → List P
+  | _, [] => []
+  | recorded, .create fresh :: rest => dispatched (some (recorded.getD fresh)) rest
+  | none, .dispatch :: rest => dispatched none rest
+  | some plan, .dispatch :: rest => plan :: dispatched (some plan) rest
+
+theorem a_recorded_plan_is_the_only_one {P : Type} {plan : P} {steps : List (PlanStep P)} :
+    ∀ each ∈ dispatched (some plan) steps, each = plan := by
+  induction steps with
+  | nil => intro each found; cases found
+  | cons step rest ih =>
+    cases step with
+    | create fresh => exact ih
+    | dispatch =>
+      intro each found
+      rcases List.mem_cons.mp found with first | later
+      · exact first
+      · exact ih each later
+
+/-- **One key, one successor.** No two dispatches under one retry key carry different plans, however the calls interleave. -/
+theorem one_retry_key_gives_one_successor {P : Type} {steps : List (PlanStep P)} {first second : P}
+    (one : first ∈ dispatched none steps) (two : second ∈ dispatched none steps) : first = second := by
+  induction steps with
+  | nil => cases one
+  | cons step rest ih =>
+    cases step with
+    | create fresh => exact (a_recorded_plan_is_the_only_one first one).trans (a_recorded_plan_is_the_only_one second two).symm
+    | dispatch => exact ih one two
+
+/-- **Control.** Calls that each dispatch their own plan, as they did without a retry key, name two successors. -/
+theorem calls_without_a_record_give_two_successors :
+    ∃ first ∈ [PlanStep.create 1, .create 2].filterMap (fun | .create fresh => some fresh | .dispatch => none),
+      ∃ second ∈ [PlanStep.create 1, .create 2].filterMap (fun | .create fresh => some fresh | .dispatch => none),
+        first ≠ second :=
+  ⟨1, by simp, 2, by simp, by decide⟩
+
+/-- `loss_can_land`: whether the seal of a loss can still land on a head at `version`, where it replaces `sealsAt`. -/
+def lossCanLand (stage : Stage) (version : Nat) (sealsAt : Option Nat) : Bool :=
+  match stage with
+  | .hot => match sealsAt with
+    | some planned => decide (version ≤ planned)
+    | none => true
+  | .cold => false
+  | .ended => false
+
 /-! ## The time of a declared loss
 
 The call that asks for a loss ends after `ACT_TIMEOUT`, on the clock of the control process. Inside it the pool node waits
@@ -225,6 +285,61 @@ theorem one_write_per_version {r next : Reg K} {expected : Nat} {first second : 
   cases refused : next.apply expected second with
   | none => rfl
   | some later => have := (apply_version refused).1; omega
+
+/-! ## The successor of a declared loss -/
+
+/-- The seal of a loss that was planned over the head at `planned`. It replaces a hot head only (`lossRoute`). -/
+def Reg.loss (r : Reg K) (planned : Nat) : Option (Reg K) :=
+  if r.head.stage = .hot then r.apply planned (.seal .ended false) else none
+
+/-- The head has left the state that the plan was made for. -/
+def Reg.PastLoss (r : Reg K) (planned : Nat) : Prop :=
+  planned < r.version ∨ (r.version = planned ∧ r.head.stage ≠ .hot)
+
+theorem past_loss_stays {r : Reg K} {planned : Nat} (past : r.PastLoss planned) (writes : List (Nat × Write K)) :
+    (r.run writes).PastLoss planned := by
+  induction writes generalizing r with
+  | nil => exact past
+  | cons write rest ih =>
+    show ((r.step write).run rest).PastLoss planned
+    apply ih
+    rcases step_cases r write with same | applied
+    · rw [same]; exact past
+    · have moved := apply_version applied
+      rcases past with later | ⟨equal, _⟩ <;> exact .inl (by omega)
+
+/-- **A rejected successor may end.** Once `lossCanLand` is false for a plan that was read from this head, no later state
+of the head takes the seal of that plan. So no `End` names a successor that this decision ended. -/
+theorem a_rejected_loss_never_lands {r : Reg K} {planned : Nat} (recorded : planned ≤ r.version)
+    (rejected : lossCanLand r.head.stage r.version (some planned) = false) (writes : List (Nat × Write K)) :
+    (r.run writes).loss planned = none := by
+  have now : r.PastLoss planned := by
+    unfold Reg.PastLoss
+    by_cases hot : r.head.stage = .hot
+    · rw [hot] at rejected
+      simp only [lossCanLand, decide_eq_false_iff_not] at rejected
+      exact .inl (by omega)
+    · by_cases equal : r.version = planned
+      · exact .inr ⟨equal, hot⟩
+      · exact .inl (by omega)
+  have past := past_loss_stays now writes
+  unfold Reg.loss
+  split
+  next hot =>
+    cases landed : (r.run writes).apply planned (.seal .ended false) with
+    | none => rfl
+    | some next =>
+      have found := (apply_version landed).1
+      rcases past with later | ⟨_, parked⟩
+      · omega
+      · exact absurd hot parked
+  next => rfl
+
+/-- **Control.** While `lossCanLand` is true the seal can land. An act that ends the successor here, as a rejected
+declaration did before, leaves an `End` that names an ended successor. -/
+theorem a_pending_loss_still_lands :
+    ∃ r : Reg Nat, lossCanLand r.head.stage r.version (some 7) = true ∧ (r.loss 7).isSome = true :=
+  ⟨⟨.hot 0, 7, 7, false, .standing⟩, by decide, by decide⟩
 
 /-! ## A quarantined head -/
 
