@@ -890,5 +890,25 @@ pub fn succession(
             assert(resumed matches Some((_, next)) && next == base.0);
         }
     }
+    // The recovering writer replays through the kept head and installs its acknowledged end from the serving token
+    // alone: every position the predecessor acknowledged or settled lies at or below the successor's acknowledged end,
+    // which is exactly the fresh head, so a retry of any of them reads the successor's replayed state.
+    match crate::cursor::kept(acknowledged, installed, head) {
+        Ok(kept) => {
+            assert(matches!(lost, None));
+            let replay = kept.head();
+            assert(replay == head);
+            match kept.serving(writer_epoch, prefix_epoch, floor) {
+                Some(serving) => {
+                    assert(serves);
+                    let successor = serving.head();
+                    assert(successor == head && acknowledged <= successor);
+                    assert(installed matches Some(end) ==> end <= successor);
+                }
+                None => assert(!serves),
+            }
+        }
+        Err(protected) => assert(lost == Some(protected)),
+    }
 }
 }

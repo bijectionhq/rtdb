@@ -1,5 +1,5 @@
 {
-  "summary": "A supplied checkpoint version and time have an exact signed key iff the version fits. A staged tail reopens at its own key. A writer can probe for an expired empty segment only at the physical predecessor that replay accepts. A failed current lookup marks prior use unknown and cannot report absence. The writer rechecks segment kind, head and promised predecessor before emitting any boundary. Replay checks placement before opening a root, retains an empty boundary and recovers the matching local transaction key. Own cut creation and pending replay agree on the committed nonempty batch ending at the sampled tip and preserve the reader’s matching transaction clock. Writer succession: a successor recovering at a fresh head serves exactly when the head keeps the acknowledged end and any settled installation and the replayed prefix is under no newer authority with its floor at most one above the acknowledged end. The uninterrupted writer that acknowledged through the same head then serves under the same prefix and resumes on the same cursor. A head's applied basis never lies below the row cut of its metadata (a type invariant every metadata replacement keeps), so a head captured at the fresh head's version holds neither an applied position nor a row cut beyond it, so no durable decision lies beyond the head, the successor's cursor resumes at the next position, and when the seat's fresh segment continues there the owed boundary cut is placed at the head and is the successor's first record.",
+  "summary": "A supplied checkpoint version and time have an exact signed key iff the version fits. A staged tail reopens at its own key. A writer can probe for an expired empty segment only at the physical predecessor that replay accepts. A failed current lookup marks prior use unknown and cannot report absence. The writer rechecks segment kind, head and promised predecessor before emitting any boundary. Replay checks placement before opening a root, retains an empty boundary and recovers the matching local transaction key. Own cut creation and pending replay agree on the committed nonempty batch ending at the sampled tip and preserve the reader’s matching transaction clock. Writer succession: a successor recovering at a fresh head serves exactly when the head keeps the acknowledged end and any settled installation and the replayed prefix is under no newer authority with its floor at most one above the acknowledged end. The uninterrupted writer that acknowledged through the same head then serves under the same prefix and resumes on the same cursor. The recovering writer replays through the head the loss check kept and installs its acknowledged end only from the token that also passed the serving check, so every position its predecessor acknowledged or settled lies at or below the successor's acknowledged end, which is the fresh head. A head's applied basis never lies below the row cut of its metadata (a type invariant every metadata replacement keeps), so a head captured at the fresh head's version holds neither an applied position nor a row cut beyond it, so no durable decision lies beyond the head, the successor's cursor resumes at the next position, and when the seat's fresh segment continues there the owed boundary cut is placed at the head and is the successor's first record.",
   "flags": [
     "--no-external-by-default"
   ],
@@ -120,7 +120,11 @@
     "proof::basis_head::AppliedBasis::advanced": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
     "proof::basis_head::AppliedBasis::capture": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
     "proof::basis_head::AppliedBasis::head": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
-    "proof::basis_head::AppliedBasis::row_cut": "rust/crates/fold-persisted/src/persisted/basis_head.rs"
+    "proof::basis_head::AppliedBasis::row_cut": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
+    "proof::cursor::kept": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+    "proof::cursor::Kept::head": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+    "proof::cursor::Kept::serving": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+    "proof::cursor::Serving::head": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs"
   },
   "controls": {
     "reject_last_id": {
@@ -1688,6 +1692,11 @@
       ],
       "expect": [
         {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "function": "serving",
+          "category": "postcondition not satisfied"
+        },
+        {
           "file": "verification/verus/segment_boundary/laws.rs",
           "function": "succession",
           "category": "assertion failed"
@@ -1704,6 +1713,11 @@
         }
       ],
       "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "function": "kept",
+          "category": "postcondition not satisfied"
+        },
         {
           "file": "verification/verus/segment_boundary/laws.rs",
           "function": "succession",
@@ -1844,6 +1858,74 @@
           "file": "rust/crates/fold-persisted/src/persisted/basis_head.rs",
           "function": "head",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "succession_kept_despite_loss": {
+      "defect": "A fresh head that lost the acknowledged end is kept, so the successor could replay without a position its predecessor acknowledged.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "find": "Some(protected) => Err(protected),",
+          "replace": "Some(_) => Ok(Kept { acknowledged, head }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "function": "kept",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "succession_serving_any_authority": {
+      "defect": "A kept head serves a prefix under a newer authority or trimmed past the acknowledged end.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "find": "if serves(writer_epoch, prefix_epoch, self.acknowledged, floor) {",
+          "replace": "if true {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "function": "serving",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "succession_serving_moves_head": {
+      "defect": "The serving token names the predecessor's acknowledged end instead of the fresh head, so the successor's acknowledged end lags the head it replayed.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "find": "Some(Serving { acknowledged: self.acknowledged, head: self.head })",
+          "replace": "Some(Serving { acknowledged: self.acknowledged, head: self.acknowledged })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "function": "serving",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "succession_kept_contract_forgets_installed": {
+      "defect": "The kept token's contract forgets the installation, so the successor may install an acknowledged end below a settled installation.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+          "find": "        (out is Ok) == (acknowledged <= head && (installed matches Some(end) ==> end <= head)),",
+          "replace": "        (out is Ok) ==> acknowledged <= head,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/segment_boundary/laws.rs",
+          "function": "succession",
+          "category": "assertion failed"
         }
       ]
     }

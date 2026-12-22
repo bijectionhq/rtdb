@@ -509,11 +509,14 @@ impl Writes<'_> {
                 }
             }
         };
-        if let Some(protected) = cursor::lost(acknowledged.0, installed.map(|end| end.0), head.0) {
-            self.withdraw_writer();
-            return Err(rtdb_log::segment_log::log_head_regressed(head, Lsn(protected)));
-        }
-        self.database.catch_up(head).await?;
+        let kept = match cursor::kept(acknowledged.0, installed.map(|end| end.0), head.0) {
+            Ok(kept) => kept,
+            Err(protected) => {
+                self.withdraw_writer();
+                return Err(rtdb_log::segment_log::log_head_regressed(head, Lsn(protected)));
+            }
+        };
+        self.database.catch_up(Lsn(kept.head())).await?;
         self.database.require_authority(writer_epoch)?;
         if let Some(seat) = self.database.db_log.seat() {
             row_deadlines::settle(&seat.log).await?;
@@ -525,10 +528,10 @@ impl Writes<'_> {
         self.database.write_view().keep_rolled_evidence(writer_epoch).await?;
         self.database.write_view().keep_full_evidence_packs(writer_epoch, head).await?;
         let state = self.database.seat.phase.prefix().ok_or_else(no_writer)?;
-        if !cursor::serves(writer_epoch.epoch.0, state.epoch.0, acknowledged.0, state.floor.0) {
+        let Some(serving) = kept.serving(writer_epoch.epoch.0, state.epoch.0, state.floor.0) else {
             self.withdraw_writer();
             return Err(no_writer());
-        }
+        };
         if let Some(gate) = self.database.seat.phase.writer().and_then(|writer| writer.hold_gate.as_ref()) {
             gate.settle_recovered(head).await?;
         }
@@ -545,11 +548,11 @@ impl Writes<'_> {
         self.database.flush_read().register_roots(writer_epoch, None).await?;
         // catch_up already folded every frame. Reuse the same captured basis as a newly seated writer.
         let pipeline = self.database.write_view().new_pipeline()?;
-        let (decided, next_lsn) = resume_position(stream, head, Version(pipeline.decided_through()))?;
+        let (decided, next_lsn) = resume_position(stream, Lsn(serving.head()), Version(pipeline.decided_through()))?;
         self.database.require_live_append(writer_epoch)?;
         let writer = self.database.seat.phase.writer_mut().ok_or_else(no_writer)?;
         writer.pipeline = pipeline;
-        writer.acknowledged = head;
+        writer.acknowledged = Lsn(serving.head());
         writer.sequencer.resume(decided);
         writer.next = next_lsn;
         self.database.seat.phase.set_mode(WriterMode::Serving);

@@ -9,7 +9,7 @@
     {
       "paths": ["rust/crates/writer/src/pipeline/writer/recovery.rs"],
       "require": {
-        "same-seat recovery projects coverage before serving": "(?s)self\\.database\\.catch_up\\(head\\)\\.await\\?;.*?self\\.database\\.resume_root_observations\\(\\)\\.await\\?;\\s+self\\.database\\.flush_read\\(\\)\\.register_roots\\(writer_epoch, None\\)\\.await\\?;.*?self\\.database\\.seat\\.phase\\.set_mode\\(WriterMode::Serving\\)"
+        "same-seat recovery projects coverage before serving": "(?s)self\\.database\\.catch_up\\(Lsn\\(kept\\.head\\(\\)\\)\\)\\.await\\?;.*?self\\.database\\.resume_root_observations\\(\\)\\.await\\?;\\s+self\\.database\\.flush_read\\(\\)\\.register_roots\\(writer_epoch, None\\)\\.await\\?;.*?self\\.database\\.seat\\.phase\\.set_mode\\(WriterMode::Serving\\)"
       }
     },
     {

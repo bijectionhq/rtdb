@@ -1719,3 +1719,13 @@ Written, not run (no cargo, no terraform under the owner rule):
   the `rtdb-writer` append and group-commit tests remain unrun. Verus `retained_watch_ack` baseline and the 18
   `publish_*`/`packs_*` controls match (10 new, 2 rewritten); the full suite was not re-run before landing. Touched shell
   test methods pass and the full manifest run shows no new failure.
+
+- refactor(writer): carry writer succession through verified recovery tokens.
+  `recovery/cursor.rs` `kept` returns the `Kept` head (or the lost end) and `Kept::serving` the `Serving` token;
+  `recover_prefix` replays through `Kept::head` and installs `acknowledged` and the resume cursor from `Serving::head`.
+  Unbuilt: `cursor.rs` and `recovery.rs`, and the writer recovery tests remain unrun. Verus `segment_boundary` baseline
+  and all `succession_*` controls match (4 new, 2 contract controls now also fail at the tokens); the `fold` and
+  `system_time` baselines, which mount `cursor.rs`, verify. Five shell rules were rebound (`funded-clock-range` x4,
+  `append-witness`, `registered-retained-roots`, `restore-chain`); the full manifest run shows no new failure and the
+  touched shell test methods pass. Type invariants on the tokens were tried and deleted: the constructors' contracts
+  already give every bound the law uses.
