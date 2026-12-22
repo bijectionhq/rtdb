@@ -557,10 +557,12 @@ def closures(logkeeper, unit, pathsets):
 
 
 def complete(record, area):
-    """Whether the record's cases are the area's: `baseline` then every control in order when it passed, that
-    sequence's prefix ending at the failed case when it failed. An `area` that declares no controls completes no run."""
+    """Whether the record's cases are the area's: `baseline`, every control in order and `mutants` when the area
+    registers its generated mutants. A passed record holds them all, and a failed one that sequence's prefix ending at
+    the failed case. An `area` that declares no controls completes no run."""
     try:
-        expected = ["baseline", *json.loads(area)["controls"]]
+        declared = json.loads(area)
+        expected = ["baseline", *declared["controls"], *(["mutants"] if "mutants" in declared else [])]
     except (TypeError, ValueError, KeyError):
         return False
     names = [case.get("name") if isinstance(case, dict) else None for case in record["cases"]]

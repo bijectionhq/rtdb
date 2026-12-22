@@ -291,6 +291,14 @@ class UpstreamEvidenceTest(unittest.TestCase):
             self.keeper.publish(shorten(self.base))
             self.assertEqual(self.judged()["state"], "partial")
 
+    def test_the_generated_mutants_of_an_area_that_registers_them_are_its_last_case(self):
+        area = canonical({"controls": {"relaxed": {}}, "mutants": {}})
+        passed = {"outcome": "passed", "cases": cases("baseline", "relaxed", "mutants")}
+        self.assertTrue(upstream.complete(passed, area))
+        self.assertFalse(upstream.complete({**passed, "cases": cases("baseline", "relaxed")}, area))
+        self.assertFalse(upstream.complete(passed, canonical({"controls": {"relaxed": {}}})))
+        self.assertTrue(upstream.complete({**passed, "outcome": "failed", "failure": {"case": "mutants"}}, area))
+
     def test_failed_records_fail_the_claim_and_a_disagreement_keeps_both_records(self):
         self.keeper.publish(failed(WITNESS, self.base))
         self.assertEqual(self.judged()["state"], "failed")

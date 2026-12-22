@@ -23,7 +23,7 @@ DEPENDENCIES = ROOT / "verification/rtdb/dependencies"
 
 
 SHARED = {
-    "Cargo.toml", "Cargo.lock", "verification/run.py", "verification/rtdb/run_area.py",
+    "Cargo.toml", "Cargo.lock", "verification/run.py", "verification/mutants.py", "verification/rtdb/run_area.py",
     "verification/rtdb/gate.py", "verification/rtdb/tools.env",
     "verification/rtdb/lakefile.lean", "verification/rtdb/lake-manifest.json",
 }
@@ -116,12 +116,16 @@ def main():
     parser.add_argument("--logkeeper-objects", type=Path, help="include dependency areas using this local Git object store")
     parser.add_argument("--profile", nargs="?", const="", metavar="FUNCTION",
                         help="explain what the named areas' baselines spend Z3 on: FUNCTION, or the costliest functions")
+    parser.add_argument("--mutants", action="store_true",
+                        help="also survey the generated mutants of areas that do not register them, and use no cached pass")
     parser.add_argument("--no-cache", action="store_true", help="bypass S3 proof cache reads and writes")
     parser.add_argument("--cached-only", action="store_true",
                         help="print the selected areas without a recorded pass and run no proof")
     args = parser.parse_args()
     if args.cached_only and (args.no_cache or args.evidence or args.profile is not None or cache_config() is None):
         parser.error("--cached-only reads the proof cache: configure it, and ask for no evidence or profile")
+    if args.mutants and (args.cached_only or args.profile is not None):
+        parser.error("--mutants runs proofs: ask for no --cached-only or --profile")
     if args.no_cache:
         os.environ["BIJECTION_PROOF_CACHE_DISABLE"] = "1"
     if args.profile is not None and not args.areas:
@@ -179,6 +183,7 @@ def main():
             options = SimpleNamespace(
                 verus=env["RTDB_VERUS"], evidence=evidence,
                 verus_command=in_slot, verus_env=env, verus_wait=wait_for_disk, profile=args.profile,
+                mutants=args.mutants,
                 verus_slot=lambda command: guarded(command, env, heavy=True),
             )
             if args.profile is not None:
@@ -198,7 +203,7 @@ def main():
                     "input_digests": digests,
                 })
                 area_keys[name] = (key, digests)
-                if get_cached_result("verus-v1", f"rtdb-{name}", key, digests) is not None:
+                if not args.mutants and get_cached_result("verus-v1", f"rtdb-{name}", key, digests) is not None:
                     print(f"[CACHE HIT] rtdb verus/{name} (S3)", flush=True)
                 else:
                     uncached.add(name)

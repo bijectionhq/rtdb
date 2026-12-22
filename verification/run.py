@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import itertools
 import json
 import os
 from pathlib import Path
@@ -27,6 +28,7 @@ if sys.version_info < (3, 11):
     raise SystemExit("verification/run.py requires Python 3.11 or newer")
 
 import blame
+import mutants
 from native_cases import CASES as NATIVE_CASES
 
 
@@ -174,6 +176,66 @@ def explain(args, command, directory, case, *, timed_out=False, function=None):
     return "\n" + (result.stdout or f"Z3 blame: replay failed: {result.stderr[-500:]}").rstrip()
 
 
+def launch_verus(args, command, directory, evidence, case):
+    """Run the verifier once, in a build slot when the caller has them. A run over its limit raises TimeoutError."""
+    env = getattr(args, "verus_env", None)
+    wrap = getattr(args, "verus_command", None)
+    if wrap is None:
+        return run_case(command, directory, evidence, case, env)
+    args.verus_wait()
+    output = run_case_with_timeout(wrap(command), directory, evidence, case, env, None)
+    if output.returncode == VERUS_TIMEOUT_STATUS:
+        raise TimeoutError(f"{case} Verus launcher timed out after {VERUS_TIMEOUT_SECONDS} seconds in a build slot")
+    return output
+
+
+def write_sources(directory, sources):
+    for path, data in sources.items():
+        target = directory / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data)
+
+
+def survey_mutants(args, scratch, area, config, sources, shipped):
+    """Judge the generated mutants of the shipped functions that an area mounts, after its controls ran.
+
+    An area that registers its mutants fails on whatever its registration does not explain.
+    """
+    case = f"{area.name}-mutants"
+    evidence = args.evidence / case
+    evidence.mkdir()
+    command = [args.verus, "--output-json", "--multiple-errors", "5", *config["flags"], str(area / "proof.rs")]
+    runs = itertools.count(1)
+
+    def attempt(changed):
+        with tempfile.TemporaryDirectory(prefix=f"{case}-", dir=scratch) as temp:
+            directory = Path(temp)
+            write_sources(directory, sources | {Path(file): text.encode() for file, text in changed.items()})
+            try:
+                output = launch_verus(args, command, directory, evidence, f"run-{next(runs)}")
+            except TimeoutError:
+                return mutants.Attempt(timed_out=True)
+            return mutants.answered(f"{output.stdout}\n{output.stderr}", directory)
+
+    def refused(name):
+        transcripts = (args.evidence / f"{area.name}-{name}.{stream}" for stream in ("stdout", "stderr"))
+        return mutants.answered("\n".join(path.read_text() for path in transcripts), scratch).failures
+
+    report = mutants.survey(
+        {str(path): sources[path].decode() for path in shipped}, attempt, config.get("mutants", {}),
+        {name: (control["mutate"], refused(name)) for name, control in config["controls"].items()},
+    )
+    (args.evidence / f"{case}.json").write_text(json.dumps(report, indent=2) + "\n")
+    print(f"{case}: {mutants.headline(report)}", flush=True)
+    for name, mutant in report["subsumed"].items():
+        print(f"{case}: control {name} is subsumed by `{mutant}`", flush=True)
+    if report["problems"]:
+        problems = "\n".join(f"{case}: {problem}" for problem in report["problems"])
+        if "mutants" in config:
+            raise ValueError(problems)
+        print(problems, flush=True)
+
+
 def logkeeper_sources(config):
     """Only direct modules from the pinned law and contract crates can be mounted."""
     paths = config.get("logkeeper_sources")
@@ -197,6 +259,7 @@ def verify_verus(args, scratch, areas=None, required_functions=None, dependencie
         harness = area / "proof.rs"
         paths = verus_paths(manifest)
         sources = {path: (ROOT / path).read_bytes() for path in sorted(paths)}
+        shipped = [path for path in sources if path.suffix == ".rs" and not path.is_relative_to("verification")]
         if manifest in dependencies:
             if list(dependencies[manifest]) != logkeeper_sources(config):
                 raise ValueError(f"{area.name}: mounted modules differ from the selected Logkeeper sources")
@@ -208,10 +271,13 @@ def verify_verus(args, scratch, areas=None, required_functions=None, dependencie
                     raise ValueError(f"{area.name}: local source shadows pinned {source}")
                 paths.add(path)
                 sources[path] = data
+                shipped.append(path)
         callers = {path: hashlib.sha256((ROOT / path).read_bytes()).hexdigest()
                    for path in config.get("caller_sources", [])}
         if "baseline" in config["controls"]:
             raise ValueError(f"{area.name}: a control cannot replace the baseline")
+        if "mutants" in config["controls"]:
+            raise ValueError(f"{area.name}: a control cannot take the name of the generated mutants")
         named = config.get("required_functions", {}) | (required_functions or {}).get(area.name, {})
         if config.get("foreign_contracts"):
             registry = ROOT / "verification/verus/foreign_contracts/leaves.json"
@@ -224,10 +290,7 @@ def verify_verus(args, scratch, areas=None, required_functions=None, dependencie
         for name, control in {"baseline": None, **({} if profile is not None else config["controls"])}.items():
             case = f"{area.name}-{name}"
             directory = scratch / case
-            for path, data in sources.items():
-                target = directory / path
-                target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_bytes(data)
+            write_sources(directory, sources)
             if control:
                 for mutation in control["mutate"]:
                     replace_once(directory / mutation["file"], mutation["find"], mutation["replace"])
@@ -238,18 +301,10 @@ def verify_verus(args, scratch, areas=None, required_functions=None, dependencie
                     raise ValueError(f"{case}: {name} has no captured owner at {file}")
             timing = ["--time-expanded"] if required else []
             command = [args.verus, "--output-json", "--multiple-errors", "5", *timing, *config["flags"], str(harness)]
-            env = getattr(args, "verus_env", None)
-            if wrap := getattr(args, "verus_command", None):
-                args.verus_wait()
-                output = run_case_with_timeout(wrap(command), directory, args.evidence, case, env, None)
-                if output.returncode == VERUS_TIMEOUT_STATUS:
-                    raise TimeoutError(f"{case} Verus launcher timed out after {VERUS_TIMEOUT_SECONDS} seconds in a build slot"
-                                       + explain(args, command, directory, case, timed_out=True))
-            else:
-                try:
-                    output = run_case(command, directory, args.evidence, case, env)
-                except TimeoutError as error:
-                    raise TimeoutError(f"{error}{explain(args, command, directory, case, timed_out=True)}") from error
+            try:
+                output = launch_verus(args, command, directory, args.evidence, case)
+            except TimeoutError as error:
+                raise TimeoutError(f"{error}{explain(args, command, directory, case, timed_out=True)}") from error
             if profile is not None:
                 print(f"{case}:{explain(args, command, directory, case, function=profile)}", flush=True)
             report = json.loads(output.stdout)
@@ -278,6 +333,8 @@ def verify_verus(args, scratch, areas=None, required_functions=None, dependencie
                 print(f"{case}: expected diagnostics matched")
         if profile is not None:
             continue
+        if "mutants" in config or getattr(args, "mutants", False):
+            survey_mutants(args, scratch, area, config, sources, shipped)
         # Only complete suites have an area record. A copied file is not solver coverage.
         (args.evidence / f"{area.name}-inputs.json").write_text(json.dumps({
             "manifest": hashlib.sha256(manifest_bytes).hexdigest(),
@@ -344,6 +401,37 @@ def verus_coverage_selftest():
 
         def test_the_solver_profiler_reads_traces_and_names_functions(self):
             blame.selftest()
+
+        def test_generated_mutants_are_derived_and_attributed(self):
+            import mutants_selftest
+            mutants_selftest.run_selftest()
+
+        def test_a_registered_area_fails_on_what_its_mutants_leave_unexplained(self):
+            with tempfile.TemporaryDirectory(prefix="rtdb-coverage-") as temp:
+                root = Path(temp)
+                (root / "scratch").mkdir()
+                shipped = Path("rust/step.rs")
+                sources = {self.area / "proof.rs": b"mod step;\n", shipped: b"fn step(a: u8) -> bool {\n    a < 1\n}\n"}
+                # The verifier accepts every source, the planted `assert(false)` included.
+                accepted = json.dumps({"verification-results": {
+                    "encountered-error": False, "encountered-vir-error": False, "errors": 0, "verified": 1}})
+                result = SimpleNamespace(returncode=0, stdout=accepted, stderr="")
+
+                def judge(name, registered):
+                    evidence = root / name
+                    evidence.mkdir()
+                    options = SimpleNamespace(verus="verus", evidence=evidence)
+                    config = {"flags": [], "controls": {}, "mutants": registered}
+                    try:
+                        with patch(__name__ + ".run_case", return_value=result):
+                            survey_mutants(options, root / "scratch", self.area, config, sources, [shipped])
+                    finally:
+                        report = json.loads((evidence / "fixture-mutants.json").read_text())
+                        self.assertEqual(report["unreached"], ["rust/step.rs::step"])
+
+                with self.assertRaisesRegex(ValueError, "rust/step.rs::step is unreached"):
+                    judge("unexplained", {})
+                judge("explained", {"unreached": {str(shipped): "This area only bounds it."}})
 
         def test_caller_is_context_only_and_baseline_cannot_be_shadowed(self):
             self.verify_area({"caller_sources": ["caller.rs"]}, [])
@@ -680,6 +768,7 @@ def main():
         Path(__file__).resolve(),
         ROOT / "Cargo.toml", ROOT / "Cargo.lock",
         ROOT / "verification/native_cases.py",
+        ROOT / "verification/mutants.py",
         ROOT / "verification/cases/original-list.txt",
         ROOT / "verification/rtdb/lean-toolchain",
         ROOT / "verification/rtdb/lakefile.lean",

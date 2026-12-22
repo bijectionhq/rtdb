@@ -29,6 +29,7 @@ LEAN_PINS = {f"verification/rtdb/{name}" for name in ("lean-toolchain", "lakefil
 RUNNERS = {
     "verification/rtdb/gate.py": "verification/rtdb/gate.py --selftest",
     "verification/rtdb/link/run.py": "verification/rtdb/link/run.py --selftest",
+    "verification/mutants.py": "verification/run.py --selftest-verus-coverage",
     "verification/rtdb/run_area.py": "verification/run.py --selftest-verus-coverage",
     "verification/run.py": "verification/run.py --selftest-verus-coverage",
 }
