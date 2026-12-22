@@ -21,6 +21,10 @@ pub struct Stored<T> {
 }
 
 /// A [`Stored`] object whose claim outlived the commit margin when it was last asked. An append consumes it.
+///
+/// It says nothing after the claim lapses: it holds until keeper time reaches the instant it was asked for. So it is
+/// asked last before the append, which must finish within the margin, and it is never kept across another wait. A
+/// writer stopped for longer than the margin between the two is not caught here.
 #[cfg_attr(not(verus_keep_ghost), derive(Debug))]
 pub struct Publishable<T> {
     named: T,

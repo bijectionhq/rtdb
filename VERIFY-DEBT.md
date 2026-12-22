@@ -2360,3 +2360,5 @@ Written, not run (no cargo, no terraform under the owner rule):
   Open: no test shows that a refused token spends no epoch. `SeatPhase::occupy` checks the token first.
 - fix(writer): a rebuilt root is refused while one live row is in no file of its own; the walk that read the rows is no longer the evidence.
   Nothing was compiled, proved or run. Owes `cargo test --locked -p rtdb-fold-persisted -p rtdb-writer`, first `a_rebuilt_root_is_refused_when_its_walk_dropped_one_live_row`, Verus `root_cover` (new law `rebuilt_iff`) with its controls, and the shell gate `inherited-restore`.
+- fix(catalog): a file descriptor with an unnamed object is refused where a record or a catalog is decoded, and a rebuilt root is refused unless its catalog names exactly the objects stored for it.
+  Nothing was compiled, proved or run. Owes the unit tests of `rtdb-catalog` (first `a_file_with_an_unnamed_object_is_refused_rather_than_named_in_part`), `rtdb-erasure` and `rtdb-writer` (`pipeline::fork`).

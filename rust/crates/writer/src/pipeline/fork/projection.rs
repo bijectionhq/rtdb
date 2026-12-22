@@ -39,7 +39,9 @@ pub(super) struct Projection<'a> {
 
 /// Every table of a whole state, written again into files of a new catalog, with the evidence that the files hold
 /// everything the state had live through the cut. [`Projection::rebuild`] alone forms one, and [`Rebuilt::write`] is the
-/// one way its root is written, so a projection that missed a table or a batch time has no root.
+/// one way its root is written, so a projection that missed a table or a batch time has no root. The objects its catalog
+/// names are exactly those put for it here, in every table. The cold manifests that a kept `cold_index` names are not
+/// among them: they were stored before, by the head this state came from.
 pub(super) struct Rebuilt<'a> {
     empty: BoundedCatalog,
     catalog: BoundedCatalog,
@@ -84,6 +86,7 @@ impl<'a> Projection<'a> {
         let batches = batches_table();
         let tables: BTreeSet<_> = head.catalog().tables().chain(head.live().table_names()).chain([&batches]).cloned().collect();
         let mut rewritten = Rewritten::new(head, cut.basis.version());
+        let mut stored = BTreeSet::new();
         let memory = self.memory;
         let filter = match &selection {
             Selection::Filter(filter, _) => Some(*filter),
@@ -121,6 +124,7 @@ impl<'a> Projection<'a> {
             keys.publish().await?;
             let held = file.summary.as_ref().and_then(|summary| summary.metadata.as_ref()).and_then(|trie| trie.row_count);
             rewritten.wrote(&rows, held.unwrap_or(0), memory)?;
+            stored.extend(file.object_names());
             catalog = catalog.with_fork_file(table, file, rows.row_count())?;
         }
         let covered = match filter {
@@ -136,6 +140,13 @@ impl<'a> Projection<'a> {
             None => catalog.with_erases_of(head.catalog(), head.meta.cold_index())?,
             Some(_) => catalog,
         };
+        let mut named = BTreeSet::new();
+        for table in catalog.tables() {
+            named.extend(catalog.tries(table).await?.files().iter().flat_map(|file| file.descriptor.object_names()));
+        }
+        if named != stored {
+            return Err(Anomaly::from_code(crate::errors::ROOT_NAMES_UNSTORED, "A rebuilt catalog names other objects than were stored for it"));
+        }
         Ok(Rebuilt { empty, catalog, covered, units: self.units, tag: self.tag })
     }
 

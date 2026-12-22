@@ -77,7 +77,8 @@ impl publication::File {
         inline.chain(backfilled)
     }
 
-    /// Every object the descriptor names: its data, its metadata and each derived file.
+    /// Every object the descriptor names: its data, its metadata and each derived file. A descriptor a record or a catalog
+    /// holds passed [`Self::check`], so no object of it is left out here.
     pub fn object_names(&self) -> impl Iterator<Item = ObjectName> + '_ {
         self.objects().filter_map(object_name)
     }
@@ -104,16 +105,25 @@ impl publication::File {
             .chain(self.auxiliary_objects())
     }
 
-    /// The objects built over the file or its contents, whose reach follows the file.
+    /// The objects built over the file or its contents, whose reach follows the file. Every field is named here, so a new
+    /// one does not compile until this function, or [`Self::objects`], says whether it holds an object.
     pub fn auxiliary_objects(&self) -> impl Iterator<Item = &publication::PhysicalObject> {
-        self.artefacts.iter().filter_map(|artefact| artefact.object.as_ref())
-            .chain(self.unit_set.iter())
-            .chain(self.index_backfills.iter().flat_map(publication::IndexBackfill::objects))
+        let Self {
+            data: _, metadata: _, sections: _, artefacts, unit_set, index_backfills,
+            pair_sha256: _, trie_key: _, summary: _, run_index: _, unit_filter: _, unit_count: _, dir_commitment: _, cold_unit: _,
+        } = self;
+        artefacts.iter().filter_map(|artefact| artefact.object.as_ref())
+            .chain(unit_set.iter())
+            .chain(index_backfills.iter().flat_map(publication::IndexBackfill::objects))
     }
 
     fn check(&self) -> Result<()> {
         self.cold_compartment()?;
-        self.objects().try_for_each(publication::PhysicalObject::check_seal)?;
+        for object in self.objects() {
+            object.check_seal()?;
+            // An unnamed object would be missing from the claims that keep it, and from what a root is known to reach.
+            object_name(object).ok_or_else(|| missing("file object name"))?;
+        }
         for artefact in &self.artefacts { artefact.check()?; }
         for section in &self.sections {
             section.object.as_ref().ok_or_else(|| missing("index section object"))?.checked_name("index section")?;
@@ -1170,6 +1180,21 @@ mod tests {
             }),
             trie_key: Some(key.to_string()),
             ..Default::default()
+        }
+    }
+
+    #[test]
+    fn a_file_with_an_unnamed_object_is_refused_rather_than_named_in_part() {
+        let whole = descriptor(7, TrieKey::l0(rtdb_value::coord::Version(4)).unwrap());
+        assert_eq!(whole.object_names().collect::<Vec<_>>(), [name(7), name(107)]);
+        let mut unnamed = whole.clone();
+        unnamed.metadata.as_mut().unwrap().name = None;
+        let mut short = whole.clone();
+        short.metadata.as_mut().unwrap().name.as_mut().unwrap().sequence = None;
+        assert!(crate::LiveFile::new(whole).is_ok());
+        for file in [unnamed, short] {
+            assert_eq!(file.object_names().count(), 1);
+            assert!(crate::LiveFile::new(file).is_err());
         }
     }
 

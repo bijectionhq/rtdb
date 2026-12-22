@@ -96,6 +96,7 @@ pub const RESTORE_UNROOTED: Code = Code::new("rtdb/restore-unrooted", Kind::Unsu
 pub const RETAINED_ROOT: Code = Code::new("rtdb/retained-root", Kind::Busy(BusyKind::Busy));
 pub const ROOT_COVERS_UNFLUSHED: Code = Code::new("rtdb/root-covers-unflushed", Kind::Fault(FaultKind::Internal));
 pub const ROOT_MISSING: Code = Code::new("rtdb/root-missing", Kind::Fault(FaultKind::Internal));
+pub const ROOT_NAMES_UNSTORED: Code = Code::new("rtdb/root-names-unstored", Kind::Fault(FaultKind::Internal));
 pub const ROOT_OVERTAKEN: Code = Code::new("rtdb/root-overtaken", Kind::Busy(BusyKind::Busy));
 pub const ROOT_UNSETTLED: Code = Code::new("rtdb/root-unsettled", Kind::Fault(FaultKind::Internal));
 pub const ROW_DEADLINE_EDIT: Code =
