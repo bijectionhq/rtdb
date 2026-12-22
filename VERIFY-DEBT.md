@@ -1634,3 +1634,10 @@ Written, not run (no cargo, no terraform under the owner rule):
   and `python3.14 -m unittest rust/release/test_build.py` for the capability list.
   The shell rules that read `data/service.rs`, `data/service/publication.rs`, `cell/service.rs`, `protocol/status.rs`, `verbs.rs` or `capabilities.json` need a rerun, including `owner-feed-routed`, `suspension`, `staged-publication`, `speculative-submit-settlement` and `home-unit-prefix`.
   No test sends a keyed write through a pool that changes process between its attempts, and no build with `RTDB_REVISION` set has judged a set.
+
+- refactor(writer): verify the binder the writer calls on settlement.
+  `bind_settled` and the ghost-argument form of `acknowledged::bind` are unbuilt; the writer tests
+  and `acknowledged` unit tests remain unexecuted. The `append-witness` rule
+  "the sending seat admits the verified head before acknowledgement" now names `bind_settled` and
+  `install_committed(state, observed)` (stale since `da7ebe1f22`). Its regex matches the source and
+  rejects the `through` mutation under a direct `re.search`. The shell gate itself was not run.

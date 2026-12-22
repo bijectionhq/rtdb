@@ -3,6 +3,7 @@
 #![allow(unexpected_cfgs)]
 
 use super::{Admission, Arc, BTreeMap, Entry, Lsn, Record, Timestamp, Version};
+use crate::acknowledged::{self, Frame};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -67,4 +68,34 @@ impl Append {
     pub(crate) fn promotion_entry(&mut self) -> (Lsn, Version, &mut Entry<Record>) {
         (self.at, self.version, &mut self.entry)
     }
+}
+
+/// Binds the log's settled head to exactly this prepared interval, reading each position and writer epoch
+/// from the append and its own entry.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out.is_some() == (head.0 == cut.through && 0 < frames@.len() <= cut.through
+            && forall|i: int| 0 <= i < frames@.len() ==> {
+                &&& (#[trigger] frames@[i]).write.opened().0.0 + frames@.len() == cut.through + i + 1
+                &&& frames@[i].write.opened().2.epoch.0 == cut.epoch
+            }),
+        out matches Some(batch) ==> batch.cut_value() == cut
+            && batch.frame_values() == frames@ && batch.tail_bytes() == tail@,
+))]
+pub(super) fn bind_settled(
+    cut: acknowledged::Cut, head: Lsn, frames: Vec<Frame<Append>>, tail: [u8; 32],
+) -> Option<acknowledged::Acknowledged<Append>> {
+    #[cfg(verus_keep_ghost)]
+    proof_decl! {
+        let ghost stamps = Seq::new(frames@.len(), |i: int|
+            (frames@[i].write.opened().0.0, frames@[i].write.opened().2.epoch.0));
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert forall|i: int| 0 <= i < frames@.len() implies stamps[i]
+            == ((#[trigger] frames@[i]).write.opened().0.0, frames@[i].write.opened().2.epoch.0) by {}
+    }
+    #[cfg(verus_keep_ghost)]
+    proof_with! { Ghost(stamps) }
+    acknowledged::bind(cut, head.0, frames, tail, Append::stamp)
 }

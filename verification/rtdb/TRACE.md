@@ -807,7 +807,8 @@ The fast paths use `SpeculativeHead::{judge_preresolved,validate_preresolved_for
 The original lower input is `admitted_at` in `transact/outcome.rs`.
 `stage_ordered` installs exactly that candidate before taking the grant.
 `publish_staged_with_evidence` binds settlement to the accepted group.
-`positioned` calls the native acknowledgment binder with `Append::stamp` on a prepared group.
+The writer's `acknowledge` calls the verified [bind_settled](../../rust/crates/writer/src/pipeline/writer/submitted.rs) with the settled log head.
+It passes `Append::stamp` to `acknowledged::bind`, whose stamp sequence is now a ghost argument rather than a runtime parameter.
 Success requires and suffices for a matching observed end and a nonempty contiguous interval in the selected epoch.
 `promotion::pair` takes the acknowledged slice directly and pairs each frame with the pending decision at the same offset.
 For an exact pending projection the Verus proof characterizes success by nonempty prefix coverage, matching versions and original receipt ownership.

@@ -167,15 +167,15 @@ pub(crate) fn admits_entry(next: u64, offset: usize, at: u64, writer_epoch: u64,
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires projects(frames@, project, stamps@),
+    with Ghost(stamps): Ghost<Seq<(u64, u64)>>
+    requires projects(frames@, project, stamps),
     ensures
-        out.is_some() == (observed == cut.through && contiguous(cut, stamps@)),
+        out.is_some() == (observed == cut.through && contiguous(cut, stamps)),
         out matches Some(accepted) ==> accepted.cut_value() == cut
             && accepted.frame_values() == frames@ && accepted.tail_bytes() == tail@,
 ))]
 pub(crate) fn bind<W, Project: Fn(&W) -> (u64, u64)>(
     cut: Cut, observed: u64, frames: Vec<Frame<W>>, tail: [u8; 32], project: Project,
-    #[cfg(verus_keep_ghost)] stamps: Ghost<Seq<(u64, u64)>>,
 ) -> Option<Acknowledged<W>> {
     if observed != cut.through || frames.is_empty() || frames.len() as u64 > cut.through {
         return None;
@@ -184,12 +184,12 @@ pub(crate) fn bind<W, Project: Fn(&W) -> (u64, u64)>(
     let mut i = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
-            projects(frames@, project, stamps@),
+            projects(frames@, project, stamps),
             0 < frames@.len() <= cut.through,
             i <= frames@.len(),
             first == cut.through - frames@.len() + 1,
             observed == cut.through,
-            forall|j: int| 0 <= j < i ==> (#[trigger] stamps@[j]).0 == first + j && stamps@[j].1 == cut.epoch,
+            forall|j: int| 0 <= j < i ==> (#[trigger] stamps[j]).0 == first + j && stamps[j].1 == cut.epoch,
         decreases frames.len() - i,
     ))]
     while i < frames.len() {
@@ -197,7 +197,7 @@ pub(crate) fn bind<W, Project: Fn(&W) -> (u64, u64)>(
         #[cfg(verus_keep_ghost)]
         proof! {
             assert(call_ensures(project, (&frames@[i as int].write,), (at, epoch)));
-            assert(stamps@[i as int] == (at, epoch));
+            assert(stamps[i as int] == (at, epoch));
         }
         if !admits_entry(first, i, at, cut.epoch, epoch) {
             return None;

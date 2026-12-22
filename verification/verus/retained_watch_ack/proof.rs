@@ -143,7 +143,7 @@ mod erasure { pub type LedgerMark = crate::Payload<22>; }
 mod replay { pub type DeferredEntry = crate::Payload<23>; }
 #[path = "../../../rust/crates/writer/src/pipeline/writer/submitted.rs"]
 mod pipeline;
-use pipeline::Append;
+use pipeline::{Append, bind_settled};
 
 type InFlight = order::Pending<StagedBatch, Arc<StagedWrite>, Arc<DbHead>>;
 type PendingQueue = order::Queue<StagedBatch, Arc<StagedWrite>, Arc<DbHead>>;
@@ -615,7 +615,7 @@ fn drain_and_confirm<Q, W, B, Stamp, Cost, Project>(
     let ghost agrees = cut.epoch == items@[0].1 && cut.through == end && observed == end
         && stamps@.len() == n && forall|i: int| 0 <= i < n ==>
             (#[trigger] stamps@[i]) == (items@[i].0, items@[i].1);
-    let accepted = bind(cut, observed, frames, tail, project, stamps);
+    let accepted = #[verus_spec(with stamps)] acknowledged::bind(cut, observed, frames, tail, project);
     let Some(batch) = accepted else {
         assert(!agrees);
         return;
@@ -677,7 +677,7 @@ fn publication<W, Project: Fn(&W) -> (u64, u64)>(
 )
     requires projects(frames@, project, stamps@),
 {
-    let accepted = bind(cut, observed, frames, tail, project, stamps);
+    let accepted = #[verus_spec(with stamps)] acknowledged::bind(cut, observed, frames, tail, project);
     let ghost eligible = observed == cut.through && 0 < frames@.len() <= observed
         && forall|i: int| 0 <= i < frames@.len() ==> {
             &&& #[trigger] stamps@[i].0 + frames@.len() == observed + i + 1
@@ -718,20 +718,6 @@ spec fn stamped(cut: Cut, observed: u64, frames: Seq<Frame<Append>>) -> bool {
         &&& (#[trigger] frames[i]).write.opened().0.0 + frames.len() == observed + i + 1
         &&& frames[i].write.opened().2.epoch.0 == cut.epoch
     }
-}
-
-fn positioned(cut: Cut, observed: u64, frames: Vec<Frame<Append>>, tail: [u8; 32])
-    -> (out: Option<acknowledged::Acknowledged<Append>>)
-    ensures
-        out.is_some() == stamped(cut, observed, frames@),
-        out matches Some(batch) ==> batch.cut_value() == cut
-            && batch.frame_values() == frames@ && batch.tail_bytes() == tail@,
-{
-    let ghost stamps = Seq::new(frames@.len(), |i: int|
-        (frames@[i].write.opened().0.0, frames@[i].write.opened().2.epoch.0));
-    assert forall|i: int| 0 <= i < frames@.len() implies
-        stamps[i] == ((#[trigger] frames@[i]).write.opened().0.0, frames@[i].write.opened().2.epoch.0) by {}
-    bind(cut, observed, frames, tail, Append::stamp, Ghost(stamps))
 }
 
 /// A strictly ordered integer sequence needs at least one version per step.
@@ -780,7 +766,7 @@ fn staged_publication<I: Fn(&InFlight) -> applied::Opening<'_> + Copy>(
 )
     requires order::ordered(q@), obs@.describes(inspect),
 {
-    let Some(batch) = positioned(cut, observed, frames, tail) else {
+    let Some(batch) = bind_settled(cut, Lsn(observed), frames, tail) else {
         assert(!stamped(cut, observed, frames@));
         return;
     };

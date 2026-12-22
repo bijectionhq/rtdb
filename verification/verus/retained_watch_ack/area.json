@@ -44,7 +44,7 @@
     "proof::acknowledged::belongs_to": "rust/crates/writer/src/acknowledged.rs",
     "proof::charge::retained_charge": "rust/crates/log/src/segment_log/charge.rs",
     "proof::publication": "verification/verus/retained_watch_ack/proof.rs",
-    "proof::positioned": "verification/verus/retained_watch_ack/proof.rs",
+    "proof::pipeline::bind_settled": "rust/crates/writer/src/pipeline/writer/submitted.rs",
     "proof::one_record": "verification/verus/retained_watch_ack/proof.rs",
     "proof::input_entries_use_one_writer_epoch_and_contiguous_positions": "verification/verus/retained_watch_ack/proof.rs",
     "proof::acknowledged::Acknowledged::interval": "rust/crates/writer/src/acknowledged.rs",
@@ -381,6 +381,10 @@
         "replace": "&& accepted.frame_values() == frames@"
       }],
       "expect": [{
+        "file": "rust/crates/writer/src/pipeline/writer/submitted.rs",
+        "function": "bind_settled",
+        "category": "postcondition not satisfied"
+      }, {
         "file": "verification/verus/retained_watch_ack/proof.rs",
         "function": "drain_and_confirm",
         "category": "assertion failed"
@@ -397,6 +401,10 @@
         "replace": "out.1@.len() == self.frame_values().len(), out.2@ == self.tail_bytes()"
       }],
       "expect": [{
+        "file": "verification/verus/retained_watch_ack/proof.rs",
+        "function": "staged_publication",
+        "category": "assertion failed"
+      }, {
         "file": "verification/verus/retained_watch_ack/proof.rs",
         "function": "drain_and_confirm",
         "category": "assertion failed"
@@ -3387,13 +3395,13 @@
     },
     "stamp_through": {
       "mutate": [{
-        "file": "verification/verus/retained_watch_ack/proof.rs",
-        "find": "bind(cut, observed, frames, tail, Append::stamp, Ghost(stamps))",
-        "replace": "{ let through = cut.through; bind(cut, through, frames, tail, Append::stamp, Ghost(stamps)) }"
+        "file": "rust/crates/writer/src/pipeline/writer/submitted.rs",
+        "find": "acknowledged::bind(cut, head.0, frames, tail, Append::stamp)",
+        "replace": "acknowledged::bind(cut, frames.len() as u64, frames, tail, Append::stamp)"
       }],
       "expect": [{
-        "file": "verification/verus/retained_watch_ack/proof.rs",
-        "function": "positioned",
+        "file": "rust/crates/writer/src/pipeline/writer/submitted.rs",
+        "function": "bind_settled",
         "category": "postcondition not satisfied"
       }]
     },
@@ -3404,20 +3412,20 @@
         "replace": "ensures out.0 == self.opened().0.0,"
       }],
       "expect": [{
-        "file": "verification/verus/retained_watch_ack/proof.rs",
-        "function": "positioned",
+        "file": "rust/crates/writer/src/pipeline/writer/submitted.rs",
+        "function": "bind_settled",
         "category": "precondition not satisfied"
       }]
     },
     "stamp_nonempty": {
       "mutate": [{
-        "file": "verification/verus/retained_watch_ack/proof.rs",
-        "find": "observed == cut.through && 0 < frames.len() <= observed",
-        "replace": "observed == cut.through && frames.len() <= observed"
+        "file": "rust/crates/writer/src/pipeline/writer/submitted.rs",
+        "find": "head.0 == cut.through && 0 < frames@.len() <= cut.through",
+        "replace": "head.0 == cut.through && frames@.len() <= cut.through"
       }],
       "expect": [{
-        "file": "verification/verus/retained_watch_ack/proof.rs",
-        "function": "positioned",
+        "file": "rust/crates/writer/src/pipeline/writer/submitted.rs",
+        "function": "bind_settled",
         "category": "postcondition not satisfied"
       }]
     },
@@ -3472,8 +3480,8 @@
     "stamp_actual": {
       "mutate": [{
         "file": "verification/verus/retained_watch_ack/proof.rs",
-        "find": "let Some(batch) = positioned(cut, observed, frames, tail)",
-        "replace": "let Some(batch) = positioned(cut, 0, frames, tail)"
+        "find": "let Some(batch) = bind_settled(cut, Lsn(observed), frames, tail)",
+        "replace": "let Some(batch) = bind_settled(cut, Lsn(0), frames, tail)"
       }],
       "expect": [{
         "file": "verification/verus/retained_watch_ack/proof.rs",

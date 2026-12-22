@@ -670,7 +670,7 @@ impl Prepared {
         let head = seat.settle_prepared(&packets, &self.records, self.witness_ceiling)
             .map_err(|error| AppendFailed::Unknown(AttemptError::MayHold(error)))?;
         let Self { cut, frames, tail, restore_opening, .. } = self;
-        let batch = acknowledged::bind(cut, head.0, frames, tail, Append::stamp).ok_or_else(|| {
+        let batch = super::submitted::bind_settled(cut, head, frames, tail).ok_or_else(|| {
             AppendFailed::Unknown(AttemptError::Local(order_error("The log acknowledgment does not match the prepared writer interval")))
         })?;
         let accepted = Accepted { batch, writer: Arc::clone(&seat.writer), packets };
