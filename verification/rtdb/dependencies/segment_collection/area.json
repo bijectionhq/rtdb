@@ -133,6 +133,8 @@
     "proof::restore::owns": "rust/crates/log/src/scoped_head/restore.rs",
     "proof::restore::basis": "rust/crates/log/src/scoped_head/restore.rs",
     "proof::restore_readback": "verification/rtdb/dependencies/segment_collection/proof.rs",
+    "proof::restore::capture": "rust/crates/log/src/scoped_head/restore.rs",
+    "proof::eraser_readback": "verification/rtdb/dependencies/segment_collection/proof.rs",
     "proof::restore::empty": "rust/crates/log/src/scoped_head/restore.rs",
     "proof::restore::cancels": "rust/crates/log/src/scoped_head/restore.rs",
     "proof::cancel_original": "verification/rtdb/dependencies/segment_collection/proof.rs",
@@ -1444,6 +1446,79 @@
           "file": "verification/rtdb/dependencies/segment_collection/rollback.rs",
           "function": "binding",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "capture_working": {
+      "defect": "Give the eraser the private working image instead of the captured base.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "find": "let selected = restore::capture(held.base, through, unchanged, seen)?;",
+          "replace": "let selected = restore::capture(held.working, through, unchanged, seen)?;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "function": "eraser_readback",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "capture_overrun": {
+      "defect": "Accept a certified tail extending beyond the singleton rewind.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/restore.rs",
+          "find": "if unchanged || !(empty(first, end) || end == first) { return None; }",
+          "replace": "if unchanged { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/restore.rs",
+          "function": "capture",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "capture_unchanged": {
+      "defect": "Accept a different parked position on an untouched claim.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/restore.rs",
+          "find": "return if at == through { Some(base) } else { None };",
+          "replace": "return Some(base);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/restore.rs",
+          "function": "capture",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "capture_landed_both": {
+      "defect": "Require an empty fence for erasure in both the selector and its contract, losing landed rewinds.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/restore.rs",
+          "find": "&& (end == through || end == first)",
+          "replace": "&& end == through"
+        },
+        {
+          "file": "rust/crates/log/src/scoped_head/restore.rs",
+          "find": "if unchanged || !(empty(first, end) || end == first) { return None; }",
+          "replace": "if unchanged || !empty(first, end) { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "function": "eraser_readback",
+          "category": "postcondition not satisfied"
         }
       ]
     },
@@ -2907,6 +2982,7 @@
     "rust/crates/log/src/scoped_head.rs",
     "rust/crates/log/src/scoped_head/annex_records.rs",
     "rust/crates/log/src/database_scope.rs",
+    "rust/crates/writer/src/pipeline/erasure/hold.rs",
     "rust/crates/writer/src/pipeline/restore.rs",
     "rust/crates/log/src/restorable_floor.rs",
     "rust/crates/log/src/head_annex.rs",

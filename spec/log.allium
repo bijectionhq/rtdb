@@ -418,6 +418,9 @@
 -- Declining validation before the first private seal releases only the captured claim under its original tag.
 -- Recovery can capture a claim again for the exact retry and predecessor epoch. Release uses that snapshot without a second read.
 -- A different working head requires a fence even when its encoding has the same length as the base.
+-- For erasure, an untouched claim stays at its parked position. A parked edit advances exactly once.
+-- A hot private edit is settled by a verified fence for the immediate successor segment, empty or containing one position.
+-- Each settled form returns only the original parked base. A second position is corruption.
 -- A cancelled private rewind either installed no segment or has a quorum fence ending exactly one position below the working base.
 -- A fence can release only its own working segment under the same database, retry and predecessor epoch.
 -- The working id, genesis, writer and base are checked on the register bytes matched by the cancellation write.

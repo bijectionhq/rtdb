@@ -299,6 +299,42 @@ fn cancel_original(
     Some(owned && restore::cancels(held, fenced, end, same_genesis, same_writer))
 }
 
+/// The private image is recovered from one register read. The first
+/// position and certified end come from the log. Erasure needs the
+/// same base in either case that cancellation must distinguish.
+fn eraser_readback(
+    write: [u8; 16], pending: &restore::PendingRestore<'_>, through: u64,
+    seen: restore::RestoreObservation,
+) -> (out: Option<Vec<u8>>)
+    ensures
+        out is Some <==> restore::representable(pending.base@, pending.working@) && match seen {
+            restore::RestoreObservation::Parked(at) => {
+                if pending.working@ == pending.base@ {
+                    at == through
+                } else {
+                    through + 1 == at < u64::MAX
+                }
+            },
+            restore::RestoreObservation::Fenced { first, end } => {
+                &&& pending.working@ != pending.base@
+                &&& through + 1 == first < u64::MAX
+                &&& through <= end <= first
+            },
+        },
+        out matches Some(image) ==> image@ == pending.base@,
+{
+    let bytes = restore::encode(write, pending)?;
+    proof {
+        restore::recover(write@, pending.retry@, pending.predecessor_epoch, pending.base@, pending.working@);
+    }
+    let held = restore::decode(&bytes)?;
+    let unchanged = restore::untouched(&held);
+    let selected = restore::capture(held.base, through, unchanged, seen)?;
+    let mut image = Vec::new();
+    image.extend_from_slice(selected);
+    Some(image)
+}
+
 /// Keep the database, retry, epoch and positive base fixed. A caller has
 /// an empty fence for first. It can arrive before cancellation or after
 /// the same retry installed second with a different genesis. The numeric

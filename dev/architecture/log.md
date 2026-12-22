@@ -262,6 +262,11 @@ A refusal before the first wake releases the exact captured claim.
 Once the working head names a segment, the writer keeps that segment's authenticated fence through every early refusal and unchanged result.
 The working head alone is identical immediately before and after the singleton append.
 An empty fence permits a return to the public base. A landed frame must be recovered and exposed.
+An eraser settling an in-progress rewind needs the retained history of the original parked image in either case.
+`DatabaseLog::settle_private_rewind` checks both heads from one register read and fences an active segment itself.
+An active segment must start immediately after the base and end empty or after its first frame.
+A parked edit must cover exactly that one position.
+Only the parked predecessor reaches the eraser. It receives no working head, writer epoch, fence end or cancellation handle.
 A private claim needs a new segment base strictly below the final log position reserved by Logkeeper.
 It needs two logical versions, one for the hot writer and one for the parked seal.
 The register also needs four physical revisions for the claim, wake, Park and exposure.

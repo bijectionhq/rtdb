@@ -5,7 +5,7 @@ mod restore;
 mod revision;
 use restore::PendingRestore;
 use revision::{PREFIX, WIDTH as HEADER_SIZE};
-pub(crate) use restore::empty as empty_restore;
+pub(crate) use restore::{RestoreObservation, capture as capture_restore, empty as empty_restore};
 pub(crate) use annex_step::ControlBasis;
 pub use annex_records::{checked_control_body, control_record_key};
 pub use cut::RecordedCut;
@@ -981,14 +981,14 @@ impl ScopedHeadRegisters {
         Err(Refusal::Busy)
     }
 
-    /// A pending private rewind as the register holds it, whoever restores: `(base, working, predecessor_epoch)`. The
-    /// eraser settles the member's stream by it (§2.10-H.19 G11).
-    pub async fn pending_restore(&self, db: &DbRef) -> ReadResult<Option<(Versioned<Head>, Versioned<Head>, u64)>> {
+    /// The log's erasure fence needs both heads from one read. Keep
+    /// the working head here until the log has settled its segment.
+    pub(crate) async fn pending_restore(&self, db: &DbRef) -> ReadResult<Option<(Head, Head, bool)>> {
         let Some((bytes, _)) = self.store.get(&head_key(db)).await.map_err(read_error)? else { return Ok(None) };
         if !restore::marked(&bytes) { return Ok(None); }
         let pending = restore::decode(&bytes).ok_or(Refusal::Corrupted)?;
         let (base, working) = pending.heads(db)?;
-        Ok(Some((base, working, pending.predecessor_epoch)))
+        Ok(Some((base.value, working.value, restore::untouched(&pending))))
     }
 
     /// The caller can be delayed before this read, even across cancellation,
@@ -3240,8 +3240,9 @@ mod tests {
         let pending = PendingRestore { retry: [9; 32], predecessor_epoch: 1, base: &current, working: &current }.encode().unwrap();
         store.put_if(&head_key(&db), pending, Condition::Absent).await.unwrap();
 
-        let (base, working, epoch) = registers.pending_restore(&db).await.unwrap().unwrap();
-        assert_eq!((base.version, working.version, epoch), (HeadVersion(1), HeadVersion(1), 1));
+        let (base, working, unchanged) = registers.pending_restore(&db).await.unwrap().unwrap();
+        assert!(unchanged);
+        assert_eq!(base, working);
         assert!(registers.restore_state(&db, [8; 32], 1).await.unwrap().is_none());
         assert!(registers.restore_state(&db, [9; 32], 2).await.unwrap().is_none());
         assert!(registers.pending_restore(&db).await.unwrap().is_some(), "another retry's rewind is left alone");

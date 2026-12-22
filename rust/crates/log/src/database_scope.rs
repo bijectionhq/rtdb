@@ -1593,6 +1593,39 @@ impl DatabaseLog {
         registers.expose_restore(turn, retry, expected, evidence, rewind).await
     }
 
+    async fn restore_end(
+        &self, segment: &SegmentRef, refused: fn(WriteError) -> Anomaly,
+    ) -> Result<(Lsn, Digest32)> {
+        let certificate = self.maintenance.fence(segment).await.map_err(refused)?;
+        fenced_end(self.verifier.as_ref(), segment, certificate)
+    }
+
+    /// Settle the pending rewind for an erasure capture (§2.10-H.19 G11).
+    /// The eraser sees only the parked predecessor, even if a private frame
+    /// landed. This read supplies no ticket to cancel, append or expose it.
+    pub async fn settle_private_rewind(&self) -> Result<Option<Head>> {
+        use crate::scoped_head::{RestoreObservation, capture_restore};
+
+        let Some(registers) = &self.scoped_heads else { return Ok(None); };
+        let Some((base, working, unchanged)) = registers.pending_restore(&self.db).await.map_err(crate::log_error)? else {
+            return Ok(None);
+        };
+        self.check_head(&base).map_err(crate::log_error)?;
+        self.check_head(&working).map_err(crate::log_error)?;
+        let corrupt = || crate::log_error(Refusal::Corrupted);
+        let seen = match &working {
+            Head::Hot { .. } => {
+                let segment = working.segment().ok_or_else(corrupt)?;
+                let (end, _) = self.restore_end(&segment, crate::write_error).await?;
+                RestoreObservation::Fenced { first: segment.genesis.base.0, end: end.0 }
+            }
+            Head::Cold(image) => RestoreObservation::Parked(image.cut.through.0),
+            Head::End { .. } => return Err(corrupt()),
+        };
+        let through = base.recorded().0;
+        capture_restore(base, through, unchanged, seen).map(Some).ok_or_else(corrupt)
+    }
+
     /// Fence one restore attempt. A scoped cancellation always carries
     /// the authenticated segment and the initiating turn through readback.
     pub async fn fence_restore<'a>(&'a self, segment: &'a SegmentRef) -> Result<RestoreFence<'a>> {
@@ -1600,8 +1633,7 @@ impl DatabaseLog {
             return Err(crate::log_anomaly(Refusal::Corrupted));
         }
         let owner = self.scoped_heads.as_ref().map(|_| self.restore_owner()).transpose().map_err(crate::log_anomaly)?;
-        let certificate = self.maintenance.fence(segment).await.map_err(crate::write_anomaly)?;
-        let (end, chain) = fenced_end(self.verifier.as_ref(), segment, certificate)?;
+        let (end, chain) = self.restore_end(segment, crate::write_anomaly).await?;
         Ok(RestoreFence { owner, segment, end, chain })
     }
 

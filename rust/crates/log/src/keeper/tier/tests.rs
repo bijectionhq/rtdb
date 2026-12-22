@@ -462,11 +462,14 @@ async fn a_delayed_empty_fence_cannot_cancel_a_retried_private_segment_at_the_sa
     let (_, _, started) = registers.restore_state(&log.db, retry, epoch).await.unwrap().unwrap();
     assert_eq!(started.cancel_unstarted().await, Err(Refusal::Busy));
     assert_eq!(log.for_restore(&started).unwrap().head().await.unwrap(), earlier);
+    assert_eq!(log.settle_private_rewind().await.unwrap(), Some(cold.value.clone()));
     let fence = private.fence_restore(&first).await.unwrap();
     assert!(fence.is_empty());
     fence.cancel_empty().await.unwrap();
     assert_eq!(log.head().await.unwrap(), cold);
     assert_eq!(fence.cancel_empty().await, Err(Refusal::Busy));
+
+    assert_eq!(log.settle_private_rewind().await.unwrap(), None);
 
     // Reopen the same request at the original epoch and base.
     assert_eq!(private.head().await, Err(Refusal::Busy));
@@ -486,6 +489,7 @@ async fn a_delayed_empty_fence_cannot_cancel_a_retried_private_segment_at_the_sa
     writer.send(at, vec![Record::plain(Bytes::from_static(b"private"), [3; 32])]).unwrap().await.unwrap();
 
     assert_eq!(fence.cancel_empty().await, Err(Refusal::Busy));
+    assert_eq!(log.settle_private_rewind().await.unwrap(), Some(cold.value.clone()));
     let recorded = reopened.fence_restore(&second).await.unwrap();
     assert_eq!(recorded.recovered().0, at);
     assert_eq!(recorded.cancel_empty().await, Err(Refusal::Corrupted));

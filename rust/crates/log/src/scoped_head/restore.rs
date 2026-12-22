@@ -614,7 +614,7 @@ pub(super) fn cancels(
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (pending.base@ == pending.working@),
 ))]
-fn untouched(pending: &PendingRestore<'_>) -> bool {
+pub(super) fn untouched(pending: &PendingRestore<'_>) -> bool {
     let unchanged = pending.base == pending.working;
     #[cfg(verus_keep_ghost)]
     proof! {
@@ -637,4 +637,46 @@ pub(super) fn unstarted(bytes: &[u8]) -> Option<&[u8]> {
     let pending = decode(bytes)?;
     let unchanged = bytes[20] == CLAIM;
     if unchanged { Some(pending.base) } else { None }
+}
+
+/// A parked head has no appender. A hot head is usable for capture
+/// only after the eraser has itself checked a quorum fence.
+#[derive(Clone, Copy)]
+pub(crate) enum RestoreObservation {
+    Parked(u64),
+    Fenced { first: u64, end: u64 },
+}
+
+/// Both possible singleton outcomes retain precisely the original base
+/// as the source of the eraser's history.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> (match seen {
+            RestoreObservation::Parked(at) => if unchanged {
+                at == through
+            } else {
+                at == through + 1 && at < u64::MAX
+            },
+            RestoreObservation::Fenced { first, end } => {
+                !unchanged && first == through + 1 && first < u64::MAX
+                    && (end == through || end == first)
+            },
+        }),
+        out matches Some(selected) ==> selected == base,
+))]
+pub(crate) fn capture<T>(
+    base: T, through: u64, unchanged: bool, seen: RestoreObservation,
+) -> Option<T> {
+    let at = match seen {
+        RestoreObservation::Parked(at) if unchanged => {
+            return if at == through { Some(base) } else { None };
+        }
+        RestoreObservation::Parked(at) => at,
+        RestoreObservation::Fenced { first, end } => {
+            if unchanged || !(empty(first, end) || end == first) { return None; }
+            first
+        }
+    };
+    if at == u64::MAX || through.checked_add(1) != Some(at) { return None; }
+    Some(base)
 }

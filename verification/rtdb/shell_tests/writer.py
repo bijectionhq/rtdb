@@ -186,8 +186,11 @@ class WriterShellTests(ShellCase):
             # coordinator's read only
             # eraser re-sends the rewind
             ('hold-private-rewind', 'G11 the eraser settles a pending private rewind by fencing its working segment and never sends the rewind itself (\u00a72.10-H.19 G11 step 2)',
-             '    Ok(Some(SettledStream::PrivateRewind { base: base.value, through }))',
-             ('    registers.commit_restore_frame(&log.db, through).await.map_err(rtdb_log::log_error)?;\n    Ok(Some(SettledStream::PrivateRewind { base: base.value, through }))',)),
+             'return Ok(SettledStream::PrivateRewind { base });',
+             ('log.commit_restore_frame().await?; return Ok(SettledStream::PrivateRewind { base });',)),
+            ('hold-private-rewind', 'the log settles the private segment before returning only the parked base',
+             'capture_restore(base, through, unchanged, seen).map(Some).ok_or_else(corrupt)',
+             ('Ok(Some(working))', 'Ok(Some(base))')),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
         # renew waits for settlement under the lock
@@ -203,9 +206,9 @@ class WriterShellTests(ShellCase):
              # issuer-only undone capture
              ('            let _ = &reader_log;',)),
             ('hold-private-rewind', "G11 a pending private rewind is captured from its base's registered retained root, never waiting on exposure or the restorer (\u00a72.10-H.19 G11 step 3)",
-             'SettledStream::PrivateRewind { base, .. } => self.read_restore_base(log.database(), &base).await,',
+             'SettledStream::PrivateRewind { base } => self.read_restore_base(log.database(), &base).await,',
              # settle at base's head cut; wait for exposure
-             ('SettledStream::PrivateRewind { base, .. } => { let through = base.recorded(); self.read_settled_member(log, family, base, 0, through).await }',
+             ('SettledStream::PrivateRewind { base } => { let through = base.recorded(); self.read_settled_member(log, family, base, 0, through).await }',
               'SettledStream::PrivateRewind { .. } => Err(hold_fence::fenced()),')),
             ('hold-private-rewind', "G11 a pending private rewind is captured from its base's registered retained root, never waiting on exposure or the restorer (\u00a72.10-H.19 G11 step 3)",
              'RegisteredRetainedRoot::require(\n                self.store.as_ref(), member, Lsn(root.root_publish.through.0), root.root_publish.root,\n            ).await?;',

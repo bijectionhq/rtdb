@@ -454,7 +454,7 @@ impl FamilyCapture {
             SettledStream::Head { head, epoch, through } => self.read_settled_member(log, family, head, epoch, through).await,
             // H.19 G11 step 3: a pending private rewind settled by its fenced segment is captured from its base, whether or not
             // the rewind landed and whether or when it is exposed; never waiting on exposure or on the restorer.
-            SettledStream::PrivateRewind { base, .. } => self.read_restore_base(log.database(), &base).await,
+            SettledStream::PrivateRewind { base } => self.read_restore_base(log.database(), &base).await,
         }
     }
 
@@ -640,9 +640,9 @@ pub fn capture_blocked(cause: &'static str) -> rtdb_value::error::Anomaly {
 pub enum SettledStream {
     /// No version of the instance's held units lands on the stream above `through`, the fresh keeper cut of `head`.
     Head { head: Head, epoch: u64, through: Lsn },
-    /// A pending private rewind whose working segment is fenced at `through`, or not yet started; `base` is the parked
-    /// predecessor whose retained root the capture reads (H.19 G11).
-    PrivateRewind { base: Head, through: Lsn },
+    /// The parked predecessor of a settled private rewind. Its retained
+    /// root supplies the capture for either outcome (H.19 G11).
+    PrivateRewind { base: Head },
 }
 
 /// HG3′ (H.1.2, H.8, H.19 G1, G11): the instance is already in the slot, so the lease is read before the keeper cut.
@@ -665,8 +665,8 @@ pub async fn settle_stream(
             let (observed, epoch) = match log.head_with_epoch().await {
                 Ok(head) => head,
                 Err(Refusal::Busy) => {
-                    if let Some(rewind) = settle_private_rewind(log).await? {
-                        return Ok(rewind);
+                    if let Some(base) = log.settle_private_rewind().await? {
+                        return Ok(SettledStream::PrivateRewind { base });
                     }
                     let next = hold_fence::hold_poll(pause);
                     pause = Some(next);
@@ -712,26 +712,6 @@ pub async fn settle_stream(
         settled = wait => settled,
         () = monotonic.sleep_until(give_up) => Err(takeover_blocked()),
     }
-}
-
-/// H.19 G11: the register holds a pending restore. A `Hot` working segment is fenced, the same idempotent fence the
-/// restorer's recovery and commit issue, which fixes every append to it; a `Cold` one has no appender, and any later
-/// rewind needs a new seal and a gate check, which sees the instance and is refused.
-async fn settle_private_rewind(log: &DatabaseLog) -> Result<Option<SettledStream>> {
-    let Some(registers) = &log.scoped_heads else { return Ok(None) };
-    let Some((base, working, _predecessor_epoch)) = registers.pending_restore(&log.db).await.map_err(rtdb_log::log_error)? else {
-        return Ok(None);
-    };
-    let through = match &working.value {
-        Head::Hot { .. } => {
-            let segment = working.value.segment().ok_or_else(hold_fence::fenced)?;
-            let certificate = log.maintenance.fence(&segment).await.map_err(rtdb_log::write_error)?;
-            rtdb_log::fenced_end(log.verifier.as_ref(), &segment, certificate)?.0
-        }
-        Head::Cold(image) => image.cut.through,
-        Head::End { .. } => return Err(hold_fence::fenced()),
-    };
-    Ok(Some(SettledStream::PrivateRewind { base: base.value, through }))
 }
 
 #[cfg(test)]
