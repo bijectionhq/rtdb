@@ -1,0 +1,16 @@
+[
+  {
+    "name": "a_short_lead_names_parquet",
+    "file": "rust/crates/format/src/magic.rs",
+    "find": "lead.len() >= 4 && lead[0] == 80u8 && lead[1] == 65u8 && lead[2] == 82u8 && lead[3] == 49u8",
+    "replace": "lead.len() >= 3 && lead[0] == 80u8 && lead[1] == 65u8 && lead[2] == 82u8",
+    "theorem": "link_format_of"
+  },
+  {
+    "name": "an_unknown_lead_is_arrow",
+    "file": "rust/crates/format/src/magic.rs",
+    "find": "            Some(DataFormat::ArrowIpc)\n        } else {\n            None",
+    "replace": "            Some(DataFormat::ArrowIpc)\n        } else {\n            Some(DataFormat::ArrowIpc)",
+    "theorem": "link_format_of"
+  }
+]

@@ -7,6 +7,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 mod canonical;
+mod placed;
 mod recorded;
 pub use canonical::CanonicalRequest;
 pub(crate) use recorded::Answered;
@@ -454,8 +455,8 @@ pub(crate) const ANCHOR_CANONICAL: &[u8] = b"\xffrtdb.place.anchor.v1\0";
 /// A canonical request's anchor place and the encoding that follows it: `Home` and the whole encoding unless it
 /// begins with [`ANCHOR_CANONICAL`].
 pub(crate) fn split_anchor(bytes: &[u8]) -> (Place, &[u8]) {
-    match bytes.strip_prefix(ANCHOR_CANONICAL).and_then(|rest| rest.split_first_chunk::<4>()) {
-        Some((place, rest)) => (Place::At(*place), rest),
+    match placed::split_place(ANCHOR_CANONICAL, bytes) {
+        Some((place, rest)) => (Place::At(place), rest),
         None => (Place::Home, bytes),
     }
 }
@@ -490,7 +491,7 @@ fn bind_client_admission(payload: Vec<u8>, tag: Option<[u8; 32]>) -> Vec<u8> {
 fn bind_place(payload: Vec<u8>, anchor: Place) -> Vec<u8> {
     match anchor {
         Place::Home => payload,
-        Place::At(place) => [ANCHOR_CANONICAL, place.as_slice(), payload.as_slice()].concat(),
+        Place::At(place) => placed::bind(ANCHOR_CANONICAL, place, &payload),
     }
 }
 

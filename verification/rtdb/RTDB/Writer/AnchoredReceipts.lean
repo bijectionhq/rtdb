@@ -5,7 +5,8 @@ Anchored receipts are read where they are written (SHARD-v1 §11 F8).
 
 Source, bound in `shells/anchored-receipts.json`:
 - `tx/src/family/request.rs` wraps the encoded request in optional fence, admission and custody headers before adding the place tag.
-  `split_anchor` strips the complete tag and takes four place bytes.
+  `split_anchor` strips the complete tag and takes four place bytes; the link area `anchored_request` binds both to
+  `family/request/placed.rs`.
   A home payload may start with the same byte as the place tag.
 - `fold-core/src/temporal/time_map.rs` appends the four place bytes to the entire home ID.
   `receipt_anchor` strips that exact prefix and accepts only zero or four remaining bytes.

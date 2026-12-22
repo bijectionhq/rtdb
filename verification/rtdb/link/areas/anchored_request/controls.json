@@ -1,0 +1,23 @@
+[
+  {
+    "name": "the_place_leads_the_tag",
+    "file": "rust/crates/tx/src/family/request/placed.rs",
+    "find": "    (tag + place) + payload",
+    "replace": "    (place + tag) + payload",
+    "theorem": "link_layout"
+  },
+  {
+    "name": "the_tag_is_not_asked",
+    "file": "rust/crates/tx/src/family/request/placed.rs",
+    "find": "    tag.len() + 4 <= bytes.len() && bytes.subrange(0, tag.len() as int) == tag",
+    "replace": "    tag.len() + 4 <= bytes.len()",
+    "theorem": "link_split"
+  },
+  {
+    "name": "the_place_stays_in_the_encoding",
+    "file": "rust/crates/tx/src/family/request/placed.rs",
+    "find": "            bytes.subrange(tag.len() + 4, bytes.len() as int),",
+    "replace": "            bytes.subrange(tag.len() as int, bytes.len() as int),",
+    "theorem": "link_split"
+  }
+]

@@ -4,7 +4,7 @@
 //! included, names no format and is refused: no reader guesses Arrow for bytes it cannot place. The two magics
 //! differ in their first byte, so no file is read by both decoders. Lean `RTDB.Recovery.CanonicalPages.formatOf`
 //! states the rule (`formatOf_short`, `formatOf_none_iff`, `magics_disjoint`); `verification/verus/data_format`
-//! mounts this file.
+//! mounts this file, and the link area `data_format` proves the two rules equal.
 
 #![allow(unexpected_cfgs)]
 
@@ -16,17 +16,20 @@ use crate::table_keys::DataFormat;
 #[cfg(verus_keep_ghost)]
 verus! {
     /// `lead` starts with `PAR1`.
+    // lean-link: data_format
     pub open spec fn names_parquet(lead: Seq<u8>) -> bool {
-        lead.len() >= 4 && lead[0] == 0x50u8 && lead[1] == 0x41u8 && lead[2] == 0x52u8 && lead[3] == 0x31u8
+        lead.len() >= 4 && lead[0] == 80u8 && lead[1] == 65u8 && lead[2] == 82u8 && lead[3] == 49u8
     }
 
     /// `lead` starts with `ARROW1`.
+    // lean-link: data_format
     pub open spec fn names_arrow(lead: Seq<u8>) -> bool {
-        lead.len() >= 6 && lead[0] == 0x41u8 && lead[1] == 0x52u8 && lead[2] == 0x52u8 && lead[3] == 0x4Fu8
-            && lead[4] == 0x57u8 && lead[5] == 0x31u8
+        lead.len() >= 6 && lead[0] == 65u8 && lead[1] == 82u8 && lead[2] == 82u8 && lead[3] == 79u8
+            && lead[4] == 87u8 && lead[5] == 49u8
     }
 
     /// Lean `RTDB.Recovery.CanonicalPages.formatOf`, case for case.
+    // lean-link: data_format = RTDB.Recovery.CanonicalPages.formatOf
     pub open spec fn format_of(lead: Seq<u8>) -> Option<DataFormat> {
         if names_parquet(lead) {
             Some(DataFormat::Parquet)

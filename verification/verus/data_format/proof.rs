@@ -7,6 +7,7 @@ mod table_keys {
 
     verus! {
     #[derive(Clone, Copy)]
+    // lean-link: data_format
     pub enum DataFormat { ArrowIpc, Parquet }
     }
 }

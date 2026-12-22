@@ -2526,7 +2526,7 @@ class TransactionShellTests(ShellCase):
              'let anchor = receipt_anchor(binary("_id")?, namespace, key).ok_or_else(invalid)?;',
              "let anchor = Place::Home;"),
             ("a home request's canonical bytes are its encoding and an anchored one's are the tag, its place and its encoding",
-             "Place::At(place) => [ANCHOR_CANONICAL, place.as_slice(), payload.as_slice()].concat(),",
+             "Place::At(place) => placed::bind(ANCHOR_CANONICAL, place, &payload),",
              "Place::At(_) => payload,"),
             ("a record binds the anchor its request named",
              "RecordedRequest(bind_place(payload, self.anchor))", "RecordedRequest(payload)"),
