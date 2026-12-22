@@ -3,16 +3,22 @@
 //! [`contract::ActorCore`] decides: one message in, the next state and the effects to start out. [`drive`] carries out:
 //! it owns the state, the choice between what arrives and what ends, and every effect that runs. An actor is then a core
 //! and two arguments, a stream of what reaches it and a function from an effect to its future.
+//!
+//! Two loops exist, because two kinds of actor do. Under [`drive`] every effect runs beside the others. Under
+//! [`drive_exclusive`] one act runs at a time on what the actor alone holds, sources go in the order the state gives them,
+//! and a source may end an act early.
 
 pub mod contract;
+pub mod exclusive;
 pub mod passes;
 #[cfg(any(test, feature = "deterministic"))]
 pub mod tla;
 
-use std::{future::Future, pin::pin};
+use std::{future::Future, pin::pin, task::Poll};
 
 use contract::ActorCore;
-use futures_util::{Stream, StreamExt, future, stream::{self, FuturesUnordered}};
+use exclusive::{ExclusiveCore, Posture};
+use futures_util::{Stream, StreamExt, future::{self, BoxFuture}, stream::{self, FuturesUnordered}};
 use passes::{PassNews, Passes, StartPass};
 
 /// Runs `core` until `arrivals` has ended and no effect runs, and answers its last state.
@@ -42,6 +48,85 @@ where
     }
 }
 
+/// Sources of news for an exclusive actor `C`, by name, each as a future of its next news.
+pub trait Sources<C: ExclusiveCore, N> {
+    /// `core` says what a source waits for where the state decides it, such as a time.
+    ///
+    /// The driver asks again at every turn and drops what was not ready, so a future MUST lose nothing when it is dropped.
+    /// A source whose progress has to outlive a turn keeps it in `self` and lends it out.
+    fn sources(&mut self, core: &C) -> Vec<(C::Source, BoxFuture<'_, N>)>;
+}
+
+/// An actor with no source outside its desk: nothing interrupts its acts.
+impl<C: ExclusiveCore, N> Sources<C, N> for () {
+    fn sources(&mut self, _: &C) -> Vec<(C::Source, BoxFuture<'_, N>)> {
+        Vec::new()
+    }
+}
+
+/// What an exclusive actor holds and works on. Its own sources are heard only while the actor rests.
+pub trait Desk<C: ExclusiveCore, N>: Sources<C, N> {
+    /// Files what the news carries, and answers what the core has to know of it.
+    fn hear(&mut self, news: N) -> C::Message;
+
+    /// Carries out `act` to its answer. A source from outside may drop the future at any `.await`.
+    fn carry_out(&mut self, act: C::Act) -> impl Future<Output = C::Message> + Send;
+}
+
+/// Runs `core` until its state is [`Posture::Ended`], and answers that state.
+///
+/// Where several listened sources are ready, the one that `core` ranks first is heard and the others stay ready. During an
+/// act only `outside` is heard. It goes before the act's own answer, and the act is dropped before `desk` hears the news.
+pub async fn drive_exclusive<C, N, D, O>(core: C, desk: &mut D, outside: &mut O) -> C
+where
+    C: ExclusiveCore,
+    D: Desk<C, N>,
+    O: Sources<C, N>,
+{
+    let mut core = core;
+    loop {
+        let message = match core.posture() {
+            Posture::Ended => return core,
+            Posture::Resting => {
+                let mut sources = outside.sources(&core);
+                sources.extend(desk.sources(&core));
+                let news = first_ready(ranked(&core, sources)).await;
+                desk.hear(news)
+            }
+            Posture::Acting(act) => {
+                let interrupts = first_ready(ranked(&core, outside.sources(&core)));
+                let ended = tokio::select! {
+                    biased;
+                    news = interrupts => Err(news),
+                    message = desk.carry_out(act) => Ok(message),
+                };
+                ended.unwrap_or_else(|news| desk.hear(news))
+            }
+        };
+        core = core.step(message);
+    }
+}
+
+/// The sources that `core` listens to, in its order.
+fn ranked<'a, C: ExclusiveCore, N>(
+    core: &C, sources: Vec<(C::Source, BoxFuture<'a, N>)>,
+) -> Vec<BoxFuture<'a, N>> {
+    let mut listened: Vec<_> =
+        sources.into_iter().filter_map(|(name, source)| core.rank(name).map(|rank| (rank, source))).collect();
+    listened.sort_by_key(|(rank, _)| *rank);
+    listened.into_iter().map(|(_, source)| source).collect()
+}
+
+/// The news of the first of `sources` that is ready, asked in their order at every wake.
+async fn first_ready<N>(mut sources: Vec<BoxFuture<'_, N>>) -> N {
+    future::poll_fn(|cx| {
+        sources.iter_mut().find_map(|source| match source.as_mut().poll(cx) {
+            Poll::Ready(news) => Some(Poll::Ready(news)),
+            Poll::Pending => None,
+        }).unwrap_or(Poll::Pending)
+    }).await
+}
+
 /// Runs `pass` each time `due` yields, one at a time, until `stopped`: a yield during a pass starts one more after it.
 ///
 /// `stopped` goes first where both are ready. A pass that runs then goes on to its end, and no other starts. `due` MUST
@@ -58,6 +143,9 @@ pub async fn run_passes<F: Future<Output = ()>>(
         }
     }).await;
 }
+
+#[cfg(test)]
+mod exclusive_tests;
 
 #[cfg(test)]
 mod tests {

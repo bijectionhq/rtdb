@@ -48,7 +48,7 @@ def check(jar, actor):
     with tempfile.TemporaryDirectory(prefix="rtdb-tla-") as scratch:
         directory = Path(scratch)
         export(cases, directory)
-        for path in [HERE / "ActorDrive.tla", *source.glob("*.tla"), *source.glob("*.cfg")]:
+        for path in [*HERE.glob("*.tla"), *source.glob("*.tla"), *source.glob("*.cfg")]:
             shutil.copy(path, directory)
         expected = {cases["baseline"]: None, **cases["controls"]}
         with ThreadPoolExecutor(max_workers=2) as pool:

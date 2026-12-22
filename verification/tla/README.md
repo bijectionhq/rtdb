@@ -4,7 +4,9 @@ A model here describes what surrounds an actor: what arrives, when, and what fai
 It does not describe the actor.
 Its transitions are written by the running code (`rtdb_effects::actor::tla`) at each check and are never committed, so no second description of a step can fall behind the first.
 
-[ActorDrive.tla](ActorDrive.tla) is the loop of `rtdb_effects::actor::drive` over such transitions, for every actor.
+[ActorDrive.tla](ActorDrive.tla) is the loop of `rtdb_effects::actor::drive` over such transitions, for every actor whose effects run side by side.
+[ExclusiveDrive.tla](ExclusiveDrive.tla) is the loop of `drive_exclusive`, for every actor that does one act at a time.
+Its states say which sources they listen to and in which order, so a model that names the ready sources gets the driver's own choice.
 
 | Actor | Scope |
 | --- | --- |
@@ -19,6 +21,8 @@ A check covers the finite instance that the exporting test names, and nothing la
 
 ## Adding an actor
 
-1. Write the decisions as an `ActorCore`, and pass `drive` a stream of what arrives and a function from an effect to its future.
-2. State the invariant between the state and the running effects as `Law::holds`, and mount the core beside `actor/contract.rs` in a Verus area. `every_run_keeps_the_invariant` then holds for the actor.
+1. Choose the driver by what the effects share.
+   Effects that run side by side need an `ActorCore` and `drive`, with a stream of what arrives and a function from an effect to its future.
+   Acts that need the same thing exclusively, that go by priority or that something interrupts need an `ExclusiveCore` and `drive_exclusive`, with a `Desk` that does the acts and the `Sources` that may interrupt them.
+2. State the invariant as `Law::holds` (between the state and the running effects) or `ExclusiveLaw::holds`, and mount the core beside `actor/contract.rs` or `actor/exclusive.rs` in a Verus area. `every_run_keeps_the_invariant` or `every_turn_keeps_the_invariant` then holds for the actor.
 3. If something must happen at some time, export the transitions from a unit test and add a directory here.

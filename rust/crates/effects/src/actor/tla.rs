@@ -3,10 +3,11 @@
 //! [`transitions`] steps the core from its first state through every state that a finite set of messages reaches, and
 //! writes what each step did as one row. `verification/tla/ActorDrive.tla` is the loop of [`drive`](super::drive) over
 //! such rows, so TLC checks the interleavings of the step that ships and of no second description of it.
+//! [`exclusive_transitions`] and `ExclusiveDrive.tla` are the same for [`drive_exclusive`](super::drive_exclusive).
 
-use std::collections::{BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-use super::contract::ActorCore;
+use super::{contract::ActorCore, exclusive::{ExclusiveCore, Posture}};
 
 /// The TLA+ value of a state, a message or an effect.
 ///
@@ -72,6 +73,58 @@ where
     )
 }
 
+/// The module `name` of an exclusive actor: `Start`, and in `States` the reachable states by number, the first one first.
+///
+/// A state says its value, whether it has ended, its act, the sources it listens to with their places, and its `steps`:
+/// one for each of `news` that it listens to, under the name of its source, and one for each of `answers` where it acts,
+/// under the source `"act"`. The model says which answers an act can have. Panics like [`transitions`].
+pub fn exclusive_transitions<C>(
+    name: &str, start: C, sources: &[C::Source], news: &[(C::Source, C::Message)], answers: &[C::Message], limit: usize,
+) -> String
+where
+    C: ExclusiveCore + Clone + Tla,
+    C::Source: Copy + Tla,
+    C::Message: Clone + Tla,
+    C::Act: Tla,
+{
+    let mut numbers = BTreeMap::from([(start.tla(), 1)]);
+    let mut open = VecDeque::from([start]);
+    let mut states = Vec::new();
+    while let Some(state) = open.pop_front() {
+        let (acts, ended) = match state.posture() {
+            Posture::Resting => (Vec::new(), false),
+            Posture::Acting(act) => (vec![act], false),
+            Posture::Ended => (Vec::new(), true),
+        };
+        let hears: Vec<_> = sources.iter().filter_map(|source| {
+            state.rank(*source).map(|rank| format!("[source |-> {}, rank |-> {rank}]", source.tla()))
+        }).collect();
+        let heard = news.iter().filter(|(source, _)| state.rank(*source).is_some())
+            .map(|(source, message)| (source.tla(), message));
+        let answered = answers.iter().filter(|_| !acts.is_empty()).map(|message| ("act".tla(), message));
+        let mut steps = Vec::new();
+        for (source, message) in heard.chain(answered) {
+            let next = state.clone().step(message.clone());
+            let count = numbers.len();
+            let to = *numbers.entry(next.tla()).or_insert_with(|| {
+                assert!(count < limit, "{name} reaches more than {limit} states");
+                open.push_back(next);
+                count + 1
+            });
+            steps.push(format!("    [source |-> {source}, message |-> {}, to |-> {to}]", message.tla()));
+        }
+        states.push(format!(
+            "  [is |-> {},\n   ended |-> {}, acts |-> {}, hears |-> {{{}}},\n   steps |-> {{\n{}}}]",
+            state.tla(), if ended { "TRUE" } else { "FALSE" }, set(acts), hears.join(", "), steps.join(",\n"),
+        ));
+    }
+    format!(
+        "---- MODULE {name} ----\n\\* Written from the running code by rtdb_effects::actor::tla.\n\
+         Start == 1\n\nStates == <<\n{}\n>>\n====\n",
+        states.join(",\n"),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -114,6 +167,60 @@ mod tests {
             "  [from |-> 1, message |-> \"next\", to |-> 2, started |-> <<\"bell\">>],\n",
             "  [from |-> 2, message |-> \"next\", to |-> 2, started |-> <<>>]\n",
             "}\n====\n",
+        ));
+    }
+
+    /// Works until it is told to stop, and hears that also in the middle of its act.
+    #[derive(Clone, Copy)]
+    enum Work { Working, Over }
+    #[derive(Clone, Copy)]
+    struct Stop;
+
+    impl ExclusiveCore for Work {
+        type Source = Stop;
+        type Message = Option<Stop>;
+        type Act = Bell;
+
+        fn step(self, message: Option<Stop>) -> Self {
+            if message.is_some() { Self::Over } else { self }
+        }
+        fn posture(&self) -> Posture<Bell> {
+            match self {
+                Self::Working => Posture::Acting(Bell),
+                Self::Over => Posture::Ended,
+            }
+        }
+        fn rank(&self, Stop: Stop) -> Option<u8> {
+            matches!(self, Self::Working).then_some(0)
+        }
+    }
+
+    impl Tla for Work {
+        fn tla(&self) -> String { if matches!(self, Self::Working) { "working" } else { "over" }.tla() }
+    }
+    impl Tla for Stop {
+        fn tla(&self) -> String { "stop".tla() }
+    }
+    impl Tla for Option<Stop> {
+        fn tla(&self) -> String { if self.is_some() { "stop" } else { "rung" }.tla() }
+    }
+
+    #[test]
+    fn a_state_has_a_step_for_what_it_hears_and_for_what_its_act_answers() {
+        assert_eq!(exclusive_transitions("Ringing", Work::Working, &[Stop], &[(Stop, Some(Stop))], &[None], 2), concat!(
+            "---- MODULE Ringing ----\n",
+            "\\* Written from the running code by rtdb_effects::actor::tla.\n",
+            "Start == 1\n\n",
+            "States == <<\n",
+            "  [is |-> \"working\",\n",
+            "   ended |-> FALSE, acts |-> {\"bell\"}, hears |-> {[source |-> \"stop\", rank |-> 0]},\n",
+            "   steps |-> {\n",
+            "    [source |-> \"stop\", message |-> \"stop\", to |-> 2],\n",
+            "    [source |-> \"act\", message |-> \"rung\", to |-> 1]}],\n",
+            "  [is |-> \"over\",\n",
+            "   ended |-> TRUE, acts |-> {}, hears |-> {},\n",
+            "   steps |-> {\n}]\n",
+            ">>\n====\n",
         ));
     }
 
