@@ -1178,6 +1178,8 @@ A writer that has observed a fence or an unknown append outcome holds no lease.
 
 Without a lease, a single-stream read index (`WriterHandle::certify_read_index`) takes one shared Logkeeper freshness round and passes its result to the writer's ordering task.
 Requests join the next round until it is sent, and a request that arrives during a probe waits for the next round.
+A fresh read carries no wall-clock bound: its bound is every commit acknowledged before the read arrived, and the head comes from the round or, under the lease, from the writer.
+[`confirm`](../../rust/crates/writer/src/pipeline/fresh/confirm_step.rs) answers only from an applied prefix that holds the round's head, and a reader that had to catch up asks it again.
 The writer checks its tenure, segment and applied prefix, then translates the probe's position onto the database's version line.
 The resulting `ReadIndex` names the position that the probe observed, or the applied head under a lease, even if the writer has since advanced.
 A followed attachment accepts the certified cut for its own database through `ReplicaRead::from_read_index` and uses the same exact-applied path as a caller's exact read.

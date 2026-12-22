@@ -2540,3 +2540,6 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes `lake build RTDB.Query.Relational` (`via_eq`, `own_equality_breaks_eq_le_ge`, `shared_instant_is_no_order`), `cargo test --locked -p rtdb-value order uri`, `-p rtdb-lang`, `-p rtdb-query-operators`, `-p rtdb-sql --test uri`.
 - refactor(value): the order within each scalar family is verified `rtdb_value::scalar_order` (`integers`, `bools`, `then`) linked to `Relational.byValue`, `boolOrder`, `Ordering.then`; byte families use `lex_native::compare`. Nothing was compiled, proved or run.
   Owes Verus `scalar_order` (new area, 3 controls), link `--area scalar_order` (3 theorems, 3 controls), `lake build RTDB.Query.Relational` (`byValue_swap`, `contracted_swap`), `cargo test --locked -p rtdb-value scalar_order order`.
+- refactor(writer): a fresh read answers only when a verified step finds the round's head applied, also after a catch-up.
+  Owes Verus `fresh_cut` (new area, 3 controls), `cargo test --locked -p rtdb-writer` (new: `a_database_answers_only_from_a_prefix_that_holds_the_head`), and the shell gates `seat-roll`, `erased-units` and `certified-read-index` with their mutants.
+  Nothing was compiled, proved or run.

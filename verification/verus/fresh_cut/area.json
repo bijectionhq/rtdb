@@ -1,0 +1,65 @@
+{
+  "summary": "A fresh read answers only from an applied prefix that holds the head its round returned, and a writer only while that head is its own.",
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::confirm_step::confirm": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs",
+    "proof::laws::an_answer_holds_every_earlier_commit": "verification/verus/fresh_cut/laws.rs"
+  },
+  "controls": {
+    "a_stale_reader_answers": {
+      "defect": "A reader behind the head answers without catching up.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs",
+          "find": "            _ => Confirm::CatchUp,\n",
+          "replace": "            _ => Confirm::Answer,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs",
+          "function": "confirm",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_replaced_writer_answers": {
+      "defect": "A writer whose segment is no longer the head keeps answering.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs",
+          "find": "        (Some(_), _) => Confirm::Superseded,\n",
+          "replace": "        (Some(_), _) => Confirm::Answer,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs",
+          "function": "confirm",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_root_answers": {
+      "defect": "A reader answers a parked database from another root.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs",
+          "find": "            _ => Confirm::Parked,\n",
+          "replace": "            _ => Confirm::Answer,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs",
+          "function": "confirm",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

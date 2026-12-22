@@ -89,7 +89,7 @@
         "rust/crates/writer/src/pipeline/fresh.rs"
       ],
       "require": {
-        "confirming a different hot cut waits for the roll to settle": "let owns = match \\(self\\.database\\.db_log\\.seat\\(\\), &cut\\) \\{\\s*\\(Some\\(seat\\), FreshCut::Hot \\{ segment, \\.\\. \\}\\) if seat\\.writer\\.owns_segment\\(\\*segment\\) => true,\\s*\\(Some\\(seat\\), FreshCut::Hot \\{ segment, \\.\\. \\}\\) => seat\\.writer\\.settled\\(\\)\\.await\\.owns_segment\\(\\*segment\\),\\s*_ => false,\\s*\\};\\s*match cut \\{\\s*FreshCut::Hot \\{ target, \\.\\. \\} if owns"
+        "confirming a different hot cut waits for the roll to settle": "let owns = match \\(self\\.database\\.db_log\\.seat\\(\\), &cut\\) \\{\\s*\\(Some\\(seat\\), FreshCut::Hot \\{ segment, \\.\\. \\}\\) if seat\\.writer\\.owns_segment\\(\\*segment\\) => true,\\s*\\(Some\\(seat\\), FreshCut::Hot \\{ segment, \\.\\. \\}\\) => seat\\.writer\\.settled\\(\\)\\.await\\.owns_segment\\(\\*segment\\),\\s*_ => false,\\s*\\};\\s*match confirm_step::confirm\\(Some\\(owns\\), owns\\.then\\(\\|\\| self\\.database\\.state\\(\\)\\.head\\.0\\), round_of\\(cut\\)\\)"
       }
     },
     {

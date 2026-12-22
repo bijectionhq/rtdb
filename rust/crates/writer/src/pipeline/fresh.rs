@@ -7,6 +7,16 @@ use rtdb_value::error::{Anomaly, Result};
 use super::receipt_evidence::CurrentReceipts;
 use super::seat::{SeatLifecycle, SeatStatus};
 use super::AppendAuthority;
+use confirm_step::{Confirm, Round};
+
+mod confirm_step;
+
+fn round_of(cut: FreshCut) -> Round {
+    match cut {
+        FreshCut::Hot { target, .. } => Round::Hot { target: target.0 },
+        FreshCut::Cold { through, .. } => Round::Cold { through: through.0 },
+    }
+}
 
 /// A database cut certified by the serving writer from a fresh Logkeeper round or under its head lease.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -103,31 +113,32 @@ impl SeatLifecycle<'_> {
                 (Some(seat), FreshCut::Hot { segment, .. }) => seat.writer.settled().await.owns_segment(*segment),
                 _ => false,
             };
-            match cut {
-                FreshCut::Hot { target, .. } if owns => {
-                    if self.database.state().head < target {
-                        return Err(Anomaly::from_code(crate::errors::FRESH_UNCOMMITTED,
-                            "The writer's own segment has not committed what it accepted"));
-                    }
+            match confirm_step::confirm(Some(owns), owns.then(|| self.database.state().head.0), round_of(cut)) {
+                Confirm::Answer => {}
+                Confirm::Uncommitted | Confirm::CatchUp => {
+                    return Err(Anomaly::from_code(crate::errors::FRESH_UNCOMMITTED,
+                        "The writer's own segment has not committed what it accepted"));
                 }
-                _ => {
+                Confirm::Superseded | Confirm::Parked => {
                     if let Some(seat) = self.database.db_log.seat() { seat.stand().mark_fenced(); }
                     self.database.writes().withdraw_writer();
                     return Err(rtdb_log::no_writer());
                 }
             }
         } else {
-            match cut {
-                FreshCut::Hot { target, .. } => {
-                    // The fresh round can complete before the actor applies
-                    // more of the same log. A covered cut needs no replay.
-                    if !self.database.seat.phase.ready().is_some_and(|state| state.head >= target) {
-                        self.database.catch_up(target).await?;
-                    }
-                }
-                FreshCut::Cold { through, .. } if self.database.seat.phase.prefix().is_some_and(|state| state.head == through) => {}
-                FreshCut::Cold { .. } => return Err(Anomaly::from_code(crate::errors::PARKED,
-                    "The database is parked at a root this database has not opened")),
+            // The fresh round can complete before the actor applies more of the same log. A covered cut needs no replay.
+            let mut step = confirm_step::confirm(None, self.reader_applied(cut), round_of(cut));
+            if let (Confirm::CatchUp, FreshCut::Hot { target, .. }) = (step, cut) {
+                self.database.catch_up(target).await?;
+                step = confirm_step::confirm(None, self.reader_applied(cut), round_of(cut));
+            }
+            if step != Confirm::Answer {
+                return Err(match cut {
+                    FreshCut::Hot { .. } => Anomaly::from_code(crate::errors::FRESH_UNCOMMITTED,
+                        "The database has not applied the log through the confirmed head"),
+                    FreshCut::Cold { .. } => Anomaly::from_code(crate::errors::PARKED,
+                        "The database is parked at a root this database has not opened"),
+                });
             }
         }
         self.settle_confirmed_read().await?;
@@ -141,6 +152,14 @@ impl SeatLifecycle<'_> {
         // A confirmed read applies the committed family mask it reads here directly, at every owner (SHARD-v2 R52): it
         // never waits on a resolution.
         self.database.erasure_work().refresh_ledgers_now().await
+    }
+
+    /// The prefix a reader has applied that may answer `cut`: a parked root answers without the reader being ready.
+    fn reader_applied(&self, cut: FreshCut) -> Option<u64> {
+        match cut {
+            FreshCut::Hot { .. } => self.database.seat.phase.ready().map(|state| state.head.0),
+            FreshCut::Cold { .. } => self.database.seat.phase.prefix().map(|state| state.head.0),
+        }
     }
 }
 
