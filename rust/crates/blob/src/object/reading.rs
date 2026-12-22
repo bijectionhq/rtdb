@@ -6,7 +6,8 @@
 
 use std::{future::Future, ops::Deref, sync::atomic::{AtomicU64, Ordering}};
 
-use super::{ListPage, ListingCursors, gathering::{Page, Progress, after_page, began_after, earlier, is_whole}};
+pub use super::gathering::{Observed, ReadSince};
+use super::{ListPage, ListingCursors, gathering::{Page, Progress, after_page, is_whole}};
 use crate::{error::{Error, Result}, key::ObjectKey};
 
 /// One order for the readings and probes of a process. It is no clock, so two draws never tie, and no value outlives the
@@ -15,25 +16,8 @@ static ORDER: AtomicU64 = AtomicU64::new(1);
 
 fn draw() -> u64 { ORDER.fetch_add(1, Ordering::SeqCst) }
 
-/// A place drawn once an observation had answered.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Observed(u64);
-
 impl Observed {
     pub fn now() -> Self { Self(draw()) }
-}
-
-/// A place drawn before the first request of a reading. Only a reading makes one.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ReadSince(u64);
-
-impl ReadSince {
-    /// The place from which this reading and `other` both hold.
-    #[must_use]
-    pub fn earliest(self, other: Self) -> Self { Self(earlier(self.0, other.0)) }
-
-    /// Whether the whole reading began after the observation had answered.
-    pub fn follows(self, observed: Observed) -> bool { began_after(self.0, observed.0) }
 }
 
 /// A value read after its place was drawn.

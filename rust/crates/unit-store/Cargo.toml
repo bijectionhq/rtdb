@@ -16,6 +16,7 @@ rtdb-index-witness.workspace = true
 rtdb-seal.workspace = true
 rtdb-blob.workspace = true
 rtdb-read-tiers.workspace = true
+rtdb-reclaim.workspace = true
 rtdb-history.workspace = true
 rtdb-crypto.workspace = true
 rtdb-budget.workspace = true

@@ -1,6 +1,6 @@
 //! Pure removal decisions and root-object ranking (Pass D §2, §3.3, §3.5, N8, N16).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_blob::{Dated, Listing, ReadSince, key::ObjectKey};
 use rtdb_value::coord::Version;
@@ -8,6 +8,7 @@ use rtdb_value::timestamp::Timestamp;
 use uuid::Uuid;
 
 use crate::{
+    Unneeded,
     evidence::{ClaimEvidence, ClaimantKind, Claims, Coverage, RootObjectInfo, RootSet},
     kernel_step::{self, RootDecision},
     reach::{MissingEvidence, ReachEvidence, ReachReaders, reach},
@@ -23,13 +24,23 @@ pub enum KeepReason {
 }
 
 /// Per-candidate removal verdict (Pass D N8: no `Unknown`; missing evidence aborts before calling the kernel).
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Debug, Eq, PartialEq)]
 pub enum RemovalDecision {
     Keep(KeepReason),
-    /// Nothing holds the object. The place is the earliest of every root, birth and claim that the decision used, and
-    /// the deletion closes the object's name only where it follows the probe
+    /// Nothing holds the object. The place of the evidence is the earliest of every root, birth and claim that the
+    /// decision used, and the deletion closes the object's name only where it follows the probe
     /// (`rtdb_unit_store::retirement::RetirementProbe::close_after`).
-    Delete(ReadSince),
+    Delete(Unneeded),
+}
+
+/// Why the kernel's step keeps an object. [`Unneeded::decide`] answers no `Delete` here.
+fn keep_reason(step: kernel_step::Removal<Uuid>) -> KeepReason {
+    match step {
+        kernel_step::Removal::KeepUnknownCoverage | kernel_step::Removal::Delete => KeepReason::UnknownCoverage,
+        kernel_step::Removal::KeepUnsettledRetirement => KeepReason::UnsettledRetirement,
+        kernel_step::Removal::KeepReached(reader) => KeepReason::ReachableBy(reader),
+        kernel_step::Removal::KeepLiveClaim => KeepReason::LiveClaim,
+    }
 }
 
 /// Decides whether one retired or orphaned candidate object of `database` may be deleted.
@@ -59,15 +70,18 @@ pub fn decide_object_removal(
     // A claim is released only once a root holds its object. Roots read first could miss both.
     let live_claim = !roots.since().follows(claims.answered()) || claims.by_object.get(key)
         .is_some_and(|object_claims| object_claims.iter().any(|claim| !claim_collectable(claim, roots, claims, ended)));
-    Ok(match kernel_step::removal_step(coverage_known, unsettled, reached, unrooted_tail, live_claim) {
-        kernel_step::Removal::KeepUnknownCoverage => RemovalDecision::Keep(KeepReason::UnknownCoverage),
-        kernel_step::Removal::KeepUnsettledRetirement => RemovalDecision::Keep(KeepReason::UnsettledRetirement),
-        kernel_step::Removal::KeepReached(reader) => RemovalDecision::Keep(KeepReason::ReachableBy(reader)),
-        kernel_step::Removal::KeepLiveClaim => RemovalDecision::Keep(KeepReason::LiveClaim),
-        kernel_step::Removal::Delete => {
-            let reach_since = reach_evidence.since().ok_or(MissingEvidence::MemberRoots(database))?;
-            RemovalDecision::Delete(roots.since().earliest(claims.since()).earliest(reach_since))
-        }
+    let since = roots.since().earliest(claims.since());
+    // Where reach was not asked, the object is kept and no place is needed.
+    let since = if coverage_known && !unsettled {
+        since.earliest(reach_evidence.since().ok_or(MissingEvidence::MemberRoots(database))?)
+    } else {
+        since
+    };
+    Ok(match Unneeded::decide(
+        database.into(), key.clone(), coverage_known, unsettled, reached, unrooted_tail, live_claim, since,
+    ) {
+        Ok(unneeded) => RemovalDecision::Delete(unneeded),
+        Err(step) => RemovalDecision::Keep(keep_reason(step)),
     })
 }
 
@@ -85,25 +99,34 @@ pub fn decide_object_removal_from_reach(
     claims: &Listing<Claims>,
     ended: bool,
 ) -> RemovalDecision {
-    let coverage_known = coverage == Coverage::Known;
     let unsettled = match retirement_at {
         Some(at) => roots.holds_before(database, at),
         None => false,
     };
+    let coverage_known = coverage == Coverage::Known && (unsettled || reached.is_some());
     let unrooted_tail = claims.unrooted_tail.contains(key);
     // A claim is released only once a root holds its object. Roots read first could miss both.
     let live_claim = !roots.since().follows(claims.answered()) || claims.by_object.get(key)
         .is_some_and(|object_claims| object_claims.iter().any(|claim| !claim_collectable(claim, roots, claims, ended)));
-    match kernel_step::removal_step(coverage_known, unsettled, reached.and_then(|walk| **walk), unrooted_tail, live_claim) {
-        kernel_step::Removal::KeepUnknownCoverage => RemovalDecision::Keep(KeepReason::UnknownCoverage),
-        kernel_step::Removal::KeepUnsettledRetirement => RemovalDecision::Keep(KeepReason::UnsettledRetirement),
-        kernel_step::Removal::KeepReached(reader) => RemovalDecision::Keep(KeepReason::ReachableBy(reader)),
-        kernel_step::Removal::KeepLiveClaim => RemovalDecision::Keep(KeepReason::LiveClaim),
-        kernel_step::Removal::Delete => match reached {
-            Some(walk) => RemovalDecision::Delete(roots.since().earliest(claims.since()).earliest(walk.since())),
-            None => RemovalDecision::Keep(KeepReason::UnknownCoverage),
-        },
+    let since = roots.since().earliest(claims.since());
+    match Unneeded::decide(
+        database.into(), key.clone(), coverage_known, unsettled, reached.and_then(|walk| **walk), unrooted_tail, live_claim,
+        reached.map_or(since, |walk| since.earliest(walk.since())),
+    ) {
+        Ok(unneeded) => RemovalDecision::Delete(unneeded),
+        Err(step) => RemovalDecision::Keep(keep_reason(step)),
     }
+}
+
+/// Decides whether an upload of a failed swap can go. `alone` says that the attempt's own claim is the only one on the
+/// object, and `absent` is the place of a walk that found no reader in the erase's scope.
+pub fn decide_swap_discard(
+    issuer: Uuid, key: &ObjectKey, alone: &Listing<bool>, absent: ReadSince,
+) -> Option<Unneeded> {
+    let claimed = !***alone;
+    Unneeded::decide(
+        issuer.into(), key.clone(), true, false, None::<Uuid>, false, claimed, alone.since().earliest(absent),
+    ).ok()
 }
 
 /// Whether one projected upload claim has ended and no longer protects its object.
@@ -214,6 +237,43 @@ pub fn rank_root_objects(input: &RootRankingInput) -> Vec<(ObjectKey, RootDecisi
     )
 }
 
+/// A root object that the ranking gives up. It permits nothing yet: the ranking read its protections before the
+/// object's name was probed, so [`Self::unneeded`] asks again for each of them that can have changed since.
+#[derive(Debug, Eq, PartialEq)]
+pub struct Superseded { database: Uuid, object: ObjectKey, coordinate: Option<(u64, [u8; 32])> }
+
+/// The root objects that [`rank_root_objects`] deletes, the lowest first. The caller ranks only a database whose stored
+/// generations are all certified.
+pub fn superseded_roots(input: &RootRankingInput) -> Vec<Superseded> {
+    let coordinates: BTreeMap<&ObjectKey, _> = input.listed.iter().map(|info| (&info.key, info.coord())).collect();
+    rank_root_objects(input)
+        .into_iter()
+        .filter_map(kernel_step::root_deletion_key)
+        .map(|object| {
+            let coordinate = coordinates.get(&object).copied().flatten();
+            Superseded { database: input.database, object, coordinate }
+        })
+        .collect()
+}
+
+impl Superseded {
+    pub fn object(&self) -> &ObjectKey { &self.object }
+
+    /// The evidence of the deletion, from readings after the probe: no claim is on the object, the register is the one
+    /// that was ranked, and no fork edge or birth names the root.
+    pub fn unneeded(
+        self, claimed: &Listing<bool>, register_kept: &Dated<bool>,
+        lineage: &Listing<(BTreeSet<(u64, [u8; 32])>, BTreeSet<(u64, [u8; 32])>)>,
+    ) -> Option<Unneeded> {
+        let (edges, births) = &***lineage;
+        let pinned = self.coordinate.filter(|root| edges.contains(root) || births.contains(root));
+        // A claim is released only once the register holds its root. A register read first could miss both.
+        let live_claim = ***claimed || !register_kept.since().follows(claimed.answered());
+        let since = register_kept.since().earliest(claimed.since()).earliest(lineage.since());
+        Unneeded::decide(self.database.into(), self.object, true, !**register_kept, pinned, false, live_claim, since).ok()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use rtdb_value::coord::Lsn;
@@ -254,6 +314,50 @@ mod tests {
             .into_iter()
             .filter_map(kernel_step::root_deletion_key)
             .collect()
+    }
+
+    #[test]
+    fn a_superseded_root_goes_only_by_readings_after_its_probe_that_name_nothing() {
+        let input = || RootRankingInput {
+            database: DB,
+            listed: vec![root(8, 1, 1, 80), root(9, 1, 2, 90), root(10, 1, 3, 100)],
+            roots: RootSet { published: BTreeSet::from([(9, [2; 32]), (10, [3; 32])]), ..RootSet::default() },
+            restorable_version: Version(9),
+            ..RootRankingInput::default()
+        };
+        let given_up = || {
+            let mut roots = superseded_roots(&input());
+            assert_eq!(roots.len(), 1);
+            roots.pop().unwrap()
+        };
+        let object = root(8, 1, 1, 80).key;
+        assert_eq!(given_up().object(), &object);
+        let none = || listed((BTreeSet::new(), BTreeSet::new()));
+        let old_register = dated(true);
+        let probe = rtdb_blob::Observed::now();
+        let free = listed(false);
+        let evidence = given_up().unneeded(&free, &dated(true), &none()).unwrap();
+        assert!(evidence.names(&object) && !evidence.names(&root(9, 1, 2, 90).key));
+        assert_eq!(evidence.database(), DB.into());
+        assert!(evidence.follows(probe));
+        assert!(!evidence.earliest(old_register.since()).follows(probe));
+        assert_eq!(given_up().unneeded(&listed(true), &dated(true), &none()), None);
+        assert_eq!(given_up().unneeded(&free, &dated(false), &none()), None);
+        assert_eq!(given_up().unneeded(&free, &old_register, &none()), None, "the register was read before the claims");
+        let pin = BTreeSet::from([(8, [1; 32])]);
+        assert_eq!(given_up().unneeded(&free, &dated(true), &listed((pin.clone(), BTreeSet::new()))), None);
+        assert_eq!(given_up().unneeded(&free, &dated(true), &listed((BTreeSet::new(), pin))), None);
+    }
+
+    #[test]
+    fn an_upload_of_a_failed_swap_goes_only_while_its_own_claim_is_alone() {
+        let object = root(8, 1, 1, 80).key;
+        let old = dated(());
+        let probe = rtdb_blob::Observed::now();
+        let alone = listed(true);
+        assert!(decide_swap_discard(DB, &object, &alone, dated(()).since()).unwrap().follows(probe));
+        assert!(!decide_swap_discard(DB, &object, &alone, old.since()).unwrap().follows(probe));
+        assert_eq!(decide_swap_discard(DB, &object, &listed(false), dated(()).since()), None);
     }
 
     #[test]

@@ -24,7 +24,7 @@ use rtdb_store::ObjectRead;
 use super::reach::{BirthEdges, CatalogRoot};
 use rtdb_reclaim::{
     BirthReference, ClaimEvidence, ClaimantKind, Claims, Coverage, DisposalVerdict, KeepReason, MissingEvidence, ReachEvidence,
-    ReachReaders, RemovalDecision, RootSet, decide_object_removal_from_reach,
+    ReachReaders, RemovalDecision, RootSet, Unneeded, decide_object_removal_from_reach, decide_swap_discard,
 };
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -1915,7 +1915,7 @@ impl Reclamation<'_> {
                         originals.replacement_waits(&key);
                         left = true;
                     }
-                    RemovalDecision::Delete(read) => decided.push((key, probe, read.earliest(withdrawn.since))),
+                    RemovalDecision::Delete(unneeded) => decided.push((key, probe, unneeded.earliest(withdrawn.since))),
                     // The order puts a replacement before its original, so no original of `key` is decided yet.
                     RemovalDecision::Keep(KeepReason::UnsettledRetirement | KeepReason::UnknownCoverage) => {
                         left = true;
@@ -1939,8 +1939,8 @@ impl Reclamation<'_> {
                     if !revision.reserve_objects(&keys).await? {
                         left = true;
                     } else {
-                        for (key, probe, read) in decided {
-                            if !probe.close_after(store, read).await? {
+                        for (key, probe, unneeded) in decided {
+                            if !probe.close_after(store, unneeded).await? {
                                 left = true;
                                 continue;
                             }
@@ -1959,7 +1959,7 @@ impl Reclamation<'_> {
                     }
                 }
             } else {
-                for (key, probe, read) in decided {
+                for (key, probe, unneeded) in decided {
                     // Final retirement carries no seals, so the keyring of an original is the one record of a replacement
                     // that waits. The original stays until the replacement goes. A crash between the two leaves both.
                     if originals.holds(&key) {
@@ -1967,12 +1967,12 @@ impl Reclamation<'_> {
                         continue;
                     }
                     // Settle before losing the stored header.
-                    if rtdb_unit_store::unit_name::KeyFamily::of(&key)?.requires_close() && !probe.close_after(store, read).await? {
+                    if !probe.close_after(store, unneeded).await? {
                         originals.replacement_waits(&key);
                         left = true;
                         continue;
                     }
-                    self.puncture_then_delete(family, &mut batch, &key, self.seal_of(&key).await?, &[lease_scope]).await?;
+                    self.puncture_then_delete(family, &mut batch, &key, self.seal_of(&key).await?, &[lease_scope], None).await?;
                     if let Some(claims_of_key) = claims.get(&key) {
                         batch.releases.push(Release::Deleted(claims_of_key));
                     }
@@ -2016,7 +2016,10 @@ impl Reclamation<'_> {
             let mut family = Reachability::of(self, issuer).await?;
             let closed = match family.erase_reader(issuer, key).await? {
                 Reader::Found(_) => false,
-                Reader::Absent(read) => probe.close_after(store, read.earliest(owners.since())).await?,
+                Reader::Absent(absent) => match decide_swap_discard(issuer, key, &owners.with(exclusive), absent) {
+                    Some(unneeded) => probe.close_after(store, unneeded).await?,
+                    None => false,
+                },
             };
             if !closed {
                 return Err(Anomaly::from_code(rtdb_unit_store::retirement::OBJECT_HELD,
@@ -2309,8 +2312,7 @@ impl Reclamation<'_> {
                     continue;
                 }
             };
-            let mut read;
-            match decision {
+            let mut unneeded = match decision {
                 RemovalDecision::Keep(KeepReason::ReachableBy(reader)) => {
                     if family.takes_custody(reader, key).await? {
                         self.release_rooted(&collection, &[(key.clone(), seal, claims_of_key)]).await?;
@@ -2318,8 +2320,8 @@ impl Reclamation<'_> {
                     continue;
                 }
                 RemovalDecision::Keep(_) => continue,
-                RemovalDecision::Delete(since) => read = since,
-            }
+                RemovalDecision::Delete(unneeded) => unneeded,
+            };
             match self.root_custody(family, db, key).await? {
                 RootCustody::Covered => {
                     self.release_rooted(&collection, &[(key.clone(), seal, claims_of_key)]).await?;
@@ -2337,7 +2339,7 @@ impl Reclamation<'_> {
             for issuer in issuers {
                 match family.erase_reader(issuer, key).await {
                     Ok(Reader::Found(reader)) => { erase_reader = Some(reader); break; }
-                    Ok(Reader::Absent(since)) => read = read.earliest(since),
+                    Ok(Reader::Absent(since)) => unneeded = unneeded.earliest(since),
                     Err(error) => {
                         if erase_err.is_none() { erase_err = Some(error); }
                     }
@@ -2360,13 +2362,15 @@ impl Reclamation<'_> {
                     pending += 1;
                     continue;
                 }
-                read = read.earliest(withdrawn.since);
+                unneeded = unneeded.earliest(withdrawn.since);
             }
-            if let Some(probe) = probe
-                && (!probe.close_after(store, read).await? || self.seal_of(key).await? != seal)
-            {
-                continue;
-            }
+            let ungated = match probe {
+                Some(probe) => {
+                    if !probe.close_after(store, unneeded).await? || self.seal_of(key).await? != seal { continue; }
+                    None
+                }
+                None => Some(unneeded),
+            };
             // X08-3: a missing sealed object whose upload keyring may still be live keeps its claim until
             // either its keyring is retired (blocking late arrival) or the object lands and is punctured.
             let missing_sealed = rtdb_unit_store::unit_name::is_unit(key)
@@ -2377,7 +2381,7 @@ impl Reclamation<'_> {
                 batch.orphan(Release::Missing(claims_of_key), &scopes);
                 continue;
             }
-            self.puncture_then_delete(family, &mut batch, key, seal, &scopes).await?;
+            self.puncture_then_delete(family, &mut batch, key, seal, &scopes, ungated).await?;
             batch.orphan(Release::Deleted(claims_of_key), &scopes);
             deleted.push(key.clone());
         }
@@ -2546,8 +2550,8 @@ impl Reclamation<'_> {
             let no_claims = current_claims.with(Claims::default());
             for (key, seal, probe) in probed {
                 if current_claims.contains_key(&key) { continue; }
-                let read = match family.decide(db, &key, None, &no_claims, ended, ReachReaders::Any).await {
-                    Ok(RemovalDecision::Delete(since)) => since.earliest(withdrawn.since),
+                let unneeded = match family.decide(db, &key, None, &no_claims, ended, ReachReaders::Any).await {
+                    Ok(RemovalDecision::Delete(unneeded)) => unneeded.earliest(withdrawn.since),
                     Ok(RemovalDecision::Keep(_)) => continue,
                     Err(error) => {
                         tracing::warn!(database = %db, object = %key, code = %error.code.name,
@@ -2556,7 +2560,7 @@ impl Reclamation<'_> {
                     }
                 };
                 if withdrawn.hold(&family.probes, &key).await { continue; }
-                if !probe.close_after(store, read).await? || self.seal_of(&key).await? != Some(seal) { continue; }
+                if !probe.close_after(store, unneeded).await? || self.seal_of(&key).await? != Some(seal) { continue; }
                 // These keyrings were already settled in both regions. Only the page is deleted.
                 leases.prepare(self, &[LeaseScope::Unbounded]).await?;
                 self.storage.object_retirement().retire(store, &key).await?;
@@ -2567,10 +2571,11 @@ impl Reclamation<'_> {
     }
 
     /// Deletes `key`, which no current root of the lineage reaches, after puncturing it under `seal` (IDEAL §5, GC
-    /// step 4). The stored header remains available for a retry until the recovery region settles the puncture.
+    /// step 4). The stored header remains available for a retry until the recovery region settles the puncture. The caller
+    /// closed the name of `key`, or gives the evidence for a `key` whose family closes none.
     async fn puncture_then_delete(
         &self, family: &mut Reachability<'_>, batch: &mut RetirementBatch<'_>, key: &ObjectKey,
-        seal: Option<UnitSeal>, scopes: &[LeaseScope],
+        seal: Option<UnitSeal>, scopes: &[LeaseScope], ungated: Option<Unneeded>,
     ) -> Result<()> {
         let db = batch.leases.db;
         let punctured = match seal {
@@ -2592,7 +2597,11 @@ impl Reclamation<'_> {
             CollectionRecords::new(self.storage.store().as_ref()).witness_retirement(db, scopes, &self.time).await?;
             batch.ring(ring, scopes).objects.insert(key.clone(), Puncture::Settled);
         }
-        self.storage.object_retirement().retire(self.storage.store().as_ref(), key).await
+        let (retirement, store) = (self.storage.object_retirement(), self.storage.store().as_ref());
+        match ungated {
+            Some(unneeded) => retirement.retire_ungated(store, unneeded).await,
+            None => retirement.retire(store, key).await,
+        }
     }
 
     /// Keep the tag on a provisional object so fencing its writer leaves an orphan candidate.
@@ -2963,6 +2972,7 @@ impl Reclamation<'_> {
             }
         }
         let mut listed = inventory.objects_and_claims;
+        let mut patches = BTreeSet::new();
         // A descendant can read the erase ledger and progress through the lineage's live fork edges.
         let mut ledger_kept = self.has_lineage_holds(db_id).await?;
         if !ledger_kept {
@@ -2973,7 +2983,7 @@ impl Reclamation<'_> {
                 family.refresh(db_id).await?;
                 match family.erase_reader(db_id, &patch).await {
                     Ok(Reader::Found(_)) => { ledger_kept = true; }
-                    Ok(Reader::Absent(_)) => { listed.push(patch); }
+                    Ok(Reader::Absent(_)) => { patches.insert(patch); }
                     Err(error) => {
                         tracing::warn!(database = %db_id, object = %patch, code = %error.code.name,
                             "Keeping disposed patch because erase reachability could not be proved");
@@ -2981,6 +2991,7 @@ impl Reclamation<'_> {
                     }
                 }
             }
+            listed.extend(patches.iter().cloned());
             if !ledger_kept { listed.extend(inventory.progress); }
         }
         // A root object goes before the files it names, here as in every other deletion: a crash leaves no listed root
@@ -3017,8 +3028,8 @@ impl Reclamation<'_> {
                     continue;
                 }
             };
-            let read = match decision {
-                RemovalDecision::Delete(since) if is_root || !root_remains => since,
+            let mut unneeded = match decision {
+                RemovalDecision::Delete(unneeded) if is_root || !root_remains => unneeded,
                 RemovalDecision::Keep(KeepReason::ReachableBy(_)) => {
                     kept = true;
                     reached.push(key);
@@ -3033,14 +3044,35 @@ impl Reclamation<'_> {
             if !collection.is_disposed(db_id).await? {
                 return Err(Anomaly::from_code(crate::errors::DISPOSED_MARK_LOST, "A disposed database id is no longer marked disposed"));
             }
-            if let Some(probe) = probe
-                && (!probe.close_after(store, read).await? || self.seal_of(&key).await? != seals.get(&key).copied())
-            {
-                kept = true;
-                root_remains |= is_root;
-                continue;
+            // The decision walks from this database. A fork beside a declared loss is no member of that walk, and the
+            // walk above that asked it came before the probe.
+            if patches.contains(&key) {
+                match family.erase_reader(db_id, &key).await {
+                    Ok(Reader::Absent(since)) => unneeded = unneeded.earliest(since),
+                    Ok(Reader::Found(_)) => {
+                        kept = true;
+                        continue;
+                    }
+                    Err(error) => {
+                        tracing::warn!(database = %db_id, object = %key, code = %error.code.name,
+                            "Keeping disposed patch because erase reachability could not be proved");
+                        kept = true;
+                        continue;
+                    }
+                }
             }
-            self.puncture_then_delete(family, &mut batch, &key, seals.get(&key).copied(), &[LeaseScope::Unbounded]).await?;
+            let ungated = match probe {
+                Some(probe) => {
+                    if !probe.close_after(store, unneeded).await? || self.seal_of(&key).await? != seals.get(&key).copied() {
+                        kept = true;
+                        root_remains |= is_root;
+                        continue;
+                    }
+                    None
+                }
+                None => Some(unneeded),
+            };
+            self.puncture_then_delete(family, &mut batch, &key, seals.get(&key).copied(), &[LeaseScope::Unbounded], ungated).await?;
             count += 1;
         }
         self.puncture_retired(batch).await?;

@@ -67,7 +67,7 @@ USES = {
     'reclaim': 'blob',
     'read-tiers': 'blob',
     'delivery': 'blob',
-    'unit-store': 'blob keys read-tiers scratch store trust',
+    'unit-store': 'blob keys read-tiers reclaim scratch store trust',
     'lineage': 'blob keys store unit-store',
     'reclaim-ledger': 'blob keys lineage log store unit-store',
     'azure': 'blob outbound',

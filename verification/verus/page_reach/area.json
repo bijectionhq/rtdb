@@ -204,11 +204,30 @@
     "proof::pages::is_whole": "rust/crates/blob/src/object/gathering.rs",
     "proof::pages::earlier": "rust/crates/blob/src/object/gathering.rs",
     "proof::pages::began_after": "rust/crates/blob/src/object/gathering.rs",
+    "proof::pages::ReadSince::earliest": "rust/crates/blob/src/object/gathering.rs",
+    "proof::pages::ReadSince::follows": "rust/crates/blob/src/object/gathering.rs",
     "proof::gathering::gathered": "verification/verus/page_reach/gathering.rs",
     "proof::gathering::partial_is_refused": "verification/verus/page_reach/gathering.rs",
     "proof::gathering::follows": "verification/verus/page_reach/gathering.rs"
   },
   "controls": {
+    "a_place_is_the_other_reading": {
+      "defect": "Date two readings by the second of them.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/object/gathering.rs",
+          "find": "Self(earlier(self.0, other.0))",
+          "replace": "Self(other.0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/object/gathering.rs",
+          "function": "earliest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "ungated_root": {
       "defect": "Allow admission only for units and lose the unsealed root gate.",
       "mutate": [

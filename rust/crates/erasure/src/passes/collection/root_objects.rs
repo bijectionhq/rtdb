@@ -20,7 +20,7 @@
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_fold_persisted::catalog::{BoundedCatalog, PageCache};
 use rtdb_keys::lineage::ObjectNameKey;
-use rtdb_reclaim::{RetainedRootReplacement, RootObjectInfo, RootRankingInput, rank_root_objects, root_deletion_key};
+use rtdb_reclaim::{RetainedRootReplacement, RootObjectInfo, RootRankingInput, superseded_roots};
 use rtdb_value::coord::{Lsn, Version};
 
 use super::*;
@@ -134,31 +134,23 @@ pub(super) async fn retire_root_objects(
         fork_edge_roots,
         birth_roots,
     };
-    let retired: BTreeSet<ObjectKey> = rank_root_objects(&ranking)
-        .into_iter()
-        .filter_map(root_deletion_key)
-        .collect();
-    if retired.is_empty() {
-        return Ok(0);
-    }
     let mut deleted = 0;
-    for (key, root) in objects.iter().filter(|(key, _)| retired.contains(key)) {
+    for superseded in superseded_roots(&ranking) {
+        let key = superseded.object().clone();
         // An intervening observation can change the ranking and the restore basis,
         // even if the candidate itself was never retained.
-        let probe = RetirementProbe::begin(store.as_ref(), key).await?;
+        let probe = RetirementProbe::begin(store.as_ref(), &key).await?;
         // A claim is released only once the register holds its root, so the register is read after the claims.
         let claims = records.claims_listing(db).await?;
-        if claims.contains_key(key) { continue; }
+        if claims.contains_key(&key) { continue; }
         let current = Dated::read(records.read_root_register(db)).await?;
         if current.as_ref() != Some(&registry) { break; }
         let lineage = lineage_protected_roots(store.as_ref(), db).await?;
-        let read = current.since().earliest(claims.since()).earliest(lineage.since());
-        let (edges, births) = &**lineage;
-        if let ColdRoot::Root(root) = root && (edges.contains(&root_identity(root)) || births.contains(&root_identity(root))) {
-            continue;
-        }
-        if !probe.close_after(store.as_ref(), read).await? { continue; }
-        retirement.retire(store.as_ref(), key).await?;
+        let claimed = claims.with(claims.contains_key(&key));
+        let register_kept = current.map(|current| current.as_ref() == Some(&registry));
+        let Some(unneeded) = superseded.unneeded(&claimed, &register_kept, &lineage) else { continue };
+        if !probe.close_after(store.as_ref(), unneeded).await? { continue; }
+        retirement.retire(store.as_ref(), &key).await?;
         deleted += 1;
     }
     Ok(deleted)

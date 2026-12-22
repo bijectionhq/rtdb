@@ -14,6 +14,7 @@ use crate::production::{
     skips_coverage_step, coverage_settled, unread_of, unread_step, FamilyReaders, OwedFacts, OwedStep, owed_step,
     HoldOrigin, LaterHolds, drop_writer_step, later_holds_step,
 };
+use crate::{coord::DatabaseId, unneeded::Unneeded, ObjectKey, Observed, ReadSince};
 use vstd::prelude::*;
 
 verus! {
@@ -32,6 +33,25 @@ pub fn a_deletion_is_covered_settled_unreached_and_unclaimed(
 pub fn a_reader_keeps_the_object(reader: u64, unrooted_tail: bool, live_claim: bool) {
     let step = removal_step(true, false, Some(reader), unrooted_tail, live_claim);
     assert(step == Removal::KeepReached(reader));
+}
+
+/// The evidence of a deletion exists only for an object that nothing holds, and names what was decided. A later reading
+/// that began before the probe takes the permission away, and no reading gives it back.
+fn a_deletion_rests_on_evidence_about_its_own_object(
+    database: DatabaseId, object: ObjectKey, coverage_known: bool, unsettled: bool, reached: Option<u64>,
+    unrooted_tail: bool, live_claim: bool, since: ReadSince, other: ReadSince, probe: Observed,
+) {
+    if let Ok(unneeded) = Unneeded::decide(
+        database, object, coverage_known, unsettled, reached, unrooted_tail, live_claim, since,
+    ) {
+        assert(coverage_known && !unsettled && reached is None && !unrooted_tail && !live_claim);
+        assert(unneeded.of_database() == database && unneeded.of_object() == object);
+        let before = unneeded.follows(probe);
+        let narrowed = unneeded.earliest(other);
+        assert(narrowed.of_object() == object);
+        let after = narrowed.follows(probe);
+        assert(after ==> before && other.place() > probe.place());
+    }
 }
 
 // Obligation 2: the ranking takes no end-of-life input. Its own-root keep reasons hold for every database, and only

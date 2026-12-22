@@ -307,8 +307,8 @@ class ReclamationShellTests(ShellCase):
             ("decide_object_removal deletes only when no kept root reaches the object and aborts on missing evidence",
              "!roots.since().follows(claims.answered()) || ", ""),
             ("root object retirement aborts on missing or unreadable evidence and keeps protected roots",
-             "        let claims = records.claims_listing(db).await?;\n        if claims.contains_key(key) { continue; }\n        let current = Dated::read(records.read_root_register(db)).await?;\n        if current.as_ref() != Some(&registry) { break; }\n",
-             "        let current = Dated::read(records.read_root_register(db)).await?;\n        if current.as_ref() != Some(&registry) { break; }\n        let claims = records.claims_listing(db).await?;\n        if claims.contains_key(key) { continue; }\n"),
+             "        let claims = records.claims_listing(db).await?;\n        if claims.contains_key(&key) { continue; }\n        let current = Dated::read(records.read_root_register(db)).await?;\n        if current.as_ref() != Some(&registry) { break; }\n",
+             "        let current = Dated::read(records.read_root_register(db)).await?;\n        if current.as_ref() != Some(&registry) { break; }\n        let claims = records.claims_listing(db).await?;\n        if claims.contains_key(&key) { continue; }\n"),
             ("pure reach aborts on missing member roots, root objects, or birth catalog evidence",
              "if !outgoing.since().follows(read_roots.answered()) { return Err(MissingEvidence::MemberRoots(member)); }", ""),
         ):
@@ -318,15 +318,15 @@ class ReclamationShellTests(ShellCase):
             ("retirement settlement refreshes the roots and deletes only on the kernel Delete, with every reader but a finally retired owner", retired),
             ("the disposal sweep deletes only on the kernel Delete", disposed),
         ):
-            self.check_rejected_replacements("reclaim-wiring", law, call, ("match RemovalDecision::Delete(family.root_set.since()) {",))
+            self.check_rejected_replacements("reclaim-wiring", law, call, ("match Ok::<_, Anomaly>(RemovalDecision::Keep(KeepReason::LiveClaim)) {",))
 
         law = "orphan collection deletes only on the kernel Delete"
         for original, replacement in (
             ("        let expired_claims = claims.with(Claims::default());\n        if !probed.is_empty() {\n            family.refresh(db).await?;", "        let expired_claims = claims.with(Claims::default());\n        if !probed.is_empty() {\n            "),
             ("            Some(current) => self.project_claims(current, rooted_through, witnessed_lower).await?,\n", "            Some(_) => claims,\n"),
-            ("                read = read.earliest(withdrawn.since);\n", ""),
-            ("Ok(Reader::Absent(since)) => read = read.earliest(since),", "Ok(Reader::Absent(_)) => {}"),
-            ("let decision = match family.decide(db, key, None, evidence, ended, ReachReaders::Any).await {", "let decision = RemovalDecision::Delete(claims.since());"),
+            ("                unneeded = unneeded.earliest(withdrawn.since);\n", ""),
+            ("Ok(Reader::Absent(since)) => unneeded = unneeded.earliest(since),\n                    Err(error) => {\n                        if erase_err", "Ok(Reader::Absent(_)) => {}\n                    Err(error) => {\n                        if erase_err"),
+            ("let decision = match family.decide(db, key, None, evidence, ended, ReachReaders::Any).await {", "let decision = RemovalDecision::Keep(KeepReason::LiveClaim);"),
             ("RemovalDecision::Keep(_) => continue,", "RemovalDecision::Keep(_) => {}"),
             ("match self.root_custody(family, db, key).await? {", "match RootCustody::Unheld {"),
             ("                    if family.takes_custody(reader, key).await? {", "                    if true {"),
@@ -354,7 +354,9 @@ class ReclamationShellTests(ShellCase):
         after = "a name closes for an absence only where every reading began after the probe"
         whole = "a listing is made only from its last page"
         for law, original, mutant in (
-            (after, "if !read.follows(self.at) { return Ok(false); }", ""),
+            (after, "if !unneeded.follows(self.at) { return Ok(false); }", ""),
+            (after, "if !unneeded.names(&self.object) { return Err(Error::InvalidKey(self.object.to_string())); }", ""),
+            ("the evidence of a deletion forms only where the kernel step deletes", "if !matches!(step, Removal::Delete) { return Err(step); }", ""),
             (after, "let at = rtdb_blob::Observed::now();\n        Ok(Self", "Ok(Self"),
             (whole, "if !is_whole(self.progress) {", "if false {"),
             (whole, "Err(_) => Page::Refused,", "Err(_) => Page::Last,"),
@@ -364,8 +366,25 @@ class ReclamationShellTests(ShellCase):
         ):
             self.check_rejected_replacements("complete-listing", law, original, (mutant,))
         self.check_forbidden_replacements(
+            "complete-listing", "the evidence of a deletion is not copied",
+            "derive(Debug, PartialEq, Eq))]\npub struct Unneeded", ("derive(Clone, Debug, PartialEq, Eq))]\npub struct Unneeded",),
+        )
+        superseded = ("only a root that the kernel ranking gives up is superseded, and its deletion asks the claims, "
+                      "the register and the lineage again")
+        for original, mutant in (
+            ("        .filter_map(kernel_step::root_deletion_key)\n        .map(|object| {", "        .map(|(object, _)| {"),
+            ("edges.contains(root) || births.contains(root)", "edges.contains(root)"),
+            ("***claimed || !register_kept.since().follows(claimed.answered())", "***claimed"),
+            (".earliest(claimed.since()).earliest(lineage.since());\n        Unneeded", ".earliest(claimed.since());\n        Unneeded"),
+        ):
+            self.check_rejected_replacements("reverse-birth", superseded, original, (mutant,))
+        self.check_rejected_replacements(
+            "reclaim-wiring", "the disposal sweep deletes only on the kernel Delete",
+            "if patches.contains(&key) {", ("if false {",),
+        )
+        self.check_forbidden_replacements(
             "complete-listing", "collection closes no name without its readings",
-            "if !probe.close_after(store.as_ref(), read).await? { continue; }",
+            "if !probe.close_after(store.as_ref(), unneeded).await? { continue; }",
             ("if !probe.close(store.as_ref()).await? { continue; }",),
         )
 
@@ -1062,7 +1081,7 @@ class ReclamationShellTests(ShellCase):
              ("Ok(decision) => return Ok(decision),\n"
               "                Err(missing) => match self.supply(missing, key).await {"),
              ("Ok(decision) => return Ok(decision),\n"
-              "                Err(_) => return Ok(RemovalDecision::Delete(claims.since())),\n"
+              "                Err(_) => return Ok(RemovalDecision::Keep(KeepReason::LiveClaim)),\n"
               "                Err(missing) => match self.supply(missing, key).await {")),
             ("every production removal decides through decide_object_removal over the projected coverage",
              "                db, key, self.coverage, retirement_at,", "                db, key, Coverage::Known, retirement_at,"),
@@ -1092,7 +1111,7 @@ class ReclamationShellTests(ShellCase):
              "RemovalDecision::Delete(_) | RemovalDecision::Keep(_) => {\n                    kept = true;\n                    root_remains |= is_root;\n                    continue;\n                }",
              "RemovalDecision::Delete(_) | RemovalDecision::Keep(_) => {\n                    kept = true;\n                }"),
             ("the disposal sweep deletes only on the kernel Delete",
-             "RemovalDecision::Delete(since) if is_root || !root_remains => since,", "RemovalDecision::Delete(since) => since,"),
+             "RemovalDecision::Delete(unneeded) if is_root || !root_remains => unneeded,", "RemovalDecision::Delete(unneeded) => unneeded,"),
             ("each decision reads the database protections and coverage again",
              "let coverage = coverage::disposing(store, storage.domain_name(), db).await?;",
              "let coverage = Coverage::Known;"),
@@ -1132,7 +1151,7 @@ class ReclamationShellTests(ShellCase):
             ("root objects are kept while a stored generation is uncertified and retire only on the kernel ranking",
              ".stored() != Coverage::Known {\n        return Ok(0);\n    }", ".stored() != Coverage::Known {}"),
             ("root objects are kept while a stored generation is uncertified and retire only on the kernel ranking",
-             ".filter_map(root_deletion_key)", ".map(|(key, _)| key)"),
+             "for superseded in superseded_roots(&ranking) {", "for superseded in every_root(&ranking) {"),
             ("coverage is CertifiedGenerations::project over the stored roots and sealed packs",
              "if first <= certified.certified_prefix.saturating_add(1) {", "if true {"),
             ("coverage is CertifiedGenerations::project over the stored roots and sealed packs",
@@ -1166,10 +1185,9 @@ class ReclamationShellTests(ShellCase):
         for original, replacement in (
             ("let inventory = RootInventory::read(store.as_ref(), db, &registry).await?;",
              "let inventory = RootInventory::read(store.as_ref(), db, &registry).await.unwrap_or_default();"),
-            ("let (edges, births) = lineage_protected_roots(store.as_ref(), db).await?;",
-             "let (edges, births) = lineage_protected_roots(store.as_ref(), db).await.unwrap_or_default();"),
-            ("if let ColdRoot::Root(root) = root && (edges.contains(&root_identity(root)) || births.contains(&root_identity(root))) {\n            continue;\n        }",
-             ""),
+            ("let lineage = lineage_protected_roots(store.as_ref(), db).await?;",
+             "let Ok(lineage) = lineage_protected_roots(store.as_ref(), db).await else { continue };"),
+            ("superseded.unneeded(&claimed, &register_kept, &lineage)", "superseded.unneeded(&claimed, &register_kept, &unread)"),
         ):
             self.check_rejected_replacements("reverse-birth", root_law, original, (replacement,))
 
@@ -1190,7 +1208,7 @@ class ReclamationShellTests(ShellCase):
         for original, replacement in (
             ("roots: cut,", "roots: RootSet::default(),"),
             ("        fork_edge_roots,\n        birth_roots,\n", "        fork_edge_roots: BTreeSet::new(),\n        birth_roots: BTreeSet::new(),\n"),
-            (".filter_map(root_deletion_key)", ".map(|(key, _)| key)"),
+            ("for superseded in superseded_roots(&ranking) {", "for superseded in every_root(&ranking) {"),
         ):
             self.check_rejected_replacements("reverse-birth", root_law, original, (replacement,))
 
@@ -1244,7 +1262,7 @@ class ReclamationShellTests(ShellCase):
             "reclaim-wiring",
             "retirement settlement refreshes the roots and deletes only on the kernel Delete, with every reader but a finally retired owner",
             "match family.decide(db, &key, at, &no_claims, false, readers).await? {",
-            ("match family.decide(db, &key, at, &no_claims, false, readers).await.unwrap_or(RemovalDecision::Delete(no_claims.since())) {",),
+            ("match family.decide(db, &key, at, &no_claims, false, readers).await.unwrap_or(RemovalDecision::Keep(KeepReason::LiveClaim)) {",),
         )
 
     def test_pass_d_reclaim_kernel_removal_ranking_disposal_and_condemned_series(self):
@@ -1380,8 +1398,8 @@ class ReclamationShellTests(ShellCase):
         self.check_rejected_replacements(
             "reverse-birth",
             "decide_object_removal deletes only when no kept root reaches the object and aborts on missing evidence",
-            "    Ok(match kernel_step::removal_step(coverage_known, unsettled, reached, unrooted_tail, live_claim) {\n        kernel_step::Removal::KeepUnknownCoverage => RemovalDecision::Keep(KeepReason::UnknownCoverage),\n        kernel_step::Removal::KeepUnsettledRetirement => RemovalDecision::Keep(KeepReason::UnsettledRetirement),",
-            ("    Ok(match kernel_step::removal_step(coverage_known, unsettled, reached, unrooted_tail, live_claim) {\n        kernel_step::Removal::KeepUnknownCoverage => RemovalDecision::Delete(claims.since()),\n        kernel_step::Removal::KeepUnsettledRetirement => RemovalDecision::Keep(KeepReason::UnsettledRetirement),",),
+            "coverage_known, unsettled, reached, unrooted_tail, live_claim, since,",
+            ("true, unsettled, reached, unrooted_tail, live_claim, since,",),
         )
         self.check_rejected_replacements(
             "reverse-birth",
@@ -1547,10 +1565,10 @@ class ReclamationShellTests(ShellCase):
         self.check_forbidden_replacements(
             "reverse-birth",
             "forks protect only by reachability in removal",
-            "    Ok(match kernel_step::removal_step(",
+            "    Ok(match Unneeded::decide(",
             (
-                "    if has_live_children { return Ok(RemovalDecision::Keep(KeepReason::LiveClaim)); }\n    Ok(match kernel_step::removal_step(",
-                "    if has_forks { return Ok(RemovalDecision::Keep(KeepReason::LiveClaim)); }\n    Ok(match kernel_step::removal_step(",
+                "    if has_live_children { return Ok(RemovalDecision::Keep(KeepReason::LiveClaim)); }\n    Ok(match Unneeded::decide(",
+                "    if has_forks { return Ok(RemovalDecision::Keep(KeepReason::LiveClaim)); }\n    Ok(match Unneeded::decide(",
             ),
         )
 

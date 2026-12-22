@@ -5664,6 +5664,7 @@ dependencies = [
  "rtdb-keys",
  "rtdb-layout",
  "rtdb-read-tiers",
+ "rtdb-reclaim",
  "rtdb-scratch",
  "rtdb-seal",
  "rtdb-store",

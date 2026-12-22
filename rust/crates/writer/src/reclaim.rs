@@ -11,7 +11,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_persisted::history::DbHead;
 use rtdb_reclaim::{
     CatalogRoot, Claims, ColdManifestInventory, Coverage, KeepReason, MissingColdEvidence, ReachEvidence, ReachReaders,
-    RemovalDecision, RootSet, decide_cold_object_removal, reach_with_cold,
+    RemovalDecision, RootSet, Unneeded, decide_cold_object_removal, reach_with_cold,
 };
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::error::{Anomaly, Result};
@@ -90,9 +90,9 @@ pub trait DomainReclaim: SuccessorSource {
 }
 
 /// Partitioned removal decisions for one cold-aware garbage-collection pass.
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
+#[derive(Debug, Default, Eq, PartialEq)]
 pub struct ColdGcDecisions {
-    pub delete: Vec<ObjectKey>,
+    pub delete: Vec<Unneeded>,
     pub keep: Vec<(ObjectKey, KeepReason)>,
 }
 
@@ -205,7 +205,7 @@ pub fn evaluate_cold_gc_candidates(
             ended,
             readers,
         )? {
-            RemovalDecision::Delete(_) => decisions.delete.push(key.clone()),
+            RemovalDecision::Delete(unneeded) => decisions.delete.push(unneeded),
             RemovalDecision::Keep(reason) => decisions.keep.push((key.clone(), reason)),
         }
     }
@@ -378,7 +378,7 @@ mod tests {
             ReachReaders::OtherThan(parent_id),
         )
         .unwrap();
-        assert_eq!(decisions.delete, vec![dead_parquet.clone()]);
+        assert_eq!(decisions.delete.iter().map(Unneeded::object).collect::<Vec<_>>(), [&dead_parquet]);
         assert_eq!(
             decisions.keep,
             vec![

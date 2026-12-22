@@ -767,6 +767,13 @@ async fn a_listed_root_the_register_does_not_publish_discharges_no_log_tail() {
     assert_eq!(super::read_cut(&store, CHILD).await.unwrap().published.last().map(|root| root.0), None, "a listed object cannot resurrect a withdrawn observation");
 }
 
+/// The two steps of a settlement on one name, without the reading that a pass makes between the probe and the close.
+async fn reserve(
+    settlement: &mut rtdb_reclaim_ledger::collection::RetirementSettlement<'_>, store: &UnitStore, probe: RetirementProbe,
+) -> bool {
+    settlement.reserve_objects(std::slice::from_ref(probe.object())).await.unwrap() && probe.close(store).await.unwrap()
+}
+
 #[tokio::test]
 async fn stale_collection_cannot_acknowledge_republished_retirement_or_lose_its_seals() {
     use rtdb_keys::names::{LineageId, UnitSeal};
@@ -782,7 +789,7 @@ async fn stale_collection_cannot_acknowledge_republished_retirement_or_lose_its_
     let mut stale = records.prepare_settlement(&address, &observed, vec![(key(1), seal)]).await.unwrap().unwrap();
     let next = Retirement::from_keys(9, [8; 32], [key(3)], [key(2)]).unwrap();
     records.write_retirement(CHILD, &next).await.unwrap();
-    assert!(!stale.reserve(RetirementProbe::begin(&store, &key(2)).await.unwrap()).await.unwrap());
+    assert!(!reserve(&mut stale, &store, RetirementProbe::begin(&store, &key(2)).await.unwrap()).await);
     assert!(!stale.finish().await.unwrap());
     assert!(records.prepare_settlement(&address, &observed, vec![]).await.unwrap().is_none());
 
@@ -793,14 +800,14 @@ async fn stale_collection_cannot_acknowledge_republished_retirement_or_lose_its_
     assert_eq!(merged.added_keys(), [key(2)]);
     let mut retry = restart.prepare_settlement(&address, &merged, vec![]).await.unwrap().unwrap();
     assert_eq!(retry.seals(), &[(key(1), seal)]);
-    assert!(retry.reserve(RetirementProbe::begin(&store, &key(1)).await.unwrap()).await.unwrap());
+    assert!(reserve(&mut retry, &store, RetirementProbe::begin(&store, &key(1)).await.unwrap()).await);
     // After authorization and before provider deletion: a competing addition
     // must lose even if the collector crashes and another process resumes.
     let rival = Retirement::from_keys(9, [8; 32], [], [key(1)]).unwrap();
     assert!(records.write_retirement(CHILD, &rival).await.is_err());
     let (_, resumed) = records.retirements(CHILD).await.unwrap().pop().unwrap();
     let mut retry = records.prepare_settlement(&address, &resumed, vec![]).await.unwrap().unwrap();
-    assert!(retry.reserve(RetirementProbe::begin(&store, &key(1)).await.unwrap()).await.unwrap());
+    assert!(reserve(&mut retry, &store, RetirementProbe::begin(&store, &key(1)).await.unwrap()).await);
     assert!(restart.write_retirement(CHILD, &rival).await.is_err());
     assert!(retry.finish().await.unwrap());
     assert!(restart.retirements(CHILD).await.unwrap().is_empty());
@@ -924,11 +931,11 @@ async fn another_root_invalidates_the_probe_and_completion_never_reopens_a_name(
     let stale = RetirementProbe::begin(&store, &key).await.unwrap();
     let other = Retirement::from_keys(9, [2; 32], [], [key.clone()]).unwrap();
     other.prepare(CHILD).unwrap().unwrap().record_for_publication(&store).await.unwrap();
-    assert!(!pass.reserve(stale).await.unwrap());
+    assert!(!reserve(&mut pass, &store, stale).await);
     assert!(cell.raw.holds(&key).await);
 
     let rival = RetirementProbe::begin(&store, &key).await.unwrap();
-    assert!(pass.reserve(RetirementProbe::begin(&store, &key).await.unwrap()).await.unwrap());
+    assert!(reserve(&mut pass, &store, RetirementProbe::begin(&store, &key).await.unwrap()).await);
     assert!(!rival.close(&store).await.unwrap());
     assert!(other.prepare(CHILD).unwrap().unwrap().record_for_publication(&store).await.is_err());
     let provider = Arc::new(LostEraseReply(Arc::clone(&cell.raw.0), true.into()));
@@ -945,7 +952,7 @@ async fn another_root_invalidates_the_probe_and_completion_never_reopens_a_name(
     let pending = restart.retirements(CHILD).await.unwrap();
     let mut retry = restart.prepare_settlement(&address, &pending[0].1, vec![]).await.unwrap().unwrap();
     assert_eq!(retry.seals(), &[(key.clone(), seal)]);
-    assert!(retry.reserve(RetirementProbe::begin(&store, &key).await.unwrap()).await.unwrap());
+    assert!(reserve(&mut retry, &store, RetirementProbe::begin(&store, &key).await.unwrap()).await);
     let lost = restart.prepare_settlement(&address, &pending[0].1, vec![]).await.unwrap().unwrap();
     let pass = Reclamation::over(&cell.erasure, cell.keeper_time(CHILD));
     pass.collect_db(&cell.observer(CHILD)).await.unwrap();

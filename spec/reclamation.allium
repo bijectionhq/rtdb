@@ -840,6 +840,7 @@ rule CollectUnreachableObjects {
     -- Without terminal provider evidence such a debt can block physical retirement indefinitely.
     -- Collection observes the revision before refreshing claims and reach, then conditionally closes that revision only with no outstanding sends.
     -- A conflicting revision requires a new probe, including when a prior pass already reserved the record locally.
+    -- A close takes the evidence that nobody needs this object, which names the database, the object and the earliest of its readings, and which no second deletion can use.
     -- Equal comparison tags on the same permanent key must identify equal record bytes.
     -- From absence at most 2^64 plus two successful installations are possible, including the initial reservation, closing and payment.
     -- An unknown write counts at its installation even if no caller receives an acknowledgment.
@@ -892,6 +893,7 @@ rule CollectUnreachableObjects {
     -- A changed deletion tag is a conflict, and a malformed inventory page is a provider fault.
     -- Physical retirement of any sealed unit requires the closed register in the same provider namespace and mounted root.
     -- Final disposal also refreshes claims after the probe and defers newly observed claims and leased swaps.
+    -- It asks for the readers of an erase's patch again after the probe, those among the forks beside a declared loss included.
     -- Orphan collection reads the seal after sampling the physical register and checks it again after closure.
     -- A lost deletion reply retains work even when a later read observes absence.
     -- A changed seal refuses erase, and provider uncertainty preserves the record and puncture evidence for exact replay.

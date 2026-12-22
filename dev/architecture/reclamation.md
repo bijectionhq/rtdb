@@ -237,12 +237,14 @@ A writer that opens over a parked segment reads the index, so an outage of the d
 A deletion of an object rests on lists that do not name it: no root, no birth, no claim.
 `rtdb_blob::Listing` is such a list, and only a reader that took the last page makes one. A refused, cut or repeated page makes none, and a directory of no known family is refused.
 Each reading carries its place in one order of the process, drawn before its first request. `RetirementProbe` draws its place once it saw the admission of the candidate.
-`decide_object_removal` takes the roots and the claims as such values, and a member without its list of births is missing evidence. `Delete` carries the earliest place of all that the decision read.
-`RetirementProbe::close_after` closes the name only if that place follows the probe. So "read after the probe" is a comparison of two values, and a caller that reads in the wrong order deletes nothing.
+`decide_object_removal` takes the roots and the claims as such values, and a member without its list of births is missing evidence. `Delete` carries `rtdb_reclaim::Unneeded`, which names the database, the object and the earliest place of all that the decision read. It cannot be copied.
+`RetirementProbe::close_after` takes it, refuses evidence about another object, and closes the name only if that place follows the probe. So "read after the probe" is a comparison of two values, and a caller that reads in the wrong order deletes nothing.
 A protection can pass from one list to another without a new admission: a root takes over from a claim, and a birth from a root. The list that gives is therefore read first. The decision keeps an object whose roots were read before its claims, and the walk refuses births that were read before the roots (`RTDB.Reclaim.ProbedReading.handed_is_seen`).
 
 A database's pins and scoped holds are read from the newest root and not listed. The deletion of a root object reads the register again after its probe and stops if it changed.
-Families that close no admission, such as registers and leases, have no probe and make no comparison.
+The ranking alone gives `Superseded`, which permits nothing. `Superseded::unneeded` forms the evidence from the claims, the register and the lineage as they are after the probe.
+Families that close no admission, such as registers, have no probe and make no comparison. `ObjectRetirement::retire_ungated` takes the evidence itself, and `retire` refuses such a name.
+The disposal of a successor of a declared loss asks for the readers of each of its patches again after the probe, because a fork beside the loss is not in the walk from the successor.
 
 Collection of packs stops at a gap in the index (`whole_prefix`, `whole` of `DroppedRecord.Filed`), because its mark answers for every record below it. A pack that never arrives keeps all later packs of its database.
 

@@ -1257,12 +1257,12 @@ class LogShellTests(ShellCase):
     def test_terminal_disposal_cannot_unlink_a_childs_reachable_pages(self):
         self.check_rejected_replacements(
             "reclaim-wiring", "the disposal sweep deletes only on the kernel Delete",
-            "let decision = match family.decide(db_id, &key, None, &no_claims, true, ReachReaders::Any).await {", ("let decision = match Ok::<_, rtdb_value::error::Anomaly>(RemovalDecision::Delete(no_claims.since())) {",),
+            "let decision = match family.decide(db_id, &key, None, &no_claims, true, ReachReaders::Any).await {", ("let decision = match Ok::<_, rtdb_value::error::Anomaly>(RemovalDecision::Keep(KeepReason::LiveClaim)) {",),
         )
         self.check_rejected_replacements(
             "reclaim-wiring", "retirement settlement refreshes the roots and deletes only on the kernel Delete, with every reader but a finally retired owner",
             "match family.decide(db, &key, at, &no_claims, false, readers).await? {",
-            ("match RemovalDecision::Delete(no_claims.since()) {",),
+            ("match RemovalDecision::Keep(KeepReason::LiveClaim) {",),
         )
 
     def test_terminal_disposal_cannot_treat_a_group_destroy_as_a_database_destroy(self):

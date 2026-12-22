@@ -23,7 +23,7 @@
 //! - [`Tombstone`] (`collection/tombstone/<db>/<version>`): create-only disposal admission naming the parent and log end.
 //! - [`DisposalSettled`] (`collection/disposal-settled/<db>`): permanent proof of a completed disposal.
 
-use rtdb_unit_store::{retirement::RetirementProbe, unit_store::UnitStore};
+use rtdb_unit_store::unit_store::UnitStore;
 use std::collections::{BTreeMap, BTreeSet};
 
 use bytes::Bytes;
@@ -546,17 +546,6 @@ impl RetirementSettlement<'_> {
             }
         }
         Ok(true)
-    }
-
-    /// Bind the record revision and the physical name observed before the reach probe.
-    /// A retry inherits the reservation, including after an ambiguous erase.
-    pub async fn reserve(&mut self, probe: RetirementProbe) -> Result<bool> {
-        if !self.reserve_objects(std::slice::from_ref(probe.object())).await? {
-            return Ok(false);
-        }
-        // Losing the second CAS leaves conservative local evidence. A
-        // retry must repeat the reach probe, even for an inherited reservation.
-        Ok(probe.close(self.store).await?)
     }
 
     pub fn seals(&self) -> &[(ObjectKey, UnitSeal)] { &self.seals }

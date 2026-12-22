@@ -20,7 +20,7 @@ A caller that cannot supply the evidence reports a gap in the design. There is n
 It says what happened, not what is stored now. A trim takes a group out of the log and a retirement takes a pack out of the archive, and neither changes the fact that was recorded.
 A step that needs the bytes to be there still must rest on the rule that keeps them.
 Its name is a participle or a noun, such as `Settled`, `Released` or `TrimBasis`.
-It may be `Clone` or `Copy`.
+It may be `Clone` or `Copy`, except where it permits a deletion.
 A stored fact that is read from a register is permanent only when a law shows that later register writes keep it.
 `rtdb_log::TrimBasis` is the model: `basis::stands` in `rtdb-reclaim-ledger` is that law.
 
@@ -118,6 +118,21 @@ It does not compare a segment: the token behind `ServesNow` keeps the segment of
 `publication::Claim` describes the claim: its database, writer epoch and deadline. It is no evidence.
 `append_by` opens the value for the claim's own database and writer only, and returns the deadline. The records carry it as their last admission time.
 
+## A deletion
+
+A wrong permanent fact deletes, so the rule is stricter here.
+The value names the database, the object and the time to which the store was looked at. It is never `Clone` or `Copy`, although it does not end, and the deletion uses it up.
+
+| Type | Made by | Kind | Taken by |
+| --- | --- | --- | --- |
+| `rtdb_reclaim::Unneeded` | `Unneeded::decide`, called by the decisions of `rtdb_reclaim::removal` only | permanent once the name is closed, not copied | `RetirementProbe::close_after`, which closes the name, or `ObjectRetirement::retire_ungated` |
+| `rtdb_reclaim::Superseded` | `superseded_roots`, from the kernel ranking | proves nothing alone; it names what was ranked | `Superseded::unneeded`, with the readings after the probe |
+
+The time is a place in one order of the process (`rtdb_blob::ReadSince`), not a clock.
+A caller can add a reading with `Unneeded::earliest`, which only moves the place back.
+A protection that comes after the readings must admit the object's name first. The close compares the name with the state that the probe saw, so it fails then.
+The closed name is stored, and it is what `ObjectRetirement::retire` asks for. A crash between the close and the deletion needs no new evidence.
+
 ## Premises
 
 These parts are premises that the contracts do not check:
@@ -137,6 +152,9 @@ These parts are premises that the contracts do not check:
 
 - The claim that `FileRecords::claimed` takes is the one the objects were put under. A flush reads it from its upload tag. For a worker's objects, `PreparedPublication::bind_job` compares the job's epoch with the writer's and takes the job's deadline.
 - The append is refused after the claim's deadline only by what this writer has heard from a keeper. A writer that was stopped for longer than the margin, and has heard none since, is not caught. The keepers do not compare the deadline themselves.
+- `Unneeded::decide` takes what `rtdb_reclaim::removal` read from the roots, the births and the claims. That they are those of this database and object is checked by reading the source.
+- A family that closes no name has no fence, so a creation after the readings is not seen. The registers of the collection are such a family.
+- `RetirementProbe::close` closes a name without `Unneeded`. Its one caller in production removes an erase's ledger units, on the stored retirement record of that erase.
 - `Projection::rebuild` decides `Covered` on the head it copies, and the birth's root does not compare the two databases.
 
 ## The rows of a rewrite and of a flush

@@ -1,5 +1,5 @@
 {
-  "summary": "Pass D kernel step: Unknown coverage keeps (gaps, ranges below the certified prefix and reversed ranges are Unknown); the ranking takes no end-of-life input, so disposal alone releases a database's own roots; the publication scan selects both extrema and the latest strict predecessor, falling back to the adjacent object only for a sole publication; the restore time is the greatest timestamp allowed by the annex, folded floor, bounded retention window and reader lease, and restore selects the latest eligible checkpoint through that publication subject to version, time, pin and hold; rank_roots returns one verdict with each input key in order under one policy, and root_deletion_key keeps every independent hold even upon replacement, and a replacement supersedes only below the physical position of the newest publication the scan itself selected, when that publication is the checked basis. Projection to a key set preserves every permission iff entries at the same key agree on deletion; the RH hold is a drop's only, lapses only on a keeper-witnessed lower bound or a destroy and pins cert-compact; Gone needs a tombstone, no hold and complete swept evidence; only Unborn and an UnsealedFork at its cut skip coverage; a drop is excused from an uncertified range only when no legal hold can stand, no fork is staged, the living relatives are known, every range is accounted for while one of them lives, and the incident is already stored; the masking mark of an ended database closes over an erase that its log still owes a living relative only once the erase can never be published and every relative is flagged; a hold instance that the database issued keeps it; a loss without a successor constructs no ending and retires only after its successor roots. reach_step pushes only unvisited ids, drops no unvisited successor, returns each id at most once and only grows the visited set; the closed-graph harness terminates after visiting each reachable id exactly once, so a deletion has no kept reachable reader; a checked loss is certified through its durable point, never past its end.",
+  "summary": "Pass D kernel step: Unknown coverage keeps (gaps, ranges below the certified prefix and reversed ranges are Unknown); the ranking takes no end-of-life input, so disposal alone releases a database's own roots; the publication scan selects both extrema and the latest strict predecessor, falling back to the adjacent object only for a sole publication; the restore time is the greatest timestamp allowed by the annex, folded floor, bounded retention window and reader lease, and restore selects the latest eligible checkpoint through that publication subject to version, time, pin and hold; rank_roots returns one verdict with each input key in order under one policy, and root_deletion_key keeps every independent hold even upon replacement, and a replacement supersedes only below the physical position of the newest publication the scan itself selected, when that publication is the checked basis. Projection to a key set preserves every permission iff entries at the same key agree on deletion; the RH hold is a drop's only, lapses only on a keeper-witnessed lower bound or a destroy and pins cert-compact; Gone needs a tombstone, no hold and complete swept evidence; only Unborn and an UnsealedFork at its cut skip coverage; a drop is excused from an uncertified range only when no legal hold can stand, no fork is staged, the living relatives are known, every range is accounted for while one of them lives, and the incident is already stored; the masking mark of an ended database closes over an erase that its log still owes a living relative only once the erase can never be published and every relative is flagged; a hold instance that the database issued keeps it; a loss without a successor constructs no ending and retires only after its successor roots. reach_step pushes only unvisited ids, drops no unvisited successor, returns each id at most once and only grows the visited set; the closed-graph harness terminates after visiting each reachable id exactly once, so a deletion has no kept reachable reader; the evidence of a deletion forms exactly where removal_step deletes, names its database and object, and its place only moves back; a checked loss is certified through its durable point, never past its end.",
   "flags": [
     "--edition",
     "2024",
@@ -11,7 +11,9 @@
     "--verify-module",
     "laws",
     "--verify-module",
-    "link_projection"
+    "link_projection",
+    "--verify-module",
+    "unneeded"
   ],
   "foreign_contracts": [
     "logkeeper-witness-passed"
@@ -22,6 +24,13 @@
     "rust/crates/erasure/src/passes/collection.rs"
   ],
   "required_functions": {
+    "proof::unneeded::Unneeded::decide": "rust/crates/reclaim/src/unneeded.rs",
+    "proof::unneeded::Unneeded::database": "rust/crates/reclaim/src/unneeded.rs",
+    "proof::unneeded::Unneeded::object": "rust/crates/reclaim/src/unneeded.rs",
+    "proof::unneeded::Unneeded::earliest": "rust/crates/reclaim/src/unneeded.rs",
+    "proof::unneeded::Unneeded::names": "rust/crates/reclaim/src/unneeded.rs",
+    "proof::unneeded::Unneeded::follows": "rust/crates/reclaim/src/unneeded.rs",
+    "proof::laws::a_deletion_rests_on_evidence_about_its_own_object": "verification/verus/reclaim_kernel_step/laws.rs",
     "proof::production::root_restore_time": "rust/crates/reclaim/src/kernel_step.rs",
     "proof::laws::root_time_and_history_bounds_are_exact": "verification/verus/reclaim_kernel_step/laws.rs",
     "proof::laws::key_projection_exact_iff_agreement": "verification/verus/reclaim_kernel_step/laws.rs",
@@ -120,6 +129,74 @@
     "proof::link_projection::unread_projects_to_the_link": "verification/verus/reclaim_kernel_step/link_projection.rs"
   },
   "controls": {
+    "evidence_for_a_kept_object": {
+      "defect": "Form the evidence of a deletion whatever the kernel step answers.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/unneeded.rs",
+          "find": "        if !matches!(step, Removal::Delete) { return Err(step); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/unneeded.rs",
+          "function": "decide",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "evidence_takes_the_later_place": {
+      "defect": "Date the evidence by the reading that came last.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/unneeded.rs",
+          "find": "object: self.object, since: self.since.earliest(other)",
+          "replace": "object: self.object, since: other"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/unneeded.rs",
+          "function": "earliest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "evidence_about_any_object": {
+      "defect": "Accept the evidence about one object for every other.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/unneeded.rs",
+          "find": "        same\n    }",
+          "replace": "        true\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/unneeded.rs",
+          "function": "names",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "evidence_older_than_the_probe": {
+      "defect": "Accept evidence whose readings began before the probe.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/unneeded.rs",
+          "find": "-> bool { self.since.follows(observed) }",
+          "replace": "-> bool { true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/unneeded.rs",
+          "function": "follows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "restore_time_ignores_reader_lease": {
       "defect": "Discard the published reader lease when deriving restore time.",
       "mutate": [

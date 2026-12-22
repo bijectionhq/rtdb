@@ -61,3 +61,38 @@ pub(super) fn earlier(one: u64, other: u64) -> u64 {
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (read > seen)))]
 pub(super) fn began_after(read: u64, seen: u64) -> bool { read > seen }
+
+/// A place drawn once an observation had answered.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub struct Observed(pub(super) u64);
+
+/// A place drawn before the first request of a reading. Only a reading makes one.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub struct ReadSince(pub(super) u64);
+
+#[cfg(verus_keep_ghost)]
+verus! {
+    impl Observed {
+        pub closed spec fn place(self) -> u64 { self.0 }
+    }
+
+    impl ReadSince {
+        pub closed spec fn place(self) -> u64 { self.0 }
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl ReadSince {
+    /// The place from which this reading and `other` both hold.
+    #[must_use]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.place() <= self.place(), out.place() <= other.place(), out == self || out == other,
+    ))]
+    pub fn earliest(self, other: Self) -> Self { Self(earlier(self.0, other.0)) }
+
+    /// Whether the whole reading began after the observation had answered.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.place() > observed.place())))]
+    pub fn follows(self, observed: Observed) -> bool { began_after(self.0, observed.0) }
+}

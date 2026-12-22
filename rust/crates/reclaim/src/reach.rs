@@ -322,7 +322,7 @@ mod tests {
         };
         let decide = |evidence: &ReachEvidence, roots: &rtdb_blob::Dated<RootSet>, claims: &Listing<Claims>| {
             match judge(evidence, roots, claims) {
-                Ok(RemovalDecision::Delete(since)) => since,
+                Ok(RemovalDecision::Delete(unneeded)) => unneeded,
                 other => panic!("nothing holds the object: {other:?}"),
             }
         };

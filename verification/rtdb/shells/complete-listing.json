@@ -8,7 +8,7 @@
         "a listing is made only from its last page": "pub struct Listing<T>\\(Dated<T>\\);[\\s\\S]*?pub fn begin\\(held: T\\) -> Self \\{\\s*Self \\{ since: ReadSince\\(draw\\(\\)\\), cursors: ListingCursors::default\\(\\), progress: Progress::Open, held \\}[\\s\\S]*?self\\.progress = after_page\\(self\\.progress, match &page \\{\\s*Err\\(_\\) => Page::Refused,\\s*Ok\\(page\\) if page\\.next\\.is_some\\(\\) => Page::More,\\s*Ok\\(_\\) => Page::Last,\\s*\\}\\);[\\s\\S]*?if !is_whole\\(self\\.progress\\) \\{\\s*return Err\\(Error::InvalidInventory"
       },
       "forbid": {
-        "no reading states its own place": "pub fn (?:new|at|now)\\([^)]*\\) -> (?:ReadSince|Dated|Listing)|pub struct (?:ReadSince|Observed)\\(pub"
+        "no reading states its own place": "pub fn (?:new|at|now)\\([^)]*\\) -> (?:ReadSince|Dated|Listing)"
       }
     },
     {
@@ -16,7 +16,7 @@
         "rust/crates/unit-store/src/retirement.rs"
       ],
       "require": {
-        "a name closes for an absence only where every reading began after the probe": "let at = rtdb_blob::Observed::now\\(\\);\\s*Ok\\(Self \\{[^}]*observed, at \\}\\)[\\s\\S]*?pub async fn close_after\\(self, store: &UnitStore, read: rtdb_blob::ReadSince\\) -> StorageResult<bool> \\{\\s*if !read\\.follows\\(self\\.at\\) \\{ return Ok\\(false\\); \\}\\s*self\\.close\\(store\\)\\.await"
+        "a name closes for an absence only where every reading began after the probe": "let at = rtdb_blob::Observed::now\\(\\);\\s*Ok\\(Self \\{[^}]*observed, at \\}\\)[\\s\\S]*?pub async fn close_after\\(self, store: &UnitStore, unneeded: Unneeded\\) -> StorageResult<bool> \\{\\s*if !unneeded\\.names\\(&self\\.object\\) \\{ return Err\\(Error::InvalidKey\\(self\\.object\\.to_string\\(\\)\\)\\); \\}\\s*if !unneeded\\.follows\\(self\\.at\\) \\{ return Ok\\(false\\); \\}\\s*self\\.close\\(store\\)\\.await"
       }
     },
     {
@@ -42,6 +42,25 @@
       ],
       "forbid": {
         "collection closes no name without its readings": "\\bprobe\\s*\\.close\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/reclaim/src/unneeded.rs"
+      ],
+      "require": {
+        "the evidence of a deletion forms only where the kernel step deletes": "pub struct Unneeded \\{ database: DatabaseId, object: ObjectKey, since: ReadSince \\}[\\s\\S]*?pub\\(crate\\) fn decide<R>\\([\\s\\S]*?let step = removal_step\\(coverage_known, unsettled, reached, unrooted_tail, live_claim\\);\\s*if !matches!\\(step, Removal::Delete\\) \\{ return Err\\(step\\); \\}\\s*Ok\\(Self \\{ database, object, since \\}\\)"
+      },
+      "forbid": {
+        "the evidence of a deletion is not copied": "derive\\([^)]*\\b(?:Clone|Copy)\\b|impl (?:Clone|Copy) for"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/blob/src/object/gathering.rs"
+      ],
+      "forbid": {
+        "no place is stated outside a reading": "pub fn (?:new|at|now)\\([^)]*\\) -> (?:Self|ReadSince|Observed)|pub struct (?:ReadSince|Observed)\\(pub u64"
       }
     }
   ]

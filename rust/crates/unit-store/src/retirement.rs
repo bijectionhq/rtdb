@@ -16,6 +16,7 @@ use crate::unit_store::UnitStore;
 use std::sync::Arc;
 
 use rtdb_blob::{EraseOutcome, RetirementHandle, key::ObjectKey};
+use rtdb_reclaim::Unneeded;
 use rtdb_value::error::{Anomaly, Code, ConflictKind, Kind, Result, UnavailableKind};
 
 use crate::{ephemeral::EphemeralCustody, unit_name::{Custody, KeyFamily}};
@@ -35,7 +36,8 @@ pub struct ObjectRetirement(Arc<RetirementHandle>);
 impl ObjectRetirement {
     pub fn new(handle: Arc<RetirementHandle>) -> Self { Self(handle) }
 
-    /// Physically retires `key` through the provider's [`RetirementHandle`].
+    /// Physically retires `key` through the provider's [`RetirementHandle`]. The closed name is the evidence: an open
+    /// name is refused, and so is a family that closes none, which [`Self::retire_ungated`] deletes.
     ///
     /// This node's copy of `key` is dropped before and after the provider erases it, as a store's delete drops it.
     /// An object under an active provider hold (`EraseOutcome::Held`) is refused as `Unavailable`
@@ -50,13 +52,24 @@ impl ObjectRetirement {
         }
         // Never sample a new revision here. The collector must close the
         // revision it observed before checking reachability and claims.
-        if !family.requires_close() {
-            store.forget(key).await?;
-            self.erase(key, family).await?;
-            store.forget(key).await?;
-            return Ok(());
-        }
+        if !family.requires_close() { return Err(Error::InvalidKey(key.to_string()).into()); }
         self.pay(store, key, family, Request::Retire).await
+    }
+
+    /// Physically deletes an object whose family closes no name, such as a register. Nothing fences a creation that
+    /// comes after the readings behind `unneeded`, and nothing compares their place.
+    pub async fn retire_ungated(&self, store: &UnitStore, unneeded: Unneeded) -> Result<()> {
+        let key = unneeded.object();
+        let family = mutation_family(key)?;
+        if family.requires_close() || family.custody() == Custody::Ephemeral
+            || !self.0.covers_registers(store.admission_mount())
+        {
+            return Err(Error::InvalidKey(key.to_string()).into());
+        }
+        store.forget(key).await?;
+        self.erase(key, family).await?;
+        store.forget(key).await?;
+        Ok(())
     }
 
     /// Scan one historical root name. Skipping work does not acknowledge absence.
@@ -209,11 +222,12 @@ impl RetirementProbe {
         self.observed.0.pending()
     }
 
-    /// Closes the name for a deletion that rests on what the store did not name. `read` is the place from which every
-    /// claim, root and birth that the decision used holds. A reading that began before this probe answered may miss a
-    /// protection taken in between, so the name stays open and a later pass reads again.
-    pub async fn close_after(self, store: &UnitStore, read: rtdb_blob::ReadSince) -> StorageResult<bool> {
-        if !read.follows(self.at) { return Ok(false); }
+    /// Closes the name for a deletion that rests on what the store did not name, and uses the evidence up. Evidence
+    /// about another object is refused. A reading that began before this probe answered may miss a protection taken in
+    /// between, so the name stays open and a later pass reads again.
+    pub async fn close_after(self, store: &UnitStore, unneeded: Unneeded) -> StorageResult<bool> {
+        if !unneeded.names(&self.object) { return Err(Error::InvalidKey(self.object.to_string())); }
+        if !unneeded.follows(self.at) { return Ok(false); }
         self.close(store).await
     }
 

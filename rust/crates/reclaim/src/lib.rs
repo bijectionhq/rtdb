@@ -11,6 +11,7 @@ pub mod kernel_step;
 pub mod physical;
 pub mod reach;
 pub mod removal;
+mod unneeded;
 
 #[cfg(test)]
 mod fixtures;
@@ -30,13 +31,14 @@ pub use evidence::{
     Claims, Coverage, EndingKind, LineageEvidence, RootObjectInfo, RootSet, Witness, admitted_drop_coverage,
 };
 pub use history::{Refusal, check_history_floor};
-pub use kernel_step::{EndedBranch, FamilyReaders, HoldOrigin, LaterHolds, OwedFacts, RootDecision, later_holds_step, root_deletion_key};
+pub use kernel_step::{EndedBranch, FamilyReaders, HoldOrigin, LaterHolds, OwedFacts, RootDecision, later_holds_step};
 pub use physical::{
     AuditVerdict, DeadlineVerdict, IncidentKind, PuncturePlan, PunctureScope,
     classify_deadline_incident, judge_deadline, needs_masking, open_deadline, retirement_deadline,
 };
 pub use reach::{BirthReleaseCheck, MissingEvidence, ReachEvidence, ReachReaders, kept_covered_by_birth, reach};
 pub use removal::{
-    KeepReason, RemovalDecision, RetainedRootReplacement, RootRankingInput, claim_collectable, decide_object_removal,
-    decide_object_removal_from_reach, rank_root_objects,
+    KeepReason, RemovalDecision, RetainedRootReplacement, RootRankingInput, Superseded, claim_collectable,
+    decide_object_removal, decide_object_removal_from_reach, decide_swap_discard, rank_root_objects, superseded_roots,
 };
+pub use unneeded::Unneeded;
