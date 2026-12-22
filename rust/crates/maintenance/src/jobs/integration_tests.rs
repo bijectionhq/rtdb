@@ -526,7 +526,7 @@ async fn refused_files_are_tried_alone_after_the_roll_up_of_the_good_ones() {
 
 #[tokio::test]
 async fn a_plan_makes_four_trials_of_a_table_and_the_next_plans_reach_the_others() {
-    let catalog = catalog((1..=6).map(|seq| file(seq, 2, &[seq as u8])).collect());
+    let catalog = catalog((1..=6).map(|seq| file(seq, 2, &[(seq % 4) as u8])).collect());
     let held = refused_files([], 1..=6);
     let mut tried = std::collections::BTreeSet::new();
     for turn in 0..6 {
