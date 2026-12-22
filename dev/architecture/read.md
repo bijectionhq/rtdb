@@ -1137,7 +1137,7 @@ A search first needs a statement of what it promises, since an approximate index
 
 ### The first slice
 
-[`key_walk`](../../rust/crates/typed/src/key_walk.rs) decides which ranges may follow each other, which key a source may report next, which staged rows a page includes and what a continuation still owes.
+[`key_walk`](../../rust/crates/typed/src/key_walk.rs) decides which ranges may follow each other, which key a source may report next, how an id condition narrows a range, which staged rows a page includes, when a page is the last and what a continuation still owes.
 [`key_bound`](../../rust/crates/format/src/key_bound.rs) decides which pages may hold a key of the range, the order in which they are read, when a key is settled across unread pages and live keys, and which step a seek takes next.
 The laws carry these decisions through every step of a seek: one that stops has reported every stored key up to its last, and one that drains has reported them all.
 An exact point read gives the same report by another route: it derives the row's IID and reads its history unless every page is passed over.
@@ -1152,6 +1152,7 @@ What the claim still takes on trust:
 - a live run yields its keys in order, and one key has one IID, which the point route derives;
 - a membership block names every IID on its page, and a page that a zone map skips holds nothing the query admits;
 - the library orders byte slices as the verified order does ([`lex_native`](../../rust/crates/value/src/lex_native.rs));
+- the planner reads each conjunct on an id as the comparison it states;
 - resolving a key gives its visible slices at the cut;
 - a page decodes to what was written, and the residual predicate means what Lean says it means.
 

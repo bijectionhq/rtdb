@@ -1,5 +1,5 @@
 {
-  "summary": "Completeness of a primary page: page bounds that enclose every key added to the page, disjoint key ranges walked in order, the keys a source may report, the settled frontier across unread persisted pages and live keys, the steps of a seek and of the exact point route, the point range, the staged rows of a page and what a continuation still owes. lex_native::compare is a trusted library specification.",
+  "summary": "Completeness of a primary page: page bounds that enclose every key added to the page, disjoint key ranges walked in order, the keys a source may report, the settled frontier across unread persisted pages and live keys, the steps of a seek and of the exact point route, the point range, the narrowing by id conditions, the staged rows of a page, how a page ends and what a continuation still owes. lex_native::compare is a trusted library specification.",
   "caller_sources": [
     "rust/crates/typed/src/read/primary.rs",
     "rust/crates/typed/src/seek.rs",
@@ -36,21 +36,28 @@
     "proof::key_walk::after_row": "rust/crates/typed/src/key_walk.rs",
     "proof::key_walk::below_next": "rust/crates/typed/src/key_walk.rs",
     "proof::key_walk::disjoint": "rust/crates/typed/src/key_walk.rs",
+    "proof::key_walk::leaves_keys": "rust/crates/typed/src/key_walk.rs",
+    "proof::key_walk::narrow": "rust/crates/typed/src/key_walk.rs",
     "proof::key_walk::nearer": "rust/crates/typed/src/key_walk.rs",
     "proof::key_walk::open": "rust/crates/typed/src/key_walk.rs",
     "proof::key_walk::precedes": "rust/crates/typed/src/key_walk.rs",
     "proof::key_walk::reports": "rust/crates/typed/src/key_walk.rs",
     "proof::key_walk::settled": "rust/crates/typed/src/key_walk.rs",
+    "proof::key_walk::window_end": "rust/crates/typed/src/key_walk.rs",
+    "proof::laws::a_comparison_is_its_key_range": "verification/verus/primary_walk/laws.rs",
     "proof::laws::a_drained_seek_reports_its_range": "verification/verus/primary_walk/laws.rs",
     "proof::laws::a_later_slice_is_in_an_owed_key": "verification/verus/primary_walk/laws.rs",
+    "proof::laws::a_page_without_a_continuation_is_the_last": "verification/verus/primary_walk/laws.rs",
     "proof::laws::a_point_misses_nothing": "verification/verus/primary_walk/laws.rs",
     "proof::laws::a_point_range_holds_its_key_alone": "verification/verus/primary_walk/laws.rs",
     "proof::laws::a_settled_candidate_leads": "verification/verus/primary_walk/laws.rs",
     "proof::laws::a_settled_key_precedes_both_layers": "verification/verus/primary_walk/laws.rs",
+    "proof::laws::a_shared_front_keeps_order": "verification/verus/primary_walk/laws.rs",
     "proof::laws::a_step_keeps_every_key": "verification/verus/primary_walk/laws.rs",
     "proof::laws::a_stopped_seek_reports_its_prefix": "verification/verus/primary_walk/laws.rs",
     "proof::laws::a_walk_misses_nothing": "verification/verus/primary_walk/laws.rs",
     "proof::laws::every_step_keeps_every_key": "verification/verus/primary_walk/laws.rs",
+    "proof::laws::keys_of_a_place_order_as_its_ids": "verification/verus/primary_walk/laws.rs",
     "proof::laws::neighbours_apart_are_all_apart": "verification/verus/primary_walk/laws.rs",
     "proof::laws::no_two_pages_deliver_a_slice": "verification/verus/primary_walk/laws.rs",
     "proof::laws::only_the_first_moves": "verification/verus/primary_walk/laws.rs",
@@ -336,6 +343,57 @@
         {
           "file": "rust/crates/format/src/key_bound.rs",
           "function": "walk_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "lower_bound_widened": {
+      "defect": "Drop the lower bound of an id condition above the range's start.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/key_walk.rs",
+          "find": "if precedes(&start, &bound) { bound } else { start }",
+          "replace": "if precedes(&bound, &start) { bound } else { start }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/key_walk.rs",
+          "function": "narrow",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "range_left_unseen": {
+      "defect": "Call a page the last while a range is left.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/key_walk.rs",
+          "find": "    Some(next < ranges)\n",
+          "replace": "    Some(false)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/key_walk.rs",
+          "function": "leaves_keys",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "empty_page_ends_the_chain": {
+      "defect": "End the chain at an empty page with keys left.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/key_walk.rs",
+          "find": "else { WindowEnd::Unmarked }",
+          "replace": "else { WindowEnd::Exhausted }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/key_walk.rs",
+          "function": "window_end",
           "category": "postcondition not satisfied"
         }
       ]

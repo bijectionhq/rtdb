@@ -192,3 +192,91 @@ pub(crate) fn after(reverse: bool, range: (Vec<u8>, Vec<u8>), cursor: &[u8], aga
         (start, end)
     }
 }
+
+/// The part of a range at or above `lower` and below `upper`. An absent bound narrows nothing.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires upper matches Some(bound) ==> bound@.len() > 0,
+    ensures forall|key: Seq<u8>| #[trigger] holds(bytes(out), key) == (
+        holds(bytes(range), key)
+        && (lower matches Some(bound) ==> !lex::before(key, bound@))
+        && (upper matches Some(bound) ==> lex::before(key, bound@))
+    ),
+))]
+pub(crate) fn narrow(range: (Vec<u8>, Vec<u8>), lower: Option<Vec<u8>>, upper: Option<Vec<u8>>) -> (Vec<u8>, Vec<u8>) {
+    let (start, end) = range;
+    let start = match lower {
+        Some(bound) => {
+            #[cfg(verus_keep_ghost)]
+            proof! { nearer(start@, bound@); }
+            if precedes(&start, &bound) { bound } else { start }
+        }
+        None => start,
+    };
+    let end = match upper {
+        Some(bound) => {
+            #[cfg(verus_keep_ghost)]
+            proof! { nearer(bound@, end@); }
+            if end.len() == 0 || precedes(&bound, &end) { bound } else { end }
+        }
+        None => end,
+    };
+    (start, end)
+}
+
+/// Whether a walk that stopped with `next` of its `ranges` drained leaves keys behind. `None` while it may still
+/// observe one: it stops only at its last range or one candidate past its limit.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if next < ranges && candidates <= limit { None::<bool> } else { Some(next < ranges) }),
+))]
+pub(crate) fn leaves_keys(next: usize, ranges: usize, candidates: usize, limit: usize) -> Option<bool> {
+    if next < ranges && candidates <= limit { return None; }
+    Some(next < ranges)
+}
+
+/// How a page ends when its window holds no matching row past it.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+pub(crate) enum WindowEnd {
+    /// The page is the last.
+    Exhausted,
+    /// Keys are left, and the page's last row says where to go on.
+    Partial,
+    /// Keys are left and no row marks the place, so an empty page would pass for the last.
+    Unmarked,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures match out {
+        WindowEnd::Exhausted => !keys_left,
+        WindowEnd::Partial => keys_left && marked,
+        WindowEnd::Unmarked => keys_left && !marked,
+    },
+))]
+pub(crate) fn window_end(keys_left: bool, marked: bool) -> WindowEnd {
+    if !keys_left { WindowEnd::Exhausted } else if marked { WindowEnd::Partial } else { WindowEnd::Unmarked }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_id_condition_only_narrows() {
+        let range = |start: &[u8], end: &[u8]| (start.to_vec(), end.to_vec());
+        let some = |bound: &[u8]| Some(bound.to_vec());
+        assert_eq!(narrow(range(b"b", b"m"), some(b"a"), some(b"z")), range(b"b", b"m"));
+        assert_eq!(narrow(range(b"b", b"m"), some(b"c"), some(b"d")), range(b"c", b"d"));
+        assert_eq!(narrow(range(b"b", b""), None, some(b"d")), range(b"b", b"d"));
+        assert_eq!(narrow(range(b"b", b"m"), None, None), range(b"b", b"m"));
+    }
+
+    #[test]
+    fn a_page_ends_the_chain_only_with_no_range_left() {
+        assert_eq!(leaves_keys(0, 2, 3, 3), None);
+        assert_eq!(leaves_keys(1, 2, 4, 3), Some(true));
+        assert_eq!(leaves_keys(2, 2, 0, 3), Some(false));
+        assert_eq!(window_end(false, false), WindowEnd::Exhausted);
+        assert_eq!(window_end(true, true), WindowEnd::Partial);
+        assert_eq!(window_end(true, false), WindowEnd::Unmarked);
+    }
+}

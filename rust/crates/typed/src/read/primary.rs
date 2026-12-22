@@ -18,7 +18,7 @@ use rtdb_value::{
 
 use crate::{
     filter::{Column, Compare, Filter, Keyset, OrderKey, Predicate},
-    key_walk,
+    key_walk::{self, WindowEnd},
     model::{ColumnType, Defined, EXPIRES, F64, FieldType, ID, PLACE, Row, TableDef, UNITS, VALID_FROM, VALID_TO, Value},
     query::{Answer, Projection, Query, Shape, effective_limit},
     recorded_answer::AnswerErasure,
@@ -649,10 +649,8 @@ impl<'a> PrimaryWalk<'a> {
     }
 
     pub(crate) fn unresolved(&self) -> Result<bool> {
-        if self.current().is_some() {
-            return Err(unbounded("Primary seek stopped before filling or draining its window"));
-        }
-        Ok(self.next < self.ranges.len())
+        key_walk::leaves_keys(self.next, self.ranges.len(), self.candidates, self.limit.get())
+            .ok_or_else(|| unbounded("Primary seek stopped before filling or draining its window"))
     }
 }
 
@@ -735,7 +733,7 @@ fn position_keyset(key: Vec<u8>, start: Option<i64>) -> Keyset {
 
 /// Intersect the explicit place's bounds with conjuncts on its id.
 fn place_range(predicate: &Predicate, place: &[u8]) -> KeyRange {
-    let (mut lo, mut hi) = seek::place_rows(place);
+    let mut range = seek::place_rows(place);
     let terms = match predicate.row_filter() {
         Some(Filter::And(terms)) => terms.as_slice(),
         Some(term) => std::slice::from_ref(term),
@@ -764,10 +762,9 @@ fn place_range(predicate: &Predicate, place: &[u8]) -> KeyRange {
             }
             _ => continue,
         };
-        if let Some(lower) = lower { lo = lo.max(lower); }
-        if let Some(upper) = upper { hi = if hi.is_empty() { upper } else { hi.min(upper) }; }
+        range = key_walk::narrow(range, lower, upper);
     }
-    (lo, hi)
+    range
 }
 
 fn ranges(
@@ -953,10 +950,11 @@ enum PrimaryProgress {
 
 impl PrimaryProgress {
     fn end_of_window(more_keys: bool, last: Option<Keyset>) -> Result<Self> {
-        if !more_keys { return Ok(Self::Exhausted); }
-        last.map(Self::Partial).ok_or_else(|| unbounded(
-            "A primary row page cannot certify an empty matching prefix within its work allowance",
-        ))
+        match (key_walk::window_end(more_keys, last.is_some()), last) {
+            (WindowEnd::Exhausted, _) => Ok(Self::Exhausted),
+            (WindowEnd::Partial, Some(last)) => Ok(Self::Partial(last)),
+            _ => Err(unbounded("A primary row page cannot certify an empty matching prefix within its work allowance")),
+        }
     }
 
     fn parts(self, erasure: Option<AnswerErasure>) -> (Option<Keyset>, Option<AnswerErasure>) {

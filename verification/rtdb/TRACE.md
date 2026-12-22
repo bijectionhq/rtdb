@@ -2195,6 +2195,8 @@ It serves the completeness half of `ReferenceAnswer` for a point read and a prim
 | `a_stopped_seek_reports_its_prefix`, `a_drained_seek_reports_its_range` | A seek that stops has reported every stored key up to its last one, and a drained seek has reported them all. | `walk_step`, `RangeSeek::exhausted` |
 | `a_point_misses_nothing` | The exact point route resolves the history of its key when a version of it is stored. | `is_point`, `byte_bounds_meet`, `may_hold_row` |
 | `a_point_range_holds_its_key_alone` | A point range selects one key, even where another id extends it. | `seek::after_row` |
+| `a_comparison_is_its_key_range`, `keys_of_a_place_order_as_its_ids` | A comparison of an id with a constant is the key range the page narrows to, and keys of one place order as its ids. | `place_range`, `narrow` |
+| `a_page_without_a_continuation_is_the_last` | A page ends the chain only when no range is left, so its walk observed the whole selection. | `PrimaryWalk::unresolved`, `leaves_keys`, `window_end` |
 | `a_later_slice_is_in_an_owed_key` | A continuation's ranges hold every slice after its cursor. | `after` |
 | `some_page_delivers_each_slice`, `no_two_pages_deliver_a_slice` | A finished chain of pages delivers each slice once. | `primary_cmp` |
 

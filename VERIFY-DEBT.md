@@ -2345,4 +2345,6 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes `cargo test --locked -p rtdb-typed changes -p rtdb-database adapter_changes -p rtdb-typed-memory -p rtdb-host session_serving`, Verus `after_erase` (baseline + 3 controls), link `--area after_erase` (2 controls), Lean `RTDB.Read.EraseRepair`, and the `version-time` and `sealed-changes` shell gates. Nothing was compiled or run.
 - feat(submit)!: a retry whose answer was erased hears that its key was decided (`SubmitReply.answer_erased`, `ReplyVerifier::erased`, `writer_evidence::attests`).
   Owes `python3 verification/rtdb/run_area.py packet_cover` with the controls `erased_undecided` and `erased_overstated`, `lake build RTDB.Log.CommitEvidence`, and `cargo test --locked -p rtdb-adapter-server erased_answer`, `-p rtdb-adapter-server stale_keyed_order`, `-p rtdb-writer a_conditional_erase_withholds_its_branch` and `-p rtdb-writer pipeline::tests::adapter`.
+- verify(read): a page ends the chain only with no range left, and an id condition narrows to exactly its keys (`primary_walk` laws 14 to 16, `key_walk::{narrow, leaves_keys, window_end}`).
+  Owes `python3 verification/rtdb/run_area.py primary_walk` with all its controls, the `primary-row-page` shell gate with its mutants, and the `key_walk` and `primary` unit tests of `rtdb-typed`.
   Nothing was compiled, proved or run.

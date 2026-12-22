@@ -1,5 +1,5 @@
 use crate::key_bound::{a_key_in_range_keeps_its_page, cut, encloses, overlaps, trailing_page_holds_later_keys, trails};
-use crate::key_walk::{after_row, apart, holds, leads, owed};
+use crate::key_walk::{after_row, apart, holds, leads, owed, WindowEnd};
 use crate::lex;
 use crate::primary_order::{Coordinate, precedes_in};
 use vstd::prelude::*;
@@ -468,5 +468,60 @@ pub proof fn a_point_misses_nothing(
         assert(!passed_over(pages[i], key, end, iid));
     }
 }
+
+// LAW PRIMARY-WALK-14. Each comparison of an id with a constant is the key range production narrows to: `=` from the key
+// to its end, `>` from its end, `>=` from the key, `<` below the key and `<=` below its end.
+pub proof fn a_comparison_is_its_key_range(key: Seq<u8>, held: Seq<u8>)
+    ensures
+        (!lex::before(held, key) && lex::before(held, key.push(0u8))) == (held == key),
+        !lex::before(held, key.push(0u8)) == lex::before(key, held),
+        lex::before(held, key.push(0u8)) == !lex::before(key, held),
+{
+    crate::key_walk::below_next(key, held);
+    lex::order(held, key);
+}
+
+proof fn a_shared_front_keeps_order(front: Seq<u8>, a: Seq<u8>, b: Seq<u8>)
+    requires lex::before(a, b),
+    ensures lex::before(front + a, front + b),
+{
+    let i = choose|i: int| #[trigger] lex::shared(a, b, i) && lex::smaller(a, b, i);
+    let (p, q) = (front + a, front + b);
+    let n = front.len() + i;
+    assert forall|k: int| 0 <= k < n implies p[k] == q[k] by {
+        if k >= front.len() { assert(a[k - front.len()] == b[k - front.len()]); }
+    }
+    assert(lex::shared(p, q, n));
+    if i < a.len() { assert(p[n] == a[i] && q[n] == b[i]); }
+    assert(lex::smaller(p, q, n));
+}
+
+// LAW PRIMARY-WALK-15. The storage keys of one place order as its ids do. `front` is the place's part of the key.
+pub proof fn keys_of_a_place_order_as_its_ids(front: Seq<u8>, a: Seq<u8>, b: Seq<u8>)
+    ensures lex::before(front + a, front + b) == lex::before(a, b),
+{
+    lex::order(a, b);
+    lex::order(front + a, front + b);
+    if lex::before(a, b) {
+        a_shared_front_keeps_order(front, a, b);
+    } else if a != b {
+        a_shared_front_keeps_order(front, b, a);
+    }
+}
+
+// LAW PRIMARY-WALK-16. A page without a continuation is the last: its walk observed every stored key of its selection.
+// `end` and `keys_left` are the verdicts of `key_walk::window_end` and `key_walk::leaves_keys`.
+pub(crate) proof fn a_page_without_a_continuation_is_the_last(
+    ranges: Seq<Range>, stored: spec_fn(Seq<u8>) -> bool, observed: spec_fn(Seq<u8>) -> bool,
+    next: int, end: WindowEnd, keys_left: bool,
+)
+    requires
+        0 <= next <= ranges.len(), keys_left == (next < ranges.len()),
+        end is Exhausted ==> !keys_left,
+        end is Exhausted,
+        forall|n: int, key: Seq<u8>| 0 <= n < next && stored(key) && #[trigger] holds(ranges[n], key) ==> observed(key),
+    ensures
+        forall|n: int, key: Seq<u8>| 0 <= n < ranges.len() && stored(key) && #[trigger] holds(ranges[n], key) ==> observed(key),
+{}
 
 }
