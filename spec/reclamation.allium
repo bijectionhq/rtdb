@@ -154,6 +154,8 @@
 -- An unreadable root walk leaves no candidate and an empty remainder permits immediate termination.
 -- Given n distinct candidates the exact residual budget is n bits even when a continuation reveals only whether any candidate remains.
 -- A successful continuation visiting every candidate except one reveals whether that key survived the prefix.
+-- In the bounded walk projection each successful page expansion schedules all direct dependencies.
+-- Running out of visits with outstanding work leaves no candidates, even when every page read so far succeeded.
 -- Only after every root has been walked can a remaining key enter the separate seal, reachability and lease checks.
 -- In the leaf-page projection a visited page with neither dependency disappears, even when the interrupted sweep leaves other garbage.
 -- The selected successor still decodes its material and receipt directory without the old reference.

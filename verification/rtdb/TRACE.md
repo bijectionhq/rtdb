@@ -1296,6 +1296,15 @@ A failed page walk and an exhausted candidate set are equivalent in this restric
 `preserve` derives protection of every reachable object from root inclusion and closure under direct dependencies.
 `collect_exact` identifies the projection with `Reclaim.Collection.collect` for a successful walk whose visits also have root provenance.
 
+The [catalog worklist](RTDB/Reclaim/CatalogWalk.lean) reads a stack of references.
+Its only correspondence premise is that a successful page expansion names exactly the direct dependencies of that page.
+`local_decoded` constructs such a reader for a graph with a partial decoder.
+`coverage` derives root inclusion, edge closure and provenance from the execution.
+Repeated references need no uniqueness assumption.
+`streamed` derives equality with the online subtraction loop that stops when its candidates run out.
+`protects` holds for any visit limit and any read failures.
+`collect` gives the exact graph projection on a completed traversal.
+
 The [page worklist](../../rust/crates/fold-persisted/src/catalog/pages/walk.rs) supplies the publication edge sequence and the tasks for a root walk.
 [Schedule correspondence](../verus/page_reach/schedule.rs) runs both projections on the same dependency record.
 A full walk schedules every direct child and no other reference, preserving the total number of slots.
