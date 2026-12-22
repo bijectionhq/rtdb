@@ -2437,13 +2437,17 @@ fn conflict_over(writer: &WriterCore, id: &[u8]) -> rtdb_typed::reservation::Aft
     }, vec![Footprint::Predicate(absent(id).predicate().unwrap().clone())])
 }
 
-fn short_turns() -> crate::ReservationPolicy {
+fn short_turns() -> crate::ReservationPolicy { turns_of(1_000) }
+
+fn long_turns() -> crate::ReservationPolicy { turns_of(3_600_000_000) }
+
+fn turns_of(lease_micros: u64) -> crate::ReservationPolicy {
     use std::num::{NonZeroU32, NonZeroU64};
     use rtdb_typed::reservation::{ChargingLimits, StockLimit};
 
     crate::ReservationPolicy::Fixed(Some(ChargingLimits {
-        attempt_lease_micros: NonZeroU64::new(1_000).unwrap(),
-        stock: StockLimit { count: NonZeroU32::new(4).unwrap(), lease_micros: NonZeroU64::new(4_000).unwrap() },
+        attempt_lease_micros: NonZeroU64::new(lease_micros).unwrap(),
+        stock: StockLimit { count: NonZeroU32::new(4).unwrap(), lease_micros: NonZeroU64::new(4 * lease_micros).unwrap() },
     }))
 }
 
@@ -2534,6 +2538,62 @@ async fn an_erase_waits_for_a_root_without_a_turn_from_before_it_on_a_quiet_data
     assert_eq!(woken.head().meta.reservation_register().reservations().count(), 0, "a park records the lapse too");
     collect().await;
     assert_eq!(collector().review_images(&log, DATABASE, position).await.unwrap(), ImageStanding::Settled);
+}
+
+/// Two conflicts over an erased row, one decided just below the erase and one at it. The first is redeemed after the erase
+/// for a turn that names tables only: the erased place is in no root and no later footprint, the review settles while the
+/// turn lives, its holder commits, and another writer of the table waits. The second keeps its own footprint.
+#[tokio::test]
+async fn a_conflict_from_before_an_erase_redeems_for_a_turn_that_names_no_key() {
+    use rtdb_erasure::ImageStanding;
+    use rtdb_typed::reservation::Turn;
+    use rtdb_tx::transact::GuardedWrite;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut writer, epoch) = writer_with_history(&cell).await;
+    // The turn outlives the collections below.
+    writer.options.reservation_policy = long_turns();
+    let subject = submission(&cell, &writer, 1, vec![], vec![put_unit(b"subject", b"erase", UNIT)]);
+    submit(&mut writer, epoch, subject).await;
+    let before = conflict_over(&writer, b"subject");
+    let erase = submission(&cell, &writer, 2, vec![], vec![erase_unit(UNIT)]);
+    submit(&mut writer, epoch, erase).await;
+    let erased = writer.head().cut().basis.position();
+    let at = conflict_over(&writer, b"subject");
+    assert!(before.deciding().unwrap().predecessor < erased);
+    assert_eq!(at.deciding().unwrap().predecessor, erased);
+
+    let deadline = Timestamp(i64::MAX);
+    let grant = writer.redeem_local_conflict(epoch, before.clone(), deadline).await.unwrap();
+    let spells = |writer: &WriterCore, sequence| writer.head().meta.reservation_register().reservations()
+        .find(|(held, _)| *held == sequence).unwrap().1.footprint.windows(7).any(|window| window == b"subject");
+    assert!(!spells(&writer, grant.ticket.sequence()));
+    let again = writer.redeem_local_conflict(epoch, before, deadline).await.unwrap();
+    assert_eq!(again.ticket, grant.ticket);
+
+    let other = GuardedWrite::adapter([7; 32], submission(&cell, &writer, 3, vec![], vec![put_value(b"other", b"waits")]))
+        .with_turn(Turn { attempt: None });
+    assert_eq!(writer.apply_transaction(&other).await.unwrap_err().code, rtdb_tx::errors::RESERVATION_DEFERRED);
+    let own = GuardedWrite::adapter(PRINCIPAL, submission(&cell, &writer, 4, vec![], vec![put_value(b"mine", b"commits")]))
+        .with_turn(Turn { attempt: Some(grant.ticket.clone()) });
+
+    writer.forks().retained_root(None).await.unwrap();
+    let log = cell.logs.observer(DATABASE);
+    let collector = || rtdb_erasure::Collector::over(&cell.passes, cell.keeper_time(DATABASE));
+    let (position, _) = collector().run_erasures(DATABASE).await.unwrap().into_iter().next().unwrap();
+    assert_eq!(position, erased);
+    for _ in 0..3 {
+        cell.at(cell.time.load(std::sync::atomic::Ordering::SeqCst) + 60_000_000);
+        Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_db(&log).await.unwrap();
+    }
+    assert!(cell.time.load(std::sync::atomic::Ordering::SeqCst) < grant.lapse.0);
+    assert!(!writer.head().meta.reservation_register().holds_turn_from(position));
+    assert_eq!(collector().review_images(&log, DATABASE, position).await.unwrap(), ImageStanding::Settled);
+
+    writer.apply_transaction(&own).await.unwrap();
+    let exact = writer.redeem_local_conflict(epoch, at, deadline).await.unwrap();
+    assert!(spells(&writer, exact.ticket.sequence()), "a conflict decided at the erase already read past it");
 }
 
 #[tokio::test]

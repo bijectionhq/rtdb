@@ -1015,7 +1015,10 @@ rule PurgeWaitsForTurns {
     -- So a writer records every lapsed turn before it cuts a root (history.allium), and a member retires its images only once no kept root holds a turn issued at or before the erase (ImagesHeld::Turns).
     -- Turns are compared by age, never by key, since a range can cover an erased key without spelling it.
     -- A quiet member publishes nothing by itself. While its newest root is what holds the review, the review wakes or flushes it, without waiting for the deadline margin.
-    -- A conflict sealed before the erase and redeemed after it is content its caller supplied after the erase. Its footprint leaves the same way, at the first root after its lapse.
+    -- A conflict decided before the erase and redeemed after it would record a footprint from before the erase in a turn from after it. No lifetime bounds that interval, so none is assumed and no clock decides it: the order does.
+    -- Where an erase, own or reflected through a lineage mask, lies above the conflict's deciding predecessor, the redemption records the widened footprint: every row of each table and every entry of each index section the conflict depended on, and no place, key, filter or value (typed `Footprint::widened`).
+    -- The holder keeps its turn. Other writers of those tables yield to it until it ends or lapses, at most one attempt lease.
+    -- So neither the log frame of that redemption nor a later root names an erased key, and the review need not wait for it.
     when: MemberImagesRetired(member, erase)
     ensures:
         (for root in member.kept_roots: (for turn in root.dedicated_turns: turn.sequence > member.reflects_from(erase)))

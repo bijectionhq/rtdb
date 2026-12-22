@@ -514,6 +514,12 @@ impl Erasure {
             .map(|((_, through), _)| *through)
     }
 
+    /// Whether an issuer's erase was first reflected above `position`. Exact at every position from the history floor up
+    /// ([`Self::compact_reflections`]).
+    pub(crate) fn reflects_lineage_erase_above(&self, position: u64) -> bool {
+        self.applied_lineage_erases.values().any(|at| at.0 > position)
+    }
+
     /// The receiving version that first reflected the issuer's erase.
     pub(crate) fn reflected_erase_at(&self, issuer: [u8; 16], position: u64) -> Option<Version> {
         self.applied_lineage_erases.range((issuer, position)..=(issuer, u64::MAX)).next()
@@ -543,6 +549,7 @@ mod tests {
         assert_eq!(erasure.reflected_erase_at(issuer, 1), Some(Version(12)));
         assert_eq!(erasure.reflected_erase_at(issuer, 5), Some(Version(14)));
         assert_eq!(erasure.reflected_erase_at(issuer, 7), Some(Version(16)));
+        assert!(erasure.reflects_lineage_erase_above(15) && !erasure.reflects_lineage_erase_above(16));
     }
 
     fn erase(meta: &DbHead, position: u64, micros: i64) -> DbHead { erase_bounded(meta, position, micros, LEGAL_ERASURE_BOUND) }

@@ -194,6 +194,10 @@ impl super::WriterCore {
         let now = self.reservation_now();
         let mut book = reservations.reopen_local_book(now, incarnation)?;
         book.resume_above(head.ordering_position());
+        // An erase ordered after the decision can cover a key this footprint names, and an acknowledged erase waits only for
+        // the turns from before it. So this turn holds whole tables and names no key (spec/erasure.allium
+        // `PurgeWaitsForTurns`). Its holder loses nothing; the other writers of those tables wait until it ends or lapses.
+        let conflict = if head.reflects_erase_above(deciding.predecessor) { conflict.widened() } else { conflict };
         let footprint = Footprint::encode_all(conflict.footprint().map_err(rtdb_tx::transact::reservation_refused)?)
             .map_err(rtdb_tx::transact::reservation_refused)?;
         let principal = conflict.principal();

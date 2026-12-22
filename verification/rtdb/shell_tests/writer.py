@@ -3340,6 +3340,8 @@ class WriterShellTests(ShellCase):
         for law, original, replacement in (
             ("checkpointed live redemptions restore their full charge and elapsed turns spend no stock",
              "turn.lease_micros = Some(receipt.lease_micros);", ""),
+            ("A conflict decided below an erase the head reflects records only a widened footprint",
+             "if head.reflects_erase_above(deciding.predecessor) { conflict.widened() } else { conflict }", "conflict"),
             ("Redemption records the lapsed turns before its grant",
              ".take(room).map(lapsed).collect();", ".take(1).map(lapsed).collect();"),
             ("Every stored turn that ended is recorded, however many",

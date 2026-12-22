@@ -508,6 +508,7 @@ use "./read.allium" as read
 -- The writer replays a surviving comparable receipt before checking a prior incarnation's ticket.
 -- On a receipt miss the old ticket receives ReservationRestored, of the CutUndone kind and naming the restore marker, with key-relative MAY_HAVE_APPLIED.
 -- The single-log writer refuses a prior incarnation's deciding conflict with ReservationRestored before replaying any grant, and a conflict of the restored incarnation redeems fresh above the marker.
+-- A conflict decided below an erase the head reflects redeems for a turn over whole tables and index sections, which names no key (erasure.allium `PurgeWaitsForTurns`).
 -- A successor database refuses a ticket or conflict of the database it succeeded with ReservationSucceeded, naming itself and the cut it was born at.
 -- A deferred Submit waits outside the ordering task and starts its next decision on the new predecessor.
 -- A deferred or binding-replanned submission waits on the writer's monotonic clock for the applied head to move or its deferral to lapse.

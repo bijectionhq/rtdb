@@ -205,6 +205,12 @@ impl AfterConflict {
     /// The database the conflicting attempt ran on.
     pub fn database(&self) -> [u8; 16] { self.database }
 
+    /// This conflict over every row and index entry its footprint could depend on ([`Footprint::widened`]).
+    pub fn widened(mut self) -> Self {
+        self.footprint = self.footprint.map(|footprint| Footprint::widened(&footprint));
+        self
+    }
+
     /// The principal whose attempt conflicted.
     pub fn principal(&self) -> Digest { self.principal }
 
@@ -255,6 +261,31 @@ impl Footprint {
     /// The footprint [`Footprint::encode_all`] encoded; bytes that are not exactly one are refused [`Refusal::InvalidFootprint`].
     pub fn decode_all(bytes: &[u8]) -> Result<Vec<Footprint>, Refusal> {
         Self::codec().deserialize(bytes).map_err(|_| Refusal::InvalidFootprint)
+    }
+
+    /// A footprint that every change of `footprint` changes too, and that names tables and index sections only: no place, key,
+    /// filter or value. A turn over it yields nothing `footprint` would hold, so its holder loses nothing; other writers of
+    /// those tables wait for it until it ends or lapses.
+    pub fn widened(footprint: &[Footprint]) -> Vec<Footprint> {
+        let every = |table: TableName| Predicate {
+            table, places: Default::default(), families: Default::default(), valid: crate::filter::ValidSelect::All, filter: None,
+        };
+        let mut tables = BTreeSet::new();
+        let mut sections = BTreeMap::new();
+        for footprint in footprint {
+            let table = &footprint.predicate().table;
+            tables.insert(table.clone());
+            let Self::Signed { dependency, .. } = footprint else { continue };
+            for section in dependency.sections() {
+                tables.extend(TableName::new(&section.table.schema, &section.table.table));
+                sections.entry(section.clone()).or_insert_with(|| table.clone());
+            }
+        }
+        let rows = tables.into_iter().map(|table| Self::Predicate(every(table)));
+        let entries = sections.into_iter().map(|(section, table)| Self::Signed {
+            predicate: every(table), dependency: DerivedFootprint::ranges(section, vec![crate::seek::whole_range()]),
+        });
+        rows.chain(entries).collect()
     }
 
     pub fn predicate(&self) -> &Predicate {
@@ -687,6 +718,32 @@ mod tests {
             Err(Refusal::StockExhausted(ReservationStockExhaustion { stock: ReservationStock::Count })));
         assert_eq!(policy.require_stock(proposed, [charge(31)]),
             Err(Refusal::StockExhausted(ReservationStockExhaustion { stock: ReservationStock::LeaseTime })));
+    }
+
+    /// The widened footprint of a predicate and of a signed range over another table: any row of either table and any entry of
+    /// the section changes it, and its bytes hold none of the names the original held.
+    #[test]
+    fn a_widened_footprint_covers_the_original_and_names_no_key() {
+        let away = TableRef::new("app", "away");
+        let section = rtdb_index::occupancy::key(away.clone());
+        let held = vec![footprint(b"erased-place"), Footprint::Signed {
+            predicate: footprint(b"erased-other").predicate().clone(),
+            dependency: DerivedFootprint::ranges(section.clone(), vec![prefix_range(b"erased-key".to_vec())]),
+        }];
+        let wide = Footprint::widened(&held);
+        let bytes = Footprint::encode_all(&wide).unwrap();
+        assert!(Footprint::encode_all(&held).unwrap().windows(6).any(|window| window == b"erased"));
+        assert!(!bytes.windows(6).any(|window| window == b"erased"));
+        assert_eq!(wide.iter().filter(|footprint| footprint.predicate().every_place() && footprint.predicate().filter.is_none()).count(), wide.len());
+        let tables: BTreeSet<_> = wide.iter().filter(|footprint| matches!(footprint, Footprint::Predicate(_)))
+            .map(|footprint| footprint.predicate().table.table_ref()).collect();
+        assert_eq!(tables, BTreeSet::from([TableRef::new("app", "items"), away]));
+
+        let version = rtdb_index::projection::VersionId { iid: [1; 16], system_from: 7, version: 1, ordinal: 0 };
+        let delta = IndexDelta::from([(section, vec![rtdb_index::occupancy::posting(b"another-key", version, 1, i64::MIN, [])])]);
+        let changed = |footprint: &[Footprint]| footprint.iter().any(|one| one.changed(&BTreeMap::new(), &delta, &BTreeSet::new()));
+        assert!(changed(&wide) && !changed(&held));
+        assert_eq!(Footprint::encode_all(&Footprint::widened(&wide)).unwrap(), bytes, "widening twice changes nothing");
     }
 
     /// SHARD-v2 R40: a footprint a durable record carries decodes to the footprint it encoded, and bytes that are not exactly one

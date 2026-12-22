@@ -508,6 +508,7 @@
         "rust/crates/writer/src/pipeline/turns.rs"
       ],
       "require": {
+        "A conflict decided below an erase the head reflects records only a widened footprint": "let conflict = if head\\.reflects_erase_above\\(deciding\\.predecessor\\) \\{ conflict\\.widened\\(\\) \\} else \\{ conflict \\};\\s*let footprint = Footprint::encode_all\\(conflict\\.footprint\\(\\)[\\s\\S]*?book\\.reserve\\(basis\\.database_id\\(\\), incarnation, conflict,",
         "The redemption's recorded footprint comes from the authenticated conflict": "let footprint = Footprint::encode_all\\(conflict\\.footprint\\(\\)\\.map_err\\(rtdb_tx::transact::reservation_refused\\)\\?\\)\\s*\\.map_err\\(rtdb_tx::transact::reservation_refused\\)\\?;"
       }
     },

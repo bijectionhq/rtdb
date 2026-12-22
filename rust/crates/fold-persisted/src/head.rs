@@ -947,6 +947,11 @@ impl HeadState {
         self.meta.erasure().last_erase().is_some_and(|last| last > position)
     }
 
+    /// Whether an erase took effect on this history above `position`: an own one, or an issuer's that a lineage mask applied.
+    pub fn reflects_erase_above(&self, position: u64) -> bool {
+        self.has_erase_above(position) || self.meta.erasure().reflects_lineage_erase_above(position)
+    }
+
     /// Only an extension on the same restore line can supply a held reader's missing erase admissions.
     pub fn erases_since(
         &self, held: rtdb_value::coord::Cut, restore: Option<Version>,

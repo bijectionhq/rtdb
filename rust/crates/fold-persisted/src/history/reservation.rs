@@ -111,7 +111,7 @@ impl ReservationRegister {
                 }
                 if *lease_micros == 0 || self.reservations.contains_key(&sequence)
                     || footprint.len() as u64 > MAX_FOOTPRINT_BYTES
-                    || !Footprint::decode_all(footprint).is_ok_and(|footprint| footprint.len() == 1)
+                    || !Footprint::decode_all(footprint).is_ok_and(|footprint| !footprint.is_empty())
                 {
                     return Err(Anomaly::from_code(crate::errors::RESERVATION_INVALID, "A redemption requires a fresh turn, a positive lease and an encoded footprint"));
                 }
