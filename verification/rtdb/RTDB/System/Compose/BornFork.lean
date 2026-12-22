@@ -32,6 +32,11 @@ if its reading began after that of every visited member with a root had ended, a
 walk at every member of its scope, so it can read the fork first, and the next file is judged over what that walk read. The
 control `a_fork_read_before_its_parent_is_missed` is that sequence. By reading: the parent is visited whenever the fork is,
 because both are born of the one catalog that names the file, or one of the other's.
+An erase makes a second walk, and what no reader outside it holds it punctures for good (`rtdb_reclaim::OutsideWalk`). That
+walk skips a disposed ancestor of the issuer with every root that its edges pin, so `gone` says nothing to it. It reads the
+open edges of the ancestor, then the births. An open edge, or a database without a root whose birth nothing refused, ends the
+pass without a puncture. `a_fork_that_an_erase_did_not_find_is_never_born` is that order. By reading: a disposed database
+takes no new edge (`close_to_readers`), and a birth reference is written before the edge can close.
 `object` stands for any root object of the fork: collection takes the first one only once the fork published another.
 -/
 
@@ -251,6 +256,84 @@ theorem a_fork_without_a_root_is_read_after_its_parent {u v w : World} (parent :
     fun o => absurd (o.symm.trans rootless) (by decide)⟩
   exact ((inv_runs atFork later).told told).elim id fun b => absurd b (unneeded_runs unneeded later).notBorne
 
+/-! ## An erase skips a disposed parent -/
+
+/-- Every step but a new edge: the parent is closed to readers. -/
+inductive Closed (w : World) : World → Prop
+  | refl : Closed w w
+  | step {u v : World} (runs : Closed w u) (step : Step production u v) (old : u.edge = false → v.edge = false) : Closed w v
+
+/-- No edge is open, and the birth is decided or no attempt passed its checks. -/
+structure Shut (w : World) : Prop where
+  edge : w.edge = false
+  over : w.started = true → w.fate ≠ .open_
+
+theorem shut_step {w v : World} (inv : Shut w) (step : Step production w v) (old : w.edge = false → v.edge = false) :
+    Shut v := by
+  refine ⟨old inv.edge, ?_⟩
+  cases step with
+  | openEdge => exact inv.over
+  | start edge _ => exact absurd (inv.edge.symm.trans edge) (by decide)
+  | land _ => exact inv.over
+  | confirm _ _ => exact fun _ o => absurd (show Fate.borne = Fate.open_ from o) (by decide)
+  | refuse _ => exact fun _ o => absurd (show Fate.never = Fate.open_ from o) (by decide)
+  | closeEdge _ => exact inv.over
+  | letGo _ => exact inv.over
+  | delete _ _ => exact inv.over
+  | report _ => exact inv.over
+  | endFork => exact fun _ o => absurd (show Fate.never = Fate.open_ from o) (by decide)
+
+/-- The fork is not born, and no attempt can bear it. -/
+structure Barren (w : World) : Prop where
+  shut : Shut w
+  notBorne : w.fate ≠ .borne
+  came : w.object = true → w.started = true
+
+theorem barren_step {w v : World} (inv : Barren w) (step : Step production w v) (old : w.edge = false → v.edge = false) :
+    Barren v := by
+  have shut := shut_step inv.shut step old
+  cases step with
+  | openEdge => exact ⟨shut, inv.notBorne, inv.came⟩
+  | start _ _ => exact ⟨shut, inv.notBorne, fun _ => rfl⟩
+  | land started => exact ⟨shut, inv.notBorne, fun _ => started⟩
+  | confirm here undecided => exact absurd undecided (inv.shut.over (inv.came here))
+  | refuse _ => exact ⟨shut, fun b => absurd (show Fate.never = Fate.borne from b) (by decide), inv.came⟩
+  | closeEdge _ => exact ⟨shut, inv.notBorne, inv.came⟩
+  | letGo _ => exact ⟨shut, inv.notBorne, inv.came⟩
+  | delete _ _ => exact ⟨shut, inv.notBorne, inv.came⟩
+  | report _ => exact ⟨shut, inv.notBorne, inv.came⟩
+  | endFork =>
+    exact ⟨shut, fun b => absurd (show Fate.never = Fate.borne from b) (by decide),
+      fun o => absurd (show false = true from o) (by decide)⟩
+
+theorem closed_runs {w v : World} (runs : Closed w v) : Runs production w v := by
+  induction runs with
+  | refl => exact .refl
+  | step _ step _ ih => exact .step ih step
+
+theorem shut_runs {w v : World} (inv : Shut w) (runs : Closed w v) : Shut v := by
+  induction runs with
+  | refl => exact inv
+  | step _ step old ih => exact shut_step ih step old
+
+theorem barren_runs {w v : World} (inv : Barren w) (runs : Closed w v) : Barren v := by
+  induction runs with
+  | refl => exact inv
+  | step _ step old ih => exact barren_step ih step old
+
+/-- **The order of an erase.** The parent is closed and has no open edge for the fork at `u`. The fork is read at `v`, no
+earlier, and has no root. Then no fork that lives is ever reported born, so a puncture takes nothing from it. -/
+theorem a_fork_that_an_erase_did_not_find_is_never_born {u v w : World} (parent : Runs production fresh u)
+    (edge : u.edge = false) (between : Closed u v) (rootless : v.object = false) (later : Closed v w)
+    (told : w.reported = true) : w.ended = true := by
+  have atParent := inv_runs inv_fresh parent
+  have atFork := inv_runs atParent (closed_runs between)
+  have shut : Shut v :=
+    shut_runs ⟨edge, fun s o => absurd ((atParent.holds s o).1.symm.trans edge) (by decide)⟩ between
+  have barren : Barren v := ⟨shut, fun b => absurd ((atFork.stands b).1.symm.trans rootless) (by decide),
+    fun o => absurd (o.symm.trans rootless) (by decide)⟩
+  exact ((inv_runs atFork (closed_runs later)).told told).elim id fun b => absurd b (barren_runs barren later).notBorne
+
 /-! ## The controls -/
 
 /-- An attempt runs, and only the edge keeps the files. -/
@@ -258,6 +341,15 @@ def underWay : World := ⟨.open_, true, true, false, false, false, false, false
 
 /-- The fork is born, and the parent held the files by its edge alone. -/
 def released : World := ⟨.borne, false, true, true, true, false, false, false⟩
+
+/-- **Control.** The erase skips the disposed parent and does not look at its open edge. The fork has no root, so the walk
+names no reader. It is born after the puncture, without a new edge, and reads the files. -/
+theorem a_skipped_edge_hides_a_fork :
+    Runs production fresh underWay ∧ underWay.edge = true ∧ underWay.object = false ∧
+      ∃ w, Closed underWay w ∧ w.reported = true ∧ w.ended = false :=
+  ⟨((Runs.refl (r := production) (w := fresh)).step .openEdge).step (.start rfl rfl), rfl, rfl, _,
+    (((Closed.refl (w := underWay)).step (.land rfl) (fun kept => kept)).step (.confirm rfl rfl) (fun kept => kept)).step
+      (.report ⟨rfl, rfl⟩) (fun kept => kept), rfl, rfl⟩
 
 /-- The fork is read first and has no root. It is born, its edge closes, and the parent is read and holds nothing. The two
 readings name no reader, and a living fork that is reported born reads the files. -/

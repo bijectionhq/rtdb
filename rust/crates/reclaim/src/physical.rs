@@ -8,40 +8,11 @@ use rtdb_value::timestamp::Timestamp;
 
 use crate::evidence::Witness;
 
-/// Non-empty puncture plan decided by [`PunctureScope::decide`]; never `Keep` and never empty (Pass D §5.12, N24).
+/// Non-empty puncture plan decided by [`crate::PunctureScope::decide`]; never `Keep` and never empty (Pass D §5.12, N24).
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum PuncturePlan {
     Pages(BTreeSet<u32>),
     Whole,
-}
-
-/// Scope of databases whose files an erase pass may puncture (Pass D §3.4 step 4).
-///
-/// Objects reached by any database outside the erase's subtree keep successors and are never punctured.
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub struct PunctureScope {
-    pub outside_reached: BTreeSet<ObjectKey>,
-}
-
-impl PunctureScope {
-    pub fn may_puncture(&self, object: &ObjectKey) -> bool {
-        !self.outside_reached.contains(object)
-    }
-
-    /// Decides whether `object` may be punctured, returning `None` if reached outside scope or if no
-    /// pages are selected (never `Keep`, never empty).
-    pub fn decide(&self, object: &ObjectKey, pages: BTreeSet<u32>, whole_object: bool) -> Option<PuncturePlan> {
-        if !self.may_puncture(object) {
-            return None;
-        }
-        if whole_object {
-            return Some(PuncturePlan::Whole);
-        }
-        if pages.is_empty() {
-            return None;
-        }
-        Some(PuncturePlan::Pages(pages))
-    }
 }
 
 /// Pure deadline judgement for a physical erase pass on a keeper-witnessed bound (Pass D §3.4, N15).
@@ -160,25 +131,6 @@ pub fn retirement_deadline(deadline: rtdb_value::coord::EraseBy) -> Option<Times
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn key(s: &str) -> ObjectKey {
-        ObjectKey::new(s).unwrap()
-    }
-
-    #[test]
-    fn puncture_scope_never_punctures_outside_reached_or_empty_pages() {
-        let scope = PunctureScope {
-            outside_reached: BTreeSet::from([key("shared")]),
-        };
-        assert_eq!(scope.decide(&key("shared"), BTreeSet::from([0]), false), None);
-        assert_eq!(scope.decide(&key("shared"), BTreeSet::new(), true), None);
-        assert_eq!(scope.decide(&key("owned"), BTreeSet::new(), false), None);
-        assert_eq!(
-            scope.decide(&key("owned"), BTreeSet::from([1, 3]), false),
-            Some(PuncturePlan::Pages(BTreeSet::from([1, 3]))),
-        );
-        assert_eq!(scope.decide(&key("owned"), BTreeSet::new(), true), Some(PuncturePlan::Whole));
-    }
 
     #[test]
     fn deadline_judgement_uses_only_witness_bounds() {

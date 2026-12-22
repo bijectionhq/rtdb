@@ -8,6 +8,8 @@ pub const DISPOSAL_RETAINED: Code = Code::new("rtdb.multi/disposal-retained", Ki
 pub const DISPOSED_MARK_LOST: Code = Code::new("rtdb.erasure/disposed-mark-lost", Kind::Fault(FaultKind::DisposedMarkLost));
 pub const ERASE_AUDIT_FAILED: Code = Code::new("rtdb.multi/erase-audit-failed", Kind::Fault(FaultKind::Internal));
 pub const ERASE_AUDIT_UNFINISHED: Code = Code::new("rtdb.multi/erase-audit-unfinished", Kind::Busy(BusyKind::Busy));
+/// A database that would read a file of the erase is being born. Its edge is settled within its bound, and the timer runs the pass again.
+pub const ERASE_BIRTH_UNDER_WAY: Code = Code::new("rtdb.multi/erase-birth-under-way", Kind::Busy(BusyKind::Busy));
 pub const ERASE_ISSUER_UNROOTED: Code = Code::new("rtdb.multi/erase-issuer-unrooted", Kind::Busy(BusyKind::Busy));
 pub const ERASE_JOB: Code = Code::new("rtdb.multi/erase-job", Kind::Fault(FaultKind::Internal));
 pub const ERASE_STAGING_HELD: Code = Code::new("rtdb.erasure/erase-staging-held", Kind::Busy(BusyKind::EraseStagingHeld));

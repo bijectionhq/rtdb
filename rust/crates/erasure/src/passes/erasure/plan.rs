@@ -1,4 +1,5 @@
-use super::super::{collection::Disposal, reach::BranchWalk};
+use super::super::{collection::Disposal, reach::{BirthEdges, OutsideReads, outside_scope}};
+use rtdb_reclaim::{CatalogRoot, OutsideMember, PunctureScope};
 use rtdb_fold_persisted::durable_roots::ColdRoot;
 use rtdb_fold_persisted::durable_roots::retained::{RegisteredForkBirth, RegisteredRetainedRoot};
 use rtdb_reclaim_ledger::collection::CollectionRecords;
@@ -525,13 +526,24 @@ impl<'a> ErasePlan<'a> {
     }
 
     pub(super) async fn member(&self, database: Uuid) -> Result<Option<Member>> {
+        self.open_member(database, self.newest_image(database).await?).await
+    }
+
+    /// The root object that `database` reads now.
+    async fn newest_image(&self, database: Uuid) -> Result<Option<ColdRoot>> {
+        if self.storage.disposed(database).await? { return self.newest_protected_image(database).await; }
+        let store = self.storage.store();
+        loop {
+            let cut = collection::read_cut(store, database).await?;
+            let image = collection::covered_image(store, database, &cut).await?;
+            // The first publication lets the birth object go, so the two readings can miss both.
+            if image.is_some() || collection::read_cut(store, database).await?.published.is_empty() { return Ok(image); }
+        }
+    }
+
+    async fn open_member(&self, database: Uuid, image: Option<ColdRoot>) -> Result<Option<Member>> {
         let store = self.storage.store();
         let cache = crate::storage::page_cache(self.storage.options());
-        let image = if self.storage.disposed(database).await? {
-            self.newest_protected_image(database).await?
-        } else {
-            collection::covered_image(store, database, &collection::read_cut(store, database).await?).await?
-        };
         let lost = image.as_ref().and_then(ColdRoot::lost);
         let published = matches!(image, Some(ColdRoot::Root(_)));
         let owing = image.as_ref().is_some_and(|root| !root.owed().is_empty());
@@ -626,8 +638,9 @@ impl<'a> ErasePlan<'a> {
         Ok(catalogs)
     }
 
-    /// Which of the objects the erase might change are read outside its scope.
-    pub(super) async fn outside_reach(&self, issuer: Uuid, members: &[Member], subtree: &BTreeSet<Uuid>, tables: &[TableRef]) -> Result<BTreeSet<ObjectKey>> {
+    /// What the erase may puncture: which of the objects it might change are read outside its scope. Refuses the pass while a
+    /// database that would read one of them is being born.
+    pub(super) async fn outside_reach(&self, issuer: Uuid, members: &[Member], subtree: &BTreeSet<Uuid>, tables: &[TableRef]) -> Result<PunctureScope> {
         let store = self.storage.store().as_ref();
         let mut inside = subtree.clone();
         if let Some(own) = members.iter().find(|member| member.database == issuer) {
@@ -646,26 +659,11 @@ impl<'a> ErasePlan<'a> {
             }
         }
 
-        if candidates.is_empty() { return Ok(candidates); }
         let candidates_with_patches = super::follow_successors(store, self.storage.units(), candidates.into_iter().collect(), super::SuccessorWalk::Reach).await?.whole()?.objects;
-        let mut candidates: BTreeSet<_> = candidates_with_patches.into_iter().collect();
+        let candidates: BTreeSet<_> = candidates_with_patches.into_iter().collect();
 
-        let mut probes = collection::BranchProbes::new(self.storage);
-        let mut walk = BranchWalk::from_members(inside.iter().copied());
-        let mut reached = BTreeSet::new();
-        while let Some(database) = walk.next_member()? {
-            if !inside.contains(&database)
-                && let Some(member) = self.member(database).await?
-            {
-                for catalog in self.retained_catalogs(&member).await? {
-                    reach_tables(&catalog, tables, &mut reached).await?;
-                }
-                candidates.retain(|key| !reached.contains(key));
-                if candidates.is_empty() { break; }
-            }
-            walk.follow(&mut probes, database, &candidates).await?;
-        }
-        Ok(reached)
+        let probes = collection::BranchProbes::new(self.storage);
+        outside_scope(&mut Outside { plan: self, probes, subtree, tables }, inside, candidates).await
     }
 
     /// Disappearance is not a disposal receipt. Keep the timer while a root is missing,
@@ -699,6 +697,70 @@ impl<'a> ErasePlan<'a> {
     }
 }
 
+
+/// Passive: what the walk for outside readers reads of the store.
+struct Outside<'a> {
+    plan: &'a ErasePlan<'a>,
+    probes: collection::BranchProbes<'a>,
+    /// The databases that the erase reaches because they descend from its issuer. So does a child that one of them bears.
+    subtree: &'a BTreeSet<Uuid>,
+    tables: &'a [TableRef],
+}
+
+impl Outside<'_> {
+    /// Whether a database of the subtree bears `child`, whose `recorded` register can still name no parent. Its edge is
+    /// opened first.
+    async fn descends(&self, child: Uuid, recorded: &lineage::Lineage) -> Result<bool> {
+        if let Some(parent) = recorded.parent() { return Ok(self.subtree.contains(&parent)); }
+        for &parent in self.subtree {
+            if lineage(self.plan.storage.store().as_ref(), parent).await?.edges.contains_key(&lineage::edge_key(child)) { return Ok(true); }
+        }
+        Ok(false)
+    }
+}
+
+impl BirthEdges for Outside<'_> {
+    async fn incoming(&self, child: Uuid) -> Result<Option<(Uuid, CatalogRoot)>> { self.probes.incoming(child).await }
+
+    async fn outgoing_page(
+        &self, parent: Uuid, after: Option<&rtdb_blob::ListContinuation>,
+    ) -> Result<(Vec<(Uuid, CatalogRoot)>, Option<rtdb_blob::ListContinuation>)> { self.probes.outgoing_page(parent, after).await }
+
+    async fn shares(&mut self, root: CatalogRoot, wanted: &BTreeSet<ObjectKey>) -> Result<bool> { self.probes.shares(root, wanted).await }
+}
+
+impl OutsideReads for Outside<'_> {
+    /// Only an ancestor that is disposed is skipped without its roots, and its open edges still pin some for a child.
+    async fn under_way(&self, database: Uuid) -> Result<BTreeSet<Uuid>> {
+        if self.subtree.contains(&database) { return Ok(BTreeSet::new()); }
+        let store = self.plan.storage.store().as_ref();
+        let mut open = BTreeSet::new();
+        for name in lineage(store, database).await?.edges.keys() {
+            let child = Uuid::try_parse(name).map_err(|_| super::corrupt("A fork edge names no database"))?;
+            if !lineage(store, child).await?.birth_refused() { open.insert(child); }
+        }
+        Ok(open)
+    }
+
+    async fn member(&self, database: Uuid) -> Result<OutsideMember> {
+        let storage = self.plan.storage;
+        let store = storage.store().as_ref();
+        let image = self.plan.newest_image(database).await?;
+        if image.is_none() {
+            let recorded = lineage(store, database).await?;
+            let ended = recorded.birth_refused() || storage.disposed(database).await?
+                || CollectionRecords::new(store).has_final_retirement(database).await?;
+            if ended { return Ok(OutsideMember::Ended); }
+            return Ok(if self.descends(database, &recorded).await? { OutsideMember::ReadsNothing } else { OutsideMember::Unborn });
+        }
+        let Some(member) = self.plan.open_member(database, image).await? else { return Ok(OutsideMember::ReadsNothing) };
+        let mut reached = BTreeSet::new();
+        for catalog in self.plan.retained_catalogs(&member).await? {
+            reach_tables(&catalog, self.tables, &mut reached).await?;
+        }
+        Ok(OutsideMember::Reads(reached))
+    }
+}
 
 async fn reach_tables(catalog: &BoundedCatalog, tables: &[TableRef], reached: &mut BTreeSet<ObjectKey>) -> Result<()> {
     for table in tables {

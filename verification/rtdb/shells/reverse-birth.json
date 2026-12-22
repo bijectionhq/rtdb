@@ -38,7 +38,10 @@
         "rust/crates/erasure/src/passes/erasure/plan.rs"
       ],
       "require": {
-        "outside reach follows the same birth catalog tests for the original and its successors": "async\\s+fn\\s+outside_reach\\([\\s\\S]*?super::follow_successors\\(store,\\s+self\\.storage\\.units\\(\\),\\s+candidates\\.into_iter\\(\\)\\.collect\\(\\),\\s+super::SuccessorWalk::Reach\\)\\.await\\?\\.whole\\(\\)\\?\\.objects;[\\s\\S]*?if\\s+!inside\\.contains\\(&database\\)\\s+&&\\s+let\\s+Some\\(member\\)\\s+=\\s+self\\.member\\(database\\)\\.await\\?\\s+\\{[\\s\\S]*?reach_tables\\(&catalog,\\s+tables,\\s+&mut\\s+reached\\)\\.await\\?;[\\s\\S]*?walk\\.follow\\(&mut\\s+probes,\\s+database,\\s+&candidates\\)\\.await\\?;"
+        "an outside database without a root stops the erase unless nothing can bear it": "let\\s+image\\s+=\\s+self\\.plan\\.newest_image\\(database\\)\\.await\\?;[\\s\\S]*?let\\s+ended\\s+=\\s+recorded\\.birth_refused\\(\\)\\s+\\|\\|\\s+storage\\.disposed\\(database\\)\\.await\\?\\s+\\|\\|\\s+CollectionRecords::new\\(store\\)\\.has_final_retirement\\(database\\)\\.await\\?;\\s+if\\s+ended\\s+\\{\\s+return\\s+Ok\\(OutsideMember::Ended\\);\\s+\\}\\s+return\\s+Ok\\(if\\s+self\\.descends\\(database,\\s+\\&recorded\\)\\.await\\?\\s+\\{\\s+OutsideMember::ReadsNothing\\s+\\}\\s+else\\s+\\{\\s+OutsideMember::Unborn\\s+\\}\\);",
+        "a disposed ancestor is skipped only with every child of its open edges": "if\\s+self\\.subtree\\.contains\\(\\&database\\)\\s+\\{\\s+return\\s+Ok\\(BTreeSet::new\\(\\)\\);\\s+\\}[\\s\\S]*?for\\s+name\\s+in\\s+lineage\\(store,\\s+database\\)\\.await\\?\\.edges\\.keys\\(\\)\\s+\\{[\\s\\S]*?if\\s+!lineage\\(store,\\s+child\\)\\.await\\?\\.birth_refused\\(\\)\\s+\\{\\s+open\\.insert\\(child\\);\\s+\\}",
+        "an erase reads the register again before it takes a database for rootless": "let\\s+image\\s+=\\s+collection::covered_image\\(store,\\s+database,\\s+\\&cut\\)\\.await\\?;\\s*(?://[^\\n]*\\n\\s*)*if\\s+image\\.is_some\\(\\)\\s+\\|\\|\\s+collection::read_cut\\(store,\\s+database\\)\\.await\\?\\.published\\.is_empty\\(\\)\\s+\\{\\s+return\\s+Ok\\(image\\);\\s+\\}",
+        "outside reach follows the same birth catalog tests for the original and its successors": "async\\s+fn\\s+outside_reach\\([\\s\\S]*?super::follow_successors\\(store,\\s+self\\.storage\\.units\\(\\),\\s+candidates\\.into_iter\\(\\)\\.collect\\(\\),\\s+super::SuccessorWalk::Reach\\)\\.await\\?\\.whole\\(\\)\\?\\.objects;[\\s\\S]*?outside_scope\\(\\&mut\\s+Outside\\s+\\{\\s+plan:\\s+self,\\s+probes,\\s+subtree,\\s+tables\\s+\\},\\s+inside,\\s+candidates\\)\\.await[\\s\\S]*?self\\.probes\\.incoming\\(child\\)\\.await[\\s\\S]*?self\\.probes\\.outgoing_page\\(parent,\\s+after\\)\\.await[\\s\\S]*?self\\.probes\\.shares\\(root,\\s+wanted\\)\\.await"
       }
     },
     {
@@ -101,10 +104,20 @@
     },
     {
       "paths": [
+        "rust/crates/reclaim/src/outside.rs"
+      ],
+      "require": {
+        "only a walk that ended makes a puncture scope": "pub\\s+struct\\s+PunctureScope\\s+\\{\\s+outside_reached:\\s+BTreeSet<ObjectKey>,\\s+\\}[\\s\\S]*?while\\s+!self\\.wanted\\.is_empty\\(\\)\\s+\\{\\s+if\\s+let\\s+Some\\(database\\)\\s+=\\s+self\\.pending\\.pop\\(\\)\\s+\\{[\\s\\S]*?if\\s+!std::mem::take\\(\\&mut\\s+self\\.ended\\)\\s+\\{\\s+break;\\s+\\}\\s+self\\.relist\\s+=\\s+self\\.seen\\.iter\\(\\)\\.copied\\(\\)\\.collect\\(\\);[\\s\\S]*?OutsideStep::Done\\(PunctureScope\\s+\\{\\s+outside_reached:\\s+self\\.reached\\s+\\}\\)",
+        "a birth that is open ends the walk without a scope": "match\\s+under_way\\.into_iter\\(\\)\\.find\\(\\|child\\|\\s+!self\\.walk\\.inside\\.contains\\(child\\)\\)\\s+\\{\\s+Some\\(child\\)\\s+=>\\s+Err\\(BirthUnderWay\\s+\\{\\s+child\\s+\\}\\),[\\s\\S]*?OutsideMember::Unborn\\s+=>\\s+return\\s+Err\\(BirthUnderWay\\s+\\{\\s+child:\\s+self\\.database\\s+\\}\\),"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/erasure/src/passes/reach.rs"
       ],
       "require": {
-        "collection follows both directions only through a sharing birth catalog": "async\\s+fn\\s+follow\\([\\s\\S]*?if\\s+let\\s+Some\\(\\(parent,\\s+root\\)\\)\\s+=\\s+edges\\.incoming\\(member\\)\\.await\\?\\s+&&\\s+!self\\.seen\\.contains\\(&parent\\)\\s+&&\\s+shares_cached\\(edges,\\s+&mut\\s+probed,\\s+root,\\s+wanted\\)\\.await\\?\\s+\\{\\s+self\\.pending\\.push\\(parent\\);\\s+\\}[\\s\\S]*?if\\s+!self\\.seen\\.contains\\(&child\\)\\s+&&\\s+shares_cached\\(edges,\\s+&mut\\s+probed,\\s+root,\\s+wanted\\)\\.await\\?\\s+\\{\\s+self\\.pending\\.push\\(child\\);\\s+\\}[\\s\\S]*?after\\s+=\\s+next;\\s+if\\s+after\\.is_none\\(\\)\\s+\\{\\s+break;\\s+\\}"
+        "each visited database answers for its open edges or its roots before its births are followed": "let\\s+visited\\s+=\\s+if\\s+visit\\.is_inside\\(\\)\\s+\\{\\s+visit\\.inside\\(reads\\.under_way\\(database\\)\\.await\\?\\)\\s+\\}\\s+else\\s+\\{\\s+visit\\.outside\\(reads\\.member\\(database\\)\\.await\\?\\)\\s+\\}\\.map_err\\(birth_under_way\\)\\?;\\s+let\\s+relatives\\s+=\\s+relatives\\(reads,\\s+\\&visited\\)\\.await\\?;\\s+walk\\s+=\\s+visited\\.follow\\(relatives\\);",
+        "collection follows both directions only through a sharing birth catalog": "async\\s+fn\\s+relatives\\([\\s\\S]*?if\\s+let\\s+Some\\(\\(parent,\\s+root\\)\\)\\s+=\\s+edges\\.incoming\\(visited\\.database\\(\\)\\)\\.await\\?\\s+\\&\\&\\s+!visited\\.is_seen\\(parent\\)\\s+\\&\\&\\s+shares_cached\\(edges,\\s+\\&mut\\s+probed,\\s+root,\\s+visited\\.wanted\\(\\)\\)\\.await\\?\\s+\\{\\s+relatives\\.push\\(parent\\);\\s+\\}[\\s\\S]*?if\\s+!visited\\.is_seen\\(child\\)\\s+\\&\\&\\s+shares_cached\\(edges,\\s+\\&mut\\s+probed,\\s+root,\\s+visited\\.wanted\\(\\)\\)\\.await\\?\\s+\\{\\s+relatives\\.push\\(child\\);\\s+\\}[\\s\\S]*?after\\s+=\\s+next;\\s+if\\s+after\\.is_none\\(\\)\\s+\\{\\s+break;\\s+\\}"
       }
     },
     {

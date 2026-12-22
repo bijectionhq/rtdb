@@ -523,7 +523,7 @@ impl<'a> EraseSwap<'a> {
             .ordering(&self.storage, issuer, erased.position, members, family)?;
         let tables = erased.tables(&plan, &reading).await?;
         let routers = super::plan::retired_router_sections(subjects);
-        let scope = PunctureScope { outside_reached: plan.outside_reach(issuer, members, &subtree, &tables).await? };
+        let scope = plan.outside_reach(issuer, members, &subtree, &tables).await?;
         let mut prior_publishers = BTreeSet::<KeyringId>::new();
         let mut after_metadata = BTreeSet::new();
         let mut by_ring: BTreeMap<KeyringId, Vec<ObjectErasure>> = BTreeMap::new();

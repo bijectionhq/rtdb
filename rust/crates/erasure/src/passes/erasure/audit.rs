@@ -1,4 +1,4 @@
-use rtdb_reclaim::{AuditVerdict, PunctureScope};
+use rtdb_reclaim::AuditVerdict;
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_store::ObjectRead;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
@@ -321,9 +321,7 @@ impl<'a> ErasureAudit<'a> {
         let reading: Vec<_> = members.iter().filter(|member| subtree.contains(&member.database)).collect();
         let tables = erased.tables(&plan, &reading).await?;
         let routers = super::plan::retired_router_sections(erased.subjects);
-        let scope = PunctureScope {
-            outside_reached: plan.outside_reach(erased.issuer, &members, &subtree, &tables).await?,
-        };
+        let scope = plan.outside_reach(erased.issuer, &members, &subtree, &tables).await?;
         let mut sketches = BTreeSet::new();
         for member in members.iter().filter(|member| subtree.contains(&member.database)) {
             for catalog in plan.retained_catalogs(member).await? {

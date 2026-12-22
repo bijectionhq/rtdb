@@ -8,6 +8,7 @@ pub mod due;
 pub mod evidence;
 pub mod history;
 pub mod kernel_step;
+pub mod outside;
 pub mod physical;
 pub mod reach;
 pub mod removal;
@@ -32,8 +33,9 @@ pub use evidence::{
 };
 pub use history::{Refusal, check_history_floor};
 pub use kernel_step::{EndedBranch, FamilyReaders, HoldOrigin, LaterHolds, OwedFacts, RootDecision, later_holds_step};
+pub use outside::{BirthUnderWay, OutsideMember, OutsideStep, OutsideWalk, PunctureScope, Visited};
 pub use physical::{
-    AuditVerdict, DeadlineVerdict, IncidentKind, PuncturePlan, PunctureScope,
+    AuditVerdict, DeadlineVerdict, IncidentKind, PuncturePlan,
     classify_deadline_incident, judge_deadline, needs_masking, open_deadline, retirement_deadline,
 };
 pub use reach::{BirthReleaseCheck, MissingEvidence, ReachEvidence, ReachReaders, kept_answered_by_owner, reach};
