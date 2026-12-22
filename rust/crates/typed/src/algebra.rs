@@ -407,8 +407,6 @@ pub enum CompositionRefusal {
     UnsafePredicatePushdown,
     /// Semi or anti join emits no right columns; downstream reference is invalid.
     RightColumnsUnavailable,
-    /// Three-valued bare nullable boolean logic (`not(null) == null`) cannot lower to a two-valued predicate (F13-Q6).
-    BooleanLogicMismatch,
     /// Runtime delivery outcome contradicts itself (for example claiming achieved maintenance on a fresh read,
     /// approximate scores on a maintained ranked hit, or completeness alongside truncation or a continuation).
     InconsistentDelivery,
@@ -790,16 +788,6 @@ impl Properties {
     }
 }
 
-/// Logic evaluated by a filter predicate (`F13-Q6`).
-///
-/// `TuplePredicate` and the relation IR follow SQL's three-valued logic, so they take either. A two-valued evaluator
-/// (a column filter, whose comparison is false beside a null) negates only predicates that are never unknown.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PredicateLogic {
-    TwoValuedComparison,
-    ThreeValuedBoolean,
-}
-
 /// Where a filter is placed relative to a join boundary.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FilterPlacement {
@@ -812,21 +800,15 @@ pub enum FilterPlacement {
 /// Compose a filter over an input.
 ///
 /// Refuses [`CompositionRefusal::UnsafePredicatePushdown`] when attempting to push a post-join
-/// predicate into the right side of a `Left` or `Anti` join (Law 1), and refuses
-/// [`CompositionRefusal::BooleanLogicMismatch`] when 3-valued bare boolean logic targets a
-/// 2-valued-only predicate evaluator (`F13-Q6`).
+/// predicate into the right side of a `Left` or `Anti` join (Law 1). Every evaluator keeps
+/// a row only when the predicate is true, so a predicate's use of null decides nothing here.
 pub fn compose_filter(
     input: &Properties,
     placement: FilterPlacement,
-    logic: PredicateLogic,
-    evaluator_supports_three_valued: bool,
     clear_tested_fields: bool,
 ) -> Result<Properties, CompositionRefusal> {
     if !clear_tested_fields {
         return Err(CompositionRefusal::DisclosureUnsatisfied);
-    }
-    if logic == PredicateLogic::ThreeValuedBoolean && !evaluator_supports_three_valued {
-        return Err(CompositionRefusal::BooleanLogicMismatch);
     }
     if let FilterPlacement::PushedIntoRight { join_mode: Mode::Left | Mode::Anti } = placement {
         return Err(CompositionRefusal::UnsafePredicatePushdown);
@@ -2182,7 +2164,7 @@ mod tests {
             true,
             Some(1024),
         );
-        let filtered = compose_filter(&orders, FilterPlacement::PostTuple, PredicateLogic::TwoValuedComparison, false, true).unwrap();
+        let filtered = compose_filter(&orders, FilterPlacement::PostTuple, true).unwrap();
         let joined = compose_join(
             &filtered,
             &customers,
@@ -2342,20 +2324,14 @@ mod tests {
     fn c01_4_counterexample_left_and_anti_predicate_pushdown_refused() {
         let right = public_scan("k");
         assert_eq!(
-            compose_filter(&right, FilterPlacement::PushedIntoRight { join_mode: Mode::Left }, PredicateLogic::TwoValuedComparison, false, true),
+            compose_filter(&right, FilterPlacement::PushedIntoRight { join_mode: Mode::Left }, true),
             Err(CompositionRefusal::UnsafePredicatePushdown)
         );
         assert_eq!(
-            compose_filter(&right, FilterPlacement::PushedIntoRight { join_mode: Mode::Anti }, PredicateLogic::TwoValuedComparison, false, true),
+            compose_filter(&right, FilterPlacement::PushedIntoRight { join_mode: Mode::Anti }, true),
             Err(CompositionRefusal::UnsafePredicatePushdown)
         );
-        assert!(compose_filter(&right, FilterPlacement::PushedIntoRight { join_mode: Mode::Inner }, PredicateLogic::TwoValuedComparison, false, true).is_ok());
-        // F13-Q6: 3-valued bare nullable boolean refuses 2-valued TuplePredicate evaluator.
-        assert_eq!(
-            compose_filter(&right, FilterPlacement::PostTuple, PredicateLogic::ThreeValuedBoolean, false, true),
-            Err(CompositionRefusal::BooleanLogicMismatch)
-        );
-        assert!(compose_filter(&right, FilterPlacement::PostTuple, PredicateLogic::ThreeValuedBoolean, true, true).is_ok());
+        assert!(compose_filter(&right, FilterPlacement::PushedIntoRight { join_mode: Mode::Inner }, true).is_ok());
         assert_eq!(check_right_columns_available(Mode::Semi), Err(CompositionRefusal::RightColumnsUnavailable));
         assert_eq!(check_right_columns_available(Mode::Anti), Err(CompositionRefusal::RightColumnsUnavailable));
     }
@@ -2414,7 +2390,7 @@ mod tests {
             },
         )
         .unwrap();
-        let filtered = compose_filter(&joined, FilterPlacement::PostTuple, PredicateLogic::TwoValuedComparison, false, true).unwrap();
+        let filtered = compose_filter(&joined, FilterPlacement::PostTuple, true).unwrap();
         assert!(filtered.approximation.is_recall_bounded());
         assert_eq!(filtered.continuation, Continuation::Forbidden);
     }

@@ -4317,7 +4317,7 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 - status: todo (implementation only, Phase 1Q lane 11; nothing compiled, tested, linted, generated, or proved; Codex owns RTDB Lean/Verus proof implementation under `verification/rtdb/**`).
 - files:
-  - `rust/crates/typed/src/algebra.rs` (`Requirements`, `Properties`, `compose_filter`, `PredicateLogic`, `compose_join`, `compose_group`, `compose_counted_bag`, `compose_expand_copies`, `compose_order_limit`, `check_right_columns_available`)
+  - `rust/crates/typed/src/algebra.rs` (`Requirements`, `Properties`, `compose_filter`, `compose_join`, `compose_group`, `compose_counted_bag`, `compose_expand_copies`, `compose_order_limit`, `check_right_columns_available`)
   - `rust/crates/typed/src/planning.rs` (`JoinAccess::{Points, Runs, Batch, Existence}`, `join_access`, `JoinAccessInputs::from_properties`, `adaptive_right_window`)
   - `rust/crates/typed/src/query/{tuple_expr.rs, tuple_predicate.rs, equijoin.rs, join_chain.rs, resumable.rs, group_page.rs}` (`JoinKey`, `KeyEquality::{Standard, Exact}`, `Tuples::keys_by` `require_present`, 3-valued boolean vs 2-valued comparison `F13-Q6`, `MaterializedRight`, `plan_group_seek`, `OrderedGroups`, `group_page_properties`)
   - `rust/crates/typed/src/maintained.rs`, `maintained/relational.rs`, `maintained/top_k.rs` (`MaintainedRelation`, `PartnerScope::{Complete, ProbedKeys}`, `KeyOutOfScope`, `empty_global` `F13-Q9`, `MaintainedTopK`, `F13-Q12` lookahead > limit, `classify_ranked_maintenance`, `ExactVectorCounter`)
