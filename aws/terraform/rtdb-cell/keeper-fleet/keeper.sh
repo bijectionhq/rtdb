@@ -241,6 +241,7 @@ discover_pools() {
 # - its TLS identity, which also signs fence replies;
 # - `hints`: its hint under `hint/<cell>/` in the cell's registers bucket,
 #   from which nodes choose segment members;
+# - `key_buckets`: where it reads that a segment's key is retired, before a drop;
 # - `quiet_ms` (the cell's writer silence `q`, equal to the nodes'),
 #   `segment_expiry_secs` (at least 60 × q) and `capacity`.
 render_config() {
@@ -264,7 +265,8 @@ render_config() {
             bucket: ("s3://" + .registers_bucket),
             advertise: $addresses,
             ttl_secs: .hint_ttl_secs
-        }
+        },
+        key_buckets
     } + (if ($pools | length) == 0 then {} else {
         advance_directory: {pools: $pools}
     } end)' "$deployment"

@@ -855,6 +855,7 @@ pub struct CollectionRecords<'a> {
 
 mod frontier;
 pub mod keeper_release;
+use keeper_release::DropsCompleted;
 mod release;
 mod retirement;
 mod staged_payload;
@@ -1504,7 +1505,7 @@ impl<'a> CollectionRecords<'a> {
 
         // The keepers' debt is durable before the key can go. `Ok` below means only that the key is gone: a keeper that
         // missed the drop, or every keeper when the segment belongs to another pool, still stores the bytes.
-        self.owe_keeper_release(segment, Lsn(extent.end), basis).await.map_err(DropCoveredError::Evidence)?;
+        self.owe_keeper_release(segment.into()).await.map_err(DropCoveredError::Evidence)?;
         let refusal = match log.drop_covered_segment(segment, Lsn(extent.end), basis).await {
             Ok(acknowledgement) => {
                 self.acknowledge_segment_drop(log, extent, acknowledgement).await.map_err(DropCoveredError::Evidence)?;
@@ -1712,9 +1713,16 @@ impl<'a> CollectionRecords<'a> {
             TerminalSegments::Local { segments, ended } => (segments, ended),
         };
         let terminal = local.first().map(|candidate| Uuid::from_u128(candidate.id().0));
+        let settled: BTreeSet<Uuid> = self.segment_retirements(log.database()).await?.into_iter()
+            .filter(|(_, row)| row.state.deadline().is_some()).map(|(segment, _)| segment).collect();
         let mut pending = Vec::new();
         for candidate in local {
             let id = Uuid::from_u128(candidate.id().0);
+            // The keepers' debt is durable before the journal names the segment. Its key can already be gone, and a later
+            // pass settles a journalled segment from the tombstone alone.
+            if !settled.contains(&id) {
+                self.owe_keeper_release(candidate.keepers()).await?;
+            }
             // Even a named-only predecessor has a checked range. The
             // tagged decision retains any earlier authenticated ancestry.
             let extent = terminal_extent(&candidate);
@@ -2440,19 +2448,25 @@ impl<'a> CollectionRecords<'a> {
         if self.is_disposed(database).await?
             || self.has_final_retirement(database).await?
             || self.read_root_register(database).await?.is_some()
-            || self.owes_keeper_releases(database).await?
             || !self.store.list(Some(&ObjectKey::new(format!("db/{database}/roots"))?)).await?.is_empty()
         {
             return Ok(None);
         }
+        // `Ready` is written only once every segment key of the log is settled, and permanently.
+        let Some(drops) = self.drops_completed(database, true).await? else { return Ok(None) };
         if !self.seal_disposal_leases(database, record).await? {
             return Ok(None);
         }
         self.sweep_segment_journals(database).await?;
         let record = self.read_disposal_completion(CollectionKey::DisposalReady { database }).await?
             .ok_or_else(malformed_disposal)?;
-        self.write_disposal_completion(CollectionKey::DisposalSettled { database }, record).await?;
+        self.write_disposal_settled(drops, record).await?;
         Ok(Some(record))
+    }
+
+    /// Forgets the ended database for good. It takes the proof that its keys and then its keepers gave up everything.
+    async fn write_disposal_settled(&self, drops: DropsCompleted, record: DisposalSettled) -> Result<()> {
+        self.write_disposal_completion(CollectionKey::DisposalSettled { database: drops.database() }, record).await
     }
 
     async fn sweep_segment_journals(&self, database: Uuid) -> Result<()> {

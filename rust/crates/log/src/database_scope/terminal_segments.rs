@@ -1,6 +1,8 @@
-use logkeeper_contract::{DbRef, EndCause, EndedKeys, Head, Lsn, Predecessor, ReadResult, Refusal, RootBasis, SegmentHeader, SegmentId, SegmentRef};
+use logkeeper_contract::{
+    DbRef, EndCause, EndedKeys, Head, Lsn, Member, Predecessor, ReadResult, Refusal, RootBasis, SegmentHeader, SegmentId, SegmentRef,
+};
 
-use super::{DatabaseLog, dead_keys::HistoryGivenUp};
+use super::{DatabaseLog, SegmentKeepers, dead_keys::HistoryGivenUp};
 
 pub enum TerminalSegments {
     Unconfirmed,
@@ -33,9 +35,9 @@ pub struct TerminalSegment {
 /// How the checked chain names a segment of this database.
 enum LocalLink {
     Opened(SegmentRef),
-    /// No keeper answers for its genesis. Its checked successor still names the segment, which is all that deleting its
-    /// key takes. What came before it is unknown.
-    Named { db: DbRef, id: SegmentId, base: Lsn },
+    /// No keeper answers for its genesis. Its checked successor still names the segment and its members, which is all that
+    /// deleting its key and asking its keepers to drop it take. What came before it is unknown.
+    Named { db: DbRef, id: SegmentId, members: Vec<Member>, base: Lsn },
 }
 
 impl TerminalSegment {
@@ -56,6 +58,14 @@ impl TerminalSegment {
     /// The segment, when a keeper still answered for its genesis.
     pub fn opened(&self) -> Option<&SegmentRef> {
         match &self.link { LocalLink::Opened(segment) => Some(segment), LocalLink::Named { .. } => None }
+    }
+
+    /// The segment and the keepers that may store its bytes.
+    pub fn keepers(&self) -> SegmentKeepers {
+        match &self.link {
+            LocalLink::Opened(segment) => SegmentKeepers::from(segment),
+            LocalLink::Named { db, id, members, .. } => SegmentKeepers { db: db.clone(), segment: *id, members: members.clone() },
+        }
     }
 }
 
@@ -104,9 +114,9 @@ impl DatabaseLog {
         while let Some(link) = segment {
             let current = match link {
                 LocalLink::Opened(current) => current,
-                LocalLink::Named { db, id, base } => {
+                LocalLink::Named { db, id, members, base } => {
                     if through.0.checked_add(1).is_none_or(|next| next < base.0) { return Err(Refusal::Corrupted); }
-                    local.push(TerminalSegment { link: LocalLink::Named { db, id, base }, end: through });
+                    local.push(TerminalSegment { link: LocalLink::Named { db, id, members, base }, end: through });
                     break;
                 }
             };
@@ -121,7 +131,9 @@ impl DatabaseLog {
                     let older = match self.segments.genesis(current.db(), *id, members).await {
                         Ok(older) if older.id == *id && older.genesis.base == *base && older.members() == members.as_slice() => LocalLink::Opened(older),
                         Ok(_) => return Err(Refusal::Corrupted),
-                        Err(refusal) if undescribed(&refusal) => LocalLink::Named { db: current.db().clone(), id: *id, base: *base },
+                        Err(refusal) if undescribed(&refusal) => LocalLink::Named {
+                            db: current.db().clone(), id: *id, members: members.clone(), base: *base,
+                        },
                         Err(error) => return Err(error),
                     };
                     (Some(older), *end)
@@ -145,7 +157,9 @@ impl DatabaseLog {
         match self.segments.genesis(&header.db, header.id(), &header.members).await {
             Ok(segment) if segment.genesis.header() == *header => Ok(LocalLink::Opened(segment)),
             Ok(_) => Err(Refusal::Corrupted),
-            Err(refusal) if undescribed(&refusal) => Ok(LocalLink::Named { db: header.db.clone(), id: header.id(), base: header.base }),
+            Err(refusal) if undescribed(&refusal) => Ok(LocalLink::Named {
+                db: header.db.clone(), id: header.id(), members: header.members.clone(), base: header.base,
+            }),
             Err(error) => Err(error),
         }
     }

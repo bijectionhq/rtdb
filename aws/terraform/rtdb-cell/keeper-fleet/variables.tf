@@ -162,8 +162,25 @@ variable "registers_bucket_name" {
   nullable    = false
 }
 
+# The key buckets belong to the RTDB cell. Before a keeper drops a segment, it
+# asks both whether they hold the permanent retirement marker of the segment's key.
+variable "key_buckets" {
+  description = "The key home's two buckets. A keeper reads the metadata of a segment key object only, so it needs no KMS permission."
+  type = object({
+    primary          = string
+    secondary        = string
+    secondary_region = string
+  })
+  nullable = false
+
+  validation {
+    condition     = var.key_buckets.primary != var.key_buckets.secondary
+    error_message = "Name two different key buckets."
+  }
+}
+
 variable "storage_domain" {
-  description = "The cell's storage domain, used to discover PoolDomain bindings and scope owner-feed directories."
+  description = "The cell's storage domain, used to discover PoolDomain bindings and to scope owner-feed directories and segment key reads."
   type        = string
 
   validation {

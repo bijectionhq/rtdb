@@ -12,7 +12,7 @@ use vstd::prelude::*;
 pub enum MemberBytes {
     /// No answer proves the member holds nothing of the segment.
     Owed,
-    /// The member signed its last position as a dropped segment, or it answered that it holds no such segment.
+    /// The member answered the drop with its tombstone, or that it holds no such segment.
     Released,
     /// An operator recorded that the member's store is destroyed.
     StoreDestroyed,
@@ -24,9 +24,9 @@ pub enum MemberBytes {
 pub enum MemberEvidence {
     /// The segment's key is tombstoned in both regions. It says nothing about the member's disk.
     KeyTombstoned,
-    /// The member did not answer, refused, or answered without its signed last position.
+    /// The member did not answer, or refused. A member that has not read both retired copies of the key refuses.
     Silent,
-    /// The member's verified answer that it holds nothing.
+    /// The member's answer that it holds nothing.
     Answered,
     /// The operator's record for this member's exact store.
     StoreDestroyed,
@@ -85,4 +85,11 @@ pub fn release_complete(key_tombstoned: bool, members: &[MemberBytes]) -> bool {
         at += 1;
     }
     true
+}
+
+/// Whether an ended database can be forgotten. The caller deletes the last record that leads to its log on `true`, so it
+/// relies on no key being left to drop, after which no new row can appear, and on no keeper owing a dropped segment.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (keys_settled && !keepers_owe)))]
+pub fn drops_complete(keys_settled: bool, keepers_owe: bool) -> bool {
+    keys_settled && !keepers_owe
 }

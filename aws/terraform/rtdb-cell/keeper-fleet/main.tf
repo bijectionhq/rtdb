@@ -2,8 +2,9 @@
 # over at least three zones, keepers on EC2 NVMe instance store. There is no
 # roster or reconciler: each keeper advertises itself under `hint/<cell>/`
 # in the cell's registers bucket, and nodes choose a segment's members from
-# those hints, one keeper per zone. Keepers store ciphertext only and need no
-# key-home or KMS access.
+# those hints, one keeper per zone. Keepers store ciphertext only. They have no
+# KMS access, and of the key home they only ask about segment key objects, to
+# drop a segment once its key is retired.
 
 data "aws_partition" "current" {}
 data "aws_region" "current" {}
@@ -172,6 +173,11 @@ locals {
     segment_expiry_secs  = var.timings.segment_expiry_secs
     hint_ttl_secs        = var.timings.hint_ttl_secs
     capacity             = var.timings.capacity
+    key_buckets = {
+      primary          = "s3://${var.key_buckets.primary}"
+      secondary        = "s3://${var.key_buckets.secondary}"
+      secondary_region = var.key_buckets.secondary_region
+    }
   }
 }
 
@@ -269,7 +275,7 @@ resource "aws_launch_template" "keeper" {
 # new keeper; every keeper is protected from scale-in, so a smaller size
 # terminates nothing until an operator chooses which keeper goes.
 resource "aws_autoscaling_group" "keeper" {
-  depends_on                       = [aws_iam_role_policy.keeper, aws_iam_role_policy.keeper_registers]
+  depends_on                       = [aws_iam_role_policy.keeper, aws_iam_role_policy.keeper_registers, aws_iam_role_policy.keeper_keys]
   for_each                         = local.zones
   name                             = "${var.name}-keepers-${each.key}"
   vpc_zone_identifier              = [each.value]

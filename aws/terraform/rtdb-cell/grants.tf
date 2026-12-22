@@ -63,7 +63,8 @@
 #             under the domain key. It writes, creates and deletes nothing in either bucket, and opens its pool's
 #             session-state key, which a node staged, without creating it.
 #   ingress   no domain storage and no keys.
-#   keeper    no keys and no key-home access (the keeper fleet's role): keepers store ciphertext only.
+#   keeper    `s3:GetObject` on `db/*/seg/*` in both buckets and no KMS permission (the keeper fleet's role): it asks
+#             whether a segment's key is retired before it drops the segment, and can read no key, wrapped or not.
 # Every process opens both buckets and may unwrap in either region, so every grant names both regions' buckets and
 # keys (`key_buckets`, `domain_keys`).
 

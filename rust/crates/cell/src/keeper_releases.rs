@@ -104,7 +104,7 @@ impl KeeperReleases {
 
     async fn settle(&self, database: Uuid, key: &rtdb_blob::key::ObjectKey) -> Result<bool> {
         let ledger = CollectionRecords::new(self.store.as_ref());
-        let Some(row) = ledger.keeper_release(key).await? else { return Ok(true) };
+        let Some(row) = ledger.keeper_release(database, key).await? else { return Ok(true) };
         let mut destroyed = Vec::new();
         for member in row.owing() {
             if self.records.keeper_store_destroyed(&self.cell, &member).await? {

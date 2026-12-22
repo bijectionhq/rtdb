@@ -13,7 +13,7 @@ fixture_zone=euw1-az1
 issued_zone=$fixture_zone
 serial=1
 mkdir "$scratch/store" "$scratch/runtime"
-printf '%s\n' '{"cell":"cell-a","registers_bucket":"registers"}' > "$scratch/deployment.json"
+printf '%s\n' '{"cell":"cell-a","registers_bucket":"registers","key_buckets":{"primary":"s3://keys","secondary":"s3://keys-replica","secondary_region":"eu-central-1"}}' > "$scratch/deployment.json"
 openssl req -new -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 1 -subj '/CN=keeper-test-ca' \
     -addext 'basicConstraints=critical,CA:TRUE' -keyout "$scratch/ca-key.pem" -out "$scratch/ca.pem"
 
@@ -93,4 +93,4 @@ aws() {
 pools=$(discover_pools "$scratch/registry.json" "$scratch/runtime")
 jq -e '. == [{domain: "main", name: "app"}]' <<< "$pools" >/dev/null
 render_config "$scratch/deployment.json" "$node" "$pools" '[fd00::1]:5448' |
-    jq -e --argjson pools "$pools" '.advance_directory.pools == $pools' >/dev/null
+    jq -e --argjson pools "$pools" '.advance_directory.pools == $pools and .key_buckets.secondary == "s3://keys-replica"' >/dev/null

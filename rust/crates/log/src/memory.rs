@@ -15,8 +15,11 @@ use logkeeper_contract::{
     KeeperId, KeyDigest, Member, NodeId, PoolId, PoolName, Role, Scope, SignKind, Signer, StoreIncarnation, Zone,
     verify_signature,
 };
-use logkeeper_keeper::{Held, KeeperIdentity, KeeperStore, StoreMint, StoreSettings};
-use logkeeper_proto::{SegReply, SegRequest};
+use logkeeper_keeper::{
+    Held, KeeperIdentity, KeeperStore, KeyCopies, KeyCopy, KeyNote, RetiredKey, SegmentKeyName, StoreMint,
+    StoreSettings, Unread,
+};
+use logkeeper_proto::{Bucket, RegisterError, SegRefusal, SegReply, SegRequest};
 use parking_lot::RwLock;
 use logkeeper_contract::effects::{Entropy, Monotonic, Skew, Skewed, WallClock};
 use rtdb_effects::Effects;
@@ -45,7 +48,38 @@ impl KeeperPort for BytelessKeepers {
     }
 
     fn call(&self, _: KeeperId, _: SegRequest) -> BoxFuture<'_, std::result::Result<SegReply, PortError>> {
-        Box::pin(async { Ok(SegReply::Refused(logkeeper_proto::SegRefusal::NotFound)) })
+        Box::pin(async { Ok(SegReply::Refused(SegRefusal::NotFound)) })
+    }
+}
+
+/// The two key buckets that a keeper set asks before it drops a segment. A set that was given none keeps every record.
+#[derive(Default)]
+struct KeyReads(RwLock<Option<KeyCopies>>);
+
+impl KeyReads {
+    async fn retired(&self, name: SegmentKeyName) -> Option<RetiredKey<SegmentKeyName>> {
+        let copies = self.0.read().clone();
+        copies?.retired(name).await
+    }
+}
+
+/// The copies an in-process keeper set reads from a key home over these two buckets ([`KeeperSet::read_keys`]).
+pub fn key_copies(primary: Arc<dyn Bucket>, secondary: Arc<dyn Bucket>) -> KeyCopies {
+    KeyCopies::new(Arc::new(BucketCopy(primary)), Arc::new(BucketCopy(secondary)))
+}
+
+/// One in-process key bucket. It keeps no labels, so the retirement marker's own bytes say what its label would.
+struct BucketCopy(Arc<dyn Bucket>);
+
+impl KeyCopy for BucketCopy {
+    fn note<'a>(&'a self, object: &'a str) -> BoxFuture<'a, std::result::Result<KeyNote, Unread>> {
+        Box::pin(async move {
+            match self.0.get(object).await {
+                Ok(Some((body, _))) => Ok(KeyNote::of_body(object, &body)),
+                Ok(None) | Err(RegisterError::Denied { .. }) => Err(Unread::Denied),
+                Err(_) => Err(Unread::Unavailable),
+            }
+        })
     }
 }
 
@@ -143,6 +177,7 @@ struct SharedKeepers {
     /// behind a simulation's back.
     monotonic: Arc<dyn Monotonic>,
     entropy: Arc<dyn Entropy>,
+    keys: KeyReads,
     slots: HashMap<KeeperId, RwLock<Option<Arc<KeeperStore>>>>,
     // Drop the stores and their WAL workers before removing the media.
     _root_guard: TempDir,
@@ -213,6 +248,17 @@ pub struct KeeperSet {
 }
 
 impl KeeperSet {
+    /// Lets every keeper of the set ask both key buckets whether a segment's key is retired. Until then a drop leaves
+    /// the records of a segment in place ([`SegRefusal::KeyNotRetired`]).
+    pub fn read_keys(&self, copies: KeyCopies) {
+        let keys = match &self.backend {
+            KeeperBackend::Disk(shared) => &shared.keys,
+            #[cfg(any(test, feature = "sim"))]
+            KeeperBackend::Simulated(sim) => sim.keys(),
+        };
+        *keys.0.write() = Some(copies);
+    }
+
     pub fn members(&self) -> Vec<Member> {
         match &self.backend {
             KeeperBackend::Disk(shared) => shared.members(),
@@ -442,12 +488,16 @@ impl KeeperPort for InProcessKeeperPort {
                     }
                 };
             };
+            if let SegRequest::Drop { .. } = &request {
+                return self.drop_segment(call, request).await;
+            }
             let clock = self.shared.monotonic.as_ref();
             let deadline = clock.now().saturating_add(bound);
             while clock.now() < deadline {
                 let asked = request.clone();
                 match call.decide(|store| store.hold(&self.caller, asked))? {
                     Held::Answer(reply) => return Ok(reply),
+                    Held::Key(_) => unreachable!("only a drop waits for a key"),
                     Held::Wait(wake) => {
                         tokio::select! {
                             biased;
@@ -462,7 +512,25 @@ impl KeeperPort for InProcessKeeperPort {
     }
 }
 
+impl InProcessKeeperPort {
+    /// A drop as a keeper connection serves it: the store decides, and names the key that it needs to read first.
+    async fn drop_segment(&self, call: KeeperCall, request: SegRequest) -> std::result::Result<SegReply, PortError> {
+        let caller = self.caller.clone();
+        let name = match call.clone().blocking(move |store| store.hold(&caller, request)).await? {
+            Held::Answer(reply) => return Ok(reply),
+            Held::Key(name) => name,
+            Held::Wait(_) => unreachable!("a drop waits for nothing but its key"),
+        };
+        let Some(key) = self.shared.keys.retired(name).await else {
+            return Ok(SegReply::Refused(SegRefusal::KeyNotRetired));
+        };
+        let caller = self.caller.clone();
+        call.blocking(move |store| store.drop_retired(&caller, key)).await
+    }
+}
+
 /// Passive admission for one keeper incarnation. A queued call does not keep a stopped store open.
+#[derive(Clone)]
 struct KeeperCall {
     shared: Arc<SharedKeepers>,
     keeper: KeeperId,
@@ -608,6 +676,7 @@ fn open_keepers(
         wall,
         monotonic,
         entropy,
+        keys: KeyReads::default(),
         slots: HashMap::with_capacity(keeper_count),
     };
     for member in shared.members() {
@@ -628,7 +697,7 @@ fn open_keepers(
 #[cfg(any(test, feature = "test-fixtures"))]
 mod fixture;
 #[cfg(any(test, feature = "test-fixtures"))]
-pub use fixture::{KeeperCell, WalSample, WalSyncTotals};
+pub use fixture::{KeeperCell, WalSample, WalSyncTotals, file_key_copies};
 
 #[cfg(test)]
 mod held_read_tests {

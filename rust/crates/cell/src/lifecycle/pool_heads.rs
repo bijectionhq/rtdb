@@ -1058,6 +1058,7 @@ mod tests {
         let keepers = MemoryKeepers::new(3, 3, 1_000).in_cell(cell_id.clone()).unwrap();
         let raw = Arc::new(logkeeper::MemoryRegisters::new());
         let keys = Arc::new(MemorySegmentKeys::new());
+        keepers.read_keys(keys.copies());
         let open = |pool: &Pool, node: u8| {
             let pool = logkeeper_testkit::test_pool(pool.as_str());
             let scope = Scope { cell: cell_id.clone(), pool: pool.clone() };
@@ -1197,15 +1198,18 @@ mod tests {
     impl World {
         fn new() -> Self {
             let cell = logkeeper_contract::CellId::new("cell").unwrap();
+            let keepers = logkeeper_testkit::MemoryKeepers::new(3, 3, 1_000).in_cell(cell.clone()).unwrap();
+            let keys = Arc::new(logkeeper_testkit::MemorySegmentKeys::new());
+            keepers.read_keys(keys.copies());
             Self {
-                keepers: logkeeper_testkit::MemoryKeepers::new(3, 3, 1_000).in_cell(cell.clone()).unwrap(),
+                keepers,
                 cell,
                 pool: logkeeper_testkit::test_pool("pool"),
                 store: Arc::new(DelayedPut {
                     inner: logkeeper::MemoryRegisters::new(), armed: Default::default(), held: Default::default(),
                     lose_after_apply: Default::default(),
                 }),
-                keys: Arc::new(logkeeper_testkit::MemorySegmentKeys::new()),
+                keys,
                 draws: Arc::default(),
             }
         }

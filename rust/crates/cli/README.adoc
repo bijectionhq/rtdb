@@ -6,6 +6,7 @@ With `deployment.local`, `rtdb run` can start Control and Node in one OS process
 The deployment's certificate identifies the data-pool node, and `process.local.controlIdentity` names the control-pool certificate and key under the same cell's trust anchors.
 A local deployment with one keeper zone uses one replica and a quorum of one.
 Run that keeper on IPv6 loopback and enable `local_single_keeper` in its configuration.
+Give it the deployment's `keys.directory` as `"key_buckets": {"directory": "/absolute/path"}`: it reads there that a segment's key is retired, and without it keeps every segment it stored.
 A multi-zone local deployment and every hosted deployment require at least three distinct keeper zones and use a quorum of two.
 
 [source,yaml]

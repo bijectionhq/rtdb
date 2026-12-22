@@ -19,7 +19,7 @@ mod storage_law;
 
 use support::{Cell, MEMBER_TTL, Node, NodeOptions, OTHER_POOL, POOL, Q, SegRefusal, SegReply, SegRequest, SegmentKey, cut, now_micros, segment_members};
 use logkeeper_contract::{
-    EndCause, Head, Head as Register, HeadRecord, HeadVersion, Lsn, Predecessor, Record, Refusal, RootBasis, SegmentId, SegmentRef,
+    EndCause, Head, Head as Register, HeadRecord, HeadVersion, KeeperId, Lsn, Predecessor, Record, Refusal, RootBasis, SegmentId, SegmentRef,
     WriteError,
 };
 use rtdb_log::lost_end::LostEnd;
@@ -1209,15 +1209,18 @@ async fn a_dropped_segments_key_leaves_its_keeper_bytes_unreadable() {
     let releases = node.keeper_releases();
     let pass = releases.pass(0).await.unwrap();
     assert_eq!((pass.owed, pass.settled), (1, 0), "a keeper that missed the drop keeps the row");
-    assert!(cell.stored(POOL, kept, segment).await.unwrap().is_some());
+    assert!(holds(&cell, kept, segment).await);
     cell.deliver_keeper_drops();
-    let mut settled = 0;
-    for _ in 0..2 { settled += releases.pass(0).await.unwrap().settled; }
-    assert_eq!(settled, 1);
-    assert!(cell.stored(POOL, kept, segment).await.unwrap().is_none_or(|records| records.is_empty()), "the keeper freed the segment");
+    assert_eq!(releases.pass(0).await.unwrap().settled, 1);
+    assert!(!holds(&cell, kept, segment).await, "the keeper freed the segment");
     assert_eq!(releases.pass(0).await.unwrap().owed, 0);
     assert_eq!(written(&node, db).await, docs(&[(1, "plaintext-one"), (2, "plaintext-two")]), "every row reads from the checkpoint");
     node.kill().await;
+}
+
+/// Whether `keeper` still stores a record of `segment`.
+async fn holds(cell: &Cell, keeper: KeeperId, segment: SegmentId) -> bool {
+    cell.stored(POOL, keeper, segment).await.unwrap().is_ok_and(|records| !records.is_empty())
 }
 
 fn contains(haystack: &[u8], needle: &[u8]) -> bool { haystack.windows(needle.len()).any(|window| window == needle) }
@@ -1279,9 +1282,7 @@ async fn a_pool_move_rehomes_one_head_with_continuous_versions() {
     let releases = first.keeper_releases();
     releases.release_holds().await.unwrap();
     assert!(records.pool_holds_segments(&old).await.unwrap(), "a row still names the old pool");
-    let mut settled = 0;
-    for _ in 0..2 { settled += releases.pass(0).await.unwrap().settled; }
-    assert_eq!(settled, 1);
+    assert_eq!(releases.pass(0).await.unwrap().settled, 1);
     releases.release_holds().await.unwrap();
     assert!(!records.pool_holds_segments(&old).await.unwrap());
     first.kill().await;
@@ -2588,8 +2589,6 @@ async fn a_writer_key_under_another_pools_certificate_is_refused_not_in_scope() 
     let reader_key = rtdb_identity::NodeKey::generate().unwrap();
     let reader = cell.certificate(OTHER_POOL, &reader_key).await.unwrap();
     let reader = cell.raw_keeper(&reader).unwrap();
-    // The keepers judge the certificate before the evidence, so any signer's evidence does.
-    let signer = logkeeper_contract::Signer::from_seed(&[1; 32]);
     for member in &genesis.members {
         let state = cell.keepers().state(member.keeper, segment).expect("a member holds the segment");
         let tip = state.tip.expect("the member holds the write");
@@ -2598,7 +2597,7 @@ async fn a_writer_key_under_another_pools_certificate_is_refused_not_in_scope() 
         let requests = [
             SegRequest::Append { segment, at, records: vec![record.clone()], seal: tip, max_wall_us: None },
             SegRequest::Beacon { segment, seal: tip },
-            logkeeper_testkit::drop_to(&genesis, &signer, state.accepted),
+            SegRequest::Drop { segment },
         ];
         for request in requests {
             let reply = raw.call(member.keeper, request.clone()).await.unwrap();
@@ -2711,7 +2710,9 @@ async fn a_dropped_parent_is_reclaimed_around_what_its_live_fork_child_still_rea
     let parent_only = uploads(&cell).await.difference(&before_parent_write).cloned().collect::<std::collections::BTreeSet<_>>();
     assert!(!parent_only.is_empty(), "the parent published objects after the child's fork");
     drop(session);
-    let (Head::Hot { segment, .. }, _) = node.head_version(parent).await.unwrap() else { panic!("the write woke the parent") };
+    let (Head::Hot { segment, genesis, .. }, _) = node.head_version(parent).await.unwrap() else { panic!("the write woke the parent") };
+    let missed = genesis.members[0].keeper;
+    cell.omit_keeper_drop(missed, segment);
 
     assert!(matches!(node.drop_db(parent, "parent").await.unwrap(), LifecycleOutcome::Dropped { .. }));
     assert!(matches!(node.head_version(parent).await.unwrap().0, Head::End { cause: EndCause::Terminal { memo, .. }, .. } if memo.is_empty()),
@@ -2735,9 +2736,25 @@ async fn a_dropped_parent_is_reclaimed_around_what_its_live_fork_child_still_rea
     assert_eq!(written(&node, child).await, docs(&[(1, "inherited"), (3, "child")]));
 
     assert!(matches!(node.drop_db(child, "child").await.unwrap(), LifecycleOutcome::Dropped { .. }));
+    // One keeper never heard the drop, so the ended parent is not forgotten and its row names what is owed.
+    let owed = format!("collection/keeper-release/{}/", parent.0.simple());
+    for _ in 0..100 {
+        if !under(&cell, &owed).await.is_empty() { break; }
+        node.dispose_due().await.unwrap();
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    for _ in 0..3 { node.dispose_due().await.unwrap(); }
+    assert!(!under(&cell, &owed).await.is_empty(), "the missed keeper still owes the parent's segment");
+    assert!(disposal.disposal_settled(parent.0).await.unwrap().is_none(), "a keeper still stores the parent's segment");
+    assert!(holds(&cell, missed, segment).await);
+    cell.deliver_keeper_drops();
     wait_for_storage_disposal(&cell, &node, &[parent, child]).await;
+    for member in &genesis.members {
+        assert!(!holds(&cell, member.keeper, segment).await, "no keeper stores the ended parent's segment");
+    }
     for db in [parent, child] {
-        for prefix in [format!("db/{}/", db.0), format!("collection/roots/{}", db.0.simple()), format!("~rtdb-v1/{}/", db.0.simple()),
+        for prefix in [format!("db/{}/", db.0), format!("collection/keeper-release/{}/", db.0.simple()),
+            format!("collection/roots/{}", db.0.simple()), format!("~rtdb-v1/{}/", db.0.simple()),
             format!("lineage/{}/", db.0.simple()), format!("collection/claims/{}/", db.0.simple()), format!("collection/retired/{}/", db.0.simple())] {
             assert_eq!(under(&cell, &prefix).await, Vec::<String>::new(), "nothing remains under {prefix}");
         }

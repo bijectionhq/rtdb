@@ -2599,6 +2599,7 @@ mod tests {
         let keepers = MemoryKeepers::new(3, 3, 1_000).in_cell(cell.clone()).unwrap();
         let registers = Arc::new(MemoryRegisters::new());
         let keys = Arc::new(MemorySegmentKeys::new());
+        keepers.read_keys(keys.copies());
         let open = |name, node: u8| {
             let pool = logkeeper_testkit::test_pool(name);
             let scope = Scope { cell: cell.clone(), pool: pool.clone() };

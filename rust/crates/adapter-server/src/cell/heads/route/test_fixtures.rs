@@ -322,6 +322,7 @@ impl Fixture {
         let head_registers = CountingRegisters::new(changing.clone());
         let scoped_heads = Arc::new(ScopedHeadRegisters::new(head_registers.clone()));
         let segment_keys = Arc::new(MemorySegmentKeys::new());
+        memory.read_keys(segment_keys.copies());
         let roots = Arc::new(WatchRoots::default());
         let root_fetch = root_fetch.unwrap_or_else(|| roots.clone());
         let log = Arc::new(Log::new(

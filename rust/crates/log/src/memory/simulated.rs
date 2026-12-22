@@ -16,16 +16,16 @@ use logkeeper_contract::{
     KeyDigest, Member, NodeId, PoolId, Role, SignKind, Signer, StoreIncarnation,
 };
 use logkeeper_keeper::{
-    ClockReading, Held, KeeperIdentity, SimAppendTicket, SimDisk, SimDiskFaults, SimDiskStats,
-    SimKeeperConfig, SimKeeperStore, SimWalMode, StoreMint,
+    ClockReading, Held, KeeperIdentity, RetiredKey, SegmentKeyName, SimAppendTicket, SimDisk, SimDiskFaults,
+    SimDiskStats, SimKeeperConfig, SimKeeperStore, SimWalMode, StoreMint,
 };
-use logkeeper_proto::{SegReply, SegRequest};
+use logkeeper_proto::{SegRefusal, SegReply, SegRequest};
 use parking_lot::{Mutex, RwLock};
 use logkeeper_contract::effects::{Entropy, Monotonic, Skew, Skewed, Tick, WallClock};
 use rtdb_effects::Effects;
 use rtdb_value::error::{Anomaly, Result};
 
-use super::{KeeperBackend, KeeperSet, SimWalCut, KeeperMedia, KeeperPublicKeys, KeeperSigningKey, WriterIdentity, scoped_message};
+use super::{KeeperBackend, KeeperSet, KeyReads, SimWalCut, KeeperMedia, KeeperPublicKeys, KeeperSigningKey, WriterIdentity, scoped_message};
 use crate::keeper::{KeeperBoundary, Placement};
 
 /// The first matching wire attempt, including refusals. Only a disk hit
@@ -202,6 +202,7 @@ pub(super) struct SimulatedKeepers {
     schedule: Mutex<Schedule>,
     isolated: Mutex<Option<(SegmentId, KeeperId)>>,
     default_disk_faults: Mutex<SimDiskFaults>,
+    keys: KeyReads,
     slots: BTreeMap<KeeperId, Mutex<KeeperSlot>>,
 }
 
@@ -304,6 +305,7 @@ impl SimulatedKeepers {
             schedule: Mutex::new(Schedule::Idle),
             isolated: Mutex::new(None),
             default_disk_faults: Mutex::new(SimDiskFaults::calm()),
+            keys: KeyReads::default(),
             slots,
         });
         for &keeper in shared.slots.keys() {
@@ -339,7 +341,12 @@ impl SimulatedKeepers {
         )
     }
 
-    /// Fork between simulation turns, with no outstanding calls or advance waiters.
+    pub(super) fn keys(&self) -> &KeyReads {
+        &self.keys
+    }
+
+    /// Fork between simulation turns, with no outstanding calls or advance waiters. The fork reads no key bucket until
+    /// it is given its own ([`KeeperSet::read_keys`]), so a branch never sees the key home of another.
     /// The caller supplies independent clocks and entropy at the same instant and cursor.
     pub(super) fn fork_snapshot(&self, effects: &Effects) -> Result<Arc<Self>> {
         let mut slots = BTreeMap::new();
@@ -377,6 +384,7 @@ impl SimulatedKeepers {
             schedule: Mutex::new(self.schedule.lock().clone()),
             isolated: Mutex::new(*self.isolated.lock()),
             default_disk_faults: Mutex::new(*self.default_disk_faults.lock()),
+            keys: KeyReads::default(),
             slots,
         }))
     }
@@ -558,6 +566,31 @@ impl SimulatedKeepers {
             .ok_or(PortError::Unreachable)
     }
 
+    /// A keeper whose disk failed stops there and restarts from its torn disk on the next call.
+    fn crash_on_disk_fault(slot: &mut KeeperSlot) -> PortError {
+        if let Some(failed) = slot.running.take() {
+            slot.disk.crash();
+            slot.crashed_skew = Some(failed.clock.skew());
+        }
+        PortError::Unreachable
+    }
+
+    /// Drops the segment whose key `keeper` read as retired, in the process that asked for it.
+    fn drop_retired(
+        &self, process: &Arc<()>, caller: &Caller, keeper: KeeperId, key: RetiredKey<SegmentKeyName>,
+    ) -> std::result::Result<SegReply, PortError> {
+        let mut guard = self.slots.get(&keeper).ok_or(PortError::Unreachable)?.lock();
+        let Some(running) = guard.running.as_mut().filter(|running| Arc::ptr_eq(process, &running.process)) else {
+            return Err(PortError::Unreachable);
+        };
+        let wall_us = running.clock.now().as_micros();
+        let reading = ClockReading::Synced { wall_us, max_error_us: 0 };
+        match running.store.drop_retired(caller, key, self.now_ms(), wall_us, reading) {
+            Ok(reply) => Ok(reply),
+            Err(_) => Err(Self::crash_on_disk_fault(&mut guard)),
+        }
+    }
+
     fn step(
         &self,
         process: &Arc<()>,
@@ -580,23 +613,15 @@ impl SimulatedKeepers {
             wall_us,
             max_error_us: 0,
         };
-        let crash_on_disk_fault = |guard: &mut KeeperSlot| {
-            if let Some(failed) = guard.running.take() {
-                let skew = failed.clock.skew();
-                guard.disk.crash();
-                guard.crashed_skew = Some(skew);
-            }
-            PortError::Unreachable
-        };
         // Maintenance may persist earlier deferred notes or rotate the WAL.
         // Keep its fault points separate from the incoming append's ticket.
         if running.store.tick_maintenance(now_ms, wall_us, reading).is_err() {
-            return Err(crash_on_disk_fault(&mut guard));
+            return Err(Self::crash_on_disk_fault(&mut guard));
         }
         if hold_until.is_some_and(|deadline| self.monotonic.now() < deadline) {
             return match running.store.hold(caller, request, now_ms, wall_us, reading) {
                 Ok(held) => Ok(held),
-                Err(_) => Err(crash_on_disk_fault(&mut guard)),
+                Err(_) => Err(Self::crash_on_disk_fault(&mut guard)),
             };
         }
         if let SegRequest::Append { segment, at, records, seal, .. } = &request {
@@ -619,13 +644,13 @@ impl SimulatedKeepers {
                 *schedule = Schedule::Observed(Box::new(attempt));
                 return match reply {
                     Ok(reply) => Ok(Held::Answer(reply)),
-                    Err(_) => Err(crash_on_disk_fault(&mut guard)),
+                    Err(_) => Err(Self::crash_on_disk_fault(&mut guard)),
                 };
             }
         }
         match running.store.step(caller, request, now_ms, wall_us, reading) {
             Ok(reply) => Ok(Held::Answer(reply)),
-            Err(_) => Err(crash_on_disk_fault(&mut guard)),
+            Err(_) => Err(Self::crash_on_disk_fault(&mut guard)),
         }
     }
 }
@@ -704,6 +729,12 @@ impl KeeperPort for SimulatedKeeperPort {
                 while clock.now() < deadline {
                     match self.shared.step(&process, &self.caller, keeper, request.clone(), Some(deadline))? {
                         Held::Answer(reply) => return Ok(reply),
+                        Held::Key(name) => {
+                            return match self.shared.keys.retired(name).await {
+                                Some(key) => self.shared.drop_retired(&process, &self.caller, keeper, key),
+                                None => Ok(SegReply::Refused(SegRefusal::KeyNotRetired)),
+                            };
+                        }
                         Held::Wait(wake) => tokio::select! {
                             biased;
                             () = clock.sleep_until(deadline) => break,
@@ -714,7 +745,7 @@ impl KeeperPort for SimulatedKeeperPort {
             }
             match self.shared.step(&process, &self.caller, keeper, request, None)? {
                 Held::Answer(reply) => Ok(reply),
-                Held::Wait(_) => unreachable!("a step without registration cannot wait"),
+                Held::Wait(_) | Held::Key(_) => unreachable!("a step without registration cannot wait"),
             }
         })
     }

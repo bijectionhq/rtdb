@@ -24,7 +24,7 @@ pub(crate) const MAX_ANNEX_RETRY: usize = 16;
 
 mod dead_keys;
 mod keeper_release;
-pub use keeper_release::{MemberReleased, RELEASE_CALL_TIMEOUT, RELEASE_CALLS_PER_MEMBER};
+pub use keeper_release::{MemberReleased, RELEASE_CALL_TIMEOUT, RELEASE_CALLS_PER_MEMBER, SegmentKeepers};
 use keeper_release::OwnKeepers;
 pub use dead_keys::HistoryGivenUp;
 mod terminal_segments;

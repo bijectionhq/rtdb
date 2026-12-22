@@ -2,7 +2,7 @@
 
 use super::*;
 use parking_lot::Mutex;
-use logkeeper_contract::SegmentKeys;
+use logkeeper_contract::{SegmentKeyRetirement, SegmentKeys};
 
 /// How far a [`KeeperCell`] keeper's reading may move on before the cell restarts it, so that its next signature is an
 /// incarnation's first and may jump: within an incarnation, [`logkeeper_contract::MAX_WITNESS_STEP`] bounds a step.
@@ -61,6 +61,57 @@ struct CellClocks {
 struct KeeperClock {
     offset: i64,
     started: i64,
+}
+
+/// The cell's one key home as its keepers ask it. It answers for both buckets, because it calls a key retired only once
+/// both hold the marker.
+fn home_copies(keys: &Arc<dyn SegmentKeys>, scope: &Scope) -> KeyCopies {
+    let copy = Arc::new(HomeCopy { keys: Arc::clone(keys), domain: scope.pool.domain.clone() });
+    KeyCopies::new(copy.clone(), copy)
+}
+
+/// The copies of a key home stored as local files under `root` (`primary/`, `secondary/`). They answer on the first poll,
+/// as Logkeeper's in-memory keepers need.
+pub fn file_key_copies(root: &std::path::Path) -> KeyCopies {
+    KeyCopies::new(Arc::new(FileCopy(root.join("primary"))), Arc::new(FileCopy(root.join("secondary"))))
+}
+
+struct FileCopy(PathBuf);
+
+impl KeyCopy for FileCopy {
+    fn note<'a>(&'a self, object: &'a str) -> BoxFuture<'a, std::result::Result<KeyNote, Unread>> {
+        let held = fs::read(self.0.join(format!("{object}{}", logkeeper_proto::LOCAL_KEY_SUFFIX)));
+        Box::pin(async move { held.map(|body| KeyNote::of_body(object, &body)).map_err(|_| Unread::Denied) })
+    }
+}
+
+struct HomeCopy {
+    keys: Arc<dyn SegmentKeys>,
+    domain: DomainId,
+}
+
+impl HomeCopy {
+    fn named(&self, object: &str) -> Option<(logkeeper_contract::DbId, logkeeper_contract::SegmentId)> {
+        let path = object.strip_prefix(&logkeeper_proto::key_home_prefix(self.domain.as_str()))?;
+        let (db, segment) = path.strip_prefix("db/")?.split_once("/seg/")?;
+        let number = |hex: &str| u128::from_str_radix(hex, 16).ok();
+        Some((logkeeper_contract::DbId(number(db)?), logkeeper_contract::SegmentId(number(segment)?)))
+    }
+}
+
+impl KeyCopy for HomeCopy {
+    fn note<'a>(&'a self, object: &'a str) -> BoxFuture<'a, std::result::Result<KeyNote, Unread>> {
+        Box::pin(async move {
+            let (db, segment) = self.named(object).ok_or(Unread::Denied)?;
+            match self.keys.observe_retirement(&self.domain, db, segment).await {
+                Ok(SegmentKeyRetirement::Retired) => {
+                    Ok(KeyNote::new(logkeeper_law::KEY_TOMBSTONE_LEN, Some(object.to_owned())))
+                }
+                Ok(_) => Ok(KeyNote::new(0, None)),
+                Err(_) => Err(Unread::Unavailable),
+            }
+        })
+    }
 }
 
 pub use logkeeper_keeper::WalSyncTotals;
@@ -157,6 +208,7 @@ impl KeeperCell {
         )?;
         let keepers = KeeperSet { backend: KeeperBackend::Simulated(Arc::clone(&sim)) };
         let ports = KeeperPorts { backend: KeeperBackend::Simulated(sim) };
+        keepers.read_keys(home_copies(&segment_keys, &scope));
         let clocks = keepers.members().into_iter().map(|member| (member.keeper, KeeperClock { offset: 0, started: 0 })).collect();
         Ok(Self {
             shared: Arc::new(CellShared {
@@ -205,6 +257,7 @@ impl KeeperCell {
                 Ok(Signer::from_seed(&seed))
             },
         )?;
+        keepers.read_keys(home_copies(&segment_keys, &scope));
         let clocks = keepers.members().into_iter().map(|member| (member.keeper, KeeperClock { offset: 0, started: 0 })).collect();
         Ok(Self {
             shared: Arc::new(CellShared {

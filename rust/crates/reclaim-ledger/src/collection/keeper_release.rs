@@ -2,25 +2,27 @@
 //! (`collection/keeper-release/<db>/<segment>/<pool>`).
 //!
 //! The journal row beside it settles once the segment's key is gone from both regions, and a keeper that missed the drop
-//! is not in that fact. This row is, and it alone owns it. It is written before the first `drop_segment`, holds the whole
-//! segment and a checkpoint that covers it, and names the segment's pool, whose nodes alone ask the keepers. It outlives
-//! the key, the journal row, the writer and the pool the database moved to, and is deleted only when every genesis member
-//! answered or its store is recorded as destroyed.
+//! is not in that fact. This row is, and it alone owns it. It is written before the segment's key can be destroyed, while
+//! the database lives and when it ends alike. It holds the segment's genesis members and names its pool, whose nodes
+//! alone ask the keepers. It outlives the key, the journal row, the writer and the pool the database moved to, and is
+//! deleted only when every genesis member answered or its store is recorded as destroyed. An ended database is forgotten
+//! only once it has no row left ([`DropsCompleted`]).
 
 use std::time::Duration;
 
 use bytes::Bytes;
-use logkeeper_contract::{Checkpoint, Lsn, Member, Refusal, SegmentGenesis, SegmentRef};
+use logkeeper_contract::{
+    CellId, DbId, DbRef, DomainId, KeeperId, Member, PoolId, PoolName, Refusal, SegmentId, StoreIncarnation, Zone,
+};
 use rtdb_blob::{CreateOutcome, DeleteOutcome, ReplaceOutcome, key::ObjectKey};
-use rtdb_log::{DatabaseLog, TrimBasis, database_scope::{RELEASE_CALL_TIMEOUT, RELEASE_CALLS_PER_MEMBER}};
+use rtdb_log::{DatabaseLog, database_scope::{RELEASE_CALL_TIMEOUT, RELEASE_CALLS_PER_MEMBER, SegmentKeepers}};
 use rtdb_store::ObjectRead;
 use rtdb_value::error::{Anomaly, Result};
-use rtdb_value::ordered_hex::hex_bytes;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::{CollectionKey, CollectionRecords, bad_key};
-pub use super::release::{MemberBytes, MemberEvidence, release_complete, settle_member};
+pub use super::release::{MemberBytes, MemberEvidence, drops_complete, release_complete, settle_member};
 
 const KEEPER_RELEASE_FORMAT: u8 = 1;
 const KEEPER_RELEASE_PREFIX: &str = "collection/keeper-release";
@@ -34,10 +36,6 @@ pub const KEEPER_RELEASES_PER_PASS: usize = 256;
 /// Rows one pass asks for at the same time.
 pub const KEEPER_RELEASES_AT_ONCE: usize = 16;
 
-/// Passes a segment can need once all its members answer: a member with a tail above the checkpoint gives it up only on
-/// the signed last positions of a quorum, which an earlier pass collects.
-const PASSES_PER_RELEASE: u32 = 2;
-
 /// By when the bytes of every one of `owed` segments of a pool are gone from its keepers' disks. It runs from the moment
 /// their keys are tombstoned in both regions, every genesis member answers and a node of the segments' own pool runs. A
 /// database that moved leaves its earlier segments to its former pool, so that pool needs a running node too, and it
@@ -48,24 +46,32 @@ pub const fn physical_destruction_bound(owed: usize) -> Duration {
     let pass = KEEPER_RELEASE_RETRY.saturating_add(RELEASE_CALL_TIMEOUT.saturating_mul(RELEASE_CALLS_PER_MEMBER * rounds));
     let passes = owed.div_ceil(KEEPER_RELEASES_PER_PASS);
     let passes = if passes > u32::MAX as usize { u32::MAX } else { passes as u32 };
-    pass.saturating_mul(passes.saturating_mul(PASSES_PER_RELEASE))
+    pass.saturating_mul(passes)
 }
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct StoredRelease {
     format: u8,
-    genesis: String,
-    coverage: String,
-    members: Vec<MemberBytes>,
+    cell: String,
+    domain: String,
+    members: Vec<StoredMember>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StoredMember {
+    keeper: Uuid,
+    zone: String,
+    store: Uuid,
+    bytes: MemberBytes,
 }
 
 /// A dropped segment whose bytes some keeper may still store.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct KeeperRelease {
-    segment: SegmentRef,
-    coverage: Checkpoint,
-    /// One entry for each genesis member, in genesis order.
+    kept: SegmentKeepers,
+    /// One entry for each of `kept.members`, in genesis order.
     members: Vec<MemberBytes>,
 }
 
@@ -73,92 +79,102 @@ fn malformed_release() -> Anomaly {
     Anomaly::from_code(crate::errors::RETIREMENT_RECORD, "The keeper release row is malformed")
 }
 
-fn unhex_bytes(text: &str) -> Option<Vec<u8>> {
-    if !text.len().is_multiple_of(2) || !text.is_ascii() {
-        return None;
-    }
-    (0..text.len()).step_by(2).map(|at| u8::from_str_radix(&text[at..at + 2], 16).ok()).collect()
+/// Proof that nothing of an ended database is left on any keeper that its log names: every segment key is tombstoned in
+/// both regions and every keeper gave up what it stored. Only [`CollectionRecords::drops_completed`] makes one, and the
+/// record that forgets the database takes it.
+pub struct DropsCompleted {
+    database: Uuid,
+}
+
+impl DropsCompleted {
+    pub fn database(&self) -> Uuid { self.database }
 }
 
 impl KeeperRelease {
-    fn owed(segment: &SegmentRef, coverage: &Checkpoint) -> Result<Self> {
-        if !segment.consistent() || !coverage.db.same_database(segment.db()) || segment.members().is_empty() {
+    fn owed(kept: SegmentKeepers) -> Result<Self> {
+        if kept.members.is_empty() {
             return Err(rtdb_log::log_error(Refusal::InvalidBasis));
         }
-        Ok(Self {
-            segment: segment.clone(), coverage: coverage.clone(), members: vec![MemberBytes::Owed; segment.members().len()],
-        })
+        Ok(Self { members: vec![MemberBytes::Owed; kept.members.len()], kept })
     }
 
-    pub fn segment(&self) -> &SegmentRef { &self.segment }
+    /// The segment and its genesis members.
+    pub fn kept(&self) -> &SegmentKeepers { &self.kept }
 
-    pub fn pool(&self) -> &str { self.segment.db().pool.name.as_str() }
+    pub fn pool(&self) -> &str { self.kept.db.pool.name.as_str() }
 
     /// The members that have not settled.
     pub fn owing(&self) -> Vec<Member> {
-        self.segment.members().iter().zip(&self.members)
+        self.kept.members.iter().zip(&self.members)
             .filter(|(_, state)| matches!(state, MemberBytes::Owed)).map(|(member, _)| member.clone()).collect()
     }
 
     fn key(&self) -> CollectionKey {
         CollectionKey::KeeperRelease {
-            database: Uuid::from_u128(self.segment.db().db.0), segment: Uuid::from_u128(self.segment.id.0),
+            database: Uuid::from_u128(self.kept.db.db.0), segment: Uuid::from_u128(self.kept.segment.0),
             pool: self.pool().to_owned(),
         }
     }
 
     fn encode(&self) -> Result<Bytes> {
         serde_json::to_vec(&StoredRelease {
-            format: KEEPER_RELEASE_FORMAT, genesis: hex_bytes(&self.segment.genesis.bytes()),
-            coverage: hex_bytes(&self.coverage.bytes()), members: self.members.clone(),
+            format: KEEPER_RELEASE_FORMAT, cell: self.kept.db.cell.as_str().to_owned(),
+            domain: self.kept.db.pool.domain.as_str().to_owned(),
+            members: self.kept.members.iter().zip(&self.members).map(|(member, bytes)| StoredMember {
+                keeper: Uuid::from_u128(member.keeper.0), zone: member.zone.as_str().to_owned(),
+                store: Uuid::from_u128(member.store.0), bytes: *bytes,
+            }).collect(),
         }).map(Bytes::from).map_err(|_| malformed_release())
     }
 
-    /// Decodes the row stored at `key`, which must be the segment the row holds.
-    fn decode(key: &ObjectKey, bytes: &[u8]) -> Result<Self> {
+    /// Decodes the row stored at `key`, which names the database, the segment and its pool.
+    fn decode(key: &ObjectKey, database: Uuid, bytes: &[u8]) -> Result<Self> {
+        let CollectionKey::KeeperRelease { segment, pool, .. } = CollectionKey::parse(key, database)? else {
+            return Err(bad_key(key, "unexpected key under keeper release prefix"));
+        };
         let stored: StoredRelease = serde_json::from_slice(bytes).map_err(|_| malformed_release())?;
-        let genesis = unhex_bytes(&stored.genesis).and_then(|bytes| SegmentGenesis::decode(&bytes)).ok_or_else(malformed_release)?;
-        let coverage = unhex_bytes(&stored.coverage).and_then(|bytes| Checkpoint::decode(&bytes)).ok_or_else(malformed_release)?;
-        let row = Self { members: stored.members, ..Self::owed(&SegmentRef::new(genesis), &coverage)? };
-        if stored.format != KEEPER_RELEASE_FORMAT || row.members.len() != row.segment.members().len()
-            || row.key().encode()? != *key
-        {
-            return Err(bad_key(key, "the keeper release row belongs to another segment"));
+        if stored.format != KEEPER_RELEASE_FORMAT || stored.members.is_empty() {
+            return Err(malformed_release());
         }
-        Ok(row)
+        let place = CellId::new(stored.cell).zip(DomainId::new(stored.domain)).zip(PoolName::new(pool));
+        let Some(((cell, domain), name)) = place else { return Err(malformed_release()) };
+        let (mut chosen, mut members) = (Vec::new(), Vec::new());
+        for member in stored.members {
+            chosen.push(Member {
+                keeper: KeeperId(member.keeper.as_u128()), zone: Zone::new(member.zone).ok_or_else(malformed_release)?,
+                store: StoreIncarnation(member.store.as_u128()),
+            });
+            members.push(member.bytes);
+        }
+        let db = DbRef { cell, pool: PoolId { domain, name }, db: DbId(database.as_u128()) };
+        Ok(Self { kept: SegmentKeepers { db, segment: SegmentId(segment.as_u128()), members: chosen }, members })
     }
 }
 
 impl CollectionRecords<'_> {
-    /// Records, before the first drop of `segment`, that its keepers owe its bytes. A row already there keeps its settled
-    /// members and takes the later checkpoint. The checkpoint is the trim decision's, which must cover the segment to `end`.
-    pub(super) async fn owe_keeper_release(&self, segment: &SegmentRef, end: Lsn, basis: &TrimBasis) -> Result<()> {
-        if !basis.covers(segment.db(), end) {
-            return Err(rtdb_log::log_error(Refusal::InvalidBasis));
-        }
-        let owed = KeeperRelease::owed(segment, basis.checkpoint())?;
+    /// Records, before the segment's key can be destroyed, that its keepers owe its bytes. A row already there keeps the
+    /// members it settled.
+    pub(super) async fn owe_keeper_release(&self, kept: SegmentKeepers) -> Result<()> {
+        let database = Uuid::from_u128(kept.db.db.0);
+        let owed = KeeperRelease::owed(kept)?;
         let key = owed.key().encode()?;
         let mut backoff = self.store.cas_backoff();
         loop {
             backoff.wait().await;
-            let installed = match self.store.get_tagged(&key).await? {
-                None => matches!(self.store.create(&key, owed.encode()?).await?, CreateOutcome::Created(_)),
-                Some((bytes, tag)) => {
-                    let mut held = KeeperRelease::decode(&key, &bytes)?;
-                    if held.segment != owed.segment {
-                        return Err(malformed_release());
-                    }
-                    if held.coverage.through >= owed.coverage.through {
-                        return Ok(());
-                    }
-                    held.coverage = owed.coverage.clone();
-                    matches!(self.store.replace(&key, &tag, held.encode()?).await?, ReplaceOutcome::Replaced(_))
-                }
-            };
-            if installed {
+            if let Some((bytes, _)) = self.store.get_tagged(&key).await? {
+                return if KeeperRelease::decode(&key, database, &bytes)?.kept == owed.kept { Ok(()) } else { Err(malformed_release()) };
+            }
+            if matches!(self.store.create(&key, owed.encode()?).await?, CreateOutcome::Created(_)) {
                 return Ok(());
             }
         }
+    }
+
+    /// Whether the keepers of the ended `database` gave up everything. `keys_settled` says that every segment key of its
+    /// log is tombstoned in both regions: no segment can still be dropped then, so no row can still appear.
+    pub(super) async fn drops_completed(&self, database: Uuid, keys_settled: bool) -> Result<Option<DropsCompleted>> {
+        let keepers_owe = self.owes_keeper_releases(database).await?;
+        Ok(drops_complete(keys_settled, keepers_owe).then_some(DropsCompleted { database }))
     }
 
     /// Whether a keeper of any pool still owes bytes of `database`.
@@ -200,9 +216,9 @@ impl CollectionRecords<'_> {
     }
 
     /// Reads the row at `key`, or `None` once it settled.
-    pub async fn keeper_release(&self, key: &ObjectKey) -> Result<Option<KeeperRelease>> {
+    pub async fn keeper_release(&self, database: Uuid, key: &ObjectKey) -> Result<Option<KeeperRelease>> {
         match self.store.read_object(key, ObjectRead::Fresh).await {
-            Ok(bytes) => KeeperRelease::decode(key, &bytes).map(Some),
+            Ok(bytes) => KeeperRelease::decode(key, database, &bytes).map(Some),
             Err(rtdb_blob::error::Error::MissingObject(_)) => Ok(None),
             Err(error) => Err(error.into()),
         }
@@ -212,7 +228,7 @@ impl CollectionRecords<'_> {
     pub async fn settle_database_releases(&self, log: &DatabaseLog) -> Result<()> {
         let prefix = ObjectKey::new(format!("{KEEPER_RELEASE_PREFIX}/{}", log.database().simple()))?;
         for object in self.store.list(Some(&prefix)).await? {
-            if let Some(row) = self.keeper_release(&object.key).await? && log.owns_keepers_of(row.segment()) {
+            if let Some(row) = self.keeper_release(log.database(), &object.key).await? && log.owns_keepers_of(row.kept()) {
                 self.settle_keeper_release(log, &row, &[]).await?;
             }
         }
@@ -225,12 +241,11 @@ impl CollectionRecords<'_> {
     pub async fn settle_keeper_release(
         &self, log: &DatabaseLog, row: &KeeperRelease, destroyed: &[Member],
     ) -> Result<bool> {
-        let Some(erased) = log.confirm_tombstoned_segment_drop(row.segment.id).await? else {
+        let Some(erased) = log.confirm_tombstoned_segment_drop(row.kept.segment).await? else {
             return Ok(false);
         };
-        let released = log.release_members(&erased, &row.segment, &row.coverage, &row.owing()).await
-            .map_err(rtdb_log::log_error)?;
-        let evidence: Vec<MemberEvidence> = row.segment.members().iter().map(|member| {
+        let released = log.release_members(&erased, &row.kept, &row.owing()).await.map_err(rtdb_log::log_error)?;
+        let evidence: Vec<MemberEvidence> = row.kept.members.iter().map(|member| {
             if released.iter().any(|answer| answer.member() == member) {
                 MemberEvidence::Answered
             } else if destroyed.contains(member) {
@@ -244,8 +259,8 @@ impl CollectionRecords<'_> {
         loop {
             backoff.wait().await;
             let Some((bytes, tag)) = self.store.get_tagged(&key).await? else { return Ok(true) };
-            let mut current = KeeperRelease::decode(&key, &bytes)?;
-            if current.segment != row.segment {
+            let mut current = KeeperRelease::decode(&key, log.database(), &bytes)?;
+            if current.kept != row.kept {
                 return Err(malformed_release());
             }
             let before = current.members.clone();
@@ -287,6 +302,31 @@ mod tests {
         assert!(!release_complete(false, &[Released, Released, Released]));
         assert!(!release_complete(true, &[Released, Released, Owed]));
         assert!(!release_complete(true, &[]));
+    }
+
+    #[test]
+    fn an_ended_database_is_forgotten_only_after_its_keys_and_its_keepers() {
+        assert!(drops_complete(true, false));
+        assert!(!drops_complete(true, true), "a keeper still stores a dropped segment");
+        assert!(!drops_complete(false, false), "a live key can still leave a keeper owing");
+    }
+
+    #[test]
+    fn a_row_keeps_its_segment_and_each_members_state() {
+        let database = Uuid::from_u128(7);
+        let member = |id| Member { keeper: KeeperId(id), zone: Zone::new(format!("z{id}")).unwrap(), store: StoreIncarnation(id << 64) };
+        let mut row = KeeperRelease::owed(SegmentKeepers {
+            db: DbRef {
+                cell: CellId::new("c1").unwrap(), db: DbId(7),
+                pool: PoolId { domain: DomainId::new("d1").unwrap(), name: PoolName::new("p1").unwrap() },
+            },
+            segment: SegmentId(9), members: vec![member(1), member(2), member(3)],
+        }).unwrap();
+        row.members[1] = MemberBytes::Released;
+        let key = row.key().encode().unwrap();
+        assert_eq!(KeeperRelease::decode(&key, database, &row.encode().unwrap()).unwrap(), row);
+        assert_eq!(row.owing(), [member(1), member(3)]);
+        assert!(KeeperRelease::decode(&key, Uuid::from_u128(8), &row.encode().unwrap()).is_err());
     }
 
     #[test]

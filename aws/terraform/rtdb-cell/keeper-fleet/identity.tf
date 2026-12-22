@@ -140,3 +140,25 @@ resource "aws_iam_role_policy" "keeper_registers" {
     ]
   })
 }
+
+# Before it drops a segment, a keeper asks each key bucket by `HeadObject` whether
+# the segment's key is retired (`keys/<domain>/db/<db>/seg/<segment>`). HEAD needs
+# `s3:GetObject`, which it gets on those objects only: no put, no list and no other
+# object of the key home. It gets no KMS permission, so it cannot fetch even a
+# wrapped key. Without `s3:ListBucket` an absent key answers `403`, which like any
+# unread copy keeps the records.
+resource "aws_iam_role_policy" "keeper_keys" {
+  name = "logkeeper-keys"
+  role = aws_iam_role.keeper.name
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Sid    = "KeeperSegmentKeys"
+      Effect = "Allow"
+      Action = "s3:GetObject"
+      Resource = [for bucket in [var.key_buckets.primary, var.key_buckets.secondary] :
+        "arn:${local.partition}:s3:::${bucket}/keys/${var.storage_domain}/db/*/seg/*"
+      ]
+    }]
+  })
+}

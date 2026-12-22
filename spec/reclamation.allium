@@ -270,20 +270,18 @@ entity ReclamationState {
 
 entity KeeperRelease {
     -- What the keepers of one dropped segment still store. This row alone owns that fact, and a second row owns it because the segment's journal row settles with its key and is swept with the database's journal.
-    -- The row is written before the first drop. It holds the whole segment reference, a checkpoint that covers it and one state per genesis member, and its key names the segment's pool.
+    -- The row is written before the first drop. It holds the segment's identity and one state per genesis member, and its key names the segment's pool. It needs no checkpoint: a keeper frees the segment because the segment's key is dead.
+    -- A segment of an ended database gets the same row, a declared loss and a segment known only by name included.
     -- The segment key is then destroyed in both regions, by a node of any pool of the domain.
-    -- Only a node of the segment's own pool then sends the drop and asks for the confirmation, for a database that has moved to another pool too.
-    -- No reply to a drop settles anything, and neither does the success of a drop call.
-    -- A keeper that refuses because it has not read both key tombstones is asked again.
-    -- A genesis member settles only on its own answer that it stores nothing of the segment, or on an operator's permanent record that this exact store is destroyed.
+    -- Only a node of the segment's own pool then sends the drop, and only to members that still owe, for a database that has moved to another pool too.
+    -- A keeper frees the segment only after it reads both key tombstones itself. Until then it refuses, and it is asked again.
+    -- A genesis member settles only on its own answer to the drop, that it freed the segment or holds none, or on an operator's permanent record that this exact store is destroyed.
     -- A settled member never owes again, and the row goes only when the key is tombstoned in both regions and no member owes (RTDB reclaim_kernel::release).
     -- Every node of the pool asks again every KEEPER_RELEASE_RETRY.
     -- physical_destruction_bound states by when the bytes of a backlog are gone, counted from the tombstones, while every member answers and a node of the pool runs.
-    -- A database's disposal does not end while a row of it remains.
-    -- The row takes its checkpoint from the same trim decision as the drop, which must cover the segment to its end.
+    -- A database's disposal does not end while a row of it remains or a segment key of it is unsettled (release::drops_complete). Its root objects do not wait for the keepers.
     -- The hold on the pool a database left ends only when no segment of that pool has a live key and no row names the pool.
     -- A declared loss takes that hold before its End, and for a lost log the search for live keys starts at the lost segment.
-    -- The segments of an ended log get no row yet. Once their keys are tombstoned in both regions nobody can read their bytes, and no request removes them from the keepers.
     members: List<MemberBytes>
     key_tombstoned: Boolean
 }

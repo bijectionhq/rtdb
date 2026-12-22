@@ -81,6 +81,7 @@ impl RecoveryFixture {
                 "data": root.join("keeper-segments"), "certificate": keeper_identity.certificate,
                 "private_key": keeper_identity.pem_key, "ca": ca_path,
                 "hints": { "cell": CELL, "directory": root.join("logkeeper") },
+                "key_buckets": { "directory": root.join("keys") },
             }))?,
         )?;
         let keeper_log = root

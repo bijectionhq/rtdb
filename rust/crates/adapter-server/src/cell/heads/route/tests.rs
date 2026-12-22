@@ -422,6 +422,7 @@ async fn private_restore_retry() {
     let memory = MemoryKeepers::new(3, 3, Q.as_millis() as u64).in_cell(cell_id()).unwrap();
     let scope = Scope { cell: cell_id(), pool: pool_id() };
     let keys = Arc::new(MemorySegmentKeys::new());
+    memory.read_keys(keys.copies());
     let connect = |node| {
         let registers = Arc::new(ScopedHeadRegisters::new(store.clone()).with_frame_facts(&rtdb_history::frame_facts::AlignedFacts));
         let roots = storage.parent_roots();

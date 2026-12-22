@@ -1,16 +1,18 @@
 {
-  "revision": "c8d4b69c8c8d7df7d8672c5882f25b5daa5e6512",
+  "revision": "2c26ad799a3ecc982450cf9513d8ee9e65a13b57",
   "names": {
     "key.prefix": [
       "dir/",
       "head/",
       "head-annex/",
-      "hint/"
+      "hint/",
+      "keys/"
     ],
     "wire.literal": [
       "logkeeper LOG_FORMAT=30",
       "logkeeper STORE_VERSION=19",
-      "logkeeper segment wire=0xD0",
+      "logkeeper segment wire=0xCF",
+      "logkeeper-retired-key",
       "logkeeper/fence/v1",
       "logkeeper/hint-bucket/v2",
       "logkeeper/segment/v30",

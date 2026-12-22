@@ -145,9 +145,10 @@ Root collection grants keys through the ranking of the [root retention model](..
   Neither identifies a replay root or proves the last local user has stopped.
   In [Native](../../verification/rtdb/RTDB/Reclaim/Native.lean), fencing preserves session coverage, expiry compares the renewal and a replica trim record checks bounds independently of local coverage.
   A replay cancellation therefore needs separate evidence of session replacement or expiry and local cessation before forgetting that protection.
-* **Dispatch.** No production code trims a segment: since segment wire `0xD0` a keeper gives up records only with their whole segment (Logkeeper `src/log/maintenance.rs`, `Log::drop_segment`).
+* **Dispatch.** No production code trims a segment: a keeper gives up records only with their whole segment (Logkeeper `src/log/maintenance.rs`, `Log::drop_segment`).
   The Lean model keeps the per-member trim step, so it allows more runs than production has, and the trim results below are results about that model.
   A drop from another pool deletes only the segment key; the keepers release the bytes only to the segment's own pool, whose nodes repeat the drop from the durable keeper-release row (`cell/src/keeper_releases.rs`).
+  A keeper releases them only after it reads in both key buckets that the segment's key is retired, and an ended database leaves the same rows and is not forgotten before they are gone.
   Logkeeper `TrimRound.query_reaches` characterizes the final round's minimum for a nonempty membership, after the finite position check and before the genesis base check.
   `keeper/src/core/read.rs` (`read_durable_with_overlay`) refuses an absent slot.
   In `dispatch_gap` the two voters at fifteen suffice for deferred success, but the missing third reply prevents any send.
@@ -403,7 +404,7 @@ When the due still owes a pruning publication or a covered log drop, it takes an
 The timer returns an idle writer it woke to its parked state and continues waiting for storage and lease settlement.
 The collection catalog records each attempted log drop by database, segment identity and fenced extent.
 Pending survives restart as exact retry bookkeeping, and settlement includes a witnessed deadline for segment key leases.
-Logkeeper accepts only `K_S` envelope v3, which authenticates the wrapping pool together with the database, segment and expected head version.
+Logkeeper accepts only `K_S` envelope v5, which authenticates the wrapping pool and its key generation together with the database, segment and expected head version.
 Listing keys is database-wide within the storage domain, and reading a listed key requires its recorded pool's KEK.
 Coverage follows a recorded move to a checkpoint of the same database and domain, and an unreadable successor prevents collection.
 Orphan collection retains the parked predecessor's key, and a Hot split retains the parent while any successor still needs it.

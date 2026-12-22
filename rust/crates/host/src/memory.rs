@@ -208,20 +208,19 @@ impl MemoryMedia {
         let recovery = Arc::new(crate::logkeeper_logs::RecoveryKeyBucket {
             inner: keyhome::MemoryKeyBucket::new("secondary"), faults: Default::default(),
         });
+        #[cfg(not(feature = "sim"))]
+        let recovery = Arc::new(keyhome::MemoryKeyBucket::new("secondary"));
         #[cfg(feature = "sim")]
         let primary = Arc::new(crate::logkeeper_logs::RecoveryKeyBucket {
             inner: keyhome::MemoryKeyBucket::new("primary"), faults: Default::default(),
         });
+        #[cfg(not(feature = "sim"))]
+        let primary = Arc::new(keyhome::MemoryKeyBucket::new("primary"));
+        set.read_keys(rtdb_log::memory::key_copies(primary.clone(), recovery.clone()));
         let key_home = KeyHomeMedia::new(
             StorageDomain::new(MEMORY_DOMAIN)?,
-            #[cfg(feature = "sim")]
             primary.clone(),
-            #[cfg(not(feature = "sim"))]
-            Arc::new(keyhome::MemoryKeyBucket::new("primary")),
-            #[cfg(feature = "sim")]
             recovery.clone(),
-            #[cfg(not(feature = "sim"))]
-            Arc::new(keyhome::MemoryKeyBucket::new("secondary")),
             Arc::new(keyhome::MemoryKms::new(keyhome::Key32::new(kms_key), effects.entropy().clone())),
             &effects,
         );

@@ -712,11 +712,10 @@ pub struct ScopedLogs {
 
 impl ScopedLogs {
     pub fn new() -> Self {
-        Self {
-            keepers: logkeeper_testkit::MemoryKeepers::new(3, 3, QUIET.as_millis() as u64).in_cell(test_cell()).unwrap(),
-            heads: Arc::new(logkeeper::MemoryRegisters::new()),
-            keys: Arc::new(logkeeper_testkit::MemorySegmentKeys::new()),
-        }
+        let keepers = logkeeper_testkit::MemoryKeepers::new(3, 3, QUIET.as_millis() as u64).in_cell(test_cell()).unwrap();
+        let keys = Arc::new(logkeeper_testkit::MemorySegmentKeys::new());
+        keepers.read_keys(keys.copies());
+        Self { keepers, heads: Arc::new(logkeeper::MemoryRegisters::new()), keys }
     }
 
     pub fn node(&self, registers: &DueStore, storage: &Arc<FakeStorage>, pools: Vec<Pool>, name: &str, me: KeyDigest)

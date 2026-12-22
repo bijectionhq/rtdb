@@ -67,6 +67,7 @@
     "proof::frontier::gap": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
     "proof::release::settle_member": "rust/crates/reclaim-ledger/src/collection/release.rs",
     "proof::release::release_complete": "rust/crates/reclaim-ledger/src/collection/release.rs",
+    "proof::release::drops_complete": "rust/crates/reclaim-ledger/src/collection/release.rs",
     "proof::retirement::transition": "rust/crates/reclaim-ledger/src/collection/retirement.rs",
     "proof::retirement::SegmentRetirementState::deadline": "rust/crates/reclaim-ledger/src/collection/retirement.rs",
     "proof::retirement::SegmentRetirementState::pending": "rust/crates/reclaim-ledger/src/collection/retirement.rs",
@@ -177,6 +178,23 @@
         {
           "file": "rust/crates/reclaim-ledger/src/collection/release.rs",
           "function": "release_complete",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "database_forgotten_while_keepers_owe": {
+      "defect": "Forget an ended database while a keeper still stores one of its segments.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/release.rs",
+          "find": "    keys_settled && !keepers_owe\n",
+          "replace": "    keys_settled\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/release.rs",
+          "function": "drops_complete",
           "category": "postcondition not satisfied"
         }
       ]

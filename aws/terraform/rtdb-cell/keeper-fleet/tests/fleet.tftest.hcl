@@ -57,6 +57,7 @@ variables {
   image_repository_name     = "logkeeper"
   image_digest              = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
   registers_bucket_name     = "rtdb-registers"
+  key_buckets               = { primary = "rtdb-keys", secondary = "rtdb-keys-replica", secondary_region = "eu-central-1" }
   issuer = {
     url          = "https://issuer.lambda-url.eu-west-1.on.aws/"
     function_arn = "arn:aws:lambda:eu-west-1:123456789012:function:cell-a-issuer"
@@ -135,6 +136,27 @@ run "keeper_hints_and_directories_stay_in_the_cell_and_storage_domain" {
       length(aws_iam_role_policy.keeper_registers.policy) <= 10240
     )
     error_message = "The keeper role grants constant-size access to the cell's hints, domain directories and durable pool bindings."
+  }
+
+  assert {
+    condition = (
+      aws_iam_role_policy.keeper_keys.role == aws_iam_role.keeper.name &&
+      jsondecode(aws_iam_role_policy.keeper_keys.policy).Statement == [{
+        Sid    = "KeeperSegmentKeys"
+        Effect = "Allow"
+        Action = "s3:GetObject"
+        Resource = [
+          "arn:aws:s3:::rtdb-keys/keys/d1/db/*/seg/*",
+          "arn:aws:s3:::rtdb-keys-replica/keys/d1/db/*/seg/*",
+        ]
+      }] &&
+      local.keeper_deployment.key_buckets == {
+        primary          = "s3://rtdb-keys"
+        secondary        = "s3://rtdb-keys-replica"
+        secondary_region = "eu-central-1"
+      }
+    )
+    error_message = "Keepers read segment key objects in both key buckets and nothing else of the key home."
   }
 
   assert {

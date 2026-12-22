@@ -22,10 +22,13 @@ struct KeeperHarness {
 impl KeeperHarness {
     fn new() -> Self {
         let cell = CellId::new("cell").unwrap();
+        let keepers = MemoryKeepers::new(6, 3, QUIET.as_millis().try_into().unwrap()).in_cell(cell.clone()).unwrap();
+        let keys = Arc::new(MemorySegmentKeys::new());
+        keepers.read_keys(keys.copies());
         Self {
-            keepers: MemoryKeepers::new(6, 3, QUIET.as_millis().try_into().unwrap()).in_cell(cell.clone()).unwrap(),
+            keepers,
             registers: Arc::new(MemoryRegisters::new()),
-            keys: Arc::new(MemorySegmentKeys::new()),
+            keys,
             cell,
             pool: logkeeper_testkit::test_pool("source"),
         }

@@ -226,7 +226,7 @@ impl KeeperPort for KeeperFaultLink {
         {
             return Box::pin(async { Err(logkeeper::PortError::Unreachable) });
         }
-        if let SegRequest::Drop { segment, .. } = &request
+        if let SegRequest::Drop { segment } = &request
             && *self.omit.lock().unwrap() == Some((keeper, *segment))
         {
             return Box::pin(async { Err(logkeeper::PortError::Unreachable) });
@@ -371,6 +371,8 @@ impl Cell {
         let keepers = MemoryKeepers::at_wall_epoch(6, 3, LIMITS.quiet_ms(), now_micros())
             .in_cell(CellId::new(CELL).expect("a valid cell name"))
             .expect("fresh keepers take a cell");
+        let key_files = tempdir::Dir::new();
+        keepers.read_keys(rtdb_log::memory::file_key_copies(&key_files.0));
         let register_store = rtdb_store::register::RegisterStore::in_memory();
         Self {
             keepers,
@@ -382,7 +384,7 @@ impl Cell {
             control: tokio::sync::OnceCell::new(),
             authority: LocalAuthority::new(rtdb_effects::system::wall(), Duration::from_secs(3600), rtdb_identity::UrnSubjectCodec::logkeeper()).expect("a fake cell CA"),
             objects: rtdb_blob::memory::MemoryBlobStore::new("objects"),
-            key_files: tempdir::Dir::new(),
+            key_files,
             witness_ahead: std::sync::Mutex::new(0),
             head_cases: Arc::default(),
             created_keys: Arc::default(),

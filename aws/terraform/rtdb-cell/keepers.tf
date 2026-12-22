@@ -1,7 +1,8 @@
 # The cell's keeper fleet places one keeper
 # group per availability zone, mints each keeper's identity from the cell CA at first boot and advertises it under
 # `hint/<cell>/` in the cell's registers bucket. There is no roster: nodes choose a segment's members from those hints,
-# one keeper per zone. Logkeeper owns the keepers' role and grants it its hints; keepers hold no keys.
+# one keeper per zone. Logkeeper owns the keepers' role and grants it its hints. Keepers hold no keys: they
+# only ask both key buckets whether a segment's key is retired before they drop the segment.
 # The cell's ingress precondition checks these same keeper subnets for private IPv6 in the serving VPC.
 #
 # The module's revision is the Logkeeper revision RTDB's Cargo.lock pins; the release manifest names both, with the
@@ -28,6 +29,11 @@ module "keepers" {
   registers_bucket_name   = aws_s3_bucket.registers.bucket
   storage_domain          = local.domain
   packages_prebaked       = var.keepers.packages_prebaked
+  key_buckets = {
+    primary          = aws_s3_bucket.primary_keys.bucket
+    secondary        = aws_s3_bucket.replica_keys.bucket
+    secondary_region = data.aws_region.replica.region
+  }
   issuer = {
     url          = local.identity_url
     function_arn = local.issuer_arn
