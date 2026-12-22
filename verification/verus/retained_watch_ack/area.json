@@ -51,7 +51,11 @@
     "proof::charge::retained_charge": "rust/crates/log/src/segment_log/charge.rs",
     "proof::publication": "verification/verus/retained_watch_ack/proof.rs",
     "proof::pipeline::bind_settled": "rust/crates/writer/src/pipeline/writer/submitted.rs",
+    "proof::pipeline::on_line": "rust/crates/writer/src/pipeline/writer/submitted.rs",
     "proof::publish_order::owned": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
+    "proof::publish_order::Released::offset": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
+    "proof::held::PacketsHeldNow::checked": "rust/crates/log/src/seat/held.rs",
+    "proof::held::PacketsHeldNow::holds": "rust/crates/log/src/seat/held.rs",
     "proof::publish_order::OwnedNow::installed": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
     "proof::publish_order::Installed::authorized": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
     "proof::publish_order::AuthorizedNow::due": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
@@ -80,6 +84,7 @@
     "proof::acknowledged::Settled::through": "rust/crates/writer/src/acknowledged.rs",
     "proof::acknowledged::Settled::epoch": "rust/crates/writer/src/acknowledged.rs",
     "proof::acknowledged::Settled::database": "rust/crates/writer/src/acknowledged.rs",
+    "proof::acknowledged::Settled::offset": "rust/crates/writer/src/acknowledged.rs",
     "proof::acknowledged::Settled::same": "rust/crates/writer/src/acknowledged.rs",
     "proof::acknowledged::same_commit": "rust/crates/writer/src/acknowledged.rs",
     "proof::acknowledged::stored": "rust/crates/writer/src/acknowledged.rs",
@@ -91,7 +96,11 @@
     "proof::answer::Answer::unappended": "rust/crates/writer/src/pipeline/writer/stages/answer.rs",
     "proof::answer::Answer::projected": "rust/crates/writer/src/pipeline/writer/stages/answer.rs",
     "proof::answer::Answer::into_receipt": "rust/crates/writer/src/pipeline/writer/stages/answer.rs",
-    "proof::answer::AcknowledgedEnd::reaches": "rust/crates/writer/src/pipeline/writer/stages/answer.rs",
+    "proof::answer::AcknowledgedEnd::holds": "rust/crates/writer/src/pipeline/writer/stages/answer.rs",
+    "proof::answer::AcknowledgedEnd::awaits": "rust/crates/writer/src/pipeline/writer/stages/answer.rs",
+    "proof::ancestry::Ancestor::shared_through": "rust/crates/fold-core/src/ancestry.rs",
+    "proof::ancestry::Ancestor::contains_origin": "rust/crates/fold-core/src/ancestry.rs",
+    "proof::cut_selection::on_history": "rust/crates/value/src/cut_selection.rs",
     "proof::answer::AcknowledgedEnd::covers": "rust/crates/writer/src/pipeline/writer/stages/answer.rs",
     "proof::judged::Judged::stage": "rust/crates/tx/src/transact/judged.rs",
     "proof::judged::Judged::rebind": "rust/crates/tx/src/transact/judged.rs",
@@ -3692,8 +3701,8 @@
     "publish_owned_without_settlement": {
       "mutate": [{
         "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
-        "find": "if same_writer && settled { Some",
-        "replace": "if same_writer { Some"
+        "find": "if held.holds(group.database(), group.epoch(), group.through()) { Some",
+        "replace": "if true { Some"
       }],
       "expect": [{
         "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
@@ -4244,8 +4253,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/stages/answer.rs",
-          "find": "{ cut.database.same(self.cut.database) && self.reaches(cut.version) }",
-          "replace": "{ self.reaches(cut.version) }"
+          "find": "cut.database.same(self.cut.database) && cut.version.0 <=",
+          "replace": "cut.version.0 <="
         }
       ],
       "expect": [
@@ -4418,14 +4427,14 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/stages/answer.rs",
-          "find": "{ version.0 <= self.cut.version.0 }",
-          "replace": "{ version.0 <= self.cut.version.0 || version.0 - 1 == self.cut.version.0 }"
+          "find": "&& cut.version.0 <= self.cut.version.0",
+          "replace": "&& (cut.version.0 <= self.cut.version.0 || cut.version.0 - 1 == self.cut.version.0)"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/stages/answer.rs",
-          "function": "reaches",
+          "function": "covers",
           "category": "postcondition not satisfied"
         }
       ]
@@ -4450,7 +4459,7 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/stages/answer.rs",
-          "find": "        &&& released.group().start().0 < receipt.basis.version.0 - offset <= released.group().end().0\n",
+          "find": "        &&& released.group().start().0 < receipt.basis.version.0 - released.group().line() <= released.group().end().0\n",
           "replace": ""
         }
       ],
@@ -4464,6 +4473,159 @@
           "file": "verification/verus/retained_watch_ack/proof.rs",
           "function": "answered_is_judged",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "hold_packets_of_another_database": {
+      "defect": "A seat of another database at the same epoch and end owns this group.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seat/held.rs",
+          "find": "self.database.same(database) && self.epoch.0",
+          "replace": "self.epoch.0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seat/held.rs",
+          "function": "holds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "hold_packets_of_another_writer": {
+      "defect": "A later writer that reached the same end owns the group its predecessor sent.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seat/held.rs",
+          "find": " && self.epoch.0 == epoch.0",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seat/held.rs",
+          "function": "holds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "hold_packets_of_another_end": {
+      "defect": "A seat that holds other packets settled owns this group.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seat/held.rs",
+          "find": " && self.end.0 == through.0",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seat/held.rs",
+          "function": "holds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "settle_off_the_groups_line": {
+      "defect": "A settled group maps its versions on the zero line instead of the one it was appended on.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/acknowledged.rs",
+          "find": "offset: self.cut.offset,",
+          "replace": "offset: 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/acknowledged.rs",
+          "function": "settled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "confirm_a_group_on_another_line": {
+      "defect": "Ownership of the same positions on another line confirms this group.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/acknowledged.rs",
+          "find": " && self.offset == other.offset",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/acknowledged.rs",
+          "function": "same",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "bind_off_the_line": {
+      "defect": "A frame whose granted version is not the one at its position is acknowledged, so a receipt names a neighbour's entry.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submitted.rs",
+          "find": "    if !on_line(frames.as_slice(), cut.offset) { return None; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submitted.rs",
+          "function": "bind_settled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "answer_on_another_line": {
+      "defect": "An applied receipt is placed without the offset of the group's line.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/stages/answer.rs",
+          "find": "released.offset() as i128",
+          "replace": "0i128"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/stages/answer.rs",
+          "function": "acknowledged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "hold_a_stored_receipt_of_another_history": {
+      "defect": "A stored receipt answers because its version is at or below this end, whatever database decided it.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/stages/answer.rs",
+          "find": "\n            && Ancestor::contains_origin(self.ancestors, self.cut.database.0, origin.database.0, origin.version.0)",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/stages/answer.rs",
+          "function": "holds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "wait_for_another_database": {
+      "defect": "A decision of another database waits for a version of this one.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/stages/answer.rs",
+          "find": "cut.database.same(self.cut.database) && self.cut.version.0 <",
+          "replace": "self.cut.version.0 <"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/stages/answer.rs",
+          "function": "awaits",
+          "category": "postcondition not satisfied"
         }
       ]
     },

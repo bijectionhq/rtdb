@@ -437,10 +437,9 @@ pub(super) async fn burst(
 
 /// The actor has already published. A missing or misdirected answer cannot certify non-application.
 pub(super) fn applied_receipt(
-    database: &WriterCore, key: &RetryIdentity, position: Lsn,
-    receipts: Published,
+    key: &RetryIdentity, position: Lsn, receipts: Published,
 ) -> Result<Answer> {
-    receipts.only(database, key, position).ok_or_else(missing_receipt)
+    receipts.only(key, position).ok_or_else(missing_receipt)
 }
 
 async fn drive(
@@ -744,7 +743,7 @@ async fn drive(
             }
         };
         let (receipts, full_evidence) = applied.into_parts();
-        let mut answers = receipts.slots(database);
+        let mut answers = receipts.slots();
         if let Some(work) = full_evidence {
             evidence.enqueue(work);
         }
@@ -2505,7 +2504,7 @@ mod tests {
         let left = stream.lsn(first.version()).unwrap();
         let right = stream.lsn(second.version()).unwrap();
         let answers = |rows| {
-            let mut slots = Published::fixture(writer.database_id(), (left.0, right.0), rows).slots(&writer);
+            let mut slots = Published::fixture(writer.database_id(), (left.0, right.0), rows).slots();
             let mut answer = |key| slots.answer(key).map(Answer::into_receipt);
             let pair = (answer(&a.key), answer(&b.key));
             assert_eq!(answer(&a.key), None);
@@ -2601,7 +2600,7 @@ mod tests {
         let at = writer.state().stream.lsn(receipt.basis.version()).unwrap();
         let key = first.key();
         let group = |rows| Published::fixture(writer.database_id(), (at.0, at.0 + 1), rows);
-        assert_eq!(applied_receipt(&writer, &key.key, at, group(vec![receipt.clone()])).unwrap().into_receipt(), receipt);
+        assert_eq!(applied_receipt(&key.key, at, group(vec![receipt.clone()])).unwrap().into_receipt(), receipt);
         let database = writer.database_id();
         let at_version = |version| Receipt { basis: Basis::new(database, version), ..receipt.clone() };
         for (physical, offset, logical) in [(1, 2, 3), (5, -2, 3), (3 + (1 << 63), i64::MIN, 3)] {
@@ -2631,16 +2630,16 @@ mod tests {
         assert_eq!(high.answer(&key.key), None);
         assert_eq!(reply::unique(vec![at_version(u64::MAX)], database, 1, u64::MAX, &key.key), None);
         let foreign = Receipt { basis: Basis::new([0xff; 16], receipt.basis.position()), ..receipt.clone() };
-        assert_eq!(applied_receipt(&writer, &key.key, at, group(vec![foreign.clone(), receipt.clone()])).unwrap().into_receipt(), receipt);
+        assert_eq!(applied_receipt(&key.key, at, group(vec![foreign.clone(), receipt.clone()])).unwrap().into_receipt(), receipt);
         for refusal in [
-            applied_receipt(&writer, &key.key, at, group(vec![foreign])),
-            applied_receipt(&writer, &key.key, at, group(vec![receipt.clone(), receipt.clone()])),
-            applied_receipt(&writer, &key.key, at, group(vec![])),
-            applied_receipt(&writer, &key.key, Lsn(at.0 + 1), group(vec![receipt.clone()])),
-            applied_receipt(&writer, &key.key, at, Published::fixture(database, (at.0 + 1, at.0 + 2), vec![receipt.clone()])),
-            applied_receipt(&writer, &key.key, at, Published::fixture([0xff; 16], (at.0, at.0 + 1), vec![receipt.clone()])),
-            applied_receipt(&writer, &other.key().key, at, group(vec![receipt.clone()])),
-            applied_receipt(&writer, &key.key, at, group(vec![Receipt { replayed: true, ..receipt }])),
+            applied_receipt(&key.key, at, group(vec![foreign])),
+            applied_receipt(&key.key, at, group(vec![receipt.clone(), receipt.clone()])),
+            applied_receipt(&key.key, at, group(vec![])),
+            applied_receipt(&key.key, Lsn(at.0 + 1), group(vec![receipt.clone()])),
+            applied_receipt(&key.key, at, Published::fixture(database, (at.0 + 1, at.0 + 2), vec![receipt.clone()])),
+            applied_receipt(&key.key, at, Published::fixture([0xff; 16], (at.0, at.0 + 1), vec![receipt.clone()])),
+            applied_receipt(&other.key().key, at, group(vec![receipt.clone()])),
+            applied_receipt(&key.key, at, group(vec![Receipt { replayed: true, ..receipt }])),
         ] {
             let error = refusal.unwrap_err();
             assert_eq!(error.code, crate::errors::MISSING_RECEIPT);

@@ -50,6 +50,11 @@ verus! {
             Append { entry, ..self }
         }
     }
+
+    /// The append's position holds the version its grant gave it, on the line `offset`.
+    pub(crate) open spec fn placed(write: Append, offset: i64) -> bool {
+        write.opened().0.0 + offset == write.opened().1.0
+    }
 }
 
 impl Append {
@@ -70,9 +75,35 @@ impl Append {
     }
 }
 
+/// Whether every frame's position holds its granted version on the line `offset`. The writer asks the same before it seals a
+/// frame. Asked again here, a version of the group names the entry at its own position, whatever the caller prepared.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (forall|i: int| 0 <= i < frames@.len() ==> placed((#[trigger] frames@[i]).write, offset)),
+))]
+fn on_line(frames: &[Frame<Append>], offset: i64) -> bool {
+    let mut i = 0usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            i <= frames@.len(),
+            forall|j: int| 0 <= j < i ==> placed((#[trigger] frames@[j]).write, offset),
+        decreases frames@.len() - i,
+    ))]
+    while i < frames.len() {
+        let write = &frames[i].write;
+        if write.at.0 as i128 + offset as i128 != write.version.0 as i128 {
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(!placed(frames@[i as int].write, offset)); }
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
 /// Binds the log's settled head to exactly this prepared interval, reading each position and writer epoch
 /// from the append and its own entry. `records` are the records the log settled through `head`: each must be the one
-/// sealed from the frame at its place, so the entry acknowledged is the entry judged.
+/// sealed from the frame at its place, so the entry acknowledged is the entry judged. Each frame must also hold its granted
+/// version on the cut's own line.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     with Ghost(model): Ghost<spec_fn(R) -> (Lsn, [u8; 32])>
     requires acknowledged::reads(records@, read, model),
@@ -84,6 +115,7 @@ impl Append {
             && forall|i: int| 0 <= i < frames@.len() ==> {
                 &&& (#[trigger] frames@[i]).write.opened().0.0 + frames@.len() == cut.through.0 + i + 1
                 &&& frames@[i].write.opened().2.epoch == cut.epoch
+                &&& placed(frames@[i].write, cut.offset)
             }),
         out matches Some(batch) ==> batch.cut_value() == cut
             && batch.frame_values() == frames@ && batch.tail_bytes() == tail@,
@@ -110,6 +142,7 @@ pub(super) fn bind_settled<R, Read: Fn(&R) -> (Lsn, [u8; 32])>(
             model(#[trigger] records@[i]) == (frames@[i].write.opened().0, frames@[i].commit)));
     }
     if !same { return None; }
+    if !on_line(frames.as_slice(), cut.offset) { return None; }
     #[cfg(verus_keep_ghost)]
     proof_with! { Ghost(stamps) }
     acknowledged::bind(cut, head, frames, tail, Append::stamp)

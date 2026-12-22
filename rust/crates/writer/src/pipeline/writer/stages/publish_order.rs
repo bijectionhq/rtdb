@@ -14,6 +14,7 @@
 use super::{FullEvidence, PackSpan, RolledEvidence, packs_due};
 use crate::acknowledged::Settled;
 use logkeeper_contract::Lsn;
+use rtdb_log::seat::PacketsHeldNow;
 use rtdb_value::coord::WriterEpoch;
 #[cfg(verus_keep_ghost)]
 use super::obligations;
@@ -55,6 +56,11 @@ verus! {
     /// The number of the epoch a seat serves under, as [`ack_move`] takes it.
     pub(crate) open spec fn served(serving: Option<WriterEpoch>) -> Option<u64> {
         match serving { Some(epoch) => Some(epoch.0), None => None }
+    }
+
+    /// The seat holds exactly this group's packets.
+    pub(crate) open spec fn holds_group(held: PacketsHeldNow, group: Settled) -> bool {
+        held.owner() == group.owner() && held.tenure() == group.tenure() && held.at() == group.end()
     }
 
     impl OwnedNow {
@@ -100,15 +106,15 @@ verus! {
     }
 }
 
-/// The sending seat owns the acknowledged group exactly when it is the writer that sent it and still holds its packets
-/// settled.
+/// The sending seat owns the acknowledged group exactly when the packets it says it holds now are this group's: the same
+/// database, writer epoch and end.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out.is_some() == (same_writer && settled),
+        out.is_some() == holds_group(held, *group),
         out matches Some(owned) ==> owned.group() == *group,
 ))]
-pub(crate) fn owned(group: &Settled, same_writer: bool, settled: bool) -> Option<OwnedNow> {
-    if same_writer && settled { Some(OwnedNow { group: *group }) } else { None }
+pub(crate) fn owned(group: &Settled, held: PacketsHeldNow) -> Option<OwnedNow> {
+    if held.holds(group.database(), group.epoch(), group.through()) { Some(OwnedNow { group: *group }) } else { None }
 }
 
 impl OwnedNow {
@@ -239,6 +245,10 @@ impl ConfirmedNow {
 }
 
 impl Released {
+    /// What an entry's version is above its position, on the group's own line.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.group().line()))]
+    pub(crate) fn offset(&self) -> i64 { self.group.offset() }
+
     /// The database whose log holds the group.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.group().owner()))]
     pub(crate) fn database(&self) -> rtdb_value::coord::DatabaseId { self.group.database() }
@@ -265,17 +275,19 @@ fn a_kept_group_is_confirmed_only_by_its_own_databases_ownership() {
     use crate::acknowledged::{Cut, Frame, bind};
     use rtdb_value::coord::DatabaseId;
     let group = |database| {
-        let cut = Cut { database: DatabaseId([database; 16]), epoch: WriterEpoch(5), through: Lsn(11) };
+        let cut = Cut { database: DatabaseId([database; 16]), epoch: WriterEpoch(5), through: Lsn(11), offset: 0 };
         let frame = Frame::new((Lsn(11), WriterEpoch(5)), &[0], [1; 32], [2; 32]);
         bind(cut, Lsn(11), vec![frame], [7; 32], |stamp| *stamp).unwrap().settled()
     };
+    let held = |group: &Settled| PacketsHeldNow::fixture(group.database(), group.epoch(), group.through());
     let kept = |group: &Settled| {
-        owned(group, true, true).unwrap().installed().authorized(Some(WriterEpoch(5))).unwrap()
-            .due(Lsn(10), Lsn(0)).kept(None, None).unwrap()
+        owned(group, held(group)).unwrap().installed().authorized(Some(WriterEpoch(5))).unwrap()
+            .due(Lsn(10), 1, Lsn(0)).kept(None, None).unwrap()
     };
     let (mine, other) = (group(1), group(2));
-    assert!(kept(&mine).confirmed(owned(&other, true, true).unwrap()).is_none(), "another database, same end and epoch");
-    let confirmed = kept(&mine).confirmed(owned(&mine, true, true).unwrap()).unwrap();
+    assert!(owned(&mine, held(&other)).is_none(), "the seat of another database holds other packets");
+    assert!(kept(&mine).confirmed(owned(&other, held(&other)).unwrap()).is_none(), "another database, same end and epoch");
+    let confirmed = kept(&mine).confirmed(owned(&mine, held(&mine)).unwrap()).unwrap();
     let released = confirmed.released(Lsn(11)).unwrap();
     assert_eq!((released.database(), released.interval()), (DatabaseId([1; 16]), (Lsn(11), Lsn(11))));
 }

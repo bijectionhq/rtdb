@@ -9,8 +9,9 @@
 
 use super::publish_order::Released;
 use logkeeper_contract::Lsn;
+use rtdb_fold_core::ancestry::Ancestor;
 use rtdb_tx::transact::Receipt;
-use rtdb_value::coord::{Cut, Version};
+use rtdb_value::coord::Cut;
 #[cfg(not(verus_keep_ghost))]
 use crate::pipeline::receipt_evidence::{ReceiptsNow, Recorded};
 #[cfg(verus_keep_ghost)]
@@ -20,50 +21,72 @@ use vstd::prelude::*;
 #[cfg_attr(not(verus_keep_ghost), derive(Debug))]
 pub(crate) struct Answer(Receipt);
 
-/// The database and version the prefix the writer applied reaches. Apply takes only acknowledged entries, so every version
-/// of that database at or below it is acknowledged. It stays true: the applied prefix is only extended.
+/// The database and version the prefix the writer applied reaches, with the databases whose history that prefix continues.
+/// Apply takes only acknowledged entries, so every version of that database at or below it is acknowledged. It stays true:
+/// the applied prefix is only extended, and a database never changes its ancestors.
 #[derive(Clone, Copy)]
-pub(crate) struct AcknowledgedEnd { cut: Cut }
+pub(crate) struct AcknowledgedEnd<'a> { cut: Cut, ancestors: &'a [Ancestor] }
 
 #[cfg(not(verus_keep_ghost))]
-impl AcknowledgedEnd {
+impl<'a> AcknowledgedEnd<'a> {
     /// Reads the applied state itself, and is the only maker. An opened root can reach a version past its last frame, so
     /// this is the state's own cut and not the version of the last frame.
-    pub(in crate::pipeline) fn of(database: &crate::pipeline::WriterCore) -> rtdb_value::error::Result<Self> {
+    pub(in crate::pipeline) fn of(database: &'a crate::pipeline::WriterCore) -> rtdb_value::error::Result<Self> {
         database.require_prefix()?;
-        Ok(Self { cut: database.durable_transactions()?.cut().basis })
+        let state = database.durable_transactions()?;
+        Ok(Self { cut: state.cut().basis, ancestors: state.head().meta.ancestors() })
     }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-impl AcknowledgedEnd {
-    /// Whether the prefix holds `version` of its own database's line.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (version.0 <= self.end().version.0)))]
-    pub(crate) fn reaches(&self, version: Version) -> bool { version.0 <= self.cut.version.0 }
-
+impl AcknowledgedEnd<'_> {
     /// Whether the prefix holds `cut`: the same database, at or below its end.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures out == (cut.database == self.end().database && cut.version.0 <= self.end().version.0),
     ))]
-    pub(crate) fn covers(&self, cut: Cut) -> bool { cut.database.same(self.cut.database) && self.reaches(cut.version) }
+    pub(crate) fn covers(&self, cut: Cut) -> bool {
+        cut.database.same(self.cut.database) && cut.version.0 <= self.cut.version.0
+    }
+
+    /// Whether this prefix will hold `cut` only later: the same database, above its end. A cut of another database never
+    /// comes, so nothing waits for it.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out == (cut.database == self.end().database && self.end().version.0 < cut.version.0),
+    ))]
+    pub(crate) fn awaits(&self, cut: Cut) -> bool {
+        cut.database.same(self.cut.database) && self.cut.version.0 < cut.version.0
+    }
+
+    /// Whether the prefix holds the decision a stored receipt names. A fork child and a replacement keep the receipts of
+    /// their ancestors, and such a receipt keeps the database that issued it, so the decision is on this history only at or
+    /// below the position the two databases share.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out == (origin.version.0 <= self.end().version.0 && (self.end().database.0 == origin.database.0
+            || rtdb_fold_core::ancestry::inherited(self.lineage(), origin.database.0, origin.version.0))),
+    ))]
+    pub(crate) fn holds(&self, origin: Cut) -> bool {
+        origin.version.0 <= self.cut.version.0
+            && Ancestor::contains_origin(self.ancestors, self.cut.database.0, origin.database.0, origin.version.0)
+    }
 }
 
 #[cfg(verus_keep_ghost)]
 verus! {
-    impl AcknowledgedEnd {
+    impl AcknowledgedEnd<'_> {
         pub(crate) closed spec fn end(&self) -> Cut { self.cut }
+        /// The databases this one's history continues, nearest first.
+        pub(crate) closed spec fn lineage(&self) -> Seq<Ancestor> { self.ancestors@ }
     }
 
     impl Answer {
         pub(crate) closed spec fn receipt_value(&self) -> Receipt { self.0 }
     }
 
-    /// `receipt` is an original of the released group's database at an entry of that group, on the line that maps position
-    /// `p` to version `p + offset`.
-    pub(crate) open spec fn original_in(receipt: Receipt, released: Released, offset: i64) -> bool {
+    /// `receipt` is an original of the released group's database at an entry of that group, on the group's own line.
+    pub(crate) open spec fn original_in(receipt: Receipt, released: Released) -> bool {
         &&& !receipt.request_local()
         &&& receipt.basis.database == released.group().owner()
-        &&& released.group().start().0 < receipt.basis.version.0 - offset <= released.group().end().0
+        &&& released.group().start().0 < receipt.basis.version.0 - released.group().line() <= released.group().end().0
     }
 }
 
@@ -73,13 +96,13 @@ impl Answer {
     /// another database and a position outside the group are not answered.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
-            out.is_some() == original_in(receipt, *released, offset),
+            out.is_some() == original_in(receipt, *released),
             out matches Some(answer) ==> answer.receipt_value() == receipt,
     ))]
-    pub(crate) fn acknowledged(released: &Released, receipt: Receipt, offset: i64) -> Option<Self> {
+    pub(crate) fn acknowledged(released: &Released, receipt: Receipt) -> Option<Self> {
         let version = receipt.basis.position();
         if !receipt.original_at(released.database().0, version) { return None; }
-        let position = version as i128 - offset as i128;
+        let position = version as i128 - released.offset() as i128;
         if position < 0 || position > u64::MAX as i128 || !released.holds(Lsn(position as u64)) { return None; }
         Some(Self(receipt))
     }
@@ -141,4 +164,19 @@ impl Answer {
 
     #[cfg(test)]
     pub(in crate::pipeline) fn fixture(receipt: Receipt) -> Self { Self(receipt) }
+}
+
+#[test]
+fn a_stored_receipt_is_held_only_on_the_history_of_this_database() {
+    let (own, parent, other) = ([1; 16], [2; 16], [3; 16]);
+    let ancestors = [Ancestor { database_id: parent, forked_at: 5 }];
+    let end = AcknowledgedEnd { cut: Cut::new(own, 9), ancestors: &ancestors };
+    assert!(end.holds(Cut::new(own, 9)));
+    assert!(!end.holds(Cut::new(own, 10)));
+    assert!(end.holds(Cut::new(parent, 5)), "an inherited receipt keeps the database that issued it");
+    assert!(!end.holds(Cut::new(parent, 6)), "the parent decided this after the fork");
+    assert!(!end.holds(Cut::new(other, 4)));
+    assert!(end.covers(Cut::new(own, 9)) && !end.covers(Cut::new(parent, 5)));
+    assert!(end.awaits(Cut::new(own, 10)) && !end.awaits(Cut::new(own, 9)));
+    assert!(!end.awaits(Cut::new(other, 10)), "nothing brings a version of another database");
 }

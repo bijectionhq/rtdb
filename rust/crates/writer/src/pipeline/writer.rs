@@ -3055,7 +3055,7 @@ impl Writes<'_> {
             return Err(rtdb_erase_ledger::erase_ledger::overtaken_refusal());
         }
         let receipts = self.commit_one(authority, write).await?;
-        submission::applied_receipt(self.database, &key.key, position, receipts).map(Answer::into_receipt)
+        submission::applied_receipt(&key.key, position, receipts).map(Answer::into_receipt)
     }
 
     /// Resolves and applies one local transaction in the serial order, as the pipeline's own transactions are.

@@ -22,12 +22,13 @@ use tokio::{sync::{OwnedRwLockReadGuard, RwLock}, time::Instant};
 
 use crate::{DatabaseLog, append_capacity::{AppendCapacity, AppendKind, PipelineOccupancy}, ends::SettledEnd, held_votes::KeptVotes, roll_lead, segment_log::{Claimed, SealedGroup}};
 
+mod held;
 mod owed;
 mod owned;
 mod selection;
 
 use owed::{OwedRows, Reply};
-pub use {owed::NoneOwedNow, owned::HeadOwnedNow};
+pub use {held::PacketsHeldNow, owed::NoneOwedNow, owned::HeadOwnedNow};
 
 /// The physical segment installed by the seal, as opened to the seat's registrar.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

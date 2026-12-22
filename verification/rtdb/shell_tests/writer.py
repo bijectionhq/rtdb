@@ -400,12 +400,15 @@ class WriterShellTests(ShellCase):
         for original in ("if verified.end() != expected {", "|| verified.db() != &origin.log.db",
                          "|| verified.header() != &origin.sent_stand.segment.genesis.header()"):
             self.check_rejected_replacements("append-witness", law, original, ("",))
+        self.check_rejected_replacements(
+            "append-witness", law, "PacketsHeldNow::checked(self.database_id(), self.epoch, last.end())",
+            ("PacketsHeldNow::checked(self.database_id(), self.epoch, self.tail())",))
         stages = "the publication stages take each input from the sending seat and the install"
         for original, replacement in (
             ("seat.require_settlement(&packets)", "Ok::<(), ()>(())"),
-            ("Arc::ptr_eq(&sending, &seat.writer)", "true"),
+            ("publish_order::owned(&group, held).ok_or_else(no_writer)?", "publish_order::owned(&other, held).ok_or_else(no_writer)?"),
             ("database.require_live_seat()?;", ""),
-            ("self.database.seat.phase.writer().map(|writer| writer.writer_epoch.epoch.0)", "Some(group.1)"),
+            ("self.database.seat.phase.writer().map(|writer| writer.writer_epoch.epoch)", "Some(group.epoch())"),
         ):
             self.check_rejected_replacements("append-witness", stages, original, (replacement,))
         self.check_rejected_replacements(
@@ -1409,7 +1412,7 @@ class WriterShellTests(ShellCase):
     def test_group_reply_requires_the_original_occurrence(self):
         law = "fresh replies require the original database key and mapped waiter position"
         for original, mutant in (
-            ("receipts.only(database, key, position)", "receipts.only(database, key, Lsn(1))"),
+            ("receipts.only(key, position)", "receipts.only(key, Lsn(1))"),
             ("for work in waiters {\n            let key = work.key();\n            let result = answers.answer(&key.key)",
              "for work in waiters.into_iter().skip(1) {\n            let key = work.key();\n            let result = answers.answer(&key.key)"),
             ("answers.answer(&key.key)", "answers.answer(&key.key).and(None)"),
@@ -1417,20 +1420,20 @@ class WriterShellTests(ShellCase):
             self.check_rejected_replacements("group-commit", law, original, (mutant,))
         law = "an applied answer is an original receipt of this database at an entry of the released group"
         for original, mutant in (
-            ("reply::unique(self.receipts, self.released.database().0, offset, position.0, key)?",
-             "self.receipts.into_iter().next()?"),
-            ("reply::unique(self.receipts, self.released.database().0, offset, position.0, key)?",
-             "reply::unique(self.receipts, self.released.database().0, 0, position.0, key)?"),
-            ("sparse::slots(VecDeque::from(self.receipts), first.0, end.0, self.released.database().0, offset)",
-             "sparse::slots(VecDeque::from(self.receipts), end.0, end.0, self.released.database().0, offset)"),
-            ("sparse::slots(VecDeque::from(self.receipts), first.0, end.0, self.released.database().0, offset)",
-             "sparse::slots(VecDeque::from(self.receipts), first.0, end.0, [0; 16], offset)"),
+            ("self.receipts, self.released.database().0, self.released.offset(), position.0, key,",
+             "self.receipts, self.released.database().0, 0, position.0, key,"),
+            ("self.receipts, self.released.database().0, self.released.offset(), position.0, key,",
+             "self.receipts, [0; 16], self.released.offset(), position.0, key,"),
+            ("VecDeque::from(self.receipts), first.0, end.0, self.released.database().0, self.released.offset(),",
+             "VecDeque::from(self.receipts), end.0, end.0, self.released.database().0, self.released.offset(),"),
+            ("VecDeque::from(self.receipts), first.0, end.0, self.released.database().0, self.released.offset(),",
+             "VecDeque::from(self.receipts), first.0, end.0, [0; 16], self.released.offset(),"),
         ):
             self.check_rejected_replacements("group-commit", law, original, (mutant,))
 
         self.check_rejected_replacements(
             "group-commit", "serial transaction answers only its original applied occurrence",
-            "submission::applied_receipt(self, &request.key, original, receipts).map_err(Anomaly::with_prior_use_unknown)?",
+            "submission::applied_receipt(&request.key, original, receipts).map_err(Anomaly::with_prior_use_unknown)?",
             ("receipts.into_iter().next().ok_or_else(missing_receipt)?",))
         self.check_rejected_replacements(
             "group-commit", "a burst takes a further group only if the writer takes one",
@@ -1459,11 +1462,11 @@ class WriterShellTests(ShellCase):
             "&& authority.next != front.write.at", ("&& authority.next > front.write.at",))
         self.check_rejected_replacements(
             "group-commit", "serial resolution uses the staged physical position",
-            "self.commit_one(authority, write).await?;\n                submission::applied_receipt(self.database, &key.key, position, receipts)",
+            "self.commit_one(authority, write).await?;\n                submission::applied_receipt(&key.key, position, receipts)",
             ("self.commit_one(authority, write).await?;\n                receipts.into_iter().next().ok_or_else(missing_receipt)",))
         self.check_rejected_replacements(
             "group-commit", "serial router uses the staged physical position",
-            "self.commit_one(authority, write).await?;\n        submission::applied_receipt(self.database, &key.key, position, receipts)",
+            "self.commit_one(authority, write).await?;\n        submission::applied_receipt(&key.key, position, receipts)",
             ("self.commit_one(authority, write).await?;\n        receipts.into_iter().next().ok_or_else(missing_receipt)",))
 
     def test_group_commit_of_queued_writes_at_home_and_at_a_shard_writer(self):

@@ -58,38 +58,43 @@ impl Published {
     pub(super) fn new(released: Released, receipts: Vec<Receipt>) -> Self { Self { released, receipts } }
 
     /// The answer of the one write a serial append carried: the only original receipt under `key` at `position`.
-    pub(super) fn only(self, database: &WriterCore, key: &RetryIdentity, position: Lsn) -> Option<Answer> {
-        let offset = database.require_prefix().ok()?.stream.offset;
-        let receipt = reply::unique(self.receipts, self.released.database().0, offset, position.0, key)?;
-        Answer::acknowledged(&self.released, receipt, offset)
+    pub(super) fn only(self, key: &RetryIdentity, position: Lsn) -> Option<Answer> {
+        let receipt = reply::unique(
+            self.receipts, self.released.database().0, self.released.offset(), position.0, key,
+        )?;
+        Answer::acknowledged(&self.released, receipt)
     }
 
     /// A recovered prefix or reload may leave holes in the fresh answers.
     /// Validate the entire ordered projection before giving any caller credit.
-    /// A later receipt stays pending until its own physical position is visited. Without a prefix no receipt can be
-    /// placed, so every caller misses.
-    pub(super) fn slots(mut self, database: &WriterCore) -> BurstAnswers {
-        let offset = database.require_prefix().map_or_else(|_| { self.receipts.clear(); 0 }, |state| state.stream.offset);
+    /// A later receipt stays pending until its own physical position is visited. The released group places each receipt
+    /// itself, so no prefix is read again.
+    pub(super) fn slots(self) -> BurstAnswers {
         let (first, end) = self.released.interval();
         BurstAnswers {
-            slots: sparse::slots(VecDeque::from(self.receipts), first.0, end.0, self.released.database().0, offset),
-            released: self.released, offset,
+            slots: sparse::slots(
+                VecDeque::from(self.receipts), first.0, end.0, self.released.database().0, self.released.offset(),
+            ),
+            released: self.released,
         }
     }
 
     #[cfg(test)]
     pub(in crate::pipeline) fn receipts(self) -> Vec<Receipt> { self.receipts }
 
-    /// Receipts of `database`'s entries `first..=through`, as if a group of them had been published.
+    /// Receipts of `database`'s entries `first..=through`, as if a group of them had been published on the line every
+    /// genesis starts, where a version is its position.
     #[cfg(test)]
     pub(super) fn fixture(database: [u8; 16], (first, through): (u64, u64), receipts: Vec<Receipt>) -> Self {
         let frames = (first..=through)
             .map(|at| crate::acknowledged::Frame::new(Lsn(at), &[0], [1; 32], [2; 32])).collect();
         let (epoch, through) = (WriterEpoch(5), Lsn(through));
-        let cut = crate::acknowledged::Cut { database: DatabaseId(database), epoch, through };
+        let cut = crate::acknowledged::Cut { database: DatabaseId(database), epoch, through, offset: 0 };
         let settled = crate::acknowledged::bind(cut, through, frames, [7; 32], |at| (*at, epoch))
             .expect("a contiguous group").settled();
-        let owned = || publish_order::owned(&settled, true, true).expect("an owned group");
+        let owned = || publish_order::owned(
+            &settled, rtdb_log::seat::PacketsHeldNow::fixture(settled.database(), settled.epoch(), settled.through()),
+        ).expect("an owned group");
         let kept = owned().installed().authorized(Some(epoch)).expect("the group's writer")
             .due(through, 1, Lsn(0)).kept(None, None).expect("no pack is due");
         let released = kept.confirmed(owned()).and_then(|confirmed| confirmed.released(through));
@@ -101,13 +106,12 @@ impl Published {
 pub(super) struct BurstAnswers {
     released: Released,
     slots: sparse::Slots,
-    offset: i64,
 }
 
 impl BurstAnswers {
     pub(super) fn answer(&mut self, key: &RetryIdentity) -> Option<Answer> {
         let receipt = self.slots.answer(key)?;
-        Answer::acknowledged(&self.released, receipt, self.offset)
+        Answer::acknowledged(&self.released, receipt)
     }
 }
 
@@ -123,11 +127,12 @@ pub(in crate::pipeline) enum Unsent {
 }
 
 impl Unsent {
-    /// Whether this was judged at a version above the writer's acknowledged end. A stored receipt never waits.
+    /// Whether this was judged at a cut of this database above the writer's acknowledged end. A stored receipt never waits,
+    /// and neither does a cut of another database: it is refused at once.
     pub(super) fn awaits(&self, database: &WriterCore) -> bool {
         match self {
             Self::Judged(receipt) | Self::Waiting(receipt) if !receipt.replayed =>
-                AcknowledgedEnd::of(database).is_ok_and(|end| !end.reaches(receipt.basis.version())),
+                AcknowledgedEnd::of(database).is_ok_and(|end| end.awaits(receipt.basis)),
             Self::Current(_) | Self::Judged(_) | Self::Waiting(_) => false,
         }
     }
@@ -252,35 +257,30 @@ mod tests {
         assert!(queue::drain(&mut staged, 1, 8, Append::stamp, |_| 1).is_none());
     }
 
-    #[tokio::test]
-    async fn logged_group_checks_invariants_and_returns_waiters_on_mismatch() {
-        use crate::test_support::{Cell, DATABASE};
+    #[test]
+    fn logged_group_checks_invariants_and_returns_waiters_on_mismatch() {
         use super::super::append::Accepted;
-        let cell = Cell::new();
-        cell.create(DATABASE).await;
-        let writer = cell.writer(DATABASE, 1).await;
-        let seat = writer.db_log.seat().unwrap();
         let epoch = AppendAuthority::fixture(5);
 
-        let accepted = Accepted::for_stage(seat, vec![test_append(10, 5), test_append(11, 5)], 5, 11);
+        let accepted = Accepted::for_stage(vec![test_append(10, 5), test_append(11, 5)], 5, 11);
         let (returned, _) = LoggedGroup::confirm(
             epoch, accepted, vec![test_work(1)], Lsn(11),
         ).err().expect("waiter count mismatch must fail");
         assert_eq!(returned.len(), 1);
 
-        let accepted = Accepted::for_stage(seat, vec![test_append(10, 5), test_append(11, 5)], 5, 11);
+        let accepted = Accepted::for_stage(vec![test_append(10, 5), test_append(11, 5)], 5, 11);
         let (returned, _) = LoggedGroup::confirm(
             epoch, accepted, vec![test_work(1), test_work(2)], Lsn(12),
         ).err().expect("through mismatch must fail");
         assert_eq!(returned.len(), 2);
 
-        let accepted = Accepted::for_stage(seat, vec![test_append(10, 6)], 6, 10);
+        let accepted = Accepted::for_stage(vec![test_append(10, 6)], 6, 10);
         let (returned, _) = LoggedGroup::confirm(
             epoch, accepted, vec![test_work(1)], Lsn(10),
         ).err().expect("epoch mismatch must fail");
         assert_eq!(returned.len(), 1);
 
-        let accepted = Accepted::for_stage(seat, vec![test_append(10, 5), test_append(11, 5)], 5, 11);
+        let accepted = Accepted::for_stage(vec![test_append(10, 5), test_append(11, 5)], 5, 11);
         let logged = LoggedGroup::confirm(
             epoch, accepted, vec![test_work(1), test_work(2)], Lsn(11),
         ).ok().expect("valid logged group");

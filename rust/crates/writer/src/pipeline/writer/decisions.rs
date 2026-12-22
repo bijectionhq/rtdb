@@ -393,7 +393,7 @@ impl Writes<'_> {
             Planned::Append(write) => {
                 let position = write.at;
                 let receipts = self.commit_one(authority, write).await?;
-                submission::applied_receipt(self.database, &key.key, position, receipts).map(Answer::into_receipt)
+                submission::applied_receipt(&key.key, position, receipts).map(Answer::into_receipt)
             }
         }
     }
@@ -1551,7 +1551,7 @@ impl WriterCore {
             self.seat.phase.writer_mut().ok_or_else(no_writer)?.pipeline.next_generation();
         }
         let receipts = self.writes().commit_one(writer_epoch, write).await?;
-        let receipt = submission::applied_receipt(self, &request.key, original, receipts).map_err(Anomaly::with_prior_use_unknown)?;
+        let receipt = submission::applied_receipt(&request.key, original, receipts).map_err(Anomaly::with_prior_use_unknown)?;
         if erases {
             // The erase is durable. Whatever keeps it from being acknowledged leaves its outcome to a retry, never refused.
             let acknowledged: Result<()> = async {

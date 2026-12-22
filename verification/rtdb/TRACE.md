@@ -854,6 +854,7 @@ The original lower input is `admitted_at` in `transact/outcome.rs`.
 The writer's `acknowledge` calls the verified [bind_settled](../../rust/crates/writer/src/pipeline/writer/submitted.rs) with the settled log head and the records the log settled.
 It refuses unless each record has the position and the plaintext commitment of the frame at its place.
 `Acknowledged::settled` then starts the publication stages, and only their last token, `Released`, lets `Answer::acknowledged` answer a write applied for the first time.
+The seat's own word (`PacketsHeldNow`) opens the first stage and renews the last one, and the group carries the offset that places a receipt.
 The tokens have private fields, which the link emitter does not translate, so Verus area `retained_watch_ack` carries this chain (`answered_is_judged`).
 `installed_is_acknowledged` gives the rows for each position inside a group: `promotion::pair` and `staged::bound` install at position `p` the staged rows of the decision whose sections the record acknowledged at `p` carries.
 A decision and its rows are one value from their construction: [Judged](../../rust/crates/tx/src/transact/judged.rs) is formed only by the staging call and moves to another position only as a whole.

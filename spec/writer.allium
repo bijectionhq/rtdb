@@ -831,10 +831,13 @@ rule GroupCommitQueuedWrites {
     -- Serial transaction, family resolution and router publication select exactly one fresh receipt for the staged physical position, typed key and database.
     -- A second matching candidate makes the serial answer uncertain even when the candidate bodies agree.
     -- An applied answer has one maker (`Answer::acknowledged`). It takes the release token of a published group and answers an original receipt only of the database that token names, at a position of that group.
+    -- The group carries the stream offset it was appended with, and every frame's position holds its granted version at that offset. A receipt is placed by the group's own offset, never by one read later.
+    -- The sending seat states what it holds: its database, its epoch and the end of the packets it still holds settled. Ownership forms only when all three are the group's.
     -- The release token forms after the log settled the group's own records, the group was applied and the writer's acknowledged end reached the group's end.
     -- Every publication stage carries the settled group: its database, interval and writer epoch. Ownership of a group of another database confirms nothing.
     -- The settled records are compared with the frames of the decided entries, in order, by position and plaintext commitment. An acknowledgement of other bytes at the same positions is an unknown outcome.
-    -- A decision that appends nothing, a refusal or a validation, names the database and version it was judged at. It is answered only with evidence (`AcknowledgedEnd`) that the applied prefix of the same database reaches that version.
+    -- A decision that appends nothing, a refusal or a validation, names the database and version it was judged at. It is answered only with evidence (`AcknowledgedEnd`) that the applied prefix of the same database reaches that version. A cut of another database waits for nothing and is not answered.
+    -- A stored receipt can be inherited: a fork child and a replacement keep it with the database that issued it. It is answered only when that database and version are on this database's history and at or below the applied end.
     -- Promotion installs one staged write per frame, for every position of the group. It forms (`staged::bound`) only when each acknowledged entry carries exactly the sections of the decision whose rows it installs.
     -- A decision and the rows staged from it are one value, formed by staging and moved to another position as a whole.
     -- A settlement that rewrites the receipt after staging ends those rows. They are installed for no group, and the writer serves the decision only from the rows its entry replays to.

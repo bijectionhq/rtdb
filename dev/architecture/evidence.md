@@ -7,7 +7,7 @@ Queries, codecs and ordinary code do not use one.
 
 ## The shape
 
-1. The fields are private, and one function of the owning module decides the value. No other function makes one, and a test fixture is `#[cfg(test)]`.
+1. The fields are private, and one function of the owning module decides the value. No other function makes one. A test fixture is `#[cfg(test)]`, or behind the crate's `test-fixtures` feature when another crate's tests need it.
 2. The deciding function has a Verus contract that says exactly what was checked and when the value forms: `out.is_some() == (...)`. What the function cannot see, such as a register read, is a parameter, and its caller is listed as a premise.
 3. The value names its database as a `DatabaseId`. It names its segment and its writer epoch where the fact depends on them. A consumer reads them from the value and takes no second copy from its caller.
 4. The step takes the value. A step that has a proof about one value has the proof about every caller.
@@ -45,6 +45,7 @@ There is no common trait. The rule is the name, the private fields and the contr
 | --- | --- | --- | --- |
 | `acknowledged::Acknowledged` | `acknowledged::bind`, through `submitted::bind_settled` | permanent, consumed by apply | the fold and `Acknowledged::settled` |
 | `acknowledged::Settled` | `Acknowledged::settled` | permanent | `publish_order::owned` |
+| `rtdb_log::seat::PacketsHeldNow` | `SeatedLog::require_settlement` | perishable | `publish_order::owned` |
 | `publish_order::OwnedNow` | `publish_order::owned` | perishable | `OwnedNow::installed`, `PacksKept::confirmed` |
 | `publish_order::Installed` | `OwnedNow::installed` | permanent | `Installed::authorized` |
 | `publish_order::AuthorizedNow` | `Installed::authorized` | perishable | `AuthorizedNow::due` |
@@ -55,7 +56,11 @@ There is no common trait. The rule is the name, the private fields and the contr
 | `publish_order::PacksKept` | `Due::kept` | permanent | `PacksKept::confirmed`, with a second `OwnedNow` |
 | `publish_order::ConfirmedNow` | `PacksKept::confirmed` | perishable | `ConfirmedNow::acknowledge` checks the serving epoch again; `ConfirmedNow::released` |
 | `publish_order::Released` | `ConfirmedNow::released` | permanent | `Answer::acknowledged` |
-| `answer::AcknowledgedEnd` | `AcknowledgedEnd::of` | permanent | `Answer::unappended` |
+| `answer::AcknowledgedEnd` | `AcknowledgedEnd::of` | permanent | `Answer::unappended`, `Unsent::awaits` and `open_judged` |
+
+`Settled` carries the offset between a position and a version of its log, so a receipt is placed on the line of its own group.
+A stored receipt can name an ancestor, because a fork child and a replacement keep the receipts they inherit.
+`AcknowledgedEnd::holds` therefore asks whether the receipt's database and version are on this history, and `covers` asks for this very database.
 
 Every stage carries the whole `Settled`, so a stage cannot name another database, interval or epoch than the log's acknowledgement did.
 The pack evidence names the segment it was kept for, and `Due` names the segment it was decided on, so a roll between the two cannot match them wrongly.
@@ -80,9 +85,9 @@ It does not compare the segment of `Serving`: the token keeps the segment of its
 
 These parts are premises that the contracts do not check:
 
-- `publish_order::owned` takes two booleans from its caller: that the sending seat is the current one, and that it still holds the packets settled.
-- `Answer::acknowledged` takes the stream offset, which maps a log position to a version, from its caller.
-- `AcknowledgedEnd::of` reads the writer's applied state outside Verus.
+- `SeatedLog::require_settlement` checks the seat and its packets outside Verus. `PacketsHeldNow` records the database, epoch and end that it checked.
+- `AppendAuthority::prepare` copies the stream offset from the prefix it appends to. `submitted::bind_settled` checks that offset against each frame's granted version, so a wrong offset acknowledges nothing.
+- `AcknowledgedEnd::of` reads the writer's applied state and its ancestors outside Verus.
 - `packs::archived` takes the first position that the archive lacks from its caller, which reads it from the archive's index. The reader is `seal_archive::first_missing`, which has its own contract.
 - `RolledEvidence::kept` takes the fenced segments and their ends from the seat's stand.
 - The birth copy that a fenced segment owes is written before the evidence forms, but the evidence does not name it.

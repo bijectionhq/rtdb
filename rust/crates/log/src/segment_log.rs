@@ -293,11 +293,14 @@ impl SeatedLog {
 
     /// Recheck each sending capability at the point of use, including earlier
     /// packets of a split append. A roll must still prove that packet's full end.
-    pub fn require_settlement(&self, packets: &[PacketSettlement]) -> SegmentLogResult<()> {
+    /// The answer names this seat's database and epoch and the end of the packets, and is true only when it is taken.
+    pub fn require_settlement(&self, packets: &[PacketSettlement]) -> SegmentLogResult<crate::seat::PacketsHeldNow> {
         self.require_current()?;
         let current = self.stand();
         PacketSettlement::remaining(packets).ok_or(SegmentLogError::Unavailable)?;
-        self.require_sending_authority(packets, current)
+        self.require_sending_authority(packets, current)?;
+        let last = packets.last().ok_or(SegmentLogError::Unavailable)?;
+        Ok(crate::seat::PacketsHeldNow::checked(self.database_id(), self.epoch, last.end()))
     }
 
     /// Check the immutable partition once, then sample revocable authority.
@@ -3455,7 +3458,8 @@ mod tests {
         assert_eq!(witnessed.unfolded(Lsn(s1.genesis.base.0 + 1)).iter().map(|w| w.through).collect::<Vec<_>>(), [s1.genesis.base]);
 
         let seat = segment_log.seat().unwrap();
-        seat.require_settlement(&observed.packets).unwrap();
+        assert!(seat.require_settlement(&observed.packets).unwrap()
+            .holds(seat.database_id(), WriterEpoch(1), observed.packets.last().unwrap().end()));
         let other_epoch = SeatedLog { epoch: WriterEpoch(2), ..seat.clone() };
         assert_eq!(other_epoch.require_settlement(&observed.packets), Err(SegmentLogError::Unavailable));
         assert_eq!(other_epoch.writer.recover_append(&other_epoch.log, s1.id, 2).await,

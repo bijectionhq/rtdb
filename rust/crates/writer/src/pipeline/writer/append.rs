@@ -94,11 +94,10 @@ pub(in crate::pipeline) struct Authority {
     pub(super) runtime: Arc<dyn logkeeper_contract::effects::Monotonic>,
 }
 
-/// Keep the physical writer and its revocation state through the Log → Apply handoff.
-/// An epoch alone cannot identify the capability that received the answer.
+/// Keep the acknowledged packets through the Log → Apply handoff. Each names the physical writer that sent it and its
+/// revocation state: an epoch alone cannot identify the capability that received the answer.
 pub(in crate::pipeline) struct Accepted {
     batch: Acknowledged<Append>,
-    writer: Arc<rtdb_log::seat::Seat>,
     packets: Vec<rtdb_log::segment_log::PacketSettlement>,
     records: Arc<rtdb_log::segment_log::SealedRows>,
 }
@@ -109,13 +108,12 @@ impl Accepted {
     }
 
     #[cfg(test)]
-    pub(super) fn for_stage(seat: &rtdb_log::segment_log::SeatedLog, writes: Vec<Append>, epoch: u64, through: u64) -> Self {
+    pub(super) fn for_stage(writes: Vec<Append>, epoch: u64, through: u64) -> Self {
         let frames = writes.into_iter().map(|write| Frame::new(write, &[0; 64], [1; 32], [2; 32])).collect();
         let through = Lsn(through);
-        let cut = acknowledged::Cut { database: DatabaseId::from_log_number(1), epoch: WriterEpoch(epoch), through };
+        let cut = acknowledged::Cut { database: DatabaseId::from_log_number(1), epoch: WriterEpoch(epoch), through, offset: 0 };
         Self {
             batch: acknowledged::bind(cut, through, frames, [7; 32], Append::stamp).expect("valid acknowledged cut"),
-            writer: Arc::clone(&seat.writer),
             packets: Vec::new(),
             records: Arc::default(),
         }
@@ -493,7 +491,9 @@ impl Authority {
         if has_reaction_edits {
             self.owner_reactions = None;
         }
-        let cut = acknowledged::Cut { database: self.db_log.database_id(), epoch: self.writer_epoch.epoch, through: expected };
+        let cut = acknowledged::Cut {
+            database: self.db_log.database_id(), epoch: self.writer_epoch.epoch, through: expected, offset: self.stream.offset,
+        };
         // Commit the provisional charge with the cursor, after the last fallible preparation.
         self.next = next(expected).map_err(AttemptError::Local)?;
         self.budget = budget;
@@ -710,7 +710,7 @@ impl Prepared {
         ).ok_or_else(|| {
             AppendFailed::Unknown(AttemptError::Local(order_error("The log acknowledgment does not match the prepared writer interval")))
         })?;
-        let accepted = Accepted { batch, writer: Arc::clone(&seat.writer), packets, records };
+        let accepted = Accepted { batch, packets, records };
         Ok(Appended { accepted, restore_opening })
     }
 }
@@ -854,16 +854,15 @@ impl Writes<'_> {
         let started = now();
         self.database.require_quarantine_clear().await?;
         self.database.require_live_append(writer_epoch)?;
-        let Accepted { batch, writer: sending, packets, records } = accepted;
+        let Accepted { batch, packets, records } = accepted;
         let group = batch.settled();
         let before = group.before();
         let (cut, mut frames, tail) = batch.into_parts();
         // Each call takes a fresh ownership token of this group; the publication stages consume them in order.
         let still_owned = |database: &WriterCore| -> Result<publish_order::OwnedNow> {
             let seat = database.db_log.seat().ok_or_else(no_writer)?;
-            let owned = publish_order::owned(
-                &group, Arc::ptr_eq(&sending, &seat.writer), seat.require_settlement(&packets).is_ok(),
-            ).ok_or_else(no_writer)?;
+            let held = seat.require_settlement(&packets).map_err(|_| no_writer())?;
+            let owned = publish_order::owned(&group, held).ok_or_else(no_writer)?;
             database.require_live_seat()?;
             Ok(owned)
         };
@@ -1232,7 +1231,7 @@ mod tests {
         let seat = authority.db_log.seat().unwrap();
         let packets = &appended.accepted.packets;
         assert_eq!(packets.len(), 1);
-        assert!(Arc::ptr_eq(&appended.accepted.writer, &seat.writer));
+        assert!(seat.require_settlement(packets).unwrap().holds(seat.database_id(), seat.epoch, records[1].0));
         assert_eq!(seat.settle_prepared(packets, &records, ceiling).unwrap(), records[1].0);
 
         let mut changed = records.to_vec();
@@ -1612,7 +1611,10 @@ mod tests {
 
     /// The publication token of a group whose own writer still serves, with no pack due.
     fn confirmed(group: &crate::acknowledged::Settled) -> publish_order::ConfirmedNow {
-        let owned = || publish_order::owned(group, true, true).expect("an owned group");
+        let owned = || {
+            let held = rtdb_log::seat::PacketsHeldNow::fixture(group.database(), group.epoch(), group.through());
+            publish_order::owned(group, held).expect("an owned group")
+        };
         owned().installed().authorized(Some(group.epoch())).expect("the group's writer")
             .due(group.through(), 1, Lsn(0)).kept(None, None).expect("no pack is due")
             .confirmed(owned()).expect("the same group")
@@ -1705,7 +1707,9 @@ mod tests {
         let change = Publication::Anchored { anchors, folded };
         let prior = writer.state().transactions.head().meta.witnessed_lo();
         assert!(writer.seat.phase.serving().is_some());
-        let cut = crate::acknowledged::Cut { database: writer.db_log.database_id(), epoch: epoch.epoch, through };
+        let cut = crate::acknowledged::Cut {
+            database: writer.db_log.database_id(), epoch: epoch.epoch, through, offset: writer.state().stream.offset,
+        };
         let frame = Frame::new(through, &[0], [1; 32], [2; 32]);
         let group = crate::acknowledged::bind(cut, through, vec![frame], [7; 32], |at| (*at, epoch.epoch)).unwrap().settled();
         assert!(writer.writes().acknowledge_publication(confirmed(&group), change).is_err());

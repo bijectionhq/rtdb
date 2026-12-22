@@ -114,6 +114,16 @@ mod segment_log {
 
 #[path = "../../../rust/crates/writer/src/acknowledged.rs"]
 mod acknowledged;
+// What the sending seat lends the publish path.
+#[path = "../../../rust/crates/log/src/seat/held.rs"]
+mod held;
+mod seat { pub use crate::held::PacketsHeldNow; }
+use held::PacketsHeldNow;
+// Whose decisions this database's history holds.
+#[path = "../../../rust/crates/value/src/cut_selection.rs"]
+mod cut_selection;
+#[path = "../../../rust/crates/fold-core/src/ancestry.rs"]
+mod ancestry;
 // The writer and transaction fold share the native mutable frame.
 // The paired payloads below are borrowed without inspecting their internals.
 use std::sync::Arc;
@@ -757,6 +767,7 @@ spec fn stamped(cut: Cut, observed: Lsn, frames: Seq<Frame<Append>>) -> bool {
     &&& forall|i: int| 0 <= i < frames.len() ==> {
         &&& (#[trigger] frames[i]).write.opened().0.0 + frames.len() == observed.0 + i + 1
         &&& frames[i].write.opened().2.epoch == cut.epoch
+        &&& pipeline::placed(frames[i].write, cut.offset)
     }
 }
 
@@ -898,33 +909,33 @@ fn installed_is_acknowledged<R, Read, I, Matches>(
 }
 
 /// The publish path's stage order, composed as `publish_staged_with_evidence` threads it. A group is confirmed for
-/// acknowledgement exactly when its sending seat owned it before install, the writer at its own epoch is current after
+/// acknowledgement exactly when its sending seat held its own packets before install, the writer at its own epoch is current after
 /// install, the packs its commit from `before` on `segment`, whose records start after `base`, makes due were kept by that
 /// writer for the group's database (those of every segment fenced before `segment`, and the full packs of `segment` through
-/// the group's own end), and the seat owned the same group again afterwards. The due packs are decided by
+/// the group's own end), and the seat held the same packets again afterwards. The due packs are decided by
 /// the shared rule over the group's own end, so no caller chooses which obligations to discharge. The confirmed token
 /// names that group: its database, interval and epoch.
 fn publish_stages(
-    group: &Settled, first: (bool, bool), current: Option<WriterEpoch>, before: Lsn, segment: u128, base: Lsn,
-    rolled: Option<RolledEvidence>, full: Option<FullEvidence>, second: (bool, bool),
+    group: &Settled, first: PacketsHeldNow, current: Option<WriterEpoch>, before: Lsn, segment: u128, base: Lsn,
+    rolled: Option<RolledEvidence>, full: Option<FullEvidence>, second: PacketsHeldNow,
 ) -> (out: Option<publish_order::ConfirmedNow>)
     ensures
-        out.is_some() == (first.0 && first.1 && current == Some(group.tenure())
+        out.is_some() == (publish_order::holds_group(first, *group) && current == Some(group.tenure())
             && (obligations(before.0, group.end().0, base.0).0 ==>
                 (rolled matches Some(r) && publish_order::fenced_packs(r, *group, segment)))
             && (obligations(before.0, group.end().0, base.0).1 ==>
                 (full matches Some(f) && f.covers() == publish_order::own_packs(*group, segment)))
-            && second.0 && second.1),
+            && publish_order::holds_group(second, *group)),
         out matches Some(confirmed) ==> confirmed.group() == *group,
 {
-    let owned = match publish_order::owned(group, first.0, first.1) { Some(owned) => owned, None => return None };
+    let owned = match publish_order::owned(group, first) { Some(owned) => owned, None => return None };
     let installed = owned.installed();
     let authorized = match installed.authorized(current) { Some(authorized) => authorized, None => return None };
     let due = authorized.due(before, segment, base);
     let (rolled_due, full_due) = (due.rolled(), due.full());
     assert(rolled_due == (before.0 <= base.0));
     let kept = match due.kept(rolled, full) { Some(kept) => kept, None => return None };
-    let again = match publish_order::owned(group, second.0, second.1) { Some(owned) => owned, None => return None };
+    let again = match publish_order::owned(group, second) { Some(owned) => owned, None => return None };
     let confirmed = kept.confirmed(again);
     if let Some(confirmed) = &confirmed {
         let end = confirmed.acknowledge(Some(group.epoch()), Lsn(0));
@@ -935,27 +946,31 @@ fn publish_stages(
 
 /// From the judged entries to an applied answer, over the production functions in the order the writer calls them.
 /// Whatever the log reports, an original receipt is answered only when the log settled the record sealed from the entry
-/// at the receipt's own position, the sending writer owned the group before and after installing it, and the serving
-/// writer's acknowledged end is the group's end. The receipt names the database whose log holds the group. No premise says any of those hold.
+/// at the receipt's own position, that entry was granted the receipt's own version, the sending seat held the group's packets
+/// before and after installing it, and the serving writer's acknowledged end is the group's end. The receipt names the
+/// database whose log holds the group. No premise says any of those hold, and the line that maps the receipt's version to its
+/// position is the one the group was appended on.
 fn answered_is_judged<R, Read: Fn(&R) -> (Lsn, [u8; 32])>(
     cut: Cut, head: Lsn, frames: Vec<Frame<Append>>, tail: [u8; 32],
     settled: &[R], read: Read, model: Ghost<spec_fn(R) -> (Lsn, [u8; 32])>,
-    first: (bool, bool), current: Option<WriterEpoch>, segment: u128, base: Lsn,
-    rolled: Option<RolledEvidence>, full: Option<FullEvidence>, second: (bool, bool),
+    first: PacketsHeldNow, current: Option<WriterEpoch>, segment: u128, base: Lsn,
+    rolled: Option<RolledEvidence>, full: Option<FullEvidence>, second: PacketsHeldNow,
     serving: Option<WriterEpoch>, acknowledged: Lsn,
-    receipt: receipt::Receipt, offset: i64,
+    receipt: receipt::Receipt,
 ) -> (out: Option<Answer>)
     requires acknowledged::reads(settled@, read, model@),
     ensures
         out matches Some(answer) ==> {
-            let i = receipt.basis.version.0 - offset - (cut.through.0 - frames@.len()) - 1;
+            let i = receipt.basis.version.0 - cut.offset - (cut.through.0 - frames@.len()) - 1;
             &&& answer.receipt_value() == receipt && !receipt.request_local()
             &&& receipt.basis.database == cut.database
             &&& head == cut.through && sealed_as(frames@, settled@, model@)
             &&& 0 <= i < frames@.len()
-            &&& frames@[i].write.opened().0.0 + offset == receipt.basis.version.0
+            &&& frames@[i].write.opened().0.0 + cut.offset == receipt.basis.version.0
+            &&& frames@[i].write.opened().1.0 == receipt.basis.version.0
             &&& model@(settled@[i]) == (frames@[i].write.opened().0, frames@[i].commit)
-            &&& first.0 && first.1 && second.0 && second.1
+            &&& first.owner() == cut.database && first.tenure() == cut.epoch && first.at() == cut.through
+            &&& second.owner() == cut.database && second.tenure() == cut.epoch && second.at() == cut.through
             &&& serving == Some(cut.epoch) && acknowledged.0 <= cut.through.0
         },
 {
@@ -971,13 +986,14 @@ fn answered_is_judged<R, Read: Fn(&R) -> (Lsn, [u8; 32])>(
         Some(released) => released,
         None => { assert(false); return None; },
     };
-    let answer = Answer::acknowledged(&released, receipt, offset);
+    let answer = Answer::acknowledged(&released, receipt);
     proof {
         if answer.is_some() {
-            let i = receipt.basis.version.0 - offset - (cut.through.0 - frames@.len()) - 1;
+            let i = receipt.basis.version.0 - cut.offset - (cut.through.0 - frames@.len()) - 1;
             assert(0 <= i < frames@.len());
             assert(frames@[i].write.opened().0.0 + frames@.len() == cut.through.0 + i + 1);
             assert(model@(settled@[i]) == (frames@[i].write.opened().0, frames@[i].commit));
+            assert(pipeline::placed(frames@[i].write, cut.offset));
         }
     }
     answer
@@ -997,6 +1013,32 @@ fn unappended_waits(receipt: receipt::Receipt, acknowledged: &answer::Acknowledg
             assert(kept == receipt);
             assert(receipt.replayed || receipt.basis.database != acknowledged.end().database
                 || acknowledged.end().version.0 < receipt.basis.version.0);
+        }
+    }
+}
+
+/// A receipt read back from the applied rows answers only when its decision is on this database's history and applied. The
+/// parent's own decisions after the fork, and those of an unrelated database, have versions this prefix also reaches, and
+/// they are refused. A cut the prefix covers is one it holds, and none it still waits for.
+fn stored_receipts_are_this_historys(origin: coord::Cut, end: &answer::AcknowledgedEnd<'_>) {
+    let holds = end.holds(origin);
+    let covers = end.covers(origin);
+    let awaits = end.awaits(origin);
+    assert(covers ==> holds && !awaits);
+    assert(awaits ==> !holds);
+    assert(holds && origin.database != end.end().database ==>
+        ancestry::inherited(end.lineage(), origin.database.0, origin.version.0)) by {
+        if end.end().database.0 == origin.database.0 { assert(end.end().database == origin.database); }
+    }
+    proof {
+        let (rows, id, p) = (end.lineage(), origin.database.0, origin.version.0);
+        if rows.len() == 1 && origin.database != end.end().database && rows[0].forked_at < p {
+            if end.end().database.0 == id { assert(end.end().database == origin.database); }
+            if ancestry::inherited(rows, id, p) {
+                let i = choose|i: int| #[trigger] ancestry::path(rows, id, p, i);
+                assert(i == 0 && p <= rows[0].forked_at);
+            }
+            assert(!holds);
         }
     }
 }

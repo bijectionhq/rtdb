@@ -172,14 +172,15 @@ impl WriterCore {
     pub(super) fn missed_prefix(&self) -> Option<Prefix> { self.require_prefix().ok().map(|state| self.prefix_at(state.head)) }
 
     /// Opens what the writer's judge gave at its decision head without an append. A stored receipt answers only from a
-    /// row the prefix has applied: a row of the open burst is not acknowledged yet. A refusal it records nowhere rests on
+    /// row the prefix has applied: a row of the open burst is not acknowledged yet. The row can be an ancestor's, so its whole
+    /// basis is placed on this database's history ([`AcknowledgedEnd::holds`]). A refusal it records nowhere rests on
     /// the key's absence from the prefix, so it needs the same evidence: a writer behind the log would otherwise tell a
     /// retry of an applied write that nothing was applied. A key the burst holds is pending before it is judged. The
     /// refusal then waits for the version it was judged at ([`Unsent::Waiting`]).
     pub(super) async fn open_judged(&self, receipt: rtdb_tx::transact::Receipt) -> Result<Unsent> {
         let current = self.current_receipts().await?;
-        let (replayed, version) = (receipt.replayed, receipt.basis.version());
-        if replayed && !AcknowledgedEnd::of(self)?.reaches(version) {
+        let replayed = receipt.replayed;
+        if replayed && !AcknowledgedEnd::of(self)?.holds(receipt.basis) {
             return Err(rtdb_log::no_writer().with_prior_use_unknown());
         }
         let judged = Recorded::at(self.applied_prefix()?, receipt);

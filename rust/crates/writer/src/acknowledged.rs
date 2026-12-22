@@ -16,6 +16,8 @@ pub struct Cut {
     pub database: DatabaseId,
     pub epoch: WriterEpoch,
     pub through: Lsn,
+    /// What an entry's version is above its position, on the line this group was appended on.
+    pub offset: i64,
 }
 
 pub(crate) struct Frame<W> {
@@ -45,6 +47,7 @@ pub struct Acknowledged<W> {
 
 /// The log of `database` holds the group after `before` through `through`, written at `epoch`. Only
 /// [`Acknowledged::settled`] forms it. It stays true, so it may be copied, and it outlives the frames, which Apply consumes.
+/// It carries the line the group was appended on, so a version of the group needs no other source to find its position.
 /// It names no segment: the positions of a log go on over a roll, and one group can lie on both sides of it.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug))]
@@ -53,6 +56,7 @@ pub(crate) struct Settled {
     before: Lsn,
     through: Lsn,
     epoch: WriterEpoch,
+    offset: i64,
 }
 
 #[cfg(verus_keep_ghost)]
@@ -64,6 +68,8 @@ verus! {
         /// The last entry's position.
         pub(crate) closed spec fn end(&self) -> Lsn { self.through }
         pub(crate) closed spec fn tenure(&self) -> WriterEpoch { self.epoch }
+        /// The entry at position `p` has version `p + line`.
+        pub(crate) closed spec fn line(&self) -> i64 { self.offset }
     }
 
     /// The position a frame is appended at and the epoch its entry is written under.
@@ -188,11 +194,12 @@ impl<W> Acknowledged<W> {
         out.start().0 + self.frame_values().len() == self.cut_value().through.0,
         out.start().0 < out.end().0,
         out.end() == self.cut_value().through, out.tenure() == self.cut_value().epoch,
-        out.owner() == self.cut_value().database,
+        out.owner() == self.cut_value().database, out.line() == self.cut_value().offset,
     ))]
     pub(crate) fn settled(&self) -> Settled {
         Settled {
             database: self.cut.database, before: self.before(), through: self.cut.through, epoch: self.cut.epoch,
+            offset: self.cut.offset,
         }
     }
 
@@ -226,11 +233,14 @@ impl Settled {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.owner()))]
     pub(crate) fn database(&self) -> DatabaseId { self.database }
 
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.line()))]
+    pub(crate) fn offset(&self) -> i64 { self.offset }
+
     /// Whether both name one group of one database.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (*self == *other)))]
     pub(crate) fn same(&self, other: &Self) -> bool {
         self.database.same(other.database) && self.before.0 == other.before.0 && self.through.0 == other.through.0
-            && self.epoch.0 == other.epoch.0
+            && self.epoch.0 == other.epoch.0 && self.offset == other.offset
     }
 }
 
@@ -359,7 +369,7 @@ pub(crate) fn belongs_to(cut: &Cut, database: DatabaseId, epoch: WriterEpoch) ->
 #[test]
 fn acknowledgment_carries_the_exact_nonempty_frame_interval() {
     let (own, other) = (DatabaseId([7; 16]), DatabaseId([8; 16]));
-    let cut = |through| Cut { database: own, epoch: WriterEpoch(5), through: Lsn(through) };
+    let cut = |through| Cut { database: own, epoch: WriterEpoch(5), through: Lsn(through), offset: 3 };
     let frame = |at, epoch| Frame::new((Lsn(at), WriterEpoch(epoch)), &[0, 1, 2], [81; 32], [71; 32]);
     let project = |write: &(Lsn, WriterEpoch)| *write;
     let tail = [93; 32];
@@ -375,7 +385,7 @@ fn acknowledgment_carries_the_exact_nonempty_frame_interval() {
     assert_eq!(accepted.before(), Lsn(end - 2));
     let settled = accepted.settled();
     assert_eq!((settled.before(), settled.through(), settled.epoch()), (Lsn(end - 2), Lsn(end), WriterEpoch(5)));
-    assert_eq!(settled.database(), own);
+    assert_eq!((settled.database(), settled.offset()), (own, 3));
     assert!(settled.same(&accepted.settled()));
     assert!(accepted.confirms(WriterEpoch(5), Lsn(end), 2));
     assert!(!accepted.confirms(WriterEpoch(5), Lsn(end), 1));
@@ -387,6 +397,8 @@ fn acknowledgment_carries_the_exact_nonempty_frame_interval() {
     assert_eq!((frames[0].charge, frames[0].digest), (3, [81; 32]));
     assert_eq!((frames[1].charge, frames[1].digest), (1, [82; 32]));
     assert_eq!(actual, tail);
+    let moved = bind(Cut { database: own, epoch: cut.epoch, through: cut.through, offset: 4 }, Lsn(end), vec![frame(end, 5)], tail, project);
+    assert!(!settled.same(&moved.unwrap().settled()), "the same positions on another line");
     let foreign = bind(Cut { database: other, ..cut }, Lsn(end), frames, tail, project).unwrap();
     assert!(!settled.same(&foreign.settled()), "another database's group at the same positions and epoch");
 }
