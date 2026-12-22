@@ -29,7 +29,7 @@ use rtdb_reclaim::{
 use std::{
     collections::{BTreeMap, BTreeSet},
     future::ready,
-    sync::Arc,
+    sync::{Arc, PoisonError},
     time::Duration,
 };
 
@@ -981,7 +981,7 @@ impl<'a> BranchProbes<'a> {
     }
 
     async fn catalog_names(&self, root: CatalogRoot, historical: bool, target: &ObjectKey) -> Result<Walked<bool>> {
-        let cached = self.objects.lock().unwrap().get(&(root, historical)).cloned();
+        let cached = self.objects.lock().unwrap_or_else(PoisonError::into_inner).get(&(root, historical)).cloned();
         if let Some(entry) = cached {
             return match entry {
                 Some(keys) => Ok(Walked::new(keys.seen().contains(target), keys.is_gapped().then_some(()))),
@@ -1002,7 +1002,7 @@ impl<'a> BranchProbes<'a> {
             }
             collected.is_some() || !found
         }).await?;
-        let mut guard = self.objects.lock().unwrap();
+        let mut guard = self.objects.lock().unwrap_or_else(PoisonError::into_inner);
         if guard.len() >= MAX_CACHED_ROOTS {
             guard.clear();
         }

@@ -9,10 +9,12 @@
 //! Every key and sealed ciphertext is typed by its [`KeySource`], and every operation binds a
 //! consumer-built [`Binding`] into its AAD.
 #![cfg_attr(not(test), deny(clippy::disallowed_types))]
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
 #![forbid(unsafe_code)]
 
 pub mod errors;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod chunk_nonce;
 mod frames;
 mod key_source;

@@ -1,6 +1,6 @@
 //! Signed answer reads requested by the guard judge after its dependency matcher rechecks.
 
-use std::{collections::{BTreeMap, BTreeSet}, sync::{Arc, Mutex, OnceLock}};
+use std::{collections::{BTreeMap, BTreeSet}, sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError}};
 
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_catalog::Admission;
@@ -40,6 +40,11 @@ impl AnswerReplays {
         Self { memory: Arc::clone(memory), predecessor: OnceLock::new(), reads: Mutex::default() }
     }
 
+    /// A panic under the lock leaves every read whole: each enters or leaves the map in one step.
+    fn reads(&self) -> MutexGuard<'_, BTreeMap<(Vec<u8>, Digest), Read>> {
+        self.reads.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     /// Capture the judge's actual immutable head, including its family mask.
     /// No later read task can substitute a new head, even for an empty selection.
     pub(super) fn request(
@@ -57,7 +62,7 @@ impl AnswerReplays {
             use rtdb_index::read_token::{DerivedReadToken, TokenPayload};
             return Err(DerivedReadToken::invalid());
         }
-        let mut reads = self.reads.lock().expect("decision answer reads");
+        let mut reads = self.reads();
         match reads.entry(key.clone()).or_insert_with(|| Read::Requested(replay())) {
             Read::Requested(_) => Err(super::db_writer::need_reads()),
             Read::Compared(agrees) => Ok(*agrees),
@@ -67,13 +72,13 @@ impl AnswerReplays {
     pub async fn read_pending(&self, buffers: &Arc<BufferPool>, admission: &mut Admission) -> Result<()> {
         let Some((head, time)) = self.predecessor.get() else { return Ok(()); };
         let pending: Vec<_> = {
-            let mut reads = self.reads.lock().expect("decision answer reads");
+            let mut reads = self.reads();
             reads.extract_if(.., |_, read| matches!(read, Read::Requested(_))).collect()
         };
         for (key, read) in pending {
-            let Read::Requested(observation) = read else { unreachable!("pending answer read") };
+            let Read::Requested(observation) = read else { continue };
             let agrees = observation.compare(head, *time, buffers, &self.memory, admission).await?;
-            self.reads.lock().expect("decision answer reads").insert(key, Read::Compared(agrees));
+            self.reads().insert(key, Read::Compared(agrees));
         }
         Ok(())
     }

@@ -1,4 +1,4 @@
-use std::{collections::BTreeMap, sync::{Arc, Mutex}, time::Duration};
+use std::{collections::BTreeMap, sync::{Arc, Mutex, MutexGuard, PoisonError}, time::Duration};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 
@@ -21,9 +21,13 @@ impl<K: Ord + Clone, V: Leased> Registry<K, V> {
     pub fn new(clock: Arc<dyn Fn() -> Timestamp + Send + Sync>, memory: Arc<MemoryBudget>, monotonic: Arc<dyn logkeeper_contract::effects::Monotonic>) -> Self {
         Self { entries: Mutex::new(BTreeMap::new()), live: Default::default(), clock, monotonic, memory }
     }
+    /// A panic under the lock leaves every entry whole: an entry changes in one assignment, after its value closed.
+    fn entries(&self) -> MutexGuard<'_, BTreeMap<K, Entry<V>>> {
+        self.entries.lock().unwrap_or_else(PoisonError::into_inner)
+    }
     pub fn insert(&self, key: K, value: Arc<V>, idle: Duration, first: Duration, acquired: bool, key_bytes: usize) -> Result<()> {
         let reservation = self.memory.reserve(key_bytes.checked_add(256).ok_or_else(|| Anomaly::from_code(crate::errors::LEASE_SIZE, "Lease identity exceeds addressable memory"))?)?;
-        let mut entries = self.entries.lock().expect("lease lock");
+        let mut entries = self.entries();
         if entries.contains_key(&key) { return Err(Anomaly::from_code(crate::errors::DUPLICATE_HANDLE, "Generated Flight handle already exists")); }
         entries.insert(key, Entry::Live(Live { value, since: (self.clock)(), limit: first, idle, users: usize::from(acquired), _reservation: reservation }));
         self.live.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
@@ -33,14 +37,14 @@ impl<K: Ord + Clone, V: Leased> Registry<K, V> {
         self.lookup_at(key, acquire, false)
     }
     pub fn contains(&self, key: &K) -> bool {
-        self.entries.lock().expect("lease lock").contains_key(key)
+        self.entries().contains_key(key)
     }
     pub fn lookup_for_close(&self, key: &K) -> Lookup<V> {
         self.lookup_at(key, true, true)
     }
     fn lookup_at(&self, key: &K, acquire: bool, close: bool) -> Lookup<V> {
         let now = (self.clock)();
-        let mut entries = self.entries.lock().expect("lease lock");
+        let mut entries = self.entries();
         let Some(entry) = entries.get_mut(key) else { return Lookup::Unknown; };
         self.expire(entry, now);
         match entry {
@@ -50,26 +54,28 @@ impl<K: Ord + Clone, V: Leased> Registry<K, V> {
         }
     }
     pub fn release(&self, key: &K) {
-        if let Some(Entry::Live(live)) = self.entries.lock().expect("lease lock").get_mut(key) {
-            assert!(live.users != 0); live.users -= 1; live.since = (self.clock)();
+        if let Some(Entry::Live(live)) = self.entries().get_mut(key) {
+            // A release without its acquisition renews nothing and ends no other user's hold.
+            let Some(users) = live.users.checked_sub(1) else { return; };
+            live.users = users; live.since = (self.clock)();
         }
     }
     pub fn take(&self, key: &K) -> Lookup<V> {
-        let mut entries = self.entries.lock().expect("lease lock");
+        let mut entries = self.entries();
         let Some(entry) = entries.get_mut(key) else { return Lookup::Unknown; };
         self.expire(entry, (self.clock)());
-        match entry {
-            Entry::Expired { after, .. } => Lookup::Expired(*after),
-            Entry::Live(_) => {
-                self.live.fetch_sub(1, std::sync::atomic::Ordering::AcqRel);
-                match entries.remove(key).expect("present lease") { Entry::Live(live) => Lookup::Found(live.value), Entry::Expired { .. } => unreachable!() }
-            }
-        }
+        let found = match entry {
+            Entry::Expired { after, .. } => return Lookup::Expired(*after),
+            Entry::Live(live) => Arc::clone(&live.value),
+        };
+        entries.remove(key);
+        self.live.fetch_sub(1, std::sync::atomic::Ordering::AcqRel);
+        Lookup::Found(found)
     }
     /// Retire a credential's live registration while preserving an enrolled
     /// receiver's close-only identity.
     pub fn retire(&self, key: &K) {
-        let mut entries = self.entries.lock().expect("lease lock");
+        let mut entries = self.entries();
         let Some(entry) = entries.get_mut(key) else { return; };
         let Entry::Live(live) = entry else { return; };
         if live.value.retain_close_on_expiry() {
@@ -81,14 +87,14 @@ impl<K: Ord + Clone, V: Leased> Registry<K, V> {
     }
     /// Every value whose lease is live, without renewing any.
     pub fn live(&self) -> Vec<Arc<V>> {
-        self.entries.lock().expect("lease lock").values().filter_map(|entry| match entry {
+        self.entries().values().filter_map(|entry| match entry {
             Entry::Live(live) => Some(Arc::clone(&live.value)),
             Entry::Expired { .. } => None,
         }).collect()
     }
     pub fn sweep(&self) {
         let now = (self.clock)();
-        self.entries.lock().expect("lease lock").retain(|_, entry| {
+        self.entries().retain(|_, entry| {
             self.expire(entry, now);
             match entry {
                 Entry::Live(_) => true,
@@ -103,7 +109,7 @@ impl<K: Ord + Clone, V: Leased> Registry<K, V> {
     }
     pub fn close(&self) {
         let entries = {
-            let mut entries = self.entries.lock().expect("lease lock");
+            let mut entries = self.entries();
             // Under the lock: an entry inserted after it is emptied keeps its count.
             self.live.store(0, std::sync::atomic::Ordering::Release);
             std::mem::take(&mut *entries)
@@ -113,7 +119,7 @@ impl<K: Ord + Clone, V: Leased> Registry<K, V> {
     pub fn close_where(&self, predicate: impl Fn(&V) -> bool) {
         let mut closed = Vec::new();
         {
-            let mut entries = self.entries.lock().expect("lease lock");
+            let mut entries = self.entries();
             entries.retain(|_, entry| {
                 if let Entry::Live(live) = entry && predicate(&live.value) {
                     closed.push(Arc::clone(&live.value));

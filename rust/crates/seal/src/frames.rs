@@ -116,30 +116,32 @@ fn code_of(code: u16) -> ChunkOf {
     }
 }
 
-fn parse_counts(prefix: &[u8]) -> Result<(u64, u32, u64)> {
-    let fixed = prefix
+/// What the fixed header declares, before any of it is checked against the chunk table.
+struct Counts {
+    length: u64,
+    salt: [u8; 16],
+    pages: u32,
+    chunks: u64,
+}
+
+fn parse_counts(prefix: &[u8]) -> Result<Counts> {
+    fn field<const N: usize>(rest: &mut &[u8]) -> Result<[u8; N]> {
+        let (field, tail) = rest
+            .split_first_chunk()
+            .ok_or_else(|| invalid_frame("The frame header is truncated"))?;
+        *rest = tail;
+        Ok(*field)
+    }
+    let mut rest = prefix
         .get(..FIXED_HEADER_BYTES)
         .ok_or_else(|| invalid_frame("The frame header is truncated"))?;
-    if &fixed[..MAGIC.len()] != MAGIC || fixed[MAGIC.len()] != FRAME_FORMAT {
+    if field::<{ MAGIC.len() }>(&mut rest)? != *MAGIC || field::<1>(&mut rest)? != [FRAME_FORMAT] {
         return Err(invalid_frame("The frame header magic or format is invalid"));
     }
-    let at = MAGIC.len() + 1;
-    let length = u64::from_be_bytes(
-        fixed[at..at + 8]
-            .try_into()
-            .map_err(|_| invalid_frame("The frame length is malformed"))?,
-    );
-    let at = at + 8 + 16;
-    let pages = u32::from_be_bytes(
-        fixed[at..at + 4]
-            .try_into()
-            .map_err(|_| invalid_frame("The frame page count is malformed"))?,
-    );
-    let chunks = u32::from_be_bytes(
-        fixed[at + 4..at + 8]
-            .try_into()
-            .map_err(|_| invalid_frame("The frame chunk count is malformed"))?,
-    );
+    let length = u64::from_be_bytes(field(&mut rest)?);
+    let salt = field(&mut rest)?;
+    let pages = u32::from_be_bytes(field(&mut rest)?);
+    let chunks = u32::from_be_bytes(field(&mut rest)?);
     if pages == 0
         || u64::from(pages) > MAX_FRAME_PAGES
         || u64::from(chunks) > MAX_FRAME_CHUNKS
@@ -147,17 +149,17 @@ fn parse_counts(prefix: &[u8]) -> Result<(u64, u32, u64)> {
     {
         return Err(invalid_frame("The frame page or chunk counts exceed bounds"));
     }
-    Ok((length, pages, u64::from(chunks)))
+    Ok(Counts { length, salt, pages, chunks: u64::from(chunks) })
 }
 
 /// Page count declared by the fixed frame header.
 pub fn frame_page_count(prefix: &[u8]) -> Result<u32> {
-    parse_counts(prefix).map(|(_, pages, _)| pages)
+    parse_counts(prefix).map(|counts| counts.pages)
 }
 
 /// Total header byte length (fixed header + chunk table) from at least [`FIXED_HEADER_BYTES`].
 pub fn frame_header_bytes(prefix: &[u8]) -> Result<usize> {
-    let (length, _, chunks) = parse_counts(prefix)?;
+    let Counts { length, chunks, .. } = parse_counts(prefix)?;
     let header = FIXED_HEADER_BYTES + chunks as usize * ENTRY_BYTES;
     stored_length(header as u64, length, chunks)?;
     Ok(header)
@@ -165,7 +167,7 @@ pub fn frame_header_bytes(prefix: &[u8]) -> Result<usize> {
 
 /// Total stored byte length of a [`Frames`] object from at least [`FIXED_HEADER_BYTES`].
 pub fn frame_stored_length(prefix: &[u8]) -> Result<u64> {
-    let (length, _, chunks) = parse_counts(prefix)?;
+    let Counts { length, chunks, .. } = parse_counts(prefix)?;
     stored_length(FIXED_HEADER_BYTES as u64 + chunks * ENTRY_BYTES as u64, length, chunks)
 }
 
@@ -213,29 +215,21 @@ impl FrameHeader {
     }
 
     pub fn parse(bytes: &[u8]) -> Result<Self> {
-        let (length, pages, chunks) = parse_counts(bytes)?;
+        let Counts { length, salt, pages, chunks } = parse_counts(bytes)?;
         let end = FIXED_HEADER_BYTES + chunks as usize * ENTRY_BYTES;
         stored_length(end as u64, length, chunks)?;
         let encoded = bytes
             .get(..end)
             .ok_or_else(|| invalid_frame("The frame chunk table is truncated"))?;
-        let salt: [u8; 16] = encoded[MAGIC.len() + 1 + 8..MAGIC.len() + 1 + 8 + 16]
-            .try_into()
-            .map_err(|_| invalid_frame("The frame salt is malformed"))?;
+        let table = encoded
+            .get(FIXED_HEADER_BYTES..)
+            .ok_or_else(|| invalid_frame("The frame chunk table is truncated"))?;
         let mut entries = Vec::with_capacity(chunks as usize);
         let (mut start, mut page) = (0u64, None::<u32>);
-        for entry in encoded[FIXED_HEADER_BYTES..].chunks_exact(ENTRY_BYTES) {
-            let chunk_len = u32::from_be_bytes(
-                entry[..4]
-                    .try_into()
-                    .map_err(|_| invalid_frame("A frame chunk entry is malformed"))?,
-            );
-            let code = u16::from_be_bytes(
-                entry[4..6]
-                    .try_into()
-                    .map_err(|_| invalid_frame("A frame chunk entry is malformed"))?,
-            );
-            let current = match (entry[6], page) {
+        for &[a, b, c, d, high, low, starts_page] in table.as_chunks::<ENTRY_BYTES>().0 {
+            let chunk_len = u32::from_be_bytes([a, b, c, d]);
+            let code = u16::from_be_bytes([high, low]);
+            let current = match (starts_page, page) {
                 (1, None) => 0,
                 (1, Some(previous)) => previous + 1,
                 (0, Some(current)) => current,
@@ -342,10 +336,16 @@ impl FrameHeader {
         Ok(first..last.max(first))
     }
 
+    fn entries_at(&self, chunks: Range<usize>) -> Result<&[FrameEntry]> {
+        self.entries
+            .get(chunks)
+            .ok_or_else(|| invalid_frame("The frame chunk range is outside its header"))
+    }
+
     pub fn pages_covering(&self, ranges: &[Range<u64>]) -> Result<BTreeSet<u32>> {
         let mut pages = BTreeSet::new();
         for range in ranges {
-            pages.extend(self.entries[self.covering(range)?].iter().map(|entry| entry.page));
+            pages.extend(self.entries_at(self.covering(range)?)?.iter().map(|entry| entry.page));
         }
         Ok(pages)
     }
@@ -445,7 +445,10 @@ impl Frames {
     ) -> std::result::Result<Bytes, FrameError<K::Error>> {
         let raw = sealed.as_bytes();
         let header = FrameHeader::parse(raw)?;
-        Self::open_body(keys, binding, &header, &raw[header.header_bytes()..])
+        let chunks = raw
+            .get(header.header_bytes()..)
+            .ok_or_else(|| invalid_frame("The frame chunk table is truncated"))?;
+        Self::open_body(keys, binding, &header, chunks)
     }
 
     /// Opens every chunk following a parsed header, including the chunk of an empty frame.
@@ -485,10 +488,9 @@ impl Frames {
         sealed_chunks: &[u8],
     ) -> std::result::Result<Bytes, FrameError<K::Error>> {
         let chunks = header.covering(&range)?;
-        if chunks.is_empty() {
+        let Some(first) = header.entries_at(chunks.clone())?.first().map(|entry| entry.start) else {
             return Ok(Bytes::new());
-        }
-        let first = header.entries[chunks.start].start;
+        };
         let plaintext = Bytes::from_owner(open_chunks(keys, binding, header, chunks, sealed_chunks)?);
         let start = usize::try_from(range.start - first)
             .map_err(|_| invalid_frame("Frame range offset overflows"))?;
@@ -532,14 +534,14 @@ fn open_chunks<S: KeySource, K: FrameKeyProvider<S>>(
     sealed_chunks: &[u8],
 ) -> std::result::Result<Zeroizing<Vec<u8>>, FrameError<K::Error>> {
     // Both buffers are full size from the start: one that grows leaves its earlier bytes behind in freed memory.
-    let lengths = || header.entries[chunks.clone()].iter().map(|entry| entry.length as usize);
+    let entries = header.entries_at(chunks.clone())?;
+    let lengths = || entries.iter().map(|entry| entry.length as usize);
     let mut plaintext = Zeroizing::new(Vec::with_capacity(lengths().sum::<usize>().min(sealed_chunks.len())));
     let mut buffer = Zeroizing::new(Vec::with_capacity(
         lengths().max().unwrap_or(0).saturating_add(GCM_TAG_BYTES).min(sealed_chunks.len()),
     ));
     let mut rest = sealed_chunks;
-    for chunk in chunks.clone() {
-        let entry = &header.entries[chunk];
+    for (chunk, entry) in chunks.zip(entries) {
         let length = u64::from(entry.length) + GCM_TAG_BYTES as u64;
         let length = usize::try_from(length).map_err(|_| invalid_frame("Frame chunk length overflows"))?;
         let (bytes, tail) = rest
