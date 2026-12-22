@@ -717,8 +717,11 @@ impl<'a> EraseSwap<'a> {
             if records.disposal_admitted(issuer).await? && !records.has_registered_root(issuer).await? {
                 return Err(Anomaly::from_code(crate::errors::ERASE_ISSUER_UNROOTED, "The erase issuer has released its roots"));
             }
+            // A row that an audit still reaches after publication is rewritten all the same. The answer stays.
             if let Some(archive) = self.storage.purge_archive()
                 && archive.read(issuer, erased.position).await?.is_some()
+                && !EraseProgressRecords::new(self.storage.store().as_ref(), self.storage.domain_name())
+                    .evidence(issuer, erased.position).await?.still_reached()
             {
                 return Err(rtdb_erase_ledger::retirement::erase_retired());
             }

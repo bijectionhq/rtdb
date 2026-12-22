@@ -185,9 +185,18 @@ No restore makes the receipt wrong.
 The erase ledger is no part of a restored head, a read admits the closure of every erase before it opens a row, and the receipt waited for each root that the restore window or a fork keeps.
 A writer that opens after the restore reads its own ledger afresh before it serves, and a restore to or below a retired erase is refused.
 Only a bucket that somebody sets back outside RTDB can bring content back.
-A pass whose audit still reaches a row after publication raises `rtdb_erasure_reached_after_purge_total`, for an operator.
+Only an erase whose newest audit passed is published.
+A failed audit is recorded under its pass, and each pass that registers a swap or rewrites a file owes an audit too.
+Only a pass that read these records before it began and whose audit passed answers them, in its own `Settled` record.
+The order comes from what that pass read and never from a time, so an audit that began before a failure answers nothing.
+Until then the erase is pending, no member counts as covered, and the next pass walks and audits every member again.
+A failed audit also withdraws a proposal that is not published yet, after its own record is durable.
+A publisher reads the records once more between its proposal and the publication, so it sees the failure, meets the withdrawal, or was published before the pass looked.
+Each failed audit raises `rtdb_erasure_audit_failed_total`.
+A pass whose audit still reaches a row after publication raises `rtdb_erasure_reached_after_purge_total` as well, for an operator.
+The answer stays, the job rewrites and audits again until an audit passes, and the ledger entry is kept until then.
 A root, page, upload or frame that is still held after publication raises the incidents of the deadline, as before it.
-The archive preserves a historical observation and bars further swap admission at that position.
+The archive preserves a historical observation and bars further swap admission at that position, except while a failed audit is unanswered.
 A successful review leaves one paced occurrence for this live archived cut until retirement or settled disposal.
 The next visit rereads late registrations and loss links even when no new progress record names the added predecessor.
 Each winning ReviewArchive claim increments a wrapping 64-bit turn in the existing issuer and position payload.

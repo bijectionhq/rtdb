@@ -1550,7 +1550,9 @@ rule FamilyEraseCompletesInTwoPhases {
 -- Hosted status arms ReviewArchive for this issuer and position before making the proposal visible, and answers Purged with the published receipt alone.
 -- The published receipt is the answer from then on. No later claim, swap, landing, lost member or coverage turns Purged back into Pending, and a settled erase without a published receipt is Pending.
 -- A restore needs no condition: the ledger lies outside the restored head, every read admits the family closure before it opens a row, and the receipt waited for every retained root.
--- An audit that still reaches a row of a purged erase raises an incident for an operator and changes no answer.
+-- A receipt is published only if the newest audit passed: every failed audit and every pass that registered or did a rewrite is answered by a pass that read its record before it began and whose audit passed.
+-- A failed audit is durable before it withdraws an unpublished proposal, and a publisher reads the records again after its proposal.
+-- An audit that still reaches a row of a purged erase raises an incident for an operator and changes no answer. Its rewrite stays owed, and swaps for it are admitted until an audit passes.
 -- The exact invitation can complete the same conditional publication if it fires early or the publisher stops.
 -- Without a reporter status publishes the archive and arms no review. The next status completes an interrupted publication.
 -- Ordinary Collect remains independently responsible for cleanup and ordered retirement.

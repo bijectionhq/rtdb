@@ -67,6 +67,11 @@ impl<'a> ErasureRecords<'a> {
         Ok(entry.map(|entry| CommittedErase { basis: Basis::new(self.issuer.into_bytes(), position), entry }))
     }
 
+    /// Whether the erase at `position` waits for an audit: the newest one failed, or a pass wrote after it.
+    pub async fn audit_owed(&self, position: u64) -> Result<bool> {
+        Ok(EraseProgressRecords::new(self.store, self.domain).evidence(self.issuer, position).await?.audit_owed())
+    }
+
     fn purge_archive(&self) -> Option<PurgeArchive<'a>> {
         self.marks.map(|marks| marks.purge_archive(self.store))
     }
@@ -211,14 +216,20 @@ impl<'a> ErasureRecords<'a> {
             recovery_bucket: committed.entry().recovery_bucket.clone(), erase_ordinals: committed.entry().erase_ordinals.clone(),
             erased, observed, target, erase_by, evidence,
         };
-        if !receipt.is_settled() {
-            return Ok(ErasureState::Pending {
-                erased, target, erase_by, family_masked: true, replica_unavailable_regions: Default::default(),
-            });
-        }
+        let pending = ErasureState::Pending {
+            erased, target, erase_by, family_masked: true, replica_unavailable_regions: Default::default(),
+        };
+        if !receipt.is_settled() { return Ok(pending); }
         archive.prepare(self.issuer, position, committed.entry(), receipt).await?;
         arm.await?;
-        Ok(purged(archive.publish(self.issuer, position, committed.entry()).await?))
+        // An audit that failed since `state` was read recorded that first and withdraws the proposal after it. So either this
+        // read sees the failure, or the publication meets the withdrawal, or that pass meets the published receipt.
+        let published = if self.audit_owed(position).await? {
+            archive.withdraw(self.issuer, position, committed.entry()).await?
+        } else {
+            archive.publish(self.issuer, position, committed.entry()).await?
+        };
+        Ok(published.map_or(pending, purged))
     }
 
     /// Reopen every archived discharge at its source, including the issuer's own.
@@ -259,7 +270,7 @@ impl<'a> ErasureRecords<'a> {
                 }
             }
             let progress = records.evidence(self.issuer, at).await?;
-            if !progress.reader_leases_expired(lower) || progress.settled.is_none()
+            if !progress.reader_leases_expired(lower) || progress.settled.is_none() || progress.still_reached()
                 || members.iter().any(|&(db, discharge)| !discharge_current(&progress, db, at, discharge))
             {
                 return Ok(None);
@@ -306,7 +317,7 @@ impl<'a> ErasureRecords<'a> {
         }
         let (_, subjects) = erase_ledger::subjects(self.store, self.domain, self.issuer, position).await?;
         let family_mask_digest = erase_ledger::family_mask_digest(self.issuer, units, &subjects);
-        if !evidence.audited_masks.contains(&family_mask_digest) {
+        if !evidence.audited_masks.contains(&family_mask_digest) || evidence.audit_owed() {
             return Ok(Settlement::Pending);
         }
         let models = subjects.reach(&rtdb_index::generation::router_models_table()).unwrap_or_default();
@@ -351,6 +362,8 @@ impl<'a> ErasureRecords<'a> {
             let closes: BTreeSet<[u8; 32]> = committed.entry.units.iter().copied().collect();
             if !units.is_subset(&closes) { continue; }
             let progress = EraseProgressRecords::new(self.store, self.domain).evidence(self.issuer, later).await?;
+            // What an audit still reaches after a later rewrite is not proved rewritten.
+            if progress.still_reached() { continue; }
             read.insert(later, (closes, progress, committed.entry.recovery_bucket.as_deref() == self.store.recovery_bucket()));
         }
         let positions: BTreeMap<u64, Position<'_>> = std::iter::once((position, Position { units: &units, evidence }))

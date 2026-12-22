@@ -338,9 +338,14 @@ Every pass counts it again, and the files that the erase jobs of that database c
 The error log names the database as `issuer`. The link:../dev/architecture/erasure.md[erasure guide] says under "An erase ledger that lost an entry" what to do.
 |`RtdbErasureLedgerShort`
 
+|`rtdb_erasure_audit_failed_total`
+|The audit after an erase pass still reached a row of the erase. No purge receipt is published until a later audit passes, and the job walks every database of the family again.
+The error log names the database as `issuer`, the erase by its `position`, and what the audit reached. If the series keeps rising for one erase, the job does not heal it, and somebody has to look at the objects that the audit counts.
+|`RtdbErasureAuditFailed`
+
 |`rtdb_erasure_reached_after_purge_total`
 |An erase job that was still running when the purge receipt of its erase was published found a row of that erase still reachable. The answer of the erase stays purged, so only this series tells of the row.
-The job runs again until its audit passes. The error log names the database as `issuer` and the erase by its `position`, and the line with `rtdb_erasure_audit_failed` before it lists what the audit reached.
+The job runs again until its audit passes. The error log names the database as `issuer` and the erase by its `position`, and the line with `rtdb_erasure_audit_failed_total` before it lists what the audit reached.
 |`RtdbErasureReachedAfterPurge`
 |===
 

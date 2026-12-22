@@ -2271,7 +2271,9 @@ mod erase_retirement {
         let original = EraseProgressRecords::new(&cell.store, DOMAIN).evidence(DATABASE, position).await.unwrap().keyrings_digest();
         for fact in [
             EraseProgress::Covered { db: DATABASE.into_bytes(), through: position },
-            EraseProgress::Settled { at_micros: Some(25), family_mask_digest: historical.evidence.family_mask_digest },
+            EraseProgress::Settled {
+                at_micros: Some(25), family_mask_digest: historical.evidence.family_mask_digest, answers: BTreeSet::new(),
+            },
             EraseProgress::FramesDestroyed { db: DATABASE.into_bytes(), through: position, at_micros: 30 },
             EraseProgress::ImagesRetired { db: DATABASE.into_bytes(), through: position, inventory: [8; 32], keyrings: original, lower: 25, at_micros: 26 },
         ] {
@@ -2299,6 +2301,64 @@ mod erase_retirement {
             records.write(DATABASE, position, &fact).await.unwrap();
         }
         keys.publish().await.unwrap();
+    }
+
+    /// Records what the erase job found, as a pass does.
+    async fn record_found(cell: &Fixture, position: u64, facts: &[EraseProgress]) {
+        let tag = rtdb_unit_store::publication::UploadTag::erase_job(Arc::clone(&cell.store), DATABASE, position);
+        let (keys, writer) = cell.store.as_ref().clone().confined_to(rtdb_keys::names::LineageId(DATABASE.into_bytes())).publication(tag);
+        for fact in facts { EraseProgressRecords::new(&writer, DOMAIN).write(DATABASE, position, fact).await.unwrap(); }
+        keys.publish().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn no_receipt_is_published_over_a_failed_audit_until_a_later_audit_passes() {
+        use crate::settlement::ErasureRecords;
+        use rtdb_typed::purge::ErasureState;
+
+        let (cell, ledger, writer) = retirement_fixture();
+        lineage_secrets::write_birth(&cell.store, DATABASE, DATABASE).await.unwrap();
+        ledger.write(&writer, OwedEntry {
+            after: None, erase_ordinals: Default::default(), position: 8, t_e: ERASED, erase_by: ERASE_BY,
+            erased: &[], versions: &[], places: &BTreeSet::new(), units: &[], resolves: &[], scope: vec![DATABASE],
+            inflight: EraseInflight::recorded(EraseInflight::MIN).unwrap(),
+        }).await.unwrap();
+        ledger.publish_and_mark(8, None, rtdb_erase_ledger::erase_ledger::Issued { time: ERASED, ordinals: &BTreeSet::new(), units: &[], resolves: &[], rows: rtdb_erase_ledger::erase_ledger::Rows::NONE }).await.unwrap();
+        let mask = observed_receipt(&cell, 8).await.evidence.family_mask_digest;
+        let records = ErasureRecords::new(&cell.store, DOMAIN, DATABASE, cell.erasure.masking_marks());
+        let committed = records.committed(8).await.unwrap().unwrap();
+        let erased = Cut::new(DATABASE.into_bytes(), 8);
+        let live = async || records.state(erased, &committed, None, |_| 0).await.unwrap();
+        let failed = |pass| EraseProgress::AuditFailed { pass, family_mask_digest: mask.unwrap() };
+        let passed = |answers: BTreeSet<[u8; 16]>| EraseProgress::Settled { at_micros: Some(27), family_mask_digest: mask, answers };
+
+        // The audit of a later pass fails between the reading of the settlement and the publication.
+        let settled = live().await;
+        assert!(matches!(settled, ErasureState::Purged { .. }));
+        let answer = records.archive_settled(8, &committed, settled, async {
+            record_found(&cell, 8, &[failed([2; 16])]).await;
+            Ok(())
+        }).await.unwrap();
+        assert!(matches!(answer, ErasureState::Pending { .. }), "the newest audit failed");
+        assert_eq!(records.published(&committed).await.unwrap(), None);
+        assert!(matches!(live().await, ErasureState::Pending { .. }));
+        let collector = crate::Collector::over(&cell.erasure, cell.keeper_time(DATABASE));
+        assert_eq!(collector.resume_archive(DATABASE, 8, 0).await.unwrap(), crate::ArchiveVisit::Pending);
+
+        // The passing audit of a pass that began before the failure answers nothing.
+        record_found(&cell, 8, &[passed([[3; 16]].into())]).await;
+        assert!(matches!(live().await, ErasureState::Pending { .. }));
+        record_found(&cell, 8, &[passed([[2; 16], [4; 16]].into())]).await;
+        assert_eq!(collector.resume_archive(DATABASE, 8, 1).await.unwrap(), crate::ArchiveVisit::Pending, "the old proposal stays withdrawn");
+        let answer = records.archive_settled(8, &committed, live().await, async { Ok(()) }).await.unwrap();
+        assert!(matches!(answer, ErasureState::Purged { .. }));
+
+        // From now on the answer stays. The ledger entry stays as well, until an audit has passed again.
+        record_found(&cell, 8, &[failed([5; 16])]).await;
+        assert_eq!(records.published(&committed).await.unwrap(), Some(answer));
+        assert_eq!(collector.resume_archive(DATABASE, 8, 2).await.unwrap(), crate::ArchiveVisit::Pending);
+        cell.world.lock().unwrap().set_time(EXPIRED);
+        assert_eq!(Reclamation::over(&cell.erasure, cell.keeper_time(DATABASE)).retire_erases(DATABASE).await.unwrap().pending, 1);
     }
 
     #[tokio::test]
@@ -2927,7 +2987,7 @@ mod erase_retirement {
         assert!(archive.read(DATABASE, 8).await.unwrap().is_none());
         cell.world.lock().unwrap().set_time(EXPIRED);
         assert_eq!(restart().resume_archive(DATABASE, 8, 0).await.unwrap(), ArchiveVisit::Reviewed);
-        assert_eq!(archive.publish(DATABASE, 8, &committed).await.unwrap(), historical);
+        assert_eq!(archive.publish(DATABASE, 8, &committed).await.unwrap(), Some(historical.clone()));
         assert_eq!(Reclamation::over(&cell.erasure, cell.keeper_time(DATABASE)).retire_erases(DATABASE).await.unwrap().pending, 1);
 
         let (issuer, position) = (DATABASE, 8);

@@ -668,6 +668,9 @@ pub enum ErasureIncident {
     /// The erase ledger of `issuer`, which no disposal sweeps, lacks an entry that its masking mark counts, or its mark was
     /// lost. Each file that an erase job of `issuer` claimed is kept until the ledger is whole.
     LedgerShort { issuer: Uuid, code: String, refusal: String },
+    /// The audit of a pass found a row of the erase at `position` of `issuer` still reachable. The erase stays owed, and its
+    /// job walks and audits every member again.
+    AuditFailed { issuer: Uuid, position: u64, audit: EraseAudit },
     /// An audit found a row of the erase at `position` of `issuer` still reachable after the receipt that says it is purged
     /// was published. The answer stays, so nothing but this tells of the row.
     ReachedAfterPurge { issuer: Uuid, position: u64 },
@@ -788,6 +791,11 @@ impl ErasureIncident {
                 tracing::error!(metric = IncidentKind::LedgerShort.metric(), %issuer, %code, %refusal,
                     "An erase ledger lacks an entry or its masking mark, so an erase can be owed that nothing names. The files that its erase jobs claimed are kept");
                 (IncidentKind::LedgerShort, Some(*issuer))
+            }
+            Self::AuditFailed { issuer, position, audit } => {
+                tracing::error!(metric = IncidentKind::AuditFailed.metric(), %issuer, position, ?audit,
+                    "An erased iid is still reachable after its erase job's pass; the job runs again");
+                (IncidentKind::AuditFailed, Some(*issuer))
             }
             Self::ReachedAfterPurge { issuer, position } => {
                 tracing::error!(metric = IncidentKind::ReachedAfterPurge.metric(), %issuer, position,
@@ -1067,8 +1075,12 @@ impl Collector {
             if entry.recovery_bucket.as_deref() != self.storage.store().recovery_bucket() {
                 return Err(Anomaly::from_code(crate::errors::ERASE_RECOVERY_BEHIND, "The erase recovery medium is unavailable"));
             }
+            let progress = crate::progress::EraseProgressRecords::new(self.storage.store().as_ref(), &domain);
+            let mut prior = progress.evidence(issuer, position).await?;
+            // An audit that failed after publication still owes its rewrite, although the answer stays.
             if let Some(archive) = self.storage.purge_archive()
                 && let Some(receipt) = archive.read(issuer, position).await?
+                && !prior.still_reached()
             {
                 if !self.settle_archived(&receipt, 0).await? {
                     *state = PassState::Blocked(entry.erase_by, crate::errors::ERASE_RECOVERY_BEHIND.name);
@@ -1078,11 +1090,14 @@ impl Collector {
                 outcomes.insert(position, EraseOutcome::default());
                 continue;
             }
+            if prior.audit_owed() && let Some(archive) = self.storage.purge_archive() {
+                // A pass that stopped may have left a proposal that its writes or its audit made untrue.
+                archive.withdraw(issuer, position, &entry).await?;
+            }
             let closed_units = entry.units.as_slice();
-            let progress = crate::progress::EraseProgressRecords::new(self.storage.store().as_ref(), &domain);
-            let mut prior = progress.evidence(issuer, position).await?;
             let family_mask_digest = erase_ledger::family_mask_digest(issuer, closed_units, &subjects);
-            let audited_mask = prior.audited_masks.contains(&family_mask_digest);
+            // While an audit is owed nothing counts as covered, so this pass walks and audits every member again.
+            let audited_mask = prior.audited_masks.contains(&family_mask_digest) && !prior.audit_owed();
             let covered = plan::PassCoverage::of(&prior, audited_mask);
             let clean = std::mem::take(&mut prior.audited);
             let record = AuditRecord { store: Arc::clone(&marking), keys: marks.as_ref(), domain: &domain, issuer, position };
@@ -1193,14 +1208,13 @@ impl Collector {
                 if audit.failed() {
                     // Durable before a later erase plans a patch over what this one left reachable.
                     crate::progress::EraseProgressRecords::new(marking.as_ref(), &domain)
-                        .write(issuer, position, &crate::progress::EraseProgress::AuditFailed { family_mask_digest }).await?;
+                        .write(issuer, position, &crate::progress::EraseProgress::AuditFailed { pass, family_mask_digest }).await?;
                     marks.publish().await?;
-                    tracing::error!(metric = "rtdb_erasure_audit_failed", %issuer, position, ?audit,
-                        "An erased iid is still reachable after its erase job's pass; the job runs again");
+                    ErasureIncident::AuditFailed { issuer, position, audit: audit.clone() }.raise(self.storage.incidents());
                     *state = PassState::Blocked(entry.erase_by, crate::errors::ERASE_AUDIT_FAILED.name);
                     failed.push(position);
                     if let Some(archive) = self.storage.purge_archive()
-                        && archive.published(issuer, position, &entry).await?.is_some()
+                        && archive.withdraw(issuer, position, &entry).await?.is_some()
                     {
                         let incident = ErasureIncident::ReachedAfterPurge { issuer, position };
                         incident.raise(self.storage.incidents());
@@ -1227,9 +1241,11 @@ impl Collector {
                     if let Some(closed) = self.close_scope(&facts, &scope, &members, &source_cuts, &erased, &mut walks).await? {
                         // The purge receipt dates each settled surface from this record.
                         let at_micros = self.time.witness_scope().await.ok().map(|now| now.upper().0);
-                        let attested = audited_mask || outcome.audit.as_ref().is_some_and(EraseAudit::passed);
+                        let passed = outcome.audit.as_ref().is_some_and(EraseAudit::passed);
+                        let attested = audited_mask || passed;
+                        let answers = if passed { prior.answered_by(pass) } else { BTreeSet::new() };
                         crate::progress::EraseProgressRecords::new(marking.as_ref(), &domain)
-                            .write(issuer, position, &closed.settled(at_micros, attested.then_some(family_mask_digest))).await?;
+                            .write(issuer, position, &closed.settled(at_micros, attested.then_some(family_mask_digest), answers)).await?;
                         record_coverage(marking.as_ref(), &domain, &erased, &members, &outcome.reached, &retired).await?;
                     } else {
                         *state = PassState::Blocked(entry.erase_by, crate::errors::ERASE_AUDIT_UNFINISHED.name);
@@ -1448,7 +1464,21 @@ impl Collector {
             self.page_outstanding(issuer, position, crate::errors::ERASE_RECOVERY_BEHIND.name).await;
             return Ok(ArchiveVisit::Pending);
         }
-        let receipt = self.paging(issuer, position, marks.purge_archive(store).publish(issuer, position, &entry).await).await?;
+        // The proposal may be older than a write or a failed audit of a pass. Then it is withdrawn, and a status proposes
+        // again once an audit has passed. A failure recorded after this read withdraws the proposal itself.
+        let published = async {
+            let archive = marks.purge_archive(store);
+            let progress = crate::progress::EraseProgressRecords::new(store, self.storage.domain_name());
+            if progress.evidence(issuer, position).await?.audit_owed() {
+                archive.withdraw(issuer, position, &entry).await
+            } else {
+                archive.publish(issuer, position, &entry).await
+            }
+        }.await;
+        let Some(receipt) = self.paging(issuer, position, published).await? else {
+            self.page_outstanding(issuer, position, crate::errors::ERASE_AUDIT_FAILED.name).await;
+            return Ok(ArchiveVisit::Pending);
+        };
         Ok(if self.settle_archived(&receipt, turn).await? { ArchiveVisit::Reviewed } else { ArchiveVisit::Pending })
     }
 
@@ -1504,7 +1534,7 @@ impl Collector {
             && current.recovery_in_step.get(&digest) == evidence.recovery_in_step.get(&digest)
             && current.reader_leases_expired(lower) && current.covered == evidence.covered && current_lost == lost
             && current.covered_from == evidence.covered_from && current.audited_masks.contains(&mask)
-            && current.audit_failed == evidence.audit_failed
+            && current.failed_audits == evidence.failed_audits && !current.still_reached()
             && members.iter().all(|member| current.frames_destroyed(*member) && current.images_retired_for(*member, digest)))
     }
 

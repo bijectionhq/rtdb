@@ -712,7 +712,7 @@ async fn an_erase_whose_audit_finds_a_leftover_readable_page_does_not_complete()
         rtdb_unit_store::publication::UploadTag::erase_job(raw, DATABASE, position));
     let records = EraseProgressRecords::new(sealing.as_ref(), "test");
     records.write(DATABASE, position, &EraseProgress::Covered { db: *CHILD.as_bytes(), through: u64::MAX }).await.unwrap();
-    records.write(DATABASE, position, &EraseProgress::Settled { at_micros: None, family_mask_digest: Some(mask) }).await.unwrap();
+    records.write(DATABASE, position, &EraseProgress::Settled { at_micros: None, family_mask_digest: Some(mask), answers: Default::default() }).await.unwrap();
     keys.publish().await.unwrap();
 
     let failed = Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap_err();
@@ -722,7 +722,13 @@ async fn an_erase_whose_audit_finds_a_leftover_readable_page_does_not_complete()
     let covered = rtdb_erasure::progress::EraseProgressRecords::new(cell.units().as_ref(), "test").covered(DATABASE, position).await.unwrap();
     assert!(!covered.contains_key(&DATABASE), "the issuer's coverage waits for an audit that passes: {covered:?}");
 
-    assert!(Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.is_err(), "the next pass audits again and still does not complete");
+    let evidence = async || EraseProgressRecords::new(cell.units().as_ref(), "test").evidence(DATABASE, position).await.unwrap();
+    assert!(evidence().await.still_reached(), "the failure stays recorded until a later audit passes");
+    // The recorded coverage of the child was wrong. While an audit is owed nothing counts as covered, so the child is walked.
+    let healed = Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap();
+    assert_eq!(healed[&position].audit, Some(EraseAudit::default()));
+    let evidence = evidence().await;
+    assert!(!evidence.audit_owed() && !evidence.failed_audits.is_empty(), "answered, and never withdrawn");
 }
 
 #[tokio::test]

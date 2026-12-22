@@ -234,6 +234,12 @@ impl DatabaseHandle {
             None => {
                 let live = records.state(erased, &committed, held, |time| head.pins_before(time)).await?;
                 let position = erased.position();
+                // The pass that owed the audit may have lost its due to another one that finished.
+                if let (rtdb_typed::purge::ErasureState::Pending { .. }, Some(dues)) = (&live, dues)
+                    && records.audit_owed(position).await?
+                {
+                    dues.arm_erase(site.database, site.database).await?;
+                }
                 let review = rtdb_writer::due::AfterErase::review_archive(site.database, position);
                 records.archive_settled(position, &committed, live, async {
                     let Some(dues) = dues else { return Ok(()) };

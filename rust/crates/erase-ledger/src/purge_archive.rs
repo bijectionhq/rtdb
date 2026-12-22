@@ -76,6 +76,8 @@ enum Receipt {
     Prepared(ArchivedPurge),
     // Only reviewed nonmembers remain in evidence.databases on disk.
     PublishedDelta(ArchivedPurge),
+    /// The proposal that stood here was older than a write or a failed audit of its erase. The next proposal replaces it.
+    Withdrawn,
 }
 
 impl Receipt {
@@ -183,12 +185,39 @@ impl<'a> PurgeArchive<'a> {
         }
         self.check_live(&receipt, issuer, position, entry)?;
         let key = self.key(issuer, position)?;
-        // Losing create is safe: publish opens and checks the winner at this same key.
-        let _ = cas(self.registers, &key, None, &Receipt::Prepared(receipt)).await?;
+        let found = read::<Receipt>(self.registers, &key).await?;
+        let withdrawn = match &found {
+            None => None,
+            Some(record) => match &record.value {
+                Receipt::Withdrawn => Some(&record.tag),
+                Receipt::Prepared(_) | Receipt::PublishedDelta(_) => return Ok(()),
+            },
+        };
+        // Losing this write is safe: publish opens and checks the winner at this same key.
+        let _ = cas(self.registers, &key, withdrawn, &Receipt::Prepared(receipt)).await?;
         Ok(())
     }
 
-    pub async fn publish(&self, issuer: Uuid, position: u64, entry: &Entry) -> Result<ArchivedPurge> {
+    /// Takes back a proposal that is not published, so that nobody publishes it later. Answers the published receipt where
+    /// one stands: it is final.
+    pub async fn withdraw(&self, issuer: Uuid, position: u64, entry: &Entry) -> Result<Option<ArchivedPurge>> {
+        let key = self.key(issuer, position)?;
+        loop {
+            let Some(record) = read::<Receipt>(self.registers, &key).await? else { return Ok(None) };
+            match record.value {
+                Receipt::Withdrawn => return Ok(None),
+                Receipt::PublishedDelta(_) => return self.published(issuer, position, entry).await,
+                Receipt::Prepared(_) => {
+                    if cas(self.registers, &key, Some(&record.tag), &Receipt::Withdrawn).await?.applied().is_some() {
+                        return Ok(None);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Publishes the prepared receipt, or answers the one that is published. `None` where the proposal was withdrawn.
+    pub async fn publish(&self, issuer: Uuid, position: u64, entry: &Entry) -> Result<Option<ArchivedPurge>> {
         let key = self.key(issuer, position)?;
         let missing = || Anomaly::from_code(PURGE_ARCHIVE, "A prepared purge receipt disappeared");
         let record = read::<Receipt>(self.registers, &key).await?.ok_or_else(missing)?;
@@ -196,15 +225,17 @@ impl<'a> PurgeArchive<'a> {
             Receipt::PublishedDelta(delta) => {
                 let receipt = self.reopen(delta, issuer, position)?;
                 Self::check_entry(&receipt, entry)?;
-                Ok(receipt)
+                Ok(Some(receipt))
             }
+            Receipt::Withdrawn => Ok(None),
             Receipt::Prepared(receipt) => {
                 self.check_live(&receipt, issuer, position, entry)?;
                 let published = Receipt::compact(receipt.clone())?;
                 if cas(self.registers, &key, Some(&record.tag), &published).await?.applied().is_some() {
-                    return Ok(receipt);
+                    return Ok(Some(receipt));
                 }
-                self.published(issuer, position, entry).await?.ok_or_else(missing)
+                // Another publisher won, or the proposal was withdrawn.
+                self.published(issuer, position, entry).await
             }
         }
     }
@@ -296,10 +327,29 @@ mod tests {
         let later = ArchivedPurge { observed: Timestamp(91), ..original.clone() };
         let reopened = PurgeArchive::new(registers.objects(), "domain", None);
         reopened.prepare(issuer, 8, &entry(issuer), later).await.unwrap();
-        assert_eq!(reopened.publish(issuer, 8, &entry(issuer)).await.unwrap(), original);
-        assert_eq!(archive.publish(issuer, 8, &entry(issuer)).await.unwrap(), original);
+        assert_eq!(reopened.publish(issuer, 8, &entry(issuer)).await.unwrap(), Some(original.clone()));
+        assert_eq!(archive.publish(issuer, 8, &entry(issuer)).await.unwrap(), Some(original.clone()));
         assert!(archive.publish(issuer, 8, &other).await.is_err());
         assert_eq!(reopened.read(issuer, 8).await.unwrap(), Some(original));
+    }
+
+    #[tokio::test]
+    async fn a_withdrawn_proposal_is_never_published_and_a_published_receipt_is_never_withdrawn() {
+        let registers = Registers::in_memory();
+        let archive = PurgeArchive::new(registers.objects(), "domain", None);
+        let issuer = Uuid::from_u128(1);
+        let (entry, early) = (entry(issuer), receipt(issuer, 8));
+        assert_eq!(archive.withdraw(issuer, 8, &entry).await.unwrap(), None);
+        archive.prepare(issuer, 8, &entry, early.clone()).await.unwrap();
+        for _ in 0..2 { assert_eq!(archive.withdraw(issuer, 8, &entry).await.unwrap(), None); }
+        assert_eq!(archive.publish(issuer, 8, &entry).await.unwrap(), None);
+        assert_eq!(archive.read(issuer, 8).await.unwrap(), None);
+
+        let audited_again = ArchivedPurge { observed: Timestamp(95), ..early };
+        archive.prepare(issuer, 8, &entry, audited_again.clone()).await.unwrap();
+        assert_eq!(archive.publish(issuer, 8, &entry).await.unwrap(), Some(audited_again.clone()));
+        assert_eq!(archive.withdraw(issuer, 8, &entry).await.unwrap(), Some(audited_again.clone()));
+        assert_eq!(archive.read(issuer, 8).await.unwrap(), Some(audited_again));
     }
 
     #[tokio::test]
@@ -336,7 +386,7 @@ mod tests {
         archive.prepare(issuer, 8, &changed, challenger).await.unwrap();
         assert!(archive.publish(issuer, 8, &changed).await.is_err());
         assert_eq!(archive.read(issuer, 8).await.unwrap(), None);
-        assert_eq!(archive.publish(issuer, 8, &scoped).await.unwrap(), original);
+        assert_eq!(archive.publish(issuer, 8, &scoped).await.unwrap(), Some(original.clone()));
         let key = archive.key(issuer, 8).unwrap();
         let stored = read::<Receipt>(registers.objects(), &key).await.unwrap().unwrap();
         let Receipt::PublishedDelta(delta) = stored.value else { panic!("expected published receipt") };

@@ -47,6 +47,10 @@ pub enum EraseProgress {
         at_micros: Option<i64>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         family_mask_digest: Option<[u8; 32]>,
+        /// The passes whose writes and failed audits this pass read before it began, and the pass itself. Its audit passed
+        /// after all of them. Empty where the pass had nothing to audit.
+        #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+        answers: BTreeSet<[u8; 16]>,
     },
     /// One immutable registration before any swap of this rebuild, including successor-only rings.
     SwapIntent { pass: [u8; 16], attempt: [u8; 16], send_until: NonZeroU64, rings: BTreeSet<KeyringId> },
@@ -105,8 +109,10 @@ pub enum EraseProgress {
     /// published root above it.
     RootsJudged { db: [u8; 16], roots: BTreeSet<(u64, [u8; 32])> },
     /// An audit found a row of the erase still reachable after a pass. It is recorded before the pass goes on and never
-    /// withdrawn: an upload of that pass, or of a later erase planned after it, can hold the row.
-    AuditFailed { family_mask_digest: [u8; 32] },
+    /// withdrawn: an upload of that pass, or of a later erase planned after it, can hold the row. It names its pass, so a
+    /// second failure is a record of its own. Only a pass that began after it and whose audit passed answers it
+    /// ([`Self::Settled`]).
+    AuditFailed { pass: [u8; 16], family_mask_digest: [u8; 32] },
 }
 
 /// What the erase job recorded for one erase, read from its progress records at once.
@@ -171,8 +177,10 @@ pub struct EraseEvidence {
     pub owed_roots: BTreeMap<Uuid, BTreeSet<(u64, [u8; 32])>>,
     /// The pending and owed roots of each database that an audit passed over.
     pub judged_roots: BTreeMap<Uuid, BTreeSet<(u64, [u8; 32])>>,
-    /// Whether any audit of the erase failed, whatever a later one found.
-    pub audit_failed: bool,
+    /// The passes whose audit failed, whatever a later one found.
+    pub failed_audits: BTreeSet<[u8; 16]>,
+    /// The passes that a later pass answered with an audit that passed, or that passed their own.
+    pub answered: BTreeSet<[u8; 16]>,
     /// The work each pass recorded, by the pass: patched, punctured, sketch pages and index sections.
     pub swept_by_pass: BTreeMap<[u8; 16], RewriteWork>,
 }
@@ -251,6 +259,35 @@ impl EraseEvidence {
     pub(crate) fn database_owes_a_root(&self, database: Uuid) -> bool {
         !self.disposed.contains_key(database.as_bytes())
             && !crate::passes::erasure::joins::all_judged(&self.judged(database, &self.owed_of(database)))
+    }
+
+    /// Whether an audit found a row of the erase reachable and no audit that began later has passed. The order comes from
+    /// what the later pass read before it began, never from a time.
+    pub fn still_reached(&self) -> bool {
+        !self.failed_audits.is_subset(&self.answered)
+    }
+
+    /// Whether an audit of the erase is owed: one failed, or a pass registered or did a rewrite, and no audit that passed
+    /// followed. A pass that stopped between its swaps and its audit owes one too.
+    pub fn audit_owed(&self) -> bool {
+        self.still_reached() || !self.writers().is_subset(&self.answered)
+    }
+
+    /// The passes that registered a swap or recorded work.
+    fn writers(&self) -> BTreeSet<[u8; 16]> {
+        self.attempts.values().map(|intent| intent.pass)
+            .chain(self.swept_by_pass.iter()
+                .filter(|(_, work)| work.patched > 0 || work.punctured > 0 || work.sketch_pages > 0 || work.index_sections > 0)
+                .map(|(pass, _)| *pass))
+            .collect()
+    }
+
+    /// What an audit answers if it passes in `pass`, which read this evidence before it began.
+    pub(crate) fn answered_by(&self, pass: [u8; 16]) -> BTreeSet<[u8; 16]> {
+        let mut answers = self.writers();
+        answers.extend(&self.failed_audits);
+        answers.insert(pass);
+        answers
     }
 
     /// Whether `database`'s frames at or before the erase are destroyed: by recorded covered drops, or by its settled disposal.
@@ -609,8 +646,9 @@ impl<'a> EraseProgressRecords<'a> {
                     out.punctured = out.punctured.saturating_add(punctured);
                     out.sketch_pages = out.sketch_pages.saturating_add(sketch_pages);
                 }
-                EraseProgress::Settled { at_micros, family_mask_digest } => {
+                EraseProgress::Settled { at_micros, family_mask_digest, answers } => {
                     out.settled = out.settled.max(at_micros);
+                    out.answered.extend(answers);
                     out.audited_masks.extend(family_mask_digest);
                 }
                 EraseProgress::SwapIntent { pass, attempt, send_until, rings } => {
@@ -659,7 +697,7 @@ impl<'a> EraseProgressRecords<'a> {
                 EraseProgress::RootsJudged { db, roots } => {
                     out.judged_roots.entry(Uuid::from_bytes(db)).or_default().extend(roots);
                 }
-                EraseProgress::AuditFailed { .. } => out.audit_failed = true,
+                EraseProgress::AuditFailed { pass, .. } => { out.failed_audits.insert(pass); }
             }
         }
         Ok(out)
@@ -771,6 +809,30 @@ mod tests {
         let uploads = UploadTag::erase_job(Arc::clone(units) as Arc<UnitStore>, issuer, 0);
         let sealing = units.sealing(Arc::clone(&keys), uploads);
         (keys, sealing)
+    }
+
+    #[test]
+    fn only_an_audit_that_began_after_a_failure_or_a_rewrite_answers_it() {
+        let [first, second, third] = [[1; 16], [2; 16], [3; 16]];
+        let mut evidence = EraseEvidence::default();
+        assert!(!evidence.audit_owed(), "nothing was written and nothing failed");
+        evidence.answered = evidence.answered_by(first);
+        // Two later passes start from the same evidence. The second fails after the third began.
+        let begun = evidence.answered_by(third);
+        evidence.failed_audits.insert(second);
+        assert!(evidence.still_reached() && evidence.audit_owed());
+        evidence.answered.extend(begun);
+        assert!(evidence.still_reached(), "the audit that passed began before the failure was recorded");
+        evidence.answered.extend(evidence.answered_by([4; 16]));
+        assert!(!evidence.audit_owed());
+        evidence.failed_audits.insert([5; 16]);
+        assert!(evidence.still_reached(), "a second failure is another record");
+        evidence.answered.extend(evidence.answered_by([6; 16]));
+
+        evidence.swept_by_pass.insert([7; 16], RewriteWork::default());
+        assert!(!evidence.audit_owed(), "a pass that changed nothing needs no audit");
+        evidence.swept_by_pass.insert([8; 16], RewriteWork { patched: 1, ..Default::default() });
+        assert!(evidence.audit_owed() && !evidence.still_reached(), "a pass wrote, and stopped before its audit");
     }
 
     #[test]

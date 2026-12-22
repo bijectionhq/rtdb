@@ -391,7 +391,7 @@ impl Collector {
         // read their files. The records are read after the register, and a root is owed before it is published.
         unread.extend(evidence.owed_of(member));
         if !super::joins::all_judged(&evidence.judged(member, &unread)) { return Ok(Err(ImagesHeld::Root)); }
-        let audit_failed = evidence.audit_failed;
+        let audit_failed = !evidence.failed_audits.is_empty();
         for (key, claims) in &claims {
             if holds_rows(key)? && !clean(claims, reflected_at, issuer, position, audit_failed) {
                 unproven.insert(key.clone(), ImagesHeld::Upload);
