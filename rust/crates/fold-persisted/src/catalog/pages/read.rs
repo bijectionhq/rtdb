@@ -12,7 +12,7 @@ use crate::HeadExtension;
 
 use super::{LeafPage, PageRef, TableCat, TopPage,
     census_pages::CensusPage, corrupt, decode, decode_table, decode_top_at, masks::MaskPage, root::InstalledImage, stored_key,
-    tables::{TableBody, TableSlot}};
+    tables::{TableBody, TableSlot}, walk::{self, Task}};
 
 /// The store pages are read from, with the key of the lineage whose top pages it names.
 #[derive(Clone)]
@@ -105,51 +105,33 @@ fn walk_pages(root: ObjectRef, store: Arc<UnitStore>, names: ObjectNameKey, cach
     -> impl futures::Stream<Item = Result<ObjectKey>> + Send + 'static
 {
     let store = PageStore { objects: store, names, codec };
-    let walk = ReachWalk { root: Some(root.into()), ready: Vec::new(), census: Vec::new(), tables: Vec::new().into_iter() };
-    futures::stream::try_unfold(walk, move |walk| {
+    let walk = vec![(Task::Top, PageRef::from(root))];
+    futures::stream::try_unfold(walk, move |mut pending| {
         let (store, cache) = (store.clone(), Arc::clone(&cache));
-        async move { walk.step(&store, &cache, sketches).await }
-    })
-}
-
-struct ReachWalk {
-    root: Option<PageRef>,
-    ready: Vec<PageRef>,
-    census: Vec<PageRef>,
-    tables: std::vec::IntoIter<PageRef>,
-}
-
-impl ReachWalk {
-    async fn step(mut self, store: &PageStore, cache: &PageCache, sketches: bool) -> Result<Option<(ObjectKey, Self)>> {
-        loop {
-            if let Some(page) = self.ready.pop() { return Ok(Some((store.key(page)?, self))); }
-            if let Some(page) = self.census.pop() {
-                let body: CensusPage = decode(&store.fetch(page).await?)?;
-                self.census.extend(body.children().into_iter().map(|(_, page)| page));
-                return Ok(Some((store.key(page)?, self)));
+        async move {
+            let Some((task, page)) = pending.pop() else { return Ok::<_, super::Anomaly>(None); };
+            match task {
+                Task::Top => {
+                    pending = store.checked_top(page).await?.top.dependencies().schedule(sketches);
+                }
+                Task::Census => {
+                    let body: CensusPage = decode(&store.fetch(page).await?)?;
+                    walk::descend(&mut pending, &body.children(), true);
+                }
+                Task::Table => match cache.table(&store.cache_key(page)) {
+                    Some(body) if body.masks.is_empty() => {
+                        pending.extend(body.leaves.values().map(|leaf| (Task::Page, *leaf)));
+                    }
+                    _ => {
+                        let table = decode_table(&store.fetch(page).await?)?;
+                        walk::descend(&mut pending, &table.leaves, false);
+                    }
+                },
+                Task::Page => {}
             }
-            if let Some(table) = self.tables.next() {
-                self.ready = match cache.table(&store.cache_key(table)) {
-                    Some(body) if body.masks.is_empty() => body.leaves.values().copied().collect(),
-                    _ => decode_table(&store.fetch(table).await?)?
-                        .leaves.into_iter().map(|(_, page)| page).collect(),
-                };
-                self.ready.push(table);
-                continue;
-            }
-            let Some(root) = self.root.take() else { return Ok(None); };
-            let dependencies = store.checked_top(root).await?.top.dependencies();
-            self.ready.extend(dependencies.meta);
-            self.census.extend(dependencies.census);
-            self.ready.extend(dependencies.schema);
-            self.ready.extend(dependencies.stats);
-            if sketches {
-                self.ready.extend(dependencies.sketches);
-            }
-            self.ready.push(root);
-            self.tables = dependencies.tables.into_iter();
+            Ok(Some((store.key(page)?, pending)))
         }
-    }
+    })
 }
 
 /// An LRU of decoded catalog images and table leaves, bounded in the bytes of the pages they were decoded from.

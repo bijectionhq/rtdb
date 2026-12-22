@@ -2,6 +2,10 @@
 
 #[path = "../../../rust/crates/erasure/src/passes/collection/catalog_candidates.rs"]
 mod catalog_candidates;
+#[path = "../../../rust/crates/fold-persisted/src/catalog/pages/walk.rs"]
+mod tasks;
+mod schedule;
+
 use std::collections::BTreeSet;
 use catalog_candidates::{member, same};
 use vstd::{laws_cmp::obeys_cmp, prelude::*, std_specs::btree::btree_set_inv};

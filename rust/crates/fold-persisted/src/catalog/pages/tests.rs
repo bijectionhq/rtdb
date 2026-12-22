@@ -556,6 +556,33 @@ async fn checkpoint_delta_and_install_refuse_reframing_even_when_the_entry_and_d
 }
 
 #[test]
+fn the_catalog_walk_schedules_every_publication_edge_with_the_right_role() {
+    use super::walk::{Task, descend};
+
+    let top = TopDependencies {
+        tables: vec![1u8, 2], meta: vec![3, 4], census: Some(5),
+        schema: Some(6), stats: Some(7), sketches: vec![8, 9],
+    };
+    assert_eq!(top.children(), vec![1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    let mut full = top.schedule(true);
+    for page in [9, 8, 7, 6, 4, 3] {
+        assert!(matches!(full.pop(), Some((Task::Page, p)) if p == page));
+    }
+    assert!(matches!(full.pop(), Some((Task::Census, 5))));
+    descend(&mut full, &[(0, 10), (1, 11)], true);
+    assert!(matches!(full.pop(), Some((Task::Census, 11))));
+    assert!(matches!(full.pop(), Some((Task::Census, 10))));
+    assert!(matches!(full.pop(), Some((Task::Table, 1))));
+    descend(&mut full, &[(vec![0], 12)], false);
+    assert!(matches!(full.pop(), Some((Task::Page, 12))));
+    assert!(matches!(full.pop(), Some((Task::Table, 2))));
+    assert!(full.is_empty());
+
+    let index: Vec<_> = top.schedule(false).into_iter().rev().map(|(_, page)| page).collect();
+    assert_eq!(index, vec![7, 6, 4, 3, 5, 1, 2]);
+}
+
+#[test]
 fn catalog_delta_life_edges_retain_fold_metadata_pages_across_deltas() {
     let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
     let empty = BoundedCatalog::empty(database_id(), registry(), store.clone(), rtdb_keys::memory::object_name_key(), PageCache::new(MemoryBudget::new(0)));

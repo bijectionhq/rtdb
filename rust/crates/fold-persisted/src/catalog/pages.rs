@@ -58,6 +58,7 @@ pub mod publication_view;
 pub mod read;
 mod root;
 mod head;
+mod walk;
 mod extension;
 mod census_pages;
 mod masks;
@@ -68,6 +69,7 @@ mod tables;
 
 use read::{PageCache, PageStore};
 use root::RootImage;
+use walk::TopDependencies;
 use sketch_images::{SketchImages, SketchPage, TopSketch};
 use masks::MaskPage;
 pub use tables::PublicationPages;
@@ -185,11 +187,10 @@ impl CatalogDelta {
             return Err(extension::missing_admission());
         }
         top.require_distinct_table_oids()?;
-        let TopDependencies { meta, census, schema, stats, sketches, tables } = top.dependencies();
+        let dependencies = top.dependencies();
         let mut edges = BTreeMap::new();
-        let root_children = tables.iter().chain(&meta).chain(&census).chain(&schema).chain(&stats)
-            .chain(&sketches).copied().map(PageRef::edge).collect();
-        edges.insert(root.name, root_children);
+        edges.insert(root.name, dependencies.children().into_iter().map(PageRef::edge).collect());
+        let TopDependencies { meta, census, schema, stats, sketches, tables } = dependencies;
         if let Some(census) = census {
             census_pages::CensusPages::life_edges(census, &pages, &mut edges)?;
         }

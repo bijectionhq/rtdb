@@ -53,7 +53,7 @@ impl TopPage {
     }
 
     /// The checked neutral references needed for the page and delta walks.
-    pub(super) fn dependencies(self) -> TopDependencies {
+    pub(super) fn dependencies(self) -> TopDependencies<PageRef> {
         let meta = match self.head {
             TopMeta::Inline(_) => Vec::new(),
             TopMeta::Paged(pages) => pages,
@@ -67,15 +67,6 @@ impl TopPage {
             tables: self.tables.into_iter().map(|table| table.page).collect(),
         }
     }
-}
-
-pub(super) struct TopDependencies {
-    pub(super) meta: Vec<PageRef>,
-    pub(super) census: Option<PageRef>,
-    pub(super) schema: Option<PageRef>,
-    pub(super) stats: Option<PageRef>,
-    pub(super) sketches: Vec<PageRef>,
-    pub(super) tables: Vec<PageRef>,
 }
 
 /// The catalog's name-bearing page: each table's oid with its name, slug and column types, and the head's register

@@ -1,5 +1,5 @@
 {
-  "summary": "Keep precisely the unaccounted catalog keys not reached by a complete walk. Fail closed on any unreadable page and store at most the initial candidates.",
+  "summary": "Prove publication and reachability enumerate the same catalog dependencies, role-correct descendant expansion and exact subtraction of visited pages from reclamation candidates.",
   "flags": [
     "--edition",
     "2024",
@@ -10,7 +10,10 @@
   "caller_sources": [
     "rust/crates/erasure/src/passes/collection.rs",
     "rust/crates/blob/src/key.rs",
-    "rust/crates/fold-persisted/src/catalog/pages/read.rs"
+    "rust/crates/fold-persisted/src/catalog/pages/read.rs",
+    "rust/crates/fold-persisted/src/catalog/pages.rs",
+    "rust/crates/fold-persisted/src/catalog/pages/codec.rs",
+    "rust/crates/fold-persisted/src/catalog/pages/root.rs"
   ],
   "required_functions": {
     "proof::catalog_candidates::order": "rust/crates/erasure/src/passes/collection/catalog_candidates.rs",
@@ -22,7 +25,18 @@
     "proof::catalog_candidates::unaccounted": "rust/crates/erasure/src/passes/collection/catalog_candidates.rs",
     "proof::catalog_candidates::protect": "rust/crates/erasure/src/passes/collection/catalog_candidates.rs",
     "proof::one_more": "verification/verus/page_reach/proof.rs",
-    "proof::walk": "verification/verus/page_reach/proof.rs"
+    "proof::walk": "verification/verus/page_reach/proof.rs",
+    "proof::tasks::copy": "rust/crates/fold-persisted/src/catalog/pages/walk.rs",
+    "proof::tasks::leaves": "rust/crates/fold-persisted/src/catalog/pages/walk.rs",
+    "proof::tasks::TopDependencies::children": "rust/crates/fold-persisted/src/catalog/pages/walk.rs",
+    "proof::tasks::TopDependencies::schedule": "rust/crates/fold-persisted/src/catalog/pages/walk.rs",
+    "proof::tasks::descend": "rust/crates/fold-persisted/src/catalog/pages/walk.rs",
+    "proof::schedule::tagged": "verification/verus/page_reach/schedule.rs",
+    "proof::schedule::reversed": "verification/verus/page_reach/schedule.rs",
+    "proof::schedule::present": "verification/verus/page_reach/schedule.rs",
+    "proof::schedule::placement": "verification/verus/page_reach/schedule.rs",
+    "proof::schedule::scheduled": "verification/verus/page_reach/schedule.rs",
+    "proof::schedule::descendants": "verification/verus/page_reach/schedule.rs"
   },
   "controls": {
     "accounted": {
@@ -89,6 +103,108 @@
         {
           "file": "rust/crates/erasure/src/passes/collection/catalog_candidates.rs",
           "function": "protect",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "delta_skips_stats": {
+      "defect": "Drop the stats reference from publication edges.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/walk.rs",
+          "find": "        if let Some(page) = self.stats { out.push(page); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/walk.rs",
+          "function": "children",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "scan_skips_register": {
+      "defect": "Omit the register children from a root walk.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/walk.rs",
+          "find": "        leaves(&mut out, &self.meta);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/walk.rs",
+          "function": "schedule",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "reordered_tables": {
+      "defect": "Pop tables in reverse registry order.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/walk.rs",
+          "find": "out.push((Task::Table, self.tables[i]));",
+          "replace": "out.push((Task::Table, self.tables[self.tables.len() - 1 - i]));"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/walk.rs",
+          "function": "schedule",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "terminal_census": {
+      "defect": "Treat the census as a terminal leaf.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/walk.rs",
+          "find": "out.push((Task::Census, page));",
+          "replace": "out.push((Task::Page, page));"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/walk.rs",
+          "function": "schedule",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "wrong_scan": {
+      "defect": "Select sketches only for an index walk.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/walk.rs",
+          "find": "if sketches { leaves(&mut out, &self.sketches); }",
+          "replace": "if !sketches { leaves(&mut out, &self.sketches); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/walk.rs",
+          "function": "schedule",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "census_cut": {
+      "defect": "End the walk at a census branch.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/walk.rs",
+          "find": "let kind = if recursive { Task::Census } else { Task::Page };",
+          "replace": "let kind = Task::Page;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/walk.rs",
+          "function": "descend",
           "category": "postcondition not satisfied"
         }
       ]

@@ -118,6 +118,12 @@ A sole child must exceed the inline bound.
 Installation checks these extents and delta validation checks each supplied child at its recorded slot.
 The stored child objects cost exactly the entry length plus eight bytes per child, excluding parent references and storage envelopes.
 The partition makes it possible to rename a child on a fork and regenerate the exact bytes that its digest covers.
+
+The [catalog page walk](../../rust/crates/fold-persisted/src/catalog/pages/walk.rs) holds one stack of pending references with their traversal roles.
+The root is emitted first, followed by terminal references, the census subtree and tables in registry order.
+Each table contributes its own reference before any leaves.
+The full walk schedules every direct child slot in the publication graph.
+The file-index walk skips sketch slots while retaining every other reference, including a page that appears in both roles.
 Readers refuse retired placed variants of format 27, format 28 and format 29 before using their graph.
 
 ## Hierarchical cold manifests

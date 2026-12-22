@@ -1293,6 +1293,15 @@ A failed page walk and an exhausted candidate set are equivalent in this restric
 `preserve` derives protection of every reachable object from root inclusion and closure under direct dependencies.
 `collect_exact` identifies the projection with `Reclaim.Collection.collect` for a successful walk whose visits also have root provenance.
 
+The [page worklist](../../rust/crates/fold-persisted/src/catalog/pages/walk.rs) supplies the publication edge sequence and the tasks for a root walk.
+[Schedule correspondence](../verus/page_reach/schedule.rs) runs both projections on the same dependency record.
+A full walk schedules every direct child and no other reference, preserving the total number of slots.
+The index walk drops only sketch slots, so a page also needed by a register remains protected.
+No child task reopens a top page.
+Census descendants retain their recursive role and table children terminate.
+`descendants` proves that expansion keeps every prior task and adds exactly the directory's children in order.
+Top field extraction, mapping each reference to an object key, cache contents, successful fetches and traversal of every pending task are caller obligations.
+
 The [catalog sweep](../verus/page_reach/proof.rs) follows the production [candidate subtraction](../../rust/crates/erasure/src/passes/collection/catalog_candidates.rs) for any ordered key type.
 `unaccounted` inserts one representative of each listed key outside the observed claims and retirement records.
 `protect` can only shrink this set.
