@@ -394,7 +394,7 @@ async fn fork_adoption_reads_the_parent_head_on_a_single_thread_runtime() {
         history: Default::default(),
         root_publish: rtdb_catalog::publish::RootPublish {
             frontier: rtdb_value::coord::Version(end.0), through: rtdb_value::coord::Lsn(end.0), root: [7; 32],
-            codec: 1, chain: [0; 32], fold: [5; 32], t_through: Timestamp(42),
+            chain: [0; 32], fold: [5; 32], t_through: Timestamp(42),
             reader_lease_floor: Timestamp::MIN, writer_history_floor: 0,
         },
         through: end, last_masking: Lsn(0), depth: 0, owed: Vec::new(),

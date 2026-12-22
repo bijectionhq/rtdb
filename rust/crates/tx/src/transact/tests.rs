@@ -1336,7 +1336,7 @@ async fn catalog_replacement_invalidates_an_empty_boundary_publication() -> Resu
     let (root, sealed) = roots::write_root(&image, empty.catalog(), through, &catalogs.store).await?;
     let publish = RootPublish {
         through, frontier: Version(1), root: root.digest, fold: sealed.fold_digest(through)?,
-        codec: 1, chain: [1; 32], t_through: before.system_time,
+        chain: [1; 32], t_through: before.system_time,
         reader_lease_floor: Timestamp::MIN, writer_history_floor: 0,
     };
     let beacon = |sections| Entry {

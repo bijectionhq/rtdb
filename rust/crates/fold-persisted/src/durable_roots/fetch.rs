@@ -270,7 +270,7 @@ mod tests {
             history: Default::default(),
             root_publish: rtdb_catalog::publish::RootPublish {
                 frontier: rtdb_value::coord::Version(42), through: rtdb_value::coord::Lsn(2), root: [3; 32],
-                codec: 1, chain: [0; 32], fold: [5; 32], t_through: Timestamp(113),
+                chain: [0; 32], fold: [5; 32], t_through: Timestamp(113),
                 reader_lease_floor: Timestamp::MIN, writer_history_floor: 0,
             },
             through, last_masking: Lsn(0), depth: 0, owed: Vec::new(),

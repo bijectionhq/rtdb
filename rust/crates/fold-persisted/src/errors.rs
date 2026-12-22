@@ -22,6 +22,7 @@ pub const EVENT_ROW: Code = Code::new("rtdb.index/event-row", Kind::Incorrect(In
 pub const FEED_RESTORED: Code = Code::new("rtdb/feed-restored", Kind::Conflict(ConflictKind::Conflict));
 pub const FILE_LAYOUT_SIZE: Code = Code::new("rtdb.query/file-layout-size", Kind::Incorrect(IncorrectKind::Invalid));
 pub const FILE_SIZE: Code = Code::new("rtdb.query/file-size", Kind::Incorrect(IncorrectKind::Invalid));
+pub const FOLD_ENCODER: Code = Code::new("rtdb/fold-encoder", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const FOLD_INVALID_SECTION: Code = Code::new("rtdb.fold/invalid-section", Kind::Fault(FaultKind::Internal));
 pub const FOLD_INVALID_SNAPSHOT: Code =
     Code::new("rtdb.fold/invalid-snapshot", Kind::Incorrect(IncorrectKind::Invalid));

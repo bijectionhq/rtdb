@@ -47,9 +47,6 @@ use rtdb_log::segment_log::next;
 
 /// The window a root cut's `Collect` due item is rounded up to.
 
-/// The catalog page codec an `RootPublish` names.
-pub const CATALOG_CODEC: u64 = 1;
-
 /// How many times a root is cut again because an erase entry naming a table it sketches landed while it was written.
 pub const DROP_ATTEMPTS: usize = 4;
 
@@ -182,7 +179,7 @@ impl RootImage {
         reader_lease_floor: Timestamp, writer_history_floor: u64,
     ) -> RootPublish {
         RootPublish {
-            frontier, through: rtdb_value::coord::Lsn(through.0), root: self.root.digest, codec: CATALOG_CODEC,
+            frontier, through: rtdb_value::coord::Lsn(through.0), root: self.root.digest,
             chain, fold: self.fold, t_through, reader_lease_floor, writer_history_floor,
         }
     }

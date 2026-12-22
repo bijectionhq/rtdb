@@ -769,7 +769,6 @@ mod tests {
             frontier: meta.head().basis.version(),
             through: root_lsn,
             root: root.digest,
-            codec: 0,
             chain: [0; 32],
             fold: sealed.fold_digest(root_lsn).unwrap(),
             t_through: meta.head().system_time,
@@ -1125,7 +1124,7 @@ mod tests {
         // A follower applies exactly the same translation to its checkpoint.
         let publish = RootPublish {
             through, frontier: parent.head().basis.version(), root: rebased_root.digest,
-            codec: 0, chain: [0; 32], fold: sealed.fold_digest(through).unwrap(),
+            chain: [0; 32], fold: sealed.fold_digest(through).unwrap(),
             t_through: parent.head().system_time, reader_lease_floor: Timestamp::MIN, writer_history_floor: 0,
         };
         let mut wrong = publish.clone();

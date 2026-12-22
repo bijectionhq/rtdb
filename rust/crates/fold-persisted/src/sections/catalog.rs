@@ -18,6 +18,24 @@ use crate::{
     },
 };
 
+/// The fold this build runs: from one log prefix, which state it reaches and which bytes that state encodes to.
+/// Every base a log is opened from names it. A `RootPublish` does, in the log and in a root object, and so does a birth
+/// root that carries none. A writer appends only after it opened its log's base, so all records above a base were written
+/// under the encoder the base names, and a build with another encoder refuses the base before it folds any of them.
+/// Advance it with every change to either, also where no page or section format changes. Such a change replaces the stored
+/// logs and roots.
+pub const FOLD_ENCODER: u64 = 1;
+
+/// Refuses bytes written under a fold encoder other than this build's.
+pub(crate) fn require_fold_encoder(encoder: u64) -> Result<()> {
+    if encoder == FOLD_ENCODER {
+        return Ok(());
+    }
+    Err(Anomaly::from_code(
+        crate::errors::FOLD_ENCODER, format!("Fold encoder {encoder} wrote this log and this node folds with {FOLD_ENCODER}"),
+    ))
+}
+
 /// Coverage names a physical publication, even on a stream with a version offset.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct RootCovered {
@@ -106,7 +124,7 @@ impl RootPublish {
         Ok(proto::RootPublish {
             through: Some(self.0.through.0),
             root: Some(self.0.root.to_vec()),
-            codec: Some(self.0.codec),
+            codec: Some(FOLD_ENCODER),
             chain: Some(self.0.chain.to_vec()),
             fold: Some(self.0.fold.to_vec()),
             t_through: Some(self.0.t_through.0),
@@ -135,6 +153,7 @@ impl TryFrom<proto::RootPublish> for RootPublish {
 
     fn try_from(wire: proto::RootPublish) -> Result<Self> {
         let missing = || invalid("A root publish section is missing a required field");
+        require_fold_encoder(wire.codec.ok_or_else(missing)?)?;
         let digest = |bytes: Option<Vec<u8>>| {
             bytes
                 .ok_or_else(missing)?
@@ -156,7 +175,6 @@ impl TryFrom<proto::RootPublish> for RootPublish {
             frontier: Version(wire.frontier.unwrap_or(through)),
             through: Lsn(through),
             root: digest(wire.root)?,
-            codec: wire.codec.ok_or_else(missing)?,
             chain: digest(wire.chain)?,
             fold: digest(wire.fold)?,
             t_through: Timestamp(wire.t_through.ok_or_else(missing)?),
@@ -369,7 +387,6 @@ mod tests {
             frontier: Version(8),
             through: Lsn(8),
             root: [1; 32],
-            codec: 2,
             chain: [3; 32],
             fold: [4; 32],
             t_through: Timestamp(-5),
@@ -382,13 +399,17 @@ mod tests {
         assert_eq!(RootPublish::try_decode(&upper.encode().unwrap()).unwrap(), upper);
         let oversized = RootPublish(KernelRootPublish { through: Lsn(last + 1), ..root.0.clone() });
         assert!(oversized.encode().is_err());
+        for encoder in [FOLD_ENCODER - 1, FOLD_ENCODER + 1] {
+            let foreign = proto::RootPublish { codec: Some(encoder), ..root.to_proto().unwrap() };
+            assert_eq!(RootPublish::try_decode(&foreign.encode_to_vec()).unwrap_err().code, crate::errors::FOLD_ENCODER);
+        }
         let mut wire = root.to_proto().unwrap();
         wire.through = Some(last + 1);
         assert!(RootPublish::try_decode(&wire.encode_to_vec()).is_err());
         assert!(RootPublish::try_decode(&proto::RootPublish {
             through: Some(8),
             root: Some(vec![1; 32]),
-            codec: Some(2),
+            codec: Some(FOLD_ENCODER),
             chain: Some(vec![3; 32]),
             fold: Some(vec![4; 32]),
             t_through: Some(-5),

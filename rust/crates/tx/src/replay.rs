@@ -2361,7 +2361,7 @@ mod schema_admission_tests {
         let (root, sealed) = roots::write_root(&image, empty.catalog(), through, &catalogs.store).await?;
         assert!(sealed.next_page() > image.next_page());
         let publish = RootPublish {
-            through, frontier: Version(1), root: root.digest, codec: 1, chain: [0; 32],
+            through, frontier: Version(1), root: root.digest, chain: [0; 32],
             fold: sealed.fold_digest(through)?, t_through: time, reader_lease_floor: Timestamp::MIN, writer_history_floor: 0,
         };
         let beacon = |publication| -> Result<_> { Ok(Entry {
@@ -2402,7 +2402,7 @@ mod schema_admission_tests {
         let image = head.catalog().with_head_image_with(&meta, &rtdb_fold_persisted::BaseHead, &roots::base_inventory())?;
         let (object, sealed) = roots::write_root(&image, head.catalog(), through, &catalogs.store).await?;
         let publish = RootPublish {
-            through, frontier: Version(47), root: object.digest, codec: 1, chain: [0; 32],
+            through, frontier: Version(47), root: object.digest, chain: [0; 32],
             fold: sealed.fold_digest(through)?, t_through: time, reader_lease_floor: Timestamp::MIN, writer_history_floor: 0,
         };
         let opened = roots::open(object, &publish, &catalogs).await?;
@@ -2434,7 +2434,7 @@ mod schema_admission_tests {
         let db = Uuid::from_u128(42);
         let head = rtdb_fold_persisted::catalog::roots::empty(db, &catalogs);
         let publish = |through| RootPublish {
-            through: rtdb_value::coord::Lsn(through), frontier: Version(through), root: [1; 32], codec: 0,
+            through: rtdb_value::coord::Lsn(through), frontier: Version(through), root: [1; 32],
             chain: [through as u8; 32], fold: [2; 32], t_through: Timestamp::MIN,
             reader_lease_floor: Timestamp::MIN, writer_history_floor: 0,
         };
@@ -2477,7 +2477,7 @@ mod schema_admission_tests {
             .admit_schemas(enrollment.clone(), &inventory)?);
         let head = head.with_meta(meta);
         let root_publish = RootPublish {
-            through: rtdb_value::coord::Lsn(10), frontier: Version(10), root: [1; 32], codec: 0,
+            through: rtdb_value::coord::Lsn(10), frontier: Version(10), root: [1; 32],
             chain: [0; 32], fold: [2; 32], t_through: Timestamp::MIN,
             reader_lease_floor: Timestamp::MIN, writer_history_floor: 0,
         };
@@ -2899,7 +2899,7 @@ mod stream_index_tests {
         let published = RootRef {
             history: Default::default(),
             root_publish: RootPublish {
-                frontier: parent_version, through: root_lsn, root: root.digest, codec: 1, chain: batch_seal.chain,
+                frontier: parent_version, through: root_lsn, root: root.digest, chain: batch_seal.chain,
                 fold: sealed.fold_digest(root_lsn).unwrap(), t_through: system_time, reader_lease_floor: Timestamp::MIN, writer_history_floor: 0,
             },
             through, last_masking, depth: 0, owed: Vec::new(),

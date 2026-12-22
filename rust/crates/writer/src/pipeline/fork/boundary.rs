@@ -226,7 +226,6 @@ impl WriterCore {
             frontier: version,
             through,
             root: root.digest,
-            codec: crate::pipeline::flush::CATALOG_CODEC,
             chain: self.flush_read().chain_at(version).await?,
             fold: written.fold_digest(through)?,
             t_through: cut.system_time,

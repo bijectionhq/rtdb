@@ -28,7 +28,6 @@ pub struct RootPublish {
     /// The log position of the record the root covers: the root's object name, where replay resumes, and what trim uses.
     pub through: Lsn,
     pub root: Digest,
-    pub codec: u64,
     pub chain: Digest,
     pub fold: Digest,
     pub t_through: Timestamp,
@@ -830,7 +829,7 @@ mod tests {
     #[test]
     fn a_root_covers_its_version_frontier_on_an_offset_log() {
         let publication = RootPublish {
-            through: Lsn(7), frontier: Version(47), root: [0; 32], codec: 1, chain: [0; 32], fold: [0; 32],
+            through: Lsn(7), frontier: Version(47), root: [0; 32], chain: [0; 32], fold: [0; 32],
             t_through: Timestamp(100), reader_lease_floor: Timestamp::MIN, writer_history_floor: 0,
         };
         assert!(publication.covers_version(Version(46)));

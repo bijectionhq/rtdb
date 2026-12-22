@@ -68,7 +68,7 @@ async fn fresh_boundary_validates_the_frozen_time_and_keeps_later_metadata() {
     let head = empty.with_meta(Arc::new(meta));
     let image = catalogs.checkpoint(head.catalog(), &head.meta).unwrap();
     let publish = RootPublish {
-        frontier: Version(7), through, root: image.top_digest(through).unwrap(), codec: 1,
+        frontier: Version(7), through, root: image.top_digest(through).unwrap(),
         chain: [1; 32], fold: image.fold_digest(through).unwrap(), t_through: system_time,
         reader_lease_floor: Timestamp(system_time.0 - i64::try_from(window.as_micros()).unwrap()),
         writer_history_floor: 0,
@@ -138,7 +138,6 @@ async fn boundary_cut_republishing_opened_root_uses_cut_meta_and_rejects_stale_o
         frontier: Version(root_lsn.0),
         through: root_lsn,
         root: root.digest,
-        codec: 1,
         chain: [9; 32],
         fold: sealed.fold_digest(root_lsn).unwrap(),
         t_through: system_time,
@@ -204,7 +203,6 @@ async fn boundary_cut_republishing_opened_root_uses_cut_meta_and_rejects_stale_o
 
     let mutations = [
         RootPublish { chain: [0; 32], ..publish.clone() },
-        RootPublish { codec: 2, ..publish.clone() },
         RootPublish { fold: [0; 32], ..publish.clone() },
         RootPublish { t_through: Timestamp(101), ..publish.clone() },
         RootPublish { reader_lease_floor: Timestamp(1), ..publish.clone() },
@@ -312,7 +310,6 @@ async fn republished_root_accepts_advanced_readable_from_floor_on_wall_clock() {
         frontier: Version(root_lsn.0),
         through: root_lsn,
         root: root.digest,
-        codec: 1,
         chain: [11; 32],
         fold: sealed.fold_digest(root_lsn).unwrap(),
         t_through: system_time,
@@ -462,7 +459,6 @@ async fn republished_root_accepts_definitions_its_own_publication_pruned() {
         frontier: Version(root_lsn.0),
         through: root_lsn,
         root: root.digest,
-        codec: 1,
         chain: [12; 32],
         fold: sealed.fold_digest(root_lsn).unwrap(),
         t_through: system_time,

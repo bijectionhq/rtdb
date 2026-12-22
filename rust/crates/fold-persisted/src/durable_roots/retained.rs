@@ -291,7 +291,7 @@ mod tests {
         let registered = RegisteredRetainedRoot { database: Uuid::from_u128(1), through: Lsn(7), digest: [3; 32], selection: Selection::Catalog };
         let root_publish = rtdb_catalog::publish::RootPublish {
             frontier: Version(47), through: CatalogLsn(7), root: [3; 32],
-            codec: 1, chain: [0; 32], fold: [5; 32], t_through: Timestamp(113),
+            chain: [0; 32], fold: [5; 32], t_through: Timestamp(113),
             reader_lease_floor: Timestamp::MIN, writer_history_floor: 0,
         };
         let root = RootRef { history: Default::default(), root_publish, through: Lsn(7), last_masking: Lsn(0), depth: 0, owed: Vec::new() };
@@ -310,7 +310,7 @@ mod tests {
         let child = Uuid::from_u128(2);
         let root_publish = rtdb_catalog::publish::RootPublish {
             frontier: Version(47), through: CatalogLsn(7), root: [3; 32],
-            codec: 1, chain: [0; 32], fold: [5; 32], t_through: Timestamp(113),
+            chain: [0; 32], fold: [5; 32], t_through: Timestamp(113),
             reader_lease_floor: Timestamp::MIN, writer_history_floor: 0,
         };
         let image = certified_image(parent, RootRef {

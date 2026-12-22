@@ -1096,7 +1096,6 @@ mod tests {
             frontier: Version(9),
             through: Lsn(8),
             root: [1; 32],
-            codec: 2,
             chain: [3; 32],
             fold: [4; 32],
             t_through: Timestamp(-5),

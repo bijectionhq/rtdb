@@ -148,7 +148,6 @@ impl WriterCore {
             frontier: version,
             through: RootLsn(0),
             root: root.digest,
-            codec: crate::pipeline::flush::CATALOG_CODEC,
             chain: rtdb_fold_core::digest::chain_seed(database_id(replacement)),
             fold: written.fold_digest(RootLsn(0))?,
             t_through: cut.system_time,

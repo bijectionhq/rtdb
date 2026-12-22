@@ -51,9 +51,10 @@ use uuid::Uuid;
 /// after, which its `RootBasis::Fork` now names alone. Format 8 had only shared fork roots, and format 9 omitted the
 /// selection from filtered fork roots; format 17 omitted the independent fork birth timestamp.
 /// Format 18 carried the retired application history label on empty roots.
+/// Format 19 named no fold encoder on empty and fork roots, whose bodies hold no publication to name it.
 /// An imported birth root is a kind of its own, so adding it changed no other kind's bytes.
 /// So is the prefix of a root or fork root whose database still owes family erases: a root that owes none keeps its bytes.
-const FORMAT: u8 = 19;
+const FORMAT: u8 = 20;
 
 /// The format of a root object: the root bytes and the basis beside them ([`RootObject`]).
 const OBJECT_FORMAT: u8 = 1;
@@ -355,8 +356,7 @@ impl ImportedRoot {
         let version = bytes.get_u64();
         let system_time = Timestamp(bytes.get_i64());
         let owed = take_owed(&mut bytes)?;
-        let root_publish = crate::sections::RootPublish::try_decode(bytes)
-            .map_err(|_| malformed("an imported root names no publication"))?.0;
+        let root_publish = named_publication(bytes, "an imported root names no publication")?;
         let binding = ImageBinding {
             source, lineage, certificate_digest, base_digest, position,
             cut: rtdb_value::coord::TimedCut { basis: rtdb_value::coord::Cut::new(source.into_bytes(), version), system_time },
@@ -743,6 +743,7 @@ impl ColdRoot {
         match self {
             Self::Empty { window, lost, census, .. } => {
                 bytes.put_u8(EMPTY);
+                bytes.put_u64(crate::sections::FOLD_ENCODER);
                 bytes.put_u64(window_micros(*window)?);
                 match lost {
                     None => bytes.put_u8(0),
@@ -767,6 +768,7 @@ impl ColdRoot {
             Self::Fork(fork) => {
                 fork.check_catalog()?;
                 bytes.put_u8(FORK);
+                bytes.put_u64(crate::sections::FOLD_ENCODER);
                 bytes.put_slice(fork.parent.as_bytes());
                 bytes.put_u64(fork.at);
                 bytes.put_slice(&fork.root);
@@ -820,6 +822,13 @@ impl ColdRoot {
         let mut bytes = bytes;
         require_format(&mut bytes)?;
         let tag = take_u8(&mut bytes)?;
+        // The other bare roots hold a publication, which names the encoder.
+        if matches!(tag, EMPTY | FORK) {
+            if bytes.remaining() < 8 {
+                return Err(malformed("a birth root names no fold encoder"));
+            }
+            crate::sections::require_fold_encoder(bytes.get_u64())?;
+        }
         match tag {
             3 => Err(malformed("The covered birth root tag is retired")),
             STAMPED_BIRTH if bytes.remaining() >= 8 => {
@@ -1052,8 +1061,7 @@ impl RootRef {
         let depth = bytes.get_u32();
         let history: rtdb_reclaim_ledger::root_history::RootCheckpoint = ciborium::from_reader(&mut bytes)
             .map_err(|_| malformed("The root history checkpoint is malformed"))?;
-        let root_publish = crate::sections::RootPublish::try_decode(bytes)
-            .map_err(|_| malformed("a root names no publication"))?.0;
+        let root_publish = named_publication(bytes, "a root names no publication")?;
         if last_masking > through {
             return Err(malformed("a root's last masking position is past its through"));
         }
@@ -1396,6 +1404,12 @@ pub async fn root_objects(store: &UnitStore, db: Uuid) -> Result<Vec<(ObjectKey,
     root_images(store, db).await?.into_iter().map(|(key, image)| Ok((key, image.decode()?))).collect()
 }
 
+/// The publication a root's body ends with. Another build's fold encoder keeps its own refusal.
+fn named_publication(bytes: &[u8], absent: &str) -> Result<RootPublish> {
+    crate::sections::RootPublish::try_decode(bytes).map(|publish| publish.0)
+        .map_err(|error| if error.code == crate::errors::FOLD_ENCODER { error } else { malformed(absent) })
+}
+
 fn require_format(bytes: &mut &[u8]) -> Result<()> {
     match take_u8(bytes)? {
         FORMAT => Ok(()),
@@ -1724,7 +1738,7 @@ pub(crate) mod tests {
 
     fn root_publish(through: u64) -> RootPublish {
         RootPublish {
-            frontier: Version(through), through: rtdb_value::coord::Lsn(through), root: [3; 32], codec: 1, chain: [4; 32], fold: [5; 32],
+            frontier: Version(through), through: rtdb_value::coord::Lsn(through), root: [3; 32], chain: [4; 32], fold: [5; 32],
             t_through: Timestamp(17),
             reader_lease_floor: rtdb_value::timestamp::Timestamp::MIN,
             writer_history_floor: 0,
@@ -1836,8 +1850,8 @@ pub(crate) mod tests {
         let stamp = 0;
         let bytes = plain.root.clone();
         let birth = plain.with_birth_custody_edep(Some(stamp)).unwrap();
-        assert_eq!(birth.root.as_ref(), [&[19, 4], &0u64.to_be_bytes()[..], bytes.as_ref()].concat());
-        assert!(ColdRoot::decode(&[19, 3, 0, 0, 0, 0]).is_err());
+        assert_eq!(birth.root.as_ref(), [&[FORMAT, STAMPED_BIRTH], &0u64.to_be_bytes()[..], bytes.as_ref()].concat());
+        assert!(ColdRoot::decode(&[FORMAT, 3, 0, 0, 0, 0]).is_err());
         let decoded = birth.decode().unwrap();
         assert!(matches!(&decoded, ColdRoot::Empty { custody_edep: Some(cover), .. } if cover == &stamp));
         assert_eq!(decoded.encode().unwrap(), birth.root);
@@ -1897,6 +1911,42 @@ pub(crate) mod tests {
     #[test]
     fn a_cold_root_with_the_retired_history_label_is_refused() {
         assert_eq!(ColdRoot::decode(&[18, EMPTY]).unwrap_err().code.name, "rtdb/root-format");
+    }
+
+    #[test]
+    fn a_birth_root_naming_no_fold_encoder_is_refused() {
+        for kind in [EMPTY, FORK] {
+            assert_eq!(ColdRoot::decode(&[19, kind]).unwrap_err().code, crate::errors::ROOT_FORMAT);
+            assert_eq!(ColdRoot::decode(&[FORMAT, kind, 0, 0]).unwrap_err().code, crate::errors::ROOT_MALFORMED);
+        }
+    }
+
+    /// A build with another fold encoder reads no base this one wrote, so it folds no record above one.
+    #[test]
+    fn a_root_of_another_fold_encoder_is_refused_in_every_kind() {
+        use crate::sections::FOLD_ENCODER;
+        use prost::Message;
+        let root = ColdRoot::Root(RootRef {
+            history: Default::default(), root_publish: root_publish(9), through: Lsn(10), last_masking: Lsn(8), depth: 0, owed: Vec::new(),
+        });
+        let publication = crate::sections::RootPublish(root_publish(9));
+        let body = root.encode().unwrap();
+        let own = publication.encode().unwrap();
+        assert!(body.ends_with(&own));
+        let foreign = crate::proto::RootPublish { codec: Some(FOLD_ENCODER + 1), ..publication.to_proto().unwrap() }.encode_to_vec();
+        let foreign_root = [&body[..body.len() - own.len()], &foreign[..]].concat();
+        assert_eq!(ColdRoot::decode(&foreign_root).unwrap_err().code, crate::errors::FOLD_ENCODER);
+
+        let empty = ColdImage::empty(DAY).unwrap();
+        let stamped = empty.clone().with_birth_custody_edep(Some(0)).unwrap();
+        for (birth, prefix) in [(empty, 2), (stamped, 12)] {
+            let mut bytes = birth.root.to_vec();
+            assert_eq!(bytes[prefix..prefix + 8], FOLD_ENCODER.to_be_bytes());
+            bytes[prefix..prefix + 8].copy_from_slice(&(FOLD_ENCODER + 1).to_be_bytes());
+            assert_eq!(ColdRoot::decode(&bytes).unwrap_err().code, crate::errors::FOLD_ENCODER);
+        }
+        let fork = [&[FORMAT, FORK][..], &(FOLD_ENCODER + 1).to_be_bytes()[..]].concat();
+        assert_eq!(ColdRoot::decode(&fork).unwrap_err().code, crate::errors::FOLD_ENCODER);
     }
 
     #[test]
@@ -2023,7 +2073,7 @@ pub(crate) mod tests {
                 .unwrap().await.unwrap();
             let published = rtdb_catalog::publish::RootPublish {
                 frontier: version, through: rtdb_value::coord::Lsn(physical.0), root: [3; 32],
-                codec: 1, chain: [0; 32], fold: [5; 32], t_through: Timestamp(113),
+                chain: [0; 32], fold: [5; 32], t_through: Timestamp(113),
                 reader_lease_floor: Timestamp::MIN, writer_history_floor: 0,
             };
             let root = RootRef { history: Default::default(), root_publish: published, through: physical, last_masking: Lsn(0), depth: 0, owed: Vec::new() };
@@ -2096,7 +2146,7 @@ pub(crate) mod tests {
                 history: Default::default(),
                 root_publish: rtdb_catalog::publish::RootPublish {
                     frontier: rtdb_value::coord::Version(through), through: rtdb_value::coord::Lsn(through), root: [digest; 32],
-                    codec: 1, chain: [0; 32], fold: [5; 32], t_through: Timestamp(113),
+                    chain: [0; 32], fold: [5; 32], t_through: Timestamp(113),
                     reader_lease_floor: Timestamp::MIN, writer_history_floor: 0,
                 },
                 through: Lsn(through), last_masking: Lsn(0), depth: 0, owed: Vec::new(),

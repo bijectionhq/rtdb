@@ -1791,3 +1791,10 @@ Written, not run (no cargo, no terraform under the owner rule):
   laws in `shells/{inherited-restore,keyed-changes,reaction-debt,restore-chain,row-deadline-head,staged-publication}.json`
   and their mutants were not run. No test covers a created birth whose first writer stops before publishing it, nor a
   crash between a floor raise and the end of its held answers.
+
+- feat(fold): refuse a log or checkpoint another fold encoder wrote.
+  Root format 20 and the decode refusal `rtdb/fold-encoder` are unbuilt. `RootPublish.codec` left the Rust struct in the literals of seven crates.
+  Owes: `cargo test --locked -p rtdb-fold-persisted --lib durable_roots::`, `cargo test --locked -p rtdb-fold-persisted --lib sections::catalog::`,
+  `cargo test --locked -p rtdb-tx --lib replay::`, `cargo test --locked -p rtdb-tx --test boundary_republish`, and a build of every crate that names `RootPublish`;
+  shell pin "the root publication records the aggregate and compaction rechecks the local horizon".
+  The tests decode foreign bases. None opens a whole foreign log, and none can show that a fold change advances the constant.

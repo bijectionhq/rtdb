@@ -1833,6 +1833,7 @@
    "rtdb/flush",
    "rtdb/flush-chain",
    "rtdb/flush-unsettled",
+   "rtdb/fold-encoder",
    "rtdb/fold-meta-full",
    "rtdb/follower-progress-unavailable",
    "rtdb/follower-source",
