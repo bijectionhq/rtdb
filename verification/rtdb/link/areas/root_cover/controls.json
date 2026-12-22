@@ -1,0 +1,30 @@
+[
+  {
+    "name": "lives_strict",
+    "file": "rust/crates/fold-persisted/src/live/coverage.rs",
+    "find": "    match oldest { Some(at) => at <= cut, None => false }",
+    "replace": "    match oldest { Some(at) => at < cut, None => false }",
+    "theorem": "link_lives"
+  },
+  {
+    "name": "reaches_strict",
+    "file": "rust/crates/fold-persisted/src/live/coverage.rs",
+    "find": "    match flushed { Some(at) => cut <= at, None => false }",
+    "replace": "    match flushed { Some(at) => cut < at, None => false }",
+    "theorem": "link_reaches"
+  },
+  {
+    "name": "owes_whatever_is_flushed",
+    "file": "rust/crates/fold-persisted/src/live/coverage.rs",
+    "find": "    lives(oldest, cut) && !reaches(flushed, cut)\n",
+    "replace": "    lives(oldest, cut)\n",
+    "theorem": "link_owes"
+  },
+  {
+    "name": "timed_through_the_cut",
+    "file": "rust/crates/fold-persisted/src/live/coverage.rs",
+    "find": "    match flushed { Some(at) => if at < cut { at } else { cut }, None => 0 }",
+    "replace": "    match flushed { Some(at) => cut, None => 0 }",
+    "theorem": "link_timed"
+  }
+]

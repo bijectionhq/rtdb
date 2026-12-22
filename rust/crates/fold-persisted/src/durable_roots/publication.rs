@@ -9,6 +9,9 @@
 //!
 //! No stage implies the next. Logkeeper sees the first three and cannot see the fourth.
 
+mod stored;
+pub use stored::{Publishable, Stored, claim_outlasts};
+
 use rtdb_unit_store::unit_store::UnitStore;
 use logkeeper_contract::{Checkpoint, Lsn, RootBasis, SegmentId, root_digest};
 use rtdb_catalog::publish::RootPublish;
@@ -93,8 +96,9 @@ impl PublishedCheckpoint {
 /// there for exactly these root bytes, before the `RootPublish` that names it, so a published root always has its
 /// object and its checkpoint. It is tagged for the writer epoch `epoch` first: once its root is registered as
 /// published, collection retires it by [`retired`], and one whose `RootPublish` never landed leaves when that writer epoch
-/// has ended. A repeat with the same bytes is a completed retry.
-pub async fn put_root(store: &UnitStore, db: Uuid, epoch: u64, root: &RootRef, checkpoint: Checkpoint) -> Result<()> {
+/// has ended. A repeat with the same bytes is a completed retry. The answer is the only value a writer's `RootPublish` is
+/// appended from, and exists only once the claim and the object's bytes are confirmed.
+pub async fn put_root(store: &UnitStore, db: Uuid, epoch: u64, root: &RootRef, checkpoint: Checkpoint) -> Result<Stored<RootPublish>> {
     put_root_leased(store, db, epoch, root, checkpoint, 0).await
 }
 
@@ -102,31 +106,45 @@ pub async fn put_root(store: &UnitStore, db: Uuid, epoch: u64, root: &RootRef, c
 /// so an overtaken root object whose `RootPublish` never landed can be reclaimed within the live writer epoch.
 pub async fn put_root_leased(
     store: &UnitStore, db: Uuid, epoch: u64, root: &RootRef, checkpoint: Checkpoint, expires: u64,
-) -> Result<()> {
+) -> Result<Stored<RootPublish>> {
     let image = ColdImage::of(&ColdRoot::Root(root.clone()), RootBasis::Checkpoint(Box::new(checkpoint)))?;
     let RootBasis::Checkpoint(checkpoint) = &image.basis else { unreachable!("built on a checkpoint") };
     if checkpoint.root != root_digest(&image.root) || checkpoint.last_masking != root.last_masking {
         return Err(malformed("a root's checkpoint names other root bytes"));
     }
-    put_object(store, db, epoch, expires, &image).await
+    put_object(store, db, epoch, expires, &image).await?;
+    Ok(stored::stored(root.root_publish.clone(), expires))
+}
+
+/// A parked root's object is in the store under the checkpoint its sealed head carries. Only [`put_cold`] and its repair
+/// form one, and a parked publication is registered only from one, so the register never names a parked root whose object
+/// was not written. Until then the `Cold` head itself is the root's image.
+#[derive(Debug)]
+pub struct ParkedObject {
+    checkpoint: logkeeper_contract::RootReference,
+}
+
+impl ParkedObject {
+    pub fn stands_for(&self, checkpoint: &Checkpoint) -> bool { self.checkpoint == checkpoint.reference() }
 }
 
 /// Writes the root object of a `Cold` head after the log supplies its sealed checkpoint. A wake writes it
 /// again when it is missing, so a crash between the two leaves nothing a
 /// failover walks to without its object.
-pub async fn put_cold(store: &UnitStore, db: Uuid, epoch: u64, image: &ColdImage) -> Result<()> {
-    if !matches!((&image.basis, image.decode()?), (RootBasis::Checkpoint(_), ColdRoot::Root(_))) {
+pub async fn put_cold(store: &UnitStore, db: Uuid, epoch: u64, image: &ColdImage) -> Result<ParkedObject> {
+    let (RootBasis::Checkpoint(checkpoint), ColdRoot::Root(_)) = (&image.basis, image.decode()?) else {
         return Err(malformed("a parked root object requires a Checkpoint basis"));
-    }
-    put_object(store, db, epoch, 0, image).await
+    };
+    put_object(store, db, epoch, 0, image).await?;
+    Ok(ParkedObject { checkpoint: checkpoint.reference() })
 }
 
 /// [`put_cold`] when `db` holds no root object at `image`'s position: a wake's repair of a park whose seal
 /// landed and whose object did not.
-pub async fn put_cold_if_missing(store: &UnitStore, db: Uuid, epoch: u64, image: &ColdImage) -> Result<()> {
+pub async fn put_cold_if_missing(store: &UnitStore, db: Uuid, epoch: u64, image: &ColdImage) -> Result<ParkedObject> {
     let checkpoint = image.basis.checkpoint().ok_or_else(|| malformed("a parked root needs its checkpoint"))?;
     match object_at(store, db, image.through, RootNamed::Checkpoint(&checkpoint.reference())).await {
-        Ok(_) => Ok(()),
+        Ok(_) => Ok(ParkedObject { checkpoint: checkpoint.reference() }),
         Err(error) if error.is(&rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::MissingObject)) => put_cold(store, db, epoch, image).await,
         Err(error) => Err(error),
     }

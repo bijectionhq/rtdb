@@ -21,7 +21,7 @@ use rtdb_fold_persisted::catalog::{BoundedCatalog, BoundedCatalogDecision, PageC
 use rtdb_catalog::CatalogEvent;
 use rtdb_fold_persisted::head::HeadState;
 use rtdb_catalog::Limits;
-use rtdb_fold_persisted::live::FrozenLive;
+use rtdb_fold_persisted::live::{FrozenLive, coverage::{Cover, Covered}};
 use rtdb_catalog::{Decision, PublicationRequest};
 use rtdb_fold_persisted::history::DbHead;
 use rtdb_maintenance::jobs::{JobReply, JobRequest, JobRoot, RetirementOwner};
@@ -35,14 +35,14 @@ use rtdb_unit_store::unit_store::LineageStore;
 use rtdb_unit_store::keyrings::PublicationKeys;
 use logkeeper_contract::Lsn;
 use {
-    rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{StatsSeed, TableRef}, timestamp::Timestamp, coord::Version, position::TxId},
+    rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{StatsSeed, TableRef}, timestamp::Timestamp, coord::Version},
     rtdb_budget::memory::MemoryBudget, rtdb_value::object::ObjectRef, rtdb_catalog::publish::RootPublish,
 };
 
 use crate::due::{Disposition, DueSet};
 use super::{AppendAuthority, WriterCore};
 use rtdb_tx::replay::{BoundaryError, Committed, CutTip, PendingCut, SegmentOpening, SegmentStart};
-use rtdb_fold_persisted::durable_roots::{RootRef, publication::PublishedCheckpoint};
+use rtdb_fold_persisted::durable_roots::{RootRef, publication::{ParkedObject, Publishable, PublishedCheckpoint, Stored, claim_outlasts}};
 use rtdb_log::segment_log::next;
 
 /// The window a root cut's `Collect` due item is rounded up to.
@@ -175,11 +175,11 @@ impl RootImage {
     }
 
     fn publish(
-        &self, frontier: Version, through: Lsn, t_through: Timestamp, chain: Digest,
+        &self, covered: Covered, through: Lsn, t_through: Timestamp, chain: Digest,
         reader_lease_floor: Timestamp, writer_history_floor: u64,
     ) -> RootPublish {
         RootPublish {
-            frontier, through: rtdb_value::coord::Lsn(through.0), root: self.root.digest,
+            frontier: Version(covered.through()), through: rtdb_value::coord::Lsn(through.0), root: self.root.digest,
             chain, fold: self.fold, t_through, reader_lease_floor, writer_history_floor,
         }
     }
@@ -189,7 +189,8 @@ impl RootImage {
 /// while the same cut, applied catalog and preceding root remain in force.
 struct RootBasis {
     history: rtdb_reclaim_ledger::root_history::RootCheckpoint,
-    frontier: Version,
+    /// No row or batch time was live at or below the cut. The files of a table never shrink, so this stays true.
+    covered: Covered,
     through: Lsn,
     meta: Arc<DbHead>,
     catalog: Arc<BoundedCatalog>,
@@ -199,12 +200,14 @@ struct RootBasis {
 }
 
 impl RootBasis {
+    fn frontier(&self) -> Version { Version(self.covered.through()) }
+
     fn publication(&self, image: &RootImage, chain: Digest, reader: Timestamp, history: u64) -> Result<RootPublish> {
         let Some(existing) = &self.existing else {
-            return Ok(image.publish(self.frontier, self.through, self.meta.head().system_time, chain, reader, history));
+            return Ok(image.publish(self.covered, self.through, self.meta.head().system_time, chain, reader, history));
         };
         if existing.root != image.root.digest || existing.fold != image.fold || existing.chain != chain
-            || existing.t_through != self.meta.head().system_time || existing.frontier != self.frontier
+            || existing.t_through != self.meta.head().system_time || existing.frontier != self.frontier()
         {
             return Err(Anomaly::from_code(crate::errors::ROOT_OVERTAKEN, "An existing cut changed during publication"));
         }
@@ -217,12 +220,12 @@ impl RootBasis {
 
     fn pending_tip(&self, state: &Committed) -> Option<CutTip> {
         state.cut.as_ref()
-            .filter(|cut| cut.through() == self.frontier.0 && Arc::ptr_eq(&cut.meta, &self.meta))
+            .filter(|cut| cut.through() == self.frontier().0 && Arc::ptr_eq(&cut.meta, &self.meta))
             .map(|cut| cut.tip)
     }
 
     fn matches(&self, state: &Committed) -> Result<bool> {
-        Ok(state.stream.own_lsn(self.frontier)? == self.through
+        Ok(state.stream.own_lsn(self.frontier())? == self.through
             && Self::predecessor(state) == self.previous
             && Arc::ptr_eq(state.transactions.head().catalog(), &self.catalog))
     }
@@ -416,9 +419,10 @@ pub(super) struct SegmentEvidence {
 
 impl SegmentScan {
     /// A replay opening synthesizes a RootPublished at the cut itself.
-    /// Only a journalled control applied above the cut can support an ordinary drop.
+    /// Only a journalled control applied above the cut can support an ordinary drop, and none over a batch time that no
+    /// file holds: the segment is then the only place that time is.
     fn covering(state: &Committed) -> Option<RootPublish> {
-        let newest = state.newest_root()?;
+        let newest = state.newest_root().filter(|newest| newest.releases_log())?;
         let publish = &newest.root_publish;
         (state.contains_root_publish(publish) && state.root_history.covers((publish.through.0, publish.root)))
             .then(|| publish.clone())
@@ -1053,10 +1057,10 @@ impl FlushWriter<'_> {
             return Ok(None);
         }
         let mark = basis.erase.clone();
-        let Some((publish, retires, upload_expires)) = self.stage_prepared_root(epoch, pages).await? else {
+        let Some((stored, retires)) = self.stage_prepared_root(epoch, pages).await? else {
             return Ok(None);
         };
-        if self.append_root(epoch, publish, retires, Some(&mark), dropped, upload_expires).await?.is_some() {
+        if self.append_root(epoch, stored, retires, Some(&mark), dropped).await?.is_some() {
             return Ok(Some((epoch, self.segment_scan()?)));
         }
         Ok(None)
@@ -1316,10 +1320,10 @@ impl FlushWriter<'_> {
         for _ in 0..DROP_ATTEMPTS {
             self.database.flush_read().require_settled_root(writer_epoch)?;
             let dropped = self.drop_inherited_sketches(writer_epoch).await?;
-            let Some((publish, retires, upload_expires)) = self.stage_root(writer_epoch, &cut).await? else {
+            let Some((stored, retires)) = self.stage_root(writer_epoch, &cut).await? else {
                 continue;
             };
-            if let Some(root_published) = self.append_root(writer_epoch, publish, retires, None, dropped, upload_expires).await? {
+            if let Some(root_published) = self.append_root(writer_epoch, stored, retires, None, dropped).await? {
                 return Ok(root_published);
             }
         }
@@ -1372,16 +1376,12 @@ impl FlushWriter<'_> {
             RootCut::Head => (state.stream.version(state.head)?, Arc::clone(&state.transactions.head().meta)),
         };
         let head = state.transactions.head();
-        let covered = i64::try_from(through.0).map(TxId)
-            .map_err(|_| Anomaly::from_code(crate::errors::FLUSH, "A published position exceeds the transaction id range"))?;
-        if !head.live().tables_through(covered).is_empty()
-            || head.live().batch_times().range(..=through.0).next().is_some()
-        {
+        let Cover::Complete(covered) = head.coverage(through)?.root else {
             return Err(Anomaly::from_code(crate::errors::ROOT_COVERS_UNFLUSHED, "A root would cover rows that no file it names holds"));
-        }
+        };
         let basis = RootBasis {
             history: self.database.flush_read().root_checkpoint(state.stream.own_lsn(through)?),
-            frontier: through, through: state.stream.own_lsn(through)?, meta, catalog: Arc::clone(head.catalog()),
+            covered, through: state.stream.own_lsn(through)?, meta, catalog: Arc::clone(head.catalog()),
             previous: RootBasis::predecessor(state),
             existing: state.publication_at(state.stream.own_lsn(through)?).cloned(),
             erase: self.database.erasure_reader.mark(),
@@ -1429,7 +1429,7 @@ impl FlushWriter<'_> {
         let state = self.database.state();
         let basis = &prepared.pages.basis;
         if basis.pending_tip(state) != Some(prepared.tip) { return Ok(None); }
-        let retry = RootCut::Flush { through: basis.frontier, meta: Arc::clone(&basis.meta) };
+        let retry = RootCut::Flush { through: basis.frontier(), meta: Arc::clone(&basis.meta) };
         if !basis.matches(state)? || !self.root_erasure_current(Some(&basis.erase)).await? {
             return Ok(Some(CutWork::Image(retry)));
         }
@@ -1443,20 +1443,20 @@ impl FlushWriter<'_> {
         let root = prepared.root;
         let read = self.database.flush_read();
         let retires = read.register_pending(writer_epoch, &root.root_publish, prepared.pages.retirement).await?;
-        read.store_certified(writer_epoch, &root, prepared.certificate, upload_expires).await?;
-        if self.append_root(writer_epoch, root.root_publish, retires, Some(&basis.erase), dropped, upload_expires).await?.is_none() {
+        let stored = read.store_certified(writer_epoch, &root, prepared.certificate, upload_expires).await?;
+        if self.append_root(writer_epoch, stored, retires, Some(&basis.erase), dropped).await?.is_none() {
             return Ok(Some(CutWork::Image(retry)));
         }
         Ok(Some(CutWork::Segments(Box::new(self.segment_scan()?))))
     }
 
-    pub(super) async fn stage_root(&mut self, writer_epoch: AppendAuthority, cut: &RootCut) -> Result<Option<(RootPublish, bool, u64)>> {
+    pub(super) async fn stage_root(&mut self, writer_epoch: AppendAuthority, cut: &RootCut) -> Result<Option<(Stored<RootPublish>, bool)>> {
         let upload_expires = self.database.flush_read().upload_lease_expires().await;
         let pages = self.checkpoint(writer_epoch, cut, upload_expires).await?.prepare().await?;
         self.stage_prepared_root(writer_epoch, pages).await
     }
 
-    async fn stage_prepared_root(&mut self, writer_epoch: AppendAuthority, pages: PreparedRoot) -> Result<Option<(RootPublish, bool, u64)>> {
+    async fn stage_prepared_root(&mut self, writer_epoch: AppendAuthority, pages: PreparedRoot) -> Result<Option<(Stored<RootPublish>, bool)>> {
         let PreparedRoot { basis, image, chain, retirement, upload_expires } = pages;
         if !self.database.flush_read().has_upload_lease_margin(upload_expires).await? {
             return Ok(None);
@@ -1473,8 +1473,8 @@ impl FlushWriter<'_> {
         ).await?;
         let read = self.database.flush_read();
         let retires = read.register_pending(writer_epoch, &root_publish, retirement).await?;
-        read.put_root_object_leased(writer_epoch, root_publish.clone(), meta.fork_depth(), upload_expires).await?;
-        Ok(Some((root_publish, retires, upload_expires)))
+        let stored = read.put_root_object_leased(writer_epoch, root_publish, meta.fork_depth(), upload_expires).await?;
+        Ok(Some((stored, retires)))
     }
 
     async fn root_erasure_current(&mut self, planned: Option<&rtdb_fold_core::erasure::LedgerMark>) -> Result<bool> {
@@ -1483,17 +1483,16 @@ impl FlushWriter<'_> {
             && self.database.state().transactions.head().catalog().sketch_drops(&self.database.erasure_reader.current()).is_empty())
     }
 
-    /// Staging protects bytes before append. Coverage becomes durable only
+    /// `stored` is the root's object, put under a claim. The claim is asked last before the append, and only its answer
+    /// yields the publication to append. Staging protects bytes before append. Coverage becomes durable only
     /// after every erase ran or was armed. A lost reply replays the same fold.
     async fn append_root(
-        &mut self, writer_epoch: AppendAuthority, root_publish: RootPublish, retires: bool,
-        planned: Option<&rtdb_fold_core::erasure::LedgerMark>, dropped: bool, upload_expires: u64,
+        &mut self, writer_epoch: AppendAuthority, stored: Stored<RootPublish>, retires: bool,
+        planned: Option<&rtdb_fold_core::erasure::LedgerMark>, dropped: bool,
     ) -> Result<Option<Lsn>> {
-        if !self.root_erasure_current(planned).await?
-            || !self.database.flush_read().has_upload_lease_margin(upload_expires).await?
-        {
-            return Ok(None);
-        }
+        if !self.root_erasure_current(planned).await? { return Ok(None); }
+        let Some(publishable) = self.database.flush_read().publishable(stored).await? else { return Ok(None) };
+        let root_publish = publishable.into_named();
         let root = (root_publish.through.0, root_publish.root);
         let sections = rtdb_history::Entry::single(&rtdb_fold_persisted::sections::RootPublish(root_publish))?;
         let root_published = self.database.writes().append_section_group(writer_epoch, vec![sections]).await?;
@@ -2275,9 +2274,9 @@ impl FlushWriter<'_> {
         let state = self.database.state();
         let through = state.stream.version(end)?;
         let head = state.transactions.head();
-        if !head.live().last_writes().is_empty() || !head.live().batch_times().is_empty() {
-            return Err(Anomaly::from_code(crate::errors::ROOT_COVERS_UNFLUSHED, "A parked root would cover rows that no file it names holds"));
-        }
+        let unflushed = || Anomaly::from_code(crate::errors::ROOT_COVERS_UNFLUSHED, "A parked root would cover rows that no file it names holds");
+        let Cover::Complete(covered) = head.coverage(through)?.root else { return Err(unflushed()) };
+        if !head.live().last_writes().is_empty() { return Err(unflushed()); }
         let reader_lease_floor = self.database.flush_read().reader_lease_floor(&head.meta, lane).await?;
         let meta = Arc::clone(&head.meta);
         let catalog = self.database.catalogs().checkpoint(head.catalog(), meta.as_ref())?;
@@ -2288,7 +2287,7 @@ impl FlushWriter<'_> {
         let previous = RootBasis::predecessor(state).map(|(_, root)| root);
         let publication = self.database.flush_read().publications_under(writer_epoch).publication();
         let image = RootImage::write(&catalog, &since, end, &publication).await?;
-        let root_publish = image.publish(through, end, meta.head().system_time, chain, reader_lease_floor, writer_history_floor);
+        let root_publish = image.publish(covered, end, meta.head().system_time, chain, reader_lease_floor, writer_history_floor);
         if self.database.db_log.seat().is_some() {
             self.database.flush_read().advance_restorable_floor(
                 writer_epoch, meta.head().system_time, meta.readable_window(),
@@ -2490,15 +2489,21 @@ impl FlushRead<'_> {
     /// Pre-append lease fence: answers whether `expires` still retains at least `UPLOAD_COMMIT_MARGIN`
     /// past a fresh keeper witness so a late-completing upload cannot be committed after collection may reclaim it.
     pub(crate) async fn has_upload_lease_margin(&self, expires: u64) -> Result<bool> {
-        if expires == 0 {
-            return Ok(true);
-        }
-        let Some(time) = self.database.keeper_time_source() else {
-            return Err(no_writer());
-        };
+        Ok(claim_outlasts(expires, self.commit_margin(expires).await?))
+    }
+
+    /// `stored` as an append may publish it, `None` where its claim could end within the commit margin.
+    async fn publishable<T>(&self, stored: Stored<T>) -> Result<Option<Publishable<T>>> {
+        let needed = self.commit_margin(stored.expires()).await?;
+        Ok(stored.outlasting(needed))
+    }
+
+    /// `UPLOAD_COMMIT_MARGIN` past a fresh keeper ceiling. A claim without a deadline needs no keeper.
+    async fn commit_margin(&self, expires: u64) -> Result<i64> {
+        if expires == 0 { return Ok(0); }
+        let Some(time) = self.database.keeper_time_source() else { return Err(no_writer()); };
         let now = time.witness_scope().await?;
-        let min_needed = rtdb_log::WitnessedDeadline::after(now, UPLOAD_COMMIT_MARGIN)?.as_micros();
-        Ok(i64::try_from(expires).ok().is_some_and(|exp| min_needed < exp))
+        Ok(rtdb_log::WitnessedDeadline::after(now, UPLOAD_COMMIT_MARGIN)?.as_micros())
     }
 
     /// The single log's retirement owner, including an unavailable Home before it has a seated job root.
@@ -2592,7 +2597,7 @@ impl FlushRead<'_> {
 
     async fn store_certified(
         &self, epoch: AppendAuthority, root: &RootRef, certificate: logkeeper_contract::Checkpoint, upload_expires: u64,
-    ) -> Result<()> {
+    ) -> Result<Stored<RootPublish>> {
         rtdb_fold_persisted::durable_roots::publication::put_root_leased(
             &self.database.store, self.database.options.database, epoch.epoch.0, root, certificate, upload_expires,
         ).await
@@ -2605,13 +2610,13 @@ impl FlushRead<'_> {
     /// root lies in this writer's own segment, and its writer seals it.
     pub(super) async fn put_root_object(
         &self, writer_epoch: AppendAuthority, root_publish: RootPublish, depth: u32,
-    ) -> Result<()> {
+    ) -> Result<Stored<RootPublish>> {
         self.put_root_object_leased(writer_epoch, root_publish, depth, 0).await
     }
 
     pub(super) async fn put_root_object_leased(
         &self, writer_epoch: AppendAuthority, root_publish: RootPublish, depth: u32, upload_expires: u64,
-    ) -> Result<()> {
+    ) -> Result<Stored<RootPublish>> {
         let through = Lsn(root_publish.through.0);
         let last_masking = self.last_masking().await?.min(through);
         let boundary = self.database.state().cut.as_ref()
@@ -2716,15 +2721,20 @@ impl FlushRead<'_> {
         Ok(())
     }
 
-    /// The seal supplies the publication independently of any proposed upload.
-    pub(super) async fn register_parked_root(&self, writer_epoch: AppendAuthority, head: &Versioned<Head>) -> Result<()> {
+    /// The seal supplies the publication independently of any proposed upload, and `stored` that its object was written.
+    pub(super) async fn register_parked_root(
+        &self, writer_epoch: AppendAuthority, head: &Versioned<Head>, stored: ParkedObject,
+    ) -> Result<()> {
         let db = self.database.options.database;
         let image = rtdb_fold_persisted::durable_roots::ColdImage::of_cold_head(&head.value)
             .ok_or_else(|| Anomaly::from_code(crate::errors::PARK_HEAD, "The sealed head has no Cold image"))?;
         let published = image.parked_publication(db)?;
-        CollectionRecords::new(self.database.store.as_ref())
-            .park_checkpoint(db, writer_epoch, published, image.basis.checkpoint()
-                .ok_or_else(|| Anomaly::from_code(crate::errors::PARK_HEAD, "The sealed head has no checkpoint"))?).await
+        let checkpoint = image.basis.checkpoint()
+            .ok_or_else(|| Anomaly::from_code(crate::errors::PARK_HEAD, "The sealed head has no checkpoint"))?;
+        if !stored.stands_for(checkpoint) {
+            return Err(Anomaly::from_code(crate::errors::PARK_HEAD, "The stored root object belongs to another parked head"));
+        }
+        CollectionRecords::new(self.database.store.as_ref()).park_checkpoint(db, writer_epoch, published, checkpoint).await
     }
 }
 

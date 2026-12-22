@@ -4748,7 +4748,7 @@ async fn a_takeover_flushes_only_the_sibling_above_the_interrupted_publication()
     assert!(count > 2);
     let cut = second.flush_writer().append_tables(epoch, uploaded).await.unwrap().unwrap();
     assert_eq!(second.state().head.0, covered.0 + 2 + count);
-    let (publish, _, _) = second.flush_writer().stage_root(epoch, &cut).await.unwrap().unwrap();
+    let publish = second.flush_writer().stage_root(epoch, &cut).await.unwrap().unwrap().0.named().clone();
     assert_eq!(publish.through.0, covered.0);
     assert_eq!(publish.frontier, receipt.basis.version());
     let control = rtdb_history::Entry::single(&RootPublish(publish)).unwrap();
@@ -5208,7 +5208,7 @@ async fn takeover_after_the_boundary_control_lands_before_promotion() {
     let pending = second.flush_writer().begin_cut(epoch, flush::Trigger::Park).await.unwrap().unwrap();
     let uploaded = pending.upload().await.unwrap();
     let cut = second.flush_writer().append_tables(epoch, uploaded).await.unwrap().unwrap();
-    let (publish, _, _) = second.flush_writer().stage_root(epoch, &cut).await.unwrap().unwrap();
+    let publish = second.flush_writer().stage_root(epoch, &cut).await.unwrap().unwrap().0.named().clone();
     assert_eq!(publish.through.0, frozen.0);
     let point = (frozen.0, publish.root);
     let control = rtdb_history::Entry::single(&rtdb_fold_persisted::sections::RootPublish(publish)).unwrap();
@@ -5241,12 +5241,13 @@ async fn takeover_after_the_boundary_control_lands_before_promotion() {
 
     let own = third.authority().unwrap();
     let hot = handle.head().await.unwrap();
-    let refused = third.flush_read().register_parked_root(own, &hot).await.unwrap_err();
-    assert_eq!(refused.code, crate::errors::PARK_HEAD);
     let parked = third.seat_lifecycle().park_cold().await.unwrap();
     let sealed = third.seat_lifecycle().seal_parked(parked).await.unwrap();
     let image = ColdImage::of_cold_head(&sealed.value).unwrap();
     let ColdRoot::Root(root) = image.decode().unwrap() else { panic!("parked checkpoint") };
+    let stored = rtdb_fold_persisted::durable_roots::publication::put_cold(&cell.store, DATABASE, own.epoch.0, &image).await.unwrap();
+    let refused = third.flush_read().register_parked_root(own, &hot, stored).await.unwrap_err();
+    assert_eq!(refused.code, crate::errors::PARK_HEAD, "a Hot head names no parked root, whatever object was written");
     let final_roots = records.read_root_register(DATABASE).await.unwrap().unwrap();
     assert_eq!(final_roots.root_published().collect::<Vec<_>>(), [(image.through.0, root.root_publish.root)]);
     assert!(final_roots.pending().is_empty());
@@ -5330,7 +5331,7 @@ async fn publish_without_coverage(writer: &mut WriterCore) {
     let pending = writer.flush_writer().begin_cut(epoch, flush::Trigger::Park).await.unwrap().unwrap();
     let uploaded = pending.upload().await.unwrap();
     let cut = writer.flush_writer().append_tables(epoch, uploaded).await.unwrap().unwrap();
-    let (publish, _, _) = writer.flush_writer().stage_root(epoch, &cut).await.unwrap().unwrap();
+    let publish = writer.flush_writer().stage_root(epoch, &cut).await.unwrap().unwrap().0.named().clone();
     let control = rtdb_history::Entry::single(&rtdb_fold_persisted::sections::RootPublish(publish)).unwrap();
     writer.writes().append_section_group(epoch, vec![control]).await.unwrap();
 }

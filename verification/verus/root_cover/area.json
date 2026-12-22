@@ -1,0 +1,218 @@
+{
+  "summary": "From live rows to a published root. One decision over each table's oldest live row and flushed position names the files a cut owes, says what may leave the live index and admits the root: a root is complete exactly when no live row or batch time of any table lies at or below its cut, a group with any of its rows landed in any order loses nothing, a whole group (empty groups and skipped tables included) makes the root complete, a group without its batch times keeps them and leaves the root incomplete, and a cold start from a complete root has every row. A root is appended only from a value formed after its object was put, while the claim outlives the commit margin, and no collector ends such a claim within the margin. The laws are Bijection's RootAdmission (rootable_iff, flush, flush_empty, group_safe, lands, tip, cold) and CheckpointLife window.",
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent",
+    "--verify-module",
+    "coverage",
+    "--verify-module",
+    "stored",
+    "--verify-module",
+    "laws"
+  ],
+  "caller_sources": [
+    "rust/crates/fold-persisted/src/head.rs",
+    "rust/crates/fold-persisted/src/live/state/index.rs",
+    "rust/crates/fold-persisted/src/durable_roots/publication.rs",
+    "rust/crates/tx/src/replay.rs",
+    "rust/crates/writer/src/flush_cut.rs",
+    "rust/crates/writer/src/pipeline/flush.rs"
+  ],
+  "required_functions": {
+    "proof::coverage::decide": "rust/crates/fold-persisted/src/live/coverage.rs",
+    "proof::coverage::Extent::has_row": "rust/crates/fold-persisted/src/live/coverage.rs",
+    "proof::coverage::Extent::holds": "rust/crates/fold-persisted/src/live/coverage.rs",
+    "proof::coverage::Covered::through": "rust/crates/fold-persisted/src/live/coverage.rs",
+    "proof::coverage::selected": "rust/crates/fold-persisted/src/live/coverage.rs",
+    "proof::stored::claim_outlasts": "rust/crates/fold-persisted/src/durable_roots/publication/stored.rs",
+    "proof::stored::stored": "rust/crates/fold-persisted/src/durable_roots/publication/stored.rs",
+    "proof::stored::Stored::outlasting": "rust/crates/fold-persisted/src/durable_roots/publication/stored.rs",
+    "proof::stored::Stored::named": "rust/crates/fold-persisted/src/durable_roots/publication/stored.rs",
+    "proof::stored::Stored::expires": "rust/crates/fold-persisted/src/durable_roots/publication/stored.rs",
+    "proof::stored::Publishable::into_named": "rust/crates/fold-persisted/src/durable_roots/publication/stored.rs",
+    "proof::laws::rootable_iff": "verification/verus/root_cover/laws.rs",
+    "proof::laws::flush": "verification/verus/root_cover/laws.rs",
+    "proof::laws::flush_empty": "verification/verus/root_cover/laws.rs",
+    "proof::laws::owed_times": "verification/verus/root_cover/laws.rs",
+    "proof::laws::row_safe": "verification/verus/root_cover/laws.rs",
+    "proof::laws::answers": "verification/verus/root_cover/laws.rs",
+    "proof::laws::group_safe": "verification/verus/root_cover/laws.rs",
+    "proof::laws::lands": "verification/verus/root_cover/laws.rs",
+    "proof::laws::tip": "verification/verus/root_cover/laws.rs",
+    "proof::laws::cold": "verification/verus/root_cover/laws.rs",
+    "proof::laws::window": "verification/verus/root_cover/laws.rs"
+  },
+  "controls": {
+    "a_table_at_its_flushed_position_is_written_again": {
+      "defect": "A table whose files reach the cut exactly is written again.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/coverage.rs",
+          "find": "        match self.flushed { Some(at) => cut <= at, None => false }\n",
+          "replace": "        match self.flushed { Some(at) => cut < at, None => false }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/coverage.rs",
+          "function": "holds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_row_at_the_cut_is_not_seen": {
+      "defect": "A live row exactly at the cut does not count.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/coverage.rs",
+          "find": "        match self.oldest { Some(at) => at <= cut, None => false }\n",
+          "replace": "        match self.oldest { Some(at) => at < cut, None => false }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/coverage.rs",
+          "function": "has_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_root_over_live_batch_times_is_complete": {
+      "defect": "The root ignores the batch times, as replay did.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/coverage.rs",
+          "find": "    } else if live {\n",
+          "replace": "    } else if false {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/coverage.rs",
+          "function": "decide",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "batch_times_leave_with_the_rows": {
+      "defect": "The batch times leave through the cut whatever their files hold, as before 11dc0d73.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/coverage.rs",
+          "find": "        Some(match times.flushed { Some(at) => if at < cut { at } else { cut }, None => 0 })\n",
+          "replace": "        Some(cut)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/coverage.rs",
+          "function": "decide",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "rows_leave_before_the_last_table": {
+      "defect": "The rows leave while a table still needs a file.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/coverage.rs",
+          "find": "    let leaving = if owed.is_empty() {\n",
+          "replace": "    let leaving = if live || owed.is_empty() {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/coverage.rs",
+          "function": "decide",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_group_skips_the_batch_times": {
+      "defect": "A cut with no row leaves out the batch times that no file holds.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/coverage.rs",
+          "find": "times: live && !times.holds(cut)",
+          "replace": "times: live && rows && !times.holds(cut)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/coverage.rs",
+          "function": "decide",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_expired_claim_publishes": {
+      "defect": "A claim that ends exactly at the margin publishes its object.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/publication/stored.rs",
+          "find": "needed < expires as i64)",
+          "replace": "needed <= expires as i64)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/publication/stored.rs",
+          "function": "claim_outlasts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_object_publishes_without_its_claim": {
+      "defect": "The publication does not ask the claim.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/publication/stored.rs",
+          "find": "        if claim_outlasts(self.expires, needed) {",
+          "replace": "        if true {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/publication/stored.rs",
+          "function": "outlasting",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "times_contract_dropped": {
+      "defect": "The decision no longer promises how far the batch times leave.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/coverage.rs",
+          "find": "    out.leaving matches Some(through) ==> through as nat == timed(natural(times.flushed), cut as nat),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/root_cover/laws.rs",
+          "function": "answers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_landed_file_forgets_the_live_rows": {
+      "defect": "A landed file need not hold the rows its table had live.",
+      "mutate": [
+        {
+          "file": "verification/verus/root_cover/laws.rs",
+          "find": "    &&& forall|p: nat| #[trigger] t.live.contains(p) && p <= cut ==> next.held.contains(p)\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/root_cover/laws.rs",
+          "function": "row_safe",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

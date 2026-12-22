@@ -9,6 +9,7 @@ import RTDB.System.Compose.Provenance
 import RTDB.System.Compose.AcknowledgmentCost
 import RTDB.System.Compose.SuccessorAppend
 import RTDB.System.Compose.TableCuts
+import RTDB.System.Compose.CutCoverage
 import RTDB.System.Compose.GroupCut
 import RTDB.System.Compose.OutputInstallation
 import RTDB.System.Compose.OutputReservation

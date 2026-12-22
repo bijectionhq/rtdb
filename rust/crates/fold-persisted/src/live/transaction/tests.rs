@@ -871,8 +871,8 @@ mod cut_tests {
         assert_eq!(sealed.last_writes(), &BTreeMap::from([(docs.clone(), key(3)), (other.clone(), key(2))]));
         assert_eq!(sealed.batch_times().keys().copied().collect::<Vec<_>>(), [1, 2, 3]);
 
-        assert_eq!(sealed.tables_through(rtdb_value::position::TxId(2)), [docs.clone(), other.clone()].into());
-        assert_eq!(sealed.tables_through(rtdb_value::position::TxId(0)), Default::default());
+        let one = rtdb_value::coord::Version(1);
+        assert_eq!(sealed.oldest_rows(), BTreeMap::from([(docs.clone(), one), (other.clone(), one)]));
 
         let frozen = sealed.freeze(key(2)).unwrap();
         assert_eq!(frozen.tables().map(|(table, _)| table.clone()).collect::<Vec<_>>(), [docs.clone(), other.clone()]);
@@ -881,6 +881,7 @@ mod cut_tests {
         let absorbed = sealed.absorb(frozen.hi()).unwrap();
         assert_eq!(absorbed.flushed(), Some(key(2)));
         assert_eq!(absorbed.row_count(), 1);
+        assert_eq!(absorbed.oldest_rows(), BTreeMap::from([(docs.clone(), rtdb_value::coord::Version(3))]));
         assert_eq!(absorbed.last_writes(), &BTreeMap::from([(docs.clone(), key(3))]));
         assert_eq!(absorbed.batch_times().keys().copied().collect::<Vec<_>>(), [3]);
         assert_eq!(absorbed.point(&docs, test_iid(&docs, &EntityId::Integer(1)), &memory).unwrap(), Vec::new());

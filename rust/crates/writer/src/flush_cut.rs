@@ -17,6 +17,7 @@ use rtdb_format::ipc::pages::ARROW_FILE;
 use rtdb_fold_persisted::catalog::BoundedCatalog;
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_fold_persisted::live::{BlockPages, FrozenLive, LiveTable, TableWrite};
+use rtdb_fold_persisted::live::coverage::{Extent, decide};
 use rtdb_index::section::SectionKey;
 use rtdb_index::section::Section;
 use rtdb_fold_persisted::live::IndexBatch;
@@ -77,6 +78,7 @@ impl<F: Fn(&TableRef) -> Arc<UnitStore> + Send + Sync> PublicationStores for F {
 /// `through` is the log position of the record that applied `frozen.hi()`: every tail ends there.
 /// Each file's meta blooms hash under `seed`, the database's lineage's.
 /// `catalog`'s registry holds every frozen table's oid, which its publication names it by.
+/// [`decide`] names the tables: the batch times first, then each table with a frozen row its files do not reach.
 pub async fn flush_cut(
     frozen: &FrozenLive,
     through: Version,
@@ -96,32 +98,35 @@ pub async fn flush_cut(
         .tables()
         .filter(|(_, table)| table.row_count() != 0)
         .map(|(name, table)| (name, table.as_ref()))
-        .collect::<BTreeMap<_, _>>();
+        .collect::<BTreeMap<_, _>>()
+        .into_iter()
+        .collect::<Vec<_>>();
     // Only the cutting stream writes its stream-local rows, from its own batches below; a frozen table never holds them.
-    if tables.keys().any(|&table| table_class(table) == TableClass::StreamLocal) {
+    if tables.iter().any(|&(table, _)| table_class(table) == TableClass::StreamLocal) {
         return Err(invalid(
             "The frozen data contains the reserved batch-time table",
         ));
     }
-    let batch_rows =
-        if frozen.batches().is_empty() || catalog.flushed(&batch_table) == Some(through) {
-            None
-        } else {
-            Some(batch_time_rows(frozen, memory)?)
-        };
-    let tables = batch_rows
-        .iter()
-        .map(|rows| (&batch_table, rows))
-        .chain(tables.iter().map(|(&table, &rows)| (table, rows)));
-    if tables.clone().any(|(table, _)| {
-        catalog
-            .flushed(table)
-            .is_some_and(|flushed| flushed > through)
+    let extent = |table: &TableRef, oldest: Option<u64>| Extent {
+        oldest,
+        flushed: catalog.flushed(table).map(|flushed| flushed.0),
+    };
+    let times = extent(&batch_table, frozen.batches().keys().next().copied());
+    let frozen_from = Some(frozen.oldest().unwrap_or_default().0);
+    let extents = tables.iter().map(|&(table, _)| extent(table, frozen_from)).collect::<Vec<_>>();
+    if extents.iter().chain([&times]).any(|extent| {
+        extent.oldest.is_some() && extent.flushed.is_some_and(|flushed| flushed > through.0)
     }) {
         return Err(invalid(
             "The frozen cut precedes a table's flushed position",
         ));
     }
+    let group = decide(times, &extents, through.0).group;
+    let batch_rows = group.times.then(|| batch_time_rows(frozen, memory)).transpose()?;
+    let tables = batch_rows
+        .iter()
+        .map(|rows| (&batch_table, rows))
+        .chain(group.tables.iter().map(|&index| tables[index]));
     // Keep at most two files in preparation. Ordered collection preserves the batch-time
     // prefix and catalog order even when a later object store finishes first.
     let mut producers = BTreeSet::new();
@@ -129,7 +134,6 @@ pub async fn flush_cut(
     let mut publications = Vec::new();
     for (table, live) in tables {
         let flushed = catalog.flushed(table).unwrap_or_default();
-        if flushed == through { continue; }
         let table_oid = catalog.table_catalog().require_entry(table)?.oid;
         let store = stores.publication(table);
         let names = store.object_allocator()?;

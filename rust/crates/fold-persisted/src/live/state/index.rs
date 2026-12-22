@@ -151,6 +151,8 @@ impl LiveSegment {
 pub struct FrozenLive {
     pub(super) flushed: Option<TransactionKey>,
     pub(super) hi: TransactionKey,
+    /// The first transaction of the frozen segment, at or below every frozen row.
+    pub(super) oldest: Option<Version>,
     pub(super) tables: imbl::OrdMap<TableRef, Arc<LiveTable>>,
     pub(super) sections: imbl::OrdMap<rtdb_index::section::SectionKey, crate::index::HeadSection>,
     pub(super) batches: BTreeMap<u64, LiveBatch>,
@@ -163,6 +165,8 @@ impl FrozenLive {
     }
 
     pub fn hi(&self) -> TransactionKey { self.hi }
+    /// A version at or below every frozen row, `None` where the cut froze no segment.
+    pub fn oldest(&self) -> Option<Version> { self.oldest }
     /// The cut the frozen rows sit above.
     pub fn flushed(&self) -> Option<TransactionKey> { self.flushed }
     pub fn tables(&self) -> impl Iterator<Item = (&TableRef, &Arc<LiveTable>)> { self.tables.iter() }
@@ -305,14 +309,18 @@ impl LiveIndex {
             .collect()
     }
 
-    /// The tables with rows at or below `hi`: those a flush cut at `hi` publishes, all of which must be published
-    /// before the cut is absorbed.
-    pub fn tables_through(&self, hi: rtdb_value::position::TxId) -> std::collections::BTreeSet<TableRef> {
-        self.segments().filter(|segment| segment.span.is_some_and(|(first, _)| first.tx_id <= hi))
-            .flat_map(|segment| segment.tables.iter())
-            .filter(|(_, table)| table.row_count() > 0)
-            .map(|(table, _)| table.clone())
-            .collect()
+    /// Every table with live rows, with the first version of the oldest segment that holds one. A cut ends a segment, so
+    /// a table has a row at or below a cut exactly when this version is.
+    pub fn oldest_rows(&self) -> BTreeMap<TableRef, Version> {
+        let mut oldest: BTreeMap<TableRef, Version> = BTreeMap::new();
+        for segment in self.segments() {
+            let Some((first, _)) = segment.span else { continue; };
+            let first = first.version().unwrap_or_default();
+            for (table, _) in segment.tables.iter().filter(|(_, table)| table.row_count() > 0) {
+                oldest.entry(table.clone()).and_modify(|at| *at = (*at).min(first)).or_insert(first);
+            }
+        }
+        oldest
     }
 
     /// Declarations in absorbed segments that carry no rows for the table.
@@ -508,6 +516,7 @@ impl LiveIndex {
         let batches = self.batches.range(..=position(hi)?).map(|(position, batch)| (*position, batch.clone())).collect();
         Ok(FrozenLive {
             flushed: self.flushed(), hi,
+            oldest: frozen.and_then(|segment| segment.span).map(|(first, _)| first.version().unwrap_or_default()),
             tables: frozen.map(|segment| segment.tables.clone()).unwrap_or_default(),
             sections: frozen.into_iter().flat_map(|segment| &segment.sections)
                 .filter(|(_, section)| section.complete)

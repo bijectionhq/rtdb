@@ -1,4 +1,5 @@
 mod boundary;
+pub mod coverage;
 mod event_revision;
 mod transaction;
 mod prepared_order;

@@ -17,6 +17,7 @@ use crate::catalog::{BoundedCatalog, PageCache, TableTries};
 use rtdb_catalog::CatalogEvent;
 use crate::catalog::CatalogRefusal;
 use crate::live::LiveIndex;
+use crate::live::coverage::{Coverage, Extent, decide};
 use crate::persisted::{AppliedBasis, BasisHead};
 use rtdb_catalog::TableCatalog;
 use rtdb_value::coord::TimedCut as Cut;
@@ -928,6 +929,10 @@ impl HeadState {
         )
     }
 
+    /// What the files of this head still lack through `cut`: the group a flush owes, what may leave the live index and
+    /// whether a root may claim the cut ([`crate::live::coverage`]).
+    pub fn coverage(&self, cut: Version) -> Result<Coverage> { coverage(self.live(), self.catalog(), cut) }
+
     pub fn has_erase_above(&self, position: u64) -> bool {
         self.meta.erasure().last_erase().is_some_and(|last| last > position)
     }
@@ -960,6 +965,21 @@ impl rtdb_fold_core::erasure::EraseBasis for HeadState {
     fn erase_masks(&self) -> Arc<rtdb_fold_core::erasure::LineageErasures> { crate::read::masks(self) }
 }
 
+/// Each table's oldest live row and flushed position, and the batch times' own, judged at `cut`.
+fn coverage(live: &LiveIndex, catalog: &BoundedCatalog, cut: Version) -> Result<Coverage> {
+    i64::try_from(cut.0)
+        .map_err(|_| Anomaly::from_code(crate::errors::HEAD_STEP, "A covered position exceeds the transaction id range"))?;
+    let flushed = |table: &TableRef| catalog.flushed(table).map(|flushed| flushed.0);
+    let times = Extent {
+        oldest: live.batch_times().keys().next().copied(),
+        flushed: flushed(&rtdb_fold_core::temporal::time_map::batches_table()),
+    };
+    let tables: Vec<Extent> = live.oldest_rows().iter()
+        .map(|(table, oldest)| Extent { oldest: Some(oldest.0), flushed: flushed(table) })
+        .collect();
+    Ok(decide(times, &tables, cut.0))
+}
+
 /// The live index without what the published files hold through `hi`, `None` where nothing leaves it.
 /// The rows leave together, once every table with a live row at or below `hi` is flushed through it.
 /// A batch time leaves with them only where the batch-time table is flushed through its position. A flush cut publishes
@@ -968,10 +988,7 @@ impl rtdb_fold_core::erasure::EraseBasis for HeadState {
 fn absorbed(live: &LiveIndex, catalog: &BoundedCatalog, hi: Version) -> Result<Option<LiveIndex>> {
     let tx_id = i64::try_from(hi.0).map(TxId)
         .map_err(|_| Anomaly::from_code(crate::errors::HEAD_STEP, "A publication tail exceeds the transaction id range"))?;
-    if !live.tables_through(tx_id).iter().all(|table| catalog.flushed(table).is_some_and(|flushed| flushed >= hi)) {
-        return Ok(None);
-    }
-    let timed = catalog.flushed(&rtdb_fold_core::temporal::time_map::batches_table()).unwrap_or_default().min(hi);
+    let Some(timed) = coverage(live, catalog, hi)?.leaving.map(Version) else { return Ok(None) };
     if live.flushed().is_some_and(|flushed| flushed.tx_id >= tx_id) {
         return Ok(live.without_batch_times(timed));
     }
@@ -1151,6 +1168,7 @@ mod tests {
     #[test]
     fn a_group_without_its_batch_times_absorbs_the_rows_and_keeps_the_times() {
         use rtdb_fold_core::temporal::time_map::{TimeLookup, batches_table};
+        use crate::live::coverage::{Cover, Group};
 
         let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
         let hi = TransactionKey { tx_id: TxId(2), system_time: Timestamp(2) };
@@ -1162,6 +1180,10 @@ mod tests {
         assert_eq!(both.live().indexed_batch(2), Some(Some((2, Timestamp(2)))));
 
         assert_eq!(both.live().owed_times(), Some(hi));
+        assert_eq!(first.coverage(Version(2)).unwrap().root, Cover::RowsLive);
+        let empty_group = both.coverage(Version(2)).unwrap();
+        assert_eq!(empty_group.group, Group { times: true, tables: Vec::new() }, "a cut with no row still owes the times");
+        assert_eq!((empty_group.root, empty_group.leaving), (Cover::TimesLive, Some(0)));
         let owed = both.live().freeze(hi).unwrap();
         assert!(owed.is_empty());
         assert_eq!(owed.batches().keys().copied().collect::<Vec<_>>(), [1, 2]);
@@ -1170,6 +1192,7 @@ mod tests {
         assert!(written.live().batch_times().is_empty());
         assert!(written.live().batches().is_empty());
         assert_eq!((written.live().flushed(), written.live().owed_times()), (Some(hi), None));
+        assert!(matches!(written.coverage(Version(4)).unwrap().root, Cover::Complete(covered) if covered.through() == 4));
     }
 
     #[test]
@@ -1186,6 +1209,7 @@ mod tests {
         let partial = timed.step(Version(4), &flush(docs(), 2, 10)).unwrap();
         for head in [&timed, &partial] {
             assert_eq!((head.live().row_count(), head.live().batch_times().len()), (2, 2), "the group is not complete");
+            assert_eq!(head.coverage(Version(2)).unwrap().root, crate::live::coverage::Cover::RowsLive);
         }
         let whole = partial.step(Version(5), &flush(other(), 2, 11)).unwrap();
         assert_eq!((whole.live().row_count(), whole.live().batch_times().len()), (0, 0));

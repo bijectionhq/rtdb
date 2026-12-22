@@ -315,5 +315,13 @@
     "rust/crates/log/src/seat/owed.rs": {
       "owes_none": "RTDB.System.Multi.SuccessionTokens.owesNone"
     }
+  },
+  "root_cover": {
+    "rust/crates/fold-persisted/src/live/coverage.rs": {
+      "lives": "RTDB.System.Compose.CutCoverage.liveThrough",
+      "reaches": "RTDB.System.Compose.CutCoverage.reachesCut",
+      "owes": "RTDB.System.Compose.CutCoverage.needsFile",
+      "timed": "RTDB.System.Compose.CutCoverage.timesLeave"
+    }
   }
 }

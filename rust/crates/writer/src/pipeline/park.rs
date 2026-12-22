@@ -237,8 +237,8 @@ impl SeatLifecycle<'_> {
                 debug_assert!(version.0 >= own.epoch.0, "head versions only grow");
                 let image = ColdImage::of_cold_head(&head.value)
                     .ok_or_else(|| Anomaly::from_code(crate::errors::PARK_HEAD, "A park's seal installed no Cold head"))?;
-                put_cold(self.database.store.as_ref(), self.database.options.database, own.epoch.0, &image).await?;
-                self.database.flush_read().register_parked_root(own, &head).await?;
+                let stored = put_cold(self.database.store.as_ref(), self.database.options.database, own.epoch.0, &image).await?;
+                self.database.flush_read().register_parked_root(own, &head, stored).await?;
                 Ok(head)
             }
             Err(WriteError::Definite(Refusal::TailBeyondRoot { .. })) => Err(tail_moving()),

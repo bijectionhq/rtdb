@@ -423,7 +423,7 @@ async fn imported_boundary_orders_six_files_and_keeps_the_covered_cut() {
         }
         let cut = next.flush_writer().append_tables(epoch, files).await.unwrap().unwrap();
         assert_eq!(next.state().head, Lsn(10));
-        let (root, _, _) = next.flush_writer().stage_root(epoch, &cut).await.unwrap().unwrap();
+        let root = next.flush_writer().stage_root(epoch, &cut).await.unwrap().unwrap().0.named().clone();
         assert_eq!((root.through, root.frontier, root.t_through), (RootLsn(2), auth.basis.version(), auth.system_time));
         let entry = rtdb_history::Entry::single(&RootPublish(root)).unwrap();
         assert_eq!(next.writes().append_section_group(epoch, vec![entry]).await.unwrap(), Lsn(11));

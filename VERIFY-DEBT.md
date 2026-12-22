@@ -2139,3 +2139,5 @@ Written, not run (no cargo, no terraform under the owner rule):
 - fix(writer): a miss answers only with the evidence of a stored receipt, and a refusal decided after a miss says not applied only with it.
   Nothing was compiled or run. Owes `cargo test --locked -p rtdb-writer -p rtdb-cell -p rtdb-adapter-server`, including `a_deposed_writer_refuses_no_retry_as_not_applied`,
   the Lean build of `RTDB.System.Multi.SuccessionTokens` (`never_absent`, `unseen`), and the `group-commit`, `multi-replay` and `seal-evidence` shell gates with their mutants.
+- feat(fold-persisted, tx, writer): one decision names a cut's files, its absorption and its root; a root is appended only from its stored object. Nothing was built, tested or proved.
+  Owes `cargo test --locked -p rtdb-fold-persisted -p rtdb-tx -p rtdb-writer -p rtdb-database`, Verus `root_cover` (baseline + 10 controls), link `--area root_cover` (4 controls), Lean `RTDB.System.Compose.CutCoverage` and the shell gates `registered-retained-roots`, `fold-subfolds`, `multi-replay` and `native-decisions`.

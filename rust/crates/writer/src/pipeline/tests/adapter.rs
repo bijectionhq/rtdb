@@ -5108,8 +5108,7 @@ async fn family_erasure_is_resolved_and_masked_in_flush_files() {
 
         let table = adapter_table().table_ref();
         let head = member.state().transactions.head().with_lineage_erasures(LineageErasures::none());
-        assert!(head.live().tables_through(head.live().latest_completed_tx().unwrap().tx_id)
-            .iter().all(|live| live != &table));
+        assert!(!head.live().oldest_rows().contains_key(&table));
         let range = ReadKey::Range { table: table.clone(), lo: Vec::new(), hi: Vec::new() };
         let read = read_with_limit(&head, &member.buffers, &[range].into_iter().collect(), head.cut(), 16 << 20).await.unwrap();
         let rows = read.range(&table, &[], &[]).unwrap();

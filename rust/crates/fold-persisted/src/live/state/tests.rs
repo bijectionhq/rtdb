@@ -33,7 +33,7 @@ fn a_frozen_cut_masks_unit_versions_and_their_signed_entries_without_a_resolutio
     let section = crate::index::HeadSection::default().applied(&entries);
     let index = SectionKey { table: table.clone(), identity: [8; 32], generation: 1 };
     let frozen = FrozenLive {
-        flushed: None, hi: TransactionKey { tx_id: TxId(1), system_time: at },
+        flushed: None, hi: TransactionKey { tx_id: TxId(1), system_time: at }, oldest: Some(rtdb_value::coord::Version(1)),
         tables: [(table.clone(), Arc::new(live))].into_iter().collect(),
         sections: [(index.clone(), section)].into_iter().collect(),
         batches: BTreeMap::new(),

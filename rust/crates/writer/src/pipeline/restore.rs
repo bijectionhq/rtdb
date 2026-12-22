@@ -877,10 +877,10 @@ impl Forks<'_> {
             return Err(invalid_restore());
         }
         let image = ColdImage::of_cold_head(&head.value).ok_or_else(invalid_restore)?;
-        rtdb_fold_persisted::durable_roots::publication::put_cold_if_missing(
+        let stored = rtdb_fold_persisted::durable_roots::publication::put_cold_if_missing(
             self.database.store.as_ref(), log.database(), epoch.epoch.0, &image,
         ).await?;
-        self.database.flush_read().register_parked_root(epoch, head).await?;
+        self.database.flush_read().register_parked_root(epoch, head, stored).await?;
         if log.scoped_heads.is_some() {
             log.expose_restore(recorded.retry, head, recorded.cut(), None).await?;
         }
@@ -1078,8 +1078,8 @@ impl Forks<'_> {
         rtdb_reclaim_ledger::collection::CollectionRecords::new(&self.database.store)
             .raise_held_answer_floor(self.database.options.database, recorded.restore.at).await?;
         let image = ColdImage::of_cold_head(&head.value).ok_or_else(invalid_restore)?;
-        rtdb_fold_persisted::durable_roots::publication::put_cold_if_missing(self.database.store.as_ref(), log.database(), epoch.epoch.0, &image).await?;
-        self.database.flush_read().register_parked_root(epoch, head).await?;
+        let stored = rtdb_fold_persisted::durable_roots::publication::put_cold_if_missing(self.database.store.as_ref(), log.database(), epoch.epoch.0, &image).await?;
+        self.database.flush_read().register_parked_root(epoch, head, stored).await?;
         if log.scoped_heads.is_some() {
             log.expose_restore(scope.retry_digest, head, evidence, Some(&last_restore)).await?;
         }

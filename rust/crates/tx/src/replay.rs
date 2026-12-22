@@ -28,7 +28,7 @@ use rtdb_log::SegmentLogError;
 use rtdb_history::lineage::{ForkCatalog, ForkedBirth};
 use rtdb_value::coord::WriterEpoch;
 use crate::transact::{EntryBatch, PreparedAppend, Receipt, ResolvedTransact, TransactState, TransactionRecord};
-use rtdb_fold_persisted::live::StagedWrite;
+use rtdb_fold_persisted::live::{StagedWrite, coverage::{Cover, Covered}};
 use {
     rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, coord::Version, position::TransactionKey},
     rtdb_value::object::ObjectRef, rtdb_catalog::publish::{ForkEdge, RootPublish},
@@ -534,9 +534,25 @@ pub struct RootPublished {
     pub root_publish: RootPublish,
     /// The top page the publication names.
     pub root: ObjectRef,
+    pub cover: RootCover,
+}
+
+/// What this node knows of the rows a root claims.
+#[derive(Clone, Copy, Debug)]
+pub enum RootCover {
+    /// This node opened from the root, and saw no row it claims.
+    Opened,
+    /// This node applied the publication with no row and no batch time live at or below its cut.
+    Complete(Covered),
+    /// This node applied the publication while a batch time it claims was in no file. The log holds that time, so no
+    /// segment goes for this root. The next cut writes the time, and its root covers it.
+    TimesLive,
 }
 
 impl RootPublished {
+    /// Whether a segment below the root may go once its coverage is durable.
+    pub fn releases_log(&self) -> bool { !matches!(self.cover, RootCover::TimesLive) }
+
     /// Whether `publish` names this root again: a root is its `through` and its digest together, and an equal image
     /// published at a later `through` is another root.
     fn names_root_of(&self, root_publish: &RootPublish) -> bool {
@@ -561,7 +577,9 @@ impl PendingCut {
 
 /// The publication an imported birth root stands for: its catalog, published at position zero.
 fn imported_root(imported: &rtdb_fold_persisted::durable_roots::ImportedRoot) -> RootPublished {
-    RootPublished { at: Lsn(0), root_publish: imported.root_publish.clone(), root: imported.catalog_root() }
+    RootPublished {
+        at: Lsn(0), root_publish: imported.root_publish.clone(), root: imported.catalog_root(), cover: RootCover::Opened,
+    }
 }
 
 impl DecodedEntry {
@@ -674,11 +692,13 @@ impl Committed {
             return Err(invalid("The publication names a position other than the one its root covers"));
         }
         let head = self.transactions.head();
-        let covered = rtdb_value::position::TxId(i64::try_from(publish.frontier.0)
-            .map_err(|_| invalid("A published position exceeds the transaction id range"))?);
-        if !head.live().tables_through(covered).is_empty() {
-            return Err(invalid("The published root covers live rows no file it names holds"));
-        }
+        // The writer publishes a complete root only. Over a live batch time the database still opens: every row is in a
+        // file, and the time is live here until the next cut writes it.
+        let cover = match head.coverage(publish.frontier)?.root {
+            Cover::Complete(covered) => RootCover::Complete(covered),
+            Cover::TimesLive => RootCover::TimesLive,
+            Cover::RowsLive => return Err(invalid("The published root covers live rows no file it names holds")),
+        };
         let meta = cut.map_or(head.meta.as_ref(), |cut| cut.meta.as_ref());
         let existing = self.publication_at(through);
         if existing.is_some_and(|previous| previous != &publish) {
@@ -723,7 +743,7 @@ impl Committed {
             delta_base: Some(Arc::clone(self.transactions.head().catalog())),
             metadata: self.since_root.metadata.filter(|at| *at > publish.frontier),
         };
-        let newest = RootPublished { at: lsn, root, root_publish: publish };
+        let newest = RootPublished { at: lsn, root, root_publish: publish, cover };
         let previous = self.root_publishes.take().and_then(|(older, current)| {
             if current.names_root_of(&newest.root_publish) { older } else { Some(current) }
         });
@@ -920,7 +940,7 @@ impl Committed {
     ) -> Result<Self> {
         let object = rtdb_fold_persisted::catalog::roots::root(database, &publish);
         let head = rtdb_fold_persisted::catalog::roots::open(object, &publish, catalogs).await?;
-        let root = RootPublished { at: Lsn(publish.through.0), root_publish: publish, root: object };
+        let root = RootPublished { at: Lsn(publish.through.0), root_publish: publish, root: object, cover: RootCover::Opened };
         let mut state = Self::over_published(head, catalogs, receipt_retention, root).await?;
         state.opened_before_publish = true;
         Ok(state)
@@ -1104,6 +1124,7 @@ impl Committed {
             at: Lsn(image.anchor),
             root: rtdb_fold_persisted::catalog::roots::root(db_log.database, &image.root),
             root_publish: image.root,
+            cover: RootCover::Opened,
         });
         let retained_end = if opened.interrupted { retained_end } else { RetainedEnd::Complete };
         // A fork child with no root of its own opens from the parent root its first record pins: its log starts right
@@ -2413,8 +2434,48 @@ mod schema_admission_tests {
         state.apply(Lsn(2), beacon(publish.clone())?, 17).await?;
         assert_eq!(state.head, Lsn(2));
         assert_eq!(state.publication_at(Lsn(1)), Some(&publish));
+        let newest = state.newest_root().unwrap();
+        assert!(newest.releases_log() && matches!(newest.cover, RootCover::Complete(covered) if covered.through() == 1));
         assert_eq!(state.transactions.head().catalog().next_page(), sealed.next_page());
         assert_eq!(state.delta_base().unwrap().top_digest(through)?, root.digest);
+        Ok(())
+    }
+
+    /// A log can hold a root published over a group that lacked its batch-time row. The database opens over it, the time
+    /// stays live here, and no segment that alone holds the time may go for that root.
+    #[tokio::test]
+    async fn a_root_over_a_live_batch_time_applies_and_releases_no_segment() -> Result<()> {
+        use super::*;
+        use rtdb_fold_persisted::{catalog::roots, live::LiveIndex, sections::RootPublish as Publication};
+        use rtdb_value::coord::{Cut, Lsn as RootLsn, TimedCut};
+
+        let catalogs = crate::follower::tests::test_catalogs();
+        let db = Uuid::from_u128(42);
+        let empty = roots::empty(db, &catalogs);
+        let time = Timestamp(10);
+        let meta = empty.meta.advance(TimedCut { basis: Cut::new(db.into_bytes(), 1), system_time: time })?;
+        let image = catalogs.checkpoint(empty.catalog(), &meta)?;
+        let through = RootLsn(1);
+        let (root, sealed) = roots::write_root(&image, empty.catalog(), through, &catalogs.store).await?;
+        let publish = RootPublish {
+            through, frontier: Version(1), root: root.digest, chain: [0; 32],
+            fold: sealed.fold_digest(through)?, t_through: time, reader_lease_floor: Timestamp::MIN, writer_history_floor: 0,
+        };
+        let first = TransactionKey { tx_id: rtdb_value::position::TxId(1), system_time: time };
+        let live = LiveIndex::new(None, Default::default())
+            .apply(&StagedWrite::new(first, None, std::collections::BTreeMap::new())?)?;
+        let window = meta.readable_window();
+        let head = HeadState::from_parts(empty.catalog().as_ref().clone(), Arc::new(meta), live, catalogs.lineage_keys.clone())?;
+        let mut state = Committed::over(head, &catalogs, window, Lsn(2), None).await?;
+        let entry = Entry {
+            record: Record::Beacon, epoch: WriterEpoch(1), coordinates: FrameCoordinates::default(),
+            sections: rtdb_history::Entry::single(&Publication(publish))?, fork: None, witnessed: Vec::new(),
+        };
+        state.apply(Lsn(2), entry, 17).await?;
+        let newest = state.newest_root().unwrap();
+        assert!(matches!(newest.cover, RootCover::TimesLive));
+        assert!(!newest.releases_log());
+        assert_eq!(state.transactions.head().live().batch_times().get(&1), Some(&time));
         Ok(())
     }
 
@@ -2514,7 +2575,7 @@ mod schema_admission_tests {
             reader_lease_floor: Timestamp::MIN, writer_history_floor: 0,
         };
         let root = RootPublished {
-            at: Lsn(11), root: rtdb_fold_persisted::catalog::roots::root(db, &root_publish), root_publish,
+            at: Lsn(11), root: rtdb_fold_persisted::catalog::roots::root(db, &root_publish), root_publish, cover: RootCover::Opened,
         };
         let mut negative = root.clone();
         negative.root_publish.frontier = Version(9);

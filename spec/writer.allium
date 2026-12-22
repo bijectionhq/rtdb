@@ -263,6 +263,10 @@
 -- Absorb through the frozen transaction only after every required table has a covering tail.
 -- Deciding absorption after each publication of a group equals one decision at the group's cut (RTDB.System.Compose.GroupCut.folded, whole).
 -- A batch time leaves the live state only where the batch-time table is flushed through its position. A complete group that lacks that table's publication absorbs its rows and keeps the times, the head still opens, and a root through the cut is refused until a later cut writes them.
+-- One decision names the files a cut owes, what leaves the live state and whether a root may claim the cut, for the writer and for every replay (RTDB.System.Compose.CutCoverage.rootable_iff).
+-- A replay that meets a published root over such a kept batch time opens over it, and releases no log segment for that root.
+-- A root is appended only from a value formed after its object was put, and only while the claim on that object outlives the commit margin.
+-- A parked root is registered only from a value formed after its object was written or found, and until then the Cold head is its image.
 -- After only part of a group the published catalogs stand, every live row and batch time through the cut stays live, and a root through the cut is refused (RTDB.System.Compose.GroupCut.partial_group).
 -- For every live watermark and reader horizon, that per-table bound is necessary and sufficient to preserve the change-posting candidate test when clearing live marks through the cut.
 -- A later cut accounts for the rows still live after the earlier absorption, preserving the ordered suffix and whole batches.
