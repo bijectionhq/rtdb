@@ -1110,11 +1110,15 @@ An idle Beacon can change the floor at a fixed cut. Replacing just that section 
 Verus checks the [production witness](../../rust/crates/fold-persisted/src/history/witness.rs) and its projection to and from the optional signed word.
 `restart_each_frame` proves that after reopening at every frame the result is an actual input covering every other one.
 A retry past its horizon is refused only while the bound that let compaction drop its receipt still holds.
-A head becomes the transaction state's head at `TransactState::{fold_control, rebase, install_head, succeeding_writer}`, and each passes it through `HeadState::keeping_witness_of`, which folds the bound `HeadWitness::owes` still names.
+A head becomes the transaction state's head only through [Held](../../rust/crates/tx/src/transact/held.rs): `replaced` at the same cut (`fold_control`, `rebase`, `captured`), `appended` by exactly the checked records between the two cuts (`install_head`), or `succeeding` for the next writer.
+Each passes it through `HeadState::keeping_witness_of`, which folds the bound `HeadWitness::owes` still names.
 A pipeline replaced whole (`Publication::install`, `follow_successors`) is refused unless it covers the bound of the one it replaces.
 `replaced_head_refuses` in [receipt_lifetime](dependencies/receipt_lifetime/proof.rs) then answers a compacted key `KeyExpired` after any such replacement, whatever bound the replacement was built with.
 [DecidedOnce](RTDB/Core/DecidedOnce.lean) turns this into one decision per principal and key along each log, and shows the second decision a forgotten bound would allow.
 The Verus area [decided_once](../verus/decided_once/proof.rs) shows that the production lookup, compaction filter, head replacement and reopen are the steps of that law, and that a lookup answers absence exactly where its slot may be decided.
+`takes_the_place` and `applies_a_record` carry the directory along: a state's head remembers exactly the slots decided in the log it applied.
+`decides_at_its_own_head` concludes with the check that Bijection's `DecidedKeys.Judged` asks for at each write: every earlier decision is shown or past its horizon, none shown is of this key, and the key is live.
+An adapter submission is always anchored at Home, so its slot is its principal and key.
 An in-place restore is a head replacement: `fold_control` or `rebase` installs it through `keeping_witness_of`, so it keeps the bound even if its own fold lost it.
 A fork child, an imported birth and a declared loss fold the bound their root records, and `inherited_bound` makes that bound cover the source's bound and the keeper time of the birth. The registered-loss checks refuse a root whose bound does not cover its predecessor's.
 A child reads a source's receipt whole exactly where every birth over its file cut at or above it (`ForkCap::receipts`, `inherited`), so by `a_birth_decides_nothing_again` it decides no key its source decided at or below the cut.
@@ -2735,7 +2739,8 @@ Logkeeper's `replaced_writer` and Bijection's flagship take the head CAS and the
 | The CAS replaced a head that named the segment, under a live key | The guards of the step in `KeeperRun.Execution.next` | The first row of the table above: production refines `Ideal.Step`, over a linearizable register and key home. |
 | A root's digest links the frames since the root before it (`Roots`) | `rust/crates/writer/src/pipeline/flush/resident.rs` (`FrameChain`), `rust/crates/writer/src/pipeline/flush.rs` (`FlushRead::chain_at`) | Verus `linked` states it. That the pair given to `FrameChain::anchored` is the earlier root's own rests on reading. |
 | The image holds the log's records through its cut | The fold's replay laws | A link from the replay law to the record function of Logkeeper's `Checkpoint`. |
-| Each writer's head is the end of a run of decision steps that agrees with its log (`reads`) | Verus `decided_once` | A proof that production's heads take only those steps and remember their log's decisions. |
+| A snapshot shows every receipt of the one before it and the row of the record applied, and a rebuilt image drops a receipt only as compaction does | `Snapshot::with_applied`, `Snapshot::with_applied_group`, `stage_record` | A contract on the rows of the live index. Given it, Verus `decided_once` proves that a writer's head remembers exactly the decisions of its log (`applies_a_record`, `takes_the_place`) and that its lookup is the check `Run.judged` states (`decides_at_its_own_head`). |
+| Every position between two applied records holds a control frame, and a decision in flight holds its key until its record is applied | `rust/crates/tx/src/replay.rs` (`Committed::apply_checked`, `reach`), `rust/crates/writer/src/speculation/order.rs` (`stage`) | `visit` admits each position in turn and Verus `retained_watch_ack` proves the pending slots. That the two together are the log of `applies_a_record` rests on reading. |
 
 ### Writer replacement on one native execution
 

@@ -21,7 +21,7 @@
         "rust/crates/tx/src/transact/state.rs"
       ],
       "require": {
-        "The fold publishes the staged Home head": "self.head = head;"
+        "The fold publishes the staged Home head": "self\\.head = self\\.head\\.appended\\(records, head, head_cut, HeadState::keeping_witness_of\\)"
       }
     }
   ]

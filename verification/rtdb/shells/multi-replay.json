@@ -216,7 +216,7 @@
         "rust/crates/tx/src/transact/state.rs"
       ],
       "require": {
-        "one captured transaction state retains the new evidence and the writer policy": "pub fn captured\\(committed: &crate::replay::Committed\\) -> Result<Self> \\{\\s*let mut state = committed\\.transactions\\.clone\\(\\);\\s*state\\.head = committed\\.capture_basis\\(state\\.head\\)\\?;\\s*Ok\\(state\\)\\s*\\}[\\s\\S]*?pub fn succeeding_writer\\(mut self, previous: &Self\\) -> Self \\{\\s*self\\.head = self\\.head\\.keeping_successors_of\\(&previous\\.head\\)\\.keeping_witness_of\\(&previous\\.head\\);\\s*self\\.legal_erasure_bound = previous\\.legal_erasure_bound;\\s*self\\s*\\}"
+        "one captured transaction state retains the new evidence and the writer policy": "pub fn captured\\(committed: &crate::replay::Committed\\) -> Result<Self> \\{\\s*let mut state = committed\\.transactions\\.clone\\(\\);\\s*let captured = committed\\.capture_basis\\(state\\.head\\(\\)\\.clone\\(\\)\\)\\?;\\s*state\\.replace_head\\(captured\\)\\?;\\s*Ok\\(state\\)\\s*\\}[\\s\\S]*?pub fn succeeding_writer\\(mut self, previous: &Self\\) -> Self \\{\\s*self\\.head = self\\.head\\.succeeding\\(&previous\\.head, \\|head, held\\| head\\.keeping_successors_of\\(held\\)\\.keeping_witness_of\\(held\\)\\);\\s*self\\.legal_erasure_bound = previous\\.legal_erasure_bound;\\s*self\\s*\\}"
       }
     },
     {

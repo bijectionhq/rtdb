@@ -158,7 +158,8 @@
     "proof::ends::SettledEnd::segment": "rust/crates/log/src/ends.rs",
     "proof::ends::SettledEnd::end": "rust/crates/log/src/ends.rs",
     "proof::cursor::Serving::segment": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-    "proof::cursor::Serving::settled": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs"
+    "proof::cursor::Serving::settled": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+    "proof::transact::RecordOrder::cuts": "rust/crates/tx/src/model/granted.rs"
   },
   "controls": {
     "standing_time": {

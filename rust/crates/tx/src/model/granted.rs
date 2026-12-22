@@ -362,6 +362,18 @@ impl RecordOrder {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.pair().0))]
     pub(crate) fn head(&self) -> TimedCut { self.head }
 
+    /// The cut the record follows and the record's own.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == self.pair(),
+        out.0.basis.database == out.1.basis.database,
+        out.0.basis.version.0 < out.1.basis.version.0,
+    ))]
+    pub(crate) fn cuts(&self) -> (TimedCut, TimedCut) {
+        #[cfg(verus_keep_ghost)]
+        proof! { use_type_invariant(self); }
+        (self.head, self.receipt)
+    }
+
     /// The decoded frame already establishes adjacency and time order.
     /// A remote coordinator can supply a different predecessor time.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>

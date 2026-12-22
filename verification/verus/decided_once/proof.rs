@@ -50,8 +50,34 @@ mod witness;
 #[path = "../../../rust/crates/catalog/src/fork_cap.rs"]
 mod fork_cap;
 
+#[path = "../../../rust/crates/value/src/coord/line.rs"]
+mod line;
+
+#[path = "../../../rust/crates/value/src/coord/cut.rs"]
+mod cut;
+
+pub mod coord {
+    pub use crate::{cut::{Cut, TimedCut}, line::{Lsn, Version}};
+}
+
+#[path = "../../../rust/crates/tx/src/system_time.rs"]
+mod system_time;
+
+#[path = "../../../rust/crates/tx/src/model/granted.rs"]
+mod granted;
+
+mod model {
+    pub(crate) use crate::granted::RecordOrder;
+}
+
+#[path = "../../../rust/crates/tx/src/transact/held.rs"]
+mod held;
+
+use coord::TimedCut;
 use fork_cap::ForkCap;
 use ledger::RetryIdentity;
+use held::{Held, Records};
+use model::RecordOrder;
 use retained::Retained;
 use timestamp::Timestamp;
 use vstd::prelude::*;
@@ -346,6 +372,216 @@ fn inherited(births: &[ForkCap], capped_at: u64, row: Recorded, valid_at: Timest
         }
         None => true,
     }
+}
+
+/// What `TransactState` reads of a head here: its cut and the bound it folded.
+#[derive(Clone, Copy)]
+struct Image {
+    cut: TimedCut,
+    witness: HeadWitness,
+}
+
+/// A log, by the slot that each of its positions decided. A control frame decides none.
+pub type Log = spec_fn(nat) -> Option<Slot>;
+
+spec fn cut_of() -> spec_fn(Image) -> TimedCut { |image: Image| image.cut }
+
+/// `s` is the directory of a head at `image`, and `log` is the log that the head applied.
+spec fn stands(s: State, image: Image, log: Log) -> bool {
+    &&& s.floor == image.witness.0
+    &&& s.next == image.cut.basis.version.0 + 1
+    &&& remembers(s, image.cut.basis.version.0 as nat)
+    &&& forall|p: nat| 0 < p <= image.cut.basis.version.0 ==> #[trigger] (s.decided)(p) == log(p)
+}
+
+/// The check at each write that the lost-reply theorem of Bijection asks for (`DecidedKeys.Judged`), at the end of a log
+/// of `n` positions.
+pub open spec fn judged(log: Log, n: nat, present: spec_fn(nat) -> bool, floor: Option<Timestamp>, slot: Slot) -> bool {
+    &&& forall|p: nat| 0 < p <= n && #[trigger] log(p) is Some ==>
+        present(p) || ledger::reached(horizon(log(p)->0), floor)
+    &&& forall|p: nat| 0 < p <= n && #[trigger] log(p) is Some && present(p) ==> log(p)->0 != slot
+    &&& !ledger::reached(horizon(slot), floor)
+}
+
+/// A judged slot is new to its log.
+proof fn judged_is_unseen(log: Log, n: nat, present: spec_fn(nat) -> bool, floor: Option<Timestamp>, slot: Slot)
+    requires judged(log, n, present, floor, slot),
+    ensures forall|p: nat| 0 < p <= n ==> #[trigger] log(p) != Some(slot),
+{
+}
+
+/// `HeadState::keeping_witness_of`.
+fn keeping(next: Image, held: &Image) -> (out: Image)
+    ensures
+        out.cut == next.cut,
+        witness::covering(out.witness.0, held.witness.0),
+        witness::covering(out.witness.0, next.witness.0),
+{
+    let mut kept = next;
+    if let Some(lo) = kept.witness.owes(held.witness) { kept.witness.witness(lo); }
+    kept
+}
+
+/// `TransactState::replace_head`: a control fold, a root installed, a restore or a rebuilt image. `next` shows the
+/// receipts `present`, which its builder may drop only where compaction does.
+fn takes_the_place(held: &Held<Image>, next: Image, s: Ghost<State>, log: Ghost<Log>, present: Ghost<spec_fn(nat) -> bool>)
+    -> (out: Option<(Held<Image>, Ghost<State>)>)
+    requires
+        stands(s@, held.image(), log@),
+        forall|p: nat| #[trigger] (s@.present)(p) && !(present@)(p) && (s@.decided)(p) is Some ==>
+            dropped_lawfully(s@, (s@.decided)(p)->0),
+    ensures
+        out is None ==> next.cut != held.image().cut,
+        out matches Some((head, t)) ==> installs(s@, t@) && stands(t@, head.image(), log@) && t@.present == present@,
+{
+    let cut = |image: &Image| -> (at: TimedCut) ensures at == image.cut { image.cut };
+    let keep = |next: Image, held: &Image| -> (out: Image)
+        ensures
+            out.cut == next.cut,
+            witness::covering(out.witness.0, held.witness.0),
+            witness::covering(out.witness.0, next.witness.0),
+    {
+        keeping(next, held)
+    };
+    let head = #[verus_spec(with Ghost(cut_of()))] held.replaced(next, cut, keep);
+    let Some(head) = head else { return None };
+    let ghost t = State { present: present@, floor: head.image().witness.0, ..s@ };
+    proof { an_installation_remembers(s@, t, held.image().cut.basis.version.0 as nat); }
+    Some((head, Ghost(t)))
+}
+
+/// The directory after the record at `at`: it shows a new receipt where that record decided a slot. The bound may rise
+/// with the witnesses its frame carries.
+pub open spec fn applied(s: State, at: nat, slot: Option<Slot>, floor: Option<Timestamp>) -> State {
+    State {
+        next: at + 1,
+        decided: |p: nat| if p == at { slot } else { (s.decided)(p) },
+        present: |p: nat| (p == at && slot is Some) || (s.present)(p),
+        floor,
+    }
+}
+
+/// `Step.other` for each control position below `at`, then `Step.decide` or `Step.other`, then `Step.install` of the bound.
+proof fn applied_is_a_run(s: State, at: nat, slot: Option<Slot>, floor: Option<Timestamp>)
+    requires s.next <= at, witness::covering(floor, s.floor),
+    ensures ({
+        let before = State { next: at, ..s };
+        match slot {
+            Some(new) => !shows(s, new) && !ledger::reached(horizon(new), s.floor) ==>
+                decides(before, new, appended(before, new)) && installs(appended(before, new), applied(s, at, slot, floor)),
+            None => (s.decided)(at) is None ==> installs(State { next: at + 1, ..s }, applied(s, at, slot, floor)),
+        }
+    }),
+{
+    let before = State { next: at, ..s };
+    if let Some(new) = slot {
+        if shows(before, new) {
+            let p = choose|p: nat| #[trigger] (before.present)(p) && (before.decided)(p) == Some(new);
+            assert((s.present)(p) && (s.decided)(p) == Some(new));
+        }
+        assert(appended(before, new).decided =~= applied(s, at, slot, floor).decided);
+    } else if (s.decided)(at) is None {
+        assert(applied(s, at, slot, floor).decided =~= s.decided);
+    }
+}
+
+/// `TransactState::install_head` for one record: replay, the adoption of a decision and each frame of a group. Between
+/// the head and the record lie only control frames.
+fn applies_a_record(held: &Held<Image>, order: &RecordOrder, next: Image, s: Ghost<State>, log: Ghost<Log>)
+    -> (out: Option<(Held<Image>, Ghost<State>)>)
+    requires
+        stands(s@, held.image(), log@),
+        witness::covering(next.witness.0, s@.floor),
+        forall|p: nat| held.image().cut.basis.version.0 < p < order.pair().1.basis.version.0 ==> #[trigger] (log@)(p) is None,
+        forall|p: nat| held.image().cut.basis.version.0 < p ==> #[trigger] (s@.decided)(p) is None,
+    ensures
+        out is None ==> order.pair() != (held.image().cut, next.cut),
+        out matches Some((head, t)) ==> ({
+            let at = next.cut.basis.version.0 as nat;
+            &&& s@.next <= at
+            &&& t@ == applied(s@, at, (log@)(at), head.image().witness.0)
+            &&& stands(t@, head.image(), log@)
+            &&& forall|p: nat| at < p ==> #[trigger] (t@.decided)(p) is None
+        }),
+{
+    let cut = |image: &Image| -> (at: TimedCut) ensures at == image.cut { image.cut };
+    let keep = |next: Image, held: &Image| -> (out: Image)
+        ensures
+            out.cut == next.cut,
+            witness::covering(out.witness.0, held.witness.0),
+            witness::covering(out.witness.0, next.witness.0),
+    {
+        keeping(next, held)
+    };
+    let head = #[verus_spec(with Ghost(cut_of()))] held.appended(Records::of(order), next, cut, keep);
+    let Some(head) = head else { return None };
+    let ghost at = next.cut.basis.version.0 as nat;
+    let ghost before = held.image().cut.basis.version.0 as nat;
+    let ghost t = applied(s@, at, (log@)(at), head.image().witness.0);
+    proof {
+        assert forall|p: nat| p <= at && #[trigger] (t.decided)(p) is Some implies
+            (t.present)(p) || ledger::reached(horizon((t.decided)(p)->0), t.floor) by {
+            if p != at {
+                assert((s@.decided)(p) is Some);
+                assert(p <= before);
+            }
+        }
+        assert forall|p: nat| 0 < p <= at implies #[trigger] (t.decided)(p) == (log@)(p) by {
+            if p <= before { assert((s@.decided)(p) == (log@)(p)); }
+            else if p < at { assert((s@.decided)(p) is None && (log@)(p) is None); }
+        }
+        assert forall|p: nat| at < p implies #[trigger] (t.decided)(p) is None by {
+            assert((s@.decided)(p) is None);
+        }
+    }
+    Some((head, Ghost(t)))
+}
+
+/// The records of a group follow one another, so one step applies them exactly where each alone would.
+fn applies_in_turn(first: &RecordOrder, second: &RecordOrder) -> (out: Option<Records>)
+    ensures
+        out is Some <==> second.pair().0 == first.pair().1,
+        out matches Some(both) ==> both.span() == (first.pair().0, second.pair().1),
+{
+    Records::of(first).then(Records::of(second))
+}
+
+/// A writer appends a decision of `key` at the end of its own log only after this lookup at the head of that log. The
+/// answer is the check the lost-reply theorem asks for. `end` is the last position of the log: the frames above the head
+/// are control frames, since a decision still in flight holds its key (`speculation::order::stage`).
+fn decides_at_its_own_head(
+    held: &Held<Image>, key: &RetryIdentity, owner: Option<[u8; 32]>, same_cut: bool, row: Stored,
+    s: Ghost<State>, log: Ghost<Log>, end: Ghost<nat>,
+) -> (out: Result<Option<Retained<u64>>, u8>)
+    requires
+        key.valid(),
+        stands(s@, held.image(), log@),
+        held.image().cut.basis.version.0 <= end@,
+        forall|p: nat| held.image().cut.basis.version.0 < p <= end@ ==> #[trigger] (log@)(p) is None,
+        same_cut ==> row.occupied == shows(s@, Slot { owner, key: key.wire() }),
+    ensures
+        out == Ok::<Option<Retained<u64>>, u8>(None) ==>
+            judged(log@, end@, s@.present, s@.floor, Slot { owner, key: key.wire() }),
+{
+    let out = lookup(key, owner, held.get().witness, same_cut, row, s);
+    proof {
+        let slot = Slot { owner, key: key.wire() };
+        let at = held.image().cut.basis.version.0 as nat;
+        if out == Ok::<Option<Retained<u64>>, u8>(None) {
+            assert forall|p: nat| 0 < p <= end@ && #[trigger] (log@)(p) is Some implies
+                (s@.present)(p) || ledger::reached(horizon((log@)(p)->0), s@.floor) by {
+                assert(p <= at);
+                assert((s@.decided)(p) == (log@)(p));
+            }
+            assert forall|p: nat| 0 < p <= end@ && #[trigger] (log@)(p) is Some && (s@.present)(p) implies
+                (log@)(p)->0 != slot by {
+                assert(p <= at);
+                assert((s@.decided)(p) == (log@)(p));
+                if (log@)(p)->0 == slot { assert(shows(s@, slot)); }
+            }
+        }
+    }
+    out
 }
 
 } // verus!

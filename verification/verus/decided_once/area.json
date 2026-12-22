@@ -1,5 +1,5 @@
 {
-  "summary": "The production receipt lookup, compaction filter, head replacement, checkpoint and birth bounds are steps of RTDB.Core.DecidedOnce. A lookup answers absence exactly where its slot may be decided: at the head's own cut, with an empty row, above the retry floor. A birth reads its source's receipts through its cut, whole, so a key decided at or below the cut is never decided again.",
+  "summary": "The production receipt lookup, compaction filter, head replacement, checkpoint and birth bounds are steps of RTDB.Core.DecidedOnce. A lookup answers absence exactly where its slot may be decided: at the head's own cut, with an empty row, above the retry floor. A birth reads its source's receipts through its cut, whole, so a key decided at or below the cut is never decided again. A transaction state changes its head only by the steps of `held`, so its head remembers exactly the decisions of the log it applied, and a lookup there is the check that `DecidedKeys.Judged` of Bijection asks for at each write.",
   "caller_sources": [
     "rust/crates/tx/src/transact/receipts.rs",
     "rust/crates/tx/src/transact/state.rs",
@@ -10,7 +10,9 @@
     "rust/crates/fold-persisted/src/history/fork_child.rs",
     "rust/crates/writer/src/pipeline/fork.rs",
     "rust/crates/maintenance/src/merge.rs",
-    "rust/crates/fold-persisted/src/history/lineage.rs"
+    "rust/crates/fold-persisted/src/history/lineage.rs",
+    "rust/crates/tx/src/replay.rs",
+    "rust/crates/writer/src/speculation.rs"
   ],
   "flags": [
     "--edition",
@@ -44,7 +46,23 @@
     "proof::remembered_is_not_decided": "verification/verus/decided_once/proof.rs",
     "proof::a_birth_decides_nothing_again": "verification/verus/decided_once/proof.rs",
     "proof::an_installation_remembers": "verification/verus/decided_once/proof.rs",
-    "proof::inherited": "verification/verus/decided_once/proof.rs"
+    "proof::inherited": "verification/verus/decided_once/proof.rs",
+    "proof::held::same_cut": "rust/crates/tx/src/transact/held.rs",
+    "proof::held::Records::of": "rust/crates/tx/src/transact/held.rs",
+    "proof::held::Records::then": "rust/crates/tx/src/transact/held.rs",
+    "proof::held::Held::opened": "rust/crates/tx/src/transact/held.rs",
+    "proof::held::Held::get": "rust/crates/tx/src/transact/held.rs",
+    "proof::held::Held::replaced": "rust/crates/tx/src/transact/held.rs",
+    "proof::held::Held::appended": "rust/crates/tx/src/transact/held.rs",
+    "proof::held::Held::succeeding": "rust/crates/tx/src/transact/held.rs",
+    "proof::granted::RecordOrder::cuts": "rust/crates/tx/src/model/granted.rs",
+    "proof::judged_is_unseen": "verification/verus/decided_once/proof.rs",
+    "proof::keeping": "verification/verus/decided_once/proof.rs",
+    "proof::takes_the_place": "verification/verus/decided_once/proof.rs",
+    "proof::applied_is_a_run": "verification/verus/decided_once/proof.rs",
+    "proof::applies_a_record": "verification/verus/decided_once/proof.rs",
+    "proof::applies_in_turn": "verification/verus/decided_once/proof.rs",
+    "proof::decides_at_its_own_head": "verification/verus/decided_once/proof.rs"
   },
   "controls": {
     "another_cut_reads_as_absence": {
@@ -162,6 +180,57 @@
         {
           "file": "rust/crates/catalog/src/fork_cap.rs",
           "function": "includes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_cut_takes_the_place": {
+      "defect": "A head at another cut takes the place of the held one, so the state forgets or invents decisions.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/held.rs",
+          "find": "if !same_cut(cut(&next), cut(&self.head)) { return None; }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/held.rs",
+          "function": "replaced",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "records_skip_a_decision": {
+      "defect": "A group applies over a head that its first record does not follow.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/held.rs",
+          "find": "if !same_cut(records.from, cut(&self.head)) || !same_cut(records.through, cut(&next)) { return None; }",
+          "replace": "if !same_cut(records.through, cut(&next)) { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/held.rs",
+          "function": "appended",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_group_with_a_gap": {
+      "defect": "The records of a group need not follow one another.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/held.rs",
+          "find": "if !same_cut(next.from, self.through) { return None; }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/held.rs",
+          "function": "then",
           "category": "postcondition not satisfied"
         }
       ]
