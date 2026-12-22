@@ -345,10 +345,15 @@ pub struct PoolWatchSelection {
     pub prior: Option<DecodedWatchPosition>,
 }
 
+/// The most databases that one pool feed is asked to follow by id. Their heads cost at most this many reads a period.
+const MAX_FOLLOWED_BY_ID: usize = 1024;
+
 #[derive(Debug)]
 pub struct DecodedPoolWatch {
     pub feed: PoolWatchSelection,
     pub databases: Vec<proto::PoolWatchDatabaseCursor>,
+    /// The databases to follow from the start, without a cursor's evidence.
+    pub follow: BTreeSet<uuid::Uuid>,
     pub owner_counters: bool,
 }
 
@@ -369,7 +374,13 @@ impl TryFrom<proto::PoolWatchRequest> for DecodedPoolWatch {
                     "adapter pool watch requires the cursor seal and inline genesis")?;
             }
         }
+        require(request.follow.len() <= MAX_FOLLOWED_BY_ID, "adapter pool watch follows at most 1024 databases by id")?;
+        let mut follow = BTreeSet::new();
+        for database in &request.follow {
+            require(follow.insert(decode_database_id(database)?.uuid()), "adapter pool watch repeats a followed database")?;
+        }
         Ok(Self {
+            follow,
             feed: PoolWatchSelection {
                 pool: Pool::new(request.pool),
                 intervals: request.intervals.iter().map(feed_interval).collect(),

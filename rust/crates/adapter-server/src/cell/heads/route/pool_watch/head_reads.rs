@@ -4,8 +4,8 @@
 //! asked nobody else could be kept from an advance for good. The head register and a quorum of the segment's keepers
 //! answer here, so a hidden advance is delivered from the log, or the follower is told its history is incomplete.
 //!
-//! A database that no page ever named cannot be read this way: that its range exists, and that it is in it, stays the
-//! owner's word.
+//! A database that no page ever named cannot be read this way unless the follower asked for it by id: that its range
+//! exists, and that it is in it, stays the owner's word.
 
 use rtdb_pool_feed::{FeedPoint, HeadReads};
 
@@ -19,6 +19,8 @@ pub(super) struct HeadRead<'a> {
     pub(super) database: uuid::Uuid,
     /// The position the follower started from. It is told of nothing at or below it.
     pub(super) from: u64,
+    /// The follower asked for this database by id and holds no head of it, so a live one is news as well.
+    pub(super) by_id: bool,
 }
 
 /// What the follower holds. `unheld` is the head version to assume while it holds no head.
@@ -50,7 +52,7 @@ impl PoolWatch {
             committed: committed.map_or(recorded, |last| last.max(recorded)).0,
         };
         // A live head the follower was never given says nothing it does not know. An ended one does.
-        let unheld = if matches!(change.head, Head::End { .. }) { 0 } else { change.head_version };
+        let unheld = if read.by_id || matches!(change.head, Head::End { .. }) { 0 } else { change.head_version };
         if !seen.read(held_point(state, read.from, unheld), point) {
             return Ok(());
         }

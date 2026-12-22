@@ -2197,6 +2197,21 @@ class ControlPlaneShellTests(ShellCase):
                 "",
             ),
             (
+                "a database asked for by id passes the decision of the head answers and the feed's intervals before its head is read",
+                "watch.covered_birth(&self.node, &self.principal, database).await? else { return Ok(None) };",
+                "watch.pool.is_empty().then(Vec::new) else { return Ok(None) };",
+            ),
+            (
+                "a database asked for by id passes the decision of the head answers and the feed's intervals before its head is read",
+                "if !self.ranges.iter().any(|range| range.contains(&birth)) {",
+                "if false {",
+            ),
+            (
+                "a database asked for by id that is not served is told as not covered",
+                "                        not_covered.insert(database);\n                    }\n                    // The reader",
+                "                    }\n                    // The reader",
+            ),
+            (
                 "a head that could not be read shows nothing",
                 "if !matches!(head, Ok(Some(_))) {",
                 "if head.is_err() {",

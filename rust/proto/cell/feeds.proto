@@ -231,6 +231,18 @@ message PoolWatchRequest {
   repeated rtdb.data.v1.FeedKeyInterval intervals = 6;
   optional uint64 writer_epoch = 13;
   bool owner_counters = 14;
+  // Databases to follow from the start, also while they are idle: 16-byte ids,
+  // each once, at most 1024. Only a watch session's pool-feed selection takes
+  // them; PoolWatch refuses them InvalidRequest. After the feed position is
+  // sampled, and then every 30 seconds, the node reads the head of each. The
+  // first read that succeeds delivers the present head as a change, whether or
+  // not the database advanced, unless databases holds its cursor. From then on it is followed like one a page
+  // named. Its fired deadlines from before are not listed: the reader lists
+  // them.
+  // A page names in not_covered each of these databases that this feed does not
+  // serve the caller. One that no page has named either way could not be read
+  // yet and is read again.
+  repeated bytes follow = 15;
 }
 
 message PoolWatchPosition {
@@ -276,6 +288,14 @@ message PoolWatchPage {
   // The databases whose fired index this page did not read to its end. The
   // feed does not deliver the rest: the reader lists them.
   repeated bytes clipped_row_due_databases = 14;
+  // Databases of the request's follow that this feed does not serve the caller
+  // now. It is one answer for a database that is absent, serves in another
+  // pool, lies outside the intervals, or is not the caller's to read by the
+  // capability or by the database's audience. The node lists a database once
+  // and reads it again every period. A later change of the database takes the
+  // statement back and starts from its present head. Until then this feed says
+  // nothing of it, and complete_through_us does not cover it.
+  repeated bytes not_covered = 15;
   repeated PoolFeedShardHorizon shard_horizons = 9;
   OwnerCounterWakes owner_counters = 10;
   // The feed position this page starts after: position.feed_position of the

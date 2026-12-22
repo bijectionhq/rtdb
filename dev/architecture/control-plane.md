@@ -845,8 +845,10 @@ Every `HEAD_READ_PERIOD` (30 s) a database subscription, and a streaming pool fe
 No range owner takes part in that read.
 A head ahead of the cursor is delivered from the log through the same continuity checks, and one still undelivered at the next read ends the stream with `incomplete_history`.
 While those reads succeed, an owner can therefore delay an advance by at most one period and hide it from the reader's knowledge for at most two.
-A streaming pool feed follows the databases it was resumed with and those a page has named, at a cost of one register read and one keeper round per database and period, 16 at a time.
-A database that no page ever named stays the range owner's word, and unary `PoolWatch` reads no heads because its caller sets the pace.
+A streaming pool feed follows the databases it was resumed with, those a page has named and at most 1024 that its request asks for by id (`PoolWatchRequest.follow`), at a cost of one register read and one keeper round per database and period, 16 at a time.
+A database asked for by id is read at once, after the feed's position, and its present head is delivered also when it is idle.
+Its reader needs what the head answers and a database subscription need, and the page names every other one in `not_covered`, without a reason.
+A database that no page ever named and no request asked for stays the range owner's word, and unary `PoolWatch` reads no heads because its caller sets the pace.
 A change found this way can precede the writer's own signature over its commit, so `SubscriptionChanged.sealed` may be absent.
 A database subscription retains the applied cursor for the next page and the keeper wait, while its resume envelope carries that same position on the wire.
 A database subscription without a sampled position opens at the feed's tail and then reads the committed end in a fresh round.

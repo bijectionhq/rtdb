@@ -1195,7 +1195,7 @@ class ProtocolsShellTests(ShellCase):
              "if frame.opening != birth.frame.opening || record.plain_commit != birth.frame.opening.commitment()? {",
              "if false {"),
             ("the feed grant must cover the childs birth key and database",
-             "if !capability.rights_on(target, self.wall.now())?.contains(Right::Read) {", "if false {"),
+             "capability.rights_on(target, self.wall.now())?.contains(Right::Read).then_some(interval)", "Some(interval)"),
             ("a filter opening revalidates its authorized pool before delivery",
              "if self.fork_filter_pool(id).await? != pool {", "if false {"),
             ("custody checks the signed birth before opening its filter digest",

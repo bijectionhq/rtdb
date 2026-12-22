@@ -1,6 +1,6 @@
 use rtdb_value::labels::DecisionVisibility;
 use rtdb_trust::rights::{Right, RightSet};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
@@ -2615,6 +2615,51 @@ async fn an_owner_that_never_reports_an_advance_cannot_hide_it() {
     assert_eq!(changed.through.unwrap().position, 5);
     assert!(started.elapsed() < 2 * rtdb_pool_feed::HEAD_READ_PERIOD);
     assert!(source.reads.load(Ordering::Relaxed) >= 2, "every page the owner answered was empty");
+}
+
+/// The range owner names no database at all, as after a restart of the reader. The idle one is told at once.
+#[tokio::test(start_paused = true)]
+async fn a_pool_feed_tells_the_head_of_an_idle_database_asked_for_by_id_and_no_reason_for_the_others() {
+    let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
+    let source = Arc::new(EmptyAdvanceSource::default());
+    let fixture = Fixture::with_advance_source(DueStore::new(store.clone()), None, source);
+    let within = |ordinal: u128| (u128::from(b'a') << 120) | ordinal;
+    let idle = fixture.create("idle", within(1)).await;
+    let outside = fixture.create("outside", u128::from(b'c') << 120).await;
+    let hidden = fixture.bind_with_birth_access("hidden", within(2), Some(rtdb_database::attached::TenantAccess::Hidden)).await;
+    fixture.log.birth(&address(hidden), logkeeper_contract::Birth::empty(address(hidden).db, Bytes::from_static(b"root"))).await.unwrap();
+    let late = Db(Uuid::from_u128(within(3)));
+
+    let backend = Arc::clone(&fixture.heads).bind(feed_range_reader(&fixture, store).await, None);
+    let intervals = vec![proto::FeedKeyInterval { start: Bytes::from_static(b"a"), end: Some(Bytes::from_static(b"b")) }];
+    let request = proto::PoolWatchRequest {
+        pool: "pool".into(), intervals, follow: [idle, outside, hidden, late].map(|db| query(db).database_id).into(), ..Default::default()
+    };
+    assert_eq!(backend.pool_watch(request.clone().try_into().unwrap()).await.err(), Some(Reason::InvalidRequest(Empty {})),
+        "a poll reads no head");
+    let mut subscription = backend.subscribe_feed(request.try_into().unwrap(), MemoryBudget::new(32 << 20)).await.unwrap();
+    let started = tokio::time::Instant::now();
+    let (mut told, mut not_covered) = (Vec::new(), BTreeSet::new());
+    while told.is_empty() || not_covered.is_empty() {
+        let page = subscription.next().await.unwrap().unwrap().0.split().0;
+        told.extend(page.changes.into_iter().map(|change| change.database_id));
+        not_covered.extend(page.not_covered);
+    }
+    assert!(started.elapsed() < rtdb_pool_feed::HEAD_READ_PERIOD, "an idle database waits for no period");
+    assert_eq!(told, [query(idle).database_id]);
+    assert_eq!(not_covered, BTreeSet::from([outside, hidden, late].map(|db| query(db).database_id)), "one answer for all of them");
+
+    fixture.create("late", late.0.as_u128()).await;
+    let started = tokio::time::Instant::now();
+    loop {
+        let page = subscription.next().await.unwrap().unwrap().0.split().0;
+        assert!(page.not_covered.is_empty(), "the same statement is made once");
+        if let [change] = page.changes.as_slice() {
+            assert_eq!(change.database_id, query(late).database_id);
+            break;
+        }
+    }
+    assert!(started.elapsed() <= 2 * rtdb_pool_feed::HEAD_READ_PERIOD);
 }
 
 #[tokio::test(start_paused = true)]

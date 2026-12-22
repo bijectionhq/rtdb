@@ -3056,7 +3056,7 @@ fn pool_watch_rejects_duplicate_cursors() {
         pool: "p".into(), position: Some(proto::PoolWatchPosition {
             feed_position: rtdb_pool_feed::FeedPosition::default().encode().unwrap().into(),
             intervals: intervals.clone(), cell: "c".into(), pool: "p".into(), ..Default::default()
-        }), intervals, databases: Vec::new(), writer_epoch: None,
+        }), intervals, databases: Vec::new(), writer_epoch: None, follow: Vec::new(),
     };
     let decoded = DecodedPoolWatch::try_from(request.clone()).unwrap();
     assert_eq!(decoded.feed.pool.as_str(), "p");
@@ -3074,8 +3074,16 @@ fn pool_watch_rejects_duplicate_cursors() {
         ..Default::default()
     };
     assert!(DecodedPoolWatch::try_from(proto::PoolWatchRequest { databases: vec![cursor.clone()], ..request.clone() }).is_ok());
-    let duplicate = proto::PoolWatchRequest { databases: vec![cursor.clone(), cursor], ..request };
+    let duplicate = proto::PoolWatchRequest { databases: vec![cursor.clone(), cursor.clone()], ..request.clone() };
     assert_eq!(DecodedPoolWatch::try_from(duplicate).unwrap_err().code(), tonic::Code::InvalidArgument);
+
+    let named = |follow| DecodedPoolWatch::try_from(proto::PoolWatchRequest { follow, databases: vec![cursor.clone()], ..request.clone() });
+    let ids = |count: u128| (0..count).map(|id| Bytes::copy_from_slice(uuid::Uuid::from_u128(id).as_bytes())).collect::<Vec<_>>();
+    assert_eq!(named(vec![cursor.database_id.clone()]).unwrap().follow.len(), 1, "a resumed database can be asked for by id as well");
+    assert_eq!(named(ids(1024)).unwrap().follow.len(), 1024);
+    for refused in [ids(1025), [ids(1), ids(1)].concat(), vec![Bytes::from_static(b"short")]] {
+        assert_eq!(named(refused).unwrap_err().code(), tonic::Code::InvalidArgument);
+    }
 }
 
 #[test]

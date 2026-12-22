@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_pool_feed::{
     Continuity, FeedEnd, FeedPosition, FeedSubscription, HEAD_READ_PERIOD, HeadReads, HeadSweeps, SubscriptionConfig,
@@ -60,6 +62,7 @@ impl PoolWatch {
         let ranges = selection.feed.intervals;
         let cursors = database_cursors(selection.databases);
         let owner_counters = selection.owner_counters;
+        let by_id = selection.follow;
         let intervals_wire: Vec<_> = ranges.iter().cloned().map(super::subscription::store_interval).collect();
         let pool = self.pool.clone();
         let (tx, rx) = mpsc::channel::<Reply<(Cleared<proto::PoolWatchPage>, AnswerRelease)>>(4);
@@ -88,7 +91,7 @@ impl PoolWatch {
                 node: Arc::clone(&node), principal: Arc::clone(&principal), capability: Arc::clone(&capability),
                 verifier: Arc::clone(&verifier), ranges: ranges.clone(), target_ranges: target_ranges.clone(),
                 intervals: intervals_wire.clone(), pool: pool.clone(), memory: Arc::clone(&memory),
-                state: Arc::clone(&state), tx: tx.clone(), owner_counters,
+                state: Arc::clone(&state), tx: tx.clone(), owner_counters, by_id,
             };
             let run = subscription
                 .run(cancellation, |feed_page| {
@@ -142,7 +145,7 @@ impl PoolWatch {
                                             watch, node: &node, principal: &principal, capability: &capability,
                                             pool: &pool, intervals: &intervals_wire, target_ranges: &target_ranges,
                                             memory: &memory, position_memory: &mut *position_memory, cursors: &mut *cursors, pages: &mut *pages, tx: &tx,
-                                            shard_horizons: Vec::new(), owner_counters,
+                                            shard_horizons: Vec::new(), owner_counters, not_covered: Vec::new(),
                                         }, full, delivered.as_ref(), delivered.as_ref()).await;
                                         if !sent {
                                             return false;
@@ -159,7 +162,7 @@ impl PoolWatch {
                             watch, node: &node, principal: &principal, capability: &capability,
                             pool: &pool, intervals: &intervals_wire, target_ranges: &target_ranges,
                             memory: &memory, position_memory, cursors, pages, tx: &tx,
-                            shard_horizons: wire_horizons(&feed_page.horizons, sweeps), owner_counters,
+                            shard_horizons: wire_horizons(&feed_page.horizons, sweeps), owner_counters, not_covered: Vec::new(),
                         }, changes, delivered.as_ref(), Some(&feed_page.position)).await;
                         if sent {
                             *delivered = Some(feed_page.position.clone());
@@ -185,7 +188,9 @@ impl PoolWatch {
     }
 }
 
-/// Reads the head of every database a pool feed has delivered or was resumed with, once every [`HEAD_READ_PERIOD`].
+/// Reads the head of every database a pool feed has delivered, was resumed with or was asked for by id, once every
+/// [`HEAD_READ_PERIOD`]. The first read of those asked for by id starts at once. The feed's position was sampled or given
+/// before that, so a change is in the head that is read here or lies after the position.
 struct HeadSweep {
     node: Arc<NodeHeads>,
     principal: Arc<Principal>,
@@ -199,6 +204,16 @@ struct HeadSweep {
     state: Arc<tokio::sync::Mutex<FeedState>>,
     tx: mpsc::Sender<Reply<(Cleared<proto::PoolWatchPage>, AnswerRelease)>>,
     owner_counters: bool,
+    /// The databases the reader asked for by id.
+    by_id: BTreeSet<uuid::Uuid>,
+}
+
+/// The heads one sweep reads.
+struct Round {
+    /// The databases whose cursor is held. The sweep's claim counts them.
+    followed: BTreeSet<uuid::Uuid>,
+    /// The databases asked for by id whose cursor is not held. No claim speaks of them.
+    unheld: BTreeSet<uuid::Uuid>,
 }
 
 impl HeadSweep {
@@ -209,23 +224,64 @@ impl HeadSweep {
             return;
         };
         let mut seen = HashMap::<uuid::Uuid, HeadReads>::new();
+        // The databases asked for by id that the reader was told are not covered.
+        let mut told = BTreeSet::new();
         let mut due = watch.monotonic.now();
+        let mut at_once = !self.by_id.is_empty();
         loop {
-            due = due.saturating_add(HEAD_READ_PERIOD).max(watch.monotonic.now());
-            watch.monotonic.sleep_until(due).await;
-            let followed = self.begin(watch).await;
+            if !std::mem::take(&mut at_once) {
+                due = due.saturating_add(HEAD_READ_PERIOD).max(watch.monotonic.now());
+                watch.monotonic.sleep_until(due).await;
+            }
+            let Round { followed, unheld } = self.begin(watch).await;
+            // A change that named one took the statement back.
+            told.retain(|database| !followed.contains(database));
+            let sweep = &self;
             seen.retain(|database, _| followed.contains(database));
-            let node = &self.node;
+            let mut not_covered = BTreeSet::new();
+            let mut heads = stream::iter(unheld)
+                .map(|database| async move { (database, sweep.read_by_id(watch, database).await) })
+                .buffer_unordered(HEAD_READS_IN_FLIGHT);
+            while let Some((database, head)) = heads.next().await {
+                match head {
+                    Ok(Some(change)) => {
+                        told.remove(&database);
+                        if !self.open(watch, database, change).await {
+                            return;
+                        }
+                    }
+                    Ok(None) => {
+                        not_covered.insert(database);
+                    }
+                    // The reader was told nothing of it. The next sweep reads it again.
+                    Err(_) => {}
+                }
+            }
+            drop(heads);
             let mut heads = stream::iter(followed)
                 .map(|database| async move {
-                    (database, node.access.read_feed_head(&watch.pool, database).await)
+                    let head = if sweep.by_id.contains(&database) {
+                        sweep.read_by_id(watch, database).await
+                    } else {
+                        sweep.node.access.read_feed_head(&watch.pool, database).await
+                    };
+                    (database, head)
                 })
                 .buffer_unordered(HEAD_READS_IN_FLIGHT);
             while let Some((database, change)) = heads.next().await {
+                if matches!(change, Ok(None)) && self.by_id.contains(&database) {
+                    not_covered.insert(database);
+                }
                 if !self.settle(watch, database, change, seen.entry(database).or_default()).await {
                     return;
                 }
             }
+            drop(heads);
+            // All at once, so the time of an answer does not tell which of the reasons it has.
+            if !self.tell_not_covered(watch, not_covered.difference(&told).copied().collect()).await {
+                return;
+            }
+            told.extend(not_covered);
             if !self.claim(watch).await {
                 return;
             }
@@ -247,39 +303,91 @@ impl HeadSweep {
             watch, node: &self.node, principal: &self.principal, capability: &self.capability,
             pool: &self.pool, intervals: &self.intervals, target_ranges: &self.target_ranges,
             memory: &self.memory, position_memory, cursors, pages, tx: &self.tx,
-            shard_horizons, owner_counters: self.owner_counters,
+            shard_horizons, owner_counters: self.owner_counters, not_covered: Vec::new(),
+        }, PageChanges::default(), delivered.as_ref(), delivered.as_ref()).await
+    }
+
+    /// The present head of a database asked for by id, or `None` when this feed does not serve it to the caller. The caller's
+    /// right to the database is the one decision of the head answers and of a database subscription
+    /// ([`PoolWatch::covered_birth`]). The interval, and again the right, are those of every delivered advance.
+    async fn read_by_id(&self, watch: &PoolWatch, database: uuid::Uuid) -> Result<Option<FeedChange>> {
+        let Some(birth) = watch.covered_birth(&self.node, &self.principal, database).await? else { return Ok(None) };
+        if !self.ranges.iter().any(|range| range.contains(&birth)) {
+            return Ok(None);
+        }
+        self.node.access.read_feed_head(&watch.pool, database).await
+    }
+
+    /// Delivers the present head of a database asked for by id. A head that the log cannot supply now is read again by the
+    /// next sweep and ends no feed, because the reader was told nothing of the database.
+    async fn open(&self, watch: &PoolWatch, database: uuid::Uuid, change: FeedChange) -> bool {
+        let mut state = self.state.lock().await;
+        self.deliver_head(watch, &mut state, database, Some(change), &mut HeadReads::new(), true).await
+    }
+
+    /// Tells the reader which databases it asked for by id are not covered, and forgets their cursors. A change that names
+    /// one again starts from its present head.
+    async fn tell_not_covered(&self, watch: &PoolWatch, databases: Vec<uuid::Uuid>) -> bool {
+        if databases.is_empty() {
+            return true;
+        }
+        let mut state = self.state.lock().await;
+        let FeedState { cursors, position_memory, delivered, pages, .. } = &mut *state;
+        for database in &databases {
+            cursors.remove(database.as_bytes().as_slice());
+        }
+        deliver(Delivery {
+            watch, node: &self.node, principal: &self.principal, capability: &self.capability,
+            pool: &self.pool, intervals: &self.intervals, target_ranges: &self.target_ranges,
+            memory: &self.memory, position_memory, cursors, pages, tx: &self.tx,
+            shard_horizons: Vec::new(), owner_counters: self.owner_counters,
+            not_covered: databases.iter().map(|database| Bytes::copy_from_slice(database.as_bytes())).collect(),
         }, PageChanges::default(), delivered.as_ref(), delivered.as_ref()).await
     }
 
     /// Starts a sweep over the followed databases that can still advance. They and the pages that named them are taken
     /// together, so a claim never speaks for a database that the sweep did not read.
-    async fn begin(&self, watch: &PoolWatch) -> std::collections::BTreeSet<uuid::Uuid> {
+    async fn begin(&self, watch: &PoolWatch) -> Round {
         use proto::pool_watch_head::Head as WireHead;
         let mut state = self.state.lock().await;
-        let followed: std::collections::BTreeSet<_> = state.cursors.values()
+        let followed: BTreeSet<_> = state.cursors.values()
             .filter(|held| !held.cursor.head.as_ref().is_some_and(|head| matches!(head.head, Some(WireHead::Ended(_)))))
             .filter_map(|held| uuid::Uuid::from_slice(&held.cursor.database_id).ok())
             .collect();
         let pages = state.pages;
         state.sweeps.begin(sweep_start(watch, &self.verifier), pages, followed.len());
-        followed
+        let unheld = self.by_id.iter().copied()
+            .filter(|database| !state.cursors.contains_key(database.as_bytes().as_slice())).collect();
+        Round { followed, unheld }
     }
 
     /// Delivers one head read at the feed's own position, which it does not move. Returns whether the feed goes on.
     async fn settle(&self, watch: &PoolWatch, database: uuid::Uuid, head: Result<Option<FeedChange>>, seen: &mut HeadReads) -> bool {
         let mut state = self.state.lock().await;
-        let FeedState { cursors, position_memory, delivered, sweeps, pages, .. } = &mut *state;
         if !matches!(head, Ok(Some(_))) {
             // Unreadable, or gone from this pool. The reader was not told of either, so nothing is shown.
-            sweeps.missed();
+            state.sweeps.missed();
         }
-        let change = head.ok().flatten();
+        if !self.deliver_head(watch, &mut state, database, head.ok().flatten(), seen, false).await {
+            return false;
+        }
+        let FeedState { cursors, sweeps, .. } = &mut *state;
+        sweeps.settled(seen, held_point(cursors.get(database.as_bytes().as_slice()).map(|held| &held.cursor), 0, 0));
+        true
+    }
+
+    /// Judges one head read against what the reader holds and delivers what is missing. Returns whether the feed goes on.
+    async fn deliver_head(
+        &self, watch: &PoolWatch, state: &mut FeedState, database: uuid::Uuid, change: Option<FeedChange>, seen: &mut HeadReads,
+        by_id: bool,
+    ) -> bool {
+        let FeedState { cursors, position_memory, delivered, pages, .. } = state;
         let Some(_read) = self.memory.try_reserve(2 * CHANGE_BYTES) else {
             let _ = self.tx.send(Err(watch_bytes_refusal())).await;
             return false;
         };
         let read = HeadRead {
-            verifier: &self.verifier, capability: &self.capability, ranges: &self.ranges, database, from: 0,
+            verifier: &self.verifier, capability: &self.capability, ranges: &self.ranges, database, from: 0, by_id,
         };
         let mut changes = PageChanges::default();
         if let Err(reason) = watch.settle_head(&read, change, seen, cursors, &mut changes).await {
@@ -291,13 +399,12 @@ impl HeadSweep {
                 watch, node: &self.node, principal: &self.principal, capability: &self.capability,
                 pool: &self.pool, intervals: &self.intervals, target_ranges: &self.target_ranges,
                 memory: &self.memory, position_memory, cursors: &mut *cursors, pages, tx: &self.tx,
-                shard_horizons: Vec::new(), owner_counters: self.owner_counters,
+                shard_horizons: Vec::new(), owner_counters: self.owner_counters, not_covered: Vec::new(),
             }, changes, delivered.as_ref(), delivered.as_ref()).await;
             if !sent {
                 return false;
             }
         }
-        sweeps.settled(seen, held_point(cursors.get(database.as_bytes().as_slice()).map(|held| &held.cursor), 0, 0));
         true
     }
 }
@@ -339,13 +446,15 @@ struct Delivery<'a> {
     pages: &'a mut u64,
     tx: &'a mpsc::Sender<Reply<(Cleared<proto::PoolWatchPage>, AnswerRelease)>>,
     shard_horizons: Vec<proto::PoolFeedShardHorizon>,
+    /// The databases asked for by id that this page says are not covered.
+    not_covered: Vec<Bytes>,
     owner_counters: bool,
 }
 
 /// Sends `changes` as one wire page that starts at `from`, the position delivered last, and ends at `position`. It holds each
 /// delivered database cursor for the next page. Returns whether the subscription goes on.
 async fn deliver(to: Delivery<'_>, changes: PageChanges, from: Option<&FeedPosition>, position: Option<&FeedPosition>) -> bool {
-    let Delivery { watch, node, principal, capability, pool, intervals, target_ranges, memory, position_memory, cursors, pages, tx, shard_horizons, owner_counters } = to;
+    let Delivery { watch, node, principal, capability, pool, intervals, target_ranges, memory, position_memory, cursors, pages, tx, shard_horizons, not_covered, owner_counters } = to;
     let (from, encoded) = match position_bytes(from).and_then(|from| Ok((from, position_bytes(position)?))) {
         Ok(positions) => positions,
         Err(reason) => {
@@ -394,6 +503,7 @@ async fn deliver(to: Delivery<'_>, changes: PageChanges, from: Option<&FeedPosit
         pool_lifecycle: Vec::new(),
         row_dues: row_dues.events,
         clipped_row_due_databases: row_dues.clipped,
+        not_covered,
         shard_horizons,
         owner_counters,
         from_feed_position: from,

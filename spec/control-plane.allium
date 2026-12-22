@@ -1164,9 +1164,13 @@ entity FeedSubscription {
 }
 
 entity FollowedDatabase {
-    -- One database a subscriber follows: named by its subscription, by the cursors it resumed with or by a delivered page.
+    -- One database a subscriber follows: named by its subscription, by the cursors it resumed with, by a delivered page or by id.
     -- Its head register and a quorum of its segment's keepers say how far it has come. No range owner takes part.
-    -- A database that no page ever named is not followed: its discovery stays the range owner's word.
+    -- A database that no page ever named and no reader asked for is not followed: its discovery stays the range owner's word.
+    -- A streaming pool feed takes at most 1024 databases by id, reads the head of each at once after its position and then once a period, and delivers the first head it reads.
+    -- It serves one only if the head answers and a database subscription would (`covered_birth`: the database's audience and the capability's Read on its birth) and its birth lies in the feed's intervals.
+    -- It answers `not_covered` alike for a database that is absent, serves in another pool, lies outside the intervals or is not the reader's, all of them at the end of one sweep.
+    -- A database that no page names either way could not be read yet. No completeness claim speaks of it.
     delivered_version: Integer
     delivered_position: Integer
     seen_version: Integer?
@@ -3331,7 +3335,7 @@ rule FeedSubscriptionReadsAgainOnAdvance {
 }
 
 rule FollowedHeadIsReadEveryPeriod {
-    -- `HEAD_READ_PERIOD` (30 s) after the subscription starts and then once a period, whatever the range owners answered.
+    -- `HEAD_READ_PERIOD` (30 s) after the subscription starts, or at once if it asks for databases by id, and then once a period, whatever the range owners answered.
     -- A head ahead of the cursor is delivered from the log through the ordinary continuity checks, at the feed's own position, which it does not move.
     -- When the writer moved to a new segment, the rest of the held segment is delivered first.
     -- A head that cannot be read is read again the next period.

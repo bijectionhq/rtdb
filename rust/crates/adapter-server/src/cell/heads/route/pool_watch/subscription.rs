@@ -112,24 +112,35 @@ impl PoolWatch {
             .into_answer_release(capability, sampled, now)
     }
 
+    /// The birth key of `db` if the caller may read the database: its audience admits the caller's proved member, and the
+    /// capability holds Read on its birth in this pool. The head answers, a database subscription and a database that a
+    /// pool feed follows by id all take this one decision. It does not say whether the database serves in this pool.
+    pub(super) async fn covered_birth(&self, node: &NodeHeads, principal: &Principal, db: uuid::Uuid) -> Result<Option<Vec<u8>>> {
+        let key = self.member_birth_key(node, principal, db).await?;
+        Ok(self.covered_key(node, principal, db, &LabelCoverage::All, key)?.map(|interval| interval.start))
+    }
+
     fn confirm_key(
         &self, node: &NodeHeads, principal: &Principal, db: uuid::Uuid, labels: &LabelCoverage, key: Option<Vec<u8>>,
     ) -> Result<FeedInterval> {
-        let forbidden = || denied("The capability does not admit this database");
-        let capability = principal.capability().ok_or_else(forbidden)?;
+        self.covered_key(node, principal, db, labels, key)?
+            .ok_or_else(|| denied("The capability does not admit this database"))
+    }
+
+    fn covered_key(
+        &self, node: &NodeHeads, principal: &Principal, db: uuid::Uuid, labels: &LabelCoverage, key: Option<Vec<u8>>,
+    ) -> Result<Option<FeedInterval>> {
+        let (Some(capability), Some(key)) = (principal.capability(), key) else { return Ok(None) };
         if capability.cell().as_str() != node.access.cell() || capability.pool().as_str() != self.pool.as_str() {
-            return Err(forbidden());
+            return Ok(None);
         }
-        let interval = database_interval(key.ok_or_else(forbidden)?);
+        let interval = database_interval(key);
         let target = AccessTarget::Database {
             id: *db.as_bytes(),
             birth_key: &interval.start,
             labels,
         };
-        if !capability.rights_on(target, self.wall.now())?.contains(Right::Read) {
-            return Err(forbidden());
-        }
-        Ok(interval)
+        Ok(capability.rights_on(target, self.wall.now())?.contains(Right::Read).then_some(interval))
     }
 
     pub(in crate::cell::heads::route) async fn subscribe(
@@ -317,7 +328,7 @@ impl Subscriber {
         let mut changes = PageChanges::default();
         let read = HeadRead {
             verifier: &verifier, capability: &capability, ranges: std::slice::from_ref(&self.interval),
-            database: self.database, from: self.from,
+            database: self.database, from: self.from, by_id: false,
         };
         let settled = watch.settle_head(&read, change, &mut self.heads, &cursors, &mut changes).await;
         match settled {

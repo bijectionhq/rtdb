@@ -262,6 +262,8 @@ impl PoolWatch {
         principal: &Principal,
         request: DecodedPoolWatch,
     ) -> Reply<(Cleared<proto::PoolWatchPage>, AnswerRelease)> {
+        // One poll reads no head, so it could only stay silent about a database asked for by id.
+        if !request.follow.is_empty() { return Err(Reason::InvalidRequest(Empty {})); }
         let cursors = database_cursors(request.databases);
         let ranges = key_ranges(&request.feed.intervals)?;
         let capability = principal.capability().ok_or(Reason::Forbidden(Empty {}))?;
@@ -480,6 +482,7 @@ impl PoolWatch {
                 pool_lifecycle: Vec::new(),
                 row_dues: row_dues.events,
                 clipped_row_due_databases: row_dues.clipped,
+                not_covered: Vec::new(),
                 owner_counters,
                 // One poll reads no head of its own, so it has nothing to hold an owner's completeness against.
                 shard_horizons: wire_horizons(&applied.horizons, &HeadSweeps::new()),
