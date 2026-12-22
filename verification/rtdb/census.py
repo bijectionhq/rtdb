@@ -4,7 +4,8 @@
 Every production Rust function with a body and every enum (a decision-bearing
 type) gets exactly one status:
 
-  verified      a Verus contract on the shipped code, mounted by a Verus area
+  verified      a Verus contract on the shipped code, mounted by a Verus area, or
+                in a Cargo Verus crate whose in-place body controls are registered
   linked        registered against a Lean reference (generated or proved equal),
                 or a composition unit whose semantic law is named in the scope file
   glue          manual: makes no decision, covered by a verified caller or types
@@ -50,6 +51,10 @@ FN = re.compile(r"\bfn\s+([A-Za-z_][A-Za-z0-9_]*)")
 ENUM = re.compile(r"\benum\s+([A-Za-z_][A-Za-z0-9_]*)")
 VERUS_MACRO = re.compile(r"\bverus!\s*\{")
 CONTRACT = re.compile(r"\b(?:requires|ensures|returns)\b")
+# Code compiled only when no Verus build looks (neither a mount nor Cargo Verus's
+# `verus` feature): the verified body is not the shipped one.
+SHIPPED_ONLY = re.compile(r"#\s*\[\s*cfg\s*\(\s*not\s*\(\s*verus_keep_ghost\s*\)\s*\)\s*\]"
+                          r"|\bcfg!\s*\(\s*not\s*\(\s*verus_keep_ghost\s*\)\s*\)")
 UNCHECKED_BODY = re.compile(r"\bproof\s*\{[^{}]*(?<![.\w])(?:admit\s*\(\s*\)|assume\s*\()")
 PATH_ATTR = re.compile(r'#\s*\[\s*path\s*=\s*"([^"]+)"\s*\]')
 INCLUDE = re.compile(r'\binclude!\s*\(\s*"([^"]+)"\s*\)')
@@ -316,6 +321,7 @@ def scan(text: str) -> dict:
                 "external": is_external_attr(attrs) or "external_body" in attrs
                 or any(r.external for r in around),
                 "unchecked": bool(UNCHECKED_BODY.search(body)) and kind == "fn",
+                "divergent": kind == "fn" and bool(SHIPPED_ONLY.search(body)),
                 "contract": contract,
             })
     return {"items": items, "gated_mods": gated_mods}
@@ -358,7 +364,17 @@ class Repo:
         return {"prefix": "", "tier": "kernel"}
 
     def mounts(self) -> dict[str, set[str]]:
-        """Shipped files reachable from each Verus area by #[path], include! or a manifest source."""
+        """Shipped files each Verus area stages for its units.
+
+        With a `verus_staging` scope entry (the runner's own source graph), a file counts
+        as mounted exactly when the runner stages it for some unit. Without one, every
+        area is a single unit and the files reachable from its directory by #[path],
+        include! or a manifest source are mounted. In both cases an area with units may
+        not list `model_modules` at area level: the runner stages only unit mounts, so
+        such a list would claim sources that no proof reads.
+        """
+        if self.scope.get("verus_staging"):
+            return self.staged_mounts()
         mounted: dict[str, set[str]] = defaultdict(set)
         for root in self.scope.get("verus_areas", []):
             base = self.root / root
@@ -366,6 +382,7 @@ class Repo:
                 area = manifest.parent.name
                 pending = [p for p in manifest.parent.rglob("*.rs")]
                 data = json.loads(manifest.read_text())
+                reject_area_modules(manifest, data)
                 units = data.get("units") or {area: data}
                 for unit in units.values():
                     for module in unit.get("model_modules", []):
@@ -387,6 +404,77 @@ class Repo:
                     for target in PATH_ATTR.findall(text) + INCLUDE.findall(text):
                         pending.append(source.parent / target)
         return mounted
+
+    def graph(self):
+        """The runner's source graph module named by `verus_staging`, or None."""
+        if not self.scope.get("verus_staging"):
+            return None
+        if not hasattr(self, "_graph"):
+            graph_path = (self.root / self.scope["verus_staging"]).resolve()
+            sys.path.insert(0, str(graph_path.parent))
+            try:
+                self._graph = __import__(graph_path.stem)
+            finally:
+                sys.path.pop(0)
+        return self._graph
+
+    def staged_mounts(self) -> dict[str, set[str]]:
+        """Use the runner's source graph: a file is mounted when some unit stages it."""
+        graph = self.graph()
+        mounted: dict[str, set[str]] = defaultdict(set)
+        support = graph.load_support_modules(self.root)
+        for root in self.scope.get("verus_areas", []):
+            for manifest in sorted((self.root / root).glob("*/area.json")):
+                area = manifest.parent.name
+                data = graph.load_verus_area(manifest)
+                reject_area_modules(manifest, data)
+                for unit in graph.area_units(area, data).values():
+                    for rel in graph.resolve_unit(self.root, area, unit, support, []):
+                        if rel.endswith(".rs") and not rel.startswith("verification/"):
+                            mounted[rel].add(area)
+        return mounted
+
+    def in_place_controlled(self) -> dict[str, str]:
+        """Cargo Verus crates (`[package.metadata.verus] verify = true`) with registered controls.
+
+        A crate verified in place by Cargo Verus counts like a Verus area once the
+        in-place registry holds at least one body control on that crate's own files:
+        the mutation must make the crate's own run fail the mutated function's
+        postcondition. Maps the crate directory to the registry's name for the basis.
+        """
+        entry = self.scope.get("in_place_controls")
+        if not entry:
+            return {}
+        registry = json.loads((self.root / entry).read_text())
+        controlled: dict[str, str] = {}
+        for crate, controls in registry.get("crates", {}).items():
+            manifest = self.root / crate / "Cargo.toml"
+            if not manifest.is_file():
+                raise SystemExit(f"{entry}: {crate} has no Cargo.toml")
+            if not re.search(r"(?ms)^\[package\.metadata\.verus\]\s*\n[^\[]*?^verify\s*=\s*true\b",
+                             manifest.read_text()):
+                raise SystemExit(f"{entry}: {crate} has not opted into Cargo Verus")
+            if not controls:
+                raise SystemExit(f"{entry}: {crate} registers no controls")
+            for name, control in controls.items():
+                if not control.get("file", "").startswith(crate + "/"):
+                    raise SystemExit(f"{entry}: {name} mutates {control.get('file')} outside {crate}")
+                for key in ("item", "declaration", "find"):
+                    if not control.get(key):
+                        raise SystemExit(f"{entry}: {name} needs {key}")
+                if not isinstance(control.get("replace"), str) or control["replace"] == control["find"]:
+                    raise SystemExit(f"{entry}: {name} needs a replace that differs from its find")
+                path = self.root / control["file"]
+                text = path.read_text() if path.is_file() else ""
+                if not re.search(rf"\bfn\s+{re.escape(control['declaration'])}\b", text):
+                    raise SystemExit(f"{entry}: {name} declaration {control['declaration']} is not in {control['file']}")
+                if graph := self.graph():
+                    try:  # the runner's own edit: `find` once within the declaration
+                        graph.mutate_source(text, control)
+                    except ValueError as error:
+                        raise SystemExit(f"{entry}: {name}: {error}")
+            controlled[crate] = f"cargo-verus {crate}"
+        return controlled
 
     def links(self) -> dict[tuple[str, str], str]:
         linked: dict[tuple[str, str], str] = {}
@@ -418,6 +506,13 @@ class Repo:
         return out
 
 
+def reject_area_modules(manifest: Path, data: dict) -> None:
+    if "units" in data and data.get("model_modules"):
+        listed = sorted({m.get("source", m.get("name", "?")) for m in data["model_modules"]})
+        raise SystemExit(f"{manifest}: area-level model_modules in an area with units are staged by no unit; "
+                         f"mount each in a unit or drop it: {', '.join(listed)}")
+
+
 def blank_keep_strings(text: str) -> str:
     return re.sub(r"//[^\n]*", "", text)
 
@@ -438,6 +533,7 @@ def resolve_gated(path: str, name: str) -> list[str]:
 def census(repo: Repo):
     files = repo.production()
     mounted = repo.mounts()
+    controlled = repo.in_place_controlled()
     linked = repo.links()
     manual = repo.manual()
     used_manual: set[tuple[str, str]] = set()
@@ -481,6 +577,8 @@ def census(repo: Repo):
             elif item["external"] or item["unchecked"] or gate == "external":
                 status = "trusted"
                 basis = "admit/assume in body" if item["unchecked"] else "verifier external"
+            elif item.get("divergent") and item["contract"]:
+                status, basis = "open", "contract checks a Verus-only body; the shipped body differs"
             elif key in linked and item["kind"] == "fn":
                 status, basis = "linked", linked[key]
             elif (path, name + "_spec") in linked and item["contract"] and areas:
@@ -488,6 +586,8 @@ def census(repo: Repo):
                 status, basis = "linked", linked[(path, name + "_spec")]
             elif areas and item["contract"]:
                 status, basis = "verified", ",".join(areas)
+            elif item["contract"] and repo.crate_of(path) in controlled:
+                status, basis = "verified", controlled[repo.crate_of(path)]
             elif rule["tier"] == "composition":
                 law = rule.get("law")
                 status, basis = ("linked", f"composition law {law}") if law else ("open", "composition: law owed")
