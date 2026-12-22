@@ -39,37 +39,27 @@ def logkeeperChainStep (crypto : CryptoPrimitives) {Record : Type}
     (encode : crypto.Digest × Record → crypto.TaggedInput) (previous : crypto.Digest) (record : Record) :
     crypto.Digest := crypto.hash (encode (previous, record))
 
-/-- The shared hash premise determines both fields of an injectively encoded Logkeeper chain step. -/
+/-- A run that hashed every chain input makes the chain step injective (LK-1). `everyStep` is where a symbolic hash and
+a shipped one part: with `encoding`, it holds of no digest of fixed width over unbounded records. X-1 supplies only
+`Logkeeper.Ideal.ChainInjectiveOn` over the steps the run took. -/
 theorem logkeeper_chain_injective {params : Params} {env : Environment}
     (shared : Assumptions params env) {Record : Type}
     {encode : env.crypto.Digest × Record → env.crypto.TaggedInput}
-    (encoding : Function.Injective encode) :
+    (encoding : Function.Injective encode) (everyStep : ∀ step, env.crypto.hashed (encode step)) :
     ChainInjective (logkeeperChainStep env.crypto encode) := by
   intro previous next record other same
-  exact Prod.mk.inj (encoding (shared.aCrypto.hashInjective same))
-
-/-- Instantiate the log port with shared keeper identities and hashing, given reachability and ordered reads for the same state. -/
-def logkeeperPort {params : Params} {env : Environment} [DecidableEq env.Keeper]
-    (shared : Assumptions params env) {Writer Record Key : Type}
-    {encode : env.crypto.Digest × Record → env.crypto.TaggedInput}
-    (encoding : Function.Injective encode) {initial : env.crypto.Digest} {state : Sys env.Keeper Writer Record Key}
-    (execution : Reachable (logkeeperChainStep env.crypto encode) initial state)
-    {last : Nat} (observations : Log.Logkeeper.Reads state last) : Log.Port Record :=
-  Log.Logkeeper.port (logkeeper_chain_injective shared encoding) execution observations
+  exact Prod.mk.inj (encoding (shared.aCrypto.hashInjective (everyStep _) (everyStep _) same))
 
 /-- Numbering a verified page from its first physical slot recovers the exact authenticated history on that interval. -/
-theorem logkeeper_replay_page_matches_history {params : Params} {env : Environment} [DecidableEq env.Keeper]
-    (shared : Assumptions params env) {Writer Record Key : Type}
-    {encode : env.crypto.Digest × Record → env.crypto.TaggedInput}
-    (encoding : Function.Injective encode) {initial : env.crypto.Digest} {state : Sys env.Keeper Writer Record Key}
-    (execution : Reachable (logkeeperChainStep env.crypto encode) initial state)
-    (response : Log.Logkeeper.VerifiedPage (logkeeperChainStep env.crypto encode) initial state)
-    (position : Nat) (record : Record) :
+theorem logkeeper_replay_page_matches_history {Keeper Writer Digest Record Key : Type} [DecidableEq Keeper]
+    {H : Digest → Record → Digest} (inj : ChainInjective H)
+    {initial : Digest} {state : Sys Keeper Writer Record Key} (execution : Reachable H initial state)
+    (response : Log.Logkeeper.VerifiedPage H initial state) (position : Nat) (record : Record) :
     (record, position) ∈ response.records.zipIdx (response.after + 1) ↔
       response.after < position ∧ position ≤ response.after + response.records.length ∧
         history state position = record := by
   have exactAt (index : Nat) (inside : index < response.records.length) :=
-    (Log.Logkeeper.page_record_committed (logkeeper_chain_injective shared encoding) execution response index inside).1
+    (Log.Logkeeper.page_record_committed inj execution response index inside).1
   constructor
   · intro member
     obtain ⟨index, inZip, entry⟩ := List.getElem_of_mem member

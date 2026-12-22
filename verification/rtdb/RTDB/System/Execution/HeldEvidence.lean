@@ -23,18 +23,21 @@ theorem held_raw_overlap_matches_stored_digest {V : Type} {crypto : CryptoPrimit
     [DecidableEq crypto.Digest] (model : CryptoModel crypto) (encode : List UInt8 → crypto.TaggedInput)
     (encoding : Function.Injective encode) (slot : Log.StoredSlot V) (previous delivered : Core.Digest)
     (tip : crypto.Digest)
-    (recorded : slot.entry.isSome → tip = crypto.hash (encode (foldChainLinkBytes previous slot.digest))) :
+    (recorded : slot.entry.isSome → tip = crypto.hash (encode (foldChainLinkBytes previous slot.digest)))
+    (hashed : slot.entry.isSome → crypto.hashed (encode (foldChainLinkBytes previous slot.digest)) ∧
+      crypto.hashed (encode (foldChainLinkBytes previous delivered))) :
     heldRawOverlap (fun a b => crypto.hash (encode (foldChainLinkBytes a b))) previous tip
       (if slot.entry.isNone then some slot.digest else none) delivered = decide (slot.digest = delivered) := by
   cases entry : slot.entry with
   | none => simp [heldRawOverlap]
   | some value =>
     have linked := recorded (by simp [entry])
+    have used := hashed (by simp [entry])
     apply Bool.eq_iff_iff.mpr
     simp only [Option.isNone_some, Bool.false_eq_true, ite_false, heldRawOverlap, linked, decide_eq_true_iff]
     constructor
     · intro same
-      have bytes := encoding (model.hashInjective same)
+      have bytes := encoding (model.hashInjective used.2 used.1 same)
       exact (Vector.toList_inj.mp (List.append_cancel_left bytes)).symm
     · intro same
       rw [same]

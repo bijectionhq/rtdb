@@ -17,15 +17,18 @@ structure CryptoPrimitives where
   Message : Type
   Signature : Type
   hash : TaggedInput → Digest
+  /-- The inputs hashed in this run. -/
+  hashed : TaggedInput → Prop
   builtGenesis : Genesis → Prop
   streamId : Genesis → StreamId
   verifies : SigningKey → Message → Signature → Bool
   signed : SigningKey → Message → Prop
   everStolen : SigningKey → Bool
 
-/-- Domain-tagged encodings identify the inputs to the ideal hash. -/
+/-- X-1 over one run. Two inputs hashed in the run with one digest are one input. The claim is not made of every
+input: a digest of fixed width has more inputs than values, so no shipped hash would satisfy it. -/
 structure CryptoModel (crypto : CryptoPrimitives) : Prop where
-  hashInjective : ∀ ⦃a b⦄, crypto.hash a = crypto.hash b → a = b
+  hashInjective : ∀ ⦃a b⦄, crypto.hashed a → crypto.hashed b → crypto.hash a = crypto.hash b → a = b
   genesisInjective : ∀ ⦃a b⦄, crypto.builtGenesis a → crypto.builtGenesis b →
     crypto.streamId a = crypto.streamId b → a = b
   unforgeable : ∀ ⦃key message signature⦄, crypto.verifies key message signature = true →
@@ -35,8 +38,9 @@ theorem CryptoModel.digest_injective {crypto : CryptoPrimitives} (model : Crypto
     {Value : Type} {admitted : Value → Prop} {encode : Value → crypto.TaggedInput}
     (encoding : ∀ ⦃a b⦄, admitted a → admitted b → encode a = encode b → a = b)
     {a b : Value} (admittedA : admitted a) (admittedB : admitted b)
+    (hashedA : crypto.hashed (encode a)) (hashedB : crypto.hashed (encode b))
     (same : crypto.hash (encode a) = crypto.hash (encode b)) : a = b :=
-  encoding admittedA admittedB (model.hashInjective same)
+  encoding admittedA admittedB (model.hashInjective hashedA hashedB same)
 
 structure FaultWindow (Keeper Zone : Type) where
   role : StreamRole
@@ -213,6 +217,7 @@ def stolenPairCrypto : CryptoPrimitives where
   Message := Unit
   Signature := Unit
   hash := fun input => input
+  hashed := fun _ => True
   builtGenesis := fun _ => True
   streamId := fun genesis => genesis
   verifies := fun key _ _ => decide (key ≤ 1)
@@ -230,7 +235,7 @@ theorem stolen_keys_beyond_the_budget_verify_an_unsigned_message :
         ([0, 1, 2] : List Nat).countP (fun key => stolenPairCrypto.verifies key () ()) ∧
       ¬ ∃ key ∈ ([0, 1, 2] : List Nat), stolenPairCrypto.signed key () := by
   refine ⟨⟨?_, ?_, ?_⟩, by decide, by decide, ?_⟩
-  · intro _ _ same
+  · intro _ _ _ _ same
     exact same
   · intro _ _ _ _ same
     exact same
