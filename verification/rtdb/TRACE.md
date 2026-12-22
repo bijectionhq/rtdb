@@ -2446,6 +2446,18 @@ An insertion keeps every row once and puts each new row into the leaf its key le
 That holds for a tree that was sound before. A new trie is empty, `from_persisted` checks each row's path and order, and `compact_logs` rebuilds each leaf with `split_subtree`. These three are read off the code.
 Read off the code: `assemble_since`, `iid_rows` and `LiveIndex::apply` have the shape of these definitions.
 
+`keyLog 0` numbers the records of a journal from one, and RTDB numbers them by version.
+`RTDB.Read.VersionLog` gives the log by version for the databases where the two differ.
+A fork reads its own records above its birth and its parent's below (`a_fork_reads_its_parent_below`).
+A restore in place leaves the undone records in the journal, and the log of a key is that of the standing ones (`sorted_versions_are_the_standing_log`).
+A cut at or below the cap reads what it read before the restore, and the marker reads what the cap reads.
+Read off the code: a store holds the standing writes and no others after a restore, and the marker's record writes no row.
+
+A token above the end of the log is refused on every node (`ReadNode.a_token_above_the_log_is_never_answered`), as `rtdb/basis-ahead` once the wait ends.
+Production has no `regressed` answer to a read: `Readiness.readiness` is linked to a model in `verification/verus/fold/ready.rs` and to no production code.
+A token names its database and a version. A declared loss ends the identity of the database, so a log that later grows past the version does not make the token good.
+Read off the code: a request that names a version must name its database, and is served by that database alone.
+
 A page's cut need not be the end of the journal: an append that is not yet applied lies above it (`an_append_in_flight_leaves_the_cut_behind`).
 A read of position `p` needs only `p <= cut` (`covered_position`), and a fresh page's cut covers every position settled before the read (`fresh_page_covers`), which includes one a new writer recovered after its acknowledgment was lost (`HeadLease.Source.earlier`).
 `the_cut_is_the_head` gives equality when no append is in flight.

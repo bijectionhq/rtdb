@@ -110,6 +110,7 @@ import RTDB.Read.FeedPage
 import RTDB.Read.WholeAnswer
 import RTDB.Read.Removal
 import RTDB.Read.KeyLog
+import RTDB.Read.VersionLog
 import RTDB.Read.LiveFold
 import RTDB.Read.JournalFacts
 import RTDB.Read.IndexPostings

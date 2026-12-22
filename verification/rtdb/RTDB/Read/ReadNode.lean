@@ -134,6 +134,26 @@ theorem a_read_answers_as_the_writer {log : List Entry} {node : Node Entry} {flo
     exact Nat.le_trans folded (Nat.le_add_right _ _)
   · rw [← same, ← split, List.take_append_of_le_length folded]
 
+/-- A token above the end of the log is refused on every node, whatever the node has folded. This is what production does
+where `Recovery.Readiness.readiness` answers `regressed`. A token names its database too: a declared loss
+ends that identity, so a new log that grew past the version is another database's. -/
+theorem a_token_above_the_log_is_never_answered {log : List Entry} {node : Node Entry} {floor : Nat}
+    {read : List Entry → Answer} {bound : Bound} (follows : Follows log node) (above : log.length < bound.required) :
+    node.serve floor read bound = none := by
+  cases served : node.serve floor read bound with
+  | none => rfl
+  | some answer =>
+    obtain ⟨cut, _, enough, _, within, _⟩ := a_read_answers_as_the_writer follows served
+    exact absurd (Nat.le_trans enough within) (Nat.not_le_of_lt above)
+
+/-- The writer's own check (`MinCut::admits_cut`, link `link_cut_ahead_spec`) refuses exactly the tokens above its head.
+Versions may stand for positions on both sides, since an offset keeps their order. -/
+theorem the_writer_refuses_a_token_above_its_head (offset head token : Nat) :
+    CutView.ahead (head + offset) (token + offset) = true ↔ head < token := by
+  unfold CutView.ahead
+  rw [decide_eq_true_iff]
+  exact Nat.add_lt_add_iff_right
+
 /-- A head read takes its cut from a round of the log sent once the read was admitted: the writer's certificate, or the
 replica's own progress round. The answer then holds every commit acknowledged before the read was admitted. -/
 theorem a_head_read_sees_every_earlier_acknowledgement {ackAt : Nat → Nat → Prop} {view : Fresh.HeadObservation}

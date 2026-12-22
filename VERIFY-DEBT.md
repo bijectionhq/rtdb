@@ -3263,3 +3263,6 @@ Written, not run (no cargo, no terraform under the owner rule):
 - refactor(typed): one decision clears every client write, typed or untyped, and staging takes only what it cleared. Nothing was compiled, proved or run.
   Owes the builds of `rtdb-typed`, `rtdb-tx`, `rtdb-resolve`, `rtdb-typed-memory` and `rtdb-writer` with their tests, Verus area `client_write` with its eleven controls, and shells `adapter-judge-step`, `adapter-window`, `bound-judge`, `erased-units`, `expiry-folded-total`, `expiry-sweep`, `generation-floor`, `held-image-erasure`, `receipt-handoff`, `shard-expiry`, `staged-publication`, `system-xact`, `timed-global` and `unit-binding-retirement`.
   That `client_write::owner` and `unit_name` read a name into its owner is tested and not proved.
+- proof(read): the log of a key by version, for a forked or restored database (`RTDB.Read.VersionLog`), and the refusal of a token above the end of the log (`RTDB.Read.ReadNode`). Nothing was elaborated or proved.
+  Owes the Lean build of `RTDB.Read.VersionLog`, `RTDB.Read.ReadNode` and `RTDB`, and the census.
+  By reading only: after a restore a store holds the standing writes and no others, and the marker's record writes no row.
