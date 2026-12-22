@@ -1,4 +1,5 @@
 use super::*;
+use logkeeper_contract::DbId;
 
 use logkeeper_contract::{KeeperId, Refusal};
 

@@ -47,6 +47,11 @@ Between `rtdb-log` and `rtdb-reclaim-ledger` the edge does not separate modules:
 | `a restore is given up by the holder of its loss or of its settled fence` and `no other module gives a restore up` | `RestoreClaim::give_up` takes a `GivenUp` by value. It is private to `log/src/given_up.rs`, which makes one from a verified loss certificate or from the decision that a settled restore holds. |
 | `one place finds a pending restore lost` | A `LostRestore` holds a `GivenUp`, so one made anywhere else needs the same verified certificate. |
 
+| Prior law of `checkpoint-made` | What enforces it now |
+| --- | --- |
+| `nothing else makes a published checkpoint` | The fields of `PublishedCheckpoint` are private to `durable_roots/publication/published.rs`, which holds only its two reads of the root register and its accessors. |
+| `one comparison makes what continues a loss` | The fields of `Continued` are private to `cell/src/decide/continued.rs`, where `Continued::of` compares and makes. It is no longer `Clone`. |
+
 ## Receipt rows after removal of placed handoff
 
 The former `retaining_places` filter was the only source of a missing receipt row or excluded deadline edits.

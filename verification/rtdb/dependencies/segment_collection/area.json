@@ -6980,6 +6980,7 @@
     "rust/crates/reclaim-ledger/src/root_history.rs",
     "rust/crates/fold-persisted/src/durable_roots.rs",
     "rust/crates/fold-persisted/src/durable_roots/publication.rs",
+    "rust/crates/fold-persisted/src/durable_roots/publication/published.rs",
     "rust/crates/erasure/src/passes/collection.rs",
     "rust/crates/fold-persisted/src/durable_roots/retained.rs",
     "rust/crates/erasure/src/passes/erasure/plan.rs",

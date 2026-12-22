@@ -18,6 +18,7 @@
     "rust/crates/fold-persisted/src/head/rewritten.rs",
     "rust/crates/fold-persisted/src/live/state/index.rs",
     "rust/crates/fold-persisted/src/durable_roots/publication.rs",
+    "rust/crates/fold-persisted/src/durable_roots/publication/published.rs",
     "rust/crates/fold-persisted/src/durable_roots/publication/files.rs",
     "rust/crates/tx/src/replay.rs",
     "rust/crates/tx/src/transact/db_writer.rs",

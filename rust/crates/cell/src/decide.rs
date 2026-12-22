@@ -11,9 +11,9 @@ use bytes::Bytes;
 use rtdb_lineage::lineage::ChildBirth;
 use rtdb_store::register::{Db, Pool};
 use rtdb_cell_records::records::HistoryPolicy;
-use rtdb_value::coord::{DatabaseId, Version};
+use rtdb_value::coord::Version;
 use logkeeper_contract::{
-    Checkpoint, DbId, DurablePoint, EndCause, Ending, Head, HeadVersion, IdentityVerifier, KeyDigest, Lsn, Next, PoolId,
+    DurablePoint, EndCause, Ending, Head, HeadVersion, IdentityVerifier, KeyDigest, Lsn, Next, PoolId,
     Predecessor, Replication, RootBasis, SegmentGenesis, SegmentId, SegmentRef, Versioned,
 };
 use rtdb_log::log_address;
@@ -23,6 +23,9 @@ use rtdb_cell_membership::outcome::Outcome;
 
 use crate::lifecycle::succession::{LossRoute, Stage, Stand, loss_route, loss_waits_fit, stand};
 use crate::lifecycle::tenure::Permit;
+
+mod continued;
+pub use continued::Continued;
 
 pub(crate) fn pool_of(id: &PoolId) -> Pool { Pool::new(id.name.as_str()) }
 
@@ -457,38 +460,16 @@ pub fn loss(name: &str, db: Db, head: Head, successor: Db, evidence: &LossEviden
     }
 }
 
-/// What continues a declared loss: `successor`, from the lost database's newest durable point, whose checkpoint is
-/// `durable` (`None` for its birth basis). [`Self::of`] alone makes one, once the successor's birth is compared with it.
-/// When the segment before the lost one is given up as well, `durable` is that segment's recorded end, without a root and
-/// above the point the successor starts at.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Continued {
-    successor: (PoolId, DbId),
-    durable: Option<Checkpoint>,
-}
-
-impl Continued {
-    /// `None` when `successor`, born on `basis`, does not continue exactly `durable`, the durable point of `lost`.
-    /// `given_up` is the recorded end of the segment that the operator gave up with the lost one.
-    pub fn of(
-        lost: Db, successor: (PoolId, DbId), durable: &DurablePoint, given_up: Option<Checkpoint>, basis: &RootBasis,
-    ) -> Option<Self> {
-        if !rtdb_log::seat::matches_loss_basis(DatabaseId::from(lost.0), durable, basis) { return None; }
-        let durable = match durable {
-            DurablePoint::Checkpoint(checkpoint) => Some((**checkpoint).clone()),
-            DurablePoint::Empty | DurablePoint::Fork { .. } => None,
-        };
-        Some(Self { successor, durable: given_up.or(durable) })
-    }
-}
-
 /// The `End` a declared loss seals: the CAS without a quorum fence, carrying `evidence`, at the durable point
 /// `continued` names (its checkpoint, or the birth basis). Without `continued`, the database had no durable point, and
 /// nothing continues it.
 pub fn lost(evidence: &LossEvidence, continued: Option<Continued>) -> Next {
     let evidence = log_evidence(evidence);
     match continued {
-        Some(Continued { successor, durable }) => Next::End(Ending::Lost { evidence, durable, successor: Some(successor) }),
+        Some(continued) => {
+            let (successor, durable) = continued.into_parts();
+            Next::End(Ending::Lost { evidence, durable, successor: Some(successor) })
+        }
         None => Next::End(Ending::Lost { evidence, durable: None, successor: None }),
     }
 }

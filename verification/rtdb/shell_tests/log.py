@@ -1649,12 +1649,8 @@ class LogShellTests(ShellCase):
             ("only a test names an end that was not compared",
              "    #[cfg(any(test, feature = \"test-fixtures\"))]\n    pub fn assumed(through: Lsn, chain: Digest32)",
              ("    pub fn assumed(through: Lsn, chain: Digest32)",)),
-            ("one comparison makes what continues a loss", "        Some(Self { successor, durable: given_up.or(durable) })\n    }",
-             ("        Some(Self { successor, durable: given_up.or(durable) })\n    }\n\n    pub fn trust(successor: (PoolId, DbId), durable: Option<Checkpoint>) -> Self { Self { successor, durable } }",)),
             ("a prepared park is built there only for its digest", "    let envelope = SealEnvelope::new(db, expected, cut).with_annex(annex.clone());",
              ("    let envelope = SealEnvelope::new(db, expected, cut);",)),
-            ("nothing else makes a published checkpoint", "    pub fn into_checkpoint(self) -> Checkpoint { self.checkpoint }",
-             ("    pub fn trust(checkpoint: Checkpoint) -> Self { Self { checkpoint, catalog: [0; 32] } }",)),
         ):
             self.check_forbidden_replacements(shell, law, original, mutants)
 
