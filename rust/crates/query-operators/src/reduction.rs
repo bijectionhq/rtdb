@@ -1,5 +1,7 @@
 use std::{cmp::Ordering, sync::Arc};
 
+use crate::extremum::replaces;
+
 use arrow_array::{cast::AsArray, types::*};
 use arrow_schema::DataType;
 use rtdb_columnar::ArrowCell;
@@ -199,30 +201,32 @@ impl ScalarAccumulator {
     }
 
     pub fn decimal_extremum(&mut self, coefficient: i128, minimum: bool) -> Result<()> {
-        match self.accumulator {
-            ScalarState::Empty => (),
-            ScalarState::Decimal128(previous) => {
-                if coefficient.cmp(&i128::from_ne_bytes(previous)) != if minimum { Ordering::Less } else { Ordering::Greater } {
-                    return Ok(());
-                }
-            }
+        let order = match self.accumulator {
+            ScalarState::Empty => None,
+            ScalarState::Decimal128(previous) => Some(coefficient.cmp(&i128::from_ne_bytes(previous)).into()),
             _ => return Err(invalid(crate::errors::AGGREGATE_STATE, "Expected a Decimal128 extremum")),
+        };
+        if replaces(order, minimum) {
+            self.accumulator = ScalarState::Decimal128(coefficient.to_ne_bytes());
         }
-        self.accumulator = ScalarState::Decimal128(coefficient.to_ne_bytes());
         Ok(())
     }
 
     pub fn byte_extremum(&mut self, bytes: &[u8], minimum: bool, memory: &Arc<rtdb_budget::memory::MemoryBudget>, winner: impl FnOnce() -> Value) -> Result<()> {
-        if let Some(previous) = self.accumulator.retained() {
-            let previous = match previous {
-                Value::Utf8(text) => text.as_bytes(),
-                Value::Binary(bytes) => bytes,
-                Value::Keyword(keyword) => keyword.as_str().as_bytes(),
-                _ => return Err(invalid(crate::errors::AGGREGATE_STATE, "Expected a text, binary or keyword extremum")),
-            };
-            if bytes.cmp(previous) != if minimum { Ordering::Less } else { Ordering::Greater } {
-                return Ok(());
+        let order = match self.accumulator.retained() {
+            Some(previous) => {
+                let previous = match previous {
+                    Value::Utf8(text) => text.as_bytes(),
+                    Value::Binary(bytes) => bytes,
+                    Value::Keyword(keyword) => keyword.as_str().as_bytes(),
+                    _ => return Err(invalid(crate::errors::AGGREGATE_STATE, "Expected a text, binary or keyword extremum")),
+                };
+                Some(bytes.cmp(previous).into())
             }
+            None => None,
+        };
+        if !replaces(order, minimum) {
+            return Ok(());
         }
         let charge = bytes.len().checked_add(size_of::<Value>() + 256)
             .ok_or_else(|| invalid(crate::errors::AGGREGATE_SIZE, "Byte aggregate state exceeds addressable memory"))?;
@@ -232,14 +236,13 @@ impl ScalarAccumulator {
     }
 
     pub fn temporal_extremum(&mut self, value: i64, minimum: bool) -> Result<()> {
-        match self.accumulator {
-            ScalarState::Empty => self.accumulator = ScalarState::TemporalExtremum(value),
-            ScalarState::TemporalExtremum(ref mut previous) => {
-                if value.cmp(previous) == if minimum { Ordering::Less } else { Ordering::Greater } {
-                    *previous = value;
-                }
-            }
+        let order = match self.accumulator {
+            ScalarState::Empty => None,
+            ScalarState::TemporalExtremum(previous) => Some(value.cmp(&previous).into()),
             _ => return Err(invalid(crate::errors::AGGREGATE_STATE, "Expected a temporal extremum")),
+        };
+        if replaces(order, minimum) {
+            self.accumulator = ScalarState::TemporalExtremum(value);
         }
         Ok(())
     }
@@ -255,7 +258,7 @@ impl ScalarAccumulator {
             ScalarState::TemporalExtremum(ticks) => Some(date_days(*ticks, millis)),
             state => state.retained().and_then(Value::date_days),
         };
-        previous.is_none_or(|previous| days.cmp(&previous) == if minimum { Ordering::Less } else { Ordering::Greater })
+        replaces(previous.map(|previous| days.cmp(&previous).into()), minimum)
     }
 
     pub fn add_duration(&mut self, value: i64, input: TimeUnit, output: TimeUnit) -> Result<()> {
@@ -321,10 +324,8 @@ impl ScalarAccumulator {
             S::F64(value) => Some(NumericCell::Float64(value)),
             _ => return Err(invalid(crate::errors::AGGREGATE_STATE, "Expected a numeric extremum")),
         };
-        if let Some(previous) = previous {
-            if value.ordered_compare(previous) != if minimum { Ordering::Less } else { Ordering::Greater } {
-                return Ok(());
-            }
+        if !replaces(previous.map(|previous| value.ordered_compare(previous).into()), minimum) {
+            return Ok(());
         }
         self.accumulator = match (without_nullability(output), value) {
             (LogicalType::Scalar(ScalarType::I8), NumericCell::Integer(value)) => S::I8(value as i8),
@@ -395,10 +396,11 @@ impl ScalarAccumulator {
         } else {
             self.accumulator.retained()
         };
-        if let Some(previous) = previous {
-            let order = compare_values(&value, previous, Direction::ASC_NULLS_LAST, ZoneId::parse(timezone)?)?;
-            if order != if minimum { Ordering::Less } else { Ordering::Greater } { return Ok(()); }
-        }
+        let order = match previous {
+            Some(previous) => Some(compare_values(&value, previous, Direction::ASC_NULLS_LAST, ZoneId::parse(timezone)?)?.into()),
+            None => None,
+        };
+        if !replaces(order, minimum) { return Ok(()); }
         self.accumulator = ScalarState::retain(value, state)?;
         Ok(())
     }

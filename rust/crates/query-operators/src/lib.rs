@@ -36,6 +36,7 @@ pub mod materialized;
 pub mod mark;
 pub mod join_key;
 mod join_sides;
+mod extremum;
 mod join_storage;
 pub mod theta;
 pub mod join_spill;

@@ -592,5 +592,10 @@
       "word_of": "RTDB.Query.Binary64.word",
       "number_of": "RTDB.Query.Binary64.numeric"
     }
+  },
+  "extremum": {
+    "rust/crates/query-operators/src/extremum.rs": {
+      "replacement": "RTDB.Query.Aggregates.replaces"
+    }
   }
 }

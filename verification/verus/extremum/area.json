@@ -1,0 +1,50 @@
+{
+  "summary": "Which value MIN and MAX keep: an accumulator takes its first non-null value and replaces its candidate only by a value strictly below it (MIN) or above it (MAX), so a tie keeps the earlier value (replaces against the spec replacement, linked to Lean Aggregates.replaces).",
+  "caller_sources": [
+    "rust/crates/query-operators/src/reduction.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--verify-module",
+    "production"
+  ],
+  "required_functions": {
+    "proof::production::replaces": "rust/crates/query-operators/src/extremum.rs"
+  },
+  "controls": {
+    "tie_replaces": {
+      "defect": "A value the order ties with the candidate replaces it.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/extremum.rs",
+          "find": "        Some(Order::Equal) => false,",
+          "replace": "        Some(Order::Equal) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/extremum.rs",
+          "function": "replaces",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "maximum_takes_lower": {
+      "defect": "MAX replaces its candidate by a lower value.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/extremum.rs",
+          "find": "        Some(Order::Less) => minimum,",
+          "replace": "        Some(Order::Less) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/extremum.rs",
+          "function": "replaces",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

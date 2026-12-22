@@ -1,0 +1,462 @@
+/-!
+# Aggregates and window functions
+
+The aggregates RTDB executes, over a bag of nullable inputs (a list, `none` is NULL), and the window functions it
+executes over a sorted partition (spec `sql.allium`, Aggregates, Window functions, Equality and order).
+
+* Every aggregate reads only the present inputs (`present`); `COUNT(*)` alone counts NULLs.
+* `SUM` of integers is the exact sum of the present inputs and NULL when none is present (`sum_none_iff`). It
+  depends neither on row order (`sum_perm`) nor on how the inputs are split into batches, groups or spill runs
+  (`sum_append`, partial sums `combine`). An INTEGER or BIGINT `SUM` narrows the exact sum once, so its overflow
+  refusal depends on the final sum alone (`sumNarrowed_perm`, `sumNarrowed_empty`), as `reduction::linear_value` does
+  over `exact_sum::LinearSum`. `AVG` is the exact sum over the present count, NULL over none (`average_none_iff`,
+  `average_perm`).
+* `MIN` and `MAX` fold one rule (`replaces`, Rust `extremum::replaces`, link area `extremum`): the first value is taken,
+  and a later one only when it is strictly below (MIN) or above (MAX) the candidate. The answer is NULL exactly when
+  no input is present (`extremum_none_iff`), is one of the inputs (`extremum_mem`), and is at or below every input for
+  MIN (`extremum_least`), at or above it for MAX (`extremum_greatest`), under any order that is antisymmetric and
+  transitive, the one order of values included. A tie keeps the earlier value, so the zeros may come back either way.
+* A `DISTINCT` aggregate reads the present inputs with SQL-equal values put together (`distinct`), so it counts no
+  more than its plain form (`countDistinct_le_count`) and every value it reads is an input (`mem_distinct`).
+* `ROW_NUMBER`, `LEAD` and `LAG` read a partition `[lower, upper)` of the sorted input (`rowNumber`, `leadTarget`,
+  `lagTarget`, Rust `window.rs` per-row path: `shifted_index`, then the partition filter). A target stays within its
+  partition (`leadTarget_within`, `lagTarget_within`) and `LAG` undoes `LEAD` (`lag_undoes_lead`).
+-/
+
+namespace RTDB.Query.Aggregates
+
+section Bags
+
+variable {α : Type}
+
+/-- The present (non-null) inputs, in input order. -/
+def present (xs : List (Option α)) : List α := xs.filterMap id
+
+theorem present_append (xs ys : List (Option α)) : present (xs ++ ys) = present xs ++ present ys := by
+  simp only [present, List.filterMap_append]
+
+theorem present_length_le (xs : List (Option α)) : (present xs).length ≤ xs.length := by
+  induction xs with
+  | nil => exact Nat.le_refl 0
+  | cons x xs ih =>
+    cases x with
+    | none =>
+      show (present xs).length ≤ xs.length + 1
+      omega
+    | some a =>
+      show (present xs).length + 1 ≤ xs.length + 1
+      omega
+
+theorem present_perm {xs ys : List (Option α)} (h : xs.Perm ys) : (present xs).Perm (present ys) := by
+  induction h with
+  | nil => exact List.Perm.nil
+  | cons x _ ih =>
+    cases x with
+    | none => exact ih
+    | some a => exact ih.cons a
+  | swap x y l =>
+    cases x <;> cases y <;> first | exact List.Perm.refl _ | exact List.Perm.swap _ _ _
+  | trans _ _ ih1 ih2 => exact ih1.trans ih2
+
+/-- `COUNT(*)`. -/
+def countStar (xs : List (Option α)) : Nat := xs.length
+
+/-- `COUNT(x)`: the present inputs. -/
+def count (xs : List (Option α)) : Nat := (present xs).length
+
+theorem count_le_countStar (xs : List (Option α)) : count xs ≤ countStar xs := present_length_le xs
+
+theorem count_perm {xs ys : List (Option α)} (h : xs.Perm ys) : count xs = count ys :=
+  (present_perm h).length_eq
+
+end Bags
+
+/-! ### SUM and AVG over integers -/
+
+/-- The exact sum of integers. -/
+def total : List Int → Int
+  | [] => 0
+  | x :: xs => x + total xs
+
+theorem total_append (xs ys : List Int) : total (xs ++ ys) = total xs + total ys := by
+  induction xs with
+  | nil => simp [total]
+  | cons x xs ih =>
+    show x + total (xs ++ ys) = x + total xs + total ys
+    rw [ih]
+    omega
+
+theorem total_perm {xs ys : List Int} (h : xs.Perm ys) : total xs = total ys := by
+  induction h with
+  | nil => rfl
+  | cons x _ ih =>
+    show x + total _ = x + total _
+    rw [ih]
+  | swap x y l =>
+    show y + (x + total l) = x + (y + total l)
+    omega
+  | trans _ _ ih1 ih2 => exact ih1.trans ih2
+
+theorem total_of_length_zero {l : List Int} (h : l.length = 0) : total l = 0 := by
+  cases l with
+  | nil => rfl
+  | cons x xs => simp at h
+
+/-- `SUM(x)` of integers: the exact sum of the present inputs, NULL when none is present. -/
+def sum (xs : List (Option Int)) : Option Int :=
+  if (present xs).length = 0 then none else some (total (present xs))
+
+theorem sum_none_iff (xs : List (Option Int)) : sum xs = none ↔ count xs = 0 := by
+  unfold sum count
+  by_cases e : (present xs).length = 0
+  · rw [if_pos e]
+    exact ⟨fun _ => e, fun _ => rfl⟩
+  · rw [if_neg e]
+    exact ⟨fun h => nomatch h, fun h => absurd h e⟩
+
+theorem sum_perm {xs ys : List (Option Int)} (h : xs.Perm ys) : sum xs = sum ys := by
+  have p := present_perm h
+  unfold sum
+  rw [p.length_eq, total_perm p]
+
+/-- Two partial sums of disjoint inputs, as batches, groups and spill runs merge them. -/
+def combine : Option Int → Option Int → Option Int
+  | none, b => b
+  | some a, none => some a
+  | some a, some b => some (a + b)
+
+/-- Splitting the inputs changes no sum. -/
+theorem sum_append (xs ys : List (Option Int)) : sum (xs ++ ys) = combine (sum xs) (sum ys) := by
+  unfold sum
+  rw [present_append, List.length_append, total_append]
+  by_cases ex : (present xs).length = 0 <;> by_cases ey : (present ys).length = 0
+  · have e : (present xs).length + (present ys).length = 0 := by omega
+    rw [if_pos e, if_pos ex, if_pos ey] <;> rfl
+  · have e : ¬ (present xs).length + (present ys).length = 0 := by omega
+    rw [if_neg e, if_pos ex, if_neg ey, total_of_length_zero ex, Int.zero_add] <;> rfl
+  · have e : ¬ (present xs).length + (present ys).length = 0 := by omega
+    rw [if_neg e, if_neg ex, if_pos ey, total_of_length_zero ey, Int.add_zero] <;> rfl
+  · have e : ¬ (present xs).length + (present ys).length = 0 := by omega
+    rw [if_neg e, if_neg ex, if_neg ey] <;> rfl
+
+/-- An INTEGER or BIGINT `SUM` narrows its exact sum once to `[low, high]`; `.error` is the overflow refusal. -/
+def sumNarrowed (low high : Int) (xs : List (Option Int)) : Except Unit (Option Int) :=
+  match sum xs with
+  | none => .ok none
+  | some s => if low ≤ s ∧ s ≤ high then .ok (some s) else .error ()
+
+/-- The refusal and the answer depend on the final exact sum only, never on row order. -/
+theorem sumNarrowed_perm (low high : Int) {xs ys : List (Option Int)} (h : xs.Perm ys) :
+    sumNarrowed low high xs = sumNarrowed low high ys := by
+  unfold sumNarrowed
+  rw [sum_perm h]
+
+/-- A group with no present input answers NULL and refuses nothing. -/
+theorem sumNarrowed_empty (low high : Int) {xs : List (Option Int)} (h : count xs = 0) :
+    sumNarrowed low high xs = .ok none := by
+  have s : sum xs = none := (sum_none_iff xs).mpr h
+  unfold sumNarrowed
+  rw [s] <;> rfl
+
+/-- `AVG(x)`: the exact sum over the count of present inputs, NULL when none is present. The engine rounds the sum
+once and divides. -/
+def average (xs : List (Option Int)) : Option (Int × Nat) :=
+  if count xs = 0 then none else some (total (present xs), count xs)
+
+theorem average_none_iff (xs : List (Option Int)) : average xs = none ↔ count xs = 0 := by
+  unfold average
+  by_cases e : count xs = 0
+  · rw [if_pos e]
+    exact ⟨fun _ => e, fun _ => rfl⟩
+  · rw [if_neg e]
+    exact ⟨fun h => nomatch h, fun h => absurd h e⟩
+
+theorem average_perm {xs ys : List (Option Int)} (h : xs.Perm ys) : average xs = average ys := by
+  unfold average
+  rw [count_perm h, total_perm (present_perm h)]
+
+/-! ### MIN and MAX -/
+
+/-- Whether MIN (`minimum`) or MAX replaces its candidate, given the new value's order against it (`none`: no
+candidate yet). Rust `extremum::replaces`. -/
+def replaces (order : Option Ordering) (minimum : Bool) : Bool :=
+  match order with
+  | none => true
+  | some o => if minimum then o == .lt else o == .gt
+
+section Extremum
+
+variable {α : Type} (order : α → α → Ordering)
+
+/-- One step of MIN or MAX. -/
+def step (minimum : Bool) (candidate : Option α) (v : α) : Option α :=
+  if replaces (candidate.map (order v)) minimum then some v else candidate
+
+/-- `MIN(x)` (`minimum`) or `MAX(x)`: the fold of `step` over the present inputs. -/
+def extremum (minimum : Bool) (xs : List (Option α)) : Option α :=
+  (present xs).foldl (step order minimum) none
+
+theorem step_none (minimum : Bool) (v : α) : step order minimum none v = some v := by
+  have taken : replaces (Option.map (order v) none) minimum = true := rfl
+  unfold step
+  rw [if_pos taken]
+
+theorem step_cases (minimum : Bool) (c : Option α) (v : α) :
+    step order minimum c v = some v ∨ step order minimum c v = c := by
+  unfold step
+  by_cases w : replaces (c.map (order v)) minimum = true
+  · exact Or.inl (if_pos w)
+  · exact Or.inr (if_neg w)
+
+theorem fold_from_some (minimum : Bool) :
+    ∀ (l : List α) (c : α), ∃ r, l.foldl (step order minimum) (some c) = some r := by
+  intro l
+  induction l with
+  | nil => intro c; exact ⟨c, rfl⟩
+  | cons v l ih =>
+    intro c
+    rw [List.foldl_cons]
+    rcases step_cases order minimum (some c) v with s | s
+    · rw [s]; exact ih v
+    · rw [s]; exact ih c
+
+theorem fold_mem (minimum : Bool) :
+    ∀ (l : List α) (c : Option α) (r : α), l.foldl (step order minimum) c = some r → c = some r ∨ r ∈ l := by
+  intro l
+  induction l with
+  | nil => intro c r h; exact Or.inl h
+  | cons v l ih =>
+    intro c r h
+    rw [List.foldl_cons] at h
+    rcases ih _ _ h with e | m
+    · rcases step_cases order minimum c v with s | s
+      · rw [s] at e
+        right
+        rw [Option.some.inj e]
+        exact List.mem_cons_self ..
+      · rw [s] at e
+        exact Or.inl e
+    · exact Or.inr (List.mem_cons_of_mem v m)
+
+/-- NULL exactly when no input is present. -/
+theorem extremum_none_iff (minimum : Bool) (xs : List (Option α)) :
+    extremum order minimum xs = none ↔ (present xs).length = 0 := by
+  unfold extremum
+  cases hp : present xs with
+  | nil => simp
+  | cons v l =>
+    rw [List.foldl_cons, step_none]
+    obtain ⟨r, hr⟩ := fold_from_some order minimum l v
+    rw [hr]
+    simp
+
+/-- The answer is one of the inputs. -/
+theorem extremum_mem (minimum : Bool) (xs : List (Option α)) (r : α)
+    (h : extremum order minimum xs = some r) : r ∈ present xs := by
+  unfold extremum at h
+  rcases fold_mem order minimum (present xs) none r h with e | m
+  · exact nomatch e
+  · exact m
+
+theorem not_gt_refl (antisymm : ∀ a b, order b a = (order a b).swap) (a : α) : order a a ≠ .gt := by
+  intro g
+  have s := antisymm a a
+  rw [g] at s
+  exact absurd s (by decide)
+
+/-- A MIN fold keeps a candidate at or below its start and every value it read. -/
+theorem fold_least (antisymm : ∀ a b, order b a = (order a b).swap)
+    (trans : ∀ a b c, order a b ≠ .gt → order b c ≠ .gt → order a c ≠ .gt) :
+    ∀ (l : List α) (c r : α), l.foldl (step order true) (some c) = some r →
+      order r c ≠ .gt ∧ ∀ v ∈ l, order r v ≠ .gt := by
+  intro l
+  induction l with
+  | nil =>
+    intro c r h
+    have e : c = r := Option.some.inj h
+    subst e
+    exact ⟨not_gt_refl order antisymm c, fun v m => by simp at m⟩
+  | cons v l ih =>
+    intro c r h
+    rw [List.foldl_cons] at h
+    by_cases w : replaces (some (order v c)) true = true
+    · have s : step order true (some c) v = some v := by
+        unfold step
+        exact if_pos w
+      rw [s] at h
+      obtain ⟨rv, rl⟩ := ih v r h
+      have lt : order v c = .lt := by
+        cases o : order v c with
+        | lt => rfl
+        | eq => simp [replaces, o] at w
+        | gt => simp [replaces, o] at w
+      have vc : order v c ≠ .gt := by
+        rw [lt]
+        decide
+      refine ⟨trans r v c rv vc, ?_⟩
+      intro u m
+      rcases List.mem_cons.mp m with e | m
+      · rw [e]; exact rv
+      · exact rl u m
+    · have s : step order true (some c) v = some c := by
+        unfold step
+        exact if_neg w
+      rw [s] at h
+      obtain ⟨rc, rl⟩ := ih c r h
+      have cv : order c v ≠ .gt := by
+        rw [antisymm v c]
+        cases o : order v c with
+        | lt => exact absurd (show replaces (some (order v c)) true = true by simp [replaces, o]) w
+        | eq => decide
+        | gt => decide
+      refine ⟨rc, ?_⟩
+      intro u m
+      rcases List.mem_cons.mp m with e | m
+      · rw [e]; exact trans r c v rc cv
+      · exact rl u m
+
+/-- `MIN` is at or below every present input, under an antisymmetric, transitive order. -/
+theorem extremum_least (antisymm : ∀ a b, order b a = (order a b).swap)
+    (trans : ∀ a b c, order a b ≠ .gt → order b c ≠ .gt → order a c ≠ .gt)
+    (xs : List (Option α)) (r : α) (h : extremum order true xs = some r) :
+    ∀ v ∈ present xs, order r v ≠ .gt := by
+  unfold extremum at h
+  cases hp : present xs with
+  | nil =>
+    rw [hp] at h
+    simp at h
+  | cons v l =>
+    rw [hp, List.foldl_cons, step_none] at h
+    obtain ⟨rv, rl⟩ := fold_least order antisymm trans l v r h
+    intro u m
+    rcases List.mem_cons.mp m with e | m
+    · rw [e]; exact rv
+    · exact rl u m
+
+/-- `MAX` under an order is `MIN` under the reversed order. -/
+theorem step_max_is_min_flip (antisymm : ∀ a b, order b a = (order a b).swap) :
+    step order false = step (fun a b => order b a) true := by
+  funext c v
+  have e : replaces (c.map (order v)) false = replaces (c.map (fun x => order x v)) true := by
+    cases c with
+    | none => rfl
+    | some c =>
+      show replaces (some (order v c)) false = replaces (some (order c v)) true
+      rw [antisymm v c]
+      cases order v c <;> rfl
+  unfold step
+  rw [e]
+
+theorem extremum_max_is_flipped_min (antisymm : ∀ a b, order b a = (order a b).swap) (xs : List (Option α)) :
+    extremum order false xs = extremum (fun a b => order b a) true xs := by
+  unfold extremum
+  rw [step_max_is_min_flip order antisymm]
+
+/-- `MAX` is at or above every present input. -/
+theorem extremum_greatest (antisymm : ∀ a b, order b a = (order a b).swap)
+    (trans : ∀ a b c, order a b ≠ .gt → order b c ≠ .gt → order a c ≠ .gt)
+    (xs : List (Option α)) (r : α) (h : extremum order false xs = some r) :
+    ∀ v ∈ present xs, order v r ≠ .gt := by
+  rw [extremum_max_is_flipped_min order antisymm] at h
+  exact extremum_least (fun a b => order b a) (fun a b => antisymm b a) (fun a b c ab bc => trans c b a bc ab)
+    xs r h
+
+end Extremum
+
+/-! ### DISTINCT aggregates -/
+
+section Distinct
+
+variable {α : Type} (eq : α → α → Bool)
+
+/-- The values with SQL-equal ones put together: one representative of each class. -/
+def dedup : List α → List α
+  | [] => []
+  | x :: xs => if (dedup xs).any (eq x) then dedup xs else x :: dedup xs
+
+/-- The present inputs a `DISTINCT` aggregate reads. -/
+def distinct (xs : List (Option α)) : List α := dedup eq (present xs)
+
+/-- `COUNT(DISTINCT x)`. -/
+def countDistinct (xs : List (Option α)) : Nat := (distinct eq xs).length
+
+theorem dedup_length_le : ∀ l : List α, (dedup eq l).length ≤ l.length
+  | [] => Nat.le_refl 0
+  | x :: xs => by
+    have ih := dedup_length_le xs
+    show (if (dedup eq xs).any (eq x) then dedup eq xs else x :: dedup eq xs).length ≤ xs.length + 1
+    by_cases w : (dedup eq xs).any (eq x) = true
+    · rw [if_pos w]
+      omega
+    · rw [if_neg w]
+      show (dedup eq xs).length + 1 ≤ xs.length + 1
+      omega
+
+theorem mem_dedup : ∀ (l : List α) (v : α), v ∈ dedup eq l → v ∈ l
+  | [], _, m => by simp [dedup] at m
+  | x :: xs, v, m => by
+    have m : v ∈ (if (dedup eq xs).any (eq x) then dedup eq xs else x :: dedup eq xs) := m
+    by_cases w : (dedup eq xs).any (eq x) = true
+    · rw [if_pos w] at m
+      exact List.mem_cons_of_mem x (mem_dedup xs v m)
+    · rw [if_neg w] at m
+      rcases List.mem_cons.mp m with e | m
+      · rw [e]; exact List.mem_cons_self ..
+      · exact List.mem_cons_of_mem x (mem_dedup xs v m)
+
+theorem countDistinct_le_count (xs : List (Option α)) : countDistinct eq xs ≤ count xs :=
+  dedup_length_le eq (present xs)
+
+theorem mem_distinct (xs : List (Option α)) (v : α) (m : v ∈ distinct eq xs) : v ∈ present xs :=
+  mem_dedup eq (present xs) v m
+
+end Distinct
+
+/-! ### Window functions over a sorted partition `[lower, upper)` -/
+
+/-- `ROW_NUMBER()` of the row at `index`. -/
+def rowNumber (lower index : Nat) : Nat := index - lower + 1
+
+/-- The row `LEAD(x, offset)` reads, if it lies in the partition. -/
+def leadTarget (upper index offset : Nat) : Option Nat :=
+  if index + offset < upper then some (index + offset) else none
+
+/-- The row `LAG(x, offset)` reads, if it lies in the partition. -/
+def lagTarget (lower index offset : Nat) : Option Nat :=
+  if lower + offset ≤ index then some (index - offset) else none
+
+theorem rowNumber_counts (lower index : Nat) (within : lower ≤ index) : rowNumber lower index - 1 = index - lower := by
+  unfold rowNumber
+  omega
+
+theorem leadTarget_within (lower upper index offset t : Nat) (start : lower ≤ index)
+    (h : leadTarget upper index offset = some t) : lower ≤ t ∧ t < upper ∧ t = index + offset := by
+  unfold leadTarget at h
+  by_cases c : index + offset < upper
+  · rw [if_pos c] at h
+    have e : index + offset = t := Option.some.inj h
+    omega
+  · rw [if_neg c] at h
+    exact nomatch h
+
+theorem lagTarget_within (lower upper index offset t : Nat) (stop : index < upper)
+    (h : lagTarget lower index offset = some t) : lower ≤ t ∧ t < upper ∧ t + offset = index := by
+  unfold lagTarget at h
+  by_cases c : lower + offset ≤ index
+  · rw [if_pos c] at h
+    have e : index - offset = t := Option.some.inj h
+    omega
+  · rw [if_neg c] at h
+    exact nomatch h
+
+/-- `LAG` by the same offset undoes `LEAD`. -/
+theorem lag_undoes_lead (lower upper index offset t : Nat) (start : lower ≤ index)
+    (h : leadTarget upper index offset = some t) : lagTarget lower t offset = some index := by
+  obtain ⟨_, _, e⟩ := leadTarget_within lower upper index offset t start h
+  unfold lagTarget
+  have c : lower + offset ≤ t := by omega
+  rw [if_pos c]
+  congr 1
+  omega
+
+end RTDB.Query.Aggregates
