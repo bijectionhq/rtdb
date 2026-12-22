@@ -1,0 +1,9 @@
+[
+  {
+    "name": "a_database_being_suspended_is_served",
+    "file": "rust/crates/cell/src/lifecycle/seats/grant_step.rs",
+    "find": "        Stood::Suspending(retired) => Granted::ErasureOnly(retired),\n        Stood::Suspended(retired) => if erasure",
+    "replace": "        Stood::Suspending(retired) => Granted::Serving(retired),\n        Stood::Suspended(retired) => if erasure",
+    "theorem": "link_granted"
+  }
+]

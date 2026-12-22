@@ -24,6 +24,7 @@ Area owners can register additional links as the source definitions and projecti
 | `version_line` | `StreamBasis.version` and `StreamBasis.alignedAt` over `history/src/frame_header/version_line.rs` `version` and `alignment` | Positions are naturals, the signed offset an integer. A supported Home basis enters as its natural offset cast to the signed field; `link_alignment` takes the version below 2^64 (a `u64`). | That `FrameCoordinates::version` and `aligned_at` call these with the frame's own offset is call-site reading; a frame whose offset is negative (stage-1 multi-stream) is not a Home basis and stays outside the link. |
 | `claim_step` | `Writer.SessionClaim.crosses`, `boundary` and `later` over `tx/src/claim_step.rs` | Instants are integers and positions naturals. A version enters as its two valid ends and its stamp, the position where it has one and else its system time. | That `claim_unchanged` passes the claim's cut and the earlier and later of its two instants is `shells/funded-clock-range.json` and reading. |
 | `log_relief` | `Writer.LogRelief.relief` over `writer/src/pipeline/log_pressure/relief_step.rs` `next_step` | The ten facts map one to one (`loadOf`), and the step enum too (`stepOf`); production's further step `Measure` is never answered. | That `LogLoad::facts` makes the three byte comparisons as the Lean text states them, and that the writer's run does the step it was told, is reading. |
+| `grant_step` | `System.Multi.ServingAuthority.grant` over `cell/src/lifecycle/seats/grant_step.rs` `granted` | A standing keeps its service and retired epoch. The three refusals are Lean's `none`. | That `seat_grant` projects the standing as `stoodOf` does is read from the source. |
 | `commit_evidence` | `Log.CommitEvidence.attests` over `history/src/writer_evidence/commit.rs` `attested` | The commitment is any type. Lean's answer `true` is `Committed`. | `Claims.shown` is matched by reading: the contract of the Rust `shown` is over verified seals, which carry foreign types. |
 | `segment_drop_journal` | `Reclaim.SegmentDropJournal.{step, transition}` over `reclaim-ledger/src/collection/retirement.rs` `edit_phase` and `next` | Generations are naturals at most `u128::MAX`. The deadline is any type. | The extent of an edit is any one. Verus `reclaim_kernel` proves `transition` against `next`, and `decide` checks the extent. |
 | `entry_step` | `Writer.SuspensionKind.enter` over `cell/src/residency/entry_step.rs` `entry` | A use enters as whether it is an erasure. | Lean's `handedOff` is `handed_off \|\| !serving`. A database with no seat here is answered by the lookup before the step. |
@@ -166,6 +167,7 @@ These names come from the current area manifests and their matching equivalence 
 | `version_line` | `link_version`, `link_alignment` |
 | `claim_step` | `link_crosses`, `link_boundary`, `link_later` |
 | `log_relief` | `link_next_step` |
+| `grant_step` | `link_granted` |
 | `commit_evidence` | `link_attested` |
 | `segment_drop_journal` | `link_edit_phase`, `link_next` |
 | `entry_step` | `link_entry` |

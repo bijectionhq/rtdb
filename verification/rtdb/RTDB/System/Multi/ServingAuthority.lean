@@ -19,7 +19,7 @@ inductive SeatKind where
   | serving
   | erasure
 
-/-- cell/src/lifecycle/seats.rs seat_grant, including the transient seat
+/-- `granted` of cell/src/lifecycle/seats/grant_step.rs (link area `grant_step`), which `seat_grant` calls, including the transient seat
 of Amendment 8. Absence forgets the specific refusal, never the denial. -/
 def grant : Standing → SeatKind → Option SeatGrant
   | .ended _, _ | .live _ (some _), _ => none

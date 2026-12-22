@@ -51,6 +51,7 @@ use rtdb_format::census::CensusRegister;
 mod asked_dues;
 mod birth;
 mod fence_recovery;
+mod grant_step;
 mod loss;
 mod movement;
 mod parking;
@@ -61,6 +62,7 @@ use super::move_fence::MoveFence;
 use super::succession::{Adoption, Landing, MoveStep, adoption};
 use rtdb_cell_records::restore_points::{ReadableFloor, RestorableRange, RestorePoints};
 use crate::seat::{Seat, SeatKind};
+use self::grant_step::{Granted, Stood, judge_grant};
 use crate::databases::WriterDatabases;
 use crate::residency::occupancy;
 use crate::decide::{self, Continued, Loss, Place, Reseal};
@@ -112,22 +114,26 @@ pub fn seat_kind(standing: &Standing) -> SeatKind {
 /// transient erase-only seat. A database suspending or resuming retires every epoch through its
 /// `retired_through`.
 pub fn seat_grant(standing: &Standing, kind: SeatKind) -> Result<SeatGrant> {
-    let Standing::Live { service, quarantine, .. } = standing else {
-        return Err(Anomaly::from_code(rtdb_cell_records::errors::SEAT_REFUSED, "An ended database has no writer"));
+    let (stood, suspension) = match standing {
+        Standing::Ended(_) => (Stood::Ended, None),
+        Standing::Live { quarantine: Some(_), .. } => (Stood::Quarantined, None),
+        Standing::Live { service, quarantine: None, .. } => match service {
+            Service::Serving { retired_through, .. } => (Stood::Serving(*retired_through), None),
+            Service::Resuming { retired_through, .. } => (Stood::Resuming(*retired_through), None),
+            Service::Suspending { identity, cut, retired_through } => (Stood::Suspending(*retired_through), Some((identity, cut))),
+            Service::Suspended { identity, fence, retired_through, .. } => (Stood::Suspended(*retired_through), Some((identity, fence))),
+        },
     };
-    if quarantine.is_some() {
-        return Err(Anomaly::from_code(rtdb_writer::errors::WRITER_QUARANTINED, "A quarantined database has no writer until its quarantine is cleared"));
-    }
-    let retired_through = service.retired_through();
-    match (service, kind) {
-        (Service::Serving { .. } | Service::Resuming { .. }, SeatKind::Serving) => Ok(SeatGrant::Serving { retired_through }),
-        (Service::Suspended { .. }, SeatKind::Serving) => Err(Anomaly::from_code(rtdb_writer::errors::SUSPENDED, "A suspended database holds no idle seat; only a transient erase-only seat is admitted")),
-        (Service::Suspending { identity, cut, .. } | Service::Suspended { identity, fence: cut, .. }, _) => {
-            Ok(SeatGrant::ErasureOnly { retired_through, scope: Some(suspension_scope(identity)), fence: Some(suspension_fence(cut)) })
-        }
-        (Service::Serving { .. } | Service::Resuming { .. }, SeatKind::Erasure) => {
-            Ok(SeatGrant::ErasureOnly { retired_through, scope: None, fence: None })
-        }
+    match judge_grant(stood, kind == SeatKind::Erasure) {
+        Granted::Ended => Err(Anomaly::from_code(rtdb_cell_records::errors::SEAT_REFUSED, "An ended database has no writer")),
+        Granted::Quarantined => Err(Anomaly::from_code(rtdb_writer::errors::WRITER_QUARANTINED, "A quarantined database has no writer until its quarantine is cleared")),
+        Granted::Suspended => Err(Anomaly::from_code(rtdb_writer::errors::SUSPENDED, "A suspended database holds no idle seat; only a transient erase-only seat is admitted")),
+        Granted::Serving(retired_through) => Ok(SeatGrant::Serving { retired_through }),
+        Granted::ErasureOnly(retired_through) => Ok(SeatGrant::ErasureOnly {
+            retired_through,
+            scope: suspension.map(|(identity, _)| suspension_scope(identity)),
+            fence: suspension.map(|(_, fence)| suspension_fence(fence)),
+        }),
     }
 }
 

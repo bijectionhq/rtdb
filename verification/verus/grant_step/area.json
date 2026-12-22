@@ -1,0 +1,50 @@
+{
+  "summary": "The grant that a seat opens its writer under. An ended or quarantined database has no seat, a suspended one only a seat that erases, and one being suspended erases whatever seat is asked for. Every grant carries the epoch that the standing retired. Link area grant_step proves the rule equal to Lean RTDB.System.Multi.ServingAuthority.grant.",
+  "caller_sources": [
+    "rust/crates/cell/src/lifecycle/seats.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::grant_step::judge_grant": "rust/crates/cell/src/lifecycle/seats/grant_step.rs",
+    "proof::laws::a_suspension_seats_no_server": "verification/verus/grant_step/laws.rs",
+    "proof::laws::an_ended_or_quarantined_database_has_no_seat": "verification/verus/grant_step/laws.rs"
+  },
+  "controls": {
+    "a_suspended_database_is_served": {
+      "defect": "A suspended database gets a serving seat.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/grant_step.rs",
+          "find": "        Stood::Suspended(retired) => if erasure { Granted::ErasureOnly(retired) } else { Granted::Suspended },\n    }\n}\n\n} // verus!",
+          "replace": "        Stood::Suspended(retired) => if erasure { Granted::ErasureOnly(retired) } else { Granted::Serving(retired) },\n    }\n}\n\n} // verus!"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/grant_step.rs",
+          "function": "judge_grant",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_quarantined_database_is_erased": {
+      "defect": "A quarantined database gets a seat that erases.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/grant_step.rs",
+          "find": "        Stood::Quarantined => Granted::Quarantined,\n        Stood::Suspending(retired) =>",
+          "replace": "        Stood::Quarantined => Granted::ErasureOnly(0),\n        Stood::Suspending(retired) =>"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/grant_step.rs",
+          "function": "judge_grant",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
