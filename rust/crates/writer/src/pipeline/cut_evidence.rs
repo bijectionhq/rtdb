@@ -1,8 +1,8 @@
 use rtdb_unit_store::unit_store::UnitStore;
 use logkeeper_contract::{BatchSeal, Lsn, Refusal, SegmentRef};
-use rtdb_reclaim_ledger::{collection::{TrimBasis, TrimEvidence, TrimRefusal}, seal_archive::Archive, seal_archive::SegmentRange};
+use rtdb_reclaim_ledger::{collection::{TrimEvidence, TrimRefusal}, seal_archive::Archive, seal_archive::SegmentRange};
 use rtdb_log::seal_pack::{self, malformed as invalid_evidence};
-use rtdb_log::{DatabaseLog, log_error, segment_log::{commitment::StoredFrame, next}};
+use rtdb_log::{DatabaseLog, TrimBasis, log_error, segment_log::{commitment::StoredFrame, next}};
 use rtdb_log::{sealed_frame::SealedFrame, writer_seal::WriterSeal};
 use rtdb_tx::log_entry::RecordLog;
 use rtdb_fold_persisted::history::evidence::{archived_frame, segment_frame};
@@ -520,7 +520,7 @@ impl WriteView<'_> {
             if page.records.is_empty() || page.segment != segment.id || page.from != next { return Err(invalid_evidence()); }
             for &(at, _) in &page.records {
                 if at > through { return Err(invalid_evidence()); }
-                self.database.db_log.puncture_frame(&page, at, segment).await?;
+                self.database.db_log.puncture_frame(&page, at, segment, basis).await?;
                 next = rtdb_log::segment_log::next(at)?;
             }
         }

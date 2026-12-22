@@ -363,7 +363,7 @@ mod tests {
         }
         let cut = round.finish().unwrap();
         let page = AcceptedPage::open(&key, &run, None, rows, CommitBound::Quorum(&cut)).unwrap();
-        let err = log.puncture_frame(&page, Lsn(1), &segment).await.unwrap_err();
+        let err = log.puncture_fixture(&page, Lsn(1), &segment).await.unwrap_err();
         assert_eq!(err.code, rtdb_log::errors::WRITER_EQUIVOCATED);
         let recorded = incidents.take();
         assert_eq!(recorded.len(), 1);

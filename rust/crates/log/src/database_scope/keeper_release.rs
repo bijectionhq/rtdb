@@ -114,9 +114,10 @@ impl DatabaseLog {
         self.own_keepers.is_some() && segment.db().same_database(&self.db) && segment.db().pool == self.db.pool
     }
 
-    /// Whether a segment of this handle's pool still has a live key, for a database that now lives in another pool. The
-    /// walk starts at the public head and stops at the first segment whose key is tombstoned in both regions, because
-    /// drops go from the oldest segment up. Whatever cannot be read counts as a live segment.
+    /// Whether a segment of this handle's pool still has a live key, for a database that now lives in another pool or was
+    /// declared lost. The walk starts at the public head and stops at the first segment whose key is tombstoned in both
+    /// regions, because drops go from the oldest segment up. A lost log's walk starts at the segment it lost, which lies
+    /// above the checkpoint its End names. Whatever cannot be read counts as a live segment.
     pub async fn keeps_segments_in_this_pool(&self) -> ReadResult<bool> {
         self.require_public_head()?;
         let head = match self.head().await {
@@ -131,6 +132,10 @@ impl DatabaseLog {
         let mut at = match &head.value {
             Head::Hot { genesis, .. } => Link::Opened(SegmentRef::new(genesis.clone())),
             Head::End { cause: EndCause::Terminal { last: Some(last), .. }, .. } => Link::Opened(SegmentRef::new((**last).clone())),
+            Head::End { cause: EndCause::Lost { .. }, .. } => match self.lost_segment(&head).await? {
+                Some(lost) => Link::Opened(lost),
+                None => return Ok(true),
+            },
             Head::Cold(_) | Head::End { .. } => match head.value.checkpoint() {
                 Some(checkpoint) if checkpoint.db.same_database(&self.db) => Link::named(checkpoint.genesis()),
                 Some(_) => return Ok(false),

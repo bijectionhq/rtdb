@@ -29,7 +29,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use bytes::Bytes;
 use logkeeper_contract::{Lsn, Refusal, RootFetch, SegmentId, SegmentRef, WriteError};
 use rtdb_blob::{error::Error as StorageError, key::ObjectKey};
-use rtdb_log::{AppendAuthority, DatabaseLog, database_scope::{HistoryGivenUp, RegionalSegmentDrop, TerminalSegments}, segment_log::{DropCoveredError, DropDisposition}};
+use rtdb_log::{AppendAuthority, DatabaseLog, TrimBasis, database_scope::{HistoryGivenUp, RegionalSegmentDrop, TerminalSegments}, segment_log::{DropCoveredError, DropDisposition}};
 use rtdb_keys::names::{KeyringId, LineageId, UnitSeal};
 use rtdb_blob::{CreateOutcome, ReplaceOutcome, Tag};
 use rtdb_store::ObjectRead;
@@ -69,7 +69,7 @@ pub use basis::TrimEvidence;
 pub use edit::ParkAdmission;
 pub use parked::ParkedObject;
 use edit::{Edited, Refused, RootEdit};
-pub use trim::{TrimBasis, TrimRefusal};
+pub use trim::TrimRefusal;
 
 /// Lowercase hex encoding helper used for fixed-width storage key segments.
 pub fn hex(bytes: &[u8]) -> String {
@@ -454,6 +454,24 @@ impl RootRegister {
         let (register, write) = Self::stored(bytes).ok_or_else(malformed)?;
         let write = WriteId::from_uuid(Uuid::from_bytes(write)).ok_or_else(malformed)?;
         Ok((register, write))
+    }
+}
+
+/// What a refused register edit, or the park that asked before one, answers.
+fn refused_edit(database: Uuid, epoch: u64, current: &RootRegister, refused: Refused) -> Anomaly {
+    match refused {
+        Refused::Fenced => Anomaly::from_code(
+            crate::errors::WRITER_FENCED,
+            format!("Root register for {database} is at writer epoch {}, refusing stale epoch {epoch}", current.epoch),
+        ),
+        Refused::Regressed => Anomaly::from_code(
+            crate::errors::ROOT_REGRESSED,
+            format!("Epoch {epoch} would leave {database} no covered root at or past {:?}", current.newest_cut()),
+        ),
+        Refused::Released => Anomaly::from_code(
+            crate::errors::ROOT_RELEASED,
+            format!("The register of {database} released the root its writer opened from"),
+        ),
     }
 }
 
@@ -1121,20 +1139,7 @@ impl<'a> CollectionRecords<'a> {
                 }
             }
             let current = observed.as_ref().map_or(&empty, |held| &held.register);
-            let edited = current.clone().edited(epoch, edit).map_err(|refused| match refused {
-                Refused::Fenced => Anomaly::from_code(
-                    crate::errors::WRITER_FENCED,
-                    format!("Root register for {database} is at writer epoch {}, refusing stale epoch {epoch}", current.epoch),
-                ),
-                Refused::Regressed => Anomaly::from_code(
-                    crate::errors::ROOT_REGRESSED,
-                    format!("Epoch {epoch} would leave {database} no covered root at or past {:?}", current.newest_cut()),
-                ),
-                Refused::Released => Anomaly::from_code(
-                    crate::errors::ROOT_RELEASED,
-                    format!("The register of {database} released the root its writer opened from"),
-                ),
-            })?;
+            let edited = current.clone().edited(epoch, edit).map_err(|refused| refused_edit(database, epoch, current, refused))?;
             let answer = edited.answer();
             if edited.register() == current { return Ok(answer); }
             let write = RootWrite::schedule(&edited, observed.as_ref())?;
@@ -1158,16 +1163,15 @@ impl<'a> CollectionRecords<'a> {
         }).await
     }
 
-    /// Refuses with `ROOT_REGRESSED` a head sealed at `through` whose [`Self::park_checkpoint`] would lower the newest
-    /// covered cut. A park asks before its fence, so the refusal leaves a Hot head, its log and its writer. A restore asks
-    /// before its claim and before its record, so the refusal leaves the parked head. The answer is one read of the
-    /// register: [`ParkAdmission`] says until when it holds and what checks it again.
-    pub async fn admit_park(&self, database: Uuid, through: u64) -> Result<ParkAdmission> {
-        self.read_root_register(database).await?.unwrap_or_default().admit_park(database.as_u128(), through)
-            .ok_or_else(|| Anomaly::from_code(
-                crate::errors::ROOT_REGRESSED,
-                format!("A head of {database} sealed at {through} lies below its newest covered root"),
-            ))
+    /// Refuses with `ROOT_REGRESSED` a head that `authority` seals at `through` and whose [`Self::park_checkpoint`] would
+    /// lower the newest covered cut, and with `WRITER_FENCED` a writer that a later one has replaced in the register. A
+    /// park asks before its fence, so the refusal leaves a Hot head, its log and its writer. A restore asks before its
+    /// claim and before its record, so the refusal leaves the parked head. The answer is one read of the register:
+    /// [`ParkAdmission`] says until when it holds, for whom, and what checks it again.
+    pub async fn admit_park(&self, database: Uuid, authority: AppendAuthority, through: u64) -> Result<ParkAdmission> {
+        let (register, epoch) = (self.read_root_register(database).await?.unwrap_or_default(), authority.epoch.0);
+        register.admit_park(database.as_u128(), epoch, through)
+            .map_err(|refused| refused_edit(database, epoch, &register, refused))
     }
 
     /// Registers a sealed head as the one covered root. `stored` exists only once the checkpoint's object is written under
@@ -1178,8 +1182,8 @@ impl<'a> CollectionRecords<'a> {
         admission: ParkAdmission, stored: ParkedObject,
     ) -> Result<()> {
         let record = sealed_root(database, root, checkpoint)?;
-        if !admission.names(database.as_u128(), root.0) {
-            return Err(Anomaly::from_code(crate::errors::ROOT_REGISTRY, "The sealed head was admitted at another cut"));
+        if !admission.names(database.as_u128(), authority.epoch.0, root.0) {
+            return Err(Anomaly::from_code(crate::errors::ROOT_REGISTRY, "The sealed head was admitted for another writer or cut"));
         }
         if !stored.stands_for(database, authority.epoch.0, checkpoint) {
             return Err(Anomaly::from_code(crate::errors::ROOT_REGISTRY, "The stored root object belongs to another sealed head"));
@@ -1500,8 +1504,8 @@ impl<'a> CollectionRecords<'a> {
 
         // The keepers' debt is durable before the key can go. `Ok` below means only that the key is gone: a keeper that
         // missed the drop, or every keeper when the segment belongs to another pool, still stores the bytes.
-        self.owe_keeper_release(segment, basis.checkpoint()).await.map_err(DropCoveredError::Evidence)?;
-        let refusal = match log.drop_covered_segment(segment, basis.named()).await {
+        self.owe_keeper_release(segment, Lsn(extent.end), basis).await.map_err(DropCoveredError::Evidence)?;
+        let refusal = match log.drop_covered_segment(segment, Lsn(extent.end), basis).await {
             Ok(acknowledgement) => {
                 self.acknowledge_segment_drop(log, extent, acknowledgement).await.map_err(DropCoveredError::Evidence)?;
                 return Ok(DropDisposition::Dropped);
@@ -3820,10 +3824,12 @@ mod tests {
         assert_eq!(store.get_tagged(&key).await.unwrap().unwrap(), stored, "the same epoch keeps its own entries");
         let parked = records.edit_roots(db, 3, RootEdit::Park(test_seal(older))).await.unwrap_err();
         assert_eq!(parked.code, crate::errors::ROOT_REGRESSED);
-        assert_eq!(records.admit_park(db, older.0).await.unwrap_err().code, crate::errors::ROOT_REGRESSED);
-        records.admit_park(db, newest.0).await.unwrap();
-        records.admit_park(db, newest.0 + 1).await.unwrap();
-        records.admit_park(Uuid::from_u128(2), 0).await.unwrap();
+        let admit = async |db, epoch, at| records.admit_park(db, AppendAuthority::fixture(epoch), at).await;
+        assert_eq!(admit(db, 3, older.0).await.unwrap_err().code, crate::errors::ROOT_REGRESSED);
+        assert_eq!(admit(db, 1, newest.0).await.unwrap_err().code, crate::errors::WRITER_FENCED);
+        assert!(admit(db, 3, newest.0).await.unwrap().belongs_to(3));
+        assert!(!admit(db, 3, newest.0 + 1).await.unwrap().belongs_to(4));
+        admit(Uuid::from_u128(2), 1, 0).await.unwrap();
         assert_eq!(store.get_tagged(&key).await.unwrap().unwrap(), stored);
 
         open(3, &history).await.unwrap();

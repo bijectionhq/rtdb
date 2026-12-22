@@ -10,9 +10,9 @@
 use std::time::Duration;
 
 use bytes::Bytes;
-use logkeeper_contract::{Checkpoint, Member, Refusal, SegmentGenesis, SegmentRef};
+use logkeeper_contract::{Checkpoint, Lsn, Member, Refusal, SegmentGenesis, SegmentRef};
 use rtdb_blob::{CreateOutcome, DeleteOutcome, ReplaceOutcome, key::ObjectKey};
-use rtdb_log::{DatabaseLog, database_scope::{RELEASE_CALL_TIMEOUT, RELEASE_CALLS_PER_MEMBER}};
+use rtdb_log::{DatabaseLog, TrimBasis, database_scope::{RELEASE_CALL_TIMEOUT, RELEASE_CALLS_PER_MEMBER}};
 use rtdb_store::ObjectRead;
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_value::ordered_hex::hex_bytes;
@@ -131,9 +131,12 @@ impl KeeperRelease {
 
 impl CollectionRecords<'_> {
     /// Records, before the first drop of `segment`, that its keepers owe its bytes. A row already there keeps its settled
-    /// members and takes the later checkpoint.
-    pub(super) async fn owe_keeper_release(&self, segment: &SegmentRef, coverage: &Checkpoint) -> Result<()> {
-        let owed = KeeperRelease::owed(segment, coverage)?;
+    /// members and takes the later checkpoint. The checkpoint is the trim decision's, which must cover the segment to `end`.
+    pub(super) async fn owe_keeper_release(&self, segment: &SegmentRef, end: Lsn, basis: &TrimBasis) -> Result<()> {
+        if !basis.covers(segment.db(), end) {
+            return Err(rtdb_log::log_error(Refusal::InvalidBasis));
+        }
+        let owed = KeeperRelease::owed(segment, basis.checkpoint())?;
         let key = owed.key().encode()?;
         let mut backoff = self.store.cas_backoff();
         loop {

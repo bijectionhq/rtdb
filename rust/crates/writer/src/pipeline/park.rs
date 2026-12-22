@@ -29,7 +29,7 @@ pub struct ColdParked {
     pub due: DueSet,
     pub owes_maintenance: bool,
     pub(super) recorded: RecordedCut,
-    /// Taken before the fence. The seal registers the root with it.
+    /// Taken before the fence by the writer that cut the root. Only that writer can seal and register it.
     pub(super) admission: rtdb_reclaim_ledger::collection::ParkAdmission,
 }
 
@@ -127,7 +127,7 @@ impl SeatLifecycle<'_> {
             let end = self.database.state().head;
             // The register's own refusal would come once the head is Cold, where every later wake would meet it again.
             let admission = rtdb_reclaim_ledger::collection::CollectionRecords::new(self.database.store.as_ref())
-                .admit_park(self.database.options.database, end.0).await?;
+                .admit_park(self.database.options.database, writer_epoch, end.0).await?;
             let through = self.database.state().stream.version(end)?;
             let chain = self.database.flush_read().chain_at(through).await?;
             let last_masking = self.database.flush_read().last_masking().await?.min(end);
@@ -217,6 +217,8 @@ impl SeatLifecycle<'_> {
         let seat = self.database.db_log.seat().cloned().ok_or_else(no_writer)?;
         let own = self.database.seat.phase.opened().ok_or_else(no_writer)?.authority;
         let admission = parked.admission;
+        // Another writer's cut: its admission says nothing for this one, and its root lies below this one's segment.
+        if !admission.belongs_to(own.epoch.0) { return Err(no_writer()); }
         let version = super::seat::seat_version(&seat).await?;
         let next = parked.root.park(parked.chain)?;
         let sealed = match prepared {

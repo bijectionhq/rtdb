@@ -1322,7 +1322,19 @@ impl SegmentLog {
         SegmentLogError::Equivocated { held: None, sent: seal }
     }
 
-    pub async fn puncture_frame(&self, page: &AcceptedPage, at: Lsn, segment: &SegmentRef) -> Result<()> {
+    /// Destroys the key of `segment`'s record at `at`, which `basis` must cover.
+    pub async fn puncture_frame(&self, page: &AcceptedPage, at: Lsn, segment: &SegmentRef, basis: &crate::TrimBasis) -> Result<()> {
+        if !segment.consistent() || !basis.covers(segment.db(), at) { return Err(crate::log_error(Refusal::InvalidBasis)); }
+        self.puncture_accepted(page, at, segment).await
+    }
+
+    /// A puncture with no basis, for tests of the record itself.
+    #[cfg(any(test, feature = "test-fixtures"))]
+    pub async fn puncture_fixture(&self, page: &AcceptedPage, at: Lsn, segment: &SegmentRef) -> Result<()> {
+        self.puncture_accepted(page, at, segment).await
+    }
+
+    async fn puncture_accepted(&self, page: &AcceptedPage, at: Lsn, segment: &SegmentRef) -> Result<()> {
         let (record, batch) = commitment::accepted_row(page, segment, at)
             .ok_or_else(|| segment_log_error(SegmentLogError::Corrupted))?;
         self.puncture_row(at, record, segment, batch).await

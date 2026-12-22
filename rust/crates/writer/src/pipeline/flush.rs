@@ -28,7 +28,7 @@ use rtdb_maintenance::jobs::{JobReply, JobRequest, JobRoot, RetirementOwner};
 use crate::flush_cut::{FlushPolicy, PublicationStores, flush_cut};
 use rtdb_fold_persisted::catalog::roots::write_root;
 use rtdb_blob::key::ObjectKey;
-use rtdb_reclaim_ledger::collection::{CollectionRecords, ParkAdmission, ParkedObject, RegisteredRoot, Retirement, RetirementWrite, TrimBasis, TrimEvidence, TrimRefusal, WriterRoots};
+use rtdb_reclaim_ledger::collection::{CollectionRecords, ParkAdmission, ParkedObject, RegisteredRoot, Retirement, RetirementWrite, TrimEvidence, TrimRefusal, WriterRoots};
 use rtdb_unit_store::publication::UploadTag;
 use rtdb_unit_store::publication::WriterEpoch;
 use rtdb_unit_store::unit_store::LineageStore;
@@ -292,7 +292,7 @@ pub(super) enum CutWork {
 /// envelope bounds across pages. A restart reconstructs these from the head.
 pub(super) struct ResidualSweep {
     auth: rtdb_log::PreBarrierAuthorization,
-    basis: TrimBasis,
+    basis: rtdb_log::TrimBasis,
     epoch: rtdb_value::coord::WriterEpoch,
     register: Option<rtdb_reclaim_ledger::collection::RootRegister>,
 }
@@ -2093,7 +2093,7 @@ impl FlushWriter<'_> {
                         if let Some(auth) = log
                             .authorize_pre_barrier_retirement(
                                 observed,
-                                basis.named(),
+                                basis,
                                 published_reference.as_ref(),
                                 drop_limit,
                                 &walked_live,

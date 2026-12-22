@@ -60,6 +60,9 @@ pub(super) struct Edited {
 /// The register covered no cut past `through` when it was read. A caller asks for this before the step it cannot take
 /// back, and [`super::CollectionRecords::park_checkpoint`] takes it. A park that tries its seal again clones it.
 ///
+/// It belongs to the writer epoch that asked. The next writer of the same database cannot use it: a park compares the epoch
+/// before its seal, and `park_checkpoint` compares it again.
+///
 /// It is perishable. It holds until some writer covers a later cut, and the caller, which owns the head, covers none
 /// between the two calls. A writer of a later epoch can. So it licenses no edit: [`RootRegister::edited`] decides again on
 /// the register it changes, and answers a stale admission with [`Refused::Fenced`] or [`Refused::Regressed`]. A stale
@@ -67,6 +70,7 @@ pub(super) struct Edited {
 #[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, PartialEq, Eq))]
 pub struct ParkAdmission {
     database: u128,
+    epoch: u64,
     through: u64,
 }
 
@@ -74,14 +78,15 @@ pub struct ParkAdmission {
 verus! {
 impl<'a> RootEdit<'a> {
     // What a caller holds already. A history keeps its winners in order,
-    // and a sealed record names a root object at a usable cut.
+    // and a boundary or a park offers a sealed record, which names a root
+    // object at a usable cut.
     pub(super) open spec fn offered(self) -> bool {
         match self {
             RootEdit::Writer { history, required, .. } =>
                 coverage::ordered(history.covered@) && btree_set_inv(required),
             RootEdit::Stage(_) => true,
-            RootEdit::Boundary { record, .. } => record.well_formed(),
-            RootEdit::Park(record) => record.well_formed(),
+            RootEdit::Boundary { record, .. } => record.well_formed() && record.evidence is Seal,
+            RootEdit::Park(record) => record.well_formed() && record.evidence is Seal,
         }
     }
 
@@ -118,7 +123,7 @@ impl Edited {
 }
 
 impl ParkAdmission {
-    pub closed spec fn at(self) -> (u128, u64) { (self.database, self.through) }
+    pub closed spec fn at(self) -> (u128, u64, u64) { (self.database, self.epoch, self.through) }
 }
 }
 
@@ -132,20 +137,31 @@ impl Edited {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl ParkAdmission {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.at() == (database, through))))]
-    pub(super) fn names(&self, database: u128, through: u64) -> bool {
-        self.database == database && self.through == through
+    /// Whether the writer of `epoch` asked for it.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.at().1 == epoch)))]
+    pub fn belongs_to(&self, epoch: u64) -> bool { self.epoch == epoch }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.at() == (database, epoch, through))))]
+    pub(super) fn names(&self, database: u128, epoch: u64, through: u64) -> bool {
+        self.database == database && self.belongs_to(epoch) && self.through == through
     }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl RootRegister {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out.is_some() == !self.newer(through),
-        out matches Some(admission) ==> admission.at() == (database, through),
+        out matches Ok(admission) ==> {
+            &&& admission.at() == (database, epoch, through)
+            &&& self.epoch <= epoch && !self.newer(through)
+        },
+        out matches Err(Refused::Fenced) ==> self.epoch > epoch,
+        out matches Err(Refused::Regressed) ==> self.epoch <= epoch && self.newer(through),
+        !(out matches Err(Refused::Released)),
     ))]
-    pub(super) fn admit_park(&self, database: u128, through: u64) -> Option<ParkAdmission> {
-        if self.admits_park(through) { Some(ParkAdmission { database, through }) } else { None }
+    pub(super) fn admit_park(&self, database: u128, epoch: u64, through: u64) -> Result<ParkAdmission, Refused> {
+        if !self.permits(epoch) { return Err(Refused::Fenced); }
+        if !self.admits_park(through) { return Err(Refused::Regressed); }
+        Ok(ParkAdmission { database, epoch, through })
     }
 
     /// Decides `edit` on the register observed for this write.

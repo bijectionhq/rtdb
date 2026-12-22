@@ -54,7 +54,7 @@
     {
       "paths": ["rust/crates/log/src/database_scope.rs"],
       "require": {
-        "retirement checks exact publication or a parked predecessor before fetching": "let root_published = match published_reference \\{\\s+Some\\(reference\\) => reference == &checkpoint\\.reference\\(\\),\\s+None => checkpoint_in_chain,\\s+\\};\\s+if !root_published \\{\\s+return Ok\\(None\\);[\\s\\S]*?let covered = match logkeeper_contract::admit_covered_keys\\(\\s+self\\.head_reads\\.as_ref\\(\\), self\\.segments\\.as_ref\\(\\), self\\.segment_keys\\.as_ref\\(\\), &self\\.db, drop_limit, coverage,\\s+self\\.verifier\\.as_ref\\(\\),\\s+\\)\\.await"
+        "retirement checks exact publication or a parked predecessor before fetching": "let root_published = match published_reference \\{\\s+Some\\(reference\\) => reference == &checkpoint\\.reference\\(\\),\\s+None => checkpoint_in_chain,\\s+\\};\\s+if !root_published \\{\\s+return Ok\\(None\\);[\\s\\S]*?let covered = match logkeeper_contract::admit_covered_keys\\(\\s+self\\.head_reads\\.as_ref\\(\\), self\\.segments\\.as_ref\\(\\), self\\.segment_keys\\.as_ref\\(\\), &self\\.db, drop_limit, basis\\.named\\(\\),\\s+self\\.verifier\\.as_ref\\(\\),\\s+\\)\\.await"
       }
     },
     {

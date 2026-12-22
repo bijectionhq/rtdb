@@ -231,7 +231,8 @@ A park and a restore register their root after their seal, so each first asks `C
 A park asks before it fences its segment: a refusal leaves the head Hot, the log in place and the writer admitting again.
 A restore asks before it drops the parked segment or takes its claim: a refusal leaves the parked head and its segment as they were.
 A resumed restore asks again before it commits its record, and a refusal there gives the claim back.
-The admission is one read of the register, so it can go stale when a writer of a later epoch covers a later cut.
+The admission names the writer epoch that asked, and a park compares it before its seal, so the next writer of the database cannot use it.
+It is one read of the register, so it can go stale when a writer of a later epoch covers a later cut.
 `RootRegister::edited` decides again on the register it changes and then refuses the edit.
 `CollectionRecords::store_parked` writes the root object under the writer's own claim and returns the `ParkedObject` that `park_checkpoint` also takes, so an entry never precedes its object and a collection cannot take the object in between.
 A caller names its writer epoch with `rtdb_log::AppendAuthority`, which other crates obtain only from an observed head or from the head a seal replaces.
@@ -385,6 +386,9 @@ Its result is the only value those steps accept.
 It requires the root register to select the checkpoint, by published catalog or by a park's exact seal, and its object to open as this database's root.
 Then `DatabaseLog::name_checkpoint` asks Logkeeper to verify the evidence and the stored root and to find the cut on the chain of the public head.
 The `TrimBasis` holds the `NamedCheckpoint` that this returns, so one value carries both decisions into every puncture, drop and key sweep.
+It lives in the log crate, whose `puncture_frame`, `drop_covered_segment` and `authorize_pre_barrier_retirement` take it and refuse a segment or position it does not cover.
+The keeper-release row takes its checkpoint from it too.
+Source rules, not the crate boundary, keep `TrimCut::held` and `DatabaseLog::confirm_trim` to the ledger's decision.
 After a crash, a segment between the head and the checkpoint can be gone, and the head then cannot name the checkpoint again.
 Its records stay, and the writer owes one new root (`WriterCore::unnamed_root`), which lies in the head's own segment and so is always nameable.
 A parked probe that meets this, or whose root a newer one replaced, reports the segment undropped, and the segment goes under the newer root.

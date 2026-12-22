@@ -37,7 +37,9 @@ stored objects. `Trim.licence` says that the one reading suffices for every
 later landing (`Logkeeper.Licence`). It does not say that the entry stays. A
 later writer releases it behind a further one (`ownEntryEnds`), and what stays
 is that the newest registered object reaches the cut. `basis::stands` is the
-Verus statement for the production register. An object that opens without
+Verus statement for the production register. `Trim.root` adds that what answers
+is a covered root that no edit ever released, and `basis::never_released` is its
+Verus statement. An object that opens without
 an entry is no licence: a collection may take it before the drop lands
 (`unregisteredLoses`).
 
@@ -53,9 +55,13 @@ writable register.
   comes through `CollectionRecords::park_checkpoint`, which takes the
   `ParkedObject` that `store_parked` returns once the object is written. A
   boundary's follows the store of its object. A wake's names a parked head
-  whose object `register_woken_root` opened first. A logged one comes from a replayed `RootCovered`, whose
-  object the writer stored before it appended the publication. These orders are
-  read from the callers and no Verus proof reaches them.
+  whose object `register_woken_root` opened first. A logged one comes from a
+  replayed `RootCovered`. That record names the position of its publication
+  record, the replay accepts it only behind that very publication, and
+  `append_root` appends a publication only for a stored object.
+  `brought_object` is the Verus statement, over the publications so appended.
+  That the append takes a stored object, and that a collection leaves the
+  object until the edit lands, are read from the callers.
 
 `edited` can refuse. A takeover needs a recovered history that carries the
 logged entries (`winners::carried`), which is a fact of the replay. A park and
@@ -76,8 +82,8 @@ Scope. The entries are one decoded observation of the register. `RootRegister`
 also requires covered roots to ascend strictly by position, so it holds at most
 one for each cut. These results do not use that. `TrimBasis::covers` also
 requires the checkpoint to be of the log's database, which `Trim` leaves out
-because this model has one database. It lets nothing go above the lower of the
-opened root's own cut and the checkpoint's, and here both are `ref.through`.
+because this model has one database. The object must hold exactly the
+checkpoint's cut (`TrimCut::held`), and here both are `ref.through`.
 That a logged entry's catalog and the checkpoint come from one image is
 supplied by `PublishedCheckpoint`. `Custody` supplies the readable object, its
 selection and the acknowledged cover. No reader census is consulted here or in
@@ -393,6 +399,107 @@ theorem Trim.licence {book : List (Entry D)} {store : Store A D} {ref : RootRef 
   | logged _ h =>
     obtain ⟨e, mem, cut, _⟩ := h
     exact licensed ⟨⟨e, read e mem, Nat.le_of_eq cut.symm⟩, shelved run⟩
+
+/-! ## The root that stays
+
+`Trim.licence` ends with a stored object. A recovery also needs that object to
+be a root still, one that the register covers and never let go. -/
+
+/-- An entry stands at the cut `c`. -/
+def At (registered : Entry D → Prop) (c : Nat) : Prop := ∃ e, registered e ∧ e.cut = c
+
+/-- A shelf with its past: every cut that was ever covered, and every cut that
+an edit once left without an entry. A released cut stays released here, even if
+a replay brings its entry back. -/
+structure Past (D : Type) where
+  shelf : Shelf D
+  covered : Nat → Prop
+  released : Nat → Prop
+
+def Past.empty : Past D := ⟨Shelf.empty, fun _ => False, fun _ => False⟩
+
+inductive Passes (h : Past D) : Past D → Prop
+  | mk (t : Shelf D) (move : Move h.shelf t) :
+      Passes h ⟨t, fun c => h.covered c ∨ At t.registered c,
+        fun c => h.released c ∨ (At h.shelf.registered c ∧ ¬ At t.registered c)⟩
+
+/-- Every entry's cut is covered, and an entry lies past every released cut. -/
+def Past.Upright (h : Past D) : Prop :=
+  (∀ e, h.shelf.registered e → h.covered e.cut) ∧
+    ∀ c, h.released c → ∃ e, h.shelf.registered e ∧ c < e.cut
+
+/-- An edit that leaves a cut without an entry leaves one past it, and every
+move keeps that. -/
+theorem uprightStable : Stable Passes (Past.Upright (D := D)) := by
+  intro h u held pass
+  cases pass with
+  | mk t move =>
+    have kept : Kept h.shelf.registered t.registered := by
+      cases move with
+      | upload _ => exact fun e there => ⟨e, there, Nat.le_refl _⟩
+      | edit _ kept _ _ => exact kept
+      | collect _ _ => exact fun e there => ⟨e, there, Nat.le_refl _⟩
+    refine ⟨fun e there => Or.inr ⟨e, there, rfl⟩, fun c gone => ?_⟩
+    rcases gone with before | now
+    · obtain ⟨e, there, past⟩ := held.2 c before
+      obtain ⟨further, after, beyond⟩ := kept e there
+      exact ⟨further, after, Nat.lt_of_lt_of_le past beyond⟩
+    · obtain ⟨⟨e, there, cut⟩, absent⟩ := now
+      obtain ⟨further, after, beyond⟩ := kept e there
+      rw [cut] at beyond
+      exact ⟨further, after,
+        Nat.lt_of_le_of_ne beyond (fun same => absent ⟨further, after, same.symm⟩)⟩
+
+/-- **A registered entry is answered by a live, covered root.** The newest entry
+is covered, was never released, has its object and reaches as far. -/
+theorem Past.root {h : Past D} (upright : h.Upright) (held : Shelved h.shelf) {e : Entry D}
+    (named : h.shelf.registered e) :
+    ∃ top, Newest h.shelf.registered top ∧ h.shelf.stored top ∧ h.covered top.cut ∧
+      ¬ h.released top.cut ∧ e.cut ≤ top.cut := by
+  obtain ⟨top, last⟩ := held.1 e named
+  refine ⟨top, last, held.2 top last, upright.1 top last.1, fun gone => ?_, last.2 e named⟩
+  obtain ⟨x, there, past⟩ := upright.2 top.cut gone
+  exact Nat.not_lt_of_le (last.2 x there) past
+
+/-- `Past.root` at every past that the moves make. -/
+theorem Past.rooted {h : Past D} (run : Later Passes Past.empty h) :
+    h.Upright ∧ Shelved h.shelf := by
+  have start : (Past.empty : Past D).Upright ∧ Shelved (Past.empty : Past D).shelf :=
+    ⟨⟨fun _ there => False.elim there, fun _ gone => False.elim gone⟩,
+      ⟨fun _ there => False.elim there, fun _ top => False.elim top.1⟩⟩
+  have stable : Stable Passes (fun x : Past D => x.Upright ∧ Shelved x.shelf) := by
+    intro s t both pass
+    refine ⟨uprightStable s t both.1 pass, ?_⟩
+    cases pass with
+    | mk u move => exact shelvedStable s.shelf u both.2 move
+  exact stable.later start run
+
+/-- **What a trim leaves to recover from.** However late the drop lands, a
+covered root that was never released reaches the basis and has its object. -/
+theorem Trim.root {book : List (Entry D)} {store : Store A D} {ref : RootRef Nat D}
+    (trim : Trim book store ref) {s u : Past D} (made : Later Passes Past.empty s)
+    (read : ∀ e, e ∈ book → s.shelf.registered e) (run : Later Passes s u) :
+    ∃ top, Newest u.shelf.registered top ∧ u.shelf.stored top ∧ u.covered top.cut ∧
+      ¬ u.released top.cut ∧ ref.through ≤ top.cut := by
+  have stable : Stable Passes
+      (fun x : Past D => x.Upright ∧ Reaching ref.through x.shelf) := by
+    intro a b both pass
+    refine ⟨uprightStable a b both.1 pass, ?_⟩
+    cases pass with
+    | mk t move => exact reachingStable ref.through a.shelf t both.2 move
+  have start : s.Upright ∧ Reaching ref.through s.shelf := by
+    have rooted := Past.rooted made
+    refine ⟨rooted.1, ?_, rooted.2⟩
+    cases trim.registered with
+    | parked h =>
+      obtain ⟨e, mem, cut, _⟩ := h
+      exact ⟨e, read e mem, Nat.le_of_eq cut.symm⟩
+    | logged _ h =>
+      obtain ⟨e, mem, cut, _⟩ := h
+      exact ⟨e, read e mem, Nat.le_of_eq cut.symm⟩
+  obtain ⟨upright, ⟨e, named, reaches⟩, held⟩ := stable.later start run
+  obtain ⟨top, last, there, covered, kept, high⟩ := Past.root upright held named
+  exact ⟨top, last, there, covered, kept, Nat.le_trans reaches high⟩
 
 /-- The entry a drop was decided on can leave the register before the drop
 lands. The licence stands, because the newest entry is a further one. -/

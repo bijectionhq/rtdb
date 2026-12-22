@@ -313,6 +313,7 @@
 -- Only Logkeeper admits a key for destruction: `admit_covered_keys` gives the keys older than every segment a Hot head needs above the released cut, and `admit_ended_keys` gives every key of a log whose head is a final End. RTDB adds its own holds and computes no key age.
 -- A chain that rests on a checkpoint above `drop_limit`, as after a park, authorizes no pre-barrier deletion until the cut passes that checkpoint.
 -- A trim, a covered drop, a covered key deletion and a sealed read rest on a `NamedCheckpoint`: its evidence verifies, its root is stored, and the public head of the database names its cut. A fence certificate alone never suffices.
+-- A puncture, a covered drop and a covered key deletion also require the caller's trim decision, and check their own segment and position against it.
 -- A restore's private view names no checkpoint and destroys no key, since its turn can be cancelled back to the head it hides.
 -- A native pool handle offers the addressed database to keeper retirement scheduling on collection and ordinary maintenance.
 -- A local wake acknowledges no segment poll, delete or settlement.

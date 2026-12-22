@@ -1003,7 +1003,7 @@ class LogShellTests(ShellCase):
             ("only the public head names a checkpoint that permits a reclaim",
              "self.require_public_head()?;\n        NamedCheckpoint::confirm(", "NamedCheckpoint::confirm("),
             ("live key deletion uses the full Logkeeper operation",
-             "self.maintenance.drop_segment(segment, coverage).await?;",
+             "self.maintenance.drop_segment(segment, basis.named()).await?;",
              "self.segment_keys.delete(&self.db, segment.id).await?;"),
             ("live drop admission checks the exact observed predecessor",
              "journal_tiles_predecessor_prefix(retirements, Uuid::from_u128(pred_id.0), pred_base, pred_end)", "true"),
@@ -1019,6 +1019,15 @@ class LogShellTests(ShellCase):
              "Some(SegmentRetirementState::Withdrawn(u128::MAX)) => return Ok(DropDisposition::StillNeeded),", ""),
             ("the writer propagates the pending retry disposition", "state => state.is_some_and(|state| state.prepared()),", "state => state.is_some(),"),
             ("the writer propagates the pending retry disposition", "if !basis.covers(&log.db, end) || ", "if "),
+            ("live key deletion uses the full Logkeeper operation",
+             "!segment.db().same_database(&self.db) || !basis.covers(segment.db(), end)", "!segment.db().same_database(&self.db)"),
+            ("a pre-barrier key retirement ends at a cut its trim basis covers", "|| !basis.covers(&self.db, drop_limit)", ""),
+            ("a frame is punctured only at a position its trim basis covers",
+             "if !segment.consistent() || !basis.covers(segment.db(), at) {", "if !segment.consistent() {"),
+            ("a trim basis joins the ledger's cut to the checkpoint Logkeeper names",
+             "{ self.cut.covers(db, through) }", "{ through <= self.named.checkpoint().through }"),
+            ("a puncture without a basis exists in tests alone",
+             "#[cfg(any(test, feature = \"test-fixtures\"))]\n    pub async fn puncture_fixture(", "pub async fn puncture_fixture("),
             ("a trim basis is a registered root that opens and reaches the cut", "register.select(evidence)", "Some(evidence)"),
             ("a trim basis is a registered root that opens and reaches the cut", "selected.basis(opened.await?)", "selected.basis(Lsn(u64::MAX))"),
             ("the writer propagates the pending retry disposition",
@@ -1037,6 +1046,29 @@ class LogShellTests(ShellCase):
              ""),
         ):
             self.check_rejected_replacements("restorable-floor", law, original, (replacement,))
+
+    def test_only_the_covered_log_calls_reach_a_destruction_of_records(self):
+        frame = "self.database.db_log.puncture_frame(&page, at, segment, basis).await?;"
+        drop = "log.drop_covered_segment(segment, Lsn(extent.end), basis).await"
+        for law, original, replacement in (
+            ("only the ledger's register decision forms a trim cut",
+             "let mut next = segment.genesis.base;\n        while next <= through {",
+             "let cut = rtdb_log::TrimCut::held(basis.checkpoint().clone(), through);\n"
+             "        let mut next = segment.genesis.base;\n        while next <= through {"),
+            ("only the ledger's trim decision forms a trim basis", drop,
+             "log.drop_covered_segment(segment, Lsn(extent.end), &log.confirm_trim(cut, roots).await?).await"),
+            ("no production caller sends Logkeeper a trim or a drop past the covered drop", drop,
+             "log.maintenance.drop_segment(segment, basis.named()).await"),
+            ("no production caller sends Logkeeper a trim or a drop past the covered drop", drop,
+             "log.maintenance.trim(segment, basis.named()).await"),
+            ("only the log's covered puncture reaches the record protection", frame,
+             "self.database.db_log.puncture_fixture(&page, at, segment).await?;"),
+            ("only the log's covered puncture reaches the record protection", frame,
+             "protection.puncture(at, &opening, sealed, facts).await?;"),
+            ("the puncture behind the basis stays private",
+             "    async fn puncture_accepted(", "    pub async fn puncture_accepted("),
+        ):
+            self.check_forbidden_replacements("restorable-floor", law, original, (replacement,))
 
     def test_owner_segments_register_after_the_cas_under_the_current_epoch(self):
         """R79 §3.2 (S1, S2, S3, CR9): owner segment registration, home's acceptance, supersession and the S3 exemption."""

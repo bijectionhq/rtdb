@@ -5,7 +5,11 @@
 
 #![allow(unexpected_cfgs)]
 
-use logkeeper_contract::{Checkpoint, DbRef, Lsn};
+use logkeeper_contract::{Checkpoint, Lsn};
+#[cfg(not(verus_keep_ghost))]
+use rtdb_log::TrimCut;
+#[cfg(verus_keep_ghost)]
+use crate::trim_cut::TrimCut;
 
 use super::register::RootRegister;
 #[cfg(verus_keep_ghost)]
@@ -24,13 +28,6 @@ pub enum TrimEvidence {
 
 /// A checkpoint that the register selects. Its object has not been opened yet.
 pub(super) struct Selected { checkpoint: Checkpoint }
-
-/// The register's half of [`super::TrimBasis`]: the selected checkpoint and the last record that may go below it.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone))]
-pub(super) struct TrimCut {
-    checkpoint: Checkpoint,
-    through: Lsn,
-}
 
 #[cfg(verus_keep_ghost)]
 verus! {
@@ -53,11 +50,6 @@ impl TrimEvidence {
 
 impl Selected {
     pub(super) closed spec fn named(self) -> Checkpoint { self.checkpoint }
-}
-
-impl TrimCut {
-    pub(super) closed spec fn named(self) -> Checkpoint { self.checkpoint }
-    pub(super) closed spec fn end(self) -> u64 { self.through.0 }
 }
 
 pub(super) proof fn lower(entries: Seq<RegisteredEntry>, at: u64, below: u64)
@@ -98,6 +90,46 @@ pub(super) proof fn stands(edits: Seq<Seq<RegisteredEntry>>, at: u64)
         assert(reaches(edits[k], edits[k + 1]));
         carried_on(edits[k], edits.last(), at);
     }
+}
+
+pub(super) open spec fn covers_cut(entries: Seq<RegisteredEntry>, cut: u64) -> bool {
+    exists|j: int| 0 <= j < entries.len() && (#[trigger] entries[j]).root.0 == cut
+}
+
+proof fn stands_between(edits: Seq<Seq<RegisteredEntry>>, from: int, to: int, at: u64)
+    requires
+        0 <= from <= to < edits.len(), answers(edits[from], Some(at)),
+        forall|k: int| 0 <= k < edits.len() - 1 ==> reaches(#[trigger] edits[k], edits[k + 1]),
+    ensures answers(edits[to], Some(at)),
+{
+    let part = edits.subrange(from, to + 1);
+    assert(part[0] == edits[from]);
+    assert forall|k: int| 0 <= k < part.len() - 1 implies reaches(#[trigger] part[k], part[k + 1]) by {
+        assert(part[k] == edits[from + k] && part[k + 1] == edits[from + k + 1]);
+    }
+    stands(part, at);
+    assert(part.last() == edits[to]);
+}
+
+// A cut that some edit left without a covered root lies strictly below a
+// covered root ever after. So the newest covered root was never released,
+// and it is the one that `stands` finds. This is `Trim.root` in Lean.
+pub(super) proof fn never_released(edits: Seq<Seq<RegisteredEntry>>, held: int, without: int, cut: u64)
+    requires
+        0 <= held <= without < edits.len(), covers_cut(edits[held], cut), !covers_cut(edits[without], cut),
+        forall|k: int| 0 <= k < edits.len() - 1 ==> reaches(#[trigger] edits[k], edits[k + 1]),
+    ensures exists|j: int| 0 <= j < edits.last().len() && cut < (#[trigger] edits.last()[j]).root.0,
+{
+    let i = choose|i: int| 0 <= i < edits[held].len() && (#[trigger] edits[held][i]).root.0 == cut;
+    assert(cut <= edits[held][i].root.0);
+    stands_between(edits, held, without, cut);
+    let j = choose|j: int| 0 <= j < edits[without].len() && cut <= (#[trigger] edits[without][j]).root.0;
+    let past = edits[without][j].root.0;
+    assert(past != cut);
+    assert(past <= edits[without][j].root.0);
+    stands_between(edits, without, edits.len() - 1, past);
+    let last = choose|l: int| 0 <= l < edits.last().len() && past <= (#[trigger] edits.last()[l]).root.0;
+    assert(cut < edits.last()[last].root.0);
 }
 }
 
@@ -149,35 +181,10 @@ impl RootRegister {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Selected {
-    /// `opened` is the cut that the checkpoint's stored object holds. Nothing past it can be recovered from there.
+    /// The one call of [`TrimCut::held`]. `opened` is the cut that the checkpoint's stored object holds.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out.named() == self.named(),
-        out.end() == if opened.0 < self.named().through.0 { opened.0 } else { self.named().through.0 },
+        out.is_some() == (opened.0 == self.named().through.0),
+        out matches Some(cut) ==> cut.named() == self.named(),
     ))]
-    pub(super) fn basis(self, opened: Lsn) -> TrimCut {
-        let through = if opened.0 < self.checkpoint.through.0 { opened } else { self.checkpoint.through };
-        TrimCut { checkpoint: self.checkpoint, through }
-    }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_verify)]
-impl TrimCut {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures *out == self.named()))]
-    pub(super) fn checkpoint(&self) -> &Checkpoint { &self.checkpoint }
-
-    /// Whether `db`'s records through `through` may go.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out == (self.named().db.database() == db.database() && through.0 <= self.end()),
-    ))]
-    pub(super) fn covers(&self, db: &DbRef, through: Lsn) -> bool {
-        self.checkpoint.db.same_database(db) && through.0 <= self.through.0
-    }
-
-    /// The last position at or below `most` whose record may go.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out.0 == if most.0 < self.end() { most.0 } else { self.end() },
-    ))]
-    pub(super) fn limit(&self, most: Lsn) -> Lsn {
-        if most.0 < self.through.0 { most } else { self.through }
-    }
+    pub(super) fn basis(self, opened: Lsn) -> Option<TrimCut> { TrimCut::held(self.checkpoint, opened) }
 }

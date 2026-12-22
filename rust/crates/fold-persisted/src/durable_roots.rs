@@ -2237,19 +2237,20 @@ pub(crate) mod tests {
 
             let other = certified(writer.as_ref(), &root_at(7, 4));
             let cases = [
-                (6, parked_object(&records, db, 1, &checkpoint).await, "admitted at another cut"),
-                (7, parked_object(&records, db, 1, &other).await, "the object of another root"),
-                (7, parked_object(&records, db, 2, &checkpoint).await, "an object claimed for another epoch"),
-                (7, parked_object(&records, Uuid::from_u128(2), 1, &checkpoint).await, "an object of another database"),
+                (1, 6, parked_object(&records, db, 1, &checkpoint).await, "admitted at another cut"),
+                (2, 7, parked_object(&records, db, 1, &checkpoint).await, "admitted for the next writer"),
+                (1, 7, parked_object(&records, db, 1, &other).await, "the object of another root"),
+                (1, 7, parked_object(&records, db, 2, &checkpoint).await, "an object claimed for another epoch"),
+                (1, 7, parked_object(&records, Uuid::from_u128(2), 1, &checkpoint).await, "an object of another database"),
             ];
-            for (at, stored, why) in cases {
-                let admission = records.admit_park(db, at).await.unwrap();
+            for (epoch, at, stored, why) in cases {
+                let admission = records.admit_park(db, AppendAuthority::fixture(epoch), at).await.unwrap();
                 let refused = records.park_checkpoint(db, authority, registered, &checkpoint, admission, stored).await.unwrap_err();
                 assert_eq!(refused.code, ROOT_REGISTRY, "{why}");
                 assert!(records.read_root_register(db).await.unwrap().is_none(), "{why}");
             }
 
-            let admission = records.admit_park(db, 7).await.unwrap();
+            let admission = records.admit_park(db, authority, 7).await.unwrap();
             let stored = parked_object(&records, db, 1, &checkpoint).await;
             records.park_checkpoint(db, authority, registered, &checkpoint, admission, stored).await.unwrap();
             assert!(records.read_root_register(db).await.unwrap().unwrap().selects_seal(&checkpoint));
@@ -2282,7 +2283,7 @@ pub(crate) mod tests {
             ] {
                 assert_eq!(records.cover_boundary(db, AppendAuthority::fixture(1), registered, &bad).await.unwrap_err().code, ROOT_REGISTRY);
                 assert_eq!(records.wake_checkpoint(db, AppendAuthority::fixture(2), registered, &bad).await.unwrap_err().code, ROOT_REGISTRY);
-                let admission = records.admit_park(db, registered.0).await.unwrap();
+                let admission = records.admit_park(db, AppendAuthority::fixture(2), registered.0).await.unwrap();
                 let stored = parked_object(&records, db, 2, &bad).await;
                 assert_eq!(records.park_checkpoint(db, AppendAuthority::fixture(2), registered, &bad, admission, stored).await.unwrap_err().code, ROOT_REGISTRY);
                 assert_eq!(records.read_root_register(db).await.unwrap().unwrap(), staged);
@@ -2692,7 +2693,7 @@ pub(crate) mod tests {
             assert_eq!(handover(logkeeper_contract::SegmentId(segment.0 ^ 1)).await, None, "another segment's root hands nothing over");
 
             let stale = of(&twin.root_publish).await.unwrap();
-            let admission = records.admit_park(db, first.0).await.unwrap();
+            let admission = records.admit_park(db, AppendAuthority::fixture(2), first.0).await.unwrap();
             let stored = parked_object(&records, db, 2, &covering).await;
             records.park_checkpoint(db, AppendAuthority::fixture(2), first, &covering, admission, stored).await.unwrap();
             let register = records.read_root_register(db).await.unwrap().unwrap();

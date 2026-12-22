@@ -3,9 +3,9 @@
 use super::*;
 use logkeeper_contract::Member as KeeperMember;
 
-/// Written by the source pool before it lets a database move (`ControlFamily::PoolSegmentHold`). The database's earlier
-/// segments stay on that pool's keepers, and only the pool's own nodes may ask for them to be dropped, so the pool may not
-/// retire while this record stands.
+/// Written by a database's pool before it lets the database move or declares it lost (`ControlFamily::PoolSegmentHold`).
+/// Its segments stay on that pool's keepers, and only the pool's own nodes may ask for them to be dropped, so the pool may
+/// not retire while this record stands.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PoolSegmentHold {

@@ -96,6 +96,9 @@ mod collection;
 #[path = "../../../../rust/crates/log/src/time/deadline.rs"]
 mod deadline;
 
+#[path = "../../../../rust/crates/log/src/trim_cut.rs"]
+mod trim_cut;
+
 #[path = "../../../../rust/crates/reclaim/src/history.rs"]
 mod production;
 
@@ -695,28 +698,35 @@ fn installed_checkpoint(
 
 /// Decide a drop, then let another writer edit the same register before
 /// the drop lands. Whatever the edit is, a covered root still lies at or
-/// beyond every record that the basis lets go.
+/// beyond every record that the basis lets go. A log call destroys only
+/// what `TrimCut::covers` admits.
 fn trim_then_edit(
     register: register::RootRegister, evidence: basis::TrimEvidence, opened: Lsn,
     epoch: u64, change: edit::RootEdit<'_>,
-) -> (out: Option<(basis::TrimCut, edit::Edited)>)
+) -> (out: Option<(trim_cut::TrimCut, edit::Edited)>)
     requires register.consistent(), change.offered(),
     ensures
         out matches Some((given, edited)) ==> {
             &&& given.named() == evidence.named()
-            &&& given.end() <= evidence.named().through.0 && given.end() <= opened.0
-            &&& boundary::answers(edited.held().covered@, Some(given.end()))
+            &&& given.end() == opened.0
+            &&& forall|at: u64| at <= given.end() ==>
+                #[trigger] boundary::answers(edited.held().covered@, Some(at))
         },
-        out.is_none() ==> !evidence.selected_by(register) || register.epoch > epoch
+        out.is_none() ==> !evidence.selected_by(register) || opened.0 != evidence.named().through.0
+            || register.epoch > epoch
             || change.regresses(register, epoch) || change.released(register),
 {
     let ghost before = register.covered@;
-    let ghost at = evidence.named().through.0;
-    let given = register.select(evidence)?.basis(opened);
-    proof { basis::lower(before, at, given.end()); }
+    let given = register.select(evidence)?.basis(opened)?;
     match register.edited(epoch, change) {
         Ok(edited) => {
-            proof { basis::carried_on(before, edited.held().covered@, given.end()); }
+            proof {
+                let after = edited.held().covered@;
+                basis::carried_on(before, after, given.end());
+                assert forall|at: u64| at <= given.end() implies #[trigger] boundary::answers(after, Some(at)) by {
+                    basis::lower(after, given.end(), at);
+                }
+            }
             Some((given, edited))
         }
         Err(_) => None,
@@ -834,22 +844,170 @@ fn replayed_takeover(
 
 /// A sealed head that the register admitted registers its root. The check
 /// comes before the seal, so an unchanged register cannot refuse afterwards.
+/// No `other` writer of the database can use the admission.
 fn admitted_park(
-    register: register::RootRegister, epoch: u64, database: u128, root: RegisteredRoot, checkpoint: &Checkpoint,
+    register: register::RootRegister, epoch: u64, other: u64, database: u128, root: RegisteredRoot,
+    checkpoint: &Checkpoint,
 ) -> (out: Option<edit::Edited>)
     requires register.consistent(), register.epoch <= epoch,
     ensures
         out.is_some() == (coverage::bound(database, root, *checkpoint) && !register.newer(root.0)),
 {
-    let admission = register.admit_park(database, root.0)?;
+    let admission = match register.admit_park(database, epoch, root.0) {
+        Ok(admission) => admission,
+        Err(edit::Refused::Fenced) => { assert(false); return None; }
+        Err(edit::Refused::Regressed) => return None,
+        Err(edit::Refused::Released) => { assert(false); return None; }
+    };
+    let foreign = admission.names(database, other, root.0);
+    assert(foreign == (other == epoch));
     let record = CoveredRoot::from_checkpoint(database, root, checkpoint)?;
-    let own = admission.names(database, root.0);
+    let own = admission.names(database, epoch, root.0);
     assert(own);
     match register.edited(epoch, edit::RootEdit::Park(record)) {
         Ok(edited) => Some(edited),
         Err(edit::Refused::Fenced) => { assert(false); None }
         Err(edit::Refused::Regressed) => { assert(false); None }
         Err(edit::Refused::Released) => { assert(false); None }
+    }
+}
+
+/// Every covered root taken from the log names a publication in `put`.
+spec fn put_first(covered: Seq<CoveredRoot>, put: Set<Publication>) -> bool {
+    forall|i: int| 0 <= i < covered.len() ==> published_in(#[trigger] covered[i], put)
+}
+
+spec fn published_in(record: CoveredRoot, put: Set<Publication>) -> bool {
+    match record.evidence {
+        Coverage::Log { publication, .. } => put.contains((publication, record.root)),
+        _ => true,
+    }
+}
+
+spec fn listed_in(publications: Seq<Publication>, put: Set<Publication>) -> bool {
+    forall|i: int| 0 <= i < publications.len() ==> put.contains(#[trigger] publications[i])
+}
+
+/// A fold that looks up only old winners and the one it installs adds no
+/// other claim about a publication.
+proof fn still_put_first(before: Seq<CoveredRoot>, after: Seq<CoveredRoot>, record: CoveredRoot, put: Set<Publication>)
+    requires
+        put_first(before, put), published_in(record, put), coverage::ordered(after),
+        forall|at: u64| (#[trigger] coverage::lookup(after, at)) matches Some(held) ==>
+            held == record || coverage::lookup(before, at) == Some(held),
+    ensures put_first(after, put),
+{
+    assert forall|i: int| 0 <= i < after.len() implies published_in(#[trigger] after[i], put) by {
+        let at = after[i].root.0;
+        coverage::found(after, at, i);
+        assert(coverage::lookup(after, at) == Some(after[i]));
+        if after[i] != record {
+            assert(coverage::lookup(before, at) == Some(after[i]));
+            let j = choose|j: int| coverage::holds(before, at, j);
+            assert(before[j] == after[i]);
+        }
+    }
+}
+
+/// A writer's evidence that the root object was stored dies with it. The
+/// log keeps what shows it: each coverage record names the position of the
+/// root's publication record, and `put` holds the publications that were
+/// appended from a stored object. So long as every publication the replay
+/// reads is one of them, each root that the replay covers was stored
+/// first. The coverage record needs no premise of its own: one that names
+/// no such publication is refused. The history that a root object freezes
+/// carries the same fact to the next opening.
+fn replayed_object(
+    read: coverage::RootHistory, entry: Publication, at: u64, named: u64, root: RegisteredRoot,
+    through: u64, required: &std::collections::BTreeSet<u64>, put: Ghost<Set<Publication>>,
+) -> (out: (coverage::RootHistory, Option<coverage::RootHistory>))
+    requires
+        coverage::ordered(read.covered@), publication::ordered(read.publications@),
+        vstd::std_specs::btree::btree_set_inv(required),
+        put_first(read.covered@, put@), listed_in(read.publications@, put@), put@.contains(entry),
+    ensures
+        put_first(out.0.covered@, put@), listed_in(out.0.publications@, put@),
+        out.1 matches Some(opened) ==> put_first(opened.covered@, put@) && listed_in(opened.publications@, put@),
+{
+    let mut history = read;
+    let ghost prior = read.publications@;
+    let _ = publication::record(&mut history.publications, entry);
+    proof {
+        assert forall|i: int| 0 <= i < history.publications@.len() implies
+            put@.contains(#[trigger] history.publications@[i]) by {
+            if i < prior.len() { assert(history.publications@[i] == prior[i]); }
+            else { assert(history.publications@[i] == entry); }
+        }
+    }
+    let ghost before = history.covered@;
+    let ghost record = CoveredRoot { root, evidence: Coverage::Log { publication: named, covered: at } };
+    let accepted = coverage::cover(&mut history.covered, &history.publications, at, named, root);
+    proof {
+        if accepted {
+            let last = history.publications@.len() - 1;
+            assert(history.publications@[last] == (named, root));
+            assert(published_in(record, put@));
+            if coverage::lookup(before, root.0) is None {
+                assert(coverage::installs(before, history.covered@, record));
+                still_put_first(before, history.covered@, record, put@);
+            }
+        }
+        history.checkpoint_input(required);
+    }
+    let image = history.checkpoint(through, required);
+    proof {
+        history.checkpoint_result(through, required, &image);
+        assert forall|p: u64| (#[trigger] coverage::lookup(image.covered@, p)) matches Some(held) implies
+            coverage::lookup(history.covered@, p) == Some(held) by {
+            assert(projection::visible(history.covered@, through, p) == Some(held));
+        }
+        if image.covered@.len() > 0 {
+            let first = image.covered@[0];
+            coverage::found(image.covered@, first.root.0, 0);
+            let k = choose|k: int| coverage::holds(history.covered@, first.root.0, k);
+            assert(history.covered@[k] == first);
+            still_put_first(history.covered@, image.covered@, first, put@);
+        }
+        if let Some(p) = image.publication {
+            assert(publication::observes(history.publications@, through, p));
+            let k = choose|k: int| publication::wins(history.publications@, through, k)
+                && history.publications@[k] == p;
+            assert(put@.contains(history.publications@[k]));
+            assert(put@.contains(p));
+        }
+    }
+    let opened = image.open(through);
+    proof {
+        if let Some(next) = &opened {
+            assert forall|i: int| 0 <= i < next.publications@.len() implies
+                put@.contains(#[trigger] next.publications@[i]) by {
+                assert(i == 0 && next.publications@.last() == next.publications@[0]);
+                assert(publication::tip(next.publications@) == Some(next.publications@[0]));
+            }
+        }
+    }
+    (history, opened)
+}
+
+/// What a writer's edit can bring into the register. A sealed entry names
+/// an object that a checkpoint certifies, and an imported birth lies at cut
+/// zero. Any other entry names a root whose object was stored before its
+/// publication was appended.
+proof fn brought_object(edit: edit::RootEdit<'_>, entry: register::RegisteredEntry, put: Set<Publication>)
+    requires
+        edit.offered(), edit.brings(entry),
+        edit matches edit::RootEdit::Writer { history, .. } ==> put_first(history.covered@, put),
+    ensures
+        entry.evidence is Seal || entry.root.0 == 0 || exists|at: u64| put.contains((at, entry.root)),
+{
+    if let edit::RootEdit::Writer { history, .. } = edit {
+        let s = history.covered@;
+        let j = choose|j: int| 0 <= j < s.len() && (#[trigger] s[j]).observation() == entry;
+        assert(s[j].well_formed() && published_in(s[j], put));
+        assert(entry.root == s[j].root);
+        if let Coverage::Log { publication, .. } = s[j].evidence {
+            assert(put.contains((publication, entry.root)));
+        }
     }
 }
 

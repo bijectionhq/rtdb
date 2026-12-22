@@ -71,6 +71,10 @@ impl Seats {
             order,
             segment,
         })?;
+        // The loss vacates this pool's route while the lost segment, and what the durable point does not cover, stay on
+        // this pool's keepers under live keys. The hold comes first, so the pool cannot retire in between. A refused
+        // loss leaves a hold that ends once the database has left or ended here.
+        self.records.hold_pool_segments(&self.pool, db).await?;
         let sealed = crate::lifecycle::pool_heads::seal_end(&self.log(db), db, current.head.version, next, envelope, None).await?;
         self.release(db).await;
         match sealed {

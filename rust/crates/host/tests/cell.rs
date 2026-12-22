@@ -532,6 +532,9 @@ async fn a_declared_loss_names_a_successor_at_the_newest_durable_root_and_report
             "the successor starts at its birth root, which has no `docs`: {error:?}"),
     }
     assert!(matches!(cell.segment_key(POOL, db, s1).await.unwrap(), SegmentKey::Present(_)), "no checkpoint covers S1, so its K_S survives");
+    // The route is gone, yet the lost segment's readable bytes are still on this pool's keepers.
+    node.keeper_releases().release_holds().await.unwrap();
+    assert!(node.registers().control_records().pool_holds_segments(&node.pool()).await.unwrap(), "the pool keeps its hold while S1 has its key");
     node.kill().await;
 }
 

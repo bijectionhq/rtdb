@@ -224,6 +224,8 @@ class HistoryShellTests(ShellCase):
             ("both fresh capture and remasking use the marked ledger prefix",
              "for position in committed_prefix(positions, db, through, retired)?.into_iter()",
              "for position in positions.into_iter()"),
+            ("a ledger with entries and no mark is refused, and the mark opens before the first entry",
+             "if let Some(marks) = &self.marks { marks.open(self.database).await?; }", ""),
             ("an older refresh cannot replace a newer cached ledger prefix",
              "ledger.retired >= current.retired && ledger.newest() >= current.newest()",
              "true"),
@@ -1060,7 +1062,11 @@ class HistoryShellTests(ShellCase):
             ("writerless promotion requires the exact still protected identity at that epoch",
              "if !stored.stands_for(database, authority.epoch.0, checkpoint) {", "if false {"),
             ("writerless promotion requires the exact still protected identity at that epoch",
-             "if !admission.names(database.as_u128(), root.0) {", "if false {"),
+             "if !admission.names(database.as_u128(), authority.epoch.0, root.0) {", "if false {"),
+            ("a head admitted for another writer is never sealed",
+             "if !admission.belongs_to(own.epoch.0) { return Err(no_writer()); }", ""),
+            ("a root publication is appended only for its stored object",
+             "let root_publish = publishable.into_named();", "let root_publish = named;"),
             ("a boundary stages before storage and reopens the winner after coverage and promotion",
              "records.cover_boundary(database, epoch, registered, &checkpoint)", "records.wake_checkpoint(database, epoch, registered, &checkpoint)"),
             ("a boundary stages before storage and reopens the winner after coverage and promotion",
@@ -1079,7 +1085,7 @@ class HistoryShellTests(ShellCase):
             ("a restore is admitted by the register before its record and its seal",
              "admitted => admitted?,", "_ => unreachable!(),"),
             ("a restore is admitted by the register before its record and its seal",
-             "self.admit_restored_head(log, next(base.value.recorded())?).await?;", ""),
+             "self.admit_restored_head(log, epoch, next(base.value.recorded())?).await?;", ""),
             ("checkpoint winners are unique and ordered before indexed reuse",
              "self.open(through).ok_or_else(malformed)", "self.open(u64::MAX).ok_or_else(malformed)"),
             ("writer checkpoint and register share the requested floors and segment predecessors",
@@ -2169,7 +2175,7 @@ class HistoryShellTests(ShellCase):
             ("the staged filter and birth record seal under the same leaf and carry the same salt",
              "let sealed = payload.seal(&assigned, seal, &name)?;", "let sealed = self.seal(address, &payload).await?;"),
             ("segment puncture takes each original record with its batch",
-             'self.database.db_log.puncture_frame(&page, at, segment).await?;', ""),
+             'self.database.db_log.puncture_frame(&page, at, segment, basis).await?;', ""),
             ("the patch encodes the redacted batch and hashes only its page bytes",
              "encode_padded_page(schema.as_ref(), &redaction.batch, metadata_length, body_length)?",
              "encode_padded_page(schema.as_ref(), &batch, metadata_length, body_length)?"),
@@ -2263,8 +2269,8 @@ class HistoryShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "frame-commitment", "segment puncture takes each original record with its batch",
-            "self.database.db_log.puncture_frame(&page, at, segment).await?;",
-            ("if page.records.len() == 1 { self.database.db_log.puncture_frame(&page, at, segment).await?; }",),
+            "self.database.db_log.puncture_frame(&page, at, segment, basis).await?;",
+            ("if page.records.len() == 1 { self.database.db_log.puncture_frame(&page, at, segment, basis).await?; }",),
         )
 
         self.check_rejected_replacements(

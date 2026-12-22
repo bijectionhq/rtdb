@@ -1998,6 +1998,20 @@ Written, not run (no cargo, no terraform under the owner rule):
   and the `restore-chain`, `scoped-delivery`, `seal-evidence`, `seat-roll` and `terminal-successor` shell gates, which read `writer/src/pipeline/park.rs`.
   A restore has the same check since the next entry.
 
+- feat(erase-ledger): a ledger with entries and no masking mark is refused.
+  Nothing was compiled, tested or run through a gate.
+  Owes `cargo test --locked -p rtdb-erase-ledger -p rtdb-erasure -p rtdb-writer`, including `a_ledger_with_entries_and_no_mark_is_refused_and_every_first_entry_has_one`,
+  and the `captured-erasure` gate with its mutant.
+
+- feat(log): the calls that destroy log records take the trim decision, and a park admission belongs to one writer.
+  Nothing was compiled, tested, proved, elaborated or run through a gate.
+  Owes `cargo test --locked -p rtdb-log -p rtdb-reclaim-ledger -p rtdb-fold-persisted -p rtdb-writer -p rtdb-cell -p rtdb-cell-records -p rtdb-host`, including
+  `a_park_admitted_for_another_writer_is_refused_before_its_seal` and
+  `a_declared_loss_names_a_successor_at_the_newest_durable_root_and_reports_the_writes_above_it_lost`,
+  the Verus area `segment_collection` (`TrimCut::{held,covers,limit}`, `RootRegister::admit_park`, `ParkAdmission::{belongs_to,names}` `basis::never_released`, and the harnesses `admitted_park`, `still_put_first`, `replayed_object`, `brought_object`) with its controls `admission_moves` and `admission_of_any_writer`,
+  the gates `registered-retained-roots`, `restorable-floor`, `shard-disposal`, `frame-commitment` and `record-extension` with their mutants, the Lean module `RTDB.System.Multi.RegisteredDrop` (`uprightStable`, `Past.root`, `Trim.root`), and `check_inventory.py`.
+  `DatabaseLog::confirm_trim`, the checks in the three destroying calls and the pool hold are plain Rust, outside Verus.
+
 - feat(reclaim-ledger): one verified function edits the root register and one makes a trim basis.
   Nothing was compiled, tested, proved, elaborated or run through a gate.
   Owes `cargo test --locked -p rtdb-reclaim-ledger -p rtdb-fold-persisted -p rtdb-erasure -p rtdb-writer -p rtdb-cell -p rtdb-maintenance`, including

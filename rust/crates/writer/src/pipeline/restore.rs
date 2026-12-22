@@ -414,7 +414,7 @@ impl Forks<'_> {
         let epoch = AppendAuthority::succeeding(&base).ok_or_else(invalid_restore)?;
         let at = next(base.value.recorded())?;
         if working.version > base.version && matches!(working.value, Head::Cold(..)) {
-            let admission = self.admit_restored_head(log, at).await?;
+            let admission = self.admit_restored_head(log, epoch, at).await?;
             if let Some(recorded) = &saved_head {
                 if recorded.publication_epoch != scope.successor_epoch || recorded.serving_epoch != scope.predecessor_epoch {
                     return Err(invalid_restore());
@@ -454,7 +454,7 @@ impl Forks<'_> {
             }
         };
         // The register's own refusal would come once the record is committed and the head Cold, where every retry meets it.
-        let admission = match self.admit_restored_head(log, at).await {
+        let admission = match self.admit_restored_head(log, epoch, at).await {
             Err(error) if error.code == rtdb_reclaim_ledger::errors::ROOT_REGRESSED && attempt.uncommitted() => {
                 attempt.decline().await?;
                 return Err(error);
@@ -690,15 +690,16 @@ impl Forks<'_> {
     /// A register that would refuse the restored root refuses here, with the parked head and its segment in place.
     async fn settle_restore_base(&mut self, log: &DatabaseLog, base: &Versioned<Head>) -> Result<()> {
         if !matches!(base.value, Head::Cold(..)) || base.value.checkpoint().is_none() { return Ok(()); }
-        self.admit_restored_head(log, next(base.value.recorded())?).await?;
+        let epoch = AppendAuthority::succeeding(base).ok_or_else(invalid_restore)?;
+        self.admit_restored_head(log, epoch, next(base.value.recorded())?).await?;
         self.open_restore_base(log, base).await?;
         self.drop_parked_restore_segment(log, base).await
     }
 
-    /// The register's permission for the head this restore seals at `at`, the record it adds to its parked base.
-    async fn admit_restored_head(&self, log: &DatabaseLog, at: Lsn) -> Result<ParkAdmission> {
+    /// The register's permission for the head this restore seals under `epoch` at `at`, the record it adds to its parked base.
+    async fn admit_restored_head(&self, log: &DatabaseLog, epoch: AppendAuthority, at: Lsn) -> Result<ParkAdmission> {
         rtdb_reclaim_ledger::collection::CollectionRecords::new(self.database.store.as_ref())
-            .admit_park(log.database(), at.0).await
+            .admit_park(log.database(), epoch, at.0).await
     }
 
     async fn drop_parked_restore_segment(&mut self, log: &DatabaseLog, base: &Versioned<Head>) -> Result<()> {

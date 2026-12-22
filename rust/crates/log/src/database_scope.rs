@@ -1008,12 +1008,15 @@ impl DatabaseLog {
         ).await
     }
 
-    /// Sends the full Logkeeper operation, which admits the drop before sending the key delete.
-    pub async fn drop_covered_segment(&self, segment: &SegmentRef, coverage: &NamedCheckpoint) -> WriteResult<RegionalSegmentDrop> {
-        if !segment.consistent() || !segment.db().same_database(&self.db) {
+    /// Destroys the key of `segment`, whose records end at `end`, all below `basis`. Logkeeper finds the segment's end itself
+    /// before it sends the delete, and refuses one past the same checkpoint, so a wrong `end` lets nothing more go.
+    pub async fn drop_covered_segment(
+        &self, segment: &SegmentRef, end: Lsn, basis: &crate::TrimBasis,
+    ) -> WriteResult<RegionalSegmentDrop> {
+        if !segment.consistent() || !segment.db().same_database(&self.db) || !basis.covers(segment.db(), end) {
             return Err(Refusal::InvalidBasis.into());
         }
-        self.maintenance.drop_segment(segment, coverage).await?;
+        self.maintenance.drop_segment(segment, basis.named()).await?;
         Ok(self.regional_segment_drop(segment.id))
     }
 
@@ -1179,11 +1182,11 @@ impl DatabaseLog {
     /// [`PreBarrierAuthorization`] token ONLY after verifying every required safety precondition:
     /// 1. `observed` is a freshly observed `Head::Hot` for `self.db` (not `Cold`, `End`, or `LostEnd`), read from the
     ///    public register and not through a restore's private view,
-    /// 2. `checkpoint` is for `self.db`, is one that the public head named, and matches the publication selected by the writer
+    /// 2. `basis` is the ledger's trim decision for `self.db`, and its checkpoint matches the publication selected by the writer
     ///    (or equals a verified same-database parked predecessor checkpoint in the walked chain),
     /// 3. The installed head reaches `barrier_parent` consuming exactly the supplied walk.
     ///    Its predecessor has a positive regional tombstone and keepers answer punctured or absent,
-    /// 4. `barrier.end <= drop_limit <= checkpoint.through`, and
+    /// 4. `barrier.end <= drop_limit`, and `basis` covers `drop_limit`, and
     /// 5. `birth`, `last_restore`, checkpoint segments, every walked live and tombstoned segment,
     ///    the barrier segment, and all `held_segments` are inserted into `protected`, and
     /// 6. Logkeeper's `admit_covered_keys` reads the public head itself and finds the live key of every segment the
@@ -1191,7 +1194,7 @@ impl DatabaseLog {
     pub async fn authorize_pre_barrier_retirement(
         &self,
         observed: HeadObservation,
-        coverage: &NamedCheckpoint,
+        basis: &crate::TrimBasis,
         published_reference: Option<&logkeeper_contract::RootReference>,
         drop_limit: Lsn,
         walked_live: &[SegmentRef],
@@ -1199,7 +1202,7 @@ impl DatabaseLog {
         barrier_parent: &SegmentRef,
         held_segments: impl IntoIterator<Item = SegmentId>,
     ) -> Result<Option<PreBarrierAuthorization>> {
-        let checkpoint = coverage.checkpoint();
+        let checkpoint = basis.checkpoint();
         if self.require_public_head().is_err() || crate::lost_end::LostEnd::is_lost(&observed.head.value) {
             return Ok(None);
         }
@@ -1252,7 +1255,7 @@ impl DatabaseLog {
         if barrier.base.0 == 0
             || barrier.end.0.saturating_add(1) < barrier.base.0
             || barrier.end > drop_limit
-            || drop_limit > checkpoint.through
+            || !basis.covers(&self.db, drop_limit)
         {
             return Ok(None);
         }
@@ -1270,7 +1273,7 @@ impl DatabaseLog {
             return Ok(None);
         };
         let covered = match logkeeper_contract::admit_covered_keys(
-            self.head_reads.as_ref(), self.segments.as_ref(), self.segment_keys.as_ref(), &self.db, drop_limit, coverage,
+            self.head_reads.as_ref(), self.segments.as_ref(), self.segment_keys.as_ref(), &self.db, drop_limit, basis.named(),
             self.verifier.as_ref(),
         ).await {
             Ok(covered) => covered,

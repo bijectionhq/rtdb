@@ -2190,6 +2190,8 @@ async fn archived_birth_evidence_is_collected_strictly_below_the_committed_floor
     let basis = writer.write_view().trim_basis(&child, rtdb_reclaim_ledger::collection::TrimEvidence::Parked(coverage.clone())).await.unwrap();
     let above = Lsn(coverage.through.0 + 1);
     assert!(writer.write_view().puncture_segment_records(&child, &segment, above, &basis).await.is_err(), "nothing above the basis goes");
+    assert!(child.drop_covered_segment(&segment, above, &basis).await.is_err(), "nor does a segment that ends above it");
+    assert!(log.holds_key(segment.id));
     assert!(writer.db_log.open_frame(&available, at, &segment).await.unwrap().is_some());
     writer.write_view().puncture_segment_records(&child, &segment, coverage.through, &basis).await.unwrap();
     assert!(writer.db_log.open_frame(&available, at, &segment).await.unwrap().is_none());
@@ -2230,6 +2232,21 @@ async fn archived_birth_evidence_is_collected_strictly_below_the_committed_floor
     ).unwrap();
     Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(&cell.logs.observer(ended.db()), ended).await.unwrap();
     assert!(archive.cut(Lsn(later)).await.unwrap().is_none());
+}
+
+#[tokio::test]
+async fn a_park_admitted_for_another_writer_is_refused_before_its_seal() {
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    writer.apply_transaction(&put(1, 1, "kept")).await.unwrap();
+    let next = AppendAuthority::fixture(writer.authority().unwrap().epoch.0 + 1);
+    let mut parked = writer.seat_lifecycle().park_cold().await.unwrap();
+    parked.admission = CollectionRecords::new(cell.store.as_ref())
+        .admit_park(DATABASE, next, parked.root.through.0).await.unwrap();
+    assert!(writer.seat_lifecycle().seal_parked(parked).await.is_err());
+    assert!(matches!(handle.head().await.unwrap().value, Head::Hot { .. }), "the refusal precedes the seal");
 }
 
 #[tokio::test]
@@ -5488,7 +5505,7 @@ async fn takeover_after_the_boundary_control_lands_before_promotion() {
     let image = ColdImage::of_cold_head(&sealed.value).unwrap();
     let ColdRoot::Root(root) = image.decode().unwrap() else { panic!("parked checkpoint") };
     let stored = rtdb_fold_persisted::durable_roots::publication::put_cold(&cell.store, DATABASE, own.epoch.0, &image).await.unwrap();
-    let admission = records.admit_park(DATABASE, image.through.0).await.unwrap();
+    let admission = records.admit_park(DATABASE, own, image.through.0).await.unwrap();
     let refused = third.flush_read().register_parked_root(own, &hot, admission, stored).await.unwrap_err();
     assert_eq!(refused.code, crate::errors::PARK_HEAD, "a Hot head names no parked root, whatever object was written");
     let final_roots = records.read_root_register(DATABASE).await.unwrap().unwrap();
@@ -5799,6 +5816,9 @@ async fn sealed_over_an_unmarked_erase(cell: &Cell, log: &Mem, entry_written: bo
     let (handle, cold) = born(cell, log).await;
     let mut first = wake(cell, &handle, cold).await;
     first.apply_transaction(&super::put_subject(1, 1)).await.unwrap();
+    if entry_written {
+        first.options.masking_marks.as_ref().expect("the cell keeps masking marks").open(DATABASE).await.unwrap();
+    }
     cell.marks.failing.store(true, Ordering::SeqCst);
     if !entry_written {
         cell.faults.fail_next_write("/erase-ledger/");

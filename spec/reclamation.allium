@@ -280,7 +280,10 @@ entity KeeperRelease {
     -- Every node of the pool asks again every KEEPER_RELEASE_RETRY.
     -- physical_destruction_bound states by when the bytes of a backlog are gone, counted from the tombstones, while every member answers and a node of the pool runs.
     -- A database's disposal does not end while a row of it remains.
+    -- The row takes its checkpoint from the same trim decision as the drop, which must cover the segment to its end.
     -- The hold on the pool a database left ends only when no segment of that pool has a live key and no row names the pool.
+    -- A declared loss takes that hold before its End, and for a lost log the search for live keys starts at the lost segment.
+    -- The segments of an ended log get no row yet. Once their keys are tombstoned in both regions nobody can read their bytes, and no request removes them from the keepers.
     members: List<MemberBytes>
     key_tombstoned: Boolean
 }
@@ -396,6 +399,8 @@ entity SegmentRetirement {
     -- The writer's own pass over a deferred parked segment requires the same selection before its first root is published.
     -- A successor that opens over a deferred parked segment never waits for that selection. When the register has moved past the park's seal, it records the drop as outstanding, opens, and drops the segment under its own newer root.
     -- The trim decision ends with Logkeeper's NamedCheckpoint, and every puncture, drop and key sweep takes that one value.
+    -- The log's own puncture, segment drop and key sweep refuse a segment or a position that the decision does not cover.
+    -- A park admission names the writer epoch that asked, and the next writer cannot seal or register with it.
     -- When the head cannot name the newest root's checkpoint, since a segment between them is gone, nothing goes and one new root is due.
     -- A parked probe whose root is replaced or cannot be named leaves the segment undropped for the newer root and fails no wake.
     -- A repeated parked drop whose journal row is already settled answers from that row, whatever the register selects by then.
