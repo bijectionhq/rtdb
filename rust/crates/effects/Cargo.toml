@@ -9,6 +9,7 @@ publish.workspace = true
 [features]
 deterministic = ["tokio/test-util"]
 buggify = []
+sancov = []
 
 [dependencies]
 logkeeper-contract = { workspace = true, features = ["host"] }

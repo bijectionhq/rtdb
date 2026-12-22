@@ -844,6 +844,7 @@ impl SchedulerState {
 pub struct Consultation {
     state: Arc<Mutex<SchedulerState>>,
     origin: tokio::time::Instant,
+    base_elapsed: Duration,
     monotonic: Arc<dyn Monotonic>,
 }
 
@@ -1036,9 +1037,11 @@ impl Consultation {
     }
 
     fn elapsed_micros(&self) -> u128 {
-        tokio::time::Instant::from_std(self.monotonic.now().into_std())
-            .saturating_duration_since(self.origin)
-            .as_micros()
+        self.base_elapsed.as_micros().saturating_add(
+            tokio::time::Instant::from_std(self.monotonic.now().into_std())
+                .saturating_duration_since(self.origin)
+                .as_micros(),
+        )
     }
 }
 
@@ -1213,6 +1216,7 @@ struct VirtualTime {
     executor: tokio::runtime::Handle,
     origin: tokio::time::Instant,
     epoch: WallTime,
+    base_elapsed: Duration,
 }
 
 #[cfg(any(test, feature = "deterministic"))]
@@ -1229,9 +1233,13 @@ impl Monotonic for VirtualTime {
         Tick::from_std(tokio::time::Instant::now().into_std())
     }
 
-    /// Virtual time never suspends: elapsed virtual time since this port's origin.
+    /// Virtual time never suspends: elapsed virtual time since this port's origin (including any
+    /// inherited parent duration after [`DeterministicEffects::fork_snapshot`]).
     fn through_suspend(&self) -> Option<Duration> {
-        Some(tokio::time::Instant::now().saturating_duration_since(self.origin))
+        Some(
+            self.base_elapsed
+                .saturating_add(tokio::time::Instant::now().saturating_duration_since(self.origin)),
+        )
     }
 
     fn sleep_until(&self, deadline: Tick) -> Pause<'_> {
@@ -1250,7 +1258,9 @@ impl Monotonic for VirtualTime {
 #[cfg(any(test, feature = "deterministic"))]
 impl WallClock for VirtualTime {
     fn now(&self) -> WallTime {
-        let elapsed = tokio::time::Instant::now().saturating_duration_since(self.origin);
+        let elapsed = self
+            .base_elapsed
+            .saturating_add(tokio::time::Instant::now().saturating_duration_since(self.origin));
         self.epoch.saturating_add(elapsed)
     }
 }
@@ -1360,7 +1370,9 @@ impl Drop for ThreadEntropyGuard {
 pub struct DeterministicEffects {
     runtime: tokio::runtime::Runtime,
     seed: Seed,
+    epoch: WallTime,
     origin: tokio::time::Instant,
+    base_elapsed: Duration,
     state: Arc<Mutex<SchedulerState>>,
     effects: Effects,
     thread_entropy: Arc<SeededEntropy>,
@@ -1373,7 +1385,7 @@ impl DeterministicEffects {
     }
 
     pub fn with_epoch(seed: Seed, epoch: WallTime, faults: FaultPlan) -> Result<Self> {
-        Self::build(seed, epoch, faults, None)
+        Self::build(seed, epoch, Duration::ZERO, SchedulerState::new(seed, faults), None)
     }
 
     pub fn with_on_park(
@@ -1382,13 +1394,56 @@ impl DeterministicEffects {
         faults: FaultPlan,
         on_park: impl Fn() + Send + Sync + 'static,
     ) -> Result<Self> {
-        Self::build(seed, epoch, faults, Some(Box::new(on_park)))
+        Self::build(
+            seed,
+            epoch,
+            Duration::ZERO,
+            SchedulerState::new(seed, faults),
+            Some(Box::new(on_park)),
+        )
+    }
+
+    /// Forks a fresh paused deterministic runtime at the exact virtual clock instant of `self`,
+    /// preserving `through_suspend()` and `wall().now()` continuity while re-seeding entropy and
+    /// fault sampling with `branch_seed`. When `faults` is `None`, inherits the parent's current
+    /// [`FaultPlan`] and active runtime partitions.
+    pub fn fork_snapshot(&self, branch_seed: Seed, faults: Option<FaultPlan>) -> Result<Self> {
+        let parent_elapsed = self.elapsed();
+        let next_state = {
+            let guard = self
+                .state
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            match faults {
+                Some(plan) => SchedulerState::new(branch_seed, plan),
+                None => SchedulerState {
+                    plan: guard.plan.clone(),
+                    rng: FaultRng::new(branch_seed),
+                    dynamic_enabled: guard.dynamic_enabled,
+                    call_partitions: guard.call_partitions.clone(),
+                    stream_partitions: guard.stream_partitions.clone(),
+                    counts: guard.counts.clone(),
+                    trace: Vec::new(),
+                },
+            }
+        };
+        Self::build(branch_seed, self.epoch, parent_elapsed, next_state, None)
+    }
+
+    /// Total virtual duration elapsed since the root epoch (including inherited parent elapsed
+    /// time after [`Self::fork_snapshot`]).
+    pub fn elapsed(&self) -> Duration {
+        let local = self.runtime.block_on(async {
+            tokio::time::Instant::now().saturating_duration_since(self.origin)
+        });
+        self.base_elapsed.saturating_add(local)
     }
 
     fn build(
         seed: Seed,
         epoch: WallTime,
-        faults: FaultPlan,
+        base_elapsed: Duration,
+        scheduler_state: SchedulerState,
         on_park: Option<Box<dyn Fn() + Send + Sync + 'static>>,
     ) -> Result<Self> {
         let mut builder = tokio::runtime::Builder::new_current_thread();
@@ -1403,7 +1458,12 @@ impl DeterministicEffects {
             Anomaly::from_code(crate::errors::DETERMINISTIC_RUNTIME, format!("Could not build paused deterministic runtime: {error}"))
         })?;
         let origin = runtime.block_on(async { tokio::time::Instant::now() });
-        let time = Arc::new(VirtualTime { origin, epoch, executor: runtime.handle().clone() });
+        let time = Arc::new(VirtualTime {
+            origin,
+            epoch,
+            base_elapsed,
+            executor: runtime.handle().clone(),
+        });
         let entropy: Arc<dyn Entropy> = Arc::new(SeededEntropy::new(seed));
         let effects = Effects::new(
             Arc::clone(&time) as Arc<dyn Monotonic>,
@@ -1414,8 +1474,10 @@ impl DeterministicEffects {
         Ok(Self {
             runtime,
             seed,
+            epoch,
             origin,
-            state: Arc::new(Mutex::new(SchedulerState::new(seed, faults))),
+            base_elapsed,
+            state: Arc::new(Mutex::new(scheduler_state)),
             effects,
             thread_entropy: Arc::new(SeededEntropy::new(seed.component(THREAD_ENTROPY_COMPONENT))),
         })
@@ -1443,6 +1505,7 @@ impl DeterministicEffects {
         Consultation {
             state: Arc::clone(&self.state),
             origin: self.origin,
+            base_elapsed: self.base_elapsed,
             monotonic: Arc::clone(self.effects.monotonic()),
         }
     }
@@ -1950,5 +2013,39 @@ mod tests {
         assert_eq!(reduced.len(), 2);
         assert!(reduced.iter().any(|e| matches!(e.outcome, TraceOutcome::Refuse(_))));
         assert!(reduced.iter().any(|e| e.outcome == TraceOutcome::LoseAck));
+    }
+
+    #[test]
+    fn fork_snapshot_preserves_virtual_time_continuity_and_isolates_branches() {
+        let parent = DeterministicEffects::new(Seed(7), FaultPlan::empty()).unwrap();
+        let parent_effects = parent.effects();
+        parent.block_on(async {
+            parent_effects.monotonic().sleep(Duration::from_secs(12)).await;
+        });
+        let parent_wall = parent.block_on(async { parent_effects.wall().now() });
+        let parent_elapsed = parent.elapsed();
+        assert_eq!(parent_elapsed, Duration::from_secs(12));
+
+        let branch_a = parent.fork_snapshot(Seed(101), None).unwrap();
+        let branch_b = parent.fork_snapshot(Seed(202), None).unwrap();
+
+        let wall_a0 = branch_a.block_on(async { branch_a.effects().wall().now() });
+        let wall_b0 = branch_b.block_on(async { branch_b.effects().wall().now() });
+        assert_eq!(wall_a0, parent_wall);
+        assert_eq!(wall_b0, parent_wall);
+        assert_eq!(
+            branch_a.block_on(async { branch_a.effects().monotonic().through_suspend() }),
+            Some(Duration::from_secs(12))
+        );
+
+        branch_a.block_on(async {
+            branch_a.effects().monotonic().sleep(Duration::from_secs(5)).await;
+        });
+        assert_eq!(branch_a.elapsed(), Duration::from_secs(17));
+        assert_eq!(branch_b.elapsed(), Duration::from_secs(12));
+        assert_ne!(
+            branch_a.effects().entropy().draw_u64().unwrap(),
+            branch_b.effects().entropy().draw_u64().unwrap()
+        );
     }
 }

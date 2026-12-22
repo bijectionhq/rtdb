@@ -11,6 +11,7 @@ pub mod core_dumps;
 pub mod cpu;
 pub mod deterministic;
 pub mod entropy;
+pub mod guidance;
 pub mod manual;
 pub mod panics;
 pub mod plaintext_hold;
