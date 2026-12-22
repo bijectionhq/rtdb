@@ -2,9 +2,9 @@ import RTDB.Link.Generated
 import RTDB.Repr.CowSplit
 
 /-! The width the copy-on-write writer cuts its runs at (`rust/crates/cow-tree/src/split_step.rs`) is
-`RTDB.Repr.CowSplit.splitWidth`, which `splitWidth_eq` writes as Bijection's `Theory.CowLayout.splitWidth`. The exec
-`page_width` ensures `split_width` and `cut_pages` the placement `cut_places` states (Verus area `cow_split`). `settle`
-re-cuts a lone last child with the page before it at `tail_cut`, `RTDB.Repr.CowSplit.tailCut`. -/
+`RTDB.Repr.CowSplit.splitWidth`, which `splitWidth_eq` writes as Bijection's `Theory.CowLayout.splitWidth`. The writer
+cuts with `cut_balanced`, whose page sizes are `balanced_size`, `RTDB.Repr.CowSplit.balancedSize` (Verus area
+`cow_split`). -/
 
 namespace RTDB.Link.cow_split
 
@@ -23,14 +23,14 @@ theorem link_split_width (count max : Nat) :
   unfold split_width RTDB.Repr.CowSplit.splitWidth
   rw [link_page_total, link_rounded_up]
 
-theorem link_tail_cut (width : Nat) :
-    tail_cut width = RTDB.Repr.CowSplit.tailCut width := by
-  unfold tail_cut RTDB.Repr.CowSplit.tailCut
-  rfl
+theorem link_balanced_size (count max page : Nat) :
+    balanced_size count max page = RTDB.Repr.CowSplit.balancedSize count max page := by
+  unfold balanced_size RTDB.Repr.CowSplit.balancedSize
+  rw [link_page_total]
 
 #print axioms link_rounded_up
 #print axioms link_page_total
 #print axioms link_split_width
-#print axioms link_tail_cut
+#print axioms link_balanced_size
 
 end RTDB.Link.cow_split

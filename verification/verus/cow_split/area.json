@@ -1,73 +1,68 @@
 {
-  "summary": "The copy-on-write writer's page width is split_width (ceil(count / pages) over ceil(count / max) pages, at least one), and cut_pages puts the items from page * width up to the next page's start on each page, none empty, covering the run in order. settle publishes a branch's children as pages of at least two and at most split_width children, in order (a single child is handed back, and a lone child left at the end joins the page before it, re-cut at tail_cut), so no published branch page holds a single child.",
-  "flags": ["--no-external-by-default", "--verify-module", "production", "--rlimit", "40"],
+  "summary": "The copy-on-write writer cuts a run with cut_balanced: page_total(n, max) = ceil(n / max) pages (at least one), the first n % pages taking n / pages + 1 items and the rest n / pages (balanced_size), in order, so no page is empty, none exceeds split_width(n, max) <= max, and every page holds at least max / 2 once the run does (balanced_fill). under_half is the merge rule (a run under max / 2 joins a neighbouring sibling's run before it is cut) and join_runs the key-ordered join, which holds max / 2 whenever either side does.",
+  "flags": [
+    "--no-external-by-default",
+    "--verify-module",
+    "production",
+    "--rlimit",
+    "40"
+  ],
   "required_functions": {
     "proof::production::ceil_div": "rust/crates/cow-tree/src/split_step.rs",
-    "proof::production::page_width": "rust/crates/cow-tree/src/split_step.rs",
-    "proof::production::cut_pages": "rust/crates/cow-tree/src/split_step.rs",
-    "proof::production::tail_split": "rust/crates/cow-tree/src/split_step.rs",
-    "proof::production::settle": "rust/crates/cow-tree/src/split_step.rs"
+    "proof::production::cut_balanced": "rust/crates/cow-tree/src/split_step.rs",
+    "proof::production::under_half": "rust/crates/cow-tree/src/split_step.rs",
+    "proof::production::join_runs": "rust/crates/cow-tree/src/split_step.rs",
+    "proof::production::balanced_fill": "rust/crates/cow-tree/src/split_step.rs",
+    "proof::production::rounded_up_covers": "rust/crates/cow-tree/src/split_step.rs"
   },
   "controls": {
     "width_without_the_page_floor": {
-      "mutate": [{
-        "file": "rust/crates/cow-tree/src/split_step.rs",
-        "find": "    let pages = if pages <= 1 { 1 } else { pages };\n",
-        "replace": "    let pages = if pages <= 1 { 2 } else { pages };\n"
-      }],
-      "expect": [{
-        "file": "rust/crates/cow-tree/src/split_step.rs",
-        "function": "page_width",
-        "category": "postcondition not satisfied"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/cow-tree/src/split_step.rs",
+          "find": "    let pages = if pages <= 1 { 1 } else { pages };\n",
+          "replace": "    let pages = if pages <= 1 { 2 } else { pages };\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cow-tree/src/split_step.rs",
+          "function": "cut_balanced",
+          "category": "invariant not satisfied before loop"
+        }
+      ]
     },
-    "last_page_dropped": {
-      "mutate": [{
-        "file": "rust/crates/cow-tree/src/split_step.rs",
-        "find": "    if rest.len() > 0 {\n",
-        "replace": "    if rest.len() > width {\n"
-      }],
-      "expect": [{
-        "file": "rust/crates/cow-tree/src/split_step.rs",
-        "function": "cut_pages",
-        "category": "postcondition not satisfied"
-      }]
+    "quarter_full_counts_as_half": {
+      "mutate": [
+        {
+          "file": "rust/crates/cow-tree/src/split_step.rs",
+          "find": "    len < max / 2\n}\n",
+          "replace": "    len < max / 4\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cow-tree/src/split_step.rs",
+          "function": "under_half",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
-    "lone_tail_published": {
-      "mutate": [{
-        "file": "rust/crates/cow-tree/src/split_step.rs",
-        "find": "    if pages[last].len() != 1 {\n",
-        "replace": "    if pages[last].len() != 0 {\n"
-      }],
-      "expect": [{
-        "file": "rust/crates/cow-tree/src/split_step.rs",
-        "function": "settle",
-        "category": "postcondition not satisfied"
-      }]
-    },
-    "two_children_handed_back": {
-      "mutate": [{
-        "file": "rust/crates/cow-tree/src/split_step.rs",
-        "find": "    if count < 2 {\n",
-        "replace": "    if count < 3 {\n"
-      }],
-      "expect": [{
-        "file": "rust/crates/cow-tree/src/split_step.rs",
-        "function": "settle",
-        "category": "assertion failed"
-      }]
-    },
-    "tail_cut_at_the_end": {
-      "mutate": [{
-        "file": "rust/crates/cow-tree/src/split_step.rs",
-        "find": "    width / 2 + 1\n}\n",
-        "replace": "    width\n}\n"
-      }],
-      "expect": [{
-        "file": "rust/crates/cow-tree/src/split_step.rs",
-        "function": "tail_split",
-        "category": "postcondition not satisfied"
-      }]
+    "sibling_joined_out_of_order": {
+      "mutate": [
+        {
+          "file": "rust/crates/cow-tree/src/split_step.rs",
+          "find": "    left.append(&mut right);\n    left\n",
+          "replace": "    right.append(&mut left);\n    right\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cow-tree/src/split_step.rs",
+          "function": "join_runs",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

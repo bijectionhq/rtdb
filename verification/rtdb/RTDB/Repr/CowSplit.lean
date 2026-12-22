@@ -13,11 +13,11 @@ How the copy-on-write writer (`cow-tree` `Writer::leaves` and `Writer::branches`
 * `cut`: `cut_pages`, `w` items per page in order, whose Verus contract (area `cow_split`) says page `i` holds the
   items from `i * w` up to `(i + 1) * w`. `cut_places`: item `k` lands on page `k / w` at place `k % w`, Bijection's
   `CowLayout.cowPage`.
-* `tailCut`: `settle` (`split_step.rs`, Verus area `cow_split`), how a branch's children become pages. When the cut
-  leaves a single child at the end, that child and the full page before it are re-cut after `tailCut w` of their
-  `w + 1`. `tailCut_two`: both pages then hold between two and `w` children once `w ≥ 3`, which Verus
-  `lone_tail_width` proves of every such cut at `MAX_FANOUT`, so no published branch page holds a single child.
-  Fault control `tail_needs_three`: at `w = 2` the second page would hold one.
+* `balancedSize`: `split_step.rs` `cut_balanced`, the cut the writer runs since 22 Dec. Page `p` of a run of `n`
+  takes `n / pages + 1` items for the first `n % pages` pages and `n / pages` after, over `pageTotal n M` pages
+  (link `balanced_size`). `balancedSize_within`: every page takes between `n / pages` and `splitWidth n M`. `cut`
+  and `cut_places` above describe the cut at `k / w` the writer ran before; Bijection's `CowLayout.rtdb_page` owes
+  its restatement for the balanced cut.
 -/
 
 namespace RTDB.Repr.CowSplit
@@ -97,25 +97,29 @@ theorem cut_places {α : Type} (w : Nat) (pos : 0 < w) (xs : List α) (k : Nat) 
     ((cut w xs)[k / w]?).bind (fun page => page[k % w]?) = xs[k]? :=
   cutN_places w pos xs.length xs k inside (Nat.lt_of_le_of_lt (Nat.div_le_self k w) inside)
 
-/-- Where the writer re-cuts a full page of `w` children and the single child left over after it (`split_step.rs`
-`tail_cut`, link area `cow_split`): the first page takes `w / 2 + 1` of the `w + 1`, the second the rest. -/
-def tailCut (w : Nat) : Nat := w / 2 + 1
+/-- The items page `p` takes when `n` items are cut evenly over `pageTotal n M` pages (`split_step.rs`
+`balanced_size`, link area `cow_split`): one more than `n / pages` for the first `n % pages` pages. -/
+def balancedSize (n M p : Nat) : Nat :=
+  n / pageTotal n M + if p < n % pageTotal n M then 1 else 0
 
-/-- **Both re-cut pages hold at least two children and at most `w`** once a page is at least three wide. -/
-theorem tailCut_two (w : Nat) (wide : 3 ≤ w) :
-    2 ≤ tailCut w ∧ tailCut w ≤ w ∧ 2 ≤ w + 1 - tailCut w ∧ w + 1 - tailCut w ≤ w := by
-  unfold tailCut
-  omega
-
-/-- Fault control: at width two the second re-cut page would hold a single child, so `tailCut_two` needs its
-`3 ≤ w`, which `lone_tail_width` supplies. -/
-theorem tail_needs_three : 2 + 1 - tailCut 2 = 1 := by decide
+/-- **No page of the even cut takes fewer than `n / pages` items or more than `splitWidth n M`.** -/
+theorem balancedSize_within (n M p : Nat) :
+    n / pageTotal n M ≤ balancedSize n M p ∧ balancedSize n M p ≤ splitWidth n M := by
+  have total : 0 < pageTotal n M := by
+    unfold pageTotal
+    split <;> omega
+  have nonzero : pageTotal n M ≠ 0 := by omega
+  unfold balancedSize splitWidth ceilDiv
+  simp only [nonzero, if_false]
+  generalize n / pageTotal n M = q
+  generalize n % pageTotal n M = r
+  split <;> split <;> omega
 
 /-- A run shorter than a page is one page that holds all of it. -/
 theorem a_short_run_is_one_page : splitWidth 3 2048 = 3 ∧ pageTotal 3 2048 = 1 := by decide
 
 #print axioms splitWidth_eq
 #print axioms cut_places
-#print axioms tailCut_two
+#print axioms balancedSize_within
 
 end RTDB.Repr.CowSplit

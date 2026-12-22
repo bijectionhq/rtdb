@@ -14,10 +14,10 @@
     "theorem": "link_page_total"
   },
   {
-    "name": "a_lone_tail_cut_at_its_half",
+    "name": "every_page_takes_the_base",
     "file": "rust/crates/cow-tree/src/split_step.rs",
-    "find": "    pub open spec fn tail_cut(width: nat) -> nat {\n        width / 2 + 1",
-    "replace": "    pub open spec fn tail_cut(width: nat) -> nat {\n        width / 2",
-    "theorem": "link_tail_cut"
+    "find": "{ 1nat } else { 0nat }",
+    "replace": "{ 0nat } else { 0nat }",
+    "theorem": "link_balanced_size"
   }
 ]

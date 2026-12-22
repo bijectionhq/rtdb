@@ -251,7 +251,7 @@
       "rounded_up": "RTDB.Repr.CowSplit.ceilDiv",
       "page_total": "RTDB.Repr.CowSplit.pageTotal",
       "split_width": "RTDB.Repr.CowSplit.splitWidth",
-      "tail_cut": "RTDB.Repr.CowSplit.tailCut"
+      "balanced_size": "RTDB.Repr.CowSplit.balancedSize"
     }
   },
   "trim_release": {
