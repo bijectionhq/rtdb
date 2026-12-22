@@ -31,6 +31,7 @@ use rtdb_value::{
     error::Result,
     logical::{LogicalType, ScalarType, TimeUnit},
     order::TotalF64,
+    truth::{self, Definite},
     value::Value,
 };
 
@@ -417,183 +418,69 @@ impl TruthBits {
         Some(bits)
     }
 
+    /// The known rows of word `word`. Without a validity vector every row is known.
+    fn known(&self, word: usize) -> u64 {
+        self.valid.as_ref().map_or(!0, |valid| valid[word])
+    }
+
     fn not_in_place(&mut self) {
-        match &self.valid {
-            None => {
-                for v in &mut self.values {
-                    *v = !*v;
-                }
-            }
-            Some(valid) => {
-                for (v, &m) in self.values.iter_mut().zip(valid.iter()) {
-                    *v = m & !*v;
-                }
-            }
+        for word in 0..self.values.len() {
+            self.values[word] = truth::not_words(self.values[word], self.known(word));
         }
         mask_trailing_bits(&mut self.values, self.len);
     }
 
     /// Kleene three-valued AND: `self = self AND other`.
     fn and_in_place(&mut self, other: &Self, memory: &Arc<MemoryBudget>) -> Option<()> {
-        debug_assert_eq!(self.len, other.len);
-        match (&mut self.valid, &other.valid) {
-            (None, None) => {
-                for (a, &b) in self.values.iter_mut().zip(other.values.iter()) {
-                    *a &= b;
-                }
-            }
-            (Some(m1), None) => {
-                for ((v1, m1), &v2) in self.values.iter_mut().zip(m1.iter_mut()).zip(other.values.iter()) {
-                    let is_true = (*m1 & *v1) & v2;
-                    let is_false = (*m1 & !*v1) | !v2;
-                    *m1 = is_true | is_false;
-                    *v1 = is_true;
-                }
-                mask_trailing_bits(m1, self.len);
-            }
-            (None, Some(m2)) => {
-                let words = Self::words(self.len);
-                let bytes = words.checked_mul(size_of::<u64>())?.checked_mul(2)?;
-                let reservation = memory.try_reserve(bytes)?;
-                let mut m_out = vec![0u64; words];
-                for ((v1, mo), (&v2, &m2)) in self
-                    .values
-                    .iter_mut()
-                    .zip(m_out.iter_mut())
-                    .zip(other.values.iter().zip(m2.iter()))
-                {
-                    let is_true = *v1 & (m2 & v2);
-                    let is_false = !*v1 | (m2 & !v2);
-                    *mo = is_true | is_false;
-                    *v1 = is_true;
-                }
-                mask_trailing_bits(&mut m_out, self.len);
-                self.valid = Some(m_out);
-                self._reservation = reservation;
-            }
-            (Some(m1), Some(m2)) => {
-                for ((v1, m1), (&v2, &m2)) in self
-                    .values
-                    .iter_mut()
-                    .zip(m1.iter_mut())
-                    .zip(other.values.iter().zip(m2.iter()))
-                {
-                    let is_true = (*m1 & *v1) & (m2 & v2);
-                    let is_false = (*m1 & !*v1) | (m2 & !v2);
-                    *m1 = is_true | is_false;
-                    *v1 = is_true;
-                }
-                mask_trailing_bits(m1, self.len);
-            }
-        }
-        mask_trailing_bits(&mut self.values, self.len);
-        Some(())
+        self.combine(other, truth::and_words, memory)
     }
 
     /// Kleene three-valued OR: `self = self OR other`.
     fn or_in_place(&mut self, other: &Self, memory: &Arc<MemoryBudget>) -> Option<()> {
+        self.combine(other, truth::or_words, memory)
+    }
+
+    /// Combines `other` into `self` row by row with a verified word connective.
+    /// Two definite operands give a definite result, so it keeps no validity vector.
+    fn combine(
+        &mut self,
+        other: &Self,
+        connective: fn(u64, u64, u64, u64) -> (u64, u64),
+        memory: &Arc<MemoryBudget>,
+    ) -> Option<()> {
         debug_assert_eq!(self.len, other.len);
-        match (&mut self.valid, &other.valid) {
-            (None, None) => {
-                for (a, &b) in self.values.iter_mut().zip(other.values.iter()) {
-                    *a |= b;
-                }
+        if self.valid.is_none() && other.valid.is_none() {
+            for (value, &operand) in self.values.iter_mut().zip(&other.values) {
+                *value = connective(*value, !0, operand, !0).0;
             }
-            (Some(m1), None) => {
-                for ((v1, m1), &v2) in self.values.iter_mut().zip(m1.iter_mut()).zip(other.values.iter()) {
-                    let is_true = (*m1 & *v1) | v2;
-                    let is_false = (*m1 & !*v1) & !v2;
-                    *m1 = is_true | is_false;
-                    *v1 = is_true;
+        } else {
+            let mut known = match self.valid.take() {
+                Some(known) => known,
+                None => {
+                    let words = Self::words(self.len);
+                    let bytes = words.checked_mul(size_of::<u64>())?.checked_mul(2)?;
+                    self._reservation = memory.try_reserve(bytes)?;
+                    vec![!0u64; words]
                 }
-                mask_trailing_bits(m1, self.len);
+            };
+            for (word, (value, row_known)) in self.values.iter_mut().zip(known.iter_mut()).enumerate() {
+                (*value, *row_known) = connective(*value, *row_known, other.values[word], other.known(word));
             }
-            (None, Some(m2)) => {
-                let words = Self::words(self.len);
-                let bytes = words.checked_mul(size_of::<u64>())?.checked_mul(2)?;
-                let reservation = memory.try_reserve(bytes)?;
-                let mut m_out = vec![0u64; words];
-                for ((v1, mo), (&v2, &m2)) in self
-                    .values
-                    .iter_mut()
-                    .zip(m_out.iter_mut())
-                    .zip(other.values.iter().zip(m2.iter()))
-                {
-                    let is_true = *v1 | (m2 & v2);
-                    let is_false = !*v1 & (m2 & !v2);
-                    *mo = is_true | is_false;
-                    *v1 = is_true;
-                }
-                mask_trailing_bits(&mut m_out, self.len);
-                self.valid = Some(m_out);
-                self._reservation = reservation;
-            }
-            (Some(m1), Some(m2)) => {
-                for ((v1, m1), (&v2, &m2)) in self
-                    .values
-                    .iter_mut()
-                    .zip(m1.iter_mut())
-                    .zip(other.values.iter().zip(m2.iter()))
-                {
-                    let is_true = (*m1 & *v1) | (m2 & v2);
-                    let is_false = (*m1 & !*v1) & (m2 & !v2);
-                    *m1 = is_true | is_false;
-                    *v1 = is_true;
-                }
-                mask_trailing_bits(m1, self.len);
-            }
+            mask_trailing_bits(&mut known, self.len);
+            self.valid = Some(known);
         }
         mask_trailing_bits(&mut self.values, self.len);
         Some(())
     }
 
-    fn collapse_to_definite(&mut self, mode: DefiniteTest) {
-        match (&self.valid, mode) {
-            (None, DefiniteTest::IsTrue) => {}
-            (None, DefiniteTest::IsFalse) => {
-                for v in &mut self.values {
-                    *v = !*v;
-                }
-            }
-            (None, DefiniteTest::IsNull) => {
-                self.values.fill(0);
-            }
-            (None, DefiniteTest::IsNotNull) => {
-                self.values.fill(!0u64);
-            }
-            (Some(valid), DefiniteTest::IsTrue) => {
-                for (v, &m) in self.values.iter_mut().zip(valid.iter()) {
-                    *v &= m;
-                }
-                self.valid = None;
-            }
-            (Some(valid), DefiniteTest::IsFalse) => {
-                for (v, &m) in self.values.iter_mut().zip(valid.iter()) {
-                    *v = m & !*v;
-                }
-                self.valid = None;
-            }
-            (Some(valid), DefiniteTest::IsNull) => {
-                for (v, &m) in self.values.iter_mut().zip(valid.iter()) {
-                    *v = !m;
-                }
-                self.valid = None;
-            }
-            (Some(valid), DefiniteTest::IsNotNull) => {
-                self.values.copy_from_slice(valid);
-                self.valid = None;
-            }
+    /// Replaces each row with whether it passes `test`, which is always known.
+    fn collapse_to_definite(&mut self, test: Definite) {
+        for word in 0..self.values.len() {
+            self.values[word] = truth::test_words(self.values[word], self.known(word), test);
         }
+        self.valid = None;
         mask_trailing_bits(&mut self.values, self.len);
     }
-}
-
-#[derive(Clone, Copy)]
-enum DefiniteTest {
-    IsTrue,
-    IsFalse,
-    IsNull,
-    IsNotNull,
 }
 
 #[inline]
@@ -917,9 +804,9 @@ fn try_eval_truth_bits(
                     return Ok(None);
                 };
                 inner.collapse_to_definite(if want_null {
-                    DefiniteTest::IsNull
+                    Definite::IsUnknown
                 } else {
-                    DefiniteTest::IsNotNull
+                    Definite::IsKnown
                 });
                 Ok(Some(inner))
             }
@@ -928,9 +815,9 @@ fn try_eval_truth_bits(
                     return Ok(None);
                 };
                 inner.collapse_to_definite(match op {
-                    UnaryOp::IsTrue => DefiniteTest::IsTrue,
-                    UnaryOp::IsFalse => DefiniteTest::IsFalse,
-                    UnaryOp::IsUnknown => DefiniteTest::IsNull,
+                    UnaryOp::IsTrue => Definite::IsTrue,
+                    UnaryOp::IsFalse => Definite::IsFalse,
+                    UnaryOp::IsUnknown => Definite::IsUnknown,
                     _ => unreachable!(),
                 });
                 Ok(Some(inner))

@@ -2404,6 +2404,12 @@ SQL truth has three values, with conjunction the minimum and disjunction the max
 `index_scan_exact` composes the range contract of `ordered_selection`'s `compared_range` with an order-preserving key: the rows an index range nominates are exactly the rows `WHERE column op bound` keeps.
 That the column's values share the bound's variant and that SQL compares them as the key orders them remain caller obligations of `rtdb-sql-indexes`.
 The module has not been built.
+[`rtdb_value::truth`](../../rust/crates/value/src/truth.rs) carries these connectives into production.
+Verus `three_valued` checks that `and`, `or` and `not` meet the order-theoretic contracts, and that every row of `and_words`, `or_words`, `not_words` and `test_words` is the scalar connective or definite test of that row, for any operand words.
+Link area `three_valued` proves the contracts equal to `Relational.conj`, `disj` and `neg`.
+The row evaluator (`rtdb-eval` `sql_and`, `sql_or`, `NOT` and the `IN` fold) and the word evaluator (`rtdb-query-operators` `TruthBits`, one `combine` for both connectives with an absent validity word read as all known) call these functions.
+The columnar evaluator still uses Arrow's `and_kleene` and `or_kleene`, a trusted dependency.
+Neither the harness nor the link has been run.
 
 ## RTDB trusted base
 

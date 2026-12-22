@@ -1,0 +1,144 @@
+{
+  "summary": "SQL's three-valued connectives are the meet, join and reflection of false < unknown < true, and every row of the word-parallel AND, OR, NOT and definite tests is the scalar connective of that row.",
+  "caller_sources": [
+    "rust/crates/eval/src/run.rs",
+    "rust/crates/query-operators/src/vectorized_filter.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--verify-module",
+    "production"
+  ],
+  "required_functions": {
+    "proof::production::and": "rust/crates/value/src/truth.rs",
+    "proof::production::or": "rust/crates/value/src/truth.rs",
+    "proof::production::not": "rust/crates/value/src/truth.rs",
+    "proof::production::and_words": "rust/crates/value/src/truth.rs",
+    "proof::production::or_words": "rust/crates/value/src/truth.rs",
+    "proof::production::not_words": "rust/crates/value/src/truth.rs",
+    "proof::production::test_words": "rust/crates/value/src/truth.rs"
+  },
+  "controls": {
+    "and_unknown_absorbs_false": {
+      "defect": "Unknown AND false answers unknown, so a false conjunct no longer excludes a row with an unknown one.",
+      "mutate": [{
+        "file": "rust/crates/value/src/truth.rs",
+        "find": "Some(held) => if held { None } else { Some(false) },",
+        "replace": "Some(held) => if held { None } else { None },"
+      }],
+      "expect": [{
+        "file": "rust/crates/value/src/truth.rs",
+        "function": "and",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "or_true_waits_for_the_right": {
+      "defect": "True OR unknown answers unknown.",
+      "mutate": [{
+        "file": "rust/crates/value/src/truth.rs",
+        "find": "Some(held) => if held { Some(true) } else { right },",
+        "replace": "Some(held) => if held { right } else { right },"
+      }],
+      "expect": [{
+        "file": "rust/crates/value/src/truth.rs",
+        "function": "or",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "not_keeps_its_operand": {
+      "defect": "NOT returns its operand.",
+      "mutate": [{
+        "file": "rust/crates/value/src/truth.rs",
+        "find": "pub fn not(truth: Option<bool>) -> Option<bool> {\n    match truth {\n        Some(held) => Some(!held),",
+        "replace": "pub fn not(truth: Option<bool>) -> Option<bool> {\n    match truth {\n        Some(held) => Some(held),"
+      }],
+      "expect": [{
+        "file": "rust/crates/value/src/truth.rs",
+        "function": "not",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "and_words_forgets_a_right_false": {
+      "defect": "A row false only on the right stays unknown in the word AND.",
+      "mutate": [{
+        "file": "rust/crates/value/src/truth.rs",
+        "find": "let known = value | (left_known & !left_value) | (right_known & !right_value);",
+        "replace": "let known = value | (left_known & !left_value);"
+      }],
+      "expect": [{
+        "file": "rust/crates/value/src/truth.rs",
+        "function": "and_words",
+        "category": "assertion failed"
+      }]
+    },
+    "and_words_trusts_unknown_values": {
+      "defect": "The word AND reads value bits of unknown rows.",
+      "mutate": [{
+        "file": "rust/crates/value/src/truth.rs",
+        "find": "let value = (left_known & left_value) & (right_known & right_value);",
+        "replace": "let value = left_value & right_value;"
+      }],
+      "expect": [{
+        "file": "rust/crates/value/src/truth.rs",
+        "function": "and_words",
+        "category": "assertion failed"
+      }]
+    },
+    "or_words_knows_any_false": {
+      "defect": "The word OR calls a row false when only one side is false.",
+      "mutate": [{
+        "file": "rust/crates/value/src/truth.rs",
+        "find": "let known = value | ((left_known & !left_value) & (right_known & !right_value));",
+        "replace": "let known = value | ((left_known & !left_value) | (right_known & !right_value));"
+      }],
+      "expect": [{
+        "file": "rust/crates/value/src/truth.rs",
+        "function": "or_words",
+        "category": "assertion failed"
+      }]
+    },
+    "not_words_flips_unknown_rows": {
+      "defect": "The word NOT turns unknown rows true.",
+      "mutate": [{
+        "file": "rust/crates/value/src/truth.rs",
+        "find": "    let out = known & !value;",
+        "replace": "    let out = !value;"
+      }],
+      "expect": [{
+        "file": "rust/crates/value/src/truth.rs",
+        "function": "not_words",
+        "category": "assertion failed"
+      }]
+    },
+    "is_unknown_reads_values": {
+      "defect": "IS UNKNOWN passes the rows whose value bit is clear, including known false ones.",
+      "mutate": [{
+        "file": "rust/crates/value/src/truth.rs",
+        "find": "Definite::IsUnknown => !known,",
+        "replace": "Definite::IsUnknown => !value,"
+      }],
+      "expect": [{
+        "file": "rust/crates/value/src/truth.rs",
+        "function": "test_words",
+        "category": "assertion failed"
+      }]
+    },
+    "conjunction_contract_is_the_join": {
+      "defect": "The scalar contract of AND is replaced by the join, which the word AND does not meet.",
+      "mutate": [{
+        "file": "rust/crates/value/src/truth.rs",
+        "find": "    if rank(left) <= rank(right) { left } else { right }",
+        "replace": "    if rank(right) <= rank(left) { left } else { right }"
+      }],
+      "expect": [{
+        "file": "rust/crates/value/src/truth.rs",
+        "function": "and",
+        "category": "postcondition not satisfied"
+      }, {
+        "file": "rust/crates/value/src/truth.rs",
+        "function": "and_words",
+        "category": "assertion failed"
+      }]
+    }
+  }
+}

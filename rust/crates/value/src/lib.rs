@@ -65,6 +65,7 @@ pub mod submessage;
 pub mod temporal_text;
 pub mod time;
 pub mod timestamp;
+pub mod truth;
 pub mod tzdb;
 pub mod uri;
 pub mod utf8;

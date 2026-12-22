@@ -23,6 +23,7 @@ use rtdb_value::{
     numeric::integer,
     order::{OrderKey, compare_predicate_values},
     ordered::StructFields,
+    truth,
     value::Value,
 };
 
@@ -970,17 +971,12 @@ impl<'a> ProgramRun<'a> {
                 let lhs = value(input)?;
                 let mut result = Some(false);
                 for candidate in values {
-                    let rhs = value(candidate)?;
-                    match membership_comparison(&lhs, &rhs, ctx)? {
-                        Some(true) => {
-                            result = Some(true);
-                            break;
-                        }
-                        Some(false) => {}
-                        None => result = None,
+                    result = truth::or(result, membership_comparison(&lhs, &value(candidate)?, ctx)?);
+                    if result == Some(true) {
+                        break;
                     }
                 }
-                result.map_or(Value::Null, |value| Value::Bool(value != *negated))
+                truth_value(if *negated { truth::not(result) } else { result })
             }
         };
         Ok(vec![result])
@@ -1140,8 +1136,7 @@ impl ProgramRun<'_> {
             UnaryOp::IsTrue => Ok(Value::Bool(matches!(val, Value::Bool(true)))),
             UnaryOp::IsFalse => Ok(Value::Bool(matches!(val, Value::Bool(false)))),
             UnaryOp::Not => match val {
-                Value::Null | Value::Undefined => Ok(Value::Null),
-                Value::Bool(b) => Ok(Value::Bool(!b)),
+                Value::Null | Value::Undefined | Value::Bool(_) => Ok(truth_value(truth::not(truth_of(val)))),
                 _ => Err(Anomaly::from_code(rtdb_lang::errors::FUNCTION_TYPE_MISMATCH, "NOT requires a boolean operand")),
             },
             UnaryOp::Negate | UnaryOp::BitNot => eval_bound_operator(
@@ -1210,18 +1205,22 @@ fn sql_cmp(
     Ok(Value::Bool(pred(ord)))
 }
 
-fn sql_and(a: Value, b: Value) -> Value {
-    match (a, b) {
-        (Value::Bool(false), _) | (_, Value::Bool(false)) => Value::Bool(false),
-        (Value::Bool(true), Value::Bool(true)) => Value::Bool(true),
-        _ => Value::Null,
+/// A value's SQL truth. Every value other than a boolean is unknown.
+fn truth_of(value: &Value) -> Option<bool> {
+    match value {
+        Value::Bool(held) => Some(*held),
+        _ => None,
     }
 }
 
+fn truth_value(truth: Option<bool>) -> Value {
+    truth.map_or(Value::Null, Value::Bool)
+}
+
+fn sql_and(a: Value, b: Value) -> Value {
+    truth_value(truth::and(truth_of(&a), truth_of(&b)))
+}
+
 fn sql_or(a: Value, b: Value) -> Value {
-    match (a, b) {
-        (Value::Bool(true), _) | (_, Value::Bool(true)) => Value::Bool(true),
-        (Value::Bool(false), Value::Bool(false)) => Value::Bool(false),
-        _ => Value::Null,
-    }
+    truth_value(truth::or(truth_of(&a), truth_of(&b)))
 }

@@ -323,5 +323,16 @@
       "owes": "RTDB.System.Compose.CutCoverage.needsFile",
       "timed": "RTDB.System.Compose.CutCoverage.timesLeave"
     }
+  },
+  "three_valued": {
+    "rust/crates/value/src/truth.rs": {
+      "rank": null,
+      "conjunction": null,
+      "disjunction": null,
+      "negation": null,
+      "and": "RTDB.Query.Relational.conj",
+      "or": "RTDB.Query.Relational.disj",
+      "not": "RTDB.Query.Relational.neg"
+    }
   }
 }

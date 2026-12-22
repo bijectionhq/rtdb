@@ -2191,3 +2191,5 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes `cargo test --locked -p rtdb-format zone_map`, `cargo test --locked -p rtdb-fold-persisted seek_projected_with_zone_map_matches_unpruned`, `cargo test --locked -p rtdb-fold-persisted seek_with_zone_map` and `cargo test --locked -p rtdb-database adapter_read`.
   No test drives the registry and recorded-answer half end to end: it needs a flushed registry, a membership query and a direct read of that registry in one recorded batch.
   Nothing was compiled or run.
+- refactor(value): decide SQL's three-valued AND, OR, NOT and the definite tests in the verified rtdb_value::truth, for rows and 64-row words.
+  Owes Verus `three_valued` (baseline + 9 controls), link `--area three_valued` (4 controls), `cargo test --locked -p rtdb-value truth` and `-p rtdb-eval -p rtdb-query-operators vectorized`. Nothing was compiled or run.

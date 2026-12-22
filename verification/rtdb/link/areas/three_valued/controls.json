@@ -1,0 +1,30 @@
+[
+  {
+    "name": "conjunction_as_join",
+    "file": "rust/crates/value/src/truth.rs",
+    "find": "    if rank(left) <= rank(right) { left } else { right }",
+    "replace": "    if rank(right) <= rank(left) { left } else { right }",
+    "theorem": "link_and"
+  },
+  {
+    "name": "disjunction_as_meet",
+    "file": "rust/crates/value/src/truth.rs",
+    "find": "    if rank(right) <= rank(left) { left } else { right }",
+    "replace": "    if rank(left) <= rank(right) { left } else { right }",
+    "theorem": "link_or"
+  },
+  {
+    "name": "unknown_ranked_above_true",
+    "file": "rust/crates/value/src/truth.rs",
+    "find": "        None => 1,",
+    "replace": "        None => 3,",
+    "theorem": "link_and"
+  },
+  {
+    "name": "negation_keeps_its_operand",
+    "file": "rust/crates/value/src/truth.rs",
+    "find": "        Some(held) => Some(!held),\n        None => None,\n    }\n}\n\npub open spec fn passes",
+    "replace": "        Some(held) => Some(held),\n        None => None,\n    }\n}\n\npub open spec fn passes",
+    "theorem": "link_not"
+  }
+]
