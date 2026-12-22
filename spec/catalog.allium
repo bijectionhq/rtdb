@@ -19,6 +19,7 @@
 -- After trim a reader authenticates the selected header and catalog and resumes strictly above its physical cut.
 -- At the winning checkpoint the catalog digest of the surviving named pages must match the fetched header and the promoted register.
 -- Each embedded page reference occupies 72 bytes: 32 object-space bytes, eight little-endian sequence bytes and the full 32-byte digest.
+-- Every catalog page decoder accepts stored bytes only when they are exactly the encoding of the page they decode to, refusing trailing bytes, map keys out of order, repeated keys and empty optional tails.
 -- A root uses the catalog space and the physical cut with its two high bits set, with the lineage-keyed digest in the storage key.
 -- The rtdb.fold.RootCovered section identifies the earlier rtdb.fold.RootPublish by publication position, cut and digest.
 -- In a singleton live vector, two fixed little-endian u64 counts precede the descriptor body at byte 16.

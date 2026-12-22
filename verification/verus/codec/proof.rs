@@ -32,6 +32,9 @@ mod charge;
 #[path = "../../../rust/crates/tx/src/replay/birth.rs"]
 mod birth;
 
+#[path = "../../../rust/crates/fold-persisted/src/catalog/pages/canonical.rs"]
+mod canonical;
+
 mod codec;
 
 mod laws;

@@ -182,7 +182,7 @@ pub(super) fn decode_table(parent: PageRef, bytes: &[u8]) -> Result<TablePage> {
         return Err(super::extension::retired_layout());
     }
     parent.require_directory(&page.leaves)?;
-    Ok(page)
+    canonical(bytes, page, |page| Ok(encode_table(page)))
 }
 
 #[derive(Serialize, Deserialize)]
@@ -254,7 +254,7 @@ impl LeafPage {
     }
 }
 
-pub(super) fn delta_page<T: for<'de> Deserialize<'de>>(
+pub(super) fn delta_page<T: Serialize + for<'de> Deserialize<'de>>(
     pages: &BTreeMap<ObjectName, &Bytes>,
     page: PageRef,
 ) -> Result<Option<T>> {
@@ -288,8 +288,20 @@ pub(super) fn encode<T: Serialize>(value: &T) -> Result<Bytes> {
     bincode::serialize(value).map(Bytes::from).map_err(|error| Anomaly::from_code(crate::errors::PAGE_ENCODE, error.to_string()))
 }
 
-pub(super) fn decode<T: for<'de> Deserialize<'de>>(bytes: &[u8]) -> Result<T> {
-    bincode::deserialize(bytes).map_err(|error| corrupt(error.to_string()))
+/// The page [`encode`] wrote as `bytes`, and no other bytes.
+pub(super) fn decode<T: Serialize + for<'de> Deserialize<'de>>(bytes: &[u8]) -> Result<T> {
+    let page = bincode::deserialize(bytes).map_err(|error| corrupt(error.to_string()))?;
+    canonical(bytes, page, encode)
+}
+
+/// `page`, decoded from `stored`, where `stored` is exactly the encoding `encode` gives it.
+/// Bincode reads a page from a prefix of its input and takes map keys in any order, so every page decoder ends here and
+/// accepts only the bytes its encoder writes (the decision is the verified [`super::canonical::is_encoding`]).
+fn canonical<T>(stored: &[u8], page: T, encode: impl FnOnce(&T) -> Result<Bytes>) -> Result<T> {
+    if !super::canonical::is_encoding(stored, &encode(&page)?) {
+        return Err(corrupt("A catalog page is not the canonical encoding of the page it decodes to"));
+    }
+    Ok(page)
 }
 
 /// A top page's bytes: its positional fields, then its tail only where the tail records something, then its pruning
@@ -306,8 +318,8 @@ pub(super) fn encode_top(page: &TopPage) -> Result<Bytes> {
     Ok(Bytes::from(bytes))
 }
 
-/// The top page [`encode_top`] wrote: one that ends after its positional fields has an empty tail, and a tail, or pruning
-/// frontiers, that record nothing and that nothing follows are not canonical.
+/// The top page [`encode_top`] wrote as `bytes`, and no other bytes: one that ends after its positional fields has an empty
+/// tail, and a tail or pruning frontiers that record nothing are refused as not canonical.
 pub(super) fn decode_top(bytes: &[u8]) -> Result<TopPage> {
     let mut rest = bytes;
     let format: u32 = bincode::deserialize_from(&mut rest).map_err(|error| corrupt(error.to_string()))?;
@@ -329,13 +341,9 @@ pub(super) fn decode_top(bytes: &[u8]) -> Result<TopPage> {
             let retired: Option<()> = bincode::deserialize_from(&mut rest).map_err(|error| corrupt(error.to_string()))?;
             if retired.is_some() { return Err(super::extension::retired_layout()); }
         }
-        if rest.is_empty() {
-            if page.tail.is_empty() { return Err(corrupt("An empty top-page tail is not canonical")); }
-        } else {
+        if !rest.is_empty() {
             page.pruning_frontiers = bincode::deserialize_from(&mut rest).map_err(|error| corrupt(error.to_string()))?;
-            if (rest.is_empty() && page.pruning_frontiers.is_empty())
-                || !page.pruning_frontiers.windows(2).all(|pair| pair[0].0 < pair[1].0)
-            {
+            if !page.pruning_frontiers.windows(2).all(|pair| pair[0].0 < pair[1].0) {
                 return Err(corrupt("A top page's pruning frontiers are malformed"));
             }
             if !rest.is_empty() {
@@ -355,7 +363,7 @@ pub(super) fn decode_top(bytes: &[u8]) -> Result<TopPage> {
         _ => {}
     }
     page.require_addresses()?;
-    Ok(page)
+    canonical(bytes, page, encode_top)
 }
 
 /// A schema page's bytes: the page, then its placements only where it places a table.
@@ -368,15 +376,13 @@ pub(super) fn encode_schema(page: &SchemaPage) -> Result<Bytes> {
     Ok(Bytes::from(bytes))
 }
 
-/// The schema page [`encode_schema`] wrote: a page that ends after its definitions places no table.
+/// The schema page [`encode_schema`] wrote as `bytes`, and no other bytes: a page that ends after its definitions places
+/// no table, and empty placements or bytes after them are refused as not canonical.
 pub(super) fn decode_schema(bytes: &[u8]) -> Result<SchemaPage> {
     let mut rest = bytes;
     let mut page: SchemaPage = bincode::deserialize_from(&mut rest).map_err(|error| corrupt(error.to_string()))?;
     if !rest.is_empty() {
         page.placements = bincode::deserialize_from(&mut rest).map_err(|error| corrupt(error.to_string()))?;
-        if !rest.is_empty() || page.placements.is_empty() {
-            return Err(corrupt("A schema page's placements are malformed"));
-        }
     }
-    Ok(page)
+    canonical(bytes, page, encode_schema)
 }

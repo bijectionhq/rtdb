@@ -39,6 +39,7 @@ lean_lib RTDB.Core where
 
 lean_lib RTDB.Recovery where
   globs := #[
+    .one `RTDB.Recovery.CanonicalPages,
     .one `RTDB.Recovery.CheckpointReadback,
     .one `RTDB.Recovery.Controls,
     .one `RTDB.Recovery.Cover,

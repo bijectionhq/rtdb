@@ -212,7 +212,8 @@ impl CatalogDelta {
                 edges.insert(page.name, Vec::new());
             }
         }
-        if let Some(page) = schema && delta_page::<SchemaPage>(&pages, page)?.is_some() {
+        if let Some(page) = schema && let Some(bytes) = delta_bytes(&pages, page)? {
+            decode_schema(bytes)?;
             edges.insert(page.name, Vec::new());
         }
         if let Some(page) = stats && delta_page::<StatsPage>(&pages, page)?.is_some() {
@@ -934,6 +935,7 @@ impl BoundedCatalog {
     }
 }
 
+mod canonical;
 mod codec;
 mod compose;
 use codec::*;

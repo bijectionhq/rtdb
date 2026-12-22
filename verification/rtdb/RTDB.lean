@@ -96,6 +96,7 @@ import RTDB.Read.Maintenance
 import RTDB.Read.Contributors
 import RTDB.Read.SectionStatus
 import RTDB.Recovery.Charges
+import RTDB.Recovery.CanonicalPages
 import RTDB.Recovery.CheckpointReadback
 import RTDB.Recovery.Controls
 import RTDB.Recovery.Cover

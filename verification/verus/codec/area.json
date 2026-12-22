@@ -1,5 +1,5 @@
 {
-  "summary": "Prove writer receipt selection, stored and opened frame envelopes, retained charges, journal entry framing, witness order, size and decoding, imported image selection and the checkpoint image version model.",
+  "summary": "Prove writer receipt selection, stored and opened frame envelopes, retained charges, journal entry framing, witness order, size and decoding, imported image selection and the checkpoint image version model. A catalog page decoder accepts stored bytes only when they are exactly the encoding of the page they decode to.",
   "caller_sources": [
     "rust/crates/history/src/writer_evidence.rs",
     "rust/crates/history/src/certificate.rs",
@@ -14,7 +14,8 @@
     "rust/crates/tx/src/replay.rs",
     "rust/crates/writer/src/pipeline/restore.rs",
     "rust/crates/writer/src/pipeline/fork/import.rs",
-    "rust/crates/writer/src/image_export.rs"
+    "rust/crates/writer/src/image_export.rs",
+    "rust/crates/fold-persisted/src/catalog/pages/codec.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -67,7 +68,8 @@
     "proof::laws::split_exact": "verification/verus/codec/laws.rs",
     "proof::laws::envelope_pair": "verification/verus/codec/laws.rs",
     "proof::charge::reopen": "rust/crates/log/src/segment_log/charge.rs",
-    "proof::record_frame::select_frame": "rust/crates/log/src/segment_log/record_frame.rs"
+    "proof::record_frame::select_frame": "rust/crates/log/src/segment_log/record_frame.rs",
+    "proof::canonical::is_encoding": "rust/crates/fold-persisted/src/catalog/pages/canonical.rs"
   },
   "controls": {
     "receipt_foreign": {
@@ -1205,6 +1207,23 @@
           "file": "rust/crates/log/src/segment_log/charge.rs",
           "function": "accepted",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "canonical_skips_first_byte": {
+      "defect": "A stored catalog page that differs from its encoding only in its first byte is accepted.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/canonical.rs",
+          "find": "if stored[at] != encoded[at] {",
+          "replace": "if at > 0 && stored[at] != encoded[at] {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/canonical.rs",
+          "function": "is_encoding",
+          "category": "invariant not satisfied at end of loop body"
         }
       ]
     }

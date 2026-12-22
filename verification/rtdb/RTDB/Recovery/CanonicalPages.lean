@@ -1,0 +1,111 @@
+import Std
+
+set_option autoImplicit false
+
+/-!
+# Canonical catalog page decoding
+
+Every catalog page decoder in `fold-persisted/src/catalog/pages/codec.rs` (`decode`, `decode_top`,
+`decode_table`, `decode_schema`) decodes the stored bytes with bincode and then accepts the page
+only when the verified decision `canonical::is_encoding(stored, encode(page))` holds
+(Verus area `codec`, function `is_encoding`: `out == (stored@ == encoded@)`).
+
+This module is that decoder over an abstract codec, and its laws:
+
+* `checked_enc`: the decoder returns every page its encoder wrote;
+* `checked_some`: whatever the decoder accepts is exactly the encoding of the page it returns,
+  with no premise at all;
+* `checked_iff`: accepted bytes and encodings are the same thing;
+* `checked_unique`: two accepted byte strings returning one page are equal.
+
+The only trusted premise is `RoundTrips`: bincode decodes what it encoded for the serde-derived page
+types. Nothing is assumed about what bincode does with any other input. In particular, it may read a
+page from a prefix of its input, take map keys in any order, or keep the last of two equal keys.
+`lax_not_canonical` is the fault control: without the re-encoding check, a decoder that reads a prefix
+accepts bytes that are not an encoding.
+
+These laws discharge the codec premise `NativeOpening.Decoded.decoded` (`store.validPages`) once the
+store's pages are read through this decoder: `validPages` is "every page is `checked` from the
+bytes the store returned".
+-/
+
+namespace RTDB.Recovery.CanonicalPages
+
+/-- A page codec: the writer's encoder and the library decoder (bincode). -/
+structure Codec (V : Type) where
+  enc : V → List UInt8
+  dec : List UInt8 → Option V
+
+variable {V : Type}
+
+/-- The trusted library premise: decoding an encoding returns the encoded page. -/
+def RoundTrips (c : Codec V) : Prop := ∀ v, c.dec (c.enc v) = some v
+
+/-- The production decoder: the library decode, kept only when the stored bytes are the
+encoding of the page they decoded to (`is_encoding`). -/
+def checked (c : Codec V) (b : List UInt8) : Option V :=
+  match c.dec b with
+  | some v => if c.enc v = b then some v else none
+  | none => none
+
+/-- The decoder returns every page its encoder wrote. -/
+theorem checked_enc (c : Codec V) (h : RoundTrips c) (v : V) : checked c (c.enc v) = some v := by
+  simp [checked, h v]
+
+/-- Whatever the decoder accepts is exactly the encoding of the page it returns. -/
+theorem checked_some {c : Codec V} {b : List UInt8} {v : V} (h : checked c b = some v) :
+    c.enc v = b := by
+  unfold checked at h
+  cases hd : c.dec b with
+  | none => simp [hd] at h
+  | some w =>
+    simp only [hd] at h
+    split at h
+    · next same =>
+      cases h
+      exact same
+    · cases h
+
+/-- Accepted bytes are exactly the encodings. -/
+theorem checked_iff (c : Codec V) (h : RoundTrips c) (b : List UInt8) (v : V) :
+    checked c b = some v ↔ b = c.enc v := by
+  constructor
+  · intro accepted
+    exact (checked_some accepted).symm
+  · intro encoded
+    rw [encoded]
+    exact checked_enc c h v
+
+/-- Two accepted byte strings returning one page are the same bytes. -/
+theorem checked_unique {c : Codec V} {a b : List UInt8} {v : V}
+    (ha : checked c a = some v) (hb : checked c b = some v) : a = b := by
+  rw [← checked_some ha, ← checked_some hb]
+
+/-- The decoder refuses every byte string that is not an encoding. -/
+theorem checked_refuses {c : Codec V} {b : List UInt8} (other : ∀ v, c.enc v ≠ b) :
+    checked c b = none := by
+  cases hc : checked c b with
+  | none => rfl
+  | some v => exact absurd (checked_some hc) (other v)
+
+/-! ## Fault control -/
+
+/-- A one-byte page codec whose decoder reads a prefix, as bincode's default options do. -/
+def lax : Codec UInt8 where
+  enc v := [v]
+  dec b := b.head?
+
+theorem lax_round_trips : RoundTrips lax := fun _ => rfl
+
+/-- Without the re-encoding check, the library decode accepts bytes that are not an encoding:
+`[1, 2]` decodes to the page whose encoding is `[1]`. -/
+theorem lax_not_canonical : ¬ ∀ b v, lax.dec b = some v → lax.enc v = b := by
+  intro canonical
+  have h := canonical [1, 2] 1 rfl
+  exact absurd h (by decide)
+
+/-- With it, those bytes are refused. -/
+theorem lax_checked_refuses : checked lax [1, 2] = none := by
+  decide
+
+end RTDB.Recovery.CanonicalPages

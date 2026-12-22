@@ -2258,3 +2258,5 @@ Written, not run (no cargo, no terraform under the owner rule):
 - fix(adapter): a database subscription reports what committed between its starting cut and its first feed sample. Nothing was compiled or run.
   Owes `cargo test --locked -p rtdb-cell -p rtdb-adapter-server`, Verus `watch_opening` (baseline + 3 controls), link `--area watch_opening` (2 controls), Lean `RTDB.Read.WatchOpening`, and the `pool-feed` and `resumable-tokens` shell gates.
   No test splits the first page of a streaming pool feed that names no starting position.
+- fix(catalog): every catalog page decoder (decode, decode_top, decode_table, decode_schema) accepts stored bytes only when they equal the encoding of the page they decode to (verified catalog/pages/canonical.rs is_encoding); delta schema pages read through decode_schema; Lean RTDB.Recovery.CanonicalPages.
+  Owes Verus `codec` (baseline + canonical_skips_first_byte), Lean `RTDB.Recovery.CanonicalPages`, `cargo test --locked -p rtdb-fold-persisted catalog::pages`.
