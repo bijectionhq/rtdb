@@ -1,8 +1,10 @@
 //! Single RTDB SQL keyword lexicon and identifier quoting rules (Pass I §3.1, M1, M22).
 //!
-//! Both the lexer and `quote_ident` read this single table. Period pseudo-column names
+//! Both the lexer and `quote_ident` read this single table, through the verified lookup `lexicon::position`
+//! (Verus area `sql_ident`). Period pseudo-column names
 //! (`_valid_time`, `_system_time`) are intentionally absent (they belong to `rtdb-format::Period`).
 
+pub mod lexicon;
 pub mod quoting;
 pub mod unquoted;
 
@@ -43,15 +45,13 @@ macro_rules! lexicon_table {
             $(Keyword { canonical: $unres, class: KeywordClass::Unreserved },)*
         ];
 
-        fn lookup_canonical(word: &str) -> Option<Keyword> {
-            match word {
-                $($res => Some(Keyword { canonical: $res, class: KeywordClass::Reserved }),)*
-                $($ty => Some(Keyword { canonical: $ty, class: KeywordClass::TypeName }),)*
-                $($fun => Some(Keyword { canonical: $fun, class: KeywordClass::FunctionName }),)*
-                $($unres => Some(Keyword { canonical: $unres, class: KeywordClass::Unreserved }),)*
-                _ => None,
-            }
-        }
+        /// The spelling of every keyword, at its index in `ALL_KEYWORDS` (the same expansion order).
+        const SPELLINGS: &[&[u8]] = &[
+            $($res.as_bytes(),)*
+            $($ty.as_bytes(),)*
+            $($fun.as_bytes(),)*
+            $($unres.as_bytes(),)*
+        ];
     };
 }
 
@@ -150,27 +150,44 @@ lexicon_table! {
     ],
 }
 
-const MAX_KEYWORD_LEN: usize = {
-    let mut longest = 0;
-    let mut index = 0;
-    while index < ALL_KEYWORDS.len() {
-        let len = ALL_KEYWORDS[index].canonical.len();
-        if len > longest {
-            longest = len;
-        }
-        index += 1;
+/// Whether two spellings are the same bytes.
+const fn same_spelling(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
     }
-    longest
-};
+    let mut k = 0;
+    while k < a.len() {
+        if a[k] != b[k] {
+            return false;
+        }
+        k += 1;
+    }
+    true
+}
+
+/// Whether every keyword is spelled once, so the first entry a word spells is the only one (`lexicon::first_is_only`).
+const fn spellings_distinct(spellings: &[&[u8]]) -> bool {
+    let mut a = 0;
+    while a < spellings.len() {
+        let mut b = a + 1;
+        while b < spellings.len() {
+            if same_spelling(spellings[a], spellings[b]) {
+                return false;
+            }
+            b += 1;
+        }
+        a += 1;
+    }
+    true
+}
+
+const _: () = assert!(SPELLINGS.len() == ALL_KEYWORDS.len() && spellings_distinct(SPELLINGS));
 
 impl Lexicon {
     /// Looks up an SQL keyword case-insensitively.
+    /// The keyword is the table entry the word spells (verified `lexicon::position`).
     pub fn lookup(word: &str) -> Option<Keyword> {
-        let mut canonical = [0; MAX_KEYWORD_LEN];
-        let bytes = canonical.get_mut(..word.len())?;
-        bytes.copy_from_slice(word.as_bytes());
-        bytes.make_ascii_uppercase();
-        lookup_canonical(std::str::from_utf8(bytes).ok()?)
+        lexicon::position(SPELLINGS, word.as_bytes()).map(|at| ALL_KEYWORDS[at])
     }
 
     /// Returns `true` if `word` is an RTDB SQL keyword.

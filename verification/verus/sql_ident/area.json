@@ -1,5 +1,5 @@
 {
-  "summary": "A quoted SQL identifier reads back exactly: quote doubles every quote between two quotes, read_quoted reads the body with a doubled quote as one, and round_trip shows reading a quoted identifier, followed by anything not starting with a quote, returns the identifier and stops after its closing quote. The unquoted path is verified too: a part ends at the next dot (part_end), SQL whitespace around it is skipped and trimmed (skip_spaces, trim_end), it must be non-empty and hold no quote (admits), it folds ASCII letters to lowercase (fold), and a name written unquoted (simple) reads back as itself (simple_reads_back).",
+  "summary": "A quoted SQL identifier reads back exactly: quote doubles every quote between two quotes, read_quoted reads the body with a doubled quote as one, and round_trip shows reading a quoted identifier, followed by anything not starting with a quote, returns the identifier and stops after its closing quote. The unquoted path is verified too: a part ends at the next dot (part_end), SQL whitespace around it is skipped and trimmed (skip_spaces, trim_end), it must be non-empty and hold no quote (admits), it folds ASCII letters to lowercase (fold), and a name written unquoted (simple) reads back as itself (simple_reads_back). The keyword lookup is verified against the table generated from the single source list: lexicon::position answers the first entry a word spells, ASCII case-insensitively (spells_keyword), or none when it spells none, and with distinct spellings (a compile-time assertion) first_is_only makes that entry the only one.",
   "caller_sources": [
     "rust/crates/sql-ident/src/lib.rs"
   ],
@@ -8,7 +8,9 @@
     "--verify-module",
     "production",
     "--verify-module",
-    "unquoted"
+    "unquoted",
+    "--verify-module",
+    "lexicon"
   ],
   "required_functions": {
     "proof::production::quote": "rust/crates/sql-ident/src/quoting.rs",
@@ -21,7 +23,11 @@
     "proof::unquoted::admits": "rust/crates/sql-ident/src/unquoted.rs",
     "proof::unquoted::fold": "rust/crates/sql-ident/src/unquoted.rs",
     "proof::unquoted::simple": "rust/crates/sql-ident/src/unquoted.rs",
-    "proof::unquoted::simple_reads_back": "rust/crates/sql-ident/src/unquoted.rs"
+    "proof::unquoted::simple_reads_back": "rust/crates/sql-ident/src/unquoted.rs",
+    "proof::lexicon::upper_byte": "rust/crates/sql-ident/src/lexicon.rs",
+    "proof::lexicon::spells_keyword": "rust/crates/sql-ident/src/lexicon.rs",
+    "proof::lexicon::position": "rust/crates/sql-ident/src/lexicon.rs",
+    "proof::lexicon::first_is_only": "rust/crates/sql-ident/src/lexicon.rs"
   },
   "controls": {
     "quote_keeps_single_quotes": {
@@ -140,6 +146,57 @@
           "file": "rust/crates/sql-ident/src/unquoted.rs",
           "function": "simple",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "upper_lowers": {
+      "defect": "A lowercase letter is not raised, so a lowercase keyword spells nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-ident/src/lexicon.rs",
+          "find": "    if byte >= b'a' && byte <= b'z' { byte - 32 } else { byte }",
+          "replace": "    if byte >= b'a' && byte <= b'y' { byte - 32 } else { byte }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-ident/src/lexicon.rs",
+          "function": "upper_byte",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "last_byte_unchecked": {
+      "defect": "The last byte of a word is not compared, so a word differing from a keyword only in its last byte spells it.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-ident/src/lexicon.rs",
+          "find": "    while k < word.len() {\n        if upper_byte(word[k]) != spelling[k] {",
+          "replace": "    while k + 1 < word.len() {\n        if upper_byte(word[k]) != spelling[k] {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-ident/src/lexicon.rs",
+          "function": "spells_keyword",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "first_entry_skipped": {
+      "defect": "The scan starts after the first entry, so a word spelling it is answered as no keyword.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-ident/src/lexicon.rs",
+          "find": "    let mut at = 0usize;",
+          "replace": "    let mut at = 1usize;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-ident/src/lexicon.rs",
+          "function": "position",
+          "category": "invariant not satisfied before loop"
         }
       ]
     }

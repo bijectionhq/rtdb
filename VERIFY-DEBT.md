@@ -2755,3 +2755,5 @@ Written, not run (no cargo, no terraform under the owner rule):
 - verify(erase): when every plaintext copy of a retired segment key is gone. Nothing was compiled, proved or run.
   Owes the Lean build of `RTDB.Erase.SegmentKeyCopies` and the `keyring-lease` shell gate with its new forbid law and mutant.
   Open: `segment_key_lease_deadline` covers cached keys only. A cut-off writer keeps the key until its segment lifetime ends, and a page read keeps it until its page ends. Both need a change in Logkeeper.
+- verify(sql-ident): the keyword lookup is verified `lexicon::position` over the generated spelling table (`spells_keyword`, `first_is_only`); the duplicate generated `match` and the uppercase buffer are deleted, and spelling distinctness is a compile-time assertion. Nothing was compiled, proved or run.
+  Owes Verus `sql_ident` (third module `lexicon`, 3 new controls) and `cargo test --locked -p rtdb-sql-ident -p rtdb-sql-syntax` (the const assertion is checked by rustc).
