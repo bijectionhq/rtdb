@@ -23,7 +23,9 @@
     "rust/crates/tx/src/transact/adapter_resolve/judgment.rs",
     "rust/crates/tx/src/transact/adapter_resolve/receipt_admission.rs",
     "rust/crates/tx/src/replay.rs",
-    "rust/crates/value/src/lib.rs"
+    "rust/crates/value/src/lib.rs",
+    "rust/crates/value/src/coord.rs",
+    "rust/crates/log/src/segment_log.rs"
   ],
   "flags": [
     "--no-external-by-default",
@@ -145,7 +147,11 @@
     "proof::receipt::Receipt::promotion_version": "rust/crates/tx/src/model/identity.rs",
     "proof::promotion::pair": "rust/crates/writer/src/speculation/promotion.rs",
     "proof::order::Pending::contents": "rust/crates/writer/src/speculation/order.rs",
-    "proof::pipeline::Append::promotion_entry": "rust/crates/writer/src/pipeline/writer/submitted.rs"
+    "proof::pipeline::Append::promotion_entry": "rust/crates/writer/src/pipeline/writer/submitted.rs",
+    "proof::pipeline::Append::stamp": "rust/crates/writer/src/pipeline/writer/submitted.rs",
+    "proof::separates": "verification/verus/retained_watch_ack/proof.rs",
+    "proof::endpoints": "verification/verus/retained_watch_ack/proof.rs",
+    "proof::staged_publication": "verification/verus/retained_watch_ack/proof.rs"
   },
   "controls": {
     "accept_a_different_group_head": {
@@ -3353,6 +3359,150 @@
         "file": "rust/crates/writer/src/pipeline/writer/submitted.rs",
         "function": "promotion_entry",
         "category": "postcondition not satisfied"
+      }]
+    },
+    "stamp_epoch": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/writer/submitted.rs",
+        "find": "(self.at.0, self.entry.epoch.0)",
+        "replace": "(self.at.0, 0)"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/pipeline/writer/submitted.rs",
+        "function": "stamp",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "stamp_physical": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/writer/submitted.rs",
+        "find": "(self.at.0, self.entry.epoch.0)",
+        "replace": "(self.version.0, self.entry.epoch.0)"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/pipeline/writer/submitted.rs",
+        "function": "stamp",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "stamp_through": {
+      "mutate": [{
+        "file": "verification/verus/retained_watch_ack/proof.rs",
+        "find": "bind(cut, observed, frames, tail, Append::stamp, Ghost(stamps))",
+        "replace": "{ let through = cut.through; bind(cut, through, frames, tail, Append::stamp, Ghost(stamps)) }"
+      }],
+      "expect": [{
+        "file": "verification/verus/retained_watch_ack/proof.rs",
+        "function": "positioned",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "stamp_epoch_carrier": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/writer/submitted.rs",
+        "find": "ensures out == (self.opened().0.0, self.opened().2.epoch.0),",
+        "replace": "ensures out.0 == self.opened().0.0,"
+      }],
+      "expect": [{
+        "file": "verification/verus/retained_watch_ack/proof.rs",
+        "function": "positioned",
+        "category": "precondition not satisfied"
+      }]
+    },
+    "stamp_nonempty": {
+      "mutate": [{
+        "file": "verification/verus/retained_watch_ack/proof.rs",
+        "find": "observed == cut.through && 0 < frames.len() <= observed",
+        "replace": "observed == cut.through && frames.len() <= observed"
+      }],
+      "expect": [{
+        "file": "verification/verus/retained_watch_ack/proof.rs",
+        "function": "positioned",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "stamp_order": {
+      "mutate": [{
+        "file": "verification/verus/retained_watch_ack/proof.rs",
+        "find": "requires order::ordered(q), 0 <= left <= right < q.len(),",
+        "replace": "requires 0 <= left <= right < q.len(),"
+      }],
+      "expect": [{
+        "file": "verification/verus/retained_watch_ack/proof.rs",
+        "function": "separates",
+        "category": "assertion failed"
+      }]
+    },
+    "stamp_start": {
+      "mutate": [{
+        "file": "verification/verus/retained_watch_ack/proof.rs",
+        "find": "(aligned(q, rows, offset, 0) && aligned(q, rows, offset, rows.len() - 1))",
+        "replace": "aligned(q, rows, offset, rows.len() - 1)"
+      }],
+      "expect": [{
+        "file": "verification/verus/retained_watch_ack/proof.rs",
+        "function": "endpoints",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "stamp_end": {
+      "mutate": [{
+        "file": "verification/verus/retained_watch_ack/proof.rs",
+        "find": "(aligned(q, rows, offset, 0) && aligned(q, rows, offset, rows.len() - 1))",
+        "replace": "aligned(q, rows, offset, 0)"
+      }],
+      "expect": [{
+        "file": "verification/verus/retained_watch_ack/proof.rs",
+        "function": "endpoints",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "stamp_contiguous": {
+      "mutate": [{
+        "file": "verification/verus/retained_watch_ack/proof.rs",
+        "find": "(#[trigger] rows[i]).at.0 + rows.len() == observed + i + 1",
+        "replace": "(#[trigger] rows[i]).at.0 <= observed"
+      }],
+      "expect": [{
+        "file": "verification/verus/retained_watch_ack/proof.rs",
+        "function": "endpoints",
+        "category": "assertion failed"
+      }]
+    },
+    "stamp_actual": {
+      "mutate": [{
+        "file": "verification/verus/retained_watch_ack/proof.rs",
+        "find": "let Some(batch) = positioned(cut, observed, frames, tail)",
+        "replace": "let Some(batch) = positioned(cut, 0, frames, tail)"
+      }],
+      "expect": [{
+        "file": "verification/verus/retained_watch_ack/proof.rs",
+        "function": "staged_publication",
+        "category": "assertion failed"
+      }]
+    },
+    "stamp_version": {
+      "mutate": [{
+        "file": "verification/verus/retained_watch_ack/proof.rs",
+        "find": "let version = Version(q.entries()[index].position());",
+        "replace": "let version = Version(row.at.0);"
+      }],
+      "expect": [{
+        "file": "verification/verus/retained_watch_ack/proof.rs",
+        "function": "staged_publication",
+        "category": "assertion failed"
+      }]
+    },
+    "stamp_mapping": {
+      "mutate": [{
+        "file": "verification/verus/retained_watch_ack/proof.rs",
+        "find": "let physical = version_line::position(version.0, offset);",
+        "replace": "let physical = version_line::position(version.0, 0);"
+      }],
+      "expect": [{
+        "file": "verification/verus/retained_watch_ack/proof.rs",
+        "function": "staged_publication",
+        "category": "assertion failed"
       }]
     }
   }

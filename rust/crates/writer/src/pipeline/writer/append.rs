@@ -7,8 +7,6 @@ use rtdb_log::segment_log::{CapturedFrame, PreparedFrame};
 use rtdb_lineage::{lineage::hold_fence::GateCheck, lineage::hold_fence::HoldGate};
 
 impl Append {
-    pub(super) fn stamp(&self) -> (u64, u64) { (self.at.0, self.entry.epoch.0) }
-
     /// Compare the canonical ordered request, including both arms, operation order
     /// and client admission commitment. A scoped retry key alone can collide.
     pub(super) fn matches_request(&self, database: [u8; 16], request: &GuardedWrite, namespace: Option<[u8; 32]>) -> bool {

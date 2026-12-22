@@ -1621,3 +1621,8 @@ Written, not run (no cargo, no terraform under the owner rule):
   Unexecuted shell checks include `python3.14 -B verification/rtdb/shell_gate.py registered-retained-roots first-split-live-scan` and `python3.14 -B verification/rtdb/shell_gate.py --selftest`.
   Verus covers the typed entry representation, readback, structural validation and repeated writer request.
   Version 4 serialization, write identities and provider operations remain external.
+
+- refactor(writer): ordinary Rust builds, the native group-commit tests and the
+  `append-witness` caller shell remain unexecuted after the stamp and entry move.
+  Verus checks the writer epoch and physical stamp in the prepared append,
+  using RTDB's local physical-position carrier for the Logkeeper number.

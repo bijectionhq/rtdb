@@ -14,6 +14,7 @@ use logkeeper_contract::{
     Refusal, SegmentId, SegmentRef, Stamps, Unknown, UnknownCause, VerifiedAppend, VerifiedAppendError,
     VerifiedPacket, WriteError, WriteResult,
 };
+use rtdb_history::Entry as Sections;
 use rtdb_history::frame_header::{
     ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, FrameOpening, HeaderCommitment,
     HeaderInput, RestoredRecordOpening,
@@ -191,6 +192,8 @@ mod charge;
 pub use charge::retained_charge;
 mod cover;
 use cover::advance_cover;
+mod entry;
+pub use entry::Entry;
 mod packet;
 mod prepared;
 mod record_frame;
@@ -487,23 +490,6 @@ where
         clock.sleep_until(until.min(now + backoff)).await;
         backoff = (backoff * 2).min(TAIL_POLL_MAX_BACKOFF);
     }
-}
-
-/// One framed log entry carrying its decoded record.
-pub struct Entry<R> {
-    pub epoch: WriterEpoch,
-    pub record: R,
-    pub fork: Option<rtdb_history::lineage::ForkGenesis>,
-    pub sections: rtdb_history::Entry,
-    /// The interval the keepers witnessed at an earlier append, folded into this entry's signed header: read on
-    /// decode, and set on encode to what the seat folded.
-    pub witnessed: Vec<crate::FoldedWitness>,
-    /// Where the frame sits on the version line, which its signed header carries: read on decode, and set on encode
-    /// from the writer's stream map (SHARD-v1 §11 F2).
-    pub coordinates: rtdb_history::frame_header::FrameCoordinates,
-}
-
-impl<R> Entry<R> {
 }
 
 /// Projected durable bounds of sealing an [`IdleTimeSample`] on the current

@@ -13,3 +13,8 @@ pub struct Version(pub u64);
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize))]
 pub struct Lsn(pub u64);
+
+/// The head version installed by a database writer.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq, PartialOrd, Ord, Hash))]
+pub struct WriterEpoch(pub u64);

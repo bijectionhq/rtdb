@@ -53,6 +53,11 @@ verus! {
 
 impl Append {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out == (self.opened().0.0, self.opened().2.epoch.0),
+    ))]
+    pub(super) fn stamp(&self) -> (u64, u64) { (self.at.0, self.entry.epoch.0) }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
             old(self).opened() == (out.0, out.1, *out.2),
             final(self).opened() == (out.0, out.1, *final(out.2)),

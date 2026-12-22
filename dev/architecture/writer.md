@@ -424,6 +424,9 @@ A staging settlement renews that binding only if the staged receipt remains unch
 Before promotion the writer checks every frame against that binding, the log order, epoch, stream version, receipt, cut and staged predecessor.
 The [pairing pass](../../rust/crates/writer/src/speculation/promotion.rs) borrows each acknowledged [append](../../rust/crates/writer/src/pipeline/writer/submitted.rs) entry with its original charge.
 Matching all versions against the ordered pending prefix determines the endpoint from the last frame.
+On the acknowledged interval, checking a common offset at both ends is sufficient.
+Strictly increasing integer versions fill every intervening position because the endpoints are exactly one less than the group size apart.
+The transaction fold accepts arbitrary frame slices as input and still checks each coordinate.
 If any decision fails to match, every entry, charge and digest remains available for replay.
 An overlap, birth, segment boundary requiring a cut, prepared census, control or unmatched frame sends the entire group through ordinary replay.
 The receipt supplies the frame's timed cut after its metadata and write predecessor pass the promotion checks.

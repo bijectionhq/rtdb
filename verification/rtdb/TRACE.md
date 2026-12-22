@@ -804,12 +804,18 @@ The fast paths use `SpeculativeHead::{judge_preresolved,validate_preresolved_for
 The original lower input is `admitted_at` in `transact/outcome.rs`.
 `stage_ordered` installs exactly that candidate before taking the grant.
 `publish_staged_with_evidence` binds settlement to the accepted group.
+`positioned` calls the native acknowledgment binder with `Append::stamp` on a prepared group.
+Success requires and suffices for a matching observed end and a nonempty contiguous interval in the selected epoch.
 `promotion::pair` takes the acknowledged slice directly and pairs each frame with the pending decision at the same offset.
 For an exact pending projection the Verus proof characterizes success by nonempty prefix coverage, matching versions and original receipt ownership.
 `Append::promotion_entry` lends the issued entry at the append's physical and logical positions.
 The checked postcondition reconstructs the complete append by replacing that field alone, even when the fold changes it.
-The physical position is copied using RTDB's local carrier, and the entry and unrelated payloads are opaque in this proof.
+The proof uses the native [log entry](../../rust/crates/log/src/segment_log/entry.rs) and writer epoch.
+RTDB's local physical position carrier represents the corresponding Logkeeper number. Unread payloads are opaque.
 On an ordered queue the last issued version determines the exact prefix.
+`staged_publication` composes both calls. For every signed offset, `endpoints` proves that alignment at both ends is equivalent to alignment everywhere in the paired interval.
+The strict pending order leaves no room for an interior gap. The checked coordinate conversions then recover either position from the other at every offset in range.
+This theorem requires the contiguous physical interval and ordered queue. The public transaction fold still checks every supplied frame.
 The proof gives the origin and destination of each mutable entry, the charged bytes, the pending batch, write and metadata, and unchanged digests.
 Refusal preserves the full frame slice, including entries borrowed before a later mismatch.
 `Committed::apply_staged_group` checks the prefix and matching sections before `adopt_staged_group`.

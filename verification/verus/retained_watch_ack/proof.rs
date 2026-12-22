@@ -1,6 +1,7 @@
 #![feature(proc_macro_hygiene)]
 
 extern crate self as rtdb_log;
+extern crate self as rtdb_history;
 extern crate self as rtdb_value;
 extern crate self as rtdb_tx;
 extern crate self as rtdb_typed;
@@ -119,7 +120,14 @@ type StagedBatch = Payload<12>;
 type StagedWrite = Payload<13>;
 type DbHead = Payload<14>;
 type Record = Payload<16>;
-struct Entry<R>(R, Payload<17>);
+type Sections = Payload<17>;
+type FrameCoordinates = Payload<26>;
+type FoldedWitness = Payload<27>;
+mod lineage { pub type ForkGenesis = crate::Payload<28>; }
+use line::WriterEpoch;
+#[path = "../../../rust/crates/log/src/segment_log/entry.rs"]
+mod entered;
+use entered::Entry;
 
 // The writer's Append is checked verbatim. Its log position is
 // copied opaquely using RTDB's local carrier for the physical number.
@@ -702,22 +710,108 @@ fn publication<W, Project: Fn(&W) -> (u64, u64)>(
     }
 }
 
-/// Instantiate the projection by reading the two coordinates. This has no
-/// precondition on the vector, including interleaved or repeated coordinates.
-fn positioned(cut: Cut, observed: u64, frames: Vec<Frame<(u64, u64)>>, tail: [u8; 32]) {
-    let read = |write: &(u64, u64)| -> (answer: (u64, u64))
-        ensures answer == *write,
-    {
-        *write
+/// Every coordinate comes from the prepared append and its own entry.
+/// Positions, epochs and the observed endpoint are otherwise unrestricted.
+spec fn stamped(cut: Cut, observed: u64, frames: Seq<Frame<Append>>) -> bool {
+    &&& observed == cut.through && 0 < frames.len() <= observed
+    &&& forall|i: int| 0 <= i < frames.len() ==> {
+        &&& (#[trigger] frames[i]).write.opened().0.0 + frames.len() == observed + i + 1
+        &&& frames[i].write.opened().2.epoch.0 == cut.epoch
+    }
+}
+
+fn positioned(cut: Cut, observed: u64, frames: Vec<Frame<Append>>, tail: [u8; 32])
+    -> (out: Option<acknowledged::Acknowledged<Append>>)
+    ensures
+        out.is_some() == stamped(cut, observed, frames@),
+        out matches Some(batch) ==> batch.cut_value() == cut
+            && batch.frame_values() == frames@ && batch.tail_bytes() == tail@,
+{
+    let ghost stamps = Seq::new(frames@.len(), |i: int|
+        (frames@[i].write.opened().0.0, frames@[i].write.opened().2.epoch.0));
+    assert forall|i: int| 0 <= i < frames@.len() implies
+        stamps[i] == ((#[trigger] frames@[i]).write.opened().0.0, frames@[i].write.opened().2.epoch.0) by {}
+    bind(cut, observed, frames, tail, Append::stamp, Ghost(stamps))
+}
+
+/// A strictly ordered integer sequence needs at least one version per step.
+proof fn separates(q: Seq<InFlight>, left: int, right: int)
+    requires order::ordered(q), 0 <= left <= right < q.len(),
+    ensures
+        q[left].cut_value().basis.version.0 + right
+        <= q[right].cut_value().basis.version.0 + left,
+    decreases right - left,
+{
+    if left < right {
+        separates(q, left, right - 1);
+        assert(q[right - 1].cut_value().basis.version.0 < q[right].cut_value().basis.version.0);
+    }
+}
+
+spec fn aligned(q: Seq<InFlight>, rows: Seq<StagedFrame>, offset: i64, i: int) -> bool {
+    rows[i].at.0 + offset == q[i].cut_value().basis.version.0 as int
+}
+
+/// Alignment at both ends of a contiguous acknowledged interval exhausts
+/// the room for gaps. This uses order on pending cuts, not an assumption
+/// that the application assigned consecutive versions.
+proof fn endpoints(q: Seq<InFlight>, rows: Seq<StagedFrame>, observed: u64, offset: i64)
+    requires
+        order::ordered(q),
+        0 < rows.len() <= q.len(),
+        forall|i: int| 0 <= i < rows.len() ==>
+            (#[trigger] rows[i]).at.0 + rows.len() == observed + i + 1,
+    ensures
+        (aligned(q, rows, offset, 0) && aligned(q, rows, offset, rows.len() - 1))
+            == forall|i: int| 0 <= i < rows.len() ==> #[trigger] aligned(q, rows, offset, i),
+{
+    let last = rows.len() - 1;
+    if aligned(q, rows, offset, 0) && aligned(q, rows, offset, last) {
+        assert forall|i: int| 0 <= i < rows.len() implies #[trigger] aligned(q, rows, offset, i) by {
+            separates(q, 0, i);
+            separates(q, i, last);
+        }
+    }
+}
+
+fn staged_publication<I: Fn(&InFlight) -> applied::Opening<'_> + Copy>(
+    cut: Cut, observed: u64, frames: Vec<Frame<Append>>, tail: [u8; 32],
+    q: &PendingQueue, inspect: I, obs: Ghost<promotion::Observation>, offset: i64, index: usize,
+)
+    requires order::ordered(q@), obs@.describes(inspect),
+{
+    let Some(batch) = positioned(cut, observed, frames, tail) else {
+        assert(!stamped(cut, observed, frames@));
+        return;
     };
-    let ghost stamps = Seq::new(frames@.len(), |i: int| frames@[i].write);
-    assert forall|i: int| 0 <= i < frames@.len() implies stamps[i] == (#[trigger] frames@[i]).write by {}
-    let accepted = bind(cut, observed, frames, tail, read, Ghost(stamps));
-    assert(accepted.is_some() == (observed == cut.through && 0 < frames@.len() <= observed
-        && forall|i: int| 0 <= i < frames@.len() ==> {
-            &&& (#[trigger] frames@[i]).write.0 + frames@.len() == observed + i + 1
-            &&& frames@[i].write.1 == cut.epoch
-        }));
+    let (actual, mut records, digest) = batch.into_parts();
+    let Some(rows) = promotion::pair(q, records.as_mut_slice(), inspect, obs) else {
+        assert(!obs@.covered(q@, frames@));
+        assert(records@ == frames@);
+        return;
+    };
+    assert(stamped(cut, observed, frames@) && obs@.covered(q@, frames@));
+    assert(actual == cut && digest@ == tail@);
+    assert(order::exact(q@, rows@.len() as int, frames@.last().write.opened().1));
+    assert forall|i: int| 0 <= i < rows@.len() implies {
+        let row = #[trigger] rows@[i];
+        &&& row.at.0 + rows@.len() == observed + i + 1
+        &&& row.entry.epoch.0 == cut.epoch
+        &&& row.charge == frames@[i].charge
+        &&& *row.entry == frames@[i].write.opened().2
+        &&& q@[i].cut_value().basis.version == frames@[i].write.opened().1
+    } by {}
+    proof { endpoints(q@, rows@, observed, offset); }
+    if index < rows.len() {
+        let row = &rows[index];
+        let version = Version(q.entries()[index].position());
+        let logical = version_line::version(row.at.0, offset);
+        let physical = version_line::position(version.0, offset);
+        assert((logical == Some(version.0)) == (physical == Some(row.at.0)));
+        assert((logical == Some(version.0)) == aligned(q@, rows@, offset, index as int));
+        assert(aligned(q@, rows@, offset, 0) && aligned(q@, rows@, offset, rows@.len() - 1)
+            ==> logical == Some(version.0) && physical == Some(row.at.0));
+    }
 }
 
 fn one_record<W>(write: W, stored: &[u8], identity: [u8; 32]) {

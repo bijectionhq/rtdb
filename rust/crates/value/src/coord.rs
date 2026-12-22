@@ -10,7 +10,7 @@ pub const HOME_OWNER: u32 = 0;
 mod cut;
 mod line;
 pub use cut::{Cut, DatabaseId, TimedCut};
-pub use line::{Lsn, Version};
+pub use line::{Lsn, Version, WriterEpoch};
 
 impl Version {
     /// Converts the offset of a record in a contiguous zero-based log to its history position.
@@ -143,10 +143,6 @@ impl LogCut {
         (self.log == other.log).then(|| self.through.cmp(&other.through))
     }
 }
-
-/// The head version installed by a database writer.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct WriterEpoch(pub u64);
 
 /// The identity of a speculative head generation within one incarnation of the head.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

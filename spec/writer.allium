@@ -754,6 +754,7 @@ rule GroupCommitQueuedWrites {
     -- The exact successful oldest landing confirms its group before publication advances the applied prefix.
     -- The serving writer may promote a contiguous group of fresh application batches only when every frame matches its staged decision, cut and predecessor under the acknowledged epoch.
     -- The last acknowledged frame determines the endpoint. Each position lends its entry with that frame's original charge.
+    -- For a contiguous acknowledged interval paired in strict version order, alignment at the two ends implies alignment throughout.
     -- Failure to match any decision leaves all entries, charges and digests available to ordinary replay.
     -- Only keeper witnesses and the transaction's own staging release may accompany those batches.
     -- The batch receipt supplies the staged frame's timed cut. The metadata must agree with that cut.
