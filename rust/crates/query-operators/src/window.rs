@@ -366,21 +366,26 @@ fn shifted_runs<'a>(
     batches: &'a [ColumnBatch],
     offsets: &'a [usize],
 ) -> impl Iterator<Item = ColumnSpan<'a>> + Clone + 'a {
-    let offset = usize::try_from(offset).unwrap_or(usize::MAX);
     let output_end = output.end;
     let groups = std::iter::successors(Some((output.start, group(output.start))), move |&(_, (_, upper))| {
         (upper < output_end).then(|| (upper, group(upper)))
     });
     groups.flat_map(move |(start, (lower, upper))| {
         let end = upper.min(output_end);
-        let (targets, prefix, suffix) = if matches!(function, WindowFunction::Lead { .. }) {
-            let present_end = end.min(upper.saturating_sub(offset)).max(start);
-            let targets = if start < present_end { start + offset..present_end + offset } else { 0..0 };
-            (targets, 0, end - present_end)
+        // The rows of the run that read are decided by `window_target` at once (`lead_run_end`, `lag_run_start`: a row
+        // reads exactly when the per-row decision reads), and their targets are the per-row targets of the first and
+        // last such row, which are consecutive because each lies `offset` rows away.
+        let (present, prefix, suffix) = if matches!(function, WindowFunction::Lead { .. }) {
+            let present_end = window_target::lead_run_end(upper as u64, start as u64, end as u64, offset) as usize;
+            (start..present_end, 0, end - present_end)
         } else {
-            let present_start = start.max(lower.saturating_add(offset)).min(end);
-            let targets = if present_start < end { present_start - offset..end - offset } else { 0..0 };
-            (targets, present_start - start, 0)
+            let present_start = window_target::lag_run_start(lower as u64, start as u64, end as u64, offset) as usize;
+            (present_start..end, present_start - start, 0)
+        };
+        let targets = if present.is_empty() { 0..0 } else {
+            target(function, lower, upper, present.start, offset)
+                .zip(target(function, lower, upper, present.end - 1, offset))
+                .map_or(0..0, |(first, last)| first..last + 1)
         };
         let first = (!targets.is_empty()).then(|| offsets.partition_point(|&base| base <= targets.start) - 1);
         let sources = std::iter::successors(first, move |&page| {

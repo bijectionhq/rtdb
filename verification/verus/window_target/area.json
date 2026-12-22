@@ -1,5 +1,5 @@
 {
-  "summary": "Which row LEAD and LAG read: the row offset places after (LEAD) or before (LAG) the current one, NULL when it lies outside the partition (lead and lag against the specs lead_reads and lag_reads, linked to Lean Aggregates.leadReads/lagReads).",
+  "summary": "Which row LEAD and LAG read: the row offset places after (LEAD) or before (LAG) the current one, NULL when it lies outside the partition (lead and lag against the specs lead_reads and lag_reads, linked to Lean Aggregates.leadReads/lagReads; lead_run_end and lag_run_start decide a whole run of rows by the same specs, so window.rs shifted_runs splits spans by the per-row decision).",
   "caller_sources": [
     "rust/crates/query-operators/src/window.rs"
   ],
@@ -10,7 +10,9 @@
   ],
   "required_functions": {
     "proof::production::lead": "rust/crates/query-operators/src/window_target.rs",
-    "proof::production::lag": "rust/crates/query-operators/src/window_target.rs"
+    "proof::production::lag": "rust/crates/query-operators/src/window_target.rs",
+    "proof::production::lead_run_end": "rust/crates/query-operators/src/window_target.rs",
+    "proof::production::lag_run_start": "rust/crates/query-operators/src/window_target.rs"
   },
   "controls": {
     "lead_reads_partition_end": {
@@ -60,6 +62,40 @@
         {
           "file": "rust/crates/query-operators/src/window_target.rs",
           "function": "lag",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "lead_run_reads_partition_end": {
+      "defect": "A LEAD span reads one row past the partition end.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/window_target.rs",
+          "find": "        Some(limit) => if limit <= start { start } else if limit < end { limit } else { end },\n        None => start,",
+          "replace": "        Some(limit) => if limit <= start { start } else if limit < end { limit + 1 } else { end },\n        None => start,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/window_target.rs",
+          "function": "lead_run_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "lag_run_overflow_reads": {
+      "defect": "A LAG span whose bound overflows reads every row instead of none.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/window_target.rs",
+          "find": "        None => end,",
+          "replace": "        None => start,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/window_target.rs",
+          "function": "lag_run_start",
           "category": "postcondition not satisfied"
         }
       ]

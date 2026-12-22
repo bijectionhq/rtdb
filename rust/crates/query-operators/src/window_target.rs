@@ -9,7 +9,9 @@
 //! a target stays within its partition (`leadTarget_within`, `lagTarget_within`) and `LAG` undoes `LEAD`
 //! (`lag_undoes_lead`). Verus area `window_target` checks the code against the specs, and link area `window_target`
 //! proves the specs equal to the Lean decisions. The refusal of a `LEAD` offset past the signed 64-bit range is
-//! separate (`window::refuse_offset`).
+//! separate (`window::refuse_offset`). `lead_run_end` and `lag_run_start` give a run of rows the same decision at
+//! once: the rows that read are exactly those before (`LEAD`) or from (`LAG`) the bound, which `window::shifted_runs`
+//! uses to split a run into its NULLs and its targets.
 
 #![allow(unexpected_cfgs)]
 
@@ -56,6 +58,40 @@ pub fn lag(lower: u64, index: u64, offset: u64) -> Option<u64> {
     if offset <= index && lower <= index - offset { Some(index - offset) } else { None }
 }
 
+/// The end of the rows of `[start, end)` whose `LEAD(x, offset)` reads a row of a partition ending before `upper`.
+/// The rows that read are a prefix of the run: a row reads exactly when it lies before the returned bound, so a span of
+/// rows takes its targets, and its trailing NULLs, from the same decision `lead` makes row by row.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires start <= end,
+    ensures
+        start <= out <= end,
+        forall|index: u64| #![trigger lead_reads(upper, index, offset)]
+            start <= index < end ==> (lead_reads(upper, index, offset) <==> index < out),
+))]
+pub fn lead_run_end(upper: u64, start: u64, end: u64, offset: u64) -> u64 {
+    match upper.checked_sub(offset) {
+        Some(limit) => if limit <= start { start } else if limit < end { limit } else { end },
+        None => start,
+    }
+}
+
+/// The start of the rows of `[start, end)` whose `LAG(x, offset)` reads a row of a partition starting at `lower`.
+/// The rows that read are a suffix of the run: a row reads exactly when it lies at or after the returned bound, so a
+/// span of rows takes its leading NULLs and its targets from the same decision `lag` makes row by row.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires start <= end,
+    ensures
+        start <= out <= end,
+        forall|index: u64| #![trigger lag_reads(lower, index, offset)]
+            start <= index < end ==> (lag_reads(lower, index, offset) <==> out <= index),
+))]
+pub fn lag_run_start(lower: u64, start: u64, end: u64, offset: u64) -> u64 {
+    match lower.checked_add(offset) {
+        Some(limit) => if limit <= start { start } else if limit < end { limit } else { end },
+        None => end,
+    }
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
@@ -72,6 +108,23 @@ mod tests {
             for offset in 0..8 {
                 if let Some(target) = lead(10, index, offset) {
                     assert_eq!(lag(4, target, offset), Some(index));
+                }
+            }
+        }
+    }
+
+    /// Control for the span path: a run's bound splits its rows exactly where the per-row decision changes.
+    #[test]
+    fn a_run_bound_is_the_per_row_decision() {
+        for (lower, upper) in [(0, 10), (4, 10), (3, 3)] {
+            for (start, end) in [(lower, upper), (lower + 1, upper), (lower, lower)].into_iter().filter(|(s, e)| s <= e) {
+                for offset in [0, 1, 3, 9, 11, u64::MAX] {
+                    let lead_end = lead_run_end(upper, start, end, offset);
+                    let lag_start = lag_run_start(lower, start, end, offset);
+                    for index in start..end {
+                        assert_eq!(lead(upper, index, offset).is_some(), index < lead_end);
+                        assert_eq!(lag(lower, index, offset).is_some(), lag_start <= index);
+                    }
                 }
             }
         }

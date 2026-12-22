@@ -3048,3 +3048,7 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes Lean `RTDB.Cell.AudienceBytes`, Verus `reply_inputs` (+3 controls) and `decision_encoding`, link `decision_encoding` (+5 theorems, +2 controls), shell `birth-audience` and `scoped-delivery` with their mutants, `cargo test -p rtdb-value -p rtdb-typed -p rtdb-history -p rtdb-database -p rtdb-cell-records -p rtdb-cell -p rtdb-host`, census regeneration.
 - verify(reclaim): the premise behind a hold decision is about the owner's read and every attempt of the order, and not about a frozen writer alone. Nothing was compiled, elaborated or run.
   Owes the Lean build of `RTDB.Reclaim.UnreadDisposal` (new: `Orders.a_sent_order_carries_a_current_decision`).
+- fix(typed): series bucket extrema (`series_buckets.rs` `Number::compare`) order mixed and float operands by `rtdb_value::order::TotalF64` (key relation over numeric forms), not `partial_cmp().unwrap_or(Equal)`, under which a NaN tied with every number. Nothing was compiled or run.
+  Owes the rtdb-typed unit tests (`number_order_is_total_with_nan_last_and_zeros_equal`).
+- verify(query): `window.rs` `shifted_runs` splits each run into NULLs and targets by verified `window_target::lead_run_end`/`lag_run_start` (ensures stated by `lead_reads`/`lag_reads`) and takes the targets from `target`; its own saturating arithmetic is gone. Nothing was compiled, proved or run.
+  Owes Verus `window_target` (5 controls), link `--area window_target`, the rtdb-query-operators unit tests (window page tests, `a_run_bound_is_the_per_row_decision`).
