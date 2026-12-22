@@ -1,6 +1,7 @@
 use std::cmp::Ordering;
 
-use arrow_buffer::BooleanBuffer;
+use arrow_buffer::{BooleanBuffer, Buffer, NullBuffer};
+use rtdb_value::truth::{self, Definite};
 
 use super::*;
 
@@ -156,7 +157,7 @@ impl ProgramRun<'_> {
                             let row = RowMask::One(rows.next().expect("one active row"));
                             for (test, value) in branches {
                                 let test = self.eval_vector(test, batch, &row, ctx)?;
-                                if matches!(test.read(0)?, Value::Bool(true)) {
+                                if truth::tested(truth_of(&test.read(0)?), Definite::IsTrue) {
                                     return self.eval_vector(value, batch, &row, ctx)?.read(0);
                                 }
                             }
@@ -226,8 +227,9 @@ impl ProgramRun<'_> {
                 let left = self
                     .eval_vector(left, batch, mask, ctx)?
                     .boolean(len, ctx, message)?;
-                let demand =
-                    BooleanBuffer::collect_bool(len, |i| left.is_null(i) || left.value(i) == and);
+                // The right operand is read where the left one does not absorb (`truth::absorbs`): not false
+                // for AND, not true for OR.
+                let demand = !&tested_bits(&left, if and { Definite::IsFalse } else { Definite::IsTrue });
                 let active = filtered_mask(mask, &demand, ctx)?;
                 if active.is_empty() {
                     return boolean_result(left, ctx);
@@ -235,7 +237,7 @@ impl ProgramRun<'_> {
                 let right = self.eval_vector(right, batch, &active, ctx)?
                     .boolean(active.len(), ctx, message)?;
                 let right = if active.len() == len { right } else { expand_boolean(&demand, &right) };
-                boolean_result(kleene(&left, &right, and)?, ctx)
+                boolean_result(kleene(&left, &right, and), ctx)
             }
             SelectionNode::In {
                 input,
@@ -246,7 +248,7 @@ impl ProgramRun<'_> {
                 let lhs = self.eval_vector(input, batch, mask, ctx)?;
                 let mut state = BooleanArray::new(BooleanBuffer::new_unset(len), None);
                 for candidate in values {
-                    let matched = true_bits(&state);
+                    let matched = tested_bits(&state, Definite::IsTrue);
                     let demand = !&matched;
                     if demand.count_set_bits() == 0 {
                         break;
@@ -260,11 +262,10 @@ impl ProgramRun<'_> {
                         &demand,
                         ctx,
                     )?;
-                    state = kleene(&state, &expand_boolean(&demand, &compared), false)?;
+                    state = kleene(&state, &expand_boolean(&demand, &compared), false);
                 }
                 if *negated {
-                    state =
-                        arrow_arith::boolean::not(&state).map_err(rtdb_columnar::arrow_error)?;
+                    state = negation(&state);
                 }
                 boolean_result(state, ctx)
             }
@@ -280,10 +281,10 @@ impl ProgramRun<'_> {
                 let forward =
                     self.compare_bounds(&operand, low, high, batch, mask, &active, ctx)?;
                 let result = if *symmetric {
-                    let reverse = &active & &!&true_bits(&forward);
+                    let reverse = &active & &!&tested_bits(&forward, Definite::IsTrue);
                     let backward =
                         self.compare_bounds(&operand, high, low, batch, mask, &reverse, ctx)?;
-                    kleene(&forward, &backward, false)?
+                    kleene(&forward, &backward, false)
                 } else {
                     forward
                 };
@@ -321,7 +322,7 @@ impl ProgramRun<'_> {
                 let test = self.eval_vector(test, batch, &active, ctx)?;
                 case_truth(&test, active.len(), ctx)?
             };
-            let taken = lift_bits(&remaining, true_bits(&decisions).iter());
+            let taken = lift_bits(&remaining, tested_bits(&decisions, Definite::IsTrue).iter());
             remaining = &remaining & &!&taken;
             if taken.count_set_bits() > 0 {
                 let rows = filtered_mask(mask, &taken, ctx)?;
@@ -397,14 +398,14 @@ impl ProgramRun<'_> {
         ctx: &EvalContext<'_>,
     ) -> Result<BooleanArray> {
         let lower = self.compare_candidate(BinaryOp::GtEq, lhs, low, batch, mask, demand, ctx)?;
-        let upper_rows = lift_bits(demand, lower.iter().map(|value| value != Some(false)));
+        let upper_rows = lift_bits(demand, lower.iter().map(|value| !truth::absorbs(true, value)));
         let upper =
             self.compare_candidate(BinaryOp::LtEq, lhs, high, batch, mask, &upper_rows, ctx)?;
-        kleene(
+        Ok(kleene(
             &expand_boolean(demand, &lower),
             &expand_boolean(&upper_rows, &upper),
             true,
-        )
+        ))
     }
 }
 
@@ -417,16 +418,39 @@ fn case_truth(value: &BatchValue, len: usize, ctx: &EvalContext<'_>) -> Result<B
         if row & 0x3ff == 0 {
             ctx.check_cancelled()?;
         }
-        builder.append(matches!(value.read(row)?, Value::Bool(true)));
+        builder.append(truth::tested(truth_of(&value.read(row)?), Definite::IsTrue));
     }
     Ok(BooleanArray::new(builder.finish(), None))
 }
 
-fn true_bits(array: &BooleanArray) -> BooleanBuffer {
-    match array.nulls() {
-        Some(nulls) => array.values() & nulls.inner(),
-        None => array.values().clone(),
-    }
+/// A boolean column's rows as word truths `(value, known)`, 64 rows a word: a NULL row is unknown.
+fn truth_words(array: &BooleanArray) -> (Vec<u64>, Vec<u64>) {
+    let value: Vec<u64> = array.values().bit_chunks().iter_padded().collect();
+    let known = match array.nulls() {
+        Some(nulls) => nulls.inner().bit_chunks().iter_padded().collect(),
+        None => vec![!0u64; value.len()],
+    };
+    (value, known)
+}
+
+/// The boolean column of `len` rows of word truths.
+fn truth_column(len: usize, value: Vec<u64>, known: Vec<u64>) -> BooleanArray {
+    let nulls = NullBuffer::new(BooleanBuffer::new(Buffer::from_vec(known), 0, len));
+    BooleanArray::new(BooleanBuffer::new(Buffer::from_vec(value), 0, len), Some(nulls).filter(|n| n.null_count() > 0))
+}
+
+/// The rows of a boolean column that pass `test`, decided per word by verified `truth::test_words`.
+fn tested_bits(array: &BooleanArray, test: Definite) -> BooleanBuffer {
+    let (value, known) = truth_words(array);
+    let words: Vec<u64> = value.iter().zip(&known).map(|(&value, &known)| truth::test_words(value, known, test)).collect();
+    BooleanBuffer::new(Buffer::from_vec(words), 0, array.len())
+}
+
+/// `NOT` of a boolean column through verified `truth::not_words`: an unknown row stays unknown.
+pub(super) fn negation(array: &BooleanArray) -> BooleanArray {
+    let (value, known) = truth_words(array);
+    let value: Vec<u64> = value.iter().zip(&known).map(|(&value, &known)| truth::not_words(value, known)).collect();
+    truth_column(array.len(), value, known)
 }
 
 pub(super) fn lift_bits(
@@ -451,11 +475,14 @@ fn expand_boolean(active: &BooleanBuffer, values: &BooleanArray) -> BooleanArray
     builder.finish()
 }
 
-fn kleene(left: &BooleanArray, right: &BooleanArray, and: bool) -> Result<BooleanArray> {
-    let result = if and {
-        arrow_arith::boolean::and_kleene(left, right)
-    } else {
-        arrow_arith::boolean::or_kleene(left, right)
-    };
-    result.map_err(rtdb_columnar::arrow_error)
+/// `AND` (`and`) or `OR` of two boolean columns of one length, row by row through verified `truth::and_words` or
+/// `truth::or_words`.
+fn kleene(left: &BooleanArray, right: &BooleanArray, and: bool) -> BooleanArray {
+    debug_assert_eq!(left.len(), right.len());
+    let ((left_value, left_known), (right_value, right_known)) = (truth_words(left), truth_words(right));
+    let connective: fn(u64, u64, u64, u64) -> (u64, u64) = if and { truth::and_words } else { truth::or_words };
+    let (value, known): (Vec<u64>, Vec<u64>) = left_value.iter().zip(&left_known).zip(right_value.iter().zip(&right_known))
+        .map(|((&lv, &lk), (&rv, &rk))| connective(lv, lk, rv, rk))
+        .unzip();
+    truth_column(left.len(), value, known)
 }

@@ -2,6 +2,9 @@
   "summary": "SQL's three-valued connectives are the meet, join and reflection of false < unknown < true, and every row of the word-parallel AND, OR, NOT and definite tests is the scalar connective of that row.",
   "caller_sources": [
     "rust/crates/eval/src/run.rs",
+    "rust/crates/eval/src/run/column.rs",
+    "rust/crates/eval/src/run/column/calls.rs",
+    "rust/crates/eval/src/run/column/selection.rs",
     "rust/crates/query-operators/src/vectorized_filter.rs",
     "rust/crates/query-operators/src/batch_join.rs",
     "rust/crates/value/src/order.rs",
@@ -28,9 +31,51 @@
     "proof::production::constant_words": "rust/crates/value/src/truth.rs",
     "proof::production::within_words": "rust/crates/value/src/truth.rs",
     "proof::production::absent_equality": "rust/crates/value/src/truth.rs",
-    "proof::production::holds_partial": "rust/crates/value/src/truth.rs"
+    "proof::production::holds_partial": "rust/crates/value/src/truth.rs",
+    "proof::production::lane_truth": "rust/crates/value/src/truth.rs",
+    "proof::production::absorbs": "rust/crates/value/src/truth.rs",
+    "proof::production::tested": "rust/crates/value/src/truth.rs"
   },
   "controls": {
+    "true_absorbs_a_conjunction": {
+      "defect": "A true left operand is taken to decide AND, so `true AND false` short-circuits to true.",
+      "mutate": [{
+        "file": "rust/crates/value/src/truth.rs",
+        "find": "    matches!(left, Some(held) if held != conjunctive)",
+        "replace": "    matches!(left, Some(_))"
+      }],
+      "expect": [{
+        "file": "rust/crates/value/src/truth.rs",
+        "function": "absorbs",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "is_unknown_never_holds": {
+      "defect": "`IS UNKNOWN` (and `IS NULL`) holds of no row.",
+      "mutate": [{
+        "file": "rust/crates/value/src/truth.rs",
+        "find": "        Definite::IsUnknown => truth.is_none(),",
+        "replace": "        Definite::IsUnknown => false,"
+      }],
+      "expect": [{
+        "file": "rust/crates/value/src/truth.rs",
+        "function": "tested",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "unknown_row_reads_its_value_bit": {
+      "defect": "An unknown row of a word truth is read back as its value bit, so a NULL comparison comes back false.",
+      "mutate": [{
+        "file": "rust/crates/value/src/truth.rs",
+        "find": "    if present { Some((value >> row) & 1 == 1) } else { None }",
+        "replace": "    Some((value >> row) & 1 == 1)"
+      }],
+      "expect": [{
+        "file": "rust/crates/value/src/truth.rs",
+        "function": "lane_truth",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "unordered_operands_are_equal": {
       "defect": "A NaN operand satisfies every comparison, so x = NaN holds.",
       "mutate": [{

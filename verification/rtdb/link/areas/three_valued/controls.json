@@ -1,5 +1,12 @@
 [
   {
+    "name": "true_absorbs_a_conjunction",
+    "file": "rust/crates/value/src/truth.rs",
+    "find": "        Some(held) => held != conjunctive,\n        None => false,",
+    "replace": "        Some(held) => true,\n        None => false,",
+    "theorem": "link_absorbs"
+  },
+  {
     "name": "conjunction_as_join",
     "file": "rust/crates/value/src/truth.rs",
     "find": "    if rank(left) <= rank(right) { left } else { right }",

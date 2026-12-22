@@ -575,10 +575,7 @@ impl ProgramRun<'_> {
             (UnaryOp::Not, _) => {
                 let _scratch = bitmap_scratch(len, ctx)?;
                 let input = input.boolean(len, ctx, "NOT requires a boolean operand")?;
-                boolean_result(
-                    arrow_arith::boolean::not(&input).map_err(rtdb_columnar::arrow_error)?,
-                    ctx,
-                )
+                boolean_result(selection::negation(&input), ctx)
             }
             (UnaryOp::IsTrue | UnaryOp::IsFalse | UnaryOp::Negate, Some(handle))
                 if !input.is_polymorphic() =>

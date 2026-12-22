@@ -174,6 +174,26 @@ theorem trichotomy : ∀ t : Truth, [admits t, admits (neg t), t.isNone].count t
 /-- Two values cannot carry SQL truth: negation does not admit the rows its operand leaves out. -/
 theorem negation_is_not_complement : ¬ ∀ t : Truth, admits (neg t) = !admits t := by decide
 
+/-! ## Short-circuit evaluation -/
+
+/-- `AND` (`conjunctive`) or `OR`. -/
+def connective (conjunctive : Bool) (a b : Truth) : Truth := if conjunctive then conj a b else disj a b
+
+/-- Whether the left operand alone decides `AND` or `OR`: false absorbs a conjunction and true a disjunction. Rust
+`truth::absorbs` (link `link_absorbs`), which `AND`, `OR`, `BETWEEN` and `IN` consult before reading their right
+operand. -/
+def absorbs (conjunctive : Bool) : Truth → Bool
+  | some b => b != conjunctive
+  | none => false
+
+/-- The left operand absorbs exactly when the answer is the left operand whatever the right one is, so short-circuit
+evaluation never changes an answer and reads the right operand only when the answer can depend on it. -/
+theorem absorbs_iff : ∀ (conjunctive : Bool) (a : Truth),
+    absorbs conjunctive a = true ↔ ∀ b, connective conjunctive a b = a := by decide
+
+/-- An unknown left operand decides neither connective, so a rule that stopped at it would lose answers. -/
+theorem unknown_absorbs_nothing : ∀ conjunctive : Bool, ¬ ∀ b, connective conjunctive none b = none := by decide
+
 /-! ## Bags -/
 
 section Bags

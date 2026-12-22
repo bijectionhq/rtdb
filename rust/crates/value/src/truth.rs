@@ -166,6 +166,15 @@ pub open spec fn negation(truth: Option<bool>) -> Option<bool> {
     }
 }
 
+/// Whether the left operand alone decides `AND` (`conjunctive`) or `OR`: false absorbs a conjunction and true a
+/// disjunction.
+pub open spec fn absorbing(conjunctive: bool, left: Option<bool>) -> bool {
+    match left {
+        Some(held) => held != conjunctive,
+        None => false,
+    }
+}
+
 pub open spec fn passes(test: Definite, truth: Option<bool>) -> bool {
     match test {
         Definite::IsTrue => truth == Some(true),
@@ -236,6 +245,30 @@ pub fn not(truth: Option<bool>) -> Option<bool> {
     match truth {
         Some(held) => Some(!held),
         None => None,
+    }
+}
+
+/// Whether the left operand alone decides `AND` (`conjunctive`) or `OR`, whatever the right one is (Lean
+/// `Relational.absorbs`, `absorbs_iff`; link `link_absorbs`). Short-circuit evaluation (`AND`, `OR`, `BETWEEN`, `IN`)
+/// reads the right operand exactly when this is false.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == absorbing(conjunctive, left),
+))]
+pub fn absorbs(conjunctive: bool, left: Option<bool>) -> bool {
+    matches!(left, Some(held) if held != conjunctive)
+}
+
+/// A definite test of one truth: `IS TRUE`, `IS FALSE`, `IS UNKNOWN`, `IS NOT UNKNOWN`. `IS TRUE` is the test a
+/// predicate keeps its rows by (Lean `Relational.admits`).
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == passes(test, truth),
+))]
+pub fn tested(truth: Option<bool>, test: Definite) -> bool {
+    match test {
+        Definite::IsTrue => matches!(truth, Some(true)),
+        Definite::IsFalse => matches!(truth, Some(false)),
+        Definite::IsUnknown => truth.is_none(),
+        Definite::IsKnown => truth.is_some(),
     }
 }
 
@@ -470,6 +503,17 @@ pub fn test_words(value: u64, known: u64, test: Definite) -> u64 {
     out
 }
 
+/// One row of a word truth (`lane`): unknown unless the row is known, then its value bit. The word paths hand their
+/// rows back to row-at-a-time callers through it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires row < 64,
+    ensures out == lane(value, known, row),
+))]
+pub fn lane_truth(value: u64, known: u64, row: u64) -> Option<bool> {
+    let present = (known >> row) & 1 == 1;
+    if present { Some((value >> row) & 1 == 1) } else { None }
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
@@ -501,6 +545,15 @@ mod tests {
             let (value, known) = word(left);
             assert_eq!(row(not_words(value, known), known), not(left));
             assert_eq!(test_words(value, known, Definite::IsUnknown) & 1 == 1, left.is_none());
+            for test in [Definite::IsTrue, Definite::IsFalse, Definite::IsUnknown, Definite::IsKnown] {
+                assert_eq!(tested(left, test), test_words(value, known, test) & 1 == 1);
+            }
+            for conjunctive in [true, false] {
+                let decides = TRUTHS.iter().all(|&right| {
+                    (if conjunctive { and(left, right) } else { or(left, right) }) == left
+                });
+                assert_eq!(absorbs(conjunctive, left), decides);
+            }
         }
     }
 
@@ -527,6 +580,7 @@ mod tests {
             let (value, known) = constant_words(truth);
             assert_eq!(row(value, known), truth);
             assert_eq!(row(value >> 63, known >> 63), truth);
+            assert_eq!(lane_truth(value, known, 63), truth);
         }
         // Rows: absent x, matched, unmatched.
         assert_eq!(within_words(0b010, 0b110, false), (0b010, 0b110));

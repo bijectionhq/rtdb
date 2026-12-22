@@ -31,7 +31,7 @@ use rtdb_value::{
     error::Result,
     logical::{LogicalType, ScalarType, TimeUnit},
     order::TotalF64,
-    truth::{self, Definite},
+    truth::{self, Definite, Order, Relation},
     value::Value,
 };
 
@@ -90,7 +90,7 @@ pub fn try_eval_predicate_selection_with_config(
             let Some(mut truth) = try_eval_truth_bits(program.root(), &view, execution)? else {
                 return Ok(None);
             };
-            mask_trailing_bits(&mut truth.values, truth.len);
+            truth.collapse_to_definite(Definite::IsTrue);
             Ok(Some((truth.values, truth.len, truth._reservation)))
         },
     )?;
@@ -117,11 +117,13 @@ fn try_eval_predicate_selection_serial(
     execution: &ExpressionExecution,
 ) -> Result<Option<PredicateSelection>> {
     execution.context.check_cancelled()?;
-    let Some(truth) = try_eval_truth_bits(program.root(), batch, execution)? else {
+    let Some(mut truth) = try_eval_truth_bits(program.root(), batch, execution)? else {
         return Ok(None);
     };
-    // Buffer::from_vec moves the same words. Retire validity and transfer their
-    // existing charge before exposing any selection to the caller.
+    // A row is kept exactly when it passes `IS TRUE` (`truth::test_words`), which also retires validity.
+    truth.collapse_to_definite(Definite::IsTrue);
+    // Buffer::from_vec moves the same words. Transfer their existing charge before exposing any selection to the
+    // caller.
     let TruthBits { values: mut words, valid, len, _reservation: mut reservation } = truth;
     drop(valid);
     let lease = Arc::get_mut(&mut reservation).expect("Truth words own their reservation");
@@ -204,25 +206,11 @@ fn try_eval_truth_serial(
     Ok(Some(truth_bits_to_vec(&truth)))
 }
 
+/// Each row's truth, read from its word by verified `truth::lane_truth`.
 fn truth_bits_to_vec(truth: &TruthBits) -> Vec<Option<bool>> {
-    let mut out = Vec::with_capacity(truth.len);
-    match &truth.valid {
-        None => {
-            for row in 0..truth.len {
-                out.push(Some(get_bit(&truth.values, row)));
-            }
-        }
-        Some(valid) => {
-            for row in 0..truth.len {
-                if get_bit(valid, row) {
-                    out.push(Some(get_bit(&truth.values, row)));
-                } else {
-                    out.push(None);
-                }
-            }
-        }
-    }
-    out
+    (0..truth.len)
+        .map(|row| truth::lane_truth(truth.values[row >> 6], truth.known(row >> 6), (row & 63) as u64))
+        .collect()
 }
 
 /// Fast zero-row AST + Arrow column compatibility probe so unsupported fallback
@@ -486,11 +474,6 @@ fn mask_trailing_bits(words: &mut [u64], len: usize) {
     if rem != 0 && let Some(last) = words.last_mut() {
         *last &= (1u64 << rem) - 1;
     }
-}
-
-#[inline]
-fn get_bit(words: &[u64], row: usize) -> bool {
-    (words[row >> 6] >> (row & 63)) & 1 != 0
 }
 
 #[inline]
@@ -773,38 +756,37 @@ fn try_eval_truth_bits(
                 Ok(Some(inner))
             }
             UnaryOp::IsNull | UnaryOp::IsNotNull => {
-                let want_null = matches!(op, UnaryOp::IsNull);
+                // `IS NULL` is `IS UNKNOWN` and `IS NOT NULL` is `IS NOT UNKNOWN` of the operand's presence (a present
+                // row known, an absent one unknown), decided by verified `truth::test_words`.
+                let test = if matches!(op, UnaryOp::IsNull) { Definite::IsUnknown } else { Definite::IsKnown };
                 if let ProgramNode::Lowered(LoweredNode::Column { index, data_type }) = input.as_ref() {
                     let Some(array) = bind_plain_nullability_col(batch, *index, data_type) else {
                         return Ok(None);
                     };
-                    if array.data_type() == &DataType::Null {
-                        return Ok(TruthBits::constant(len, Some(want_null), memory));
-                    }
                     let Some(mut bits) = TruthBits::alloc(len, false, memory) else {
                         return Ok(None);
                     };
-                    copy_nulls_to_words(array.nulls(), len, &mut bits.values);
-                    if want_null {
-                        for v in &mut bits.values {
-                            *v = !*v;
-                        }
-                        mask_trailing_bits(&mut bits.values, len);
+                    if array.data_type() != &DataType::Null {
+                        copy_nulls_to_words(array.nulls(), len, &mut bits.values);
                     }
+                    for word in &mut bits.values {
+                        *word = truth::test_words(0, *word, test);
+                    }
+                    mask_trailing_bits(&mut bits.values, len);
                     return Ok(Some(bits));
                 }
                 if let Some(value) = unwrap_literal_or_param(input, execution) {
-                    let is_null = matches!(value, Value::Null | Value::Undefined);
-                    return Ok(TruthBits::constant(len, Some(is_null == want_null), memory));
+                    let present = !matches!(value, Value::Null | Value::Undefined);
+                    let Some(mut bits) = TruthBits::constant(len, present.then_some(true), memory) else {
+                        return Ok(None);
+                    };
+                    bits.collapse_to_definite(test);
+                    return Ok(Some(bits));
                 }
                 let Some(mut inner) = try_eval_truth_bits(input, batch, execution)? else {
                     return Ok(None);
                 };
-                inner.collapse_to_definite(if want_null {
-                    Definite::IsUnknown
-                } else {
-                    Definite::IsKnown
-                });
+                inner.collapse_to_definite(test);
                 Ok(Some(inner))
             }
             UnaryOp::IsTrue | UnaryOp::IsFalse | UnaryOp::IsUnknown => {
@@ -870,15 +852,48 @@ fn try_eval_truth_bits(
     }
 }
 
-fn flip_cmp(op: BinaryOp) -> BinaryOp {
-    match op {
-        BinaryOp::Eq => BinaryOp::Eq,
-        BinaryOp::NotEq => BinaryOp::NotEq,
-        BinaryOp::Lt => BinaryOp::Gt,
-        BinaryOp::LtEq => BinaryOp::GtEq,
-        BinaryOp::Gt => BinaryOp::Lt,
-        BinaryOp::GtEq => BinaryOp::LtEq,
-        other => other,
+/// The orders of present operands a comparison operator admits, decided once per operator by verified
+/// `truth::holds_partial` (Lean `Relational.decided`), so every kernel below decides a row by its operands' order alone.
+#[derive(Clone, Copy)]
+struct Admits {
+    less: bool,
+    equal: bool,
+    greater: bool,
+}
+
+impl Admits {
+    fn of(op: BinaryOp) -> Option<Self> {
+        let relation = match op {
+            BinaryOp::Eq => Relation::Eq,
+            BinaryOp::NotEq => Relation::NotEq,
+            BinaryOp::Lt => Relation::Lt,
+            BinaryOp::LtEq => Relation::LtEq,
+            BinaryOp::Gt => Relation::Gt,
+            BinaryOp::GtEq => Relation::GtEq,
+            _ => return None,
+        };
+        let holds = |order| truth::holds_partial(relation, Some(order));
+        Some(Self { less: holds(Order::Less), equal: holds(Order::Equal), greater: holds(Order::Greater) })
+    }
+
+    #[inline]
+    fn admits(self, order: std::cmp::Ordering) -> bool {
+        match order {
+            std::cmp::Ordering::Less => self.less,
+            std::cmp::Ordering::Equal => self.equal,
+            std::cmp::Ordering::Greater => self.greater,
+        }
+    }
+
+    /// The same comparison with its operands swapped: `a < b` is `b > a`.
+    fn mirrored(self) -> Self {
+        Self { less: self.greater, equal: self.equal, greater: self.less }
+    }
+
+    /// 64 rows of booleans, `false < true`: the rows whose order of `left` against `right` is admitted.
+    fn bool_words(self, left: u64, right: u64) -> u64 {
+        let fill = |held: bool| if held { !0u64 } else { 0 };
+        (fill(self.equal) & !(left ^ right)) | (fill(self.less) & !left & right) | (fill(self.greater) & left & !right)
     }
 }
 
@@ -898,22 +913,25 @@ fn eval_comparison(
         return Ok(None);
     };
 
+    let Some(admits) = Admits::of(op) else {
+        return Ok(None);
+    };
     match (lhs, rhs) {
         (Operand::Col(col, kind), Operand::Val(val)) => {
-            eval_col_vs_scalar(op, col, kind, &val, len, memory, execution)
+            eval_col_vs_scalar(admits, col, kind, &val, len, memory, execution)
         }
         (Operand::Val(val), Operand::Col(col, kind)) => {
-            eval_col_vs_scalar(flip_cmp(op), col, kind, &val, len, memory, execution)
+            eval_col_vs_scalar(admits.mirrored(), col, kind, &val, len, memory, execution)
         }
         (Operand::Col(lcol, lkind), Operand::Col(rcol, rkind)) => {
-            eval_col_vs_col(op, lcol, lkind, rcol, rkind, len, memory, execution)
+            eval_col_vs_col(admits, lcol, lkind, rcol, rkind, len, memory, execution)
         }
         (Operand::Val(_), Operand::Val(_)) => Ok(None),
     }
 }
 
 fn eval_col_vs_scalar(
-    op: BinaryOp,
+    admits: Admits,
     col: FlatCol<'_>,
     kind: Option<FlatKind>,
     val: &Value,
@@ -956,38 +974,38 @@ fn eval_col_vs_scalar(
 
     match (col, scalar) {
         (FlatCol::Int64(arr), FlatScalar::Int64(lit)) => {
-            eval_i64_scalar(op, arr.values(), arr.nulls(), lit, memory, execution)
+            eval_i64_scalar(admits, arr.values(), arr.nulls(), lit, memory, execution)
         }
         (FlatCol::TimestampSecond(arr), FlatScalar::Timestamp(lit, TimeUnit::Second)) => {
-            eval_i64_scalar(op, arr.values(), arr.nulls(), lit, memory, execution)
+            eval_i64_scalar(admits, arr.values(), arr.nulls(), lit, memory, execution)
         }
         (FlatCol::TimestampMillisecond(arr), FlatScalar::Timestamp(lit, TimeUnit::Millisecond)) => {
-            eval_i64_scalar(op, arr.values(), arr.nulls(), lit, memory, execution)
+            eval_i64_scalar(admits, arr.values(), arr.nulls(), lit, memory, execution)
         }
         (FlatCol::TimestampMicrosecond(arr), FlatScalar::Timestamp(lit, TimeUnit::Microsecond)) => {
-            eval_i64_scalar(op, arr.values(), arr.nulls(), lit, memory, execution)
+            eval_i64_scalar(admits, arr.values(), arr.nulls(), lit, memory, execution)
         }
         (FlatCol::TimestampNanosecond(arr), FlatScalar::Timestamp(lit, TimeUnit::Nanosecond)) => {
-            eval_i64_scalar(op, arr.values(), arr.nulls(), lit, memory, execution)
+            eval_i64_scalar(admits, arr.values(), arr.nulls(), lit, memory, execution)
         }
         (FlatCol::Float64(arr), FlatScalar::Float64(lit)) => {
-            eval_f64_scalar(op, arr.values(), arr.nulls(), lit, memory, execution)
+            eval_f64_scalar(admits, arr.values(), arr.nulls(), lit, memory, execution)
         }
         (FlatCol::Bool(arr), FlatScalar::Bool(lit)) => {
-            eval_bool_scalar(op, arr, lit, memory)
+            eval_bool_scalar(admits, arr, lit, memory)
         }
         (FlatCol::Utf8(arr), FlatScalar::Utf8(lit)) => {
-            eval_utf8_scalar(op, arr, lit.as_str(), memory, execution)
+            eval_utf8_scalar(admits, arr, lit.as_str(), memory, execution)
         }
         (FlatCol::Binary(arr), FlatScalar::Binary(lit)) => {
-            eval_binary_scalar(op, arr, lit.as_slice(), memory, execution)
+            eval_binary_scalar(admits, arr, lit.as_slice(), memory, execution)
         }
         _ => Ok(None),
     }
 }
 
 fn eval_i64_scalar(
-    op: BinaryOp,
+    admits: Admits,
     values: &[i64],
     nulls: Option<&NullBuffer>,
     lit: i64,
@@ -1020,22 +1038,14 @@ fn eval_i64_scalar(
         }};
     }
 
-    match op {
-        BinaryOp::Eq => scan_chunks!(|v: i64| v == lit),
-        BinaryOp::NotEq => scan_chunks!(|v: i64| v != lit),
-        BinaryOp::Lt => scan_chunks!(|v: i64| v < lit),
-        BinaryOp::LtEq => scan_chunks!(|v: i64| v <= lit),
-        BinaryOp::Gt => scan_chunks!(|v: i64| v > lit),
-        BinaryOp::GtEq => scan_chunks!(|v: i64| v >= lit),
-        _ => return Ok(None),
-    }
+    scan_chunks!(|v: i64| admits.admits(v.cmp(&lit)));
 
     apply_single_nulls(&mut bits, nulls);
     Ok(Some(bits))
 }
 
 fn eval_f64_scalar(
-    op: BinaryOp,
+    admits: Admits,
     values: &[f64],
     nulls: Option<&NullBuffer>,
     lit: f64,
@@ -1070,22 +1080,14 @@ fn eval_f64_scalar(
 
     // SQL compares floats by `TotalF64`: `-inf < finite < +inf < NaN`, `-0.0 = +0.0` and all NaNs are equal.
     let rhs_total = TotalF64::new(lit);
-    match op {
-        BinaryOp::Eq => scan_chunks!(|v: f64| TotalF64::new(v) == rhs_total),
-        BinaryOp::NotEq => scan_chunks!(|v: f64| TotalF64::new(v) != rhs_total),
-        BinaryOp::Lt => scan_chunks!(|v: f64| TotalF64::new(v) < rhs_total),
-        BinaryOp::LtEq => scan_chunks!(|v: f64| TotalF64::new(v) <= rhs_total),
-        BinaryOp::Gt => scan_chunks!(|v: f64| TotalF64::new(v) > rhs_total),
-        BinaryOp::GtEq => scan_chunks!(|v: f64| TotalF64::new(v) >= rhs_total),
-        _ => return Ok(None),
-    }
+    scan_chunks!(|v: f64| admits.admits(TotalF64::new(v).cmp(&rhs_total)));
 
     apply_single_nulls(&mut bits, nulls);
     Ok(Some(bits))
 }
 
 fn eval_bool_scalar(
-    op: BinaryOp,
+    admits: Admits,
     arr: &BooleanArray,
     lit: bool,
     memory: &Arc<MemoryBudget>,
@@ -1096,32 +1098,16 @@ fn eval_bool_scalar(
         return Ok(None);
     };
     copy_boolean_buffer_to_words(arr.values(), &mut bits.values);
-    match (op, lit) {
-        (BinaryOp::Eq, true) | (BinaryOp::NotEq, false) | (BinaryOp::Gt, false) | (BinaryOp::GtEq, true) => {
-            // result = v
-        }
-        (BinaryOp::Eq, false) | (BinaryOp::NotEq, true) | (BinaryOp::Lt, true) | (BinaryOp::LtEq, false) => {
-            // result = !v
-            for w in &mut bits.values {
-                *w = !*w;
-            }
-        }
-        (BinaryOp::Lt, false) | (BinaryOp::Gt, true) => {
-            // always false (for non-null)
-            bits.values.fill(0);
-        }
-        (BinaryOp::LtEq, true) | (BinaryOp::GtEq, false) => {
-            // always true (for non-null)
-            bits.values.fill(!0u64);
-        }
-        _ => return Ok(None),
+    let right = if lit { !0u64 } else { 0 };
+    for word in &mut bits.values {
+        *word = admits.bool_words(*word, right);
     }
     apply_single_nulls(&mut bits, arr.nulls());
     Ok(Some(bits))
 }
 
 fn eval_utf8_scalar(
-    op: BinaryOp,
+    admits: Admits,
     arr: &StringArray,
     lit: &str,
     memory: &Arc<MemoryBudget>,
@@ -1149,22 +1135,14 @@ fn eval_utf8_scalar(
         }};
     }
 
-    match op {
-        BinaryOp::Eq => scan_str!(|a: &[u8], b: &[u8]| a == b),
-        BinaryOp::NotEq => scan_str!(|a: &[u8], b: &[u8]| a != b),
-        BinaryOp::Lt => scan_str!(|a: &[u8], b: &[u8]| a < b),
-        BinaryOp::LtEq => scan_str!(|a: &[u8], b: &[u8]| a <= b),
-        BinaryOp::Gt => scan_str!(|a: &[u8], b: &[u8]| a > b),
-        BinaryOp::GtEq => scan_str!(|a: &[u8], b: &[u8]| a >= b),
-        _ => return Ok(None),
-    }
+    scan_str!(|a: &[u8], b: &[u8]| admits.admits(a.cmp(b)));
 
     apply_single_nulls(&mut bits, nulls);
     Ok(Some(bits))
 }
 
 fn eval_binary_scalar(
-    op: BinaryOp,
+    admits: Admits,
     arr: &BinaryArray,
     lit: &[u8],
     memory: &Arc<MemoryBudget>,
@@ -1191,22 +1169,14 @@ fn eval_binary_scalar(
         }};
     }
 
-    match op {
-        BinaryOp::Eq => scan_bin!(|a: &[u8], b: &[u8]| a == b),
-        BinaryOp::NotEq => scan_bin!(|a: &[u8], b: &[u8]| a != b),
-        BinaryOp::Lt => scan_bin!(|a: &[u8], b: &[u8]| a < b),
-        BinaryOp::LtEq => scan_bin!(|a: &[u8], b: &[u8]| a <= b),
-        BinaryOp::Gt => scan_bin!(|a: &[u8], b: &[u8]| a > b),
-        BinaryOp::GtEq => scan_bin!(|a: &[u8], b: &[u8]| a >= b),
-        _ => return Ok(None),
-    }
+    scan_bin!(|a: &[u8], b: &[u8]| admits.admits(a.cmp(b)));
 
     apply_single_nulls(&mut bits, nulls);
     Ok(Some(bits))
 }
 
 fn eval_col_vs_col(
-    op: BinaryOp,
+    admits: Admits,
     lcol: FlatCol<'_>,
     lkind: Option<FlatKind>,
     rcol: FlatCol<'_>,
@@ -1232,38 +1202,38 @@ fn eval_col_vs_col(
 
     match (lcol, rcol) {
         (FlatCol::Int64(l), FlatCol::Int64(r)) => {
-            eval_i64_col_col(op, l.values(), l.nulls(), r.values(), r.nulls(), memory, execution)
+            eval_i64_col_col(admits, l.values(), l.nulls(), r.values(), r.nulls(), memory, execution)
         }
         (FlatCol::TimestampSecond(l), FlatCol::TimestampSecond(r)) => {
-            eval_i64_col_col(op, l.values(), l.nulls(), r.values(), r.nulls(), memory, execution)
+            eval_i64_col_col(admits, l.values(), l.nulls(), r.values(), r.nulls(), memory, execution)
         }
         (FlatCol::TimestampMillisecond(l), FlatCol::TimestampMillisecond(r)) => {
-            eval_i64_col_col(op, l.values(), l.nulls(), r.values(), r.nulls(), memory, execution)
+            eval_i64_col_col(admits, l.values(), l.nulls(), r.values(), r.nulls(), memory, execution)
         }
         (FlatCol::TimestampMicrosecond(l), FlatCol::TimestampMicrosecond(r)) => {
-            eval_i64_col_col(op, l.values(), l.nulls(), r.values(), r.nulls(), memory, execution)
+            eval_i64_col_col(admits, l.values(), l.nulls(), r.values(), r.nulls(), memory, execution)
         }
         (FlatCol::TimestampNanosecond(l), FlatCol::TimestampNanosecond(r)) => {
-            eval_i64_col_col(op, l.values(), l.nulls(), r.values(), r.nulls(), memory, execution)
+            eval_i64_col_col(admits, l.values(), l.nulls(), r.values(), r.nulls(), memory, execution)
         }
         (FlatCol::Float64(l), FlatCol::Float64(r)) => {
-            eval_f64_col_col(op, l.values(), l.nulls(), r.values(), r.nulls(), memory, execution)
+            eval_f64_col_col(admits, l.values(), l.nulls(), r.values(), r.nulls(), memory, execution)
         }
         (FlatCol::Bool(l), FlatCol::Bool(r)) => {
-            eval_bool_col_col(op, l, r, memory)
+            eval_bool_col_col(admits, l, r, memory)
         }
         (FlatCol::Utf8(l), FlatCol::Utf8(r)) => {
-            eval_utf8_col_col(op, l, r, memory, execution)
+            eval_utf8_col_col(admits, l, r, memory, execution)
         }
         (FlatCol::Binary(l), FlatCol::Binary(r)) => {
-            eval_binary_col_col(op, l, r, memory, execution)
+            eval_binary_col_col(admits, l, r, memory, execution)
         }
         _ => Ok(None),
     }
 }
 
 fn eval_i64_col_col(
-    op: BinaryOp,
+    admits: Admits,
     lv: &[i64],
     ln: Option<&NullBuffer>,
     rv: &[i64],
@@ -1297,22 +1267,14 @@ fn eval_i64_col_col(
         }};
     }
 
-    match op {
-        BinaryOp::Eq => scan_pair!(|a: i64, b: i64| a == b),
-        BinaryOp::NotEq => scan_pair!(|a: i64, b: i64| a != b),
-        BinaryOp::Lt => scan_pair!(|a: i64, b: i64| a < b),
-        BinaryOp::LtEq => scan_pair!(|a: i64, b: i64| a <= b),
-        BinaryOp::Gt => scan_pair!(|a: i64, b: i64| a > b),
-        BinaryOp::GtEq => scan_pair!(|a: i64, b: i64| a >= b),
-        _ => return Ok(None),
-    }
+    scan_pair!(|a: i64, b: i64| admits.admits(a.cmp(&b)));
 
     apply_pair_nulls(&mut bits, ln, rn);
     Ok(Some(bits))
 }
 
 fn eval_f64_col_col(
-    op: BinaryOp,
+    admits: Admits,
     lv: &[f64],
     ln: Option<&NullBuffer>,
     rv: &[f64],
@@ -1346,22 +1308,14 @@ fn eval_f64_col_col(
         }};
     }
 
-    match op {
-        BinaryOp::Eq => scan_pair!(|a: f64, b: f64| TotalF64::new(a) == TotalF64::new(b)),
-        BinaryOp::NotEq => scan_pair!(|a: f64, b: f64| TotalF64::new(a) != TotalF64::new(b)),
-        BinaryOp::Lt => scan_pair!(|a: f64, b: f64| TotalF64::new(a) < TotalF64::new(b)),
-        BinaryOp::LtEq => scan_pair!(|a: f64, b: f64| TotalF64::new(a) <= TotalF64::new(b)),
-        BinaryOp::Gt => scan_pair!(|a: f64, b: f64| TotalF64::new(a) > TotalF64::new(b)),
-        BinaryOp::GtEq => scan_pair!(|a: f64, b: f64| TotalF64::new(a) >= TotalF64::new(b)),
-        _ => return Ok(None),
-    }
+    scan_pair!(|a: f64, b: f64| admits.admits(TotalF64::new(a).cmp(&TotalF64::new(b))));
 
     apply_pair_nulls(&mut bits, ln, rn);
     Ok(Some(bits))
 }
 
 fn eval_bool_col_col(
-    op: BinaryOp,
+    admits: Admits,
     l: &BooleanArray,
     r: &BooleanArray,
     memory: &Arc<MemoryBudget>,
@@ -1376,45 +1330,15 @@ fn eval_bool_col_col(
     };
     copy_boolean_buffer_to_words(l.values(), &mut bits.values);
     copy_boolean_buffer_to_words(r.values(), &mut rwords.values);
-    match op {
-        BinaryOp::Eq => {
-            for (a, &b) in bits.values.iter_mut().zip(rwords.values.iter()) {
-                *a = !(*a ^ b);
-            }
-        }
-        BinaryOp::NotEq => {
-            for (a, &b) in bits.values.iter_mut().zip(rwords.values.iter()) {
-                *a ^= b;
-            }
-        }
-        BinaryOp::Lt => {
-            for (a, &b) in bits.values.iter_mut().zip(rwords.values.iter()) {
-                *a = (!*a) & b;
-            }
-        }
-        BinaryOp::LtEq => {
-            for (a, &b) in bits.values.iter_mut().zip(rwords.values.iter()) {
-                *a = (!*a) | b;
-            }
-        }
-        BinaryOp::Gt => {
-            for (a, &b) in bits.values.iter_mut().zip(rwords.values.iter()) {
-                *a &= !b;
-            }
-        }
-        BinaryOp::GtEq => {
-            for (a, &b) in bits.values.iter_mut().zip(rwords.values.iter()) {
-                *a |= !b;
-            }
-        }
-        _ => return Ok(None),
+    for (a, &b) in bits.values.iter_mut().zip(rwords.values.iter()) {
+        *a = admits.bool_words(*a, b);
     }
     apply_pair_nulls(&mut bits, l.nulls(), r.nulls());
     Ok(Some(bits))
 }
 
 fn eval_utf8_col_col(
-    op: BinaryOp,
+    admits: Admits,
     l: &StringArray,
     r: &StringArray,
     memory: &Arc<MemoryBudget>,
@@ -1444,22 +1368,14 @@ fn eval_utf8_col_col(
         }};
     }
 
-    match op {
-        BinaryOp::Eq => scan_pair!(|a: &[u8], b: &[u8]| a == b),
-        BinaryOp::NotEq => scan_pair!(|a: &[u8], b: &[u8]| a != b),
-        BinaryOp::Lt => scan_pair!(|a: &[u8], b: &[u8]| a < b),
-        BinaryOp::LtEq => scan_pair!(|a: &[u8], b: &[u8]| a <= b),
-        BinaryOp::Gt => scan_pair!(|a: &[u8], b: &[u8]| a > b),
-        BinaryOp::GtEq => scan_pair!(|a: &[u8], b: &[u8]| a >= b),
-        _ => return Ok(None),
-    }
+    scan_pair!(|a: &[u8], b: &[u8]| admits.admits(a.cmp(b)));
 
     apply_pair_nulls(&mut bits, ln, rn);
     Ok(Some(bits))
 }
 
 fn eval_binary_col_col(
-    op: BinaryOp,
+    admits: Admits,
     l: &BinaryArray,
     r: &BinaryArray,
     memory: &Arc<MemoryBudget>,
@@ -1489,15 +1405,7 @@ fn eval_binary_col_col(
         }};
     }
 
-    match op {
-        BinaryOp::Eq => scan_pair!(|a: &[u8], b: &[u8]| a == b),
-        BinaryOp::NotEq => scan_pair!(|a: &[u8], b: &[u8]| a != b),
-        BinaryOp::Lt => scan_pair!(|a: &[u8], b: &[u8]| a < b),
-        BinaryOp::LtEq => scan_pair!(|a: &[u8], b: &[u8]| a <= b),
-        BinaryOp::Gt => scan_pair!(|a: &[u8], b: &[u8]| a > b),
-        BinaryOp::GtEq => scan_pair!(|a: &[u8], b: &[u8]| a >= b),
-        _ => return Ok(None),
-    }
+    scan_pair!(|a: &[u8], b: &[u8]| admits.admits(a.cmp(b)));
 
     apply_pair_nulls(&mut bits, ln, rn);
     Ok(Some(bits))

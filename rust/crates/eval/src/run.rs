@@ -23,7 +23,7 @@ use rtdb_value::{
     numeric::integer,
     order::{OrderKey, compare_predicate_values},
     ordered::StructFields,
-    truth::{self, Relation},
+    truth::{self, Definite, Relation},
     value::Value,
 };
 
@@ -172,7 +172,7 @@ impl<'a> ProgramRun<'a> {
         let truths = self.evaluate_truth_page(batch, ctx)?;
         let mut mask = BooleanBufferBuilder::new(batch.len);
         for truth in truths.iter() {
-            mask.append(truth == Some(true));
+            mask.append(truth::tested(truth, Definite::IsTrue));
         }
         PredicateSelection::settled(mask.finish(), reservation)
     }
@@ -867,7 +867,9 @@ impl<'a> ProgramRun<'a> {
     ) -> Result<&'node ProgramNode> {
         for (condition, then) in branches {
             let decision = self.eval_node_masked(condition, input, row, ctx)?;
-            if matches!(decision.as_slice(), [Value::Bool(true)]) { return Ok(then); }
+            if let [decision] = decision.as_slice() && truth::tested(truth_of(decision), Definite::IsTrue) {
+                return Ok(then);
+            }
         }
         Ok(otherwise)
     }
@@ -922,7 +924,7 @@ impl<'a> ProgramRun<'a> {
                     _ => Err(Anomaly::from_code(rtdb_lang::errors::FUNCTION_TYPE_MISMATCH, message)),
                 };
                 let lhs = value(left)?;
-                if boolean(&lhs)? == Some(!and) {
+                if truth::absorbs(and, boolean(&lhs)?) {
                     lhs
                 } else {
                     let rhs = value(right)?;
@@ -934,7 +936,7 @@ impl<'a> ProgramRun<'a> {
                 let operand = value(operand)?;
                 let mut compare = |lower, upper| -> Result<Value> {
                     let lower = sql_cmp(&operand, &value(lower)?, Relation::GtEq, ctx)?;
-                    if lower == Value::Bool(false) {
+                    if truth::absorbs(true, truth_of(&lower)) {
                         return Ok(lower);
                     }
                     let upper = sql_cmp(&operand, &value(upper)?, Relation::LtEq, ctx)?;
@@ -944,7 +946,7 @@ impl<'a> ProgramRun<'a> {
                     Value::Null
                 } else {
                     let forward = compare(low, high)?;
-                    if *symmetric && forward != Value::Bool(true) {
+                    if *symmetric && !truth::absorbs(false, truth_of(&forward)) {
                         sql_or(forward, compare(high, low)?)
                     } else {
                         forward
@@ -956,7 +958,7 @@ impl<'a> ProgramRun<'a> {
                 let mut result = Some(false);
                 for candidate in values {
                     result = truth::or(result, membership_comparison(&lhs, &value(candidate)?, ctx)?);
-                    if result == Some(true) {
+                    if truth::absorbs(false, result) {
                         break;
                     }
                 }
@@ -1115,10 +1117,10 @@ impl ProgramRun<'_> {
         ctx: &EvalContext<'_>,
     ) -> Result<Value> {
         match op {
-            UnaryOp::IsNull | UnaryOp::IsUnknown => Ok(Value::Bool(is_null(val))),
-            UnaryOp::IsNotNull => Ok(Value::Bool(!is_null(val))),
-            UnaryOp::IsTrue => Ok(Value::Bool(matches!(val, Value::Bool(true)))),
-            UnaryOp::IsFalse => Ok(Value::Bool(matches!(val, Value::Bool(false)))),
+            UnaryOp::IsNull | UnaryOp::IsUnknown => Ok(Value::Bool(truth::tested(presence(val), Definite::IsUnknown))),
+            UnaryOp::IsNotNull => Ok(Value::Bool(truth::tested(presence(val), Definite::IsKnown))),
+            UnaryOp::IsTrue => Ok(Value::Bool(truth::tested(truth_of(val), Definite::IsTrue))),
+            UnaryOp::IsFalse => Ok(Value::Bool(truth::tested(truth_of(val), Definite::IsFalse))),
             UnaryOp::Not => match val {
                 Value::Null | Value::Undefined | Value::Bool(_) => Ok(truth_value(truth::not(truth_of(val)))),
                 _ => Err(Anomaly::from_code(rtdb_lang::errors::FUNCTION_TYPE_MISMATCH, "NOT requires a boolean operand")),
@@ -1173,7 +1175,7 @@ fn membership_comparison(a: &Value, b: &Value, ctx: &EvalContext<'_>) -> Result<
 }
 
 fn sql_eq_true(a: &Value, b: &Value, ctx: &EvalContext<'_>) -> Result<bool> {
-    Ok(membership_comparison(a, b, ctx)? == Some(true))
+    Ok(truth::tested(membership_comparison(a, b, ctx)?, Definite::IsTrue))
 }
 
 /// An ordered comparison of two values: unknown when either is absent, else decided by their predicate order.
@@ -1192,6 +1194,11 @@ fn truth_of(value: &Value) -> Option<bool> {
         Value::Bool(held) => Some(*held),
         _ => None,
     }
+}
+
+/// A value's presence as a truth, which `IS NULL` and `IS NOT NULL` test: known when present, unknown when absent.
+fn presence(value: &Value) -> Option<bool> {
+    (!is_null(value)).then_some(true)
 }
 
 fn truth_value(truth: Option<bool>) -> Value {
