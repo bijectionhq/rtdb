@@ -540,6 +540,13 @@ async fn retained_positions(store: &UnitStore, domain: &str, issuer: Uuid) -> Re
     Ok((retired, positions))
 }
 
+/// Whether `issuer`'s ledger stores an entry above its retirement frontier, published or not. Some database of its scope may
+/// still have to purge that erase. The answer needs no masking mark, so it also stands while a disposal sweeps the ledger.
+pub async fn holds_unarchived(store: &UnitStore, domain: &str, issuer: Uuid) -> Result<bool> {
+    let retired = retirement::frontier(store, domain, issuer).await?.map(|record| record.through);
+    Ok(!positions_above(store, domain, issuer, retired).await?.is_empty())
+}
+
 async fn require_frontier(
     store: &UnitStore, domain: &str, issuer: Uuid, before: Option<retirement::Retirement>,
 ) -> Result<()> {

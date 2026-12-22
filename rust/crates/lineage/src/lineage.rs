@@ -1229,6 +1229,28 @@ pub async fn loss_links(store: &UnitStore, seeds: impl IntoIterator<Item = Uuid>
     Ok(links)
 }
 
+/// Whether another database reads the erases of `successor` without being its descendant: one that was forked from a
+/// database whose declared loss `successor` continues. [`loss_links`] leads such a fork to `successor` only while
+/// `successor` stays linked to the lost database.
+pub async fn read_beside_loss(store: &UnitStore, successor: Uuid) -> Result<bool> {
+    let mut seen = std::collections::BTreeSet::new();
+    let mut at = successor;
+    while seen.insert(at) {
+        let Some(Parent { database: lost, birth: Birth::DeclaredLoss, .. }) = lineage(store, at).await?.born_of else {
+            return Ok(false);
+        };
+        let linked = u64::from(has_child(store, lost, at).await?);
+        let manifest = lineage(store, lost).await?;
+        // The edge of the successor's own birth can outlast the birth. It is no other reader.
+        let own = edge_key(at);
+        if manifest.live_children > linked || manifest.has_pending_child_edit() || manifest.edges.keys().any(|child| *child != own) {
+            return Ok(true);
+        }
+        at = lost;
+    }
+    Err(Anomaly::from_code(crate::errors::LINEAGE_CYCLE, "A database's lineage contains a parent cycle"))
+}
+
 /// `parent`'s fork edges, for tests here and in the writer.
 #[doc(hidden)]
 pub async fn edges(store: &UnitStore, parent: Uuid) -> Result<ForkEdges> {
@@ -1887,6 +1909,26 @@ mod tests {
         let birth = lineage(&store, successor).await.unwrap().born_of.unwrap();
         assert_eq!((birth.database, birth.birth, birth.source_through), (lost, Birth::DeclaredLoss, 7));
         assert_eq!(loss_links(&store, [lost]).await.unwrap(), BTreeSet::from([(lost, successor)]));
+    }
+
+    #[tokio::test]
+    async fn a_fork_of_a_lost_database_reads_the_erases_of_every_later_successor() {
+        let store = rtdb_unit_store::memory::units();
+        let [lost, again, last, fork] = [1, 2, 3, 4].map(Uuid::from_u128);
+        record_loss(&store, lost, again, 7, None).await.unwrap();
+        record_loss(&store, again, last, 7, None).await.unwrap();
+        assert!(!read_beside_loss(&store, last).await.unwrap(), "each predecessor has only its successor");
+        assert!(!read_beside_loss(&store, lost).await.unwrap(), "no loss bore it");
+        record_child(&store, lost, fork, Birth::Fork { at: 5, as_of: None }, None).await.unwrap();
+        assert!(read_beside_loss(&store, again).await.unwrap());
+        assert!(read_beside_loss(&store, last).await.unwrap());
+        assert!(!read_beside_loss(&store, fork).await.unwrap());
+        forget_child(&store, lost, fork).await.unwrap();
+        assert!(!read_beside_loss(&store, last).await.unwrap());
+        open_edge(&store, lost, again, 0, None).await.unwrap();
+        assert!(!read_beside_loss(&store, last).await.unwrap(), "the successor's own edge");
+        open_edge(&store, lost, fork, 0, None).await.unwrap();
+        assert!(read_beside_loss(&store, last).await.unwrap(), "a fork whose birth is not settled");
     }
 
     #[tokio::test]

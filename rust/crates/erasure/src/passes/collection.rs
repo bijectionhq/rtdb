@@ -2778,7 +2778,17 @@ impl Reclamation<'_> {
     async fn has_lineage_holds(&self, database: Uuid) -> Result<bool> {
         let store = self.storage.store().as_ref();
         let manifest = lineage::lineage(store, database).await?;
-        Ok(manifest.has_live_children() || manifest.has_pending_child_edit() || !manifest.edges.is_empty())
+        Ok(manifest.has_live_children() || manifest.has_pending_child_edit() || !manifest.edges.is_empty()
+            || self.owes_beside_loss(database).await?)
+    }
+
+    /// Whether `successor`, born of a declared loss, holds an erase in its ledger that a fork taken before the loss still
+    /// needs. That fork is no child of `successor`, and it finds the ledger only while `successor` stays linked to the lost
+    /// database. So the disposal of `successor` ends neither before the erase is archived nor before every such fork ended.
+    async fn owes_beside_loss(&self, successor: Uuid) -> Result<bool> {
+        let store = self.storage.store().as_ref();
+        if !lineage::read_beside_loss(store, successor).await? { return Ok(false); }
+        rtdb_erase_ledger::erase_ledger::holds_unarchived(store, self.storage.domain_name(), successor).await
     }
 
     async fn sweep_disposed(&self, family: &mut Reachability<'_>, db_id: Uuid) -> Result<Swept> {

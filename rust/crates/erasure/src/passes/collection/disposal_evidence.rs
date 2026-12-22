@@ -155,6 +155,21 @@ pub(in crate::passes) async fn living_relatives(store: &UnitStore, records: &Col
     Ok(Some(living))
 }
 
+/// Whether a fork of `database` is under way that `relatives`, read before this, does not name: its edge or its link stands, so
+/// it can still be born and then read through `database`. A fork's edge is opened before its birth is registered.
+pub(in crate::passes) async fn unborn_fork(
+    store: &UnitStore, records: &CollectionRecords<'_>, database: Uuid, relatives: &BTreeSet<Uuid>,
+) -> Result<bool> {
+    let manifest = lineage::lineage(store, database).await?;
+    if manifest.has_pending_child_edit() { return Ok(true); }
+    for child in manifest.edges.keys() {
+        // A name that is no database id proves nothing about its fork.
+        let Ok(child) = Uuid::parse_str(child) else { return Ok(true) };
+        if !relatives.contains(&child) && !records.disposal_admitted(child).await? { return Ok(true); }
+    }
+    Ok(false)
+}
+
 /// Only a database that its birth record names as the founder of its family, and that no lineage link gives a parent, is an
 /// original. A missing or unreadable record proves nothing, so the database counts as a branch.
 async fn later_holds(store: &UnitStore, database: Uuid, manifest: &lineage::Lineage) -> LaterHolds {
@@ -226,6 +241,11 @@ impl Reader<'_, '_> {
             Ok(None) => return Ok(self.waits(UnreadWait::Family)),
             Err(error) => return Ok(self.waits(UnreadWait::Unavailable { code: error.code.name.to_string() })),
         };
+        match unborn_fork(store, &CollectionRecords::new(store), database, &relatives).await {
+            Ok(false) => {}
+            Ok(true) => return Ok(self.waits(UnreadWait::ForkStaging)),
+            Err(error) => return Ok(self.waits(UnreadWait::Unavailable { code: error.code.name.to_string() })),
+        }
         let mut evidence = UnreadEvidence {
             recorded: false, holds: inquiry.holds.clone(), later_holds, mark_closed: true, readers: readers(&relatives), accounted: false,
         };
@@ -395,6 +415,7 @@ impl DisposalRead for Reader<'_, '_> {
                 has_live_children: manifest.has_live_children(),
                 has_open_edges: !manifest.edges.is_empty(),
                 has_pending_child_edit: manifest.has_pending_child_edit(),
+                owes_beside_loss: self.reclamation.owes_beside_loss(database).await?,
             },
             inventory_empty,
             issued_instance,
@@ -478,6 +499,20 @@ mod tests {
         assert!(store.list(Some(&ObjectKey::new(&prefix).unwrap())).await.unwrap().is_empty());
         assert_eq!(list(&store, [prefix]).await.unwrap(), [root, sibling]);
         assert!(list(&store, [format!("db/{}", Uuid::nil())]).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_fork_whose_edge_stands_counts_before_its_birth_is_registered() {
+        let store = rtdb_unit_store::memory::units();
+        let records = CollectionRecords::new(&store);
+        let (parent, fork) = (Uuid::from_u128(1), Uuid::from_u128(2));
+        let unborn = async |relatives: &BTreeSet<Uuid>| unborn_fork(&store, &records, parent, relatives).await.unwrap();
+        assert!(!unborn(&BTreeSet::new()).await);
+        lineage::open_edge(&store, parent, fork, 0, None).await.unwrap();
+        assert!(unborn(&BTreeSet::new()).await);
+        assert!(!unborn(&BTreeSet::from([fork])).await, "a registered fork is flagged by its name");
+        records.write_tombstone(fork, Some(parent), DisposalEnd::Unborn).await.unwrap();
+        assert!(!unborn(&BTreeSet::new()).await, "a fork in disposal reads nothing");
     }
 
     #[tokio::test]

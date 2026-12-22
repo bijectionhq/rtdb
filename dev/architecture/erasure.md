@@ -512,6 +512,12 @@ So `Collector::settle_issuer` judges the log before it closes the mark, whatever
   Then every living relative carries the record `lineage/<relative>/owed-erases/<dropped>`, the incident `lineage/<dropped>/owed-erase` follows, and only then the mark closes.
   `rtdb_erasure_owed_erase_total` counts it, and an operator repeats the erase on the flagged relatives.
 - If the members of the family are unknown, nobody can be flagged, and such a database is kept.
+  A fork whose edge or link stands before its birth is registered counts as unknown: the erase is published for it, and an uncertified range waits for it.
+
+A published erase is still owed until every relative purged it.
+A child keeps the ledger of the dropped database through its lineage link.
+A fork taken from a lost database before the loss is no child of the successor, although it reads the successor's erases.
+So a dropped successor keeps its ledger and its link while such a fork lives and the ledger holds an entry above its retirement frontier (`Reclamation::owes_beside_loss`).
 
 ## Ordered unit bindings
 

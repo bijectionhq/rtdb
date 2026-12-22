@@ -659,7 +659,7 @@ impl<'a> ErasePlan<'a> {
         }
         if collection::disposal(store, issuer).await? == Disposal::Disposing {
             let lineage = rtdb_lineage::lineage::lineage(store, issuer).await?;
-            if lineage.has_live_children() || !lineage.edges.is_empty() {
+            if lineage.has_live_children() || !lineage.edges.is_empty() || rtdb_lineage::lineage::read_beside_loss(store, issuer).await? {
                 let incident = ErasureIncident::IssuerUnresolved { issuer, positions };
                 incident.raise(self.storage.incidents());
                 return Err(ErasureIncident::failure(&[incident]));

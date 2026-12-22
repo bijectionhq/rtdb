@@ -88,11 +88,14 @@ pub struct LineageEvidence {
     pub has_live_children: bool,
     pub has_open_edges: bool,
     pub has_pending_child_edit: bool,
+    /// The database succeeds a declared loss, and a fork taken before the loss still needs an erase in its ledger. Such a
+    /// fork is no child of the successor.
+    pub owes_beside_loss: bool,
 }
 
 impl LineageEvidence {
     pub fn has_lineage_holds(&self) -> bool {
-        self.has_live_children || self.has_open_edges || self.has_pending_child_edit
+        self.has_live_children || self.has_open_edges || self.has_pending_child_edit || self.owes_beside_loss
     }
 }
 

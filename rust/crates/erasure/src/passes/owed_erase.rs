@@ -13,7 +13,7 @@ use rtdb_value::error::{Anomaly, Result, Retry};
 use uuid::Uuid;
 
 use super::{
-    collection::{Reclamation, coverage::StoredGenerations, disposal_evidence::{UnreadWait, living_relatives, readers, unreadable}},
+    collection::{Reclamation, coverage::StoredGenerations, disposal_evidence::{UnreadWait, living_relatives, readers, unborn_fork, unreadable}},
     collector::{Collector, DropOrder}, erasure::ErasureIncident,
 };
 
@@ -60,8 +60,12 @@ impl Collector {
         if let OwedVerdict::Close(admission) = owed_verdict(database, &facts) { return Ok(admission); }
 
         // The staging scan comes first: a fork that finishes its staging in between is then in the register.
-        let staging = reclamation.fork_uploads_in_flight(database).await?;
-        let relatives = living_relatives(store, &CollectionRecords::new(store), database).await?.filter(|_| !staging);
+        let mut staging = reclamation.fork_uploads_in_flight(database).await?;
+        let records = CollectionRecords::new(store);
+        let relatives = living_relatives(store, &records, database).await?;
+        // A fork whose edge stands before its birth is registered needs the erase as well, and no flag can name it yet.
+        if let Some(relatives) = &relatives { staging |= unborn_fork(store, &records, database, relatives).await?; }
+        let relatives = relatives.filter(|_| !staging);
         if let Some(relatives) = &relatives { facts.readers = readers(relatives); }
         if let OwedVerdict::Close(admission) = owed_verdict(database, &facts) { return Ok(admission); }
 
