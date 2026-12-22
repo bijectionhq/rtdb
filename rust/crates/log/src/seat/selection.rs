@@ -190,6 +190,39 @@ pub(super) fn select<'a, T, F: Fn(&T) -> u64>(
     None
 }
 
+/// How a seat answers for the end of a segment it rolled off.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(super) enum PriorRoll {
+    /// The end its own roll off the segment recovered.
+    Ended(u64),
+    /// The segment is the seat's own, but it no longer holds the roll that ended it.
+    Unknown,
+    /// A fence reached the seat, or the segment is not the seat's.
+    Fenced,
+}
+
+/// A seat that saw a fence answers fenced before anything else: no end it recovered stands once another writer may have
+/// sealed past it. Otherwise it answers the end its own roll recovered while it holds that roll (`rolled`), an unknown
+/// outcome for a segment it owns but holds no roll of, and a fence for any other segment.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        fenced ==> out is Fenced,
+        !fenced ==> match rolled {
+            Some(end) => out == PriorRoll::Ended(end),
+            None => if owned { out is Unknown } else { out is Fenced },
+        },
+))]
+pub(super) fn prior_roll(fenced: bool, rolled: Option<u64>, owned: bool) -> PriorRoll {
+    if fenced {
+        return PriorRoll::Fenced;
+    }
+    match rolled {
+        Some(end) => PriorRoll::Ended(end),
+        None => if owned { PriorRoll::Unknown } else { PriorRoll::Fenced },
+    }
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 #[test]
 fn newest_segment_uses_its_immediate_successor_after_empty_rolls() {

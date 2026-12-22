@@ -2805,7 +2805,7 @@ verification/verus/pin_budget/proof.rs	pin_budget	verus	retire	r-w4-query	moved 
 rust/crates/value/src/coord/line.rs	segment_boundary	verus	keep	r-w2-fold	Distinct logical version and physical end of the recorded boundary	design	active
 rust/crates/fold-persisted/src/sections/catalog/cut.rs	segment_boundary	verus	keep	r-w2-fold	Typed flush cut and optional logical version projection	design	active
 rust/crates/log/src/seat.rs	segment_boundary	verus	keep	r-w2-fold	Caller projects the retained stand, segment bases and sealed end	design	active
-rust/crates/log/src/seat/selection.rs	segment_boundary	verus	keep	r-w2-fold	Newest segment selection, exact successor end and the complete owned path between packets	design	active
+rust/crates/log/src/seat/selection.rs	segment_boundary	verus	keep	r-w2-fold	Newest segment selection, exact successor end, the complete owned path between packets and the prior-roll answer (fence first)	design	active
 rust/crates/log/src/segment_log/replay_order.rs	segment_boundary	verus	keep	r-w2-fold	Physical successor, retained trim and bounded request for the selected segment	design	active
 rust/crates/log/src/segment_log/scan.rs	segment_boundary	verus	keep	r-w2-fold	Caller uses the selected page and request bound in the scan	design	active
 rust/crates/log/src/segment_log.rs	segment_boundary	verus	keep	r-w2-fold	Caller reports exhausted physical position consistently with replay	design	active

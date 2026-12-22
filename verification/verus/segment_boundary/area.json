@@ -38,6 +38,7 @@
     "proof::selection::select": "rust/crates/log/src/seat/selection.rs",
     "proof::laws::retained_rolls": "verification/verus/segment_boundary/laws.rs",
     "proof::selection::unique": "rust/crates/log/src/seat/selection.rs",
+    "proof::selection::prior_roll": "rust/crates/log/src/seat/selection.rs",
     "proof::laws::selected_probe": "verification/verus/segment_boundary/laws.rs",
     "proof::laws::repeated_segment_bases": "verification/verus/segment_boundary/laws.rs",
     "proof::standing::Standing::mark_uncertain": "rust/crates/session/src/txn/standing.rs",
@@ -133,6 +134,40 @@
     "proof::laws::durable_after_succession": "verification/verus/segment_boundary/laws.rs"
   },
   "controls": {
+    "prior_roll_after_fence": {
+      "defect": "Answer a recovered end after the seat saw a fence.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seat/selection.rs",
+          "find": "    if fenced {\n        return PriorRoll::Fenced;\n    }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seat/selection.rs",
+          "function": "prior_roll",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "prior_roll_owned_fenced": {
+      "defect": "Answer a fence for the seat's own segment whose roll it no longer holds.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seat/selection.rs",
+          "find": "        None => if owned { PriorRoll::Unknown } else { PriorRoll::Fenced },",
+          "replace": "        None => PriorRoll::Fenced,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seat/selection.rs",
+          "function": "prior_roll",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "reject_last_id": {
       "defect": "Reject the largest signed transaction id.",
       "mutate": [

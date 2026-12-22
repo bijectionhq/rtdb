@@ -2118,3 +2118,5 @@ Written, not run (no cargo, no terraform under the owner rule):
 - feat(evidence): prove a recorded refusal to the caller it answers.
   Owes `cargo test --locked -p rtdb-adapter-api -p rtdb-writer -p rtdb-adapter-server` and the `seal-evidence`, `restorable-floor` and `saturating-adds` shell gates with their mutants.
   Nothing was compiled or run.
+- refactor(log): the seat's prior-roll answer (fence first, recovered end, owned unknown) is selection::prior_roll, verified in segment_boundary.
+  Owes Verus `segment_boundary` (baseline + prior_roll_after_fence, prior_roll_owned_fenced) and `packet_cover`, cargo -p rtdb-log.

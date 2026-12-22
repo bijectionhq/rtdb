@@ -314,11 +314,11 @@ impl Stand {
     /// Re-evaluate the retained certificate at use. Ownership survives eviction,
     /// but the predecessor end cannot be recovered from a later successor.
     fn prior_roll(&self, from: SegmentId) -> WriteResult<Lsn> {
-        if self.fence_seen() { return Err(Refusal::Fenced.into()); }
-        match self.rolled_end(from) {
-            Some(end) => Ok(end),
-            None if self.owns_segment(from) => Err(WriteError::unknown(UnknownCause::Append)),
-            None => Err(Refusal::Fenced.into()),
+        let rolled = self.rolled_end(from).map(|end| end.0);
+        match selection::prior_roll(self.fence_seen(), rolled, self.owns_segment(from)) {
+            selection::PriorRoll::Ended(end) => Ok(Lsn(end)),
+            selection::PriorRoll::Unknown => Err(WriteError::unknown(UnknownCause::Append)),
+            selection::PriorRoll::Fenced => Err(Refusal::Fenced.into()),
         }
     }
 
