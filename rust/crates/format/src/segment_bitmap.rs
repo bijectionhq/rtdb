@@ -198,15 +198,15 @@ impl UnitSegmentBitmap {
     /// On any refusal the original cursor is unchanged.
     pub fn decode_from(cursor: &mut &[u8]) -> Result<Self> {
         let mut input = *cursor;
-        let count = read_varint(&mut input)?;
+        let count = varint::read(&mut input, corrupt)?;
         // Every chunk takes at least two bytes, so a count the bytes cannot carry is refused before it is allocated.
         if count > input.len() as u64 / 2 { return Err(corrupt("its chunk count exceeds its bytes")); }
         let mut chunks = Vec::with_capacity(count as usize);
         let mut end = 0u64;
         for _ in 0..count {
-            let gap = read_varint(&mut input)?;
+            let gap = varint::read(&mut input, corrupt)?;
             let word = end.checked_add(gap).filter(|&word| word < WORDS).ok_or_else(|| corrupt("a chunk starts past the identifier space"))?;
-            let header = read_varint(&mut input)?;
+            let header = varint::read(&mut input, corrupt)?;
             let (kind, payload) = (header & 3, header >> 2);
             let chunk = match kind {
                 SINGLE if payload < 64 => Chunk::Word { word, bits: 1 << payload },
@@ -350,14 +350,6 @@ impl Iterator for Bits {
 
 fn corrupt(message: &str) -> Anomaly {
     Anomaly::from_code(crate::errors::SEGMENT_BITMAP, format!("A segment bitmap is malformed: {message}"))
-}
-
-fn read_varint(rest: &mut &[u8]) -> Result<u64> {
-    varint::consume(rest).map_err(|why| corrupt(match why {
-        varint::Issue::Truncated => "it ends inside a number",
-        varint::Issue::Overflow => "a number exceeds 64 bits",
-        varint::Issue::NonMinimal => "a number is not minimal",
-    }))
 }
 
 #[cfg(test)]

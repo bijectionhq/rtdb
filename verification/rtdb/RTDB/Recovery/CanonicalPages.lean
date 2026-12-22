@@ -209,4 +209,47 @@ def lenientFormat (lead : List UInt8) : DataFormat := (formatOf lead).getD .arro
 theorem lenient_reads_garbage : formatOf [] = none ∧ lenientFormat [] = .arrowIpc := by
   decide
 
+/-! ### Canonical base-128 numbers
+
+Every count and length a catalog or format codec stores (cold manifests, unit sets, unit segment indexes, segment
+bitmaps, time series blocks) is written by `rtdb_value::varint::append` and read by `varint::read`, which is the
+verified `varint::consume` (Verus area `varint`: `bytes`, `parse`, `prepend`, `canonical`) with its refusal reason. A
+number is seven bits per byte, low bits first, with the high bit set on every byte but the last; a padded form is
+refused.
+
+* `readVarint_prefix`: the encoding followed by any bytes reads back as the number and exactly those bytes, so
+  consecutive fields decode independently and a reader never consumes its neighbour's bytes;
+* `readVarint_padded` is the control: the padded form `[128, 0]` of zero, which the time series reader accepted
+  before it used the shared reader, is refused. -/
+
+def varintBytes (n : Nat) : List Nat :=
+  if small : n < 128 then [n] else (128 + n % 128) :: varintBytes (n / 128)
+termination_by n
+decreasing_by omega
+
+def readVarint : List Nat → Option (Nat × List Nat)
+  | [] => none
+  | b :: rest =>
+    if b < 128 then some (b, rest)
+    else if 256 ≤ b then none
+    else match readVarint rest with
+      | none => none
+      | some (high, tail) => if high = 0 then none else some (128 * high + (b - 128), tail)
+
+theorem readVarint_prefix (n : Nat) (tail : List Nat) :
+    readVarint (varintBytes n ++ tail) = some (n, tail) := by
+  rw [varintBytes]
+  by_cases small : n < 128
+  · simp [small, readVarint]
+  · have rest := readVarint_prefix (n / 128) tail
+    have notByte : ¬ 128 + n % 128 < 128 := by omega
+    have fits : ¬ 256 ≤ 128 + n % 128 := by omega
+    have high : n / 128 ≠ 0 := by omega
+    simp [small, readVarint, notByte, fits, rest, high] <;> omega
+termination_by n
+decreasing_by omega
+
+theorem readVarint_padded : readVarint [128, 0] = none := by
+  decide
+
 end RTDB.Recovery.CanonicalPages

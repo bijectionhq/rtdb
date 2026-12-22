@@ -267,6 +267,25 @@ pub fn consume(cursor: &mut &[u8]) -> Result<u64, Issue> {
     Ok(n)
 }
 
+/// Why bytes are not a canonical number, for a decoder's refusal.
+#[cfg(not(verus_keep_ghost))]
+impl Issue {
+    pub const fn reason(self) -> &'static str {
+        match self {
+            Self::Truncated => "it ends inside a number",
+            Self::Overflow => "a number exceeds 64 bits",
+            Self::NonMinimal => "a number is not minimal",
+        }
+    }
+}
+
+/// [`consume`] for a decoder: a field that is not a canonical number is refused through `refuse` with its reason.
+/// Every catalog codec reads its counts and lengths through this one reader.
+#[cfg(not(verus_keep_ghost))]
+pub fn read<E>(cursor: &mut &[u8], refuse: impl FnOnce(&'static str) -> E) -> Result<u64, E> {
+    consume(cursor).map_err(|why| refuse(why.reason()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

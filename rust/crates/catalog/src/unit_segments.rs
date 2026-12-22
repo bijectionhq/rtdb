@@ -80,7 +80,7 @@ impl SegmentSet {
     }
 
     fn decode_from(input: &mut &[u8]) -> Result<Self> {
-        let count = read_varint(input)?;
+        let count = varint::read(input, corrupt)?;
         if count > input.len() as u64 / 33 { return Err(corrupt("a segment set's space count exceeds its bytes")); }
         let mut spaces = BTreeMap::new();
         let mut previous = None;
@@ -192,13 +192,13 @@ impl UnitSegmentIndex {
     pub fn decode(bytes: &[u8]) -> Result<Self> {
         let mut rest = bytes.strip_prefix(MAGIC.as_slice()).ok_or_else(|| corrupt("it does not begin with its magic"))?;
         let registered = SegmentSet::decode_from(&mut rest)?;
-        let count = read_varint(&mut rest)?;
+        let count = varint::read(&mut rest, corrupt)?;
         if count > rest.len() as u64 / 2 { return Err(corrupt("its unit count exceeds its bytes")); }
         let mut units = BTreeMap::new();
         let mut held: BTreeMap<ObjectName, Vec<u64>> = registered.iter().map(|segment| (segment, Vec::new())).collect();
         let mut previous = None::<u64>;
         for _ in 0..count {
-            let value = read_varint(&mut rest)?;
+            let value = varint::read(&mut rest, corrupt)?;
             let fingerprint = match previous {
                 None => value,
                 Some(previous) => previous.checked_add(1).and_then(|next| next.checked_add(value)).ok_or_else(|| corrupt("a distance overflows"))?,
@@ -266,14 +266,6 @@ impl publication::File {
         self.unit_set == other.unit_set && self.unit_count == other.unit_count
             && (self.unit_set.is_some() || self.unit_filter == other.unit_filter)
     }
-}
-
-fn read_varint(rest: &mut &[u8]) -> Result<u64> {
-    varint::consume(rest).map_err(|why| corrupt(match why {
-        varint::Issue::Truncated => "it ends inside a number",
-        varint::Issue::Overflow => "a number exceeds 64 bits",
-        varint::Issue::NonMinimal => "a number is not minimal",
-    }))
 }
 
 #[cfg(test)]

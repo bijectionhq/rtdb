@@ -245,7 +245,7 @@ impl TimeSeriesColumn {
             Self::Bytes { offsets, data } | Self::Utf8 { offsets, data } => {
                 for window in offsets.windows(2) {
                     let len = window[1] - window[0];
-                    write_varint_u64(u64::from(len), out);
+                    rtdb_value::varint::append(out, u64::from(len));
                 }
                 out.extend_from_slice(data);
             }
@@ -287,7 +287,7 @@ impl TimeSeriesColumn {
                 offsets.push(0u32);
                 let mut total = 0u32;
                 for _ in 0..row_count {
-                    let len = u32::try_from(read_varint_u64(&mut input)?)
+                    let len = u32::try_from(rtdb_value::varint::read(&mut input, invalid)?)
                         .map_err(|_| invalid("Variable-width cell length exceeds u32"))?;
                     total = total.checked_add(len).ok_or_else(|| invalid("Variable-width column offset overflow"))?;
                     offsets.push(total);
@@ -884,11 +884,11 @@ impl VersionedRetractions {
 
     pub fn encode_into(&self, out: &mut Vec<u8>) -> Result<()> {
         if self.base.is_empty() {
-            write_varint_u64(0, out);
+            rtdb_value::varint::append(out, 0);
         } else {
             encode_roaring(&self.base, out)?;
         }
-        write_varint_u64(self.deltas.len() as u64, out);
+        rtdb_value::varint::append(out, self.deltas.len() as u64);
         for (ver, bm) in &self.deltas {
             out.extend_from_slice(&ver.0.to_le_bytes());
             encode_roaring(bm, out)?;
@@ -897,7 +897,7 @@ impl VersionedRetractions {
     }
 
     pub fn decode(input: &mut &[u8]) -> Result<Self> {
-        let base_len = usize::try_from(read_varint_u64(input)?)
+        let base_len = usize::try_from(rtdb_value::varint::read(input, invalid)?)
             .map_err(|_| invalid("VersionedRetractions base length exceeds usize"))?;
         let base = if base_len == 0 {
             RoaringBitmap::new()
@@ -917,7 +917,7 @@ impl VersionedRetractions {
             bm
         };
 
-        let delta_count = usize::try_from(read_varint_u64(input)?)
+        let delta_count = usize::try_from(rtdb_value::varint::read(input, invalid)?)
             .map_err(|_| invalid("VersionedRetractions delta count exceeds usize"))?;
         if delta_count > MAX_RETRACT_DELTAS {
             return Err(invalid("VersionedRetractions delta count exceeds limit"));
@@ -2137,13 +2137,13 @@ impl<'a> Iterator for TimeSeriesCutRangeIter<'a> {
 fn encode_roaring(bitmap: &RoaringBitmap, out: &mut Vec<u8>) -> Result<()> {
     let mut buf = Vec::with_capacity(bitmap.serialized_size());
     bitmap.serialize_into(&mut buf).map_err(invalid)?;
-    write_varint_u64(buf.len() as u64, out);
+    rtdb_value::varint::append(out, buf.len() as u64);
     out.extend_from_slice(&buf);
     Ok(())
 }
 
 fn decode_roaring(input: &mut &[u8]) -> Result<RoaringBitmap> {
-    let byte_len = usize::try_from(read_varint_u64(input)?)
+    let byte_len = usize::try_from(rtdb_value::varint::read(input, invalid)?)
         .map_err(|_| invalid("RoaringBitmap length exceeds usize"))?;
     if byte_len > MAX_ROARING_BYTES {
         return Err(invalid("RoaringBitmap serialized payload exceeds limit"));
@@ -2200,35 +2200,6 @@ fn read_varint_u128(input: &mut &[u8]) -> Result<u128> {
             return Err(invalid("Varint overflow in TimeSeriesBlock"));
         }
         result |= u128::from(byte & 0x7F) << shift;
-        if (byte & 0x80) == 0 {
-            return Ok(result);
-        }
-        shift += 7;
-    }
-}
-
-#[inline]
-fn write_varint_u64(mut v: u64, out: &mut Vec<u8>) {
-    while v >= 0x80 {
-        out.push((v as u8 & 0x7F) | 0x80);
-        v >>= 7;
-    }
-    out.push(v as u8);
-}
-
-#[inline]
-fn read_varint_u64(input: &mut &[u8]) -> Result<u64> {
-    let mut result = 0u64;
-    let mut shift = 0u32;
-    loop {
-        let (&byte, rest) = input
-            .split_first()
-            .ok_or_else(|| invalid("Truncated u64 varint in TimeSeriesBlock"))?;
-        *input = rest;
-        if shift >= 64 || (shift == 63 && byte > 1) {
-            return Err(invalid("u64 varint overflow in TimeSeriesBlock"));
-        }
-        result |= u64::from(byte & 0x7F) << shift;
         if (byte & 0x80) == 0 {
             return Ok(result);
         }

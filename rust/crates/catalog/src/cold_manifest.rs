@@ -367,7 +367,7 @@ impl ColdManifest {
         if version != COLD_MANIFEST_VERSION {
             return Err(corrupt(format!("unsupported version tag {version}")));
         }
-        let count = read_varint(&mut rest)?;
+        let count = varint::read(&mut rest, corrupt)?;
         if count == 0 || count > MAX_COLD_MANIFEST_RUNS as u64 {
             return Err(corrupt(format!("entry count {count} is outside 1..={MAX_COLD_MANIFEST_RUNS}")));
         }
@@ -925,7 +925,7 @@ fn decode_entry(rest: &mut &[u8]) -> Result<ColdRunEntry> {
             let source_catalog = rtdb_value::coord::SpaceId(read_fixed(rest)?);
             let producer = rtdb_value::coord::SpaceId(read_fixed(rest)?);
             let admitted = Version(read_u64(rest)?);
-            let len = usize::try_from(read_varint(rest)?).map_err(corrupt)?;
+            let len = usize::try_from(varint::read(rest, corrupt)?).map_err(corrupt)?;
             let (body, tail) = rest.split_at_checked(len).ok_or_else(|| corrupt("truncated source"))?;
             *rest = tail;
             let sections_view = match read_u8(rest)? {
@@ -957,21 +957,13 @@ fn decode_entry(rest: &mut &[u8]) -> Result<ColdRunEntry> {
     })
 }
 
-fn read_varint(rest: &mut &[u8]) -> Result<u64> {
-    varint::consume(rest).map_err(|why| corrupt(match why {
-        varint::Issue::Truncated => "truncated varint",
-        varint::Issue::Overflow => "varint exceeds 64 bits",
-        varint::Issue::NonMinimal => "non-minimal varint",
-    }))
-}
-
 fn write_str(out: &mut Vec<u8>, value: &str) {
     varint::append(out, value.len() as u64);
     out.extend_from_slice(value.as_bytes());
 }
 
 fn read_str<'a>(rest: &mut &'a [u8]) -> Result<&'a str> {
-    let len = read_varint(rest)?;
+    let len = varint::read(rest, corrupt)?;
     let len = usize::try_from(len).map_err(|_| corrupt("string length overflow"))?;
     if len > rest.len() {
         return Err(corrupt("truncated string"));
