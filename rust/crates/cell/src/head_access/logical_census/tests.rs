@@ -634,11 +634,8 @@ async fn parent_erase_masking_a_suspended_child_advances_version_and_census_give
     );
     assert!(child_writer.apply_lineage_masks().await.unwrap(),
         "the mask-advance path commits the inherited erase mask as an ordered erase effect");
-    let reading = child_writer
-        .read_suspended(rtdb_writer::ReadTo::Head, Some(fence.position)).await.unwrap();
-    let Some(rtdb_writer::SegmentReading::Erasure { from, end }) = reading else {
-        panic!("expected erasure-only reading after lineage mask advance, got {reading:?}");
-    };
+    let end = child_writer.erasures_only_since(fence.position).await.unwrap()
+        .expect("the lineage mask advance commits nothing but erasure");
     let after = fixture.park(&mut child_writer).await;
     drop(child_writer);
 
@@ -647,7 +644,6 @@ async fn parent_erase_masking_a_suspended_child_advances_version_and_census_give
     assert!(after.version > before.version, "parent erase masking a suspended child must advance the child head version");
     assert!(after_cut.position > fence.position);
     assert_eq!(end, after_cut.position);
-    assert!(from <= fence.position);
     let after = verify_fixture_erases(&child_log, after, after_cut.position).await;
 
     let changed = fixture.access.logical_census("pool", child, before.version.0, Some(&fixture.inventory)).await.unwrap().split().0;

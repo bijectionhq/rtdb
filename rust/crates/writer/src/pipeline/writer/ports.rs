@@ -27,8 +27,8 @@ use {
 use super::*;
 use super::super::flush::{ForkScan, JobCheckpoint, JobRootImage, MaterializedFork, SegmentScan};
 use crate::{
-    ColdParked, Drained, EquivocationReport, ChildBasis, PinnedRoot, Narrowing, ReadTo, RecordedHeadRestore, RecordedRestore, Restored,
-    Roll, SeatGrant, SegmentReading,
+    ColdParked, Drained, EquivocationReport, ChildBasis, PinnedRoot, Narrowing, RecordedHeadRestore, RecordedRestore, Restored,
+    Roll, SeatGrant,
 };
 use crate::publication::StagedPart;
 
@@ -100,8 +100,6 @@ pub(super) enum WriterControl {
     DueReport { disposition: Disposition, reply: Reply<(ReportPosition, DueSet)> },
     ReclaimKeys(Reply<()>),
     ReplaceDamagedRoot { damaged: Option<rtdb_reclaim_ledger::collection::RegisteredRoot>, reply: Reply<()> },
-    ReadSuspended { to: ReadTo, retry_from: Option<u64>, reply: Reply<Option<SegmentReading>> },
-    ReleaseSegments { through: u64, reply: Reply<()> },
     SettledHead(Reply<Option<(u64, [u8; 32], Option<WriterSeal>)>>),
     PinTime { name: String, time: Timestamp, expires: Timestamp, reply: Reply<HistoryPinState> },
     ReleasePin { name: String, reply: Reply<()> },
@@ -475,14 +473,6 @@ impl WriterControl {
             Self::ReplaceDamagedRoot { damaged, reply } => {
                 let result = db.erasure_work().replace_damaged_root(damaged).await;
                 finish(db, status, reply, result);
-            }
-            Self::ReadSuspended { to, retry_from, reply } => {
-                let result = db.write_view().read_suspended(to, retry_from).await;
-                finish(db, status, reply, result);
-            }
-            Self::ReleaseSegments { through, reply } => {
-                db.seat_lifecycle().release_segments(through);
-                finish(db, status, reply, Ok(()));
             }
             Self::SettledHead(reply) => {
                 let result = async {
@@ -1191,14 +1181,6 @@ impl WriterHandle {
     /// Asks for a new root in the place of `damaged`, whose object does not open.
     pub async fn replace_damaged_root(&self, damaged: Option<rtdb_reclaim_ledger::collection::RegisteredRoot>) -> Result<()> {
         self.call_control(|reply| WriterControl::ReplaceDamagedRoot { damaged, reply }).await
-    }
-
-    pub async fn read_suspended(&self, to: ReadTo, retry_from: Option<u64>) -> Result<Option<SegmentReading>> {
-        self.call_control(|reply| WriterControl::ReadSuspended { to, retry_from, reply }).await
-    }
-
-    pub async fn release_segments(&self, through: u64) -> Result<()> {
-        self.call_control(|reply| WriterControl::ReleaseSegments { through, reply }).await
     }
 
     pub async fn settled_head(&self) -> Result<Option<(u64, [u8; 32], Option<WriterSeal>)>> {

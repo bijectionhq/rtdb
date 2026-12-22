@@ -1661,6 +1661,10 @@ entity CensusFencedAppend {
 -- A matching Hot read confers no exemption from suspension or retirement at clear.
 -- Head evidence uses its own route and erasure retains its separate admission rule.
 -- A suspension scan classifies the exact entries already applied through its bound and reads the retained log when those entries are outside the replay prefix.
+-- Before each drop, a writer under a decided suspension scans the segments it rolled past, from the later of the fence and what it already released.
+-- They may drop once a root covers them only if that scan found nothing but erasure.
+-- A segment that could not be read waits for the next drop, and one that holds any other record stays as evidence, so the park refuses while either is held.
+-- A park scans the rest of its records through the cut it seals, refuses the cut if it cannot read them, and records with it the first one that commits more than erasure.
 -- The Park seal publishes the checked root and the prepared standing together.
 -- The suspension fence's physical position, optional time and frame digest come from the parked cut.
 

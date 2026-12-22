@@ -60,43 +60,19 @@ impl WriterCore {
     }
 }
 
-/// The segment a suspended writer rolled past and has not read yet: the head its reading starts after, and the
-/// segment's end.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct UnreadSegment {
-    pub from: u64,
-    pub end: u64,
-}
-
-/// What a suspended writer's reading of its records found ([`WriteView::read_suspended`]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SegmentReading {
-    /// Every record in `(from, end]` is erasure; its segments drop once a root covers them.
-    Erasure { from: u64, end: u64 },
-    /// The record at `position` is not erasure, an incident raised; its segments still drop once a root covers them.
-    NonErase { from: u64, end: u64, position: u64 },
-    /// The reading failed: the segment stays until a later one succeeds. `erase_by` is the earliest deadline of the
-    /// erases the database holds open, which its drop serves.
-    Unread { from: u64, end: u64, erase_by: Option<rtdb_value::timestamp::Timestamp> },
-}
-
-impl SegmentReading {
-    pub fn from(&self) -> u64 {
-        match self {
-            Self::Erasure { from, .. } | Self::NonErase { from, .. } | Self::Unread { from, .. } => *from,
-        }
-    }
-
-    pub fn end(&self) -> u64 {
-        match self {
-            Self::Erasure { end, .. } | Self::NonErase { end, .. } | Self::Unread { end, .. } => *end,
-        }
-    }
+/// What a suspended writer's reading of its log found ([`WriteView::read_suspended`]).
+enum SuspendedReading {
+    /// Every record read is erasure.
+    Erasure,
+    /// The record at `position` commits more than erasure, and its incident is raised.
+    NonErase { position: u64 },
+    /// The log did not answer for every record.
+    Unread,
 }
 
 impl WriterCore {
     /// The end of the newest segment this writer may drop once a root covers it: under a decided suspension, the head
-    /// through which its segments were read ([`WriteView::release_segments`]), and at least the end below its log's floor,
+    /// through which its segments were read ([`SeatLifecycle::release_read_segments`]), and at least the end below its log's floor,
     /// which a park or an earlier reading already read before it dropped it; any end otherwise.
     pub(super) fn drop_limit(&self) -> Result<Lsn> {
         Ok(match self.seat.admission.suspension {
@@ -109,63 +85,59 @@ impl WriterCore {
 }
 
 impl SeatLifecycle<'_> {
-    /// Lets the segments ending at or below `through` drop once a root covers them: their records were read.
-    pub fn release_segments(&mut self, through: u64) {
-        self.database.seat.segments_read = self.database.seat.segments_read.max(through);
+    /// Under a decided suspension, reads the segments this writer rolled past, and lets them drop once a root covers them
+    /// if they hold nothing but erasure. A segment that could not be read stays until a later drop reads it, and one that
+    /// holds another record stays as the evidence of it.
+    pub(super) async fn release_read_segments(&mut self) -> Result<()> {
+        let through = match self.database.db_log.seat() {
+            Some(seat) => {
+                let stand = seat.stand();
+                if stand.tail.is_empty() { return Ok(()); }
+                stand.segment.genesis.predecessor_end()
+            }
+            None => return Ok(()),
+        };
+        if through <= self.database.drop_limit()? { return Ok(()); }
+        if let Some(SuspendedReading::Erasure) = self.database.write_view().read_suspended(through).await? {
+            let through = through.0;
+            self.database.seat.segments_read = self.database.seat.segments_read.max(through);
+        }
+        Ok(())
     }
 }
 
 impl WriteView<'_> {
-    /// Reads through the newest rolled segment or the writer's head, starting after the fence and the release cut.
-    /// A retry uses the register's verified cut in place of the release cut.
-    /// The caller records the reading before releasing segments ([`SeatLifecycle::release_segments`]).
-    pub async fn read_suspended(&self, to: ReadTo, retry_from: Option<u64>) -> Result<Option<SegmentReading>> {
+    /// Reads the records through `through` that lie past both the suspension's fence and what this writer released;
+    /// `None` under no decided suspension.
+    async fn read_suspended(&self, through: Lsn) -> Result<Option<SuspendedReading>> {
         let from = match self.database.seat.admission.suspension {
             WriterAdmission::Suspended { fence: Some(fence), .. } => {
-                let released = match retry_from {
-                    Some(at) => at,
-                    None => self.database.drop_limit()?.0,
-                };
-                released.max(fence.position)
+                let released = self.database.drop_limit()?.0;
+                Lsn(released.max(fence.position))
             }
             WriterAdmission::Suspended { fence: None, .. } | WriterAdmission::Serving { .. } => return Ok(None),
         };
-        let end = match to {
-            ReadTo::Rolled => match self.unread_segment() {
-                Some(unread) if unread.end > from => unread.end,
-                _ => return Ok(None),
+        if through <= from { return Ok(Some(SuspendedReading::Erasure)); }
+        let stream = &self.database.require_prefix()?.stream;
+        let (after, end) = (stream.version(from)?.0, stream.version(through)?.0);
+        Ok(Some(match self.erasures_only_between(after, end).await {
+            Ok(Some(read)) if read >= end => SuspendedReading::Erasure,
+            Err(error) if error.is(&Kind::Fault(FaultKind::NonEraseRecord)) => SuspendedReading::NonErase {
+                position: error.context.get("position").and_then(|at| at.as_u64()).unwrap_or(through.0),
             },
-            ReadTo::Head => self.database.require_prefix()?.stream.version(self.database.require_prefix()?.head)?.0.max(from),
-        };
-        Ok(Some(match self.erasures_only_between(from, end).await {
-            Ok(Some(through)) if through >= end => SegmentReading::Erasure { from, end },
-            Err(error) if error.is(&Kind::Fault(FaultKind::NonEraseRecord)) => {
-                let position = error.context.get("position").and_then(|at| at.as_u64()).unwrap_or(end);
-                SegmentReading::NonErase { from, end, position }
-            }
-            Ok(_) | Err(_) => SegmentReading::Unread { from, end, erase_by: self.database.applied_head()?.meta.earliest_erase_by(u64::MAX) },
+            Ok(_) | Err(_) => SuspendedReading::Unread,
         }))
     }
-}
 
-/// How far [`WriteView::read_suspended`] reads.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ReadTo {
-    /// Through the end of the newest segment the writer rolled past: at each segment end, and each writer tick after.
-    Rolled,
-    /// Through the head: a park's reading of its tail.
-    Head,
-}
-
-impl WriteView<'_> {
-    /// Under a decided suspension, the newest segment this writer rolled past whose records it has not read; `None` with
-    /// none, or under no such suspension.
-    pub fn unread_segment(&self) -> Option<UnreadSegment> {
-        let from = self.database.drop_limit().ok()?.0;
-        let seat = self.database.db_log.seat()?;
-        if seat.stand().tail.is_empty() { return None; }
-        let end = seat.segment().genesis.base.0.saturating_sub(1);
-        (from < end).then_some(UnreadSegment { from, end })
+    /// The first record past a suspension's fence, through the parked cut `end`, that commits more than erasure. The park
+    /// seals it with the cut, so it refuses a cut whose records it could not read.
+    pub(super) async fn non_erase_through(&self, end: Lsn) -> Result<Option<u64>> {
+        match self.read_suspended(end).await? {
+            None | Some(SuspendedReading::Erasure) => Ok(None),
+            Some(SuspendedReading::NonErase { position }) => Ok(Some(position)),
+            Some(SuspendedReading::Unread) => Err(Anomaly::from_code(crate::errors::PARK_TAIL_RETAINED,
+                "The records past the suspension's fence could not be read; park again once the log answers")),
+        }
     }
 
     /// [`Self::erasures_only_between`] through the head.

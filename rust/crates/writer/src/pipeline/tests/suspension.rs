@@ -170,17 +170,12 @@ async fn a_record_past_the_fence_that_is_not_erasure_is_named_and_raises_its_inc
 }
 
 #[tokio::test]
-async fn a_suspended_writers_reading_names_a_record_that_is_not_erasure_and_its_release_bounds_the_covered_drop() {
-    use crate::{ReadTo, SegmentReading};
+async fn a_suspended_writer_finds_erasure_past_its_fence_and_names_the_first_record_that_is_not() {
     let cell = Cell::new();
     let (mut writer, fence) = suspended_writer(&cell).await;
-    let drop_limit = writer.drop_limit().unwrap();
-    assert!(drop_limit.0 < fence);
-    assert!(
-        matches!(writer.write_view().read_suspended(ReadTo::Head, None).await.unwrap(), Some(SegmentReading::Erasure { from, .. }) if from == fence),
-        "pre-fence puts do not enter the suspension scan, and the claim's boundary cut commits nothing",
-    );
-    assert_eq!(writer.drop_limit().unwrap(), drop_limit, "the empty suspension scan leaves the ordinary drop limit in force");
+    let head = writer.require_prefix().unwrap().head;
+    assert_eq!(writer.write_view().non_erase_through(head).await.unwrap(), None,
+        "pre-fence puts do not enter the suspension scan, and the claim's boundary cut commits nothing");
     let subject = || vec![EntityId::Binary(adapter_key(b"subject"))];
     let refused = writer.apply_transaction(&request(9, RowEffect::Erase {
         table: adapter_table().table_ref(), ids: subject(), permit_digest: None,
@@ -200,14 +195,9 @@ async fn a_suspended_writers_reading_names_a_record_that_is_not_erasure_and_its_
         alternative: None,
         within: None,
     }, rtdb_value::labels::DecisionVisibility::unrestricted()).await.unwrap();
-    let Some(SegmentReading::Erasure { from, end }) = writer.write_view().read_suspended(ReadTo::Head, None).await.unwrap() else {
-        panic!("an erase and its maintenance are erasure")
-    };
-    assert_eq!(from, fence);
-    assert!(end >= erased.basis.position());
-    writer.seat_lifecycle().release_segments(end);
-    assert_eq!(writer.drop_limit().unwrap().0, end, "segments ending at or below the read head may drop");
-    assert_eq!(writer.write_view().read_suspended(ReadTo::Rolled, None).await.unwrap(), None, "no rolled segment is unread");
+    let head = writer.require_prefix().unwrap().head;
+    assert!(head.0 >= erased.basis.position() && head.0 > fence);
+    assert_eq!(writer.write_view().non_erase_through(head).await.unwrap(), None, "an erase and its maintenance are erasure");
 
     drop(writer);
     let mut serving = cell.writer(DATABASE, 2).await;
@@ -223,10 +213,8 @@ async fn a_suspended_writers_reading_names_a_record_that_is_not_erasure_and_its_
             retired_through: 0,
         }),
     ).await;
-    let Some(SegmentReading::NonErase { position, .. }) = checked.write_view().read_suspended(ReadTo::Head, None).await.unwrap() else {
-        panic!("a put is not erasure")
-    };
-    assert_eq!(position, slipped);
+    let head = checked.require_prefix().unwrap().head;
+    assert_eq!(checked.write_view().non_erase_through(head).await.unwrap(), Some(slipped), "a put is not erasure");
     drop(checked);
 
     let deciding = cell.writer_with_grant(
@@ -238,7 +226,8 @@ async fn a_suspended_writers_reading_names_a_record_that_is_not_erasure_and_its_
             retired_through: 0,
         }),
     ).await;
-    assert_eq!(deciding.write_view().read_suspended(ReadTo::Head, None).await.unwrap(), None, "nothing is read while the suspension is being decided");
+    let head = deciding.require_prefix().unwrap().head;
+    assert_eq!(deciding.write_view().non_erase_through(head).await.unwrap(), None, "nothing is read while the suspension is being decided");
     assert_eq!(deciding.drop_limit().unwrap().0, u64::MAX, "and nothing holds a drop");
 }
 

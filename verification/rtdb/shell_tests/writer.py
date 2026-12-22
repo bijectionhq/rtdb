@@ -3369,6 +3369,20 @@ class WriterShellTests(ShellCase):
              "released.max(fence.position)", "released"),
         ):
             self.check_rejected_replacements("suspension", law, original, (replacement,))
+        for law, original, replacement in (
+            ("a suspended scan succeeds only through its requested end", "Ok(Some(read)) if read >= end =>", "Ok(_) =>"),
+            ("a rolled segment is released only when its reading found erasure",
+             "if let Some(SuspendedReading::Erasure) = self.database", "if let Some(_) = self.database"),
+            ("a park refuses a suspended tail it could not read",
+             "Some(SuspendedReading::Unread) => Err(", "Some(SuspendedReading::Unread) => Ok(None).or(Err("),
+            ("a drop reads the rolled segments of a suspended writer before it takes the release limit",
+             "        self.database.seat_lifecycle().release_read_segments().await?;\n", ""),
+            ("a park reads its suspended tail through the end it cuts",
+             "self.database.write_view().non_erase_through(end).await?;", "None;"),
+            ("an erase park records what its writer read past the fence",
+             "non_erase_at: parked.non_erase_at,", "non_erase_at: None,"),
+        ):
+            self.check_rejected_replacements("suspension", law, original, (replacement,))
 
     def test_suspension_checks_bound_calls_but_allows_erases_and_tallies(self):
         for law, original, replacement in (

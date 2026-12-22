@@ -28,6 +28,8 @@ pub struct ColdParked {
     pub end: ComparedEnd,
     pub due: DueSet,
     pub owes_maintenance: bool,
+    /// The first record past a suspension's fence that commits more than erasure.
+    pub non_erase_at: Option<u64>,
     pub(super) recorded: RecordedCut,
     /// Taken before the fence by the writer that cut the root. Only that writer can seal and register it.
     pub(super) admission: rtdb_reclaim_ledger::collection::ParkAdmission,
@@ -158,6 +160,7 @@ impl SeatLifecycle<'_> {
             self.drop_rolled_for_park(writer_epoch).await?;
             self.database.flush_writer().open_for_checkpoint(writer_epoch).await?;
             let end = self.database.require_prefix()?.head;
+            let non_erase_at = self.database.write_view().non_erase_through(end).await?;
             // The register's own refusal would come once the head is Cold, where every later wake would meet it again.
             let admission = rtdb_reclaim_ledger::collection::CollectionRecords::new(self.database.store.as_ref())
                 .admit_park(self.database.options.database, writer_epoch, end.0).await?;
@@ -210,7 +213,7 @@ impl SeatLifecycle<'_> {
             let Some(end) = fenced.compared(&self.database.require_prefix()?.consumed()) else {
                 return Err(Anomaly::from_code(crate::errors::PARK_HEAD, "The park's fence names another history than its image holds"));
             };
-            Ok(ColdParked { due, root, end, owes_maintenance, recorded, admission })
+            Ok(ColdParked { due, root, end, owes_maintenance, non_erase_at, recorded, admission })
         }.await;
         self.end_parking(parked.is_ok());
         match parked {

@@ -248,17 +248,14 @@ theorem rereading_from_an_earlier_segment_does_not_leave_a_gap (entries : Nat �
   verification_extends_only_a_clean_prefix entries fence verified through prior
     (fun pos after throughPos => read pos (Nat.lt_of_le_of_lt overlap after) throughPos)
 
-def scanFrom (fence released : Nat) (retry : Option Nat) : Nat :=
-  max (retry.getD released) fence
+/-- `writer/src/pipeline/suspension.rs` `read_suspended`: a scan starts after the later of the fence and the release cut. -/
+def scanFrom (fence released : Nat) : Nat :=
+  max released fence
 
 theorem a_scan_cannot_read_a_record_at_or_before_the_fence
-    (fence released position : Nat) (retry : Option Nat)
-    (read : scanFrom fence released retry < position) : fence < position :=
+    (fence released position : Nat)
+    (read : scanFrom fence released < position) : fence < position :=
   Nat.lt_of_le_of_lt (Nat.le_max_right ..) read
-
-theorem a_retry_begins_at_the_verified_cut (fence released verified : Nat)
-    (aboveFence : fence ≤ verified) :
-    scanFrom fence released (some verified) = verified := Nat.max_eq_left aboveFence
 
 def coveredDrop (covered released ending : Nat) : Prop :=
   ending ≤ min covered released

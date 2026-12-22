@@ -294,7 +294,7 @@ impl Seats {
                         expected_head: ExpectedHead { position: previous.head_position, version: previous.head_version },
                         next_cut: cut,
                         writer_epoch,
-                        non_erase_at: None,
+                        non_erase_at: parked.non_erase_at,
                     }).map_err(StandingRefusal::into_anomaly)?;
                     Ok(Some(rtdb_writer::ParkControl::Suspension { expected: current.head.version, standing: standing.encode()? }))
                 }

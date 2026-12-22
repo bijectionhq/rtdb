@@ -2,6 +2,30 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/writer/src/pipeline/flush.rs"
+      ],
+      "require": {
+        "a drop reads the rolled segments of a suspended writer before it takes the release limit": "async\\s+fn\\s+drop_prepared_segments\\([\\s\\S]*?require_settled_root\\(writer_epoch\\)\\?;\\s+self\\.database\\.seat_lifecycle\\(\\)\\.release_read_segments\\(\\)\\.await\\?;[\\s\\S]*?let\\s+drop_limit\\s+=\\s+coverage\\.through\\.min\\(self\\.database\\.drop_limit\\(\\)\\?\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/park.rs"
+      ],
+      "require": {
+        "a park reads its suspended tail through the end it cuts": "let\\s+end\\s+=\\s+self\\.database\\.require_prefix\\(\\)\\?\\.head;\\s+let\\s+non_erase_at\\s+=\\s+self\\.database\\.write_view\\(\\)\\.non_erase_through\\(end\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/seats/parking.rs"
+      ],
+      "require": {
+        "an erase park records what its writer read past the fence": "StandingEvent::EraseWhileSuspended\\s+\\{[^}]*?\\}[\\s\\S]{0,400}?writer_epoch,\\s+non_erase_at:\\s+parked\\.non_erase_at,"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/cell/src/lifecycle/seats/birth.rs"
       ],
       "require": {
@@ -147,8 +171,10 @@
         "a non erasure increments the incident metric and names its position": "Ok\\(Some\\(lsn\\)\\) => \\{\\s*self\\.database\\.options\\.incidents\\.record\\(rtdb_observe::Incident::new\\(\\s*crate::incidents::SUSPENSION_NON_ERASE_RECORD_TOTAL,\\s*crate::errors::SUSPENSION_NON_ERASE_RECORD\\.name,[\\s\\S]*?\\)\\.with_database\\(self\\.database\\.options\\.database\\.to_string\\(\\)\\)\\);[\\s\\S]*?Anomaly::from_code\\(crate::errors::SUSPENSION_NON_ERASE_RECORD,[\\s\\S]*?\\.with_context\\(\"position\",\\s+lsn\\.0\\.into\\(\\)\\)",
         "a decided suspension limits drop to the read head or the existing floor": "WriterAdmission::Suspended\\s+\\{\\s+fence:\\s+Some\\(_\\),\\s+\\.\\.\\s+\\}\\s+=>\\s+\\{\\s+Lsn\\(self\\.seat\\.segments_read\\.max\\(self\\.require_prefix\\(\\)\\?\\.log_floor\\.0\\.saturating_sub\\(1\\)\\)\\)\\s+\\}",
         "a writer extends the release cut without regression": "self\\.database\\.seat\\.segments_read\\s+=\\s+self\\.database\\.seat\\.segments_read\\.max\\(through\\);",
-        "a suspended scan starts at or above the fence": "WriterAdmission::Suspended\\s+\\{\\s+fence:\\s+Some\\(fence\\),\\s+\\.\\.\\s+\\}\\s+=>\\s+\\{\\s+let\\s+released\\s+=\\s+match\\s+retry_from\\s+\\{\\s+Some\\(at\\)\\s+=>\\s+at,\\s+None\\s+=>\\s+self\\.database\\.drop_limit\\(\\)\\?\\.0,\\s+\\};\\s+released\\.max\\(fence\\.position\\)\\s+\\}",
-        "a rolled scan succeeds only through its requested end": "self\\.erasures_only_between\\(from,\\s+end\\)\\.await\\s+\\{\\s+Ok\\(Some\\(through\\)\\)\\s+if\\s+through\\s+>=\\s+end\\s+=>\\s+SegmentReading::Erasure\\s+\\{\\s+from,\\s+end\\s+\\},",
+        "a suspended scan starts at or above the fence": "WriterAdmission::Suspended\\s+\\{\\s+fence:\\s+Some\\(fence\\),\\s+\\.\\.\\s+\\}\\s+=>\\s+\\{\\s+let\\s+released\\s+=\\s+self\\.database\\.drop_limit\\(\\)\\?\\.0;\\s+Lsn\\(released\\.max\\(fence\\.position\\)\\)\\s+\\}",
+        "a suspended scan succeeds only through its requested end": "let\\s+\\(after,\\s+end\\)\\s+=\\s+\\(stream\\.version\\(from\\)\\?\\.0,\\s+stream\\.version\\(through\\)\\?\\.0\\);\\s+Ok\\(Some\\(match\\s+self\\.erasures_only_between\\(after,\\s+end\\)\\.await\\s+\\{\\s+Ok\\(Some\\(read\\)\\)\\s+if\\s+read\\s+>=\\s+end\\s+=>\\s+SuspendedReading::Erasure,[\\s\\S]*?Ok\\(_\\)\\s+\\|\\s+Err\\(_\\)\\s+=>\\s+SuspendedReading::Unread,",
+        "a rolled segment is released only when its reading found erasure": "if\\s+let\\s+Some\\(SuspendedReading::Erasure\\)\\s+=\\s+self\\.database\\.write_view\\(\\)\\.read_suspended\\(through\\)\\.await\\?\\s+\\{\\s+let\\s+through\\s+=\\s+through\\.0;\\s+self\\.database\\.seat\\.segments_read\\s+=",
+        "a park refuses a suspended tail it could not read": "Some\\(SuspendedReading::NonErase\\s+\\{\\s+position\\s+\\}\\)\\s+=>\\s+Ok\\(Some\\(position\\)\\),\\s+Some\\(SuspendedReading::Unread\\)\\s+=>\\s+Err\\(Anomaly::from_code\\(crate::errors::PARK_TAIL_RETAINED,",
         "a suspended scan supplies the transaction classifier and treats a gap as unread": "(?s)let from = next\\(state\\.stream\\.lsn\\(Version\\(after\\)\\)\\.unwrap_or\\(Lsn\\(0\\)\\)\\)\\?;\\s*if from < floor \\{ return Ok\\(None\\); \\}\\s*let log = &self\\.database\\.db_log;\\s*let facts = log\\.record_facts\\(\\);\\s*let found = if let Some\\(entries\\) = state\\.retained_entries\\(from, head\\) \\{.*?commits_beyond_erasure\\(record, sections, facts\\)\\?.*?\\} else \\{\\s*log\\.find_tx\\(from\\.\\.=head, \\|lsn, bytes\\| \\{\\s*let entry = log\\.decode\\(lsn, bytes\\)\\?;\\s*commits_beyond_erasure\\(&entry\\.record, &entry\\.sections, facts\\)\\s*\\}\\)\\.await\\s*\\};\\s*match found \\{\\s*Ok\\(None\\) => Ok\\(Some\\(read\\)\\),.*?Err\\(error\\) => suspended_scan_error\\(error\\),.*?FindTxError::Scan\\(ScanError::Gap \\| ScanError::Regressed\\) => Ok\\(None\\),",
         "writer scope is checked against the held admission and the live writer seat": "pub\\s*async\\s*fn\\s*require_scope\\([\\s\\S]*?let\\s*admission\\s*=\\s*self\\.seat\\.admission\\.suspension;\\s*let\\s*\\(current_epoch,\\s*owns_head\\)\\s*=\\s*seat\\.head_epoch\\(\\)\\.await\\.map_err\\(rtdb_log::log_error\\)\\?;\\s*admission\\.require_scope_for\\(&log\\.db,\\s*current_epoch,\\s*writer_epoch,\\s*kind\\)\\?;\\s*if\\s*!owns_head\\s*\\|\\|\\s*seat\\.stand\\(\\)\\.fence_seen\\(\\)\\s*\\{\\s*return\\s*Err\\(rtdb_log::no_writer\\(\\)\\);\\s*\\}\\s*self\\.authority\\(\\)\\.map\\(drop\\)"
       },

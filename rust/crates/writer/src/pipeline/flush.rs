@@ -1955,6 +1955,7 @@ impl FlushWriter<'_> {
         &mut self, writer_epoch: AppendAuthority, evidence: SegmentEvidence,
     ) -> Result<()> {
         self.database.flush_read().require_settled_root(writer_epoch)?;
+        self.database.seat_lifecycle().release_read_segments().await?;
         let continuing = self.database.residual_sweep.take();
         let seat = self.database.db_log.seat().ok_or_else(no_writer)?;
         let SegmentEvidence { segment, published, coverage, settled, resumed } = evidence;

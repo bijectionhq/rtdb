@@ -144,7 +144,7 @@ A row can name several functions that ask one question.
 | `writer/src/pipeline/restore.rs` | `expose_appended_stamp` | `.is_err()` | Is the stamp sealed? | safe | Refused. |
 | `writer/src/pipeline/seat.rs` | `roll_for`, `writer_epoch_on` | `Err(_) => Fenced`, `.ok()?` | Is the seat current? | safe | Fenced, or no epoch. |
 | `writer/src/pipeline/sequencer.rs` | `issue` | `Err(_) => Inside` | Is the time inside the window? | safe | The grant has no time. `acquire_for_member` requires one as well, so the grant is refused. |
-| `writer/src/pipeline/suspension.rs` | `read_suspended`, `unread_segment` | `Err(_) => Unread` | Can the suspended segment be read? | safe | `Unread` is its own answer and keeps the segment. |
+| `writer/src/pipeline/suspension.rs` | `read_suspended` | `Err(_) => Unread` | Can the suspended records be read? | safe | `Unread` is its own answer: it keeps a rolled segment, and a park refuses over it. |
 | `writer/src/pipeline/log_pressure.rs`, `bound_reclaim.rs`, `bound_seed.rs`, `expiry/owner.rs` | log_relief and the delays | `.ok()?`, `.is_err()` | Is there work to schedule? | safe | No work is scheduled. |
 | `writer/src/pipeline/fences.rs` | `fence_enrollment_basis` | `.ok()?` | Is there a basis to enrol at? | safe | Enrolment is refused. |
 | `writer/src/pipeline/writer.rs` | `can_use_append_witness`, `prepare`, `witness` | `.is_ok()`, `.ok()` | May this witness admit the request? | safe | Not admitted by it. A round follows. |

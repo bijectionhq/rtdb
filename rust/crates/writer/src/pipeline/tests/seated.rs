@@ -344,6 +344,72 @@ async fn cold_park_archives_exact_evidence_before_the_head_is_sealed() {
     assert_eq!(end.position().unwrap(), parked.root.through);
 }
 
+/// The grant of a database suspended at `fence`.
+fn suspended_at(fence: u64) -> crate::SeatGrant {
+    crate::SeatGrant::from_admission(crate::WriterAdmission::Suspended {
+        scope: crate::ScopeRef { database_id: rtdb_store::register::Db(DATABASE), writer_epoch: 1 },
+        fence: Some(rtdb_value::coord::TerminalCut { position: fence, time_micros: None }),
+        retired_through: 0,
+    })
+}
+
+/// Rolls a writer from S1 onto S2, whose writer opens under `grant`, and returns S1 with it.
+async fn rolled_under(
+    cell: &Cell, log: &Mem, handle: &DatabaseLog, mut first: WriterCore, grant: crate::SeatGrant,
+) -> (SegmentRef, WriterCore) {
+    let s1 = segment(handle).await;
+    log.lose_member(s1.id);
+    let won = reseal(cell, &mut first).await;
+    assert_eq!(won.tail, vec![s1.clone()]);
+    let mut second = writer_database(cell).await;
+    second.seat_lifecycle().open_writer_with_grant(won, grant).await.unwrap();
+    (s1, second)
+}
+
+#[tokio::test]
+async fn a_suspended_park_reads_the_segment_it_rolled_past_and_drops_it() {
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut first = wake(&cell, &handle, cold).await;
+    let fence = first.apply_transaction(&put(1, 1, "before the fence")).await.unwrap().basis.position();
+    let epoch = first.authority().unwrap();
+    first.writes().append_control(epoch, rtdb_format::log_record::ContinuingRecord::Beacon).await.unwrap();
+    let (s1, mut second) = rolled_under(&cell, &log, &handle, first, suspended_at(fence)).await;
+
+    let parked = second.seat_lifecycle().park_cold().await.unwrap();
+    assert_eq!(parked.non_erase_at, None);
+    second.seat_lifecycle().seal_parked(parked).await.unwrap();
+    assert!(!log.holds_key(s1.id), "a segment read as erasure drops before the Cold seal");
+}
+
+#[tokio::test]
+async fn a_suspended_writer_keeps_a_rolled_segment_that_holds_more_than_erasure() {
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut first = wake(&cell, &handle, cold).await;
+    first.apply_transaction(&put(1, 1, "past the fence")).await.unwrap();
+    let (s1, mut second) = rolled_under(&cell, &log, &handle, first, suspended_at(0)).await;
+
+    let refused = second.seat_lifecycle().park_cold().await.unwrap_err();
+    assert_eq!(refused.code.name, crate::errors::PARK_TAIL_RETAINED.name);
+    assert!(log.holds_key(s1.id), "the record past the fence stays as evidence");
+}
+
+#[tokio::test]
+async fn a_suspended_park_names_the_first_record_past_its_fence_that_is_not_erasure() {
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    let fence = writer.apply_transaction(&put(1, 1, "before the fence")).await.unwrap().basis.position();
+    let slipped = writer.apply_transaction(&put(2, 2, "slipped through")).await.unwrap().basis.position();
+    writer.seat.admission.suspension = suspended_at(fence).to_admission(rtdb_store::register::Db(DATABASE), 1);
+
+    assert_eq!(writer.seat_lifecycle().park_cold().await.unwrap().non_erase_at, Some(slipped));
+}
+
 /// Parks a database rolled from S1 onto S2, with `after` written on S2, and checks that the park dropped S1 before its
 /// Cold seal and that the woken database reads every write from the root.
 async fn park_after_a_roll(after: bool) {
