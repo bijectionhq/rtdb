@@ -53,6 +53,16 @@ impl GroupedExpiryCarries {
         Ok(())
     }
 
+    /// The residues a fork that selects `filter` takes.
+    pub(super) fn admitted(&self, filter: &rtdb_history::fork_filter::ForkFilter) -> Result<Self> {
+        let mut taken = Map::new();
+        for (key, summary) in &self.0 {
+            let (place, _) = split_ordered_place(&key.1).ok_or_else(|| invalid("Invalid ordered expiry place"))?;
+            if filter.admits_summary(&key.0.table, &place)? { taken.insert(key.clone(), summary.clone()); }
+        }
+        Ok(Self(taken))
+    }
+
     pub(crate) fn through(&self, cut: TimedCut) -> Self {
         let through = (cut.system_time, cut.basis.version());
         Self(self.0.iter().filter(|((_, _, at, _, _), _)| *at <= through)

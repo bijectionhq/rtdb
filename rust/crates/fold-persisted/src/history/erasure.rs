@@ -64,6 +64,17 @@ pub(crate) struct Erasure {
 }
 
 impl Erasure {
+    /// The kept counts a fork that selects `filter` takes.
+    pub(super) fn counts_admitted(
+        &self, filter: &rtdb_history::fork_filter::ForkFilter,
+    ) -> Result<Map<(SectionKey, Vec<u8>, (Timestamp, u64)), u64>> {
+        let mut taken = Map::new();
+        for (key, rows) in &self.kept_counts {
+            if filter.admits_summary(&key.0.table, &key.1)? { taken.insert(key.clone(), *rows); }
+        }
+        Ok(taken)
+    }
+
     /// Drops the settle records below the history floor `floor` (SHARD-v2 R44, R51): compaction only below the floor.
     ///
     /// A record's settle time is the system time of the cut that applied the event or the decision, which is never below

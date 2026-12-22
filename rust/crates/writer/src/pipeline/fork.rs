@@ -190,6 +190,9 @@ impl Forks<'_> {
         if cut != resolved {
             return Err(Anomaly::from_code(rtdb_fold_persisted::errors::FORK_POSITION, "The filter must match the recorded parent cut"));
         }
+        // The parent's retained counts are selected with its rows, or the filter is refused before anything is kept for it.
+        let meta = head.meta.admitting(filter)?;
+        let head = head.with_meta(Arc::new(meta));
         // Custody is permanent. Reject an already closed or foreign attempt
         // before acquiring it. Uploads still check for a later closure.
         if let Some(attempt) = staging {

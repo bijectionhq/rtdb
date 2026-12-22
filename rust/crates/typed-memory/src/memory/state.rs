@@ -50,8 +50,7 @@ impl State {
             let kept: imbl::OrdSet<_> = entries.iter().filter(|(_, key)| filter.contains(&table_ref, key)).cloned().collect();
             (!kept.is_empty()).then(|| (table.clone(), kept))
         }).collect();
-        Arc::make_mut(&mut self.carries).inherit(filter);
-        Ok(())
+        Arc::make_mut(&mut self.carries).inherit(filter)
     }
 
     pub(super) fn events(&self) -> impl Iterator<Item = &Event> {

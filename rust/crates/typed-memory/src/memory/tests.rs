@@ -6137,6 +6137,29 @@ fn memory_selective_fork_materializes_rows_and_sections_with_their_origins() {
 }
 
 #[test]
+fn a_filtered_fork_takes_a_retained_count_only_with_its_whole_place() {
+    use rtdb_history::fork_filter::{ForkFilterEntry, ForkIdRange};
+    use rtdb_value::place::Selector;
+
+    let mut parent = MemoryDatabase::create([1; 16], [9; 32]);
+    apply(&mut parent, 1, vec![definition()]);
+    let section = |table: rtdb_value::id::TableRef| SectionKey { table, generation: 1, identity: [7; 32] };
+    let carries = Arc::make_mut(&mut Arc::make_mut(&mut parent.state).carries);
+    carries.kept_counts.insert((section(table().table_ref()), b"one".to_vec(), Timestamp(1)), 2);
+    carries.kept_counts.insert((section(table().table_ref()), b"two".to_vec(), Timestamp(1)), 3);
+    let fork = |carries: &CarryBook, ids| {
+        let filter = ForkFilter::new(vec![
+            ForkFilterEntry::new(table().table_ref(), Selector::Places([b"one".to_vec()].into()), ids).unwrap(),
+        ]).unwrap();
+        let mut taken = carries.clone();
+        taken.inherit(&filter).map(|()| taken.kept_counts.into_values().collect::<Vec<_>>())
+    };
+    assert_eq!(fork(&parent.state.carries, None).unwrap(), [2]);
+    let split = fork(&parent.state.carries, Some(ForkIdRange::new(vec![1], Some(vec![2])).unwrap()));
+    assert_eq!(split.unwrap_err().code, rtdb_history::errors::FORK_RANGE);
+}
+
+#[test]
 fn memory_expired_keys_are_bounded_retained_and_ended_by_the_shared_sweep() {
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     let Mutation::Define(mut def) = definition() else { unreachable!() };

@@ -2162,16 +2162,23 @@ impl CarryBook {
         Ok(true)
     }
 
-    fn inherit(&mut self, filter: &ForkFilter) {
-        // A payload-free carry has a place and projection, and has no row id to apply a narrower selection to.
-        let carries_place = |section: &SectionKey, place: &[u8]| filter.entries().iter().any(|entry| {
-            entry.table == section.table && entry.ids.is_none() && entry.selector.admits(place)
-        });
-        self.kept_counts.retain(|(section, place, _), _| carries_place(section, place));
-        self.settled.retain(|(section, place, _), _| carries_place(section, place));
-        self.grouped.retain(|(section, group, _), _| {
-            rtdb_value::index_key::split_ordered_place_cow(group).is_some_and(|(place, _)| carries_place(section, &place))
-        });
+    /// Keeps the carries of the places `filter` selects whole ([`ForkFilter::admits_summary`]).
+    fn inherit(&mut self, filter: &ForkFilter) -> Result<()> {
+        let mut counts = BTreeMap::new();
+        for (key, count) in &self.kept_counts {
+            if filter.admits_summary(&key.0.table, &key.1)? { counts.insert(key.clone(), *count); }
+        }
+        let mut grouped = BTreeMap::new();
+        for (key, summary) in &self.grouped {
+            let (place, _) = rtdb_value::index_key::split_ordered_place_cow(&key.1).ok_or_else(|| Anomaly::from_code(
+                rtdb_index::errors::CORRUPT_SECTION, "A grouped carry names no place"))?;
+            if filter.admits_summary(&key.0.table, &place)? { grouped.insert(key.clone(), summary.clone()); }
+        }
+        // Every settled event has its count or its group among the carries above, which already refused a split place.
+        self.settled.retain(|(section, place, _), _| filter.admits_summary(&section.table, place).unwrap_or(false));
+        self.kept_counts = counts;
+        self.grouped = grouped;
+        Ok(())
     }
 
     fn cap(&mut self, through: Timestamp) {

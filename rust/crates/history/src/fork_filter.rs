@@ -70,6 +70,11 @@ impl ForkFilterEntry {
         self.ids.as_ref().map_or(Ok(()), ForkIdRange::check)
     }
 
+    /// Whether every row of a place this entry selects is selected.
+    fn selects_whole_places(&self) -> bool {
+        self.ids.as_ref().is_none_or(|ids| ids.start.is_empty() && ids.end.is_none())
+    }
+
     /// Whether the row of `table` at place `place` with id `id` is selected.
     pub fn admits(&self, table: &TableRef, place: &[u8], id: &[u8]) -> bool {
         self.table == *table && self.selector.admits(place) && self.ids.as_ref().is_none_or(|ids| ids.contains(id))
@@ -175,6 +180,20 @@ impl ForkFilter {
     pub fn admits(&self, table: &TableRef, place: &[u8], id: &[u8]) -> bool {
         self.entries.iter().any(|entry| entry.admits(table, place, id))
     }
+
+    /// Whether the fork takes a summary over every row of `table` at `place`: a retained count or sum of rows that were
+    /// erased or expired. It names no row, so it is taken only where the place is selected whole, and left out where no
+    /// entry selects the place. Where an id range selects part of the place, neither is right: taking it would tell of rows
+    /// the filter excludes, and leaving it out would make the child's retained count too low without saying so. The fork is
+    /// refused there. The refusal names the table alone, which the filter itself names: whoever may fork the parent need
+    /// not be able to read its places and groups.
+    pub fn admits_summary(&self, table: &TableRef, place: &[u8]) -> Result<bool> {
+        let mut selected = self.entries.iter().filter(|entry| entry.table == *table && entry.selector.admits(place)).peekable();
+        if selected.peek().is_none() { return Ok(false); }
+        if selected.any(ForkFilterEntry::selects_whole_places) { return Ok(true); }
+        Err(Anomaly::from_code(crate::errors::FORK_RANGE, format!(
+            "An index of {table} retains counts of erased or expired rows, which a fork filter cannot split by row id. Select whole places")))
+    }
 }
 
 #[cfg(test)]
@@ -241,6 +260,21 @@ mod tests {
             entry(family(b"acct"), None),
         ]);
         assert!(other.is_ok(), "entries of two tables never overlap");
+    }
+
+    #[test]
+    fn a_summary_of_a_place_is_taken_whole_left_out_or_refused() {
+        let filter = ForkFilter::new(vec![
+            entry(places(&[b"home"]), Some((b"b", Some(b"d")))), entry(places(&[b"open"]), Some((b"", None))),
+            entry(family(b"acct"), None),
+        ]).unwrap();
+        assert!(filter.admits_summary(&table(), b"acct").unwrap());
+        assert!(filter.admits_summary(&table(), b"open").unwrap(), "the range of every id");
+        assert!(!filter.admits_summary(&table(), b"away").unwrap());
+        assert!(!filter.admits_summary(&TableRef::new("app", "other"), b"home").unwrap());
+        let refused = filter.admits_summary(&table(), b"home").unwrap_err();
+        assert_eq!(refused.code, crate::errors::FORK_RANGE);
+        assert!(!format!("{refused:?}").contains("home"), "the refusal names no place");
     }
 
     #[test]
