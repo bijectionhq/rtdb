@@ -14,7 +14,8 @@ comes first and the tables, publication and cover belong to the tenure the claim
 `decode` reuses `SecondDecode`'s pieces without a second interpreter: `opening` on the first two records
 (the boundary with its cut continuing 18, and the claim at an epoch strictly above the image's), then
 `tables` and `cover` against the image's root under the claimed tenure. Its arguments are the anchor and
-the stored entries alone. The result (`Settled`) carries every control effect: boundary and claim
+the stored records alone, whose frames are projections of their sealed payloads
+(`SecondDecode.admit_ok`). The result (`Settled`) carries every control effect: boundary and claim
 positions, what the boundary freezes, the new epoch, the tables in flush order, the published root and
 frontier, the publication and cover positions and the cover's stored digest, which is the head a
 reacquiring writer hands off from (`reacquire`).
@@ -39,9 +40,9 @@ namespace RTDB.System.Multi.FourthDecode
 
 open _root_.RTDB.Writer.RootLife (RootId)
 open NativeControl (Encoding Slot frame)
-open ControlOpening (Section Entry project)
+open ControlOpening (Section project)
 open ProducedSuffix (Control)
-open SecondDecode (Anchor Stored Refusal Cursor Next opening tables cover control boundary claim
+open SecondDecode (Anchor Body Stored Refusal Next opening tables cover linkOf control boundary claim
   claimFrame)
 
 noncomputable section
@@ -66,17 +67,17 @@ structure Settled where
   coverDigest : Core.Digest
 
 /-- Opening first, then the settlement of the image's root under the claimed tenure. -/
-def decode (e : Encoding V) (a : Anchor) (xs : List (Stored V)) : Except Refusal Settled :=
-  match opening e a a.start (xs.take 2) with
+def decode (a : Anchor) (xs : List Stored) : Except Refusal Settled :=
+  match opening a a.start (xs.take 2) with
   | .error r => .error r
   | .ok (b, frozen, epoch, h) =>
-    match tables e { a with epoch := epoch } h [] (xs.drop 2) with
+    match tables { a with epoch := epoch } h [] (xs.drop 2) with
     | .error r => .error r
-    | .ok (c₂, ts, frontier, xs₂) => match cover e { a with epoch := epoch } c₂ xs₂ with
+    | .ok (c₂, ts, frontier, xs₂) => match cover { a with epoch := epoch } c₂ xs₂ with
       | .error r => .error r
       | .ok (c₃, []) =>
         .ok ⟨b, frozen, epoch, h.pos, ts, ⟨a.cut, a.root⟩, frontier, c₂.pos, c₃.pos, c₃.digest⟩
-      | .ok (_, z :: _) => .error (.trailing z.record.pos)
+      | .ok (_, z :: _) => .error (.trailing z.pos)
 
 /-- The claim the next rebooting writer submits: one epoch above the decoded claim, handing off at the
 cover with its digest. A moved register or another served head is refused. -/
@@ -111,18 +112,19 @@ def f22 := frame e 22 (some (s.f21 e)) (.table (s.t₂, s.p₂))
 def f23 := frame e 23 (some (s.f22 e)) (.sectionAt (.publish ⟨18, a.root⟩ s.frontier))
 def f24 := frame e 24 (some (s.f23 e a)) (.sectionAt (.cover ⟨18, a.root⟩ 23))
 
-def e19 := boundary e a.db s.next 18 s.prev s.frozen
-def e20 := claim a.db s.next 18 (s.f19 e)
-def e21 := control e a.db s.next 21 (some (s.f20 e)) (.table (s.t₁, s.p₁))
-def e22 := control e a.db s.next 22 (some (s.f21 e)) (.table (s.t₂, s.p₂))
-def e23 := control e a.db s.next 23 (some (s.f22 e)) (.sectionAt (.publish ⟨18, a.root⟩ s.frontier))
-def e24 := control e a.db s.next 24 (some (s.f23 e a)) (.sectionAt (.cover ⟨18, a.root⟩ 23))
+def e19 := boundary a.db s.next 18 (linkOf s.prev) s.frozen
+def e20 := claim a.db s.next 18 (s.e19 a).digest
+def e21 := control (V := V) a.db s.next 21 (s.e20 a).digest (.table (s.t₁, s.p₁))
+def e22 := control (V := V) a.db s.next 22 (s.e21 a).digest (.table (s.t₂, s.p₂))
+def e23 := control (V := V) a.db s.next 23 (s.e22 a).digest (.sectionAt (.publish ⟨18, a.root⟩ s.frontier))
+def e24 := control (V := V) a.db s.next 24 (s.e23 a).digest (.sectionAt (.cover ⟨18, a.root⟩ 23))
 
-/-- The six stored entries of segment four, as the fourth writer stored them. -/
-def stored : List (Stored V) :=
-  [s.e19 e a, s.e20 e a, s.e21 e a, s.e22 e a, s.e23 e a, s.e24 e a]
+/-- The six stored records of segment four, as the fourth writer stored them. -/
+def stored : List Stored :=
+  [s.e19 a, s.e20 a, s.e21 a, s.e22 a, s.e23 a, s.e24 a]
 
-theorem frames : (s.stored e a).map Entry.record =
+/-- The projected frames of the stored records are the writer's native frames. -/
+theorem frames : (s.stored a).map (Stored.record e) =
     [s.f19 e, s.f20 e, s.f21 e, s.f22 e, s.f23 e a, s.f24 e a] := rfl
 
 /-- What the image must satisfy: cut 18, its frame's digest is the link of 19, and the claim lies
@@ -148,21 +150,19 @@ def pages (p : Nat) : List Section :=
 end Settlement
 
 /-- The actual suffix decodes to its effects. -/
-theorem actual (e : Encoding V) (a : Anchor) (s : Settlement V) (fits : s.Fits a) :
-    decode e a (s.stored e a) = .ok (s.decoded a) := by
+theorem actual (a : Anchor) (s : Settlement V) (fits : s.Fits a) :
+    decode a (s.stored a) = .ok (s.decoded a) := by
   have fresh : ¬ s.next ≤ a.epoch := Nat.not_le.mpr fits.above
   simp [decode, opening, tables, cover, SecondDecode.link, SecondDecode.step, SecondDecode.tenure,
-    SecondDecode.single, SecondDecode.claimed, Anchor.start,
-    Settlement.stored, Settlement.decoded, Settlement.e19, Settlement.e20, Settlement.e21,
-    Settlement.e22, Settlement.e23, Settlement.e24, Settlement.f19, Settlement.f20, Settlement.f21,
-    Settlement.f22, Settlement.f23, SecondDecode.control, boundary, claim, claimFrame, frame,
-    NativeControl.entry, NativeSegment.frame, project, Section.carrier, fits.cut, fits.link, fresh]
+    SecondDecode.single, Anchor.start, Settlement.stored, Settlement.decoded, Settlement.e19,
+    Settlement.e20, Settlement.e21, Settlement.e22, Settlement.e23, Settlement.e24,
+    SecondDecode.control, boundary, claim, linkOf, project, fits.cut, fits.link, fresh]
 
 /-- The next writer reacquires one epoch above the decoded claim at the cover. -/
-theorem reacquired (e : Encoding V) (a : Anchor) (s : Settlement V) (fits : s.Fits a) :
-    (decode e a (s.stored e a)).bind (fun d => reacquire d (s.next, 24)) =
+theorem reacquired (a : Anchor) (s : Settlement V) (fits : s.Fits a) :
+    (decode a (s.stored a)).bind (fun d => reacquire d (s.next, 24)) =
       .ok ⟨s.next + 1, 24, HistoryA.digest 24⟩ := by
-  rw [actual e a s fits]
+  rw [actual a s fits]
   simp [reacquire, Settlement.decoded, Except.bind]
 
 /-! ## Physical records of segment four -/
@@ -176,78 +176,80 @@ variable {D : Type}
 
 /-- What segment four's log holds at 19–24: the entries the fourth writer appended.
 Producer: the keeper's append of the writer's stored entry (`RecordLog::encode`). -/
-structure Settlement.Written (e : Encoding V) (a : Anchor) (s : Settlement V) (log₄ : Nat → Stored V) :
+structure Settlement.Written (a : Anchor) (s : Settlement V) (log₄ : Nat → Stored) :
     Prop where
-  r19 : log₄ 19 = s.e19 e a
-  r20 : log₄ 20 = s.e20 e a
-  r21 : log₄ 21 = s.e21 e a
-  r22 : log₄ 22 = s.e22 e a
-  r23 : log₄ 23 = s.e23 e a
-  r24 : log₄ 24 = s.e24 e a
+  r19 : log₄ 19 = s.e19 a
+  r20 : log₄ 20 = s.e20 a
+  r21 : log₄ 21 = s.e21 a
+  r22 : log₄ 22 = s.e22 a
+  r23 : log₄ 23 = s.e23 a
+  r24 : log₄ 24 = s.e24 a
 
 /-- The six records segment four keeps above the image. -/
-theorem Settlement.Written.rows {e : Encoding V} {a : Anchor} {s : Settlement V} {log₄ : Nat → Stored V}
-    (w : s.Written e a log₄) :
+theorem Settlement.Written.rows {a : Anchor} {s : Settlement V} {log₄ : Nat → Stored}
+    (w : s.Written a log₄) :
     (List.range (24 - 18)).map (fun i => log₄ (18 + i + 1)) =
-      [s.e19 e a, s.e20 e a, s.e21 e a, s.e22 e a, s.e23 e a, s.e24 e a] := by
+      [s.e19 a, s.e20 a, s.e21 a, s.e22 a, s.e23 a, s.e24 a] := by
   show [log₄ 19, log₄ 20, log₄ 21, log₄ 22, log₄ 23, log₄ 24] = _
   rw [w.r19, w.r20, w.r21, w.r22, w.r23, w.r24]
 
 /-- The boot after retirement decodes what the keeper selects from segment four's survivors over
 (18, 24] under its authentic newest seal. No section function, page map or logical row is an argument. -/
-theorem fromSelection [DecidableEq D] {H : D → Stored V → D} {d0 : D} (inj : ChainInjective H)
-    (e : Encoding V) (a : Anchor) (s : Settlement V) (fits : s.Fits a) {log₄ : Nat → Stored V}
-    (written : s.Written e a log₄) {anchor : D} {seals : List (BatchSeal D)}
-    {pages : Nat → Option (Stored V)} {rows : List (Stored V)} {b : BatchSeal D}
+theorem fromSelection [DecidableEq D] {H : D → Stored → D} {d0 : D} (inj : ChainInjective H)
+    (a : Anchor) (s : Settlement V) (fits : s.Fits a) {log₄ : Nat → Stored}
+    (written : s.Written a log₄) {anchor : D} {seals : List (BatchSeal D)}
+    {pages : Nat → Option Stored} {rows : List Stored} {b : BatchSeal D}
     (chosen : select H 18 anchor 24 seals pages = some rows)
     (top : b ∈ seals) (ends : b.last = 24) (authentic : b.chain = chainTo H d0 log₄ 24) :
-    decode e a rows = .ok (s.decoded a) := by
+    decode a rows = .ok (s.decoded a) := by
   obtain ⟨_, _, same⟩ := _root_.Logkeeper.RecoveredInterval.sound inj chosen top ends authentic
   rw [same, written.rows]
-  exact actual e a s fits
+  exact actual a s fits
 
 /-- Section custody of 19–24, derived: every page a selection accepted holds exactly the sections the
 fourth writer stored at its position. -/
-theorem custody [DecidableEq D] {H : D → Stored V → D} {d0 : D} (inj : ChainInjective H)
-    (e : Encoding V) (a : Anchor) (s : Settlement V) {log₄ : Nat → Stored V}
-    (written : s.Written e a log₄) {anchor : D} {seals : List (BatchSeal D)}
-    {pages : Nat → Option (Stored V)} {rows : List (Stored V)} {b : BatchSeal D}
+theorem custody [DecidableEq D] {H : D → Stored → D} {d0 : D} (inj : ChainInjective H)
+    (a : Anchor) (s : Settlement V) {log₄ : Nat → Stored}
+    (written : s.Written a log₄) {anchor : D} {seals : List (BatchSeal D)}
+    {pages : Nat → Option Stored} {rows : List Stored} {b : BatchSeal D}
     (chosen : select H 18 anchor 24 seals pages = some rows)
     (top : b ∈ seals) (ends : b.last = 24) (authentic : b.chain = chainTo H d0 log₄ 24) :
-    ∀ p, 18 < p → p ≤ 24 → (pages p).map Entry.sections = some (s.pages a p) := by
+    ∀ p, 18 < p → p ≤ 24 → (pages p).map Stored.sections = some (s.pages a p) := by
   obtain ⟨_, held, _⟩ := _root_.Logkeeper.RecoveredInterval.sound inj chosen top ends authentic
   intro p lo hi
   have window : p = 19 ∨ p = 20 ∨ p = 21 ∨ p = 22 ∨ p = 23 ∨ p = 24 := by omega
   rcases window with rfl | rfl | rfl | rfl | rfl | rfl
-  · simp [held 19 (by decide) (by decide), written.r19, Settlement.e19, boundary, Settlement.pages]
-  · simp [held 20 (by decide) (by decide), written.r20, Settlement.e20, claim, Settlement.pages]
+  · simp [held 19 (by decide) (by decide), written.r19, Settlement.e19, boundary,
+      Stored.sections, Body.page, Settlement.pages]
+  · simp [held 20 (by decide) (by decide), written.r20, Settlement.e20, claim,
+      Stored.sections, Body.page, Settlement.pages]
   · simp [held 21 (by decide) (by decide), written.r21, Settlement.e21, SecondDecode.control, project,
-      Settlement.pages]
+      Stored.sections, Body.page, Settlement.pages]
   · simp [held 22 (by decide) (by decide), written.r22, Settlement.e22, SecondDecode.control, project,
-      Settlement.pages]
+      Stored.sections, Body.page, Settlement.pages]
   · simp [held 23 (by decide) (by decide), written.r23, Settlement.e23, SecondDecode.control, project,
-      Settlement.pages]
+      Stored.sections, Body.page, Settlement.pages]
   · simp [held 24 (by decide) (by decide), written.r24, Settlement.e24, SecondDecode.control, project,
-      Settlement.pages]
+      Stored.sections, Body.page, Settlement.pages]
 
 /-- The positive construction on the retired keeper: one member of segment four that holds (18, 24],
 with the fourth writer's packets over it, yields the selection, which decodes to the effects. No member
 of segment three is read; the image at 18 stands in for it. -/
-theorem fromMember {K W X : Type} [DecidableEq D] {H : D → Stored V → D} {d0 : D}
-    (e : Encoding V) (a : Anchor) (s : Settlement V) (fits : s.Fits a)
-    (st : Sys K W (Stored V) X) (k : K) (S : Nat) {packets : List (BatchSeal D)}
-    (written : s.Written e a (st.log S))
+theorem fromMember {K W X : Type} [DecidableEq D] {H : D → Stored → D} {d0 : D}
+    (a : Anchor) (s : Settlement V) (fits : s.Fits a)
+    (st : Sys K W Stored X) (k : K) (S : Nat) {packets : List (BatchSeal D)}
+    (written : s.Written a (st.log S))
     (run : _root_.Logkeeper.Ideal.Export.PacketRun H d0 (st.log S) 18 24 packets)
     (present : st.Present k S) (base : st.trimBase k S ≤ 18 + 1) (acc : 24 ≤ st.acc k S) :
-    select H 18 (chainTo H d0 (st.log S) 18) 24 packets (memberPages st k S) = some (s.stored e a) ∧
-      decode e a (s.stored e a) = .ok (s.decoded a) := by
+    select H 18 (chainTo H d0 (st.log S) 18) 24 packets (memberPages st k S) = some (s.stored a) ∧
+      decode a (s.stored a) = .ok (s.decoded a) := by
   exact ⟨(_root_.Logkeeper.RecoveredInterval.member run present base acc).trans
-    (congrArg some written.rows), actual e a s fits⟩
+    (congrArg some written.rows), actual a s fits⟩
 
 /-- In the keeper read a section that did not survive is a page that did not survive: the read of
 (18, 24] is refused whatever the neighbouring pages say. -/
-theorem missingSection {H : D → Stored V → D} [DecidableEq D] {anchor : D}
-    {seals : List (BatchSeal D)} {pages : Nat → Option (Stored V)} {p : Nat}
+theorem missingSection {H : D → Stored → D} [DecidableEq D] {anchor : D}
+    {seals : List (BatchSeal D)} {pages : Nat → Option Stored} {p : Nat}
     (lo : 18 < p) (hi : p ≤ 24) (absent : pages p = none) :
     select H 18 anchor 24 seals pages = none :=
   _root_.Logkeeper.RecoveredInterval.missing lo hi absent
@@ -289,100 +291,86 @@ theorem quiet {A : Type} (e : Encoding V) (owner : NativeControl.Owners V) (basi
 
 section Separators
 
-variable (e : Encoding V) (a : Anchor) (s : Settlement V)
+variable (a : Anchor) (s : Settlement V)
 
 /-- The table page at 22 is missing: the publication is not the next position. -/
 theorem missingTable (fits : s.Fits a) :
-    decode e a [s.e19 e a, s.e20 e a, s.e21 e a, s.e23 e a, s.e24 e a] = .error (.ordering 23) := by
+    decode a [s.e19 a, s.e20 a, s.e21 a, s.e23 a, s.e24 a] = .error (.ordering 23) := by
   have fresh : ¬ s.next ≤ a.epoch := Nat.not_le.mpr fits.above
   simp [decode, opening, tables, SecondDecode.link, SecondDecode.step, SecondDecode.tenure,
-    SecondDecode.single, SecondDecode.claimed, Anchor.start,
-    Settlement.e19, Settlement.e20, Settlement.e21, Settlement.e23, Settlement.f19,
-    Settlement.f20, Settlement.f21, Settlement.f22, SecondDecode.control, boundary, claim, claimFrame, frame,
-    NativeControl.entry, NativeSegment.frame, project, Section.carrier, fits.cut, fits.link, fresh]
+    SecondDecode.single, Anchor.start, Settlement.e19, Settlement.e20, Settlement.e21, Settlement.e23,
+    SecondDecode.control, boundary, claim, linkOf, project, fits.cut, fits.link, fresh]
 
 /-- The table at 21 is stored under the image's tenure, across the version separator at 18. -/
 theorem crossedTenure (fits : s.Fits a) :
-    decode e a [s.e19 e a, s.e20 e a, ⟨a.db, a.epoch, s.f21 e, [project (V := V) (.table (s.t₁, s.p₁))]⟩,
-      s.e22 e a, s.e23 e a, s.e24 e a] = .error (.epoch 21) := by
+    decode a [s.e19 a, s.e20 a, { s.e21 a with epoch := a.epoch }, s.e22 a, s.e23 a, s.e24 a] =
+      .error (.epoch 21) := by
   have fresh : ¬ s.next ≤ a.epoch := Nat.not_le.mpr fits.above
   have other : a.epoch ≠ s.next := Nat.ne_of_lt fits.above
   simp [decode, opening, tables, SecondDecode.link, SecondDecode.step, SecondDecode.tenure,
-    SecondDecode.claimed, Anchor.start, Settlement.e19, Settlement.e20,
-    Settlement.f19, Settlement.f20, Settlement.f21, boundary, claim, claimFrame, frame,
-    NativeSegment.frame, fits.cut, fits.link, fresh, other]
+    Anchor.start, Settlement.e19, Settlement.e20, Settlement.e21, SecondDecode.control, boundary,
+    claim, linkOf, fits.cut, fits.link, fresh, other]
 
 /-- The boundary cut at 19 continues the older image's end 13, not 18: it crosses the version
-separator of the image it rests on. Its Core frame is the actual boundary frame; only the section
+separator of the image it rests on. Its projected frame is the actual boundary frame; only the section
 differs. -/
 theorem crossedBoundary (fits : s.Fits a) :
-    decode e a [⟨a.db, s.next, s.f19 e, [.boundary 13 s.frozen]⟩, s.e20 e a, s.e21 e a, s.e22 e a,
-      s.e23 e a, s.e24 e a] = .error (.identity 19) := by
-  simp [decode, opening, SecondDecode.step, SecondDecode.claimed, Anchor.start, Settlement.f19, NativeSegment.frame,
-    fits.cut, fits.link]
+    decode a [{ s.e19 a with body := .control [.boundary 13 s.frozen] }, s.e20 a, s.e21 a, s.e22 a,
+      s.e23 a, s.e24 a] = .error (.identity 19) := by
+  simp [decode, opening, SecondDecode.step, Anchor.start, Settlement.e19, boundary, linkOf, fits.cut,
+    fits.link]
 
 /-- The log ends at the boundary: no claim survives. -/
 theorem noClaim (fits : s.Fits a) :
-    decode e a [s.e19 e a] = .error (.missing .claim) := by
-  simp [decode, opening, SecondDecode.step, SecondDecode.claimed,
-    Anchor.start, Settlement.e19, boundary, NativeSegment.frame, fits.cut, fits.link]
+    decode a [s.e19 a] = .error (.missing .claim) := by
+  simp [decode, opening, SecondDecode.step, Anchor.start, Settlement.e19, boundary, linkOf, fits.cut,
+    fits.link]
 
 /-- The log ends at the publication: no cover survives. -/
 theorem truncated (fits : s.Fits a) :
-    decode e a [s.e19 e a, s.e20 e a, s.e21 e a, s.e22 e a, s.e23 e a] =
+    decode a [s.e19 a, s.e20 a, s.e21 a, s.e22 a, s.e23 a] =
       .error (.missing .cover) := by
   have fresh : ¬ s.next ≤ a.epoch := Nat.not_le.mpr fits.above
   simp [decode, opening, tables, cover, SecondDecode.link, SecondDecode.step, SecondDecode.tenure,
-    SecondDecode.single, SecondDecode.claimed, Anchor.start,
-    Settlement.e19, Settlement.e20, Settlement.e21, Settlement.e22, Settlement.e23,
-    Settlement.f19, Settlement.f20, Settlement.f21, Settlement.f22, SecondDecode.control, boundary, claim,
-    claimFrame, frame, NativeControl.entry, NativeSegment.frame, project, Section.carrier,
-    fits.cut, fits.link, fresh]
+    SecondDecode.single, Anchor.start, Settlement.e19, Settlement.e20, Settlement.e21, Settlement.e22,
+    Settlement.e23, SecondDecode.control, boundary, claim, linkOf, project, fits.cut, fits.link, fresh]
 
 /-- 23 publishes the root of an older image (through 13). -/
 theorem olderRoot (fits : s.Fits a) (other : Nat) :
-    decode e a [s.e19 e a, s.e20 e a, s.e21 e a, s.e22 e a,
-      control e a.db s.next 23 (some (s.f22 e)) (.sectionAt (.publish ⟨13, other⟩ s.frontier)),
-      s.e24 e a] = .error (.identity 23) := by
+    decode a [s.e19 a, s.e20 a, s.e21 a, s.e22 a,
+      control (V := V) a.db s.next 23 (s.e22 a).digest (.sectionAt (.publish ⟨13, other⟩ s.frontier)),
+      s.e24 a] = .error (.identity 23) := by
   have fresh : ¬ s.next ≤ a.epoch := Nat.not_le.mpr fits.above
   simp [decode, opening, tables, SecondDecode.link, SecondDecode.step, SecondDecode.tenure,
-    SecondDecode.single, SecondDecode.claimed, Anchor.start,
-    Settlement.e19, Settlement.e20, Settlement.e21, Settlement.e22, Settlement.f19,
-    Settlement.f20, Settlement.f21, Settlement.f22, SecondDecode.control, boundary, claim, claimFrame, frame,
-    NativeControl.entry, NativeSegment.frame, project, Section.carrier, fits.cut, fits.link, fresh]
+    SecondDecode.single, Anchor.start, Settlement.e19, Settlement.e20, Settlement.e21, Settlement.e22,
+    SecondDecode.control, boundary, claim, linkOf, project, fits.cut, fits.link, fresh]
 
 /-- The cover at 24 names 22, not the publication's position 23. -/
 theorem staleCover (fits : s.Fits a) :
-    decode e a [s.e19 e a, s.e20 e a, s.e21 e a, s.e22 e a, s.e23 e a,
-      control e a.db s.next 24 (some (s.f23 e a)) (.sectionAt (.cover ⟨18, a.root⟩ 22))] =
+    decode a [s.e19 a, s.e20 a, s.e21 a, s.e22 a, s.e23 a,
+      control (V := V) a.db s.next 24 (s.e23 a).digest (.sectionAt (.cover ⟨18, a.root⟩ 22))] =
       .error (.ordering 24) := by
   have fresh : ¬ s.next ≤ a.epoch := Nat.not_le.mpr fits.above
   simp [decode, opening, tables, cover, SecondDecode.link, SecondDecode.step, SecondDecode.tenure,
-    SecondDecode.single, SecondDecode.claimed, Anchor.start,
-    Settlement.e19, Settlement.e20, Settlement.e21, Settlement.e22, Settlement.e23,
-    Settlement.f19, Settlement.f20, Settlement.f21, Settlement.f22, Settlement.f23, SecondDecode.control,
-    boundary, claim, claimFrame, frame, NativeControl.entry, NativeSegment.frame, project,
-    Section.carrier, fits.cut, fits.link, fresh]
+    SecondDecode.single, Anchor.start, Settlement.e19, Settlement.e20, Settlement.e21, Settlement.e22,
+    Settlement.e23, SecondDecode.control, boundary, claim, linkOf, project, fits.cut, fits.link, fresh]
 
 /-- The claim at 20 names an epoch not above the image's: the boot would copy authority. -/
 theorem staleClaim (cut : a.cut = 18)
     (linked : (s.prev.map fun f => f.stored.digest).getD (HistoryA.digest 0) = a.link)
     (stale : s.next ≤ a.epoch) :
-    decode e a (s.stored e a) = .error (.epoch 20) := by
-  simp [decode, opening, SecondDecode.step, SecondDecode.claimed,
-    Anchor.start, Settlement.stored, Settlement.e19, Settlement.e20, Settlement.f19, boundary,
-    claim, claimFrame, NativeSegment.frame, cut, linked, stale]
+    decode a (s.stored a) = .error (.epoch 20) := by
+  simp [decode, opening, SecondDecode.step, Anchor.start, Settlement.stored, Settlement.e19,
+    Settlement.e20, boundary, claim, linkOf, cut, linked, stale]
 
 /-- A record survives past the cover. -/
-theorem trailing (fits : s.Fits a) (z : Stored V) :
-    decode e a (s.stored e a ++ [z]) = .error (.trailing z.record.pos) := by
+theorem trailing (fits : s.Fits a) (z : Stored) :
+    decode a (s.stored a ++ [z]) = .error (.trailing z.pos) := by
   have fresh : ¬ s.next ≤ a.epoch := Nat.not_le.mpr fits.above
   simp [decode, opening, tables, cover, SecondDecode.link, SecondDecode.step, SecondDecode.tenure,
-    SecondDecode.single, SecondDecode.claimed, Anchor.start,
-    Settlement.stored, Settlement.e19, Settlement.e20, Settlement.e21, Settlement.e22,
-    Settlement.e23, Settlement.e24, Settlement.f19, Settlement.f20, Settlement.f21,
-    Settlement.f22, Settlement.f23, SecondDecode.control, boundary, claim, claimFrame, frame,
-    NativeControl.entry, NativeSegment.frame, project, Section.carrier, fits.cut, fits.link, fresh]
+    SecondDecode.single, Anchor.start, Settlement.stored, Settlement.e19, Settlement.e20,
+    Settlement.e21, Settlement.e22, Settlement.e23, Settlement.e24, SecondDecode.control, boundary,
+    claim, linkOf, project, fits.cut, fits.link, fresh]
 
 end Separators
 
