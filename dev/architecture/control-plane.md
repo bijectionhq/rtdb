@@ -194,6 +194,7 @@ A declared loss and a pool move end a restore that another caller left pending b
 If the restore's own segment lost its keepers, no act can end it, and an erase that needs the head stays owed and says so.
 A declared loss whose evidence names those keepers gives the restore up (`HeadAuthority::give_up_lost_restore`), answers `rtdb.multi/loss-refuted` because no database was lost, and leaves the database as it was before the restore.
 The operator finds those keepers in the refusal of a declaration that names others.
+One state has no way on: the restore stored its receipt, and its keepers were lost before the head was parked. The receipt decides the restore, so the declaration is refused `rtdb/restore-evidence`. The park needs a fresh fence by a quorum of those keepers, so nothing finishes it from the bucket either. The database does not open, and every erase that needs its head stays owed, until a quorum of the keepers is back with their disks.
 The successor ends as unbound only once no seal to it can land (`loss_can_land`), so a rejected declaration can leave it until the lost head moves on.
 Declared Hot loss uses Logkeeper's quorum judgment at the exact predecessor.
 Disposal collects other staged evidence for the database and preserves the selected record.

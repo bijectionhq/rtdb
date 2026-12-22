@@ -57,8 +57,10 @@ quarantined database. RTDB refuses a drop without an epoch, and one whose epoch 
 resumed: suspend it and look at the holds again. It cannot check that no hold was placed between the look and the suspension, so never look\n\
 first. A quarantined database cannot be suspended: read_quarantine (name) answers the writer_epoch to name.\n\
 restore undoes commits, and a legal hold is a commit. holds is what the owner of the holds decided, with the id of the\n\
-database: {\"restored\":DB,\"basis\":\"no_installation\"} for a database of no installation, or the basis\n\
-{\"released\":{\"statement\":[32 bytes]}} for holds that a signed statement released. RTDB cannot check it. A suspended\n\
+database: {\"restored\":DB,\"basis\":{\"no_installation\":{\"last_commit\":N}}} for a database of no installation, or the basis\n\
+{\"released\":{\"statement\":[32 bytes],\"last_commit\":N}} for holds that a signed statement released. RTDB cannot check it. Take\n\
+last_commit from restore_points before you look at the holds. If anything was committed since, the call is refused with\n\
+rtdb/head-moved: ask again and look again, or suspend a database that is written all the time. A suspended\n\
 database takes only {\"none_stands\":{\"writer_epoch\":E,\"retry_key\":[bytes],\"fence\":{\"position\":P,\"time_micros\":T}}}\n\
 with the values of its suspension receipt: no hold stood while that suspension stood, and the restore ends it.\n\
 declare_loss needs a retry_key, a JSON array of 32 bytes: first the time you make it, in Unix milliseconds as 8 big-endian\n\
@@ -75,7 +77,11 @@ of the bucket or of a keeper's disk does not help, because it is encrypted and n
 look at the legal holds first. If one can cover the last commits, they must be saved as readable data before you declare the\n\
 loss. No RTDB command does that. If they are not saved, do not declare the loss before the owner of the holds has decided.\n\
 When only a pending restore lost its keepers, name those keepers: the call gives that restore up, declares nothing and answers\n\
-rtdb.multi/loss-refuted. The database is as it was before the restore. Order a new restore under a new key.\n\
+rtdb.multi/loss-refuted. The database is as it was before the restore. Order a new restore under a new\n\
+key, with the last_commit that restore_points answers now. One case is refused with rtdb/restore-evidence: the restore had\n\
+already stored its receipt when its keepers were lost. It is decided then, and only those keepers can finish it. Bring back at\n\
+least a quorum of them with their disks. No RTDB command ends this state. Until then the database does not open, and every erase\n\
+that needs it stays owed. So never destroy the disks of those keepers while that refusal stands.\n\
 members prints every process advertised in the Cell's pools with the RTDB commit it was built from, as one JSON object.\n\
 A process whose lease lapsed is listed, because it may still run. One that is missing is not known to have stopped.\n\
 settle_member states that a lapsed process ended, by the pool, node and instance that members prints, and because says how\n\
