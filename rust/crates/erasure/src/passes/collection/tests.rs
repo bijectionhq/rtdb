@@ -2714,9 +2714,21 @@ mod erase_retirement {
             assert_eq!(records.purge_landed(8).await.unwrap(), !imported);
             if !imported {
                 assert!(matches!(state, ErasureState::Purged { .. }));
+                assert_eq!(records.published(&committed).await.unwrap(), None, "a settled erase is not told purged before its receipt is published");
+                let told = records.archive_settled(8, &committed, state, async { Ok(()) }).await.unwrap();
+                assert!(matches!(told, ErasureState::Purged { .. }));
+                // A member that a late pass adds owes its own destruction, so the live settlement goes back. The answer does not.
+                let tag = rtdb_unit_store::publication::UploadTag::erase_job(Arc::clone(&cell.store), DATABASE, 8);
+                let (keys, marking) = cell.store.as_ref().clone().confined_to(rtdb_keys::names::LineageId(DATABASE.into_bytes())).publication(tag);
+                EraseProgressRecords::new(&marking, DOMAIN)
+                    .write(DATABASE, 8, &EraseProgress::Covered { db: CHILD.into_bytes(), through: 4 }).await.unwrap();
+                keys.publish().await.unwrap();
+                let live = records.state(erased, &committed, None, |_| 0).await.unwrap();
+                assert!(matches!(live, ErasureState::Pending { .. }));
+                assert_eq!(records.published(&committed).await.unwrap(), Some(told));
                 continue;
             }
-            assert!(!records.archive_settled(8, &committed, &state, async { panic!("a pending erase has no receipt") }).await.unwrap());
+            assert_eq!(records.archive_settled(8, &committed, state.clone(), async { panic!("a pending erase has no receipt") }).await.unwrap(), state);
             let ErasureState::Pending { replica_unavailable_regions, .. } = state else { panic!("the lost region holds its copies") };
             assert_eq!(replica_unavailable_regions, [("east".to_owned(), Timestamp(17)), ("west".to_owned(), Timestamp(19))].into());
 
@@ -2790,9 +2802,9 @@ mod erase_retirement {
         assert!(!records.purge_landed(8).await.unwrap());
         let partial = records.state(erased, &committed, None, |_| 3).await.unwrap();
         assert!(matches!(partial, ErasureState::Pending { .. }));
-        assert!(!records.archive_settled(8, &committed, &partial, async {
+        assert_eq!(records.archive_settled(8, &committed, partial.clone(), async {
             panic!("a covered child without disposal cannot arm publication")
-        }).await.unwrap());
+        }).await.unwrap(), partial);
         let restart = || Reclamation::over(&cell.erasure, cell.keeper_time(DATABASE));
         assert_eq!(restart().retire_erases(DATABASE).await.unwrap().pending, 1);
         assert!(retirement::frontier(&cell.store, DOMAIN, DATABASE).await.unwrap().is_none());
@@ -2811,7 +2823,7 @@ mod erase_retirement {
         let archive = cell.erasure.purge_archive().unwrap();
         let (invite, delivery) = tokio::sync::oneshot::channel();
         let (issuer, position) = tokio::select! {
-            result = records.archive_settled(8, &committed, &state, async move {
+            result = records.archive_settled(8, &committed, state.clone(), async move {
                 invite.send((DATABASE, 8)).unwrap();
                 std::future::pending().await
             }) => panic!("publication escaped the arm cut: {result:?}"),

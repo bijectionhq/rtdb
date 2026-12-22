@@ -1512,9 +1512,12 @@ rule FamilyEraseCompletesInTwoPhases {
 -- An archive records the historical observation and closes admission for its position.
 -- A pass that observed its absence after publishing the intent can still land until the registered generation is fenced.
 -- A proposed receipt reserves the first complete observation but remains invisible to admission and retirement.
--- Hosted status arms ReviewArchive for this issuer and position before making the proposal visible, then reads current settlement for the live reply.
+-- Hosted status arms ReviewArchive for this issuer and position before making the proposal visible, and answers Purged with the published receipt alone.
+-- The published receipt is the answer from then on. No later claim, swap, landing, lost member or coverage turns Purged back into Pending, and a settled erase without a published receipt is Pending.
+-- A restore needs no condition: the ledger lies outside the restored head, every read admits the family closure before it opens a row, and the receipt waited for every retained root.
+-- An audit that still reaches a row of a purged erase raises an incident for an operator and changes no answer.
 -- The exact invitation can complete the same conditional publication if it fires early or the publisher stops.
--- Without a reporter status only observes settlement and does not publish an archive.
+-- Without a reporter status publishes the archive and arms no review. The next status completes an interrupted publication.
 -- Ordinary Collect remains independently responsible for cleanup and ordered retirement.
 -- While the cut is live, a successful review schedules the same occurrence an hour later.
 -- The cadence only paces discovery and provides no deadline evidence.

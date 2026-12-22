@@ -46,8 +46,8 @@
         "rust/crates/erasure/src/settlement.rs"
       ],
       "require": {
-        "hosted status binds exact review and rereads live settlement": "(?s)AfterErase::review_archive\\(site\\.database, position\\);\\s*if records\\.archive_settled\\(position, &committed, &state, dues\\.arm_after_erase\\(site\\.database, review\\)\\)\\.await\\? \\{.*?dues\\.arm_erase_collection\\(site\\.database\\)\\.await\\?;\\s*return records\\.state\\(",
-        "only a settled receipt is archived after durable review registration": "if !receipt\\.is_settled\\(\\) \\{\\s*return Ok\\(false\\);\\s*\\}\\s*archive\\.prepare\\(self\\.issuer, position, committed\\.entry\\(\\), receipt\\)\\.await\\?;\\s*arm\\.await\\?;\\s*archive\\.publish\\(self\\.issuer, position, committed\\.entry\\(\\)\\)\\.await\\?;\\s*Ok\\(true\\)"
+        "hosted status answers with the published receipt and arms its exact review before publication": "(?s)let state = match records\\.published\\(&committed\\)\\.await\\? \\{\\s*Some\\(purged\\) => purged,\\s*None => \\{\\s*let live = records\\.state\\([^;]*;\\s*let position = erased\\.position\\(\\);\\s*let review = rtdb_writer::due::AfterErase::review_archive\\(site\\.database, position\\);\\s*records\\.archive_settled\\(position, &committed, live, async \\{\\s*let Some\\(dues\\) = dues else \\{ return Ok\\(\\(\\)\\) \\};\\s*dues\\.arm_after_erase\\(site\\.database, review\\)\\.await\\s*\\}\\)\\.await\\?\\s*\\}\\s*\\};\\s*if let \\([^)]*Purged \\{ \\.\\. \\}, Some\\(dues\\)\\) = \\(&state, dues\\) \\{\\s*//[^\\n]*\\s*dues\\.arm_erase_collection\\(site\\.database\\)\\.await\\?;\\s*\\}\\s*Ok\\(state\\)",
+        "only a settled receipt is archived after durable review registration": "let Some\\(archive\\) = self\\.purge_archive\\(\\) else \\{ return Ok\\(state\\) \\};[\\s\\S]*?if !receipt\\.is_settled\\(\\) \\{\\s*return Ok\\(ErasureState::Pending \\{\\s*erased, target, erase_by, family_masked: true, replica_unavailable_regions: Default::default\\(\\),\\s*\\}\\);\\s*\\}\\s*archive\\.prepare\\(self\\.issuer, position, committed\\.entry\\(\\), receipt\\)\\.await\\?;\\s*arm\\.await\\?;\\s*Ok\\(purged\\(archive\\.publish\\(self\\.issuer, position, committed\\.entry\\(\\)\\)\\.await\\?\\)\\)"
       }
     },
     {
@@ -114,6 +114,22 @@
       "paths": ["rust/crates/erasure/src/passes/erasure/swap.rs"],
       "require": {
         "terminal admission reads the archive after complete registration": "intent\\.record\\(generation,\\s*ring_edits\\.iter\\(\\)\\.map\\(\\|\\(ring,\\s*_\\)\\|\\s*\\*ring\\)\\.collect\\(\\)\\)\\.await\\?;\\s*if\\s*!ring_edits\\.is_empty\\(\\)\\s*\\{[\\s\\S]*?archive\\.read\\(issuer,\\s*erased\\.position\\)\\.await\\?\\.is_some\\(\\)\\s*\\{\\s*return\\s*Err\\(rtdb_erase_ledger::retirement::erase_retired\\(\\)\\);[\\s\\S]*?landed\\.commit\\(self\\.storage\\.units\\(\\),\\s*\\*ring,\\s*generation,\\s*&swap\\.edits,\\s*&swap\\.dependencies\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/erase-ledger/src/purge_archive.rs"
+      ],
+      "require": {
+        "a published receipt answers for the erase its ledger entry records": "pub async fn published\\([^\\n]*\\n\\s*let receipt = self\\.read\\(issuer, position\\)\\.await\\?;\\s*if let Some\\(receipt\\) = &receipt \\{ Self::check_entry\\(receipt, entry\\)\\?; \\}\\s*Ok\\(receipt\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/erasure/src/passes/erasure.rs"
+      ],
+      "require": {
+        "an audit that reaches a row after the receipt was published raises an incident": "failed\\.push\\(position\\);\\s*if let Some\\(archive\\) = self\\.storage\\.purge_archive\\(\\)\\s*&& archive\\.published\\(issuer, position, &entry\\)\\.await\\?\\.is_some\\(\\)\\s*\\{\\s*let incident = ErasureIncident::ReachedAfterPurge \\{ issuer, position \\};\\s*incident\\.raise\\(self\\.storage\\.incidents\\(\\)\\);\\s*incidents\\.push\\(incident\\);"
       }
     }
   ]

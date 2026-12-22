@@ -170,6 +170,13 @@ impl<'a> PurgeArchive<'a> {
         self.reopen(receipt, issuer, position).map(Some)
     }
 
+    /// The published receipt of the erase that `entry` records.
+    pub async fn published(&self, issuer: Uuid, position: u64, entry: &Entry) -> Result<Option<ArchivedPurge>> {
+        let receipt = self.read(issuer, position).await?;
+        if let Some(receipt) = &receipt { Self::check_entry(receipt, entry)?; }
+        Ok(receipt)
+    }
+
     pub async fn prepare(&self, issuer: Uuid, position: u64, entry: &Entry, receipt: ArchivedPurge) -> Result<()> {
         if rtdb_effects::buggify!("erase_ledger.purge_archive.yield_before_prepare", 120_000) {
             rtdb_effects::yield_now().await;
@@ -197,9 +204,7 @@ impl<'a> PurgeArchive<'a> {
                 if cas(self.registers, &key, Some(&record.tag), &published).await?.applied().is_some() {
                     return Ok(receipt);
                 }
-                let winner = self.read(issuer, position).await?.ok_or_else(missing)?;
-                Self::check_entry(&winner, entry)?;
-                Ok(winner)
+                self.published(issuer, position, entry).await?.ok_or_else(missing)
             }
         }
     }

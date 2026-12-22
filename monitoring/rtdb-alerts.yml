@@ -69,6 +69,10 @@ groups:
         expr: increase(rtdb_erasure_images_held_late_total{job="rtdb"}[15m]) > 0
         annotations:
           summary: A database still stores a root, a page or an upload that an erase covers, and the deadline of the erase is near or has passed
+      - alert: RtdbErasureReachedAfterPurge
+        expr: increase(rtdb_erasure_reached_after_purge_total{job="rtdb"}[1h]) > 0
+        annotations:
+          summary: A row of an erase is still stored although its purge receipt was published, so somebody was told that it is gone
       - alert: RtdbErasureLedgerShort
         expr: increase(rtdb_erasure_ledger_short_total{job="rtdb"}[1h]) > 0
         annotations:

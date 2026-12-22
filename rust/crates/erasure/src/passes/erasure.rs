@@ -666,6 +666,9 @@ pub enum ErasureIncident {
     /// The erase ledger of `issuer`, which no disposal sweeps, lacks an entry that its masking mark counts, or its mark was
     /// lost. Each file that an erase job of `issuer` claimed is kept until the ledger is whole.
     LedgerShort { issuer: Uuid, code: String, refusal: String },
+    /// An audit found a row of the erase at `position` of `issuer` still reachable after the receipt that says it is purged
+    /// was published. The answer stays, so nothing but this tells of the row.
+    ReachedAfterPurge { issuer: Uuid, position: u64 },
 }
 
 /// The family window one pass claims before its first rewrite (SHARD-v2 R53,
@@ -783,6 +786,11 @@ impl ErasureIncident {
                 tracing::error!(metric = IncidentKind::LedgerShort.metric(), %issuer, %code, %refusal,
                     "An erase ledger lacks an entry or its masking mark, so an erase can be owed that nothing names. The files that its erase jobs claimed are kept");
                 (IncidentKind::LedgerShort, Some(*issuer))
+            }
+            Self::ReachedAfterPurge { issuer, position } => {
+                tracing::error!(metric = IncidentKind::ReachedAfterPurge.metric(), %issuer, position,
+                    "An audit still reaches a row of an erase whose purge receipt is published");
+                (IncidentKind::ReachedAfterPurge, Some(*issuer))
             }
         };
         erasure_incidents::record(incidents, kind, database, format!("{self:?}"));
@@ -1175,6 +1183,13 @@ impl Collector {
                         "An erased iid is still reachable after its erase job's pass; the job runs again");
                     *state = PassState::Blocked(entry.erase_by, crate::errors::ERASE_AUDIT_FAILED.name);
                     failed.push(position);
+                    if let Some(archive) = self.storage.purge_archive()
+                        && archive.published(issuer, position, &entry).await?.is_some()
+                    {
+                        let incident = ErasureIncident::ReachedAfterPurge { issuer, position };
+                        incident.raise(self.storage.incidents());
+                        incidents.push(incident);
+                    }
                 } else if audit.unfinished {
                     *state = PassState::Blocked(entry.erase_by, crate::errors::ERASE_AUDIT_UNFINISHED.name);
                     unfinished.push(position);

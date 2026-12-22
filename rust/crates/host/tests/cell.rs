@@ -3836,6 +3836,7 @@ async fn a_family_erase_purges_idle_members_without_waking_or_resolving_them() {
     let time = rtdb_log::KeeperTime::new(&node.log().database(parent.0));
     Collector::over(&node.collection().erasure(node.storage()), time).run_erasures(parent.0).await.unwrap();
     let again = reader.erase_status(erased, &current, None).await.unwrap();
+    assert_eq!(again, purged, "a published receipt is the answer from then on");
     settlement.observe(&receipt, purge_verdict(&again)).unwrap_or_else(|violation| panic!("{violation}"));
     settlement.settled().unwrap_or_else(|violation| panic!("{violation}"));
     let ErasureState::Purged { evidence, .. } = purged

@@ -176,8 +176,17 @@ The archive requires the committed family-mask digest, the issuer's durable sett
 The first complete proposal reserves the evidence and its original observation time across repeated requests.
 The same register advances once from prepared to published after an issuer and position specific AfterErase invitation is armed.
 An early fire may publish that proposal itself.
-Hosted status rereads live settlement before returning.
-A reader without a reporter observes settlement without publishing.
+Once the receipt is published, status answers with it, before and after retirement.
+Until then an erase that settled is still pending, so nobody is told that an erase is purged without a stored receipt.
+Status used to read the live settlement again even after publication, and that could turn a purged erase back to pending: a swap of a pass that was already running changes the set of keyrings, and the successor of a member that is lost later joins the members without evidence of its own.
+Neither brings content back, and whoever was told that their data is gone must not hear the opposite later.
+A reader without a reporter publishes too, and arms no review. An interrupted publication is completed by the next status.
+No restore makes the receipt wrong.
+The erase ledger is no part of a restored head, a read admits the closure of every erase before it opens a row, and the receipt waited for each root that the restore window or a fork keeps.
+A writer that opens after the restore reads its own ledger afresh before it serves, and a restore to or below a retired erase is refused.
+Only a bucket that somebody sets back outside RTDB can bring content back.
+A pass whose audit still reaches a row after publication raises `rtdb_erasure_reached_after_purge_total`, for an operator.
+A root, page, upload or frame that is still held after publication raises the incidents of the deadline, as before it.
 The archive preserves a historical observation and bars further swap admission at that position.
 A successful review leaves one paced occurrence for this live archived cut until retirement or settled disposal.
 The next visit rereads late registrations and loss links even when no new progress record names the added predecessor.

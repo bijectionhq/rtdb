@@ -36,6 +36,12 @@ impl CommittedErase {
     pub fn entry(&self) -> &Entry { &self.entry }
 }
 
+/// What a published receipt answers.
+fn purged(receipt: ArchivedPurge) -> ErasureState {
+    let ArchivedPurge { erased, observed, target, erase_by, evidence, .. } = receipt;
+    ErasureState::Purged { erased, observed, target, erase_by, evidence }
+}
+
 /// The durable erase records of one issuing database: its ledger entries, masking marks, retirement records, purge
 /// archive and erase progress records.
 pub struct ErasureRecords<'a> {
@@ -71,16 +77,35 @@ impl<'a> ErasureRecords<'a> {
             return Ok(None);
         };
         let archive = self.purge_archive().ok_or_else(retirement::erase_retired)?;
-        let archived = archive.read(self.issuer, position).await?.ok_or_else(retirement::erase_retired)?;
-        let mut evidence = archived.evidence;
-        evidence.retired = Some(Retirement { floor: retired.floor, digest: retired.digest });
-        Ok(Some((ErasureState::Purged {
-            erased: archived.erased, observed: archived.observed, target: archived.target, erase_by: archived.erase_by, evidence,
-        }, archived.erase_ordinals)))
+        let mut archived = archive.read(self.issuer, position).await?.ok_or_else(retirement::erase_retired)?;
+        archived.evidence.retired = Some(Retirement { floor: retired.floor, digest: retired.digest });
+        let ordinals = std::mem::take(&mut archived.erase_ordinals);
+        Ok(Some((purged(archived), ordinals)))
     }
 
-    /// Whether the purge receipt of the erase at `position` landed (SHARD-v2 §2, R1): the same settlement [`Self::state`]
-    /// reports `Purged` by. An erase with no committed entry has no receipt.
+    /// The answer of the published receipt of `committed`, while its ledger entry stands. It is final: a person who was
+    /// told that an erase is purged is never told later that it is pending. A swap that lands late, or a successor of a
+    /// member that was lost later, still owes a review. That review holds the ledger entry back and changes no answer.
+    ///
+    /// No restore needs a condition here, in place, parked or into a kept fork. The erase ledger lies outside every
+    /// restored head, so a read of the restored database admits the closure of the erase before it opens a row
+    /// (`rtdb_database::read::ReadAdmission::mask`), and a restore (`rtdb_writer::Forks::restore_to`) puts a cap over the
+    /// head and undoes no erase. The local cut of a seated writer (`local_committed_head`) reads no ledger itself. It has
+    /// the masks that the writer read last (`rtdb_writer::exact_mirror::VerifiedExactState`), not those of the head:
+    /// a writer that opens again reads its own ledger before `start_writer` seats it, `finish_owed_erasure` reads it again
+    /// while the newest folded erase is ahead of that reading, and an erase of a running writer publishes the mirror again
+    /// before it is acknowledged. A restore to or below an erase whose entry was already retired is refused
+    /// ([`retirement::require_lineage_basis`]).
+    ///
+    /// The receipt also waited for every root that the restore window or a fork keeps. Only a bucket that somebody sets
+    /// back outside RTDB can bring content back, and that is an incident for an operator.
+    pub async fn published(&self, committed: &CommittedErase) -> Result<Option<ErasureState>> {
+        let Some(archive) = self.purge_archive() else { return Ok(None) };
+        Ok(archive.published(self.issuer, committed.basis.position(), committed.entry()).await?.map(purged))
+    }
+
+    /// Whether the erase at `position` settled (SHARD-v2 §2, R1), by the settlement [`Self::state`] reports `Purged` by. Its
+    /// issuer says so only from the published receipt ([`Self::archive_settled`]). An erase with no committed entry has none.
     pub async fn purge_landed(&self, position: u64) -> Result<bool> {
         if self.retired(position).await?.is_some() {
             return Ok(true);
@@ -170,27 +195,30 @@ impl<'a> ErasureRecords<'a> {
         }
     }
 
+    /// The answer for `committed`, whose live settlement is `state`: purged only once its receipt is published, and then
+    /// what that receipt says, which another caller may have published first. A store without masking marks keeps no
+    /// archive, and its live settlement is the answer.
     /// Either the armed worker or this caller can complete publication of the exact proposal.
     pub async fn archive_settled(
-        &self, position: u64, committed: &CommittedErase, state: &ErasureState, arm: impl Future<Output = Result<()>>,
-    ) -> Result<bool> {
-        let (ErasureState::Purged { erased, observed, target, erase_by, evidence }, Some(archive)) = (state, self.purge_archive()) else {
-            return Ok(false);
-        };
+        &self, position: u64, committed: &CommittedErase, state: ErasureState, arm: impl Future<Output = Result<()>>,
+    ) -> Result<ErasureState> {
+        let Some(archive) = self.purge_archive() else { return Ok(state) };
+        let ErasureState::Purged { erased, observed, target, erase_by, evidence } = state else { return Ok(state) };
         if committed.basis != erased.basis || position != committed.basis.position() {
             return Err(Anomaly::from_code(crate::errors::ERASE_PROGRESS, "The archive proposal names a different erase"));
         }
         let receipt = ArchivedPurge {
             recovery_bucket: committed.entry().recovery_bucket.clone(), erase_ordinals: committed.entry().erase_ordinals.clone(),
-            erased: *erased, observed: *observed, target: *target, erase_by: *erase_by, evidence: evidence.clone(),
+            erased, observed, target, erase_by, evidence,
         };
         if !receipt.is_settled() {
-            return Ok(false);
+            return Ok(ErasureState::Pending {
+                erased, target, erase_by, family_masked: true, replica_unavailable_regions: Default::default(),
+            });
         }
         archive.prepare(self.issuer, position, committed.entry(), receipt).await?;
         arm.await?;
-        archive.publish(self.issuer, position, committed.entry()).await?;
-        Ok(true)
+        Ok(purged(archive.publish(self.issuer, position, committed.entry()).await?))
     }
 
     /// Reopen every archived discharge at its source, including the issuer's own.

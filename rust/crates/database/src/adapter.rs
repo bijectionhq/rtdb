@@ -192,7 +192,8 @@ impl DatabaseHandle {
         self.writes.raise_floor(requested).await
     }
 
-    /// The state of the erase recorded at the batch `erased`, read at `head`: purged once this database's erase job
+    /// The state of the erase recorded at the batch `erased`, read at `head`: purged once its receipt is published, and
+    /// from then on what that receipt says ([`ErasureRecords::published`]). It is published once this database's erase job
     /// covered its position and found the recovery region's copy of every keyring it punctured holding the punctures,
     /// with the evidence the job recorded, and otherwise owed by the purge target and the legal deadline. The serving
     /// region's punctures alone are not a purge: until every regional copy is gone the erase is pending, and overdue
@@ -224,14 +225,22 @@ impl DatabaseHandle {
         let Some(committed) = records.committed(erased.position()).await? else {
             return Err(Anomaly::from_code(crate::errors::UNKNOWN_ERASURE, "No erase is published at this position"));
         };
-        let state = records.state(erased, &committed, held, |time| head.pins_before(time)).await?;
-        let position = erased.position();
-        let Some(dues) = site.erase_dues() else { return Ok(state) };
-        let review = rtdb_writer::due::AfterErase::review_archive(site.database, position);
-        if records.archive_settled(position, &committed, &state, dues.arm_after_erase(site.database, review)).await? {
+        let dues = site.erase_dues();
+        let state = match records.published(&committed).await? {
+            Some(purged) => purged,
+            None => {
+                let live = records.state(erased, &committed, held, |time| head.pins_before(time)).await?;
+                let position = erased.position();
+                let review = rtdb_writer::due::AfterErase::review_archive(site.database, position);
+                records.archive_settled(position, &committed, live, async {
+                    let Some(dues) = dues else { return Ok(()) };
+                    dues.arm_after_erase(site.database, review).await
+                }).await?
+            }
+        };
+        if let (rtdb_typed::purge::ErasureState::Purged { .. }, Some(dues)) = (&state, dues) {
             // Ordered ledger removal has its own invitation, independent of exact review.
             dues.arm_erase_collection(site.database).await?;
-            return records.state(erased, &committed, held, |time| head.pins_before(time)).await;
         }
         Ok(state)
     }
