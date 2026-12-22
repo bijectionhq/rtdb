@@ -1,0 +1,16 @@
+[
+  {
+    "name": "byte_order_reflexive",
+    "file": "rust/crates/value/src/lex.rs",
+    "find": "        (a[0] as int) < (b[0] as int) || (a[0] == b[0] && precedes(a.drop_first(), b.drop_first()))",
+    "replace": "        (a[0] as int) <= (b[0] as int) || (a[0] == b[0] && precedes(a.drop_first(), b.drop_first()))",
+    "theorem": "link_precedes"
+  },
+  {
+    "name": "empty_before_itself",
+    "file": "rust/crates/value/src/lex.rs",
+    "find": "    if a.len() == 0 {\n        b.len() > 0\n",
+    "replace": "    if a.len() == 0 {\n        b.len() >= 0\n",
+    "theorem": "link_precedes"
+  }
+]

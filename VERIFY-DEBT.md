@@ -4218,3 +4218,5 @@ Written, not run (no cargo, no terraform under the owner rule):
   No end-to-end test reads one version of a capped fork before its first write, after it and after materialization. No law states that `Reader::batch` finds the newest batch that the history holds; that is by reading only.
 - verify(sql)!: ORDER BY and window ORDER BY sort a decimal by itself through `OrderKey::cmp` (verified `decimal_order::decimals`), not by an F64 cast (`decimal_order_key` deleted); Lean `Relational.decimalOrder_value`, `decimalOrder_eq_iff`, `decimalOrder_shift`, `grid_key_ties`. Nothing was compiled or run.
   Owes `lake build RTDB.Query.Relational`, `cargo test -p rtdb-sql` (sort and window tests) and the acceptance case `direct-sql/ordered-decimal-keys.test`.
+- verify(value): byte order is one proved order: Verus `lex::before_is_precedes` (`before` is the byte-at-a-time spec `precedes`) and link area `lex_order` (`link_precedes`: `precedes` is Lean `Relational.bytesBefore`). Nothing was compiled or run.
+  Owes Verus on an area that mounts `value/src/lex.rs` (`ordered_selection`, `contributor_page`, `primary_walk`), link `--area lex_order` (2 controls).

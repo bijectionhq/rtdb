@@ -833,6 +833,11 @@
       "truncates": "RTDB.Query.Arithmetic.truncates"
     }
   },
+  "lex_order": {
+    "rust/crates/value/src/lex.rs": {
+      "precedes": "RTDB.Query.Relational.bytesBefore"
+    }
+  },
   "byte_difference": {
     "rust/crates/value/src/byte_difference.rs": {
       "word": null,

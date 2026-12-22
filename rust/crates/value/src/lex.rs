@@ -82,6 +82,53 @@ pub proof fn order(a: Seq<u8>, b: Seq<u8>)
     compare_at(a, b, 0);
 }
 
+/// The byte order read one byte at a time: Lean `RTDB.Query.Relational.bytesBefore` (link area `lex_order`).
+/// `before_is_precedes` proves it is `before`, so the order that `compare` and every comparator proved against
+/// `before` decide is the Lean one.
+pub open spec fn precedes(a: Seq<u8>, b: Seq<u8>) -> bool
+    decreases a.len(),
+{
+    if a.len() == 0 {
+        b.len() > 0
+    } else if b.len() == 0 {
+        false
+    } else {
+        (a[0] as int) < (b[0] as int) || (a[0] == b[0] && precedes(a.drop_first(), b.drop_first()))
+    }
+}
+
+pub proof fn before_is_precedes(a: Seq<u8>, b: Seq<u8>)
+    ensures before(a, b) == precedes(a, b),
+    decreases a.len(),
+{
+    if a.len() == 0 || b.len() == 0 || a[0] != b[0] {
+        assert(shared(a, b, 0));
+        first_difference(a, b, 0);
+    } else {
+        let (x, y) = (a.drop_first(), b.drop_first());
+        before_is_precedes(x, y);
+        if before(a, b) {
+            let i = choose|i: int| #[trigger] shared(a, b, i) && smaller(a, b, i);
+            assert(i != 0);
+            assert forall|n: int| 0 <= n < i - 1 implies x[n] == y[n] by {
+                assert(a[n + 1] == b[n + 1]);
+            }
+            assert(shared(x, y, i - 1));
+            assert(smaller(x, y, i - 1));
+        }
+        if before(x, y) {
+            let j = choose|j: int| #[trigger] shared(x, y, j) && smaller(x, y, j);
+            assert forall|n: int| 0 <= n < j + 1 implies a[n] == b[n] by {
+                if n > 0 {
+                    assert(x[n - 1] == y[n - 1]);
+                }
+            }
+            assert(shared(a, b, j + 1));
+            assert(smaller(a, b, j + 1));
+        }
+    }
+}
+
 }
 
 /// A proper prefix sorts before its extensions, even when the next byte is zero.
