@@ -113,15 +113,40 @@ def feature_args(buggify: bool, fast_crypto: bool, sancov: bool = False) -> list
 def append_rustflags(env: dict[str, str], flags: tuple[str, ...] | list[str]) -> None:
     if not flags:
         return
+    # Setting RUSTFLAGS/CARGO_ENCODED_RUSTFLAGS overrides `.cargo/config.toml`'s `[build].rustflags`,
+    # so always preserve `--cfg tokio_unstable` required by DeterministicEffects.
     if "CARGO_ENCODED_RUSTFLAGS" in env:
         existing = env["CARGO_ENCODED_RUSTFLAGS"]
         parts = [p for p in existing.split("\x1f") if p] if existing else []
+        if "tokio_unstable" not in parts:
+            parts.extend(["--cfg", "tokio_unstable"])
         parts.extend(flags)
         env["CARGO_ENCODED_RUSTFLAGS"] = "\x1f".join(parts)
     else:
         existing = env.get("RUSTFLAGS", "").strip()
+        prefix = "" if "tokio_unstable" in existing else "--cfg tokio_unstable"
         joined = " ".join(flags)
-        env["RUSTFLAGS"] = f"{existing} {joined}".strip() if existing else joined
+        env["RUSTFLAGS"] = " ".join(p for p in (prefix, existing, joined) if p)
+
+
+def host_target_triple(env: dict[str, str] | None = None) -> str:
+    """Resolve the active rustc host target triple (required so sancov RUSTFLAGS skip build scripts)."""
+    proc = subprocess.run(
+        ["rustc", "-vV"],
+        cwd=ROOT,
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        check=False,
+    )
+    if proc.returncode == 0:
+        for line in proc.stdout.splitlines():
+            if line.startswith("host:"):
+                triple = line.split(":", 1)[1].strip()
+                if triple:
+                    return triple
+    return "x86_64-unknown-linux-gnu" if sys.platform.startswith("linux") else "aarch64-apple-darwin"
 
 
 def apply_sancov_env(env: dict[str, str], *, sancov: bool) -> None:
@@ -343,7 +368,14 @@ def _rust_inputs_digest(paths: tuple[str, ...]) -> str | None:
     return h.hexdigest()
 
 
-def _dst_binary_cache_key(profile: str, buggify: bool, fast_crypto: bool, targets: tuple[str, ...], env: dict[str, str]) -> str | None:
+def _dst_binary_cache_key(
+    profile: str,
+    buggify: bool,
+    fast_crypto: bool,
+    targets: tuple[str, ...],
+    env: dict[str, str],
+    sancov: bool = False,
+) -> str | None:
     tree_sha = _rust_inputs_digest(("Cargo.toml", "Cargo.lock", "rust", ".cargo"))
     if not tree_sha:
         return None
@@ -357,6 +389,7 @@ def _dst_binary_cache_key(profile: str, buggify: bool, fast_crypto: bool, target
         "profile": profile,
         "buggify": buggify,
         "fast_crypto": fast_crypto,
+        "sancov": sancov,
         "targets": sorted(targets),
         "rustflags": env.get("CARGO_ENCODED_RUSTFLAGS") or env.get("RUSTFLAGS", ""),
         "tree_sha256": tree_sha,
@@ -455,6 +488,10 @@ def build_test_binaries(
         env.setdefault("DEVELOPER_DIR", "/Library/Developer/CommandLineTools")
     apply_sccache_env(env, use_sccache=use_sccache)
     apply_sancov_env(env, sancov=sancov)
+    if sancov and "--target" not in cmd:
+        # Passing `--target <host>` keeps `RUSTFLAGS` off host build scripts & proc-macros so they
+        # do not require `__sanitizer_cov_trace_pc_guard` symbols at build time.
+        cmd.extend(["--target", host_target_triple(env)])
     if use_fast_linker:
         linker = apply_fast_linker_env(env)
         if linker:
@@ -463,7 +500,7 @@ def build_test_binaries(
         env["CARGO_BUILD_JOBS"] = str(build_jobs)
 
     cfg = _s3_bin_cache_config(env)
-    cache_key = _dst_binary_cache_key(profile, buggify, fast_crypto, targets, env) if cfg else None
+    cache_key = _dst_binary_cache_key(profile, buggify, fast_crypto, targets, env, sancov=sancov) if cfg else None
     if cfg and cache_key:
         restored = _try_restore_dst_binaries(targets, cache_key, cfg)
         if restored is not None:

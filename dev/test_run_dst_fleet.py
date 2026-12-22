@@ -164,14 +164,29 @@ class FleetTests(unittest.TestCase):
 
         env = {"RUSTFLAGS": "-C target-cpu=native"}
         fleet.apply_sancov_env(env, sancov=True)
+        self.assertIn("--cfg tokio_unstable", env["RUSTFLAGS"])
         self.assertIn("-C passes=sancov-module", env["RUSTFLAGS"])
         self.assertIn("-sanitizer-coverage-trace-pc-guard", env["RUSTFLAGS"])
         self.assertIn("-C target-cpu=native", env["RUSTFLAGS"])
 
         encoded = {"CARGO_ENCODED_RUSTFLAGS": "-C\x1ftarget-cpu=native"}
         fleet.apply_sancov_env(encoded, sancov=True)
+        self.assertIn("tokio_unstable", encoded["CARGO_ENCODED_RUSTFLAGS"])
         self.assertIn("passes=sancov-module", encoded["CARGO_ENCODED_RUSTFLAGS"])
         self.assertNotIn("RUSTFLAGS", encoded)
+
+        artifact = {"reason": "compiler-artifact", "target": {"name": "sim_tree"}, "executable": "/sim_tree"}
+        with patch.dict(os.environ, {}, clear=True), \
+                patch.object(fleet, "host_target_triple", return_value="x86_64-unknown-linux-gnu"), \
+                patch.object(fleet.shutil, "which", return_value=None), \
+                patch.object(fleet.subprocess, "run") as run, redirect_stdout(io.StringIO()):
+            run.return_value.returncode = 0
+            run.return_value.stdout = json.dumps(artifact)
+            fleet.build_test_binaries("dst", True, 2, ("sim_tree",), use_sccache=False, sancov=True, use_fast_linker=False)
+            cmd = run.call_args.args[0]
+            self.assertIn("--target", cmd)
+            self.assertIn("x86_64-unknown-linux-gnu", cmd)
+            self.assertIn("sancov-module", run.call_args.kwargs["env"].get("RUSTFLAGS", ""))
 
     def test_fast_linker_autodetection_and_override(self):
         env_linux = {}

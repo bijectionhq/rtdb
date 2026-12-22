@@ -1205,6 +1205,12 @@ mod tests {
             let captured = sancov_snapshot_into(&mut snap, true);
             assert!(captured >= 4, "expected >= 4 captured guards, got {captured}");
             assert!(snap.covered_edges() >= 4);
+            eprintln!(
+                "sancov runtime verified: guard_count={} captured_edges={} covered_edges={}",
+                sancov_guard_count(),
+                captured,
+                snap.covered_edges()
+            );
         }
     }
 }
