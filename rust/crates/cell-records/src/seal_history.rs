@@ -99,7 +99,7 @@ impl SealHistory {
             let end = observed.head.value.recorded();
                 let (cell, pool) = here;
                 let db = rtdb_store::register::Db(rtdb_log::log_address::database(&log.db));
-                return Err(match registers.control_records().departure(cell, pool, db).await.map_err(HistoryError::Read)? {
+                return Err(match registers.control_records().departure(cell, pool, db, &observed.head).await.map_err(HistoryError::Read)? {
                     crate::records::Departure::Moved(route) => {
                         HistoryError::Moved { pool: route.pool, route_generation: route.generation }
                     }

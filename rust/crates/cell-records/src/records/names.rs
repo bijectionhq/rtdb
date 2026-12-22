@@ -4,6 +4,7 @@
 
 use std::num::NonZeroU64;
 
+use logkeeper_contract::{Head, Versioned};
 use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_store::register::{CasOutcome, Register, RegisterKey, Tagged};
 use serde::{Deserialize, Serialize};
@@ -12,6 +13,7 @@ use uuid::Uuid;
 use rtdb_value::error::{Anomaly, Result};
 
 use super::routes::{Admission, MoveAdmission, MoveReservation, NamedMove, Relocation, RouteState, RouteStep};
+use crate::departure::{DepartureStep, Routed, departure_step};
 use crate::standing::ReceiptKey;
 use super::{ControlFamily, ControlRecords, NameRecord, RouteGeneration, RouteRecord};
 
@@ -643,13 +645,13 @@ impl ControlRecords {
 
 }
 
-/// Where a database that left a pool lives now, read from the cell's route (round 28 G3): never from the source's
-/// head or name, which name only the next pool of a chain of moves.
+/// Where a database that left a pool lives now (round 28 G3): its head says whether it ended, and the cell's route says
+/// where it lives. The head or name of the pool it left names only the next pool of a chain of moves.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Departure {
-    /// The route names the pool that binds the database, at its route generation.
+    /// The route names the pool that holds the head, at its route generation.
     Moved(RouteRecord),
-    /// The database ended after it left, or its name binds another database now.
+    /// The database ended after it left.
     Gone,
 }
 
@@ -664,19 +666,29 @@ impl Departure {
 }
 
 impl ControlRecords {
-    /// Where `db`, which no longer lives in `here`, lives now. A route that still names `here` is a move between its
-    /// source's end and its route write: refused `MOVE_IN_FLIGHT`, retried shortly.
-    pub async fn departure(&self, cell: &Cell, here: &Pool, db: Db) -> Result<Departure> {
-        let Some(binding) = self.binding(cell, db).await? else { return Ok(Departure::Gone) };
-        let Some(route) = self.read_route(cell, db).await? else { return Ok(Departure::Gone) };
-        if route.value.pool == *here {
-            return Err(Anomaly::from_code(crate::errors::MOVE_IN_FLIGHT, format!("{db} is moving out of {here}; retry")));
-        }
-        let Some(name) = binding.birth.name.as_deref() else {
-            return Ok(Departure::Moved(route.value));
+    /// Where `db` lives now, when its confirmed `head` is not in `here` (`crate::departure`). A move that has not settled
+    /// is refused `MOVE_IN_FLIGHT`, and a pool that never held the database is refused `DATABASE_NOT_HELD`, without the
+    /// pool that does. The route and its departed pools come from one read.
+    pub async fn departure(&self, cell: &Cell, here: &Pool, db: Db, head: &Versioned<Head>) -> Result<Departure> {
+        let slot = self.routes().read(&self.route_key(cell, db)?).await?.map(|slot| slot.value);
+        let route = slot.as_ref().and_then(|slot| slot.routed());
+        let routed = match route {
+            None => Routed::Nowhere,
+            Some(route) if route.pool == *here => Routed::Here,
+            Some(route) if route.pool.as_str() == head.pool.name.as_str() => Routed::AtHead,
+            Some(_) => Routed::Other,
         };
-        let bound = self.name(&route.value.pool, name).await?.and_then(|observed| observed.value.serving());
-        Ok(if bound == Some(db) { Departure::Moved(route.value) } else { Departure::Gone })
+        let left = slot.as_ref().is_some_and(|slot| slot.left(here));
+        match (departure_step(matches!(&head.value, Head::End { .. }), routed, left), route) {
+            (DepartureStep::Gone, _) => Ok(Departure::Gone),
+            (DepartureStep::Moved, Some(route)) => Ok(Departure::Moved(route.clone())),
+            (DepartureStep::NotHeld, _) => Err(Anomaly::from_code(
+                rtdb_database::errors::DATABASE_NOT_HELD, format!("Pool {here} does not hold {db}"),
+            )),
+            (DepartureStep::InFlight | DepartureStep::Moved, _) => Err(Anomaly::from_code(
+                crate::errors::MOVE_IN_FLIGHT, format!("{db} is moving out of {here}; retry"),
+            )),
+        }
     }
 }
 
@@ -814,30 +826,5 @@ mod tests {
         let observed = records.name(&from, "orders").await.unwrap();
         records.put_name(&from, "orders", observed.as_ref(), &NameRecord::Moved { db, pool: to.clone() }).await.unwrap();
         assert_eq!(records.name(&from, "orders").await.unwrap().unwrap().value, NameRecord::Moved { db, pool: to });
-    }
-
-    #[tokio::test]
-    async fn a_departed_database_is_refused_moved_with_the_route_pool_and_generation_never_the_source_head() {
-        let (records, cell, from) = records();
-        let (middle, to) = (Pool::new("p2"), Pool::new("p3"));
-        let db = Db(Uuid::from_u128(9));
-        records.create_named(&cell, db, &crate::records::NamedRecord::new("orders", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())).await.unwrap();
-        records.bind_name(&cell, &from, "orders", db, RouteClaim::Claim).await.unwrap();
-
-        let in_flight = records.departure(&cell, &from, db).await.unwrap_err();
-        assert_eq!(in_flight.code, crate::errors::MOVE_IN_FLIGHT, "the route still names the pool the database left");
-
-        records.bind_name(&cell, &middle, "orders", db, RouteClaim::Keep).await.unwrap();
-        records.move_route(&cell, "orders", &from, &middle, db).await.unwrap();
-        records.bind_name(&cell, &to, "orders", db, RouteClaim::Keep).await.unwrap();
-        let routed = records.move_route(&cell, "orders", &middle, &to, db).await.unwrap();
-        let departure = records.departure(&cell, &from, db).await.unwrap();
-        assert_eq!(departure, Departure::Moved(routed.clone()), "a stale pool two moves behind learns the current pool");
-        let refusal = departure.refusal();
-        assert_eq!(refusal.moved_to(), Some(("p3", 3)));
-        assert_eq!(routed.generation, crate::records::RouteGeneration(3));
-
-        records.drop_name(&to, "orders", db).await.unwrap();
-        assert_eq!(records.departure(&cell, &from, db).await.unwrap(), Departure::Gone, "a database that ended after it left is gone");
     }
 }

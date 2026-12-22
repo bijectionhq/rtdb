@@ -209,7 +209,7 @@ impl NodeServing {
         };
         let Some(observed) = self.seats.observe(db).await? else { return Ok(Verdict::Gone) };
         self.log().database(db.0).require_not_moving(&observed.head).await.map_err(log_error)?;
-        Ok(match head_evidence::checked_departure(&records, cell, source, db, &observed.head).await? {
+        Ok(match records.departure(cell, source, db, &observed.head).await? {
             Departure::Moved(route) if route.pool == binding.pool && route.generation == binding.route_generation =>
                 Verdict::Moved { pool: route.pool, route_generation: route.generation },
             Departure::Moved(_) => return Err(Anomaly::from_code(rtdb_cell_records::errors::MOVE_IN_FLIGHT, "The wake observed a change to the database's route")),
@@ -361,7 +361,8 @@ impl NodeServing {
             // The source's head names only the next pool of a chain of moves; the route names where it lives now.
             Ok(Outcome::Elsewhere { .. }) => {
                 let records = self.seats.registers().control_records();
-                Ok(match records.departure(self.seats.cell(), self.seats.pool(), db).await? {
+                let observed = self.seats.observe(db).await?.ok_or_else(not_held)?;
+                Ok(match records.departure(self.seats.cell(), self.seats.pool(), db, &observed.head).await? {
                     rtdb_cell_records::records::Departure::Moved(route) => {
                         Verdict::Moved { pool: route.pool, route_generation: route.generation }
                     }

@@ -611,7 +611,7 @@ class ProtocolsShellTests(ShellCase):
              "rtdb_log::errors::LOG_BUSY, format!(\"{db}: another terminal seal is prepared",
              "rtdb_log::errors::LOG_UNKNOWN, format!(\"{db}: another terminal seal is prepared"),
             ("the foreign keeper head supplies a verified departure before terminal interpretation",
-             "return Err(crate::head_evidence::checked_departure(&self.records, &self.cell, &self.pool, db, &observed.head).await?.refusal());",
+             "return Err(self.records.departure(&self.cell, &self.pool, db, &observed.head).await?.refusal());",
              "return Err(Anomaly::ended());"),
             ("the receiving register refuses a repeated seal nonce at the exact successor",
              "if envelope.is_some() && head.prepare_nonce(next.nonce).is_none() {",

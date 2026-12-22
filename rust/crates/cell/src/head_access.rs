@@ -403,7 +403,7 @@ impl HeadAccess {
         log.check_head(&head.value).map_err(keeper_refusal)?;
         if head.pool != log.db.pool {
                 return Err(SealedChangesError::Gone(
-                    match self.registers.control_records().departure(&self.cell, reader.views.pool(), db).await? {
+                    match self.registers.control_records().departure(&self.cell, reader.views.pool(), db, &head).await? {
                         rtdb_cell_records::records::Departure::Moved(route) => {
                             NameGone::Moved { pool: route.pool, route_generation: route.generation }
                         }
@@ -607,7 +607,7 @@ impl HeadAccess {
         log.require_not_moving(&head).await.map_err(keeper_refusal)?;
         if head.pool != log.db.pool {
             return Ok(
-                match head_evidence::checked_departure(&self.registers.control_records(), &self.cell, &Pool::new(pool), Db(database), &head).await? {
+                match self.registers.control_records().departure(&self.cell, &Pool::new(pool), Db(database), &head).await? {
                     rtdb_cell_records::records::Departure::Moved(route) => {
                         ServingEpoch::Moved { pool: route.pool, route_generation: route.generation }
                     }
@@ -754,6 +754,8 @@ impl HeadAccess {
             return Ok(None);
         }
         let Some(route) = records.read_route(&self.cell, db).await? else { return Ok(None); };
+        // The database came back, or its next move out of `source` is not published yet.
+        if route.value.pool == source { return Ok(None); }
         let log = self.logs.of(&route.value.pool).await?.database(database);
         let head = match log.head().await {
             Ok(head) => head,
@@ -761,7 +763,7 @@ impl HeadAccess {
             Err(error) => return Err(keeper_refusal(error)),
         };
         log.check_head(&head.value).map_err(keeper_refusal)?;
-        Ok(match head_evidence::checked_departure(&records, &self.cell, &source, db, &head).await? {
+        Ok(match records.departure(&self.cell, &source, db, &head).await? {
             rtdb_cell_records::records::Departure::Moved(route) => Some((rtdb_log::feed_key::at_birth(&named.birth.feed_key, database), route)),
             rtdb_cell_records::records::Departure::Gone => None,
         })
@@ -781,7 +783,7 @@ impl HeadAccess {
             let observed = head_evidence::observe(&pool_log, db).await?;
             if observed.head.pool != pool_log.scope.pool {
                 let end = observed.head.value.recorded();
-                    return Err(match self.registers.control_records().departure(&self.cell, &Pool::new(pool), db).await? {
+                    return Err(match self.registers.control_records().departure(&self.cell, &Pool::new(pool), db, &observed.head).await? {
                         rtdb_cell_records::records::Departure::Moved(route) => {
                             HistoryError::Moved { pool: route.pool, route_generation: route.generation }
                         }

@@ -289,7 +289,7 @@ impl Seats {
         let place = if observed.head.pool == log.db.pool {
             decide::place(&observed.head, self.me, &self.pool)
         } else {
-            let departure = crate::head_evidence::checked_departure(&self.records, &self.cell, &self.pool, db, &observed.head).await?;
+            let departure = self.records.departure(&self.cell, &self.pool, db, &observed.head).await?;
             Place::Ended { moved: match departure {
                 rtdb_cell_records::records::Departure::Moved(route) => Some(route.pool),
                 rtdb_cell_records::records::Departure::Gone => None,

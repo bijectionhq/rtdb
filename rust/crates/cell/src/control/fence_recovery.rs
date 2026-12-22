@@ -175,10 +175,15 @@ impl ControlPlane {
         let caller = CallerScope::Control { principal: principal.clone() };
         let key = ReceiptKey { issued_at_millis, principal, key: format!("dispose-{}", database.hex()) };
         let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
-        match self.desk.admit_scoped_drop(&caller, &key, now, pool, db, writer_epoch, caller_label.to_vec(), holds.clone()).await {
+        match self.desk.admit_scoped_drop(&caller, &key, now, pool.clone(), db, writer_epoch, caller_label.to_vec(), holds.clone()).await {
             Ok(LifecycleOutcome::Dropped { record, .. }) => Ok((DisposalKind::Dropped, Some(record.unreadable_by_micros))),
             Ok(other) => Err(unexpected_outcome(&other)),
-            Err(error) if error.is_gone() => Ok((DisposalKind::AlreadyEnded, None)),
+            // The receipt is final, so the head itself must say that the member ended.
+            Err(error) if error.is_gone() => match self.member_settlement(database, pool).await? {
+                UnbornSettlement::Ended => Ok((DisposalKind::AlreadyEnded, None)),
+                UnbornSettlement::Retired => Ok((DisposalKind::RetiredUnborn, None)),
+                UnbornSettlement::Born { .. } => Err(census_unsettled("The member's Drop was refused while its head is live")),
+            },
             Err(error) => Err(error),
         }
     }
@@ -192,6 +197,12 @@ impl ControlPlane {
             None => records.named(cell, db).await?.and_then(|named| named.value.fork_reservation_pool)
                 .ok_or_else(|| census_unsettled("The unborn member names no routed or reserved pool yet"))?,
         };
+        self.member_settlement(database, pool).await
+    }
+
+    /// What the head of a member says. `pool` only addresses the read: the head is keyed by its domain and database.
+    async fn member_settlement(&self, database: DatabaseId, pool: Pool) -> Result<UnbornSettlement> {
+        let (records, cell) = (self.desk.records(), self.desk.cell());
         let cell_id = CellId::new(cell.as_str()).ok_or_else(invalid_record)?;
         let address = DbRef { cell: cell_id, pool: records.log_pool(&pool).await?, db: DbId(database.uuid().as_u128()) };
         match self.heads.read(&address).await {

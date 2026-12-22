@@ -363,7 +363,11 @@ A client stamps its hint with the generation and replaces it only with a higher 
 A pool move's receipt (`LifecycleOutcome::PoolMoved`, answered to the operator as `Routed`) stamps the generation of the route that names the destination, as does a route repair.
 A route is forgotten only at the stamp (incarnation and generation) its disposer observed, so a stale disposal never removes a newer claim or placement.
 A request for a database at a pool it left is refused `Moved { pool, generation }`, a `RouteRefusal` leaf (`rtdb/moved`).
-Every refusing site (a wake's `Outcome::Elsewhere`, a directory read, census or footprint of an `End{Moved}` head, a restore chain, a serving scope) resolves it through `ControlRecords::departure`: the route's pool and generation once that pool binds the database, `Gone` when it ended after leaving, and `rtdb.multi/move-in-flight` (Unavailable) while the route still names the pool it left.
+Every refusing site (a wake's `Outcome::Elsewhere`, a directory read, census or footprint of an `End{Moved}` head, a restore chain, a serving scope) resolves it through `ControlRecords::departure` from the head that it read and one read of the route.
+`Gone` is final for its reader, so only an ended head answers it.
+A live database that left this pool answers the route's pool and generation once the route names the pool that holds the head, and `rtdb.multi/move-in-flight` (Unavailable) until then.
+A pool that never held the database answers `rtdb.node/database-not-held` and does not name the pool that does.
+The Verus area `departure` states this decision.
 The source's head and name name only the next pool of a chain of moves, so no refusal reads them for the destination.
 A capability's footprint or census read of a covered database that another pool binds, whether it moved there or was born there, is refused `Moved` with that binding's route pool and generation (`head_evidence::Binding`), since a chain names no pool; an uncovered one is Unauthorized.
 A client re-pins through `rtdb.cell.v1` `Cell.Route`, which any node of any pool of the cell answers from the route register as `DatabaseRoute { pool, route_generation }` (`HeadAccess::route`); it wakes nothing, reads no log, and confirms that the route's pool binds the database, so a move whose route has not been rebound answers Unavailable.
@@ -1351,7 +1355,7 @@ The census freezes before the namespace directory is restored from it and before
 
 `Operator.ReadFenceRebuild` pages a census and its receipts by rebuild UUID in ascending database order, and an unknown UUID is refused `rtdb/fence-rebuild-unknown` (`NotFound(FenceRebuildUnknown)`).
 `Operator.DisposeFenceRebuildMember` disposes one frozen member: its first call binds the caller label and issuance time (`Disposing`), and every retry replays the scoped lifecycle Drop under the receipt key fixed by the rebuild, the database and that issuance.
-A routed, unrouted or since-born member is dropped at its census writer epoch in the pool that routes it; an ended member records `AlreadyEnded`; a reservation retired before birth records `RetiredUnborn`; an unborn member whose birth has not settled is refused unsettled.
+A routed, unrouted or since-born member is dropped at its census writer epoch in the pool that routes it; an ended member records `AlreadyEnded`, also after a Drop refused as gone, but only when its head is ended; a reservation retired before birth records `RetiredUnborn`; an unborn member whose birth has not settled is refused unsettled.
 The first receipt (`Disposed`) is retained with the census for the life of the Cell, and terminal disposal of the database removes only its directory entries.
 A retry with another caller label is refused rebuild-conflict, and a database outside the census is refused rebuild-unknown.
 The census includes every enrolled database of the lineage, including a client's serving original; a client that keeps its original excludes it itself.

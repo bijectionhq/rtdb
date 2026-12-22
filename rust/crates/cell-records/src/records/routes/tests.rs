@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use rtdb_store::register::RegisterStore;
 
 use super::{transition::RouteWrite, *};
-use crate::records::RouteClaim;
+use crate::records::{Departure, RouteClaim};
 
 fn records() -> (ControlRecords, Cell) {
     (ControlRecords::on(RegisterStore::in_memory()), Cell::new("c1"))
@@ -727,4 +727,55 @@ async fn regional_publication_cannot_reclaim_a_vacancy_or_adopt_a_second_enrollm
     assert!(records.read_route(&cell, database).await.unwrap().is_none());
     records.publish_unnamed_route(&cell, &pool, db(602)).await.unwrap();
     assert!(records.reserve_import(&cell, &pool, db(602)).await.is_err());
+}
+
+#[tokio::test]
+async fn a_departed_database_is_gone_only_at_its_end_and_a_stale_pool_learns_the_current_one() {
+    use logkeeper_contract::{ColdImage, Cut, EndCause, Head, HeadVersion, Lsn, RootBasis, Versioned};
+
+    let (records, cell) = records();
+    let (from, middle, to) = (Pool::new("p1"), Pool::new("p2"), Pool::new("p3"));
+    let database = db(9);
+    let head_in = |pool: &str, ended: bool| Versioned {
+        pool: logkeeper_testkit::test_pool(pool),
+        version: HeadVersion(9),
+        annex: Default::default(),
+        value: if ended {
+            Head::End {
+                end: Lsn(3), root: None, chain: [0; 32], basis: RootBasis::Empty,
+                cause: EndCause::Terminal { last: None, held: None, memo: Default::default() }, last_masking: Lsn(0),
+            }
+        } else {
+            Head::Cold(ColdImage {
+                cut: Cut { through: Lsn(3), chain: [0; 32], last_masking: Lsn(0) },
+                root: b"root".as_slice().into(), basis: RootBasis::Empty,
+            })
+        },
+    };
+    let code = |answer: Result<Departure>| answer.unwrap_err().code;
+    let (records, cell) = (&records, &cell);
+    let relocate = |source: Pool, target: Pool, generation: RouteGeneration| async move {
+        let owner = Relocation::Balance(Uuid::new_v4());
+        records.reserve_route_move(cell, &source, &target, database, generation, &owner, MoveAdmission::Order { name: None }).await.unwrap();
+        records.publish_route_move(cell, &source, database, &owner).await.unwrap().unwrap();
+        records.release_route_move(cell, &source, database, &owner).await.unwrap();
+    };
+
+    records.publish_unnamed_route(cell, &from, database).await.unwrap();
+    assert_eq!(code(records.departure(cell, &from, database, &head_in("p2", false)).await), crate::errors::MOVE_IN_FLIGHT,
+        "the route still names the pool the database left");
+    relocate(from.clone(), middle.clone(), RouteGeneration::FIRST).await;
+    assert_eq!(code(records.departure(cell, &from, database, &head_in("p3", false)).await), crate::errors::MOVE_IN_FLIGHT,
+        "the head is one move ahead of the route, and the database is alive");
+    relocate(middle, to.clone(), RouteGeneration(2)).await;
+
+    let route = records.read_route(cell, database).await.unwrap().unwrap().value;
+    let departure = records.departure(cell, &from, database, &head_in("p3", false)).await.unwrap();
+    assert_eq!(departure, Departure::Moved(route), "a pool two moves behind learns the current pool");
+    assert_eq!(departure.refusal().moved_to(), Some(("p3", 3)));
+    assert_eq!(records.departure(cell, &from, database, &head_in("p3", true)).await.unwrap(), Departure::Gone);
+
+    let stranger = records.departure(cell, &Pool::new("p4"), database, &head_in("p3", false)).await.unwrap_err();
+    assert_eq!(stranger.code, rtdb_database::errors::DATABASE_NOT_HELD);
+    assert!(!stranger.to_string().contains("p3"), "a pool that never held the database does not name the one that does");
 }

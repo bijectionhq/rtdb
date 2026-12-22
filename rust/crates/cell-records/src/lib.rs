@@ -2,6 +2,7 @@
 
 #[cfg(test)]
 mod cyclic_inventory;
+mod departure;
 pub mod errors;
 pub mod extension;
 pub mod fences;

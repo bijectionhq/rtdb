@@ -251,7 +251,8 @@
 -- The census and its receipts are readable by rebuild identity at any time after the binding, in ascending database order, and the read changes nothing.
 -- A member of a frozen census is disposed once: the first disposal binds its caller label, and every retry with that label replays the same lifecycle Drop receipt key, fixed by the rebuild, the database and the first issuance time.
 -- A routed or unrouted member, or an unborn member observed born, is dropped at its census writer epoch in the pool that routes it.
--- An ended member records already-ended, a reservation retired before birth records retired-unborn, and an unborn member whose birth has not settled is refused unsettled.
+-- An ended member records already-ended, and only its head says that it ended: a member whose Drop is refused as gone while its head is live is refused unsettled.
+-- A reservation retired before birth records retired-unborn, and an unborn member whose birth has not settled is refused unsettled.
 -- The first disposal receipt is durable and retained with the census for the life of the Cell, terminal disposal of the database never removes it, a retry with another caller label is refused rebuild-conflict, and a database outside the census is refused rebuild-unknown.
 -- The same caller deadline bounds the Home census, the membership observation, and each recovery exchange.
 -- Exhausting the caller deadline while reading an enrollment page withholds the directory result, so the rebuild cannot publish it as a settled scan.
@@ -1941,7 +1942,8 @@ rule RouteIsTheAuthorityForAPool {
     -- A client's pool hint is stamped with the route generation and replaced only by a higher one, so a lazy correction never regresses.
     -- A route is forgotten only at the stamp (claim incarnation and generation) its disposer observed.
     -- Every change of a route is journalled (RoutePageIsJournalledAfterTheSettledTip), so a client keeps a complete hint table from the route feed alone.
-    -- A node or directory read refusing a database that left its pool answers Moved{pool, route_generation} read from the route, after checking that the route's pool binds the database; a database that ended after it left answers Gone.
+    -- A node or directory read refusing a database that left its pool answers Moved{pool, route_generation} read from the route, once a published move left the pool and the route names the pool that holds the head.
+    -- It answers Gone only when the head ended, move-in-flight while the route and the head do not agree, and not-held when the pool never held the database.
     -- A refusal is Gone only when the record of the database or of its name says that it is absent, ended or destroyed.
     -- Any other missing thing is named for what it is: a table, a receipt, a retired position, an incomplete history, an unreachable object or an invalid request.
     -- A wake at the departed pool checks the published destination binding and the keeper head before answering Moved without opening a local attachment.

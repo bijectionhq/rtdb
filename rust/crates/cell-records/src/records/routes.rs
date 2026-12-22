@@ -287,6 +287,8 @@ pub struct RouteSlot {
 impl RouteSlot {
     pub(super) fn state(&self) -> &RouteState { &self.state }
     pub(super) fn routed(&self) -> Option<&RouteRecord> { self.state.routed() }
+    /// Whether a published move took the database out of `pool`.
+    pub(super) fn left(&self, pool: &Pool) -> bool { self.departed.contains(pool) }
 }
 
 /// Data shared by the indexed pool reference and the database slot.
@@ -423,7 +425,7 @@ fn unavailable(detail: impl Into<String>) -> Anomaly {
 impl ControlRecords {
     pub async fn has_move_from(&self, cell: &Cell, pool: &Pool, database: Db) -> Result<bool> {
         let slot = self.routes().read(&self.route_key(cell, database)?).await?;
-        Ok(slot.is_some_and(|slot| slot.value.departed.contains(pool)))
+        Ok(slot.is_some_and(|slot| slot.value.left(pool)))
     }
 
     /// An admitted move holds source claims while the destination stages them, and holds destination claims until publication.

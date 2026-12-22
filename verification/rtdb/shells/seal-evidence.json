@@ -514,7 +514,7 @@
         "rust/crates/cell/src/lifecycle/pool_heads.rs"
       ],
       "require": {
-        "the foreign keeper head supplies a verified departure before terminal interpretation": "log\\.require_not_moving\\(&observed\\.head\\)\\.await\\.map_err\\(log_error\\)\\?;\\s*if observed\\.head\\.pool != log\\.db\\.pool \\{\\s*return Err\\(crate::head_evidence::checked_departure\\(&self\\.records, &self\\.cell, &self\\.pool, db, &observed\\.head\\)\\.await\\?\\.refusal\\(\\)\\);"
+        "the foreign keeper head supplies a verified departure before terminal interpretation": "log\\.require_not_moving\\(&observed\\.head\\)\\.await\\.map_err\\(log_error\\)\\?;\\s*if observed\\.head\\.pool != log\\.db\\.pool \\{\\s*return Err\\(self\\.records\\.departure\\(&self\\.cell, &self\\.pool, db, &observed\\.head\\)\\.await\\?\\.refusal\\(\\)\\);"
       }
     },
     {
