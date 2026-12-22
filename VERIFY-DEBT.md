@@ -2871,3 +2871,5 @@ Written, not run (no cargo, no terraform under the owner rule):
 - fix(lineage, reclaim): a birth written after the disposal's sweep is withdrawn and no longer holds the disposal receipt, and a parent's collection removes the index entry of an ended child. Nothing was compiled, proved or run.
   Owes the tests of `rtdb-lineage` (`an_entry_a_stopped_helper_left_for_an_ended_child_is_removed_and_a_live_childs_stays`), `rtdb-reclaim-ledger` (`a_birth_written_after_the_sweep_does_not_hold_the_receipt`), `rtdb-fold-persisted` (`a_create_attempt_after_the_disposal_is_refused_and_leaves_nothing`) and `rtdb-host` (`a_late_fork_holds_its_parents_disposal_or_is_refused_at_every_pass`), and the shell gates over `collection.rs`.
   d0ea210ccb also carries the label cover of a batch (`ended_labels`, field 16 of the outcome record, a stored format change), which its message does not name.
+- verify(read): `RTDB.Read.Answer` composes FileReach and Relational into the read verb's answer (Owed, owed_is_select, point/scan/index_answers, range_admits) for Bijection's spine S.storage. Nothing was elaborated or run.
+  Owes `lake build RTDB.Read.Answer` (and `RTDB`).
