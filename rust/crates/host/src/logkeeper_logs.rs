@@ -22,6 +22,7 @@ use logkeeper_contract::{
 use rtdb_store::register::Pool;
 use rtdb_identity::{MemberCertificate, NodeIdentity};
 use rtdb_effects::Effects;
+use rtdb_effects::actor::{Desk, Sources, drive_exclusive};
 use rtdb_log::{CellLimits, PoolLog, head_annex::ControlKind};
 use rtdb_log::append_capacity::AppendCapacity;
 use rtdb_log::database_scope::{CellWriteFence, KeyTombstone, SegmentKeyReconciliation, UnretiredSegmentPage};
@@ -29,9 +30,12 @@ use rtdb_log::keeper::{KeeperBoundary, LogTier, Scale};
 use rtdb_log::recovery_history::{RecoveryHistory, SegmentShipper};
 use rtdb_log::served::{ClaimKeeper, PoolClaims, Revocations};
 use rtdb_value::error::{Anomaly, Result};
-use futures::FutureExt;
+use futures::{FutureExt, future::BoxFuture};
+
+use settling::{Settling, SettlingAct, SettlingNews, SettlingSource};
 
 mod advance_reads;
+mod settling;
 
 #[cfg(test)]
 mod tests;
@@ -278,6 +282,59 @@ pub(crate) fn register_append_metrics(
 const SERVED_SETTLER_IDLE: Duration = Duration::from_secs(60);
 const SERVED_SETTLER_RETRY: Duration = Duration::from_secs(5);
 
+/// What the served-log settler works on.
+struct SettlingDesk<'a> {
+    logs: &'a LogkeeperLogs,
+    revocations: &'a Revocations,
+    segments: Arc<dyn logkeeper_contract::SegmentReads>,
+}
+
+impl Sources<Settling, SettlingNews> for SettlingDesk<'_> {
+    fn sources(&mut self, core: &Settling) -> Vec<(SettlingSource, BoxFuture<'_, SettlingNews>)> {
+        let wait = if matches!(core, Settling::Waiting { retry: true }) { SERVED_SETTLER_RETRY } else { SERVED_SETTLER_IDLE };
+        vec![
+            (SettlingSource::Owed, self.revocations.owed().map(|()| SettlingNews::Owed).boxed()),
+            (SettlingSource::Timer, async move {
+                tokio::time::sleep(wait).await;
+                SettlingNews::TimeUp
+            }.boxed()),
+        ]
+    }
+}
+
+impl Desk<Settling, SettlingNews> for SettlingDesk<'_> {
+    fn hear(&mut self, news: SettlingNews) -> SettlingNews {
+        news
+    }
+
+    async fn carry_out(&mut self, act: SettlingAct) -> SettlingNews {
+        match act {
+            SettlingAct::Settle => {
+                let settled = self.revocations.settle_owed(self.segments.as_ref()).await;
+                if let Err(error) = &settled {
+                    tracing::warn!(code = %error.code.name, "The served log could not take a settlement; it is retried");
+                }
+                SettlingNews::Settled { failed: settled.is_err() }
+            }
+            // A claim of a database this node no longer reads is settled by reading its head here.
+            SettlingAct::ReadHeads => {
+                if let Err(error) = self.logs.settle_open_claims(self.revocations).await {
+                    tracing::warn!(code = %error.code.name, "The served claims' heads could not be read; the next pass retries");
+                }
+                SettlingNews::HeadsRead
+            }
+        }
+    }
+}
+
+struct SettlingStop(tokio_util::sync::CancellationToken);
+
+impl Sources<Settling, SettlingNews> for SettlingStop {
+    fn sources(&mut self, _: &Settling) -> Vec<(SettlingSource, BoxFuture<'_, SettlingNews>)> {
+        vec![(SettlingSource::Stop, self.0.cancelled().map(|()| SettlingNews::Stop).boxed())]
+    }
+}
+
 impl LogkeeperLogs {
     /// Restart: replays this node's served log (every incident it raised before is in the feed again) and settles every
     /// claim still open by its database's checked head, so a claim served before the process died is settled now
@@ -329,29 +386,9 @@ impl LogkeeperLogs {
                 return Ok(());
             }
         };
-        loop {
-            let settled = revocations.settle_owed(segments.as_ref()).await;
-            let wait = match &settled {
-                Ok(()) => SERVED_SETTLER_IDLE,
-                Err(error) => {
-                    tracing::warn!(code = %error.code.name, "The served log could not take a settlement; it is retried");
-                    SERVED_SETTLER_RETRY
-                }
-            };
-            tokio::select! {
-                biased;
-                _ = cancellation.cancelled() => return Ok(()),
-                // After a failed settlement pass, wait out the retry backoff instead of
-                // spinning on every concurrent head check that notifies `owed()`.
-                _ = revocations.owed(), if settled.is_ok() => {}
-                _ = tokio::time::sleep(wait) => {
-                    // A claim of a database this node no longer reads is settled by reading its head here.
-                    if let Err(error) = self.settle_open_claims(revocations).await {
-                        tracing::warn!(code = %error.code.name, "The served claims' heads could not be read; the next pass retries");
-                    }
-                }
-            }
-        }
+        let mut desk = SettlingDesk { logs: self, revocations: revocations.as_ref(), segments };
+        drive_exclusive(Settling::Pass, &mut desk, &mut SettlingStop(cancellation)).await;
+        Ok(())
     }
 
     /// Re-reads the leaves of this node's hash points in the cell's keeper hints.

@@ -1,0 +1,52 @@
+{
+  "summary": "The exporter of step metrics: a close first finishes the current step, then publishes the partial one, and ends when that is done or its time has passed. `rank` and `posture` have no contract here: what a state does and hears is checked over the exported states in `verification/tla/Stepping`.",
+  "caller_sources": [
+    "rust/crates/host/src/metric_export/mod.rs",
+    "rust/crates/effects/src/actor.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::stepping::Stepping::turn": "rust/crates/host/src/metric_export/stepping.rs",
+    "proof::laws::a_close_out_of_time_ends": "verification/verus/metric_stepping/laws.rs"
+  },
+  "controls": {
+    "a_close_skips_the_step": {
+      "defect": "A close publishes the partial step before the step before it has ended.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metric_export/stepping.rs",
+          "find": "(Self::Exporting, SteppingEvent::Close) => Self::Finishing,",
+          "replace": "(Self::Exporting, SteppingEvent::Close) => Self::Closing,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metric_export/stepping.rs",
+          "function": "turn",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_deadline_is_not_heard": {
+      "defect": "A destination that never answers holds the process's exit.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metric_export/stepping.rs",
+          "find": "(Self::Finishing | Self::Closing, SteppingEvent::Deadline) => Self::Ended,",
+          "replace": "(Self::Ended, SteppingEvent::Deadline) => Self::Ended,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metric_export/stepping.rs",
+          "function": "turn",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

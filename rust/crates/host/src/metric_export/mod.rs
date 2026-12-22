@@ -9,12 +9,16 @@ use futures::{FutureExt, StreamExt, future::BoxFuture, stream::FuturesUnordered}
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use logkeeper_contract::effects::{Monotonic, Tick, WallClock};
 use rtdb_effects::Effects;
+use rtdb_effects::actor::{Desk, Sources, drive_exclusive};
 use rtdb_net::Network;
 use crate::metrics::{MetricRegistration, MetricScope, ObservedSeries, Registry};
 use rtdb_observe::{CatalogMetric, CatalogMetrics};
 use rtdb_value::error::{Anomaly, Result};
 use tokio_util::sync::CancellationToken;
 use crate::config::ModuleSettings;
+use stepping::{Stepping, SteppingAct, SteppingEvent, SteppingSource};
+
+mod stepping;
 
 /// The incident lines of the process's log ([`crate::logging::incident_lines`]). Every process that exports metrics reports
 /// it, so an incident reaches an operator whatever part of the process found it.
@@ -59,7 +63,7 @@ trait MetricPublisher: Send + Sync {
     async fn publish(&self, metrics: &[CatalogMetric], timestamp: i64) -> Result<()>;
 }
 struct Publisher { value: Arc<dyn MetricPublisher>, next: Tick, busy: bool, last_published_step: i64 }
-type Publications = FuturesUnordered<BoxFuture<'static, (usize, Result<()>)>>;
+type Publications = FuturesUnordered<BoxFuture<'static, Published>>;
 
 #[derive(Clone)]
 pub struct MetricExportHandle { stop: CancellationToken }
@@ -159,53 +163,156 @@ impl MetricsExporter {
 
     async fn run_steps(&mut self) {
         if self.publishers.is_empty() { return; }
-        let mut next_roll = self.monotonic.now().saturating_add(STEP_DURATION + Duration::from_millis(1));
-        let mut pending = Publications::new();
-        let mut last_polled_step = None;
-        loop {
-            let next_publish = self.publishers.iter().map(|publisher| publisher.next).min().expect("configured publishers");
-            tokio::select! {
-                biased;
-                _ = self.handle.stop.cancelled() => break,
-                _ = self.monotonic.sleep_until(next_roll) => {
-                    let now_tick = self.monotonic.now();
-                    while next_roll <= now_tick { next_roll = next_roll.saturating_add(STEP_DURATION); }
-                    let now_ms = self.step_ms();
-                    self.metrics.roll_step(now_ms, false);
-                    last_polled_step = Some(now_ms / STEP_MS);
-                }
-                Some((index, result)) = pending.next(), if !pending.is_empty() => { self.publishers[index].busy = false; report(result); }
-                _ = self.monotonic.sleep_until(next_publish) => {
-                    let now_tick = self.monotonic.now();
-                    let current_step = self.step_ms() / STEP_MS;
-                    for (index, publisher) in self.publishers.iter_mut().enumerate() {
-                        if publisher.next > now_tick { continue; }
-                        while publisher.next <= now_tick { publisher.next = publisher.next.saturating_add(STEP_DURATION); }
-                        if !publisher.busy {
-                            publisher.busy = true;
-                            publisher.last_published_step = current_step;
-                            pending.push(publish(index, Arc::clone(&publisher.value), Arc::clone(&self.metrics), Arc::clone(&self.monotonic), Arc::clone(&self.wall)));
-                        }
-                    }
-                }
+        let mut close = CloseLimit { handle: self.handle.clone(), monotonic: Arc::clone(&self.monotonic), until: None };
+        let next_roll = self.monotonic.now().saturating_add(STEP_DURATION + Duration::from_millis(1));
+        let mut desk = StepDesk { exporter: self, running: Publications::new(), next_roll, rolled: None };
+        drive_exclusive(Stepping::Exporting, &mut desk, &mut close).await;
+    }
+}
+
+type Published = (usize, Result<()>);
+
+enum StepNews {
+    Told(SteppingEvent),
+    Published(Published),
+}
+
+/// The destinations and the publications that run.
+struct StepDesk<'a> {
+    exporter: &'a mut MetricsExporter,
+    running: Publications,
+    next_roll: Tick,
+    /// The step that the last roll ended at.
+    rolled: Option<i64>,
+}
+
+impl StepDesk<'_> {
+    fn start(&self, index: usize) {
+        let MetricsExporter { publishers, metrics, monotonic, wall, .. } = &*self.exporter;
+        self.running.push(publish(index, Arc::clone(&publishers[index].value), Arc::clone(metrics), Arc::clone(monotonic), Arc::clone(wall)));
+    }
+
+    fn ended(&mut self, (index, result): Published) {
+        self.exporter.publishers[index].busy = false;
+        report(result);
+    }
+
+    async fn join(&mut self) {
+        while let Some(published) = self.running.next().await { self.ended(published); }
+    }
+
+    fn roll(&mut self) {
+        let now = self.exporter.monotonic.now();
+        while self.next_roll <= now { self.next_roll = self.next_roll.saturating_add(STEP_DURATION); }
+        let now_ms = self.exporter.step_ms();
+        self.exporter.metrics.roll_step(now_ms, false);
+        self.rolled = Some(now_ms / STEP_MS);
+    }
+
+    fn publish_due(&mut self) {
+        let now = self.exporter.monotonic.now();
+        let current_step = self.exporter.step_ms() / STEP_MS;
+        for index in 0..self.exporter.publishers.len() {
+            let publisher = &mut self.exporter.publishers[index];
+            if publisher.next > now { continue; }
+            while publisher.next <= now { publisher.next = publisher.next.saturating_add(STEP_DURATION); }
+            if !publisher.busy {
+                publisher.busy = true;
+                publisher.last_published_step = current_step;
+                self.start(index);
             }
         }
-        let drain_deadline = self.monotonic.now().saturating_add(Duration::from_secs(30));
-        let monotonic = Arc::clone(&self.monotonic);
-        tokio::select! {
-            biased;
-            _ = self.close_exports(&mut pending, last_polled_step) => (),
-            _ = monotonic.sleep_until(drain_deadline) => ::tracing::warn!("Metric export drain timed out"),
+    }
+
+    /// A destination that samples now takes the rolled step with it, so only the idle ones still owe it.
+    async fn finish_step(&mut self) {
+        let owing: Vec<_> = self.exporter.publishers.iter().enumerate()
+            .filter(|(_, publisher)| !publisher.busy && self.rolled.is_some_and(|step| step > publisher.last_published_step))
+            .map(|(index, _)| index).collect();
+        self.join().await;
+        for index in owing { self.start(index); }
+        self.join().await;
+    }
+
+    async fn close_registry(&mut self) {
+        self.exporter.metrics.roll_step(self.exporter.step_ms(), true);
+        for index in 0..self.exporter.publishers.len() { self.start(index); }
+        self.join().await;
+    }
+}
+
+impl Sources<Stepping, StepNews> for StepDesk<'_> {
+    fn sources(&mut self, _: &Stepping) -> Vec<(SteppingSource, BoxFuture<'_, StepNews>)> {
+        let monotonic = &self.exporter.monotonic;
+        let next_publish = self.exporter.publishers.iter().map(|publisher| publisher.next).min().expect("configured publishers");
+        let next_roll = self.next_roll;
+        let running = &mut self.running;
+        vec![
+            (SteppingSource::Roll, async move {
+                monotonic.sleep_until(next_roll).await;
+                StepNews::Told(SteppingEvent::RollDue)
+            }.boxed()),
+            (SteppingSource::Published, async move {
+                match running.next().await {
+                    Some(published) => StepNews::Published(published),
+                    None => std::future::pending().await,
+                }
+            }.boxed()),
+            (SteppingSource::Due, async move {
+                monotonic.sleep_until(next_publish).await;
+                StepNews::Told(SteppingEvent::PublicationDue)
+            }.boxed()),
+        ]
+    }
+}
+
+impl Desk<Stepping, StepNews> for StepDesk<'_> {
+    fn hear(&mut self, news: StepNews) -> SteppingEvent {
+        match news {
+            StepNews::Told(event) => {
+                if event == SteppingEvent::Deadline { ::tracing::warn!("Metric export drain timed out"); }
+                event
+            }
+            StepNews::Published(published) => {
+                self.ended(published);
+                SteppingEvent::Published
+            }
         }
     }
-    async fn close_exports(&mut self, pending: &mut Publications, last_polled_step: Option<i64>) {
-        let flush = self.publishers.iter().enumerate().filter_map(|(index, publisher)| (!publisher.busy && last_polled_step.is_some_and(|step| step > publisher.last_published_step)).then_some(index)).collect::<Vec<_>>();
-        while let Some((index, result)) = pending.next().await { self.publishers[index].busy = false; report(result); }
-        for index in flush { pending.push(publish(index, Arc::clone(&self.publishers[index].value), Arc::clone(&self.metrics), Arc::clone(&self.monotonic), Arc::clone(&self.wall))); }
-        while let Some((_, result)) = pending.next().await { report(result); }
-        self.metrics.roll_step(self.step_ms(), true);
-        for (index, publisher) in self.publishers.iter().enumerate() { pending.push(publish(index, Arc::clone(&publisher.value), Arc::clone(&self.metrics), Arc::clone(&self.monotonic), Arc::clone(&self.wall))); }
-        while let Some((_, result)) = pending.next().await { report(result); }
+
+    async fn carry_out(&mut self, act: SteppingAct) -> SteppingEvent {
+        match act {
+            SteppingAct::Roll => self.roll(),
+            SteppingAct::Publish => self.publish_due(),
+            SteppingAct::FinishStep => self.finish_step().await,
+            SteppingAct::CloseRegistry => self.close_registry().await,
+        }
+        SteppingEvent::Done
+    }
+}
+
+/// The request to close, and the time that the close then has.
+struct CloseLimit {
+    handle: MetricExportHandle,
+    monotonic: Arc<dyn Monotonic>,
+    until: Option<Tick>,
+}
+
+impl CloseLimit {
+    const DRAIN: Duration = Duration::from_secs(30);
+}
+
+impl Sources<Stepping, StepNews> for CloseLimit {
+    fn sources(&mut self, core: &Stepping) -> Vec<(SteppingSource, BoxFuture<'_, StepNews>)> {
+        if !core.is_closing() {
+            return vec![(SteppingSource::Close, self.handle.stop.cancelled().map(|()| StepNews::Told(SteppingEvent::Close)).boxed())];
+        }
+        let until = *self.until.get_or_insert_with(|| self.monotonic.now().saturating_add(Self::DRAIN));
+        let monotonic = &self.monotonic;
+        vec![(SteppingSource::Deadline, async move {
+            monotonic.sleep_until(until).await;
+            StepNews::Told(SteppingEvent::Deadline)
+        }.boxed())]
     }
 }
 impl Drop for MetricsExporter { fn drop(&mut self) { self.handle.close(); } }
@@ -346,15 +453,16 @@ mod tests {
                 origin,
                 wall: Arc::clone(effects.wall()),
                 handle,
-                metrics: Arc::clone(&metrics),
+                metrics,
                 cumulative: Vec::new(),
                 publishers: vec![Publisher { value: sink.clone(), next: origin, busy: true, last_published_step: 0 }],
                 _incidents: None,
                 _reservation: memory.reserve(4096).unwrap(),
             };
-            let mut pending = Publications::new();
-            pending.push(publish(0, sink.clone(), metrics, Arc::clone(effects.monotonic()), Arc::clone(effects.wall())));
-            exporter.close_exports(&mut pending, Some(1)).await;
+            let mut close = CloseLimit { handle: exporter.handle.clone(), monotonic: Arc::clone(effects.monotonic()), until: None };
+            let desk = &mut StepDesk { exporter: &mut exporter, running: Publications::new(), next_roll: origin, rolled: Some(1) };
+            desk.start(0);
+            assert_eq!(drive_exclusive(Stepping::Finishing, desk, &mut close).await, Stepping::Ended);
             assert_eq!(*sink.samples.lock().unwrap(), vec![1.0, 2.0]);
         });
     }

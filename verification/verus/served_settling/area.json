@@ -1,0 +1,52 @@
+{
+  "summary": "The served-log settler: a pass that failed is not repeated before its retry time and a read of the open claims' heads, and a stop waits for the pass that runs. `rank` and `posture` have no contract here: what a state does and hears is checked over the exported states in `verification/tla/Settling`.",
+  "caller_sources": [
+    "rust/crates/host/src/logkeeper_logs.rs",
+    "rust/crates/effects/src/actor.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::settling::Settling::turn": "rust/crates/host/src/logkeeper_logs/settling.rs",
+    "proof::laws::a_failed_pass_waits": "verification/verus/served_settling/laws.rs"
+  },
+  "controls": {
+    "a_failed_pass_spins": {
+      "defect": "Every checked head wakes the settler after a failed pass, and it spins.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/logkeeper_logs/settling.rs",
+          "find": "(Self::Waiting { retry: false }, SettlingNews::Owed) => Self::Pass,",
+          "replace": "(Self::Waiting { .. }, SettlingNews::Owed) => Self::Pass,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/logkeeper_logs/settling.rs",
+          "function": "turn",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_failure_is_forgotten": {
+      "defect": "A pass that failed waits as long as one that did not.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/logkeeper_logs/settling.rs",
+          "find": "=> Self::Waiting { retry: failed },",
+          "replace": "=> Self::Waiting { retry: failed && false },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/logkeeper_logs/settling.rs",
+          "function": "turn",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
