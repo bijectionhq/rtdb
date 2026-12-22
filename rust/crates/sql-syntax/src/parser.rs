@@ -59,6 +59,9 @@ pub fn parse_expr(source: &str, budget: &mut ParseBudget) -> Result<Expr, ParseE
     Ok(expr)
 }
 
+/// The array dimensions one type may name.
+const MAX_ARRAY_DIMENSIONS: usize = 64;
+
 /// Passive recursive-descent + Pratt parser.
 pub struct Parser<'b> {
     tokens: Vec<Token>,
@@ -179,13 +182,15 @@ impl<'b> Parser<'b> {
         ParseError::Syntax(SyntaxError::with_detail(span, found, msg))
     }
 
-    fn enter(&mut self) -> Result<(), ParseError> {
+    /// Parses one nested construct: the one way a production may reach itself again. It takes a level of the budget's
+    /// depth, has a stack to run on, and builds a tree of its own height.
+    fn nested<T>(&mut self, parse: impl FnOnce(&mut Self) -> Result<T, ParseError>) -> Result<T, ParseError> {
         self.budget.enter()?;
-        Ok(())
-    }
-
-    fn leave(&mut self) {
+        let enclosing = self.budget.open_tree();
+        let result = stacker::maybe_grow(256 * 1024, 2 * 1024 * 1024, || parse(self));
+        self.budget.close_tree(enclosing);
         self.budget.leave();
+        result
     }
 
     // -----------------------------------------------------------------------
@@ -232,10 +237,7 @@ impl<'b> Parser<'b> {
     }
 
     fn parse_statement(&mut self) -> Result<Statement, ParseError> {
-        self.enter()?;
-        let result = self.parse_statement_inner();
-        self.leave();
-        result
+        self.nested(|parser| parser.parse_statement_inner())
     }
 
     fn parse_statement_inner(&mut self) -> Result<Statement, ParseError> {
@@ -808,10 +810,7 @@ impl<'b> Parser<'b> {
     }
 
     fn parse_query_in(&mut self, position: QueryPosition) -> Result<Query, ParseError> {
-        self.enter()?;
-        let res = self.parse_query_inner(position);
-        self.leave();
-        res
+        self.nested(|parser| parser.parse_query_inner(position))
     }
 
     fn parse_query_inner(&mut self, position: QueryPosition) -> Result<Query, ParseError> {
@@ -1438,10 +1437,7 @@ impl<'b> Parser<'b> {
     // -----------------------------------------------------------------------
 
     fn parse_expr_bp(&mut self, min_bp: u8) -> Result<Expr, ParseError> {
-        self.enter()?;
-        let result = stacker::maybe_grow(256 * 1024, 2 * 1024 * 1024, || self.parse_expr_bp_inner(min_bp));
-        self.leave();
-        result
+        self.nested(|parser| parser.parse_expr_bp_inner(min_bp))
     }
 
     fn parse_expr_bp_inner(&mut self, min_bp: u8) -> Result<Expr, ParseError> {
@@ -1451,6 +1447,8 @@ impl<'b> Parser<'b> {
 
     fn parse_expr_tail(&mut self, mut lhs: Expr, min_bp: u8) -> Result<Expr, ParseError> {
         loop {
+            // The level `lhs` just gained over its operands.
+            self.budget.grow_tree()?;
             // Postfix operators: ::type, [index], .field, AT TIME ZONE, IS ..., NOT ... / IN / BETWEEN / LIKE
             if self.eat_punct(Punct::PgCast) {
                 let data_type = self.parse_data_type()?;
@@ -2293,13 +2291,10 @@ impl<'b> Parser<'b> {
         };
         let Some(number) = number else { return self.parse_expr_bp(0); };
         let span = first.span.merge(second.span);
-        self.enter()?;
         self.advance();
         self.advance();
         let lhs = Expr { kind: ExprKind::Literal(Literal::Number(number)), span };
-        let result = stacker::maybe_grow(256 * 1024, 2 * 1024 * 1024, || self.parse_expr_tail(lhs, 0));
-        self.leave();
-        result
+        self.nested(|parser| parser.parse_expr_tail(lhs, 0))
     }
 
     fn parse_optional_using_units(&mut self) -> Result<Option<Ident>, ParseError> {
@@ -2932,7 +2927,7 @@ impl<'b> Parser<'b> {
             DataType::Custom(self.parse_object_name()?)
         };
 
-        loop {
+        for _ in 0..=MAX_ARRAY_DIMENSIONS {
             if self.is_punct(Punct::LBracket) && self.peek(1).kind == TokenKind::Punct(Punct::RBracket) {
                 self.advance();
                 self.advance();
@@ -2940,10 +2935,11 @@ impl<'b> Parser<'b> {
             } else if self.eat_kw("ARRAY") {
                 ty = DataType::Array(Box::new(ty));
             } else {
-                break;
+                return Ok(ty);
             }
         }
-        Ok(ty)
+        let span = self.prev_span();
+        Err(self.detail_error(span, format!("A type has at most {MAX_ARRAY_DIMENSIONS} array dimensions")))
     }
 
     fn parse_optional_type_len(&mut self) -> Result<Option<u64>, ParseError> {
@@ -3181,6 +3177,57 @@ mod tests {
 
         let expr = parse_expr("CURRENT_USER", &mut budget()).unwrap();
         assert_eq!(expr.kind, ExprKind::Niladic(NiladicFunction::CurrentUser));
+    }
+
+    /// Runs on the smallest stack a caller has: what overflows here aborts a server, whoever sent the SQL.
+    #[test]
+    fn no_statement_text_overflows_the_stack() {
+        // Long enough to overflow, and short enough for the lexer's work limit to let it through to the parser.
+        const LONG: usize = 20_000;
+        let nest = |open: &str, middle: &str, close: &str| format!("{}{middle}{}", open.repeat(LONG), close.repeat(LONG));
+        let hostile = [
+            format!("SELECT * FROM {}", nest("(", "docs", ")")),
+            format!("SELECT * FROM {}", "(".repeat(LONG)),
+            format!("SELECT * FROM {}", nest("(SELECT * FROM ", "docs", ") AS t")),
+            nest("(", "SELECT 1", ")"),
+            format!("SELECT {}", nest("(", "1", ")")),
+            format!("SELECT {} 1", "- ".repeat(LONG)),
+            format!("SELECT {} TRUE", "NOT ".repeat(LONG)),
+            format!("SELECT 1{}", " + 1".repeat(LONG)),
+            format!("SELECT 1{}", " OR 1".repeat(LONG)),
+            format!("SELECT x{}", " IS NULL".repeat(LONG)),
+            format!("SELECT x{}", "::INT".repeat(LONG)),
+            format!("SELECT x{}", "[1]".repeat(LONG)),
+            format!("SELECT x::INT{}", "[]".repeat(LONG)),
+            format!("SELECT x{}", " IN (1)".repeat(LONG)),
+            format!("SELECT 1{}", " UNION ALL SELECT 1".repeat(LONG)),
+            format!("SELECT * FROM a{}", " CROSS JOIN a".repeat(LONG)),
+            format!("{} SELECT 1", "EXPLAIN ".repeat(LONG)),
+        ];
+        std::thread::Builder::new().stack_size(2 << 20).spawn(move || {
+            for sql in hostile {
+                let mut budget = ParseBudget::new(MemoryBudget::new(1 << 30));
+                let start = sql.get(..40).unwrap_or(&sql).to_owned();
+                assert!(parse_statement(&sql, &mut budget).is_err(), "{start}");
+            }
+        }).unwrap().join().unwrap();
+    }
+
+    #[test]
+    fn long_chains_and_wide_lists_stay_within_the_height_limit() {
+        for sql in [
+            format!("SELECT * FROM t WHERE a = 1{}", " OR a = 1".repeat(1500)),
+            format!("SELECT 1{}", " UNION ALL SELECT 1".repeat(1500)),
+            format!("INSERT INTO t (_id, v) VALUES (1, 1 + 1){}", ", (1, 1 + 1)".repeat(5000)),
+            format!("SELECT 1 + 1{}", ", 1 + 1".repeat(5000)),
+            // Two long chains side by side are no taller than one.
+            format!("SELECT 1{0}, 1{0}", " + 1".repeat(1500)),
+        ] {
+            let start = sql.get(..40).unwrap_or(&sql).to_owned();
+            if let Err(error) = parse_statement(&sql, &mut ParseBudget::new(MemoryBudget::new(1 << 30))) { panic!("{start}: {error:?}"); }
+        }
+        let statements = format!("SELECT 1{};", " + 1".repeat(1500)).repeat(3);
+        assert_eq!(parse_script(&statements, &mut ParseBudget::new(MemoryBudget::new(1 << 30))).unwrap().len(), 3);
     }
 
     #[test]

@@ -7,14 +7,19 @@ use serde_json::value::RawValue;
 
 use super::{float, invalid, json_number, json_tag};
 
+/// The nesting a document may have, as for SQL expressions and EDN forms. A client chooses the document, and past the
+/// stack's end the whole process aborts.
+const MAX_DEPTH: usize = 256;
+
 pub(super) fn read_json(text: &str) -> Result<Value> {
     let text = text.trim();
     let input = Input {
         text,
         offset: Cell::new(0),
+        depth: Cell::new(0),
     };
     let mut deserializer = serde_json::Deserializer::from_str(text);
-    // Depth is bounded by the caller's input and stack; do not reject valid nested documents at serde's 128-level default.
+    // `Input::read` bounds the depth at `MAX_DEPTH`, above serde's 128-level default.
     deserializer.disable_recursion_limit();
     let node = input.read(&mut deserializer).map_err(invalid)?;
     deserializer.end().map_err(invalid)?;
@@ -24,6 +29,7 @@ pub(super) fn read_json(text: &str) -> Result<Value> {
 struct Input<'a> {
     text: &'a str,
     offset: Cell<usize>,
+    depth: Cell<usize>,
 }
 
 impl Input<'_> {
@@ -46,6 +52,11 @@ impl<'de> Input<'de> {
         let start = self.next_token();
         let kind = match self.text.as_bytes().get(start) {
             Some(open @ (b'[' | b'{')) => {
+                let depth = self.depth.get();
+                if depth == MAX_DEPTH {
+                    return Err(serde::de::Error::custom(format!("JSON nesting exceeds {MAX_DEPTH} levels")));
+                }
+                self.depth.set(depth + 1);
                 self.offset.set(start + 1);
                 let kind = if *open == b'[' {
                     deserializer.deserialize_seq(self)?
@@ -53,6 +64,7 @@ impl<'de> Input<'de> {
                     deserializer.deserialize_map(self)?
                 };
                 self.offset.set(self.next_token() + 1);
+                self.depth.set(depth);
                 kind
             }
             _ => {
@@ -291,6 +303,7 @@ mod tests {
         let input = Input {
             text,
             offset: Cell::new(0),
+            depth: Cell::new(0),
         };
         let node = input
             .read(&mut serde_json::Deserializer::from_str(text))
@@ -309,6 +322,26 @@ mod tests {
         };
         assert_eq!(nested[0].1.raw, "1e+090");
         assert_eq!(fields[1].1.raw, r#"{"@value": [], "@type":"xt:set"}"#);
+    }
+
+    #[test]
+    fn json_input_refuses_nesting_past_its_limit_whatever_its_shape() {
+        let nested = |open: &str, close: &str, depth: usize| format!("{}null{}", open.repeat(depth), close.repeat(depth));
+        for (open, close) in [("[", "]"), (r#"{"a":"#, "}"), (r#"[0,{"a":"#, "}]")] {
+            let levels = open.matches(['[', '{']).count();
+            assert!(read_json(&nested(open, close, super::MAX_DEPTH / levels)).is_ok(), "{open}");
+            for depth in [super::MAX_DEPTH / levels + 1, 1_000_000] {
+                assert_eq!(
+                    read_json(&nested(open, close, depth)).unwrap_err().code.name,
+                    "rtdb.pg-codec/invalid-column-value",
+                );
+            }
+            // Unclosed input is refused at the same depth.
+            assert!(read_json(&open.repeat(1_000_000)).is_err());
+        }
+        // Siblings do not add depth.
+        let siblings = format!("[{}null]", "[[]],".repeat(1000));
+        assert!(read_json(&siblings).is_ok());
     }
 
     #[test]

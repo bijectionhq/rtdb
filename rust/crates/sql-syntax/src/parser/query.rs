@@ -78,6 +78,7 @@ impl Parser<'_> {
         };
 
         loop {
+            self.budget.grow_tree()?;
             let (op, prec) = if self.is_kw("UNION") {
                 (SetOperator::Union, 1)
             } else if self.is_kw("EXCEPT") {
@@ -112,6 +113,7 @@ impl Parser<'_> {
         let from = self.parse_from_list()?;
         let mut tails = Vec::new();
         loop {
+            self.budget.grow_tree()?;
             if self.eat_kw("WHERE") {
                 tails.push(FromPipelineTail::Where(self.parse_expr_bp(0)?));
             } else if self.is_kw("SELECT") || self.is_kw("GROUP") || self.is_kw("HAVING") {
@@ -469,11 +471,18 @@ impl Parser<'_> {
         Ok(tables)
     }
 
+    /// Parentheses reach this production again without passing through a query or an expression.
     fn parse_table_with_joins(&mut self) -> Result<TableWithJoins, ParseError> {
+        self.nested(Self::parse_table_with_joins_inner)
+    }
+
+    fn parse_table_with_joins_inner(&mut self) -> Result<TableWithJoins, ParseError> {
         let start = self.current().span;
         let relation = self.parse_table_factor()?;
         let mut joins = Vec::new();
         loop {
+            // Joins lie in a list here and nest to the left in the plan.
+            self.budget.grow_tree()?;
             let j_start = self.current().span;
             let natural = self.eat_kw("NATURAL");
             let kind = if self.eat_kw("INNER") {

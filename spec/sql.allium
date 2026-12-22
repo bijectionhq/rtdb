@@ -45,6 +45,8 @@
 -- LIKE_REGEX reads literal flags, evaluates nonliteral flag controls, and compiles selected patterns before consuming matching inputs.
 -- Common value operands of SQL predicates need parentheses around boolean predicates.
 -- SQL expression parsing and binding respect the parser budget independently of the calling thread stack.
+-- Every production that can reach itself again takes a level of that budget, and a chain of operators, set operations or joins is bounded in length.
+-- A JSON parameter is bounded in nesting as SQL expressions are, so no text a client sends can exhaust the stack and abort the process.
 -- Resolving expression operands preserves lexical parameter order on the same admitted syntax regardless of the calling thread stack.
 -- SQL array subscripts index from one; integer JSON access indexes from zero.
 -- Both yield null for an index outside the array.

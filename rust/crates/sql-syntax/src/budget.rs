@@ -10,6 +10,10 @@ use rtdb_value::error::{Anomaly, Result};
 
 /// Default maximum parser recursion depth.
 pub const DEFAULT_MAX_DEPTH: usize = 256;
+/// The greatest height of a parsed tree. An operator chain is parsed in a loop and does not nest, but it leaves a tree as
+/// tall as the chain is long, and dropping, cloning or comparing a tree recurses once a level on whatever stack the
+/// caller has. A chain past the stack's end aborts the process.
+pub const MAX_HEIGHT: usize = 2048;
 /// Default maximum parser work units (absorbs the legacy `POSITION` work cap).
 pub const DEFAULT_MAX_WORK: usize = 250_000;
 
@@ -19,6 +23,8 @@ pub struct ParseBudget {
     retained: Vec<Arc<MemoryReservation>>,
     depth: usize,
     max_depth: usize,
+    /// The height of the tallest tree completed so far inside the one being parsed.
+    height: usize,
     work: usize,
     max_work: usize,
 }
@@ -30,6 +36,7 @@ impl ParseBudget {
             retained: Vec::new(),
             depth: 0,
             max_depth: DEFAULT_MAX_DEPTH,
+            height: 0,
             work: 0,
             max_work: DEFAULT_MAX_WORK,
         }
@@ -41,6 +48,7 @@ impl ParseBudget {
             retained: Vec::new(),
             depth: 0,
             max_depth,
+            height: 0,
             work: 0,
             max_work,
         }
@@ -83,6 +91,26 @@ impl ParseBudget {
     /// Leaves one level of parser recursion.
     pub fn leave(&mut self) {
         self.depth = self.depth.saturating_sub(1);
+    }
+
+    /// Starts a tree of its own inside the one being parsed, and returns what [`Self::close_tree`] needs to end it.
+    #[must_use]
+    pub(crate) fn open_tree(&mut self) -> usize {
+        std::mem::take(&mut self.height)
+    }
+
+    /// Ends the tree `open_tree` started: the enclosing one is at least as tall.
+    pub(crate) fn close_tree(&mut self, enclosing: usize) {
+        self.height = self.height.max(enclosing);
+    }
+
+    /// Puts one more level over everything the current tree holds.
+    pub(crate) fn grow_tree(&mut self) -> Result<()> {
+        if self.height >= MAX_HEIGHT {
+            return Err(Anomaly::from_code(crate::errors::PARSE_DEPTH_LIMIT, "SQL statement chains too many operators in one expression"));
+        }
+        self.height += 1;
+        Ok(())
     }
 
     pub fn depth(&self) -> usize {
