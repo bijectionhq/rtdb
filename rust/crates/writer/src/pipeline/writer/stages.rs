@@ -2,6 +2,7 @@
 //! Log confirmation binds that prefix to the interval released for Apply.
 
 pub(super) mod queue;
+pub(super) mod reply;
 
 use super::*;
 

@@ -1,10 +1,13 @@
 {
-  "summary": "The writer dequeues the longest ordered prefix allowed by the count and soft byte bounds. Confirmation checks the whole resulting interval and preserves each charged frame in sequence.",
+  "summary": "The writer dequeues the longest admissible prefix, confirms the exact applied interval and selects a unique original serial receipt on the requesting database and signed version line.",
   "caller_sources": [
     "rust/crates/writer/src/pipeline/writer/append.rs",
     "rust/crates/writer/src/pipeline/writer/row_deadlines.rs",
     "rust/crates/writer/src/pipeline/writer/stages.rs",
-    "rust/crates/writer/src/pipeline/writer/submission.rs"
+    "rust/crates/writer/src/pipeline/writer/submission.rs",
+    "rust/crates/history/src/frame_header.rs",
+    "rust/crates/writer/src/pipeline/writer/decisions.rs",
+    "rust/crates/writer/src/pipeline/writer.rs"
   ],
   "flags": [
     "--no-external-by-default",
@@ -31,7 +34,13 @@
     "proof::queue::maximal": "rust/crates/writer/src/pipeline/writer/stages/queue.rs",
     "proof::queue::drain": "rust/crates/writer/src/pipeline/writer/stages/queue.rs",
     "proof::drain_and_confirm": "verification/verus/retained_watch_ack/proof.rs",
-    "proof::take_prefix": "verification/verus/retained_watch_ack/proof.rs"
+    "proof::take_prefix": "verification/verus/retained_watch_ack/proof.rs",
+    "proof::reply::unique": "rust/crates/writer/src/pipeline/writer/stages/reply.rs",
+    "proof::original::original_position": "rust/crates/history/src/frame_header/original.rs",
+    "proof::serial_choice": "verification/verus/retained_watch_ack/proof.rs",
+    "proof::cut::Cut::database_id": "rust/crates/value/src/coord/cut.rs",
+    "proof::cut::Cut::position": "rust/crates/value/src/coord/cut.rs",
+    "proof::version_line::position": "rust/crates/history/src/frame_header/version_line.rs"
   },
   "controls": {
     "accept_a_different_group_head": {
@@ -476,6 +485,126 @@
         "file": "rust/crates/writer/src/acknowledged.rs",
         "function": "admits_entry",
         "category": "postcondition not satisfied"
+      }]
+    },
+    "replay_as_original": {
+      "mutate": [{
+        "file": "rust/crates/history/src/frame_header/original.rs",
+        "find": "if replayed || basis.database_id() != database",
+        "replace": "if basis.database_id() != database"
+      }],
+      "expect": [{
+        "file": "rust/crates/history/src/frame_header/original.rs",
+        "function": "original_position",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "other_database_receipt": {
+      "mutate": [{
+        "file": "rust/crates/history/src/frame_header/original.rs",
+        "find": "if replayed || basis.database_id() != database",
+        "replace": "if replayed"
+      }, {
+        "file": "rust/crates/history/src/frame_header/original.rs",
+        "find": "    #[cfg(verus_keep_ghost)]\n    proof! { assert(basis.database.0 =~= database); }\n",
+        "replace": ""
+      }],
+      "expect": [{
+        "file": "rust/crates/history/src/frame_header/original.rs",
+        "function": "original_position",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "ignore_version_offset": {
+      "mutate": [{
+        "file": "rust/crates/history/src/frame_header/original.rs",
+        "find": "position(basis.position(), offset)",
+        "replace": "position(basis.position(), 0)"
+      }],
+      "expect": [{
+        "file": "rust/crates/history/src/frame_header/original.rs",
+        "function": "original_position",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "lose_original_version": {
+      "mutate": [{
+        "file": "rust/crates/history/src/frame_header/original.rs",
+        "find": "position(basis.position(), offset)",
+        "replace": "position(0, offset)"
+      }],
+      "expect": [{
+        "file": "rust/crates/history/src/frame_header/original.rs",
+        "function": "original_position",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "ignore_serial_key": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/writer/stages/reply.rs",
+        "find": "if same && at == Some(position)",
+        "replace": "if at == Some(position)"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/pipeline/writer/stages/reply.rs",
+        "function": "unique",
+        "category": "assertion failed"
+      }, {
+        "file": "rust/crates/writer/src/pipeline/writer/stages/reply.rs",
+        "function": "unique",
+        "category": "invariant not satisfied at end of loop body"
+      }]
+    },
+    "ignore_serial_position": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/writer/stages/reply.rs",
+        "find": "if same && at == Some(position)",
+        "replace": "if same"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/pipeline/writer/stages/reply.rs",
+        "function": "unique",
+        "category": "assertion failed"
+      }, {
+        "file": "rust/crates/writer/src/pipeline/writer/stages/reply.rs",
+        "function": "unique",
+        "category": "invariant not satisfied at end of loop body"
+      }]
+    },
+    "duplicate_serial_match": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/writer/stages/reply.rs",
+        "find": "if found.is_some() {",
+        "replace": "if false {"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/pipeline/writer/stages/reply.rs",
+        "function": "unique",
+        "category": "invariant not satisfied at end of loop body"
+      }]
+    },
+    "always_first_serial": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/writer/stages/reply.rs",
+        "find": "Some(rows.swap_remove(j))",
+        "replace": "Some(rows.swap_remove(0))"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/pipeline/writer/stages/reply.rs",
+        "function": "unique",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "drop_serial_identity": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/writer/stages/reply.rs",
+        "find": "&&& forall|i: int| #[trigger] only(rows@, eligible, i) ==> out == Some(rows@[i])",
+        "replace": "&&& forall|i: int| #[trigger] only(rows@, eligible, i) ==> out.is_some()"
+      }],
+      "expect": [{
+        "file": "verification/verus/retained_watch_ack/proof.rs",
+        "function": "serial_choice",
+        "category": "assertion failed"
       }]
     }
   }

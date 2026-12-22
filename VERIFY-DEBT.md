@@ -1399,3 +1399,7 @@ Written, not run (no cargo, no terraform under the owner rule):
   position or byte sum. Native queue, stage and burst tests plus group-commit
   shell mutations remain unexecuted. Verify the estimate and stamp supplied
   by submission separately from the checked queue and acknowledgment bodies.
+- refactor(writer): select the exact original serial receipt. The signed-offset
+  regression and serial issuance tests, plus group-commit source mutations,
+  remain unexecuted. The Verus selector assumes the caller supplies the real
+  basis, replay flag and key equality result for each receipt.

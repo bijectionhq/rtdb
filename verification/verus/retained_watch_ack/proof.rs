@@ -2,6 +2,28 @@
 
 extern crate self as rtdb_log;
 extern crate self as rtdb_value;
+extern crate self as rtdb_history;
+
+#[path = "../../../rust/crates/value/src/timestamp.rs"]
+mod timestamp;
+#[path = "../../../rust/crates/value/src/coord/line.rs"]
+mod line;
+#[path = "../../../rust/crates/value/src/coord/cut.rs"]
+mod cut;
+mod coord {
+    pub use crate::{cut::Cut, line::Version};
+}
+
+#[path = "../../../rust/crates/history/src/frame_header/version_line.rs"]
+mod version_line;
+#[path = "../../../rust/crates/history/src/frame_header/original.rs"]
+mod original;
+mod frame_header {
+    pub use crate::original::original_position;
+}
+
+#[path = "../../../rust/crates/writer/src/pipeline/writer/stages/reply.rs"]
+mod reply;
 
 #[path = "../../../rust/crates/value/src/big_endian.rs"]
 mod big_endian;
@@ -23,6 +45,36 @@ use acknowledged::{Cut, Frame, admits_entry, belongs_to, bind, projects};
 use vstd::prelude::*;
 
 verus! {
+
+/// The key predicate denotes the exact caller key test. This instantiation
+/// reaches the production selector with arbitrary payloads, choices of that
+/// predicate, database cuts, replay bits, offsets and physical positions.
+fn serial_choice<T>(
+    rows: Vec<(cut::Cut, bool, bool, T)>, database: [u8; 16], offset: i64, position: u64,
+) {
+    let get = |row: &(cut::Cut, bool, bool, T)| -> (answer: (cut::Cut, bool))
+        ensures answer == (row.0, row.1),
+    { (row.0, row.1) };
+    let test = |row: &(cut::Cut, bool, bool, T)| -> (answer: bool)
+        ensures answer == row.2,
+    { row.2 };
+    let ghost fields = |r: (cut::Cut, bool, bool, T)| (r.0, r.1);
+    let ghost keyed = |r: (cut::Cut, bool, bool, T)| r.2;
+    let selected = reply::unique(rows, database, offset, position, get, test, Ghost(fields), Ghost(keyed));
+    let ghost eligible = reply::same_receipt(database, offset, position, fields, keyed);
+    assert forall|i: int| 0 <= i < rows@.len() implies
+        eligible(#[trigger] rows@[i]) == (rows@[i].2 && !rows@[i].1 && rows@[i].0.database.0 == database
+            && rows@[i].0.version.0 == position + offset) by {}
+    assert(selected.is_some() == (exists|i: int| #[trigger] reply::only(rows@, eligible, i)));
+    assert forall|i: int| #[trigger] reply::only(rows@, eligible, i) implies selected == Some(rows@[i]) by {}
+    assert forall|i: int, j: int| 0 <= i < j < rows@.len()
+        && eligible(#[trigger] rows@[i]) && eligible(#[trigger] rows@[j]) implies selected.is_none() by {
+        if selected.is_some() {
+            let k = choose|k: int| #[trigger] reply::only(rows@, eligible, k);
+            assert(k == i && k == j);
+        }
+    }
+}
 
 /// The queue and keeper checks do not share a representation. Any sealing
 /// transformation can intervene. Confirmation succeeds exactly when the cut,

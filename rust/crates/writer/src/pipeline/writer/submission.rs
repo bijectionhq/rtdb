@@ -1,7 +1,7 @@
 //! Orders queued submissions, stages distinct requests and settles exact append groups.
 
 use super::*;
-use super::stages::queue;
+use super::stages::{queue, reply};
 use super::submission_time::{BurstTime, FrontierEvent};
 
 pub(super) type Staged = queue::Staged<Work, Append>;
@@ -431,15 +431,12 @@ pub(super) async fn burst(
 /// The actor has already published. A missing or misdirected answer cannot certify non-application.
 pub(super) fn applied_receipt(
     database: &WriterCore, key: &rtdb_value::retry_identity::RetryIdentity, position: Lsn,
-    receipts: impl IntoIterator<Item = Receipt>,
+    receipts: Vec<Receipt>,
 ) -> Result<Receipt> {
-    let mut matching = receipts.into_iter().filter(|receipt| {
-        !receipt.replayed && &receipt.key == key && receipt.basis.database_id() == database.database_id()
-            && database.state().stream.lsn(receipt.basis.version()) == Some(position)
-    });
-    let original = matching.next().ok_or_else(missing_receipt)?;
-    if matching.next().is_some() { return Err(missing_receipt()); }
-    Ok(original)
+    reply::unique(
+        receipts, database.database_id(), database.state().stream.offset, position.0,
+        |receipt| (receipt.basis, receipt.replayed), |receipt| &receipt.key == key,
+    ).ok_or_else(missing_receipt)
 }
 
 /// A recovered prefix or reload may leave holes in the fresh answers.
@@ -2505,16 +2502,16 @@ mod tests {
             rtdb_tx::adapter::FreshPremises { generation: Some(generation), epochs: None }).await.unwrap().receipt;
         let at = writer.state().stream.lsn(receipt.basis.version()).unwrap();
         let key = first.key();
-        assert_eq!(applied_receipt(&writer, &key.key, at, Some(receipt.clone())).unwrap(), receipt);
+        assert_eq!(applied_receipt(&writer, &key.key, at, vec![receipt.clone()]).unwrap(), receipt);
         let foreign = Receipt { basis: Basis::new([0xff; 16], receipt.basis.position()), ..receipt.clone() };
-        assert_eq!(applied_receipt(&writer, &key.key, at, [foreign.clone(), receipt.clone()]).unwrap(), receipt);
+        assert_eq!(applied_receipt(&writer, &key.key, at, vec![foreign.clone(), receipt.clone()]).unwrap(), receipt);
         for refusal in [
             applied_receipt(&writer, &key.key, at, vec![foreign]),
             applied_receipt(&writer, &key.key, at, vec![receipt.clone(), receipt.clone()]),
-            applied_receipt(&writer, &key.key, at, None),
-            applied_receipt(&writer, &key.key, Lsn(at.0 + 1), Some(receipt.clone())),
-            applied_receipt(&writer, &other.key().key, at, Some(receipt.clone())),
-            applied_receipt(&writer, &key.key, at, Some(Receipt { replayed: true, ..receipt })),
+            applied_receipt(&writer, &key.key, at, vec![]),
+            applied_receipt(&writer, &key.key, Lsn(at.0 + 1), vec![receipt.clone()]),
+            applied_receipt(&writer, &other.key().key, at, vec![receipt.clone()]),
+            applied_receipt(&writer, &key.key, at, vec![Receipt { replayed: true, ..receipt }]),
         ] {
             let error = refusal.unwrap_err();
             assert_eq!(error.code, crate::errors::MISSING_RECEIPT);

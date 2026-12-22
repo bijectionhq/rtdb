@@ -1310,12 +1310,17 @@ class WriterShellTests(ShellCase):
 
     def test_group_reply_requires_the_original_occurrence(self):
         law = "fresh replies require the original database key and mapped waiter position"
-        self.check_rejected_replacements("group-commit", law, "!receipt.replayed && &receipt.key == key",
-                                         ("&receipt.key == key",))
-        for original in ("&receipt.key == key", "matching.next().is_some()",
-                         "receipt.basis.database_id() == database.database_id()",
-                         "database.state().stream.lsn(receipt.basis.version()) == Some(position)"):
-            self.check_rejected_replacements("group-commit", law, original, ("true",))
+        for original, mutant in (
+            ("|receipt| (receipt.basis, receipt.replayed), |receipt| &receipt.key == key",
+             "|receipt| (receipt.basis, false), |receipt| &receipt.key == key"),
+            ("|receipt| &receipt.key == key", "|_| true"),
+            ("database.database_id(), database.state().stream.offset, position.0",
+             "database.database_id(), 0, position.0"),
+            ("database.state().stream.offset, position.0", "database.state().stream.offset, 1"),
+            ("receipts, database.database_id(), database.state().stream.offset",
+             "receipts, [0; 16], database.state().stream.offset"),
+        ):
+            self.check_rejected_replacements("group-commit", law, original, (mutant,))
 
         self.check_rejected_replacements(
             "group-commit", "serial transaction answers only its original applied occurrence",
