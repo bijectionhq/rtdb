@@ -1234,6 +1234,7 @@ rule UndoneReceiptReadsAsRedacted {
     -- The persisted host finds the row the restore left in place and judges its recorded position against the undone intervals of this history (find_receipt_at); the embedded host turns each comparable receipt recorded above the cap into a redacted one at its recorded position (undo_receipts).
     -- The judgment reads every restore of the history: the kept ones, the links evicted past MAX_RESTORES, and those a database inherited at its birth.
     -- A fork child, a declared-loss successor and a regional replacement inherit the receipt rows at or below their birth cut, so each also inherits the intervals that judge them; a filtered fork inherits neither.
+    -- So a key that the parent decided, and that has not expired, is fresh in a filtered child, which is another database and may decide it once itself.
     -- Undo and redaction commute on a receipt: erased then undone, undone then erased, undone by nested restores, each gives the same answer, since both keep only the position and time.
     -- The undone row keeps its unit attachment, so an erase that covers a unit it depends on removes its body as it removes any other receipt's.
     -- Exactness is paid for in the table: one receipt row for each perpetual key used and for each bounded key whose horizon the witnessed bound has not reached, whether its receipt survives or not.
