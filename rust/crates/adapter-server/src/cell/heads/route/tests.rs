@@ -1138,6 +1138,16 @@ async fn pool_feed_repairs_expired_keeper_range_inline_and_reports_refused_gap_a
     );
 }
 
+/// A caller told `Unauthorized` gives the database up. A read that failed must not tell it that.
+#[test]
+fn only_a_refusal_says_that_a_pool_does_not_admit_the_caller() {
+    assert!(admits_here(Ok(())).unwrap());
+    assert!(!admits_here::<()>(Err(Anomaly::from_code(rtdb_trust::errors::WORKLOAD_GRANT, "denied"))).unwrap());
+    for code in [rtdb_log::errors::REFUSED_UNAVAILABLE, rtdb_log::errors::REFUSED_BUSY, rtdb_store::errors::CODEC] {
+        assert_eq!(admits_here::<()>(Err(Anomaly::from_code(code, "unread"))).unwrap_err().code, code);
+    }
+}
+
 #[tokio::test]
 async fn serving_scope_reads_only_the_head_register_of_the_authorized_database() {
     let fixture = Fixture::new();

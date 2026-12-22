@@ -17,7 +17,7 @@ use rtdb_cell_records::records::Pool;
 use crate::protocol::decode::cell::{DecodedArmedDeadlines, DecodedFeedPosition, DecodedFiredDeadlines, DecodedPoolHeadReplay, DecodedPoolWatch, DecodedRestoreChain, DecodedSealsAfter, HeadQuery};
 use crate::protocol::decode::data::{CensusQuery, DecodedPendingRowDues, DecodedReactionDebt, DecodedSealedChanges, DecodedSealedRead, FootprintQuery};
 use rtdb_value::coord::DatabaseId;
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 
 use crate::protocol::lifecycle::refusal;
 use crate::protocol::release::UnaryAnswer;
@@ -494,7 +494,7 @@ impl BoundHeads {
                 return Err(Reason::Unauthorized(Default::default()));
             }
             capability.check(watch.wall.now()).map_err(|error| refusal(&error))?;
-            if watch.confirm_interval(&self.heads, &self.principal, db).await.is_ok() {
+            if admits_here(watch.confirm_interval(&self.heads, &self.principal, db).await).map_err(|error| refusal(&error))? {
                 (db, watch.serving_pool().to_owned())
             } else if let Some((birth_key, route)) = self.heads.access.moved_from(
                 capability.pool().as_str(), db, self.principal.tenant_member(),
@@ -528,6 +528,16 @@ impl BoundHeads {
         Ok(proto::ServingScope::placed(
             proto::ScopeRef { database_id: Bytes::copy_from_slice(&database.0), writer_epoch: epoch }, pool.as_str(), self.heads.access.cell(),
         ))
+    }
+}
+
+/// Whether the pool of the caller's capability serves it the database that `confirmed` reads. Only a refusal says no, and
+/// then the database may be covered elsewhere. A register that could not be read says neither, and the caller gets that error.
+fn admits_here<T>(confirmed: Result<T>) -> Result<bool> {
+    match confirmed {
+        Ok(_) => Ok(true),
+        Err(error) if error.category() == AnomalyCategory::Forbidden => Ok(false),
+        Err(error) => Err(error),
     }
 }
 

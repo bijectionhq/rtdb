@@ -3401,3 +3401,5 @@ Written, not run (no cargo, no terraform under the owner rule):
 - fix(pool-feed): a head whose birth cannot be read is refused in a feed and in a head read. It was told as a head without a birth, so a fork reached its reader as a database that was never forked.
   Owes the build and tests of `rtdb-pool-feed` (new: `an_unreadable_birth_is_refused_only_for_selected_advances`), `rtdb-cell`, `rtdb-host` and `rtdb-adapter-server`.
   No test writes a damaged birth into a head and reads the feed.
+- fix(adapter): `ServingScope` answers `Unauthorized` only after a refusal. A register that could not be read refused the caller for good, although nothing had judged its capability.
+  Owes the build and tests of `rtdb-adapter-server` (new: `only_a_refusal_says_that_a_pool_does_not_admit_the_caller`). No test fails the register read of a served call.
