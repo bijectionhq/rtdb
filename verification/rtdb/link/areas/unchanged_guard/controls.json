@@ -68,5 +68,19 @@
     "find": "    &&& !on_top(history, basis, slice.version as int, slice.hi as int)\n",
     "replace": "    &&& !on_top(history, basis, slice.version as int, slice.lo - 1)\n",
     "theorem": "link_at_basis"
+  },
+  {
+    "name": "an_unexplained_mask_is_told",
+    "file": "rust/crates/typed/src/judge/row_history.rs",
+    "find": "is_put(kind) ==> masks.now == joined(masks.basis, left_later(masks))",
+    "replace": "is_put(kind) ==> masks.now == masks.now",
+    "theorem": "link_explained"
+  },
+  {
+    "name": "a_version_that_an_edit_wrote_is_of_the_basis",
+    "file": "rust/crates/typed/src/judge/row_history.rs",
+    "find": "} else if gone(stored[0].kind, stored[0].masks) || stored[0].at.is_some() {",
+    "replace": "} else if gone(stored[0].kind, stored[0].masks) {",
+    "theorem": "link_settled"
   }
 ]

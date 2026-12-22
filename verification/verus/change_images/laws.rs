@@ -2,6 +2,7 @@
 
 use super::moves::{an_unmet_slice_stays, basis_slice, disjoint, met, moved, recorded, whole_run, Change, Moved, Slice};
 use super::row_changes::{at_basis, at_head, pictured, row_changes, Image, Past, Span};
+use super::row_history::{changed_slices, handed, kept, pasts, settled, Changed, Stored};
 use super::statement::only_images_moved;
 use vstd::prelude::*;
 
@@ -120,6 +121,22 @@ fn a_rows_images_are_all_that_its_history_changed(
     ),
 {
     row_changes(history, basis, positions, erased, since)
+}
+
+/// CHANGE-IMAGES-5: of the versions that were read of a row, every slice that the basis and the predecessor do not share is
+/// handed to the judge with the payload of its own version, at a change after the basis.
+fn the_slices_handed_over_are_all_that_changed<'a, W>(stored: &'a [Stored<W>], clock: i64, since: u64, superseded: bool)
+    -> (out: Option<Vec<Changed<'a, W>>>)
+    ensures out matches Some(changed) ==> {
+        &&& only_images_moved(
+            |slice: Span| at_basis(pasts(stored@, clock), settled(stored@) as int, slice),
+            |slice: Span| at_head(pasts(stored@, clock), slice),
+            |slice: Span| handed(changed@, stored@, since, slice),
+        )
+        &&& forall|slice: Span| #[trigger] handed(changed@, stored@, since, slice) ==> slice.version < kept(stored@).len()
+    },
+{
+    changed_slices(stored, clock, since, superseded)
 }
 
 }

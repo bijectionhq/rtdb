@@ -19,5 +19,19 @@
     "find": "row == storage_key",
     "replace": "row == id",
     "theorem": "link_published_spec"
+  },
+  {
+    "name": "an_entry_before_its_row_counts_for_none",
+    "file": "rust/crates/typed/src/seek/posting.rs",
+    "find": "exists|j: int| i < j < puts.len() && #[trigger] posts_row(puts[j], key, position),\n        None",
+    "replace": "exists|j: int| 0 <= j < puts.len() && #[trigger] posts_row(puts[j], key, position),\n        None",
+    "theorem": "link_every_row_posted"
+  },
+  {
+    "name": "a_key_names_two_rows",
+    "file": "rust/crates/typed/src/seek/posting.rs",
+    "find": "place.len() <= 65535 && key ==",
+    "replace": "key ==",
+    "theorem": "link_change_of"
   }
 ]

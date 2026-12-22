@@ -69,6 +69,14 @@ verus! {
 // lean-link: unchanged_guard = RTDB.Transaction.RowHistory.Defines
 pub open spec fn defines(past: Past, at: int) -> bool { past.erases || (past.lo <= at && at < past.hi) }
 
+/// What two erases of one version leave together.
+// lean-link: unchanged_guard = RTDB.Transaction.StoredHistory.joined
+pub open spec fn joined(first: Left, second: Left) -> Left {
+    if first == Left::Nothing || second == Left::Nothing { Left::Nothing }
+    else if first == Left::Empty || second == Left::Empty { Left::Empty }
+    else { Left::Whole }
+}
+
 // lean-link: unchanged_guard = RTDB.Transaction.RowHistory.Puts
 pub open spec fn puts(past: Past) -> bool { past.shows && !past.erases }
 
@@ -379,9 +387,7 @@ proof fn an_untouched_slice_is_at_the_head(
 /// Whether the erases of a version are all told: what is left of it now is what the basis left, or what an erase after the
 /// basis did.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (now == (if basis == Left::Nothing || later == Left::Nothing { Left::Nothing }
-        else if basis == Left::Empty || later == Left::Empty { Left::Empty }
-        else { Left::Whole })),
+    ensures out == (now == joined(basis, later)),
 ))]
 pub fn told(basis: Left, later: Left, now: Left) -> bool {
     match (basis, later) {

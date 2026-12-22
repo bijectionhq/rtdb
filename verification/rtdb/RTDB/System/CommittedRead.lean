@@ -17,6 +17,7 @@ it was written, so a recovery opens an earlier store and folds the records after
 replacement is therefore a chain of these steps on one history (`Store.on`, for the log of another segment).
 
 * `Store.reads`: at each cut from the horizon of its merges on, a store shows what the history shows.
+* `Store.own`: a store holds no version that the history does not have.
 * `Store.fork`: a fork's store begins with its parent's rows through the cut of its birth, and its readers hide what the
   parent's erases took.
 * `a_merge_keeps`: a merge that drops only what an erase hides, and keeps the newest version of each instant for every cut
@@ -320,6 +321,7 @@ inductive Store [DecidableEq K] (undo : Rec → Option Nat) (rows : Rec → List
     (masks : Rec → K → Version V → Bool) (old : Version V → Bool) (f : Nat → Rec) (k : K) :
     Nat → Nat → Nat → List (Version V) → Prop
   | birth {cap floor : Nat} {held : List (Version V)} (low : floor ≤ cap) (below : ∀ v, v ∈ held → v.at_ ≤ cap)
+      (own : ∀ v, v ∈ held → v ∈ committed undo rows f k cap)
       (same : ∀ cut, floor ≤ cut → cut ≤ cap → ∀ t,
         shown old cut held t = shown old cut (committed undo rows f k cap) t) :
       Store undo rows masks old f k cap floor 0 held
@@ -335,6 +337,27 @@ inductive Store [DecidableEq K] (undo : Rec → Option Nat) (rows : Rec → List
       (risen : through ≤ mark) (keeps : Keeps (hidden old masks f k mark) horizon n held new) :
       Store undo rows masks old f k n horizon mark new
 
+/-- A store holds no version that the history does not have: a record adds its own rows, and a restore, a flush and a merge
+add none. -/
+theorem Store.own [DecidableEq K] {undo : Rec → Option Nat} {rows : Rec → List (Write K V)}
+    {masks : Rec → K → Version V → Bool} {old : Version V → Bool} {f : Nat → Rec} {k : K} {n floor through : Nat}
+    {held : List (Version V)} (store : Store undo rows masks old f k n floor through held) :
+    ∀ v, v ∈ held → v ∈ committed undo rows f k n := by
+  induction store with
+  | birth _ _ own _ => exact own
+  | record _ plain ih =>
+    intro v member
+    rw [committed_record plain]
+    rcases List.mem_append.mp member with new | older
+    · exact List.mem_append.mpr (Or.inl new)
+    · exact List.mem_append.mpr (Or.inr (ih v older))
+  | restore _ marker _ _ ih =>
+    intro v member
+    obtain ⟨inside, low⟩ := admitted member
+    rw [committed_restore marker]
+    exact List.mem_filter.mpr ⟨ih v inside, decide_eq_true low⟩
+  | replaced _ _ _ _ keeps ih => exact fun v member => ih v (keeps.1 v member)
+
 /-- **A store shows what the history shows**, at each cut that it still keeps, to every reader whose mark has reached the
 erases that the merges applied. -/
 theorem Store.reads [DecidableEq K] {undo : Rec → Option Nat} {rows : Rec → List (Write K V)}
@@ -343,7 +366,7 @@ theorem Store.reads [DecidableEq K] {undo : Rec → Option Nat} {rows : Rec → 
     floor ≤ n ∧ (∀ v, v ∈ held → v.at_ ≤ n) ∧ ∀ cut, floor ≤ cut → cut ≤ n → ∀ mark, through ≤ mark → ∀ t,
       shown (hidden old masks f k mark) cut held t = shown (hidden old masks f k mark) cut (committed undo rows f k n) t := by
   induction store with
-  | birth low below same =>
+  | birth low below _ same =>
     exact ⟨low, below, fun cut above within mark _ t =>
       same_when_wider (fun v taken => Bool.or_eq_true_iff.mpr (Or.inl taken)) (same cut above within t)⟩
   | @record n floor through held _ plain ih =>
@@ -396,9 +419,9 @@ theorem Store.on [DecidableEq K] {undo : Rec → Option Nat} {rows : Rec → Lis
     {held : List (Version V)} (store : Store undo rows masks old f k n floor through held) (folded : n ≤ last)
     (applied : through ≤ last) (same : Agree f g last) : Store undo rows masks old g k n floor through held := by
   induction store with
-  | birth low below shows =>
-    rw [committed_agrees fun p pos within => same p pos (Nat.le_trans within folded)] at shows
-    exact .birth low below shows
+  | birth low below own shows =>
+    rw [committed_agrees fun p pos within => same p pos (Nat.le_trans within folded)] at own shows
+    exact .birth low below own shows
   | @record n floor through held _ plain ih =>
     have here : f (n + 1) = g (n + 1) := same (n + 1) (Nat.succ_pos n) folded
     rw [here] at plain ⊢
@@ -420,8 +443,8 @@ theorem Store.wider [DecidableEq K] {undo : Rec → Option Nat} {rows : Rec → 
     {held : List (Version V)} (store : Store undo rows masks old f k n floor through held)
     (wider : ∀ v, old v = true → more v = true) : Store undo rows masks more f k n floor through held := by
   induction store with
-  | birth low below same =>
-    exact .birth low below fun cut above within t => same_when_wider wider (same cut above within t)
+  | birth low below own same =>
+    exact .birth low below own fun cut above within t => same_when_wider wider (same cut above within t)
   | record _ plain ih => exact .record ih plain
   | restore _ marker kept below ih => exact .restore ih marker kept below
   | replaced _ raised within risen keeps ih =>
@@ -438,12 +461,16 @@ theorem Store.fork [DecidableEq K] {undo : Rec → Option Nat} {rows : Rec → L
     (kept : floor ≤ cap) (below : cap ≤ n) (reached : through ≤ mark)
     (stands : ∀ p limit, cap < p → p ≤ n → undo (g p) = some limit → cap ≤ limit) (same : Agree f g cap) :
     Store undo rows masks (hidden old masks g k mark) f k cap floor 0 (upto cap held) := by
-  refine .birth kept (fun v member => (admitted member).2) fun cut above within t => ?_
-  have parent := store.reads.2.2 cut above (Nat.le_trans within below) mark reached t
   have there : upto cap (committed undo rows g k n) = committed undo rows g k cap := by
     obtain ⟨more, size⟩ := Nat.exists_eq_add_of_le below
     rw [size]
     exact later_history_keeps_a_cut more fun p limit late early => stands p limit late (by omega)
+  have own : ∀ v, v ∈ upto cap held → v ∈ committed undo rows f k cap := fun v member => by
+    obtain ⟨inside, low⟩ := admitted member
+    rw [committed_agrees same, ← there]
+    exact List.mem_filter.mpr ⟨store.own v inside, decide_eq_true low⟩
+  refine .birth kept (fun v member => (admitted member).2) own fun cut above within t => ?_
+  have parent := store.reads.2.2 cut above (Nat.le_trans within below) mark reached t
   have narrow : ∀ versions : List (Version V), upto cut (upto cap versions) = upto cut versions := fun versions => by
     rw [upto_upto, Nat.min_eq_left within]
   rw [committed_agrees same, ← there]
@@ -685,6 +712,7 @@ theorem a_merge_past_the_horizon_loses_a_cut :
     (shown (fun _ => false) 1 [new] 5).map Version.value ≠ (shown (fun _ => false) 1 [new, old] 5).map Version.value := by
   decide
 
+#print axioms Store.own
 #print axioms Store.reads
 #print axioms Store.on
 #print axioms Store.wider

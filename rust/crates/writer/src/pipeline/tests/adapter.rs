@@ -4020,6 +4020,66 @@ async fn a_guard_at_a_restore_marker_sees_a_row_expire_before_the_batches_that_w
     }
 }
 
+/// The time of the basis decides which rows it showed. A row that was dead by then is no change, however it left, and one that
+/// was live then must still be live at the commit, although no batch writes it when it ends.
+#[tokio::test]
+async fn a_guard_over_rows_that_expire_holds_until_a_row_of_its_basis_ends() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+    cell.at(1_000);
+    let mut definition = adapter_definition();
+    definition.expires = true;
+    let write = submission(&cell, &writer, 1, vec![], vec![
+        adapter::Mutation::Define(definition),
+        expiring_put(ADAPTER_PLACE, b"soon", 2_000), expiring_put(ADAPTER_PLACE, b"later", 9_000), put_value(b"stays", b"row"),
+    ]);
+    assert!(matches!(submit(&mut writer, epoch, write).await.adapter, Some(Evidence::Applied { .. })));
+    cell.at(3_000);
+    let write = submission(&cell, &writer, 2, vec![], vec![put_value(b"zz", b"the basis")]);
+    let basis = submit(&mut writer, epoch, write).await;
+    assert!(basis.system_time > Timestamp(2_000));
+
+    let unchanged = || Guard::Unchanged { predicate: ids_between(b"a", b"z"), since: basis.basis.position() };
+    cell.at(4_000);
+    let guarded = submission(&cell, &writer, 3, vec![unchanged()], vec![put_value(b"zy", b"x")]);
+    let held = submit(&mut writer, epoch, guarded).await;
+    assert!(matches!(held.adapter, Some(Evidence::Applied { .. })), "the dead row was no row of the basis: {held:?}");
+    cell.at(10_000);
+    let guarded = submission(&cell, &writer, 4, vec![unchanged()], vec![put_value(b"zx", b"x")]);
+    let ended = submit(&mut writer, epoch, guarded).await;
+    assert!(matches!(ended.adapter,
+        Some(Evidence::Unrecorded(Refusal::AssertFailed { guard: 0, .. }) | Evidence::Refused(Refusal::AssertFailed { guard: 0, .. }))),
+        "a row of the basis ended: {ended:?}");
+}
+
+/// The ledger tells an erase only once its entry is written. A guard that is decided behind an erase in the same queue reads
+/// the row masked, and the ledger names an earlier erase of the row alone. It must not take the mask for the basis's own.
+#[tokio::test]
+async fn a_guard_behind_an_erase_that_the_ledger_does_not_name_yet_does_not_pass() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut writer, epoch) = writer_with_history(&cell).await;
+    let write = submission(&cell, &writer, 1, vec![], vec![put_unit(b"k", b"one", b"unit/first")]);
+    assert!(matches!(submit(&mut writer, epoch, write).await.adapter, Some(Evidence::Applied { .. })));
+    let erase = submission(&cell, &writer, 2, vec![], vec![erase_unit(b"unit/first")]);
+    assert!(matches!(submit(&mut writer, epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
+    let write = submission(&cell, &writer, 3, vec![], vec![put_unit(b"k", b"two", b"unit/second")]);
+    let since = submit(&mut writer, epoch, write).await.basis.position();
+
+    let erase = submission(&cell, &writer, 4, vec![], vec![erase_unit(b"unit/second")]);
+    let unchanged = Guard::Unchanged { predicate: ids_between(b"a", b"z"), since };
+    let guarded = submission(&cell, &writer, 5, vec![unchanged], vec![put_value(b"zz", b"x")]);
+    let pipeline = crate::WriterHandle::new(writer);
+    let (erase, erased) = queued_submit(epoch, erase);
+    let (guarded, answer) = queued_submit(epoch, guarded);
+    pipeline.enqueue_pinned_writes([erase, guarded]);
+    assert!(matches!(erased.await.unwrap().unwrap().0.adapter, Some(Evidence::Applied { .. })));
+    let (answer, _) = answer.await.unwrap().unwrap();
+    assert!(!matches!(answer.adapter, Some(Evidence::Applied { .. })), "the erase took the row of the basis: {answer:?}");
+}
+
 #[tokio::test]
 async fn granted_native_writes_replay_after_expiry_and_writer_handoff() {
     let cell = Cell::new();

@@ -7,6 +7,8 @@ mod lex;
 
 #[path = "../../../rust/crates/typed/src/expiry.rs"]
 mod expiry;
+#[path = "../../../rust/crates/typed/src/liveness.rs"]
+mod liveness;
 #[path = "../../../rust/crates/typed/src/primary_order.rs"]
 mod primary_order;
 #[path = "../../../rust/crates/typed/src/count_contributors/cursor.rs"]
@@ -100,7 +102,7 @@ fn expiry_transition(row: &model::Row, now: i64, commit: i64) -> (out: bool)
 
 // Every unequal pair of query instants has a representable expiry witness.
 fn clock_witness(a: i64, b: i64) -> (out: Option<i64>)
-    ensures (a != b) == (expiry::live(out, a) != expiry::live(out, b)),
+    ensures (a != b) == (liveness::live(out, a) != liveness::live(out, b)),
 {
     Some(if a < b { b } else { a })
 }

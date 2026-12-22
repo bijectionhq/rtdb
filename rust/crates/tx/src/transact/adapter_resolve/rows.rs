@@ -1,7 +1,7 @@
 //! Visible, selected and changed typed rows at retained cuts.
 
-use rtdb_index::derive::row_changes::{Left, Past, row_changes, told};
-use rtdb_typed::judge::judge_step;
+use rtdb_index::derive::row_changes::Left;
+use rtdb_typed::judge::{judge_step, row_history::{self, Kind, Masks, Sought, Stored, changed_slices}};
 
 use super::*;
 
@@ -123,7 +123,7 @@ pub(super) fn sought_rows(view: &View<'_>, defined: &Defined, predicate: &Predic
             rows
         }
     };
-    Ok(rows.into_iter().filter(|row| predicate.admits_place(&row.place)).collect())
+    Ok(row_history::sought_rows(rows, Sought::Any, |row| (predicate.admits_place(&row.place), row.expires)))
 }
 
 pub(super) fn expiry_address(key: &[u8]) -> Result<Vec<u8>> {
@@ -272,28 +272,20 @@ fn left(slot: Option<Slot>) -> Left {
     }
 }
 
-/// What two erases of one version hide together.
-fn stronger(first: Option<Slot>, second: Slot) -> Option<Slot> {
-    if first == Some(Slot::Erased) { first } else { Some(second) }
-}
-
-/// The stored cells of a version that held a row at the basis, or that an edit after it put.
-type Written<'e> = Option<&'e StructFields<Value>>;
+/// What a slot leaves of a version.
+fn slot_left(slot: Slot) -> Left { left(Some(slot)) }
 
 /// Adds the images of one row to `changes`: each slice that is shown at only one of the basis and the predecessor, at the
 /// position of the edit that changed it, or of the first erase after the basis. `false` where the history cannot tell them.
 fn row_images(
-    changes: &mut TableChanges, defined: &Defined, id: &[u8], since: Version,
-    earlier: Vec<(Past, Written<'_>)>, edits: Vec<(u64, (Past, Written<'_>))>, erased_since: Option<Version>,
+    changes: &mut TableChanges, defined: &Defined, id: &[u8], since: Version, clock: Timestamp,
+    stored: &[Stored<&StoredEvent>], superseded: bool,
 ) -> Result<bool> {
-    let basis = earlier.len();
-    let positions: Vec<u64> = edits.iter().map(|(at, _)| *at).collect();
-    let (history, written): (Vec<Past>, Vec<Written<'_>>) = earlier.into_iter().chain(edits.into_iter().map(|(_, edit)| edit)).unzip();
-    let Some(images) = row_changes(&history, basis, &positions, erased_since.map(|at| at.0), since.0) else { return Ok(false); };
+    let Some(images) = changed_slices(stored, clock.0, since.0, superseded) else { return Ok(false); };
     for image in images {
-        let Some(Some(stored)) = written.get(image.slice.version) else { return Ok(false); };
-        let valid = Interval::from_micros(image.slice.lo, image.slice.hi)?;
-        changes.images.push((Version(image.at), cells::row(defined, id, valid, stored)?));
+        let StoredOperation::Put(row) = &image.written.operation else { return Ok(false); };
+        let valid = Interval::from_micros(image.lo, image.hi)?;
+        changes.images.push((Version(image.at), cells::row(defined, id, valid, row)?));
     }
     Ok(true)
 }
@@ -302,9 +294,8 @@ fn row_images(
 /// basis that is no longer shown is an image of its change.
 fn rows_that_can_expire(view: &View<'_>, defined: &Defined, predicate: &Predicate, clock: Timestamp) -> Result<Vec<typed::Row>> {
     let keys = super::expiry::expiring_keys(view, &defined.def.table, predicate)?;
-    let mut rows = visible_points(view, defined, &defined.def.table.table_ref(), keys)?;
-    rows.retain(|row| predicate.admits_place(&row.place) && row.expires.is_some() && row.live_at(clock.0));
-    Ok(rows)
+    let rows = visible_points(view, defined, &defined.def.table.table_ref(), keys)?;
+    Ok(row_history::sought_rows(rows, Sought::Ending { clock: clock.0 }, |row| (predicate.admits_place(&row.place), row.expires)))
 }
 
 #[test]
@@ -352,90 +343,62 @@ fn place_changes_after(
         // An erase after the basis changes only the rows it hides: their versions stay in the images, so the guard
         // conflicts at their own places and nowhere else in the table. A version an erase by unit named at or before the
         // basis reads as the tombstone it is from then on.
-        let mask = |event: &StoredEvent| {
+        let masks = |event: &StoredEvent| {
             let header = event.header();
             let source = EraseMark {
                 time: event.system_from, version: header.version().transaction_version().0, ordinal: header.ordinal(),
             };
-            let mut slot = None;
-            let mut later = None;
-            let mut hidden = None;
+            let mut masks = Masks::read(left(erasures.slot(&table, event.iid, source.time, source.version, source.ordinal)));
             if let Some(boundaries) = boundaries.and_then(|rows| rows.get(&event.iid)) {
                 for boundary in boundaries {
                     let Some(replacement) = meta.ledger_erase_slot(boundary, source) else { continue; };
                     let at = meta.erase_on_history(boundary.issuer, boundary.version.0)?;
-                    match judge_step::image_in_window(since.0, latest.0, at.0)? {
-                        false => slot = stronger(slot, replacement),
-                        true => { later = later.into_iter().chain([at]).min(); hidden = stronger(hidden, replacement); }
-                    }
+                    judge_step::image_in_window(since.0, latest.0, at.0)?;
+                    masks = masks.erased(since.0, at.0, slot_left(replacement));
                 }
             } else if let Some(erased) = erased {
                 // In-flight, unledgered masks were authored on this decision's own version line.
                 if let Some(mark) = erased.mark(event.iid).filter(|mark| mark.covers(source.time, source.version, source.ordinal)) {
-                    if mark.version <= since.0 { slot = Some(Slot::Erased); }
-                    else { later = Some(Version(mark.version)); hidden = Some(Slot::Erased); }
+                    masks = masks.erased(since.0, mark.version, Left::Nothing);
                 }
                 if let Some((_, at)) = erased.tombstoned_at(event.iid, source.time, source.version, source.ordinal) {
-                    if at <= since.0 { slot = stronger(slot, Slot::Tombstone); }
-                    else { later = later.into_iter().chain([Version(at)]).min(); hidden = stronger(hidden, Slot::Tombstone); }
+                    masks = masks.erased(since.0, at, Left::Empty);
                 }
             }
-            let now = erasures.slot(&table, event.iid, source.time, source.version, source.ordinal);
-            // A mask that these erases do not explain has no known place in this history, and a row that they hide must be
-            // hidden. A version without a row shows nothing under any mask.
-            if matches!(event.operation, StoredOperation::Put(_)) && !told(left(slot), left(hidden), left(now)) { return None; }
-            Some((slot, later, left(now)))
+            Some(masks)
         };
-        let mut erased_since = None;
         let mut superseded = false;
-        let mut walk = judge_step::Walk::begin();
+        let mut stored = Vec::with_capacity(events.len());
         for event in events.iter().rev() {
-            if generation > 0 && let StoredOperation::Put(stored) = &event.operation {
-                let Some(written) = cells::written_position(stored) else { return Ok(Err(untold)); };
-                if written < generation { superseded = true; continue; }
-            }
-            let (slot, later, now) = if matches!(event.operation, StoredOperation::Erase) { (None, None, Left::Whole) }
-                else if let Some(masked) = mask(event) { masked }
-                else { return Ok(Err(untold)); };
-            if later.is_some_and(|at| at > latest) { return Ok(Err(ChangeError::Unavailable)); }
-            erased_since = erased_since.into_iter().chain(later).min();
-            if slot == Some(Slot::Erased) && matches!(now, Left::Nothing) { continue; }
+            let (kind, masks) = match &event.operation {
+                StoredOperation::Put(row) => {
+                    if generation > 0 {
+                        let Some(written) = cells::written_position(row) else { return Ok(Err(untold)); };
+                        if written < generation { superseded = true; continue; }
+                    }
+                    (Kind::Put { expires: cells::expiry(row)? }, masks(event))
+                }
+                StoredOperation::Delete(_) | StoredOperation::Redacted => (Kind::Blank, masks(event)),
+                StoredOperation::Erase => (Kind::Erase, Some(Masks::read(Left::Whole))),
+            };
+            let Some(masks) = masks else { return Ok(Err(untold)); };
+            if masks.later.is_some_and(|hidden| hidden.at > latest.0) { return Ok(Err(ChangeError::Unavailable)); }
             let at = match change_position(event, basis, latest) {
                 Ok(position) => position,
+                // Neither end takes a version that was gone at the basis, wherever it was written.
+                Err(_) if masks.hidden_at_both_ends() => None,
                 Err(error) => return Ok(Err(error)),
             };
-            let upper = event.valid_time.upper().0;
-            let edit = if matches!(event.operation, StoredOperation::Erase) { typed::ValidTime::ALWAYS }
-                else { typed::ValidTime { from: event.valid_time.lower().0, to: (upper < i64::MAX).then_some(upper) } };
-            if slot.is_none() && matches!(event.operation, StoredOperation::Redacted) && erased_addresses.admits(&key, &edit) {
-                changes.redacted = changes.redacted.into_iter().chain(later.or(at)).min();
+            let (from, upper) = (event.valid_time.lower().0, event.valid_time.upper().0);
+            if matches!(event.operation, StoredOperation::Redacted) && matches!(masks.basis, Left::Whole)
+                && erased_addresses.admits(&key, &typed::ValidTime { from, to: (upper < i64::MAX).then_some(upper) })
+            {
+                changes.redacted = changes.redacted.into_iter().chain(masks.later.map(|hidden| Version(hidden.at)).or(at)).min();
             }
-            let written = match &event.operation {
-                StoredOperation::Put(stored) if slot.is_none() => Some(stored),
-                StoredOperation::Put(_) | StoredOperation::Delete(_) | StoredOperation::Redacted | StoredOperation::Erase => None,
-            };
-            // A row that is dead at the basis stays dead, so neither end shows it.
-            let shows = match written {
-                Some(stored) => typed::expiry_live_at(cells::expiry(stored)?, after.0),
-                None => false,
-            };
-            let past = Past {
-                lo: event.valid_time.lower().0, hi: upper, shows, erases: matches!(event.operation, StoredOperation::Erase), left: now,
-            };
-            let taken = match at {
-                None => walk.keep((past, written)),
-                Some(at) => walk.edit(at.0, (past, written)),
-            };
-            if !taken { return Ok(Err(untold)); }
-        }
-        let (earlier, edits) = walk.split();
-        match judge_step::explained(!edits.is_empty(), erased_since.is_some(), superseded) {
-            Some(true) => {}
-            Some(false) => continue,
-            None => return Ok(Err(untold)),
+            stored.push(Stored { lo: from, hi: upper, kind, masks, at: at.map(|at| at.0), written: event });
         }
         // The rows of a table without valid time hold at every instant, so each edit there meets the whole slice.
-        if !row_images(&mut changes, defined, id, since, earlier, edits, erased_since)? { return Ok(Err(untold)); }
+        if !row_images(&mut changes, defined, id, since, after, &stored, superseded)? { return Ok(Err(untold)); }
     }
     if def.expires {
         changes.expiring = rows_that_can_expire(view, defined, predicate, after)?;

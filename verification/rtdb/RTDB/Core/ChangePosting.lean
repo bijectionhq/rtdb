@@ -27,6 +27,40 @@ def stamp := unsigned 8
 def key (place : Bytes) (position : Nat) (id : Bytes) : Bytes :=
   ordered place ++ (stamp position ++ id)
 
+/-- The length that a row's storage key has for its place. -/
+def width (place : Bytes) : Nat := if place.length < 65535 then place.length else 65535
+
+/-- The storage key of a row: its place's length in two bytes, its place and its id. -/
+def rowKey (place id : Bytes) : Bytes :=
+  [UInt8.ofNat (width place / 256), UInt8.ofNat (width place % 256)] ++ place ++ id
+
+private theorem byte_is_its_value {a b : Nat} (small : a < 256) (low : b < 256) (same : UInt8.ofNat a = UInt8.ofNat b) :
+    a = b := by
+  have values := congrArg UInt8.toNat same
+  simp only [UInt8.toNat_ofNat'] at values
+  omega
+
+/-- A storage key names one row, when the place fits its two bytes. -/
+theorem row_key_names_one_row {place other id second : Bytes} (fits : place.length ≤ 65535) (also : other.length ≤ 65535)
+    (same : rowKey place id = rowKey other second) : place = other ∧ id = second := by
+  have here : width place = place.length := by unfold width; split <;> omega
+  have there : width other = other.length := by unfold width; split <;> omega
+  simp only [rowKey, List.cons_append, List.nil_append, List.cons.injEq, here, there] at same
+  obtain ⟨high, low, rest⟩ := same
+  have first := byte_is_its_value (by omega) (by omega) high
+  have last := byte_is_its_value (by omega) (by omega) low
+  exact List.append_inj rest (by omega)
+
+/-- `posted` is the change entry's key for the row at storage key `stored`. -/
+def ChangeOf (stored : Bytes) (position : Nat) (posted : Bytes) : Prop :=
+  ∃ place id : Bytes, place.length ≤ 65535 ∧ stored = rowKey place id ∧ posted = key place position id
+
+/-- Behind each changed row of a batch lies an entry that puts its change. `rows` has the storage key of the row that each
+step changes, and `puts` the key and the row of each entry put. -/
+def EveryRowPosted (rows : List (Option Bytes)) (puts : List (Option (Bytes × Bytes))) (position : Nat) : Prop :=
+  ∀ (i : Nat) (stored : Bytes), rows[i]? = some (some stored) →
+    ∃ (j : Nat) (posted : Bytes), i < j ∧ puts[j]? = some (some (posted, stored)) ∧ ChangeOf stored position posted
+
 variable {Table : Type}
 
 structure Put (Table : Type) where

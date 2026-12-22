@@ -17,7 +17,7 @@ is the newest that defines the instant (`RTDB.Read.VisibleWindow.show_`), with i
 them.
 
 `evidence` builds `GuardAnswers.Evidence`. The contract of `row_changes` gives the images of each row that the change index
-names (`steps`). `Sources` holds what still comes from other parts of RTDB.
+names (`steps`). `Sources` holds what comes from other parts of RTDB, and `StoredHistory` builds it.
 
 Rust: `rtdb_index::derive::row_changes`, `rtdb_tx` `adapter_resolve::rows::place_changes_after`.
 -/
@@ -69,27 +69,29 @@ def AtBasis (history : List Past) (basis : Nat) (slice : Slice) : Prop :=
 
 def AtHead (history : List Past) (slice : Slice) : Prop := Run (Stands history slice.version) slice.lo slice.hi
 
-theorem an_untouched_version_stands_on_top {history : List Past} (whole : ∀ past, past ∈ history → past.left = .whole)
+/-- No erase after the basis reached the version: it is not gone, and where it shows a row nothing was taken from it. An
+erase of the basis can have emptied it before. -/
+def Untouched (past : Past) : Prop := past.left ≠ .nothing ∧ (Puts past → past.left = .whole)
+
+theorem an_untouched_version_stands_on_top {history : List Past} (untouched : ∀ past, past ∈ history → Untouched past)
     (version : Nat) (t : Int) : OnTop history history.length version t ↔ Stands history version t := by
   constructor
   · rintro ⟨_, _, ⟨past, found, puts, defines⟩, newest⟩
-    refine ⟨⟨past, found, puts, whole past (List.mem_of_getElem? found), defines⟩, fun newer other above at_ _ => ?_⟩
+    refine ⟨⟨past, found, puts, (untouched past (List.mem_of_getElem? found)).2 puts, defines⟩, fun newer other above at_ _ => ?_⟩
     obtain ⟨inside, _⟩ := List.getElem?_eq_some_iff.mp at_
     exact newest newer other above inside at_
   · rintro ⟨⟨past, found, puts, _, defines⟩, newest⟩
     obtain ⟨inside, _⟩ := List.getElem?_eq_some_iff.mp found
     refine ⟨inside, Nat.le_refl _, ⟨past, found, puts, defines⟩, fun newer other above _ at_ => ?_⟩
-    refine newest newer other above at_ fun gone => ?_
-    rw [whole other (List.mem_of_getElem? at_)] at gone
-    exact Left.noConfusion gone
+    exact newest newer other above at_ (untouched other (List.mem_of_getElem? at_)).1
 
 /-- A row with no edit and no erase after the basis shows the same slices at both cuts. -/
 theorem an_untouched_row_shows_the_same {history : List Past} {basis : Nat} (unedited : history.length = basis)
-    (whole : ∀ past, past ∈ history → past.left = .whole) (slice : Slice) :
+    (untouched : ∀ past, past ∈ history → Untouched past) (slice : Slice) :
     AtBasis history basis slice ↔ AtHead history slice := by
   have same : OnTop history basis slice.version = Stands history slice.version := by
     subst unedited
-    exact funext fun t => propext (an_untouched_version_stands_on_top whole slice.version t)
+    exact funext fun t => propext (an_untouched_version_stands_on_top untouched slice.version t)
   unfold AtBasis AtHead
   rw [same]
 
@@ -104,22 +106,18 @@ def before (history : K → List Past) (basis : K → Nat) (row : K × Slice) : 
 /-- The rows of the predecessor. -/
 def after (history : K → List Past) (row : K × Slice) : Prop := AtHead (history row.1) row.2
 
-/-- What the parts of RTDB around `row_changes` give. **Open**, each for its own reason:
+/-- What the parts of RTDB around `row_changes` give. `StoredHistory.sources` builds it from the log and from what the
+reads of the predecessor return:
 
 * `untouched`: the change index names every key at the guard's places that an edit or an erase after the basis reached.
-  Verus `change_posting` proves that one decided batch posts each row it changes, and `change_reach` that the ranges
-  sought hold each posting of the guard's places. No statement joins the two over the log.
-* `given`: `place_changes_after` hands each slice that `row_changes` answers to the judge as a row, under its key.
+* `given`: each slice that `row_changes` answers is handed to the judge under its key.
 * `expiring` and `stored`: the seeks of `rows_that_can_expire` and of `Predecessor::visible` hold every selected row that
-  the predecessor shows.
-
-That `history` is the whole history of the key at both cuts is the meaning of `before` and `after` here, and it rests on
-the read of a key's events (`RTDB.Read.ServedPage`). -/
+  the predecessor shows. -/
 structure Sources (reading : Reading (K × Slice)) (select : Select (K × Slice)) (read clock commit : Int) (since : Nat)
     (wholesale redacted : Option Nat) (history : K → List Past) (basis : K → Nat) (named : K → Prop)
     (pictured : K → Slice → Prop) (images : Nat × (K × Slice) → Prop) (expiring stored : K × Slice → Prop) : Prop where
   untouched : NoneAfter wholesale since → NoneAfter redacted since → ∀ key, ¬ named key →
-    (history key).length = basis key ∧ ∀ past, past ∈ history key → past.left = .whole
+    (history key).length = basis key ∧ ∀ past, past ∈ history key → Untouched past
   given : ∀ key slice, named key → pictured key slice → ∃ at_, images (at_, (key, slice)) ∧ since < at_
   expiring : ∀ row, after history row → reading.holds select read row → ¬ reading.dead clock row →
     reading.expires row ≠ none → expiring row

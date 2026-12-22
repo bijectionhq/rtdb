@@ -1,5 +1,5 @@
 {
-  "summary": "The images an unchanged guard is judged from: every slice of a row that is shown at only one of the basis and the head, with its exact bounds, at the position of a change after the basis, over the row's whole history and what each erase left of it.",
+  "summary": "The images an unchanged guard is judged from: every slice of a row that is shown at only one of the basis and the head, with its exact bounds, at the position of a change after the basis, over the row's whole history and what each erase left of it, each version handed over as one value with its bounds, its expiry and the erases that name it.",
   "caller_sources": [
     "rust/crates/tx/src/transact/adapter_resolve/rows.rs"
   ],
@@ -32,7 +32,18 @@
     "proof::row_changes::is_layered": "rust/crates/index/src/derive/row_changes.rs",
     "proof::row_changes::lost_one": "rust/crates/index/src/derive/row_changes.rs",
     "proof::row_changes::row_changes": "rust/crates/index/src/derive/row_changes.rs",
-    "proof::laws::a_rows_images_are_all_that_its_history_changed": "verification/verus/change_images/laws.rs"
+    "proof::laws::a_rows_images_are_all_that_its_history_changed": "verification/verus/change_images/laws.rs",
+    "proof::liveness::expiry_live_at": "rust/crates/typed/src/liveness.rs",
+    "proof::liveness::ends_by_time": "rust/crates/typed/src/liveness.rs",
+    "proof::row_history::one_more": "rust/crates/typed/src/judge/row_history.rs",
+    "proof::row_history::join": "rust/crates/typed/src/judge/row_history.rs",
+    "proof::row_history::Masks::read": "rust/crates/typed/src/judge/row_history.rs",
+    "proof::row_history::Masks::hidden_at_both_ends": "rust/crates/typed/src/judge/row_history.rs",
+    "proof::row_history::Masks::erased": "rust/crates/typed/src/judge/row_history.rs",
+    "proof::row_history::changed_slices": "rust/crates/typed/src/judge/row_history.rs",
+    "proof::laws::the_slices_handed_over_are_all_that_changed": "verification/verus/change_images/laws.rs",
+    "proof::row_history::pushed": "rust/crates/typed/src/judge/row_history.rs",
+    "proof::row_history::sought_rows": "rust/crates/typed/src/judge/row_history.rs"
   },
   "controls": {
     "a_removed_slice_is_forgotten": {
@@ -150,6 +161,125 @@
         {
           "file": "rust/crates/index/src/derive/row_changes.rs",
           "function": "row_changes",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_mask_without_an_erase_is_judged": {
+      "defect": "A row that is hidden by a mask that no erase explains is judged, so an erase of the basis can pass for a change after it, or the reverse.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/row_history.rs",
+          "find": "        if is_put && !told(version.masks.basis, later, version.masks.now) { return None; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/row_history.rs",
+          "function": "changed_slices",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_row_dead_at_the_basis_is_shown": {
+      "defect": "A row that had expired at the basis is compared as if the basis showed it.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/row_history.rs",
+          "find": "whole && is_put && expiry_live_at(expires, clock)",
+          "replace": "whole && is_put"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/row_history.rs",
+          "function": "changed_slices",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_named_row_without_a_change_passes": {
+      "defect": "A row that the change index names, whose versions show no change, passes an unchanged guard.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/row_history.rs",
+          "find": "    if positions.len() == 0 && erased.is_none() && !superseded { return None; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/row_history.rs",
+          "function": "changed_slices",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_slice_carries_another_version": {
+      "defect": "A slice is handed over with the payload of another version of its row.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/row_history.rs",
+          "find": "written: written[image.slice.version]",
+          "replace": "written: written[0]"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/row_history.rs",
+          "function": "changed_slices",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "an_erase_of_the_basis_is_told_as_a_later_one": {
+      "defect": "An erase at the basis itself is told as an erase after it.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/row_history.rs",
+          "find": "if at <= since {",
+          "replace": "if at < since {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/row_history.rs",
+          "function": "erased",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_version_kept_by_no_reader_is_compared": {
+      "defect": "A version that was gone at the basis is compared as one of its versions.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/row_history.rs",
+          "find": "        if !was_gone {\n",
+          "replace": "        if !was_gone || is_put {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/row_history.rs",
+          "function": "changed_slices",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_row_that_can_expire_is_kept_back": {
+      "defect": "A row that time alone ends is not given to the judge, so a guard outlives it.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/row_history.rs",
+          "find": "            if admitted && asked { out.push(row); }",
+          "replace": "            if admitted && asked && expires.is_none() { out.push(row); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/row_history.rs",
+          "function": "sought_rows",
           "category": "invariant not satisfied at end of loop body"
         }
       ]

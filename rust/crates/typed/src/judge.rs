@@ -23,6 +23,7 @@ mod bounds;
 pub use bounds::{StoredRows, settle_erased};
 
 pub mod judge_step;
+pub mod row_history;
 pub mod unchanged;
 
 #[derive(Clone, Debug, Eq, PartialEq)]

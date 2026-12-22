@@ -10,6 +10,13 @@ mod timeline;
 #[path = "../../../rust/crates/index/src/derive/row_changes.rs"]
 pub mod row_changes;
 
+extern crate self as rtdb_index;
+pub mod derive { pub use crate::row_changes; }
+#[path = "../../../rust/crates/typed/src/liveness.rs"]
+mod liveness;
+#[path = "../../../rust/crates/typed/src/judge/row_history.rs"]
+pub mod row_history;
+
 mod statement;
 
 mod laws;

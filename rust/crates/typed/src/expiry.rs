@@ -4,31 +4,11 @@
 
 use crate::{
     filter::{Column, Compare, Filter},
+    liveness::expiry_live_at,
     model::{Row, Value},
 };
 #[cfg(verus_keep_ghost)]
-use vstd::prelude::*;
-
-#[cfg(verus_keep_ghost)]
-verus! {
-pub open spec fn live(expires: Option<i64>, at: i64) -> bool {
-    match expires {
-        None => true,
-        Some(end) => at < end,
-    }
-}
-}
-
-/// Whether a row with an optional expiry is live at `at` ([`Row::live_at`]).
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == live(expires, at),
-))]
-pub fn expiry_live_at(expires: Option<i64>, at: i64) -> bool {
-    match expires {
-        Some(end) => end > at,
-        None => true,
-    }
-}
+use {crate::liveness::live, vstd::prelude::*};
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Row {

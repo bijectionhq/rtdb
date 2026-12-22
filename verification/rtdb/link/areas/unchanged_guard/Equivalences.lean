@@ -1,10 +1,10 @@
 import RTDB.Link.Generated
-import RTDB.Transaction.RowHistory
+import RTDB.Transaction.StoredHistory
 
 /-! The premises of an admitted `unchanged` guard. `only_images_moved` is what the area `change_images` concludes of
-`rtdb_index::derive::row_changes::row_changes`, and `saw_nothing` and `none_picked` what `judge::unchanged::unchanged_conflict`
-ensures when it finds no conflict. `a_guard_that_production_passed_keeps_its_answer` joins the two contracts. What it still
-takes is `RowHistory.Sources`. -/
+`rtdb_typed::judge::row_history::changed_slices`, and `saw_nothing` and `none_picked` what `judge::unchanged::unchanged_conflict`
+ensures when it finds no conflict. `a_guard_that_production_passed_keeps_its_answer` joins the two contracts. `StoredHistory`
+builds its evidence from the log. -/
 
 namespace RTDB.Link.unchanged_guard
 
@@ -200,46 +200,153 @@ theorem link_at_head (history : List Past) (span : Span) :
     exact ⟨some_, fun t range => (link_stands _ _ _).mpr (inside t range.1 range.2),
       fun held => start ((link_stands _ _ _).mp held), fun held => stop ((link_stands _ _ _).mp held)⟩
 
-/-- An image of `row_changes` over the slices of the model. -/
-def Pictured (images : List Image) (since : Nat) (slice : RowHistory.Slice) : Prop :=
-  pictured images since ⟨slice.lo, slice.hi, slice.version⟩
-
 open Classical in
 /-- The step that `RowHistory.evidence` takes for each named key, from what the area `change_images` concludes of
-`row_changes` (`a_rows_images_are_all_that_its_history_changed`). -/
-theorem steps_from_the_contract {history : List Past} {basis since : Nat} {images : List Image}
+`changed_slices` (`the_slices_handed_over_are_all_that_changed`). -/
+theorem steps_from_the_contract {history : List Past} {basis : Nat} {image : Span → Bool}
     (contract : only_images_moved (fun span : Span => decide (at_basis history basis span))
-      (fun span => decide (at_head history span)) fun span => decide (pictured images since span)) :
+      (fun span => decide (at_head history span)) image) :
     UnchangedAnswer.OnlyImagesMoved (RowHistory.AtBasis (history.map pastOf) basis)
-      (RowHistory.AtHead (history.map pastOf)) (Pictured images since) := by
+      (RowHistory.AtHead (history.map pastOf)) (fun slice => image ⟨slice.lo, slice.hi, slice.version⟩ = true) := by
   have found := (link_only_images_moved _ _ _).mp contract
   refine ⟨fun slice was gone => ?_, fun slice stands_ fresh => ?_⟩
-  · exact of_decide_eq_true (found.1 ⟨slice.lo, slice.hi, slice.version⟩ (decide_eq_true ((link_at_basis _ _ _).mpr was))
-      fun stays => gone ((link_at_head _ _).mp (of_decide_eq_true stays)))
-  · exact of_decide_eq_true (found.2 ⟨slice.lo, slice.hi, slice.version⟩ (decide_eq_true ((link_at_head _ _).mpr stands_))
-      fun was => fresh ((link_at_basis _ _ _).mp (of_decide_eq_true was)))
+  · exact found.1 ⟨slice.lo, slice.hi, slice.version⟩ (decide_eq_true ((link_at_basis _ _ _).mpr was))
+      fun stays => gone ((link_at_head _ _).mp (of_decide_eq_true stays))
+  · exact found.2 ⟨slice.lo, slice.hi, slice.version⟩ (decide_eq_true ((link_at_head _ _).mpr stands_))
+      fun was => fresh ((link_at_basis _ _ _).mp (of_decide_eq_true was))
+
+/-! ### One stored version (`judge/row_history.rs`) -/
+
+def kindOf : Kind → StoredHistory.Kind
+  | .Put expires => .put expires
+  | .Blank => .blank
+  | .Erase => .erase
+
+def masksOf (masks : Masks) : StoredHistory.Masks :=
+  ⟨leftOf masks.basis, masks.later.map fun hidden => ⟨leftOf hidden.left, hidden.«at»⟩, leftOf masks.now⟩
+
+def storedOf {W : Type} (stored : Stored W) : StoredHistory.Stored :=
+  ⟨stored.lo, stored.hi, kindOf stored.kind, masksOf stored.masks, stored.«at»⟩
+
+private theorem left_of_is_injective {a b : Left} (same : leftOf a = leftOf b) : a = b := by
+  cases a <;> cases b <;> simp_all [leftOf]
+
+theorem link_joined (first second : Left) :
+    leftOf (joined first second) = StoredHistory.joined (leftOf first) (leftOf second) := by
+  cases first <;> cases second <;> simp [joined, StoredHistory.joined, leftOf]
+
+theorem link_left_later (masks : Masks) : leftOf (left_later masks) = StoredHistory.leftLater (masksOf masks) := by
+  obtain ⟨basis, later, now⟩ := masks
+  cases later <;> simp [left_later, StoredHistory.leftLater, masksOf, leftOf]
+
+theorem link_explained {W : Type} (stored : Stored W) :
+    explained stored.kind stored.masks ↔ StoredHistory.Explained (storedOf stored) := by
+  obtain ⟨lo, hi, kind, masks, at_, written⟩ := stored
+  cases kind with
+  | Put expires =>
+    have told : StoredHistory.Explained (storedOf ⟨lo, hi, .Put expires, masks, at_, written⟩) ↔
+        leftOf masks.now = StoredHistory.joined (leftOf masks.basis) (StoredHistory.leftLater (masksOf masks)) :=
+      ⟨fun all => all ⟨expires, rfl⟩, fun same _ => same⟩
+    rw [told, ← link_left_later, ← link_joined]
+    simp only [explained, is_put, forall_const]
+    exact ⟨fun same => congrArg leftOf same, left_of_is_injective⟩
+  | Blank => simp [explained, is_put, StoredHistory.Explained, storedOf, kindOf]
+  | Erase => simp [explained, is_put, StoredHistory.Explained, storedOf, kindOf]
+
+theorem link_gone {W : Type} (stored : Stored W) :
+    gone stored.kind stored.masks ↔ StoredHistory.gone (storedOf stored) = true := by
+  obtain ⟨lo, hi, kind, ⟨basis, later, now⟩, at_, written⟩ := stored
+  cases kind <;> cases basis <;> cases now <;>
+    simp [gone, ends_row, StoredHistory.gone, storedOf, kindOf, masksOf, leftOf]
+
+theorem link_live (expires : Option Int) (at_ : Int) : live expires at_ ↔ StoredHistory.live expires at_ = true := by
+  cases expires <;> simp [live, StoredHistory.live]
+
+theorem link_past_of {W : Type} (stored : Stored W) (clock : Int) :
+    pastOf (past_of stored.lo stored.hi stored.kind stored.masks clock) = StoredHistory.past clock (storedOf stored) := by
+  obtain ⟨lo, hi, kind, ⟨basis, later, now⟩, at_, written⟩ := stored
+  cases kind <;> cases basis <;>
+    simp [past_of, pastOf, ends_row, link_live, StoredHistory.past, StoredHistory.shows, storedOf, kindOf, masksOf, leftOf]
+
+private theorem first_is {T : Type} [Nonempty T] (first : T) (rest : List T) : seqIndex (first :: rest) 0 = first := by
+  simp [seqIndex]
+
+theorem link_pasts {W : Type} [Nonempty W] (clock : Int) : ∀ stored : List (Stored W),
+    (pasts stored clock).map pastOf = StoredHistory.pasts clock (stored.map storedOf)
+  | [] => by rw [pasts]; simp [StoredHistory.pasts]
+  | first :: rest => by
+    have later := link_pasts clock rest
+    rw [pasts]
+    by_cases taken : gone first.kind first.masks
+    · have same := (link_gone first).mp taken
+      simp [first_is, taken, StoredHistory.pasts, same, later]
+    · have same := Bool.eq_false_of_ne_true fun both => taken ((link_gone first).mpr both)
+      simp [first_is, taken, StoredHistory.pasts, same, later, link_past_of]
+
+theorem link_settled {W : Type} [Nonempty W] : ∀ stored : List (Stored W),
+    settled stored = StoredHistory.settled (stored.map storedOf)
+  | [] => by rw [settled]; simp [StoredHistory.settled]
+  | first :: rest => by
+    have later := link_settled rest
+    have placed : optionSome first.«at» ↔ (storedOf first).at_.isSome = true := by
+      show first.«at» ≠ none ↔ first.«at».isSome = true
+      cases first.«at» <;> simp
+    rw [settled]
+    by_cases taken : gone first.kind first.masks
+    · have same := (link_gone first).mp taken
+      simp [first_is, taken, StoredHistory.settled, same, later]
+    · have same := Bool.eq_false_of_ne_true fun both => taken ((link_gone first).mpr both)
+      simp [first_is, taken, StoredHistory.settled, same, later, placed]
 
 open Classical in
-/-- **An `unchanged` guard that production passed keeps its answer.** `judged` is `judged_from_the_contract`, `contract` is
-the conclusion about `row_changes` for each key that the change index names, and `at_` is what `Question::at` ensures.
-`aged` is the order of the log's times. `sources` is open, and `RowHistory.Sources` says why for each of its fields. -/
-theorem a_guard_that_production_passed_keeps_its_answer {K : Type} {reading : GuardAnswers.Reading (K × RowHistory.Slice)}
-    {select : GuardAnswers.Select (K × RowHistory.Slice)} {until_ : Option Int} {read clock commit : Int} {since : Nat}
-    {registry wholesale redacted : Option Nat} {history : K → List Past} {basis : K → Nat} {named : K → Prop}
-    {out : K → List Image} {images : Nat × (K × RowHistory.Slice) → Prop} {expiring stored : K × RowHistory.Slice → Prop}
-    (judged : GuardAnswers.Judged reading select until_ commit since registry wholesale redacted images expiring stored)
-    (contract : ∀ key, named key → only_images_moved (fun span : Span => decide (at_basis (history key) (basis key) span))
-      (fun span => decide (at_head (history key) span)) fun span => decide (pictured (out key) since span))
-    (sources : RowHistory.Sources reading select read clock commit since wholesale redacted
-      (fun key => (history key).map pastOf) basis named (fun key => Pictured (out key) since) images expiring stored)
+/-- **An `unchanged` guard that production passed keeps its answer.** `judged` is `judged_from_the_contract`. `contract` is
+what `changed_slices` ensures of the versions `told` that were read of each row which the change index names, with `handed` as
+its Verus statement has it, and `given` reads its payload and position there. `at_` is what `Question::at` ensures, and `aged`
+the order of the log's times. `StoredHistory.sources` builds the sources of the evidence. What stays with the caller is
+`decoded`, that the versions are those of the log, and what `reads` and `seeks` say of the predecessor's reads. -/
+theorem a_guard_that_production_passed_keeps_its_answer {W Rec K V R : Type} [Nonempty W] [DecidableEq K]
+    {means : StoredHistory.Meaning Rec K V} {place : R → K} {entry : R → Nat → K} {f : Nat → Rec} {since m mark : Nat}
+    {old : K → RTDB.Read.VisibleWindow.Version V → RowHistory.Left} {held : K → List (RTDB.Read.VisibleWindow.Version V)}
+    {floor through : K → Nat} {sought listed : K → Prop} {expiries looked : R → Prop}
+    {reading : GuardAnswers.Reading (R × RowHistory.Slice)} {select : GuardAnswers.Select (R × RowHistory.Slice)}
+    {until_ : Option Int} {read clock commit : Int} {registry wholesale redacted : Option Nat}
+    {told : R → List (Stored W)} {handed : R → Span → Bool} {images : Nat × (R × RowHistory.Slice) → Prop}
+    (decoded : ∀ r, (told r).map storedOf = StoredHistory.events means place f since m old held r)
+    (reads : UnchangedAnswer.NoneAfter wholesale since →
+      StoredHistory.Reads means place entry f since m mark old held floor through sought listed)
+    (seeks : StoredHistory.Seeks means place f since m old held expiries looked reading select read clock commit)
+    (contract : ∀ r, StoredHistory.Named entry since m listed r →
+      only_images_moved (fun span : Span => decide (at_basis (pasts (told r) clock) (settled (told r)) span))
+        (fun span => decide (at_head (pasts (told r) clock) span)) (handed r))
+    (given : ∀ r span, handed r span = true → ∃ at_, images (at_, (r, sliceOf span)) ∧ since < at_)
+    (judged : GuardAnswers.Judged reading select until_ commit since registry wholesale redacted images
+      (fun row => expiries row.1 ∧
+        RowHistory.AtHead (StoredHistory.pasts clock (StoredHistory.events means place f since m old held row.1)) row.2 ∧
+        reading.expires row ≠ none ∧ ¬ reading.dead clock row)
+      (fun row => looked row.1 ∧
+        RowHistory.AtHead (StoredHistory.pasts clock (StoredHistory.events means place f since m old held row.1)) row.2))
     (at_ : ∀ instant, select = .present instant → read = instant ∧ instant ≤ commit ∧ reaches until_ commit)
-    (aged : clock ≤ commit) (row : K × RowHistory.Slice) :
-    UnchangedAnswer.answer (RowHistory.before (fun key => (history key).map pastOf) basis) (reading.holds select)
-        reading.dead read clock row ↔
-      UnchangedAnswer.answer (RowHistory.after fun key => (history key).map pastOf) (reading.holds select)
-        reading.dead commit commit row :=
-  GuardAnswers.a_passed_unchanged_guard_keeps_its_answer judged
-    (RowHistory.evidence (fun key found => steps_from_the_contract (contract key found)) sources)
+    (aged : clock ≤ commit) (row : R × RowHistory.Slice) :
+    UnchangedAnswer.answer
+        (RowHistory.before (fun r => StoredHistory.pasts clock (StoredHistory.events means place f since m old held r))
+          fun r => StoredHistory.settled (StoredHistory.events means place f since m old held r))
+        (reading.holds select) reading.dead read clock row ↔
+      UnchangedAnswer.answer
+        (RowHistory.after fun r => StoredHistory.pasts clock (StoredHistory.events means place f since m old held r))
+        (reading.holds select) reading.dead commit commit row := by
+  have steps : ∀ r, StoredHistory.Named entry since m listed r →
+      UnchangedAnswer.OnlyImagesMoved
+        (RowHistory.AtBasis (StoredHistory.pasts clock (StoredHistory.events means place f since m old held r))
+          (StoredHistory.settled (StoredHistory.events means place f since m old held r)))
+        (RowHistory.AtHead (StoredHistory.pasts clock (StoredHistory.events means place f since m old held r)))
+        (fun slice => handed r ⟨slice.lo, slice.hi, slice.version⟩ = true) := by
+    intro r named
+    have step := steps_from_the_contract (contract r named)
+    rw [link_pasts, link_settled, decoded] at step
+    exact step
+  exact GuardAnswers.a_passed_unchanged_guard_keeps_its_answer judged
+    (RowHistory.evidence steps (StoredHistory.sources means reads seeks
+      fun r slice _ pictured => given r ⟨slice.lo, slice.hi, slice.version⟩ pictured))
     (fun instant is => have ⟨same, ordered, past⟩ := at_ instant is
       ⟨same, ordered, (link_reaches _ _).mp past⟩) aged row
 
@@ -260,6 +367,14 @@ theorem a_guard_that_production_passed_keeps_its_answer {K : Type} {reading : Gu
 #print axioms link_at_basis
 #print axioms link_at_head
 #print axioms steps_from_the_contract
+#print axioms link_joined
+#print axioms link_left_later
+#print axioms link_explained
+#print axioms link_gone
+#print axioms link_live
+#print axioms link_past_of
+#print axioms link_pasts
+#print axioms link_settled
 #print axioms a_guard_that_production_passed_keeps_its_answer
 
 end RTDB.Link.unchanged_guard

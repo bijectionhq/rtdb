@@ -8,6 +8,7 @@ use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]
 verus! {
 /// The storage key of the row `id` at `place`. A length past two bytes is written as the largest one.
+// lean-link: change_posting = RTDB.Core.ChangePosting.rowKey
 pub open spec fn row_key_spec(place: Seq<u8>, id: Seq<u8>) -> Seq<u8> {
     let length = if place.len() < 65535 { place.len() as int } else { 65535 };
     seq![(length / 256) as u8, (length % 256) as u8] + place + id
@@ -30,7 +31,7 @@ pub fn row_key_into(place: &[u8], id: &[u8], key: &mut Vec<u8>) {
 
 /// The place and id a storage key names.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out matches Some(named) ==> key@ == row_key_spec(named.0@, named.1@),
+    ensures out matches Some(named) ==> key@ == row_key_spec(named.0@, named.1@) && named.0@.len() <= 65535,
 ))]
 pub fn split_key(key: &[u8]) -> Option<(&[u8], &[u8])> {
     if key.len() < 2 { return None; }

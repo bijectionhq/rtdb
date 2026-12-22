@@ -905,6 +905,86 @@ fn committed_routers_masks_fork_router_whose_training_unit_is_closed_in_family_l
     assert_eq!(committed_routers(&lifecycle, &models, kept_head.snapshot()).unwrap().len(), 1);
 }
 
+/// The ledger names an erase of another version of the row, so nothing tells when the version of the basis was taken. The edit
+/// after the basis lies at other instants, and its image alone would let a guard on the taken slice pass.
+#[tokio::test]
+async fn a_mask_that_the_ledger_does_not_explain_retires_the_basis() -> Result<()> {
+    use adapter::{Instant, Mutation, PutRow};
+    use rtdb_fold_core::erasure::{ErasedSubjects, LineageErasures};
+    use rtdb_fold_persisted::persisted::read_admission;
+    use rtdb_unit_store::cache::BufferPool;
+    use rtdb_value::coord::{DatabaseId, SpaceId};
+
+    const DATABASE: DatabaseId = DatabaseId(*uuid::Uuid::from_u128(0x00000000000040008000000000000008).as_bytes());
+
+    let store = rtdb_unit_store::memory::writer();
+    let memory = rtdb_budget::memory::MemoryBudget::new(4 << 20);
+    let buffers = Arc::new(BufferPool::new(Arc::clone(&store), 4 << 20, rtdb_effects::system::monotonic()));
+    let head = HeadState::empty(SpaceId([3; 32]), DbHead::genesis(DATABASE.0), &store,
+        rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&memory)), Default::default(), rtdb_keys::memory::lineage_keys());
+    let mut state = TransactState::new(head, Arc::clone(&memory));
+    let put = |from, to| Mutation::Put { table: table(), row: PutRow {
+        id: vec![1], place: b"here".to_vec(), units: Default::default(), columns: Default::default(),
+        valid_from: Some(Instant::At(from)), valid_to: Some(Instant::At(to)), expires: None, bound_debits: Default::default(),
+    } };
+    let define = Mutation::Define(TableDef {
+        table: table(), columns: vec![], indexes: vec![], valid_mode: true.into(), expires: false, place_by: None, domain: None,
+    });
+    for (at, op) in [(1, define), (2, put(10, 40)), (3, put(50, 60))] {
+        let request = GuardedWrite::adapter_admitted([8; 32], adapter::Submit {
+            database_id: LogId::of(DATABASE).bytes(), retry_key: RetryIdentity::perpetual([at as u8; 16]).unwrap(),
+            guards: vec![], ops: vec![op], alternative: None, fence_lineage: None, blinding: None, within: None,
+        }, DecisionVisibility::unrestricted());
+        let append = crate::transact::tests::prepare_typed(&state, &buffers, &request, at, None).await?;
+        assert_eq!(state.adopt_prepared(&append)?.outcome, Outcome::Then);
+    }
+
+    let predicate = Predicate { places: [b"here".to_vec()].into(), ..every_place(None) };
+    let stored = table().table_ref();
+    let iid = crate::typed::placer::row_iid(state.head().snapshot().lineage_keys(), &rtdb_value::id::PlacementClass::Home,
+        &stored, &rtdb_value::place::row_key(b"here", &[1]))?;
+    let (source, _) = read_until(state.head(), &buffers, &mut read_admission(4 << 20)?, BTreeSet::new(), |reads| {
+        receipts::lookup_view(reads, state.head(), |view| {
+            let event = view.reads.point(&stored, iid)?.last().expect("the version of the basis");
+            let header = event.header();
+            Ok(EraseMark { time: event.system_from, version: header.version().transaction_version().0, ordinal: header.ordinal() })
+        })
+    }).await?;
+    let changes = async |head: &HeadState| -> Result<std::result::Result<TableChanges, ChangeError>> {
+        let (changes, _) = read_until(head, &buffers, &mut read_admission(4 << 20)?, BTreeSet::new(), |reads| {
+            receipts::lookup_view(reads, head, |view| {
+                let defined = definitions(view)?.remove(&table()).expect("the table is defined");
+                rows::place_changes(view, &defined, &predicate, Version(2))
+            })
+        }).await?;
+        Ok(changes)
+    };
+    let told = changes(state.head()).await?.unwrap();
+    assert_eq!(told.images.iter().map(|(at, row)| (at.0, row.valid.from)).collect::<Vec<_>>(), [(3, 50)]);
+
+    let other = EraseMark { ordinal: source.ordinal + 1, ..source };
+    let entry = ErasedSubjects {
+        t_e: source.time, version: 2, tables: Default::default(),
+        versions: [(stored.clone(), [(iid, [other].into())].into())].into(),
+    };
+    let mut masks = LineageErasures::default();
+    masks.record_boundaries(DATABASE.0, &entry);
+    masks.erase_version(&stored, iid, source, (Timestamp(100), 3));
+    let masked = state.head().with_lineage_erasures(Arc::new(masks));
+    assert!(matches!(changes(&masked).await?, Err(ChangeError::Retired { .. })));
+
+    // Once the ledger names the erase, the slice that it took is an image at the erase.
+    let mut masks = LineageErasures::default();
+    masks.record_boundaries(DATABASE.0, &ErasedSubjects {
+        t_e: Timestamp(100), version: 3, tables: Default::default(),
+        versions: [(stored.clone(), [(iid, [source].into())].into())].into(),
+    });
+    let explained = state.head().with_lineage_erasures(Arc::new(masks));
+    let told = changes(&explained).await?.unwrap();
+    assert!(told.images.iter().any(|(at, row)| (at.0, row.valid.from) == (3, 10)));
+    Ok(())
+}
+
 #[tokio::test]
 async fn staged_present_keeps_guard_answers_and_receipt_coverage_in_both_orders() -> Result<()> {
     use crate::publication::{self, Part};

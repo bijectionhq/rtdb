@@ -1982,9 +1982,9 @@ class HistoryShellTests(ShellCase):
         )
         for law, original, mutant in (
             ("a typed unchanged guard separates later writes and basis images by version",
-             "let taken = match at {\n", "let taken = match at.filter(|at| at.0 > since.0 + 1) {\n"),
+             "at: at.map(|at| at.0), written: event", "at: at.filter(|at| at.0 > since.0 + 1).map(|at| at.0), written: event"),
             ("a typed unchanged guard separates later writes and basis images by version",
-             "if !taken { return Ok(Err(untold)); }", ""),
+             "Err(_) if masks.hidden_at_both_ends() => None,", "Err(_) => None,"),
             ("a typed unchanged guard checks definition writes after its version",
              "for event in view.reads.point(&registry, iid)? {\n",
              "for event in view.reads.point(&registry, iid)?.iter().take(1) {\n"),

@@ -21,10 +21,17 @@
     },
     {
       "paths": [
+        "rust/crates/typed/src/liveness.rs"
+      ],
+      "require": {
+        "a row is live strictly before its expiry and always without one, by one rule": "pub\\s+fn\\s+expiry_live_at\\(expires:\\s*Option<i64>,\\s*at:\\s*i64\\)\\s*->\\s*bool\\s*\\{\\s*match\\s+expires\\s*\\{\\s*Some\\(end\\)\\s*=>\\s*end\\s*>\\s*at,\\s*None\\s*=>\\s*true,\\s*\\}\\s*\\}"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/typed/src/expiry.rs"
       ],
       "require": {
-        "a row is live strictly before its expiry and always without one, by one rule": "pub\\s+fn\\s+expiry_live_at\\(expires:\\s*Option<i64>,\\s*at:\\s*i64\\)\\s*->\\s*bool\\s*\\{\\s*match\\s+expires\\s*\\{\\s*Some\\(end\\)\\s*=>\\s*end\\s*>\\s*at,\\s*None\\s*=>\\s*true,\\s*\\}\\s*\\}",
         "a row's liveness is the one expiry rule": "pub\\s+fn\\s+live_at\\(&self,\\s*at:\\s*i64\\)\\s*->\\s*bool\\s*\\{\\s*expiry_live_at\\(self\\.expires,\\s*at\\)\\s*\\}"
       }
     },
@@ -59,7 +66,7 @@
         "rust/crates/tx/src/transact/adapter_resolve/expiry.rs"
       ],
       "require": {
-        "an unchanged guard's expiring inputs are live at its basis": "fn\\s+expiring_rows\\(\\s*view: &View<'_>, defined: &Defined, predicate: &Predicate, basis: Cut, live_at: Timestamp,\\s*\\)[\\s\\S]*?\\.filter\\(\\|event\\| !event_after\\(event, basis\\)\\)[\\s\\S]*?\\.filter\\(\\|\\(_, row\\)\\|\\s*predicate\\.admits_place\\(&row\\.place\\)\\s*&&\\s*row\\.expires\\.is_some\\(\\)\\s*&&\\s*row\\.live_at\\(live_at\\.0\\)\\)"
+        "an unchanged guard's expiring inputs are live at its basis": "fn\\s+expiring_rows\\(\\s*view: &View<'_>, defined: &Defined, predicate: &Predicate, basis: Cut, live_at: Timestamp,\\s*\\)[\\s\\S]*?\\.filter\\(\\|event\\| !event_after\\(event, basis\\)\\)[\\s\\S]*?\\.filter\\(\\|\\(_, row\\)\\|\\s*predicate\\.admits_place\\(&row\\.place\\)\\s*&&\\s*typed::ends_by_time\\(row\\.expires,\\s*live_at\\.0\\)\\)"
       }
     },
     {

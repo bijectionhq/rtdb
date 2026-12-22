@@ -21,7 +21,8 @@
     "proof::cursor::spend": "rust/crates/typed/src/count_contributors/cursor.rs",
     "proof::cursor::through": "rust/crates/typed/src/count_contributors/cursor.rs",
     "proof::cursor::whole": "rust/crates/typed/src/count_contributors/cursor.rs",
-    "proof::expiry::expiry_live_at": "rust/crates/typed/src/expiry.rs",
+    "proof::liveness::expiry_live_at": "rust/crates/typed/src/liveness.rs",
+    "proof::liveness::ends_by_time": "rust/crates/typed/src/liveness.rs",
     "proof::expiry_agrees": "verification/verus/contributor_page/proof.rs",
     "proof::expiry_transition": "verification/verus/contributor_page/proof.rs",
     "proof::filter::Filter::live_at": "rust/crates/typed/src/expiry.rs",
@@ -50,14 +51,14 @@
       "defect": "Keep a row visible at its exact expiry.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/expiry.rs",
+          "file": "rust/crates/typed/src/liveness.rs",
           "find": "Some(end) => end > at,",
           "replace": "Some(end) => end >= at,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/expiry.rs",
+          "file": "rust/crates/typed/src/liveness.rs",
           "function": "expiry_live_at",
           "category": "postcondition not satisfied"
         }
@@ -67,14 +68,14 @@
       "defect": "Hide a row with no expiry.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/expiry.rs",
+          "file": "rust/crates/typed/src/liveness.rs",
           "find": "Some(end) => end > at,\n        None => true,",
           "replace": "Some(end) => end > at,\n        None => false,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/expiry.rs",
+          "file": "rust/crates/typed/src/liveness.rs",
           "function": "expiry_live_at",
           "category": "postcondition not satisfied"
         }
@@ -812,6 +813,23 @@
         {
           "file": "rust/crates/typed/src/count_contributors/cursor.rs",
           "function": "whole",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_dead_row_still_ends": {
+      "defect": "A row that is dead at the basis is kept as one that time can still end.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/liveness.rs",
+          "find": "Some(_) => expiry_live_at(expires, at),",
+          "replace": "Some(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/liveness.rs",
+          "function": "ends_by_time",
           "category": "postcondition not satisfied"
         }
       ]

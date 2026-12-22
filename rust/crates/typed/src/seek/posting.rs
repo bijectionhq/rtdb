@@ -127,9 +127,12 @@ pub struct RowBatch<Name, Table, Edit, Note, Other> {
 
 #[cfg(verus_keep_ghost)]
 verus! {
-/// `posted` is the change entry's key for the row at storage key `key`, at `position`.
+/// `posted` is the change entry's key for the row at storage key `key`, at `position`. The place fits the two bytes of
+/// its length, so the key names this row alone. Lean `RTDB.Core.ChangePosting.ChangeOf`.
+// lean-link: change_posting = RTDB.Core.ChangePosting.ChangeOf
 pub open spec fn change_of(key: Seq<u8>, position: u64, posted: Seq<u8>) -> bool {
-    exists|place: Seq<u8>, id: Seq<u8>| key == #[trigger] row_key_spec(place, id) && posted == changes_key_spec(place, position, id)
+    exists|place: Seq<u8>, id: Seq<u8>| place.len() <= 65535 && key == #[trigger] row_key_spec(place, id)
+        && posted == changes_key_spec(place, position, id)
 }
 
 /// The key and the row that an entry puts.
@@ -139,10 +142,12 @@ pub open spec fn put_of<Table>(entry: Entry<Table>) -> Option<(Seq<u8>, Seq<u8>)
 
 /// Behind each changed row lies an entry that puts its change. `rows` has the storage key of the row that each step
 /// changes, and `puts` the key and the row of each entry put.
+// lean-link: change_posting = RTDB.Core.ChangePosting.EveryRowPosted
 pub open spec fn every_row_posted(rows: Seq<Option<Seq<u8>>>, puts: Seq<Option<(Seq<u8>, Seq<u8>)>>, position: u64) -> bool {
     forall|i: int| 0 <= i < rows.len() ==> #[trigger] row_posted(rows, puts, position, i)
 }
 
+// lean-link: change_posting
 pub open spec fn row_posted(rows: Seq<Option<Seq<u8>>>, puts: Seq<Option<(Seq<u8>, Seq<u8>)>>, position: u64, i: int) -> bool {
     match rows[i] {
         Some(key) => exists|j: int| i < j < puts.len() && #[trigger] posts_row(puts[j], key, position),
@@ -150,6 +155,7 @@ pub open spec fn row_posted(rows: Seq<Option<Seq<u8>>>, puts: Seq<Option<(Seq<u8
     }
 }
 
+// lean-link: change_posting
 pub open spec fn posts_row(put: Option<(Seq<u8>, Seq<u8>)>, key: Seq<u8>, position: u64) -> bool {
     match put { Some(entry) => entry.1 == key && change_of(key, position, entry.0), None => false }
 }
@@ -343,7 +349,7 @@ impl<Name, Table, Edit, Note: Copy, Other> RowBatch<Name, Table, Edit, Note, Oth
                 assert(row@ =~= key@);
                 assert(at_place@ =~= place@);
                 assert(published_spec(changes, at_place@, position, id@, key@, changes, posted@, row@, at_place@));
-                assert(key@ == row_key_spec(place@, id@));
+                assert(key@ == row_key_spec(place@, id@) && place@.len() <= 65535);
                 assert(change_of(key@, position, posted@));
             }
             (Entry::Put { index: changes, key: posted, row, place: at_place }, ChangedRow { table, key })

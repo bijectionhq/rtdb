@@ -10,6 +10,7 @@ pub mod duty;
 pub mod errors;
 pub mod index_projection;
 mod expiry;
+mod liveness;
 pub mod filter;
 pub mod model;
 pub mod maintained;
