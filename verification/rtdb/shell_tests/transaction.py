@@ -4759,6 +4759,8 @@ class TransactionShellTests(ShellCase):
             ("section replay and serving share the exclusive ordered cursor plan",
              "plan.after_candidate(suffix.clone(), place.clone());", ""),
             ("ordered section replay groups and caps candidates before filtering",
+             "order_slices(group, |(_, row)| row.valid.from);", ""),
+            ("ordered section replay groups and caps candidates before filtering",
              "if examined == SECTION_PAGE_WORK {\n                let (suffix, place) = previous",
              "if false {\n                let (suffix, place) = previous"),
             ("ordered total replay admits carries only from current cleared members",

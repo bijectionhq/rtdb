@@ -17,7 +17,7 @@ use crate::{
     index_projection::{Image, index_targets, section_key},
     model::{Defined, F64, IndexKind, OnExpire, Row, TableDef, TableName},
     query::{AggregateFragment, Answer, Group, Nearness, Query, Rank, RankedPage, SectionPosition, Shape, SpatialArea, SpatialProbe, effective_limit},
-    ordered_merge::ordered_position,
+    ordered_merge::{order_slices, ordered_position},
     read::{Admission, KeyIndex, ReadSections, SECTION_PAGE_WORK, SectionSource, TypedAnswer, admitted_staged_rows, ordered_row_plan, row_answer_with_staged, rows_with_staged},
     seek::{self, OrderedPage},
     workspace::Workspace,
@@ -607,21 +607,21 @@ impl RecordedAnswer {
         let Shape::Rows { project, order, limit, after } = &self.query.shape else { unreachable!() };
         let mut candidates: Vec<_> = rows.filter(|row| self.query.predicate.valid.admits(&row.valid))
             .filter_map(|row| plan.candidate_suffix(row).map(|suffix| (suffix, row))).collect();
-        candidates.sort_unstable_by(|(left, a), (right, b)| {
-            ordered_position(plan.reverse, left, &a.place, right, &b.place).then_with(|| a.valid.from.cmp(&b.valid.from))
-        });
+        // The held rows arrive in no index order, so replay sorts them by the merge's comparator.
+        candidates.sort_unstable_by(|(left, a), (right, b)| ordered_position(plan.reverse, left, &a.place, right, &b.place));
         let mut page = Vec::new();
         let limit = effective_limit(*limit);
         let mut resume = None;
         let mut previous = None;
-        for (examined, group) in candidates.chunk_by(|(a, left), (b, right)| a == b && left.place == right.place).enumerate() {
+        for (examined, group) in candidates.chunk_by_mut(|(a, left), (b, right)| a == b && left.place == right.place).enumerate() {
             if examined == SECTION_PAGE_WORK {
                 let (suffix, place) = previous.expect("a section page examines at least one candidate");
                 let position = SectionPosition::Rows { suffix, place };
                 let rows = page.iter().map(ProjectedRow::new).collect();
                 return value_digest(&AnswerValue::SectionRows { rows, position: &position });
             }
-            for (_, row) in group {
+            order_slices(group, |(_, row)| row.valid.from);
+            for (_, row) in group.iter() {
                 if plan.matches_candidate(&self.query.predicate, order, after.as_ref(), row) {
                     if page.len() == limit {
                         let rows = page.iter().map(ProjectedRow::new).collect();

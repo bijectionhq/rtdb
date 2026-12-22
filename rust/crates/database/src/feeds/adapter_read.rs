@@ -5099,19 +5099,6 @@ async fn eval_late_materialize_rows(
     }));
     let mut ordered = OrderedMerge::new(page_plan.reverse, runs)?;
 
-    enum GroupIids {
-        One(Iid),
-        Many(Vec<Iid>),
-    }
-    impl GroupIids {
-        fn as_slice(&self) -> &[Iid] {
-            match self {
-                Self::One(iid) => std::slice::from_ref(iid),
-                Self::Many(v) => v.as_slice(),
-            }
-        }
-    }
-
     let mut rows: Vec<AdapterRow> = Vec::with_capacity(limit.min(1024));
     let mut last_keyset: Option<Keyset> = None;
     let mut erasure = rtdb_typed::recorded_answer::AnswerErasure::default();
@@ -5137,7 +5124,7 @@ async fn eval_late_materialize_rows(
             .max(min_batch)
             .min(MAX_LATE_MATERIALIZE_BATCH)
             .min(read::SECTION_PAGE_WORK - candidates_examined);
-        let mut batch: Vec<(Candidate<'_, &rtdb_index::section::SignedEntry>, GroupIids)> = Vec::with_capacity(wanted.min(1024));
+        let mut batch: Vec<(Candidate<'_, &rtdb_index::section::SignedEntry>, Iid)> = Vec::with_capacity(wanted.min(1024));
 
         while batch.len() < wanted {
             let Some(candidate) = ordered.next_candidate()? else { break; };
@@ -5168,20 +5155,13 @@ async fn eval_late_materialize_rows(
             let _row_storage_key = entry_row(candidate.key(), page_plan.arity()).ok_or_else(|| {
                 Anomaly::from_code(rtdb_typed::errors::INVALID_PREDICATE, "An ordered entry names no row")
             })?;
-            // Fetch order only: the entries of one candidate name one row.
-            let group_iids = if candidate.count() == 1 {
-                GroupIids::One(Iid(candidate.first_entry().version.iid))
-            } else {
-                let mut iids: Vec<Iid> = candidate.entries().map(|entry| Iid(entry.version.iid)).collect();
-                iids.sort_unstable();
-                iids.dedup();
-                if iids.len() == 1 {
-                    GroupIids::One(iids[0])
-                } else {
-                    GroupIids::Many(iids)
-                }
-            };
-            batch.push((candidate, group_iids));
+            // The iid is a digest of the row's storage key, and a candidate names one row.
+            // A second iid would hydrate two histories, whose slices no single order covers.
+            let iid = Iid(candidate.first_entry().version.iid);
+            if candidate.entries().any(|entry| Iid(entry.version.iid) != iid) {
+                return Err(Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "One ordered row names two instances"));
+            }
+            batch.push((candidate, iid));
             if candidates_examined == read::SECTION_PAGE_WORK {
                 break;
             }
@@ -5194,10 +5174,7 @@ async fn eval_late_materialize_rows(
 
         // Fetch ONLY surviving physical IIDs directly with ONLY minimal `put_columns`, loading each
         // overlapping persisted leaf page at most once (zero Pass-1 `_id` nomination scans).
-        let mut batch_iids: Vec<Iid> = Vec::with_capacity(batch.len());
-        for (_, iids) in &batch {
-            batch_iids.extend_from_slice(iids.as_slice());
-        }
+        let mut batch_iids: Vec<Iid> = batch.iter().map(|(_, iid)| *iid).collect();
         // Fetch order only. `batch` keeps the answer order.
         batch_iids.sort_unstable();
         batch_iids.dedup();
@@ -5250,76 +5227,69 @@ async fn eval_late_materialize_rows(
 
         // Track remaining references per batch IID so single-use rows move without deep cloning.
         let mut iid_remaining_uses = vec![0u32; batch_iids.len()];
-        for (_, group_iids) in &batch {
-            for iid in group_iids.as_slice() {
-                if let Ok(idx) = batch_iids.binary_search(iid) {
-                    iid_remaining_uses[idx] = iid_remaining_uses[idx].saturating_add(1);
-                }
+        for (_, iid) in &batch {
+            if let Ok(idx) = batch_iids.binary_search(iid) {
+                iid_remaining_uses[idx] = iid_remaining_uses[idx].saturating_add(1);
             }
         }
 
-        for (candidate, group_iids) in batch {
-            for &iid in group_iids.as_slice() {
-                let idx = batch_iids
-                    .binary_search(&iid)
-                    .expect("every batch IID was fetched");
-                iid_remaining_uses[idx] = iid_remaining_uses[idx].saturating_sub(1);
-                let can_move = iid_remaining_uses[idx] == 0;
-                for pos in iid_ranges[idx].clone() {
-                    let version = decoded_rows[pos].0;
-                    let (matches_key, valid_admitted, matches_pred) = {
-                        let (row, _) = decoded_rows[pos].1.as_ref().expect("row live while referenced");
-                        let matches_key = candidate.keys().any(|key| page_plan.matches_entry(key, row));
-                        if !matches_key {
-                            (false, false, false)
-                        } else {
-                            let valid_admitted = query.predicate.valid.admits(&row.valid);
-                            let matches_pred = page_plan.matches_candidate(&query.predicate, order, after.as_ref(), row);
-                            (true, valid_admitted, matches_pred)
-                        }
-                    };
+        for (candidate, iid) in batch {
+            let idx = batch_iids
+                .binary_search(&iid)
+                .expect("every batch IID was fetched");
+            iid_remaining_uses[idx] = iid_remaining_uses[idx].saturating_sub(1);
+            let can_move = iid_remaining_uses[idx] == 0;
+            for pos in iid_ranges[idx].clone() {
+                let version = decoded_rows[pos].0;
+                let (matches_key, valid_admitted, matches_pred) = {
+                    let (row, _) = decoded_rows[pos].1.as_ref().expect("row live while referenced");
+                    let matches_key = candidate.keys().any(|key| page_plan.matches_entry(key, row));
                     if !matches_key {
-                        continue;
+                        (false, false, false)
+                    } else {
+                        let valid_admitted = query.predicate.valid.admits(&row.valid);
+                        let matches_pred = page_plan.matches_candidate(&query.predicate, order, after.as_ref(), row);
+                        (true, valid_admitted, matches_pred)
                     }
-                    if valid_admitted {
-                        rows_examined += 1;
-                        if can_record {
-                            let (row, _) = decoded_rows[pos].1.as_ref().expect("row live");
-                            let units: Vec<Vec<u8>> = row.units.iter().cloned().collect();
-                            read::PrimaryColumnarPlan::record_erasure(
-                                &mut erasure,
-                                &table,
-                                version,
-                                &units,
-                                budget,
-                            )?;
-                        }
-                    }
-                    if matches_pred {
-                        if rows.len() == limit {
-                            hit_lookahead = Some((candidate.suffix, candidate.place));
-                            break;
-                        }
-                        let (row, origin) = if can_move {
-                            decoded_rows[pos].1.take().expect("single-use row available")
-                        } else {
-                            let shared = decoded_rows[pos].1.as_ref().expect("shared row available");
-                            budget.charge(shared.0.held_bytes() as u64)?;
-                            shared.clone()
-                        };
-                        if rows.len() + 1 == limit {
-                            last_keyset = Some(if planned.use_primary_resume {
-                                read::primary_keyset(&row, defined.def.valid_time())
-                            } else {
-                                Keyset::of_page(order, &row, query.predicate.spans_places(), defined.def.valid_time())
-                            });
-                        }
-                        let projected = if project_keeps_all_needed { row } else { project.apply(row) };
-                        rows.push((projected, origin));
+                };
+                if !matches_key {
+                    continue;
+                }
+                if valid_admitted {
+                    rows_examined += 1;
+                    if can_record {
+                        let (row, _) = decoded_rows[pos].1.as_ref().expect("row live");
+                        let units: Vec<Vec<u8>> = row.units.iter().cloned().collect();
+                        read::PrimaryColumnarPlan::record_erasure(
+                            &mut erasure,
+                            &table,
+                            version,
+                            &units,
+                            budget,
+                        )?;
                     }
                 }
-                if hit_lookahead.is_some() {
-                    break;
+                if matches_pred {
+                    if rows.len() == limit {
+                        hit_lookahead = Some((candidate.suffix, candidate.place));
+                        break;
+                    }
+                    let (row, origin) = if can_move {
+                        decoded_rows[pos].1.take().expect("single-use row available")
+                    } else {
+                        let shared = decoded_rows[pos].1.as_ref().expect("shared row available");
+                        budget.charge(shared.0.held_bytes() as u64)?;
+                        shared.clone()
+                    };
+                    if rows.len() + 1 == limit {
+                        last_keyset = Some(if planned.use_primary_resume {
+                            read::primary_keyset(&row, defined.def.valid_time())
+                        } else {
+                            Keyset::of_page(order, &row, query.predicate.spans_places(), defined.def.valid_time())
+                        });
+                    }
+                    let projected = if project_keeps_all_needed { row } else { project.apply(row) };
+                    rows.push((projected, origin));
                 }
             }
             if hit_lookahead.is_some() {
@@ -6187,6 +6157,15 @@ mod covering_scan_tests {
     ///   - Insert `ord-9` (ap, status="open", amount=700) as two slices with one index key:
     ///     notes="early" on [100,400) and notes="late" on [400,1000)
     async fn build_live_and_persisted_indexed_db() -> (CapturedHead, DatabaseFiles, TableDef) {
+        build_indexed_db(None).await
+    }
+
+    /// `ties` also adds rows with status="tied" at the places `zy` and `zz`:
+    /// - `tie-1` (zy and zz, amount=8), its slice [100,400) persisted and its slice [400,1000) live
+    /// - `tie-2` (zy, amount=8), persisted and deleted live
+    /// - `tie-3` (zy, amount=8), persisted and hidden by an erase mask alone: its section entry is never retracted
+    /// - that many live `fill-NNNN` (zy, amount=7)
+    async fn build_indexed_db(ties: Option<usize>) -> (CapturedHead, DatabaseFiles, TableDef) {
         let def = TableDef {
             table: TableName::new("app", "orders").unwrap(),
             columns: vec![
@@ -6299,7 +6278,7 @@ mod covering_scan_tests {
         };
 
         // Persisted rows at tx2 (ts=20)
-        let persisted_specs = [
+        let mut persisted_specs = vec![
             make_row(b"us", b"ord-1", "open", 100, "persisted-live", (100, 1000), None),
             make_row(b"us", b"ord-2", "open", 200, "will-be-updated", (100, 1000), None),
             make_row(b"us", b"ord-3", "open", 300, "will-be-deleted", (100, 1000), None),
@@ -6307,6 +6286,15 @@ mod covering_scan_tests {
             make_row(b"us", b"ord-5", "open", 500, "expired", (100, 1000), Some(15)),
             make_row(b"eu", b"ord-6", "open", 600, "eu-only", (2000, 3000), None),
         ];
+        let tied = persisted_specs.len();
+        if ties.is_some() {
+            persisted_specs.extend([
+                make_row(b"zy", b"tie-1", "tied", 8, "early", (100, 400), None),
+                make_row(b"zz", b"tie-1", "tied", 8, "early", (100, 400), None),
+                make_row(b"zy", b"tie-2", "tied", 8, "will-be-deleted", (100, 1000), None),
+                make_row(b"zy", b"tie-3", "tied", 8, "will-be-masked", (100, 1000), None),
+            ]);
+        }
 
         let mut persisted_events = Vec::new();
         let mut persisted_images = Vec::new();
@@ -6408,10 +6396,40 @@ mod covering_scan_tests {
         signed(&target, (3, 30), &img_ord9_early, Sign::Plus, &[(100, 400)], true, &mut live_entries);
         signed(&target, (3, 30), &img_ord9_late, Sign::Plus, &[(400, 1000)], true, &mut live_entries);
 
+        let mut live_events = vec![ev_ord2_new, ev_ord7, ev_ord8, ev_ord3_del, ev_ord4_erase, ev_ord9_early, ev_ord9_late];
+        if let Some(fillers) = ties {
+            let mut inserts = vec![
+                make_row(b"zy", b"tie-1", "tied", 8, "late", (400, 1000), None),
+                make_row(b"zz", b"tie-1", "tied", 8, "late", (400, 1000), None),
+            ];
+            inserts.extend((0..fillers).map(|number| {
+                make_row(b"zy", format!("fill-{number:04}").as_bytes(), "tied", 7, "filler", (100, 1000), None)
+            }));
+            for (offset, row) in inserts.iter().enumerate() {
+                let (event, image) = make_put_event(row, 3, 7 + offset as u64, 30, false);
+                let slice = (row.valid.from, row.valid.to.unwrap_or(i64::MAX));
+                signed(&target, (3, 30), &image, Sign::Plus, &[slice], true, &mut live_entries);
+                live_events.push(event);
+            }
+            let deleted = &persisted_images[tied + 2];
+            signed(&target, (3, 30), deleted, Sign::Minus, &[(100, 1000)], true, &mut live_entries);
+            live_events.push(StoredEvent {
+                admission: None,
+                position: Some(EventPosition { transaction: TxId(3), ordinal: 7 + inserts.len() as u64 }),
+                origin: None,
+                commit_position: 0,
+                entity_key: None,
+                iid: Iid(deleted.version.iid),
+                system_from: Timestamp(30),
+                valid_time: Interval::new(Timestamp(100), Timestamp(1000)).unwrap(),
+                operation: StoredOperation::DELETE,
+                recency: None,
+            });
+        }
+
         let mut delta = IndexDelta::new();
         delta.insert(sec_key.clone(), live_entries);
 
-        let mut live_events = vec![ev_ord2_new, ev_ord7, ev_ord8, ev_ord3_del, ev_ord4_erase, ev_ord9_early, ev_ord9_late];
         let mut live_fields = StructFields::new();
         for ev in &live_events {
             if let StoredOperation::Put(doc) = &ev.operation {
@@ -6491,7 +6509,15 @@ mod covering_scan_tests {
         let published = state
             .step(Version(3), &CatalogEvent::Publish(PublishRecord::new(&publication, vec![descriptor]).unwrap()))
             .unwrap();
-        (CapturedHead::from(published), files, def)
+        if ties.is_none() { return (CapturedHead::from(published), files, def); }
+        let masked = persisted_images[tied + 3].version;
+        let mut masks = rtdb_fold_core::erasure::LineageErasures::default();
+        masks.erase_version(
+            &table, Iid(masked.iid),
+            rtdb_fold_core::erasure::EraseMark { time: Timestamp(masked.system_from), version: masked.version, ordinal: masked.ordinal },
+            (Timestamp(30), 3),
+        );
+        (CapturedHead::from(published.with_lineage_erasures(Arc::new(masks))), files, def)
     }
 
     #[tokio::test]
@@ -6923,6 +6949,117 @@ mod covering_scan_tests {
         .unwrap();
         assert!(!staged_stats.plans[0].as_ref().is_some_and(IndexCoveragePlan::is_index_only));
         assert_eq!(staged_res.answers[0].answer, Answer::Count(4), "staged row must be included");
+    }
+
+    /// Every row a read delivers over all its pages, as `(place, id, valid start)`, and the number of its pages.
+    /// Each page is read by the index-only, late-materialized and general readers, which must agree on the whole
+    /// answer with its continuation, on its footprint and, when recorded, on its erasure dependencies.
+    async fn read_every_page(
+        head: &CapturedHead, files: &DatabaseFiles, mut query: Query, record: bool,
+    ) -> (Vec<(Vec<u8>, Vec<u8>, i64)>, usize) {
+        let options = TypedReadOptions { record_answers: record, ..Default::default() };
+        let readers = [
+            (read::Executor::IndexOnlyRows, options),
+            (read::Executor::LateMaterialize, TypedReadOptions { require_audit_proof: true, ..options }),
+            // A page byte ceiling sends the read to the general evaluator. This one never binds.
+            (read::Executor::TypedPages, TypedReadOptions { max_page_bytes: Some(1 << 40), ..options }),
+        ];
+        let mut delivered = Vec::new();
+        for page in 1.. {
+            let mut reference = None;
+            for (executor, options) in readers {
+                let (mut read, _) = AdapterRows::read_typed_with_index_stats(
+                    head, files, std::slice::from_ref(&query), None, &ReaderScope::Unrestricted, options, ReadReport::from(true),
+                ).await.unwrap();
+                assert_eq!(read.work[0].executor, executor);
+                let answer = read.answers.remove(0);
+                let seen = (read.cut, answer.answer, answer.section_footprint, record.then_some(answer.row_erasure));
+                match &reference {
+                    None => reference = Some(seen),
+                    Some(first) => assert_eq!(first, &seen, "page {page} differs in {executor:?} for {query:?}"),
+                }
+            }
+            let (rows, more) = match reference.unwrap().1 {
+                Answer::Rows { rows, resume } => {
+                    query.section_after = None;
+                    let more = resume.is_some();
+                    let Shape::Rows { after, .. } = &mut query.shape else { unreachable!() };
+                    if more { *after = resume; }
+                    (rows, more)
+                }
+                Answer::SectionRows { rows, resume } => {
+                    query.section_after = Some(resume);
+                    (rows, true)
+                }
+                other => panic!("expected rows, got {other:?}"),
+            };
+            delivered.extend(rows.into_iter().map(|(row, _)| (row.place, row.id, row.valid.from)));
+            if !more { return (delivered, page); }
+        }
+        unreachable!("a read ends")
+    }
+
+    /// Unrun. The three readers of an ordered page agree on every page, and the pages together are the whole read.
+    /// The page limits stop inside one row's slices, between two places at one suffix and between two suffixes.
+    /// The work bounds stop on the tied row, just before the end of the range and exactly at it.
+    #[tokio::test]
+    async fn the_three_ordered_readers_agree_on_every_page_and_deliver_each_row_once() {
+        const WORK: usize = read::SECTION_PAGE_WORK;
+        // The residual filter rejects every filler, so only the work bound can end those pages early.
+        for (fillers, residual, limits, pages) in [
+            (2, false, &[1, 2, 3, 4, 5, 6, 7][..], [None, None]),
+            // Ascending, the last candidate in the bound is `tie-1` at `zy`, and its twin at `zz` waits on the next page.
+            (WORK - 1, true, &[1, 2, 10][..], [Some(2), Some(2)]),
+            // The bound and the range end together, so nothing remains and no cursor is returned.
+            (WORK - 2, true, &[10][..], [Some(1), Some(1)]),
+        ] {
+            let (head, files, def) = build_indexed_db(Some(fillers)).await;
+            let compare = |column: &str, op, value| Filter::Compare { column: Column::Field(column.into()), op, value };
+            let mut terms = vec![compare("status", Compare::Eq, TV::Utf8("tied".into()))];
+            if residual { terms.push(compare("amount", Compare::Ne, TV::Int64(7))); }
+            let row = |place: &[u8], id: &[u8], from| (place.to_vec(), id.to_vec(), from);
+            let ties = [
+                row(b"zy", b"tie-1", 100), row(b"zy", b"tie-1", 400), row(b"zz", b"tie-1", 100), row(b"zz", b"tie-1", 400),
+            ];
+            for descending in [false, true] {
+                // A descending page reverses the suffixes. Places and slices still ascend.
+                let expected: Vec<_> = match (residual, descending) {
+                    (true, _) => ties.to_vec(),
+                    (false, false) => [row(b"zy", b"fill-0000", 100), row(b"zy", b"fill-0001", 100)].into_iter().chain(ties.clone()).collect(),
+                    (false, true) => ties.iter().cloned().chain([row(b"zy", b"fill-0001", 100), row(b"zy", b"fill-0000", 100)]).collect(),
+                };
+                for &limit in limits {
+                    for record in [false, true] {
+                        let query = Query {
+                            predicate: Predicate {
+                                table: def.table.clone(),
+                                places: BTreeSet::from([b"zy".to_vec(), b"zz".to_vec()]),
+                                families: BTreeSet::new(),
+                                valid: ValidSelect::All,
+                                filter: Some(Filter::And(terms.clone())),
+                            },
+                            shape: Shape::Rows {
+                                project: Projection::Columns(BTreeSet::from(["status".into(), "amount".into()])),
+                                order: vec![
+                                    OrderKey { column: Column::Field("amount".into()), descending },
+                                    OrderKey { column: Column::Id, descending },
+                                ],
+                                limit,
+                                after: None,
+                            },
+                            staged: Staged::default(),
+                            section_after: None,
+                        };
+                        let (delivered, read) = read_every_page(&head, &files, query, record).await;
+                        assert_eq!(delivered, expected, "fillers={fillers} descending={descending} limit={limit} record={record}");
+                        match pages[usize::from(descending)] {
+                            Some(pages) if limit == 10 => assert_eq!(read, pages),
+                            _ => assert!(read >= expected.len().div_ceil(limit as usize)),
+                        }
+                    }
+                }
+            }
+        }
     }
 
     /// An index key names no valid slice, so one nominated slice fetches its siblings. (Unrun.)
