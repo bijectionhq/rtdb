@@ -1514,7 +1514,8 @@ rule DropAndLossSelectOriginalEvidence {
     -- A Hot head with only its terminal reserve of two versions left admits no roll, wake or takeover, so an expired segment or a lost writer leaves it no Park.
     -- When such a head has no writer on this node, or its writer needs a roll that does not fit, the Drop fences the segment and seals End from Hot at the recovered end.
     -- Its envelope binds the predecessor, database, cut and the last segment's final batch, or no batch when that segment is empty.
-    -- Any other failed Park that leaves its writer held returns its error for a retry, and another node's writer that the keepers still hear keeps the Drop for its own node.
+    -- Any other failed Park that leaves its writer held returns its error for a retry.
+    -- A Hot head that names another node's writer keeps the Drop for that node until one exact read of the writer's own advertisement proves it gone, whether or not the keepers still hear it.
     -- The direct End carries no root, so disposal certifies the last segment from that batch and needs stored coverage for every earlier generation.
     -- Without a fence quorum such an undisputed head has no Drop, and only a declared loss can end it.
     -- Suspend, Restore, Move, a successor seal and a split need the parked root and stay refused on such a head.

@@ -3,14 +3,14 @@
 //!
 //! Each [`SealOp`] goes to the half that owns it. A seal that ends or restores a head this node holds `Hot`
 //! parks it first through [`Seats`], then seals from the parked version. A Drop fences the head directly instead when it is
-//! quarantined, or when it cannot park and no Hot install fits. A restore seals a `Cold` head; a `Standing` the seal
-//! carries is then committed by the annex CAS on the head it left.
+//! quarantined, or when it cannot park, no Hot install fits and any writer on another node is proved gone. A restore
+//! seals a `Cold` head; a `Standing` the seal carries is then committed by the annex CAS on the head it left.
 
 use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use logkeeper_contract::effects::Monotonic;
+use logkeeper_contract::effects::{Monotonic, WallClock};
 use rtdb_store::register::{Db, Pool};
 use rtdb_value::error::{Anomaly, Result};
 
@@ -36,11 +36,14 @@ pub struct NodeHeads {
     seats: Arc<Seats>,
     pools: Arc<dyn PoolLogs>,
     monotonic: Arc<dyn Monotonic>,
+    wall: Arc<dyn WallClock>,
 }
 
 impl NodeHeads {
-    pub fn new(heads: PoolHeads, seats: Arc<Seats>, pools: Arc<dyn PoolLogs>, monotonic: Arc<dyn Monotonic>) -> Self {
-        Self { heads, seats, pools, monotonic }
+    pub fn new(
+        heads: PoolHeads, seats: Arc<Seats>, pools: Arc<dyn PoolLogs>, monotonic: Arc<dyn Monotonic>, wall: Arc<dyn WallClock>,
+    ) -> Self {
+        Self { heads, seats, pools, monotonic, wall }
     }
 
     pub fn seats(&self) -> &Arc<Seats> { &self.seats }
@@ -139,6 +142,12 @@ impl HeadAuthority for NodeHeads {
                             if retries || !self.heads.only_ends(db, expected_version).await.unwrap_or(false) {
                                 return Err(error);
                             }
+                            // Another node's writer can park until its own advertisement proves it gone: the Drop goes to that node.
+                            if let Some(Place::Writer(writer)) = place
+                                && !self.seats.writer_gone(db, expected_version, writer, self.wall.as_ref()).await?
+                            {
+                                return Err(written_elsewhere(db));
+                            }
                             // No roll, wake or takeover can give this head a segment to park from.
                             self.seats.release(db).await;
                             expected_version
@@ -148,12 +157,7 @@ impl HeadAuthority for NodeHeads {
                 let due = self.seats.derive(db, Disposition::Ended(EndDisposition::Dropped)).await?;
                 let successor = version.checked_add(1).ok_or_else(|| rtdb_log::log_error(logkeeper_contract::Refusal::Exhausted))?;
                 self.seats.report_due(db, ReportPosition::cover(successor), &due).await?;
-                match self.heads.drop_selected(db, version, evidence).await {
-                    // The keepers still hear that writer, and it can park. A quarantined one never parks: retry until it is silent.
-                    Err(error) if error.code == rtdb_cell_records::errors::WRITER_NOT_SILENT && !standing.is_quarantined()
-                        && matches!(place, Some(Place::Writer(_))) => Err(written_elsewhere(db)),
-                    sealed => sealed,
-                }
+                self.heads.drop_selected(db, version, evidence).await
             }
             SealOp::End { expected_version, decision } => {
                 self.seats.require_hold_drained(db).await?;

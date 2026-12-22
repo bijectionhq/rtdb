@@ -398,7 +398,7 @@ impl Agent {
 
             }));
             let heads = PoolHeads::new(cell_id.clone(), pool.clone(), log.clone(), Arc::clone(&logs.pools), registers.control_records());
-            let node_heads = Arc::new(NodeHeads::new(heads, Arc::clone(&seats), Arc::clone(&logs.pools), Arc::clone(&monotonic)));
+            let node_heads = Arc::new(NodeHeads::new(heads, Arc::clone(&seats), Arc::clone(&logs.pools), Arc::clone(&monotonic), Arc::clone(&wall)));
             let reporter = rtdb_cell_due::due_runner::CellDueReporter::new(registers.clone(), pool.clone(), presence.node().as_str());
             let acts = Arc::new(LifecycleActs::new(
                 cell_id.clone(), pool.clone(), Arc::clone(&tenancies),

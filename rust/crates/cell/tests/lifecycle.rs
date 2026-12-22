@@ -227,7 +227,8 @@ async fn a_drop_seals_end_and_reports_disposal() {
 }
 
 /// At `u64::MAX - 2` no wake or takeover fits. A Hot head whose writer is gone can then neither park nor be seated,
-/// so the drop ends it directly, on its own node or on another. With one more version left the same drop is refused.
+/// so the drop ends it directly, on its own node or on another. With one more version left the same drop is refused, and
+/// so is a drop on another node while the writer's own node still advertises itself.
 #[tokio::test]
 async fn a_drop_ends_a_hot_head_that_no_node_can_seat_or_park() {
     for elsewhere in [false, true] {
@@ -254,6 +255,13 @@ async fn a_drop_ends_a_hot_head_that_no_node_can_seat_or_park() {
 
         logs.advance_head(&address, HeadVersion(u64::MAX - 2)).await;
         assert!(dropper.wake(db).await.is_err());
+        if elsewhere {
+            advertise(&registers, &p, &log_member(key(1)), key(1)).await;
+            let routed = y.acts.drop_database(db, &name, record(), DropScope::Ordinary).await.unwrap_err();
+            assert_eq!(routed.code, rtdb_database::errors::DATABASE_NOT_HELD, "the dispatcher sends the drop to its writer");
+            assert!(matches!(head(&x.log, db).await.value, Head::Hot { .. }));
+            expire(&registers, &p, &log_member(key(1))).await;
+        }
         let outcome = dropper.acts.drop_database(db, &name, record(), DropScope::Ordinary).await.expect("the direct End");
         assert!(matches!(outcome, LifecycleOutcome::Dropped { database, .. } if database == db));
         let ended = head(&x.log, db).await;
@@ -261,6 +269,34 @@ async fn a_drop_ends_a_hot_head_that_no_node_can_seat_or_park() {
         assert!(matches!(ended.value, Head::End { root: None, cause: EndCause::Terminal { last: Some(_), .. }, .. }));
         assert!(registers.control_records().dropped(&p, db).await.unwrap().is_some());
     }
+}
+
+/// The keepers stop hearing an idle writer long before its node is gone. At the last versions a drop on another node leaves
+/// that writer its park, and the same drop on its own node ends with the parked root.
+#[tokio::test]
+async fn a_drop_elsewhere_leaves_an_idle_writer_its_park_at_the_last_versions() {
+    let registers = registers();
+    let storage = Arc::new(FakeStorage::default());
+    let p = pool("p");
+    let logs = ScopedLogs::new();
+    let x = logs.node(&registers, &storage, vec![p.clone()], "x", key(1));
+    let y = logs.node(&registers, &storage, vec![p.clone()], "y", key(2));
+    advertise(&registers, &p, &log_member(key(1)), key(1)).await;
+    let db = created(&registers, &x, "n").await;
+    assert_eq!(x.wake(db).await.expect("wake"), Outcome::Writing { db });
+    x.seats.append_history_window(db, Duration::from_secs(60 * 60)).await.unwrap();
+    logs.advance_head(&x.log.database(db.0).db.clone(), HeadVersion(u64::MAX - 2)).await;
+
+    let name = DatabaseName::parse("n").unwrap();
+    let record = || DropRecord { unreadable_by_micros: wall_millis() * 1_000 + 60_000_000, origin: Default::default() };
+    let routed = y.acts.drop_database(db, &name, record(), DropScope::Ordinary).await.unwrap_err();
+    assert_eq!(routed.code, rtdb_database::errors::DATABASE_NOT_HELD);
+    assert_eq!(head(&x.log, db).await.version, HeadVersion(u64::MAX - 2));
+
+    x.acts.drop_database(db, &name, record(), DropScope::Ordinary).await.expect("the writer's node parks, then ends");
+    let ended = head(&x.log, db).await;
+    assert_eq!(ended.version, HeadVersion(u64::MAX));
+    assert!(matches!(ended.value, Head::End { root: Some(_), .. }));
 }
 
 /// §2.10-H.19 U7 (HC7): an End is refused, retryable `hold-draining`, while the family slot holds an instance its database

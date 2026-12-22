@@ -436,7 +436,9 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
             residency: Arc::clone(&residency),
         }));
         let heads = PoolHeads::new(Cell::new("cell"), pool.clone(), own, logs.clone(), registers.control_records());
-        let node_heads = Arc::new(NodeHeads::new(heads, seats.clone(), logs.clone(), rtdb_effects::system::monotonic()));
+        let node_heads = Arc::new(NodeHeads::new(
+            heads, seats.clone(), logs.clone(), rtdb_effects::system::monotonic(), rtdb_effects::system::wall(),
+        ));
         let reporter = rtdb_cell_due::due_runner::CellDueReporter::new(registers.clone(), pool.clone(), "node");
         (Arc::new(LifecycleActs::new(
             Cell::new("cell"),

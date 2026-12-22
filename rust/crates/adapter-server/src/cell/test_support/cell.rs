@@ -722,6 +722,7 @@ pub fn node(
         Arc::clone(&seats),
         pools,
         Arc::clone(effects.monotonic()),
+        Arc::clone(effects.wall()),
     ));
     let reporter = CellDueReporter::new(registers.clone(), pool.clone(), name);
     let acts = Arc::new(LifecycleActs::new(

@@ -1908,6 +1908,12 @@ Written, not run (no cargo, no terraform under the owner rule):
   `terminal-successor`, `standing`, `drop-deadline` and `seal-evidence`.
   No test covers a temporary Park error at the last versions.
 
+- fix(cell): a Drop ends another node's Hot head only once its writer is proved gone.
+  Unbuilt and unrun.
+  Owes `cargo test --locked -p rtdb-cell`, including `a_drop_ends_a_hot_head_that_no_node_can_seat_or_park` and
+  `a_drop_elsewhere_leaves_an_idle_writer_its_park_at_the_last_versions`, a build of the `rtdb-adapter-server` and
+  `rtdb-host` test fixtures, and the shell gate with `terminal-successor` and `tenure-fences`.
+
 - fix(cell): a Drop ends a quarantined database whose incident records no held batch.
   Unbuilt and unrun. `HotDrop` gains `sent`, a hard cutover.
   Owes `cargo test --locked -p rtdb-cell`, including `a_drop_without_a_held_batch_ends_at_the_fenced_tail_and_binds_its_incident`,

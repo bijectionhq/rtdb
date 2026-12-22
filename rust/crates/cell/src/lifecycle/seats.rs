@@ -24,6 +24,8 @@ use logkeeper_contract::{
     CheckpointEvidence, DurablePoint, Head, HeadVersion, KeyDigest, Lsn, Next, Predecessor, Refusal, RootBasis,
     SealSettlement, SegmentRef, Sealed, Versioned, WriteError, Writer as LogWriter,
 };
+use rtdb_cell_membership::dispatch::DispatchBudget;
+use rtdb_cell_membership::membership::{HotWriter, Membership, NamedWriter};
 use rtdb_cell_records::standing::errors::STANDING_STATE;
 use rtdb_fold_persisted::persisted::history::ForkFrom;
 use rtdb_fold_persisted::durable_roots::{ColdImage as RootImage, ColdRoot};
@@ -427,6 +429,26 @@ impl Seats {
     pub(crate) fn matches_active_tenure(&self, observed: &HeadObservation, serving: &Seat, writer_epoch: u64) -> bool {
         matches!(decide::place(&observed.head, self.me, &self.pool), Place::Here)
             && serving.writer().matches_observed_head(observed, writer_epoch)
+    }
+
+    /// Whether the `Hot` head of `db` at `version` names `writer` and one exact read of that writer's own advertisement
+    /// proves it gone. A live, unreadable or unverifiable writer is not gone.
+    pub(super) async fn writer_gone(
+        &self, db: Db, version: u64, writer: KeyDigest, wall: &dyn logkeeper_contract::effects::WallClock,
+    ) -> Result<bool> {
+        let Some(observed) = self.observe(db).await? else { return Ok(false) };
+        let Some(subject) = HotWriter::bound(&self.log(db), &observed.head) else { return Ok(false) };
+        let deadline = DispatchBudget::standard(self.own.monotonic());
+        let NamedWriter::Absent(absence) =
+            Membership::exact_writer_standing(&self.records, &self.cell, self.pool(), subject, wall, &deadline).await
+        else {
+            return Ok(false);
+        };
+        let gone = absence.names(version, writer);
+        if gone {
+            absence.trace_nomination();
+        }
+        Ok(gone)
     }
 
     /// Releases any writer this node still holds for `db` once the head left its tenure, under the caller's turn. Read

@@ -838,6 +838,7 @@ fn node_with_logs<L>(
         Arc::clone(&seats),
         pools,
         Arc::clone(effects.monotonic()),
+        Arc::clone(effects.wall()),
     ));
     let reporter = CellDueReporter::new(registers.clone(), pool.clone(), name);
     let acts = Arc::new(LifecycleActs::new(
@@ -949,6 +950,20 @@ pub async fn advertise(registers: &DueStore, pool: &Pool, name: &str, me: KeyDig
     let records = registers.control_records();
     let key = records.member_key(pool, &node).expect("key");
     records.members().create(&key, &record).await.expect("advertise");
+}
+
+/// The member name that a genesis written by `me` binds: the log node of a [`ScopedLogs`] node.
+pub fn log_member(me: KeyDigest) -> String {
+    uuid::Uuid::from_u128(u128::from(me[0])).to_string()
+}
+
+/// Ends the lease of the member `name` as if it had stopped renewing.
+pub async fn expire(registers: &DueStore, pool: &Pool, name: &str) {
+    let records = registers.control_records();
+    let key = records.member_key(pool, &NodeId::new(name)).expect("key");
+    let mut member = records.members().read(&key).await.expect("read").expect("an advertised member");
+    member.value.expires_at_millis = 0;
+    records.members().cas(&key, Some(&member.tag), &member.value).await.expect("expire").applied().expect("one writer");
 }
 
 pub fn wall_millis() -> i64 {

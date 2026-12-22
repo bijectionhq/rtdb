@@ -1400,6 +1400,10 @@ Drop therefore ends that head directly.
 `PoolHeads::drop_selected` then fences the segment, reads the batch that ends at the recovered cut and selects a `HotDrop` envelope in the same End CAS.
 For an undisputed database, only a head version that admits no Hot install allows this.
 A writer that this node still holds keeps the head for another Park, unless its Park was refused `rtdb/log-exhausted` because the roll it needs does not fit.
+A writer on another node keeps the head too, even an idle one that the keepers no longer hear.
+The Drop refuses `rtdb/database-not-held`, and `PoolActs::dispatch` forwards it to that writer's node, which parks and ends with a root.
+Only an exact read of that writer's own advertisement that proves it gone lets this node end the head.
+A read that cannot decide refuses in the same way.
 A Park that fails after it released its writer leaves no writer that could be seated again, so the same Drop then ends the head directly.
 A segment without a fence quorum still needs a declared loss.
 Disposal certifies only the last segment from the selected batch.
