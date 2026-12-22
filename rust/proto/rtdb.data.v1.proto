@@ -59,8 +59,9 @@ import public "data/types.proto";
 // appends, Shape feeds of its interval, forks and splits, and Recover
 // lifecycle Create, Fork, Restore and Drop. A feed-key interval admits a database
 // request only when the named database's birth feed key lies inside it.
-// Database requests carry the current name in their database field and the
-// 16-byte database id. Each reply to a database request echoes the request's
+// Database requests carry the current name, or the id in its hyphenated text
+// form, in their database field and the 16-byte database id. The id form is
+// never read as a name, and it alone addresses a database without a name. Each reply to a database request echoes the request's
 // database id. A request reaching a rebound name is refused Gone, with its
 // rescope.
 //

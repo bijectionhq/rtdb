@@ -172,10 +172,14 @@ impl PoolReads {
         {
             return Err(ProtectedRowUnreadable.into());
         }
-        let name = binding.birth.name.ok_or(ProtectedRowUnreadable)?;
-        if root_name.is_some_and(|wanted| wanted != name)
-            || records.name(home, &name).await?.and_then(|name| name.value.serving()) != Some(db)
-        {
+        // The route above already places a root without a name in its home.
+        let served = match &binding.birth.name {
+            Some(name) => records.name(home, name).await?.and_then(|name| name.value.serving()) == Some(db),
+            None => true,
+        };
+        let asked = root_name.is_none_or(|wanted| super::named_id(wanted)
+            .map_or_else(|| binding.birth.name.as_deref() == Some(wanted), |id| id == root));
+        if !served || !asked {
             return Err(ProtectedRowUnreadable.into());
         }
         let store = self.opener.store().as_ref();

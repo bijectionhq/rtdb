@@ -1,7 +1,7 @@
 //! A pool member's reads of databases it may not write (Passive Object).
 //!
-//! A node and a follower serve a bounded pool read alike: the name resolves through the pool's `name/` binding, the
-//! tenant's provisioned access admits the caller, and the read is served from a followed handle ([`Followers`]) whose
+//! A node and a follower serve a bounded pool read alike: the name resolves through the pool's `name/` binding,
+//! or is the database's id, the tenant's provisioned access admits the caller, and the read is served from a followed handle ([`Followers`]) whose
 //! replica folds the database's log. A [`ReplicaRead`] carries the caller's bound or the writer's certified cut.
 //! The reader's scope check reads the database's own log
 //! ([`open_pool_follower`]), so a process that seats no writer serves the same reads under
@@ -59,15 +59,20 @@ impl PoolReads {
 
     pub fn pool(&self) -> &Pool { &self.pool }
 
-    /// The database `name` serves in this pool, if `user` may reach it.
+    /// The database that `name` serves in this pool, if `user` may reach it. A `name` in the form of a database id is that
+    /// id and never a binding: a fork can have no name, and a database can bear another one's id as its name. Both end at
+    /// [`Self::attachment_access`], which is closed for a database that this pool does not serve.
     pub async fn admit(
         &self, name: &str, user: Option<rtdb_domain::tenant::TenantMember<'_>>,
         capability: Option<&rtdb_trust::trust_roots::AdmittedCapability>,
     ) -> Result<(DatabaseId, AttachmentAccess)> {
         let unknown = || Anomaly::gone("The pool has no binding for this database");
-        let db_id = self.registers.control_records().name(&self.pool, name).await?
-            .and_then(|name| name.value.serving()).map(|db| DatabaseId::from(db.0))
-            .ok_or_else(unknown)?;
+        let db_id = match named_id(name) {
+            Some(id) => id,
+            None => self.registers.control_records().name(&self.pool, name).await?
+                .and_then(|name| name.value.serving()).map(|db| DatabaseId::from(db.0))
+                .ok_or_else(unknown)?,
+        };
         let access = self.attachment_access(Db(db_id.uuid())).await?;
         if !access.admits(user) {
             return Err(unknown());
@@ -179,6 +184,11 @@ impl PoolReads {
         };
         Ok(if bound { binding.access } else { AttachmentAccess::default() })
     }
+}
+
+/// The database id that a data request gives where a name stands, in the one spelling that RTDB writes.
+fn named_id(name: &str) -> Option<DatabaseId> {
+    uuid::Uuid::parse_str(name).ok().filter(|id| !id.is_nil() && id.to_string() == name).map(DatabaseId::from)
 }
 
 /// Where a read follower finds the home of a database: the member the database's head names as its writer, by the member records
@@ -363,6 +373,43 @@ mod tests {
         assert_eq!(reads.admit("unprovisioned", Some(rtdb_domain::tenant::TenantMember::Local { subject: "bob", incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]) }), None).await.unwrap_err(), absent);
         assert_eq!(reads.admit("provisioned", Some(rtdb_domain::tenant::TenantMember::Local { subject: "bob", incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]) }), None).await.unwrap_err(), absent);
         assert_eq!(reads.admit("provisioned", Some(rtdb_domain::tenant::TenantMember::Local { subject: "alice", incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]) }), None).await.unwrap().0, DatabaseId::from(provisioned.0));
+    }
+
+    #[tokio::test]
+    async fn an_id_addresses_a_database_with_or_without_a_name_and_never_a_binding() {
+        use rtdb_cell_records::records::NamedRecord;
+        use rtdb_database::attached::TenantAccess;
+
+        let host = HostedCell::new(Arc::new(|| Timestamp(10)));
+        let scope = CellLogs::scope();
+        let cell = Cell::new(scope.cell.as_str());
+        let (pool, elsewhere) = (Pool::new(scope.pool.name.as_str()), Pool::new("elsewhere"));
+        let registers = DueStore::in_memory();
+        let records = registers.control_records();
+        let statement = || rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap();
+        let [unnamed, away, named, decoy] = [31, 32, 33, 34].map(|id| Db(Uuid::from_u128(id)));
+        for (db, at) in [(unnamed, &pool), (away, &elsewhere)] {
+            records.create_named(&cell, db, &NamedRecord {
+                name: None, birth_access: Some(TenantAccess::Open), ..NamedRecord::new("unused", statement())
+            }).await.unwrap();
+            records.publish_unnamed_route(&cell, at, db).await.unwrap();
+        }
+        let borrowed = unnamed.to_string();
+        for (name, db) in [("named", named), (borrowed.as_str(), decoy)] {
+            records.create_named(&cell, db, &NamedRecord {
+                birth_access: Some(TenantAccess::Open), ..NamedRecord::new(name, statement())
+            }).await.unwrap();
+            records.put_name(&pool, name, None, &NameRecord::bound(db)).await.unwrap();
+        }
+        let reads = PoolReads::new(PoolReadsParts {
+            cell, registers, views: views(pool, host.logs().observer_pool(), host.storage()), max_followed: 1,
+        });
+        for db in [unnamed, named] {
+            assert_eq!(reads.admit(&db.to_string(), None, None).await.unwrap().0, DatabaseId::from(db.0));
+        }
+        assert!(reads.admit(&away.to_string(), None, None).await.unwrap_err().is_gone(), "another pool serves it");
+        assert!(reads.admit(&Uuid::from_u128(35).to_string(), None, None).await.unwrap_err().is_gone());
+        assert!(reads.admit(&unnamed.0.simple().to_string(), None, None).await.unwrap_err().is_gone(), "one spelling only");
     }
 
     #[tokio::test]
