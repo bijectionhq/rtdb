@@ -107,7 +107,6 @@
     "proof::cut::FrameSegment::sealed": "rust/crates/tx/src/replay/cut.rs",
     "proof::laws::emitted_own": "verification/verus/segment_boundary/laws.rs",
     "proof::laws::own_evidence": "verification/verus/segment_boundary/laws.rs",
-    "proof::cursor::lost": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
     "proof::cursor::serves": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
     "proof::cursor::after": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
     "proof::laws::succession": "verification/verus/segment_boundary/laws.rs",
@@ -125,7 +124,8 @@
     "proof::cursor::Kept::head": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
     "proof::cursor::Kept::serving": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
     "proof::cursor::Serving::head": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-    "proof::laws::retry_after_succession": "verification/verus/segment_boundary/laws.rs"
+    "proof::laws::retry_after_succession": "verification/verus/segment_boundary/laws.rs",
+    "proof::cursor::admits": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs"
   },
   "controls": {
     "reject_last_id": {
@@ -1602,14 +1602,14 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-          "find": "Some(end) => end.max(acknowledged),",
-          "replace": "Some(_) => acknowledged,"
+          "find": "match installed { Some(last) => last <= head, None => true }\n}",
+          "replace": "match installed { Some(_) => true, None => true }\n}"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-          "function": "lost",
+          "function": "admits",
           "category": "postcondition not satisfied"
         }
       ]
@@ -1626,7 +1626,7 @@
       "expect": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-          "function": "lost",
+          "function": "kept",
           "category": "postcondition not satisfied"
         }
       ]
@@ -1636,14 +1636,14 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-          "find": "if head < protected { Some(protected) }",
-          "replace": "if head <= protected { Some(protected) }"
+          "find": "    acknowledged <= head && match installed",
+          "replace": "    acknowledged < head && match installed"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-          "function": "lost",
+          "function": "admits",
           "category": "postcondition not satisfied"
         }
       ]
@@ -1705,12 +1705,12 @@
       ]
     },
     "succession_contract_without_installed": {
-      "defect": "The loss contract forgets the installation, so a successor may lose a settled end.",
+      "defect": "The admission contract forgets the installation, so a successor may lose a settled end.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-          "find": "(out is None) == (acknowledged <= head && (installed matches Some(end) ==> end <= head)),",
-          "replace": "(out is None) ==> acknowledged <= head,"
+          "find": "ensures out == (acknowledged <= head && match installed { Some(last) => last <= head, None => true }),",
+          "replace": "ensures out ==> acknowledged <= head,"
         }
       ],
       "expect": [
@@ -1867,8 +1867,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
-          "find": "Some(protected) => Err(protected),",
-          "replace": "Some(_) => Ok(Kept { acknowledged, head }),"
+          "find": "    } else {\n        Err(match installed {",
+          "replace": "    } else if true {\n        Ok(Kept { acknowledged, head })\n    } else {\n        Err(match installed {"
         }
       ],
       "expect": [

@@ -24,9 +24,9 @@ Recovery and restart, `rust/crates/writer/src/pipeline/writer/recovery.rs::recov
 - `resume_position(stream, head, through)` resumes the sequencer at `max(through, version(head))`
   (`RTDB.StreamBasis.resume`) and sets `writer.acknowledged = head`.
 
-Both guards are the Verus-checked `recovery/cursor.rs` `lost` and `serves`, whose contracts are `headAdmits` and
-`prefixAdmits` here (Verus `segment_boundary` `laws::succession`). Their calls are bound in
-`shells/funded-clock-range.json` with mutation controls in `shell_tests/writer.py`.
+Both guards are the Verus-checked `recovery/cursor.rs` `admits` and `serves`, linked to `headAdmits` and
+`prefixAdmits` here (link area `writer_recovery`, Verus `segment_boundary` `laws::succession`). The arguments of
+the token calls are bound in `shells/funded-clock-range.json` with mutation controls in `shell_tests/writer.py`.
 `Schedule.recoveryAdmits` alone accepts the trimmed and the wrong-origin histories below (`head_only_admits_gap`,
 `head_only_admits_wrong_origin`); `admits` refuses both.
 

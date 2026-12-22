@@ -1743,3 +1743,8 @@ Written, not run (no cargo, no terraform under the owner rule):
   `Kept::serving` takes the replayed prefix's head and forms `Serving` only when it equals the kept head;
   Verus `laws::retry_after_succession` shows a retry after a lost acknowledgement reads the original transaction.
   Owes: cargo check/test -p rtdb-writer; Verus segment_boundary (baseline + succession_*); shell funded-clock-range and group-commit tests.
+
+- refactor(writer): decide writer succession by guards linked to the Lean recovery model.
+  `cursor::admits` replaces `cursor::lost` inside `kept`; link area `writer_recovery` proves `admits` and `serves` equal to
+  `Schedule.recoveryAdmits` and `SeatRecovery.Recovery.prefixAdmits`; the lost-head withdrawal text rule is deleted.
+  Owes: cargo check -p rtdb-writer; Verus segment_boundary (succession_*); link run --area writer_recovery; shell funded-clock-range tests.

@@ -858,21 +858,21 @@ pub fn succession(
     current: u64, applied: crate::basis_head::AppliedBasis, recorded: Option<crate::scoped_head::RecordedCut>,
     base: Lsn, live: crate::live::Boundary,
 ) {
-    let lost = crate::cursor::lost(acknowledged, installed, head);
+    let admitted = crate::cursor::admits(acknowledged, installed, head);
     let serves = crate::cursor::serves(writer_epoch, prefix_epoch, acknowledged, floor);
     let row = applied.row_cut().0;
     let captured = applied.capture(Version(current), recorded);
     let resumed = crate::cursor::after(head, current, row);
-    let kept = crate::cursor::lost(head, None, head);
-    assert(kept is None);
-    if matches!(lost, None) && serves {
+    let own_head = crate::cursor::admits(head, None, head);
+    assert(own_head);
+    if admitted && serves {
         let own = crate::cursor::serves(writer_epoch, prefix_epoch, head, floor);
         assert(own);
         assert(installed matches Some(end) ==> end <= head);
         assert(acknowledged <= head && floor <= acknowledged + 1);
         assert(prefix_epoch <= writer_epoch);
     }
-    if matches!(lost, None) && !serves {
+    if admitted && !serves {
         // Refused for a newer authority, or for a trimmed position just above the acknowledged end.
         assert(prefix_epoch > writer_epoch || acknowledged + 1 < floor);
     }
@@ -895,7 +895,7 @@ pub fn succession(
     // which is exactly the fresh head, so a retry of any of them reads the successor's replayed state.
     match crate::cursor::kept(acknowledged, installed, head) {
         Ok(kept) => {
-            assert(matches!(lost, None));
+            assert(admitted);
             let replay = kept.head();
             assert(replay == head);
             match kept.serving(writer_epoch, prefix_epoch, head, floor) {
@@ -908,7 +908,7 @@ pub fn succession(
                 None => assert(!serves),
             }
         }
-        Err(protected) => assert(lost == Some(protected)),
+        Err(protected) => assert(!admitted && head < protected),
     }
 }
 

@@ -1,0 +1,30 @@
+[
+  {
+    "name": "admits_drops_installed",
+    "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+    "find": "ensures out == (acknowledged <= head && match installed { Some(last) => last <= head, None => true }),",
+    "replace": "ensures out == (acknowledged <= head),",
+    "theorem": "link_admits"
+  },
+  {
+    "name": "admits_refuses_equal_head",
+    "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+    "find": "ensures out == (acknowledged <= head && match installed { Some(last) => last <= head, None => true }),",
+    "replace": "ensures out == (acknowledged < head && match installed { Some(last) => last <= head, None => true }),",
+    "theorem": "link_admits"
+  },
+  {
+    "name": "serves_newer_authority",
+    "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+    "find": "ensures out == (prefix_epoch <= writer_epoch && floor <= acknowledged + 1),",
+    "replace": "ensures out == (floor <= acknowledged + 1),",
+    "theorem": "link_serves"
+  },
+  {
+    "name": "serves_trimmed_floor",
+    "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+    "find": "ensures out == (prefix_epoch <= writer_epoch && floor <= acknowledged + 1),",
+    "replace": "ensures out == (prefix_epoch <= writer_epoch && floor <= acknowledged + 2),",
+    "theorem": "link_serves"
+  }
+]

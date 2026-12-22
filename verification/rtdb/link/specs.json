@@ -275,7 +275,12 @@
       "opening": "RTDB.Recovery.CheckpointReadback.opening"
     },
     "types": {
-      "rust/crates/tx/src/replay/checkpoint.rs": ["Image", "Scan", "Refused", "Opened"]
+      "rust/crates/tx/src/replay/checkpoint.rs": [
+        "Image",
+        "Scan",
+        "Refused",
+        "Opened"
+      ]
     },
     "rust/crates/fold-persisted/src/catalog/readback.rs": {
       "names_publication": "RTDB.Recovery.CheckpointReadback.namesPublication",
@@ -284,6 +289,12 @@
     },
     "rust/crates/tx/src/replay/anchor.rs": {
       "digest_match": "RTDB.Recovery.CheckpointReadback.digestMatch"
+    }
+  },
+  "writer_recovery": {
+    "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs": {
+      "admits": "RTDB.System.Multi.Schedule.recoveryAdmits",
+      "serves": "RTDB.System.Multi.SeatRecovery.Recovery.prefixAdmits"
     }
   }
 }

@@ -22,26 +22,18 @@ pub(super) fn after(head: u64, current: u64, through: u64) -> Option<(u64, u64)>
     Some((decided, next))
 }
 
-/// The end a fresh head lost: the larger of the acknowledged end and a settled installation, when the head falls below
-/// it. Recovery withdraws before replay whenever this is `Some`.
+/// Whether a fresh head keeps the writer's acknowledged end and any settled installation: Lean
+/// `Schedule.recoveryAdmits`, bound by the `writer_recovery` link area. Recovery replays only through a head it admits.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        (out is None) == (acknowledged <= head && (installed matches Some(end) ==> end <= head)),
-        out matches Some(protected) ==> head < protected
-            && (protected == acknowledged || installed == Some(protected))
-            && acknowledged <= protected
-            && (installed matches Some(end) ==> end <= protected),
+    ensures out == (acknowledged <= head && match installed { Some(last) => last <= head, None => true }),
 ))]
-pub(super) fn lost(acknowledged: u64, installed: Option<u64>, head: u64) -> Option<u64> {
-    let protected = match installed {
-        Some(end) => end.max(acknowledged),
-        None => acknowledged,
-    };
-    if head < protected { Some(protected) } else { None }
+pub(super) fn admits(acknowledged: u64, installed: Option<u64>, head: u64) -> bool {
+    acknowledged <= head && match installed { Some(last) => last <= head, None => true }
 }
 
 /// Whether a replayed prefix may serve the recovering writer: written under no newer authority, and retaining every
-/// position above the writer's acknowledged end.
+/// position above the writer's acknowledged end. Lean `SeatRecovery.Recovery.prefixAdmits`, bound by the
+/// `writer_recovery` link area.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (prefix_epoch <= writer_epoch && floor <= acknowledged + 1),
 ))]
@@ -75,7 +67,8 @@ verus! {
 }
 
 /// The fresh head `head` kept by a writer that acknowledged through `acknowledged` and settled an installation through
-/// `installed`, or the end it lost.
+/// `installed`, or the end it lost: the larger of the acknowledged end and the installation. Recovery withdraws
+/// before replay on the lost end.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         (out is Ok) == (acknowledged <= head && (installed matches Some(end) ==> end <= head)),
@@ -86,9 +79,13 @@ verus! {
             && (installed matches Some(end) ==> end <= protected),
 ))]
 pub(super) fn kept(acknowledged: u64, installed: Option<u64>, head: u64) -> Result<Kept, u64> {
-    match lost(acknowledged, installed, head) {
-        Some(protected) => Err(protected),
-        None => Ok(Kept { acknowledged, head }),
+    if admits(acknowledged, installed, head) {
+        Ok(Kept { acknowledged, head })
+    } else {
+        Err(match installed {
+            Some(end) => end.max(acknowledged),
+            None => acknowledged,
+        })
     }
 }
 
