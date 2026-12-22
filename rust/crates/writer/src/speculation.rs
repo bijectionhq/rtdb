@@ -1978,7 +1978,7 @@ mod tests {
         within: Option<rtdb_typed::submit::HistoryWindow>,
     ) -> GuardedWrite {
         let submit = rtdb_typed::submit::Submit {
-            fence_lineage: None,
+            fence_lineage: None, blinding: None,
             database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId([1; 16])).bytes(),
             retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([retry.max(1); 16]).unwrap(),
             guards,

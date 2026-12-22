@@ -66,6 +66,9 @@ pub fn restore_cap_time_micros(cap_micros: i64, scope_change: Option<&RestoreSco
 /// to its batch at `position` at system time `cap` (microseconds).
 /// `previous_marker` names the immediately preceding `Restored` section's marker version, or `None`
 /// for the first restore after birth.
+///
+/// `position` and the whole of `scope_change` must stay in the record. Where the writer stopped after the append, whoever
+/// finishes the restore has its target and its scope from here alone.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Restored {
     pub cap: i64,

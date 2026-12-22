@@ -1644,7 +1644,7 @@ mod tests {
         assert!(writer.head().meta.staging_root().charged_bytes() > 0);
 
         let request = GuardedWrite::adapter([1; 32], Submit {
-            fence_lineage: None, database_id: binding.db_log.bytes(), retry_key: RetryIdentity::perpetual([6; 16]).unwrap(),
+            fence_lineage: None, blinding: None, database_id: binding.db_log.bytes(), retry_key: RetryIdentity::perpetual([6; 16]).unwrap(),
             guards: vec![], ops: vec![erase()], alternative: None, within: None,
         });
         let epoch = writer.authority().unwrap();

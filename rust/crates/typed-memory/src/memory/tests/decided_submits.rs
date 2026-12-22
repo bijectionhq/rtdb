@@ -1,0 +1,271 @@
+//! A recorded decision installs exactly what the live decision left.
+
+use super::*;
+use rtdb_history::history_pin::{FeedPinRequest, PinClass, PinSettling, PinTerms, SettlesOn, settling_key};
+use rtdb_history::row_deadline::Edit;
+use rtdb_typed::submit::{
+    AdmittedBoundFit, Alternative, Blinding, BoundDebit, BoundDebits, BoundDisposition, BoundGroup, Condition, HistoryWindow, Key,
+    RowDeadlineAddress, RowDeadlineEdit, reaction::{ReactionInterest, ReactionMutation}, receipt_key,
+};
+
+const PRINCIPAL: Digest = [4; 32];
+const KEY: [u8; 32] = [9; 32];
+
+fn group(scope: &str) -> BoundGroup {
+    BoundGroup { table: table(), index: "charges".into(), scope: vec![Value::Utf8(scope.into())] }
+}
+
+fn seat(id: u8, scope: &str, unit: &[u8]) -> Mutation {
+    let Mutation::Put { table, mut row } = put(id, scope, unit) else { panic!("a put") };
+    row.bound_debits = BoundDebits::new(vec![BoundDebit { group: group(scope), disposition: BoundDisposition::Refuse }]).unwrap();
+    Mutation::Put { table, row }
+}
+
+/// One seat for each body. The seat of `alice` is taken.
+fn seated() -> MemoryDatabase {
+    let Mutation::Define(mut def) = definition() else { panic!("a table definition") };
+    def.indexes = vec![IndexDef { name: "charges".into(), kind: IndexKind::Total {
+        group_by: vec!["body".into()], sums: Vec::new(), keeps_erased: false, overflow: Default::default(), on_expire: Default::default(),
+        bound: Some(rtdb_typed::model::TotalBound::new(String::new(), 1, vec!["body".into()])),
+    } }];
+    let mut db = MemoryDatabase::create([1; 16], KEY);
+    apply(&mut db, 1, vec![Mutation::Define(def)]);
+    apply(&mut db, 2, vec![seat(1, "alice", b"unit/kept")]);
+    db
+}
+
+fn submission(ops: Vec<Mutation>) -> Submit {
+    Submit {
+        fence_lineage: None, blinding: None, database_id: LogId::of(DatabaseId([1; 16])).bytes(), retry_key: perpetual_key(3),
+        guards: Vec::new(), alternative: None, within: None, ops,
+    }
+}
+
+fn decide(db: &mut MemoryDatabase, request: &Submit) -> (SubmitOrder, Option<DecidedSubmit>) {
+    db.submit_ordered_recording(request, PRINCIPAL, &DecisionVisibility::unrestricted(), Timestamp(3),
+        &reservation::Order { attempt: None }, Some(7), None, None).expect("no epoch was asked for")
+}
+
+fn record(db: &mut MemoryDatabase, request: &Submit) -> DecidedSubmit { decide(db, request).1.expect("a decision that takes a position") }
+
+/// The same request again, under the custody position it named first.
+fn again(db: &mut MemoryDatabase, request: &Submit) -> String {
+    let (answer, recorded) = decide(db, request);
+    assert!(recorded.is_none(), "an answered key decides nothing");
+    format!("{answer:?}")
+}
+
+/// Every root of the engine: the retained states, positions, reads, floors, receipts, pins and erases.
+fn whole(db: &MemoryDatabase) -> Vec<u8> { db.export_full_snapshot_bytes().unwrap() }
+
+fn denied_by_capacity() -> Submit { submission(vec![seat(3, "alice", b"unit/denied")]) }
+
+fn denied_by_fit() -> Submit {
+    Submit {
+        alternative: Some(Alternative {
+            condition: Condition::AdmittedBoundFit(AdmittedBoundFit::new(vec![group("alice")]).unwrap()),
+            on_false: vec![seat(4, "bob", b"unit/other")],
+        }),
+        ..denied_by_capacity()
+    }
+}
+
+fn arms_a_deadline() -> Submit {
+    submission(vec![seat(2, "bob", b"unit/new"), Mutation::RowDeadline(RowDeadlineEdit {
+        address: RowDeadlineAddress {
+            key: Key { table: table().table_ref(), bytes: rtdb_value::place::row_key(b"one", &[2]).into() }, role: "due".into(),
+        },
+        edit: Edit::Set { at_micros: 40 },
+    })])
+}
+
+fn enrolls_a_reaction() -> Submit {
+    let interest = ReactionInterest::new(uuid::Uuid::from_u128(73), table(), None, None).unwrap();
+    submission(vec![seat(2, "bob", b"unit/new"), Mutation::Reaction(ReactionMutation::Enroll(interest))])
+}
+
+fn closes_a_generation() -> Submit { submission(vec![erase_unit(&GenerationUnit { protection: [8; 32], generation: 4 }.to_unit())]) }
+
+fn too_late() -> Submit {
+    Submit { within: Some(HistoryWindow::Before(Timestamp(3))), ..submission(vec![seat(2, "late-word", b"unit/new")]) }
+}
+
+fn decisions() -> Vec<(&'static str, Submit)> {
+    let mut other = definition();
+    let Mutation::Define(def) = &mut other else { panic!("a table definition") };
+    def.table = TableName::new("app", "others").unwrap();
+    vec![
+        ("puts and deletes", submission(vec![
+            seat(2, "bob", b"unit/new"),
+            Mutation::Delete { table: table(), place: b"one".to_vec(), id: vec![1], units: Default::default() },
+        ])),
+        ("deadline", arms_a_deadline()),
+        ("reaction", enrolls_a_reaction()),
+        ("definition", submission(vec![other])),
+        ("global", submission(vec![Mutation::SetGlobal { key: b"named".to_vec(), value_digest: [2; 32] }])),
+        ("fit denied", denied_by_fit()),
+        ("bound full", denied_by_capacity()),
+        ("window closed", too_late()),
+        ("erase", submission(vec![erase_unit(b"unit/kept")])),
+        ("erase of a unit no row carries", submission(vec![erase_unit(b"unit/of-no-row")])),
+        ("erase beside a write", submission(vec![seat(2, "bob", b"unit/new"), erase_unit(b"unit/kept")])),
+        ("generation", closes_a_generation()),
+    ]
+}
+
+/// A pin whose placement the request records when it commits, and frees when it is refused.
+fn pin(db: &mut MemoryDatabase) {
+    let settling = PinSettling {
+        request: settling_key(receipt_key(&PRINCIPAL, &perpetual_key(3)).as_bytes()), on: SettlesOn::Refusal, fence: Timestamp(50),
+    };
+    let after = db.cut().basis.version();
+    db.pin_feed(FeedPinRequest { database: DatabaseId([1; 16]), client_id: 1, after, until: Timestamp(100), class: PinClass::Durable },
+        b"holder", PinTerms { settling: Some(settling), account: None }, Timestamp(2)).unwrap();
+}
+
+#[test]
+fn an_installed_record_leaves_the_state_and_the_answer_of_the_live_decision() {
+    let base = seated();
+    for pinned in [false, true] {
+        for (name, mut request) in decisions() {
+            let (mut live, mut follower) = (base.fork_snapshot(), base.fork_snapshot());
+            if pinned {
+                request.within = request.within.or(Some(HistoryWindow::Before(Timestamp(50))));
+                pin(&mut live);
+                pin(&mut follower);
+            }
+            assert!(whole(&live) == whole(&follower), "{name}: both begin alike");
+            let mut reopened = MemoryDatabase::from_full_snapshot_bytes(KEY, &whole(&follower)).unwrap();
+
+            let (answer, decided) = decide(&mut live, &request);
+            let decided = decided.unwrap_or_else(|| panic!("{name} takes a position"));
+            assert_eq!(decided.head().cut.through.0, 3, "{name}");
+            let journaled = DecidedSubmit::decode(&decided.encode().unwrap()).unwrap();
+            assert_eq!(journaled, decided, "{name}");
+            for engine in [&mut follower, &mut reopened] {
+                let installed = engine.install_decided(&journaled).unwrap();
+                assert_eq!(format!("{installed:?}"), format!("{answer:?}"), "{name}");
+                assert!(whole(engine) == whole(&live), "{name}: pinned {pinned}");
+                assert_eq!(again(engine, &request), again(&mut live, &request), "{name}");
+            }
+        }
+    }
+}
+
+/// Each effect a record has beside its writes is one that the engine cannot do without.
+#[test]
+fn a_record_that_leaves_out_one_effect_does_not_leave_the_live_state() {
+    type Omission = fn(&mut DecidedSubmit);
+    let omissions: [(&str, Submit, Omission); 8] = [
+        ("the edits of deadlines", arms_a_deadline(), |decided| decided.arm.deadlines.clear()),
+        ("the edits of reactions", enrolls_a_reaction(), |decided| decided.arm.reactions.clear()),
+        ("the closed units", submission(vec![erase_unit(b"unit/of-no-row")]), |decided| decided.arm.closed.clear()),
+        ("the raised floors", closes_a_generation(), |decided| decided.arm.floors.clear()),
+        ("the units of a denied arm", denied_by_capacity(), |decided| decided.units.clear()),
+        ("the folds a decision read", denied_by_capacity(), |decided| decided.folded = Folded::default()),
+        ("the custody position", arms_a_deadline(), |decided| decided.cover = None),
+        ("the writes", arms_a_deadline(), |decided| decided.writes.clear()),
+    ];
+    let base = seated();
+    for (name, request, omit) in omissions {
+        let (mut live, mut follower) = (base.fork_snapshot(), base.fork_snapshot());
+        let mut decided = record(&mut live, &request);
+        let before = decided.clone();
+        omit(&mut decided);
+        assert_ne!(decided, before, "{name}: the decision has it");
+        assert!(follower.install_decided(&decided).is_err() || whole(&follower) != whole(&live), "{name}");
+    }
+}
+
+#[test]
+fn an_erase_of_a_unit_only_the_denied_arm_had_redacts_the_receipt() {
+    for request in [denied_by_capacity(), denied_by_fit()] {
+        let mut db = seated();
+        let decided = record(&mut db, &request);
+        assert!(decided.units.contains(&UnitDigest::of(b"unit/denied")));
+        let first = again(&mut db, &request);
+        apply(&mut db, 4, vec![erase_unit(b"unit/of-no-row")]);
+        assert_eq!(again(&mut db, &request), first, "another unit leaves the receipt");
+        apply(&mut db, 5, vec![erase_unit(b"unit/denied")]);
+        let (answer, _) = decide(&mut db, &request);
+        assert!(matches!(&answer, SubmitOrder::Refused(cause)
+            if matches!(cause.site_and_cause().1, Refusal::RetryUnverifiable { position: Version(3) })), "{answer:?}");
+    }
+}
+
+#[test]
+fn a_record_holds_no_content_of_a_part_its_answer_left_out() {
+    let holds = |bytes: &[u8], word: &str| bytes.windows(word.len()).any(|window| window == word.as_bytes());
+    let base = seated();
+    let refused = record(&mut base.fork_snapshot(), &too_late()).encode().unwrap();
+    assert!(!holds(&refused, "late-word") && !holds(&refused, "unit/new"));
+    let denied = record(&mut base.fork_snapshot(), &denied_by_fit()).encode().unwrap();
+    assert!(holds(&denied, "unit/other"), "the applied arm's row keeps its unit");
+    assert!(!holds(&denied, "unit/denied"));
+    let blinding = Blinding::new([0xB7; 32]);
+    let blinded = record(&mut base.fork_snapshot(), &Submit { blinding: Some(blinding), ..too_late() }).encode().unwrap();
+    assert!(!blinded.windows(32).any(|window| window == blinding.expose()));
+}
+
+#[test]
+fn a_resend_needs_the_blinding_on_the_live_engine_and_on_one_restored_from_its_journal() {
+    let base = seated();
+    let with = |request: &Submit, blinding: Option<[u8; 32]>| Submit { blinding: blinding.map(Blinding::new), ..request.clone() };
+    for (name, request) in decisions() {
+        for first in [None, Some([7; 32])] {
+            let (mut live, mut restored) = (base.fork_snapshot(), base.fork_snapshot());
+            let sent = with(&request, first);
+            let decided = record(&mut live, &sent);
+            restored.install_decided(&DecidedSubmit::decode(&decided.encode().unwrap()).unwrap()).unwrap();
+            for engine in [&mut live, &mut restored] {
+                if decided.withheld { continue; }
+                assert!(!again(engine, &sent).contains("KeyConflict"), "{name}");
+                for other in [None, Some([7; 32]), Some([8; 32])].into_iter().filter(|other| *other != first) {
+                    assert!(matches!(decide(engine, &with(&request, other)).0, SubmitOrder::Refused(Refusal::KeyConflict)), "{name}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_damaged_record_opens_nothing_and_a_foreign_one_installs_nothing() {
+    let base = seated();
+    let decided = record(&mut base.fork_snapshot(), &denied_by_fit());
+    let bytes = decided.encode().unwrap();
+    for cut in 0..bytes.len() { assert!(DecidedSubmit::decode(&bytes[..cut]).is_err(), "cut at {cut}"); }
+    assert!(DecidedSubmit::decode(&[bytes.as_slice(), &[0]].concat()).is_err());
+    let mut other_form = bytes.clone();
+    other_form[0] ^= 1;
+    assert!(DecidedSubmit::decode(&other_form).is_err());
+    // The record names its request once, and the fingerprint is taken from what it names.
+    let mut renamed = decided.clone();
+    renamed.request.retry_key = perpetual_key(4);
+    assert!(DecidedSubmit::decode(&renamed.encode().unwrap()).is_err());
+
+    let mut foreign = MemoryDatabase::create([2; 16], KEY);
+    let before = whole(&foreign);
+    assert!(matches!(foreign.install_decided(&decided), Err(Refusal::HistoryRegressed { .. })));
+    assert!(whole(&foreign) == before);
+    // Its position is the next one here, and its key is free.
+    let mut ahead = base.fork_snapshot();
+    apply(&mut ahead, 5, vec![seat(6, "carol", b"unit/carol")]);
+    let before = whole(&ahead);
+    assert!(matches!(ahead.install_decided(&decided), Err(Refusal::HistoryRegressed { .. })));
+    assert!(whole(&ahead) == before);
+    let mut follower = base.fork_snapshot();
+    follower.install_decided(&decided).unwrap();
+    let before = whole(&follower);
+    assert_eq!(follower.install_decided(&decided).unwrap_err(), Refusal::KeyConflict);
+    assert!(whole(&follower) == before);
+}
+
+#[test]
+fn a_fenced_engine_answers_nothing() {
+    let mut db = seated();
+    let decided = record(&mut db, &denied_by_fit());
+    db.fence();
+    assert!(matches!(decide(&mut db, &denied_by_fit()).0, SubmitOrder::Refused(Refusal::EvidenceUnavailable)));
+    assert_eq!(db.install_decided(&decided).unwrap_err(), Refusal::EvidenceUnavailable);
+    assert!(db.export_full_snapshot_bytes().is_err());
+}

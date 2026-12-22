@@ -59,10 +59,10 @@
     },
     {
       "paths": [
-        "rust/crates/typed-memory/src/memory/submissions.rs"
+        "rust/crates/typed-memory/src/memory/decided.rs"
       ],
       "require": {
-        "the embedded host keeps no digest of an erase it withholds": "let receipt = if erasing && !evidence\\.acknowledges_only\\(request\\) \\{\\s*MemoryReceipt::Redacted \\{ position: Version\\(position\\) \\}"
+        "the embedded host keeps no digest of an erase it withholds": "decided\\.withheld\\s+=\\s+decided\\.erases\\(\\)\\s+&&\\s+!Evidence::from\\(decided\\.recorded\\.clone\\(\\)\\)\\.acknowledges_only\\(request\\);[\\s\\S]*?let\\s+receipt\\s+=\\s+if\\s+decided\\.withheld\\s+\\{\\s+MemoryReceipt::Redacted\\s+\\{\\s+position\\s+\\}\\s+\\}"
       }
     },
     {

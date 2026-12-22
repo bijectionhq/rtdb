@@ -418,7 +418,7 @@ fn a_pool_move_preserves_pending_dues_and_only_the_destination_fires_the_armed_e
     let row_key = rtdb_value::place::row_key(b"home", b"seat");
     let row = RowAddress { table: table.table_ref(), row_key };
     writer.adapter_submit(epoch, [4; 32], Submit {
-        fence_lineage: None,
+        fence_lineage: None, blinding: None,
         database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(*db.0.as_bytes())).bytes(),
         within: None, retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([9; 16]).unwrap(), guards: vec![], alternative: None,
         ops: vec![
@@ -730,7 +730,7 @@ fn a_due_row_deadline_is_deferred_while_suspended_reported_by_pending_row_dues_a
     let row_key = rtdb_value::place::row_key(b"home", b"seat");
     let row = RowAddress { table: table.table_ref(), row_key };
     writer.adapter_submit(epoch, [4; 32], Submit {
-        fence_lineage: None,
+        fence_lineage: None, blinding: None,
         database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(*db.0.as_bytes())).bytes(),
         within: None, retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([9; 16]).unwrap(), guards: vec![], alternative: None,
         ops: vec![
@@ -956,7 +956,7 @@ fn in_place_restore_reconciles_due_timers_refires_with_new_event_id_and_reports_
     // Batch 1 at cap (10 ms): arm keep (900 ms) and fire_above (20 ms).
     monotonic.sleep(Duration::from_millis(10)).await;
     let (r1, _) = writer.adapter_submit(epoch, [4; 32], Submit {
-        fence_lineage: None,
+        fence_lineage: None, blinding: None,
         database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(*db.0.as_bytes())).bytes(),
         within: None, retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap(), guards: vec![], alternative: None,
         ops: vec![
@@ -994,7 +994,7 @@ fn in_place_restore_reconciles_due_timers_refires_with_new_event_id_and_reports_
     now.store(50_000, Ordering::SeqCst);
     monotonic.sleep(Duration::from_millis(40)).await;
     let (r2, _) = writer.adapter_submit(epoch, [4; 32], Submit {
-        fence_lineage: None,
+        fence_lineage: None, blinding: None,
         database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(*db.0.as_bytes())).bytes(),
         within: None, retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([2; 16]).unwrap(), guards: vec![], alternative: None,
         ops: vec![

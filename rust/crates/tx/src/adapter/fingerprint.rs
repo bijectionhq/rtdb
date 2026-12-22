@@ -1,7 +1,7 @@
 //! Canonical adapter submission fingerprints and receipt keys.
 
 use prost::Message;
-use rtdb_typed::submit::{Refusal, Submit};
+use rtdb_typed::submit::{Branch, Commitments, Part, PartBlinding, Refusal, Submit};
 use rtdb_value::{error::Result as Checked, hash::Digest, retry_identity::RetryIdentity};
 use sha2::{Digest as _, Sha256};
 
@@ -11,53 +11,31 @@ use crate::model::{
     bind_custody_edep_fingerprint,
 };
 
-/// The digest of each part of a submission that a record may withhold. The fingerprint covers a part only through its
-/// commitment, so a follower recomputes it from a record that keeps one arm and no guard.
-///
-/// A commitment binds the part and the retry key. It is not blinded: whoever holds one can test a guess of the whole part.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Commitments {
-    /// The guards and the condition, its bounded adds excepted. `None` where the submission has neither.
-    pub(crate) premises: Option<Digest>,
-    /// The operations, with the bounded adds of the condition that selects them.
-    pub(crate) primary: Digest,
-    /// The alternative's operations. `None` where the submission has no alternative.
-    pub(crate) alternative: Option<Digest>,
-}
-
-impl Commitments {
-    fn of(submit: &Submit) -> Self {
-        Self {
-            premises: Self::premises(submit),
-            primary: Self::primary(&submit.retry_key, &typed::primary_arm(submit)),
-            alternative: typed::alternative_arm(submit).map(|arm| Self::alternative(&submit.retry_key, &arm)),
-        }
-    }
-
-    pub(crate) fn premises(submit: &Submit) -> Option<Digest> {
-        typed::request_premises(submit).map(|premises| commitment(b"rtdb.data.v2/submit/premises\0", &submit.retry_key, &premises))
-    }
-
-    pub(crate) fn primary(key: &RetryIdentity, arm: &proto::RequestArm) -> Digest {
-        commitment(b"rtdb.data.v2/submit/primary\0", key, arm)
-    }
-
-    pub(crate) fn alternative(key: &RetryIdentity, arm: &proto::RequestArm) -> Digest {
-        commitment(b"rtdb.data.v2/submit/alternative\0", key, arm)
+/// The commitment to each part of `submit`. The primary arm has the bounded adds of the condition that selects it, and the
+/// premises have the condition without them.
+pub(crate) fn commitments(submit: &Submit) -> Commitments {
+    let blinding = |part| submit.blinding.map(|blinding| blinding.of_part(part));
+    let arm = |branch: Branch, arm: &proto::RequestArm| arm_commitment(branch, &submit.retry_key, blinding(branch.into()).as_ref(), arm);
+    Commitments {
+        premises: typed::request_premises(submit)
+            .map(|premises| commitment(Part::Premises, &submit.retry_key, blinding(Part::Premises).as_ref(), &premises)),
+        primary: arm(Branch::Primary, &typed::primary_arm(submit)),
+        alternative: typed::alternative_arm(submit).map(|alternative| arm(Branch::Alternative, &alternative)),
     }
 }
 
-/// The key binds a part to its request, so one part submitted under two keys has two commitments.
-fn commitment(domain: &[u8], key: &RetryIdentity, part: &impl Message) -> Digest {
-    let key = key.as_bytes();
-    Sha256::new_with_prefix(domain)
-        .chain_update((key.len() as u64).to_be_bytes()).chain_update(key).chain_update(part.encode_to_vec())
-        .finalize().into()
+/// The commitment to one arm, from a request or from the record that keeps the arm.
+pub(crate) fn arm_commitment(branch: Branch, key: &RetryIdentity, blinding: Option<&PartBlinding>, arm: &proto::RequestArm) -> Digest {
+    commitment(branch.into(), key, blinding, arm)
+}
+
+fn commitment(part: Part, key: &RetryIdentity, blinding: Option<&PartBlinding>, content: &impl Message) -> Digest {
+    part.commit(b"rtdb.data.v2/submit/", key, blinding).chain_update(content.encode_to_vec()).finalize().into()
 }
 
 /// SHA-256 of the submission's `rtdb.tx.SubmitCommitments` message, which has one encoding, under its domain tag.
 pub(crate) fn fingerprint(submit: &Submit) -> Result<Digest, Refusal> {
-    Ok(committed(submit, &Commitments::of(submit)))
+    Ok(committed(submit, &commitments(submit)))
 }
 
 /// Reads only what a record keeps whole of `submit`: its database, retry key, window and fence lineage.

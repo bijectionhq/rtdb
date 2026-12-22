@@ -12,14 +12,14 @@
 use prost::Message as _;
 use rtdb_typed::fence::{FenceActor, FenceLineageName};
 use rtdb_typed::judge::BatchOutcome;
-use rtdb_typed::submit::{AdmittedBoundFit, BoundedAdd, Branch, Mutation, Submit};
+use rtdb_typed::submit::{AdmittedBoundFit, BoundedAdd, Branch, Commitments, Mutation, PartBlinding, Submit};
 use rtdb_value::{error::Result, hash::Digest, id::Place, retry_identity::RetryIdentity};
 use sha2::{Digest as _, Sha256};
 
 use super::{
     CanonicalRequest, bind_client_admission, bind_custody_edep, bind_place, split_anchor, split_client_admission_tag, split_custody_edep,
 };
-use crate::adapter::Commitments;
+use crate::adapter::{arm_commitment, commitments};
 use crate::errors::invalid_record;
 use crate::family::{array, fences, proto, required, typed};
 use crate::model::{FencePremises, GuardedWrite};
@@ -87,7 +87,12 @@ pub struct RecordedSubmission {
     primary: Option<Digest>,
     /// The commitment to the alternative arm, `None` where the record keeps that arm or the submission had none.
     alternative: Option<Digest>,
-    /// The submission without its guards and its alternative. Its operations are the kept arm's.
+    /// The kept arm's own, `None` where the submission had none or the record keeps no arm. It opens no other commitment.
+    blinding: Option<PartBlinding>,
+    /// Whether either arm names a binding point. The database that owns the points is a participant even where the arm that
+    /// names them was withheld.
+    pub(crate) names_binding: bool,
+    /// The submission without its guards, its alternative and its blinding. Its operations are the kept arm's.
     pub(crate) submit: Submit,
     condition_adds: Vec<BoundedAdd>,
     fit: Option<AdmittedBoundFit>,
@@ -114,7 +119,7 @@ impl RecordedSubmission {
     /// Whether the kept arm is the empty denial of a procedure's bounded adds.
     pub(crate) fn denies_procedure(&self) -> bool { self.denies_procedure }
 
-    /// The whole submission, where it had no guard and no alternative and was applied.
+    /// The whole submission but its blinding, where it had no guard and no alternative and was applied.
     pub fn sole(&self) -> Option<&Submit> {
         (self.answered == Answered::Applied(Branch::Primary) && self.premises.is_none() && self.alternative.is_none())
             .then_some(&self.submit)
@@ -124,17 +129,12 @@ impl RecordedSubmission {
 
     /// The commitment to every part, the kept arm's from the arm itself.
     pub(crate) fn commitments(&self) -> Result<Commitments> {
-        let key = &self.submit.retry_key;
-        let kept = self.answered.kept();
+        let kept = |branch| (self.answered.kept() == Some(branch))
+            .then(|| arm_commitment(branch, &self.submit.retry_key, self.blinding.as_ref(), &self.arm()));
         Ok(Commitments {
             premises: self.premises,
-            primary: match self.primary {
-                Some(commitment) => commitment,
-                None if kept == Some(Branch::Primary) => Commitments::primary(key, &self.arm()),
-                None => return Err(invalid_record()),
-            },
-            alternative: self.alternative
-                .or_else(|| (kept == Some(Branch::Alternative)).then(|| Commitments::alternative(key, &self.arm()))),
+            primary: self.primary.or_else(|| kept(Branch::Primary)).ok_or_else(invalid_record)?,
+            alternative: self.alternative.or_else(|| kept(Branch::Alternative)),
         })
     }
 
@@ -182,6 +182,8 @@ impl RecordedSubmission {
             premises: self.premises.map(|digest| digest.to_vec()),
             primary: self.primary.map(|digest| digest.to_vec()),
             alternative: self.alternative.map(|digest| digest.to_vec()),
+            blinding: self.blinding.map(|blinding| blinding.expose().to_vec()),
+            names_binding: self.names_binding.then_some(true),
             kept,
         }
     }
@@ -210,6 +212,7 @@ impl RecordedSubmission {
             answered,
             submit: Submit {
                 fence_lineage: lineage,
+                blinding: None,
                 database_id: array(required(message.database_id, "a submission's database")?, "submission database")?,
                 retry_key,
                 guards: Vec::new(),
@@ -225,12 +228,21 @@ impl RecordedSubmission {
             premises: digest(message.premises)?,
             primary: digest(message.primary)?,
             alternative: digest(message.alternative)?,
+            blinding: digest(message.blinding)?.map(PartBlinding::new),
+            names_binding: message.names_binding.is_some(),
         };
+        let kept_names_binding = submission.submit.binding_points().next().is_some();
         if submission.fence_actor.is_some() != submission.submit.fence_lineage.is_some()
             || (submission.submit.has_fence_writes() && submission.submit.fence_lineage.is_none())
+            // The lineage may be for a fence that a withheld arm writes. With no arm withheld it is the kept arm's.
+            || (primary && submission.alternative.is_none() && !submission.submit.fence_lineage_matches_writes())
             || (submission.publication_intent.is_some() && submission.publication_manifest.is_none())
             // Each arm is either kept or committed to.
             || submission.primary.is_some() == primary || (submission.alternative.is_some() && alternative)
+            || (submission.blinding.is_some() && answered == Answered::Refused)
+            // The kept arm's points are the submission's. With no arm withheld they are all of them.
+            || (kept_names_binding && !submission.names_binding)
+            || (primary && submission.alternative.is_none() && submission.names_binding != kept_names_binding)
             // An alternative has a condition, which the premises commit to.
             || (submission.has_alternative() && submission.premises.is_none())
             || (!submission.condition_adds.is_empty() && !(primary && submission.alternative.is_some()))
@@ -269,6 +281,9 @@ impl Recorded {
                 let submit = &adapter.submit;
                 let kept = answered.kept();
                 let (primary, alternative) = (kept == Some(Branch::Primary), kept == Some(Branch::Alternative));
+                // Replay reads that an arm writes a fence from the lineage alone.
+                if !submit.fence_lineage_matches_writes() { return Err(invalid_record()); }
+                let commitments = commitments(submit);
                 let ops = match kept {
                     Some(branch) => submit.selected_ops(branch).ok_or_else(invalid_record)?.to_vec(),
                     None => Vec::new(),
@@ -280,12 +295,14 @@ impl Recorded {
                     publication_manifest: adapter.publication_manifest,
                     publication_intent: adapter.publication_intent,
                     answered,
-                    premises: Commitments::premises(submit),
-                    primary: (!primary).then(|| Commitments::primary(&submit.retry_key, &typed::primary_arm(submit))),
-                    alternative: typed::alternative_arm(submit).filter(|_| !alternative)
-                        .map(|arm| Commitments::alternative(&submit.retry_key, &arm)),
+                    premises: commitments.premises,
+                    primary: (!primary).then_some(commitments.primary),
+                    alternative: commitments.alternative.filter(|_| !alternative),
+                    blinding: submit.blinding.zip(kept).map(|(blinding, branch)| blinding.of_part(branch.into())),
+                    names_binding: submit.binding_points().next().is_some(),
                     submit: Submit {
                         fence_lineage: submit.fence_lineage.clone(),
+                        blinding: None,
                         database_id: submit.database_id,
                         retry_key: submit.retry_key.clone(),
                         guards: Vec::new(),
@@ -403,7 +420,7 @@ mod tests {
         };
         let retry_key = RetryIdentity::perpetual([5; 16]).unwrap();
         GuardedWrite::adapter([2; 32], Submit {
-            fence_lineage: None, database_id: [1; 32], retry_key, guards: vec![global("guard-word")],
+            fence_lineage: None, blinding: None, database_id: [1; 32], retry_key, guards: vec![global("guard-word")],
             ops: vec![delete("primary-word")],
             alternative: Some(Alternative {
                 condition: Condition::Guards(AssertionGroup::new(vec![global("condition-word")]).unwrap()),
@@ -435,10 +452,75 @@ mod tests {
     }
 
     #[test]
+    fn a_record_of_a_blinded_submission_holds_its_kept_arm_s_blinding_alone() {
+        use rtdb_typed::submit::{Blinding, Part};
+
+        let blinding = Blinding::new([0xB7; 32]);
+        let mut request = two_arms();
+        let plain = crate::adapter::commitments(&request.adapter.as_ref().unwrap().submit);
+        request.adapter.as_mut().unwrap().submit.blinding = Some(blinding);
+        let submission = request.adapter.as_ref().unwrap();
+        let whole = crate::adapter::ordered_fingerprint(submission, &submission.submit, None).unwrap();
+        let blinded = crate::adapter::commitments(&submission.submit);
+        assert!(plain.premises != blinded.premises && plain.primary != blinded.primary && plain.alternative != blinded.alternative);
+        for (answered, kept) in [
+            (Answered::Applied(Branch::Primary), Some(Part::Primary)), (Answered::Full(Branch::Alternative), Some(Part::Alternative)),
+            (Answered::Refused, None),
+        ] {
+            let recorded = RecordedRequest::of(&request, answered).unwrap();
+            let has = |value: &[u8]| recorded.as_bytes().windows(value.len()).any(|window| window == value);
+            assert!(!has(blinding.expose()), "no record holds the submission's own value");
+            for part in [Part::Premises, Part::Primary, Part::Alternative] {
+                assert_eq!(has(blinding.of_part(part).expose()), kept == Some(part), "{part:?} under {answered:?}");
+            }
+            let opened = recorded.decode().unwrap();
+            assert_eq!(crate::adapter::recorded_fingerprint(opened.submission().unwrap(), None, None).unwrap(), whole);
+        }
+        // The writer that decides a forwarded request needs the value.
+        let reopened = GuardedWrite::decode_canonical_request(request.canonical_request().unwrap().as_bytes()).unwrap();
+        assert_eq!(reopened.adapter_submit().unwrap().1.blinding, Some(blinding));
+    }
+
+    #[test]
+    fn a_record_says_that_a_withheld_arm_names_a_binding() {
+        use rtdb_typed::erase::binding::{BindingIntent, BindingRef};
+        use rtdb_typed::submit::PutRow;
+
+        let unit = rtdb_value::unit_digest::BoundUnit::new_dated(54, 0, [3; 10]).unwrap();
+        let binding = BindingRef { place: b"home".to_vec(), subject: [42; 32], intent: BindingIntent::Propose(unit) };
+        let bound = Mutation::PutBound {
+            table: TableName::new("app", "notes").unwrap(),
+            row: PutRow {
+                bound_debits: Default::default(), id: b"bound".to_vec(), place: b"home".to_vec(), units: Default::default(),
+                valid_from: None, valid_to: None, expires: None, columns: Default::default(),
+            },
+            bindings: vec![binding],
+        };
+        let mut request = two_arms();
+        request.adapter.as_mut().unwrap().submit.ops = vec![bound];
+        for (answered, kept) in [
+            (Answered::Applied(Branch::Primary), true), (Answered::Applied(Branch::Alternative), false), (Answered::Refused, false),
+        ] {
+            let recorded = RecordedRequest::of(&request, answered).unwrap();
+            let opened = recorded.decode().unwrap();
+            let submission = opened.submission().unwrap();
+            assert!(submission.names_binding, "{answered:?}");
+            assert_eq!(submission.submit.binding_points().next().is_some(), kept, "{answered:?}");
+            let mut message = proto::RecordedRequest::decode(recorded.as_bytes()).unwrap();
+            let Some(proto::recorded_request::Body::Submission(edited)) = &mut message.body else { unreachable!("typed") };
+            edited.names_binding = None;
+            // Only a kept arm can contradict the flag.
+            assert_eq!(RecordedRequest::from_log(message.encode_to_vec()).decode().is_err(), kept, "{answered:?}");
+        }
+        assert!(!RecordedRequest::refused(&two_arms()).unwrap().decode().unwrap().submission().unwrap().names_binding);
+    }
+
+    #[test]
     fn every_part_a_record_withholds_still_binds_it() {
         let request = two_arms();
         let refused = RecordedRequest::refused(&request).unwrap();
-        let edits: [fn(&mut Submit); 4] = [
+        let edits: [fn(&mut Submit); 5] = [
+            |submit| submit.blinding = Some(rtdb_typed::submit::Blinding::new([0; 32])),
             |submit| submit.guards.clear(),
             |submit| submit.ops.push(delete("more")),
             |submit| submit.alternative.as_mut().unwrap().on_false.clear(),
@@ -465,6 +547,12 @@ mod tests {
         assert!(edited(|submission| submission.kept = None).is_err(), "nor neither");
         assert!(edited(|submission| submission.premises = None).is_err(), "an alternative has a condition");
         assert!(edited(|submission| submission.fence_actor = Some(vec![3; 32])).is_err());
+        assert!(edited(|submission| submission.blinding = Some(vec![3; 31])).is_err());
+        let refused = RecordedRequest::refused(&two_arms()).unwrap();
+        let mut message = proto::RecordedRequest::decode(refused.as_bytes()).unwrap();
+        let Some(proto::recorded_request::Body::Submission(submission)) = &mut message.body else { unreachable!("typed") };
+        submission.blinding = Some(vec![3; 32]);
+        assert!(RecordedRequest::from_log(message.encode_to_vec()).decode().is_err(), "a record that keeps no arm has no blinding");
         // A whole request, or any field the message does not have, is refused rather than skipped.
         let canonical = two_arms().canonical_request().unwrap();
         assert!(RecordedRequest::from_log(canonical.as_bytes().to_vec()).decode().is_err());

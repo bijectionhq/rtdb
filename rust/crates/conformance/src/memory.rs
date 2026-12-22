@@ -157,6 +157,7 @@ impl Runner for Memory {
         let id = DatabaseId(db.cut().basis.database_id());
         let request = Submit {
             fence_lineage: batch.fence_lineage(),
+            blinding: None,
             database_id: LogId::of(id).bytes(),
             retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([batch.retry.max(1); 16]).unwrap(),
             guards: batch.guards.clone(),

@@ -26,7 +26,7 @@ pub(super) fn add() -> BoundedAdd {
 
 fn submit(ops: Vec<adapter::Mutation>, alternative: Option<Alternative>) -> GuardedWrite {
     GuardedWrite::adapter([4; 32], adapter::Submit {
-        fence_lineage: None,
+        fence_lineage: None, blinding: None,
         database_id: [1; 32], retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([9; 16]).unwrap(), guards: Vec::new(), ops, alternative, within: None,
     })
 }

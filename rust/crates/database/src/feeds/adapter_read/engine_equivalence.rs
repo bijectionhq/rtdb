@@ -185,7 +185,7 @@ impl<R: Reference> InMemoryHostedHarness<R> {
         key[0] = 1;
         let request = Submit {
             database_id: seat.db_log.bytes(), retry_key: RetryIdentity::perpetual(key).unwrap(),
-            ops, guards, alternative: None, within: None, fence_lineage: None,
+            ops, guards, alternative: None, within: None, fence_lineage: None, blinding: None,
         };
         let visibility = DecisionVisibility::unrestricted();
         let (receipt, _) = self.hosted.handle().adapter_submit(
@@ -524,7 +524,7 @@ fn instant_series_writer_cuts_and_compacted_arrow_pages_agree() {
             let seat = pair.hosted.handle().adapter_writer().await.unwrap();
             let request = Submit {
                 database_id: seat.db_log.bytes(), retry_key: RetryIdentity::perpetual([i as u8 + 1; 16]).unwrap(),
-                ops, guards: vec![], alternative: None, within: None, fence_lineage: None,
+                ops, guards: vec![], alternative: None, within: None, fence_lineage: None, blinding: None,
             };
             let (receipt, _) = pair.hosted.handle().adapter_submit(
                 seat.epoch, [4; 32], request, None, DecisionVisibility::unrestricted(),

@@ -205,7 +205,7 @@ macro_rules! writer_case_helpers {
             use rtdb_typed::submit as adapter;
             let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
             let submit = adapter::Submit {
-                fence_lineage: None,
+                fence_lineage: None, blinding: None,
                 database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes(),
                 retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([(retry).max(1); 16]).unwrap(),
                 guards: vec![],
@@ -274,7 +274,7 @@ macro_rules! typed_submission_fixture {
 
         fn submission_with_current_clocks(writer: &WriterCore, retry: u8, guards: Vec<Guard>, ops: Vec<adapter::Mutation>) -> adapter::Submit {
             adapter::Submit {
-                fence_lineage: ops.iter().any(|op| matches!(op, adapter::Mutation::Fence(_))).then(fence_lineage),
+                fence_lineage: ops.iter().any(|op| matches!(op, adapter::Mutation::Fence(_))).then(fence_lineage), blinding: None,
                 database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes(),
                 retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([(retry).max(1); 16]).unwrap(),
                 guards,

@@ -317,6 +317,8 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
     };
     let census_moment = census_moment.unwrap_or_else(|| cut.system_time.max(view.meta().census_fold().moment_time()));
     let fingerprint = *batch.fingerprint();
+    // A scope the answer names is the denied arm's, whose rows no effect carries.
+    let receipt_units = submit.denied_units(batch.outcome());
     let mut typed_puts = BTreeMap::new();
     if let BatchOutcome::Writes { writes, .. } = batch.into_outcome() {
         for (index, write) in writes.into_iter().enumerate() {
@@ -329,7 +331,7 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
         typed_puts,
         tx: ResolvedTransact {
             fingerprint, receipt, metadata, effects, receipt_namespace: None, admitted_at: now, census_moment,
-            receipt_units: Default::default(), ended_labels: Default::default(), dated_units: Vec::new(),
+            receipt_units, ended_labels: Default::default(), dated_units: Vec::new(),
             request: Some(recorded),
             adapter_frame: Some(frame), write_admission: None, reaction_retirements: None, kept_owner: None,
             opened: super::super::opened::Opened::requested(&input.canonical_request), appended: None,

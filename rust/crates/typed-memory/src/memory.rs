@@ -53,6 +53,7 @@ mod snapshot;
 pub use snapshot::MaterializedSnapshot;
 
 mod deadlines;
+mod decided;
 mod epochs;
 mod erase_turn;
 mod place_census;
@@ -64,6 +65,7 @@ mod stats;
 mod submissions;
 mod source;
 
+pub use decided::DecidedSubmit;
 pub use retention::{CursorPin, IndexedSealedChanges};
 
 use rtdb_history::certificate::CutEvidence;
@@ -171,8 +173,10 @@ pub enum SubmitOrder {
 }
 
 enum OrderedDecision {
+    /// It took a position, and its record is installed.
+    Decided(Box<DecidedSubmit>),
+    /// It took none.
     Settled(Evidence),
-    RecordedRefusal { head: Head, cause: Refusal },
     Deferred { until: Timestamp },
 }
 
@@ -201,7 +205,9 @@ pub struct MemoryDatabase {
     history: imbl::OrdMap<u64, Arc<Entry>>,
     keyed_history: KeyedHistory,
     named_global_history: Shared<BTreeMap<Vec<u8>, BTreeSet<Version>>>,
-    receipts: imbl::OrdMap<(Digest, rtdb_value::retry_identity::RetryIdentity), MemoryReceipt>,
+    /// By [`receipt_key`](rtdb_typed::submit::receipt_key), as the hosted slots are. It tells whether a key is used and until
+    /// when, and holds neither the principal nor the key a caller sent, so a redacted receipt keeps no more than their digest.
+    receipts: imbl::OrdMap<rtdb_value::retry_identity::RetryIdentity, MemoryReceipt>,
     reservations: Shared<reservation::Book>,
     reservation_limits: Option<reservation::Limits>,
     restores: Shared<Vec<(u64, u64)>>,
@@ -229,7 +235,7 @@ enum MemoryReceipt {
 }
 
 /// The tables whose rows a decision read as a fold: a bound's ledger rows or a count of occupied places.
-#[derive(Clone, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 struct Folded {
     tables: BTreeSet<[u8; 16]>,
     /// Whether it read a fold whose rows' table its carrier does not name.
@@ -1186,7 +1192,7 @@ impl MemoryDatabase {
     pub fn reclaim_expired_receipts(&mut self) -> usize {
         let Some(floor) = self.retention.witnessed_lower() else { return 0; };
         let before = self.receipts.len();
-        for key in self.receipts.clone().keys().filter(|(_, key)| key.expired(Some(floor))) {
+        for key in self.receipts.clone().keys().filter(|key| key.expired(Some(floor))) {
             self.receipts.remove(key);
         }
         before - self.receipts.len()
@@ -1728,22 +1734,7 @@ impl std::io::Write for Sha256Writer {
     }
 }
 
-fn fingerprint(submit: &Submit, cover: Option<u64>) -> Result<Digest, Refusal> {
-    let mut writer = Sha256Writer::new(
-        Sha256::new_with_prefix(b"rtdb.memory/typed-submit/v2\0").chain_update([0; 9]),
-    );
-    bincode::serialize_into(&mut writer, submit).map_err(|_| Refusal::EvidenceUnavailable)?;
-    let base: Digest = writer.finalize();
-    let base = match submit.procedure_digest() {
-        Some(id) => Sha256::new_with_prefix(b"rtdb.memory/procedure/v1\0").chain_update(base).chain_update(id).finalize().into(),
-        None => base,
-    };
-    Ok(match cover {
-        Some(cover) => Sha256::new_with_prefix(b"rtdb.memory/custody-edep/v1\0")
-            .chain_update(base).chain_update(cover.to_be_bytes()).finalize().into(),
-        None => base,
-    })
-}
+fn fingerprint(submit: &Submit, cover: Option<u64>) -> Result<Digest, Refusal> { decided::Identity::of(submit)?.fingerprint(cover) }
 
 fn span(valid: ValidTime) -> (i64, i64) { (valid.from, valid.to.unwrap_or(i64::MAX)) }
 

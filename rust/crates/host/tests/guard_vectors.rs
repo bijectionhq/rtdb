@@ -149,7 +149,7 @@ async fn every_shared_guard_scenario_is_judged_as_the_reference_store_judges_it(
         let epoch = writer.adapter_writer().await.unwrap().epoch;
         let database_id = rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes();
         let submit = |retry: u8, guards: Vec<Guard>, ops: Vec<adapter::Mutation>| adapter::Submit {
-            fence_lineage: None,
+            fence_lineage: None, blinding: None,
             database_id, retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(), guards, ops, alternative: None, within: None,
         };
 
@@ -204,7 +204,7 @@ async fn logical_key_guards_reach_the_writing_branch_at_the_ordered_predecessor(
         clock.store(time, Ordering::SeqCst);
         cell.set_keeper_interval(time, time + 1);
         let request = adapter::Submit {
-            fence_lineage: None, database_id,
+            fence_lineage: None, blinding: None, database_id,
             retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual(time.to_be_bytes().to_vec()).unwrap(),
             guards, ops: vec![op], alternative: None, within: None,
         };

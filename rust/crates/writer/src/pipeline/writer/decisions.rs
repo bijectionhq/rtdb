@@ -2329,7 +2329,7 @@ pub(super) mod tests {
         database_id: [u8; 16], retry: u8, ops: Vec<rtdb_typed::submit::Mutation>, within: Option<rtdb_typed::submit::HistoryWindow>,
     ) -> rtdb_typed::submit::Submit {
         rtdb_typed::submit::Submit {
-            fence_lineage: None,
+            fence_lineage: None, blinding: None,
             database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(database_id)).bytes(),
             retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([(retry).max(1); 16]).unwrap(),
             guards: vec![],
@@ -2709,7 +2709,7 @@ pub(super) mod tests {
             rk[..8].copy_from_slice(&seq.to_be_bytes());
             let id = format!("k-{seq}");
             let submit = rtdb_typed::submit::Submit {
-                fence_lineage: None,
+                fence_lineage: None, blinding: None,
                 database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(db_id)).bytes(),
                 retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual(rk).unwrap(),
                 guards: vec![],

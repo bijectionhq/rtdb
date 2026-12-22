@@ -267,7 +267,7 @@ async fn changes_admits_signed_interests_over_tls_and_uses_their_own_read_rights
     let epoch = handle.adapter_writer().await.unwrap().epoch;
     let submit = |key, ops| async move {
         let request = Submit {
-            fence_lineage: None,
+            fence_lineage: None, blinding: None,
             database_id: LogId::of(database).bytes(),
             retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual(vec![key; 16]).unwrap(), ops, guards: vec![], alternative: None, within: None,
         };
@@ -741,7 +741,7 @@ async fn never_placed_changes_opens_an_owner_pass_and_reads_it_from_home() {
     let epoch = handle.adapter_writer().await.unwrap().epoch;
     let table = TableName::new("app", "owner_rows").unwrap();
     let submit = |retry, op| handle.adapter_submit(
-        epoch, [7; 32], Submit { fence_lineage: None, database_id: LogId::of(database).bytes(),
+        epoch, [7; 32], Submit { fence_lineage: None, blinding: None, database_id: LogId::of(database).bytes(),
             retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(), ops: vec![op], guards: vec![], alternative: None, within: None },
         None, DecisionVisibility::unrestricted(),
     );

@@ -10,6 +10,8 @@ use rtdb_index::total::TotalFrame;
 use rtdb_value::unit_digest::GenerationUnit;
 use std::{future::Future, pin::pin, task::{Context, Poll, Waker}};
 
+mod decided_submits;
+
 fn complete<F: Future>(future: F) -> F::Output {
     let mut future = pin!(future);
     match future.as_mut().poll(&mut Context::from_waker(Waker::noop())) {
@@ -140,7 +142,7 @@ fn put(id: u8, text: &str, unit: &[u8]) -> Mutation {
 
 fn apply(db: &mut MemoryDatabase, time: u8, ops: Vec<Mutation>) -> Evidence {
     let request = Submit {
-        fence_lineage: None,
+        fence_lineage: None, blinding: None,
         database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
         guards: Vec::new(), alternative: None, within: None, ops,
     };
@@ -151,7 +153,7 @@ fn apply_with_generations(
     db: &mut MemoryDatabase, time: u8, ops: Vec<Mutation>, observations: impl IntoIterator<Item = GenerationUnit>,
 ) -> Evidence {
     let request = Submit {
-        fence_lineage: None,
+        fence_lineage: None, blinding: None,
         database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
         guards: Vec::new(), alternative: None, within: None, ops,
     };
@@ -176,7 +178,7 @@ fn stamped_submits_bind_receipts_and_reads_to_the_erasure_dependency() {
     let visibility = DecisionVisibility::unrestricted();
     let order = reservation::Order { attempt: None };
     let mut request = Submit {
-        fence_lineage: None,
+        fence_lineage: None, blinding: None,
         database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(2),
         guards: Vec::new(), alternative: None, within: None, ops: vec![put(1, "body", b"unit/subject")],
     };
@@ -236,7 +238,7 @@ fn r97_a_short_unit_leaves_the_embedded_retry_key_available() {
     apply(&mut db, 1, vec![definition()]);
     let before = db.head;
     let mut request = Submit {
-        fence_lineage: None,
+        fence_lineage: None, blinding: None,
         database_id: LogId::of(DatabaseId(db.id)).bytes(),
         retry_key: perpetual_key(2), guards: vec![], alternative: None, within: None,
         ops: vec![put(1, "body", &[0; 7])],
@@ -270,7 +272,7 @@ fn embedded_ordered_binding_uses_the_caller_unit_and_refuses_a_closed_proposal()
         row.units.clear();
         let binding = BindingRef { place: place.clone(), subject, intent: BindingIntent::Propose(unit) };
         let request = Submit {
-            fence_lineage: None,
+            fence_lineage: None, blinding: None,
             database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
             guards: vec![], alternative: None, within: None,
             ops: vec![Mutation::PutBound { table, row, bindings: vec![binding] }],
@@ -309,7 +311,7 @@ fn embedded_binding_enforces_the_inherited_proposal_horizon_and_witnessed_lower_
         let Mutation::Put { table, mut row } = put(2, "body", b"fixture") else { unreachable!() };
         row.units.clear();
         Submit {
-            fence_lineage: None,
+            fence_lineage: None, blinding: None,
             database_id: LogId::of(DatabaseId([2; 16])).bytes(),
             retry_key: perpetual_key(2),
             guards: vec![], alternative: None, within: None,
@@ -435,7 +437,7 @@ fn lineage_attach_journals_child_units_and_adoption_replaces_only_its_attachment
     let adopt = |id, unit| bound_put(id, place(id), BindingIntent::Adopt { unit, descendant });
     let submit = |db: &mut MemoryDatabase, time: u8, ops, visibility: &DecisionVisibility| {
         let request = Submit {
-            fence_lineage: None,
+            fence_lineage: None, blinding: None,
             database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
             guards: vec![], alternative: None, within: None, ops,
         };
@@ -495,7 +497,7 @@ fn named_global_generation_mismatch_refuses_before_advancing_the_head() {
     let scope = DecisionVisibility::unrestricted();
     let key = b"installed-program".to_vec();
     let request = |retry, expected: Option<Version>| Submit {
-        fence_lineage: None,
+        fence_lineage: None, blinding: None,
         database_id: LogId::of(DatabaseId([1; 16])).bytes(),
         retry_key: perpetual_key(retry),
         guards: expected.into_iter().map(|generation| Guard::Global {
@@ -528,7 +530,7 @@ fn a_lost_window_refusal_replays_at_its_original_cut_after_another_commit() {
     let principal = [4; 32];
     let scope = DecisionVisibility::unrestricted();
     let request = Submit {
-        fence_lineage: None, database_id: LogId::of(DatabaseId(db.id)).bytes(),
+        fence_lineage: None, blinding: None, database_id: LogId::of(DatabaseId(db.id)).bytes(),
         retry_key: perpetual_key(1), guards: Vec::new(), alternative: None,
         ops: vec![Mutation::SetGlobal { key: b"refused".to_vec(), value_digest: [1; 32] }],
         within: Some(HistoryWindow::Before(Timestamp(10))),
@@ -562,7 +564,7 @@ fn a_bounded_key_replays_until_the_witnessed_bound_reaches_its_horizon_and_is_re
     let principal = [3; 32];
     let scope = DecisionVisibility::unrestricted();
     let request = |horizon, value| Submit {
-        fence_lineage: None,
+        fence_lineage: None, blinding: None,
         database_id: LogId::of(DatabaseId([1; 16])).bytes(),
         retry_key: rtdb_value::retry_identity::RetryIdentity::bounded(Timestamp(horizon), [7; 16]).unwrap(),
         guards: vec![],
@@ -591,7 +593,7 @@ fn restored_slots_keep_the_original_position_without_erase_dependencies() {
     let operation = put(1, "body", b"subject");
     assert!(matches!(apply(&mut db, 7, vec![operation]), Evidence::Applied { .. }));
     let used = db.cut().basis.version();
-    let slot = (principal, key);
+    let slot = rtdb_typed::submit::receipt_key(&principal, &key);
     assert_eq!(db.receipts[&slot].position(), used);
     assert!(matches!(&db.receipts[&slot], MemoryReceipt::Comparable { units, .. } if !units.is_empty()));
     db.restore(at, Timestamp(8)).unwrap();
@@ -611,7 +613,7 @@ fn reclamation_and_expiry_are_irreversible_across_restore_and_historical_fork_wh
     let bounded_key = rtdb_value::retry_identity::RetryIdentity::bounded(Timestamp(100), [7; 16]).unwrap();
     let perpetual_key = rtdb_value::retry_identity::RetryIdentity::perpetual([0xff; 16]).unwrap();
     let submit = |db_id: [u8; 16], retry_key: rtdb_value::retry_identity::RetryIdentity, value: u8| Submit {
-        fence_lineage: None,
+        fence_lineage: None, blinding: None,
         database_id: LogId::of(DatabaseId(db_id)).bytes(),
         retry_key,
         guards: vec![],
@@ -655,7 +657,7 @@ fn held_global_generations_follow_the_retained_cut_and_its_incarnation() {
     let records = [GlobalRef::Named(register.clone()), GlobalRef::Named(b"absent".to_vec())];
     let scope = DecisionVisibility::unrestricted();
     let request = |retry| Submit {
-        fence_lineage: None,
+        fence_lineage: None, blinding: None,
         database_id: LogId::of(DatabaseId([1; 16])).bytes(),
         retry_key: perpetual_key(retry), guards: vec![],
         ops: vec![Mutation::SetGlobal { key: register.clone(), value_digest: [retry; 32] }],
@@ -721,7 +723,7 @@ fn a_wide_predicate_guard_checks_the_last_selected_place() {
     let predicate = Predicate { table: table(), places, families: BTreeSet::new(), valid: ValidSelect::All, filter: None };
     let database_id = LogId::of(DatabaseId(db.id)).bytes();
     let request = |retry| Submit {
-        fence_lineage: None,
+        fence_lineage: None, blinding: None,
         database_id, retry_key: perpetual_key(retry), guards: vec![Guard::Absent { predicate: predicate.clone() }],
         ops: Vec::new(), alternative: None, within: None,
     };
@@ -748,7 +750,7 @@ fn an_exact_destination_union_guards_only_its_named_places() {
     };
     let database_id = LogId::of(DatabaseId(db.id)).bytes();
     let request = |retry, guard| Submit {
-        fence_lineage: None,
+        fence_lineage: None, blinding: None,
         database_id, retry_key: perpetual_key(retry), guards: vec![guard], ops: Vec::new(), alternative: None, within: None,
     };
     let scope = DecisionVisibility::unrestricted();
@@ -763,7 +765,7 @@ fn an_exact_destination_union_guards_only_its_named_places() {
 
 fn unchanged_guard(db: &mut MemoryDatabase, time: u8, predicate: &Predicate, since: u64) -> Result<Evidence, Refusal> {
     let request = Submit {
-        fence_lineage: None,
+        fence_lineage: None, blinding: None,
         database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
         guards: vec![Guard::Unchanged { predicate: predicate.clone(), since }], ops: Vec::new(), alternative: None, within: None,
     };
@@ -863,7 +865,7 @@ fn shared_history_keeps_guard_ordinals_bases_and_missing_positions() {
     apply(&mut db, 4, vec![put(2, "owl", b"unit/two")]);
     let guard = |body, since| Guard::Unchanged { predicate: filtered_at(b"one", body), since };
     let request = |retry, guards| Submit {
-        fence_lineage: None, database_id: LogId::of(DatabaseId([1; 16])).bytes(),
+        fence_lineage: None, blinding: None, database_id: LogId::of(DatabaseId([1; 16])).bytes(),
         retry_key: perpetual_key(retry), guards, ops: Vec::new(), alternative: None, within: None,
     };
     let guards = vec![guard("owl", empty), guard("fox", first), guard("fox", empty), guard("fox", empty)];
@@ -1134,7 +1136,7 @@ fn assert_failed_reports_exact_competitor_version_for_unchanged_erasure_and_witn
         Err(Refusal::AssertFailed { guard: 0, competitor: Some(write_competitor) }),
     );
     let witnessed_request = Submit {
-        fence_lineage: None,
+        fence_lineage: None, blinding: None,
         database_id: LogId::of(DatabaseId(db.id)).bytes(),
         retry_key: perpetual_key(6),
         guards: vec![Guard::Witnessed { sealed: witness }],
@@ -1196,7 +1198,7 @@ fn a_member_settling_an_ancestor_erase_retires_the_basis_only_at_the_erased_plac
     let predecessor = Version(child.head);
     let database_id = LogId::of(DatabaseId(child.id)).bytes();
     let request = |retry, guards| Submit {
-        fence_lineage: None, database_id, retry_key: perpetual_key(retry), guards,
+        fence_lineage: None, blinding: None, database_id, retry_key: perpetual_key(retry), guards,
         ops: Vec::new(), alternative: None, within: None,
     };
     let scope = DecisionVisibility::unrestricted();
@@ -1282,10 +1284,11 @@ fn a_member_purge_refunds_the_bound_of_its_own_rows_alone() {
     };
     let take = |db: &mut MemoryDatabase, time: u8, id| {
         let request = Submit {
-            fence_lineage: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
+            fence_lineage: None, blinding: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
             guards: Vec::new(), alternative: None, within: None, ops: vec![seat(id, b"unit/other")],
         };
-        db.submit(&request, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(i64::from(time)))
+        // A full bound is recorded, so its refusal is evidence too.
+        matches!(db.submit(&request, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(i64::from(time))), Ok(Evidence::Applied { .. }))
     };
     for inherited in [false, true] {
         let mut parent = MemoryDatabase::create([1; 16], [9; 32]);
@@ -1293,10 +1296,10 @@ fn a_member_purge_refunds_the_bound_of_its_own_rows_alone() {
         if inherited { apply(&mut parent, 2, vec![seat(1, b"unit/ada")]); }
         let mut child = parent.fork([2; 16], parent.head, [8; 32], ForkShare::Branch(None)).unwrap();
         if !inherited { apply(&mut child, 3, vec![seat(1, b"unit/ada")]); }
-        assert!(take(&mut child, 4, 2).is_err(), "the bound is full");
+        assert!(!take(&mut child, 4, 2), "the bound is full");
         apply(&mut parent, 5, vec![erase_unit(b"unit/ada")]);
         child.purge(Timestamp(6)).unwrap();
-        assert_eq!(take(&mut child, 7, 2).is_ok(), !inherited);
+        assert_eq!(take(&mut child, 7, 2), !inherited);
     }
 
     // A write over the erased row itself settles the erase first, so the row it ends is refunded and the bound holds one.
@@ -1305,9 +1308,69 @@ fn a_member_purge_refunds_the_bound_of_its_own_rows_alone() {
     let mut child = parent.fork([2; 16], parent.head, [8; 32], ForkShare::Branch(None)).unwrap();
     apply(&mut child, 3, vec![seat(1, b"unit/ada")]);
     apply(&mut parent, 5, vec![erase_unit(b"unit/ada")]);
-    assert!(take(&mut child, 7, 1).is_ok());
+    assert!(take(&mut child, 7, 1));
     apply(&mut child, 8, vec![Mutation::Delete { table: table(), place: b"one".to_vec(), id: vec![1], units: Default::default() }]);
-    assert!(take(&mut child, 9, 2).is_ok(), "the bound gave back both rows");
+    assert!(take(&mut child, 9, 2), "the bound gave back both rows");
+}
+
+/// The final rows would hold one tuple twice, which selects the alternative and passes the primary arm over. Its bindings are
+/// read before that.
+#[test]
+fn a_closed_binding_wins_over_a_taken_scoped_tuple() {
+    use rtdb_typed::erase::binding::{self, BindingIntent, BindingRef, BoundUnit};
+    use rtdb_typed::submit::{Alternative, Condition, ScopedFinalHolder, ScopedHolder, ScopedTuple, ScopedUnique};
+
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    let projection = TableName::new("sys", "family_claim_handles").unwrap();
+    let Mutation::Define(mut claims) = definition() else { panic!("a table definition") };
+    claims.table = projection.clone();
+    claims.indexes = vec![IndexDef { name: "by_body".into(), kind: IndexKind::Ordered { columns: vec!["body".into()] } }];
+    let governed = |def| Mutation::DefineGoverned { def, visibility: Visibility { column: rtdb_typed::model::PLACE.into() } };
+    let holder_put = |id, body, unit: &[u8]| {
+        let Mutation::Put { row, .. } = put(id, body, unit) else { panic!("a put") };
+        Mutation::Put { table: projection.clone(), row }
+    };
+    apply(&mut db, 1, vec![definition(), governed(claims), governed(binding::definition()), holder_put(1, "fox", b"fixture/a")]);
+    let place = b"one".to_vec();
+    let subject = [7; 32];
+    let unit = BoundUnit::new_dated(db.binding_cell(&place, &subject), 0, [1; 10]).unwrap();
+    let custody = |unit: &[u8]| ScopedHolder::custody_digest([unit]);
+    let Mutation::Put { table: notes, mut row } = put(5, "bound", b"unit/replaced") else { panic!("a put") };
+    row.units.clear();
+    let log = LogId::of(DatabaseId(db.id));
+    let request = |time| Submit {
+        fence_lineage: None, blinding: None, database_id: log.bytes(), retry_key: perpetual_key(time), guards: Vec::new(), within: None,
+        ops: vec![
+            Mutation::PutBound { table: notes.clone(), row: row.clone(), bindings: vec![BindingRef {
+                place: place.clone(), subject, intent: BindingIntent::Propose(unit),
+            }] },
+            holder_put(3, "fox", b"fixture/c"),
+        ],
+        alternative: Some(Alternative {
+            condition: Condition::ScopedUnique(ScopedUnique::new(projection.clone(), "by_body".into(), place.clone(),
+                LogCut { log, through: Version(1) }, vec![ScopedTuple {
+                    values: vec![Value::Utf8("fox".into())],
+                    holders: vec![ScopedHolder {
+                        id: vec![1], database: [1; 16], position: 1, valid_from: i64::MIN, valid_to: None, custody: custody(b"fixture/a"),
+                    }],
+                    final_holders: vec![
+                        ScopedFinalHolder { id: vec![1], custody: custody(b"fixture/a") },
+                        ScopedFinalHolder { id: vec![3], custody: custody(b"fixture/c") },
+                    ],
+                }]).unwrap()),
+            on_false: vec![holder_put(9, "receipt", b"fixture/receipt")],
+        }),
+    };
+    let writer = DecisionVisibility::unrestricted();
+
+    let mut open = db.fork_snapshot();
+    assert!(matches!(open.submit(&request(2), [4; 32], &writer, Timestamp(2)), Ok(Evidence::Applied { branch: Branch::Alternative, .. })));
+
+    apply(&mut db, 2, vec![erase_unit(&unit.bytes())]);
+    let head = db.head;
+    let refused = db.submit(&request(3), [4; 32], &writer, Timestamp(3)).unwrap_err();
+    assert!(matches!(refused.site_and_cause().1, Refusal::BindingClosed { mutation: 0, binding_ref_index: 0, .. }), "{refused:?}");
+    assert_eq!(db.head, head, "no frame passes the arm over");
 }
 
 /// A write planned under a unit, the unit's erase, a bound that then fills, and the write ordered after both: the closed unit
@@ -1346,7 +1409,7 @@ fn a_closed_binding_wins_over_a_full_bound_whatever_chooses_the_alternative() {
     };
     let database_id = LogId::of(DatabaseId(db.id)).bytes();
     let planned = |time: u8, condition: &Condition| Submit {
-        fence_lineage: None, database_id, retry_key: perpetual_key(time), guards: Vec::new(), within: None, ops: vec![bound(3)],
+        fence_lineage: None, blinding: None, database_id, retry_key: perpetual_key(time), guards: Vec::new(), within: None, ops: vec![bound(3)],
         alternative: Some(Alternative { condition: condition.clone(), on_false: vec![seat(4, "denied", b"unit/other")] }),
     };
     let order = |db: &mut MemoryDatabase, time: u8, condition| {
@@ -1364,8 +1427,8 @@ fn a_closed_binding_wins_over_a_full_bound_whatever_chooses_the_alternative() {
     let fill = seat(2, "alice", b"unit/other");
     apply(&mut open, 2, vec![fill.clone()]);
     assert!(matches!(order(&mut open, 3, &conditions[0]), Ok(Evidence::Applied { branch: Branch::Alternative, .. })));
-    let full = order(&mut open, 4, &conditions[1]).unwrap_err();
-    assert!(matches!(full.site_and_cause().1, Refusal::CapacityExceeded(_)));
+    let full = order(&mut open, 4, &conditions[1]);
+    assert!(matches!(&full, Ok(Evidence::Refused(cause)) if matches!(cause.site_and_cause().1, Refusal::CapacityExceeded(_))), "{full:?}");
 
     apply(&mut db, 2, vec![erase_unit(&unit.bytes())]);
     apply(&mut db, 3, vec![fill]);
@@ -1378,7 +1441,7 @@ fn a_closed_binding_wins_over_a_full_bound_whatever_chooses_the_alternative() {
         let refused = order(&mut db, time, condition).unwrap_err();
         assert!(matches!(refused.site_and_cause().1, Refusal::BindingClosed { mutation: 0, binding_ref_index: 0, .. }), "{refused:?}");
         assert_eq!(db.head, head, "no frame names the closed unit's scope");
-        assert!(!db.receipts.contains_key(&([4; 32], perpetual_key(time))), "the retry key stays unused");
+        assert!(!db.receipts.contains_key(&rtdb_typed::submit::receipt_key(&[4; 32], &perpetual_key(time))), "the retry key stays unused");
     }
 }
 
@@ -1435,7 +1498,7 @@ fn census_page(
 
 fn census_guard(db: &mut MemoryDatabase, time: u8, sealed: Vec<u8>) -> Result<Evidence, Refusal> {
     let submit = Submit {
-        fence_lineage: None,
+        fence_lineage: None, blinding: None,
         database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
         guards: vec![Guard::Witnessed { sealed }], ops: Vec::new(), alternative: None, within: None,
     };
@@ -1526,7 +1589,7 @@ fn held_census_reserves_its_passed_range_after_one_conflict_on_a_growing_table()
     let Next::HeldRange { witness, continuation: Some(_) } = page(&db, 1).next else { panic!("expected a passed prefix") };
     let database_id = LogId::of(DatabaseId(db.id)).bytes();
     let guarded = |retry, sealed| Submit {
-        fence_lineage: None,
+        fence_lineage: None, blinding: None,
         database_id, retry_key: perpetual_key(retry), guards: vec![Guard::Witnessed { sealed }],
         ops: vec![census_put(b"b", 10, b"publication")], alternative: None, within: None,
     };
@@ -1548,7 +1611,7 @@ fn held_census_reserves_its_passed_range_after_one_conflict_on_a_growing_table()
     apply(&mut db, 9, vec![census_put(b"e", 7, b"still growing")]);
 
     let competitor = Submit {
-        fence_lineage: None,
+        fence_lineage: None, blinding: None,
         database_id, retry_key: perpetual_key(10), guards: Vec::new(),
         ops: vec![census_put(b"aa", 8, b"inside the prefix")], alternative: None, within: None,
     };
@@ -1750,7 +1813,7 @@ fn protected_writes_need_a_live_generation_lease_but_retries_replay() {
     let before = db.cut();
     let unit = GenerationUnit { protection: [8; 32], generation: 4 };
     let request = Submit {
-        fence_lineage: None,
+        fence_lineage: None, blinding: None,
         database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(2),
         guards: Vec::new(), alternative: None, within: None,
         ops: vec![put(1, "protected", &unit.to_unit())],
@@ -2069,7 +2132,7 @@ fn a_held_erase_checks_a_fork_versions_source_label_before_closing_the_unit() {
         put(1, "fork", b"unit/subject"),
     ]);
     let request = Submit {
-        fence_lineage: None,
+        fence_lineage: None, blinding: None,
         database_id: LogId::of(DatabaseId(issuer.id)).bytes(),
         retry_key: perpetual_key(2),
         guards: Vec::new(),
@@ -2100,7 +2163,7 @@ fn generation_purge_exhausts_protection_in_a_live_fork() {
     let mut child = db.fork([2; 16], db.head, [8; 32], ForkShare::Branch(None)).unwrap();
     let last = GenerationUnit { protection: [5; 32], generation: u64::MAX };
     apply(&mut db, 2, vec![Mutation::Erase(EraseUnits { units: [last.to_unit()].into(), permit: [1; 32], hold: None })]);
-    let request = Submit { fence_lineage: None, database_id: LogId::of(DatabaseId(child.id)).bytes(), retry_key: perpetual_key(3), guards: vec![],
+    let request = Submit { fence_lineage: None, blinding: None, database_id: LogId::of(DatabaseId(child.id)).bytes(), retry_key: perpetual_key(3), guards: vec![],
         ops: vec![put(1, "stale", &last.to_unit())], alternative: None, within: None };
     assert_eq!(child.submit(&request, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(3)),
         Err(Refusal::GenerationBelowFloor { mutation: 0, protection: last.protection, generation: u64::MAX, floor: GenerationFloor::Exhausted }));
@@ -2142,7 +2205,7 @@ fn generation_floor_joins_exact_purges_and_spares_held_images() {
     assert_eq!(db.state.generation_floors.get(&old.protection), GenerationFloor::AtLeast(7));
     let below = GenerationUnit { generation: 6, ..old };
     let request = Submit {
-        fence_lineage: None,
+        fence_lineage: None, blinding: None,
         database_id: LogId::of(DatabaseId(child.id)).bytes(), retry_key: perpetual_key(7), guards: vec![],
         ops: vec![put(2, "stale", &below.to_unit())], alternative: None, within: None,
     };
@@ -2561,7 +2624,7 @@ fn arm_observations_preserve_the_condition_in_the_reservation_footprint() {
     let condition = absent(1);
     let occupied = absent(2);
     let request = |retry, primary: Guard, fallback: Guard| Submit {
-        fence_lineage: None,
+        fence_lineage: None, blinding: None,
         database_id: LogId::of(DatabaseId([1; 16])).bytes(),
         retry_key: perpetual_key(retry),
         guards: vec![],
@@ -2605,7 +2668,7 @@ fn arm_observations_follow_the_late_unique_selection() {
     apply(&mut db, 2, vec![put(1, "taken", b"fixture/holder")]);
 
     let request = Submit {
-        fence_lineage: None,
+        fence_lineage: None, blinding: None,
         database_id: LogId::of(DatabaseId([1; 16])).bytes(),
         retry_key: perpetual_key(3), guards: vec![], within: None,
         ops: vec![Mutation::Observe(Guard::Witnessed { sealed: vec![0] }), put(2, "taken", b"fixture/unused")],
@@ -2635,7 +2698,7 @@ fn late_unique_selection_records_only_the_winning_reaction() {
     let interest = ReactionInterest::new(uuid::Uuid::from_u128(17), table(), None, None).unwrap();
     let enroll = Mutation::Reaction(ReactionMutation::Enroll(interest));
     let mut request = Submit {
-        fence_lineage: None,
+        fence_lineage: None, blinding: None,
         database_id: LogId::of(DatabaseId([1; 16])).bytes(),
         retry_key: perpetual_key(3), guards: vec![], within: None,
         ops: vec![put(2, "taken", b"fixture/loser"), enroll.clone()],
@@ -2686,7 +2749,7 @@ fn an_alternative_zero_delta_records_its_own_ordinal_and_no_condition_results() 
         units_on_create: BTreeSet::from([b"unit/counter".to_vec()]), bindings: Vec::new(), bound_debits: Default::default(),
     };
     let mut request = Submit {
-        fence_lineage: None,
+        fence_lineage: None, blinding: None,
         database_id: LogId::of(DatabaseId([1; 16])).bytes(),
         retry_key: perpetual_key(2), guards: vec![], within: None, ops: vec![],
         alternative: Some(Alternative {
@@ -2715,7 +2778,7 @@ fn identical_empty_arms_disclose_absence_only_with_decision_authority() {
     apply(&mut db, 1, vec![Mutation::DefineGoverned { def, visibility: Visibility { column: rtdb_typed::model::PLACE.into() } }]);
     let absent = Guard::Absent { predicate: filtered_at(b"one", "taken") };
     let request = Submit {
-        fence_lineage: None,
+        fence_lineage: None, blinding: None,
         database_id: LogId::of(DatabaseId([1; 16])).bytes(),
         retry_key: perpetual_key(2), guards: vec![], within: None, ops: vec![],
         alternative: Some(Alternative {
@@ -2747,7 +2810,7 @@ fn uniqueness_uses_the_final_overlay_and_checks_its_domain() {
     });
     let submit = |db: &mut MemoryDatabase, time, ops, visibility: &DecisionVisibility| {
         let request = Submit {
-            fence_lineage: None,
+            fence_lineage: None, blinding: None,
             database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
             guards: Vec::new(), alternative: None, within: None, ops,
         };
@@ -2782,7 +2845,7 @@ fn uniqueness_enforces_covered_live_staged_ordered_index_and_checks_visibility()
     });
     let submit = |db: &mut MemoryDatabase, time, ops, visibility: &DecisionVisibility| {
         let request = Submit {
-            fence_lineage: None,
+            fence_lineage: None, blinding: None,
             database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
             guards: Vec::new(), alternative: None, within: None, ops,
         };
@@ -2846,7 +2909,7 @@ fn uniqueness_selects_and_replays_the_receipt_arm_at_ordering() {
         table: table(), index: "by_body".into(), place: b"one".to_vec(), values: vec![Value::Utf8("fox".into())],
     };
     let request = |retry, id| Submit {
-        fence_lineage: None,
+        fence_lineage: None, blinding: None,
         database_id: LogId::of(DatabaseId([1; 16])).bytes(),
         retry_key: perpetual_key(retry),
         guards: vec![],
@@ -2888,7 +2951,7 @@ fn a_uniqueness_group_checks_every_tuple_before_selecting_and_recording_an_arm()
     };
     let remove = Mutation::Delete { table: table(), place: b"one".to_vec(), id: vec![1], units: Default::default() };
     let request = |retry, tuples, ops| Submit {
-        fence_lineage: None,
+        fence_lineage: None, blinding: None,
         database_id: LogId::of(DatabaseId([1; 16])).bytes(), retry_key: perpetual_key(retry), guards: vec![], ops,
         alternative: Some(Alternative {
             condition: Condition::RequireUniqueAll(UniqueGroup::new(tuples).unwrap()),
@@ -2928,7 +2991,7 @@ fn mandatory_duplicate_precedes_selectable_uniqueness_and_arm_observations() {
 
     for (time, selected) in [(2, "shared"), (3, "free")] {
         let request = Submit {
-            fence_lineage: None,
+            fence_lineage: None, blinding: None,
             database_id: LogId::of(DatabaseId(db.id)).bytes(),
             retry_key: perpetual_key(time), guards: vec![], within: None,
             ops: vec![
@@ -2975,7 +3038,7 @@ fn scoped_preflight_only_reaches_preparation_after_local_uniqueness() {
     };
     for (time, body) in [(2, "taken"), (3, "free")] {
         let request = Submit {
-            fence_lineage: None,
+            fence_lineage: None, blinding: None,
             database_id: LogId::of(DatabaseId(db.id)).bytes(),
             retry_key: perpetual_key(time), guards: vec![], within: None,
             ops: vec![
@@ -3031,7 +3094,7 @@ fn scoped_uniqueness_checks_exact_holders_and_admits_a_swap() {
     };
     let log = LogId::of(DatabaseId([1; 16]));
     let request = |time, held, tuples, ops| Submit {
-        fence_lineage: None,
+        fence_lineage: None, blinding: None,
         database_id: log.bytes(),
         retry_key: perpetual_key(time), guards: vec![], within: None, ops,
         alternative: Some(Alternative {
@@ -3315,7 +3378,7 @@ fn held_answer_handles_stay_fixed_width_and_lapse_at_the_floor() {
 
     let submit = |db: &mut MemoryDatabase, retry, observation: AnswerObservation| {
         let request = Submit {
-            fence_lineage: None,
+            fence_lineage: None, blinding: None,
             database_id: LogId::of(DatabaseId(db.id)).bytes(),
             retry_key: perpetual_key(retry), ops: Vec::new(), alternative: None, within: None,
             guards: vec![observation.guard()],
@@ -3353,7 +3416,7 @@ fn a_wide_read_recipe_round_trips_into_an_ordered_memory_guard() {
     assert!(answer.recipe.len() > rtdb_typed::submit::SUBMIT_ENVELOPE.max_bytes_per_operation as usize);
     assert!(answer.recipe.len() <= READ_ENVELOPE_BYTES);
     let request = Submit {
-        fence_lineage: None,
+        fence_lineage: None, blinding: None,
         database_id: LogId::of(DatabaseId(db.id)).bytes(),
         retry_key: perpetual_key(2), guards: vec![answer.guard()], ops: Vec::new(), alternative: None, within: None,
     };
@@ -3378,7 +3441,7 @@ fn a_held_answer_lapses_only_when_erasure_reaches_its_admitted_units() {
     });
     let submit = |db: &mut MemoryDatabase, time: u8| {
         let request = Submit {
-            fence_lineage: None,
+            fence_lineage: None, blinding: None,
             database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
             guards: vec![guard.clone()], ops: Vec::new(), alternative: None, within: None,
         };
@@ -3410,7 +3473,7 @@ fn a_counter_recreated_after_expiry_restores_the_count_but_changes_the_contribut
     let count = read.recorded_answers[0].clone().unwrap().guard();
     let contributor = Guard::Witnessed { sealed: read.witnesses[0].clone().unwrap() };
     let judge = |db: &mut MemoryDatabase, time: u8, guards| db.submit(&Submit {
-        fence_lineage: None,
+        fence_lineage: None, blinding: None,
         database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
         guards, ops: Vec::new(), alternative: None, within: None,
     }, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(i64::from(time)));
@@ -3461,7 +3524,7 @@ fn empty_ordered_guards_retain_their_bounds_and_replay_short_projected_pages() {
     };
     let judge = |db: &mut MemoryDatabase, time, answer: &AnswerObservation, reader: &ReaderScope, ops| {
         db.submit(&Submit {
-            fence_lineage: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
+            fence_lineage: None, blinding: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
             guards: vec![answer.clone().guard()], ops, alternative: None, within: None,
         }, [4; 32], &reader.clone().for_decision(), Timestamp(i64::from(time)))
     };
@@ -3510,7 +3573,7 @@ fn answer_guard_compares_the_count_after_a_matching_write() {
     let sealed = read.recorded_answers.into_iter().next().flatten().unwrap();
     let check = |db: &mut MemoryDatabase, time, sealed: AnswerObservation| {
         let request = Submit {
-            fence_lineage: None,
+            fence_lineage: None, blinding: None,
             database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
             guards: vec![sealed.guard()], ops: Vec::new(), alternative: None, within: None,
         };
@@ -3565,7 +3628,7 @@ fn a_spatial_answer_guard_replays_the_scored_page_after_its_logical_cursor() {
     let seal = second.recorded_answers.into_iter().next().flatten().unwrap();
     let judge = |db: &mut MemoryDatabase, time| {
         let request = Submit {
-            fence_lineage: None,
+            fence_lineage: None, blinding: None,
             database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
             guards: vec![seal.clone().guard()], ops: Vec::new(), alternative: None, within: None,
         };
@@ -4266,7 +4329,7 @@ fn a_spatial_join_pairs_each_left_fact_with_its_right_matches_once_and_resumes_i
     let historical = |db: &MemoryDatabase, query| complete(db.read(&[query], Some(at), &unrestricted, 1 << 20, Timestamp(9), None));
     assert!(historical(&db, stale.clone()).is_ok());
     let erase = Submit {
-        fence_lineage: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(4),
+        fence_lineage: None, blinding: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(4),
         guards: Vec::new(), alternative: None, within: None,
         ops: vec![Mutation::Erase(EraseUnits { units: [b"unit/right".to_vec()].into(), permit: [1; 32], hold: None })],
     };
@@ -4507,7 +4570,7 @@ fn an_embedded_ranked_guard_resumes_between_valid_slices_in_a_family() {
     let guard = next.recorded_answers.into_iter().next().unwrap().unwrap().guard();
     let check = |db: &mut MemoryDatabase, time: u8| {
         let submit = Submit {
-            fence_lineage: None,
+            fence_lineage: None, blinding: None,
             database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
             guards: vec![guard.clone()], ops: Vec::new(), alternative: None, within: None,
         };
@@ -4588,7 +4651,7 @@ fn vector_answer_guard(mode: rtdb_typed::query::Nearness, scope: ReaderScope) {
     let visibility = scope.for_decision();
     let judge = |db: &mut MemoryDatabase, time| {
         let request = Submit {
-            fence_lineage: None,
+            fence_lineage: None, blinding: None,
             database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
             guards: vec![seal.clone().guard()], ops: Vec::new(), alternative: None, within: None,
         };
@@ -4599,7 +4662,7 @@ fn vector_answer_guard(mode: rtdb_typed::query::Nearness, scope: ReaderScope) {
     // Tie behind id 2. Only the exclusion count on the first page changes.
     apply(&mut db, 5, vec![vector(3, 0.0, 1.0)]);
     let request = Submit {
-        fence_lineage: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(6),
+        fence_lineage: None, blinding: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(6),
         guards: vec![first_guard], ops: Vec::new(), alternative: None, within: None,
     };
     assert!(matches!(db.submit(&request, [4; 32], &visibility, Timestamp(6)),
@@ -4700,7 +4763,7 @@ fn an_unreturned_contender_can_replace_the_winner_without_editing_it() {
     assert_eq!(page.rows[0].0.0.id, vec![1]);
     let guard = first.recorded_answers[0].clone().unwrap().guard();
     let check = |db: &mut MemoryDatabase, time: u8, visibility: &DecisionVisibility| db.submit(&Submit {
-        fence_lineage: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
+        fence_lineage: None, blinding: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
         guards: vec![guard.clone()], ops: Vec::new(), alternative: None, within: None,
     }, [4; 32], visibility, Timestamp(i64::from(time)));
     let visibility = scope.clone().for_decision();
@@ -4744,7 +4807,7 @@ fn a_delayed_vector_refill_expires_the_staged_winner_without_unmasking_its_base(
     let guard = first.recorded_answers[0].clone().unwrap().guard();
     let visibility = scope.clone().for_decision();
     let check = |db: &mut MemoryDatabase, time: u8| db.submit(&Submit {
-        fence_lineage: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
+        fence_lineage: None, blinding: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
         guards: vec![guard.clone()], ops: Vec::new(), alternative: None, within: None,
     }, [4; 32], &visibility, Timestamp(i64::from(time)));
     assert!(matches!(check(&mut db, 4), Ok(Evidence::Validated { .. })));
@@ -5324,7 +5387,7 @@ fn ordered_section_guards_track_each_page_at_its_captured_cursor() {
     let second_seal = second.recorded_answers.into_iter().next().flatten().unwrap();
     let judge = |db: &mut MemoryDatabase, time, sealed: AnswerObservation| {
         let request = Submit {
-            fence_lineage: None,
+            fence_lineage: None, blinding: None,
             database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
             guards: vec![sealed.guard()], ops: Vec::new(), alternative: None, within: None,
         };
@@ -5695,7 +5758,7 @@ fn aggregate_answer_guards_replay_signed_prefix_pages_and_their_continuations() 
     let continued = continued.recorded_answers.into_iter().next().flatten().unwrap();
     let judge = |db: &mut MemoryDatabase, time, observed: &AnswerObservation| {
         db.submit(&Submit {
-            fence_lineage: None,
+            fence_lineage: None, blinding: None,
             database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
             guards: vec![observed.clone().guard()], ops: Vec::new(), alternative: None, within: None,
         }, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(i64::from(time)))
@@ -5737,7 +5800,7 @@ fn an_off_page_document_displaces_the_shared_fusion_winner() {
     apply(&mut db, 3, vec![put(1, "fox", b"one")]);
     assert_eq!(winner(&db).0, vec![1]);
     let request = Submit {
-        fence_lineage: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(4),
+        fence_lineage: None, blinding: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(4),
         guards: vec![held.guard()], ops: Vec::new(), alternative: None, within: None,
     };
     assert!(matches!(db.submit(&request, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(4)),
@@ -5766,7 +5829,7 @@ fn an_excluded_document_moves_a_ranked_guard_without_entering_the_page() {
     assert_eq!(left.rows[0].0, right.rows[0].0);
     assert_ne!(left.rows[0].1, right.rows[0].1);
     let request = Submit {
-        fence_lineage: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(4),
+        fence_lineage: None, blinding: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(4),
         guards: vec![held.guard()], ops: Vec::new(), alternative: None, within: None,
     };
     assert!(matches!(db.submit(&request, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(4)),
@@ -5822,7 +5885,7 @@ fn answer_guard_replays_the_staged_overlay_and_its_expiry() {
     let sealed = initial.recorded_answers.into_iter().next().flatten().unwrap();
     let check = |db: &mut MemoryDatabase, time, sealed: AnswerObservation| {
         let request = Submit {
-            fence_lineage: None,
+            fence_lineage: None, blinding: None,
             database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
             guards: vec![sealed.guard()], ops: Vec::new(), alternative: None, within: None,
         };
@@ -5847,7 +5910,7 @@ fn reservation_waits_are_fifo_and_lapse_without_applying() {
     let writer = [4; 32];
     let conflict = |db: &mut MemoryDatabase, time: u8| {
         let request = Submit {
-            fence_lineage: None,
+            fence_lineage: None, blinding: None,
             database_id, retry_key: perpetual_key(time), guards: vec![Guard::Absent { predicate: predicate.clone() }],
             ops: Vec::new(), alternative: None, within: None,
         };
@@ -5863,7 +5926,7 @@ fn reservation_waits_are_fifo_and_lapse_without_applying() {
     let second = db.reserve_after_conflict(previous, Timestamp(4), Timestamp(20)).unwrap();
     assert_eq!((second.lapse, second.lease_micros), (Timestamp(14), 10));
     let write = |key| Submit {
-        fence_lineage: None,
+        fence_lineage: None, blinding: None,
         database_id, retry_key: perpetual_key(key), guards: Vec::new(),
         ops: vec![put(1, "changed", b"unit/subject")], alternative: None, within: None,
     };
@@ -5960,7 +6023,7 @@ fn a_reservation_uses_the_signed_group_of_the_conflicting_answer() {
     apply(&mut db, 3, vec![put(2, "kept", b"unit/subject")]);
     let database_id = LogId::of(DatabaseId(db.id)).bytes();
     let request = Submit {
-        fence_lineage: None,
+        fence_lineage: None, blinding: None,
         database_id, retry_key: perpetual_key(4), guards: vec![sealed.guard()], ops: Vec::new(), alternative: None, within: None,
     };
     let visibility = DecisionVisibility::unrestricted();
@@ -5970,7 +6033,7 @@ fn a_reservation_uses_the_signed_group_of_the_conflicting_answer() {
     db.reserve_after_conflict(previous, Timestamp(4), Timestamp(9)).unwrap();
     let order = reservation::Order { attempt: None };
     let write = |id, body| Submit {
-        fence_lineage: None,
+        fence_lineage: None, blinding: None,
         database_id, retry_key: perpetual_key(id), guards: Vec::new(), ops: vec![put(id, body, b"unit/subject")],
         alternative: None, within: None,
     };
@@ -6076,7 +6139,7 @@ fn answer_guard_compares_complete_groups_with_or_without_a_section() {
         let sealed = read.recorded_answers.into_iter().next().flatten().unwrap();
         let check = |db: &mut MemoryDatabase, time| {
             let request = Submit {
-                fence_lineage: None,
+                fence_lineage: None, blinding: None,
                 database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
                 guards: vec![sealed.clone().guard()], ops: Vec::new(), alternative: None, within: None,
             };
@@ -6111,7 +6174,7 @@ fn a_custody_duty_fires_and_completes_after_its_source_closes_and_its_payload_er
             columns: row.columns.into_iter().map(|(name, value)| (name, Term::Value(value))).collect(),
         } }).collect::<Vec<_>>();
         ops.push(Mutation::RowDeadline(enrollment.deadline));
-        let request = Submit { fence_lineage: None, database_id: LogId::of(DatabaseId(custody.id)).bytes(), retry_key: perpetual_key(3),
+        let request = Submit { fence_lineage: None, blinding: None, database_id: LogId::of(DatabaseId(custody.id)).bytes(), retry_key: perpetual_key(3),
             guards: vec![enrollment.guard], alternative: None, within: None, ops };
         let visibility = DecisionVisibility::unrestricted();
         let Evidence::Applied { row_deadlines, .. } = custody.submit(&request, [4; 32], &visibility, Timestamp(3)).unwrap()
@@ -6208,7 +6271,7 @@ fn memory_fired_deadlines_keep_their_id_until_acknowledged_and_rekey_on_restore(
     assert_eq!(rekeyed[0].slot.fired_at_micros, 7);
 
     let stale_ack = Submit {
-        fence_lineage: None,
+        fence_lineage: None, blinding: None,
         database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(8),
         guards: Vec::new(), alternative: None, within: None,
         ops: vec![edit(1, Edit::Cancel { event_id: event })],
@@ -6325,7 +6388,7 @@ fn an_embedded_declared_reaction_key_comes_from_the_ordered_enrollment() {
     apply(&mut db, 2, vec![put(1, "east", b"fixture/u")]);
     let before = db.cut();
     let request = Submit {
-        fence_lineage: None,
+        fence_lineage: None, blinding: None,
         database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(3),
         guards: Vec::new(), alternative: None, within: None, ops: vec![put(1, "west", b"fixture/u")],
     };
@@ -6352,7 +6415,7 @@ fn memory_reaction_edits_share_the_decision_and_deadline_slots() {
     let prefix = ReactionAddress::prefix(id);
     let rows = RowRange { table: Some(&table), start: &prefix, end: None };
     let request = |retry, ops| Submit {
-        fence_lineage: None,
+        fence_lineage: None, blinding: None,
         database_id: LogId::of(DatabaseId([1; 16])).bytes(), retry_key: perpetual_key(retry),
         guards: Vec::new(), alternative: None, within: None, ops,
     };
@@ -6438,7 +6501,7 @@ fn memory_selective_fork_materializes_rows_and_sections_with_their_origins() {
         column: rtdb_typed::filter::Column::Id, op: rtdb_typed::filter::Compare::Eq, value: Value::Id(vec![2]),
     });
     let submit = Submit {
-        fence_lineage: None,
+        fence_lineage: None, blinding: None,
         database_id: LogId::of(DatabaseId(child.id)).bytes(), retry_key: perpetual_key(4),
         guards: vec![Guard::Absent { predicate }],
         alternative: None, within: None, ops: vec![put(3, "new", b"unit/three")],
@@ -6504,7 +6567,7 @@ fn memory_expired_keys_are_bounded_retained_and_ended_by_the_shared_sweep() {
 fn memory_replayed_applied_receipt_preserves_the_original_head_bytes() {
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     let request = Submit {
-        fence_lineage: None,
+        fence_lineage: None, blinding: None,
         database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(1),
         guards: Vec::new(), alternative: None, within: None, ops: vec![definition()],
     };
@@ -6518,7 +6581,7 @@ fn memory_replayed_applied_receipt_preserves_the_original_head_bytes() {
     apply(&mut db, 2, vec![put(1, "newer", b"unit/one")]);
     let latest = db.cut();
     db.reclaim(Version(latest.basis.position())).unwrap();
-    let slot = &db.receipts[&(principal, request.retry_key.clone())];
+    let slot = &db.receipts[&rtdb_typed::submit::receipt_key(&principal, &request.retry_key)];
     let MemoryReceipt::Comparable { recorded, fingerprint, .. } = slot else { panic!("live receipt") };
     let compare = |wanted| SubmitJudge::compare_receipt(
         Some(slot.read(&BTreeSet::new(), |_, _| false)), None, || Ok(wanted),
@@ -6866,7 +6929,7 @@ fn embedded_fixed_fanout_checks_exact_firings_and_reopens_the_restored_generatio
     let empty_prefix = rtdb_typed::changes::WriterChangeCursor::commit(Version(2));
     assert!(ChangeCursor::Commit(Version(2)) > lookup.lane.retained_after());
     let empty = Submit {
-        fence_lineage: None,
+        fence_lineage: None, blinding: None,
         database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(7),
         guards: Vec::new(), alternative: None, within: None,
         ops: vec![put(2, "unapplied", b"fixture/a"), edit(LaneCommit::CheckFiring { lane: guard, firing: event, through: empty_prefix })],
@@ -6894,7 +6957,7 @@ fn embedded_fixed_fanout_checks_exact_firings_and_reopens_the_restored_generatio
         lookup.lane.windows().collect::<Vec<_>>());
     assert!(db.reaction_lane_for_firing(&firing, [4; 32], &scope).is_err());
     let request = |op| Submit {
-        fence_lineage: None,
+        fence_lineage: None, blinding: None,
         database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(6),
         guards: Vec::new(), alternative: None, within: None, ops: vec![op],
     };
@@ -7080,7 +7143,7 @@ fn keyed_layout_witness_requires_the_enroller_and_the_current_layout() {
     assert!(db.lookup_reaction_layout(id, [4; 32], &ReaderScope::PublicOnly).is_err());
 
     let guarded = |retry| Submit {
-        fence_lineage: None,
+        fence_lineage: None, blinding: None,
         database_id: LogId::of(DatabaseId([1; 16])).bytes(), retry_key: perpetual_key(retry),
         guards: vec![Guard::Witnessed { sealed: layout.witness.clone() }], alternative: None, within: None,
         ops: vec![put(retry, "observed", b"fixture/a")],
@@ -7686,7 +7749,7 @@ fn memory_fork_can_erase_after_its_last_open_ancestor_ends() {
         units: BTreeSet::from([b"unit/subject".to_vec()]), permit: [9; 32], hold: None,
     });
     let request = Submit {
-        fence_lineage: None,
+        fence_lineage: None, blinding: None,
         database_id: LogId::of(DatabaseId(promoted.id)).bytes(), retry_key: perpetual_key(3),
         guards: Vec::new(), alternative: None, within: None, ops: vec![erase.clone()],
     };
@@ -7895,7 +7958,7 @@ fn a_moving_total_witness_and_answer_guard_net_handoffs() {
     assert_eq!(before.result.answers[1].answer, before.result.answers[0].answer);
     let registration = db.register_witness(before.witnesses[0].as_ref().unwrap(), &scope).unwrap();
     let check = |db: &mut MemoryDatabase, observation: usize, time: u8, key: u8| {
-        let request = Submit { fence_lineage: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(key),
+        let request = Submit { fence_lineage: None, blinding: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(key),
             guards: vec![before.recorded_answers[observation].as_ref().unwrap().clone().guard()],
             ops: Vec::new(), alternative: None, within: None };
         db.submit(&request, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(i64::from(time)))
@@ -7945,7 +8008,7 @@ fn empty_registry_does_not_discharge_the_read_clock_or_hide_the_guard_ordinal() 
         (3, Guard::Unchanged { predicate: selected.clone(), since: 1 }),
     ] {
         let request = Submit {
-            fence_lineage: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(key),
+            fence_lineage: None, blinding: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(key),
             guards: vec![Guard::Absent { predicate: Predicate { valid: ValidSelect::Present(9), ..selected.clone() } }, guard],
             ops: Vec::new(), alternative: None, within: None,
         };
@@ -8010,7 +8073,7 @@ fn one_indexed_place_set_reads_and_watches_more_than_sixty_four_members() {
     let watch = db.register_witness(sealed, &scope).unwrap();
     let check_answer = |db: &mut MemoryDatabase, read: &MemoryRead, retry_key: u8, time: i64| {
         let submit = Submit {
-            fence_lineage: None,
+            fence_lineage: None, blinding: None,
             database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(retry_key),
             guards: vec![read.recorded_answers[0].as_ref().unwrap().clone().guard()],
             alternative: None, within: None, ops: Vec::new(),
@@ -8028,7 +8091,7 @@ fn one_indexed_place_set_reads_and_watches_more_than_sixty_four_members() {
     assert_eq!(current.result.answers[0].answer, Answer::Count(70));
     let current_watch = db.register_witness(current.witnesses[0].as_ref().unwrap(), &scope).unwrap();
     let submit = Submit {
-        fence_lineage: None,
+        fence_lineage: None, blinding: None,
         database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(5),
         guards: vec![Guard::Witnessed { sealed: sealed.clone() }], alternative: None, within: None, ops: Vec::new(),
     };
@@ -8108,7 +8171,7 @@ fn indexed_place_set_range_uses_one_retained_cut_and_fixed_valid_window() {
     assert_eq!(read(&db, None, &query).result.answers[0].answer, Answer::Count(2));
     assert_eq!(read(&db, Some(initial.cut.basis.position()), &query).result.answers[0].answer, Answer::Count(1));
     let check = |db: &mut MemoryDatabase, retry, guard| db.submit(&Submit {
-        fence_lineage: None,
+        fence_lineage: None, blinding: None,
         database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(retry), guards: vec![guard],
         alternative: None, within: None, ops: Vec::new(),
     }, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(5));
@@ -8149,7 +8212,7 @@ fn indexed_place_set_range_uses_one_retained_cut_and_fixed_valid_window() {
     assert!(matches!(page.result.answers[0].answer, Answer::SectionAggregate { resume: Some(_), .. }));
     let observed = page.recorded_answers[0].as_ref().unwrap();
     let judge = |db: &mut MemoryDatabase, time| db.submit(&Submit {
-        fence_lineage: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
+        fence_lineage: None, blinding: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
         guards: vec![observed.clone().guard()], alternative: None, within: None, ops: Vec::new(),
     }, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(i64::from(time)));
     apply(&mut db, 91, vec![grant(b, 20, 20, 30)]);
@@ -8292,7 +8355,7 @@ fn a_place_set_union_deduplicates_before_count_and_witnesses_each_selector() {
     assert_eq!(rows.places, BTreeSet::from([a.to_vec(), b.to_vec(), exact.to_vec()]));
     assert!(rows.projection == rtdb_typed::interest::ChangeProjection::Ids);
     let predicate_guard = |db: &mut MemoryDatabase, time: u8, guard: Guard| db.submit(&Submit {
-        fence_lineage: None,
+        fence_lineage: None, blinding: None,
         database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
         guards: vec![guard], alternative: None, within: None, ops: Vec::new(),
     }, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(i64::from(time)));
@@ -8327,7 +8390,7 @@ fn a_place_set_union_deduplicates_before_count_and_witnesses_each_selector() {
     ] {
         let database_id = LogId::of(DatabaseId(db.id)).bytes();
         assert!(matches!(db.submit(&Submit {
-            fence_lineage: None,
+            fence_lineage: None, blinding: None,
             database_id, retry_key: perpetual_key(retry), guards: vec![guard], alternative: None, within: None, ops: Vec::new(),
         }, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(5)), Err(Refusal::AssertFailed { guard: 0, .. })));
     }
@@ -8429,7 +8492,7 @@ fn answer_guard_total_uses_current_membership_for_payload_free_carries() {
     assert_eq!(initial.result.answers[0].answer, Answer::Total { count: 1, sums: Vec::new() });
     let sealed = initial.recorded_answers.into_iter().next().flatten().unwrap();
     let check = |db: &mut MemoryDatabase, time: u8| {
-        let request = Submit { fence_lineage: None, database_id, retry_key: perpetual_key(time), guards: vec![sealed.clone().guard()],
+        let request = Submit { fence_lineage: None, blinding: None, database_id, retry_key: perpetual_key(time), guards: vec![sealed.clone().guard()],
             ops: Vec::new(), alternative: None, within: None };
         db.submit(&request, [4; 32], &visibility, Timestamp(i64::from(time)))
     };
@@ -8527,7 +8590,7 @@ fn empty_hash_range_witness_remembers_transient_rows_and_guards_the_next_commit(
     let watch = db.register_witness(&sealed, &scope).unwrap();
     let guard = |db: &mut MemoryDatabase, time| {
         let submit = Submit {
-            fence_lineage: None,
+            fence_lineage: None, blinding: None,
             database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
             guards: vec![Guard::Witnessed { sealed: sealed.clone() }], alternative: None, within: None, ops: Vec::new(),
         };
@@ -8658,7 +8721,7 @@ fn answer_guard_compares_a_total_after_replacements_and_elapsed_expiry() {
     let sealed = observe(&db);
     let check = |db: &mut MemoryDatabase, time: u8, sealed: AnswerObservation| {
         let submit = Submit {
-            fence_lineage: None,
+            fence_lineage: None, blinding: None,
             database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time), ops: Vec::new(),
             guards: vec![sealed.guard()], alternative: None, within: None,
         };
@@ -8717,7 +8780,7 @@ fn a_folding_total_is_constant_through_expiry_sweep_and_retry() {
     assert_eq!(total(&db, None, 11), expected);
     assert_eq!(total(&db, Some(basis), 9), expected);
     let submit = Submit {
-        fence_lineage: None,
+        fence_lineage: None, blinding: None,
         database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(43), ops: Vec::new(),
         guards: vec![sealed.guard()], alternative: None, within: None,
     };
@@ -8781,7 +8844,7 @@ fn inherited_grouped_carries_use_the_ancestor_clock_and_survive_purge() {
     let read = complete(member.read(&queries, None, &scope, 1 << 20, Timestamp(10), None)).unwrap();
     let guard = read.recorded_answers.into_iter().last().flatten().unwrap().guard();
     let request = Submit {
-        fence_lineage: None,
+        fence_lineage: None, blinding: None,
         database_id: LogId::of(DatabaseId(member.id)).bytes(), retry_key: perpetual_key(12),
         guards: vec![guard], ops: Vec::new(), alternative: None, within: None,
     };
@@ -8878,7 +8941,7 @@ fn grouped_expiry_uses_birth_coverage_and_keeps_each_group_through_sweep() {
     } }];
     let submit = |db: &mut MemoryDatabase, time: u8, ops| {
         let request = Submit {
-            fence_lineage: None,
+            fence_lineage: None, blinding: None,
             database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
             guards: Vec::new(), alternative: None, within: None, ops,
         };
@@ -8920,7 +8983,7 @@ fn grouped_expiry_uses_birth_coverage_and_keeps_each_group_through_sweep() {
     }
     assert_eq!(db.witness_changes(&witness, &scope, Timestamp(11)).unwrap(), None);
     let check = Submit {
-        fence_lineage: None,
+        fence_lineage: None, blinding: None,
         database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(12),
         guards: vec![guard], ops: Vec::new(), alternative: None, within: None,
     };
@@ -9118,7 +9181,7 @@ fn retained_snapshots_share_untouched_rows_across_sequential_commits_and_erasure
         retry_key[..8].copy_from_slice(&seq.to_be_bytes());
         retry_key[15] = 1;
         let request = Submit {
-            fence_lineage: None,
+            fence_lineage: None, blinding: None,
             database_id: LogId::of(DatabaseId(db.id)).bytes(),
             retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual(retry_key).unwrap(),
             guards: Vec::new(),
@@ -9283,7 +9346,7 @@ mod structural_epochs {
         db: &mut MemoryDatabase, retry: u8, time: u8, ops: Vec<Mutation>, epochs: &EpochExpectation,
     ) -> Result<SubmitOrder, EpochRefusal> {
         let request = Submit {
-            fence_lineage: None,
+            fence_lineage: None, blinding: None,
             database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(retry),
             guards: Vec::new(), alternative: None, within: None, ops,
         };
@@ -9411,7 +9474,7 @@ mod structural_epochs {
         apply(&mut db, 2, vec![erase_unit(b"fixture/unit")]);
         assert_eq!(db.structural_epochs().erasure, 1);
         let held = db.state.structural_change(&Submit {
-            fence_lineage: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(3),
+            fence_lineage: None, blinding: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(3),
             guards: Vec::new(), alternative: None, within: None, ops: Vec::new(),
         }, &BatchOutcome::Writes {
             branch: Branch::Primary,
@@ -9456,7 +9519,7 @@ mod structural_epochs {
 
         // Legal holds, non-live binding writes, and actual erasures still advance erasure immediately.
         let dummy_submit = Submit {
-            fence_lineage: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(9),
+            fence_lineage: None, blinding: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(9),
             guards: Vec::new(), alternative: None, within: None, ops: Vec::new(),
         };
         let mask_for = |writes: Vec<Write>| db.state.structural_change(&dummy_submit, &BatchOutcome::Writes {
@@ -9503,7 +9566,7 @@ mod structural_epochs {
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
         apply(&mut db, 1, vec![define("rules", Some(domain("control", None)))]);
         let refused = |db: &mut MemoryDatabase, ops: Vec<Mutation>| db.submit(&Submit {
-            fence_lineage: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(2),
+            fence_lineage: None, blinding: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(2),
             guards: Vec::new(), alternative: None, within: None, ops,
         }, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(2));
         let table = |name: &str| TableName::new("app", name).unwrap();
@@ -9531,7 +9594,7 @@ fn an_undone_receipt_answers_as_a_redacted_one() {
     apply(&mut db, 4, vec![erase_unit(b"unit/two")]);
     db.restore(cap.0, Timestamp(5)).unwrap();
     let retry = |db: &mut MemoryDatabase, key: u8, ops: Vec<Mutation>, time: i64| db.submit(&Submit {
-        fence_lineage: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(key),
+        fence_lineage: None, blinding: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(key),
         guards: Vec::new(), alternative: None, within: None, ops,
     }, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(time));
     let unverifiable = |result: Result<Evidence, Refusal>| match result {
@@ -9587,7 +9650,7 @@ fn an_erase_redacts_every_earlier_receipt_over_a_bounded_total_of_its_table() {
         apply(&mut db, 6, vec![seat(4, "later", b"unit/four")]);
         let head = db.cut().basis.version();
         let mut retry = |key: u8, ops: Vec<Mutation>| match db.submit(&Submit {
-            fence_lineage: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(key),
+            fence_lineage: None, blinding: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(key),
             guards: Vec::new(), alternative: None, within: None, ops,
         }, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(7)) {
             Ok(_) => None,
@@ -9625,7 +9688,7 @@ fn an_erase_withholds_an_answer_that_tells_of_the_rows_it_erased() {
         let delete = Mutation::Delete { table: table(), place: b"one".to_vec(), id: vec![1], units: BTreeSet::new() };
         let absent = Guard::Absent { predicate: filtered_at(b"one", "gone") };
         let request = Submit {
-            fence_lineage: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(3),
+            fence_lineage: None, blinding: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(3),
             guards: if beside == Beside::Guard { vec![Guard::Absent { predicate: filtered_at(b"one", "other") }] } else { Vec::new() },
             within: None,
             ops: match beside {
@@ -9646,7 +9709,7 @@ fn an_erase_withholds_an_answer_that_tells_of_the_rows_it_erased() {
                 Refusal::RetryUnverifiable { position } if *position == head.cut.through)),
             other => panic!("unexpected retry answer {other:?}"),
         }
-        assert_eq!(matches!(db.receipts[&([4; 32], perpetual_key(3))], MemoryReceipt::Redacted { .. }), withheld,
+        assert_eq!(matches!(db.receipts[&rtdb_typed::submit::receipt_key(&[4; 32], &perpetual_key(3))], MemoryReceipt::Redacted { .. }), withheld,
             "a withheld receipt keeps no digest beside its key");
         let another = Submit { ops: vec![erase_unit(b"unit/two")], guards: Vec::new(), alternative: None, ..request.clone() };
         let refusal = db.submit(&another, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(5)).unwrap_err();
@@ -9739,7 +9802,7 @@ fn read_guards_match_across_unchanged_modified_erased_and_expiring_tables() {
     let mut submit_guarded = |db: &mut MemoryDatabase, time: i64, guards: Vec<Guard>, ops: Vec<Mutation>| {
         seq += 1;
         let request = Submit {
-            fence_lineage: None,
+            fence_lineage: None, blinding: None,
             database_id: LogId::of(DatabaseId(db.id)).bytes(),
             retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual(seq.to_be_bytes().repeat(2)).unwrap(),
             guards, alternative: None, within: None, ops,
@@ -9769,7 +9832,7 @@ fn read_guards_match_across_unchanged_modified_erased_and_expiring_tables() {
     submit_guarded(&mut db, 10, Vec::new(), vec![put_other(1)]).unwrap();
     let watched_retry_key = {
         let request = Submit {
-            fence_lineage: None,
+            fence_lineage: None, blinding: None,
             database_id: LogId::of(DatabaseId(db.id)).bytes(),
             retry_key: perpetual_key(77),
             guards: vec![
@@ -9827,7 +9890,7 @@ fn read_guards_match_across_unchanged_modified_erased_and_expiring_tables() {
 
     child.purge(Timestamp(215)).unwrap();
     let child_guard_req = Submit {
-        fence_lineage: None,
+        fence_lineage: None, blinding: None,
         database_id: LogId::of(DatabaseId(child.id)).bytes(),
         retry_key: perpetual_key(99),
         guards: vec![Guard::Unchanged { predicate: watch_notes.clone(), since: child_since }],
@@ -9858,7 +9921,7 @@ fn primary_rows_resolves_over_1500_sequential_overwrites_within_window_allowance
         payload[0] = 1;
         payload[8..].copy_from_slice(&step.to_be_bytes());
         let request = Submit {
-            fence_lineage: None,
+            fence_lineage: None, blinding: None,
             database_id: LogId::of(DatabaseId(db.id)).bytes(),
             retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual(payload).unwrap(),
             guards: Vec::new(),
@@ -9968,7 +10031,7 @@ fn a_long_hourly_timeline_is_read_and_written_by_valid_time() {
         payload[0] = 1;
         payload[8..].copy_from_slice(&step.to_be_bytes());
         let request = Submit {
-            fence_lineage: None,
+            fence_lineage: None, blinding: None,
             database_id: LogId::of(DatabaseId(db.id)).bytes(),
             retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual(payload).unwrap(),
             guards: Vec::new(),
@@ -10060,7 +10123,7 @@ fn primary_rows_still_refuses_unbounded_valid_time_slices_and_resolves_after_set
         payload[0] = 1;
         payload[8..].copy_from_slice(&step.to_be_bytes());
         let request = Submit {
-            fence_lineage: None,
+            fence_lineage: None, blinding: None,
             database_id: LogId::of(DatabaseId(db.id)).bytes(),
             retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual(payload).unwrap(),
             guards: Vec::new(),
@@ -10387,7 +10450,7 @@ mod costed_join_plan_stats {
         // Erasing a unit in `skewed` drops sketches and triggers `StatisticsStale`.
         let before_mask = db.cut().basis.position();
         let erase = Submit {
-            fence_lineage: None, database_id: LogId::of(DatabaseId(db.id)).bytes(),
+            fence_lineage: None, blinding: None, database_id: LogId::of(DatabaseId(db.id)).bytes(),
             retry_key: perpetual_key(3), guards: Vec::new(), alternative: None, within: None,
             ops: vec![erase_unit(b"u/skew")],
         };
@@ -10443,7 +10506,7 @@ fn a_present_guard_is_judged_at_the_commits_instant() {
     };
     let judged = |db: &mut MemoryDatabase, guard: Guard| {
         let request = Submit {
-            fence_lineage: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(9),
+            fence_lineage: None, blinding: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(9),
             guards: vec![guard], ops: vec![put(9, "decided", b"unit/decided")], alternative: None, within: None,
         };
         matches!(db.submit(&request, [4; 32], &visibility, Timestamp(9)), Ok(Evidence::Applied { .. }))
@@ -10494,7 +10557,7 @@ fn embedded_pins_settle_from_their_submissions_answer_and_a_definite_refusal_fen
     db.pin_feed(hold(2), b"holder", PinTerms { account: None, ..armed(3) }, Timestamp(3)).unwrap();
 
     let unbounded = Submit {
-        fence_lineage: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(2),
+        fence_lineage: None, blinding: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(2),
         guards: Vec::new(), alternative: None, within: None, ops: vec![put(1, "ada", b"unit/ada")],
     };
     let bounded = Submit { within: Some(rtdb_typed::submit::HistoryWindow::Before(Timestamp(50))), ..unbounded.clone() };
@@ -10541,7 +10604,7 @@ fn embedded_pins_settle_from_their_submissions_answer_and_a_definite_refusal_fen
     db.refuse_pin_request(&[4; 32], &perpetual_key(3));
     assert!(db.retention.live_pin(&feed_pin_name(b"holder", 2)).is_none(), "a definite refusal frees its placement");
     let retry = Submit {
-        fence_lineage: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(3),
+        fence_lineage: None, blinding: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(3),
         guards: Vec::new(), alternative: None, within: None, ops: vec![put(2, "bob", b"unit/bob")],
     };
     assert_eq!(db.submit(&retry, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(14)), Err(Refusal::KeyConflict),
@@ -10687,7 +10750,7 @@ fn mixed_series_refusal_leaves_the_previous_memory_cut_intact() {
     assert_eq!(row.expires_micros, Some(db.cut().system_time.0 + 10));
     let before = Arc::clone(&db.state);
     let request = Submit {
-        fence_lineage: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(3),
+        fence_lineage: None, blinding: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(3),
         guards: Vec::new(), alternative: None, within: None,
         ops: vec![sample(5, None), put(2, "never", b"unit/subject"), sample(6, Some(77))],
     };
@@ -10734,7 +10797,7 @@ fn series_answer_guards(every_place: bool) {
         &ReaderScope::Unrestricted, 1 << 20, db.cut().system_time, None)).unwrap();
     let check = |db: &mut MemoryDatabase, time, held: AnswerObservation| {
         let request = Submit {
-            fence_lineage: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
+            fence_lineage: None, blinding: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
             guards: vec![held.guard()], ops: Vec::new(), alternative: None, within: None,
         };
         db.submit(&request, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(i64::from(time)))
@@ -10805,7 +10868,7 @@ fn a_series_answer_for_a_later_instant_commits_on_a_quiet_database() {
     };
     let check = |db: &mut MemoryDatabase, time, held: &AnswerObservation| {
         let request = Submit {
-            fence_lineage: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
+            fence_lineage: None, blinding: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
             guards: vec![held.clone().guard()], ops: Vec::new(), alternative: None, within: None,
         };
         db.submit(&request, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(i64::from(time)))
@@ -10919,7 +10982,7 @@ fn series_label_change_requires_a_removal_visible_to_the_old_subscriber() {
     assert!(matches!(apply(&mut db, 1, vec![governed("label"), put(1, 2), put(2, 3)]), Evidence::Applied { .. }));
     let refuse = |db: &mut MemoryDatabase, time, ops| {
         let request = Submit {
-            fence_lineage: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
+            fence_lineage: None, blinding: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
             guards: vec![], ops, alternative: None, within: None,
         };
         match db.submit(&request, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(i64::from(time))) {
@@ -11227,7 +11290,7 @@ fn hot_delta_history_matches_serial_balance_and_never_resurrects_a_row() {
     let initial = db.head;
     let debit = |db: &mut MemoryDatabase, time: u8| db.submit(&Submit {
         database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
-        fence_lineage: None, alternative: None, within: None, guards: vec![],
+        fence_lineage: None, blinding: None, alternative: None, within: None, guards: vec![],
         ops: vec![Mutation::Delta(rtdb_typed::submit::FieldDelta {
             table: table(), place: b"one".to_vec(), id: vec![1], column: "n".into(),
             delta: -1, min_bound: Some(0), max_bound: None,
@@ -11302,7 +11365,7 @@ fn materialized_snapshot_freezes_indexes_epochs_and_retry_outcomes_across_erasur
     };
     assert_eq!(scan(&restored), scan(&db));
     let retry = |db: &mut MemoryDatabase, tag, op| db.submit(&Submit {
-        fence_lineage: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(tag),
+        fence_lineage: None, blinding: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(tag),
         guards: Vec::new(), alternative: None, within: None, ops: vec![op],
     }, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(5));
     assert_eq!(retry(&mut restored, 2, put(1, "fox", b"unit/one")), Ok(original));
@@ -11347,7 +11410,7 @@ fn materialized_snapshot_size_excludes_superseded_rows_and_expired_receipts() {
         apply(&mut db, 1, vec![definition()]);
         for i in 0..writes {
             let request = Submit {
-                fence_lineage: None, database_id: LogId::of(DatabaseId(db.id)).bytes(),
+                fence_lineage: None, blinding: None, database_id: LogId::of(DatabaseId(db.id)).bytes(),
                 retry_key: rtdb_value::retry_identity::RetryIdentity::bounded(Timestamp(1000), i128::from(i + 1).to_be_bytes()).unwrap(),
                 guards: Vec::new(), alternative: None, within: None,
                 ops: vec![put((i % 10) as u8, "fox", b"unit/one")],
@@ -11407,7 +11470,7 @@ fn materialized_snapshot_preserves_restored_receipts_and_live_reservation_sequen
     let turn = restored.reservations.get(7).unwrap();
     assert_eq!((turn.principal, turn.lapse), ([3; 32], Timestamp(50)));
     assert_eq!(reservation::Footprint::encode_all(&turn.footprint), reservation::Footprint::encode_all(&footprint));
-    assert!(matches!(&restored.receipts[&([4; 32], perpetual_key(2))], MemoryReceipt::Redacted { position: Version(2) }));
+    assert!(matches!(&restored.receipts[&rtdb_typed::submit::receipt_key(&[4; 32], &perpetual_key(2))], MemoryReceipt::Redacted { position: Version(2) }));
     assert!(restored.state.tables[&table()].rows.is_empty());
 }
 
@@ -11632,7 +11695,7 @@ fn fork_snapshot_1000_forks_is_sub_millisecond_per_fork() {
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     let submit_batch = |db: &mut MemoryDatabase, seq: u64, ops: Vec<Mutation>| {
         let request = Submit {
-            fence_lineage: None,
+            fence_lineage: None, blinding: None,
             database_id: LogId::of(DatabaseId(db.id)).bytes(),
             retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual(u128::from(seq).to_be_bytes()).unwrap(),
             guards: Vec::new(),
@@ -11714,30 +11777,37 @@ fn fork_snapshot_1000_forks_is_sub_millisecond_per_fork() {
 }
 
 #[test]
-fn streaming_submit_fingerprint_matches_bincode_serialize() {
-    let db = MemoryDatabase::create([1; 16], [9; 32]);
+fn a_fingerprint_binds_every_part_the_key_the_cover_and_the_blinding() {
+    use rtdb_typed::submit::{Alternative, AssertionGroup, Blinding, Condition, GlobalRef};
+
+    let global = |name: &[u8]| Guard::Global { record: GlobalRef::Named(name.to_vec()), generation: Version(1) };
     let request = Submit {
-        fence_lineage: None,
-        database_id: LogId::of(DatabaseId(db.id)).bytes(),
-        retry_key: perpetual_key(1),
-        guards: Vec::new(),
-        alternative: None,
-        within: None,
+        fence_lineage: None, blinding: None, database_id: [1; 32], retry_key: perpetual_key(1), guards: vec![global(b"guard")], within: None,
         ops: vec![definition(), put(1, &"x".repeat(1200), b"unit/one")],
+        alternative: Some(Alternative {
+            condition: Condition::Guards(AssertionGroup::new(vec![global(b"condition")]).unwrap()), on_false: vec![put(2, "y", b"unit/two")],
+        }),
     };
-    let encoded = bincode::serialize(&request).unwrap();
-    let expected_none: Digest = Sha256::new_with_prefix(b"rtdb.memory/typed-submit/v2\0")
-        .chain_update([0; 9])
-        .chain_update(&encoded)
-        .finalize()
-        .into();
-    assert_eq!(fingerprint(&request, None).unwrap(), expected_none);
-    let expected_cover: Digest = Sha256::new_with_prefix(b"rtdb.memory/custody-edep/v1\0")
-        .chain_update(expected_none)
-        .chain_update(42u64.to_be_bytes())
-        .finalize()
-        .into();
-    assert_eq!(fingerprint(&request, Some(42)).unwrap(), expected_cover);
+    let edits: [fn(&mut Submit); 9] = [
+        |_| {},
+        |submit| submit.database_id = [2; 32],
+        |submit| submit.retry_key = perpetual_key(2),
+        |submit| submit.within = Some(rtdb_typed::submit::HistoryWindow::Before(Timestamp(9))),
+        |submit| submit.guards.clear(),
+        |submit| { submit.ops.pop(); },
+        |submit| submit.alternative.as_mut().unwrap().on_false.clear(),
+        |submit| submit.alternative = None,
+        |submit| submit.blinding = Some(Blinding::new([0; 32])),
+    ];
+    let mut seen = BTreeSet::new();
+    for edit in edits {
+        let mut other = request.clone();
+        edit(&mut other);
+        for cover in [None, Some(0), Some(42)] {
+            assert_eq!(fingerprint(&other, cover).unwrap(), fingerprint(&other.clone(), cover).unwrap());
+            assert!(seen.insert(fingerprint(&other, cover).unwrap()), "each part and the cover move the fingerprint");
+        }
+    }
 }
 
 #[test]
@@ -12022,7 +12092,7 @@ fn full_snapshot_matches_fork_snapshot_across_unpinned_history_events_pins_and_c
     let pred = filtered_at(b"one", "fox v1");
     assert_eq!(unchanged_guard(&mut restored, 10, &pred, 1), unchanged_guard(&mut forked, 10, &pred, 1));
     let retry_submit = Submit {
-        fence_lineage: None,
+        fence_lineage: None, blinding: None,
         database_id: LogId::of(DatabaseId(db.id)).bytes(),
         retry_key: perpetual_key(2),
         guards: Vec::new(),

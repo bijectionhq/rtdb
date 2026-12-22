@@ -348,7 +348,7 @@ mod tests {
         let table = TableName::new("app", "records").unwrap();
         let submit = |db: &mut MemoryDatabase, time: u8, ops| {
             let request = Submit {
-                fence_lineage: None,
+                fence_lineage: None, blinding: None,
                 database_id: LogId::of(root).bytes(), retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([time.max(1); 16]).unwrap(),
                 guards: Vec::new(), alternative: None, within: None, ops,
             };

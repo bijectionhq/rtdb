@@ -1855,7 +1855,7 @@ mod tests {
             add
         });
         let typed = |key, ops, alternative| GuardedWrite::adapter([4; 32], Submit {
-            fence_lineage: None, database_id: [1; 32],
+            fence_lineage: None, blinding: None, database_id: [1; 32],
             retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([key; 16]).unwrap(),
             guards: vec![], alternative, within: None, ops,
         });

@@ -148,7 +148,7 @@ impl Registry {
         }).ok_or(Refusal::InvalidArgs)?;
         Ok(Submit {
             database_id: call.database_id, retry_key: call.retry_key, within: call.within,
-            guards: vec![], ops: vec![], fence_lineage: None,
+            guards: vec![], ops: vec![], fence_lineage: None, blinding: None,
             alternative: Some(Alternative { condition: Condition::Adds(group), on_false: vec![] }),
         })
     }

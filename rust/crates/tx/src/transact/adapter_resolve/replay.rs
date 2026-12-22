@@ -48,7 +48,7 @@ pub(in crate::transact) fn check_record(
     crate::transact::outcome::check_adapter_receipt(receipt)?;
     let applied = frame.head();
     let global_share = tx.carries_r114_global() && request.anchor().is_home();
-    let routed = route.coordinator.filter(|_| global_share || submit.binding_points().next().is_some());
+    let routed = route.coordinator.filter(|_| global_share || adapter.names_binding);
     let partial = routed.is_some();
     let local_predecessor = routed.is_none_or(|coordinator| tx.kept_owner == Some(coordinator));
 
@@ -759,7 +759,7 @@ mod tests {
             bindings: Vec::new(),
         };
         let submit = adapter::Submit {
-            fence_lineage: None,
+            fence_lineage: None, blinding: None,
             database_id: [1; 32], retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([2; 16]).unwrap(), guards: Vec::new(),
             ops: vec![Mutation::Add(add(group.clone(), BoundDisposition::OweDebt))],
             alternative: Some(Alternative {

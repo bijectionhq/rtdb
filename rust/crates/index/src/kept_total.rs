@@ -64,10 +64,23 @@ impl KeptContribution {
 
 /// One kept transfer's ordered group and exact coefficients.
 /// The author binds it to its original event and projection before sealing the decision.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(try_from = "(Vec<u8>, Vec<i128>)", into = "(Vec<u8>, Vec<i128>)")]
 pub struct KeptGroup {
     key: Vec<u8>,
     sums: Vec<i128>,
+}
+
+impl From<KeptGroup> for (Vec<u8>, Vec<i128>) {
+    fn from(group: KeptGroup) -> Self { (group.key, group.sums) }
+}
+
+impl TryFrom<(Vec<u8>, Vec<i128>)> for KeptGroup {
+    type Error = &'static str;
+
+    fn try_from((key, sums): (Vec<u8>, Vec<i128>)) -> std::result::Result<Self, Self::Error> {
+        Self::new(key, sums).ok_or("a kept group is an ordered place with its fields")
+    }
 }
 
 impl KeptGroup {

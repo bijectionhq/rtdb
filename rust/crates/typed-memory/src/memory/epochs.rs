@@ -16,11 +16,10 @@ impl State {
     /// catalog and the whole of a table's domain when it defines or drops the table, erasure when it erases, writes
     /// legal hold storage, or deletes, erases or writes a non-live row of the unit binding or lineage attachment tables
     /// (creating a live binding or lineage attachment row advances no erasure epoch), and the domain of every row it
-    /// puts, deletes or erases. Refuses a definition that declares a domain in another shape than the database holds
-    /// it, or one domain more than it admits.
-    pub(super) fn structural_change(&self, request: &Submit, outcome: &BatchOutcome) -> Result<StructuralMask, Refusal> {
-        let BatchOutcome::Writes { branch, writes, erasures, .. } = outcome else { return Ok(StructuralMask::default()) };
-        let mut mask = if erasures.is_empty() { StructuralMask::default() } else { StructuralMask::ERASURE_ONLY };
+    /// puts, deletes or erases. Refuses the table whose definition declares a domain in another shape than the database
+    /// holds it, or one domain more than it admits.
+    pub(super) fn structural_change(&self, writes: &[Write], erases: bool) -> Result<StructuralMask, TableName> {
+        let mut mask = if erases { StructuralMask::ERASURE_ONLY } else { StructuralMask::default() };
         let mut declared = BTreeMap::<&TableName, Option<&DomainDecl>>::new();
         for write in writes {
             let held = |table: &TableName| declared.get(table).copied()
@@ -30,10 +29,7 @@ impl State {
                     mask = mask.union(&StructuralMask::CATALOG_ONLY);
                     if let Some(domain) = &def.domain {
                         if self.epochs.admit_domain(declared.values().filter_map(|domain| *domain), domain).is_err() {
-                            let mutation = request.selected_ops(*branch).expect("a judged branch was submitted").iter()
-                                .position(|op| op.definition().is_some_and(|defined| defined.table == def.table))
-                                .expect("a new domain declaration was submitted");
-                            return Err(Refusal::IncompatibleDefinition { mutation, table: def.table.clone() });
+                            return Err(def.table.clone());
                         }
                         mask.add(&domain.name, DomainAdvance::all(domain.shape()));
                     }

@@ -180,7 +180,7 @@ fn binding_view() -> View {
 }
 
 fn submit(ops: Vec<Mutation>) -> Submit {
-    Submit { fence_lineage: None, database_id: DATABASE_ID.bytes(), retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([9; 16]).unwrap(), guards: Vec::new(), ops, alternative: None, within: None }
+    Submit { fence_lineage: None, blinding: None, database_id: DATABASE_ID.bytes(), retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([9; 16]).unwrap(), guards: Vec::new(), ops, alternative: None, within: None }
 }
 
 fn put(id: &[u8], owner: &str) -> Mutation {

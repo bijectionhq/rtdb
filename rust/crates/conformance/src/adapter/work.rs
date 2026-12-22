@@ -79,7 +79,7 @@ impl Adapter {
             retry_key.push(retry);
             let retry_key = rtdb_value::retry_identity::RetryIdentity::perpetual(retry_key)?;
             let submit = Submit {
-                fence_lineage: None, database_id: LogId::of(database).bytes(), retry_key,
+                fence_lineage: None, blinding: None, database_id: LogId::of(database).bytes(), retry_key,
                 guards: vec![Guard::Absent {
                     predicate: Predicate {
                         table: table.clone(), places: [PLACE.to_vec()].into(), families: Default::default(),

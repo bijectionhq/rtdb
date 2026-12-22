@@ -1509,6 +1509,8 @@ message Submit {
   repeated Mutation ops = 4;
   optional Alternative alternative = 5;
   optional HistoryWindow within = 6;
+  // The requester's value, which only the request itself carries. A record has at most one part's value, made from it.
+  optional bytes blinding = 7;
 }
 
 // A staged fragment contributes to one eventual typed batch.
@@ -1867,6 +1869,11 @@ message RecordedSubmission {
     RequestArm full_primary = 15;
     RequestArm full_alternative = 16;
   }
+  // The value that blinds the commitment to the kept arm, made one-way from the requester's. It opens no other commitment.
+  // Absent where the request had no blinding value or no arm is kept.
+  optional bytes blinding = 17;
+  // Whether either arm names a binding point, the withheld arm included. Absent where neither does.
+  optional bool names_binding = 18;
 }
 
 // An ordinary request keeps no part: its effects are the record's own.

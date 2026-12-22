@@ -78,7 +78,7 @@ impl LaneOrigin {
     pub fn initial_after(self, predecessor: Version) -> Version { self.birth.max(predecessor) }
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
 pub struct LaneGuard {
     pub start: u32,
     pub layout_generation: Version,
@@ -295,7 +295,7 @@ fn push_run<C: Copy + Ord>(frontiers: &mut Vec<(KeyHashRange, C)>, range: KeyHas
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
 pub enum LaneCommit<C> {
     Advance { lane: LaneGuard, firing: Uuid, through: C },
     CheckFiring { lane: LaneGuard, firing: Uuid, through: C },

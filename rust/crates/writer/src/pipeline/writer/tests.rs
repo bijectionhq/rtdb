@@ -446,7 +446,7 @@ async fn a_publication_installs_a_home_global_and_placed_rows_at_one_version() {
     let id = PublicationId { database: binding.db_log, principal: [3; 32], key: rtdb_value::retry_identity::RetryIdentity::perpetual([4; 16]).unwrap() };
     let register = b"selector";
     writer.apply_transaction(&GuardedWrite::adapter(id.principal, Submit {
-        fence_lineage: None,
+        fence_lineage: None, blinding: None,
         database_id: binding.db_log.bytes(), retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([2; 16]).unwrap(), guards: vec![],
         ops: vec![Mutation::Define(TableDef {
             table: table(), columns: vec![ColumnDef {
@@ -507,7 +507,7 @@ async fn staged_global_expectations_follow_the_decider_and_bind_replay() {
     let key = PartKey { cell: PartCell::HOME, name: b"selector".to_vec() };
     let set = |byte| Mutation::SetGlobal { key: key.name.clone(), value_digest: [byte; 32] };
     let change = |byte: u8| GuardedWrite::adapter(id.principal, Submit {
-        fence_lineage: None,
+        fence_lineage: None, blinding: None,
         database_id: binding.db_log.bytes(), retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([(byte).max(1); 16]).unwrap(), guards: vec![],
         ops: vec![set(byte)], alternative: None, within: None,
     });
@@ -939,7 +939,7 @@ async fn protected_staging_abandons_or_erases_only_the_retired_part_keys() {
     assert!(store.read_object(&erased_object, rtdb_store::ObjectRead::Fresh).await.is_ok());
 
     let request = GuardedWrite::adapter([1; 32], Submit {
-        fence_lineage: None,
+        fence_lineage: None, blinding: None,
         database_id: bind.db_log.bytes(), retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([6; 16]).unwrap(), guards: vec![], ops: vec![erase()],
         alternative: None, within: None,
     });
@@ -1011,7 +1011,7 @@ async fn a_stage_overtaken_by_an_ancestors_erase_uploads_no_payload() {
             end_idle_hold(&member).await;
             let database_id = root.writes().adapter_writer().await.unwrap().db_log.bytes();
             let request = GuardedWrite::adapter([1; 32], Submit {
-                fence_lineage: None, database_id, retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([6; 16]).unwrap(), guards: vec![], ops: vec![erase()],
+                fence_lineage: None, blinding: None, database_id, retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([6; 16]).unwrap(), guards: vec![], ops: vec![erase()],
                 alternative: None, within: None,
             });
             assert!(root.apply_transaction(&request).await.unwrap().erasure.is_some());
@@ -1053,7 +1053,7 @@ async fn restore_preserves_surviving_abandon_and_records_its_own_staging_release
     let key = PartKey { cell: PartCell::HOME, name: vec![1] };
     let body = Part::new(Vec::new(), Vec::new(), None).unwrap();
     let write = |tag: u8| GuardedWrite::adapter([1; 32], Submit {
-        fence_lineage: None,
+        fence_lineage: None, blinding: None,
         database_id: bind.db_log.bytes(),
         retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([(tag).max(1); 16]).unwrap(),
         guards: vec![],
@@ -1225,7 +1225,7 @@ async fn stage_refuses_a_closed_binding_proposal_before_installing_a_part() {
     let old = BoundUnit::new_dated(37, 0, [5; 10]).unwrap();
     let fresh = BoundUnit::new_dated(37, 0, [6; 10]).unwrap();
     let erase = GuardedWrite::adapter(id.principal, Submit {
-        fence_lineage: None,
+        fence_lineage: None, blinding: None,
         database_id: id.database.bytes(), retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap(), guards: vec![], alternative: None, within: None,
         ops: vec![adapter::Mutation::Erase(EraseUnits { units: [old.bytes()].into(), permit: [1; 32], hold: None })],
     });
@@ -1268,7 +1268,7 @@ async fn staged_binding_conflict_names_the_reference_without_settling_the_part()
     let admission = PublicationAdmission { writer: writer_binding, grant: None, request: None };
     let id = PublicationId { database: writer_binding.db_log, principal: [1; 32], key: rtdb_value::retry_identity::RetryIdentity::perpetual([2; 16]).unwrap() };
     let write = |retry: u8, ops| GuardedWrite::adapter(id.principal, adapter::Submit {
-        fence_lineage: None,
+        fence_lineage: None, blinding: None,
         database_id: id.database.bytes(), retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([(retry).max(1); 16]).unwrap(), guards: vec![], alternative: None, within: None, ops,
     });
     let defined = writer.apply_transaction(&write(3, vec![
@@ -1344,7 +1344,7 @@ async fn a_unit_closed_after_stage_preparation_prevents_root_installation() {
     let (_, edit) = directory.stage(&StagingRoot::EMPTY, &id, part_key, None, part, 4096).await.unwrap();
     pages.finish().await.unwrap();
     let erase = GuardedWrite::adapter(id.principal, Submit {
-        fence_lineage: None,
+        fence_lineage: None, blinding: None,
         database_id: id.database.bytes(), retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([6; 16]).unwrap(), guards: vec![], ops: vec![erase()],
         alternative: None, within: None,
     });
@@ -1370,7 +1370,7 @@ async fn staged_unchanged_guards_survive_reopen_and_conflict_only_on_their_cover
     let admission = PublicationAdmission { writer: binding, grant: None, request: None };
     let publication = |key: u8| PublicationId { database: binding.db_log, principal: [1; 32], key: rtdb_value::retry_identity::RetryIdentity::perpetual([(key).max(1); 16]).unwrap() };
     let write = |key: u8, ops| GuardedWrite::adapter([1; 32], Submit {
-        fence_lineage: None,
+        fence_lineage: None, blinding: None,
         database_id: binding.db_log.bytes(), retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([(key).max(1); 16]).unwrap(),
         guards: vec![], ops, alternative: None, within: None,
     });
@@ -1513,7 +1513,7 @@ async fn a_group_defers_an_unticketed_submit_that_overlaps_a_live_turn() {
     let mut writer = cell.writer(DATABASE, 1).await;
     let principal = [1; 32];
     let submission = |key: u8, ops| GuardedWrite::adapter(principal, Submit {
-        fence_lineage: None,
+        fence_lineage: None, blinding: None,
         database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(*DATABASE.as_bytes())).bytes(),
         retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([(key).max(1); 16]).unwrap(), guards: Vec::new(), ops, alternative: None, within: None,
     });

@@ -1555,7 +1555,7 @@ fn adapter_submit_body(
     key[..8].copy_from_slice(&retry_key_num.max(1).to_be_bytes());
     key[8..].copy_from_slice(&0xAD4F_5749_5245_0001u64.to_be_bytes());
     let submit = rtdb_typed::submit::Submit {
-        fence_lineage: None,
+        fence_lineage: None, blinding: None,
         database_id: rtdb_value::coord::LogId::of(adapter_db_id()).bytes(),
         retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual(key).unwrap(),
         guards: vec![],

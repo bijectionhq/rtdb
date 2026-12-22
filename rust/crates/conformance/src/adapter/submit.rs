@@ -106,6 +106,7 @@ impl Adapter {
         let database = DatabaseId(self.target.id);
         let submit = Submit {
             fence_lineage: batch.fence_lineage(),
+            blinding: None,
             database_id: LogId::of(database).bytes(),
             retry_key: retry,
             guards: batch.guards.clone(),

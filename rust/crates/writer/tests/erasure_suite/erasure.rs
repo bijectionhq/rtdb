@@ -1994,7 +1994,7 @@ async fn erase_unit(cell: &Cell, writer: &mut WriterHandle, database: Uuid, unit
             })],
             alternative: None,
             within: None,
-            fence_lineage: None,
+            fence_lineage: None, blinding: None,
         },
         None,
         rtdb_value::labels::DecisionVisibility::unrestricted(),

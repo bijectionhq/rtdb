@@ -17,6 +17,8 @@ The premise `Root.Refuses` is about what a frame carries, so refusing the write 
 `a_whole_request_leaves_a_covered_frame` shows that a record of the whole request breaks it, for a request refused unread
 and for the arm that was not selected. `an_unread_binding_leaves_a_covered_frame` shows that the premise `Judged` is needed for
 both answers of a full bound: the refusal that keeps the denied arm, and the alternative whose frame names the denied scopes.
+`a_kept_denied_arm_is_destroyed` covers the arm that a full bound keeps: an erase resolved after it bounds its frame, though no
+stored row has the unit. `a_bound_from_stored_rows_misses_a_denied_arm` shows that a bound taken from the rows does not.
 `an_admitted_existing_unit_is_open` gives `Judged` for a unit that must exist, and `a_passed_conflict_leaves_a_covered_frame`
 shows that a closure marker alone does not.
 -/
@@ -206,6 +208,34 @@ theorem an_unread_binding_leaves_a_covered_frame :
     exact judged .primary rfl (by decide) (by decide)
   · intro judged
     exact judged .primary trivial (by decide) (by decide)
+
+/-- **An erase reaches the arm a full bound kept.** The frame of the refusal carries every unit of the arm, and any root that
+bounds a later erase of one of them lies at or above it, so the frames destroyed for that erase include it. No row is asked. -/
+theorem a_kept_denied_arm_is_destroyed {erased : Int} {r : Root} {unit first : Nat} {log : List Decision}
+    {destroyed : Frame → Prop} (hr : r.Bounds erased) (order : r.Precedes (log.map (Decision.frame unit)))
+    (judged : ∀ d ∈ log, ∀ resolved, r.ordered = some resolved → Judged unit resolved d)
+    (dropped : ∀ f ∈ log.map (Decision.frame unit), f.position ≤ max r.through first → destroyed f)
+    {d : Decision} (hd : d ∈ log) {arm : Arm} (answer : d.answered = .full arm) (held : unit ∈ d.request.units arm) :
+    destroyed (d.frame unit) :=
+  destroyed_below_bound hr order (recorded_requests_refuse judged) dropped _ (List.mem_map.mpr ⟨d, hd, rfl⟩)
+    (Or.inr (decide_eq_true (by rw [answer]; exact held)))
+
+/-- A bound taken from stored rows: the last position that wrote a row under the unit. A refusal writes none. -/
+def storedRowBound (unit : Nat) (log : List Decision) : Nat :=
+  log.foldl (fun bound d => match d.answered with
+    | .applied arm => if unit ∈ d.request.units arm then max bound d.position else bound
+    | _ => bound) 0
+
+/-- **A bound from stored rows misses the denied arm.** A full bound keeps an arm under unit 7 at version 8, while the unit is
+open. The member resolves its erase at version 12 and publishes a root there. The root covers the frame, and no row does. -/
+theorem a_bound_from_stored_rows_misses_a_denied_arm :
+    let root : Root := ⟨12, 20, 12, some 12⟩
+    let full : Decision := ⟨8, 8, 15, ⟨[7], [1]⟩, .full .primary⟩
+    root.Bounds 10 ∧ Judged 7 12 full ∧ Covered 10 (full.frame 7)
+      ∧ (full.frame 7).position ≤ root.through ∧ ¬ (full.frame 7).position ≤ storedRowBound 7 [full] := by
+  refine ⟨⟨by decide, 12, rfl, by decide⟩, ?_, Or.inr (by decide), by decide, by decide⟩
+  intro _ _ later
+  exact absurd later (by decide)
 
 /-- What the decision reads of a binding point: the live unit, and whether the closure marker of the named unit is there. A
 marker is retired in time, so its absence shows nothing. -/

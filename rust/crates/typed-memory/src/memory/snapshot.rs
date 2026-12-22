@@ -7,9 +7,9 @@ use rtdb_typed::{checkpoint::Catalog, generation_floor::GenerationFloor, instant
 use rtdb_value::{domain::DomainName, epochs::{DomainEpoch, StructuralEpochs}, retry_identity::RetryIdentity};
 
 const MAGIC: &[u8; 8] = b"RTDBTMEM";
-const FORMAT: u16 = 2;
+const FORMAT: u16 = 3;
 const FULL_MAGIC: &[u8; 8] = b"RTDBTFUL";
-const FULL_FORMAT: u16 = 2;
+const FULL_FORMAT: u16 = 3;
 
 struct SnapshotDigest;
 
@@ -51,7 +51,7 @@ macro_rules! snapshot_read {
     }};
 }
 
-type Receipts = imbl::OrdMap<(Digest, RetryIdentity), MemoryReceipt>;
+type Receipts = imbl::OrdMap<RetryIdentity, MemoryReceipt>;
 
 /// A frozen cut. Capturing and cloning share immutable roots. Encode off the writer's task.
 #[derive(Clone)]
@@ -336,8 +336,8 @@ impl MaterializedSnapshot {
 fn encode_receipts(id: DatabaseId, family: &purge::Family, receipts: &Receipts, out: &mut Vec<u8>) -> Result<()> {
     let closed = family.closed_units(id);
     snapshot_write!(out, receipts.len());
-    for ((principal, retry), receipt) in receipts {
-        snapshot_write!(out, (principal, retry.as_bytes(), receipt.position()));
+    for (key, receipt) in receipts {
+        snapshot_write!(out, (key.as_bytes(), receipt.position()));
         match receipt {
             MemoryReceipt::Redacted { .. } => snapshot_write!(out, false),
             MemoryReceipt::Comparable { fingerprint, recorded, units, folded, since } => {
@@ -366,7 +366,7 @@ fn decode_receipts(input: &mut &[u8], id: [u8; 16], head: u64, epoch: usize) -> 
     let count: usize = snapshot_read!(input);
     let mut receipts = Receipts::new();
     for _ in 0..count {
-        let (principal, key, position, comparable): (Digest, Vec<u8>, Version, bool) = snapshot_read!(input);
+        let (key, position, comparable): (Vec<u8>, Version, bool) = snapshot_read!(input);
         if position.0 == 0 || position.0 > head { return Err(invalid()); }
         let key = RetryIdentity::decode_ledger_bytes(&key)?;
         let receipt = if comparable {
@@ -380,7 +380,7 @@ fn decode_receipts(input: &mut &[u8], id: [u8; 16], head: u64, epoch: usize) -> 
         } else {
             MemoryReceipt::Redacted { position }
         };
-        if receipts.insert((principal, key), receipt).is_some() { return Err(invalid()); }
+        if receipts.insert(key, receipt).is_some() { return Err(invalid()); }
     }
     Ok(receipts)
 }

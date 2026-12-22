@@ -530,7 +530,7 @@ fn firing_not_pending() -> Anomaly {
 }
 
 /// An enrollment edit or guarded advance of one member's consumer cursor.
-#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub enum ReactionMutation {
     Enroll(ReactionInterest),
     Withdraw(Uuid),
@@ -539,7 +539,7 @@ pub enum ReactionMutation {
     Repartition { id: Uuid, expected_generation: Version, lane_count: LaneCount },
 }
 
-#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct ReactionLaneMutation {
     pub reaction: Uuid,
     pub place: Vec<u8>,

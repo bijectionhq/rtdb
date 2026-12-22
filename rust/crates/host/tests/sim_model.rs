@@ -3105,7 +3105,7 @@ fn typed_guard_competitor_version_accuracy_under_concurrent_writers_and_restarts
                 let handle = Arc::clone(world.placed.seat(DB).handle());
                 let epoch = handle.adapter_writer().await.unwrap().epoch;
                 let req = adapter::Submit {
-                    fence_lineage: None,
+                    fence_lineage: None, blinding: None,
                     database_id,
                     retry_key: retry,
                     guards,

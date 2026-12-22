@@ -378,6 +378,13 @@ message SubmitRequest {
   EpochExpectation expect_epochs = 35;
   // Typed retry identity. Stable across sessions. The authenticated principal scopes this key.
   RetryKey retry_identity = 36;
+  // Exactly 32 bytes, one value for each retry key, that nobody can compute from what the log and the receipts hold: a random
+  // value, or a keyed hash of the retry key under a secret that is never sent to RTDB. With it, what RTDB keeps of the request
+  // after its answer confirms no guess of a part the answer left out. That holds only if the retry key itself cannot be
+  // computed from the content, because RTDB keeps the key. RTDB never returns, stores or logs this value.
+  // A retry sends the same value. Another value, or its absence where the original had one, is another request under the
+  // same key. Absent, the request keeps commitments that a guess of a whole part can be tested against.
+  optional bytes blinding = 37;
 }
 
 message PublicationTarget {

@@ -282,13 +282,24 @@ entity RecordedRequest {
         -- A request that armed a history pin is the exception: its refusal settles the pin, and where that frees a live placement it fences the key until the placement would have expired, so an attempt before then is a key conflict (history.allium HistoryPinRequestRefused). The hosted log and the register keep a digest of the receipt key for it, and nothing else of the request.
         -- A unit erased later is covered too, because the frame then lies below that erase's bound.
         -- A native write keeps only its commitment, whatever its answer: its frame holds the effects it had.
+        -- A record that withholds an arm says whether the whole request names a binding point, which replay needs to route it, and nothing of which.
         -- The record's message has no field for a withheld part, and a record that says more does not open, so no writer can log one.
         -- A frame that commits after a member resolved an erase therefore holds no content under a unit the erase closed. This is the premise of EraseFrameDestruction.
         not unjudged_part_kept and parts_committed
     }
 
     -- What an erase leaves in a later frame:
-    -- A commitment is a plain digest. Whoever holds the frame can test a guess of the whole withheld part against it, until the frame's segment is dropped. A salt in the frame would not help, because the frame has it too.
+    -- A commitment is a digest. Whoever holds it can test a guess of the whole withheld part against it: in the frame until its segment is dropped, and in the receipt until the receipt expires or is redacted.
+    -- A receipt depends on the units its decision read, those of the rows it wrote and those of an arm a bound denied, and an erase of one of them redacts it.
+    -- A refusal by the window or a fence reads no arm, so its receipt depends on no unit. No erase redacts it. It keeps its fingerprint until its key expires, and under a perpetual key forever.
+    -- A Submit can carry a blinding value of 32 bytes. Each part's commitment is then taken under a value of its own, made one-way from that value, so a guess cannot be tested without it. RTDB neither draws, returns nor logs the value, and a record that keeps an arm keeps only that arm's derived value.
+    -- The value need not be random. It must be one that nobody can compute from what the log and the receipts hold.
+    -- A random value that the requester deletes protects against everybody. A keyed hash of the retry key under a secret that is never in the log protects against everybody who does not have the secret, and against all once the secret is destroyed.
+    -- The blinding holds only if the retry key is not itself computable from the content, because RTDB keeps the retry key: in clear in the frame until its segment is dropped, and as a digest of the principal and the key in the receipt, also after a redaction, until the key expires.
+    -- An embedded receipt keeps only that digest too. The record of an embedded decision keeps the key in clear until its owner drops it.
+    -- A retry carries the same value. Another, a dropped or an added one is a KeyConflict while the receipt can be compared.
+    -- A Submit without the value, a Publish, a native write and a SQL write keep the weaker claim: whoever holds the frame or the receipt can test a guess of the whole request against it.
+    -- Three retry keys that RTDB makes for its own maintenance are still plain digests of what the act names: an expiry sweep, a reclaim of bound rows and a seed of a bound. They are open.
     -- Three things can still name a closed unit without its content: an erase that names it again, the detail of a native Erased refusal, and an add to a live counter whose units for a counter it would create were never needed.
     -- An applied arm also keeps the predicates of its Observe operations, and a request whose alternative is chosen by a bound's fit keeps the scopes of its groups. An erase reaches neither by its unit. A scope of an arm whose own units were open is kept like the arm itself, below the bound of a later erase, but a scope can hold content of a unit that the request names nowhere.
 }
@@ -649,7 +660,7 @@ entity ReceiptOfAnErase {
         -- A receipt that tells only that the request committed, and where, depends on nothing it erased: its entries omit the units its own erase closed.
         -- The body holds the request fingerprint and the batch digest beside the retry key, and both are plain digests that a retry must be compared with, so whoever reads the row can test guesses of everything the request names.
         -- It is therefore an applied typed submit of erases by unit and nothing else, with no cancelled deadline: the marker of each erase already keeps the digest of the unit it names.
-        -- A salt would not help, since the comparison needs it in the same row.
+        -- A salt would not help, since the comparison needs it in the same row. A blinding value helps, since a retry brings it and the row does not have it.
         -- A member's resolution of an inherited erase is one too.
         acknowledgement_only implies replays_answer
     }

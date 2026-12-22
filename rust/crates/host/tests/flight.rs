@@ -213,7 +213,7 @@ async fn flight_sql_counts_and_copies_no_row_whose_lifetime_ended() {
     });
     for (key, ops) in [(1, vec![define]), (2, vec![put(b"brief", 1, Some(expires)), put(b"lasting", 2, None)])] {
         let submit = Submit {
-            fence_lineage: None, guards: vec![], alternative: None, within: None, ops,
+            fence_lineage: None, blinding: None, guards: vec![], alternative: None, within: None, ops,
             database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(running.database_id(DEFAULT_DATABASE))).bytes(),
             retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual(vec![key; 16]).unwrap(),
         };

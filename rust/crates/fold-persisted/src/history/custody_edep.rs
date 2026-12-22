@@ -40,6 +40,9 @@ impl Schema for CustodyEdep {
 }
 
 /// The restore order whose cut was already head when this Beacon was admitted.
+///
+/// Both fields must stay, with the [`CustodyEdep`] section beside them: whoever finishes the restore after its writer stopped
+/// has them from here alone.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct EdepHeadRestore {
     pub cut: Version,

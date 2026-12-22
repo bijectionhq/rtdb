@@ -331,6 +331,7 @@ pub struct SubmitTransaction {
     pub(crate) alternative: Option<tx::Alternative>,
     within: Option<tx::HistoryWindow>,
     fence_lineage: Option<FenceLineageName>,
+    blinding: Option<tx::Blinding>,
     pub fences: FencePremises,
 }
 
@@ -360,6 +361,7 @@ impl SubmitTransaction {
     pub fn bind(self, db_log: LogId) -> tx::Submit {
         tx::Submit {
             fence_lineage: self.fence_lineage,
+            blinding: self.blinding,
             database_id: db_log.bytes(),
             retry_key: self.retry_key,
             guards: self.guards,
@@ -384,6 +386,7 @@ fn decode_transaction(
         retry_key: retry_identity(request.retry_identity.as_ref())?,
         guards: lower_common_guards(request)?,
         fence_lineage: fence_lineage(request, &ops, alternative.as_ref())?,
+        blinding: blinding(request)?,
         ops,
         alternative,
         within,
@@ -392,6 +395,12 @@ fn decode_transaction(
             expected_incarnation: request.expected_incarnation.as_deref().map(typed_wire::fences::incarnation).transpose()?,
         },
     })
+}
+
+/// The requester's blinding value. Absence and a value are the two forms, so an empty value is refused.
+fn blinding(request: &proto::SubmitRequest) -> Result<Option<tx::Blinding>, Status> {
+    request.blinding.as_deref().map(|value| value.try_into().map(tx::Blinding::new)
+        .map_err(|_| invalid_request_status("A blinding value has 32 bytes"))).transpose()
 }
 
 /// The submit's lineage name, present exactly when either branch writes a fence.
@@ -795,7 +804,7 @@ mod tests {
         let erase = tx::Mutation::Erase(tx::EraseUnits { units: [vec![0; 7]].into(), permit: [9; 32], hold: None });
         let table = TableName::new("app", "jobs").unwrap();
         let submit = tx::Submit {
-            fence_lineage: None,
+            fence_lineage: None, blinding: None,
             database_id: LogId::of(database).bytes(),
             retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap(),
             guards: vec![],
@@ -822,7 +831,7 @@ mod tests {
         let ops = vec![
             tx::Mutation::Erase(tx::EraseUnits { units: [old.to_unit()].into(), permit: [9; 32], hold: None }),
         ];
-        let submit = tx::Submit { fence_lineage: None, database_id: LogId::of(database).bytes(), retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap(), guards: vec![],
+        let submit = tx::Submit { fence_lineage: None, blinding: None, database_id: LogId::of(database).bytes(), retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap(), guards: vec![],
             ops: ops.clone(), alternative: None, within: None };
         let wire = typed_wire::submit_to_wire(&submit, database, "jobs", Some(1), None).unwrap();
         assert_eq!(lower_submit_branches(&wire).unwrap().0, ops);
@@ -847,7 +856,7 @@ mod tests {
             tx::Mutation::Reaction(ReactionMutation::Withdraw(id)),
         ];
         let submit = tx::Submit {
-            fence_lineage: None,
+            fence_lineage: None, blinding: None,
             database_id: LogId::of(database).bytes(), retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap(), guards: vec![],
             ops: ops.clone(), alternative: None, within: None,
         };
@@ -981,7 +990,7 @@ mod tests {
             delta: -2, min_bound: Some(0), max_bound: None,
         });
         let single = tx::Submit {
-            fence_lineage: None, database_id: db_log.bytes(),
+            fence_lineage: None, blinding: None, database_id: db_log.bytes(),
             retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap(),
             guards: vec![], ops: vec![delta.clone()], alternative: None, within: None,
         };
@@ -1005,7 +1014,7 @@ mod tests {
             ]).unwrap());
         for condition in [guard_condition, add_condition, unique_condition, unique_group, fit_condition] {
             let submit = tx::Submit {
-                fence_lineage: None,
+                fence_lineage: None, blinding: None,
                 database_id: db_log.bytes(), retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap(), guards: vec![guard.clone()],
                 ops: vec![
                     make_put(&table, b"primary", Value::List(vec![]), None, Some(tx::Instant::At(30))),
@@ -1081,7 +1090,7 @@ mod tests {
             address: address.clone(), edit,
         })).collect();
         let submit = tx::Submit {
-            fence_lineage: None,
+            fence_lineage: None, blinding: None,
             database_id: db_log.bytes(), retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap(), guards: vec![], ops, alternative: None, within: None,
         };
         let wire = typed_wire::submit_to_wire(&submit, database, "named", Some(4), None).unwrap();
@@ -1231,7 +1240,7 @@ mod tests {
             issued_under: None,
         });
         let submit = tx::Submit {
-            fence_lineage: FenceLineageName::new("installation-a"), database_id: LogId::of(database).bytes(),
+            fence_lineage: FenceLineageName::new("installation-a"), blinding: None, database_id: LogId::of(database).bytes(),
             retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap(), guards: vec![], ops: vec![raise], alternative: None, within: None,
         };
         let mut wire = typed_wire::submit_to_wire(&submit, database, "ledger", Some(1), None).unwrap();

@@ -502,7 +502,7 @@ mod tests {
         let mut submit = rtdb_typed::submit::Submit {
             database_id: [1; 32], retry_key: opened.retry_key().clone(), guards: vec![], within: None,
             ops: vec![Mutation::Reaction(ReactionMutation::Withdraw(uuid::Uuid::from_u128(1)))],
-            alternative: None, fence_lineage: None,
+            alternative: None, fence_lineage: None, blinding: None,
         };
         let check = |submit: &rtdb_typed::submit::Submit| {
             let request = crate::transact::GuardedWrite::adapter([2; 32], submit.clone());

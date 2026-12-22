@@ -62,39 +62,28 @@ impl State {
     }
 
     pub(super) fn apply(
-        &mut self, database: [u8; 16], request: &Submit, batch: &PreparedBatch, head: Head, erased: &BTreeSet<UnitDigest>,
-        effects: &mut Effects,
-    ) -> Result<Evidence, Refusal> {
+        &mut self, database: [u8; 16], decided: &DecidedSubmit, erased: &BTreeSet<UnitDigest>, effects: &mut Effects,
+    ) -> Result<(), Refusal> {
         let Effects { delta, expiry_transfers, changes, erased: erasures, feed, named_globals, closed, held, kept_totals } = effects;
-        let advance = self.structural_change(request, batch.outcome())?;
-        if !advance.is_empty() { Arc::make_mut(&mut self.epochs).advance(&advance); }
-        let at = batch.position().0;
-        let time = batch.time().0;
-        let (writes, evidence) = match batch.outcome() {
-            BatchOutcome::Writes { branch, writes, adds, condition_adds, row_deadlines, cancelled, erasures, fit_denials, .. } => {
-                for cancel in cancelled {
-                    self.deadlines.replace(RowAddress {
-                        table: cancel.address.key.table.clone(), row_key: cancel.address.key.bytes.to_vec(),
-                    }, Slots::default());
-                }
-                let operations = request.selected_ops(*branch).expect("a judged branch was submitted");
-                for receipt in row_deadlines {
-                    let mutation = receipt.mutation_ordinal as usize;
-                    let Some(Mutation::RowDeadline(edit)) = operations.get(mutation) else { return Err(Refusal::RowDeadline { mutation }); };
-                    let key = RowAddress { table: edit.address.key.table.clone(), row_key: edit.address.key.bytes.to_vec() };
-                    let slots = self.deadlines.get(&key).cloned().unwrap_or_default();
-                    let slots = edit.preview_slots(slots, receipt).map_err(|_| Refusal::RowDeadline { mutation })?;
-                    self.deadlines.replace(key, slots);
-                }
-                (writes.as_slice(), Evidence::Applied {
-                    head, branch: *branch, batch_digest: *batch.fingerprint(), adds: adds.clone(), row_deadlines: row_deadlines.clone(),
-                    condition_adds: condition_adds.clone(),
-                    cancelled: cancelled.clone(), erasures: erasures.clone(), fit_denials: fit_denials.clone(),
-                    fences: Vec::new(),
-                })
+        let head = decided.head();
+        let position = head.cut.through;
+        let at = position.0;
+        let time = head.time.ok_or(Refusal::EvidenceUnavailable)?.0;
+        if let Recorded::Applied { row_deadlines, cancelled, .. } = &decided.recorded {
+            for cancel in cancelled {
+                self.deadlines.replace(RowAddress {
+                    table: cancel.address.key.table.clone(), row_key: cancel.address.key.bytes.to_vec(),
+                }, Slots::default());
             }
-            BatchOutcome::Refused(cause) => (batch.reclaimed_bounds(), Evidence::Refused(cause.clone())),
-        };
+            for (edit, receipt) in decided.arm.deadlines.iter().zip(row_deadlines) {
+                let mutation = receipt.mutation_ordinal as usize;
+                let key = RowAddress { table: edit.address.key.table.clone(), row_key: edit.address.key.bytes.to_vec() };
+                let slots = self.deadlines.get(&key).cloned().unwrap_or_default();
+                let slots = edit.preview_slots(slots, receipt).map_err(|_| Refusal::RowDeadline { mutation })?;
+                self.deadlines.replace(key, slots);
+            }
+        }
+        let writes = decided.writes.as_slice();
         let mut series = BTreeMap::new();
         for write in writes {
             if let Write::InstantSeries(edit) = write {
@@ -104,7 +93,7 @@ impl State {
         }
         for (key, reduction) in series {
             let live = self.instant_series.entry(key).or_default();
-            Arc::make_mut(live).apply(batch.position(), &reduction);
+            Arc::make_mut(live).apply(position, &reduction);
         }
         for (ordinal, write) in writes.iter().enumerate() {
             match write {
@@ -262,7 +251,7 @@ impl State {
         for (key, entries) in delta.iter() {
             self.sections.entry(key.clone()).or_default().apply(entries);
         }
-        Ok(evidence)
+        Ok(())
     }
 
     /// Applies the ledger rows a purge settles, which are puts and deletes alone, at the position it publishes.

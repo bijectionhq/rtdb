@@ -1,12 +1,58 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/tx/src/transact/receipts.rs"],
+      "require": {
+        "the units a decision left on its receipt are bound with those it read": "let\\s+mut\\s+entries\\s+=\\s+set\\.dependencies\\(\\);\\s+entries\\.append\\(&mut\\s+self\\.receipt_units\\);[\\s\\S]*?self\\.receipt_units\\s+=\\s+entries;"
+      }
+    },
+    {
+      "paths": ["rust/crates/tx/src/transact/adapter_resolve/judgment.rs"],
+      "require": {
+        "a hosted receipt depends on the units of the arm its bound denied": "let\\s+receipt_units\\s+=\\s+submit\\.denied_units\\(batch\\.outcome\\(\\)\\);[\\s\\S]*?receipt_units,\\s+ended_labels"
+      }
+    },
+    {
+      "paths": ["rust/crates/adapter-server/src/protocol/native.rs"],
+      "require": {
+        "a blinding value of another length is refused before it is ordered": "request\\.blinding\\.as_deref\\(\\)\\.map\\(\\|value\\|\\s+value\\.try_into\\(\\)\\.map\\(tx::Blinding::new\\)\\s+\\.map_err\\(\\|_\\|\\s+invalid_request_status\\(\"A\\s+blinding\\s+value\\s+has\\s+32\\s+bytes\"\\)\\)\\)\\.transpose\\(\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/tx/src/adapter/fingerprint.rs"],
+      "require": {
+        "every commitment of a request is taken under the blinding of its own part": "let\\s+blinding\\s+=\\s+\\|part\\|\\s+submit\\.blinding\\.map\\(\\|blinding\\|\\s+blinding\\.of_part\\(part\\)\\);[\\s\\S]*?blinding\\(branch\\.into\\(\\)\\)\\.as_ref\\(\\),\\s+arm\\);[\\s\\S]*?blinding\\(Part::Premises\\)\\.as_ref\\(\\),\\s+&premises\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/typed/src/submit/recorded.rs"],
+      "require": {
+        "a commitment binds its part, its key and whether and with what it is blinded": "Sha256::new_with_prefix\\(domain\\)\\.chain_update\\(self\\.tag\\(\\)\\);\\s+let\\s+digest\\s+=\\s+match\\s+blinding\\s+\\{\\s+Some\\(blinding\\)\\s+=>\\s+digest\\.chain_update\\(b\"blinded\\\\0\"\\)\\.chain_update\\(blinding\\.0\\),\\s+None\\s+=>\\s+digest\\.chain_update\\(b\"plain\\\\0\"\\),\\s+\\};\\s+digest\\.chain_update\\(\\(key\\.len\\(\\)\\s+as\\s+u64\\)\\.to_be_bytes\\(\\)\\)\\.chain_update\\(key\\)",
+        "each part has a value of its own, made one-way from the requester's": "pub\\s+fn\\s+of_part\\(&self,\\s+part:\\s+Part\\)\\s+->\\s+PartBlinding\\s+\\{\\s+PartBlinding\\(Sha256::new_with_prefix\\(b\"rtdb\\.data\\.v2/submit/part-blinding\\\\0\"\\)\\.chain_update\\(self\\.0\\)\\.chain_update\\(part\\.tag\\(\\)\\)",
+        "the requester's value is not printed and has no serial form": "#\\[derive\\(Clone, Copy, Eq\\)\\]\\s+pub struct Blinding\\(\\[u8; Self::BYTES\\]\\);[\\s\\S]*?impl std::fmt::Debug for Blinding \\{[^}]*write_str\\(\"Blinding\"\\)",
+        "the units of an arm a bound denied are those it writes and those it binds": "BatchOutcome::Refused\\(cause\\)\\s+=>\\s+cause\\.bound_denial\\(\\)\\.map\\(\\|\\(branch,\\s+_\\)\\|\\s+branch\\),\\s+BatchOutcome::Writes\\s+\\{\\s+fit_denials,\\s+\\.\\.\\s+\\}\\s+=>\\s+\\(!fit_denials\\.is_empty\\(\\)\\)\\.then_some\\(Branch::Primary\\),\\s+\\};[\\s\\S]*?new_units\\(ops,\\s+self\\.selected_adds\\(branch\\)\\);\\s+units\\.extend\\(ops\\.iter\\(\\)\\.flat_map\\(Mutation::binding_refs\\)\\.map\\(\\|binding\\|\\s+binding\\.intent\\.unit\\(\\)\\.bytes\\(\\)\\)\\);"
+      }
+    },
+    {
+      "paths": ["rust/crates/tx/src/transact/adapter_resolve/replay.rs"],
+      "require": {
+        "replay routes by the binding points of the whole request, the withheld arm included": "route\\.coordinator\\.filter\\(\\|_\\|\\s+global_share\\s+\\|\\|\\s+adapter\\.names_binding\\);"
+      }
+    },
+    {
+      "paths": ["rust/crates/tx/src/family/request/recorded.rs"],
+      "require": {
+        "a record says whether the whole request names a binding point, and a kept arm cannot contradict it": "\\|\\|\\s+\\(kept_names_binding\\s+&&\\s+!submission\\.names_binding\\)[\\s\\S]*?\\|\\|\\s+\\(primary\\s+&&\\s+submission\\.alternative\\.is_none\\(\\)\\s+&&\\s+submission\\.names_binding\\s+!=\\s+kept_names_binding\\)[\\s\\S]*?names_binding:\\s+submit\\.binding_points\\(\\)\\.next\\(\\)\\.is_some\\(\\),",
+        "a record that keeps no arm has no blinding": "\\|\\|\\s+\\(submission\\.blinding\\.is_some\\(\\)\\s+&&\\s+answered\\s+==\\s+Answered::Refused\\)"
+      }
+    },
+    {
       "paths": [
         "rust/crates/tx/src/family/request/recorded.rs"
       ],
       "require": {
         "only an applied arm, or the arm a bound had no room for, is kept": "BatchOutcome::Writes\\s+\\{\\s+branch,\\s+\\.\\.\\s+\\}\\s+=>\\s+Self::Applied\\(\\*branch\\),\\s+BatchOutcome::Refused\\(cause\\)\\s+=>\\s+cause\\.bound_denial\\(\\)\\.map_or\\(Self::Refused,\\s+\\|\\(branch,\\s+_\\)\\|\\s+Self::Full\\(branch\\)\\),[\\s\\S]*?Self::Applied\\(branch\\)\\s+\\|\\s+Self::Full\\(branch\\)\\s+=>\\s+Some\\(branch\\),\\s+Self::Refused\\s+=>\\s+None,",
-        "a record takes its operations from the kept arm alone and withholds every guard and the other arm": "let\\s+ops\\s+=\\s+match\\s+kept\\s+\\{\\s+Some\\(branch\\)\\s+=>\\s+submit\\.selected_ops\\(branch\\)\\.ok_or_else\\(invalid_record\\)\\?\\.to_vec\\(\\),\\s+None\\s+=>\\s+Vec::new\\(\\),\\s+\\};[\\s\\S]*?premises:\\s+Commitments::premises\\(submit\\),\\s+primary:\\s+\\(!primary\\)\\.then\\(\\|\\|\\s+Commitments::primary\\([\\s\\S]*?alternative:\\s+typed::alternative_arm\\(submit\\)\\.filter\\(\\|_\\|\\s+!alternative\\)[\\s\\S]*?guards:\\s+Vec::new\\(\\),\\s+ops,\\s+alternative:\\s+None,",
+        "a record takes its operations from the kept arm alone and withholds every guard and the other arm": "let\\s+ops\\s+=\\s+match\\s+kept\\s+\\{\\s+Some\\(branch\\)\\s+=>\\s+submit\\.selected_ops\\(branch\\)\\.ok_or_else\\(invalid_record\\)\\?\\.to_vec\\(\\),\\s+None\\s+=>\\s+Vec::new\\(\\),\\s+\\};[\\s\\S]*?premises:\\s+commitments\\.premises,\\s+primary:\\s+\\(!primary\\)\\.then_some\\(commitments\\.primary\\),\\s+alternative:\\s+commitments\\.alternative\\.filter\\(\\|_\\|\\s+!alternative\\),\\s+blinding:\\s+submit\\.blinding\\.zip\\(kept\\)\\.map\\(\\|\\(blinding,\\s+branch\\)\\|\\s+blinding\\.of_part\\(branch\\.into\\(\\)\\)\\),[\\s\\S]*?blinding:\\s+None,[\\s\\S]*?guards:\\s+Vec::new\\(\\),\\s+ops,\\s+alternative:\\s+None,",
         "an ordinary request leaves its commitment alone": "None\\s+=>\\s+Body::Native\\(Sha256::new_with_prefix\\(NATIVE_COMMITMENT\\)\\.chain_update\\(canonical\\.as_bytes\\(\\)\\)\\.finalize\\(\\)\\.into\\(\\)\\),",
         "an arm is kept or committed to, never both and never neither": "\\|\\|\\s+submission\\.primary\\.is_some\\(\\)\\s+==\\s+primary\\s+\\|\\|\\s+\\(submission\\.alternative\\.is_some\\(\\)\\s+\\&\\&\\s+alternative\\)",
         "a recorded request that says more than its message has fields for does not open": "\\|\\|\\s+recorded\\.encode\\(\\)\\.as_bytes\\(\\)\\s+!=\\s+bytes\\s+\\{\\s+return\\s+Err\\(invalid_record\\(\\)\\);\\s+\\}"
@@ -17,7 +63,7 @@
         "rust/crates/tx/proto/outcome.proto"
       ],
       "require": {
-        "a recorded submission has no field for a guard, a condition or an arm that was not answered": "message\\s+RecordedSubmission\\s+\\{\\s+optional\\s+bytes\\s+principal\\s+=\\s+1;\\s+optional\\s+bytes\\s+database_id\\s+=\\s+2;\\s+optional\\s+bytes\\s+retry_key\\s+=\\s+3;\\s+optional\\s+HistoryWindow\\s+within\\s+=\\s+4;\\s+optional\\s+bytes\\s+fence_actor\\s+=\\s+5;\\s+optional\\s+string\\s+fence_lineage\\s+=\\s+6;\\s+optional\\s+FencePremises\\s+fences\\s+=\\s+7;\\s+optional\\s+bytes\\s+publication_manifest\\s+=\\s+8;\\s+optional\\s+bytes\\s+publication_intent\\s+=\\s+9;[\\s\\S]*?oneof\\s+kept\\s+\\{\\s+RequestArm\\s+applied_primary\\s+=\\s+13;\\s+RequestArm\\s+applied_alternative\\s+=\\s+14;\\s+RequestArm\\s+full_primary\\s+=\\s+15;\\s+RequestArm\\s+full_alternative\\s+=\\s+16;\\s+\\}\\s+\\}",
+        "a recorded submission has no field for a guard, a condition or an arm that was not answered": "message\\s+RecordedSubmission\\s+\\{\\s+optional\\s+bytes\\s+principal\\s+=\\s+1;\\s+optional\\s+bytes\\s+database_id\\s+=\\s+2;\\s+optional\\s+bytes\\s+retry_key\\s+=\\s+3;\\s+optional\\s+HistoryWindow\\s+within\\s+=\\s+4;\\s+optional\\s+bytes\\s+fence_actor\\s+=\\s+5;\\s+optional\\s+string\\s+fence_lineage\\s+=\\s+6;\\s+optional\\s+FencePremises\\s+fences\\s+=\\s+7;\\s+optional\\s+bytes\\s+publication_manifest\\s+=\\s+8;\\s+optional\\s+bytes\\s+publication_intent\\s+=\\s+9;\\s*(?://[^\\n]*\\n\\s*)*optional\\s+bytes\\s+premises\\s+=\\s+10;\\s*(?://[^\\n]*\\n\\s*)*optional\\s+bytes\\s+primary\\s+=\\s+11;\\s*(?://[^\\n]*\\n\\s*)*optional\\s+bytes\\s+alternative\\s+=\\s+12;\\s*(?://[^\\n]*\\n\\s*)*oneof\\s+kept\\s+\\{\\s+RequestArm\\s+applied_primary\\s+=\\s+13;\\s+RequestArm\\s+applied_alternative\\s+=\\s+14;\\s+RequestArm\\s+full_primary\\s+=\\s+15;\\s+RequestArm\\s+full_alternative\\s+=\\s+16;\\s+\\}\\s*(?://[^\\n]*\\n\\s*)*optional\\s+bytes\\s+blinding\\s+=\\s+17;\\s*(?://[^\\n]*\\n\\s*)*optional\\s+bool\\s+names_binding\\s+=\\s+18;\\s+\\}",
         "a transaction record carries no request": "reserved\\s+8;\\s+reserved\\s+\"request\";[\\s\\S]*?optional\\s+bytes\\s+recorded_request\\s+=\\s+17;"
       }
     },

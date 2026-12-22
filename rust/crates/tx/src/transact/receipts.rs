@@ -199,7 +199,8 @@ impl ResolvedTransact {
     /// The erasure units its receipt row depends on ([`Self::bind_receipt_units`]).
     pub(crate) fn receipt_units(&self) -> &BTreeSet<Vec<u8>> { &self.receipt_units }
 
-    /// Binds its receipt to what it depends on: the units of every row it writes, and everything its decision read in `set`
+    /// Binds its receipt to what it depends on: the units of an arm a bound denied, which its decision left here
+    /// ([`rtdb_typed::submit::Submit::denied_units`]), those of every row it writes, and everything its decision read in `set`
     /// ([`ReadSet::dependencies`]), so its guards, bounds, selected branch and refusal causes are covered. A later family
     /// erase closing any of them redacts the receipt row's body; the row keeps occupying its key, so the request is never
     /// executed again ([`Retained::Redacted`]). Receipt rows are no rows of the transaction: their attachments are not
@@ -212,6 +213,7 @@ impl ResolvedTransact {
     pub(super) fn bind_receipt_units(&mut self, set: &ReadSet) -> Result<()> {
         let receipts = rtdb_fold_core::temporal::time_map::receipts_table();
         let mut entries = set.dependencies();
+        entries.append(&mut self.receipt_units);
         entries.extend(self.metadata.instant_units().cloned());
         for effect in &self.effects {
             match effect {

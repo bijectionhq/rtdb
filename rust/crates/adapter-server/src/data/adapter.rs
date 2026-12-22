@@ -2213,7 +2213,7 @@ mod tests {
                 domain: None,
             });
             let submit = typed::Submit {
-                fence_lineage: None,
+                fence_lineage: None, blinding: None,
                 database_id: rtdb_value::coord::LogId::of(TENANT).bytes(), retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap(),
                 guards: Vec::new(), alternative: None, within: None, ops: vec![definition("docs"), definition("notes")],
             };
@@ -2283,7 +2283,7 @@ mod tests {
             let epoch = raw.adapter_writer().await.unwrap().epoch;
             let send = |retry: u8, ops, guards| raw.adapter_submit(
                 epoch, [7; 32],
-                typed::Submit { fence_lineage: None, database_id: rtdb_value::coord::LogId::of(TENANT).bytes(), retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([retry.max(1); 16]).unwrap(),
+                typed::Submit { fence_lineage: None, blinding: None, database_id: rtdb_value::coord::LogId::of(TENANT).bytes(), retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([retry.max(1); 16]).unwrap(),
                     guards, ops, alternative: None, within: None },
                 None, ReaderScope::Unrestricted.for_decision(),
             );
@@ -2529,7 +2529,7 @@ mod tests {
                 let writer = Arc::clone(&writer);
                 async move {
                     let request = typed::Submit {
-                        fence_lineage: None,
+                        fence_lineage: None, blinding: None,
                         database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes(),
                         retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([retry.max(1); 16]).unwrap(), guards: guard.into_iter().collect(), ops: op.into_iter().collect(),
                         alternative: None, within: None,
@@ -2641,7 +2641,7 @@ mod tests {
                 let writer = Arc::clone(&writer);
                 async move {
                     let request = typed::Submit {
-                        fence_lineage: None,
+                        fence_lineage: None, blinding: None,
                         database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes(),
                         retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([retry.max(1); 16]).unwrap(), guards: Vec::new(), ops: vec![op], alternative: None, within: None,
                     };
@@ -2945,7 +2945,7 @@ mod tests {
 
             let after = writer.handle().applied_head().await.unwrap().cut().basis.position();
             let change = typed::Submit {
-                fence_lineage: None,
+                fence_lineage: None, blinding: None,
                 database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes(),
                 retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([8; 16]).unwrap(),
                 guards: vec![],
@@ -3006,7 +3006,7 @@ mod tests {
                 let writer = Arc::clone(&writer);
                 async move {
                     let change = typed::Submit {
-                        fence_lineage: None,
+                        fence_lineage: None, blinding: None,
                         database_id: rtdb_value::coord::LogId::of(TENANT).bytes(), retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([key.max(1); 16]).unwrap(),
                         ops, guards: vec![], alternative: None, within: None,
                     };
@@ -3131,7 +3131,7 @@ mod tests {
             let cancellation = CancellationToken::new();
             let table = TableName::new("app", "governed").unwrap();
             let submit = |retry: u8, op| typed::Submit {
-                fence_lineage: None,
+                fence_lineage: None, blinding: None,
                 database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes(),
                 retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([retry.max(1); 16]).unwrap(), guards: vec![], ops: vec![op], alternative: None, within: None,
             };
@@ -3166,7 +3166,7 @@ mod tests {
             let receipt = writer.adapter_submit(epoch, [7; 32], put, None, rtdb_value::labels::DecisionVisibility::unrestricted(), &cancellation).await.unwrap().0;
             let at = receipt.basis.position();
             let guarded = typed::Submit {
-                fence_lineage: None,
+                fence_lineage: None, blinding: None,
                 database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes(),
                 retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([24; 16]).unwrap(),
                 guards: vec![typed::Guard::Absent { predicate: rtdb_typed::filter::Predicate {
@@ -3303,7 +3303,7 @@ mod tests {
             let scope = rtdb_typed::read::ReadIndexScope { epoch: WriterEpoch(epoch), pool: None };
             let basis = writer.handle().certify_read_index(Some(scope)).await.unwrap();
             let (newer, _) = writer.adapter_submit(epoch, [0; 32], typed::Submit {
-                fence_lineage: None,
+                fence_lineage: None, blinding: None,
                 database_id: rtdb_value::coord::LogId::of(TENANT).bytes(), retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([4; 16]).unwrap(),
                 guards: Vec::new(), alternative: None, within: None,
                 ops: vec![typed::Mutation::Put {
@@ -3411,7 +3411,7 @@ mod tests {
                         epoch,
                         [idx; 32],
                         typed::Submit {
-                            fence_lineage: None,
+                            fence_lineage: None, blinding: None,
                             database_id: rtdb_value::coord::LogId::of(TENANT).bytes(),
                             retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([idx.max(1); 16]).unwrap(),
                             guards: Vec::new(),

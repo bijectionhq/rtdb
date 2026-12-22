@@ -6,8 +6,10 @@ pub mod decision;
 mod fit;
 pub mod global_changes;
 pub mod reaction;
+mod recorded;
 
 pub use columnar::ColumnarSubmitBatch;
+pub use recorded::{ArmEffects, Blinding, Commitments, Part, PartBlinding};
 
 use std::borrow::Cow;
 use std::{collections::{BTreeMap, BTreeSet}, sync::{Arc, Mutex}};
@@ -129,7 +131,7 @@ pub struct RowDeadlineAddress {
     pub role: String,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct RowDeadlineEdit {
     pub address: RowDeadlineAddress,
     pub edit: rtdb_history::row_deadline::Edit<i64>,
@@ -1034,6 +1036,10 @@ pub struct Submit {
     pub within: Option<HistoryWindow>,
     /// The caller's lineage for every fence write, present exactly when the submit carries one.
     pub fence_lineage: Option<crate::fence::FenceLineageName>,
+    /// The requester's random value for this retry key. The commitments that outlive the submission hide its parts exactly
+    /// when it has one. Another value, or none, under the same key is another submission.
+    #[serde(skip)]
+    pub blinding: Option<Blinding>,
 }
 
 impl Submit {
@@ -1329,7 +1335,7 @@ impl Submit {
             digest.update(entry.expires.to_be_bytes());
         }
         Self {
-            fence_lineage: None,
+            fence_lineage: None, blinding: None,
             database_id,
             retry_key: RetryIdentity::perpetual_digest(digest.finalize().into()).expect("SHA-256 digest is non-zero"),
             guards: Vec::new(),
@@ -1364,7 +1370,7 @@ impl Submit {
             }
         }
         Self {
-            fence_lineage: None,
+            fence_lineage: None, blinding: None,
             database_id,
             retry_key: RetryIdentity::perpetual_digest(digest.finalize().into()).expect("SHA-256 digest is non-zero"),
             guards: Vec::new(),
@@ -1400,7 +1406,7 @@ impl Submit {
             digest.update(part);
         }
         Self {
-            fence_lineage: None,
+            fence_lineage: None, blinding: None,
             database_id,
             retry_key: RetryIdentity::perpetual_digest(digest.finalize().into()).expect("SHA-256 digest is non-zero"),
             guards: Vec::new(),
@@ -1427,7 +1433,7 @@ impl Submit {
         payload[33..63].copy_from_slice(&attempt[..30]);
         let retry_key = RetryIdentity::perpetual(payload).expect("index stage expiry payload is 63 non-zero bytes");
         Self {
-            fence_lineage: None,
+            fence_lineage: None, blinding: None,
             database_id, retry_key, guards: Vec::new(), alternative: None, within: None,
             ops: vec![Mutation::ExpireIndexStage(expiry)],
         }
@@ -1763,7 +1769,7 @@ pub enum RetainedReceipt<R> {
 }
 
 /// A stored version's time and transaction version, followed by its ordinal within that commit.
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
 pub struct VersionAt {
     pub system_from: Timestamp,
     pub version: u64,
@@ -1998,7 +2004,7 @@ pub fn batch_digest(frame: &[u8]) -> Digest {
 }
 
 /// How a recorded definition stands to the table it defines.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub enum Lineage {
     /// The table starts empty, every column with it.
     Fresh,
@@ -2032,7 +2038,7 @@ impl Lineage {
 }
 
 /// A predecessor event transferred from the signed expiry total into its carry.
-#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
 pub struct ExpiredEvent {
     pub key: Vec<u8>,
     pub version: rtdb_index::projection::VersionId,
@@ -2041,11 +2047,18 @@ pub struct ExpiredEvent {
 }
 
 /// One typed write a decided batch makes.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub enum Write {
     InstantSeries(crate::instant::Edit),
     /// Records the definition, with the table's [`Lineage`].
-    Define { def: TableDef, lineage: Lineage, visibility: Option<rtdb_value::labels::Visibility>, uncovered_fields: BTreeSet<String> },
+    Define {
+        #[serde(with = "crate::checkpoint::self_describing")]
+        def: TableDef,
+        #[serde(with = "crate::checkpoint::self_describing")]
+        lineage: Lineage,
+        visibility: Option<rtdb_value::labels::Visibility>,
+        uncovered_fields: BTreeSet<String>,
+    },
     Drop(TableName),
     /// A whole row version, commit terms filled.
     Put { table: TableName, row: Row },
@@ -2065,7 +2078,7 @@ pub enum Write {
 }
 
 /// The valid-time interval the delete covers at the delete's system time.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub enum DeleteValidTime {
     FromCommit,
     All,
@@ -2181,7 +2194,7 @@ mod tests {
         let previous = GenerationUnit { protection: [8; 32], generation: 1 };
         let next = GenerationUnit { generation: 2, ..previous };
         let submit = Submit {
-            fence_lineage: None,
+            fence_lineage: None, blinding: None,
             database_id: [0; 32], retry_key: RetryIdentity::perpetual([1; 16]).unwrap(), guards: vec![], alternative: None, within: None,
             ops: vec![Mutation::Erase(EraseUnits {
                 units: [previous.to_unit(), next.to_unit()].into(), permit: [7; 32], hold: None,

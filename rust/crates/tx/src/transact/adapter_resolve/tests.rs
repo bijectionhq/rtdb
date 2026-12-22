@@ -545,7 +545,7 @@ fn a_guard_reads_only_its_places_and_never_a_whole_table() {
         valid: rtdb_typed::filter::ValidSelect::All, filter: None,
     };
     let submit = adapter::Submit {
-        fence_lineage: None,
+        fence_lineage: None, blinding: None,
         database_id: [0; 32], retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap(), ops: Vec::new(), alternative: None, within: None,
         guards: vec![adapter::Guard::Absent { predicate: predicate.clone() }, adapter::Guard::Unchanged { predicate, since: 3 }],
     };
@@ -570,7 +570,7 @@ fn every_place(filter: Option<rtdb_typed::filter::Filter>) -> Predicate {
 }
 
 fn guarded(guards: Vec<adapter::Guard>) -> BTreeSet<ReadKey> {
-    let submit = adapter::Submit { fence_lineage: None, database_id: [0; 32], retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap(), ops: Vec::new(), alternative: None, within: None, guards };
+    let submit = adapter::Submit { fence_lineage: None, blinding: None, database_id: [0; 32], retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap(), ops: Vec::new(), alternative: None, within: None, guards };
     let mut keys = BTreeSet::new();
     let request = GuardedWrite::adapter([1; 32], submit);
     read_keys(&rtdb_keys::lineage::LineageKeys::derive(&[0x5a; 32]).unwrap(), &|_| rtdb_value::id::PlacementClass::Home,
@@ -590,7 +590,7 @@ fn arm_observations_are_absent_from_the_initial_read_set() {
     let primary = unchanged(b"primary", 2);
     let fallback = unchanged(b"fallback", 3);
     let submit = adapter::Submit {
-        fence_lineage: None,
+        fence_lineage: None, blinding: None,
         database_id: [0; 32], retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap(), guards: vec![], within: None,
         ops: vec![Mutation::Observe(primary.clone())],
         alternative: Some(Alternative {
@@ -921,7 +921,7 @@ async fn staged_present_keeps_guard_answers_and_receipt_coverage_in_both_orders(
     async fn commit(state: &mut TransactState, buffers: &Arc<BufferPool>, at: u64, ops: Vec<Mutation>) -> Result<()> {
         let request = GuardedWrite::adapter_admitted(PRINCIPAL, adapter::Submit {
             database_id: LogId::of(DATABASE).bytes(), retry_key: RetryIdentity::perpetual([at as u8; 16]).unwrap(),
-            guards: vec![], ops, alternative: None, fence_lineage: None, within: None,
+            guards: vec![], ops, alternative: None, fence_lineage: None, blinding: None, within: None,
         }, DecisionVisibility::unrestricted());
         let append = crate::transact::tests::prepare_typed(state, buffers, &request, at, None).await?;
         let receipt = state.adopt_prepared(&append)?;

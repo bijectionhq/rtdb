@@ -708,7 +708,7 @@ fn request_value(key: Vec<u8>) -> GuardedWrite {
             staged_unchanged: Default::default(),
             staged_absent: Default::default(),
             witnesses: Default::default(), answers: Default::default(), turn: Default::default(), unique_claims: None, closed_ancestors: false, binding_retirement: None, binding_adoption: None, hold_family: None, submit: Submit {
-            fence_lineage: None,
+            fence_lineage: None, blinding: None,
             database_id: [3; 32], retry_key: test_key(&[5; 16]), guards: Vec::new(),
             ops: vec![Mutation::Delete { table: TableName::new("app", "notes").unwrap(), place: b"p".to_vec(), id: b"a".to_vec(), units: Default::default() }],
             alternative: None, within: None,
@@ -762,7 +762,7 @@ fn a_fence_lineage_travels_in_the_canonical_request_with_its_bound_actor_and_sco
         issued_under: None,
     });
     let named = |name| rtdb_typed::submit::Submit {
-        fence_lineage: Some(FenceLineageName::new(name).unwrap()),
+        fence_lineage: Some(FenceLineageName::new(name).unwrap()), blinding: None,
         database_id: LogId::of(DatabaseId([7; 16])).bytes(), retry_key: test_key(&[9; 16]), guards: Vec::new(),
         ops: vec![raise.clone()], alternative: None, within: None,
     };
@@ -1115,7 +1115,7 @@ fn an_erase_only_submit_s_own_change_entries_and_held_copies_leave_a_suspension_
     let notes = TableName { schema: "public".into(), name: "notes".into() };
     let held = legal_hold_definition();
     let typed = |ops: Vec<AdapterMutation>| GuardedWrite::adapter([4; 32], Submit {
-        fence_lineage: None,
+        fence_lineage: None, blinding: None,
         database_id: [1; 32], retry_key: test_key(&[9; 16]), guards: Vec::new(), ops, alternative: None, within: None,
     });
     let erase = |hold: bool| AdapterMutation::Erase(EraseUnits {
@@ -2012,7 +2012,7 @@ fn r123_xact_cover_folds_at_the_logical_cut_on_coordinator_and_terminal_replay()
     let principal = [6; 32];
     let retry_key = test_key(&[5; 16]);
     let request = GuardedWrite::adapter(principal, Submit {
-        fence_lineage: None,
+        fence_lineage: None, blinding: None,
         database_id: log.bytes(), retry_key: retry_key.clone(), guards: Vec::new(),
         ops: vec![Mutation::Delete { table: table.clone(), place: b"home".to_vec(), id: b"a".to_vec(), units: Default::default() }],
         alternative: None, within: None,
@@ -2087,7 +2087,7 @@ async fn an_ordered_fence_end_has_no_row_writes_and_replays_its_receipt() -> Res
         rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&memory)), Default::default(), rtdb_keys::memory::lineage_keys());
     let mut state = TransactState::new(head, memory);
     let submit = rtdb_typed::submit::Submit {
-        fence_lineage: Some(lineage_name),
+        fence_lineage: Some(lineage_name), blinding: None,
         database_id: LogId::of(database).bytes(), retry_key: test_key(&[9; 16]), guards: Vec::new(),
         ops: vec![rtdb_typed::submit::Mutation::Fence(FenceWrite::Raise { key, value: FenceValue::Sealed, issued_under: None })],
         alternative: None, within: None,
@@ -2251,7 +2251,7 @@ impl BoundedSeats {
 
     fn request(key: u8, ops: Vec<rtdb_typed::submit::Mutation>, visibility: DecisionVisibility) -> GuardedWrite {
         GuardedWrite::adapter_admitted([8; 32], rtdb_typed::submit::Submit {
-            fence_lineage: None,
+            fence_lineage: None, blinding: None,
             database_id: rtdb_value::coord::LogId::of(Self::DATABASE).bytes(), retry_key: test_key(&[key.max(1); 16]), guards: Vec::new(),
             ops, alternative: None, within: None,
         }, visibility)
@@ -2452,6 +2452,60 @@ async fn a_capacity_refusal_keeps_only_an_arm_whose_units_were_open() -> Result<
         }
     };
     assert!(matches!(refused.adapter, Some(Evidence::Unrecorded(Refusal::Erased { .. }))));
+    Ok(())
+}
+
+/// The answer to an arm a bound denied names the scope of that arm, whose rows no effect carries. Its receipt depends on the
+/// arm's units all the same, for the refusal and for the alternative a fit selects, so an erase of a unit that only the denied
+/// arm named redacts it, at the author and at a follower that replayed the frame.
+#[tokio::test]
+async fn an_erase_redacts_the_receipt_of_an_arm_a_bound_denied() -> Result<()> {
+    use rtdb_fold_persisted::persisted::{prefetch, read_admission};
+    use rtdb_typed::submit::{
+        AdmittedBoundFit, Alternative, BoundGroup, Branch, Condition, EraseUnits, Evidence, Mutation, Refusal,
+    };
+
+    const UNIT: &[u8] = b"unit/of-the-denied-arm";
+    let over = || {
+        let Mutation::Put { table, mut row } = BoundedSeats::put(1, Some(6), 0) else { unreachable!("a put") };
+        row.units = [UNIT.to_vec()].into();
+        BoundedSeats::request(2, vec![Mutation::Put { table, row }], DecisionVisibility::unrestricted())
+    };
+    let mut fit = over();
+    fit.adapter.as_mut().unwrap().submit.alternative = Some(Alternative {
+        condition: Condition::AdmittedBoundFit(AdmittedBoundFit::new(vec![
+            BoundGroup { table: BoundedSeats::table(), index: "charges".into(), scope: Vec::new() },
+        ]).unwrap()),
+        on_false: vec![BoundedSeats::put(2, None, 0)],
+    });
+    for request in [over(), fit] {
+        let mut seats = BoundedSeats::new().await?;
+        let append = prepare_typed(&seats.author, &seats.buffers, &request, 2, None).await?;
+        let TransactionRecord::Tx(tx) = append.record();
+        assert!(tx.receipt_units().contains(UNIT));
+        let first = seats.adopt_and_replay_prepared(append, 2).await?;
+        assert!(matches!(&first.adapter, Some(
+            Evidence::Refused { cause: Refusal::CapacityExceeded(_), .. } | Evidence::Applied { branch: Branch::Alternative, .. }
+        )));
+
+        let claims = rtdb_unit_store::crypt::tokens::VerifiedClaims::default();
+        let retry = async |seats: &BoundedSeats, owner: &TransactState, position| -> Result<Receipt> {
+            let mut budget = read_admission(4 << 20)?;
+            let reads = prefetch(owner.head(), &seats.buffers, &owner.read_keys(&request, None), owner.cut(), &mut budget).await?;
+            match owner.resolve(&request, &reads, position, Timestamp(80), &[], &claims)? {
+                Resolved::Answered(answer) => Ok(answer),
+                _ => panic!("a retry decides nothing"),
+            }
+        };
+        assert_eq!(retry(&seats, &seats.author, 3).await?, Receipt { replayed: true, ..first });
+
+        let erase = Mutation::Erase(EraseUnits { units: [UNIT.to_vec()].into(), permit: [7; 32], hold: None });
+        seats.adopt_and_replay(&BoundedSeats::request(3, vec![erase], DecisionVisibility::unrestricted()), 3).await?;
+        for owner in [&seats.author, &seats.follower] {
+            assert!(matches!(retry(&seats, owner, 4).await?.adapter,
+                Some(Evidence::Unrecorded(Refusal::RetryUnverifiable { position: rtdb_value::coord::Version(2) }))));
+        }
+    }
     Ok(())
 }
 

@@ -256,6 +256,15 @@ For each protection, `GenerationFloors::of_arm` takes the maximum successor of t
 An application entry and an owner share both carry the recorded request and the submit frame.
 The recorded request (`family/request/recorded.rs`) keeps the arm the answer applied, or the arm a bound had no room for, and a commitment to every other part.
 A refusal by the window or a fence, a native write and an arm that was not selected leave only commitments, so a frame after an erase carries no content of the closed unit.
+A full bound keeps the arm it denied while its units are open, and a later erase of one of them bounds that frame by position (`frame_bound::BoundingRoot::judge`), whatever the frame holds.
+Its receipt depends on the same units (`Submit::denied_units`), in the hosted and the embedded engine, so that erase redacts it.
+`Submit.blinding` is an optional value of 32 bytes. Each part is committed to under a value derived from it, and only the value of a kept arm is in the record.
+The value must be one that nobody can compute from what the log and the receipts hold: a random one that the requester deletes, or a keyed hash of the retry key under a secret that is never in the log.
+The blinding holds only if the retry key is not itself computable from the content, because RTDB keeps the key in the frame and a digest of it in the receipt.
+A Submit without the value, a Publish, a native write and a SQL write keep the weaker claim: whoever holds the frame or the receipt can test a guess of the whole request against it.
+A frame's commitment ends when its segment is dropped, and a receipt's when it expires or is redacted.
+The receipt of a refusal by the window or a fence depends on no unit, so no erase redacts it, and under a perpetual key it stays.
+The retry keys of an expiry sweep, a reclaim of bound rows and a seed of a bound are plain digests of what the act names. They are open.
 `TransactionRecord::decode` derives the transient map from the applied branch when the frame names erases.
 Replay checks the ordered fingerprint, seat, branch, exact ordinals and whole map before adoption, including an empty map.
 A missing ordinal therefore cannot suppress a close.

@@ -14,7 +14,7 @@ use rtdb_value::{coord::Version, error::Result, timestamp::Timestamp};
 
 use super::{array, invalid, narrow, proto, required, table_of, table_ref, unboxed};
 use rtdb_typed::submit::{BoundGroup, ExpiredEvent, AdmittedBoundFit, ScopedFinalHolder, ScopedHolder, ScopedTuple, ScopedUnique, UniqueCondition, UniqueGroup};
-use rtdb_typed::submit::{AddResult, Alternative, AssertionGroup, BoundedAdd, BoundedAddGroup, Branch, Condition, DeleteValidTime, EraseUnits, Guard, HistoryWindow, Hold, HoldAt, Instant, Key, Lineage, Mutation, PutRow, RowDeadlineAddress, RowDeadlineCancelled, RowDeadlineEdit, RowDeadlineEdited, Submit, Term, VersionAt, Write};
+use rtdb_typed::submit::{AddResult, Alternative, AssertionGroup, Blinding, BoundedAdd, BoundedAddGroup, Branch, Condition, DeleteValidTime, EraseUnits, Guard, HistoryWindow, Hold, HoldAt, Instant, Key, Lineage, Mutation, PutRow, RowDeadlineAddress, RowDeadlineCancelled, RowDeadlineEdit, RowDeadlineEdited, Submit, Term, VersionAt, Write};
 use rtdb_index::total::Overflow;
 use rtdb_typed::filter::{IndexedMembership, MembershipInterval, MembershipIntervalSet, MembershipRegistry, MembershipSelector, PlaceSetSelector, PlaceSetUnion};
 use rtdb_index::lifecycle::StageLease;
@@ -1429,6 +1429,7 @@ pub(crate) fn submit(submit: &Submit) -> proto::Submit {
         ops: submit.ops.iter().map(mutation).collect(),
         alternative: submit.alternative.as_ref().map(alternative),
         within: submit.within.map(history_window),
+        blinding: submit.blinding.map(|blinding| blinding.expose().to_vec()),
     }
 }
 
@@ -1437,6 +1438,7 @@ pub(crate) fn submit_of(submit: Option<proto::Submit>) -> Result<Submit> {
     // The lineage name travels in the canonical request's prefix, outside this frozen message.
     Ok(Submit {
         fence_lineage: None,
+        blinding: submit.blinding.map(|value| array(value, "a submission's blinding value").map(Blinding::new)).transpose()?,
         database_id: array(required(submit.database_id, "a submission's database")?, "submission database")?,
         retry_key: rtdb_value::retry_identity::RetryIdentity::decode_ledger_bytes(&required(submit.retry_key, "a submission's retry key")?)
             .map_err(|_| invalid("a submission's retry key is not a valid retry identity"))?,
@@ -2000,7 +2002,7 @@ mod tests {
             bindings: Vec::new(),
         };
         Submit {
-            fence_lineage: None,
+            fence_lineage: None, blinding: None,
             database_id: [3; 32],
             retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([5; 16]).unwrap(),
             guards: vec![

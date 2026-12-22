@@ -111,10 +111,10 @@
     },
     {
       "paths": [
-        "rust/crates/typed-memory/src/memory/submissions.rs"
+        "rust/crates/typed-memory/src/memory/decided.rs"
       ],
       "require": {
-        "the embedded decision validates the reaction before publishing its rows and receipt (R73)": "let evidence = state\\.apply\\(self\\.id, request, &prepared, head, &erased, &mut effects\\)\\?;[\\s\\S]*?let BatchOutcome::Writes \\{ branch, writes, \\.\\. \\} = prepared\\.outcome\\(\\)[\\s\\S]*?request\\.selected_ops\\(\\*branch\\)[\\s\\S]*?state\\.apply_reactions\\(prepared\\.position\\(\\), selected, writes, self, &mut effects\\.feed, &erased\\)\\s*\\.map_err\\(\\|error\\| Refusal::Reaction\\(Box::new\\(error\\)\\)\\)\\?;[\\s\\S]*?self\\.receipts\\.insert\\(\\(principal, request\\.retry_key\\.clone\\(\\)\\)[\\s\\S]*?self\\.publish\\(position, state, effects\\)"
+        "the embedded decision validates the reaction before publishing its rows and receipt (R73)": "decided\\.arm\\.reactions\\.iter\\(\\)\\.cloned\\(\\)\\.map\\(Mutation::Reaction\\)\\.collect\\(\\);[\\s\\S]*?state\\.apply_reactions\\(position,\\s+selected,\\s+&decided\\.writes,\\s+self,\\s+&mut\\s+effects\\.feed,\\s+erased\\)\\s+\\.map_err\\(\\|error\\|\\s+Refusal::Reaction\\(Box::new\\(error\\)\\)\\)\\?;[\\s\\S]*?self\\.receipts\\.insert\\(decided\\.receipt_key\\(\\),\\s+receipt\\);\\s+self\\.publish\\(position\\.0,\\s+state,\\s+effects\\);"
       }
     },
     {

@@ -2,7 +2,7 @@
 
 use super::*;
 use super::erase_turn::EraseTurn;
-use rtdb_typed::generation_floor::{GenerationFloors, GenerationLease};
+use rtdb_typed::generation_floor::GenerationLease;
 
 impl MemoryDatabase {
     /// Applies the hosted binding proposal horizon at each local commit.
@@ -31,7 +31,7 @@ impl MemoryDatabase {
         &self, principal: Digest, key: &rtdb_value::retry_identity::RetryIdentity, witnessed: Option<Timestamp>,
     ) -> RetryRoute {
         let expired = key.expired(self.retention.witnessed_lower().max(witnessed));
-        retry_route(expired, !expired && self.receipts.contains_key(&(principal, key.clone())))
+        retry_route(expired, !expired && self.receipts.contains_key(&rtdb_typed::submit::receipt_key(&principal, key)))
     }
 
     pub fn with_reservation_limits(mut self, limits: reservation::Limits) -> Self {
@@ -110,8 +110,24 @@ impl MemoryDatabase {
         order: &reservation::Order<'_>, cover: Option<u64>, lease: Option<&GenerationLease>,
         epochs: Option<&rtdb_value::epochs::EpochExpectation>,
     ) -> Result<SubmitOrder, rtdb_value::epochs::EpochRefusal> {
+        self.submit_ordered_recording(request, principal, visibility, time, order, cover, lease, epochs).map(|(answer, _)| answer)
+    }
+
+    /// Orders the submit and returns the record of the decision exactly when it took a position, which this engine has then
+    /// installed. A journal keeps the record in place of the request ([`DecidedSubmit`]).
+    ///
+    /// The engine must not go on with a decision its journal does not hold. An owner decides on a
+    /// [`fork_snapshot`](Self::fork_snapshot), journals the record and then calls [`install_decided`](Self::install_decided).
+    /// An owner that decides here and cannot tell that the record was written calls [`fence`](Self::fence).
+    #[allow(clippy::too_many_arguments)]
+    pub fn submit_ordered_recording(
+        &mut self, request: &Submit, principal: Digest, visibility: &DecisionVisibility, time: Timestamp,
+        order: &reservation::Order<'_>, cover: Option<u64>, lease: Option<&GenerationLease>,
+        epochs: Option<&rtdb_value::epochs::EpochExpectation>,
+    ) -> Result<(SubmitOrder, Option<DecidedSubmit>), rtdb_value::epochs::EpochRefusal> {
+        let unrecorded = |answer| Ok((answer, None));
         if self.check_fault("submit").is_err() {
-            return Ok(SubmitOrder::Refused(Refusal::EvidenceUnavailable));
+            return unrecorded(SubmitOrder::Refused(Refusal::EvidenceUnavailable));
         }
         let route = self.retry_route(principal, &request.retry_key, None);
         if rtdb_effects::buggify!("typed_memory.submissions.recheck_retry_route", 150_000) {
@@ -119,31 +135,34 @@ impl MemoryDatabase {
             debug_assert_eq!(route, recheck);
         }
         match route {
-            RetryRoute::Expired => return Ok(SubmitOrder::Refused(Refusal::KeyExpired)),
-            RetryRoute::Retained => return Ok(self.replay_ordered(request, principal, visibility, cover)),
+            RetryRoute::Expired => return unrecorded(SubmitOrder::Refused(Refusal::KeyExpired)),
+            RetryRoute::Retained => return unrecorded(self.replay_ordered(request, principal, visibility, cover)),
             RetryRoute::Fresh => {}
         }
         if self.require_submit_scope(request, visibility).is_ok() && self.resolve_before_write(time).is_err() {
-            return Ok(SubmitOrder::Refused(Refusal::EvidenceUnavailable));
+            return unrecorded(SubmitOrder::Refused(Refusal::EvidenceUnavailable));
         }
         if let Some(expected) = epochs {
             if let Err(reason) = self.require_submit_scope(request, visibility) {
-                return Ok(SubmitOrder::Refused(reason));
+                return unrecorded(SubmitOrder::Refused(reason));
             }
             let family = self.erasures.lock().expect("memory erase ledger");
             let id = DatabaseId(self.id);
-            if !family.open(id) { return Ok(SubmitOrder::Refused(Refusal::EvidenceUnavailable)); }
+            if !family.open(id) { return unrecorded(SubmitOrder::Refused(Refusal::EvidenceUnavailable)); }
             self.state.epochs.require(expected, family.independent(id))?;
         }
         let turn = match self.reservations.admit(self.id, principal, order.attempt, time) {
             Ok(turn) => turn,
-            Err(refusal) => return Ok(SubmitOrder::ReservationRefused(refusal)),
+            Err(refusal) => return unrecorded(SubmitOrder::ReservationRefused(refusal)),
         };
         let decided = self.decide_ordered(request, principal, visibility, time, turn, cover, lease);
         let answer = match decided {
-            Ok(OrderedDecision::RecordedRefusal { head, cause }) => SubmitOrder::RecordedRefusal { head, cause },
+            Ok(OrderedDecision::Decided(decided)) => {
+                self.reservations.finish(turn);
+                return Ok((decided.answer(), Some(*decided)));
+            }
             Ok(OrderedDecision::Settled(evidence)) => SubmitOrder::Settled(evidence),
-            Ok(OrderedDecision::Deferred { until }) => return Ok(SubmitOrder::Deferred { until }),
+            Ok(OrderedDecision::Deferred { until }) => return unrecorded(SubmitOrder::Deferred { until }),
             Err(refusal @ Refusal::AssertFailed { guard, .. }) => SubmitOrder::Conflict {
                 refusal, previous: AfterConflict::new(
                     self.id, principal, self.state.incarnation,
@@ -153,7 +172,7 @@ impl MemoryDatabase {
             Err(refusal) => SubmitOrder::Refused(refusal),
         };
         self.reservations.finish(turn);
-        Ok(answer)
+        unrecorded(answer)
     }
 
     fn require_submit_scope(&self, request: &Submit, visibility: &DecisionVisibility) -> Result<(), Refusal> {
@@ -179,7 +198,7 @@ impl MemoryDatabase {
         &self, principal: &Digest, key: &rtdb_value::retry_identity::RetryIdentity,
         family: &purge::Family, erased: &BTreeSet<UnitDigest>,
     ) -> Option<RetainedReceipt<&Recorded>> {
-        self.receipts.get(&(*principal, key.clone())).map(|receipt| {
+        self.receipts.get(&rtdb_typed::submit::receipt_key(principal, key)).map(|receipt| {
             receipt.read(erased, |folded, since| family.reached_since(DatabaseId(self.id), folded, since))
         })
     }
@@ -218,22 +237,13 @@ impl MemoryDatabase {
         if !self.retention.has_settlements() {
             return self.decide_unsettled(request, principal, visibility, time, turn, cover, lease);
         }
-        if self.pin_request_refused(&principal, &request.retry_key) {
-            return Err(Refusal::KeyConflict);
-        }
-        if !self.within_arm_fence(&principal, &request.retry_key, request.within.and_then(|window| window.before())) {
-            // `PinFenceSettlement`: a definite refusal, so the pins armed on it settle as refused.
-            self.refuse_pin_request(&principal, &request.retry_key);
-            return Err(Refusal::OutsideWindow(rtdb_typed::submit::WindowSide::Late));
-        }
+        self.check_pin_fence(&principal, &request.retry_key, request.within)?;
         let decided = self.decide_unsettled(request, principal, visibility, time, turn, cover, lease);
         match &decided {
-            Ok(OrderedDecision::RecordedRefusal { .. }) =>
-                self.settle_pins(&principal, &request.retry_key, false),
-            Ok(OrderedDecision::Settled(evidence @ (Evidence::Applied { .. } | Evidence::Refused(_)))) =>
-                self.settle_pins(&principal, &request.retry_key, evidence.applied_primary()),
+            Ok(OrderedDecision::Decided(decided)) =>
+                self.settle_pins(&principal, &request.retry_key, decided.branch() == Some(rtdb_typed::submit::Branch::Primary)),
             Ok(OrderedDecision::Settled(evidence)) if evidence.prior_use_unknown() => {}
-            Ok(OrderedDecision::Settled(Evidence::Unrecorded(_) | Evidence::Validated { .. })) | Err(_) =>
+            Ok(OrderedDecision::Settled(_)) | Err(_) =>
                 self.refuse_pin_request(&principal, &request.retry_key),
             Ok(OrderedDecision::Deferred { .. }) => {}
         }
@@ -255,10 +265,7 @@ impl MemoryDatabase {
         let id = DatabaseId(self.id);
         if !family.open(id) { return Err(Refusal::EvidenceUnavailable); }
         // `resolve_before_write` ran under an earlier hold of this ledger, so an erase may have been issued since.
-        match self.erase_turn(&family, time) {
-            EraseTurn::Settled => {}
-            EraseTurn::At(at) | EraseTurn::NoRoom(at) => return Err(Refusal::NotAfterPredecessor { predecessor: Timestamp(at) }),
-        }
+        self.require_erase_turn(&family, time)?;
         let binding_time = rtdb_typed::erase::binding::BindingTime::new(
             self.retention.witnessed_lower(),
             self.binding_proposal_window.map(|(window, skew)| (time, window, skew)),
@@ -271,9 +278,14 @@ impl MemoryDatabase {
         };
         let mut view = PredecessorView::new(self, &reflected, request, &erased, &family, visibility, binding_time, principal, time)?;
         let admitted = rtdb_typed::client_write::admit(principal, request)?;
+        // The judge takes the fingerprint before it decides, and the record keeps what it was taken over.
+        let identity = std::cell::OnceCell::new();
         let resolution = loop {
             let verdict = SubmitJudge::judge_at_with_fences(
-                &view, visibility, admitted, time, |request| fingerprint(request, cover),
+                &view, visibility, admitted, time, |request| {
+                    if identity.get().is_none() { let _ = identity.set(decided::Identity::of(request)?); }
+                    identity.get().ok_or(Refusal::EvidenceUnavailable)?.fingerprint(cover)
+                },
                 |previous| {
                     if let Some(previous) = previous && time.0 <= previous {
                         return Err(Refusal::NotAfterPredecessor { predecessor: Timestamp(previous) });
@@ -289,8 +301,7 @@ impl MemoryDatabase {
             }
         };
         let (read_units, folded) = view.into_dependencies();
-        let reaction_edits = request.has_reaction_edits();
-        if reaction_edits {
+        if request.has_reaction_edits() {
             require_read_scope(Some(visibility.read_scope())).map_err(|error| Refusal::Reaction(Box::new(error)))?;
         }
         let prepared = match resolution {
@@ -299,16 +310,16 @@ impl MemoryDatabase {
             Resolution::Validated { head, branch } => return Ok(OrderedDecision::Settled(Evidence::Validated { head, branch, fences: None })),
             Resolution::Append(prepared) => prepared,
         };
-        let position = prepared.position().0;
-        let mut state = self.state.as_ref().clone();
-        if let Cow::Owned(carries) = reflected {
-            state.carries = Arc::new(carries);
-        }
-        state.time = Some(prepared.time());
-        let mut effects = Effects::default();
-        let head = self.head_at(position, state.time);
-        let evidence = state.apply(self.id, request, &prepared, head, &erased, &mut effects)?;
-        let recorded = evidence.recorded(head).ok_or(Refusal::EvidenceUnavailable)?;
+        let head = self.head_at(prepared.position().0, Some(prepared.time()));
+        let identity = identity.into_inner().ok_or(Refusal::EvidenceUnavailable)?;
+        let decided = DecidedSubmit::of(principal, request, identity, cover, head, prepared, read_units, folded)?;
+        let advance = self.state.structural_change(decided.applied_writes(), decided.erases()).map_err(|table| {
+            let ops = decided.branch().and_then(|branch| request.selected_ops(branch)).expect("a judged branch was submitted");
+            let mutation = ops.iter().position(|op| op.definition().is_some_and(|defined| defined.table == table))
+                .expect("a new domain declaration was submitted");
+            Refusal::IncompatibleDefinition { mutation, table }
+        })?;
+        let (state, effects) = self.stage(&decided, &advance, reflected, &erased)?;
         let check = self.reservations.check(turn);
         let mut occupied = BTreeSet::new();
         for probe in check.occupancy_probes(&effects.delta) {
@@ -319,92 +330,16 @@ impl MemoryDatabase {
         if let Some(until) = check.defer_with_occupancy(&effects.changes, &effects.delta, &occupied) {
             return Ok(OrderedDecision::Deferred { until });
         }
-        let closing = if let Evidence::Applied { branch, erasures, .. } = &evidence {
-            let ops = request.selected_ops(*branch).expect("a judged branch was submitted");
-            let raised = GenerationFloors::of_arm(ops);
-            state.generation_floors.join(&raised);
-            (!erasures.is_empty()).then_some((ops, erasures, raised))
-        } else {
-            None
-        };
-        if let BatchOutcome::Writes { writes, erasures, .. } = prepared.outcome()
-            && (!erasures.is_empty() || writes.iter().any(|write| {
-                matches!(write, Write::Put { .. } | Write::Delete { .. } | Write::Erase { .. } | Write::InstantSeries(_))
-            }))
-        {
-            state.custody_edep = state.custody_edep.max(cover);
+        self.commit(&decided, state, effects, &mut family, &erased)?;
+        Ok(OrderedDecision::Decided(Box::new(decided)))
+    }
+
+    /// Refuses a write with no room after the erases this member owes.
+    pub(super) fn require_erase_turn(&self, family: &purge::Family, time: Timestamp) -> Result<(), Refusal> {
+        match self.erase_turn(family, time) {
+            EraseTurn::Settled => Ok(()),
+            EraseTurn::At(at) | EraseTurn::NoRoom(at) => Err(Refusal::NotAfterPredecessor { predecessor: Timestamp(at) }),
         }
-        if (reaction_edits || !state.reactions.is_empty())
-            && let BatchOutcome::Writes { branch, writes, .. } = prepared.outcome()
-        {
-            let selected = reaction_edits.then(|| (principal, request.selected_ops(*branch).expect("a judged branch was submitted")));
-            state.apply_reactions(prepared.position(), selected, writes, self, &mut effects.feed, &erased)
-                .map_err(|error| Refusal::Reaction(Box::new(error)))?;
-        }
-        let mut own_closed = BTreeSet::new();
-        let erasing = if let Some((selected, erasures, raised)) = closing {
-            self.reflect_history(&family).map_err(|_| Refusal::EvidenceUnavailable)?;
-            for operation in selected {
-                if let Mutation::Erase(erase) = operation {
-                    effects.closed.extend(erase.units.iter().map(|unit| UnitDigest::of(unit)));
-                }
-            }
-            self.masked_armings.extend(self.state.erased_armings(&effects.closed));
-            own_closed = std::mem::take(&mut effects.closed);
-            let mut reached: BTreeSet<_> = self.state.tables.iter().filter(|(_, table)| table.holds_erased(&own_closed))
-                .map(|(name, _)| name.clone()).collect();
-            for entry in self.history.values() {
-                for event in entry.feed.iter() {
-                    if let ChangeAction::InstantSeries(edit) = &event.change.action
-                        && let rtdb_typed::instant::Op::Put(sample) = &edit.op
-                        && sample.is_erased(|unit| own_closed.contains(unit))
-                    {
-                        reached.insert(edit.table.clone());
-                    }
-                }
-                for ((name, _, _), series) in &entry.state.instant_series {
-                    if series.values().any(|(_, sample)| sample.is_erased(|unit| own_closed.contains(unit))) {
-                        reached.insert(name.clone());
-                    }
-                }
-            }
-            family.record(self.timed_cut(position, &state), erasures, own_closed.clone(), reached, effects.held,
-                std::mem::take(&mut effects.kept_totals), raised.purged(),
-                cover).map_err(|_| Refusal::EvidenceUnavailable)?;
-            true
-        } else {
-            false
-        };
-        let receipt = if erasing && !evidence.acknowledges_only(request) {
-            MemoryReceipt::Redacted { position: Version(position) }
-        } else {
-            // The receipt depends on every row it writes and every row its decision read (`spec/erasure.allium`
-            // ReceiptsRedactWhatErasureCovers): an erase closing any of their units redacts it ([`MemoryReceipt::read`]).
-            // An erase's own receipt keeps an answer that only acknowledges it, and any other is withheld from its first retry.
-            let mut units = read_units;
-            if let BatchOutcome::Writes { writes, .. } = prepared.outcome() {
-                units.extend(writes.iter().filter_map(|write| match write {
-                    Write::Put { table, row } => Some(rtdb_typed::erase::row_units(table, row).iter().map(|unit| UnitDigest::of(unit)).collect::<Vec<_>>()),
-                    Write::Delete { units, .. } => Some(units.iter().map(|unit| UnitDigest::of(unit)).collect()),
-                    Write::InstantSeries(edit) => match &edit.op {
-                        rtdb_typed::instant::Op::Put(sample) => Some(sample.units.iter().map(|unit| UnitDigest::of(unit)).collect()),
-                        _ => None,
-                    },
-                    _ => None,
-                }).flatten());
-            }
-            units.retain(|unit| !own_closed.contains(unit));
-            MemoryReceipt::Comparable {
-                fingerprint: *prepared.fingerprint(), recorded, units, folded, since: family.erase_epoch(),
-            }
-        };
-        self.receipts.insert((principal, request.retry_key.clone()), receipt);
-        self.publish(position, state, effects);
-        if erasing { self.settle_issued(&mut family, Version(position), time); }
-        Ok(match evidence {
-            Evidence::Refused(cause) => OrderedDecision::RecordedRefusal { head, cause },
-            evidence => OrderedDecision::Settled(evidence),
-        })
     }
 
     pub(super) fn next_cut(&self, time: Timestamp) -> Result<u64> {

@@ -569,7 +569,7 @@ impl Universe {
         let id = make_db_id(1);
         let mut db = MemoryDatabase::create(id, [9; 32]);
         let request = Submit {
-            fence_lineage: None,
+            fence_lineage: None, blinding: None,
             database_id: LogId::of(DatabaseId(id)).bytes(),
             retry_key: retry_key(1, 1),
             guards: Vec::new(),
@@ -1365,7 +1365,7 @@ impl Universe {
         slot.oracle.retry_seq += 1;
         let next_time = slot.oracle.clock + 1;
         let req = Submit {
-            fence_lineage: None,
+            fence_lineage: None, blinding: None,
             database_id: LogId::of(DatabaseId(slot.oracle.id)).bytes(),
             retry_key: retry_key(slot.oracle.tag, slot.oracle.retry_seq),
             guards: Vec::new(),
@@ -1427,7 +1427,7 @@ impl Universe {
         slot.oracle.retry_seq += 1;
         let next_time = slot.oracle.clock + 1;
         let req = Submit {
-            fence_lineage: None,
+            fence_lineage: None, blinding: None,
             database_id: LogId::of(DatabaseId(slot.oracle.id)).bytes(),
             retry_key: retry_key(slot.oracle.tag, slot.oracle.retry_seq),
             guards: Vec::new(),
@@ -1501,7 +1501,7 @@ impl Universe {
         slot.oracle.retry_seq += 1;
         let next_time = slot.oracle.clock + 1;
         let req = Submit {
-            fence_lineage: None,
+            fence_lineage: None, blinding: None,
             database_id: LogId::of(DatabaseId(slot.oracle.id)).bytes(),
             retry_key: retry_key(slot.oracle.tag, slot.oracle.retry_seq),
             guards: Vec::new(),
@@ -1569,7 +1569,7 @@ impl Universe {
             if (slot.oracle.purged_ancestral_units & meta.erased_units_on_entity) != 0 {
                 let old_unit = meta.erased_units_on_entity.trailing_zeros() as u8;
                 let probe_req = Submit {
-                    fence_lineage: None,
+                    fence_lineage: None, blinding: None,
                     database_id: LogId::of(DatabaseId(slot.oracle.id)).bytes(),
                     retry_key: retry_key(slot.oracle.tag, slot.oracle.retry_seq + 1),
                     guards: Vec::new(),
@@ -1637,7 +1637,7 @@ impl Universe {
         slot.oracle.retry_seq += 1;
         let next_time = slot.oracle.clock + 1;
         let req = Submit {
-            fence_lineage: None,
+            fence_lineage: None, blinding: None,
             database_id: LogId::of(DatabaseId(slot.oracle.id)).bytes(),
             retry_key: retry_key(slot.oracle.tag, slot.oracle.retry_seq),
             guards: Vec::new(),
@@ -1889,7 +1889,7 @@ impl Universe {
             slot.oracle.retry_seq += 1;
             let next_time = slot.oracle.clock + 1;
             let req = Submit {
-                fence_lineage: None,
+                fence_lineage: None, blinding: None,
                 database_id: LogId::of(DatabaseId(slot.oracle.id)).bytes(),
                 retry_key: retry_key(slot.oracle.tag, slot.oracle.retry_seq),
                 guards: Vec::new(),
