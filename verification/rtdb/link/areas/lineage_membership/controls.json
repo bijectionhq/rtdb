@@ -33,5 +33,19 @@
     "find": "pub open spec fn admits(spent: bool, closed: bool, edge: bool) -> bool { !spent && (!closed || edge) }",
     "replace": "pub open spec fn admits(spent: bool, closed: bool, edge: bool) -> bool { !spent }",
     "theorem": "link_admits"
+  },
+  {
+    "name": "a_second_edit_opens",
+    "file": "rust/crates/lineage/src/lineage/membership.rs",
+    "find": "{ !spent && !editing }",
+    "replace": "{ !spent }",
+    "theorem": "link_starts"
+  },
+  {
+    "name": "a_kept_child_leaves",
+    "file": "rust/crates/lineage/src/lineage/membership.rs",
+    "find": "how is Leave || how is Uncount }",
+    "replace": "how is Leave || how is Uncount || how is Keep }",
+    "theorem": "link_leaves"
   }
 ]

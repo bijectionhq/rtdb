@@ -2,7 +2,7 @@ import RTDB.Link.Generated
 import RTDB.System.Compose.Lifecycle
 
 /-! What one lineage register says of its database. `lineage/src/lineage/membership.rs` states every decision over these
-five functions, which are the ones of Lean `Lifecycle`. -/
+functions, which are the ones of Lean `Lifecycle`. -/
 
 namespace RTDB.Link.lineage_membership
 
@@ -24,10 +24,25 @@ theorem link_opens (spent closed : Bool) : opens spent closed ↔ Lifecycle.open
 theorem link_admits (spent closed edge : Bool) : admits spent closed edge ↔ Lifecycle.admits spent closed edge = true := by
   cases spent <;> cases closed <;> cases edge <;> simp [admits, Lifecycle.admits]
 
+theorem link_starts (spent editing : Bool) : starts spent editing ↔ Lifecycle.starts spent editing = true := by
+  cases spent <;> cases editing <;> simp [starts, Lifecycle.starts]
+
+def finishOf : Lifecycle.Finish → Finish
+  | .link => .Link
+  | .withdraw => .Withdraw
+  | .leave => .Leave
+  | .keep => .Keep
+  | .uncount => .Uncount
+
+theorem link_leaves (how : Lifecycle.Finish) : leaves (finishOf how) ↔ Lifecycle.leaves how = true := by
+  cases how <;> simp [leaves, Lifecycle.leaves, finishOf]
+
 #print axioms link_ended
 #print axioms link_bears
 #print axioms link_unheld
 #print axioms link_opens
 #print axioms link_admits
+#print axioms link_starts
+#print axioms link_leaves
 
 end RTDB.Link.lineage_membership

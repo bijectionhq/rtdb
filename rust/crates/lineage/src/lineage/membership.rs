@@ -1,38 +1,40 @@
-//! What one database's lineage register decides: whether an attempt may still bear the database, whether a child may join
-//! it, whether the register may end, and who may still come to read through it once its disposal closed it.
+//! What one database's lineage register decides, and what each decision stores: whether an attempt may still bear the
+//! database, whether a child may join it, how a link or unlink ends, and whether the id may be spent and the register end.
 //!
 //! `verification/verus/lineage_membership` mounts this file. Its law is `RTDB.System.Compose.Lifecycle`: over every order
 //! of births, links, disposals and crashes, an ended id is never born again, no id is spent while a child is linked to it,
-//! a stopped link or unlink can always be finished, and a closed database gets no new reader.
+//! a stopped link or unlink can always be finished, and a closed database gets no new reader. Each value returned here to be stored is one `Lifecycle.Step`
+//! (`bear_is_a_step` and its siblings), and `lineage.rs` stores it by one compare-and-swap of the register it was read from.
 
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// One read of a database's register.
-#[derive(Clone, Copy)]
+/// One read of a database's register. `P` is a recorded birth and `E` a link or unlink in progress.
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
-pub struct Membership {
-    /// The register names the parent the database was born of.
-    pub born: bool,
+pub struct Membership<P, E> {
+    /// The parent the database was born of.
+    pub born: Option<P>,
     /// The id is spent: its birth was refused, its disposal unlinked it, or it ended.
     pub spent: bool,
     /// The children linked and not yet unlinked, an edit in progress included.
     pub children: u64,
-    /// A link or an unlink was started and not finished.
-    pub editing: bool,
+    /// The link or unlink that was started and not finished.
+    pub edit: Option<E>,
     /// A fork edge is open.
     pub edges: bool,
+    /// The last unlink of this database that found something linked to it.
+    pub refused: Option<u128>,
     /// The database lets no new reader in: its disposal asks who reads, and later deletes what one would read.
     pub closed: bool,
 }
 
 /// What an attempt to bear the database finds.
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
-pub enum Bearing {
-    /// No attempt recorded a parent: this one does.
-    Record,
+pub enum Bearing<P, E> {
+    /// No attempt recorded a parent: this one stores its own.
+    Record(Membership<P, E>),
     /// An attempt at the same birth did.
     Recorded,
     /// The database was born of another parent or at another cut.
@@ -40,24 +42,62 @@ pub enum Bearing {
     Spent,
 }
 
-/// What a link to the database as parent finds.
+/// What a link or an unlink finds on the parent.
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
-pub enum Joining {
-    /// The parent counts this many children with the new one.
-    Join(u64),
+pub enum Beginning<P, E> {
+    /// The parent stores the edit and counts the child from now on.
+    Begin(Membership<P, E>),
     /// The parent ended or is about to: its disposal found nothing linked to it.
     Spent,
+    /// Another edit has to be finished first.
+    Busy,
     Full,
 }
 
-/// Whether the database's disposal may spend the id, and later leave nothing else in the register.
+/// How a link or an unlink ends.
+#[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
-pub enum Ending {
-    End,
+pub enum Finish {
+    /// The child is alive and was born of this parent.
+    Link,
+    /// The child of the link is spent.
+    Withdraw,
+    /// The unlink spent the child.
+    Leave,
+    /// Something is linked to the child, which was linked before the unlink.
+    Keep,
+    /// Something is linked to the child, which was never linked: the unlink counted it first.
+    Uncount,
+}
+
+/// What an unlink finds on the child, or the disposal of a child whose parent is spent.
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum Spending<P, E> {
+    Spend(Membership<P, E>),
+    /// Something is linked to the child. It keeps this answer for every helper of the unlink.
+    Refuse(Membership<P, E>),
+    /// A helper of the same unlink was refused.
+    Refused,
+    Held,
+    Spent,
+}
+
+/// What the disposal of a database without a parent finds, or the refusal of a birth.
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum Founding<P, E> {
+    Spend(Membership<P, E>),
+    Spent,
+    /// The database has a parent after all.
+    Born,
+    Held,
+}
+
+/// Whether the register may keep nothing but the spent id.
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum Ending<P, E> {
+    End(Membership<P, E>),
     Ended,
-    /// An unfinished link or unlink has to be finished first.
-    Settle,
-    /// A child or an open edge still needs the database.
+    /// The id is not spent, or something still needs the database.
     Held,
 }
 
@@ -79,27 +119,52 @@ pub open spec fn opens(spent: bool, closed: bool) -> bool { !spent && !closed }
 /// A child may link to the database. `edge` says that the child's own fork edge is open in the same read.
 pub open spec fn admits(spent: bool, closed: bool, edge: bool) -> bool { !spent && (!closed || edge) }
 
+/// A link or an unlink may start on the parent.
+pub open spec fn starts(spent: bool, editing: bool) -> bool { !spent && !editing }
+
+/// The parent stops counting the child.
+pub open spec fn leaves(how: Finish) -> bool { how is Withdraw || how is Leave || how is Uncount }
+
+impl<P, E> Membership<P, E> {
+    pub open spec fn free(self) -> bool { unheld(self.children as nat, self.edit is Some, self.edges) }
 }
 
-impl Membership {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == ended(self.born, self.spent)))]
-    pub fn ended(self) -> bool { self.spent && !self.born }
+}
 
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == bears(self.born, self.spent)))]
-    pub fn bears(self) -> bool { self.born && !self.spent }
+impl Finish {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == leaves(*self)))]
+    pub fn leaves(&self) -> bool {
+        match self {
+            Finish::Withdraw | Finish::Leave | Finish::Uncount => true,
+            Finish::Link | Finish::Keep => false,
+        }
+    }
+}
 
-    /// `same` is whether the recorded birth is the one the attempt names.
+impl<P, E> Membership<P, E> {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == ended(self.born is Some, self.spent)))]
+    pub fn ended(&self) -> bool { self.spent && self.born.is_none() }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == bears(self.born is Some, self.spent)))]
+    pub fn bears(&self) -> bool { self.born.is_some() && !self.spent }
+
+    /// Whether something links to the database. Then it is alive, and neither a settled birth nor a disposal spends its id.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == !self.free()))]
+    pub fn held(&self) -> bool { self.children != 0 || self.edit.is_some() || self.edges }
+
+    /// An attempt bears the database of `parent`. `same` is whether the recorded birth is the one the attempt names.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match out {
-        Bearing::Record => !self.born && !self.spent,
-        Bearing::Recorded => bears(self.born, self.spent) && same,
-        Bearing::Other => bears(self.born, self.spent) && !same,
+        Bearing::Record(next) =>
+            self.born is None && !self.spent && next == (Membership { born: Some(parent), ..self }),
+        Bearing::Recorded => bears(self.born is Some, self.spent) && same,
+        Bearing::Other => bears(self.born is Some, self.spent) && !same,
         Bearing::Spent => self.spent,
     }))]
-    pub fn bear(self, same: bool) -> Bearing {
+    pub fn bear(self, parent: P, same: bool) -> Bearing<P, E> {
         if self.spent {
             Bearing::Spent
-        } else if !self.born {
-            Bearing::Record
+        } else if self.born.is_none() {
+            Bearing::Record(Membership { born: Some(parent), ..self })
         } else if same {
             Bearing::Recorded
         } else {
@@ -107,66 +172,134 @@ impl Membership {
         }
     }
 
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match out {
-        Joining::Join(children) => !self.spent && children == self.children + 1,
-        Joining::Spent => self.spent,
-        Joining::Full => !self.spent && self.children == u64::MAX,
-    }))]
-    pub fn join(self) -> Joining {
-        if self.spent {
-            Joining::Spent
-        } else if self.children == u64::MAX {
-            Joining::Full
-        } else {
-            Joining::Join(self.children + 1)
-        }
-    }
-
     /// Whether a fork edge that is not open yet may open.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == opens(self.spent, self.closed)))]
-    pub fn opens(self) -> bool { !self.spent && !self.closed }
+    pub fn opens(&self) -> bool { !self.spent && !self.closed }
 
     /// Whether a child that is not linked yet may link; `edge` is whether its own fork edge is open. Once the database is
     /// closed only such a child may: whoever read the edges after the close has seen it. An unlink may still count a child
-    /// that never was linked ([`Self::join`]), since it takes that child off again.
+    /// that never was linked ([`Self::begin`]), since it takes that child off again.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == admits(self.spent, self.closed, edge)))]
-    pub fn admits(self, edge: bool) -> bool { !self.spent && (!self.closed || edge) }
+    pub fn admits(&self, edge: bool) -> bool { !self.spent && (!self.closed || edge) }
 
     /// Whether nothing links to the database, so that once it is closed nothing ever will. A closed database with a child, an
     /// edge or an edit still has readers.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out == (self.spent || unheld(self.children as nat, self.editing, self.edges)),
-    ))]
-    pub fn closes(self) -> bool { self.spent || !self.held() }
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.spent || self.free())))]
+    pub fn closes(&self) -> bool { self.spent || !self.held() }
 
-    /// Whether something links to the database. Then it is alive, and neither a settled birth nor a disposal spends its id.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == !unheld(self.children as nat, self.editing, self.edges)))]
-    pub fn held(self) -> bool { self.children != 0 || self.editing || self.edges }
-
-    /// The count once one linked child has left, or an unfinished link was withdrawn. `None` when none was counted.
+    /// Lets no new reader in, for good. `None` when none is let in already.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match out {
-        Some(children) => children + 1 == self.children,
-        None => self.children == 0,
+        Some(next) => opens(self.spent, self.closed) && next == (Membership { closed: true, ..self }),
+        None => !opens(self.spent, self.closed),
     }))]
-    pub fn leave(self) -> Option<u64> {
-        if self.children == 0 { None } else { Some(self.children - 1) }
+    pub fn close(self) -> Option<Self> {
+        if self.opens() { Some(Membership { closed: true, ..self }) } else { None }
+    }
+
+    /// The database as parent starts `edit` of a child. `counted` is whether it counts that child already.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match out {
+        Beginning::Begin(next) => starts(self.spent, self.edit is Some)
+            && next == (Membership { children: next.children, edit: Some(edit), ..self })
+            && next.children == self.children + (if counted { 0int } else { 1int }),
+        Beginning::Spent => self.spent,
+        Beginning::Busy => !self.spent && self.edit is Some,
+        Beginning::Full => starts(self.spent, self.edit is Some) && !counted && self.children == u64::MAX,
+    }))]
+    pub fn begin(self, edit: E, counted: bool) -> Beginning<P, E> {
+        if self.spent {
+            Beginning::Spent
+        } else if self.edit.is_some() {
+            Beginning::Busy
+        } else if counted {
+            Beginning::Begin(Membership { edit: Some(edit), ..self })
+        } else if self.children == u64::MAX {
+            Beginning::Full
+        } else {
+            let children = self.children + 1;
+            Beginning::Begin(Membership { children, edit: Some(edit), ..self })
+        }
+    }
+
+    /// The database as parent ends its edit. `None` when it has none, or counts no child that could leave.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match out {
+        Some(next) => self.edit is Some
+            && next == (Membership { children: next.children, edit: None, ..self })
+            && next.children + (if leaves(how) { 1int } else { 0int }) == self.children,
+        None => self.edit is None || (leaves(how) && self.children == 0),
+    }))]
+    pub fn finish(self, how: Finish) -> Option<Self> {
+        let leaves = how.leaves();
+        if self.edit.is_none() || (leaves && self.children == 0) {
+            None
+        } else {
+            let children = if leaves { self.children - 1 } else { self.children };
+            Some(Membership { children, edit: None, ..self })
+        }
+    }
+
+    /// Spends the id unless something is linked to the database. `unlink` is the unlink on the parent's register, or none
+    /// when the parent is spent and counts no child.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match out {
+        Spending::Spend(next) => !self.spent && (unlink is Some ==> self.refused != unlink) && self.free()
+            && next == (Membership { spent: true, ..self }),
+        Spending::Refuse(next) => !self.spent && unlink is Some && self.refused != unlink && !self.free()
+            && next == (Membership { refused: unlink, ..self }),
+        Spending::Refused => !self.spent && unlink is Some && self.refused == unlink,
+        Spending::Held => !self.spent && unlink is None && !self.free(),
+        Spending::Spent => self.spent,
+    }))]
+    pub fn spend(self, unlink: Option<u128>) -> Spending<P, E> {
+        let answered = match (unlink, self.refused) {
+            (Some(asked), Some(refused)) => asked == refused,
+            _ => false,
+        };
+        if self.spent {
+            Spending::Spent
+        } else if answered {
+            Spending::Refused
+        } else if !self.held() {
+            Spending::Spend(Membership { spent: true, ..self })
+        } else if unlink.is_some() {
+            Spending::Refuse(Membership { refused: unlink, ..self })
+        } else {
+            Spending::Held
+        }
+    }
+
+    /// Spends the id of a database that no attempt bore.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match out {
+        Founding::Spend(next) => self.born is None && !self.spent && self.free()
+            && next == (Membership { spent: true, ..self }),
+        Founding::Spent => self.spent,
+        Founding::Born => bears(self.born is Some, self.spent),
+        Founding::Held => self.born is None && !self.spent && !self.free(),
+    }))]
+    pub fn spend_unborn(self) -> Founding<P, E> {
+        if self.spent {
+            Founding::Spent
+        } else if self.born.is_some() {
+            Founding::Born
+        } else if self.held() {
+            Founding::Held
+        } else {
+            Founding::Spend(Membership { spent: true, ..self })
+        }
     }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match out {
-        Ending::End => !ended(self.born, self.spent) && unheld(self.children as nat, self.editing, self.edges),
-        Ending::Ended => ended(self.born, self.spent),
-        Ending::Settle => !ended(self.born, self.spent) && self.editing,
-        Ending::Held => !ended(self.born, self.spent) && !self.editing && (self.children > 0 || self.edges),
+        Ending::End(next) => self.born is Some && self.spent && self.free() && next == (Membership {
+            born: None::<P>, spent: true, children: 0, edit: None::<E>, edges: false, refused: None::<u128>, closed: false,
+        }),
+        Ending::Ended => ended(self.born is Some, self.spent),
+        Ending::Held => !self.spent || (self.born is Some && !self.free()),
     }))]
-    pub fn end(self) -> Ending {
+    pub fn end(self) -> Ending<P, E> {
         if self.ended() {
             Ending::Ended
-        } else if self.editing {
-            Ending::Settle
-        } else if self.held() {
+        } else if !self.spent || self.held() {
             Ending::Held
         } else {
-            Ending::End
+            Ending::End(Membership { born: None, spent: true, children: 0, edit: None, edges: false, refused: None, closed: false })
         }
     }
 }
@@ -175,47 +308,84 @@ impl Membership {
 mod tests {
     use super::*;
 
-    const FRESH: Membership = Membership { born: false, spent: false, children: 0, editing: false, edges: false, closed: false };
+    type Register = Membership<u8, u8>;
+    const FRESH: Register = Membership { born: None, spent: false, children: 0, edit: None, edges: false, refused: None, closed: false };
 
     #[test]
     fn a_spent_id_is_never_borne_and_takes_no_child() {
-        for (born, same) in [(false, false), (false, true), (true, false), (true, true)] {
-            assert_eq!(Membership { born, spent: true, ..FRESH }.bear(same), Bearing::Spent);
+        for born in [None, Some(1)] {
+            for same in [false, true] {
+                assert_eq!(Register { born, spent: true, ..FRESH }.bear(1, same), Bearing::Spent);
+                assert_eq!(Register { born, spent: true, ..FRESH }.begin(9, same), Beginning::Spent);
+            }
         }
-        assert_eq!(FRESH.bear(false), Bearing::Record);
-        let born = Membership { born: true, ..FRESH };
-        assert_eq!((born.bear(true), born.bear(false)), (Bearing::Recorded, Bearing::Other));
-        assert_eq!(born.join(), Joining::Join(1));
-        for born in [false, true] {
-            assert_eq!(Membership { born, spent: true, ..FRESH }.join(), Joining::Spent);
+        let born = || Register { born: Some(1), ..FRESH };
+        assert_eq!(FRESH.bear(1, false), Bearing::Record(born()));
+        assert_eq!((born().bear(1, true), born().bear(2, false)), (Bearing::Recorded, Bearing::Other));
+    }
+
+    #[test]
+    fn an_edit_counts_its_child_until_it_leaves() {
+        let begun = |children| Register { children, edit: Some(9), ..FRESH };
+        assert_eq!(FRESH.begin(9, false), Beginning::Begin(begun(1)));
+        assert_eq!(Register { children: 1, ..FRESH }.begin(9, true), Beginning::Begin(begun(1)));
+        assert_eq!(begun(1).begin(8, false), Beginning::Busy);
+        assert_eq!(Register { children: u64::MAX, ..FRESH }.begin(9, false), Beginning::Full);
+        for (how, children) in
+            [(Finish::Link, 2), (Finish::Keep, 2), (Finish::Withdraw, 1), (Finish::Leave, 1), (Finish::Uncount, 1)]
+        {
+            assert_eq!(begun(2).finish(how), Some(Register { children, ..FRESH }));
         }
-        assert_eq!(Membership { children: u64::MAX, ..FRESH }.join(), Joining::Full);
+        assert_eq!((begun(0).finish(Finish::Leave), FRESH.finish(Finish::Link)), (None, None));
+    }
+
+    #[test]
+    fn an_id_is_spent_only_when_nothing_links_to_it() {
+        let spent = || Register { spent: true, ..FRESH };
+        assert_eq!((FRESH.spend(Some(7)), FRESH.spend(None)), (Spending::Spend(spent()), Spending::Spend(spent())));
+        assert_eq!((FRESH.spend_unborn(), spent().spend_unborn()), (Founding::Spend(spent()), Founding::Spent));
+        assert_eq!(Register { born: Some(1), ..FRESH }.spend_unborn(), Founding::Born);
+        for held in [
+            || Register { children: 1, ..FRESH },
+            || Register { edges: true, ..FRESH },
+            || Register { children: 1, edit: Some(9), ..FRESH },
+        ] {
+            assert_eq!(held().spend(Some(7)), Spending::Refuse(Register { refused: Some(7), ..held() }));
+            assert_eq!((held().spend(None), held().spend_unborn()), (Spending::Held, Founding::Held));
+        }
+        let refused = || Register { refused: Some(7), ..FRESH };
+        assert_eq!(refused().spend(Some(7)), Spending::Refused, "every helper of the unlink reads one answer");
+        assert_eq!(refused().spend(Some(8)), Spending::Spend(Register { spent: true, ..refused() }));
+        assert_eq!(spent().spend(Some(7)), Spending::Spent);
     }
 
     #[test]
     fn a_closed_database_opens_no_edge_and_links_only_the_child_whose_edge_is_open() {
-        let [spent, closed] = [Membership { spent: true, ..FRESH }, Membership { closed: true, ..FRESH }];
-        assert!(FRESH.opens() && !closed.opens() && !spent.opens());
-        assert!(FRESH.admits(false) && closed.admits(true) && !closed.admits(false) && !spent.admits(true));
+        let [spent, closed] = [|| Register { spent: true, ..FRESH }, || Register { closed: true, ..FRESH }];
+        assert!(FRESH.opens() && !closed().opens() && !spent().opens());
+        assert!(FRESH.admits(false) && closed().admits(true) && !closed().admits(false) && !spent().admits(true));
+        assert_eq!((FRESH.close(), closed().close(), spent().close()), (Some(closed()), None, None));
         for closed in [false, true] {
-            let free = Membership { closed, ..FRESH };
-            assert!(free.closes());
-            for held in [Membership { children: 1, ..free }, Membership { editing: true, ..free }, Membership { edges: true, ..free }] {
+            let free = || Register { closed, ..FRESH };
+            assert!(free().closes());
+            for held in [
+                Register { children: 1, ..free() },
+                Register { edit: Some(9), ..free() },
+                Register { edges: true, ..free() },
+            ] {
                 assert!(!held.closes(), "what something links to is not free, closed or not");
             }
         }
-        assert!(spent.closes());
-        assert_eq!(closed.end(), Ending::End, "a closed database still has to end");
+        assert!(spent().closes());
     }
 
     #[test]
-    fn a_register_ends_only_when_nothing_links_to_it() {
-        assert_eq!(FRESH.end(), Ending::End);
-        assert_eq!(Membership { children: 1, ..FRESH }.end(), Ending::Held);
-        assert_eq!(Membership { edges: true, ..FRESH }.end(), Ending::Held);
-        assert_eq!(Membership { children: 1, editing: true, ..FRESH }.end(), Ending::Settle);
-        assert_eq!(Membership { spent: true, ..FRESH }.end(), Ending::Ended);
-        assert_eq!(Membership { born: true, spent: true, ..FRESH }.end(), Ending::End, "an unlinked database still has to end");
-        assert_eq!((FRESH.leave(), Membership { children: 2, ..FRESH }.leave()), (None, Some(1)));
+    fn a_register_ends_only_after_its_id_is_spent() {
+        assert_eq!(Register { spent: true, ..FRESH }.end(), Ending::Ended);
+        assert_eq!((FRESH.end(), Register { born: Some(1), ..FRESH }.end()), (Ending::Held, Ending::Held));
+        assert_eq!(
+            Register { born: Some(1), spent: true, refused: Some(7), closed: true, ..FRESH }.end(),
+            Ending::End(Register { spent: true, ..FRESH }),
+        );
     }
 }

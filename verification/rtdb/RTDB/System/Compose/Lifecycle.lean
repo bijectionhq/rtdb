@@ -34,7 +34,18 @@ a child that has ended since. An unlink starts for a child read unspent. The mod
 leaves that out, which only allows more runs. So does `Step` with the closing of a database, which only refuses links and
 edges: `Move` below adds it, and `RTDB.Erase.ClosedLineage` says when the erase ledger may go. The premises are a compare-and-swap that loses to any other write of the register and a fresh
 id for each edit (`refused ≠ some id`). `Manifest::swap` is the one write of a register, and each write carries a fresh
-id, so no two revisions have the same bytes. That each closure given to `edit` is the step named here is by reading.
+id, so no two revisions have the same bytes.
+
+**Each write is a step.** `Stored` is what one register holds, and `Wrote` says that a step stores exactly the given value
+and changes no other register. `bear_is_a_step`, `begin_link_is_a_step`, `begin_unlink_is_a_step`, `finish_is_a_step`,
+`spend_is_a_step`, `refuse_is_a_step` and `end_is_a_step` take what the Verus contracts of `membership.rs` give for the
+returned value, and what the caller read of the other register. `lineage.rs` stores that value and nothing else
+(`Lineage::decide`). Such a reading is older than the write that relies on it. `a_child_waits_for_its_parent` says that it
+still holds if the parent's register did not change in between, which the compare-and-swap checks.
+
+By reading: an index entry stands for a child in `kids` while no edit is in progress, and `edges` is changed by the
+functions that open and close edges. `Membership::close` writes only the mark that `Move.close` has, and no field of
+`Stored`.
 -/
 
 namespace RTDB.System.Compose.Lifecycle
@@ -164,7 +175,7 @@ inductive Step : State → State → Prop
   | spendFounder {s : State} (c : Nat) (unborn : (s c).born = none) (alive : (s c).spent = false)
       (free : (s c).free = true) : Step s (put s c { s c with spent := true })
   /-- `Manifest::remove`. -/
-  | finish {s : State} (c : Nat) (gone : (s c).spent = true) : Step s (put s c { s c with born := none })
+  | finish {s : State} (c : Nat) (gone : (s c).spent = true) : Step s (put s c { s c with born := none, refused := none })
 
 inductive Runs (s : State) : State → Prop
   | refl : Runs s s
@@ -536,14 +547,224 @@ theorem inv_step {s t : State} (inv : Inv s) (step : Step s t) : Inv t := by
       cases other
   | finish c gone =>
     refine inv.changed rfl rfl (fun _ => inv.clear c gone) (fun _ _ => .inr gone)
-      (fun q id linked h => (inv.unlinking q c id linked h).2.2) (fun _ _ _ alive => ?_)
-    rw [gone] at alive
-    cases alive
+      (fun _ id _ _ h => ?_) (fun _ _ _ alive => ?_)
+    · have h' : (none : Option Nat) = some id := h
+      cases h'
+    · rw [gone] at alive
+      cases alive
 
 theorem inv_runs {s t : State} (inv : Inv s) (runs : Runs s t) : Inv t := by
   induction runs with
   | refl => exact inv
   | step _ step ih => exact inv_step ih step
+
+/-! ## Each write is a step -/
+
+/-- What one register holds. The index entries are the names behind `children`. -/
+structure Stored where
+  born : Option Nat
+  spent : Bool
+  children : Nat
+  edit : Option Edit
+  edges : Bool
+  refused : Option Nat
+
+def Register.stored (r : Register) : Stored := ⟨r.born, r.spent, r.kids.length, r.edit, r.edges, r.refused⟩
+
+/-- One step stores `next` in the register of `d` and changes no other. -/
+def Wrote (s : State) (d : Nat) (next : Stored) : Prop :=
+  ∃ t, Step s t ∧ (t d).stored = next ∧ ∀ x, x ≠ d → t x = s x
+
+theorem wrote {s : State} {d : Nat} {r : Register} {next : Stored} (step : Step s (put s d r)) (same : r.stored = next) :
+    Wrote s d next :=
+  ⟨_, step, at_put Register.stored same, fun _ off => put_off r off⟩
+
+/-- A link or an unlink may start on the parent. -/
+def starts (spent editing : Bool) : Bool := !spent && !editing
+
+theorem of_starts {s : State} {p : Nat} (h : starts (s p).spent (s p).edit.isSome = true) :
+    (s p).spent = false ∧ (s p).edit = none := by
+  revert h
+  cases (s p).spent <;> cases (s p).edit <;> intro h <;> first | exact ⟨rfl, rfl⟩ | simp [starts] at h
+
+/-- How a link or an unlink ends. -/
+inductive Finish where
+  | link | withdraw | leave | keep | uncount
+
+/-- The parent stops counting the child. -/
+def leaves : Finish → Bool
+  | .withdraw | .leave | .uncount => true
+  | .link | .keep => false
+
+/-- `Membership::bear`. -/
+theorem bear_is_a_step {s : State} {c p : Nat} (apart : c ≠ p) (unborn : (s c).stored.born = none)
+    (alive : (s c).stored.spent = false) : Wrote s c { (s c).stored with born := some p } :=
+  wrote (.bear c p apart unborn alive) rfl
+
+/-- `Membership::begin` for a link of a child that the parent does not count. -/
+theorem begin_link_is_a_step {s : State} {p c : Nat} (open_ : starts (s p).spent (s p).edit.isSome = true)
+    (absent : c ∉ (s p).kids) (seen : Of s p c) :
+    Wrote s p { (s p).stored with children := (s p).stored.children + 1, edit := some (.link c) } :=
+  wrote (.promise p c (of_starts open_).1 (of_starts open_).2 absent seen) rfl
+
+/-- `Membership::begin` for an unlink. `counted` is whether the parent counts the child already. -/
+theorem begin_unlink_is_a_step {s : State} {p c id : Nat} {counted : Bool}
+    (open_ : starts (s p).spent (s p).edit.isSome = true) (entry : counted = true ↔ c ∈ (s p).kids)
+    (born : (s c).born = some p) (new : (s c).refused ≠ some id) :
+    Wrote s p { (s p).stored with
+      children := (s p).stored.children + (if counted then 0 else 1), edit := some (.unlink c id counted) } := by
+  obtain ⟨alive, idle⟩ := of_starts open_
+  cases counted with
+  | true => exact wrote (.unlink p c id alive idle (entry.mp rfl) born new) rfl
+  | false =>
+    have absent : c ∉ (s p).kids := fun here => Bool.false_ne_true (entry.mpr here)
+    exact wrote (.unlinkAbsent p c id alive idle absent born new) rfl
+
+/-- What a helper read of the child before it ends the edit `e` of `p`. -/
+inductive Found (s : State) (p : Nat) : Edit → Finish → Prop
+  | link {c : Nat} (born : (s c).born = some p) (alive : (s c).spent = false) : Found s p (.link c) .link
+  | withdraw {c : Nat} (gone : (s c).spent = true) : Found s p (.link c) .withdraw
+  | leave {c id : Nat} {linked : Bool} (gone : (s c).spent = true) : Found s p (.unlink c id linked) .leave
+  | keep {c id : Nat} (kept : (s c).refused = some id) : Found s p (.unlink c id true) .keep
+  | uncount {c id : Nat} (kept : (s c).refused = some id) : Found s p (.unlink c id false) .uncount
+
+/-- `Membership::finish`. -/
+theorem finish_is_a_step {s : State} (inv : Inv s) {p : Nat} {e : Edit} {how : Finish} {children : Nat}
+    (pending : (s p).edit = some e) (found : Found s p e how)
+    (count : children + (if leaves how then 1 else 0) = (s p).stored.children) :
+    Wrote s p { (s p).stored with children := children, edit := none } := by
+  have left : ∀ {c : Nat}, c ∈ (s p).kids → children + 1 = (s p).kids.length →
+      ({ s p with kids := without c (s p).kids, edit := none } : Register).stored =
+        { (s p).stored with children := children, edit := none } := by
+    intro c here one
+    have less := count_without (inv.distinct p) here
+    have same : (without c (s p).kids).length = children := by omega
+    exact congrArg (fun n => Stored.mk (s p).born (s p).spent n none (s p).edges (s p).refused) same
+  have stays : children = (s p).kids.length →
+      ({ s p with edit := none } : Register).stored = { (s p).stored with children := children, edit := none } := by
+    intro same
+    exact congrArg (fun n => Stored.mk (s p).born (s p).spent n none (s p).edges (s p).refused) same.symm
+  cases found with
+  | link born alive => exact wrote (.link p _ pending born alive) (stays count)
+  | withdraw gone => exact wrote (.withdraw p _ pending gone) (left (inv.linking p _ pending).1 count)
+  | leave gone => exact wrote (.leave p _ _ _ pending gone) (left (inv.unlinking p _ _ _ pending).1 count)
+  | keep kept => exact wrote (.keep p _ _ pending kept) (stays count)
+  | uncount kept => exact wrote (.uncount p _ _ pending kept) (left (inv.unlinking p _ _ _ pending).1 count)
+
+/-- Who asks to spend `c`: an unlink on its parent's register, its own disposal once the parent is spent, or, for a
+database that nobody bore, its disposal or the refusal of its birth. -/
+inductive Asks (s : State) (c : Nat) : Option Nat → Prop
+  | unlink {p id : Nat} {linked : Bool} (pending : (s p).edit = some (.unlink c id linked)) : Asks s c (some id)
+  | orphan {p : Nat} (over : (s p).spent = true) (born : (s c).born = some p) : Asks s c none
+  | founder (unborn : (s c).born = none) : Asks s c none
+
+/-- `Membership::spend` and `Membership::spend_unborn`. -/
+theorem spend_is_a_step {s : State} {c : Nat} {unlink : Option Nat} (asks : Asks s c unlink)
+    (alive : (s c).stored.spent = false) (asked : unlink.isSome = true → (s c).stored.refused ≠ unlink)
+    (free : unheld (s c).stored.children (s c).stored.edit.isSome (s c).stored.edges = true) :
+    Wrote s c { (s c).stored with spent := true } := by
+  cases asks with
+  | unlink pending => exact wrote (.spend _ c _ _ pending alive (asked rfl) free) rfl
+  | orphan over born => exact wrote (.spendOrphan _ c over born alive free) rfl
+  | founder unborn => exact wrote (.spendFounder c unborn alive free) rfl
+
+/-- `Membership::spend` for a child that something is linked to. -/
+theorem refuse_is_a_step {s : State} {p c id : Nat} {linked : Bool} (pending : (s p).edit = some (.unlink c id linked))
+    (alive : (s c).stored.spent = false)
+    (held : unheld (s c).stored.children (s c).stored.edit.isSome (s c).stored.edges = false) :
+    Wrote s c { (s c).stored with refused := some id } :=
+  wrote (.refuse p c id linked pending alive held) rfl
+
+/-- `Membership::end`. -/
+theorem end_is_a_step {s : State} (inv : Inv s) {c : Nat} (gone : (s c).stored.spent = true) :
+    Wrote s c ⟨none, true, 0, none, false, none⟩ := by
+  have spent : (s c).spent = true := gone
+  obtain ⟨kids, edit, edges⟩ := inv.clear c spent
+  refine wrote (.finish c spent) ?_
+  show Stored.mk none (s c).spent (s c).kids.length (s c).edit (s c).edges none = _
+  simp [spent, kids, edit, edges]
+
+/-- What `p` has asked of its child `c` so far, if anything: an unlink that `c` refused. -/
+def Answered (s : State) (p c : Nat) : Prop :=
+  ∀ id linked, (s p).edit = some (.unlink c id linked) → (s c).refused = some id
+
+/-- A child is only spent when its parent asks for it, or after its parent. -/
+theorem a_child_waits_a_step {s t : State} (inv : Inv s) (step : Step s t) {p c : Nat} (born : (s c).born = some p)
+    (alive : (s c).spent = false) (over : (s p).spent = false) (answered : Answered s p c) :
+    (t c).born = some p ∧ (t c).spent = false ∧ (∀ id linked, (s p).edit = some (.unlink c id linked) → (t c).refused = some id) := by
+  have kept : ∀ {d : Nat} {r : Register}, (d = c → r.born = some p ∧ r.spent = false ∧
+      ∀ id linked, (s p).edit = some (.unlink c id linked) → r.refused = some id) →
+      (put s d r c).born = some p ∧ (put s d r c).spent = false ∧
+        ∀ id linked, (s p).edit = some (.unlink c id linked) → (put s d r c).refused = some id := by
+    intro d r own
+    by_cases e : c = d
+    · subst e
+      rw [put_at]
+      exact own rfl
+    · rw [put_off r e]
+      exact ⟨born, alive, answered⟩
+  have same : ∀ {d : Nat}, d = c → (s d).born = some p ∧ (s d).spent = false ∧
+      ∀ id linked, (s p).edit = some (.unlink c id linked) → (s d).refused = some id := by
+    intro d e
+    rw [e]
+    exact ⟨born, alive, answered⟩
+  cases step with
+  | bear x q _ unborn _ =>
+    refine kept (fun e => ?_)
+    rw [e, born] at unborn
+    cases unborn
+  | spend q x id linked pending _ asked _ =>
+    refine kept (fun e => ?_)
+    rw [e] at pending asked
+    have parent := same_parent born alive (inv.unlinking q c id linked pending).2.1
+    rw [parent] at pending
+    exact absurd (answered id linked pending) asked
+  | refuse q x id linked pending _ _ =>
+    refine kept (fun e => ?_)
+    rw [e] at pending ⊢
+    have parent := same_parent born alive (inv.unlinking q c id linked pending).2.1
+    rw [parent] at pending
+    refine ⟨born, alive, fun id' linked' h => ?_⟩
+    rw [pending] at h
+    show some id = some id'
+    rw [(same_unlink h).2]
+  | spendOrphan q x gone bore _ _ =>
+    refine kept (fun e => ?_)
+    rw [e, born] at bore
+    rw [← Option.some.inj bore, over] at gone
+    cases gone
+  | spendFounder x unborn _ _ =>
+    refine kept (fun e => ?_)
+    rw [e, born] at unborn
+    cases unborn
+  | finish x gone =>
+    refine kept (fun e => ?_)
+    rw [e, alive] at gone
+    cases gone
+  | _ => exact kept same
+
+/-- A run in which the register of `p` never changes. -/
+inductive Meanwhile (p : Nat) (s : State) : State → Prop
+  | refl : Meanwhile p s s
+  | step {t u : State} : Meanwhile p s t → Step t u → u p = t p → Meanwhile p s u
+
+/-- **What a helper read of a child still holds when it writes the parent's register**, if that register did not change
+since: the child is alive, was born of the parent, and keeps the refusal it gave. -/
+theorem a_child_waits_for_its_parent {s t : State} (inv : Inv s) {p c : Nat} (quiet : Meanwhile p s t)
+    (born : (s c).born = some p) (alive : (s c).spent = false) (over : (s p).spent = false)
+    (answered : Answered s p c) :
+    t p = s p ∧ (t c).born = some p ∧ (t c).spent = false ∧ Answered t p c := by
+  have all : Inv t ∧ t p = s p ∧ (t c).born = some p ∧ (t c).spent = false ∧ Answered t p c := by
+    induction quiet with
+    | refl => exact ⟨inv, rfl, born, alive, answered⟩
+    | step _ step still ih =>
+      obtain ⟨inv', at_, born', alive', answered'⟩ := ih
+      obtain ⟨born'', alive'', answered''⟩ :=
+        a_child_waits_a_step inv' step born' alive' (by rw [at_]; exact over) answered'
+      refine ⟨inv_step inv' step, still.trans at_, born'', alive'', fun id linked h => ?_⟩
+      rw [still] at h
+      exact answered'' id linked h
+  exact all.2
 
 /-! ## The law -/
 

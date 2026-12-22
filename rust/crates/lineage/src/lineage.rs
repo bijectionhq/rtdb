@@ -31,7 +31,7 @@ pub mod unread;
 
 use chain::Loss;
 use super::lineage_secrets::Origin;
-use membership::{Bearing, Ending, Joining, Membership};
+use membership::{Bearing, Beginning, Ending, Finish, Founding, Membership, Spending};
 
 /// Each declared loss as `(lost, successor)`. A database may have several: a declaration Logkeeper refused leaves a
 /// successor that never wakes beside the one a later declaration made.
@@ -164,12 +164,22 @@ impl Lineage {
     /// The family founder has admitted a first placement attempt.
     pub fn placed_ever(&self) -> bool { self.placed_ever }
 
-    fn membership(&self) -> Membership {
+    fn membership(&self) -> Membership<Parent, ChildEdit> {
         Membership {
-            born: self.born_of.is_some(), spent: self.unlinked, children: self.live_children,
-            editing: self.child_edit.is_some(), edges: !self.edges.is_empty(),
+            born: self.born_of, spent: self.unlinked, children: self.live_children,
+            edit: self.child_edit, edges: !self.edges.is_empty(), refused: self.unlink_refused.map(|unlink| unlink.as_u128()),
             closed: self.closed,
         }
+    }
+
+    /// Takes what a decision over [`Lineage::membership`] stores. Only [`open_birth_edge`] and its siblings change edges.
+    fn decide(&mut self, next: Membership<Parent, ChildEdit>) {
+        self.born_of = next.born;
+        self.unlinked = next.spent;
+        self.live_children = next.children;
+        self.child_edit = next.edit;
+        self.unlink_refused = next.refused.map(Uuid::from_u128);
+        self.closed = next.closed;
     }
 
     /// Whether a child born this way may still be linked to its parent.
@@ -245,16 +255,13 @@ impl Manifest {
             backoff.wait().await;
             let observed = self.read(store).await?;
             let lineage = decode(observed.bytes.as_ref())?;
-            match lineage.membership().end() {
+            let ended = match lineage.membership().end() {
                 Ending::Ended => return Ok(()),
-                Ending::Settle => {
-                    settle_child_edit(store, self.database).await?;
-                    continue;
-                }
                 Ending::Held => return Err(still_linked()),
-                Ending::End => {}
-            }
-            let tombstone = Lineage { placed_ever: lineage.placed_ever, unlinked: true, ..Lineage::default() };
+                Ending::End(ended) => ended,
+            };
+            let mut tombstone = Lineage { placed_ever: lineage.placed_ever, ..Lineage::default() };
+            tombstone.decide(ended);
             if self.swap(store, &observed, encode(store.keys().entropy().as_ref(), &tombstone)?).await? { return Ok(()); }
         }
     }
@@ -827,10 +834,12 @@ pub async fn live_birth_catalogs(store: &UnitStore, parent: Uuid) -> Result<List
 pub async fn refuse_birth(store: &UnitStore, owner: Uuid, child: Uuid) -> Result<bool> {
     let mut admitted = false;
     edit(store, child, |lineage| {
-        admitted = lineage.birth_admitted() || lineage.placed_ever || lineage.membership().held();
-        if admitted || lineage.unlinked { return Ok(false); }
-        lineage.unlinked = true;
-        Ok(true)
+        let decided = lineage.membership().spend_unborn();
+        admitted = lineage.placed_ever || matches!(decided, Founding::Born | Founding::Held);
+        match decided {
+            Founding::Spend(next) if !admitted => { lineage.decide(next); Ok(true) }
+            _ => Ok(false),
+        }
     }).await?;
     if admitted {
         if !admits_birth_owner(store, owner, child).await? {
@@ -897,11 +906,11 @@ async fn record_parent(store: &UnitStore, child: Uuid, born: Parent) -> Result<(
     edit(store, child, |lineage| {
         let recorded = lineage.born_of.filter(|recorded| (recorded.database, recorded.birth, recorded.source_through)
             == (born.database, born.birth, born.source_through));
-        match lineage.membership().bear(recorded.is_some()) {
+        match lineage.membership().bear(born, recorded.is_some()) {
             Bearing::Spent => Err(unlinked()),
             Bearing::Other => Err(parent_conflict()),
             Bearing::Recorded => { accepted = recorded.unwrap_or(born); Ok(false) }
-            Bearing::Record => { lineage.born_of = Some(born); Ok(true) }
+            Bearing::Record(next) => { lineage.decide(next); Ok(true) }
         }
     }).await?;
     let linked = change_child(store, accepted.database, child, ChildChange::Link(accepted)).await.map(drop);
@@ -931,8 +940,8 @@ fn unlinked() -> Anomaly {
 /// A link that was already promised is finished.
 pub async fn close_to_readers(store: &UnitStore, database: Uuid) -> Result<()> {
     edit(store, database, |lineage| {
-        if lineage.closed || lineage.unlinked { return Ok(false); }
-        lineage.closed = true;
+        let Some(next) = lineage.membership().close() else { return Ok(false) };
+        lineage.decide(next);
         Ok(true)
     }).await?;
     settle_child_edit(store, database).await
@@ -996,9 +1005,9 @@ pub async fn close_to_children(store: &UnitStore, database: Uuid) -> Result<bool
     edit(store, database, |lineage| {
         let found = lineage.membership();
         closed = found.closes();
-        let closes = closed && found.opens();
-        lineage.closed |= closes;
-        Ok(closes)
+        let Some(next) = found.close().filter(|_| closed) else { return Ok(false) };
+        lineage.decide(next);
+        Ok(true)
     }).await?;
     Ok(closed)
 }
@@ -1014,11 +1023,15 @@ pub async fn spend(store: &UnitStore, database: Uuid) -> Result<bool> {
         // A birth attempt can still record a parent. The manifest admits that or this.
         let mut free = None;
         edit(store, database, |lineage| {
-            free = if lineage.unlinked { Some(true) }
-                else if lineage.parent().is_some() { None }
-                else { Some(lineage.membership().end() == Ending::End) };
-            let spends = free == Some(true) && !lineage.unlinked;
-            lineage.unlinked |= spends;
+            let (answer, next) = match lineage.membership().spend_unborn() {
+                Founding::Born => (None, None),
+                Founding::Held => (Some(false), None),
+                Founding::Spent => (Some(true), None),
+                Founding::Spend(next) => (Some(true), Some(next)),
+            };
+            free = answer;
+            let spends = next.is_some();
+            if let Some(next) = next { lineage.decide(next); }
             Ok(spends)
         }).await?;
         if let Some(free) = free { return Ok(free); }
@@ -1030,11 +1043,12 @@ pub async fn spend(store: &UnitStore, database: Uuid) -> Result<bool> {
 async fn spend_unheld(store: &UnitStore, child: Uuid, unlink: Option<Uuid>) -> Result<bool> {
     let mut spent = false;
     edit(store, child, |recorded| {
-        spent = recorded.unlinked;
-        if spent || (unlink.is_some() && recorded.unlink_refused == unlink) { return Ok(false); }
-        spent = recorded.membership().end() == Ending::End;
-        if spent { recorded.unlinked = true; } else { recorded.unlink_refused = unlink; }
-        Ok(spent || unlink.is_some())
+        let decided = recorded.membership().spend(unlink.map(|unlink| unlink.as_u128()));
+        spent = matches!(decided, Spending::Spent | Spending::Spend(_));
+        match decided {
+            Spending::Spend(next) | Spending::Refuse(next) => { recorded.decide(next); Ok(true) }
+            Spending::Refused | Spending::Held | Spending::Spent => Ok(false),
+        }
     }).await?;
     Ok(spent)
 }
@@ -1081,47 +1095,35 @@ async fn change_child(store: &UnitStore, parent: Uuid, child: Uuid, change: Chil
         }
         let present = contains(store, &child_entry(parent, CHILDREN, child)?).await?;
         let recorded = lineage(store, child).await?;
-        let settled = match change {
+        let started = match change {
             ChildChange::Link(born) => {
                 if born.database != parent || !recorded.joins(born) { return Err(unlinked()); }
-                if !present {
+                if present { None } else {
                     // The swap below tests this read, so the edge is open when the link starts.
                     if !current.membership().admits(current.edges.contains_key(&edge_key(child))) { return Err(unlinked()); }
-                    current.live_children = match current.membership().join() {
-                        Joining::Join(children) => children,
-                        Joining::Spent => return Err(unlinked()),
-                        Joining::Full => return Err(malformed()),
-                    };
+                    let started = begin_child_edit(store, &mut current, child, change, present)?.ok_or_else(unlinked)?;
                     // Register before promising a helpable link. A refused cut must
                     // never leave an edit that every future helper would have to refuse.
                     custody::admit(store, parent, child, born.source_through).await?;
+                    Some(started)
                 }
-                present
             }
-            ChildChange::Unlink if recorded.unlinked || recorded.parent() != Some(parent) => true,
-            ChildChange::Unlink => {
-                // The child may still promise the link it recorded. The unlink counts it first, so that both take turns
-                // on this manifest. A spent parent takes no such promise.
-                if !present {
-                    match current.membership().join() {
-                        Joining::Join(children) => current.live_children = children,
-                        Joining::Spent => return spend_unheld(store, child, None).await,
-                        Joining::Full => return Err(malformed()),
-                    }
-                }
-                false
-            }
+            ChildChange::Unlink if recorded.unlinked || recorded.parent() != Some(parent) => None,
+            // The child may still promise the link it recorded. The unlink counts it first, so that both take turns on this
+            // manifest. A spent parent takes no such promise and counts no child.
+            ChildChange::Unlink => match begin_child_edit(store, &mut current, child, change, present)? {
+                Some(started) => Some(started),
+                None => return spend_unheld(store, child, None).await,
+            },
         };
-        if settled {
+        let Some(pending) = started else {
             // The index can reflect a newer, still pending edit than the manifest read above.
             if !register.is_current(store, &observed).await? { continue; }
             if change == ChildChange::Unlink && present {
                 delete_child_entries(store, parent, child).await?;
             }
             return Ok(true);
-        }
-        let pending = ChildEdit { id: fresh_uuid(store.keys().entropy().as_ref())?, child, change };
-        current.child_edit = Some(pending);
+        };
         if register.swap(store, &observed, encode(store.keys().entropy().as_ref(), &current)?).await? {
             match (finish_child_edit(store, parent, pending).await?, change) {
                 (Finished::Applied, _) => return Ok(true),
@@ -1130,6 +1132,19 @@ async fn change_child(store: &UnitStore, parent: Uuid, child: Uuid, change: Chil
                 (Finished::Elsewhere, _) => {}
             }
         }
+    }
+}
+
+/// Starts `change` of `child` on the parent read as `current`, which counts the child already if it was `counted`.
+/// `None` when the parent is spent.
+fn begin_child_edit(
+    store: &UnitStore, current: &mut Lineage, child: Uuid, change: ChildChange, counted: bool,
+) -> Result<Option<ChildEdit>> {
+    let started = ChildEdit { id: fresh_uuid(store.keys().entropy().as_ref())?, child, change };
+    match current.membership().begin(started, counted) {
+        Beginning::Begin(next) => { current.decide(next); Ok(Some(started)) }
+        Beginning::Spent => Ok(None),
+        Beginning::Busy | Beginning::Full => Err(malformed()),
     }
 }
 
@@ -1155,7 +1170,7 @@ async fn finish_child_edit(store: &UnitStore, parent: Uuid, pending: ChildEdit) 
         let observed = register.read(store).await?;
         let mut current = decode(observed.bytes.as_ref())?;
         if current.child_edit != Some(pending) { return Ok(Finished::Elsewhere); }
-        let finished = match pending.change {
+        let how = match pending.change {
             ChildChange::Link(born) => {
                 let mut joins = born.database == parent && lineage(store, child).await?.joins(born);
                 if joins {
@@ -1167,24 +1182,29 @@ async fn finish_child_edit(store: &UnitStore, parent: Uuid, pending: ChildEdit) 
                     // A concurrent helper may have completed the link and let disposal finish during the writes above.
                     joins = lineage(store, child).await?.joins(born);
                 }
-                if joins { Finished::Applied } else { Finished::Withdrawn }
+                if joins { Finish::Link } else { Finish::Withdraw }
             }
             ChildChange::Unlink => {
-                if spend_unheld(store, child, Some(pending.id)).await? { Finished::Applied } else { Finished::Withdrawn }
+                if spend_unheld(store, child, Some(pending.id)).await? {
+                    Finish::Leave
+                // The entry says whether the child was linked: no other edit of it can be in progress.
+                } else if contains(store, &child_entry(parent, CHILDREN, child)?).await? {
+                    Finish::Keep
+                } else {
+                    Finish::Uncount
+                }
             }
         };
-        // A withdrawn link leaves the child out, as an applied unlink does. So does a withdrawn unlink of a child that was
-        // never linked. The entry says which: no other edit of this child can be in progress.
-        let leaves = match (finished, pending.change) {
-            (Finished::Withdrawn, ChildChange::Unlink) => !contains(store, &child_entry(parent, CHILDREN, child)?).await?,
-            (Finished::Applied, ChildChange::Link(_)) | (Finished::Elsewhere, _) => false,
-            (Finished::Withdrawn, ChildChange::Link(_)) | (Finished::Applied, ChildChange::Unlink) => {
+        let finished = match how {
+            Finish::Link => Finished::Applied,
+            Finish::Keep | Finish::Uncount => Finished::Withdrawn,
+            Finish::Withdraw | Finish::Leave => {
                 delete_child_entries(store, parent, child).await?;
-                true
+                if matches!(how, Finish::Leave) { Finished::Applied } else { Finished::Withdrawn }
             }
         };
-        if leaves { current.live_children = current.membership().leave().ok_or_else(malformed)?; }
-        current.child_edit = None;
+        let next = current.membership().finish(how).ok_or_else(malformed)?;
+        current.decide(next);
         if register.swap(store, &observed, encode(store.keys().entropy().as_ref(), &current)?).await? { return Ok(finished); }
     }
 }

@@ -525,7 +525,14 @@
       "bears": "RTDB.System.Compose.Lifecycle.bears",
       "unheld": "RTDB.System.Compose.Lifecycle.unheld",
       "opens": "RTDB.System.Compose.Lifecycle.opens",
-      "admits": "RTDB.System.Compose.Lifecycle.admits"
+      "admits": "RTDB.System.Compose.Lifecycle.admits",
+      "starts": "RTDB.System.Compose.Lifecycle.starts",
+      "leaves": "RTDB.System.Compose.Lifecycle.leaves"
+    },
+    "types": {
+      "rust/crates/lineage/src/lineage/membership.rs": [
+        "Finish"
+      ]
     }
   },
   "served_page": {

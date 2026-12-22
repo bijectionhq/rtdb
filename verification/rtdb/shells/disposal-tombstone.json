@@ -297,7 +297,7 @@
         "rust/crates/lineage/src/lineage.rs"
       ],
       "require": {
-        "a child links to a closed database only while its own edge is open in the register the link swaps": "if !present \\{\\s*(?://[^\\n]*\\s*)*if !current\\.membership\\(\\)\\.admits\\(current\\.edges\\.contains_key\\(&edge_key\\(child\\)\\)\\) \\{ return Err\\(unlinked\\(\\)\\); \\}\\s*current\\.live_children = match current\\.membership\\(\\)\\.join\\(\\)",
+        "a child links to a closed database only while its own edge is open in the register the link swaps": "if present \\{ None \\} else \\{\\s*(?://[^\\n]*\\s*)*if !current\\.membership\\(\\)\\.admits\\(current\\.edges\\.contains_key\\(&edge_key\\(child\\)\\)\\) \\{ return Err\\(unlinked\\(\\)\\); \\}\\s*let started = begin_child_edit\\(store, &mut current, child, change, present\\)\\?\\.ok_or_else\\(unlinked\\)\\?;",
         "a closed database opens no edge": "let opens = lineage\\.membership\\(\\)\\.opens\\(\\);[\\s\\S]*?if !opens \\{ return Err\\(unlinked\\(\\)\\); \\}\\s*lineage\\.edges\\.insert\\(child\\.clone\\(\\), ForkEdge[\\s\\S]*?if !lineage\\.edges\\.contains_key\\(&child\\) && !lineage\\.membership\\(\\)\\.opens\\(\\) \\{ return Err\\(unlinked\\(\\)\\); \\}"
       }
     },
