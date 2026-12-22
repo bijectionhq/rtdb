@@ -2010,3 +2010,5 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes `cargo test --locked -p rtdb-value -p rtdb-trust -p rtdb-auth -p rtdb-cell -p rtdb-adapter-server`, including
   `a_suspend_ends_root_freshness_though_the_ticks_did_not_move` and `a_suspend_counts_against_a_holder_whose_ticks_stopped`, a compile of the host tests
   (every root install now passes `RootReadStart`), and the `scoped-delivery` and `authz-root-observation-cell` shell gates with their controls.
+- verify(lean): LogkeeperWitness, a concrete log trace of LogkeeperJournal.backend for the flagship (claim, two appends, answered head round, sealTo replacement, checkpoint release, trims); Quiet relaxed to declared segments.
+  Owes Lean `RTDB.System.Compose.LogkeeperWitness` (risks: anonymous constructors against Cert/Replicated/NextOk/KeyReady, the 23-deep Reachable term, `decide` over concrete keeper states, literal-pattern reduction of `states`/`acts` at n + 26).

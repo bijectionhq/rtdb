@@ -185,9 +185,11 @@ def Service.serving (s : Service W V X) (request : Request) (keeper : Sys Nat W 
       if (s.keeper.inv round).isNone && (keeper.inv round).isSome then some request
       else s.heads round }
 
-/-- A keeper step no request asked for: it writes no record and installs no segment. -/
+/-- A keeper step no request asked for: it writes no record of a declared segment and installs
+no segment. A genesis declaring a fresh segment sets that segment's write length to its base
+and is quiet. -/
 def Quiet (s t : Sys Nat W (Database.Slot V) X) : Prop :=
-  t.wlen = s.wlen ∧ t.installed = s.installed
+  (∀ S, s.gen S ≠ none → t.wlen S = s.wlen S) ∧ t.installed = s.installed
 
 /-- A log action of the backend. -/
 inductive Act where
