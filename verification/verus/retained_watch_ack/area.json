@@ -2141,6 +2141,10 @@
         "replace": "out ==> self.owns(cut, write, *receipt, namespace)"
       }],
       "expect": [{
+        "file": "rust/crates/writer/src/speculation/order.rs",
+        "function": "owns",
+        "category": "postcondition not satisfied"
+      }, {
         "file": "verification/verus/retained_watch_ack/proof.rs",
         "function": "staged_origin",
         "category": "assertion failed"
