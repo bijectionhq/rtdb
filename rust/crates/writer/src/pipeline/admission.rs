@@ -1,6 +1,6 @@
 use rtdb_log::segment_log::SeatedLog;
 use rtdb_store::register::Db;
-use super::grant::WriterAdmission;
+use super::grant::{WriterAdmission, scope_step};
 use rtdb_tx::request::RequestKind;
 use rtdb_value::error::{Anomaly, Result};
 
@@ -19,12 +19,8 @@ pub(super) struct Admission;
 
 impl Admission {
     pub(super) fn check(state: &AdmissionState, seat: Option<&SeatedLog>, kind: RequestKind) -> Result<()> {
-        match state.suspension {
-            WriterAdmission::Suspended { .. } if !matches!(kind, RequestKind::Erasure) => {
-                Self::require_unsuspended(state, seat)
-            }
-            WriterAdmission::Suspended { .. } | WriterAdmission::Serving { .. } => Ok(()),
-        }
+        let suspended = matches!(state.suspension, WriterAdmission::Suspended { .. });
+        if scope_step::admits(suspended, kind == RequestKind::Erasure) { Ok(()) } else { Self::require_unsuspended(state, seat) }
     }
 
     pub(super) fn require_unsuspended(state: &AdmissionState, seat: Option<&SeatedLog>) -> Result<()> {

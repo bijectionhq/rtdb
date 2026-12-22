@@ -3435,17 +3435,18 @@ class WriterShellTests(ShellCase):
              "TransactionOrder::Granted { epoch: *epoch, expiry: *expiry, erases: true },"),
         ):
             self.check_rejected_replacements("suspension", source_law, original, (replacement,))
-        epoch_only = "rtdb_tx::request::RequestKind::Erasure => self.require_epoch(db, current_epoch, writer_epoch),"
+        verdict = "match scope_verdict(writer_epoch, current_epoch, self.retired_through(), suspended, kind == RequestKind::Erasure) {"
         self.check_rejected_replacements(
-            "suspension", "a suspended scope admits the erasure kind on its epoch alone", epoch_only,
-            # Erasure still refused while suspended (the defect), or its epoch unchecked.
-            ("rtdb_tx::request::RequestKind::Erasure => self.require_scope(db, current_epoch, writer_epoch),",
-             "rtdb_tx::request::RequestKind::Erasure => Ok(()),"),
+            "suspension", "a suspended scope admits the erasure kind on its epoch alone", verdict,
+            # Erasure still refused while suspended (the defect), its epoch unchecked, or every kind let through.
+            (verdict.replace("kind == RequestKind::Erasure", "false"),
+             verdict.replace("(writer_epoch,", "(current_epoch,"),
+             verdict.replace("suspended,", "false,")),
         )
         self.check_rejected_replacements(
             "suspension", "a suspended scope admits the erasure kind on its epoch alone",
-            "_ => self.require_scope(db, current_epoch, writer_epoch),",
-            ("_ => self.require_epoch(db, current_epoch, writer_epoch),",),
+            "self.require_scope_for(db, current_epoch, writer_epoch, RequestKind::Write)",
+            ("self.require_scope_for(db, current_epoch, writer_epoch, RequestKind::Erasure)",),
         )
         self.check_rejected_replacements(
             "suspension", "an ungranted scope check is the write kind",

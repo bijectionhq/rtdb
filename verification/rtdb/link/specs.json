@@ -1028,5 +1028,16 @@
         "Rung"
       ]
     }
+  },
+  "scope_verdict": {
+    "rust/crates/writer/src/pipeline/grant/scope_step.rs": {
+      "clears": "RTDB.Writer.SuspensionKind.admits",
+      "judged": "RTDB.Writer.Suspension.scopeDecision"
+    },
+    "types": {
+      "rust/crates/writer/src/pipeline/grant/scope_step.rs": [
+        "ScopeVerdict"
+      ]
+    }
   }
 }

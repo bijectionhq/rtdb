@@ -1,0 +1,56 @@
+//! Whether a call that names a writer epoch may run under the seat's admission.
+//!
+//! `verification/verus/scope_verdict` mounts this file. The link area `scope_verdict` proves `judged` equal to Lean
+//! `RTDB.Writer.Suspension.scopeDecision` at the epoch in force, and `clears` to `RTDB.Writer.SuspensionKind.admits`.
+
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+/// The answer to one call, in the order the checks are made.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum ScopeVerdict {
+    Admitted,
+    /// A resume retired the epoch, so no seat serves it again.
+    Retired,
+    /// The epoch is not the one in force.
+    Stale,
+    Suspended,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// A suspension never blocks the right to erasure and blocks everything else.
+pub open spec fn clears(suspended: bool, erasure: bool) -> bool { erasure || !suspended }
+
+/// `named` is the epoch the call names, `current` the one in force, and `retired` the highest a resume retired, zero
+/// before the first.
+pub open spec fn judged(named: u64, current: u64, retired: u64, suspended: bool, erasure: bool) -> ScopeVerdict {
+    if retired != 0 && named <= retired {
+        ScopeVerdict::Retired
+    } else if named != current || current == 0 {
+        ScopeVerdict::Stale
+    } else if clears(suspended, erasure) {
+        ScopeVerdict::Admitted
+    } else {
+        ScopeVerdict::Suspended
+    }
+}
+
+} // verus!
+
+/// Whether a request may run under the admission, `erasure` when it only erases.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == clears(suspended, erasure)))]
+pub fn admits(suspended: bool, erasure: bool) -> bool {
+    erasure || !suspended
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == judged(named, current, retired, suspended, erasure)))]
+pub fn scope_verdict(named: u64, current: u64, retired: u64, suspended: bool, erasure: bool) -> ScopeVerdict {
+    if retired != 0 && named <= retired { return ScopeVerdict::Retired; }
+    if named != current || current == 0 { return ScopeVerdict::Stale; }
+    if admits(suspended, erasure) { ScopeVerdict::Admitted } else { ScopeVerdict::Suspended }
+}

@@ -1,0 +1,70 @@
+{
+  "summary": "Whether a call that names a writer epoch may run. scope_verdict refuses a retired epoch, then one that is not in force, then everything but an erasure under a suspension; admits is that last test for a call that names no epoch. Link area scope_verdict proves the first equal to Lean RTDB.Writer.Suspension.scopeDecision at the epoch in force and the second to RTDB.Writer.SuspensionKind.admits.",
+  "caller_sources": [
+    "rust/crates/writer/src/pipeline/grant.rs",
+    "rust/crates/writer/src/pipeline/admission.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::scope_step::admits": "rust/crates/writer/src/pipeline/grant/scope_step.rs",
+    "proof::scope_step::scope_verdict": "rust/crates/writer/src/pipeline/grant/scope_step.rs",
+    "proof::laws::an_admitted_call_names_the_live_epoch": "verification/verus/scope_verdict/laws.rs",
+    "proof::laws::a_suspension_never_answers_an_erasure": "verification/verus/scope_verdict/laws.rs",
+    "proof::laws::a_retired_epoch_is_told_before_the_suspension": "verification/verus/scope_verdict/laws.rs"
+  },
+  "controls": {
+    "a_suspension_blocks_erasure": {
+      "defect": "A suspension refuses an erasure too.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/grant/scope_step.rs",
+          "find": "-> bool {\n    erasure || !suspended\n}",
+          "replace": "-> bool {\n    !suspended\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/grant/scope_step.rs",
+          "function": "admits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_retired_epoch_passes": {
+      "defect": "The highest retired epoch itself is not told that it is retired.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/grant/scope_step.rs",
+          "find": "named <= retired { return",
+          "replace": "named < retired { return"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/grant/scope_step.rs",
+          "function": "scope_verdict",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unset_epoch_is_in_force": {
+      "defect": "A call that names epoch zero passes where no epoch is in force.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/grant/scope_step.rs",
+          "find": "if named != current || current == 0 { return",
+          "replace": "if named != current { return"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/grant/scope_step.rs",
+          "function": "scope_verdict",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

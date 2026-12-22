@@ -1,0 +1,16 @@
+[
+  {
+    "name": "a_suspension_clears_nothing",
+    "file": "rust/crates/writer/src/pipeline/grant/scope_step.rs",
+    "find": "-> bool { erasure || !suspended }",
+    "replace": "-> bool { !suspended }",
+    "theorem": "link_clears"
+  },
+  {
+    "name": "a_retired_epoch_is_suspended",
+    "file": "rust/crates/writer/src/pipeline/grant/scope_step.rs",
+    "find": "        ScopeVerdict::Retired\n    } else if",
+    "replace": "        ScopeVerdict::Suspended\n    } else if",
+    "theorem": "link_judged"
+  }
+]

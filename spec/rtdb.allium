@@ -579,7 +579,7 @@ invariant EncoderIdentity {
 -- The emitted claim supplies the database, node, boot and guard, and Won.append_origin identifies that same turn for an append using its proposal.
 -- Losing delivery leaves the same public observations without a seat.
 -- A competing next seal prevents this conditional update, and a self-seal retaining the old epoch cannot answer a fresh claim for its higher version.
--- WriterOpening.oldGrant excludes the predecessor scope even when its grant was Serving (writer/src/pipeline/grant.rs require_epoch).
+-- WriterOpening.oldGrant excludes the predecessor scope even when its grant was Serving (writer/src/pipeline/grant/scope_step.rs scope_verdict).
 -- Current grant delivery and native correspondence remain separate from this opening evidence.
 -- Multi.SuccessorRun.replacement_claim specializes this projection at the retained six-slot cut for node 0, boot 2 and proposal 1.
 -- A separately replayed claim control at base is visible in the Compose history and does not increase the opener's cover.

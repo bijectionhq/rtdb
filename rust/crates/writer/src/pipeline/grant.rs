@@ -14,7 +14,11 @@ use logkeeper_contract::DbRef;
 use rtdb_store::{register::Db};
 use rtdb_value::coord::TerminalCut;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result, SUSPENDED, WRITER_EPOCH_STALE};
+use rtdb_tx::request::RequestKind;
 use serde::{Deserialize, Serialize};
+
+pub(super) mod scope_step;
+use scope_step::{ScopeVerdict, scope_verdict};
 
 /// One database served under one writer epoch: the head version the writer's seal installed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -34,27 +38,19 @@ pub enum WriterAdmission {
 
 impl WriterAdmission {
     pub fn require_scope(self, db: &DbRef, current_epoch: u64, writer_epoch: u64) -> Result<()> {
-        self.require_epoch(db, current_epoch, writer_epoch)?;
-        self.require_unsuspended(db)
+        self.require_scope_for(db, current_epoch, writer_epoch, RequestKind::Write)
     }
 
     /// [`Self::require_scope`] for a request of `kind`: a suspension never blocks the right to erasure, so the erasure
     /// kind is checked against the epoch alone, and every other kind is also refused while suspended.
-    pub fn require_scope_for(self, db: &DbRef, current_epoch: u64, writer_epoch: u64, kind: rtdb_tx::request::RequestKind) -> Result<()> {
-        match kind {
-            rtdb_tx::request::RequestKind::Erasure => self.require_epoch(db, current_epoch, writer_epoch),
-            _ => self.require_scope(db, current_epoch, writer_epoch),
-        }
-    }
-
-    fn require_epoch(self, db: &DbRef, current_epoch: u64, writer_epoch: u64) -> Result<()> {
-        let error = if self.retired_through() != 0 && writer_epoch <= self.retired_through() {
-            Anomaly::gone(format!("A resume retired the writer epoch {writer_epoch}"))
-        } else if writer_epoch != current_epoch || current_epoch == 0 {
-            Anomaly::from_code(crate::errors::WRITER_EPOCH_STALE,
-                format!("Writer epoch {writer_epoch} is outside the current serving scope"))
-        } else {
-            return Ok(());
+    pub fn require_scope_for(self, db: &DbRef, current_epoch: u64, writer_epoch: u64, kind: RequestKind) -> Result<()> {
+        let suspended = matches!(self, Self::Suspended { .. });
+        let error = match scope_verdict(writer_epoch, current_epoch, self.retired_through(), suspended, kind == RequestKind::Erasure) {
+            ScopeVerdict::Admitted => return Ok(()),
+            ScopeVerdict::Suspended => return self.require_unsuspended(db),
+            ScopeVerdict::Retired => Anomaly::gone(format!("A resume retired the writer epoch {writer_epoch}")),
+            ScopeVerdict::Stale => Anomaly::from_code(crate::errors::WRITER_EPOCH_STALE,
+                format!("Writer epoch {writer_epoch} is outside the current serving scope")),
         };
         Err(error
             .with_context("database", rtdb_log::log_address::database(db).simple().to_string().into())
@@ -146,22 +142,18 @@ impl SeatGrant {
 
     /// Checks a caller's requested `writer_epoch` against this seat's current epoch and grant.
     pub fn require_scope(self, current_epoch: u64, writer_epoch: u64) -> Result<()> {
-        if self.retired_through() != 0 && writer_epoch <= self.retired_through() {
-            return Err(Anomaly::gone(format!("A resume retired writer epoch {writer_epoch}")));
-        }
-        if writer_epoch != current_epoch || current_epoch == 0 {
-            return Err(Anomaly::from_code(
+        match scope_verdict(writer_epoch, current_epoch, self.retired_through(), self.is_erasure_only(), false) {
+            ScopeVerdict::Admitted => Ok(()),
+            ScopeVerdict::Retired => Err(Anomaly::gone(format!("A resume retired writer epoch {writer_epoch}"))),
+            ScopeVerdict::Stale => Err(Anomaly::from_code(
                 crate::errors::WRITER_EPOCH_STALE,
                 format!("Writer epoch {writer_epoch} is outside the current serving scope"),
-            ));
-        }
-        if self.is_erasure_only() {
-            return Err(Anomaly::from_code(
+            )),
+            ScopeVerdict::Suspended => Err(Anomaly::from_code(
                 crate::errors::SUSPENDED,
                 "The database is suspended and admits only ordered erasure",
-            ));
+            )),
         }
-        Ok(())
     }
 
     /// Applies the sealed [`Narrowing`] transition in place.
