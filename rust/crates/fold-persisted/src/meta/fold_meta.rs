@@ -363,11 +363,16 @@ impl DbHead {
 
     pub fn census_fold(&self) -> &crate::census::CensusFold { self.index.live.census() }
 
+    /// Strict predecessor for a decision on top of this durable prefix.
+    /// The decision may be speculative, while the two control clocks are durable.
+    pub fn ordering_predecessor(&self, decision: Option<Timestamp>) -> Option<Timestamp> {
+        super::clock::predecessor(decision, self.witnessed_lo(), self.last_restore_commit())
+    }
+
     /// Time known from the accepted prefix, including its timed metadata, restore and idle records.
     pub fn publication_order_time(&self) -> Timestamp {
-        self.head().system_time.max(self.census_fold().moment_time())
-            .max(self.last_restore_commit().unwrap_or(Timestamp::MIN))
-            .max(self.witnessed_lo().unwrap_or(Timestamp::MIN))
+        self.ordering_predecessor(Some(self.head().system_time))
+            .unwrap_or(Timestamp::MIN).max(self.census_fold().moment_time())
     }
 
     pub fn census_fold_mut(&mut self) -> &mut crate::census::CensusFold { self.index_mut().live.census_mut() }

@@ -1377,3 +1377,7 @@ Written, not run (no cargo, no terraform under the owner rule):
   the ordinary and staged receipt replay regressions, value cut serialization tests and
   `version-time` shell controls when authorized. The Verus proof covers actual cut fields
   and replay comparisons. These native tests and shell controls remain unexecuted.
+- refactor(writer): run the fold clock unit test, the idle and scoped restore regressions,
+  and `n1-idle-floor`, `hosted-history-basis` and `witnessed-assignment` shell controls when authorized.
+  The Verus proof covers the maximum of the supplied clocks, its effect on assignments and
+  resumed capacity. Native clock extraction and shell checks remain unexecuted.

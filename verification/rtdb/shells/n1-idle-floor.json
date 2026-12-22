@@ -21,10 +21,19 @@
     },
     {
       "paths": [
+        "rust/crates/fold-persisted/src/meta/fold_meta.rs"
+      ],
+      "require": {
+        "A later grant includes the durable folded HeadWitness": "super::clock::predecessor\\(decision, self\\.witnessed_lo\\(\\), self\\.last_restore_commit\\(\\)\\)",
+        "Publication adds the census to every ordered clock": "self\\.ordering_predecessor\\(Some\\(self\\.head\\(\\)\\.system_time\\)\\)\\s*\\.unwrap_or\\(Timestamp::MIN\\)\\.max\\(self\\.census_fold\\(\\)\\.moment_time\\(\\)\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/writer/src/speculation.rs"
       ],
       "require": {
-        "A later grant includes the durable folded HeadWitness": "\\(predecessor\\.basis\\.position\\(\\) > 0\\)\\.then_some\\(predecessor\\.system_time\\)\\s*\\.max\\(meta\\.witnessed_lo\\(\\)\\)\\.max\\(meta\\.last_restore_commit\\(\\)\\)"
+        "A grant uses the current decision above the durable control clocks": "self\\.durable\\.head\\(\\)\\.meta\\.ordering_predecessor\\(self\\.predecessor\\(\\)\\.predecessor_time\\(\\)\\)"
       }
     },
     {

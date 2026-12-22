@@ -277,6 +277,7 @@ rust/crates/writer/src/pipeline/sequencer.rs	system_time	verus	keep	r-w6-tenure	
 rust/crates/value/src/position/key.rs	system_time	verus	keep	r-w6-tenure	Both directions of the signed key used by the parallel decision and restored tail (mapped_batch, resumed_batch)	design	active
 rust/crates/fold-persisted/src/live/boundary.rs	system_time	verus	keep	r-w6-tenure	Staging, exact predecessor and replay through the local batch clock for arbitrary adjacent parallel decisions (mapped_batch)	design	active
 rust/crates/fold-persisted/src/sections/catalog/cut.rs	system_time	verus	keep	r-w6-tenure	Flush cut representation imported by the production boundary	design	active
+rust/crates/fold-persisted/src/meta/clock.rs	system_time	verus	keep	r-w6-tenure	Latest predecessor of optional decision, folded witness and committed restore clocks (latest, predecessor, granted_cut_iff, resumed_batch)	design	active
 rust/crates/value/src/coord/line.rs	system_time	verus	keep	r-w6-tenure	The typed logical version of each witnessed grant in mapped_batch	design	active
 rust/crates/value/src/coord/cut.rs	system_time	verus	keep	r-w6-tenure	Production database, logical cut and decision time for replay and rebind (new, database_id, version, position, is_at, predecessor_time)	design	active
 rust/crates/history/src/frame_header/version_line.rs	system_time	verus	keep	r-w6-tenure	Every member of a witnessed batch maps to its own physical position (mapped_batch)	design	active
@@ -1229,7 +1230,7 @@ verification/verus/store_append_judge/proof.rs	store_append_judge	verus	retire	r
 verification/verus/system_time/area.json	-	verus	keep	r-w4-temporal	RTDB.Core.History / RTDB.Core.Temporal	design	active
 verification/verus/system_time/area.json	system_time	verus	keep	r-w4-temporal	RTDB.Core.History / RTDB.Core.Temporal	design	active
 verification/verus/system_time/laws.rs	-	verus	keep	r-w4-temporal	RTDB.Core.History / RTDB.Core.Temporal	design	active
-verification/verus/system_time/laws.rs	system_time	verus	keep	r-w4-temporal	Clock code sufficiency, separation and lossless successful grants (clock_quotient, predecessor_roundtrip, paired, mapped_batch, order_inverse, rebound_order, record_replay)	design	active
+verification/verus/system_time/laws.rs	system_time	verus	keep	r-w4-temporal	Clock code sufficiency, separation and lossless successful grants (clock_quotient, predecessor_roundtrip, paired, mapped_batch, order_inverse, rebound_order, record_replay, granted_cut_iff, resumed_batch)	design	active
 verification/verus/system_time/link_projection.rs	-	verus	keep	r-w4-temporal	RTDB.Core.History.Time assignment projection (e1f1d87a55)	design	active
 verification/verus/system_time/link_projection.rs	system_time	verus	keep	r-w4-temporal	RTDB.Core.History.Time assignment projection (e1f1d87a55)	design	active
 verification/verus/system_time/proof.rs	-	verus	keep	r-w4-temporal	RTDB.Core.History / RTDB.Core.Temporal	design	active

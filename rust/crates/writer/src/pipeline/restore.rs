@@ -399,7 +399,7 @@ impl Forks<'_> {
                         .map_or(Timestamp::MIN, Timestamp),
                     None => Timestamp::MIN,
                 };
-                let previous = Some(head.cut().system_time).max(head.meta.witnessed_lo()).max(head.meta.last_restore_commit());
+                let previous = head.meta.ordering_predecessor(Some(head.cut().system_time));
                 let observed = rtdb_log::KeeperTime::new(log).witness().await?.upper()
                     .max(fence).max(head.meta.census_fold().moment_time());
                 let time = assign_restore_commit(previous, observed)?;

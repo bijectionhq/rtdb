@@ -443,10 +443,7 @@ impl SpeculativeHead {
     }
 
     pub(crate) fn grant_predecessor_time(&self) -> Option<Timestamp> {
-        let predecessor = self.predecessor();
-        let meta = &self.durable.head().meta;
-        (predecessor.basis.position() > 0).then_some(predecessor.system_time)
-            .max(meta.witnessed_lo()).max(meta.last_restore_commit())
+        self.durable.head().meta.ordering_predecessor(self.predecessor().predecessor_time())
     }
 
     fn require_after_decided(&self, position: u64) -> Result<()> {

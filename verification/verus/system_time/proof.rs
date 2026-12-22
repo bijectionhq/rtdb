@@ -32,6 +32,9 @@ mod position;
 #[path = "../../../rust/crates/fold-persisted/src/sections/catalog/cut.rs"]
 mod sections;
 
+#[path = "../../../rust/crates/fold-persisted/src/meta/clock.rs"]
+mod clock;
+
 #[path = "../../../rust/crates/fold-persisted/src/live/boundary.rs"]
 mod boundary;
 

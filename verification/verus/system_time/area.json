@@ -14,12 +14,17 @@
     "rust/crates/tx/src/model.rs",
     "rust/crates/tx/src/transact/adapter_resolve/replay.rs",
     "rust/crates/tx/src/transact/adapter_resolve/predecessor.rs",
-    "rust/crates/value/src/coord.rs"
+    "rust/crates/value/src/coord.rs",
+    "rust/crates/fold-persisted/src/meta/fold_meta.rs",
+    "rust/crates/writer/src/pipeline/restore.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::clock::latest": "rust/crates/fold-persisted/src/meta/clock.rs",
+    "proof::clock::predecessor": "rust/crates/fold-persisted/src/meta/clock.rs",
+    "proof::laws::granted_cut_iff": "verification/verus/system_time/laws.rs",
     "proof::cut::Cut::new": "rust/crates/value/src/coord/cut.rs",
     "proof::cut::Cut::database_id": "rust/crates/value/src/coord/cut.rs",
     "proof::cut::Cut::position": "rust/crates/value/src/coord/cut.rs",
@@ -85,6 +90,152 @@
     "proof::laws::a_write_admitted_at_its_window_is_never_before_not_before": "verification/verus/system_time/laws.rs"
   },
   "controls": {
+    "omit_idle": {
+      "defect": "Later grants ignore a committed idle witness.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/meta/clock.rs",
+          "find": "latest(latest(decision, witness), restore)",
+          "replace": "latest(decision, restore)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/meta/clock.rs",
+          "function": "predecessor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "omit_restore": {
+      "defect": "The restore marker ceases to constrain later decisions.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/meta/clock.rs",
+          "find": "latest(latest(decision, witness), restore)",
+          "replace": "latest(decision, witness)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/meta/clock.rs",
+          "function": "predecessor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "omit_pending": {
+      "defect": "The folded clocks replace a more recent speculative decision.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/meta/clock.rs",
+          "find": "latest(latest(decision, witness), restore)",
+          "replace": "latest(witness, restore)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/meta/clock.rs",
+          "function": "predecessor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "invert_clock": {
+      "defect": "A head below a witness incorrectly wins.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/meta/clock.rs",
+          "find": "if a.0 >= b.0 => left",
+          "replace": "if a.0 <= b.0 => left"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/meta/clock.rs",
+          "function": "latest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "invent_tick": {
+      "defect": "The lack of any predecessor is confused with a minimum-tick predecessor.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/meta/clock.rs",
+          "find": "_ => left,",
+          "replace": "_ => Some(Timestamp(i64::MIN)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/meta/clock.rs",
+          "function": "latest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "weak_clock": {
+      "defect": "Dropping the marker even under a weakened local contract breaks the grant and capacity laws.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/meta/clock.rs",
+          "find": "latest(latest(decision, witness), restore)",
+          "replace": "latest(decision, witness)"
+        },
+        {
+          "file": "rust/crates/fold-persisted/src/meta/clock.rs",
+          "find": "        bound(out) >= bound(restore),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/system_time/laws.rs",
+          "function": "granted_cut_iff",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/system_time/laws.rs",
+          "function": "resumed_batch",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "ignore_witness_cut": {
+      "defect": "The bare grant is incorrectly used to decide the effect of durable clocks.",
+      "mutate": [
+        {
+          "file": "verification/verus/system_time/laws.rs",
+          "find": "let assigned = grant.time.assigned();\n    let bare",
+          "replace": "let assigned = GrantedTime { predecessor: decision, request: TimeReq::Observed(floor.0), lead: None }.assigned();\n    let bare"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/system_time/laws.rs",
+          "function": "granted_cut_iff",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "ignore_durable_after_resume": {
+      "defect": "Recovery uses only the last decision and drops durable controls.",
+      "mutate": [
+        {
+          "file": "verification/verus/system_time/laws.rs",
+          "find": "let previous = crate::clock::predecessor(decision, witness, restore);\n    let ghost end",
+          "replace": "let previous = decision;\n    let ghost end"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/system_time/laws.rs",
+          "function": "resumed_batch",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "cut_first_byte": {
       "defect": "Only the first byte selects the database.",
       "mutate": [
@@ -1094,6 +1245,11 @@
         },
         {
           "file": "verification/verus/system_time/laws.rs",
+          "function": "granted_cut_iff",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/system_time/laws.rs",
           "function": "predecessor_roundtrip",
           "category": "assertion failed"
         }
@@ -1169,6 +1325,11 @@
         {
           "file": "verification/verus/system_time/laws.rs",
           "function": "every_automatic_assignment_advances",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/system_time/laws.rs",
+          "function": "granted_cut_iff",
           "category": "assertion failed"
         },
         {

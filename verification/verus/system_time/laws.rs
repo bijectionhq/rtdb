@@ -317,18 +317,50 @@ pub fn mapped_batch(db: [u8; 16], last: u64, next: u64, offset: i64, previous: O
     }
 }
 
+// Compare the scalar grant with a decision using only the applied cut.
+// MAX represents exhaustion, so the equality includes two refusals.
+pub fn granted_cut_iff(last: u64, first: u64, cut: TimedCut, witness: Option<Timestamp>,
+    restore: Option<Timestamp>, floor: Timestamp, window: TimeWindow,
+) {
+    let seq = sequencer::home(Version(last));
+    let decision = cut.predecessor_time();
+    let previous = crate::clock::predecessor(decision, witness, restore);
+    let Ok(grant) = seq.grant(Version(first), previous, floor, window) else {
+        assert(first <= last);
+        return;
+    };
+    let assigned = grant.time.assigned();
+    let bare = GrantedTime { predecessor: decision, request: TimeReq::Observed(floor.0), lead: None };
+    let ordinary = bare.assigned();
+    let at = earliest(match decision { Some(t) => Some(t.0), None => None });
+    let lo = earliest(match witness { Some(t) => Some(t.0), None => None });
+    let marker = earliest(match restore { Some(t) => Some(t.0), None => None });
+    let required = lo.max(marker);
+    let baseline = floor.0.max(at);
+    assert((assigned == ordinary) == (required <= baseline));
+    assert(grant.time.covers(decision));
+    if let Ok(t) = assigned {
+        assert(baseline <= t.0 && required <= t.0 && t.0 < i64::MAX);
+        assert(t.0 == baseline || t.0 == required);
+    } else {
+        assert(baseline == i64::MAX || required == i64::MAX);
+    }
+}
+
 // Start at the physical head and any previous decided frontier. The
 // nonnegative Home stream is reconstructed by the recovered cut.
-pub fn resumed_batch(head: u64, through: u64, offset: i64, previous: Option<Timestamp>,
-    floor: Timestamp, count: usize, i: usize,
+pub fn resumed_batch(head: u64, cut: TimedCut, offset: i64, witness: Option<Timestamp>,
+    restore: Option<Timestamp>, floor: Timestamp, count: usize, i: usize,
 )
     requires offset >= 0, count > 0,
 {
+    let through = cut.basis.position();
+    let decision = cut.predecessor_time();
+    let previous = crate::clock::predecessor(decision, witness, restore);
     let ghost end = if head + offset >= through { head + offset } else { through as int };
-    let ghost first = match previous {
-        Some(t) if floor.0 <= t.0 => t.0 + 1,
-        _ => floor.0 as int,
-    };
+    let ghost prior = if through == 0 { i64::MIN - 1 } else { cut.system_time.0 as int };
+    let ghost high = vstd::math::max(prior, vstd::math::max(crate::clock::bound(witness), crate::clock::bound(restore)));
+    let ghost first = vstd::math::max(floor.0 as int, high + 1);
     let Some(current) = version_line::version(head, offset) else {
         assert(end + count > i64::MAX);
         return;
