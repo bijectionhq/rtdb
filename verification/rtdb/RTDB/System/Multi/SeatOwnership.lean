@@ -9,8 +9,11 @@ seats that can both still append are the same seat, and a seat whose segment ano
 new, is never named again and never confirms again.
 
 `names` is the comparison of an observed head with a seat (`HeadObservation::names_segment` and `names_tenure`).
-`installed_of_read` turns it into an installed seat. What stays a premise is `Reads`: that the observation shows the head,
-the pool, the owner and the epoch that the register held at one instant. Nothing here proves that read. -/
+`installed_of_read` turns it into an installed seat. `Reads` says that the observation shows the head, the pool, the owner
+and the epoch that the register held at one instant. The code gives it by type: `HeadObservation::recorded_tenure` decodes
+all four from the one stored object of the read, never from the fields a caller can edit, and only a `RecordedTenure`
+reaches `Named::read` and `Named::learn`. What stays a premise is that the store returned an object it held during the read,
+and that the object decodes to the head and epoch the register's swap wrote. -/
 
 set_option autoImplicit false
 

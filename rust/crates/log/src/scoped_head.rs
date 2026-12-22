@@ -5,10 +5,12 @@ mod evidence;
 mod installed_keepers;
 mod marks;
 mod ownership;
+mod replaced;
 mod restore;
 mod restore_debt;
 mod revision;
 use installed_keepers::KeepersOnRecord;
+use replaced::Replaced;
 use restore::PendingRestore;
 use evidence::{BirthEvidence, split_birth};
 use revision::WIDTH as HEADER_SIZE;
@@ -223,6 +225,20 @@ impl PartialEq for HeadObservation {
 
 impl Eq for HeadObservation {}
 
+/// The tenure one head object records. Only `HeadObservation::recorded_tenure` forms it, so its pool, epoch, segment and
+/// writer were in the register at one instant.
+struct RecordedTenure {
+    pool: logkeeper_contract::PoolId,
+    writer_epoch: u64,
+    hot: Option<(ownership::HotHead, logkeeper_contract::SegmentGenesis)>,
+}
+
+impl RecordedTenure {
+    fn head(&self) -> Option<ownership::HotHead> { self.hot.as_ref().map(|(hot, _)| *hot) }
+
+    fn genesis(&self) -> Option<&logkeeper_contract::SegmentGenesis> { self.hot.as_ref().map(|(_, genesis)| genesis) }
+}
+
 pub type LastRestoreEvidence = SealedRestore;
 
 struct RestoreHeadEvidence {
@@ -302,22 +318,36 @@ impl HeadObservation {
         Self { head, writer_epoch, last_seal, cut, register: None, facts: &AlignedFacts, replication: Replication::Standard }
     }
 
-    /// What the head records of its `Hot` segment, with the identities its genesis binds.
-    fn hot_head(&self) -> Option<(ownership::HotHead, &logkeeper_contract::SegmentGenesis)> {
-        let Head::Hot { segment, writer, genesis } = &self.head.value else { return None };
-        let hot = ownership::HotHead {
-            segment: segment.0, writer: *writer, opened_segment: genesis.id().0, opened_writer: genesis.writer,
-            opened_node: genesis.writer_node.0,
+    /// What the one object read records of its tenure. The public fields are copies that a caller can edit, so the seat
+    /// comparisons decode the object again. An observation without a register has no object, and records no epoch either.
+    fn recorded_tenure(&self) -> Option<RecordedTenure> {
+        let (pool, writer_epoch, head) = match &self.register {
+            Some(register) => {
+                let (selected, _) = restore::select(&register.stored, register.reads_base)?;
+                let (record, epoch, ..) = decode(selected)?;
+                (record.db.pool, epoch, record.head)
+            }
+            None => (self.head.pool.clone(), self.writer_epoch, self.head.value.clone()),
         };
-        Some((hot, genesis))
+        let hot = match head {
+            Head::Hot { segment, writer, genesis } => {
+                let hot = ownership::HotHead {
+                    segment: segment.0, writer, opened_segment: genesis.id().0, opened_writer: genesis.writer,
+                    opened_node: genesis.writer_node.0,
+                };
+                Some((hot, genesis))
+            }
+            Head::Cold(_) | Head::End { .. } => None,
+        };
+        Some(RecordedTenure { pool, writer_epoch, hot })
     }
 
     /// The tenure this head records for the segment `writer` alone appends to: where an opening seat learns its epoch.
     pub fn opened_by(&self, writer: &dyn logkeeper_contract::Writer) -> Option<Named> {
-        let (segment, hot) = (writer.segment(), self.hot_head());
-        let genesis = hot.as_ref().is_some_and(|(_, genesis)| **genesis == segment.genesis);
+        let (segment, recorded) = (writer.segment(), self.recorded_tenure()?);
         Named::learn(
-            self.head.pool == segment.db().pool, self.writer_epoch, hot.map(|(hot, _)| hot), segment.id.0, genesis,
+            recorded.pool == segment.db().pool, recorded.writer_epoch, recorded.head(), segment.id.0,
+            recorded.genesis() == Some(&segment.genesis),
         )
     }
 
@@ -325,18 +355,18 @@ impl HeadObservation {
     /// pool. The whole genesis is compared, which binds the cell, the logical database, the writer's CA identity, the
     /// authenticated node and the ephemeral `segment_key`.
     pub(crate) fn names_segment(&self, segment: &SegmentRef, held: HeldTenure) -> Option<Named> {
-        let hot = self.hot_head();
-        let genesis = hot.as_ref().is_some_and(|(_, genesis)| **genesis == segment.genesis);
+        let recorded = self.recorded_tenure()?;
+        let genesis = recorded.genesis() == Some(&segment.genesis);
         Named::read(
-            self.head.pool == segment.db().pool, self.writer_epoch, held, hot.map(|(hot, _)| hot),
+            recorded.pool == segment.db().pool, recorded.writer_epoch, held, recorded.head(),
             ownership::SeatName::Segment { segment: segment.id.0, genesis },
         )
     }
 
-    /// Whether this head names `segment` as its exact active `Hot` segment, at the writer epoch that a durable record
-    /// `recorded` for it. A seat compares the epoch it holds with [`Self::names_segment`].
-    pub fn matches_recorded_tenure(&self, segment: &SegmentRef, recorded: std::num::NonZeroU64, scoped: bool) -> bool {
-        self.names_segment(segment, HeldTenure { epoch: recorded.get(), scoped }).is_some()
+    /// Whether this head names `segment` as its exact active `Hot` segment, at the writer epoch that a durable record or
+    /// an earlier observation `recorded` for it. A seat compares the epoch it holds with [`Self::names_segment`].
+    pub fn matches_recorded_tenure(&self, segment: &SegmentRef, recorded: u64, scoped: bool) -> bool {
+        self.names_segment(segment, HeldTenure { epoch: recorded, scoped }).is_some()
     }
 
     /// Evidence that this head names a `Hot` segment of the tenure `held` by the seat of `active`: the same pool,
@@ -345,11 +375,11 @@ impl HeadObservation {
     pub(crate) fn names_tenure(
         &self, active: &SegmentRef, held: HeldTenure, opened: impl FnOnce(&logkeeper_contract::SegmentGenesis, SegmentId) -> bool,
     ) -> Option<Named> {
-        let (seat, hot) = (&active.genesis, self.hot_head());
-        let database = hot.as_ref().is_some_and(|(_, genesis)| genesis.db == seat.db);
-        let opened = hot.as_ref().is_some_and(|(hot, genesis)| opened(genesis, SegmentId(hot.segment)));
+        let (seat, recorded) = (&active.genesis, self.recorded_tenure()?);
+        let database = recorded.genesis().is_some_and(|genesis| genesis.db == seat.db);
+        let opened = recorded.hot.as_ref().is_some_and(|(hot, genesis)| opened(genesis, SegmentId(hot.segment)));
         Named::read(
-            self.head.pool == seat.db.pool, self.writer_epoch, held, hot.map(|(hot, _)| hot),
+            recorded.pool == seat.db.pool, recorded.writer_epoch, held, recorded.head(),
             ownership::SeatName::Tenure { writer: seat.writer, node: seat.writer_node.0, database, opened },
         )
     }
@@ -789,7 +819,7 @@ impl ScopedHeadRegisters {
         let birth = register.evidence()?;
         let bytes = encode_with_birth(observed.writer_epoch, observed.cut, &record.bytes(), birth, observed.last_seal)
             .map_err(read_error)?;
-        match self.commit_head(&register.key, Some((&register.stored, &register.tag)), bytes, &KeepersOnRecord::nothing()).await {
+        match self.commit_head(&register.key, Replaced::unsealed(&register.stored, &register.tag), bytes, &KeepersOnRecord::nothing()).await {
             Ok(_) => Ok(record.into()),
             Err(RegisterError::Lost) => {
                 let current = self.read(db, None).await?.head;
@@ -875,16 +905,18 @@ impl ScopedHeadRegisters {
             }
             Self::carried_annex(Some(&head.annex), &next.annex)?;
         }
-        self.commit_head(key, Some((before, &tag)), bytes, &KeepersOnRecord::nothing()).await
+        self.commit_head(key, Replaced::unsealed(before, &tag), bytes, &KeepersOnRecord::nothing()).await
     }
 
     /// The revision comes from the complete object named by the condition.
     /// The selected restore view can have a much older version and header.
     ///
-    /// Every write of head bytes goes through here, and none opens a segment whose keepers `on_record` does not name.
+    /// Every write over a head goes through here. None opens a segment whose keepers `on_record` does not name, and a seal
+    /// brings a `replaced` that was judged on this object.
     async fn commit_head(
-        &self, key: &str, held: Option<(&[u8], &Tag)>, bytes: Bytes, on_record: &KeepersOnRecord,
+        &self, key: &str, replaced: Replaced<'_>, bytes: Bytes, on_record: &KeepersOnRecord,
     ) -> Result<(Bytes, Tag), RegisterError> {
+        let held = replaced.object();
         let before = held.map(|(raw, _)| open_segments(raw)).transpose()?.unwrap_or_default();
         if !on_record.serves(key) && !annex_step::installs(open_segments(&bytes)?, before, on_record.segment(key)) {
             return Err(malformed());
@@ -1769,7 +1801,7 @@ impl ScopedHeadRegisters {
             } else { BirthEvidence::default() };
             // The sender chooses the operation. Never reinterpret
             // malformed direct bytes as a seal, or a seal as an annex.
-            if let Some((current, epoch, cut, last_seal)) = &before && envelope.is_none() {
+            if let (Some((current, epoch, cut, last_seal)), Some(object)) = (&before, held) && envelope.is_none() {
                 if !annex_step::accepts(
                     (current.version.0, current.nonce),
                     (next.version.0, next.nonce),
@@ -1792,7 +1824,7 @@ impl ScopedHeadRegisters {
                     return Err(malformed());
                 }
                 let annex = encode_with_birth(*epoch, *cut, &bytes, birth, *last_seal)?;
-                return self.commit_head(key, held, annex, &on_record).await.map(|(_, tag)| tag);
+                return self.commit_head(key, Replaced::unsealed(object.0, object.1), annex, &on_record).await.map(|(_, tag)| tag);
             }
             let roll_epoch = match (roll, before.as_ref(), &next.head) {
                 (
@@ -1935,20 +1967,11 @@ impl ScopedHeadRegisters {
             ) {
                 return Err(malformed());
             }
-            if !resumed && prepared.is_none()
-                && let Some((current, ..)) = before.as_ref()
-            {
-                let judged = private.as_ref().map_or(current, |(_, base, _)| base);
-                let annex = self.require_unfenced_write(judged).await?;
-                // Every wake, roll, takeover, park and private restore compares here, whoever sends it. A resolution passes
-                // whatever the mark says, so it spends no read on it.
-                let ending = matches!(&next.head, Head::End { .. });
-                let recovers = envelope.and_then(SealEnvelope::recovery).is_some();
-                let marked = !ending && !recovers && self.marked(&judged.db, annex).await?;
-                if ownership::held_back(marked, ending, recovers) {
-                    return Err(quarantine_register_refusal());
-                }
-            }
+            let replaced = match (held, envelope) {
+                (Some(object), Some(seal)) => self.release(object, seal, &next, resumed || prepared.is_some()).await?,
+                (None, None) => Replaced::nothing(),
+                _ => return Err(malformed()),
+            };
             if let Some((pending, _, restore_epoch)) = private {
                 if resumed { return Err(malformed()); }
                 let (epoch, birth) = match roll_epoch {
@@ -1957,14 +1980,14 @@ impl ScopedHeadRegisters {
                 };
                 let working = encode_with_birth(epoch, cut, &bytes, birth, next.version)?;
                 let staged = PendingRestore { working: &working, ..pending }.encode()?;
-                return self.commit_head(key, held, staged, &on_record).await.map(|(_, tag)| tag);
+                return self.commit_head(key, replaced, staged, &on_record).await.map(|(_, tag)| tag);
             }
             let (epoch, birth) = match roll_epoch {
                 Some(epoch) => (epoch, birth),
                 None => (next.version.0, birth.after_seal(&next.head, next.version.0)),
             };
             let encoded = encode_with_birth(epoch, cut, &bytes, birth, next.version)?;
-            let (_, tag) = self.commit_head(key, held, encoded, &on_record).await?;
+            let (_, tag) = self.commit_head(key, replaced, encoded, &on_record).await?;
             if let Some((predecessor, ..)) = before {
                 self.retire_seal_preparations(&next.db, predecessor.version).await;
             }
@@ -2304,7 +2327,7 @@ mod tests {
             (Err(RegisterError::Busy), Err(RegisterError::Ambiguous)),
         ] {
             let registers = ScopedHeadRegisters::new(Arc::new(UnacknowledgedHead { observed }));
-            assert_eq!(registers.commit_head("head", None, next.clone(), &KeepersOnRecord::nothing()).await.map(|(_, tag)| tag), expected);
+            assert_eq!(registers.commit_head("head", Replaced::nothing(), next.clone(), &KeepersOnRecord::nothing()).await.map(|(_, tag)| tag), expected);
         }
     }
 
@@ -3459,6 +3482,10 @@ mod tests {
         assert_eq!(obs_a2.opened_by(wa2.as_ref()).map(Named::epoch), Some(5));
         assert!(obs_b.opened_by(wa2.as_ref()).is_none() && obs_a2.opened_by(wb.as_ref()).is_none());
         assert!(obs_a2.opened_by(w2.as_ref()).is_none(), "a replaced writer on the same node learns no epoch");
+        // A caller that edits its copy of the observation gains no name: the object read is compared again.
+        let mut edited = registers.read(&db, None).await.unwrap();
+        (edited.head, edited.writer_epoch) = (obs1.head.clone(), 2);
+        assert!(edited.names_segment(&seg1, held(2, true)).is_none() && edited.names_segment(&seg_a2, held(5, true)).is_some());
         let _ = (hot1, hot2, hot_b, hot_a2);
     }
 

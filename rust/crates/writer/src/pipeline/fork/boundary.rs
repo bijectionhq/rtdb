@@ -162,7 +162,7 @@ impl WriterCore {
     /// writer below the observed tenure left is settled first, as that tenure's own writer would: the seal at the end
     /// fixed whether its erase committed.
     async fn settle_sealed_erasure(&mut self, log: &DatabaseLog, head: &Head, epoch: AppendAuthority) -> Result<()> {
-        let segment = head.segment().ok_or_else(|| ambiguous("The database is not awake on a segment"))?.id;
+        let segment = head.segment().ok_or_else(|| ambiguous("The database is not awake on a segment"))?;
         self.settle_fenced_family_hold(epoch).await?;
         self.erasure_work().finish_sealed_erasure(&HotTenure { log, segment, epoch }).await
     }

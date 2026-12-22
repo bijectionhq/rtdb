@@ -1,8 +1,9 @@
 //! Which seal the register admits over a quarantined head, and which seat a `Hot` head names.
 //!
-//! `put_head` asks [`held_back`] over the head it compares, so no caller of the register can seal past it. A seat learns
-//! that a head names it only as a [`Named`], which one observation forms. `verification/verus/seat_ownership` mounts this
-//! file, and `RTDB.System.Multi.Succession` states both decisions over the register's writes.
+//! `put_head` seals only with a `Replaced`, which `release` forms from the object the write names after it asked
+//! [`held_back`] over that head, so no caller of the register can seal past it. A seat learns that a head names it only as a
+//! [`Named`], which `RecordedTenure` forms from the one object an observation read. `verification/verus/seat_ownership`
+//! mounts this file, and `RTDB.System.Multi.Succession` states both decisions over the register's writes.
 
 #![allow(unexpected_cfgs)]
 

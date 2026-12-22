@@ -677,8 +677,8 @@ class ProtocolsShellTests(ShellCase):
             ("the register CAS checks the Restore input and the roll source independently",
              "let roll = envelope.and_then(SealEnvelope::roll);", "let roll = None;"),
             ("the register CAS checks the Restore input and the roll source independently",
-             "return self.commit_head(key, held, staged, &on_record).await.map(|(_, tag)| tag);",
-             "return self.commit_head(key, held, working, &on_record).await.map(|(_, tag)| tag);"),
+             "return self.commit_head(key, replaced, staged, &on_record).await.map(|(_, tag)| tag);",
+             "return self.commit_head(key, replaced, working, &on_record).await.map(|(_, tag)| tag);"),
             ("the register CAS checks the Restore input and the roll source independently",
              "&& *previous == *writer", "&& true"),
             ("the register CAS checks the Restore input and the roll source independently",
@@ -986,6 +986,10 @@ class ProtocolsShellTests(ShellCase):
              "!ending && !recovers && self.marked(&judged.db, annex).await?", "false"),
             ("only a terminal seal or the recovery of a held batch passes a quarantined head",
              "if ownership::held_back(marked, ending, recovers) {", "if marked && matches!(&judged.head, Head::Hot { .. }) {"),
+            ("only a terminal seal or the recovery of a held batch passes a quarantined head",
+             "Some(pending) => pending.base(&current.db).ok_or_else(malformed)?.0,", "Some(_) => current,"),
+            ("a seal is written over exactly the object its quarantine check judged",
+             "self.release(object, seal, &next, resumed || prepared.is_some()).await?", "Replaced::unsealed(object.0, object.1)"),
         ):
             self.check_rejected_replacements("seal-evidence", law, original, (replacement,))
 

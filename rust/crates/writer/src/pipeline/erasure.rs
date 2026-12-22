@@ -23,10 +23,11 @@ pub fn mask_applied_head(head: &HeadState, reader: &Arc<ErasureReader>, ledger_b
     head.with_erasure_reader(Arc::clone(reader), mark, ledger_bytes)
 }
 
-/// The `Hot` tenure a writerless recovery observed: `segment` is the one the head named, at the writer epoch `epoch`.
+/// The `Hot` tenure a writerless recovery observed: `segment` is the one the head named, with its whole genesis, at the
+/// writer epoch `epoch`.
 pub(super) struct HotTenure<'a> {
     pub(super) log: &'a rtdb_log::DatabaseLog,
-    pub(super) segment: logkeeper_contract::SegmentId,
+    pub(super) segment: logkeeper_contract::SegmentRef,
     pub(super) epoch: AppendAuthority,
 }
 
@@ -34,14 +35,11 @@ impl HotTenure<'_> {
     /// Refuses once the head left this tenure: a writer took the database over, or its loss or end was sealed.
     async fn require_standing(&self) -> Result<()> {
         let observed = self.log.observe_head().await.map_err(rtdb_log::log_error)?;
-        let in_tenure = observed.head.pool == self.log.db.pool
-            && (self.log.scoped_heads.is_none() || observed.writer_epoch == self.epoch.epoch.0)
-            && matches!(
-                &observed.head.value,
-                logkeeper_contract::Head::Hot { segment, genesis, .. }
-                    if *segment == self.segment && genesis.db == self.log.db
-            );
-        if in_tenure { return Ok(()); }
+        if self.segment.genesis.db == self.log.db
+            && observed.matches_recorded_tenure(&self.segment, self.epoch.epoch.0, self.log.scoped_heads.is_some())
+        {
+            return Ok(());
+        }
         Err(Anomaly::from_code(crate::errors::LOSS_BOUNDARY_PENDING,
             "The database left the tenure its recovery observed; nothing was published for it"))
     }
