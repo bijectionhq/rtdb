@@ -530,7 +530,7 @@ value SegmentGenesis {
 -- Scoped head evidence longer than its 32-bit length field is refused rather than written.
 -- Every head write leaves the versions the database needs to end: two after a hot head (Park, End) and one after a cold head (End).
 -- No End is admitted while a Move or a Resume is selected, so selecting a Move keeps three versions above it (adoption, finish, End) and selecting a Resume four (seat, completion, Park, End).
--- Without them the selection is refused Exhausted before it writes, and the source of a Move checks before it stops its writer.
+-- Without them the selection is refused Exhausted before it writes, and the source of a Move checks before it stops its writer, again after any roll its Park starts with.
 -- An End selects immutable terminal evidence whose predecessor equals the head version replaced by the conditional write.
 -- While the installed Resume remains the latest logical seal, its exact seal retry replays the original Hot outcome without issuing another writer capability.
 -- A fresh Resume seat against a Hot head receives the typed Resume refusal.

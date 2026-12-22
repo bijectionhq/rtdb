@@ -85,6 +85,10 @@ impl Seats {
             {
                 return Err(head_moved(db, "the writer changed before the controlled Park"));
             }
+            // The roll above may have spent a version of the Move's budget. The writer has not stopped yet.
+            if matches!(&purpose, ParkPurpose::Move { .. }) {
+                rtdb_log::DatabaseLog::require_move_room(&before.head).map_err(log_error)?;
+            }
             let certify = match self.park_recovery.get() {
                 Some(certify) if self.records.read_route(&self.cell, db).await?.is_some() => Some(certify.clone()),
                 _ => None,
