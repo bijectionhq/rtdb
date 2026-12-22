@@ -853,6 +853,155 @@ variable {α κ γ : Type} [DecidableEq κ]
 def groups (key : α → κ) (agg : List α → γ) (rows : List α) : List (κ × γ) :=
   (distinct (rows.map key)).map fun k => (k, agg (rows.filter fun r => decide (key r = k)))
 
+/-- The rows of one group, in their input order. -/
+def rowsOf (key : α → κ) (rows : List α) (k : κ) : List α := rows.filter fun r => decide (key r = k)
+
+/-- A selection on the key keeps the whole group of a key it admits. -/
+theorem rowsOf_where (key : α → κ) (p : κ → Truth) (rows : List α) {k : κ} (admitted : admits (p k) = true) :
+    rowsOf key (select (fun r => p (key r)) rows) k = rowsOf key rows k := by
+  unfold rowsOf select
+  rw [List.filter_filter]
+  apply List.filter_congr
+  intro r _
+  show (decide (key r = k) && admits (p (key r))) = decide (key r = k)
+  by_cases e : key r = k
+  · rw [e, admitted, Bool.and_true]
+  · rw [decide_eq_false e, Bool.false_and]
+
+/-! `Operators.groupBy` folds the rows into groups one at a time, as a hash aggregate does.
+Its groups are those of `groups`, so a law of `groups` is a law of the fold. -/
+
+private theorem rowsOf_here (key : α → κ) (rows : List α) (r : α) :
+    rowsOf key (rows ++ [r]) (key r) = rowsOf key rows (key r) ++ [r] := by
+  simp [rowsOf]
+
+private theorem rowsOf_other (key : α → κ) (rows : List α) (r : α) (k : κ) (other : ¬ key r = k) :
+    rowsOf key (rows ++ [r]) k = rowsOf key rows k := by
+  simp [rowsOf, other]
+
+omit [DecidableEq κ] in
+private theorem place_here (same : κ → κ → Bool) (key : α → κ) (r : α) (k : κ) (rs : List α)
+    (gs : List (κ × List α)) (h : same k (key r) = true) :
+    RTDB.Query.Operators.place same key r ((k, rs) :: gs) = (k, rs ++ [r]) :: gs := by
+  show (if same k (key r) = true then (k, rs ++ [r]) :: gs
+    else (k, rs) :: RTDB.Query.Operators.place same key r gs) = _
+  exact ite_eq_left h
+
+omit [DecidableEq κ] in
+private theorem place_there (same : κ → κ → Bool) (key : α → κ) (r : α) (k : κ) (rs : List α)
+    (gs : List (κ × List α)) (h : same k (key r) = false) :
+    RTDB.Query.Operators.place same key r ((k, rs) :: gs) =
+      (k, rs) :: RTDB.Query.Operators.place same key r gs := by
+  have no : ¬ same k (key r) = true := by
+    rw [h]
+    exact Bool.false_ne_true
+  show (if same k (key r) = true then (k, rs ++ [r]) :: gs
+    else (k, rs) :: RTDB.Query.Operators.place same key r gs) = _
+  exact ite_eq_right no
+
+/-- One step of the fold: the row joins the group of its key, or opens it at the end. -/
+private theorem place_rowsOf (key : α → κ) (seen : List α) (r : α) :
+    ∀ ks : List κ, ks.Nodup → (¬ key r ∈ ks → rowsOf key seen (key r) = []) →
+      RTDB.Query.Operators.place (fun a b => decide (a = b)) key r (ks.map fun k => (k, rowsOf key seen k)) =
+        (if key r ∈ ks then ks else ks ++ [key r]).map fun k => (k, rowsOf key (seen ++ [r]) k)
+  | [], _, fresh => by
+    have empty := fresh List.not_mem_nil
+    rw [ite_eq_right List.not_mem_nil]
+    show [(key r, [r])] = [(key r, rowsOf key (seen ++ [r]) (key r))]
+    rw [rowsOf_here, empty]
+    try rfl
+  | k :: ks, nodup, fresh => by
+    have parts := List.nodup_cons.mp nodup
+    by_cases e : k = key r
+    · have kept : ks.map (fun k => (k, rowsOf key seen k)) = ks.map fun k => (k, rowsOf key (seen ++ [r]) k) := by
+        apply List.map_congr_left
+        intro k' hk'
+        have other : ¬ key r = k' := by
+          intro same
+          apply parts.1
+          rw [e, same]
+          exact hk'
+        show (k', rowsOf key seen k') = (k', rowsOf key (seen ++ [r]) k')
+        rw [rowsOf_other key seen r k' other]
+      have found : key r ∈ k :: ks := by
+        rw [e]
+        exact List.mem_cons_self
+      rw [ite_eq_left found, List.map_cons, List.map_cons,
+        place_here (fun a b => decide (a = b)) key r k _ _ (decide_eq_true e), kept, e, rowsOf_here]
+    · have rest := place_rowsOf key seen r ks parts.2 fun absent => fresh fun h =>
+        (List.mem_cons.mp h).elim (fun same => e same.symm) absent
+      have other : rowsOf key (seen ++ [r]) k = rowsOf key seen k := rowsOf_other key seen r k fun same => e same.symm
+      rw [List.map_cons, place_there (fun a b => decide (a = b)) key r k _ _ (decide_eq_false e), rest]
+      by_cases h : key r ∈ ks
+      · rw [ite_eq_left h, ite_eq_left (List.mem_cons_of_mem k h), List.map_cons, other]
+      · have absent : ¬ key r ∈ k :: ks := fun found =>
+          (List.mem_cons.mp found).elim (fun same => e same.symm) h
+        rw [ite_eq_right h, ite_eq_right absent, List.cons_append, List.map_cons, other]
+
+private theorem fold_rowsOf (key : α → κ) :
+    ∀ (rows seen : List α) (ks : List κ), ks.Nodup → (∀ k, k ∈ ks ↔ k ∈ seen.map key) →
+      ∃ ks' : List κ, ks'.Nodup ∧ (∀ k, k ∈ ks' ↔ k ∈ (seen ++ rows).map key) ∧
+        rows.foldl (fun gs r => RTDB.Query.Operators.place (fun a b => decide (a = b)) key r gs)
+          (ks.map fun k => (k, rowsOf key seen k)) = ks'.map fun k => (k, rowsOf key (seen ++ rows) k)
+  | [], _, ks, nodup, keys => by
+    rw [List.append_nil]
+    exact ⟨ks, nodup, keys, rfl⟩
+  | r :: rows, seen, ks, nodup, keys => by
+    have fresh : ¬ key r ∈ ks → rowsOf key seen (key r) = [] := by
+      intro absent
+      unfold rowsOf
+      rw [List.filter_eq_nil_iff]
+      intro x hx t
+      have t : key x = key r := of_decide_eq_true t
+      apply absent
+      rw [keys, ← t]
+      exact List.mem_map.mpr ⟨x, hx, rfl⟩
+    have step := place_rowsOf key seen r ks nodup fresh
+    have nextNodup : (if key r ∈ ks then ks else ks ++ [key r]).Nodup := by
+      by_cases h : key r ∈ ks
+      · rw [ite_eq_left h]
+        exact nodup
+      · rw [ite_eq_right h]
+        refine List.pairwise_append.mpr ⟨nodup, List.pairwise_singleton _ _, ?_⟩
+        intro x hx y hy same
+        apply h
+        rw [← List.mem_singleton.mp hy, ← same]
+        exact hx
+    have nextKeys : ∀ k, k ∈ (if key r ∈ ks then ks else ks ++ [key r]) ↔ k ∈ (seen ++ [r]).map key := by
+      intro k
+      have last : k ∈ [r].map key ↔ k = key r := List.mem_singleton
+      rw [List.map_append, List.mem_append, ← keys k, last]
+      by_cases h : key r ∈ ks
+      · rw [ite_eq_left h]
+        constructor
+        · exact Or.inl
+        · rintro (found | same)
+          · exact found
+          · rw [same]
+            exact h
+      · rw [ite_eq_right h, List.mem_append, List.mem_singleton]
+    obtain ⟨ks', nodup', keys', folded⟩ := fold_rowsOf key rows (seen ++ [r]) _ nextNodup nextKeys
+    have whole : seen ++ [r] ++ rows = seen ++ r :: rows := List.append_assoc seen [r] rows
+    rw [whole] at keys' folded
+    refine ⟨ks', nodup', keys', ?_⟩
+    rw [List.foldl_cons, step]
+    exact folded
+
+/-- The fold `Operators.groupBy`, aggregated group by group, is `GROUP BY`. Its groups come in the order of their
+first rows, which `groups` does not promise, so the two are equal as bags. The rows of a group keep their input
+order, so the aggregate may read it. -/
+theorem groupBy_is_groups (key : α → κ) (agg : List α → γ) (rows : List α) :
+    Same .bag ((RTDB.Query.Operators.groupBy (fun a b => decide (a = b)) key rows).map fun g => (g.1, agg g.2))
+      (groups key agg rows) := by
+  obtain ⟨ks, nodup, keys, folded⟩ := fold_rowsOf key rows [] [] List.nodup_nil fun _ => Iff.rfl
+  have folded : RTDB.Query.Operators.groupBy (fun a b => decide (a = b)) key rows =
+      ks.map fun k => (k, rowsOf key rows k) := folded
+  rw [folded, List.map_map]
+  show Same .bag (ks.map fun k => (k, agg (rows.filter fun r => decide (key r = k))))
+    ((distinct (rows.map key)).map fun k => (k, agg (rows.filter fun r => decide (key r = k))))
+  exact map_same _ (nodup_bag nodup (distinct_nodup (rows.map key)) fun k =>
+    (keys k).trans (mem_distinct k (rows.map key)).symm)
+
 /-- Equal bags have equal groups. -/
 theorem groups_same (key : α → κ) {agg : List α → γ} (free : RowOrderFree agg) {a b : List α} (h : Same .bag a b) :
     Same .bag (groups key agg a) (groups key agg b) := by
@@ -883,15 +1032,7 @@ theorem having_key (key : α → κ) (agg : List α → γ) (p : κ → Truth) (
     intro k hk
     have admitted : admits (p k) = true := (List.mem_filter.mp hk).2
     have same : (select (fun r => p (key r)) rows).filter (fun r => decide (key r = k)) =
-        rows.filter fun r => decide (key r = k) := by
-      unfold select
-      rw [List.filter_filter]
-      apply List.filter_congr
-      intro r _
-      show (decide (key r = k) && admits (p (key r))) = decide (key r = k)
-      by_cases e : key r = k
-      · rw [e, admitted, Bool.and_true]
-      · rw [decide_eq_false e, Bool.false_and]
+        rows.filter fun r => decide (key r = k) := rowsOf_where key p rows admitted
     show (k, agg _) = (k, agg _)
     rw [same]
   rw [above, below, agree]
@@ -1008,6 +1149,7 @@ end Slice
 #print axioms left_is_inner
 #print axioms distinct_same
 #print axioms distinct_where
+#print axioms groupBy_is_groups
 #print axioms groups_same
 #print axioms having_key
 #print axioms apply_aggregate
