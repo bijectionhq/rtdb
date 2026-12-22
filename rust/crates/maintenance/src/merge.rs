@@ -604,7 +604,8 @@ fn historical_partition(recency: Timestamp, partition: RecencyPartition) -> Resu
         return Ok(None);
     }
     let date = recency_partition(recency, partition)?;
-    Ok(partition_ceiling(date).map(|_| date))
+    // A date that does not pass the row would hide it, so such a row stays with the current ones.
+    Ok((date.year() >= 0 && crate::compact::fate_step::date_holds(date.epoch_day(), recency.0)).then_some(date))
 }
 
 /// The date a row keeps from its source, which no cap may cover ([`crate::compact::kept_date`]).

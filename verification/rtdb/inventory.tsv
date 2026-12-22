@@ -218,6 +218,7 @@ rust/crates/log/src/segment_log/replay_order.rs	fold	verus	keep	eg-multi-holder	
 rust/crates/log/src/segment_log/retained.rs	fold	verus	keep	r-w2-fold	Caller of the retained pass planner, first unread trim restart and complete decision in RTDB.Log.Retained.completed and RTDB.Recovery.Tail.decoded_once	design	active
 rust/crates/log/src/segment_log/scan.rs	fold	verus	keep	r-w2-fold	Caller of bounded page requests, admission, record delivery and maximum evidence retention in the ordered stream	design	active
 rust/crates/maintenance/src/compact/decision_step.rs	compaction_step	verus	keep	r-w5-compaction	RTDB.Repr.Merge	design	active
+rust/crates/maintenance/src/compact/fate_step.rs	compaction_step	verus	keep	r-w5-compaction	RTDB.Read.PageLaws (KeepsNewest, merged_is_readable), RTDB.Read.DatedFile	design	active
 rust/crates/maintenance/src/compact/horizon_step.rs	compaction_step	verus	keep	r-w5-compaction	RTDB.Repr.Merge	design	active
 rust/crates/maintenance/src/compact/account.rs	compaction_step	verus	keep	r-w5-compaction	RTDB.Repr.Account (nothing_lost, a_lost_row_is_seen, an_unexplained_row_is_seen): a rewrite publishes only when each row it read is in its outputs or left out for a reason its job was granted (link compaction_step) [spec/compaction.allium]	design	active
 rust/crates/maintenance/src/compact/kept_date.rs	compaction_step	verus	keep	r-w5-compaction	RTDB.Repr.Merge	design	active
