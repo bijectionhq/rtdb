@@ -1622,9 +1622,17 @@ Space selection, the opaque name function, UTF-8 conversion, the pre-send regist
 Racing attempts can still conflict at the immutable store.
 One page and the set of observed continuation tokens are retained independently of the allocation counter.
 The [token guard](../../rust/crates/blob/src/object/listing.rs) inserts exactly the previously unseen nonempty strings, assuming the standard comparison laws for owned strings.
-[Pagination](../verus/page_reach/pagination.rs) proves the longest accepted nonterminal prefix for any trace of replies.
-The first empty or repeated token fails, a missing token completes the traversal and a partial trace without either leaves the result unknown.
-Binding this prefix to actual provider delivery and propagating each error through the asynchronous caller remain separate obligations.
+[Pagination](../verus/page_reach/pagination.rs) proves the longest accepted nonterminal prefix for any trace of replies in a started listing.
+The first failed page, empty token or repeated token refuses the listing.
+Only a missing token on a successful page releases the cursor and a partial trace without a terminal reply returns no result.
+`follow` runs the token guard and `consume` on each accepted page, including empty pages and the final one.
+Success returns the least cursor covering every observed raw child and the source.
+`fresh` excludes every entry of every consumed page from any subsequent successful allocation.
+The proof counts each raw observation on fully accepted pages, including those after the cursor saturates.
+A failed page can take additional work before its accumulated state is discarded.
+The [unit store](../../rust/crates/unit-store/src/retirement.rs) holds the provisional cursor inside the listing future and returns it only at explicit exhaustion.
+A provider or row validation failure is abstracted by a failed reply.
+Matching the raw callback names to the provider responses and propagating every failure through the asynchronous caller remain separate obligations.
 `delta` characterizes fresh names by the difference in child eligibility between two images.
 `partition` derives additivity across an intermediate cut with no slot charged twice.
 The top encoder and decoder apply the direct-child predicate to all page roles.

@@ -1,54 +1,153 @@
+use crate::{address, fixed, names, readback};
 use crate::listing::{ListContinuation, ListingCursors};
 use vstd::{laws_cmp::obeys_cmp, prelude::*};
 
 verus! {
-spec fn prior(tokens: Seq<Option<ListContinuation>>, end: int, value: Seq<char>) -> bool {
-    exists|j: int| 0 <= j < end && (#[trigger] tokens[j] matches Some(s) && s.text() == value)
+// A successful page carries the logical name bytes delivered by the
+// admission fold. A failed provider read or row validation is None.
+struct Page {
+    entries: Vec<Vec<u8>>,
+    next: Option<ListContinuation>,
 }
 
-spec fn clear(tokens: Seq<Option<ListContinuation>>, end: int) -> bool {
-    forall|i: int| 0 <= i < end ==> (#[trigger] tokens[i] matches Some(s) &&
-        s.text().len() > 0 && !prior(tokens, i, s.text()))
+type Reply = Option<Page>;
+
+spec fn prior(pages: Seq<Reply>, end: int, value: Seq<char>) -> bool {
+    exists|j: int| 0 <= j < end && (#[trigger] pages[j] matches Some(p) &&
+        p.next matches Some(s) && s.text() == value)
 }
 
-// A trace of provider replies may be partial. Return the length of
-// the accepted nonterminal prefix and true only for explicit exhaustion.
-// Some(false) is a protocol failure. None leaves the listing unfinished.
-fn follow(tokens: &[Option<ListContinuation>]) -> (out: (usize, Option<bool>))
-    requires obeys_cmp::<String>(),
+spec fn clear(pages: Seq<Reply>, end: int) -> bool {
+    forall|i: int| 0 <= i < end ==> (#[trigger] pages[i] matches Some(p) &&
+        p.next matches Some(s) && s.text().len() > 0 && !prior(pages, i, s.text()))
+}
+
+spec fn covered(directory: Seq<u8>, reply: Reply, bound: u64) -> bool {
+    reply matches Some(p) && names::covers(directory, p.entries@, p.entries@.len() as int, bound)
+}
+
+spec fn all(directory: Seq<u8>, pages: Seq<Reply>, end: int, bound: u64) -> bool {
+    forall|i: int| 0 <= i < end ==> covered(directory, #[trigger] pages[i], bound)
+}
+
+// Rows in fully accepted pages. Failed read or validation attempts
+// can do additional work before they discard the provisional result.
+spec fn rows(pages: Seq<Reply>, end: nat) -> nat
+    decreases end,
+{
+    if end == 0 { 0 }
+    else {
+        rows(pages, (end - 1) as nat) + match pages[end - 1] {
+            Some(page) => page.entries@.len(),
+            None => 0,
+        }
+    }
+}
+
+proof fn extend(directory: Seq<u8>, pages: Seq<Reply>, i: int, old: u64, now: u64, bound: u64)
+    requires
+        0 <= i < pages.len(), old <= now,
+        all(directory, pages, i, old), covered(directory, pages[i], now),
     ensures
-        out.0 <= tokens.len(),
-        clear(tokens@, out.0 as int),
-        out.1.is_none() == (out.0 == tokens.len()),
-        out.0 < tokens.len() ==> match tokens@[out.0 as int] {
-            None => out.1 == Some(true),
-            Some(s) => out.1 == Some(false) &&
-                (s.text().len() == 0 || prior(tokens@, out.0 as int, s.text())),
+        all(directory, pages, i + 1, now),
+        all(directory, pages, i + 1, bound) ==
+            (all(directory, pages, i, bound) && covered(directory, pages[i], bound)),
+{
+    assert forall|j: int| 0 <= j < i + 1 implies covered(directory, #[trigger] pages[j], now) by {
+        if j < i {
+            assert(covered(directory, pages[j], old));
+            let rows = pages[j].unwrap().entries@;
+            assert forall|k: int| 0 <= k < rows.len() implies
+                address::covered(directory, (#[trigger] rows[k])@, now) by {
+                assert(address::covered(directory, rows[k]@, old));
+            }
+        }
+    }
+}
+
+// Return the number of accepted nonterminal pages and the outcome of
+// the traversal. Only an explicit final page can release the cursor.
+fn follow(directory: &[u8], base: u64, pages: &[Reply], bound: u64)
+    -> (out: (usize, Option<Result<u64, ()>>, Ghost<nat>))
+    requires obeys_cmp::<String>(), directory.len() == 72, base < 0x4000_0000_0000_0000u64,
+    ensures
+        out.0 <= pages.len(),
+        clear(pages@, out.0 as int),
+        out.2@ == rows(pages@, out.0 as nat + if out.1 matches Some(Ok(_)) { 1nat } else { 0nat }),
+        out.1.is_none() == (out.0 == pages.len()),
+        out.0 < pages.len() ==> match pages@[out.0 as int] {
+            None => out.1 == Some(Err(())),
+            Some(page) => match page.next {
+                None => out.1.unwrap() is Ok,
+                Some(s) => out.1 == Some(Err(())) &&
+                    (s.text().len() == 0 || prior(pages@, out.0 as int, s.text())),
+            },
+        },
+        out.1 matches Some(Ok(end)) ==> {
+            &&& base <= end <= 0x4000_0000_0000_0000u64
+            &&& all(directory@, pages@, out.0 as int + 1, end)
+            &&& (end <= bound) == (base <= bound && all(directory@, pages@, out.0 as int + 1, bound))
         },
 {
     let mut cursors = ListingCursors::default();
+    let mut next = base;
+    let ghost mut work = 0nat;
     let mut i = 0;
-    while i < tokens.len()
+    while i < pages.len()
         invariant
-            obeys_cmp::<String>(),
-            i <= tokens.len(), clear(tokens@, i as int), cursors.valid(),
-            forall|s: Seq<char>| #[trigger] cursors.tokens().contains(s) == prior(tokens@, i as int, s),
-        decreases tokens.len() - i,
+            obeys_cmp::<String>(), directory.len() == 72, base <= next <= 0x4000_0000_0000_0000u64,
+            all(directory@, pages@, i as int, next),
+            (next <= bound) == (base <= bound && all(directory@, pages@, i as int, bound)),
+            work == rows(pages@, i as nat),
+            i <= pages.len(), clear(pages@, i as int), cursors.valid(),
+            forall|s: Seq<char>| #[trigger] cursors.tokens().contains(s) == prior(pages@, i as int, s),
+        decreases pages.len() - i,
     {
-        let next = tokens[i].as_ref();
+        let Some(page) = &pages[i] else { return (i, Some(Err(())), Ghost(work)); };
         let ghost before = cursors.tokens();
-        let accepted = cursors.accept(next);
-        if !accepted { return (i, Some(false)); }
-        let Some(token) = next else { return (i, Some(true)); };
-        assert(clear(tokens@, i as int + 1));
+        let accepted = cursors.accept(page.next.as_ref());
+        if !accepted { return (i, Some(Err(())), Ghost(work)); }
+        let (now, count) = names::consume(directory, next, &page.entries, bound);
+        proof {
+            extend(directory@, pages@, i as int, next, now, bound);
+            work = work + count as nat;
+            assert(work == rows(pages@, i as nat + 1));
+        }
+        next = now;
+        let Some(token) = page.next.as_ref() else { return (i, Some(Ok(next)), Ghost(work)); };
+        assert(clear(pages@, i as int + 1));
         assert forall|s: Seq<char>| #[trigger] cursors.tokens().contains(s)
-            == prior(tokens@, i as int + 1, s) by {
-            assert(before.contains(s) == prior(tokens@, i as int, s));
-            if s == token.text() { assert(prior(tokens@, i as int + 1, s)); }
+            == prior(pages@, i as int + 1, s) by {
+            assert(before.contains(s) == prior(pages@, i as int, s));
+            if s == token.text() { assert(prior(pages@, i as int + 1, s)); }
         }
         i += 1;
     }
-    (i, None)
+    (i, None, Ghost(work))
 }
 
+// The first subsequent allocation, even after further valid increments,
+// must differ from every entry of every consumed page.
+fn fresh(space: &[u8; 32], base: u64, pages: &[Reply], bound: u64, later: u64)
+    requires obeys_cmp::<String>(), base < 0x4000_0000_0000_0000u64,
+{
+    let directory = address::prefix(space);
+    let (end, result, _) = follow(&directory, base, pages, bound);
+    let Some(Ok(cursor)) = result else { return; };
+    let mut next = if later > cursor { later } else { cursor };
+    if let Some(issued) = readback::issue(&mut next) {
+        let bytes = address::key(space, issued, None);
+        assert forall|i: int| 0 <= i <= end implies {
+            let entries = (#[trigger] pages@[i]).unwrap().entries@;
+            forall|j: int| 0 <= j < entries.len() ==> (#[trigger] entries[j])@ != bytes@
+        } by {
+            assert(covered(directory@, pages@[i], cursor));
+            let entries = pages@[i].unwrap().entries@;
+            assert forall|j: int| 0 <= j < entries.len() implies (#[trigger] entries[j])@ != bytes@ by {
+                assert(address::covered(directory@, entries[j]@, cursor));
+                assert(bytes@ == directory@.push(47u8) + fixed::digits(issued, 16));
+            }
+        }
+    }
+}
 }

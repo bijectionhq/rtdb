@@ -1087,8 +1087,8 @@ verification/verus/page_reach/area.json	page_reach	verus	keep	r-w3-reclaim	Candi
 rust/crates/erasure/src/passes/collection/catalog_candidates.rs	page_reach	verus	keep	r-w3-reclaim	Quotient by ordered key equality, construction and protection under repeated visits	design	active
 rust/crates/erasure/src/passes/collection.rs	page_reach	verus	keep	r-w3-reclaim	Caller supplies observed claims and live page walks before regional, lineage, seal and lease checks	design	active
 rust/crates/blob/src/key.rs	page_reach	verus	keep	r-w3-reclaim	Ordering of catalog object keys supplied to candidate subtraction	design	active
-verification/verus/page_reach/pagination.rs	-	verus	keep	r-w3-reclaim	Nonterminal prefix, first refusal and explicit final page	design	active
-verification/verus/page_reach/pagination.rs	page_reach	verus	keep	r-w3-reclaim	Prove exact exhaustion and any repeated or empty token over arbitrary partial listings	design	active
+verification/verus/page_reach/pagination.rs	-	verus	keep	r-w3-reclaim	Accepted pages, row charges and first refusal	design	active
+verification/verus/page_reach/pagination.rs	page_reach	verus	keep	r-w3-reclaim	Prove exact exhaustion, row count, refusal and fresh allocation over arbitrary partial listings	design	active
 rust/crates/blob/src/object/listing.rs	page_reach	verus	keep	r-w3-reclaim	Verified continuation set update, comparison and initialization	design	active
 rust/crates/blob/src/object.rs	page_reach	verus	keep	r-w3-reclaim	Listing entry point preserves the terminal token and maps invalid continuations to provider failure	design	active
 rust/crates/blob/src/key/path.rs	page_reach	verus	keep	r-w3-reclaim	Canonical name validation, containment, qualification and provider listing projection	design	active

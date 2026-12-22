@@ -220,7 +220,7 @@ fn canonical(input: &[u8]) {
 
 // The least safe cursor is characterized by every comparison, even
 // when listings repeat entries or arrive out of allocation order.
-spec fn covers(directory: Seq<u8>, seen: Seq<Vec<u8>>, end: int, bound: u64) -> bool {
+pub(super) open spec fn covers(directory: Seq<u8>, seen: Seq<Vec<u8>>, end: int, bound: u64) -> bool {
     forall|i: int| 0 <= i < end ==> address::covered(directory, (#[trigger] seen[i])@, bound)
 }
 
@@ -243,6 +243,19 @@ fn resume(directory: &[u8], base: u64, seen: &[Vec<u8>], bound: u64) -> (out: (u
         }
         return (base, 0);
     }
+    consume(directory, base, seen, bound)
+}
+
+// A started listing folds every accepted row even when a previous
+// page already exhausted the namespace.
+pub(super) fn consume(directory: &[u8], base: u64, seen: &[Vec<u8>], bound: u64) -> (out: (u64, usize))
+    requires directory.len() == 72, base <= 0x4000_0000_0000_0000u64,
+    ensures
+        base <= out.0 <= 0x4000_0000_0000_0000u64,
+        (out.0 <= bound) == (base <= bound && covers(directory@, seen@, seen@.len() as int, bound)),
+        covers(directory@, seen@, seen@.len() as int, out.0),
+        out.1 == seen.len(),
+{
     let mut next = base;
     let mut i = 0;
     while i < seen.len()

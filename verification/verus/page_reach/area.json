@@ -132,9 +132,114 @@
     "proof::listing::compare": "rust/crates/blob/src/object/listing.rs",
     "proof::listing::ListingCursors::default": "rust/crates/blob/src/object/listing.rs",
     "proof::listing::ListingCursors::accept": "rust/crates/blob/src/object/listing.rs",
-    "proof::pagination::follow": "verification/verus/page_reach/pagination.rs"
+    "proof::pagination::follow": "verification/verus/page_reach/pagination.rs",
+    "proof::names::consume": "verification/verus/page_reach/names.rs",
+    "proof::pagination::extend": "verification/verus/page_reach/pagination.rs",
+    "proof::pagination::fresh": "verification/verus/page_reach/pagination.rs"
   },
   "controls": {
+    "partial_listing": {
+      "defect": "Expose a provisional cursor after a prefix with no final page.",
+      "mutate": [
+        {
+          "file": "verification/verus/page_reach/pagination.rs",
+          "find": "    (i, None, Ghost(work))\n}",
+          "replace": "    (i, Some(Ok(next)), Ghost(work))\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/page_reach/pagination.rs",
+          "function": "follow",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "broken_listing": {
+      "defect": "Treat a failed provider page as clean exhaustion.",
+      "mutate": [
+        {
+          "file": "verification/verus/page_reach/pagination.rs",
+          "find": "let Some(page) = &pages[i] else { return (i, Some(Err(())), Ghost(work)); };",
+          "replace": "let Some(page) = &pages[i] else { return (i, Some(Ok(next)), Ghost(work)); };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/page_reach/pagination.rs",
+          "function": "follow",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "discard_final": {
+      "defect": "Publish the source cursor on explicit exhaustion regardless of the listing.",
+      "mutate": [
+        {
+          "file": "verification/verus/page_reach/pagination.rs",
+          "find": "let Some(token) = page.next.as_ref() else { return (i, Some(Ok(next)), Ghost(work)); };",
+          "replace": "let Some(token) = page.next.as_ref() else { return (i, Some(Ok(base)), Ghost(work)); };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/page_reach/pagination.rs",
+          "function": "follow",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unbilled_page": {
+      "defect": "Do not account for the rows consumed on an accepted page.",
+      "mutate": [
+        {
+          "file": "verification/verus/page_reach/pagination.rs",
+          "find": "work = work + count as nat;",
+          "replace": "work = work + 0nat;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/page_reach/pagination.rs",
+          "function": "follow",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "ignore_earlier_pages": {
+      "defect": "Forget the earlier pages when folding the next response.",
+      "mutate": [
+        {
+          "file": "verification/verus/page_reach/pagination.rs",
+          "find": "let (now, count) = names::consume(directory, next, &page.entries, bound);",
+          "replace": "let (now, count) = names::consume(directory, base, &page.entries, bound);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/page_reach/pagination.rs",
+          "function": "follow",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "reused_page": {
+      "defect": "Ignore every consumed page when issuing the next child.",
+      "mutate": [
+        {
+          "file": "verification/verus/page_reach/pagination.rs",
+          "find": "let mut next = if later > cursor { later } else { cursor };",
+          "replace": "let mut next = base;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/page_reach/pagination.rs",
+          "function": "fresh",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "empty_continuation": {
       "defect": "Treat an explicitly empty provider token as a valid next page.",
       "mutate": [
@@ -182,23 +287,6 @@
         {
           "file": "rust/crates/blob/src/object/listing.rs",
           "function": "accept",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "partial_listing": {
-      "defect": "Certify a finite response prefix without a final page.",
-      "mutate": [
-        {
-          "file": "verification/verus/page_reach/pagination.rs",
-          "find": "    (i, None)\n}",
-          "replace": "    (i, Some(true))\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/page_reach/pagination.rs",
-          "function": "follow",
           "category": "postcondition not satisfied"
         }
       ]
@@ -436,7 +524,7 @@
       "expect": [
         {
           "file": "verification/verus/page_reach/names.rs",
-          "function": "resume",
+          "function": "consume",
           "category": "invariant not satisfied before loop"
         }
       ]
