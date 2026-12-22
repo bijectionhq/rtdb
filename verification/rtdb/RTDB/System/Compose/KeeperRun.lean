@@ -274,12 +274,20 @@ end Execution
 
 Bijection's spine (`SpineServed.served_writer`, D.runs for the frame codec `Codec.slots`) needs `framed`: every slot
 of the history a deployment run serves is a written frame, never a hole. `served_framed` gives it for every run of the
-Logkeeper-backed deployment, every database and every time. Its one premise is the keeper's: a framed keeper step
-(`Framed`: a record written to the head's segment carries a frame) from a reachable state keeps the installed journal
-hole-free (`StepKeepsHoleFree`). Everything between that and the deployment is proved here: a born database's journal
-is empty (`holeFree_init`), every backend move's keeper step is framed (`Moves.framed`: quiet steps write nothing to the
-head's segment, a served append writes the request's frame, a served head inquiry writes nothing, a served claim
-installs a segment and writes nothing), and naming slots at their positions (`addressAt`) keeps frames frames. -/
+Logkeeper-backed deployment, every database and every time. Its only premise is `H-inj`, the chain-hash premise every
+invariant of the ideal keepers rests on (`reachable_inv`).
+
+Hole-freedom of the journal alone is not inductive: an unframed record written to the hot segment and not yet admitted
+leaves the journal whole, and the quorum admission that later commits it is a framed step that opens a hole. The
+inductive statement is `Clean`, which also covers what is written and not yet committed: the sealed history holds
+frames through the frontier, the hot segment holds frames above the frontier through everything written to it, and a
+segment no head installed has nothing written above its base. A database born cold is clean (`Clean.init`), every
+framed keeper step from a reachable state keeps it clean (`Clean.step`), and a clean reachable state has a hole-free
+journal (`Clean.holeFree`): the journal reads the sealed history through the frontier and the hot segment through a
+committed position, and a committed position is written (`Inv.effective_written`). Every backend move's keeper step is
+framed (`Moves.framed`: quiet steps write nothing to the head's segment, a served append writes the request's frame, a
+served head inquiry writes nothing, a served claim installs a segment and writes nothing), and naming slots at their
+positions (`addressAt`) keeps frames frames. -/
 
 section HoleFree
 
@@ -290,17 +298,237 @@ variable {home : DatabaseId}
 def HoleFree (a : Sys Nat W (Database.Slot V) X) : Prop :=
   ∀ slot ∈ (RTDB.Log.Logkeeper.journal a).history, slot.isSome = true
 
-/-- The keeper's obligation: a framed keeper step from a reachable state keeps the installed journal hole-free. -/
-def StepKeepsHoleFree (H : ChainHash D (Database.Slot V)) (d0 : D) (W X : Type) : Prop :=
-  ∀ a b : Sys Nat W (Database.Slot V) X, Reachable H d0 a → Step H d0 a b → Framed a b →
-    HoleFree a → HoleFree b
+/-- What keeps the journal hole-free along a run: the sealed history holds frames through the frontier, the hot
+segment holds frames above the frontier through everything written to it, and a segment no head installed has nothing
+written above its base. -/
+structure Clean (a : Sys Nat W (Database.Slot V) X) : Prop where
+  sealed : ∀ p, 0 < p → p ≤ a.frontier → (a.hist p).isSome = true
+  hot : ∀ S, a.head = .hot S → ∀ p, a.frontier < p → p ≤ a.wlen S → (a.log S p).isSome = true
+  idle : ∀ S g, a.gen S = some g → a.installed S = none → a.wlen S ≤ g.base - 1
 
-/-- A database born cold has an empty journal, so no hole. -/
-theorem holeFree_init (root : Nat → Database.Slot V) (log0 : Nat → Nat → Database.Slot V) :
-    HoleFree (Sys.init (K := Nat) (W := W) (X := X) root log0) := by
+private theorem isSome_of_ne {α : Type} {o : Option α} (present : o ≠ none) : o.isSome = true := by
+  cases o with
+  | none => exact absurd rfl present
+  | some _ => rfl
+
+/-- A database born cold is clean: its frontier is zero, its head cold, and no segment is declared. -/
+theorem Clean.init (root : Nat → Database.Slot V) (log0 : Nat → Nat → Database.Slot V) :
+    Clean (Sys.init (K := Nat) (W := W) (X := X) root log0) where
+  sealed p pos le := by
+    change p ≤ 0 at le
+    omega
+  hot S hot := by
+    have cold : (.cold 0 root : _root_.Logkeeper.Ideal.Head (Database.Slot V)) = .hot S := hot
+    cases cold
+  idle _ g declared := by
+    have absent : (none : Option (Genesis Nat W)) = some g := declared
+    cases absent
+
+variable {a : Sys Nat W (Database.Slot V) X}
+
+/-- In a clean state the hot segment holds a frame at every position through the frontier (where it agrees with the
+sealed history) and through everything written to it. -/
+theorem Clean.hot_slot (inv : _root_.Logkeeper.Ideal.Inv a) (clean : Clean a) {S p : Nat}
+    (hot : a.head = .hot S) (pos : 0 < p) (covered : p ≤ a.frontier ∨ p ≤ a.wlen S) :
+    (a.log S p).isSome = true := by
+  by_cases below : p ≤ a.frontier
+  · have ok := inv.head_ok
+    unfold HeadOk at ok
+    rw [hot] at ok
+    rw [ok.2.2.2 p pos below]
+    exact clean.sealed p pos below
+  · exact clean.hot S hot p (Nat.lt_of_not_ge below) (covered.resolve_left below)
+
+/-- In a clean state every position the journal covers holds a frame of the history. -/
+theorem Clean.covered (inv : _root_.Logkeeper.Ideal.Inv a) (clean : Clean a) {p : Nat} (pos : 0 < p)
+    (covered : RTDB.Log.Logkeeper.journalCovered a p) : (history a p).isSome = true := by
+  rcases covered with below | ⟨S, hot, effective⟩
+  · cases hd : a.head with
+    | hot S =>
+      unfold history
+      rw [hd]
+      exact clean.hot_slot inv hd pos (.inl below)
+    | cold _ _ =>
+      unfold history
+      rw [hd]
+      exact clean.sealed p pos below
+    | done =>
+      unfold history
+      rw [hd]
+      exact clean.sealed p pos below
+  · unfold history
+    rw [hot]
+    exact clean.hot_slot inv hot pos (.inr (inv.effective_written effective))
+
+/-- **A clean reachable state's journal has no hole.** -/
+theorem Clean.holeFree (inv : _root_.Logkeeper.Ideal.Inv a) (clean : Clean a) : HoleFree a := by
   intro slot mem
-  rw [RTDB.Log.Logkeeper.journal_init_empty] at mem
-  cases mem
+  obtain ⟨i, inside, found⟩ := List.mem_iff_getElem.mp mem
+  have present : (RTDB.Log.Logkeeper.journal a).history[i]? = some slot := by
+    rw [List.getElem?_eq_getElem inside, found]
+  rw [← RTDB.Log.Logkeeper.journal_getElem?_some present]
+  have within : i + 1 ≤ (RTDB.Log.Logkeeper.journal a).head := inside
+  exact clean.covered inv (Nat.succ_pos i) ((RTDB.Log.Logkeeper.journal_head_iff inv (i + 1)).mp within)
+
+/-- **Every framed keeper step from a reachable state keeps it clean.** A genesis declares a segment no head names; a
+write to the hot segment writes a frame (`Framed`), and a write elsewhere touches no hot position; a seal moves the
+frontier to a cut the sealed segment holds, and the segment it installs has nothing written above its base, the new
+frontier; a wake installs a segment whose base follows the parked cut; a declared loss moves the frontier to the
+checkpoint's cut, which the lost segment holds; every other step leaves the history, the logs, the declarations and the
+installations alone. -/
+theorem Clean.step (inj : ChainInjective H) {b : Sys Nat W (Database.Slot V) X} (reach : Reachable H d0 a)
+    (step : Step H d0 a b) (framed : Framed a b) (clean : Clean a) : Clean b := by
+  have inv := reachable_inv inj reach
+  have after := inv_step inj inv step
+  cases step with
+  | genesis S g pre fresh _ =>
+    refine ⟨clean.sealed, ?_, ?_⟩
+    · intro T hot p above le
+      have hot' : a.head = .hot T := hot
+      have other : T ≠ S := by
+        intro same
+        have ok := inv.head_ok
+        unfold HeadOk at ok
+        rw [hot'] at ok
+        obtain ⟨⟨t, installed⟩, _⟩ := ok
+        obtain ⟨_, declared⟩ := inv.inst_gen T t installed
+        rw [same, fresh] at declared
+        cases declared
+      change p ≤ upd a.wlen S (g.base - 1) T at le
+      change (upd a.log S pre T p).isSome = true
+      rw [upd_apply, if_neg other] at le ⊢
+      exact clean.hot T hot' p above le
+    · intro T g' declared idle
+      change upd a.gen S (some g) T = some g' at declared
+      change upd a.wlen S (g.base - 1) T ≤ g'.base - 1
+      rw [upd_apply] at declared ⊢
+      split
+      · next same =>
+        rw [if_pos same] at declared
+        cases declared
+        exact Nat.le_refl _
+      · next other =>
+        rw [if_neg other] at declared
+        exact clean.idle T g' declared idle
+  | write S r _ _ gen installed _ =>
+    refine ⟨clean.sealed, ?_, ?_⟩
+    · intro T hot p above le
+      have hot' : a.head = .hot T := hot
+      change p ≤ upd a.wlen S (a.wlen S + 1) T at le
+      by_cases same : T = S
+      · subst S
+        rw [upd_same] at le
+        by_cases last : p = a.wlen T + 1
+        · subst last
+          have declared : a.gen T ≠ none := by
+            rw [gen]
+            exact Option.some_ne_none _
+          exact isSome_of_ne (framed T hot' declared (upd_same a.wlen T (a.wlen T + 1)))
+        · change ((if T = T ∧ p = a.wlen T + 1 then r else a.log T p : Database.Slot V)).isSome = true
+          rw [if_neg (fun both => last both.2)]
+          exact clean.hot T hot' p above (by omega)
+      · rw [upd_apply, if_neg same] at le
+        change ((if T = S ∧ p = a.wlen S + 1 then r else a.log T p : Database.Slot V)).isSome = true
+        rw [if_neg (fun both => same both.1)]
+        exact clean.hot T hot' p above le
+    · intro T g' declared idle
+      change upd a.wlen S (a.wlen S + 1) T ≤ g'.base - 1
+      rw [upd_apply]
+      split
+      · next same =>
+        have absent : a.installed T = none := idle
+        rw [same, installed] at absent
+        cases absent
+      · exact clean.idle T g' declared idle
+  | sealTo S _ E nx _ hot cert _ next _ =>
+    obtain ⟨g, gen, _, _, k, _, _, top⟩ := cert
+    have bound : E ≤ a.wlen S := Nat.le_trans top (inv.acc_bounds S g k gen).2.2.1
+    refine ⟨?_, ?_, ?_⟩
+    · intro p pos le
+      change p ≤ E at le
+      exact clean.hot_slot inv hot pos (.inr (Nat.le_trans le bound))
+    · intro T moved p above le
+      change E < p at above
+      change p ≤ a.wlen T at le
+      cases nx with
+      | hot S' =>
+        obtain ⟨g', gen', base', fresh', _⟩ := next
+        have same : (.hot S' : _root_.Logkeeper.Ideal.Head (Database.Slot V)) = .hot T := moved
+        injection same with same
+        rw [← same] at le
+        have idle := clean.idle S' g' gen' fresh'
+        exfalso
+        omega
+      | cold root =>
+        have same : (.cold E root : _root_.Logkeeper.Ideal.Head (Database.Slot V)) = .hot T := moved
+        cases same
+      | done _ =>
+        have same : (.done : _root_.Logkeeper.Ideal.Head (Database.Slot V)) = .hot T := moved
+        cases same
+    · intro T g' declared idle
+      have before : a.installed T = none := by
+        cases nx with
+        | hot S' =>
+          change upd a.installed S' (some a.now) T = none at idle
+          rw [upd_apply] at idle
+          split at idle
+          · cases idle
+          · exact idle
+        | cold _ => exact idle
+        | done _ => exact idle
+      exact clean.idle T g' declared before
+  | endCold through _ nx hh next =>
+    have ok := inv.head_ok
+    unfold HeadOk at ok
+    rw [hh] at ok
+    have same : through = a.frontier := ok.1
+    cases nx with
+    | done _ =>
+      refine ⟨?_, ?_, clean.idle⟩
+      · intro p pos le
+        change p ≤ through at le
+        exact clean.sealed p pos (same ▸ le)
+      · intro T moved
+        have ended : (.done : _root_.Logkeeper.Ideal.Head (Database.Slot V)) = .hot T := moved
+        cases ended
+    | hot _ => exact False.elim next
+    | cold _ => exact False.elim next
+  | wake S' th _ g' hh gen base fresh _ _ =>
+    refine ⟨clean.sealed, ?_, ?_⟩
+    · intro T moved p above le
+      have ok := inv.head_ok
+      unfold HeadOk at ok
+      rw [hh] at ok
+      have parked : th = a.frontier := ok.1
+      have same : (.hot S' : _root_.Logkeeper.Ideal.Head (Database.Slot V)) = .hot T := moved
+      injection same with same
+      change a.frontier < p at above
+      change p ≤ a.wlen T at le
+      rw [← same] at le
+      have idle := clean.idle S' g' gen fresh
+      exfalso
+      omega
+    · intro T g'' declared idle
+      have before : a.installed T = none := by
+        change upd a.installed S' (some a.now) T = none at idle
+        rw [upd_apply] at idle
+        split at idle
+        · cases idle
+        · exact idle
+      exact clean.idle T g'' declared before
+  | declareLoss S _ c hh _ _ _ _ _ =>
+    obtain ⟨_, _, _, _, _, _, _, _, bound⟩ :=
+      after.lost_ok S ⟨c.through, c.root, a.now, fun k => a.aacc k S⟩
+        (upd_same a.lost S (some ⟨c.through, c.root, a.now, fun k => a.aacc k S⟩))
+    change c.through ≤ a.wlen S at bound
+    refine ⟨?_, ?_, clean.idle⟩
+    · intro p pos le
+      change p ≤ c.through at le
+      exact clean.hot_slot inv hh pos (.inr (Nat.le_trans le bound))
+    · intro T moved
+      have ended : (.done : _root_.Logkeeper.Ideal.Head (Database.Slot V)) = .hot T := moved
+      cases ended
+  | _ => exact ⟨clean.sealed, clean.hot, clean.idle⟩
 
 /-- A quiet step writes nothing to the head's segment. -/
 theorem framed_of_quiet {s t : Sys Nat W (Database.Slot V) X} (quiet : Quiet s t) : Framed s t := by
@@ -369,21 +597,25 @@ theorem Moves.framed {s t : Service W V X} {a : Act} (move : Moves H d0 home s a
   | reclaim _ _ _ => exact .inl rfl
 
 /-- **The served history has no holes.** In every run of the Logkeeper-backed deployment, every slot of every
-database's served history at every time is a written frame (Bijection `SpineServed`'s `framed`). -/
-theorem served_framed (keeps : StepKeepsHoleFree H d0 W X)
+database's served history at every time is a written frame (Bijection `SpineServed`'s `framed`). No keeper premise:
+the keepers' states of a run are clean (`Clean.init`, `Clean.step` over `Moves.framed`), and `H-inj` gives the
+invariant a clean state's journal is read through. -/
+theorem served_framed (inj : ChainInjective H)
     (run : Run (machine (backend H d0 home others))) (time : Nat) (db : DatabaseId) :
     ∀ slot ∈ ((run.state time).database db).journal.view.history, slot.isSome = true := by
-  have keeper : HoleFree (run.state time).log.keeper := by
+  have clean : Clean (run.state time).log.keeper := by
     induction time with
     | zero =>
       obtain ⟨root, log0, start, _⟩ := run.initial.1
       rw [start]
-      exact holeFree_init root log0
+      exact Clean.init root log0
     | succ time ih =>
       rcases Moves.framed (Next.log_project (run.next time)) with same | ⟨step, framed⟩
       · rw [same]
         exact ih
-      · exact keeps _ _ (reachable run time) step framed ih
+      · exact Clean.step inj (reachable run time) step framed ih
+  have keeper : HoleFree (run.state time).log.keeper :=
+    Clean.holeFree (reachable_inv inj (reachable run time)) clean
   intro slot mem
   by_cases same : db = home
   · rw [database_journal_home run time same] at mem
