@@ -15,7 +15,8 @@ use crate::{
 /// Missing or unreadable reachability evidence that aborts a removal check (Pass D N8).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum MissingEvidence {
-    /// A visited lineage member has no projected current root set, or one that was read too early to say that it has none.
+    /// A visited lineage member has no projected current root set, or one that was read too early to say that it has none,
+    /// or births that were listed too early to name everyone who reads its files.
     MemberRoots(Uuid),
     /// A current root has no projected reachable object set.
     RootObjects(CatalogRoot),
@@ -41,6 +42,8 @@ pub struct ReachEvidence {
     /// The members of which no root object was found and that have not ended. Each may be a fork under way, whose files its
     /// parent's edge keeps until its first root object is stored.
     pub unborn: BTreeSet<Uuid>,
+    /// The members that had ended when their roots were read, and that no longer keep the catalog they were born on.
+    pub ended: BTreeSet<Uuid>,
     pub root_objects: BTreeMap<CatalogRoot, BTreeSet<ObjectKey>>,
     /// What each birth catalog names, its own pages included, with the replacements that erases recorded for it. A page or
     /// an original that was collected leaves a gap: only the page named what is behind it, and only the keyring of the
@@ -94,6 +97,15 @@ impl ReachEvidence {
                 .filter(|other| !self.unborn.contains(*other))
                 .any(|other| self.outgoing_births.get(other).is_none_or(|births| !read.since().follows(births.answered()))))
         })
+    }
+
+    /// A visited member whose births were listed before one of them was read and found ended. A lost database that never
+    /// flushed lets its files go once its successor has a root, and that successor was born on the same catalog. So it is
+    /// named beside the lost database, by the owner of the catalog, and a list from before the end can lack it.
+    fn listed_too_early(&self, visited: &[Uuid]) -> Option<Uuid> {
+        visited.iter().copied().find(|member| self.outgoing_births.get(member).is_none_or(|births| births.iter()
+            .filter(|child| self.ended.contains(&child.database) && visited.contains(&child.database))
+            .any(|child| self.member_roots.get(&child.database).is_none_or(|read| !births.since().follows(read.answered())))))
     }
 
     fn roots_reach(&self, roots: &BTreeSet<CatalogRoot>, key: &ObjectKey) -> Result<bool, MissingEvidence> {
@@ -172,6 +184,8 @@ pub fn reach(
     }
     let visited: Vec<Uuid> = visited.iter()
         .filter_map(|&id| usize::try_from(id).ok().and_then(|index| members.get(index)).copied()).collect();
+    // A list that is read again can name a member that was not visited yet, so it comes before the members without a root.
+    if let Some(owner) = evidence.listed_too_early(&visited) { return Err(MissingEvidence::MemberRoots(owner)); }
     match evidence.read_too_early(&visited) {
         Some(member) => Err(MissingEvidence::MemberRoots(member)),
         None => Ok(None),
@@ -357,6 +371,38 @@ mod tests {
         // Read last and still without a root, it is never born with what the others have let go.
         member(&mut evidence, CHILD, BTreeSet::new());
         assert_eq!(reach(&evidence, OWNER, &second, ReachReaders::Any), Ok(None));
+    }
+
+    /// A lost database that never flushed and its successor borrow from the same owner. The owner's births were listed before
+    /// the successor was referenced, and the lost database was read after the successor had a root and it had ended.
+    #[test]
+    fn a_list_is_read_again_after_a_member_that_it_names_was_found_ended() {
+        const LOST: Uuid = Uuid::from_u128(6);
+        const SUCCESSOR: Uuid = Uuid::from_u128(7);
+        const SUCCESSOR_ROOT: CatalogRoot = (SUCCESSOR, 4, [7; 32]);
+        let shared = key("shared");
+        let birth = |database| BirthReference { database, root: BIRTH };
+        let mut evidence = ReachEvidence::default();
+        member(&mut evidence, PARENT, BTreeSet::from([PARENT_ROOT]));
+        evidence.outgoing_births.insert(PARENT, listed(vec![birth(LOST)]));
+        evidence.root_objects.insert(PARENT_ROOT, BTreeSet::new());
+        evidence.birth_historical_objects.insert(BIRTH, Walked::Whole(BTreeSet::from([shared.clone()])));
+        member(&mut evidence, LOST, BTreeSet::new());
+        evidence.ended.insert(LOST);
+        assert_eq!(reach(&evidence, PARENT, &shared, ReachReaders::Any), Err(MissingEvidence::MemberRoots(PARENT)));
+
+        // Without another birth the new list settles it, although it can still name the one that ended.
+        let mut alone = evidence.clone();
+        member(&mut alone, PARENT, BTreeSet::from([PARENT_ROOT]));
+        alone.outgoing_births.insert(PARENT, listed(vec![birth(LOST)]));
+        assert_eq!(reach(&alone, PARENT, &shared, ReachReaders::Any), Ok(None));
+
+        member(&mut evidence, PARENT, BTreeSet::from([PARENT_ROOT]));
+        evidence.outgoing_births.insert(PARENT, listed(vec![birth(LOST), birth(SUCCESSOR)]));
+        assert_eq!(reach(&evidence, PARENT, &shared, ReachReaders::Any), Err(MissingEvidence::MemberRoots(SUCCESSOR)));
+        member(&mut evidence, SUCCESSOR, BTreeSet::from([SUCCESSOR_ROOT]));
+        evidence.root_objects.insert(SUCCESSOR_ROOT, BTreeSet::from([shared.clone()]));
+        assert_eq!(reach(&evidence, PARENT, &shared, ReachReaders::Any), Ok(Some(SUCCESSOR)));
     }
 
     #[test]

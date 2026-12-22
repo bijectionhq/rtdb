@@ -722,6 +722,7 @@ impl<'a> Reachability<'a> {
         self.evidence.member_roots.clear();
         self.evidence.fork_pins.clear();
         self.evidence.unborn.clear();
+        self.evidence.ended.clear();
         self.evidence.incoming_birth.clear();
         self.evidence.outgoing_births.clear();
         self.clear_memberships();
@@ -751,6 +752,7 @@ impl<'a> Reachability<'a> {
             self.evidence.disposed.insert(member);
         }
         if roots.unborn { self.evidence.unborn.insert(member); } else { self.evidence.unborn.remove(&member); }
+        if roots.ended { self.evidence.ended.insert(member); } else { self.evidence.ended.remove(&member); }
         self.evidence.fork_pins.insert(member, roots.fork_pins.clone());
         self.evidence.member_roots.insert(member, roots.map(|roots| roots.cut.live));
         Ok(())
@@ -782,7 +784,8 @@ impl<'a> Reachability<'a> {
     /// in-memory `ReachEvidence` projection workspace (`REACH_ENTRIES`). Streams `live_birth_catalogs_page`,
     /// deduplicates per-candidate `CatalogRoot` probes within a bounded cache, and fails closed with `reach_limit()`
     /// if the sharing component exceeds [`MAX_CLOSURE_MEMBERS`] (zero silent truncation). Members without a root are read
-    /// again after everyone with one, as [`rtdb_reclaim::reach`] asks for.
+    /// again after everyone with one, and births are listed again after one of them was found ended, as
+    /// [`rtdb_reclaim::reach`] asks for.
     async fn stream_reach(&self, start: Uuid, key: &ObjectKey, readers: ReachReaders) -> Result<Dated<Option<Uuid>>> {
         Dated::read(self.walk_closure(start, key, readers)).await
     }
@@ -794,6 +797,7 @@ impl<'a> Reachability<'a> {
         let mut share_probes: BTreeMap<CatalogRoot, bool> = BTreeMap::new();
         let mut unborn = Vec::new();
         let mut rooted = false;
+        let mut listed_by: BTreeMap<Uuid, Uuid> = BTreeMap::new();
 
         loop {
             let Some(member) = frontier.pop() else {
@@ -813,6 +817,8 @@ impl<'a> Reachability<'a> {
             let disposed = CollectionRecords::new(store).is_disposed(member).await?;
             let roots = current_roots_unbounded(store, member, disposed).await?;
             if roots.unborn { unborn.push(member); } else { rooted = true; }
+            // Its successor may have been referenced since the list that named it, by the same owner.
+            if roots.ended && let Some(owner) = listed_by.remove(&member) && visited.remove(&owner) { frontier.push(owner); }
             let check_roots = match readers {
                 ReachReaders::OtherThan(excluded) if member == excluded => Some(&roots.fork_pins),
                 ReachReaders::Live if disposed => None,
@@ -842,6 +848,7 @@ impl<'a> Reachability<'a> {
                     if !visited.contains(&child)
                         && self.probes.birth_shares_cached(birth_root, key, &mut share_probes).await?
                     {
+                        listed_by.insert(child, member);
                         frontier.push(child);
                     }
                 }
@@ -1177,6 +1184,8 @@ pub(super) struct MemberRoots {
     pub(super) birth: Option<CatalogRoot>,
     /// No root object was found, and the member has not ended.
     unborn: bool,
+    /// The member has ended, and nothing of its own keeps the catalog that it was born on.
+    ended: bool,
 }
 
 pub(super) async fn current_roots(store: &UnitStore, member: Uuid, disposed: bool) -> Result<MemberRoots> {
@@ -1360,7 +1369,7 @@ async fn read_member_roots(store: &UnitStore, member: Uuid, disposed: bool, limi
     let fork_pins: BTreeSet<_> = manifest.edges.values().flat_map(|edge| edge.pinned())
         .map(|&(at, digest)| (member, at, digest)).collect();
     cut.live.extend(fork_pins.iter().copied());
-    let mut unborn = false;
+    let (mut unborn, mut ended) = (false, false);
     let birth = if !disposed && cut.published.is_empty() && !records.has_final_retirement(member).await? {
         match covered_image(store, member, &cut).await? {
             Some(durable_roots::ColdRoot::Fork(fork)) => Some((fork.catalog_owner(), fork.at, fork.catalog_root().digest)),
@@ -1370,14 +1379,19 @@ async fn read_member_roots(store: &UnitStore, member: Uuid, disposed: bool, limi
             None => {
                 // The first publication lets the birth object go, so the two readings can miss both.
                 if !read_cut(store, member).await?.published.is_empty() { return Ok(None); }
-                unborn = true;
+                // It can also have ended since `disposed` was read.
+                ended = records.fork_staging_closed(member).await?;
+                unborn = !ended;
                 None
             }
         }
-    } else { None };
+    } else {
+        ended = disposed || cut.published.is_empty();
+        None
+    };
     cut.live.extend(birth);
     admit_entries(0, cut.live.len(), limit)?;
-    Ok(Some(MemberRoots { cut, fork_pins, birth, unborn }))
+    Ok(Some(MemberRoots { cut, fork_pins, birth, unborn, ended }))
 }
 
 /// Refuses each birth that referenced a catalog of `owner` and stopped before its manifest admitted it, once nothing else
