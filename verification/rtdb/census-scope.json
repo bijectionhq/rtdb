@@ -1,0 +1,16 @@
+{
+  "name": "RTDB",
+  "root": "../..",
+  "exclude": ["verification/", "target/"],
+  "verus_areas": ["verification/verus"],
+  "links": ["verification/rtdb/link/specs.json"],
+  "units": [
+    {"prefix": "rust/crates/", "tier": "kernel"},
+    {"prefix": "rust/crates/acceptance/", "tier": "out-of-scope", "reason": "black-box acceptance suite (tests)"},
+    {"prefix": "rust/crates/conformance/", "tier": "out-of-scope", "reason": "typed engine conformance vectors (tests)"},
+    {"prefix": "rust/vendor/", "tier": "trusted", "reason": "third-party library assumed to meet its specification at the proof boundary"},
+    {"prefix": "lang/", "tier": "out-of-scope", "reason": "driver fixtures"},
+    {"prefix": "bench/", "tier": "out-of-scope", "reason": "benchmarks"},
+    {"prefix": "tools/", "tier": "out-of-scope", "reason": "developer tooling"}
+  ]
+}
