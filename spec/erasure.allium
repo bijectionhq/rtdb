@@ -847,6 +847,9 @@ invariant ReplacedRegionIsOutstanding {
 -- Only hits supply coverage, and a different owner, position or digest requires another review.
 -- A local miss with an outstanding regional retirement keeps the disposal obligation.
 -- Section entries and retractions can reach a version independently of the segment's data.
+-- The retraction of a version lies beside the event that ends it, so in another file or an archived run than the version. The audit reads the sections of every hot file and archived run of an erased table, whatever the file's own rows.
+-- A section attached to a file after its build is dropped where the file holds an event of a subject at any time and the build was planned before the erase: a child can end an inherited version after the erase and before it applies the mask.
+-- Pruning removes nothing for an erase. A merge drops a masked version before it decides what the horizon drops, and a patch replaces it where no merge runs.
 -- The content audit checks exact versions independently of the planning filter.
 -- The planner and audit share exact inspection for their selected physical file view and source-scoped subjects.
 -- If punctured routing metadata prevents an audit from routing the file, the audit reads its exact data pages using the footer.
@@ -943,6 +946,10 @@ rule PurgeWaitsForDeadlineCopies {
     -- So a member retires its images only after its copies are cleared: the timers and fired entries its committed slots do not name, the application rows of every reaction checkpoint at or below its oldest kept root, and every index object its head does not reach.
     -- The index is swept behind a head move: an object listed before the move that the moved head does not reach was staged for a version that can no longer be published.
     -- A disposal clears every copy before it destroys anything, and a pool move removes the source pool's index with its timers.
+    -- A reaction's place can equal the key of the row that wakes it, so it is erased content too.
+    -- A reaction keeps what it consumed under a keyed digest of the place, since a row that comes back must not deliver a consumed change again.
+    -- Its armed or fired wake names the place itself. The erase wakes the reaction, so a wake whose newest change is at or before the erase holds the review, in the head and in the checkpoint of the oldest kept root.
+    -- The wake is a promise to the handler and is never dropped: the handler consumes it, or an operator withdraws the enrollment. A place an enrollment selects by name is the enroller's configuration.
     -- Copies still held near the deadline page like any other stored state (ImagesHeldLate).
     when: MemberImagesRetired(member, erase)
     requires: member.oldest_kept_root_reflects(erase)

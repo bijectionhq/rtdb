@@ -144,7 +144,8 @@ mod tests {
         let store = RegisterStore::in_memory();
         let memory = MemoryBudget::new(1 << 22);
         let pool = Pool::new("pool");
-        let index = RowDeadlineIndex::new(&store, &memory, &pool, Db(Uuid::from_u128(1)));
+        let index = RowDeadlineIndex::new(&store, &memory, &pool, Db(Uuid::from_u128(1)))
+            .with_lineage(&rtdb_keys::memory::lineage_keys());
         let table = TableName::new("app", "jobs").unwrap();
         let id = Uuid::from_u128(2);
         let place = ReactionAddress::new(table.table_ref(), b"queue", id).unwrap();

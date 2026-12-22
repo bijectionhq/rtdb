@@ -5885,7 +5885,8 @@ async fn never_placed_declared_enrollment_indexes_and_wakes_its_own_committing_p
     let memory = Arc::clone(&writer.options.memory);
     let log = cell.logs.observer(DATABASE);
     let pool = Pool::new(log.db.pool.name.as_str());
-    let index = RowDeadlineIndex::new(&objects, &memory, &pool, Db(DATABASE));
+    let index = RowDeadlineIndex::new(&objects, &memory, &pool, Db(DATABASE))
+        .with_lineage(writer.head().snapshot().lineage_keys());
     let table = adapter_table();
     let id = Uuid::from_u128(74);
     let key = KeySelector::DeclaredColumn("value".into());
@@ -6049,7 +6050,8 @@ async fn a_gated_non_keyed_firing_is_refused_recorded_over_a_refused_source_and_
     let memory = Arc::clone(&writer.options.memory);
     let log = cell.logs.observer(DATABASE);
     let pool = Pool::new(log.db.pool.name.as_str());
-    let index = RowDeadlineIndex::new(&objects, &memory, &pool, Db(DATABASE));
+    let index = RowDeadlineIndex::new(&objects, &memory, &pool, Db(DATABASE))
+        .with_lineage(writer.head().snapshot().lineage_keys());
     let id = Uuid::from_u128(91);
     let table = adapter_table();
     let address = ReactionAddress::new(table.table_ref(), ADAPTER_PLACE, id).unwrap();
@@ -6153,7 +6155,8 @@ async fn non_keyed_firing(erase_source: bool) {
     let memory = Arc::clone(&writer.options.memory);
     let log = cell.logs.observer(DATABASE);
     let pool = Pool::new(log.db.pool.name.as_str());
-    let index = RowDeadlineIndex::new(&objects, &memory, &pool, Db(DATABASE));
+    let index = RowDeadlineIndex::new(&objects, &memory, &pool, Db(DATABASE))
+        .with_lineage(writer.head().snapshot().lineage_keys());
     let id = Uuid::from_u128(95);
     let table = adapter_table();
     let address = ReactionAddress::new(table.table_ref(), ADAPTER_PLACE, id).unwrap();

@@ -8,7 +8,8 @@
         "every deadline copy is listed before the head is read": "let\\s+stored\\s+=\\s+index\\.list_stored\\(\\)\\.await\\?;\\s+(?://[^\\n]*\\s+)*let\\s+listed\\s+=\\s+timers\\.row_deadline_markers_of\\(\\&pool,\\s+db\\)\\.await\\?;\\s+(?://[^\\n]*\\s+)*let\\s+recorded\\s+=\\s+fired\\.of_database\\(\\&pool,\\s+db,\\s+usize::MAX\\)\\.await\\?;\\s+(?://[^\\n]*\\s+)*let\\s+observed\\s+=\\s+log\\.head\\(\\)\\.await",
         "only a head that moved after the listing lets the sweep delete": "if\\s+!rtdb_row_deadlines::fences_publication\\(before\\.0,\\s+moved\\.version\\.0\\)\\s+\\{\\s+return\\s+Ok\\(false\\);\\s+(?://[^\\n]*\\s+)*\\}\\s+index\\.delete_unreached\\(stored,\\s+roots,\\s+annex\\.retained_deadline_slots\\)\\.await\\?;",
         "a pending reservation is settled before any copy is judged ended": "if\\s+annex\\.has_pending_row_deadline_append\\(\\)\\s+\\{\\s+if\\s+ended\\s+\\{\\s+return\\s+Ok\\(false\\);\\s+(?://[^\\n]*\\s+)*\\}\\s+match\\s+log\\.settle_row_deadline_append\\(observed\\)\\.await",
-        "a fire that found its event ended takes back the entry it recorded": "forget_unpublished_fire\\(registers,\\s+\\&index,\\s+roots,\\s+pool,\\s+db,\\s+due\\)\\.await\\?;\\s+(?://[^\\n]*\\s+)*return\\s+Ok\\(true\\);"
+        "a fire that found its event ended takes back the entry it recorded": "forget_unpublished_fire\\(registers,\\s+\\&index,\\s+roots,\\s+pool,\\s+db,\\s+due\\)\\.await\\?;\\s+(?://[^\\n]*\\s+)*return\\s+Ok\\(true\\);",
+        "a wake that can name an erased place keeps the review owed": "return\\s+Ok\\(!waits_for_wake\\(\\&index,\\s+db,\\s+roots,\\s+kept\\)\\.await\\?\\s+\\&\\&\\s+!waits_for_wake\\(\\&index,\\s+db,\\s+retained,\\s+kept\\)\\.await\\?\\);"
       }
     },
     {
@@ -58,6 +59,30 @@
       "require": {
         "an inherited erase ends the automatic expiries of its rows": "automatic:\\s+AutomaticExpiryEdits\\s+\\{\\s+removals:\\s+write\\.head_removals\\.clone\\(\\),\\s+\\.\\.Default::default\\(\\)\\s+\\},",
         "an append that was not written takes back its timers": "let\\s+cancelled\\s+=\\s+self\\.log\\.cancel_unwritten_row_deadline_append\\(self\\.observed\\.clone\\(\\),\\s+self\\.append\\)\\.await;\\s+(?://[^\\n]*\\s+)*if\\s+let\\s+Err\\(error\\)\\s+=\\s+self\\.withdraw_armed\\(\\)\\.await\\s+\\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/row-deadlines/src/ended_copies.rs"
+      ],
+      "require": {
+        "a wake whose newest change is at or before the erase holds it": "if\\s+slots\\.wake_observed_through\\(\\)\\.is_some_and\\(\\|through\\|\\s+through\\s+<=\\s+erased\\.0\\)\\s+\\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/row-deadlines/src/lib.rs"
+      ],
+      "require": {
+        "reaction progress names its place by a keyed digest": "Ok\\(\\(id,\\s+keys\\.change_place\\(\\&address\\.row\\(\\)\\.table,\\s+place\\)\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/erasure/src/footprint.rs"
+      ],
+      "require": {
+        "a section built beside later rows is judged by the events it follows": "reached\\.extend\\(derived\\(self\\.kind\\(\\),\\s+site,\\s+erased,\\s+may_end,\\s+\\|file\\|\\s+\\{\\s+file\\.index_backfills\\.iter\\(\\)"
       }
     }
   ]

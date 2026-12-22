@@ -3118,3 +3118,9 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes the rtdb-query-operators vectorized aggregate tests.
 - fix(query, value, plan): a group puts NULL with NULL at any depth, and `NullEquality` has two rules. Nothing was compiled, elaborated, proved or run.
   Owes the tests of `rtdb-value`, `rtdb-lang`, `rtdb-query-operators`, `rtdb-plan`, `rtdb-query` and `rtdb-sql`, Lean `RTDB.Query.Operators` and `RTDB.Query.Decorrelate`, Verus and link `three_valued`, and shell `page-exclusion` with its mutants.
+- fix(erasure,row-deadlines,cell-due,writer)!: a reaction's place and a section built after its file no longer outlive an erase. Nothing was compiled, elaborated, proved or run, except the text scan of the shell rules.
+  Reaction progress is keyed by `change_place` under the lineage secret, so an installation that holds reaction progress has to be reset. A wake whose newest change is at or before an erase keeps the erase pending (`wake_of_erased`).
+  An index backfill beside rows later than the erase is now reached (`footprint::may_end`): a child can retract an inherited version before it applies the mask.
+  Owes `cargo test --locked -p rtdb-row-deadlines -p rtdb-cell-due -p rtdb-erasure -p rtdb-cell row_deadline -p rtdb-writer reaction -p rtdb-host --test sealed_changes`, and mutants for the four new rules of `deadline-copies`.
+  No test drives a hosted erase whose reaction handler never consumes, or a fork whose child retracts an inherited version before the mask. No law states either rule.
+  The census register is unchanged: a `CensusCounter.key` and a group's named places are operator configuration and can still name an erased row, in the register history of every kept image. No incident names them yet.

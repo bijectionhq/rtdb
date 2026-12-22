@@ -659,7 +659,7 @@ async fn the_copies_of_an_ended_deadline_are_cleared_and_a_live_one_keeps_its_ow
     for timer in [&erased, &live] { arm(&registers, &pool, db, timer, "test").await.unwrap(); }
     registers.fired_dues().record(&pool, &FiredDue { db, timer: erased.clone() }).await.unwrap();
 
-    let kept = Some(rtdb_value::coord::Version(1));
+    let kept = Some(rtdb_log::deadline::KeptHistory { oldest: rtdb_value::coord::Version(1), erased: rtdb_value::coord::Version(1) });
     assert!(!clear_ended_copies(&registers, &pool, db, Some(&log), None, &memory).await.unwrap(), "a live head is never forgotten");
     assert!(clear_ended_copies(&registers, &pool, db, Some(&log), kept, &memory).await.unwrap());
 

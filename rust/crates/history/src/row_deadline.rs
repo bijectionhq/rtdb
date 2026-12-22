@@ -129,6 +129,14 @@ impl Slots {
 
     pub fn get(&self, role: &str) -> Option<Slot> { self.0.get(role).map(IndexedSlot::slot) }
 
+    /// The newest change an outstanding reaction wake covers.
+    pub fn wake_observed_through(&self) -> Option<u64> {
+        match self.0.get(REACTION_PURPOSE)? {
+            IndexedSlot::Reaction { observed_through, .. } => Some(*observed_through),
+            IndexedSlot::ArmedByWrite(_) | IndexedSlot::RekeyedByRestore { .. } => None,
+        }
+    }
+
     pub fn arming_events(&self) -> impl Iterator<Item = Uuid> + '_ {
         self.0.values().map(IndexedSlot::arming_event_id)
     }

@@ -7,7 +7,7 @@ use rtdb_typed::{
     changes::{KeySelector, WriterChangeCursor, lanes::{Lane, LaneCommit, LaneGuard, LaneOrigin, LaneProgress, LanePublication, LaneRetirement, Layout, stale_layout}},
     submit::reaction::{AdmittedInterest, ReactionAddress, ReactionFiring, ReactionLaneLookup},
 };
-use rtdb_value::{coord::Version, error::Result, hash::Digest};
+use rtdb_value::{coord::Version, error::Result, hash::Digest, id::Iid};
 use uuid::Uuid;
 
 use super::{KeyNamespace, DueTarget, RowDeadlineIndex, RowDeadlineTimer, TreeEdits, enrollments::edit_reaction_layout, invalid, prefix_keys, strictly_after};
@@ -27,7 +27,7 @@ impl RowDeadlineIndex<'_> {
         &self, roots: RowDeadlineRoots, address: &ReactionAddress, at: Version,
     ) -> Result<Option<LaneProgress<WriterChangeCursor>>> {
         let Some(root) = self.pages.root(roots.slots).await? else { return Ok(None); };
-        let key = progress_key(address);
+        let key = progress_key(self.progress_place(address)?);
         let rows = rtdb_cow_tree::scan(&self.pages, &root, key.clone()..strictly_after(key), self.memory).await?;
         let Some(row) = rows.first() else { return Ok(None); };
         let progress: LaneProgress<WriterChangeCursor> = decode_value(PROGRESS_FORMAT, &row.value)?;
@@ -42,7 +42,7 @@ impl RowDeadlineIndex<'_> {
     ) -> Result<RowDeadlineRoots> {
         let root = self.pages.root(roots.slots).await?;
         let slots = self.apply_slots(roots.slots, root.as_ref(), BTreeMap::from([
-            (progress_key(address), Some(encode_value(PROGRESS_FORMAT, progress)?)),
+            (progress_key(self.progress_place(address)?), Some(encode_value(PROGRESS_FORMAT, progress)?)),
         ]), None).await?;
         Ok(RowDeadlineRoots { slots, ..roots })
     }
@@ -317,10 +317,9 @@ fn progress_prefix(id: Uuid) -> Vec<u8> {
     key
 }
 
-fn progress_key(address: &ReactionAddress) -> Vec<u8> {
-    let (place, id) = ReactionAddress::parts(&address.row().row_key).expect("the reaction address has a place and an id");
+fn progress_key((id, place): (Uuid, Iid)) -> Vec<u8> {
     let mut key = progress_prefix(id);
-    key.extend_from_slice(place);
+    key.extend_from_slice(&place.0);
     key
 }
 
@@ -368,6 +367,7 @@ mod tests {
 
         fn index(&self, db: u128) -> RowDeadlineIndex<'_> {
             RowDeadlineIndex::new(&self.store, &self.memory, &self.pool, Db(Uuid::from_u128(db)))
+                .with_lineage(&rtdb_keys::memory::lineage_keys())
         }
 
         async fn enroll(&self, index: &RowDeadlineIndex<'_>) -> RowDeadlineRoots {

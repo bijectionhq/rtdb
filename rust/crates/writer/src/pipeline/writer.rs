@@ -3107,6 +3107,7 @@ impl WriteView<'_> {
             census_fence_reader: self.database.options.census_fence_reader.clone(),
             memory: Arc::clone(&self.database.options.memory),
             due_reporter: self.database.options.due_reporter.clone(),
+            lineage_keys: self.database.options.lineage_keys.clone(),
             writer_epoch,
             next: next(writer.acknowledged)?,
             stream: self.database.require_prefix()?.stream,

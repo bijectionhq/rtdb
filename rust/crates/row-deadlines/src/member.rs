@@ -9,7 +9,7 @@ use rtdb_typed::{
     changes::{KeySelector, WriterChangeCursor, lanes::{Lane, LaneCommit, LaneProgress, LanePublication, MemberProgress}},
     submit::reaction::{AdmittedInterest, ReactionAddress},
 };
-use rtdb_value::{coord::Version, error::{Anomaly, ConflictKind, Kind, Result}, hash::Digest};
+use rtdb_value::{coord::Version, error::{Anomaly, ConflictKind, Kind, Result}, hash::Digest, id::Iid};
 use uuid::Uuid;
 
 use super::{RowDeadlineIndex, TreeEdits, invalid, prefix_keys, strictly_after};
@@ -73,7 +73,7 @@ impl RowDeadlineIndex<'_> {
     /// The stored member progress of a non-keyed reaction place, absent before its first consume or fresh slot.
     pub async fn member_progress(&self, roots: RowDeadlineRoots, address: &ReactionAddress) -> Result<Option<MemberProgress>> {
         let Some(root) = self.pages.root(roots.slots).await? else { return Ok(None); };
-        let key = member_key(address);
+        let key = member_key(self.progress_place(address)?);
         let rows = rtdb_cow_tree::scan(&self.pages, &root, key.clone()..strictly_after(key), self.memory).await?;
         rows.first().map(|row| decode_value(MEMBER_FORMAT, &row.value)).transpose()
     }
@@ -84,7 +84,7 @@ impl RowDeadlineIndex<'_> {
     ) -> Result<RowDeadlineRoots> {
         let root = self.pages.root(roots.slots).await?;
         let slots = self.apply_slots(roots.slots, root.as_ref(), BTreeMap::from([
-            (member_key(address), Some(encode_value(MEMBER_FORMAT, &progress)?)),
+            (member_key(self.progress_place(address)?), Some(encode_value(MEMBER_FORMAT, &progress)?)),
         ]), None).await?;
         Ok(RowDeadlineRoots { slots, ..roots })
     }
@@ -116,10 +116,9 @@ fn member_prefix(id: Uuid) -> Vec<u8> {
     key
 }
 
-fn member_key(address: &ReactionAddress) -> Vec<u8> {
-    let (place, id) = ReactionAddress::parts(&address.row().row_key).expect("the reaction address has a place and an id");
+fn member_key((id, place): (Uuid, Iid)) -> Vec<u8> {
     let mut key = member_prefix(id);
-    key.extend_from_slice(place);
+    key.extend_from_slice(&place.0);
     key
 }
 
@@ -138,7 +137,8 @@ mod tests {
     async fn member_progress_is_reaction_cut_state_rewound_at_restore_and_removed_on_withdraw() {
         let objects = RegisterStore::in_memory();
         let memory = MemoryBudget::new(1 << 22);
-        let index = RowDeadlineIndex::new(&objects, &memory, &Pool::new("pool"), Db(Uuid::from_u128(1)));
+        let index = RowDeadlineIndex::new(&objects, &memory, &Pool::new("pool"), Db(Uuid::from_u128(1)))
+            .with_lineage(&rtdb_keys::memory::lineage_keys());
         let id = Uuid::from_u128(2);
         let table = TableName::new("app", "jobs").unwrap();
         let interest = ReactionInterest::new(id, table.clone(), None, None).unwrap();
@@ -158,5 +158,24 @@ mod tests {
             "a restore takes the progress of the selected cut, never above it");
         let withdrawn = index.withdraw_member_progress(rewound, id).await.unwrap();
         assert_eq!(index.member_progress(withdrawn, &address).await.unwrap(), None);
+    }
+
+    /// Progress stays after the last row of its place is erased, so its key holds a digest and no byte of the place.
+    #[tokio::test]
+    async fn progress_names_its_place_by_a_keyed_digest_only() {
+        let objects = RegisterStore::in_memory();
+        let memory = MemoryBudget::new(1 << 22);
+        let plain = || RowDeadlineIndex::new(&objects, &memory, &Pool::new("pool"), Db(Uuid::from_u128(1)));
+        let index = plain().with_lineage(&rtdb_keys::memory::lineage_keys());
+        let id = Uuid::from_u128(2);
+        let table = TableName::new("app", "jobs").unwrap();
+        let address = ReactionAddress::new(table.table_ref(), b"person@example.org", id).unwrap();
+        let roots = index.write_member_progress(RowDeadlineRoots::default(), &address, MemberProgress::through(Version(5))).await.unwrap();
+        for name in objects.list_all("due/").await.unwrap() {
+            let (bytes, _) = objects.get_tagged(&name).await.unwrap().unwrap();
+            assert!(!bytes.windows(18).any(|part| part == b"person@example.org"), "{name} holds the place");
+        }
+        assert_eq!(index.member_progress(roots, &address).await.unwrap().map(MemberProgress::after), Some(Version(5)));
+        assert!(plain().member_progress(roots, &address).await.is_err(), "an index without the lineage keys reads no progress");
     }
 }

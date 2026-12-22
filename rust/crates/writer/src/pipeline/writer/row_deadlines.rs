@@ -6,6 +6,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 use logkeeper_contract::{Head, Lsn, Refusal, SegmentId, VerifiedAppendError, Versioned, WriteError};
 use rtdb_row_deadlines::{DeadlineTransition, ExpiryDeadline, RestoredDeadlines, RowDeadlineIndex, RowRemovals, enrollments::ReactionEnrollment};
 use rtdb_history::row_deadline::{REACTION_PURPOSE, RowAddress};
+use rtdb_keys::lineage::LineageKeys;
 use rtdb_budget::memory::MemoryBudget;
 use {
     rtdb_log::{
@@ -460,7 +461,8 @@ impl WriterCore {
         let (log, roots, at) = self.keyed_read_head().await?;
         let objects = self.options().row_deadline_store.as_ref().ok_or_else(timer_unavailable)?;
         let pool = Pool::new(log.db.pool.name.as_str());
-        let index = RowDeadlineIndex::new(objects, &self.options().memory, &pool, Db(log.database()));
+        let index = RowDeadlineIndex::new(objects, &self.options().memory, &pool, Db(log.database()))
+            .with_lineage(self.applied_head()?.snapshot().lineage_keys());
         index.open_reaction_lane(roots, address, principal, at, guard).await
     }
 
@@ -470,7 +472,8 @@ impl WriterCore {
         let (log, roots, at) = self.keyed_read_head().await?;
         let objects = self.options().row_deadline_store.as_ref().ok_or_else(timer_unavailable)?;
         let pool = Pool::new(log.db.pool.name.as_str());
-        let index = RowDeadlineIndex::new(objects, &self.options().memory, &pool, Db(log.database()));
+        let index = RowDeadlineIndex::new(objects, &self.options().memory, &pool, Db(log.database()))
+            .with_lineage(self.applied_head()?.snapshot().lineage_keys());
         index.reaction_lane_for_firing(roots, firing, principal, at).await
     }
 
@@ -606,6 +609,7 @@ pub struct DeadlineWriter {
     objects: RegisterStore,
     memory: Arc<MemoryBudget>,
     reporter: Option<Arc<dyn DueReporter>>,
+    lineage_keys: LineageKeys,
 }
 
 impl Authority {
@@ -617,6 +621,7 @@ impl Authority {
             objects: self.row_deadline_store.clone()?,
             memory: Arc::clone(&self.memory),
             reporter: self.due_reporter.clone(),
+            lineage_keys: self.lineage_keys.clone(),
         })
     }
 }
@@ -737,7 +742,7 @@ impl DeadlineWriter {
         let log = &self.seat.log;
         let db = self.db;
         let pool = Pool::new(log.db.pool.name.as_str());
-        let index = RowDeadlineIndex::new(&self.objects, &self.memory, &pool, db);
+        let index = RowDeadlineIndex::new(&self.objects, &self.memory, &pool, db).with_lineage(&self.lineage_keys);
         let mut observed = log.head().await.map_err(read_failure)?;
         for _ in 0..8 {
             if observed.value.segment().is_none_or(|current| current.id != segment) {
@@ -1429,7 +1434,8 @@ mod tests {
     async fn a_matching_cursor_commit_rearms_through_its_own_write_in_the_deadline_append() {
         let objects = RegisterStore::in_memory();
         let memory = MemoryBudget::new(1 << 20);
-        let index = RowDeadlineIndex::new(&objects, &memory, &Pool::new("pool"), Db(Uuid::from_u128(1)));
+        let index = RowDeadlineIndex::new(&objects, &memory, &Pool::new("pool"), Db(Uuid::from_u128(1)))
+            .with_lineage(&rtdb_keys::memory::lineage_keys());
         let interest = Uuid::from_u128(3);
         let address = ReactionAddress::new(TableRef::new("app", "jobs"), b"place", interest).unwrap();
         assert_eq!(ReactionAddress::parts(&address.row().row_key), Some((b"place".as_slice(), interest)));
@@ -1471,7 +1477,8 @@ mod tests {
         let objects = RegisterStore::in_memory();
         let memory = MemoryBudget::new(1 << 20);
         let pool = Pool::new("pool");
-        let index = RowDeadlineIndex::new(&objects, &memory, &pool, Db(Uuid::from_u128(1)));
+        let index = RowDeadlineIndex::new(&objects, &memory, &pool, Db(Uuid::from_u128(1)))
+            .with_lineage(&rtdb_keys::memory::lineage_keys());
         let table = TableName::new("app", "jobs").unwrap();
         let principal = [3; 32];
         let id = Uuid::from_u128(2);
@@ -1614,6 +1621,7 @@ mod tests {
                 objects: RegisterStore::in_memory(),
                 memory: MemoryBudget::new(1 << 20),
                 reporter: None,
+                lineage_keys: rtdb_keys::memory::lineage_keys(),
             };
 
             // Group 1 (Lsn(1)): verified append propagates verified_bounds to DatabaseLog and creates W0.
@@ -1713,6 +1721,7 @@ mod tests {
             objects: RegisterStore::in_memory(),
             memory: MemoryBudget::new(1 << 20),
             reporter: None,
+            lineage_keys: rtdb_keys::memory::lineage_keys(),
         };
         let count = logkeeper_contract::MAX_APPEND_RECORDS as u64 + 1;
         let records: Vec<_> = (1..=count)
@@ -1780,6 +1789,7 @@ mod tests {
             objects: RegisterStore::in_memory(),
             memory: MemoryBudget::new(1 << 20),
             reporter: None,
+            lineage_keys: rtdb_keys::memory::lineage_keys(),
         };
 
         // Multi-group deadline batch: while Group 0 is in flight, the stand is fenced.

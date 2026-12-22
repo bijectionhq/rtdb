@@ -37,7 +37,8 @@ pub enum ImagesHeld {
     Unregistered,
     /// The member's disposal finished and a lease on one of its keys is not yet past by keeper time.
     KeyLease,
-    /// A timer payload, a fired entry or a superseded index page can still hold the row key of an ended deadline.
+    /// A timer payload, a fired entry or a superseded index page can still hold the row key of an ended deadline, or a
+    /// reaction wake from the erase or before it is not consumed and can hold the erased row's place.
     Deadlines,
 }
 
@@ -124,11 +125,13 @@ impl Collector {
             return Ok(Standing::owed(ImagesHeld::KeyLease, entry.erase_by, now));
         }
         match self.images_through(member, issuer, position, now, &entry.units).await? {
-            Ok((through, inventory)) => {
+            Ok((through, reflected_at, inventory)) => {
                 // Every kept root reflects the erase, so the committed deadlines name no erased row, and what they left
                 // behind can go. The record below covers both, so it waits for both.
                 let disposed = CollectionRecords::new(self.storage.store().as_ref()).disposal_settled(member).await?.is_some();
-                let kept = (!disposed && through > 0).then_some(rtdb_value::coord::Version(through));
+                let kept = (!disposed && through > 0).then_some(rtdb_log::deadline::KeptHistory {
+                    oldest: rtdb_value::coord::Version(through), erased: rtdb_value::coord::Version(reflected_at),
+                });
                 if !self.storage.clear_ended_deadlines(member, log, kept).await? {
                     return Ok(Standing::owed(ImagesHeld::Deadlines, entry.erase_by, now));
                 }
@@ -157,10 +160,11 @@ impl Collector {
         self.storage.open_head(&catalog)
     }
 
-    /// The oldest root `member` keeps, once everything it stores reflects the erase; zero where it keeps none.
+    /// The oldest root `member` keeps, zero where it keeps none, and the version from which its roots reflect the erase,
+    /// once everything it stores reflects it.
     pub(in crate::passes) async fn images_through(
         &self, member: Uuid, issuer: Uuid, position: u64, now: Witnessed, units: &[[u8; 32]],
-    ) -> Result<std::result::Result<(u64, [u8; 32]), ImagesHeld>> {
+    ) -> Result<std::result::Result<(u64, u64, [u8; 32]), ImagesHeld>> {
         let store = self.storage.store();
         let records = CollectionRecords::new(store.as_ref());
         if self.storage.fork_staging(rtdb_store::register::Db(member))?.has_writers().await? {
@@ -172,7 +176,7 @@ impl Collector {
             if records.any_writer_claim_before(member, 1).await? {
                 return Ok(Err(ImagesHeld::Upload));
             }
-            return Ok(if disposal.lease_deadline.judge(now) == DeadlineVerdict::Past { Ok((disposal.end, image_inventory(member, &BTreeSet::new(), BTreeSet::new()))) } else { Err(ImagesHeld::KeyLease) });
+            return Ok(if disposal.lease_deadline.judge(now) == DeadlineVerdict::Past { Ok((disposal.end, disposal.end, image_inventory(member, &BTreeSet::new(), BTreeSet::new()))) } else { Err(ImagesHeld::KeyLease) });
         }
         let pages = store.list(Some(&page_directory(database_id(member))?)).await?;
         let claims = records.claims(member).await?;
@@ -282,7 +286,7 @@ impl Collector {
                 return Ok(Err(ImagesHeld::KeyLease));
             }
         }
-        Ok(Ok((kept.oldest().unwrap_or_default(), image_inventory(member, roots, names))))
+        Ok(Ok((kept.oldest().unwrap_or_default(), reflected_at, image_inventory(member, roots, names))))
     }
 
     /// Every database `member` descends from, whose erase jobs reach its files: those its newest root names and those the

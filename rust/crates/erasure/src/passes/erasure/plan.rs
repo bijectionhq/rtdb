@@ -958,6 +958,21 @@ mod tests {
         let unplanned = file(7, 7, vec![publication::DerivedFile { planned: None, ..derived(5, history(), Some(9)) }]);
         assert_eq!(erased.held_artefacts(&table, &unplanned).await.unwrap(), BTreeSet::from([key(5)]), "a derived file with no mark is held");
 
+        let later = publication::File {
+            index_backfills: vec![backfill(12, None), backfill(14, Some(6))],
+            ..file(7, 7, Vec::new())
+        };
+        let later = publication::File {
+            summary: later.summary.map(|mut summary| {
+                let temporal = summary.metadata.get_or_insert_default().temporal_metadata.get_or_insert_default();
+                temporal.min_system_from = Some(101);
+                summary
+            }),
+            ..later
+        };
+        assert_eq!(erased.held_artefacts(&table, &later).await.unwrap(), BTreeSet::from([key(12)]),
+            "a section planned before the erase can retract an erased version on a file of later rows");
+
         let elsewhere = publication::File {
             index_backfills: vec![backfill(7, None)],
             ..file(8, 9, vec![derived(6, history(), None)])

@@ -469,7 +469,8 @@ impl RetentionPlan {
         let in_force = RestorableFloor::from_head(&self.observed).map_err(rtdb_log::log_error)?;
         let pool = Pool::new(log.db.pool.name.as_str());
         let index = self.objects.as_ref().map(|objects|
-            rtdb_row_deadlines::RowDeadlineIndex::new(objects, &self.memory, &pool, Db(log.database())));
+            rtdb_row_deadlines::RowDeadlineIndex::new(objects, &self.memory, &pool, Db(log.database()))
+                .with_lineage(head.snapshot().lineage_keys()));
         let slots = log.retained_deadline_slots(&self.observed).await.map_err(rtdb_log::log_error)?;
         let after = if let (Some(index), Some(slots)) = (&index, slots) && !head.meta.placed() {
             let roots = RowDeadlineRoots { slots: Some(slots), fired: None };

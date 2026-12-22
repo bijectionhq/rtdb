@@ -9,6 +9,15 @@ pub struct RowDeadlineRoots {
     pub fired: Option<Digest32>,
 }
 
+/// The history a database still answers from while an erase of it is reviewed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct KeptHistory {
+    /// The oldest root it keeps. No restore selects a version below it.
+    pub oldest: rtdb_value::coord::Version,
+    /// The version at or above which every kept root reflects the erase.
+    pub erased: rtdb_value::coord::Version,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RowDeadlineAppend {
     at: Lsn,

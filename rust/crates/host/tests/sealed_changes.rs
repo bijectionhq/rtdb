@@ -940,7 +940,8 @@ async fn reaction_debt_observes_the_armed_successor_at_the_conversion_root() {
     let logs = Arc::new(CellLogs(cell.logs().clone()));
     let log = logs.of(&pool).await.unwrap().database(db.0);
     let memory = MemoryBudget::new(1 << 20);
-    let index = RowDeadlineIndex::new(registers.directory().shared().objects(), &memory, &pool, db);
+    let index = RowDeadlineIndex::new(registers.directory().shared().objects(), &memory, &pool, db)
+        .with_lineage(&rtdb_keys::memory::lineage_keys());
     let id = Uuid::from_u128(u128::MAX);
     let table = table();
     let address = ReactionAddress::new(table.table_ref(), PLACE, id).unwrap();

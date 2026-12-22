@@ -89,7 +89,8 @@ impl WriterCore {
         let Some(objects) = &self.options.row_deadline_store else { return Ok(None); };
         let Some(slots) = log.retained_deadline_slots(observed).await.map_err(rtdb_log::log_error)? else { return Ok(None); };
         let pool = Pool::new(log.db.pool.name.as_str());
-        let index = RowDeadlineIndex::new(objects, &self.options.memory, &pool, Db(log.database()));
+        let index = RowDeadlineIndex::new(objects, &self.options.memory, &pool, Db(log.database()))
+            .with_lineage(head.snapshot().lineage_keys());
         let roots = RowDeadlineRoots { slots: Some(slots), fired: None };
         match cap {
             None => index.reaction_history_after(roots, head.cut().basis.version()).await,

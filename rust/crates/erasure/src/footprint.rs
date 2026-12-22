@@ -110,6 +110,15 @@ pub fn may_hold(table: &TableRef, file: &publication::File, erased: &ErasedSubje
     {
         return Ok(false);
     }
+    may_end(table, file, erased)
+}
+
+/// Whether some event in `file` may be of an erased subject, at any time. An index entry follows the event that ends its
+/// version, so a file whose own versions all come after the erase can still store the key of an erased one: a child ends
+/// a version it inherited before it applies the erase of its ancestor.
+pub fn may_end(table: &TableRef, file: &publication::File, erased: &ErasedSubjects) -> Result<bool> {
+    let Some(subjects) = erased.reach(table) else { return Ok(false) };
+    let Some(summary) = &file.summary else { return Ok(true) };
     Ok(match summary.iid_prefixes()? {
         Some(range) => subjects.keys().any(|iid| range.may_hold(*iid)),
         None => true,
@@ -160,13 +169,14 @@ fn is_write_history(artefact: &publication::DerivedFile) -> bool {
     artefact.metadata.as_ref().is_some_and(|record| record.kind() == ENTITY_HISTORY_DESCRIPTOR.id.as_str())
 }
 
-/// Reaches the supplied objects whole where the file may hold a subject.
+/// Reaches the supplied objects whole where the file passes `gate`.
 fn derived<'a>(
     kind: PageKind, site: &Site<'a>, erased: &ErasedSubjects,
+    gate: fn(&TableRef, &publication::File, &ErasedSubjects) -> Result<bool>,
     objects: impl FnOnce(&'a publication::File) -> Vec<&'a publication::PhysicalObject>,
 ) -> Result<Vec<ObjectReach>> {
     let Site::File { table, file } = site else { return Ok(Vec::new()) };
-    if !may_hold(table, file, erased)? { return Ok(Vec::new()) }
+    if !gate(table, file, erased)? { return Ok(Vec::new()) }
     let mut reached = Vec::new();
     for physical in objects(file) {
         if let Some(object) = object_key(physical)? {
@@ -183,7 +193,7 @@ pub struct WriteHistoryLocator;
 impl Locator for WriteHistoryLocator {
     fn kind(&self) -> PageKind { PageKind::WriteHistory }
     async fn reach(&self, site: &Site<'_>, erased: &ErasedSubjects, _: &dyn PageIndex) -> Result<Vec<ObjectReach>> {
-        derived(self.kind(), site, erased, |file| file.artefacts.iter().filter(|artefact| is_write_history(artefact))
+        derived(self.kind(), site, erased, may_hold, |file| file.artefacts.iter().filter(|artefact| is_write_history(artefact))
             .filter_map(|artefact| artefact.object.as_ref()).collect())
     }
 }
@@ -195,8 +205,11 @@ pub struct ArtefactLocator;
 impl Locator for ArtefactLocator {
     fn kind(&self) -> PageKind { PageKind::Artefact }
     async fn reach(&self, site: &Site<'_>, erased: &ErasedSubjects, _: &dyn PageIndex) -> Result<Vec<ObjectReach>> {
-        derived(self.kind(), site, erased, |file| file.unit_set.iter()
-            .chain(file.index_backfills.iter().flat_map(publication::IndexBackfill::objects)).collect())
+        let mut reached = derived(self.kind(), site, erased, may_hold, |file| file.unit_set.iter().collect())?;
+        reached.extend(derived(self.kind(), site, erased, may_end, |file| {
+            file.index_backfills.iter().flat_map(publication::IndexBackfill::objects).collect()
+        })?);
+        Ok(reached)
     }
 }
 
@@ -357,7 +370,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_per_owner_ordered_section_on_a_later_trie_is_untouched_by_an_earlier_erase() {
+    async fn an_ordered_section_on_a_later_trie_is_reached_since_it_can_retract_an_erased_version() {
         let (table, erased) = subjects();
         let mut later = file(101);
         later.index_backfills.push(publication::IndexBackfill {
@@ -366,6 +379,11 @@ mod tests {
             planned: None,
         });
         let reached = footprint(&Site::File { table: &table, file: &later }, &erased, &Routed(None)).await.unwrap();
-        assert!(reached.is_empty());
+        assert_eq!(reached.iter().map(|object| object.kind).collect::<Vec<_>>(), [PageKind::Artefact], "the rows themselves are later data");
+
+        let elsewhere = Some(rtdb_format::IidPrefixRange::covering(Iid([9; 16]), Iid([9; 16])));
+        later.summary = later.summary.take().map(|summary| summary.with_iid_prefixes(elsewhere));
+        let reached = footprint(&Site::File { table: &table, file: &later }, &erased, &Routed(None)).await.unwrap();
+        assert!(reached.is_empty(), "no event of the file ends a version of the subject");
     }
 }

@@ -78,6 +78,7 @@ pub(in crate::pipeline) struct Authority {
     pub(super) census_fence_reader: Option<Arc<dyn crate::CensusFenceReader>>,
     pub(super) memory: Arc<rtdb_budget::memory::MemoryBudget>,
     pub(super) due_reporter: Option<Arc<dyn crate::due::DueReporter>>,
+    pub(super) lineage_keys: rtdb_keys::lineage::LineageKeys,
     pub(in crate::pipeline) writer_epoch: AppendAuthority,
     pub(super) next: Lsn,
     /// The writer's stream map, which places each frame it appends on the version line.

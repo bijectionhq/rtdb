@@ -18,12 +18,13 @@ use bytes::Bytes;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_value::object::PhysicalObjectName;
 use rtdb_format::cow_page::{PageDescriptor, PageDigest, RootRef, Row, digest};
+use rtdb_keys::lineage::LineageKeys;
 use rtdb_log::deadline::RowDeadlineRoots;
-use rtdb_typed::submit::reaction::ReactionDebtChange;
+use rtdb_typed::submit::reaction::{ReactionAddress, ReactionDebtChange};
 use rtdb_history::row_deadline::{Armed, FiredKey, FiredRow, KeyNamespace, RowAddress, RowRange, Slots, armings::{Armings, FoldedRow, FoldedRowDeadline}, reconcile_restored_slots, row_prefix, table_prefix};
 use rtdb_store::register::{Db, Pool, RegisterStore};
 use rtdb_store::value_envelope::{decode_value, encode_value};
-use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::{EntityId, TableRef}, index_key::ordered_instant, ordered::StructFields, timestamp::Timestamp, value::Value};
+use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::{EntityId, Iid, TableRef}, index_key::ordered_instant, ordered::StructFields, timestamp::Timestamp, value::Value};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -345,6 +346,7 @@ struct DeadlineEdits {
 pub struct RowDeadlineIndex<'a> {
     pages: DeadlinePages<'a>,
     memory: &'a Arc<MemoryBudget>,
+    lineage: Option<LineageKeys>,
 }
 
 #[derive(Clone, Copy)]
@@ -359,7 +361,24 @@ impl<'a> RowDeadlineIndex<'a> {
         Self {
             pages: DeadlinePages { objects, prefix, allocation: Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes()), next: AtomicU64::new(0) },
             memory,
+            lineage: None,
         }
+    }
+
+    /// The index with the keys that name a reaction's place in its progress. Every other operation works without them.
+    pub fn with_lineage(mut self, keys: &LineageKeys) -> Self {
+        self.lineage = Some(keys.clone());
+        self
+    }
+
+    /// The keyed digest a reaction's progress names `address`'s place by.
+    ///
+    /// Progress outlives the rows of its place, since a row that comes back must not deliver a consumed change again. A
+    /// place can equal an erased row's key, so no progress key holds one.
+    fn progress_place(&self, address: &ReactionAddress) -> Result<(Uuid, Iid)> {
+        let (place, id) = ReactionAddress::parts(&address.row().row_key).ok_or_else(|| invalid("Invalid reaction address"))?;
+        let keys = self.lineage.as_ref().ok_or_else(|| invalid("Reaction progress needs the lineage keys of its database"))?;
+        Ok((id, keys.change_place(&address.row().table, place)))
     }
 
     pub async fn copy_from(&self, source: &Self, roots: RowDeadlineRoots) -> Result<()> {

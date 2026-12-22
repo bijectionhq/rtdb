@@ -82,8 +82,9 @@ impl WriterCore {
         let (log, roots, at) = self.gate_read_head().await?;
         let objects = self.options.row_deadline_store.as_ref().ok_or_else(authority_unavailable)?;
         let pool = Pool::new(log.db.pool.name.as_str());
-        let index = RowDeadlineIndex::new(objects, &self.options.memory, &pool, Db(log.database()));
         let head = self.applied_head()?;
+        let index = RowDeadlineIndex::new(objects, &self.options.memory, &pool, Db(log.database()))
+            .with_lineage(head.snapshot().lineage_keys());
         if head.cut().basis.version() != at {
             return Err(Anomaly::from_code(crate::errors::ROW_DEADLINE_EDIT,
                 "The firing gate's predecessor moved during its structural check"));

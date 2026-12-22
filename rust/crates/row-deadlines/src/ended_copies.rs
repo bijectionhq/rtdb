@@ -5,6 +5,9 @@
 //! The slot tree at the head never does: the append that erases a row ends its deadlines
 //! ([`RowDeadlineIndex::removed`]).
 //!
+//! A reaction wake names its row's place, and a place can equal the row's key. The erase wakes the reaction too, so the
+//! wake stays until its handler consumes it or its enrollment is withdrawn ([`RowDeadlineIndex::wake_of_erased`]).
+//!
 //! A sweep needs no clock. Every publisher stages over the roots of one head version and publishes by a compare and swap
 //! of that version. So an object that was listed before the head moved, and that the moved head does not reach, was
 //! staged for a version that can no longer be published (Lean `RTDB.Erase.DeadlineSweep`).
@@ -13,10 +16,11 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_format::cow_page::{PageDigest, RootRef};
 use rtdb_history::row_deadline::{KeyNamespace, RowAddress, RowRange, Slots};
-use rtdb_log::deadline::RowDeadlineRoots;
+use rtdb_log::deadline::{KeptHistory, RowDeadlineRoots};
 use rtdb_store::value_envelope::decode_value;
 use rtdb_typed::submit::reaction::ReactionAddress;
 use rtdb_value::{coord::Version, error::Result};
+use uuid::Uuid;
 
 use super::{
     ROW_DEADLINE_SLOT_FORMAT, RowDeadlineIndex, TreeEdits, prefix_keys,
@@ -58,6 +62,35 @@ impl RowDeadlineIndex<'_> {
             if self.checkpoint_rows(checkpoint).await?.is_some() { return Ok(true); }
         }
         Ok(false)
+    }
+
+    /// The enrollment of a wake that can still name an erased row's place, in the head's slots or in a checkpoint at or
+    /// below the oldest kept root.
+    ///
+    /// The erase is a change of its row's place, so a wake whose newest change lies past it covers a later one: a row the
+    /// erase does not cover had the place then. A wake a newer checkpoint holds was already outstanding at the newest one
+    /// at or below the oldest kept root, which reflects the erase, so the newer ones need no search.
+    pub async fn wake_of_erased(&self, roots: RowDeadlineRoots, kept: KeptHistory) -> Result<Option<Uuid>> {
+        let Some(root) = self.pages.root(roots.slots).await? else { return Ok(None) };
+        if let Some(found) = self.wake_in(&root, kept.erased).await? { return Ok(Some(found)); }
+        for (_, checkpoint) in self.cuts_through(&root, kept.oldest).await? {
+            let (base, _) = self.pages.root_at(PageDigest(checkpoint)).await?;
+            if let Some(found) = self.wake_in(&base, kept.erased).await? { return Ok(Some(found)); }
+        }
+        Ok(None)
+    }
+
+    async fn wake_in(&self, root: &RootRef, erased: Version) -> Result<Option<Uuid>> {
+        let mut found = None;
+        let rows = RowRange { table: None, start: &[], end: None }.fired_keys();
+        rtdb_cow_tree::visit(&self.pages, root, rows, self.memory, |row| {
+            let (address, slots): (RowAddress, Slots) = decode_value(ROW_DEADLINE_SLOT_FORMAT, &row.value)?;
+            if slots.wake_observed_through().is_some_and(|through| through <= erased.0) {
+                found = ReactionAddress::parts(&address.row_key).map(|(_, enrollment)| enrollment);
+            }
+            Ok(found.is_none())
+        }).await?;
+        Ok(found)
     }
 
     async fn cuts_through(&self, root: &RootRef, through: Version) -> Result<Vec<(Vec<u8>, [u8; 32])>> {
@@ -134,7 +167,6 @@ mod tests {
     use rtdb_history::row_deadline::Edit;
     use rtdb_store::register::{Db, Pool, RegisterStore};
     use rtdb_value::id::TableRef;
-    use uuid::Uuid;
 
     fn row(key: &[u8]) -> RowAddress { RowAddress { table: TableRef::new("public", "holds"), row_key: key.to_vec() } }
 
@@ -191,6 +223,38 @@ mod tests {
         index.delete_unreached(stored, live, None).await.unwrap();
         assert_eq!(index.slots(staged, &row(b"b")).await.unwrap(), armed(2));
         assert_eq!(index.slots(staged, &row(b"a")).await.unwrap(), armed(1));
+    }
+
+    /// A wake the erase armed holds the review until it is consumed, in the head and in the checkpoint a restore could
+    /// return to. A wake for a later change does not.
+    #[tokio::test]
+    async fn a_wake_at_or_before_the_erase_holds_the_review_until_no_kept_root_has_it() {
+        let objects = RegisterStore::in_memory();
+        let memory: Arc<MemoryBudget> = MemoryBudget::new(1 << 24);
+        let index = RowDeadlineIndex::new(&objects, &memory, &Pool::new("pool"), Db(Uuid::from_u128(1)));
+        let enrollment = Uuid::from_u128(7);
+        let place = |name: &[u8]| ReactionAddress::new(TableRef::new("public", "holds"), name, enrollment).unwrap().row().clone();
+        let wake = |at: u64, event: u128| {
+            let mut slots = Slots::default();
+            slots.observe_reaction(at, || Uuid::from_u128(event)).unwrap();
+            slots
+        };
+        let kept = |oldest, erased| KeptHistory { oldest: Version(oldest), erased: Version(erased) };
+        let woken = index.stage_rows(RowDeadlineRoots::default(), BTreeMap::from([(place(b"erased-place"), wake(5, 1))])).await.unwrap();
+        let woken = index.record_reaction_cut(woken, Version(5)).await.unwrap();
+        assert_eq!(index.wake_of_erased(woken, kept(5, 5)).await.unwrap(), Some(enrollment));
+        assert_eq!(index.wake_of_erased(woken, kept(4, 4)).await.unwrap(), None, "the change lies past that erase");
+
+        let consumed = index.stage_rows(woken, BTreeMap::from([
+            (place(b"erased-place"), Slots::default()), (place(b"other-place"), wake(8, 2)),
+        ])).await.unwrap();
+        let consumed = index.record_reaction_cut(consumed, Version(8)).await.unwrap();
+        assert_eq!(index.wake_of_erased(consumed, kept(6, 5)).await.unwrap(), Some(enrollment), "a restore to version 6 delivers it");
+        let trimmed = index.trim_reaction_cuts_below(consumed, Version(8)).await.unwrap();
+        assert_eq!(index.wake_of_erased(trimmed, kept(8, 5)).await.unwrap(), None);
+        let stored = index.list_stored().await.unwrap();
+        index.delete_unreached(stored, trimmed, None).await.unwrap();
+        assert!(!stores(&objects, b"erased-place").await);
     }
 
     #[test]

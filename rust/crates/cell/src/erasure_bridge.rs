@@ -230,7 +230,7 @@ struct PoolDeadlineCopies {
 #[async_trait::async_trait]
 impl rtdb_erasure::DeadlineCopies for PoolDeadlineCopies {
     async fn clear_ended(
-        &self, database: Uuid, log: Option<&DatabaseLog>, kept: Option<rtdb_value::coord::Version>,
+        &self, database: Uuid, log: Option<&DatabaseLog>, kept: Option<rtdb_log::deadline::KeptHistory>,
     ) -> Result<bool> {
         self.reporter.clear_ended_row_deadlines(database, log, kept, &self.memory).await
     }

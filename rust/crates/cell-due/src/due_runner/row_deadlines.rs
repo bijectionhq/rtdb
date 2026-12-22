@@ -5,7 +5,7 @@ use logkeeper_contract::{Head, Refusal, WriteError};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_row_deadlines::{RowDeadlineIndex, RowDeadlineTimer};
 use rtdb_history::row_deadline::{RowAddress, RowRange};
-use rtdb_log::{DatabaseLog, KeeperTime, PoolLog, deadline::{RowDeadlineHead, RowDeadlineRoots}};
+use rtdb_log::{DatabaseLog, KeeperTime, PoolLog, deadline::{KeptHistory, RowDeadlineHead, RowDeadlineRoots}};
 use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_value::error::{Anomaly, Result};
 
@@ -104,13 +104,16 @@ pub async fn stage_move(
 /// Clears the stored copies of `db`'s ended deadlines, whose payloads and names hold row keys, and answers whether none
 /// is left. The database has resolved every erase the caller asks for, so its committed slots name no erased row.
 ///
-/// `kept` is the oldest root the database still answers from. Without one nothing reads the database again, and all its
+/// `kept` is the history the database still answers from. Without one nothing reads the database again, and all its
 /// copies go. A copy written after this read names a row the resolved slots name, except by a process that read the slots
 /// before the erase and then stopped: [`fire_timer`] and the writer's reservation withdraw what such a read recorded.
 ///
+/// A reaction wake from the erase or before it can name an erased row's place. It is a promise to the reaction's handler,
+/// so it is waited for and never dropped: the handler consumes it, or an operator withdraws the enrollment.
+///
 /// `false` leaves the review owed, so the erase stays pending and its deadline pages.
 pub async fn clear_ended_copies(
-    registers: &DueStore, local: &Pool, db: Db, log: Option<&DatabaseLog>, kept: Option<rtdb_value::coord::Version>,
+    registers: &DueStore, local: &Pool, db: Db, log: Option<&DatabaseLog>, kept: Option<KeptHistory>,
     memory: &Arc<MemoryBudget>,
 ) -> Result<bool> {
     let head = match log {
@@ -182,11 +185,14 @@ pub async fn clear_ended_copies(
         if ended {
             // An end takes no further publication, so it fences the listing by itself.
             let retained = RowDeadlineRoots { slots: annex.retained_deadline_slots, fired: None };
-            if index.owes_scrub(roots, kept).await? || index.owes_scrub(retained, kept).await? { return Ok(false); }
+            if index.owes_scrub(roots, kept.oldest).await? || index.owes_scrub(retained, kept.oldest).await? { return Ok(false); }
+            if waits_for_wake(&index, db, roots, kept).await? || waits_for_wake(&index, db, retained, kept).await? { return Ok(false); }
             index.delete_unreached(stored, roots, annex.retained_deadline_slots).await?;
             return Ok(true);
         }
-        let scrubbed = index.scrub_reaction_cuts(roots, kept).await?;
+        // No restore selects a version below the oldest kept root, so the checkpoint it would read is the oldest needed.
+        let trimmed = index.trim_reaction_cuts_below(roots, kept.oldest).await?;
+        let scrubbed = index.scrub_reaction_cuts(trimmed, kept.oldest).await?;
         let before = observed.version;
         match log.compare_row_deadline_roots(observed, scrubbed).await {
             // A transaction can still be reading the checkpoints just replaced, so their pages go in the next review.
@@ -194,13 +200,21 @@ pub async fn clear_ended_copies(
             Ok(moved) => {
                 if !rtdb_row_deadlines::fences_publication(before.0, moved.version.0) { return Ok(false); }
                 index.delete_unreached(stored, roots, annex.retained_deadline_slots).await?;
-                return Ok(true);
+                let retained = RowDeadlineRoots { slots: annex.retained_deadline_slots, fired: None };
+                return Ok(!waits_for_wake(&index, db, roots, kept).await? && !waits_for_wake(&index, db, retained, kept).await?);
             }
             Err(WriteError::Definite(Refusal::HeadMoved { current } | Refusal::Ended { current })) => head = *current,
             Err(error) => return Err(rtdb_log::write_error(error)),
         }
     }
     Ok(false)
+}
+
+async fn waits_for_wake(index: &RowDeadlineIndex<'_>, db: Db, roots: RowDeadlineRoots, kept: KeptHistory) -> Result<bool> {
+    let Some(enrollment) = index.wake_of_erased(roots, kept).await? else { return Ok(false) };
+    tracing::warn!(database = %db, %enrollment, erased = kept.erased.0,
+        "An erase waits for a reaction wake that can name an erased row's place. Consume it or withdraw the enrollment.");
+    Ok(true)
 }
 
 /// Removes every deadline copy of a database that nothing reads in `pool` any more. A repeat finds the rest.
@@ -331,7 +345,8 @@ pub async fn convert_reaction_due(
     let Some(firing) = ReactionFiring::new(due.table.clone(), &due.row_key, due.event_id) else { return Ok(false); };
     let (place, id) = ReactionAddress::parts(&due.row_key).ok_or_else(|| invalid("Invalid keyed reaction address"))?;
     let memory = &opener.settings().memory;
-    let index = RowDeadlineIndex::new(registers.directory().shared().objects(), memory, pool, db);
+    let index = RowDeadlineIndex::new(registers.directory().shared().objects(), memory, pool, db)
+        .with_lineage(&opener.lineage_keys(db.0).await?);
     let buffers = opener.buffers();
     for _ in 0..8 {
         let observed = log.head().await.map_err(rtdb_log::log_error)?;
