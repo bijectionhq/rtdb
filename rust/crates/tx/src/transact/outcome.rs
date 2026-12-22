@@ -521,7 +521,8 @@ fn kept_event_of(
 impl ResolvedTransact {
     /// Whether the decoder reads back each part of the record that it can refuse for a value its type admits. A put is
     /// refused only for cells that nest too deeply, five messages below the record: effect, put, cells, cell and value. A
-    /// row effect without cells has no such value.
+    /// delete, an erase, a placement, a family erase and a census index have no such value: each of their fields is
+    /// written as its type holds it, and the decoder takes every value of that type.
     pub(super) fn check_carried(&self) -> Result<()> {
         let room = family::nesting::Room::at(5).ok_or_else(invalid_record)?;
         let opens = self.effects.iter().all(|carried| match carried {
@@ -1207,6 +1208,37 @@ mod tests {
         assert_ne!(forward, reverse);
         assert_eq!(first, second);
         Ok(())
+    }
+
+    /// The effects that `check_carried` counts as always readable, each with the values a stricter decoder would refuse.
+    #[test]
+    fn an_effect_without_cells_reads_back_as_it_was_written() {
+        let table = TableRef::new("", "a b");
+        let empty = Interval::new(Timestamp(5), Timestamp(5)).unwrap();
+        let ids = [
+            EntityId::Keyword(rtdb_value::id::Keyword::from_name(":in progress")), EntityId::String(String::new()),
+            EntityId::Integer(i64::MIN), EntityId::Uuid([0; 16]), EntityId::Binary(Vec::new()),
+        ];
+        let units = std::collections::BTreeSet::from([Vec::new(), vec![1]]);
+        let mut effects = vec![
+            Effect::FamilyErase { issuer: [0; 16], position: u64::MAX, units: Vec::new() },
+            Effect::FamilyErase { issuer: [1; 16], position: 0, units: vec![[2; 32], [2; 32]] },
+            Effect::CensusIndex { table: table.clone(), rows: Vec::new() },
+            Effect::CensusIndex { table: table.clone(), rows: vec![(Iid([3; 16]), Vec::new()), (Iid([3; 16]), vec![(empty, 0), (Interval::ALL, u64::MAX)])] },
+        ];
+        effects.extend([
+            PlacementClass::Home, PlacementClass::PlaceBy { column: String::new() },
+            PlacementClass::Group { name: String::new(), column: "c".into() },
+        ].map(|placement| Effect::Place { table: table.clone(), placement }));
+        for id in ids {
+            effects.push(Effect::Delete { table: table.clone(), id: id.clone(), valid: empty, units: units.clone() });
+            effects.push(Effect::DeletePlaced { table: table.clone(), id: id.clone(), iid: Iid([4; 16]), valid: Interval::ALL, units: Default::default() });
+            effects.push(Effect::EraseIid { table: table.clone(), id: id.clone(), iid: Iid([5; 16]) });
+            effects.push(Effect::Erase { table: table.clone(), id });
+        }
+        for carried in effects {
+            assert_eq!(effect_of(effect(&carried)).unwrap(), carried);
+        }
     }
 
     #[test]

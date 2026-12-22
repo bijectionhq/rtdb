@@ -4,6 +4,9 @@
 //!
 //! A decoder refuses bytes that leave out a field its value needs, or that hold a value its type does not admit, with
 //! [`INVALID_FAMILY_RECORD`](crate::errors::INVALID_FAMILY_RECORD): a family is schema-first, so nothing it reads is defaulted.
+//!
+//! What it reads was acknowledged. So each value that a type of this workspace can hold reads back unchanged: a decoder
+//! builds it with the constructor its author used, never with a parser of text that a person writes.
 
 use rtdb_value::{
     calendar::{CalendarDate, CivilDate, DateUnit},
@@ -78,15 +81,11 @@ pub(crate) fn entity_id_of(id: Option<proto::EntityId>) -> Result<EntityId> {
     use proto::entity_id::Kind;
     Ok(match required(required(id, "an entity id")?.kind, "an entity id's kind")? {
         Kind::String(value) => EntityId::String(value),
-        Kind::Keyword(value) => EntityId::Keyword(keyword(value)?),
+        Kind::Keyword(value) => EntityId::Keyword(Keyword::from_name(value)),
         Kind::Integer(value) => EntityId::Integer(value),
         Kind::Uuid(value) => EntityId::Uuid(array(value, "uuid id")?),
         Kind::Binary(value) => EntityId::Binary(value),
     })
-}
-
-fn keyword(name: String) -> Result<Keyword> {
-    Keyword::parse(name).map_err(|error| invalid(error.message.unwrap_or_default()))
 }
 
 pub(crate) fn iid_of(iid: Option<Vec<u8>>) -> Result<Iid> {
@@ -337,7 +336,7 @@ pub(crate) fn value(value: Option<proto::Value>) -> Result<Value> {
             months: required(interval.months, "an interval's months")?, days: required(interval.days, "an interval's days")?,
             nanoseconds: required(interval.nanoseconds, "an interval's nanoseconds")?,
         },
-        Kind::Keyword(name) => Value::Keyword(keyword(name)?),
+        Kind::Keyword(name) => Value::Keyword(Keyword::from_name(name)),
         Kind::Uuid(value) => Value::Uuid(array(value, "uuid")?),
         Kind::Uri(value) => Value::Uri(value),
         Kind::Oid(value) => Value::Oid(value),
@@ -398,6 +397,49 @@ mod tests {
         }
         let decoded = fields_of(Some(fields(&cells))).unwrap();
         assert_eq!(decoded.keys().collect::<Vec<_>>(), ["b", "a"], "a struct keeps its field order");
+    }
+
+    /// A client's keyword reaches a row by `Keyword::from_name`, which takes any text. A decoder that parses it again
+    /// reads another name, or refuses a record that was acknowledged.
+    #[test]
+    fn a_keyword_reads_back_as_it_was_written() {
+        for name in ["status", ":status", "::status", "in progress", ""] {
+            let keyword = Keyword::from_name(name);
+            assert_eq!(value(Some(value_of(&Value::Keyword(keyword.clone())))).unwrap(), Value::Keyword(keyword.clone()));
+            let id = EntityId::Keyword(keyword);
+            let read = entity_id_of(Some(entity_id(&id))).unwrap();
+            assert_eq!(read, id);
+            assert_eq!(read.handle_bytes(), id.handle_bytes(), "a row's address is the digest of its handle");
+        }
+    }
+
+    /// Values that a parser of their type would refuse or rewrite.
+    #[test]
+    fn a_value_at_the_edge_of_its_type_reads_back_as_it_was_written() {
+        let day = |day, unit| Value::Date(CalendarDate::new(day, unit));
+        let edges = vec![
+            Value::Utf8(String::new()), Value::Binary(Vec::new()), Value::FixedSizeBinary(Vec::new()), Value::Uuid([0; 16]),
+            Value::Uri(String::new()), Value::Uri("HTTP://EXAMPLE.com/%ab".into()), Value::Uri("bad uri".into()),
+            Value::F16(u16::MAX), Value::F32(f32::from_bits(u32::MAX)), Value::F64(f64::from_bits(u64::MAX)),
+            Value::Decimal(DecimalValue { unscaled: Vec::new(), precision: 0, scale: -1, bit_width: u16::MAX }),
+            Value::Decimal(DecimalValue { unscaled: vec![0, 0, 1], precision: 1, scale: 0, bit_width: 0 }),
+            day(CivilDate::MIN, DateUnit::Day), day(CivilDate::MAX, DateUnit::Millisecond),
+            Value::DateDay(i32::MIN), Value::DateMilli(i64::MAX),
+            Value::Time { value: i64::MIN, unit: TimeUnit::Second, bit_width: u8::MAX },
+            Value::Timestamp { value: i64::MIN, unit: TimeUnit::Nanosecond, timezone: Some(String::new()) },
+            Value::Timestamp { value: i64::MAX, unit: TimeUnit::Millisecond, timezone: Some("no such zone".into()) },
+            Value::Duration { value: i64::MIN, unit: TimeUnit::Second }, Value::IntervalYearMonth(i32::MIN),
+            Value::IntervalDayTime { days: i32::MIN, milliseconds: i32::MAX },
+            Value::IntervalMonthDayNano { months: i32::MIN, days: i32::MAX, nanoseconds: i64::MIN },
+            Value::IntervalMonthDayMicro { months: 0, days: 0, nanoseconds: 1 },
+            Value::TimestampTzRange { lower: i64::MAX, upper: i64::MIN },
+            Value::List(ListValue::from(Vec::new())), Value::Set(vec![Value::Null, Value::Null]),
+            Value::Map { entries: vec![(Value::Null, Value::I8(1)), (Value::Null, Value::I8(2))], sorted: true },
+            Value::Struct(StructFields::from([(String::new(), Value::Undefined)])),
+        ];
+        for edge in edges {
+            assert_eq!(format!("{:?}", value(Some(value_of(&edge))).unwrap()), format!("{edge:?}"));
+        }
     }
 
     #[test]
