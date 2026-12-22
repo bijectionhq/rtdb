@@ -231,6 +231,8 @@
     "proof::phase::Phase::start": "rust/crates/writer/src/pipeline/seat/phase.rs",
     "proof::cut_action::CutAction::classify": "rust/crates/writer/src/pipeline/writer/cut_action.rs",
     "proof::cut_action::checkpoint_sees_no_concurrent_change": "rust/crates/writer/src/pipeline/writer/cut_action.rs",
+    "proof::witness_time::WitnessTime::of": "rust/crates/writer/src/pipeline/writer/witness_time.rs",
+    "proof::witness_time::witness_interval_admissible": "rust/crates/writer/src/pipeline/writer/witness_time.rs",
     "proof::phase::Phase::vacate": "rust/crates/writer/src/pipeline/seat/phase.rs",
     "proof::phase::Phase::take_out": "rust/crates/writer/src/pipeline/seat/phase.rs",
     "proof::phase::Phase::put_back": "rust/crates/writer/src/pipeline/seat/phase.rs",
@@ -4420,6 +4422,40 @@
           "file": "verification/verus/retained_watch_ack/proof.rs",
           "function": "failed_append_answers",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "witness_time_at_the_before_bound": {
+      "defect": "A write takes an append witness interval whose ceiling reaches the request's before bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/witness_time.rs",
+          "find": "            Some(b) => ceiling < b,",
+          "replace": "            Some(b) => ceiling <= b,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/witness_time.rs",
+          "function": "of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "witness_time_unwitnessed_lower": {
+      "defect": "A keyed retry takes an append witness interval with no witness below it.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/witness_time.rs",
+          "find": "                if i64::MIN < lower && ceiling < h { Self::KeyedAtLower } else { Self::Refused }",
+          "replace": "                if ceiling < h { Self::KeyedAtLower } else { Self::Refused }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/witness_time.rs",
+          "function": "of",
+          "category": "postcondition not satisfied"
         }
       ]
     },

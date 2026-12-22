@@ -11,6 +11,7 @@ mod revocations;
 mod stages;
 mod submission;
 mod submission_time;
+mod witness_time;
 
 use cut_action::{CutAction, CutPhase, CutSubmissionKind};
 use decisions::resolve_prefetched;
@@ -19,6 +20,7 @@ use stages::{AppliedGroup, LoggedGroup};
 pub(in crate::pipeline) use stages::Unsent;
 pub(in crate::pipeline) use stages::answer::{AcknowledgedEnd, Answer};
 use submission::burst;
+use witness_time::WitnessTime;
 use revocations::{Observation, RevocationPoll};
 use super::fences::FenceEnrollmentPoll;
 #[cfg(test)]
@@ -407,15 +409,13 @@ impl Work {
         }) {
             return false;
         }
-        if let Some(before) = rtdb_tx::time_window::TimeWindow::of(&self.request).before
-            && ceiling >= before
-        {
-            return false;
+        let before = rtdb_tx::time_window::TimeWindow::of(&self.request).before.map(|before| before.0);
+        let horizon = self.request.retry_horizon().map(|horizon| horizon.0);
+        match WitnessTime::of(before, horizon, lower.0, ceiling.0) {
+            WitnessTime::Refused => false,
+            WitnessTime::Open => true,
+            WitnessTime::KeyedAtLower => self.request.admit_key(lower, meta).is_ok(),
         }
-        let Some(horizon) = self.request.retry_horizon() else {
-            return true;
-        };
-        lower > Timestamp::MIN && ceiling < horizon && self.request.admit_key(lower, meta).is_ok()
     }
 
     async fn prepare(

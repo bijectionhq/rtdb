@@ -170,6 +170,9 @@ use phase::{SeatEvent, SeatModel, seat_fresh, seat_step};
 // How a submission meets the flush cut in flight is checked verbatim (`CutAction::classify` ensures `cut_action`).
 #[path = "../../../rust/crates/writer/src/pipeline/writer/cut_action.rs"]
 mod cut_action;
+// When a write may take the append's witness interval as its commit time (`WitnessTime::of` ensures `witness_time`).
+#[path = "../../../rust/crates/writer/src/pipeline/writer/witness_time.rs"]
+mod witness_time;
 #[path = "../../../rust/crates/writer/src/pipeline/writer/submitted.rs"]
 mod pipeline;
 use pipeline::{Append, bind_settled};

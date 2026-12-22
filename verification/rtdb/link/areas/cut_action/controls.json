@@ -12,5 +12,19 @@
     "find": "        CutSubmissionKind::BarrierAfterCut => CutAction::DrainBeforeDispatch,",
     "replace": "        CutSubmissionKind::BarrierAfterCut => CutAction::ProceedConcurrently,",
     "theorem": "link_cut_action"
+  },
+  {
+    "name": "witness_time_ignores_the_before_bound",
+    "file": "rust/crates/writer/src/pipeline/writer/witness_time.rs",
+    "find": "        Some(b) => if b <= ceiling { WitnessTime::Refused } else { witness_horizon(horizon, lower, ceiling) },",
+    "replace": "        Some(b) => witness_horizon(horizon, lower, ceiling),",
+    "theorem": "link_witness_time"
+  },
+  {
+    "name": "witness_time_keyed_past_the_horizon",
+    "file": "rust/crates/writer/src/pipeline/writer/witness_time.rs",
+    "find": "        Some(h) => if i64::MIN < lower && ceiling < h { WitnessTime::KeyedAtLower } else { WitnessTime::Refused },",
+    "replace": "        Some(h) => if i64::MIN < lower { WitnessTime::KeyedAtLower } else { WitnessTime::Refused },",
+    "theorem": "link_witness_time"
   }
 ]

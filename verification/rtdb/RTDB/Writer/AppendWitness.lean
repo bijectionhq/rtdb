@@ -141,4 +141,79 @@ theorem earlier_sync_before_cutoff
   have grant := Window.assign_ge_hi prior hi
   exact ⟨known, by omega, ack.durable⟩
 
+/-! ### Taking the append's witness interval as the commit time
+
+`writer/src/pipeline/writer/witness_time.rs` `WitnessTime::of` (Verus area `retained_watch_ack`, link area
+`cut_action`) decides whether a batched write without a prepared witness may commit at a time in the interval
+`[lower, ceiling]` the seat can witness at append. `can_use_append_witness` takes its answer, asking the retry key's
+admission at `lower` only for `keyedAtLower`. -/
+
+/-- The decision on the append's witness interval. -/
+inductive Time where
+  | refused
+  | open
+  | keyedAtLower
+  deriving DecidableEq, Repr
+
+/-- The smallest signed 64-bit time: no witness was held. -/
+def unwitnessed : Int := -9223372036854775808
+
+/-- The decision for an interval that ends before the request's `before` bound, under its retry `horizon`. -/
+def timeUnder (horizon : Option Int) (lower ceiling : Int) : Time :=
+  match horizon with
+  | none => .open
+  | some h => if unwitnessed < lower ∧ ceiling < h then .keyedAtLower else .refused
+
+/-- The decision for the interval `[lower, ceiling]` under the request's `before` bound and retry `horizon`. -/
+def time (before horizon : Option Int) (lower ceiling : Int) : Time :=
+  match before with
+  | some b => if b ≤ ceiling then .refused else timeUnder horizon lower ceiling
+  | none => timeUnder horizon lower ceiling
+
+/-- Every time a write commits at lies in the interval. -/
+def Within (lower ceiling t : Int) : Prop := lower ≤ t ∧ t ≤ ceiling
+
+/-- The law: an admitted interval never reaches the request's `before` bound, and a keyed retry's interval lies above
+a real witness and below its horizon. So any commit time the append is stamped with, anywhere in the interval, is
+admissible for the request's window and for its retry key's horizon. -/
+theorem admitted_within_bounds {before horizon : Option Int} {lower ceiling t : Int}
+    (admitted : time before horizon lower ceiling ≠ .refused) (at_ : Within lower ceiling t) :
+    (∀ b, before = some b → t < b) ∧ (∀ h, horizon = some h → unwitnessed < lower ∧ t < h) := by
+  obtain ⟨low, high⟩ := at_
+  have under : timeUnder horizon lower ceiling ≠ .refused → ∀ h, horizon = some h → unwitnessed < lower ∧ t < h := by
+    intro ok h eq
+    subst eq
+    unfold timeUnder at ok
+    split at ok
+    · rename_i fits
+      exact ⟨fits.1, by omega⟩
+    · exact absurd rfl ok
+  cases hb : before with
+  | none =>
+    rw [hb] at admitted
+    exact ⟨by simp, under admitted⟩
+  | some b =>
+    rw [hb] at admitted
+    unfold time at admitted
+    split at admitted
+    · exact absurd rfl admitted
+    · rename_i below
+      exact ⟨fun b' eq => by cases eq; omega, under admitted⟩
+
+/-- Fault control: an interval whose ceiling reaches the `before` bound is refused, whatever the horizon. -/
+theorem ceiling_at_before_refused (horizon : Option Int) (lower ceiling : Int) :
+    time (some ceiling) horizon lower ceiling = .refused := by
+  simp [time]
+
+/-- Fault control: a keyed retry with no witness held is refused, however far its horizon. -/
+theorem unwitnessed_keyed_refused (before : Option Int) (h ceiling : Int) :
+    time before (some h) unwitnessed ceiling = .refused := by
+  cases before with
+  | none => simp [time, timeUnder]
+  | some b =>
+    unfold time
+    split
+    · rfl
+    · simp [timeUnder]
+
 end RTDB.Writer.AppendWitness
