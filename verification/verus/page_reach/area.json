@@ -149,9 +149,64 @@
     "proof::readback::published_shift": "rust/crates/fold-persisted/src/catalog/readback.rs",
     "proof::names::adoption": "verification/verus/page_reach/names.rs",
     "proof::names::possible": "verification/verus/page_reach/names.rs",
-    "proof::names::rejected_shift": "verification/verus/page_reach/names.rs"
+    "proof::names::rejected_shift": "verification/verus/page_reach/names.rs",
+    "proof::readback::retry": "rust/crates/fold-persisted/src/catalog/readback.rs",
+    "proof::retry::successor": "verification/verus/page_reach/retry.rs",
+    "proof::retry::attempts": "verification/verus/page_reach/retry.rs",
+    "proof::retry::tops": "verification/verus/page_reach/retry.rs"
   },
   "controls": {
+    "free_move": {
+      "defect": "Authorize another upload without consuming a row.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "find": "inventory.1 = left;",
+          "replace": "inventory.1 = inventory.1;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "function": "retry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "false_full": {
+      "defect": "Report physical exhaustion on a refusal after the final row.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "find": "inventory.1.checked_sub(1) else { return Err(refusal); }",
+          "replace": "inventory.1.checked_sub(1) else { return Ok(None); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "function": "retry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "false_race": {
+      "defect": "Report an unobserved reservation instead of physical exhaustion.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "find": "replacement(base, next, after, inventory.0) else { return Ok(None); }",
+          "replace": "replacement(base, next, after, inventory.0) else { return Err(refusal); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "function": "retry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "overlap": {
       "defect": "Accept a shift overlapping the stale preparation.",
       "mutate": [

@@ -80,6 +80,8 @@
 -- Distinct opaque top names and complete coverage of all terminal replies suffice for this retry bound to cover every permanent refusal.
 -- Even with no new children, n closed tops can require n further attempts.
 -- A full preparation with a closed name refuses without listing.
+-- At each refusal, physical exhaustion takes precedence over an empty retry budget.
+-- When a move fits but the budget is spent, return the original refusal unchanged.
 -- Changing the publication basis before ordering invalidates the preparation.
 -- Replay accepts an unchanged counter or a translation disjoint from the whole original interval.
 -- A translated checkpoint and its adopted sketches use one authenticated top.

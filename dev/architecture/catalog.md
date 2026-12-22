@@ -158,6 +158,9 @@ The [retry bound](../../verification/rtdb/RTDB/Reclaim/CatalogRetry.lean) gives 
 At width w and original base b, reaching retry k requires b + k × max(1, w) + w slots.
 A high observed reservation can require more.
 An inventory of n closed top keys with no higher child reservations can force all n retries even when w = 0.
+The [physical transition](../../rust/crates/fold-persisted/src/catalog/readback.rs) consumes one row only when it authorizes a move.
+When no moves fit, physical exhaustion takes precedence over an empty retry budget.
+With space left, a refusal beyond the budget returns the original error.
 On a stable, complete listing with distinct physical keys for distinct top images, every permanent refusal consumes a different listed name.
 A new concurrent reservation may instead cause a bounded refusal.
 An unobserved, longer competing preparation can still race for a future name.

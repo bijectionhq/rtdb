@@ -98,17 +98,26 @@ pub(super) fn shifted(next: u64, shift: u64) -> Option<u64> {
     if valid_count(end) { Some(end) } else { None }
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+    pub(super) open spec fn restart(base: u64, next: u64, after: u64, observed: u64) -> int {
+        let minimum = if next == base { after as int + 1 } else { after as int };
+        if observed as int > minimum { observed as int } else { minimum }
+    }
+
+    pub(super) open spec fn fits(base: u64, next: u64, after: u64, observed: u64) -> bool {
+        base <= next <= after &&
+            next as int + restart(base, next, after, observed) - base as int <= 0x4000_0000_0000_0000u64
+    }
+}
+
 /// Choose the first interval disjoint from the previous preparation
 /// and every observed child. Even a top-only move must advance the count
 /// so its top page commits to a different image.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures ({
-        let floor = if next == base { after as int + 1 } else { after as int };
-        let start = if observed as int > floor { observed as int } else { floor };
-        &&& out.is_some() == (base <= next <= after &&
-            next as int + start - base as int <= 0x4000_0000_0000_0000u64)
-        &&& out matches Some(shift) ==> shift as int == start - base as int
-    }),
+    ensures
+        out.is_some() == fits(base, next, after, observed),
+        out matches Some(shift) ==> shift as int == restart(base, next, after, observed) - base as int,
 ))]
 pub(super) fn replacement(base: u64, next: u64, after: u64, observed: u64) -> Option<u64> {
     if base > next || next > after { return None; }
@@ -117,6 +126,31 @@ pub(super) fn replacement(base: u64, next: u64, after: u64, observed: u64) -> Op
     let shift = start - base;
     shifted(next, shift)?;
     Some(shift)
+}
+
+/// A move spends one observed row. Exhaustion of the namespace takes
+/// priority. A refusal beyond the budget returns the original error
+/// and never authorizes another upload.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        final(inventory).0 == old(inventory).0,
+        out == Ok(None) <==> !fits(base, next, after, old(inventory).0),
+        out.is_err() == (fits(base, next, after, old(inventory).0) && old(inventory).1 == 0),
+        out matches Err(e) ==> e == refusal,
+        match out {
+            Ok(Some(shift)) =>
+                shift as int == restart(base, next, after, old(inventory).0) - base as int &&
+                final(inventory).1 as int + 1 == old(inventory).1 as int,
+            _ => *final(inventory) == *old(inventory),
+        },
+))]
+pub(super) fn retry<E>(
+    base: u64, next: u64, after: u64, inventory: &mut (u64, u64), refusal: E,
+) -> Result<Option<u64>, E> {
+    let Some(shift) = replacement(base, next, after, inventory.0) else { return Ok(None); };
+    let Some(left) = inventory.1.checked_sub(1) else { return Err(refusal); };
+    inventory.1 = left;
+    Ok(Some(shift))
 }
 
 /// Recover the writer's exact translation. An unchanged image is legal.

@@ -1622,6 +1622,11 @@ No moved child can equal any earlier prepared or observed child.
 The [replay caller](../../rust/crates/tx/src/replay.rs) stages the checkpoint and checks both digests before rebasing.
 Choosing the correct delta base, reading the actual authenticated top and preserving the prior prefix on cancellation remain caller obligations.
 `reservation` increments the saturating count of inspected rows, even for opaque tops, and the same step establishes the least cursor in `consume`.
+`retry` returns the exact prior refusal if no row remains, reports exhaustion first if no move fits and charges one row only for an authorized move.
+The [repeated attempt proof](../verus/page_reach/retry.rs) composes that transition with physical counter updates and reader inversion at every intermediate preparation.
+For any finite prefix of terminal replies, `attempts` gives the exact final count, consumed rows and stop reason using the same closed form as `CatalogRetry.Plan.offset`.
+`tops` reaches the tight bound for any number of opaque top refusals, including the last available counter increment.
+The async caller supplies the finite prefix, uses the observed count from its first completed listing and ends on the first different reply.
 The storage caller must supply a complete, stable listing to exclude all existing names and preserve permanent refusals across retries.
 Distinct top images must have distinct physical keys for the bound on listed terminal refusals to imply eventual progress.
 Traversing the actual page structures, recomputing parent digests and authenticating the result are caller obligations.

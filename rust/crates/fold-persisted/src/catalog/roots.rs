@@ -485,18 +485,16 @@ pub async fn write_root(
         };
         // One scan, only after a permanent refusal. Include the whole previous
         // preparation, even names that have not yet reached the provider.
-        let (observed, remaining) = match inventory {
+        let mut state = match inventory {
             None => catalog.admitted(store).await?,
             Some(saved) => saved,
         };
-        let shift = super::readback::replacement(
-            since.next_page(), catalog.next_page(), candidate.next_page(), observed,
-        ).ok_or(super::decision::PageLimit)?;
-        // A retired top has an opaque key which reveals no ordinal. Under a
-        // stable listing each distinct refusal consumes one of the listed names.
-        // Bound races too, without relying on a fixed number of lucky guesses.
-        let Some(left) = remaining.checked_sub(1) else { return Err(refusal); };
-        inventory = Some((observed, left));
+        // Closed tops are opaque. Charge each refusal against the same
+        // finite inventory even when it discloses no child ordinal.
+        let shift = super::readback::retry(
+            since.next_page(), catalog.next_page(), candidate.next_page(), &mut state, refusal,
+        )?.ok_or(super::decision::PageLimit)?;
+        inventory = Some(state);
         candidate = catalog.with_shifted_fresh_pages(since.next_page(), shift)?;
     }
 }

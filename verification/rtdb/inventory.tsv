@@ -1068,7 +1068,7 @@ rust/crates/fold-persisted/src/catalog/pages/compose.rs	page_reach	verus	keep	r-
 rust/crates/fold-persisted/src/catalog/decision.rs	page_reach	verus	keep	r-w3-reclaim	Typed physical exhaustion at the catalog boundary	design	active
 rust/crates/fold-persisted/src/head.rs	page_reach	verus	keep	r-w3-reclaim	Head application propagates physical page exhaustion and installs verified checkpoint statistics	design	active
 rust/crates/writer/src/pipeline/flush.rs	page_reach	verus	keep	r-w3-reclaim	Root cutting propagates pending sketch allocation failure	design	active
-rust/crates/fold-persisted/src/catalog/readback.rs	page_reach	verus	keep	r-w3-reclaim	Top and leaf address bounds, allocation, local high-water mark, delta selection, relocation, least disjoint replacement and accepted inverse	design	active
+rust/crates/fold-persisted/src/catalog/readback.rs	page_reach	verus	keep	r-w3-reclaim	Top and leaf address bounds, allocation, local high-water mark, delta selection, relocation, least disjoint replacement, refusal charge and accepted inverse	design	active
 rust/crates/writer/src/pipeline/fork.rs	page_reach	verus	keep	r-w3-reclaim	Projection caller uses the destination inventory before writing any file	design	active
 rust/crates/unit-store/src/retirement.rs	page_reach	verus	keep	r-w3-reclaim	Owned admission fold streams permanent name reservations and rejects cyclic listings	design	active
 rust/crates/unit-store/src/publication/claims.rs	page_reach	verus	keep	r-w3-reclaim	Canonical fixed-width erase claim position	design	active
@@ -1091,6 +1091,8 @@ rust/crates/erasure/src/passes/collection.rs	page_reach	verus	keep	r-w3-reclaim	
 rust/crates/blob/src/key.rs	page_reach	verus	keep	r-w3-reclaim	Ordering of catalog object keys supplied to candidate subtraction	design	active
 verification/verus/page_reach/pagination.rs	-	verus	keep	r-w3-reclaim	Accepted pages, row charges and first refusal	design	active
 verification/verus/page_reach/pagination.rs	page_reach	verus	keep	r-w3-reclaim	Prove exact exhaustion, row count, refusal and fresh allocation over arbitrary partial listings	design	active
+verification/verus/page_reach/retry.rs	-	verus	keep	r-w3-reclaim	Repeated preparation after a terminal admission and exact retry count	design	active
+verification/verus/page_reach/retry.rs	page_reach	verus	keep	r-w3-reclaim	Closed form and exact stop reason for arbitrary finite runs of terminal refusals, reader inversion and top-only saturation	design	active
 rust/crates/blob/src/object/listing.rs	page_reach	verus	keep	r-w3-reclaim	Verified continuation set update, comparison and initialization	design	active
 rust/crates/blob/src/object.rs	page_reach	verus	keep	r-w3-reclaim	Listing entry point preserves the terminal token and maps invalid continuations to provider failure	design	active
 rust/crates/blob/src/key/path.rs	page_reach	verus	keep	r-w3-reclaim	Canonical name validation, containment, qualification and provider listing projection	design	active
