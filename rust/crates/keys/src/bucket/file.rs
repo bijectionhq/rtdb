@@ -221,10 +221,12 @@ fn read_key(path: &Path) -> io::Result<DataKey> {
     }
     let mut bytes = Zeroizing::new(Vec::with_capacity(33));
     Read::take(&mut file, 33).read_to_end(&mut bytes)?;
-    let material: [u8; 32] = bytes.as_slice().try_into().map_err(|_| {
-        io::Error::new(io::ErrorKind::InvalidData, "the domain key file is not 32 bytes")
-    })?;
-    Ok(DataKey::new(material))
+    if bytes.len() != 32 {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "the domain key file is not 32 bytes"));
+    }
+    let mut material = DataKey::new([0; 32]);
+    material.copy_from_slice(&bytes);
+    Ok(material)
 }
 
 /// Binds `bytes` at `path` only if nothing is bound there. `false` if taken.

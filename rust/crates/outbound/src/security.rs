@@ -4,13 +4,11 @@ use rtdb_net::tls::validation::PeerChainVerifier;
 use rtdb_value::error::{Anomaly, Result};
 use rustls::ClientConfig;
 use rustls_pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer, ServerName, pem::PemObject};
-use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
 /// Pinned X.509 trust anchor set supplied via Pass M (DER-encoded certificates).
 /// Never uses `webpki_roots` or OpenSSL ambient stores (Pass F §3.4, I10-16).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TrustAnchors {
     certificates_der: Vec<Vec<u8>>,
 }
@@ -35,8 +33,7 @@ impl TrustAnchors {
 }
 
 /// Mutual-TLS client certificate chain and PKCS#8 private key (DER-encoded, zeroed on drop).
-#[derive(Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone)]
 pub struct ClientIdentity {
     pub certificate_chain_der: Vec<Vec<u8>>,
     pub private_key_pkcs8_der: Zeroizing<Vec<u8>>,
@@ -62,8 +59,7 @@ impl Eq for ClientIdentity {}
 
 /// Sealed outbound transport security policy (Pass F §1.7, §2, §3.4, I10-07, I10-15, I10-16).
 /// `Prefer` does not exist: a connection is either verified TLS or explicit plaintext.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "mode", rename_all = "snake_case")]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TransportSecurity {
     VerifiedTls {
         anchors: TrustAnchors,

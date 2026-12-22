@@ -234,8 +234,8 @@ pub fn stats_seed() -> rtdb_value::id::StatsSeed {
 pub struct FixedLineageSecret;
 
 impl crate::lineage::LineageSecret for FixedLineageSecret {
-    fn lineage_secret(&self) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<[u8; 32]>> + Send + '_>> {
-        Box::pin(async { Ok(MEMORY_LINEAGE_SECRET) })
+    fn lineage_secret(&self) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<DataKey>> + Send + '_>> {
+        Box::pin(async { Ok(DataKey::new(MEMORY_LINEAGE_SECRET)) })
     }
 }
 

@@ -228,7 +228,7 @@ impl fmt::Debug for ObjectNameKey {
 
 /// The lineage secret of one database, which the engine reads from its key home when the database opens.
 pub trait LineageSecret: Send + Sync {
-    fn lineage_secret(&self) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<[u8; 32]>> + Send + '_>>;
+    fn lineage_secret(&self) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<crate::DataKey>> + Send + '_>>;
 }
 
 /// The lineage secret of each database a node or storage domain opens, by the database's id.

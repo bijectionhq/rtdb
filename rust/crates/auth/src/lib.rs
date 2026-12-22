@@ -126,6 +126,7 @@ impl CellPolicy {
     }
 }
 
+/// A credential as text: zeroed on drop, printed as `[REDACTED]`, and never serialized.
 #[derive(Clone)]
 pub struct Secret(Zeroizing<String>);
 

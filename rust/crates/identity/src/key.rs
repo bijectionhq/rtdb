@@ -34,8 +34,8 @@ impl NodeKey {
     /// signature, and `SegmentId` replays bit-for-bit identically.
     pub fn generate() -> Result<Self> {
         if rtdb_effects::entropy::is_deterministic_thread() {
-            let mut seed = [0u8; 32];
-            rtdb_effects::entropy::fill_random_bytes(&mut seed);
+            let mut seed = Zeroizing::new([0u8; 32]);
+            rtdb_effects::entropy::fill_random_bytes(&mut *seed);
             return Self::from_ed25519_seed(&seed);
         }
         Self::from_pair(KeyPair::generate().map_err(fault)?)
@@ -44,7 +44,7 @@ impl NodeKey {
     /// Derives a deterministic Ed25519 process key from a 32-byte seed via RFC 8410 PKCS#8 v1 DER.
     pub fn from_ed25519_seed(seed: &[u8; 32]) -> Result<Self> {
         let der = ed25519_pkcs8_v1(seed);
-        Self::from_pkcs8(&der)
+        Self::from_pkcs8(der.as_slice())
     }
 
     pub fn from_pkcs8(der: &[u8]) -> Result<Self> {
@@ -122,12 +122,12 @@ impl Signer for NodeKey {
     }
 }
 
-pub(crate) fn ed25519_pkcs8_v1(seed: &[u8; 32]) -> [u8; 48] {
+pub(crate) fn ed25519_pkcs8_v1(seed: &[u8; 32]) -> Zeroizing<[u8; 48]> {
     const PREFIX: [u8; 16] = [
         0x30, 0x2e, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06,
         0x03, 0x2b, 0x65, 0x70, 0x04, 0x22, 0x04, 0x20,
     ];
-    let mut der = [0u8; 48];
+    let mut der = Zeroizing::new([0u8; 48]);
     der[..16].copy_from_slice(&PREFIX);
     der[16..].copy_from_slice(seed);
     der

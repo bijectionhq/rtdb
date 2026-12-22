@@ -5113,8 +5113,8 @@ struct Lineages(std::collections::BTreeMap<Uuid, [u8; 32]>);
 struct Secret([u8; 32]);
 
 impl rtdb_keys::lineage::LineageSecret for Secret {
-    fn lineage_secret(&self) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<[u8; 32]>> + Send + '_>> {
-        Box::pin(async move { Ok(self.0) })
+    fn lineage_secret(&self) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<rtdb_keys::DataKey>> + Send + '_>> {
+        Box::pin(async move { Ok(rtdb_keys::DataKey::new(self.0)) })
     }
 }
 

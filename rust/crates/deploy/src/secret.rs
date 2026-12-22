@@ -3,34 +3,13 @@
 //! [`Secret`]. Nothing else in configuration reads the process environment.
 
 use std::collections::BTreeMap;
-use std::fmt;
 use std::path::PathBuf;
 
+use rtdb_auth::Secret;
 use rtdb_host::config::yaml::Yaml;
 use rtdb_value::error::{Anomaly, Result};
 use serde::Deserialize;
 use zeroize::Zeroizing;
-
-
-/// An opaque secret string zeroized on drop and redacted from `Debug` output.
-#[derive(Clone)]
-pub struct Secret(Zeroizing<String>);
-
-impl Secret {
-    pub fn new(value: impl Into<String>) -> Self {
-        Self(Zeroizing::new(value.into()))
-    }
-
-    pub fn expose(&self) -> &str {
-        self.0.as_str()
-    }
-}
-
-impl fmt::Debug for Secret {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("[REDACTED]")
-    }
-}
 
 /// An explicit environment map handed to the configuration decoder by the process root (`rtdb-cli`).
 /// Tests pass [`Environment::empty`]; no library reads `std::env` ambiently.
@@ -87,9 +66,9 @@ impl SecretRef {
                 if path.as_os_str().is_empty() {
                     return Err(invalid("SecretRef::File requires a non-empty path"));
                 }
-                let raw = std::fs::read_to_string(path).map_err(|error| {
+                let raw = Zeroizing::new(std::fs::read_to_string(path).map_err(|error| {
                     Anomaly::from_code(crate::errors::SECRET_FILE_UNREADABLE, format!("Secret file {}: {error}", path.display()))
-                })?;
+                })?);
                 let trimmed = raw.strip_suffix("\r\n").or_else(|| raw.strip_suffix('\n')).unwrap_or(&raw);
                 Ok(Secret::new(trimmed))
             }
@@ -250,13 +229,6 @@ fn invalid(message: impl Into<String>) -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn secret_redacts_debug_output() {
-        let secret = Secret::new("top-secret-token");
-        assert_eq!(format!("{secret:?}"), "[REDACTED]");
-        assert_eq!(secret.expose(), "top-secret-token");
-    }
 
     #[test]
     fn secret_ref_resolves_env_and_file_and_refuses_missing() {

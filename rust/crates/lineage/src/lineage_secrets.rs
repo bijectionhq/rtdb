@@ -10,7 +10,7 @@ use rtdb_unit_store::passthrough::{framed, unframed};
 pub use rtdb_keys::family_head::recovery::replaced::{
     CertifiedControl, CheckedDestruction, ControlStatements, DestroyedRegion, ReplacedRegion, ReplacedRegions, SignedDestroyedRegion,
 };
-use rtdb_keys::{keyrings::LineageSecrets as KeyHomeSecrets, names::LineageId};
+use rtdb_keys::{DataKey, keyrings::LineageSecrets as KeyHomeSecrets, names::LineageId};
 use rtdb_blob::error::Error as StorageError;
 use rtdb_unit_store::passthrough::{Passthrough, Register};
 use rtdb_blob::key::ObjectKey;
@@ -418,11 +418,13 @@ impl Families {
         Ok(founder)
     }
 
-    async fn secret(&self, database: Uuid) -> Result<[u8; 32]> {
+    async fn secret(&self, database: Uuid) -> Result<DataKey> {
         let founder = self.founder(database).await?;
         let secret = self.keys.lineage_secret(LineageId(founder.into_bytes())).await
             .map_err(|error| key_home_error(founder, error))?;
-        Ok(*secret.as_bytes())
+        let mut key = DataKey::new([0; 32]);
+        key.copy_from_slice(secret.as_bytes());
+        Ok(key)
     }
 }
 
@@ -444,7 +446,7 @@ struct DatabaseSecret {
 }
 
 impl LineageSecret for DatabaseSecret {
-    fn lineage_secret(&self) -> std::pin::Pin<Box<dyn Future<Output = Result<[u8; 32]>> + Send + '_>> {
+    fn lineage_secret(&self) -> std::pin::Pin<Box<dyn Future<Output = Result<DataKey>> + Send + '_>> {
         Box::pin(self.families.secret(self.database))
     }
 }
@@ -470,7 +472,7 @@ mod tests {
         KeyHomeLineageSecrets::new(store, Arc::new(KeyHomeSecrets::new(home, Arc::new(MemoryKms::new(Key32::new([5; 32]), rtdb_effects::system::entropy())))))
     }
 
-    async fn secret(secrets: &KeyHomeLineageSecrets, database: Uuid) -> Result<[u8; 32]> {
+    async fn secret(secrets: &KeyHomeLineageSecrets, database: Uuid) -> Result<DataKey> {
         secrets.of(database.into_bytes()).lineage_secret().await
     }
 

@@ -13,6 +13,7 @@ use rtdb_session::portable::SessionStateKeyring;
 use sha2::Sha256;
 use tonic::Status;
 use uuid::Uuid;
+use zeroize::Zeroizing;
 
 use rtdb_wire::grpc::anomaly as status;
 use crate::service::LeasePlace;
@@ -24,13 +25,13 @@ use crate::state::{ConnectionResource, PlacementOwner, ResourceOwner, placement_
 #[derive(Clone)]
 pub struct FlightSessionKeyring {
     keyring: Arc<SessionStateKeyring>,
-    mac_key: [u8; 32],
+    mac_key: Zeroizing<[u8; 32]>,
 }
 
 impl FlightSessionKeyring {
     pub fn new(keyring: Arc<SessionStateKeyring>) -> Self {
-        let mut mac_key = [0u8; 32];
-        rtdb_effects::entropy::fill_random_bytes(&mut mac_key);
+        let mut mac_key = Zeroizing::new([0u8; 32]);
+        rtdb_effects::entropy::fill_random_bytes(&mut *mac_key);
         Self { keyring, mac_key }
     }
 
@@ -39,7 +40,7 @@ impl FlightSessionKeyring {
     }
 
     pub fn credential_mac(&self, raw: &str) -> [u8; 32] {
-        let mut mac = Hmac::<Sha256>::new_from_slice(&self.mac_key).expect("HMAC key");
+        let mut mac = Hmac::<Sha256>::new_from_slice(self.mac_key.as_slice()).expect("HMAC key");
         mac.update(b"rtdb/flight-credential-mac/v1\0");
         mac.update(raw.as_bytes());
         mac.finalize().into_bytes().into()

@@ -13,6 +13,7 @@ use logkeeper_contract::effects::{WallClock, WallTime};
 use rtdb_s3::credential_port::{S3Credential, S3CredentialPort};
 use rtdb_value::error::{Anomaly, Result};
 use serde::Deserialize;
+use zeroize::Zeroizing;
 
 use refresh::{CredentialLifetime, Refreshing};
 
@@ -85,11 +86,13 @@ impl S3CredentialPort for AwsTokenFileSource {
     async fn credential(&self) -> Result<S3Credential> {
         self.cache
             .get_or_refresh(|| async {
-                let raw = tokio::fs::read_to_string(&self.path).await.map_err(|error| {
+                let raw = Zeroizing::new(tokio::fs::read_to_string(&self.path).await.map_err(|error| {
                     Anomaly::from_code(crate::errors::TOKEN_FILE_UNREADABLE, format!("Failed to read AWS token file {}: {error}", self.path.display()))
-                })?;
+                })?);
                 let payload: AwsTokenFilePayload = serde_json::from_str(&raw).map_err(|error| {
-                    Anomaly::from_code(crate::errors::TOKEN_FILE, format!("Invalid AWS token file JSON: {error}"))
+                    // The error's own text can quote a value of the file.
+                    Anomaly::from_code(crate::errors::TOKEN_FILE,
+                        format!("Invalid AWS token file JSON at line {} column {}", error.line(), error.column()))
                 })?;
                 if payload.access_key_id.is_empty() || payload.secret_access_key.is_empty() {
                     return Err(Anomaly::from_code(crate::errors::TOKEN_FILE, "AWS token file must contain non-empty access_key_id and secret_access_key"));

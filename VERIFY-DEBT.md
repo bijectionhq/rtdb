@@ -29,6 +29,15 @@ Every push to `main` is preceded by a manual `dev/check-static.sh` run.
 
 ## Run first
 
+- [ ] **A key cannot be serialized, and one type holds a credential's text.** Nothing was compiled, tested or proved, and `dev/check-static.sh` was not run.
+  `rtdb-outbound` no longer enables `zeroize`'s `serde` feature, so no `Zeroizing` in the workspace implements `Serialize`. `ClientIdentity`, which holds a private key, `TransportSecurity` and `TrustAnchors` lost theirs.
+  Both lockfiles were edited by hand: `zeroize` lists no `serde`, and `rtdb-deploy` lists `rtdb-auth`. Check them with `cargo metadata --locked`. A `serde` that returns there names a dependency that enables the feature again.
+  `cargo check --locked --workspace --all-targets`, then `cargo test --locked -p rtdb-outbound -p rtdb-deploy -p rtdb-auth -p rtdb-identity -p rtdb-keys -p rtdb-lineage -p rtdb-writer -p rtdb-flight-sql`.
+  The lineage secret now comes back as a `DataKey`, and the credential key of Flight sessions, the simulation's key seed and the token file's text are zeroed. An invalid AWS token file is reported by line and column, because the parser's own text can quote a value.
+  This workspace still pins a Logkeeper whose `keyhome` can put the raw answer of a failed KMS `Decrypt` in an error message. Logkeeper `c3ca0a18d` closes it: move the pin with the version-fence change that its `VERIFY-DEBT.md` asks for.
+  Not zeroed: `ring`'s and `rcgen`'s own keys, the SDK's response buffers and the environment map of `SecretRef::Env`.
+  Bijection's `verification/gate/credential_fields.py --rtdb PATH` reads this repository's sources and lockfiles.
+
 - [ ] **A regional replacement of a source with signed row addresses opens.** Before `fix(history, database)!: a line says from which version its row addresses are signed`, `imported_birth` kept addresses that name the source, and the opening of the image refused them, so a lost region could not come back. Nothing below was compiled or run.
   `cargo test --locked -p rtdb-writer pipeline::fork::import` (new: `a_replacement_opens_with_the_addresses_its_source_signed`; every other test there opens a replacement of a source that signs, `a_replacement_reopens_from_its_first_root_over_its_whole_log` first).
   `cargo test --locked -p rtdb-fold-persisted history` (new: `a_checkpoint_says_from_which_version_its_line_is_signed`, `a_line_is_signed_from_the_first_commit_after_its_schema_is_admitted`, `a_fork_is_signed_from_the_commit_after_the_cut_it_inherits`, `a_filtered_fork_is_signed_from_the_first_commit_of_its_own_log`, `a_replacement_keeps_what_its_source_signed_under_the_sources_id`, `a_replacement_of_a_fork_is_signed_from_where_the_fork_was`, `a_restore_in_place_drops_undone_addresses_and_keeps_where_the_line_is_signed_from`).

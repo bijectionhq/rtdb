@@ -10,6 +10,8 @@ use logkeeper_contract::effects::Entropy;
 use rtdb_seal::{Binding, KeyMaterial, KeySource, NonceMode, Record, Sealed};
 use zeroize::Zeroizing;
 
+/// A key as bytes: zeroed on drop and printed as its type alone. It cannot be serialized, because no crate of this
+/// workspace enables `zeroize`'s `serde` feature.
 pub type DataKey = Zeroizing<[u8; 32]>;
 
 pub fn random_key(entropy: &dyn Entropy) -> Result<DataKey> {
