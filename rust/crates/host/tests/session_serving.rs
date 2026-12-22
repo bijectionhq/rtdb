@@ -3722,6 +3722,143 @@ async fn an_answer_guard_replays_the_indexed_place_set_at_the_writer() {
     assert!(matches!(changed.adapter, Some(Evidence::Unrecorded(Refusal::AssertFailed { guard: 0, competitor: Some(_) }))));
 }
 
+/// Another query of the batch reads the same table at a place or a valid time where a dependency of the first has no
+/// row. Its bounds must not prune the page that holds that dependency: the recorded answer would lack the row's erasure
+/// unit, and a later erase of the unit would leave the held answer standing.
+#[tokio::test]
+async fn a_batch_never_prunes_what_a_recorded_answer_depends_on() {
+    use rtdb_database::feeds::AdapterReadEvidence::None as NoEvidence;
+    use rtdb_typed::{
+        filter::{Column, Compare, Filter, IndexedMembership, MembershipRegistry, MembershipSelector, ValidSelect},
+        model::{ColumnDef, ColumnType, IndexDef, IndexKind, TableName, Value},
+        query::{Answer, Projection, Query, Shape},
+        submit::{EraseUnits, Evidence, Instant, Mutation, SubmitSeal, Term},
+    };
+    use rtdb_value::{labels::ReaderScope, unit_digest::UnitDigest};
+
+    let (cell, clock) = HostedClock::new(100);
+    let id = Uuid::from_u128(1);
+    cell.create(id).await;
+    let writer = Arc::new(cell.writer(id, 1).await);
+    let epoch = writer.adapter_writer().await.unwrap().epoch;
+    let registry = TableName::new("app", "registry").unwrap();
+    let Mutation::Define(mut data) = notes_definition() else { unreachable!() };
+    let mut grants = data.clone();
+    data.indexes = vec![
+        IndexDef { name: "by_text".into(), kind: IndexKind::Ordered { columns: vec!["text".into()] } },
+        IndexDef { name: "words".into(),
+            kind: IndexKind::Text { analyzer: Default::default(), column: "text".into(), filter_fields: Vec::new() } },
+    ];
+    grants.table = registry.clone();
+    grants.valid_mode = true.into();
+    grants.columns.push(ColumnDef { name: "member".into(), ty: ColumnType::Binary, nullable: false, backfill: None });
+    grants.indexes = vec![IndexDef { name: "by_text".into(), kind: IndexKind::Ordered { columns: vec!["text".into(), "member".into()] } }];
+    submit_typed!(&writer, epoch, 0, vec![Mutation::Define(data), Mutation::Define(grants)]);
+
+    let place = b"tenant\0a";
+    let note = |id: &[u8], unit: &[u8]| {
+        let Mutation::Put { table, mut row } = note_write(id, Some("visible")) else { unreachable!() };
+        row.place = place.to_vec();
+        row.units = [unit.to_vec()].into();
+        Mutation::Put { table, row }
+    };
+    let grant = |id: &[u8], group: &str, unit: &[u8]| {
+        let Mutation::Put { mut row, .. } = note_write(id, Some(group)) else { unreachable!() };
+        row.place = b"grants".to_vec();
+        row.units = [unit.to_vec()].into();
+        row.columns.insert("member".into(), Term::Value(Value::Binary(place.to_vec())));
+        row.valid_from = Some(Instant::At(10));
+        row.valid_to = Some(Instant::At(50));
+        Mutation::Put { table: registry.clone(), row }
+    };
+    // Two files of each table, so that a compaction writes the page summaries a read prunes by.
+    submit_typed!(&writer, epoch, 1, vec![note(b"note", b"note-unit"), grant(b"grant", "cleared", b"grant-unit")]);
+    clock.advance_by(61_000_000);
+    writer.flush().await.unwrap().unwrap();
+    submit_typed!(&writer, epoch, 2, vec![note(b"other", b"other-unit"), grant(b"other", "unrelated", b"other-unit")]);
+    clock.advance_by(61_000_000);
+    writer.flush().await.unwrap().unwrap();
+    cell.logs().compact_all(id, &writer).await.unwrap();
+
+    let driver = HostedDatabase::new(DatabaseHandle::open(Arc::clone(&writer)), Arc::clone(&cell.memory));
+    let scope = ReaderScope::Unrestricted;
+    let cancel = CancellationToken::new();
+    let mut members = notes_query(Shape::Count);
+    members.predicate.places.clear();
+    members.predicate.families.insert(b"tenant".to_vec());
+    members.predicate.filter = Some(Filter::PlaceSet {
+        membership: IndexedMembership {
+            registry: MembershipRegistry {
+                table: registry.clone(), index: "by_text".into(), place: b"grants".to_vec(),
+                valid: Some(ValidSelect::At(25)), member_column: "member".into(),
+            },
+            selector: MembershipSelector::Group(vec![Value::Utf8("cleared".into())]),
+        },
+        residual: None,
+    });
+    let mut counted = notes_query(Shape::Count);
+    counted.predicate.places = BTreeSet::from([place.to_vec()]);
+    counted.predicate.filter = Some(Filter::Compare {
+        column: Column::Field("text".into()), op: Compare::Eq, value: Value::Utf8("visible".into()),
+    });
+    let elsewhere = |mut query: Query, at: &[u8], valid| {
+        query.predicate.places = BTreeSet::from([at.to_vec()]);
+        query.predicate.valid = valid;
+        query
+    };
+    let grants_at = |at: &[u8], valid| {
+        let mut query = elsewhere(notes_rows(1, false, None), at, valid);
+        query.predicate.table = registry.clone();
+        query
+    };
+    let ranked = notes_query(Shape::Text {
+        index: "words".into(), query: "visible".into(), project: Projection::All, limit: 1, after: None,
+    });
+    let read = |queries| driver.adapter_read(queries, None, NoEvidence, &scope, &cancel, false);
+    let mut held = Vec::new();
+    for (query, companion, unit) in [
+        (&members, grants_at(b"elsewhere", ValidSelect::At(25)), b"grant-unit".as_slice()),
+        (&members, grants_at(b"grants", ValidSelect::At(100)), b"grant-unit".as_slice()),
+        (&counted, elsewhere(ranked, b"elsewhere", ValidSelect::All), b"note-unit".as_slice()),
+    ] {
+        let (alone, _) = read(vec![query.clone()]).await.unwrap();
+        let expected = alone.recorded_answers[0].as_ref().unwrap().erasure();
+        assert!(expected.intersects(|held| *held == UnitDigest::of(unit), |_, _| false));
+        for (queries, at) in [(vec![query.clone(), companion.clone()], 0), (vec![companion, query.clone()], 1)] {
+            let (mut page, _) = read(queries).await.unwrap();
+            assert_eq!(page.answers[at].answer, Answer::Count(2));
+            let recorded = page.recorded_answers[at].clone().unwrap();
+            assert_eq!(recorded.erasure(), expected, "a companion query removed a dependency of query {at}");
+            held.push((page.hold_answer(&driver.read_tokens(), &recorded).await.unwrap(), unit));
+        }
+    }
+
+    let submit = |request| driver.adapter_submit(
+        epoch, [4; 32], request, SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted(), &cancel,
+    );
+    let mut retry = 10;
+    let mut guarded = |answer: &rtdb_typed::recorded_answer::AnswerObservation| {
+        retry += 1;
+        let mut request = typed_submit(driver.database_id(), retry, Vec::new());
+        request.guards.push(answer.clone().guard());
+        request
+    };
+    for (answer, _) in &held {
+        let (standing, _) = submit(guarded(answer)).await.unwrap();
+        assert!(matches!(standing.adapter, Some(Evidence::Validated { .. })), "{:?}", standing.adapter);
+    }
+    for (erased, unit) in [(3, b"grant-unit".as_slice()), (4, b"note-unit".as_slice())] {
+        submit(typed_submit(driver.database_id(), erased, vec![
+            Mutation::Erase(EraseUnits { units: [unit.to_vec()].into(), permit: [5; 32], hold: None }),
+        ])).await.unwrap();
+        for (answer, _) in held.iter().filter(|(_, depends)| *depends == unit) {
+            let outcome = submit(guarded(answer)).await;
+            assert!(!matches!(&outcome, Ok((receipt, _)) if matches!(receipt.adapter, Some(Evidence::Validated { .. }))),
+                "an erased dependency left a held answer standing");
+        }
+    }
+}
+
 #[tokio::test]
 async fn a_text_answer_guard_replays_the_signed_ranked_continuation() {
     check_text_answer_guard_ranked_continuation(false).await;

@@ -2290,3 +2290,7 @@ Written, not run (no cargo, no terraform under the owner rule):
   Nothing was compiled or run. Owes `cargo test --locked -p rtdb-writer`, first `a_filtered_fork_of_an_imported_parent_is_born_below_the_parents_last_erase`, and the shell gate `inherited-restore`.
 - refactor(fold): the head-level shard composition is gone, with the address and counter carriage only it used.
   Nothing was compiled or run. Owes a workspace build with warnings denied, the `keyed-merge-carriage` shell gate and its mutant.
+- test(read): a batch never prunes what a recorded answer depends on; history resolution keeps an all-erased page.
+  Owes `cargo test --locked -p rtdb-host --test session_serving a_batch_never_prunes_what_a_recorded_answer_depends_on` and `cargo test --locked -p rtdb-format zone_map`.
+  Check that the host test fails with the membership loop of `populate_table_zone_maps` removed, and with `&fallback_queries` in place of `queries`: it proves nothing if its compaction writes no page summaries.
+  Nothing was compiled or run.

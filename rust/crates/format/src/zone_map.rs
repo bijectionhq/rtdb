@@ -312,7 +312,8 @@ impl ZoneMapQuery {
     /// - Retains `LabelDomain::Place` (an entity's `_place` is immutable across all its versions).
     /// - Drops `valid_range`: a newer version outside the range covers no instant of it, but still ends or starts the
     ///   slice an older version shows there, and that slice is answered with its whole extent.
-    /// - Drops `LabelDomain::VisibilityLabel` and `closed_unit_digests` so newer higher-label or unit-redacted puts still cover older puts.
+    /// - Drops `LabelDomain::VisibilityLabel`, `closed_unit_digests` and `erasure_epoch` so newer higher-label, unit-redacted or
+    ///   erased puts still cover older puts.
     pub fn for_history_resolution(&self) -> Self {
         let labels = match &self.labels {
             Some((LabelDomain::Place, places)) => Some((LabelDomain::Place, places.clone())),
@@ -321,7 +322,7 @@ impl ZoneMapQuery {
         Self {
             labels,
             valid_range: None,
-            erasure_epoch: self.erasure_epoch,
+            erasure_epoch: None,
             closed_unit_digests: Vec::new(),
             prune_closed_units: false,
         }
@@ -1658,6 +1659,8 @@ mod tests {
 
         // History resolution keeps the place, and drops the valid range, visibility labels and closed units.
         let hist_vis = other_vis
+            .clone()
+            .with_erasure_epoch(7)
             .with_valid_range(ValidTimeRange::half_open(150, 160).unwrap())
             .with_closed_units(vec![UnitDigest::of(b"u1").0])
             .for_history_resolution();
