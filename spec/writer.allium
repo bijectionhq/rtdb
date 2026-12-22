@@ -1191,6 +1191,7 @@ rule FlushOnBytesOrAge {
     -- The successor's boundary replaces any earlier pending cut, so its first published root is through n (SuccessorCapacity.superseded).
     -- A successor elected after a predecessor that wrote only its boundary and claim on root r opens on the fold replayed from those two records at r.through+2, never on a supplied root through that end (SuccessorCapacity.inherited).
     -- Each leased table group and root publication needs strictly more than the commit margin at its own check.
+    -- The writer orders RootPublish only after its applied prefix admitted it for that position by the checks a replay makes, so no acknowledged publication makes the log unreadable.
     -- A changed lineage mark or a required sketch drop after the put leaves the object pending without authorizing RootPublish.
     -- After erase work has run or been armed the actor orders RootCovered only if no unrooted mark remains, naming the exact publication even across punctures.
     -- An erase run that failed but acquired a durable due item permits coverage when every other issuer is also current, complete or armed.

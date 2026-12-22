@@ -3510,11 +3510,18 @@ impl Writes<'_> {
     }
 
     /// Appends the record of a root whose object was stored under a claim that then had the commit margin left, and
-    /// reports its position.
+    /// reports its position. The applied prefix admits it first as a replay of the log will, so a root it would refuse is
+    /// refused before the append. This derives the root's image a second time per root.
     pub(super) async fn append_root_record(
         &mut self, writer_epoch: AppendAuthority, root: Publishable<rtdb_catalog::publish::RootPublish>,
     ) -> Result<Lsn> {
-        let record = rtdb_history::Entry::single(&rtdb_fold_persisted::sections::RootPublish(root.into_named()))?;
+        self.database.require_settled_epoch(writer_epoch)?;
+        let next = self.database.seat.phase.writer().ok_or_else(no_writer)?.next;
+        let admitted = self.database.require_prefix()?.admit_publication(next, root.into_named()).await?;
+        let next = self.database.seat.phase.writer().ok_or_else(no_writer)?.next;
+        let publish = admitted.record_at(next)
+            .ok_or_else(|| Anomaly::from_code(crate::errors::ROOT_OVERTAKEN, "Another record took the root's position"))?;
+        let record = rtdb_history::Entry::single(&rtdb_fold_persisted::sections::RootPublish(publish))?;
         self.append_entries(writer_epoch, vec![record]).await
     }
 

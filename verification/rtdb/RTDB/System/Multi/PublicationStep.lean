@@ -4,7 +4,7 @@ set_option autoImplicit false
 
 /-! The publication step of the replay run.
 
-`tx/src/replay.rs` `Committed::apply_publication` is the step a replay takes when it meets a `RootPublish` at log
+`tx/src/replay.rs` `Committed::admit_publication`, then `install_publication`, is the step a replay takes when it meets a `RootPublish` at log
 position `applied`. It refuses unless the root covers what replay folded (`positioned`, production
 `replay/roots.rs` `positioned`, linked in area `fold` as `link_publication_positioned`) and the publication's facts
 agree with the applied head (`Admission`); otherwise it closes any open cut, clears the unrooted mark and rotates the
@@ -53,7 +53,7 @@ def factsAdmit (positioned rowsLive conflicting renamesDirty chainMatches timeMa
 `roots::lease_within` (`link_publication_lease_within`); times are the signed `Timestamp` values. -/
 def leaseWithin (lease floor : Int) : Bool := decide (lease ≤ floor)
 
-/-- What `apply_publication` checks of the applied head before it installs a root. Every field is what production
+/-- What `admit_publication` checks of the applied head before it installs a root. Every field is what production
 hands its verified decisions: `positioned` is `roots::positioned`; `rowsLive`, `conflicting`, `renamesDirty`,
 `chainMatches` and `timeMatches` are the arguments of `roots::refused` (the head's `Cover::RowsLive`, an existing root
 at the same `through` with other facts, a re-published newest root over a changed catalog, the replayed frame chain
@@ -89,7 +89,7 @@ structure State (R : Type) where
   cut : Option Nat
   unrooted : Bool
 
-/-- `Committed::apply_publication`: refuse, or close the cut, clear the unrooted mark and rotate the held roots. -/
+/-- `Committed::install_publication` of what `admit_publication` admitted: refuse, or close the cut, clear the unrooted mark and rotate the held roots. -/
 def step {R : Type} (s : State R) (a : Admission) (newest : R) (renames : Bool) : Option (State R) :=
   if a.admits then some ⟨some (rotated s.held newest renames), none, false⟩ else none
 

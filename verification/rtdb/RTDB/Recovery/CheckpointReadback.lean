@@ -344,7 +344,7 @@ theorem Reads.view_eq {E M I : Type} {F : Fold E M} {digest : Nat → I → D} {
     rw [← reads cut image, same, reads cut before, ih]
 
 /-- The `published` premise of `selected_replay`. Every publication was admitted by an engine that held an image at its
-cut with the digest it names. `Committed::apply_publication` is that admission: `roots::on_stream` puts the cut below the
+cut with the digest it names. `Committed::admit_publication` is that admission: `roots::on_stream` puts the cut below the
 record, and `same_image` compares the digest of the image it holds. -/
 theorem published_of_reads {E M I : Type} [DecidableEq D] (F : Fold E M) (digest : Nat → I → D) (view : I → M)
     (decode : E → Option (Published D)) (interpret : D → M) (log : List E) (rows : List (Tail.Read E))
@@ -358,6 +358,114 @@ theorem published_of_reads {E M I : Type} [DecidableEq D] (F : Fold E M) (digest
   obtain ⟨before, image, top, held, same⟩ := admitted row mem p named
   have fold : digest p.through image = p.fold := (of_decide_eq_true same).2
   exact ⟨before, by rw [← fold, reads, held.view_eq reads]⟩
+
+/-- What an engine holds of a log it still holds after the log grew. -/
+theorem Reads.grow {E M I : Type} {F : Fold E M} {digest : Nat → I → D} {view : I → M} {log : List E} {cut : Nat}
+    {image : I} (held : Reads F digest view log cut image) (more : List E) :
+    cut ≤ log.length → Reads F digest view (log ++ more) cut image := by
+  induction held with
+  | birth empty => exact fun _ => .birth empty
+  | @applied cut later before image _ le folds ih =>
+    intro short
+    exact .applied (ih (Nat.le_trans le short)) le (by rw [List.take_append_of_le_length short]; exact folds)
+  | @opened cut before image _ same ih => exact fun short => .opened (ih short) same
+
+/-- The images an engine passes through while it applies the records after `cut`, one at a time. `one` is the contract of
+one record: the fold's step. -/
+inductive Steps {E M I : Type} (F : Fold E M) (view : I → M) (log : List E) (cut : Nat) (start : I) : Nat → I → Prop
+  | none : Steps F view log cut start cut start
+  | next {seen : Nat} {before after : I} {entry : E} (prior : Steps F view log cut start seen before)
+      (present : log[seen]? = some entry) (one : view after = F.op (view before) (F.run [entry])) :
+      Steps F view log cut start (seen + 1) after
+
+theorem Steps.le {E M I : Type} {F : Fold E M} {view : I → M} {log : List E} {cut later : Nat} {start image : I}
+    (steps : Steps F view log cut start later image) : cut ≤ later := by
+  induction steps with
+  | none => exact Nat.le_refl _
+  | next _ _ _ ih => exact Nat.le_succ_of_le ih
+
+theorem Steps.run {E M I : Type} {F : Fold E M} {view : I → M} {log : List E} {cut later : Nat} {start image : I}
+    (started : view start = F.run (log.take cut)) (steps : Steps F view log cut start later image) :
+    view image = F.run (log.take later) := by
+  induction steps with
+  | none => exact started
+  | @next seen before after entry _ present one ih =>
+    have grown : log.take (seen + 1) = log.take seen ++ [entry] := by
+      rw [List.take_add_one, present]
+      rfl
+    rw [one, ih, ← F.run_append, ← grown]
+
+/-- The `applied` way to hold an image needs only the step of each record. -/
+theorem Reads.of_steps {E M I : Type} {F : Fold E M} {digest : Nat → I → D} {view : I → M} {interpret : D → M}
+    {log : List E} (reads : ∀ cut image, interpret (digest cut image) = view image) {cut later : Nat} {start image : I}
+    (held : Reads F digest view log cut start) (steps : Steps F view log cut start later image) :
+    Reads F digest view log later image := by
+  have started := held.view_eq reads
+  refine .applied held steps.le ?_
+  have split : log.take cut ++ (log.take later).drop cut = log.take later := by
+    have parts := List.take_append_drop cut (log.take later)
+    rwa [List.take_take, Nat.min_eq_left steps.le] at parts
+  rw [steps.run started, started, ← F.run_append, split]
+
+/-- How the log grows. A publication enters it only from an engine whose prefix holds the image it names:
+`append_root_record` takes the record from the `AdmittedRoot` that `Committed::admit_publication` made of the applied
+prefix for that position, and every other append refuses a root record (`refuse_claimed_records`). -/
+inductive Journal {E M I : Type} [DecidableEq D] (F : Fold E M) (digest : Nat → I → D) (view : I → M)
+    (decode : E → Option (Published D)) : List E → Prop
+  | empty : Journal F digest view decode []
+  | record {log : List E} {last : E} (before : Journal F digest view decode log) (plain : decode last = none) :
+      Journal F digest view decode (log ++ [last])
+  | publication {log : List E} {last : E} {p : Published D} {image : I} {top : D}
+      (before : Journal F digest view decode log) (names : decode last = some p) (reached : p.through ≤ log.length)
+      (held : Reads F digest view log p.through image)
+      (same : sameImage top (digest p.through image) p.root p.fold = true) :
+      Journal F digest view decode (log ++ [last])
+
+theorem last_of {E : Type} {log : List E} {last entry : E} {i : Nat} (past : ¬ i < log.length)
+    (present : (log ++ [last])[i]? = some entry) : entry = last := by
+  rw [List.getElem?_append_right (Nat.le_of_not_lt past)] at present
+  exact List.mem_singleton.mp (List.mem_of_getElem? present)
+
+theorem Journal.admitted {E M I : Type} [DecidableEq D] {F : Fold E M} {digest : Nat → I → D} {view : I → M}
+    {decode : E → Option (Published D)} {log : List E} (journal : Journal F digest view decode log) :
+    ∀ (i : Nat) (entry : E) (p : Published D), log[i]? = some entry → decode entry = some p →
+      p.through ≤ i ∧ ∃ image top, Reads F digest view log p.through image ∧
+        sameImage top (digest p.through image) p.root p.fold = true := by
+  induction journal with
+  | empty =>
+    intro i entry p present
+    simp at present
+  | @record log last _ plain ih =>
+    intro i entry p present named
+    by_cases inside : i < log.length
+    · rw [List.getElem?_append_left inside] at present
+      obtain ⟨le, image, top, held, same⟩ := ih i entry p present named
+      exact ⟨le, image, top, held.grow [last] (Nat.le_trans le (Nat.le_of_lt inside)), same⟩
+    · rw [last_of inside present, plain] at named
+      cases named
+  | @publication log last q image top _ names reached held same ih =>
+    intro i entry p present named
+    by_cases inside : i < log.length
+    · rw [List.getElem?_append_left inside] at present
+      obtain ⟨le, image, top, held, same⟩ := ih i entry p present named
+      exact ⟨le, image, top, held.grow [last] (Nat.le_trans le (Nat.le_of_lt inside)), same⟩
+    · rw [last_of inside present, names] at named
+      cases named
+      exact ⟨Nat.le_trans reached (Nat.le_of_not_lt inside), image, top, held.grow [last] reached, same⟩
+
+/-- The `published` premise of `selected_replay` for a log that grew by these appends. A row at position `n` is the
+log's entry `n - 1`. -/
+theorem published_of_journal {E M I : Type} [DecidableEq D] {F : Fold E M} {digest : Nat → I → D} {view : I → M}
+    {decode : E → Option (Published D)} (interpret : D → M) {log : List E} (journal : Journal F digest view decode log)
+    (rows : List (Tail.Read E)) (reads : ∀ cut image, interpret (digest cut image) = view image)
+    (placed : ∀ row ∈ rows, 0 < row.position ∧ log[row.position - 1]? = some row.entry) :
+    ∀ row ∈ rows, ∀ p, decode row.entry = some p →
+      p.through < row.position ∧ interpret p.fold = F.run (log.take p.through) := by
+  refine published_of_reads F digest view decode interpret log rows reads ?_
+  intro row mem p named
+  obtain ⟨positive, present⟩ := placed row mem
+  obtain ⟨le, held⟩ := journal.admitted (row.position - 1) row.entry p present named
+  exact ⟨by omega, held⟩
 
 /-- Control: with a digest that does not determine the stored state, a reopened image can miss a record of its cut. -/
 theorem unbound_digest_misreads (F : Fold Nat (List Nat)) (run : ∀ log, F.run log = log) :

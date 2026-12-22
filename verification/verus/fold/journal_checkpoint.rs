@@ -400,7 +400,7 @@ fn replayed_root_chain<C: Copy, F: Fn(C, [u8; 32]) -> C>(
     }
 }
 
-/// `Committed::apply_publication`: a root that replay installs carries the digest of exactly the frames below its cut, so
+/// `Committed::admit_publication`: a root that replay installs carries the digest of exactly the frames below its cut, so
 /// the anchor the next root and the next opening start from (`published_chain`) is the log's own chain again.
 fn applied_root_chain(
     held: Option<FrameChain<[u8; 32]>>, through: u64, named: [u8; 32],

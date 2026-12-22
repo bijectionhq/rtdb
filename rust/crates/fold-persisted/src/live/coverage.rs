@@ -5,7 +5,7 @@
 //! hold, and a root claims every row at or below its cut. Each of these asks the same question of the same data: which
 //! table has a live row at or below the cut that its files do not reach. [`decide`] answers it for the writer
 //! (`rtdb_writer::flush_cut`, `FlushWriter::checkpoint`, `cut_root`) and for every node that replays the log
-//! (`HeadState::step`, `Committed::apply_publication`). `HeadState::coverage` projects a head onto its arguments.
+//! (`HeadState::step`, `Committed::admit_publication`). `HeadState::coverage` projects a head onto its arguments.
 //!
 //! The batch times are one more table. Their file comes first in the group, so a crash inside it leaves either nothing
 //! or a head whose times are in a file. The absorption asks for them again, by their own flushed position, so no group,

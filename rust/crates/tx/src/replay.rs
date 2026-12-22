@@ -630,6 +630,28 @@ pub struct RootPublished {
     pub cover: RootCover,
 }
 
+/// A root publication that a prefix admitted as its next record ([`Committed::admit_publication`], its only maker).
+pub struct AdmittedRoot {
+    at: Lsn,
+    publish: RootPublish,
+    /// `None` for the publication of the root the prefix opened from.
+    install: Option<AdmittedImage>,
+}
+
+impl AdmittedRoot {
+    /// The publication to record, for the record at `at` alone.
+    pub fn record_at(self, at: Lsn) -> Option<RootPublish> { (self.at == at).then_some(self.publish) }
+}
+
+/// The image a publication names, held by the prefix that admitted it.
+struct AdmittedImage {
+    image: Arc<BoundedCatalog>,
+    cover: RootCover,
+    window: std::time::Duration,
+    /// The prefix has not installed the image yet.
+    fresh: bool,
+}
+
 /// What this node knows of the rows a root claims.
 #[derive(Clone, Copy, Debug)]
 pub enum RootCover {
@@ -777,7 +799,26 @@ impl Committed {
             .filter(|publish| publish.through.0 == through.0 && !self.catalog_dirty_since_root())
     }
 
-    async fn apply_publication(&mut self, lsn: Lsn, publish: RootPublish) -> Result<()> {
+    /// What this prefix makes of `publish` as the record at `lsn`, the next one. Replay installs only the answer, and the
+    /// writer appends a root's record only from one ([`AdmittedRoot`]), so no publication that a replay of the log would
+    /// refuse is ever acknowledged, and every one names the image of a prefix that held it.
+    pub async fn admit_publication(&self, lsn: Lsn, publish: RootPublish) -> Result<AdmittedRoot> {
+        let version = self.version_at(Lsn(publish.through.0)).ok().map(|version| version.0);
+        if !roots::on_stream(publish.through.0, lsn.0, publish.frontier.0, version) {
+            return Err(invalid("The publication does not name a preceding cut on this stream"));
+        }
+        // The opened flush root's own `RootPublish` is folded into the state it opened.
+        let own = self.root.as_ref().filter(|root| root.names_root_of(&publish));
+        if (self.opened_before_publish || self.rooted_catalog(lsn)) && own.is_some_and(|root| root.root_publish != publish) {
+            return Err(invalid("The publication changes the facts of an existing root"));
+        }
+        let folded = self.rooted_catalog(lsn) || (self.opened_before_publish && own.is_some());
+        let install = if folded { None } else { Some(self.admit_image(lsn, &publish).await?) };
+        Ok(AdmittedRoot { at: lsn, publish, install })
+    }
+
+    /// The image `publish` names, as this prefix holds it.
+    async fn admit_image(&self, lsn: Lsn, publish: &RootPublish) -> Result<AdmittedImage> {
         let through = Lsn(publish.through.0);
         let cut = self.cut.as_ref();
         let positioned = roots::positioned(lsn.0, through.0, publish.frontier.0, cut.map(|cut| cut.through()));
@@ -793,8 +834,8 @@ impl Committed {
         let refused = roots::refused(
             positioned,
             matches!(coverage, Some(Cover::RowsLive)),
-            existing.is_some_and(|previous| previous != &publish),
-            self.catalog_dirty_since_root() && self.newest_root().is_some_and(|root| root.names_root_of(&publish)),
+            existing.is_some_and(|previous| previous != publish),
+            self.catalog_dirty_since_root() && self.newest_root().is_some_and(|root| root.names_root_of(publish)),
             cut.map_or(self.chain, |cut| cut.chain).is_some_and(|chain| chain.names(through.0, &publish.chain)),
             publish.t_through == meta.head().system_time,
         );
@@ -814,16 +855,17 @@ impl Committed {
             Some(Cover::TimesLive) => RootCover::TimesLive,
             Some(Cover::RowsLive) | None => return Err(invalid("The published root covers live rows no file it names holds")),
         };
-        let mut image = match existing {
+        let fresh = existing.is_none();
+        let image = match existing {
             Some(_) => {
                 let image = Arc::clone(head.catalog());
-                if image.matches_publication(&publish).ok() != Some(true) { return Err(mismatch()); }
+                if image.matches_publication(publish).ok() != Some(true) { return Err(mismatch()); }
                 image
             }
             None => {
                 let base = self.delta_base().map_or(0, |base| base.next_page());
                 let image = self.checkpoint_image(head.catalog(), meta)?;
-                Arc::new(image.for_publication(base, &publish).await?.ok_or_else(mismatch)?)
+                Arc::new(image.for_publication(base, publish).await?.ok_or_else(mismatch)?)
             }
         };
         let window = meta.readable_window();
@@ -832,10 +874,18 @@ impl Committed {
         if !roots::lease_within(publish.reader_lease_floor.0, unpinned.read_floor().0) {
             return Err(invalid("The published reader lease floor exceeds the history floor"));
         }
+        Ok(AdmittedImage { image, cover, window, fresh })
+    }
+
+    fn install_publication(&mut self, admitted: AdmittedRoot) -> Result<()> {
+        let AdmittedRoot { at: lsn, publish, install } = admitted;
+        self.opened_before_publish = false;
+        let Some(AdmittedImage { mut image, cover, window, fresh }) = install else { return Ok(()) };
+        let head = self.transactions.head();
         let root = ObjectRef {
             name: rtdb_fold_persisted::catalog::root_name(image.database_id(), publish.through), digest: publish.root,
         };
-        if existing.is_none() {
+        if fresh {
             Arc::make_mut(&mut image).release_stored_bodies();
             let installed = head.with_checkpoint_image(&image, publish.t_through, window, root_reader_pin(head, &publish));
             self.transactions.rebase(installed)?;
@@ -2132,20 +2182,9 @@ impl Committed {
                 }
                 <rtdb_fold_persisted::sections::RootPublish as rtdb_value::schema::Schema>::NAME => {
                     let root_publish = section.decode::<rtdb_fold_persisted::sections::RootPublish>()?.0;
-                    let version = self.version_at(Lsn(root_publish.through.0)).ok().map(|version| version.0);
-                    if !roots::on_stream(root_publish.through.0, lsn.0, root_publish.frontier.0, version) {
-                        return Err(invalid("The publication does not name a preceding cut on this stream"));
-                    }
                     publication = Some((root_publish.through.0, root_publish.root));
-                    // The opened flush root's own `RootPublish` is folded into the state it opened.
-                    let opened = std::mem::take(&mut self.opened_before_publish);
-                    let own = self.root.as_ref().filter(|root| root.names_root_of(&root_publish));
-                    if (opened || self.rooted_catalog(lsn)) && own.is_some_and(|root| root.root_publish != root_publish) {
-                        return Err(invalid("The publication changes the facts of an existing root"));
-                    }
-                    if !self.rooted_catalog(lsn) && !(opened && own.is_some()) {
-                        self.apply_publication(lsn, root_publish).await?;
-                    }
+                    let admitted = self.admit_publication(lsn, root_publish).await?;
+                    self.install_publication(admitted)?;
                 }
                 // A transaction: its batch with its metadata sections spliced back ahead of the batch's effects, which
                 // staging it again must build alike.
