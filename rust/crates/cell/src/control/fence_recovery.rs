@@ -199,10 +199,10 @@ impl ControlPlane {
         let principal = format!("control.fence-rebuild.{}", rebuild.simple());
         let caller = CallerScope::Control { principal: principal.clone() };
         let key = ReceiptKey {
-            issued_at_millis: now_millis, principal, key: format!("freeze-{}-{writer_epoch}", database.hex()),
+            issued_at_millis: now_millis, principal: principal.clone(), key: format!("freeze-{}-{writer_epoch}", database.hex()),
         };
         self.desk.freeze_for_drop(&caller, &key, now_millis, pool, rtdb_cell_records::standing::SuspensionId {
-            database_id: database.uuid(), writer_epoch, retry_key: rebuild.as_bytes().to_vec(),
+            database_id: database.uuid(), writer_epoch, retry_key: rebuild.as_bytes().to_vec(), began_by: principal,
         }).await
     }
 

@@ -1,8 +1,11 @@
-//! Whether an order may undo what a database committed after the cut that it names.
+//! Whether an order may undo what a database committed after the cut that it names, or lift a suspension.
 //!
 //! An order from outside the cell names one suspension. It runs only while exactly that suspension stands, so no commit and
 //! no legal hold lies between what its sender judged and what the restore undoes. An operator's order names the last commit
-//! that the operator saw, for the same reason. The Verus area `restore_step` proves the rule.
+//! that the operator saw, for the same reason.
+//!
+//! A Resume names the suspension by the epoch and the retry key of the order that began it. A caller of a hosted cell lifts
+//! only one that its own order began. The Verus area `restore_step` proves both rules.
 
 #![allow(unexpected_cfgs)]
 
@@ -49,6 +52,34 @@ pub(super) enum Refusal {
     OtherCommit,
 }
 
+/// A suspension by the order that began it.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(crate) struct Named<'a> {
+    pub database: u128,
+    pub epoch: u64,
+    pub retry_key: &'a [u8],
+}
+
+/// Who asks to lift a suspension.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(crate) enum Lifter<'a> {
+    /// A caller, by its lifecycle principal.
+    Caller(&'a [u8]),
+    /// The configured operator of the cell.
+    Operator,
+}
+
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(crate) enum ResumeRefusal {
+    /// The named epoch does not come back.
+    Retired,
+    /// The suspension that stands was begun by another order, or by somebody else.
+    OtherOrder,
+}
+
 /// An order that may run on the head it was judged with. Only [`admit_restore`] makes one, and every seal of a restore
 /// needs it, so nothing is undone before the judgment.
 #[cfg_attr(not(verus_keep_ghost), derive(Clone, Copy, Debug, PartialEq, Eq))]
@@ -74,6 +105,19 @@ pub open spec fn holds_good(ground: Ground, stand: Stand) -> bool {
         (Ground::Suspension(named), Stand::Suspended(standing)) => same_suspension(named, standing),
         (Ground::Operator { last_commit: seen }, Stand::Serving { last_commit }) => seen == last_commit,
         _ => false,
+    }
+}
+
+pub open spec fn same_order(a: Named, b: Named) -> bool {
+    &&& a.database == b.database
+    &&& a.epoch == b.epoch
+    &&& a.retry_key@ == b.retry_key@
+}
+
+pub open spec fn may_lift(lifter: Lifter, began_by: Seq<u8>) -> bool {
+    match lifter {
+        Lifter::Caller(principal) => principal@ == began_by,
+        Lifter::Operator => true,
     }
 }
 
@@ -183,4 +227,23 @@ pub(super) fn admit_restore(
         }
         _ => Err(Refusal::OtherStanding),
     }
+}
+
+/// Whether `lifter` may lift the suspension `held`, which `began_by` began, with an order that names `named`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Ok <==> same_order(named, held) && may_lift(lifter, began_by@),
+        out matches Err(refusal) ==> (refusal is Retired <==> named.epoch <= retired_through),
+))]
+pub(crate) fn admit_resume(
+    held: Named<'_>, began_by: &[u8], named: Named<'_>, lifter: Lifter<'_>, retired_through: u64,
+) -> Result<(), ResumeRefusal> {
+    let lifts = match lifter {
+        Lifter::Caller(principal) => same_bytes(principal, began_by),
+        Lifter::Operator => true,
+    };
+    if lifts && named.database == held.database && named.epoch == held.epoch && same_bytes(named.retry_key, held.retry_key) {
+        return Ok(());
+    }
+    if named.epoch <= retired_through { Err(ResumeRefusal::Retired) } else { Err(ResumeRefusal::OtherOrder) }
 }

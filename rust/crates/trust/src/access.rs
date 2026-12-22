@@ -18,6 +18,7 @@ use rtdb_domain::{
 use serde::Deserialize;
 
 use crate::{
+    access_step,
     capability::{Coverage, RootCeiling, RootRule, RootTransition},
     rights::{Right, RightSet},
 };
@@ -74,32 +75,13 @@ impl TryFrom<String> for AssignmentRoot {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Access(u8);
 
-/// One verb an assigned chain is checked for.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum AccessVerb {
-    /// Reads of a database's rows, heads and footprint.
-    Read,
-    /// Appends under the writer epoch, and writer handoff.
-    Write,
-    /// A pool or range feed of the assigned interval.
-    Feed,
-    /// Lifecycle Create of a database of the pool.
-    Create,
-    /// Lifecycle Fork of a database of the pool, its discard and its attach.
-    Fork,
-    /// Lifecycle Restore of a database of the pool.
-    Restore,
-    /// Lifecycle Drop of a database of the pool.
-    Drop,
-    /// The terminal seal that splits a database's range.
-    Split,
-}
+pub use crate::access_step::AccessVerb;
 
 impl Access {
-    pub const READ: Self = Self(1);
-    pub const WRITE: Self = Self(2);
-    pub const SHAPE: Self = Self(4);
-    pub const RECOVER: Self = Self(8);
+    pub const READ: Self = Self(access_step::READ);
+    pub const WRITE: Self = Self(access_step::WRITE);
+    pub const SHAPE: Self = Self(access_step::SHAPE);
+    pub const RECOVER: Self = Self(access_step::RECOVER);
     pub const ERASE: Self = Self(0x10);
     pub const EXPORT: Self = Self(0x20);
     const KNOWN_BITS: u8 = 0x3f;
@@ -128,17 +110,9 @@ impl Access {
 
     /// Whether this access admits `verb`.
     /// Read admits reads and feeds; Write admits appends; Shape admits splits, forks and feeds of a range;
-    /// Recover admits lifecycle Create, Fork, Restore and Drop.
+    /// Recover admits lifecycle Create, Fork, Restore and Drop, and the suspension that serves the last two.
     pub const fn admits(self, verb: AccessVerb) -> bool {
-        let needed = match verb {
-            AccessVerb::Read => Self::READ.0,
-            AccessVerb::Write => Self::WRITE.0,
-            AccessVerb::Feed => Self::READ.0 | Self::SHAPE.0,
-            AccessVerb::Split => Self::SHAPE.0,
-            AccessVerb::Fork => Self::SHAPE.0 | Self::RECOVER.0,
-            AccessVerb::Create | AccessVerb::Restore | AccessVerb::Drop => Self::RECOVER.0,
-        };
-        self.0 & needed != 0
+        access_step::admits(self.0, verb)
     }
 
     /// A fresh audience uses source Read and the inherited-history shape and recovery entitlement.
@@ -212,6 +186,11 @@ mod tests {
         assert!(Access::RECOVER.admits(AccessVerb::Drop));
         assert!(!Access::SHAPE.admits(AccessVerb::Drop));
         assert!(!Access::RECOVER.admits(AccessVerb::Split));
+        for verb in [AccessVerb::Suspend, AccessVerb::ReadSuspension, AccessVerb::Resume] {
+            assert!(Access::RECOVER.admits(verb), "{verb:?}");
+            let others = Access::from_bits(Access::KNOWN_BITS & !Access::RECOVER.bits()).unwrap();
+            assert!(!others.admits(verb), "no other access stops or wakes a database: {verb:?}");
+        }
         assert!(Access::READ.is_subset_of(Access::READ.union(Access::WRITE)));
         assert!(!Access::READ.union(Access::WRITE).is_subset_of(Access::READ));
     }

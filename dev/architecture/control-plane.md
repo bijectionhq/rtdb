@@ -495,7 +495,7 @@ The hosted `rtdb.cell.v1.Cell/Create` RPC admits a TLS-key-bound assignment capa
 The node sends the decoded placement request and retry identity to the control lifecycle desk, which chooses an Open pool of the requested class.
 The ingress pool can belong to a different class from the chosen pool.
 The assignment leaf's subject key scopes retries regardless of accompanying account credentials.
-The same capability admission serves Drop and Restore with Recover, Fork, DiscardFork and Attach with Shape or Recover, and SealTerminal with Shape for range splits.
+The same capability admission serves Drop, Restore, Suspend, ReadSuspension and Resume with Recover, Fork, DiscardFork and Attach with Shape or Recover, and SealTerminal with Shape for range splits.
 Attach uses the original fork reservation and publishes the child by database ID, with a name binding when requested.
 An account credential carries no authority for the public cell lifecycle RPCs.
 Control pins the selected pool in the database's birth reservation before dispatch, so a replay uses the same pool.
@@ -655,6 +655,30 @@ A fence above position zero without an exact seal refuses the suspension before 
 Serving ingress propagates the typed suspended refusal while an erase holds the transient seat.
 The adapter decodes `Suspend`, `ReadSuspension` and `Resume` into typed scope and cut values at the verb boundary.
 The hosted lifecycle desk receives those values and the adapter checks receipts against the caller's original scope and cut.
+
+A receipt says that the order applied, and only ReadSuspension says whether the suspension still stands.
+These three verbs serve a Drop, a Restore or the return to service, so a hosted caller needs Recover over the cell and a place in the database's audience for each.
+The audience is checked before anything of the database is read.
+
+| Call | Answer |
+| --- | --- |
+| any of the three without Recover, or outside the audience, or for an unattached, unknown or disposed database | `Forbidden`; the order did nothing |
+| an exact repeat of Suspend or Resume, also after a lost answer | the first receipt while the key is kept, also after a later resume or the disposal; then `KeyExpired` |
+| Suspend of a database that another order froze, or another caller under the same key | `Suspended` with the epoch and fence that stand |
+| Suspend under a retired epoch, or one above the head's | `Gone`, or `Fenced` |
+| Resume by the epoch and key of the caller's own suspension | the receipt with the successor epoch |
+| Resume of a freeze that another order, another caller, an operator or Control began, or of an epoch that nothing retired | `Suspended` with the epoch and fence that stand |
+| Resume of a retired epoch while a later suspension stands | `Gone` |
+| Resume while nothing is suspended, or of a quarantined database | `NoDecision`, or `WriterQuarantined` |
+
+`SuspensionId.began_by` keeps the lifecycle principal that began a suspension, because the receipt of the order expires after a day and the suspension does not.
+The principal is made from the first delegated key and the account, so a renewed chain or another process of the same workload is the same caller.
+[`admit_resume`](../../rust/crates/cell-records/src/records/restore_step.rs) compares it with the principal of the Resume, together with the epoch and the retry key (`ResumeRequest.suspension_retry_key`).
+The epoch and the key alone would not do, because ReadSuspension tells them to every member of the audience.
+The configured operator presents no capability and lifts any suspension that it names.
+`RTDB.Cell.HostedSuspension` states these rules.
+SealTerminal with a single successor stays refused for everybody: it ends a database without a decision about its legal holds, and a Drop carries one.
+
 Drop receives the admitted scope and records its writer epoch with the original caller label.
 An operator's `Drop` and `DeleteInstallation` name the writer epoch too (`writer_epoch`), and an order without one is refused (`rtdb.cell/drop-writer`).
 The operator suspends the database with `rtdb.cell.v1` `Suspend`, looks at its legal holds, and then orders the drop with the epoch in the suspension receipt.
@@ -1185,7 +1209,7 @@ Reservation limits use the dedicated database's immutable birth ceiling and an e
 - No gRPC package is served by more than one plane, so a package's full method set answers on its plane and no listener answers a partial subset with `UNIMPLEMENTED`.
 - Operator-only RPCs live in `rtdb.operator.v1`: the cell accounts, fence actor resolution and fence register rebuild, region loss and recovery reads, the forced `SwapFenceLineage`, grant-root administration, `RevokePrincipal`, `RetirePool`, `Move`, `Drain`, reservation limits, store admission and `finish-block`.
 - Tenant lifecycle authorized by the tenant's own capability or configured account stays on the client plane: `Create`, `Drop`, `Fork`, `DiscardFork`, `Attach`, `Restore`, `SealTerminal`, `Suspend`, `Resume`, `CreateInstallation` and `DeleteInstallation`.
-- A capability that covers the whole cell orders a `Drop` or a `Restore` only for a database whose audience holds its assigned key or account. Another tenant's database and an unknown one get the same `Forbidden`. A repeat of the caller's own admitted order is answered from its receipt after disposal deleted the birth record.
+- A capability that covers the whole cell orders a `Drop`, `Restore`, `Suspend`, `ReadSuspension` or `Resume` only for a database whose audience holds its assigned key or account. Another tenant's database and an unknown one get the same `Forbidden`. A repeat of the caller's own admitted order is answered from its receipt after disposal deleted the birth record.
 - Read-only access is authorization only: a principal whose grant or capability lacks write is refused writes with `rtdb.auth/read-only-grant` on every protocol, and no listener carries a read-only mode.
 - Metrics leave the process only through its push exporters; the probe plane serves no metrics and no action.
 - A member record advertises its client address beside its peer address, so the edge dials what the node bound rather than a port both sides configure.

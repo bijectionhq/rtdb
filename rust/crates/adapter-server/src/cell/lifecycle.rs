@@ -115,9 +115,12 @@ impl BoundLifecycle {
             Verb::Restore => AccessVerb::Restore,
             Verb::Drop => AccessVerb::Drop,
             Verb::Split => AccessVerb::Split,
-            Verb::SealTerminal | Verb::Suspend | Verb::ReadSuspension | Verb::Resume => {
-                return Err(Reason::Forbidden(Empty {}));
-            }
+            Verb::Suspend => AccessVerb::Suspend,
+            Verb::ReadSuspension => AccessVerb::ReadSuspension,
+            Verb::Resume => AccessVerb::Resume,
+            // Refused to every caller. A Drop ends a database and carries the decision about its legal holds, and this order
+            // carries none.
+            Verb::SealTerminal => return Err(Reason::Forbidden(Empty {})),
         };
         let Some(capability) = &self.capability else {
             return Ok(());

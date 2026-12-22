@@ -323,6 +323,44 @@ class ControlPlaneShellTests(ShellCase):
              "self.admit(request.verb())?;", ""),
             ("hosted database lifecycle checks the verb in trust before dispatch",
              "Self::SealTerminal(_) => Verb::SealTerminal,", "Self::SealTerminal(_) => Verb::Split,"),
+            ("hosted database lifecycle checks the verb in trust before dispatch",
+             "Verb::Suspend => AccessVerb::Suspend,", "Verb::Suspend => AccessVerb::Fork,"),
+            ("hosted database lifecycle checks the verb in trust before dispatch",
+             "Verb::ReadSuspension => AccessVerb::ReadSuspension,", "Verb::ReadSuspension => AccessVerb::Fork,"),
+            ("hosted database lifecycle checks the verb in trust before dispatch",
+             "Verb::Resume => AccessVerb::Resume,", "Verb::Resume => AccessVerb::Fork,"),
+            ("a hosted caller outside the audience is refused alike for every database",
+             "Some(capability) if !self.admits_actor(capability, actor, database).await? => Err(Reason::Forbidden(Empty {})),", ""),
+            ("only a receipt of the same order answers a caller whose database was disposed of",
+             "Err(Reason::Forbidden(_)) if self.desk.ordered(key, order).await.map_err(|error| refusal(&error))? => Ok(()),",
+             "Err(Reason::Forbidden(_)) => Ok(()),"),
+            ("a hosted suspension checks the audience before the desk, and records who began it",
+             """                let cell_req = LifecycleRequest::Suspend { pool: self.pool.clone(), db: scope.database_id, identity };
+                self.require_audience_or_own_order(capability, creator, scope.database_id, &key, &cell_req).await?;
+""", """                let cell_req = LifecycleRequest::Suspend { pool: self.pool.clone(), db: scope.database_id, identity };
+"""),
+            ("a hosted suspension checks the audience before the desk, and records who began it",
+             "began_by: caller.principal().to_owned(),", "began_by: String::new(),"),
+            ("a hosted suspension read checks the audience before it reads the database",
+             """                let scope = req.0;
+                self.require_audience(capability, creator, scope.database_id).await?;
+""", """                let scope = req.0;
+"""),
+            ("a hosted resume checks the audience before the desk, and lifts only what its own caller began",
+             """                    expected_cut: req.expected,
+                    retry_key: req.retry_key.to_vec(),
+                };
+                self.require_audience_or_own_order(capability, creator, scope.database_id, &key, &cell_req).await?;
+""", """                    expected_cut: req.expected,
+                    retry_key: req.retry_key.to_vec(),
+                };
+"""),
+            ("a hosted resume checks the audience before the desk, and lifts only what its own caller began",
+             "by: if capability.is_some() { ResumedBy::Beginner } else { ResumedBy::Operator },", "by: ResumedBy::Operator,"),
+            ("a resume is admitted by the suspension that stands before anything is selected",
+             "identity.admit_resume(db, suspension, &order, retired_through, fence)?;", ""),
+            ("a beginner is known by the principal of its own receipt",
+             "ResumedBy::Beginner => Lifter::Caller(order.key.principal.as_bytes()),", "ResumedBy::Beginner => Lifter::Operator,"),
             ("database lifecycle needs a current cell covering assignment leaf and the verb access",
              "matches!(self.leaf.coverage, Coverage::Cell) && self.leaf.access.is_some_and(|access| access.admits(verb))",
              "self.leaf.access.is_some_and(|access| access.admits(verb))"),

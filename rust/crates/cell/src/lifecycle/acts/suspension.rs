@@ -67,7 +67,7 @@ impl LifecycleActs {
 
     /// Reopens the selected Resume or records its exact predecessor before seating.
     pub async fn resume(
-        &self, db: Db, suspended_epoch: u64, expected_cut: TerminalCut, order: ResumeOrder, serving_set: DueSet,
+        &self, db: Db, suspension: &ResumeTarget, expected_cut: TerminalCut, order: ResumeOrder, serving_set: DueSet,
     ) -> Result<LifecycleOutcome> {
         let tenancy = self.residency.tenancy(db);
         let _turn = tenancy.lock_turn().await;
@@ -88,9 +88,11 @@ impl LifecycleActs {
             }
             Standing::Live { service: Service::Suspended { identity, fence, verified_through, fence_sealed, .. }, .. } => {
                 current.require_unquarantined(db)?;
-                if identity.database_id != db.0 || identity.writer_epoch != suspended_epoch {
-                    return Err(Anomaly::gone("The suspension scope has been replaced"));
-                }
+                let retired_through = match &current {
+                    Standing::Live { service, .. } => service.retired_through(),
+                    Standing::Ended(_) => unreachable!(),
+                };
+                identity.admit_resume(db, suspension, &order, retired_through, fence)?;
                 if expected_cut != (TerminalCut { position: view.position, time_micros: view.time_micros }) {
                     return Err(rtdb_cell_records::standing::StandingRefusal::HeadMismatch {
                         current_head: view.position, current_version: view.version, suspension_identity: identity.clone(),
@@ -99,10 +101,6 @@ impl LifecycleActs {
                 let ResumeCut { cut, sealed } = self.heads.resume_cut(db, view.version, *fence, fence_sealed.as_deref()).await?;
                 let began = view.version.checked_add(1).ok_or_else(exhausted)?;
                 let successor_epoch = began.checked_add(1).ok_or_else(exhausted)?;
-                let retired_through = match &current {
-                    Standing::Live { service, .. } => service.retired_through(),
-                    Standing::Ended(_) => unreachable!(),
-                };
                 let selected = Box::new(ResumeSelection {
                     order, pool: self.pool.clone(), fence: *fence, cut, verified_through: *verified_through, successor_epoch,
                     fence_sealed: fence_sealed.clone(), sealed, due: serving_set,

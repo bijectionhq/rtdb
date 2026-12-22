@@ -42,7 +42,7 @@ use rtdb_cell_records::records::{
 use rtdb_format::census::CensusRegister;
 use rtdb_history::fork_filter::ForkFilter;
 use crate::decide::LossEvidence;
-use rtdb_cell_records::standing::SuspensionId;
+use rtdb_cell_records::standing::{ResumeTarget, SuspensionId};
 pub use super::receipt_step::{
     ExistingReceipt, FinishReceiptStep, ReceiptAdmissionStep, admit_receipt_step, finish_receipt_step,
 };
@@ -229,7 +229,6 @@ pub enum LifecycleRequest {
         history_window: Option<Duration>,
     },
     Suspend {
-        name: DatabaseName,
         pool: Pool,
         db: Db,
         identity: SuspensionId,
@@ -237,7 +236,7 @@ pub enum LifecycleRequest {
     Resume {
         pool: Pool,
         db: Db,
-        suspended_epoch: u64,
+        suspension: ResumeTarget,
         expected_cut: TerminalCut,
         retry_key: Vec<u8>,
     },
@@ -283,13 +282,12 @@ impl LifecycleRequest {
         match self {
             Self::Create { name, .. }
             | Self::Drop { name, .. }
-            | Self::Suspend { name, .. }
             | Self::EditHistoryWindow { name, .. }
             | Self::ClearQuarantine { name, .. }
             | Self::SealTerminal { name, .. }
             | Self::EditCensusRegister { name, .. }
             | Self::Extension { name, .. } => LifecycleTarget::Name(name),
-            Self::Resume { db, .. } => LifecycleTarget::Database(*db),
+            Self::Suspend { db, .. } | Self::Resume { db, .. } => LifecycleTarget::Database(*db),
             Self::PrepareFork { parent: Some(name), .. } | Self::Restore { name: Some(name), .. } => LifecycleTarget::Name(name),
             Self::PrepareFork { parent_db, .. } => LifecycleTarget::Database(*parent_db),
             Self::Restore { db, .. } => LifecycleTarget::Database(*db),
@@ -473,9 +471,9 @@ impl LifecycleRequest {
                 h.update(identity.writer_epoch.to_be_bytes());
                 h.update(&identity.retry_key);
             }
-            Self::Resume { db, suspended_epoch, expected_cut, .. } => {
+            Self::Resume { db, suspension, expected_cut, .. } => {
                 h.update(db.0.as_bytes());
-                h.update(suspended_epoch.to_be_bytes());
+                h.update(suspension.writer_epoch.to_be_bytes());
                 h.update(expected_cut.position.to_be_bytes());
                 match expected_cut.time_micros {
                     None => h.update([0]),
@@ -484,6 +482,7 @@ impl LifecycleRequest {
                         h.update(time.to_be_bytes());
                     }
                 }
+                h.update(&suspension.retry_key);
             }
             Self::MovePool { to_pool, db, route_generation, .. } => {
                 h.update(to_pool.as_str().as_bytes());
@@ -629,8 +628,8 @@ pub enum LifecycleAct {
         window: Duration,
         retry_digest: [u8; 32],
     },
-    Suspend { name: DatabaseName, db: Db, identity: SuspensionId },
-    Resume { db: Db, suspended_epoch: u64, expected_cut: TerminalCut, order: rtdb_cell_records::standing::ResumeOrder },
+    Suspend { db: Db, identity: SuspensionId },
+    Resume { db: Db, suspension: ResumeTarget, expected_cut: TerminalCut, order: rtdb_cell_records::standing::ResumeOrder },
     /// The source pool's half of a pool move: `End{Moved{to_pool}}`.
     MovePool { db: Db, to_pool: Pool, authority: MoveAuthority },
     /// The destination pool's half of a pool move: adopt what `from_pool` ended and bind `name` there.

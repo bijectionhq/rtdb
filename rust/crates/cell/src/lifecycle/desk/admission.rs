@@ -99,9 +99,8 @@ impl LifecycleDesk {
         identity: rtdb_cell_records::standing::SuspensionId,
     ) -> Result<(u64, u64)> {
         let db = Db(identity.database_id);
-        let name = self.recorded_name(db).await?;
         let budget = &DispatchBudget::standard(&self.monotonic);
-        match self.admit_until(caller, receipt_key, now_millis, LifecycleRequest::Suspend { name, pool, db, identity }, budget).await {
+        match self.admit_until(caller, receipt_key, now_millis, LifecycleRequest::Suspend { pool, db, identity }, budget).await {
             Ok(LifecycleOutcome::Suspended { identity, cut, .. }) => Ok((identity.writer_epoch, cut.head_position)),
             Ok(_) => Err(Anomaly::from_code(rtdb_cell_records::errors::ACT_ANSWER, "The pool did not answer the suspension")),
             // The refusal carries the fence only once the suspension is decided. Before that nothing is frozen.
@@ -370,12 +369,12 @@ impl LifecycleDesk {
                 LifecycleAct::EditHistoryWindow { name: name.clone(), db: *db, window: *window }
             }
             LifecycleRequest::Drop { .. } => unreachable!("The desk settles this plan before dispatch"),
-            LifecycleRequest::Suspend { name, db, identity, .. } => {
-                LifecycleAct::Suspend { name: name.clone(), db: *db, identity: identity.clone() }
+            LifecycleRequest::Suspend { db, identity, .. } => {
+                LifecycleAct::Suspend { db: *db, identity: identity.clone() }
             }
-            LifecycleRequest::Resume { db, suspended_epoch, expected_cut, retry_key, .. } => {
+            LifecycleRequest::Resume { db, suspension, expected_cut, retry_key, .. } => {
                 LifecycleAct::Resume {
-                    db: *db, suspended_epoch: *suspended_epoch, expected_cut: *expected_cut,
+                    db: *db, suspension: suspension.clone(), expected_cut: *expected_cut,
                     order: rtdb_cell_records::standing::ResumeOrder {
                         key: receipt_key.clone(), fingerprint, retry_key: retry_key.clone(),
                     },

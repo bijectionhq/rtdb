@@ -1058,7 +1058,7 @@ mod tests {
     use rtdb_cell_records::standing::{SuspensionCut, SuspensionId};
 
     fn suspended() -> Standing {
-        let id = SuspensionId { database_id: uuid::Uuid::from_u128(1), writer_epoch: 4, retry_key: b"k".to_vec() };
+        let id = SuspensionId { database_id: uuid::Uuid::from_u128(1), writer_epoch: 4, retry_key: b"k".to_vec(), began_by: "owner".into() };
         let cut = SuspensionCut { head_position: 9, head_version: 5, time_micros: None, frame_digest: None };
         Standing::default()
             .step(rtdb_cell_records::standing::StandingEvent::BeginSuspend { identity: id.clone(), cut })
@@ -1865,7 +1865,7 @@ mod tests {
         let born = log.create(Bytes::new()).await.unwrap();
         let cut = SuspensionCut { head_position: 0, head_version: born.version.0, time_micros: None, frame_digest: None };
         let suspended = Standing::default()
-            .suspend_at(SuspensionId { database_id: db.0, writer_epoch: 0, retry_key: b"k".to_vec() }, cut, None).unwrap();
+            .suspend_at(SuspensionId { database_id: db.0, writer_epoch: 0, retry_key: b"k".to_vec(), began_by: "owner".into() }, cut, None).unwrap();
         log.compare_control_annex(born, suspended.encode().unwrap()).await.unwrap();
         let records = rtdb_cell_records::registers::Registers::in_memory().control_records();
         let heads = PoolHeads::new(Cell::new("cell"), Pool::new("pool"), log.pool(), Arc::new(Local(log.pool())), records);
@@ -1927,7 +1927,7 @@ mod tests {
         let born = log.create(Bytes::new()).await.unwrap();
         let cut = SuspensionCut { head_position: 0, head_version: born.version.0, time_micros: None, frame_digest: None };
         let suspended = Standing::default()
-            .suspend_at(SuspensionId { database_id: db.0, writer_epoch: 0, retry_key: b"k".to_vec() }, cut, None).unwrap();
+            .suspend_at(SuspensionId { database_id: db.0, writer_epoch: 0, retry_key: b"k".to_vec(), began_by: "owner".into() }, cut, None).unwrap();
         log.compare_control_annex(born, suspended.encode().unwrap()).await.unwrap();
 
         let parked = log.observe_head().await.unwrap();

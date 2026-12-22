@@ -58,7 +58,7 @@ impl ActDispatcher for RecordingDispatcher {
                 sealed: None,
             }),
             LifecycleAct::Resume { db, expected_cut, order, .. } => Ok(LifecycleOutcome::Resumed {
-                identity: SuspensionId { database_id: db.0, writer_epoch: 2, retry_key: vec![1; 16] },
+                identity: SuspensionId { database_id: db.0, writer_epoch: 2, retry_key: vec![1; 16], began_by: "owner".into() },
                 successor_epoch: 3,
                 resumed_position: expected_cut.position,
                 evidence: Box::new(rtdb_cell_records::records::ResumeEvidence {
@@ -169,6 +169,7 @@ async fn an_order_under_a_key_without_a_time_records_nothing() {
     let order = |retry_key: Bytes| Request::Resume(DecodedResume {
         scope: rtdb_cell_records::records::ScopeRef { database_id: Db(Uuid::from_u128(42)), writer_epoch: 2 },
         retry_key,
+        suspension_retry_key: issued_key(6),
         expected: rtdb_value::coord::TerminalCut { position: 5, time_micros: Some(500) },
     });
     // The first eight bytes of a digest are no time, or one that has not come.
@@ -219,6 +220,7 @@ async fn resume_replays_without_a_fresh_head_read_and_binds_the_original_scope_a
     let original = DecodedResume {
         scope: rtdb_cell_records::records::ScopeRef { database_id: Db(Uuid::from_u128(42)), writer_epoch: 2 },
         retry_key: issued_key(9),
+        suspension_retry_key: issued_key(6),
         expected: rtdb_value::coord::TerminalCut { position: 5, time_micros: Some(500) },
     };
     let first = api.dispatch(&caller, None, None, Request::Resume(original.clone())).await.unwrap();
@@ -227,9 +229,11 @@ async fn resume_replays_without_a_fresh_head_read_and_binds_the_original_scope_a
 
     let mut another_scope = original.clone();
     another_scope.scope.writer_epoch += 1;
+    let mut another_suspension = original.clone();
+    another_suspension.suspension_retry_key = issued_key(7);
     let mut absent_time = original;
     absent_time.expected.time_micros = None;
-    for conflict in [another_scope, absent_time] {
+    for conflict in [another_scope, another_suspension, absent_time] {
         assert!(api.dispatch(&caller, None, None, Request::Resume(conflict)).await.is_err());
     }
     assert_eq!(dispatcher.acts.lock().len(), 1);
@@ -441,6 +445,76 @@ async fn a_hosted_caller_drops_and_restores_only_a_database_of_its_own_audience(
     assert_eq!(owner.drop_database(drop(foreign, 1)).await, Err(Reason::Forbidden(Empty {})));
     assert_eq!(stranger.drop_database(drop(own, 1)).await, Err(Reason::Forbidden(Empty {})));
     assert_eq!(dispatcher.acts.lock().len(), 1);
+}
+
+#[tokio::test]
+async fn a_hosted_caller_suspends_and_resumes_only_a_database_of_its_own_audience_under_recover() {
+    use crate::protocol::decode::cell::{DecodedReadSuspension, DecodedSuspend};
+    use rtdb_cell_records::records::NamedRecord;
+    use rtdb_cell_records::standing::{ResumeTarget, ResumedBy};
+    use rtdb_database::attached::TenantAccess;
+    use rtdb_domain::tenant::TenantSelectors;
+    use rtdb_trust::{access::Access, capability::Coverage, rights::{Right, RightSet}};
+    use super::super::Verb;
+
+    let (api, dispatcher, records) = api_harness();
+    let bound = |seed, access| assigned(&api, seed, RightSet::only(Right::Read), access, Coverage::Cell);
+    let (owner, stranger) = (bound(8, Access::RECOVER), bound(9, Access::RECOVER));
+    let id = |id| Db(Uuid::from_u128(id));
+    let (own, foreign, unattached, absent) = (id(1), id(2), id(3), id(4));
+    for (db, access) in [
+        (own, TenantAccess::restricted(TenantSelectors::provision(owner.creator.clone(), None).unwrap(), Default::default())),
+        (foreign, TenantAccess::restricted(TenantSelectors::provision(stranger.creator.clone(), None).unwrap(), Default::default())),
+        (unattached, TenantAccess::Hidden),
+    ] {
+        records.create_named(&Cell::new("cell-1"), db, &NamedRecord {
+            birth_access: Some(access),
+            ..NamedRecord::new(db.to_string(), rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())
+        }).await.unwrap();
+    }
+    let scope = |db| ScopeRef { database_id: db, writer_epoch: 2 };
+    let suspend = |db| DecodedSuspend { scope: scope(db), retry_key: issued_key(6) };
+    let resume = |db| DecodedResume {
+        scope: scope(db), retry_key: issued_key(9), suspension_retry_key: issued_key(6),
+        expected: TerminalCut { position: 5, time_micros: Some(500) },
+    };
+    let forbidden = Reason::Forbidden(Empty {});
+
+    // The wrong right, for a member of the audience.
+    let readers = bound(8, Access::READ.union(Access::WRITE).union(Access::SHAPE).union(Access::ERASE).union(Access::EXPORT));
+    assert_eq!(readers.suspend(suspend(own)).await, Err(forbidden.clone()));
+    assert_eq!(readers.read_suspension(DecodedReadSuspension(scope(own))).await, Err(forbidden.clone()));
+    assert_eq!(readers.resume(resume(own)).await, Err(forbidden.clone()));
+    // The wrong audience. Nobody learns whether the database exists.
+    for db in [foreign, unattached, absent] {
+        assert_eq!(owner.suspend(suspend(db)).await, Err(forbidden.clone()), "{db}");
+        assert_eq!(owner.read_suspension(DecodedReadSuspension(scope(db))).await, Err(forbidden.clone()), "{db}");
+        assert_eq!(owner.resume(resume(db)).await, Err(forbidden.clone()), "{db}");
+    }
+    assert!(dispatcher.acts.lock().is_empty() && dispatcher.reads.lock().is_empty(), "a refused call reaches no pool");
+    assert_eq!(owner.admit(Verb::SealTerminal), Err(forbidden.clone()), "Recover ends a database only by a Drop");
+
+    // The caller's own suspension carries its principal, and a repeat gets the same receipt.
+    let suspended = owner.suspend(suspend(own)).await.unwrap();
+    assert_eq!(owner.suspend(suspend(own)).await, Ok(suspended.clone()));
+    assert!(owner.read_suspension(DecodedReadSuspension(scope(own))).await.is_ok());
+    let resumed = owner.resume(resume(own)).await.unwrap();
+    assert_eq!(owner.resume(resume(own)).await, Ok(resumed.clone()));
+    // Disposal deletes the birth record. A repeat of an applied order still gets its receipt, and nothing else is admitted.
+    records.forget_named(&Cell::new("cell-1"), own).await.unwrap();
+    assert_eq!(owner.suspend(suspend(own)).await, Ok(suspended));
+    assert_eq!(owner.resume(resume(own)).await, Ok(resumed));
+    assert_eq!(owner.suspend(DecodedSuspend { retry_key: issued_key(5), ..suspend(own) }).await, Err(forbidden.clone()));
+    assert_eq!(owner.resume(DecodedResume { retry_key: issued_key(5), ..resume(own) }).await, Err(forbidden.clone()));
+    assert_eq!(stranger.suspend(suspend(own)).await, Err(forbidden.clone()));
+    assert_eq!(stranger.resume(resume(own)).await, Err(forbidden));
+    let acts = dispatcher.acts.lock();
+    let [LifecycleAct::Suspend { identity, .. }, LifecycleAct::Resume { suspension, order, .. }] = acts.as_slice() else {
+        panic!("one suspension and one resume reach the pool: {acts:?}");
+    };
+    assert_eq!(identity.began_by, owner.caller.principal());
+    assert_eq!(order.key.principal, identity.began_by);
+    assert_eq!(suspension, &ResumeTarget { writer_epoch: 2, retry_key: issued_key(6).to_vec(), by: ResumedBy::Beginner });
 }
 
 #[tokio::test]

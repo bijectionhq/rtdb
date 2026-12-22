@@ -1,5 +1,5 @@
 {
-  "summary": "An order from outside the cell may undo commits only while exactly the suspension stands that its hold decision names: the same writer epoch, retry key and fence. An operator's order runs only over a database that serves and whose last commit is the one the operator saw, also when the writer parks after the order was admitted. A decision about another database is refused.",
+  "summary": "An order from outside the cell may undo commits only while exactly the suspension stands that its hold decision names: the same writer epoch, retry key and fence. An operator's order runs only over a database that serves and whose last commit is the one the operator saw, also when the writer parks after the order was admitted. A decision about another database is refused. A Resume lifts a suspension only by the epoch and the retry key of the order that began it, and a caller of a hosted cell only one that it began itself.",
   "caller_sources": [
     "rust/crates/cell-records/src/records/restore.rs",
     "rust/crates/cell-records/src/records.rs",
@@ -8,7 +8,9 @@
     "rust/crates/cell/src/lifecycle/acts/birth.rs",
     "rust/crates/cell/src/lifecycle/node_heads.rs",
     "rust/crates/cell/src/lifecycle/seats/fork.rs",
-    "rust/crates/cell/src/lifecycle/seats/restore.rs"
+    "rust/crates/cell/src/lifecycle/seats/restore.rs",
+    "rust/crates/cell-records/src/standing/mod.rs",
+    "rust/crates/cell/src/lifecycle/acts/suspension.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -20,7 +22,8 @@
     "proof::restore_step::same_time": "rust/crates/cell-records/src/records/restore_step.rs",
     "proof::restore_step::same": "rust/crates/cell-records/src/records/restore_step.rs",
     "proof::restore_step::admit_restore": "rust/crates/cell-records/src/records/restore_step.rs",
-    "proof::restore_step::AdmittedRestore::covers": "rust/crates/cell-records/src/records/restore_step.rs"
+    "proof::restore_step::AdmittedRestore::covers": "rust/crates/cell-records/src/records/restore_step.rs",
+    "proof::restore_step::admit_resume": "rust/crates/cell-records/src/records/restore_step.rs"
   },
   "controls": {
     "delayed_order_undoes_later_commits": {
@@ -138,6 +141,74 @@
         {
           "file": "rust/crates/cell-records/src/records/restore_step.rs",
           "function": "covers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_caller_lifts_a_freeze_it_did_not_begin": {
+      "defect": "A caller lifts the freeze of an operator, of Control or of another caller, whose epoch and retry key it read.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/restore_step.rs",
+          "find": "        Lifter::Caller(principal) => same_bytes(principal, began_by),",
+          "replace": "        Lifter::Caller(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/restore_step.rs",
+          "function": "admit_resume",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_resume_names_another_epoch": {
+      "defect": "A resume that names another epoch lifts the suspension that stands.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/restore_step.rs",
+          "find": " && named.epoch == held.epoch",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/restore_step.rs",
+          "function": "admit_resume",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_resume_names_another_order": {
+      "defect": "A resume lifts a suspension that another order of the same caller began.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/restore_step.rs",
+          "find": " && same_bytes(named.retry_key, held.retry_key) {",
+          "replace": " {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/restore_step.rs",
+          "function": "admit_resume",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_standing_epoch_is_called_gone": {
+      "defect": "An epoch that no resume retired is told to be gone for good.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/restore_step.rs",
+          "find": "    if named.epoch <= retired_through { Err(ResumeRefusal::Retired) }",
+          "replace": "    if true { Err(ResumeRefusal::Retired) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/restore_step.rs",
+          "function": "admit_resume",
           "category": "postcondition not satisfied"
         }
       ]

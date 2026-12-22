@@ -18,7 +18,7 @@ use rtdb_cell_records::records::{
     ForkDiscardFence, ForkDiscardTarget, LifecycleOutcome, NameRecord, Pool, ScopeRef,
     ServingScope, TerminalSealEvidenceRecord,
 };
-use rtdb_cell_records::standing::{Service, Standing, SuspensionCut, SuspensionId};
+use rtdb_cell_records::standing::{ResumeTarget, ResumedBy, Service, Standing, SuspensionCut, SuspensionId};
 use logkeeper_contract::effects::WallClock;
 use rtdb_domain::tenant::TenantSelector;
 use rtdb_log::sealed_frame::SealedBirth;
@@ -193,6 +193,31 @@ impl LifecycleApi {
         Ok(binding.is_some_and(|binding| binding.access.admits(Some(member))))
     }
 
+    /// Refuses a hosted caller outside the audience of `database`, before anything of the database is read or changed. The
+    /// refusal is the same for another tenant's database, an unattached one, an unknown one and one whose disposal deleted
+    /// its birth record. The configured operator presents no capability and belongs to no audience.
+    async fn require_audience(
+        &self, capability: Option<&AdmittedCapability>, actor: Option<&TenantSelector>, database: Db,
+    ) -> Reply<()> {
+        match capability {
+            Some(capability) if !self.admits_actor(capability, actor, database).await? => Err(Reason::Forbidden(Empty {})),
+            _ => Ok(()),
+        }
+    }
+
+    /// [`Self::require_audience`] for an order that keeps a receipt. Disposal deletes the birth record, so a repeat of the
+    /// caller's own admitted order is known by its receipt, which then answers it. Forbidden therefore always means that the
+    /// order did nothing.
+    async fn require_audience_or_own_order(
+        &self, capability: Option<&AdmittedCapability>, actor: Option<&TenantSelector>, database: Db,
+        key: &rtdb_cell_records::standing::ReceiptKey, order: &LifecycleRequest,
+    ) -> Reply<()> {
+        match self.require_audience(capability, actor, database).await {
+            Err(Reason::Forbidden(_)) if self.desk.ordered(key, order).await.map_err(|error| refusal(&error))? => Ok(()),
+            answer => answer,
+        }
+    }
+
     pub(super) async fn dispatch(
         &self, caller: &CallerScope, creator: Option<&rtdb_domain::tenant::TenantSelector>,
         capability: Option<&rtdb_trust::trust_roots::AdmittedCapability>, request: Request,
@@ -361,12 +386,7 @@ impl LifecycleApi {
                     keep_as: req.keep_name,
                     history_window: None,
                 };
-                if let Some(capability) = capability
-                    && !self.admits_actor(capability, creator, req.scope.database_id).await?
-                    && !self.desk.ordered(&key, &cell_req).await.map_err(|error| refusal(&error))?
-                {
-                    return Err(Reason::Forbidden(Empty {}));
-                }
+                self.require_audience_or_own_order(capability, creator, req.scope.database_id, &key, &cell_req).await?;
                 if mode == proto::LifecycleMode::ReplayOnly {
                     return match self.desk.replay_restore(caller, &key, &cell_req).await {
                         Ok(Some(outcome)) => self.render_outcome(&outcome).await.unwrap_or_else(|e| Err(refusal(&e))),
@@ -412,19 +432,15 @@ impl LifecycleApi {
             }
             Request::Suspend(req) => {
                 let scope = req.scope;
-                let name = self.resolve_name_for_db(scope.database_id).await.map_err(|e| refusal(&e))?;
                 let identity = SuspensionId {
                     database_id: scope.database_id.0,
                     writer_epoch: scope.writer_epoch,
                     retry_key: req.retry_key.to_vec(),
+                    began_by: caller.principal().to_owned(),
                 };
                 let (now, key) = self.receipt_key(caller, &req.retry_key)?;
-                let cell_req = LifecycleRequest::Suspend {
-                    name,
-                    pool: self.pool.clone(),
-                    db: scope.database_id,
-                    identity,
-                };
+                let cell_req = LifecycleRequest::Suspend { pool: self.pool.clone(), db: scope.database_id, identity };
+                self.require_audience_or_own_order(capability, creator, scope.database_id, &key, &cell_req).await?;
                 match self.desk.admit(caller, &key, now, cell_req).await {
                     Ok(outcome) => self.render_outcome(&outcome).await.unwrap_or_else(|e| Err(refusal(&e))),
                     Err(error) => Err(refusal(&error)),
@@ -432,6 +448,7 @@ impl LifecycleApi {
             }
             Request::ReadSuspension(req) => {
                 let scope = req.0;
+                self.require_audience(capability, creator, scope.database_id).await?;
                 let name = self.resolve_name_for_db(scope.database_id).await.map_err(|e| refusal(&e))?;
                 let read_req = LifecycleReadRequest {
                     name,
@@ -454,10 +471,15 @@ impl LifecycleApi {
                 let cell_req = LifecycleRequest::Resume {
                     pool: self.pool.clone(),
                     db: scope.database_id,
-                    suspended_epoch: scope.writer_epoch,
+                    suspension: ResumeTarget {
+                        writer_epoch: scope.writer_epoch,
+                        retry_key: req.suspension_retry_key.to_vec(),
+                        by: if capability.is_some() { ResumedBy::Beginner } else { ResumedBy::Operator },
+                    },
                     expected_cut: req.expected,
                     retry_key: req.retry_key.to_vec(),
                 };
+                self.require_audience_or_own_order(capability, creator, scope.database_id, &key, &cell_req).await?;
                 match self.desk.admit(caller, &key, now, cell_req).await {
                     Ok(outcome) => self.render_outcome(&outcome).await.unwrap_or_else(|e| Err(refusal(&e))),
                     Err(error) => Err(refusal(&error)),
@@ -871,7 +893,7 @@ mod tests {
         let db = Db(uuid::Uuid::from_u128(1));
         let pool = Pool::new("p");
         let cell = Cell::new("c");
-        let identity = SuspensionId { database_id: db.0, writer_epoch: 4, retry_key: vec![9; 16] };
+        let identity = SuspensionId { database_id: db.0, writer_epoch: 4, retry_key: vec![9; 16], began_by: "owner".into() };
         let cut = SuspensionCut { head_position: 7, head_version: 6, time_micros: Some(7), frame_digest: Some([3; 32]) };
         let writer = logkeeper_contract::Signer::generate().unwrap();
         let segment = crate::protocol::seal_evidence::tests::genesis(&writer, 1, logkeeper_contract::Predecessor::Empty);

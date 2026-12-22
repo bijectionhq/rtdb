@@ -1192,6 +1192,10 @@ mod tests {
         let interval = Coverage::KeyRanges { ranges: vec![KeyRange::bounded(vec![1], vec![5]).unwrap()] };
         let worker = admit(interval.clone(), Access::SHAPE);
         assert!(!worker.admits_lifecycle(AccessVerb::Fork, now).unwrap());
+        for verb in [AccessVerb::Suspend, AccessVerb::ReadSuspension, AccessVerb::Resume] {
+            assert!(shell.admits_lifecycle(verb, now).unwrap(), "{verb:?}");
+            assert!(!admit(interval.clone(), Access::RECOVER).admits_lifecycle(verb, now).unwrap(), "{verb:?} needs the whole cell");
+        }
         let ranges = [KeyRange::bounded(vec![2], vec![3]).unwrap()];
         assert!(worker.rights_on(AccessTarget::Feed(&ranges), now).unwrap().contains(Right::Read));
         assert!(worker.rights_on(AccessTarget::FeedOf { id: [1; 16], birth_key: &[2] }, now).unwrap().contains(Right::Read));
@@ -1247,7 +1251,8 @@ mod tests {
             let ranges = [KeyRange::bounded(vec![1], vec![5]).unwrap()];
             assert!(census.rights_on(AccessTarget::Feed(&ranges), now).unwrap().is_empty());
             assert!(census.rights_on(AccessTarget::FeedOf { id: [1; 16], birth_key: &[4] }, now).unwrap().is_empty());
-            for verb in [AccessVerb::Create, AccessVerb::Fork, AccessVerb::Restore, AccessVerb::Drop, AccessVerb::Split] {
+            for verb in [AccessVerb::Create, AccessVerb::Fork, AccessVerb::Restore, AccessVerb::Drop, AccessVerb::Split,
+                AccessVerb::Suspend, AccessVerb::ReadSuspension, AccessVerb::Resume] {
                 assert!(!census.admits_lifecycle(verb, now).unwrap(), "{verb:?}");
             }
             for right in [Right::Read, Right::Write, Right::ReadProtected, Right::HandoffWriter] {

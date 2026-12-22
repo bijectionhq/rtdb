@@ -184,6 +184,7 @@ A row can name several functions that ask one question.
 | `cell/src/head_access.rs` | `served` | `Err(NotFound) => Absent` | Does the database serve here? | cannot fail | The register was read and is empty. The caller answers `Gone`. |
 | `cell/src/lifecycle/node_heads.rs`, `acts/terminal.rs`, `acts/restoration.rs`, `desk/operations.rs` | `basis_view`, `loss_standing`, `settle_hidden_restore`, `move_named` | `REFUSED_BUSY` as a branch | Does a pending restore hide the head? | safe | The restore is settled, or its basis is read. The act then reads the head again, and other errors propagate or are met there. |
 | `cell/src/lifecycle/desk/admission.rs` | `freeze_for_drop` | `Suspended` as the fence | Is the database frozen already? | safe | Only a refusal that carries the epoch and the fence counts. The Drop compares both with the head again. |
+| `cell-records/src/standing/mod.rs` | `SuspensionId::admit_resume` | another epoch as `Gone` | Did the named suspension end for good? | fixed | `Gone` is said only of an epoch that a resume or a restore retired. Before, every other epoch than the standing one was `Gone`. Now it is `Suspended` with the epoch that stands. |
 | `cell/src/lifecycle/desk/operations.rs` | `execute_selected_route_move` | five refusals as a question | Must this move stay refused? | safe | The source judges its standing under the turn and records the refusal first. Otherwise the first error is returned. |
 | `cell/src/agent/key_watch.rs` | `look_at_key`, `leave_without_key` | `.is_ok()`, `Err(_)` | Can this node, or its successor, read the segment key? | safe | The seat is given up only when the successor proved that it can. |
 | `cell/src/lifecycle/region_recovery/enrollment.rs` | `check` | `Err(_) => Unreachable` | Does this cell still have the writer generation? | safe | The write is refused, and its outcome is not claimed. |
@@ -258,6 +259,8 @@ A row can name several functions that ask one question.
 | `adapter-server/src/protocol/decode/*`, `admin/*`, `verbs/data.rs`, `data/service/family_subjects*` | the decoders | `.ok()` | What did the caller ask? | safe | Each has a named invalid order or a refusal. |
 | `pool-feed/src/lib.rs` | `verify_head`, `verify_genesis`, `check_seal_step`, `decode_cursors` | `.is_ok()`, `.ok()?` | Is the page proved? | safe | The page is refused. |
 | `pool-feed/src/lib.rs` | `segment_end` | `Err(NotFound, Punctured, Lapsed or Trimmed) => None` | Where did the segment end? | safe | The page waits for the predecessor and shows no end. |
+| `adapter-server/src/cell/lifecycle/hosted.rs` | `require_audience`, `admits_actor` | no birth record as `Forbidden` | May this caller act on the database? | safe | An unread register is an error of its own. A missing record is `Forbidden` like another tenant's database, so it says nothing about whether the database exists. |
+| `adapter-server/src/cell/lifecycle/hosted.rs` | `require_audience_or_own_order` | `Forbidden` turned into a receipt | Did this caller's order apply before the database was disposed of? | safe | Only a receipt of exactly this order under this caller's key counts. Without one the order did nothing, because Bijection reads `Forbidden` as "never applied". |
 
 ### Erasure and collection: `erasure`
 

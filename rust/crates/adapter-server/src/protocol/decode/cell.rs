@@ -1084,6 +1084,8 @@ impl TryFrom<&proto::ReadSuspensionRequest> for DecodedReadSuspension {
 pub struct DecodedResume {
     pub scope: ScopeRef,
     pub retry_key: Bytes,
+    /// The retry key of the Suspend that began the suspension of `scope`.
+    pub suspension_retry_key: Bytes,
     pub expected: TerminalCut,
 }
 
@@ -1093,12 +1095,14 @@ impl TryFrom<&proto::ResumeRequest> for DecodedResume {
     fn try_from(request: &proto::ResumeRequest) -> std::result::Result<Self, Status> {
         let scope = decode_scope(request.scope.as_ref())?;
         crate::protocol::fields::retry_key(&request.retry_key)?;
+        crate::protocol::fields::retry_key(&request.suspension_retry_key)?;
         let expected = request.expected_head.as_ref()
             .filter(|cut| cut.database_id.as_ref() == scope.database_id.0.as_bytes())
             .ok_or_else(|| invalid_request_status("adapter resume requires the expected head of the same database"))?;
         Ok(Self {
             scope,
             retry_key: request.retry_key.clone(),
+            suspension_retry_key: request.suspension_retry_key.clone(),
             expected: TerminalCut { position: expected.position, time_micros: expected.time_micros },
         })
     }

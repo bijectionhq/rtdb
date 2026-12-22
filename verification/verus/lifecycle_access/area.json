@@ -1,0 +1,69 @@
+{
+  "summary": "Which access bit of an assigned chain admits which lifecycle verb. Suspend, ReadSuspension and Resume need Recover, the right of the Drop and the Restore that a suspension serves.",
+  "caller_sources": [
+    "rust/crates/trust/src/access.rs",
+    "rust/crates/trust/src/trust_roots.rs",
+    "rust/crates/adapter-server/src/cell/lifecycle.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::access_step::admits": "rust/crates/trust/src/access_step.rs",
+    "proof::laws::only_recover_stops_a_database": "verification/verus/lifecycle_access/laws.rs",
+    "proof::laws::who_may_drop_may_suspend": "verification/verus/lifecycle_access/laws.rs"
+  },
+  "controls": {
+    "a_reader_stops_a_database": {
+      "defect": "A chain that may only read stops the commits of a customer's database.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/access_step.rs",
+          "find": "        AccessVerb::Suspend => bits & RECOVER != 0,",
+          "replace": "        AccessVerb::Suspend => bits & READ != 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/access_step.rs",
+          "function": "admits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_reader_learns_of_a_suspension": {
+      "defect": "A chain that may only read asks whether a database is stopped.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/access_step.rs",
+          "find": "        AccessVerb::ReadSuspension => bits & RECOVER != 0,",
+          "replace": "        AccessVerb::ReadSuspension => bits & READ != 0 || bits & RECOVER != 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/access_step.rs",
+          "function": "admits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_writer_wakes_a_stopped_database": {
+      "defect": "A chain that may only write lifts a suspension.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/access_step.rs",
+          "find": "        AccessVerb::Resume => bits & RECOVER != 0,",
+          "replace": "        AccessVerb::Resume => bits & WRITE != 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/access_step.rs",
+          "function": "admits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

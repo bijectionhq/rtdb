@@ -34,6 +34,52 @@ pub struct SuspensionId {
     pub database_id: Uuid,
     pub writer_epoch: u64,
     pub retry_key: Vec<u8>,
+    /// The lifecycle principal whose order began the suspension. The order's receipt expires after a day and a suspension
+    /// does not, so the suspension itself keeps who may lift it.
+    pub began_by: String,
+}
+
+/// The suspension that a Resume lifts, by the epoch and the retry key of the order that began it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ResumeTarget {
+    pub writer_epoch: u64,
+    pub retry_key: Vec<u8>,
+    pub by: ResumedBy,
+}
+
+/// What lets the sender of a Resume lift the suspension.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ResumedBy {
+    /// Its own order began it. A caller of a hosted cell lifts no other.
+    Beginner,
+    /// The configured operator of the cell lifts any.
+    Operator,
+}
+
+impl SuspensionId {
+    /// Admits the Resume `order` of `target`, or refuses it and leaves the suspension as it is. An epoch that a resume or a
+    /// restore retired is Gone. Every other refusal is Suspended with the epoch and fence that stand, also when another
+    /// caller, an operator or Control began the suspension.
+    pub fn admit_resume(
+        &self, database: Db, target: &ResumeTarget, order: &ResumeOrder, retired_through: u64, fence: &SuspensionCut,
+    ) -> Result<()> {
+        use crate::records::restore_step::{Lifter, Named, ResumeRefusal, admit_resume};
+
+        let held = Named { database: self.database_id.as_u128(), epoch: self.writer_epoch, retry_key: &self.retry_key };
+        let named = Named { database: database.0.as_u128(), epoch: target.writer_epoch, retry_key: &target.retry_key };
+        let lifter = match target.by {
+            ResumedBy::Beginner => Lifter::Caller(order.key.principal.as_bytes()),
+            ResumedBy::Operator => Lifter::Operator,
+        };
+        admit_resume(held, self.began_by.as_bytes(), named, lifter, retired_through).map_err(|refusal| match refusal {
+            ResumeRefusal::Retired => Anomaly::gone("A resume or a restore retired the suspension that this resume names"),
+            ResumeRefusal::OtherOrder => Anomaly::suspended(
+                *self.database_id.as_bytes(), self.writer_epoch, Some((fence.head_position, fence.time_micros)),
+            ),
+        })
+    }
 }
 
 /// The suspension covering a census head or a refused expected-head CAS.
@@ -756,7 +802,7 @@ mod tests {
     use super::*;
 
     fn id() -> SuspensionId {
-        SuspensionId { database_id: Uuid::from_u128(1), writer_epoch: 5, retry_key: b"suspend-1".to_vec() }
+        SuspensionId { database_id: Uuid::from_u128(1), writer_epoch: 5, retry_key: b"suspend-1".to_vec(), began_by: "owner".into() }
     }
 
     fn cut(position: u64, version: u64) -> SuspensionCut {

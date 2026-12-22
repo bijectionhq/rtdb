@@ -36,6 +36,7 @@ import RTDB.Cell.Settlement
 import RTDB.Cell.Standing
 import RTDB.Cell.StandingActs
 import RTDB.Cell.FixedAudience
+import RTDB.Cell.HostedSuspension
 import RTDB.Cell.PoolFeed
 import RTDB.Cell.Receipts
 import RTDB.Cell.ReceiptRace

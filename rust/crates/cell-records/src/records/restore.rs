@@ -124,7 +124,7 @@ mod tests {
     fn suspended(epoch: u64, key: &[u8], position: u64) -> Standing {
         let cut = SuspensionCut { head_position: position, head_version: 9, time_micros: Some(700), frame_digest: Some([7; 32]) };
         Standing::default().suspend_at(
-            SuspensionId { database_id: ID, writer_epoch: epoch, retry_key: key.to_vec() }, cut, Some(vec![1]),
+            SuspensionId { database_id: ID, writer_epoch: epoch, retry_key: key.to_vec(), began_by: "owner".into() }, cut, Some(vec![1]),
         ).unwrap()
     }
 

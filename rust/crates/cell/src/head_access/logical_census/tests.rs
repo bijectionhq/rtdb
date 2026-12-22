@@ -67,7 +67,7 @@ async fn suspension_fixture(log: &DatabaseLog, key: &[u8]) -> (Versioned<Head>, 
         time_micros: fence.time_micros, frame_digest: observed.cut.frame_digest,
     };
     let standing = Standing::read_live(log, &observed.head).await.unwrap().suspend_at(
-        SuspensionId { database_id: scope.database_id.0, writer_epoch: scope.writer_epoch, retry_key: key.to_vec() }, cut, None,
+        SuspensionId { database_id: scope.database_id.0, writer_epoch: scope.writer_epoch, retry_key: key.to_vec(), began_by: "owner".into() }, cut, None,
     ).unwrap();
     (fixture_standing(log, observed.head, &standing).await, fence, scope)
 }
@@ -469,7 +469,7 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
     drop(seat);
 
     let epoch = from_db.observe_head().await.unwrap().writer_epoch;
-    let first = SuspensionId { database_id: db.0, writer_epoch: epoch, retry_key: vec![4; 16] };
+    let first = SuspensionId { database_id: db.0, writer_epoch: epoch, retry_key: vec![4; 16], began_by: "owner".into() };
     let LifecycleOutcome::Suspended { cut, .. } = source.suspend(db, first, rtdb_cell_due::due::DueSet::empty()).await.unwrap()
         else { panic!("expected a suspension"); };
     assert!(source_seats.held(db).is_none());
@@ -488,7 +488,7 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
 
     let epoch = from_db.observe_head().await.unwrap().writer_epoch;
     let retry_key = vec![5; 16];
-    let identity = SuspensionId { database_id: db.0, writer_epoch: epoch, retry_key: retry_key.clone() };
+    let identity = SuspensionId { database_id: db.0, writer_epoch: epoch, retry_key: retry_key.clone(), began_by: "owner".into() };
     let LifecycleOutcome::Suspended { cut, .. } = source.suspend(db, identity, rtdb_cell_due::due::DueSet::empty()).await.unwrap()
         else { panic!("expected a second suspension"); };
     let parked = from_db.head().await.unwrap();

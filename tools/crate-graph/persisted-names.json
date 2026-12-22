@@ -2967,6 +2967,7 @@
    "rtdb.cell.v1.ResumeRequest.expected_head=3",
    "rtdb.cell.v1.ResumeRequest.retry_key=2",
    "rtdb.cell.v1.ResumeRequest.scope=1",
+   "rtdb.cell.v1.ResumeRequest.suspension_retry_key=4",
    "rtdb.cell.v1.ResumptionReceipt.resumed_cut=4",
    "rtdb.cell.v1.ResumptionReceipt.retry_key=3",
    "rtdb.cell.v1.ResumptionReceipt.sealed=5",

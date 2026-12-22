@@ -65,7 +65,7 @@ mod quarantine;
 mod rebuildable;
 pub use rebuildable::Rebuildable;
 mod restore;
-mod restore_step;
+pub(crate) mod restore_step;
 pub use restore_step::AdmittedRestore;
 mod reservation_limits;
 pub use reservation_limits::{ReservationLimitEdit, ReservationLimitRecord};

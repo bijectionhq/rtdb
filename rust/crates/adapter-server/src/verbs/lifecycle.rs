@@ -825,6 +825,7 @@ mod suspension_tests {
         let writer = Signer::generate().unwrap();
         let asked_at = |at: u64| proto::ResumeRequest {
             scope: Some(scope(4)), retry_key: vec![8; 16].into(), expected_head: Some(cut(at)),
+            suspension_retry_key: vec![9; 16].into(),
         };
         let asked = asked_at(7);
         let resumed = |successor: u64, at: u64, sealed| proto::ResumptionReceipt {
@@ -849,13 +850,19 @@ mod suspension_tests {
         assert!(DecodedSuspend::try_from(&proto::SuspendRequest { scope: Some(scope(4)), retry_key: vec![9; 4].into() }).is_err());
         assert!(DecodedReadSuspension::try_from(&proto::ReadSuspensionRequest { scope: Some(proto::ScopeRef { database_id: vec![1; 3].into(), writer_epoch: 4 }) }).is_err());
         assert!(DecodedReadSuspension::try_from(&proto::ReadSuspensionRequest { scope: Some(scope(0)) }).is_err());
-        let resume = DecodedResume::try_from(&proto::ResumeRequest { scope: Some(scope(4)), retry_key: vec![9; 16].into(), expected_head: Some(cut(7)) }).unwrap();
+        let asked = proto::ResumeRequest {
+            scope: Some(scope(4)), retry_key: vec![9; 16].into(), expected_head: Some(cut(7)), suspension_retry_key: vec![7; 16].into(),
+        };
+        let resume = DecodedResume::try_from(&asked).unwrap();
+        assert_eq!(resume.suspension_retry_key.as_ref(), [7; 16]);
+        assert!(DecodedResume::try_from(&proto::ResumeRequest { suspension_retry_key: Default::default(), ..asked.clone() }).is_err(),
+            "a resume names the order that began the suspension");
         assert_eq!(resume.scope.writer_epoch, 4);
         assert_eq!(resume.scope.database_id.0.as_bytes().as_slice(), scope(4).database_id.as_ref());
-        assert!(DecodedResume::try_from(&proto::ResumeRequest { scope: Some(scope(4)), retry_key: vec![9; 16].into(), expected_head: None }).is_err());
+        assert!(DecodedResume::try_from(&proto::ResumeRequest { expected_head: None, ..asked.clone() }).is_err());
         assert!(DecodedResume::try_from(&proto::ResumeRequest {
-            scope: Some(scope(4)), retry_key: vec![9; 16].into(),
             expected_head: Some(proto::Cut { database_id: vec![9; 16].into(), position: 7, time_micros: Some(700) }),
+            ..asked
         }).is_err_and(|error| error.code() == tonic::Code::InvalidArgument));
     }
 

@@ -39,8 +39,8 @@ use crate::lifecycle::seats::{Reopening, Rolled};
 use crate::lifecycle::tenure::Permit;
 use crate::residency::{Residency, Tenancy, TenancyState};
 use rtdb_cell_records::standing::{
-    CompletedResume, ExpectedHead, Quarantine, ResumeOrder, ResumeSelection, Service, Standing, StandingEvent, SuspensionCut, SuspensionId,
-    TerminalDecision, quarantined,
+    CompletedResume, ExpectedHead, Quarantine, ResumeOrder, ResumeSelection, ResumeTarget, Service, Standing, StandingEvent, SuspensionCut,
+    SuspensionId, TerminalDecision, quarantined,
 };
 
 /// The ONLY way to plan a seal (Pass C §1.6, §2, §3.3, T11a-C): every seal is bracketed by an
