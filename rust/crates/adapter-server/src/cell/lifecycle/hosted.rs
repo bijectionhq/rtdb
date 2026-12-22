@@ -387,7 +387,7 @@ impl LifecycleApi {
                             let forked = birth.forked(self.frame_facts).map_err(|e| refusal(&e))?;
                             // The birth record is written after the birth. Until then only the signed birth names the parent.
                             if capability.is_some() && recorded.is_none()
-                                && forked.and_then(|born| born.point()).is_none_or(|point| point.cut.basis.database.0 != parent_db.0)
+                                && forked.and_then(|born| born.point()).is_none_or(|point| point.cut.basis.database.0 != parent_db.0.into_bytes())
                             {
                                 return Err(Reason::Forbidden(Empty {}));
                             }
