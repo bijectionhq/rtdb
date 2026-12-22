@@ -248,7 +248,7 @@ async fn a_replacement_opens_with_the_addresses_its_source_signed() {
 /// (`rtdb_database::feeds`, `floor_drops_a_version`).
 #[tokio::test]
 async fn a_replacement_keeps_its_sources_time_floor_and_the_batch_times_below_it() {
-    use rtdb_fold_persisted::persisted::{first_surviving_version_at_or_after, recorded_time};
+    use rtdb_fold_persisted::persisted::{first_surviving_version_at_or_after, surviving_data_time};
 
     let source_cell = Cell::new();
     source_cell.create(DATABASE).await;
@@ -274,7 +274,7 @@ async fn a_replacement_keeps_its_sources_time_floor_and_the_batch_times_below_it
     let reached = first_surviving_version_at_or_after(&head, &replacement.buffers, floor).await.unwrap().unwrap();
     assert_eq!(reached, last.basis.version());
     let below = rtdb_value::coord::Version(reached.0 - 1);
-    assert_eq!(recorded_time(&head, &replacement.buffers, below).await.unwrap(), Some(first.system_time));
+    assert_eq!(surviving_data_time(&head, &replacement.buffers, below).await.unwrap(), Some(first.system_time));
 }
 
 /// The replacement's log holds no frame of the cut it was born at. Its birth record opens that cut, and says of an earlier one only that it was inherited.
