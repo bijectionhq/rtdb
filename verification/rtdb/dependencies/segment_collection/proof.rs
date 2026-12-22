@@ -83,6 +83,12 @@ mod selection;
 #[path = "../../../../rust/crates/reclaim-ledger/src/root_history/publication.rs"]
 mod publication;
 
+#[path = "../../../../rust/crates/reclaim-ledger/src/root_history/search.rs"]
+mod search;
+
+#[path = "../../../../rust/crates/reclaim-ledger/src/root_history/coverage.rs"]
+mod coverage;
+
 #[path = "../../../../rust/crates/reclaim-ledger/src/collection/retirement.rs"]
 mod retirement;
 
@@ -99,6 +105,7 @@ use laws::{
 };
 use retirement::{Row, SegmentRetirementState::Settled};
 use publication::Publication;
+use register::{Coverage, CoveredRoot, RegisteredRoot};
 use timestamp::Timestamp;
 use vstd::prelude::*;
 
@@ -139,6 +146,46 @@ fn publication_restart(
         }
     }
     publication::refers_to(&restored, wanted)
+}
+
+/// Checkpoint replay can meet a competing installed predecessor either
+/// before or after processing the hot coverage frame. Both paths keep
+/// exactly the installed digest and leave every other position untouched.
+fn successor_coverage(
+    publications: &mut Vec<Publication>, roots: &[CoveredRoot], floor: u64,
+    cut: u64, published: u64, covered: u64, root: RegisteredRoot,
+    winner: RegisteredRoot, object: [u8; 32],
+) -> (out: Option<(bool, Vec<CoveredRoot>)>)
+    requires
+        publication::ordered(old(publications)@), publication::first_cut(floor) <= cut,
+        cut < covered, root.0 == winner.0,
+    ensures
+        out.is_some() == coverage::opens(roots@, cut),
+        out matches Some((accepted, replayed)) ==> {
+            &&& accepted == publication::observes(old(publications)@, cut, (published, root))
+            &&& coverage::installs(roots@, replayed@,
+                CoveredRoot { root: winner, evidence: Coverage::Seal { object } })
+        },
+{
+    publication::trim(publications, floor);
+    let opening = publication::latest(publications, cut);
+    let references = publication::resume(opening, cut).unwrap();
+    let mut replayed = coverage::resume(roots, cut)?;
+    let _ = coverage::cover(&mut replayed, &references, covered, published, root);
+    let ghost hot = replayed@;
+    coverage::seal(&mut replayed, winner, object);
+    proof {
+        assert(publication::observes(old(publications)@, cut, (published, root))
+            == publication::observes(publications@, cut, (published, root)));
+        assert(coverage::lookup(replayed@, root.0) ==
+            Some(CoveredRoot { root: winner, evidence: Coverage::Seal { object } }));
+        assert forall|at: u64| at != winner.0 implies
+            #[trigger] coverage::lookup(replayed@, at) == coverage::lookup(roots@, at) by {
+            assert(coverage::lookup(hot, at) == coverage::lookup(roots@, at));
+        }
+    }
+    let accepted = coverage::cover(&mut replayed, &references, covered, published, root);
+    Some((accepted, replayed))
 }
 
 const ZERO_DIGEST: [u8; 32] = [

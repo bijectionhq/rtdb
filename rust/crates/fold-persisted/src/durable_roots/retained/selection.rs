@@ -3,7 +3,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use logkeeper_contract::RootReference;
+use logkeeper_contract::{RootReference, digest_eq};
 #[cfg(not(verus_keep_ghost))]
 use rtdb_reclaim_ledger::collection::{PublishedRoot, RegisteredRoot};
 #[cfg(verus_keep_ghost)]
@@ -111,14 +111,6 @@ pub(super) proof fn recheck<R>(items: Seq<Selection<R>>, key: Projection<R>, r: 
 }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (a == b)))]
-fn same_object(a: &[u8; 32], b: &[u8; 32]) -> bool {
-    let same = *a == *b;
-    #[cfg(verus_keep_ghost)]
-    proof! { if same { assert(*a =~= *b); } }
-    same
-}
-
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Selection<RootReference> {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
@@ -142,10 +134,10 @@ impl Selection<RootReference> {
         match (self, other) {
             (Self::Catalog, selected) | (selected, Self::Catalog) => Some(selected),
             (Self::Object(a), Self::Object(b)) => {
-                if same_object(&a, &b) { Some(Self::Object(a)) } else { None }
+                if digest_eq(&a, &b) { Some(Self::Object(a)) } else { None }
             }
             (Self::Object(d), Self::Checkpoint(r)) | (Self::Checkpoint(r), Self::Object(d)) => {
-                if same_object(&d, &r.root) { Some(Self::Checkpoint(r)) } else { None }
+                if digest_eq(&d, &r.root) { Some(Self::Checkpoint(r)) } else { None }
             }
             (Self::Checkpoint(a), Self::Checkpoint(b)) => {
                 if a == b { Some(Self::Checkpoint(a)) } else { None }

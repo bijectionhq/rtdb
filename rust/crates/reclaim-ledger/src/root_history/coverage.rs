@@ -1,0 +1,475 @@
+//! Ordered coverage of physical root positions. A late log control may
+//! certify an older image. Snapshot visibility also depends on that control.
+
+#![allow(unexpected_cfgs)]
+
+use logkeeper_contract::digest_eq;
+#[cfg(not(verus_keep_ghost))]
+use crate::collection::{Coverage, CoveredRoot, RegisteredRoot};
+#[cfg(verus_keep_ghost)]
+use crate::register::{Coverage, CoveredRoot, RegisteredRoot};
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+#[cfg(verus_keep_ghost)]
+verus! {
+impl CoveredRoot {
+    pub(super) open spec fn well_formed(self) -> bool {
+        match self.evidence {
+            Coverage::Log { publication, covered } => self.root.0 < publication < covered,
+            Coverage::ImportedBirth => self.root.0 == 0,
+            Coverage::Seal { .. } => true,
+        }
+    }
+
+    pub(super) open spec fn control_seen(self, through: u64) -> bool {
+        match self.evidence {
+            Coverage::Log { covered, .. } => covered <= through,
+            _ => true,
+        }
+    }
+
+    pub(super) open spec fn frozen(self, through: u64) -> bool {
+        self.well_formed() && self.root.0 <= through && self.control_seen(through)
+    }
+}
+
+pub(super) open spec fn ordered(s: Seq<CoveredRoot>) -> bool {
+    &&& forall|i: int| 0 <= i < s.len() ==> #[trigger] s[i].well_formed()
+    &&& forall|i: int, j: int| 0 <= i < j < s.len() ==>
+        #[trigger] s[i].root.0 < #[trigger] s[j].root.0
+}
+
+pub(super) open spec fn opens(s: Seq<CoveredRoot>, through: u64) -> bool {
+    &&& ordered(s)
+    &&& forall|i: int| 0 <= i < s.len() ==> #[trigger] s[i].frozen(through)
+}
+
+pub(super) open spec fn prefix(s: Seq<CoveredRoot>, through: u64, n: int) -> bool {
+    &&& 0 <= n <= s.len()
+    &&& forall|i: int| 0 <= i < s.len() ==> (#[trigger] s[i].root.0 <= through) == (i < n)
+}
+
+proof fn extend(s: Seq<CoveredRoot>, next: CoveredRoot)
+    requires
+        ordered(s), next.well_formed(),
+        s.len() == 0 || s.last().root.0 < next.root.0,
+    ensures ordered(s.push(next)),
+{
+    let t = s.push(next);
+    assert forall|i: int| 0 <= i < t.len() implies #[trigger] t[i].well_formed() by {
+        if i < s.len() { assert(t[i] == s[i]); }
+    }
+    assert forall|i: int, j: int| 0 <= i < j < t.len() implies
+        #[trigger] t[i].root.0 < #[trigger] t[j].root.0 by {
+        assert(t[i] == s[i]);
+        if j < s.len() { assert(t[j] == s[j]); }
+        else if i < s.len() - 1 { assert(s[i].root.0 < s.last().root.0); }
+    }
+}
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl CoveredRoot {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.control_seen(through)))]
+    pub(super) fn coverage_visible_at(&self, through: u64) -> bool {
+        !matches!(self.evidence, Coverage::Log { covered, .. } if covered > through)
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.well_formed()))]
+    pub(crate) fn valid(self) -> bool {
+        match self.evidence {
+            Coverage::Log { publication, covered } => self.root.0 < publication && publication < covered,
+            Coverage::ImportedBirth => self.root.0 == 0,
+            Coverage::Seal { .. } => true,
+        }
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out.is_some() == opens(records@, through),
+        out matches Some(history) ==> history@ == records@ && ordered(history@),
+))]
+pub(super) fn resume(records: &[CoveredRoot], through: u64) -> Option<Vec<CoveredRoot>> {
+    let mut history: Vec<CoveredRoot> = Vec::new();
+    let mut i = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            i <= records@.len(),
+            history@ == records@.take(i as int),
+            opens(history@, through),
+        decreases records@.len() - i,
+    ))]
+    while i < records.len() {
+        let record = records[i];
+        if !record.valid() || record.root.0 > through || !record.coverage_visible_at(through)
+            || (i > 0 && history[i - 1].root.0 >= record.root.0)
+        {
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                if opens(records@, through) {
+                    assert(records@[i as int].frozen(through));
+                    if i > 0 {
+                        assert(history@[i - 1] == records@[i - 1]);
+                        assert(records@[i - 1].root.0 < record.root.0);
+                    }
+                }
+            }
+            return None;
+        }
+        #[cfg(verus_keep_ghost)]
+        proof! { extend(history@, record); }
+        history.push(record);
+        i += 1;
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(history@ =~= records@.take(i as int)); }
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(history@ =~= records@); }
+    Some(history)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == entry.root.0))]
+fn position(entry: &CoveredRoot) -> u64 { entry.root.0 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires ordered(entries@),
+    ensures prefix(entries@, cut, out as int),
+))]
+pub(super) fn past(entries: &[CoveredRoot], cut: u64) -> usize {
+    #[cfg(verus_keep_ghost)]
+    let mut inspected = verus_exec_expr! { Ghost(0nat) };
+    super::search::past(
+        entries, cut, position,
+        #[cfg(verus_keep_ghost)] verus_exec_expr! { Ghost(|p: CoveredRoot| p.root.0) },
+        #[cfg(verus_keep_ghost)] &mut inspected,
+    )
+}
+
+// A fork limit restricts the image, independently of when it was covered.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires ordered(entries@),
+    ensures
+        out.is_none() == (forall|i: int| 0 <= i < entries@.len() ==> #[trigger] entries@[i].root.0 > cut),
+        out matches Some(root) ==> root.0 <= cut
+            && (exists|i: int| 0 <= i < entries@.len() && entries@[i].root == root)
+            && (forall|i: int| 0 <= i < entries@.len() && #[trigger] entries@[i].root.0 <= cut ==>
+                entries@[i].root.0 <= root.0),
+))]
+pub(super) fn newest(entries: &[CoveredRoot], cut: u64) -> Option<RegisteredRoot> {
+    let end = past(entries, cut);
+    if end == 0 { return None; }
+    let root = entries[end - 1].root;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(entries@[end - 1].root == root);
+        assert forall|i: int| 0 <= i < entries@.len() && #[trigger] entries@[i].root.0 <= cut implies
+            entries@[i].root.0 <= root.0 by {
+            if i < end - 1 { assert(entries@[i].root.0 < entries@[end - 1].root.0); }
+        }
+    }
+    Some(root)
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+pub(super) open spec fn gap(s: Seq<CoveredRoot>, at: u64, n: int) -> bool {
+    &&& 0 <= n <= s.len()
+    &&& forall|i: int| 0 <= i < n ==> #[trigger] s[i].root.0 < at
+    &&& forall|i: int| n <= i < s.len() ==> #[trigger] s[i].root.0 > at
+}
+
+pub(super) open spec fn present(s: Seq<CoveredRoot>, root: RegisteredRoot) -> bool {
+    exists|i: int| 0 <= i < s.len() && s[i].root == root
+}
+
+proof fn unique(s: Seq<CoveredRoot>, i: int, root: RegisteredRoot)
+    requires ordered(s), 0 <= i < s.len(), s[i].root.0 == root.0,
+    ensures present(s, root) == (s[i].root == root),
+{
+    if present(s, root) {
+        let j = choose|j: int| 0 <= j < s.len() && s[j].root == root;
+        assert(j == i);
+    }
+}
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires ordered(entries@),
+    ensures
+        out matches Ok(i) ==> i < entries@.len() && entries@[i as int].root.0 == at,
+        out matches Err(i) ==> gap(entries@, at, i as int),
+))]
+pub(super) fn find(entries: &[CoveredRoot], at: u64) -> Result<usize, usize> {
+    let end = past(entries, at);
+    if end > 0 && entries[end - 1].root.0 == at {
+        return Ok(end - 1);
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert forall|i: int| 0 <= i < end implies #[trigger] entries@[i].root.0 < at by {
+            if i < end - 1 { assert(entries@[i].root.0 < entries@[end - 1].root.0); }
+        }
+    }
+    Err(end)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires ordered(entries@),
+    ensures out == present(entries@, root),
+))]
+pub(super) fn contains(entries: &[CoveredRoot], root: RegisteredRoot) -> bool {
+    let Ok(i) = find(entries, root.0) else { return false; };
+    #[cfg(verus_keep_ghost)]
+    proof! { unique(entries@, i as int, root); }
+    digest_eq(&entries[i].root.1, &root.1)
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+pub(super) open spec fn holds(s: Seq<CoveredRoot>, at: u64, i: int) -> bool {
+    0 <= i < s.len() && s[i].root.0 == at
+}
+
+pub(super) open spec fn lookup(s: Seq<CoveredRoot>, at: u64) -> Option<CoveredRoot> {
+    if exists|i: int| holds(s, at, i) {
+        Some(s[choose|i: int| holds(s, at, i)])
+    } else {
+        None
+    }
+}
+
+proof fn found(s: Seq<CoveredRoot>, at: u64, i: int)
+    requires ordered(s), holds(s, at, i),
+    ensures lookup(s, at) == Some(s[i]),
+{
+    assert(exists|j: int| holds(s, at, j));
+    let j = choose|j: int| holds(s, at, j);
+    assert(i == j);
+}
+
+pub(super) open spec fn installs(s: Seq<CoveredRoot>, t: Seq<CoveredRoot>, entry: CoveredRoot) -> bool {
+    &&& ordered(t)
+    &&& forall|at: u64| #[trigger] lookup(t, at) ==
+        (if at == entry.root.0 { Some(entry) } else { lookup(s, at) })
+}
+
+pub(super) open spec fn accepts(s: Seq<CoveredRoot>, entry: CoveredRoot) -> bool {
+    match lookup(s, entry.root.0) {
+        None => true,
+        Some(old) => entry.evidence is Seal || old.evidence is Seal || old.root == entry.root,
+    }
+}
+
+pub(super) open spec fn writes(s: Seq<CoveredRoot>, entry: CoveredRoot) -> bool {
+    entry.evidence is Seal || lookup(s, entry.root.0) is None
+}
+
+proof fn inserted(s: Seq<CoveredRoot>, i: int, entry: CoveredRoot)
+    requires ordered(s), entry.well_formed(), gap(s, entry.root.0, i),
+    ensures
+        lookup(s, entry.root.0) is None,
+        installs(s, s.insert(i, entry), entry),
+{
+    assert forall|k: int| !holds(s, entry.root.0, k) by {}
+    let t = s.insert(i, entry);
+    assert forall|j: int| 0 <= j < t.len() implies #[trigger] t[j].well_formed() by {
+        if j != i { assert(s[if j < i { j } else { j - 1 }].well_formed()); }
+    }
+    assert forall|j: int, k: int| 0 <= j < k < t.len() implies
+        #[trigger] t[j].root.0 < #[trigger] t[k].root.0 by {
+        if j != i && k != i {
+            let a = if j < i { j } else { j - 1 };
+            let b = if k < i { k } else { k - 1 };
+            assert(s[a].root.0 < s[b].root.0);
+        } else if j == i { assert(s[k - 1].root.0 > entry.root.0); }
+        else { assert(s[j].root.0 < entry.root.0); }
+    }
+    assert(ordered(t));
+    assert forall|at: u64| #[trigger] lookup(t, at) ==
+        (if at == entry.root.0 { Some(entry) } else { lookup(s, at) }) by {
+        if at == entry.root.0 {
+            found(t, at, i);
+        } else if exists|j: int| holds(s, at, j) {
+            let j = choose|j: int| holds(s, at, j);
+            let k = if j < i { j } else { j + 1 };
+            assert(t[k] == s[j]);
+            found(s, at, j);
+            found(t, at, k);
+        } else if exists|k: int| holds(t, at, k) {
+            let k = choose|k: int| holds(t, at, k);
+            assert(k != i);
+            let j = if k < i { k } else { k - 1 };
+            assert(holds(s, at, j));
+        }
+    }
+}
+
+proof fn replaced(s: Seq<CoveredRoot>, i: int, entry: CoveredRoot)
+    requires ordered(s), entry.well_formed(), holds(s, entry.root.0, i),
+    ensures installs(s, s.update(i, entry), entry),
+{
+    let t = s.update(i, entry);
+    assert forall|j: int| 0 <= j < t.len() implies #[trigger] t[j].well_formed() by {
+        if j != i { assert(t[j] == s[j]); }
+    }
+    assert forall|j: int, k: int| 0 <= j < k < t.len() implies
+        #[trigger] t[j].root.0 < #[trigger] t[k].root.0 by {
+        assert(s[j].root.0 < s[k].root.0);
+    }
+    assert(ordered(t));
+    assert forall|at: u64| #[trigger] lookup(t, at) ==
+        (if at == entry.root.0 { Some(entry) } else { lookup(s, at) }) by {
+        if at == entry.root.0 {
+            found(t, at, i);
+        } else if exists|j: int| holds(s, at, j) {
+            let j = choose|j: int| holds(s, at, j);
+            found(s, at, j);
+            found(t, at, j);
+        } else if exists|j: int| holds(t, at, j) {
+            let j = choose|j: int| holds(t, at, j);
+            assert(holds(s, at, j));
+        }
+    }
+}
+}
+
+// The first log observation stays in place. Only an installed seal
+// replaces a winner, including a rival replayed before its predecessor.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires ordered(old(entries)@), entry.well_formed(),
+        entry.evidence is Seal || entry.evidence is Log,
+    ensures
+        out == accepts(old(entries)@, entry),
+        ordered(final(entries)@),
+        if writes(old(entries)@, entry) {
+            installs(old(entries)@, final(entries)@, entry)
+        } else { final(entries)@ == old(entries)@ },
+))]
+fn apply(entries: &mut Vec<CoveredRoot>, entry: CoveredRoot) -> bool {
+    match find(entries, entry.root.0) {
+        Err(i) => {
+            #[cfg(verus_keep_ghost)]
+            proof! { inserted(entries@, i as int, entry); }
+            entries.insert(i, entry);
+            true
+        }
+        Ok(i) => {
+            #[cfg(verus_keep_ghost)]
+            proof! { found(entries@, entry.root.0, i as int); }
+            if matches!(entry.evidence, Coverage::Seal { .. }) {
+                #[cfg(verus_keep_ghost)]
+                proof! { replaced(entries@, i as int, entry); }
+                entries[i] = entry;
+                true
+            } else {
+                let old = &entries[i];
+                matches!(old.evidence, Coverage::Seal { .. }) || digest_eq(&old.root.1, &entry.root.1)
+            }
+        }
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(
+    requires ordered(old(entries)@),
+    ensures installs(old(entries)@, final(entries)@,
+        CoveredRoot { root, evidence: Coverage::Seal { object } }),
+))]
+pub(super) fn seal(entries: &mut Vec<CoveredRoot>, root: RegisteredRoot, object: [u8; 32]) {
+    let _ = apply(entries, CoveredRoot { root, evidence: Coverage::Seal { object } });
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires ordered(old(entries)@),
+    ensures
+        out == (root.0 < publication < at
+            && super::publication::tip(published@) == Some((publication, root))
+            && accepts(old(entries)@,
+                CoveredRoot { root, evidence: Coverage::Log { publication, covered: at } })),
+        ordered(final(entries)@),
+        if out && lookup(old(entries)@, root.0) is None {
+            installs(old(entries)@, final(entries)@,
+                CoveredRoot { root, evidence: Coverage::Log { publication, covered: at } })
+        } else { final(entries)@ == old(entries)@ },
+))]
+pub(super) fn cover(
+    entries: &mut Vec<CoveredRoot>, published: &[super::publication::Publication],
+    at: u64, publication: u64, root: RegisteredRoot,
+) -> bool {
+    let record = CoveredRoot { root, evidence: Coverage::Log { publication, covered: at } };
+    if !record.valid() || !super::publication::refers_to(published, (publication, root)) {
+        return false;
+    }
+    apply(entries, record)
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+pub(super) open spec fn survives(s: Seq<CoveredRoot>, first: u64, at: u64) -> bool {
+    at >= first || (s.len() > 0 && s.last().root.0 == at)
+}
+
+proof fn suffix(s: Seq<CoveredRoot>, first: u64, k: int)
+    requires
+        ordered(s), 0 <= k <= s.len(),
+        forall|i: int| 0 <= i < s.len() ==> (i >= k) ==
+            (#[trigger] s[i].root.0 >= first || i + 1 == s.len()),
+    ensures
+        ordered(s.skip(k)),
+        forall|at: u64| #[trigger] lookup(s.skip(k), at) ==
+            (if survives(s, first, at) { lookup(s, at) } else { None }),
+{
+    let t = s.skip(k);
+    assert forall|i: int| 0 <= i < t.len() implies #[trigger] t[i].well_formed() by {
+        assert(t[i] == s[k + i]);
+    }
+    assert forall|i: int, j: int| 0 <= i < j < t.len() implies
+        #[trigger] t[i].root.0 < #[trigger] t[j].root.0 by {
+        assert(s[k + i].root.0 < s[k + j].root.0);
+    }
+    assert(ordered(t));
+    assert forall|at: u64| #[trigger] lookup(t, at) ==
+        (if survives(s, first, at) { lookup(s, at) } else { None }) by {
+        if exists|i: int| holds(t, at, i) {
+            let i = choose|i: int| holds(t, at, i);
+            assert(t[i] == s[k + i]);
+            found(t, at, i);
+            found(s, at, k + i);
+            assert(survives(s, first, at));
+        } else if survives(s, first, at) && (exists|i: int| holds(s, at, i)) {
+            let i = choose|i: int| holds(s, at, i);
+            if i + 1 < s.len() { assert(s[i].root.0 < s.last().root.0); }
+            assert(i >= k);
+            assert(holds(t, at, i - k));
+        }
+    }
+}
+}
+
+// The latest covered basis is retained even when every basis is older
+// than the opening. Obsolete earlier bases are no longer fork candidates.
+#[cfg_attr(verus_keep_ghost, verus_spec(
+    requires ordered(old(entries)@),
+    ensures
+        ordered(final(entries)@),
+        forall|at: u64| #[trigger] lookup(final(entries)@, at) ==
+            (if survives(old(entries)@, super::publication::first_cut(floor), at) {
+                lookup(old(entries)@, at)
+            } else { None }),
+))]
+pub(super) fn trim(entries: &mut Vec<CoveredRoot>, floor: u64) {
+    if floor <= 1 || entries.is_empty() { return; }
+    let end = past(entries, floor - 2);
+    let removed = end.min(entries.len() - 1);
+    if removed > 0 {
+        entries.copy_within(removed.., 0);
+        entries.truncate(entries.len() - removed);
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        let s = old(entries)@;
+        assert(entries@ =~= s.skip(removed as int));
+        suffix(s, super::publication::first_cut(floor), removed as int);
+    }
+}

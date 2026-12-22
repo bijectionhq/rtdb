@@ -7,24 +7,10 @@ use crate::collection::{Coverage, CoveredRoot, RegisteredRoot};
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 
+mod coverage;
 mod publication;
+mod search;
 use publication::Publication;
-
-impl CoveredRoot {
-    // A replay image can precede both controls that make it usable.
-    // The writer's newest_covered limit instead constrains only the image.
-    fn coverage_visible_at(&self, through: u64) -> bool {
-        !matches!(self.evidence, Coverage::Log { covered, .. } if covered > through)
-    }
-
-    pub fn valid(self) -> bool {
-        match self.evidence {
-            Coverage::Log { publication, covered } => self.root.0 < publication && publication < covered,
-            Coverage::ImportedBirth => self.root.0 == 0,
-            Coverage::Seal { .. } => true,
-        }
-    }
-}
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RootHistory {
@@ -45,17 +31,8 @@ pub struct RootCheckpoint {
 impl RootCheckpoint {
     pub fn resume(&self, through: u64) -> Result<RootHistory> {
         let publications = publication::resume(self.publication, through).ok_or_else(malformed)?;
-        let mut history = RootHistory { publications, covered: Vec::new() };
-        for &record in &self.covered {
-            if !record.valid() || record.root.0 > through
-                || !record.coverage_visible_at(through)
-                || history.covered.last().is_some_and(|prior| prior.root.0 >= record.root.0)
-            {
-                return Err(malformed());
-            }
-            history.covered.push(record);
-        }
-        Ok(history)
+        let covered = coverage::resume(&self.covered, through).ok_or_else(malformed)?;
+        Ok(RootHistory { publications, covered })
     }
 }
 
@@ -66,14 +43,10 @@ impl RootHistory {
         RootCheckpoint { covered, publication }
     }
 
-    fn position(&self, at: u64) -> std::result::Result<usize, usize> {
-        self.covered.binary_search_by_key(&at, |record| record.root.0)
-    }
-
     /// A later control can cover an older cut. Search backwards for the
     /// newest eligible basis, then seek only requested earlier positions.
     pub(crate) fn projection(&self, through: u64, required: &BTreeSet<u64>) -> Vec<CoveredRoot> {
-        let end = self.covered.partition_point(|record| record.root.0 <= through);
+        let end = coverage::past(&self.covered, through);
         let prefix = &self.covered[..end];
         let visible = |record: &&CoveredRoot| record.coverage_visible_at(through);
         if required.len() >= end {
@@ -81,7 +54,7 @@ impl RootHistory {
         }
         let Some(latest) = prefix.iter().rev().find(visible) else { return Vec::new(); };
         required.range(..latest.root.0)
-            .filter_map(|&at| self.position(at).ok().map(|index| &self.covered[index]))
+            .filter_map(|&at| coverage::find(&self.covered, at).ok().map(|index| &self.covered[index]))
             .filter(visible)
             .chain(std::iter::once(latest))
             .copied().collect()
@@ -114,28 +87,8 @@ impl RootHistory {
     /// The reference identifies the exact committed record. A repeated observation
     /// keeps the first evidence, even across a later publication of the same image.
     pub fn cover(&mut self, at: u64, publication: u64, root: RegisteredRoot) -> Result<()> {
-        let record = CoveredRoot { root, evidence: Coverage::Log { publication, covered: at } };
-        if !record.valid() || !publication::refers_to(&self.publications, (publication, root)) {
-            return Err(malformed());
-        }
-        self.observe(record)
-    }
-
-    pub(crate) fn observe(&mut self, record: CoveredRoot) -> Result<()> {
-        let index = match self.position(record.root.0) {
-            Ok(index) => index,
-            Err(index) => {
-                self.covered.insert(index, record);
-                return Ok(());
-            }
-        };
-        let old = &self.covered[index];
-        if old.root != record.root && !matches!((old.evidence, record.evidence),
-            (Coverage::Seal { .. }, Coverage::Log { .. }))
-        {
-            return Err(malformed());
-        }
-        Ok(())
+        coverage::cover(&mut self.covered, &self.publications, at, publication, root)
+            .then_some(()).ok_or_else(malformed)
     }
 
     pub fn observe_seal(&mut self, root: RegisteredRoot, seal: &logkeeper_contract::Checkpoint) -> Result<()> {
@@ -147,28 +100,21 @@ impl RootHistory {
     /// Only for an installed predecessor, never a proposed writerless upload.
     /// A wake may have replayed the racing suffix before it opens the predecessor.
     pub(crate) fn resume_seal(&mut self, root: RegisteredRoot, object: [u8; 32]) {
-        let winner = CoveredRoot { root, evidence: Coverage::Seal { object } };
-        match self.position(root.0) {
-            Ok(index) => self.covered[index] = winner,
-            Err(index) => self.covered.insert(index, winner),
-        }
+        coverage::seal(&mut self.covered, root, object);
     }
 
     /// Includes checkpointed winners whose publication frames are below the replay opening.
     pub fn newest_covered(&self, through: Option<u64>) -> Option<RegisteredRoot> {
-        let limit = through.unwrap_or(u64::MAX);
-        let end = self.covered.partition_point(|record| record.root.0 <= limit);
-        self.covered[..end].last().map(|record| record.root)
+        coverage::newest(&self.covered, through.unwrap_or(u64::MAX))
     }
 
     pub fn covers(&self, root: RegisteredRoot) -> bool {
-        self.position(root.0).is_ok_and(|index| self.covered[index].root == root)
+        coverage::contains(&self.covered, root)
     }
 
     pub fn trim(&mut self, floor: u64) {
         publication::trim(&mut self.publications, floor);
-        let covered = self.covered.partition_point(|record| record.root.0 < floor.saturating_sub(1));
-        self.covered.drain(..covered.min(self.covered.len().saturating_sub(1)));
+        coverage::trim(&mut self.covered, floor);
     }
 }
 
@@ -331,6 +277,43 @@ mod tests {
         assert!(history.covers(winner));
         assert!(!history.covers(rival));
         assert_eq!(history.checkpoint(13, &Default::default()).resume(13).unwrap(), history);
+    }
+
+    #[test]
+    fn installing_an_interior_winner_preserves_both_neighbors_and_suppresses_the_racing_log() {
+        let left = (1, [1; 32]);
+        let rival = (4, [2; 32]);
+        let winner = (4, [3; 32]);
+        let right = (7, [4; 32]);
+        let object = [5; 32];
+        let required = BTreeSet::from([1, 4]);
+        let mut history = RootHistory::imported_birth([0; 32]);
+        for (root, publication) in [(right, 8), (left, 10)] {
+            history.publish(publication, root).unwrap();
+            history.cover(publication + 1, publication, root).unwrap();
+        }
+        history.publish(12, rival).unwrap();
+        history.cover(13, 12, rival).unwrap();
+        assert_eq!(history.newest_covered(Some(4)), Some(rival));
+        let mut resumed = history.checkpoint(12, &required).resume(12).unwrap();
+        assert_eq!(resumed.newest_covered(Some(4)), Some(left));
+        resumed.cover(13, 12, rival).unwrap();
+        resumed.resume_seal(winner, object);
+        resumed.cover(13, 12, rival).unwrap();
+        assert!(!resumed.covers(rival));
+        assert_eq!(resumed.newest_covered(Some(4)), Some(winner));
+        assert_eq!(resumed.covered, [
+            CoveredRoot { root: left, evidence: Coverage::Log { publication: 10, covered: 11 } },
+            CoveredRoot { root: winner, evidence: Coverage::Seal { object } },
+            CoveredRoot { root: right, evidence: Coverage::Log { publication: 8, covered: 9 } },
+        ]);
+        let mut restarted = resumed.checkpoint(13, &required).resume(13).unwrap();
+        assert_eq!(restarted, resumed);
+        restarted.trim(5);
+        assert_eq!(restarted.covered, resumed.covered[1..]);
+        restarted.trim(u64::MAX);
+        assert_eq!(restarted.covered, resumed.covered[2..]);
+        assert_eq!(restarted.newest_covered(None), Some(right));
     }
 
     #[test]

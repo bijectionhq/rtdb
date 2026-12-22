@@ -157,6 +157,10 @@
 -- Append RootCovered only after all chain erase jobs ran or were armed.
 -- Re-observing coverage keeps its first evidence and republishing an image leaves that evidence intact.
 -- The certified root checkpoints the latest and still required covered identities plus the last publication through the image cut.
+-- Validate the frozen sequence in strictly increasing image order. Both the image and any log coverage control must be at or before the cut.
+-- A competing log root at one position fails without changing its incumbent. An installed seal replaces exactly that position with its catalog and object.
+-- A valid log retry at that position then leaves the seal intact even when the log named another catalog.
+-- Trimming covered roots keeps all positions from the replay opening onward and the newest basis when all positions precede that opening.
 -- Trimming at the first retained physical record f must preserve the last publication through every cut from max(0, f - 1) onward.
 -- Keep the publication at the opening when it exists and all later publications, even if a later record republishes that same catalog.
 -- A checkpoint opened before a resident later publication must resume with the earlier reference so its next RootCovered can still name it.

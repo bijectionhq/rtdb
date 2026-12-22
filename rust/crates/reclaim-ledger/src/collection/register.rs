@@ -3,6 +3,7 @@
 
 #![allow(unexpected_cfgs)]
 
+use logkeeper_contract::digest_eq;
 #[cfg(not(verus_keep_ghost))]
 use serde::{Deserialize, Serialize};
 #[cfg(verus_keep_ghost)]
@@ -182,10 +183,7 @@ impl<'a> PublishedRoot<'a> {
     ))]
     fn admits(self, object: &[u8; 32]) -> bool {
         let Some(held) = self.object() else { return true; };
-        let same = held == *object;
-        #[cfg(verus_keep_ghost)]
-        proof! { if same { assert(held =~= *object); } }
-        same
+        digest_eq(&held, object)
     }
 }
 
@@ -210,10 +208,9 @@ impl RootRegister {
         ))]
         while i < self.covered.len() {
             let held = &self.covered[i];
-            if held.root.0 == root.0 && held.root.1 == root.1 {
+            if held.root.0 == root.0 && digest_eq(&held.root.1, &root.1) {
                 #[cfg(verus_keep_ghost)]
                 proof! {
-                    assert(held.root.1 =~= root.1);
                     self.found(root, i as int);
                     assert(self.listed(root));
                     *inspected = Ghost(i as nat + 1);

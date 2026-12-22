@@ -3,12 +3,15 @@
 
 #![allow(unexpected_cfgs)]
 
+use logkeeper_contract::digest_eq;
 #[cfg(not(verus_keep_ghost))]
 use crate::collection::RegisteredRoot;
 #[cfg(verus_keep_ghost)]
 use crate::register::RegisteredRoot;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
+#[cfg(verus_keep_ghost)]
+use super::search::probes;
 
 pub(super) type Publication = (u64, RegisteredRoot);
 
@@ -37,22 +40,6 @@ pub(super) open spec fn observes(s: Seq<Publication>, cut: u64, p: Publication) 
 pub(super) open spec fn same_from(a: Seq<Publication>, b: Seq<Publication>, first: u64) -> bool {
     forall|cut: u64, p: Publication| cut >= first ==>
         #[trigger] observes(a, cut, p) == #[trigger] observes(b, cut, p)
-}
-
-// The first branch makes a sequence of n > 0 records as short as
-// floor(n / 2). The worst case is attained at the empty opening.
-pub(super) open spec fn probes(n: nat) -> nat
-    decreases n,
-{
-    if n == 0 { 0 } else { 1 + probes(n / 2) }
-}
-
-proof fn monotone(m: nat, n: nat)
-    requires m <= n,
-    ensures probes(m) <= probes(n),
-    decreases n,
-{
-    if m > 0 { monotone(m / 2, n / 2); }
 }
 
 pub(super) open spec fn first_cut(floor: u64) -> u64 {
@@ -236,6 +223,9 @@ proof fn read(s: Seq<Publication>, cut: u64, n: int)
 }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == entry.0))]
+fn position(entry: &Publication) -> u64 { entry.0 }
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires ordered(entries@),
     ensures
@@ -247,31 +237,17 @@ fn past(
     entries: &[Publication], cut: u64,
     #[cfg(verus_keep_ghost)] inspected: &mut Ghost<nat>,
 ) -> usize {
-    let mut lo = 0;
-    let mut hi = entries.len();
+    let end = super::search::past(
+        entries, cut, position,
+        #[cfg(verus_keep_ghost)] verus_exec_expr! { Ghost(|p: Publication| p.0) },
+        #[cfg(verus_keep_ghost)] inspected,
+    );
     #[cfg(verus_keep_ghost)]
-    proof! { *inspected = Ghost(0nat); }
-    #[cfg_attr(verus_keep_ghost, verus_spec(
-        invariant
-            ordered(entries@),
-            lo <= hi <= entries@.len(),
-            forall|i: int| 0 <= i < lo ==> #[trigger] entries@[i].0 <= cut,
-            forall|i: int| hi <= i < entries@.len() ==> #[trigger] entries@[i].0 > cut,
-            inspected@ + probes((hi - lo) as nat) <= probes(entries@.len()),
-            cut == 0 ==> inspected@ + probes((hi - lo) as nat) == probes(entries@.len()),
-        decreases hi - lo,
-    ))]
-    while lo < hi {
-        let mid = lo + (hi - lo) / 2;
-        #[cfg(verus_keep_ghost)]
-        proof! {
-            *inspected = Ghost(inspected@ + 1);
-            monotone((hi - mid - 1) as nat, (mid - lo) as nat);
-        }
-        if entries[mid].0 <= cut { lo = mid + 1; }
-        else { hi = mid; }
+    proof! {
+        assert(partition(entries@, cut, end as int));
+        if cut == 0 && end > 0 { assert(entries@[0].0 > 0); }
     }
-    lo
+    end
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -321,10 +297,7 @@ pub(super) fn trim(entries: &mut Vec<Publication>, floor: u64) {
 pub(super) fn refers_to(entries: &[Publication], wanted: Publication) -> bool {
     if entries.is_empty() { return false; }
     let previous = entries[entries.len() - 1];
-    let same = previous.0 == wanted.0 && previous.1.0 == wanted.1.0 && previous.1.1 == wanted.1.1;
-    #[cfg(verus_keep_ghost)]
-    proof! { if same { assert(previous.1.1 =~= wanted.1.1); } }
-    same
+    previous.0 == wanted.0 && previous.1.0 == wanted.1.0 && digest_eq(&previous.1.1, &wanted.1.1)
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

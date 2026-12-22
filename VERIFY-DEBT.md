@@ -1503,3 +1503,8 @@ Written, not run (no cargo, no terraform under the owner rule):
   Native matches_staged regressions and window-pending caller controls
   remain unexecuted. Projection from the staged batch to its namespace
   and from the live-index write to the transaction key remains open.
+- `refactor(recovery): verify coverage replay and installed winner replacement`.
+  Unexecuted native scenarios include `cargo test --locked -p rtdb-reclaim-ledger installing_an_interior_winner_preserves_both_neighbors_and_suppresses_the_racing_log`
+  and `cargo test --locked -p rtdb-reclaim-ledger sparse_and_full_cuts_agree_across_late_coverage_and_replacement`.
+  Unexecuted source guards include `python3.14 -B verification/rtdb/shell_gate.py registered-retained-roots` and `python3.14 -B verification/rtdb/shell_gate.py --selftest`.
+  The Verus composition assumes ordered publications and an authorized installed predecessor. It checks the presented coverage records and leaves their selection, persistence, authentication and asynchronous register dispatch open.
