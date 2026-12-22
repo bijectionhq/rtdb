@@ -3721,3 +3721,4 @@ Written, not run (no cargo, no terraform under the owner rule):
 - fix(tx,fold): a text index that is maintained again after a gap starts without the statistics of its earlier life. Nothing was compiled or run.
   Owes the build and tests of `rtdb-fold-persisted` (new: `a_search_index_maintained_again_starts_without_the_statistics_of_its_earlier_life`), `rtdb-tx` and `rtdb-writer` (new: `a_text_index_maintained_again_counts_the_rows_written_while_it_was_not`).
   No test puts an erase and the return of the index in one record. No test does it at a place that several shards own. A total that keeps erased rows does not count those erased while its index was dropped.
+- test(writer): `an_index_finds_an_ended_version_that_the_archive_holds` archives an indexed table's run by the whole job and reads the index before and after the version ended. Not compiled or run.

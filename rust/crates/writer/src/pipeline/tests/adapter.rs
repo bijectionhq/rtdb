@@ -948,6 +948,72 @@ async fn staged_text_projection_publishes_its_own_current_label_corpus() {
     assert_eq!(after.epochs, before.epochs);
 }
 
+/// The archive takes the ended version of a row of an indexed table out of the hot files, by the jobs a node runs. A read of
+/// the index before that version ended still finds it, in the sections the archived run carries: nothing is derived again,
+/// so an archive that lost a section refuses here.
+#[tokio::test]
+async fn an_index_finds_an_ended_version_that_the_archive_holds() {
+    use rtdb_fold_persisted::index::{Repair, SectionDerivation, repaired_sections_at, section_missing};
+    use rtdb_index::section::{Section, SectionKey};
+    use rtdb_typed::{model::{IndexDef, IndexKind, Value as CellValue}, seek::ordered_prefix};
+
+    struct Stored;
+
+    impl SectionDerivation for Stored {
+        fn derive(
+            &self, key: &SectionKey, _: &[rtdb_format::event::StoredEvent],
+            _: &std::collections::BTreeMap<rtdb_value::id::Iid, Vec<rtdb_format::event::StoredEvent>>,
+        ) -> rtdb_value::error::Result<Section> {
+            Err(section_missing(&key.table))
+        }
+    }
+
+    const DAY: i64 = 86_400_000_000;
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.set_history_window(Duration::from_secs(90 * 86_400)).await.unwrap();
+    let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+    let mut definition = adapter_definition();
+    definition.indexes.push(IndexDef { name: "by_value".into(), kind: IndexKind::Ordered { columns: vec!["value".into()] } });
+    cell.at(10 * DAY);
+    let first = submission(&cell, &writer, 1, vec![], vec![adapter::Mutation::Define(definition.clone()), put_value(b"row", b"old")]);
+    assert!(matches!(submit(&mut writer, epoch, first).await.adapter, Some(Evidence::Applied { .. })));
+    let before = writer.head().cut().basis.position();
+    cell.at(11 * DAY);
+    let second = submission(&cell, &writer, 2, vec![], vec![put_value(b"row", b"new")]);
+    assert!(matches!(submit(&mut writer, epoch, second).await.adapter, Some(Evidence::Applied { .. })));
+    writer.flush_writer().flush().await.unwrap().unwrap();
+    cell.at(40 * DAY);
+    let fresh = submission(&cell, &writer, 3, vec![], vec![put_value(b"other", b"new")]);
+    assert!(matches!(submit(&mut writer, epoch, fresh).await.adapter, Some(Evidence::Applied { .. })));
+    cell.at(40 * DAY + 120_000_000);
+    writer.flush_writer().flush().await.unwrap().unwrap();
+
+    let table = definition.table.table_ref();
+    crate::pipeline::flush::publication_tests::archive_aged_runs_of(&cell, &mut writer, &table).await;
+    let generation = writer.head().meta.table(&table).unwrap().generation;
+    let key = rtdb_typed::index_projection::section_key(&definition, "by_value", generation).unwrap();
+    let archive = writer.head().cold_archive(&table).cloned().expect("the ended version is archived");
+    assert!(archive.manifests.iter().all(|manifest| manifest.sections.contains(&(key.identity, key.generation))), "each manifest records its runs' sections");
+
+    let count = async |owner: &WriterCore, value: &[u8], cut: u64| {
+        let head = owner.head().make_resident(std::slice::from_ref(&table)).await.unwrap();
+        let storage = owner.buffers();
+        let range = ordered_prefix(ADAPTER_PLACE, &[CellValue::Binary(value.to_vec())]).unwrap();
+        let repair = Repair { memory: storage.read_memory(), derivation: &Stored };
+        let sections = repaired_sections_at(head.snapshot(), &storage, &key, &range, cut, repair).await.unwrap();
+        let index = sections.read();
+        let found = index.scan(&range).len();
+        found
+    };
+    let now = writer.head().cut().basis.position();
+    for owner in [writer, cell.reader(DATABASE).await] {
+        assert_eq!((count(&owner, b"old", before).await, count(&owner, b"new", before).await), (1, 0));
+        assert_eq!((count(&owner, b"old", now).await, count(&owner, b"new", now).await), (0, 2));
+    }
+}
+
 /// An index that nothing maintained for a while is maintained again under the same identity: dropped and declared again, or
 /// staged again after its lease ended. What was counted of its corpus stopped at the last write that maintained it. Kept,
 /// it would miss the row written between, still count the text that row replaced, and refuse that row's next overwrite,

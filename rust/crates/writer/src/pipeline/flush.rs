@@ -3367,10 +3367,14 @@ pub(super) mod publication_tests {
 
     /// Compacts everything due, then offloads the aged runs of the test table to its cold archive.
     pub(in crate::pipeline) async fn archive_aged_runs(cell: &Cell, writer: &mut WriterCore) {
+        archive_aged_runs_of(cell, writer, &table()).await;
+    }
+
+    pub(in crate::pipeline) async fn archive_aged_runs_of(cell: &Cell, writer: &mut WriterCore, table: &TableRef) {
         compact_all(cell, writer).await;
         let root = writer.flush_read().job_root().unwrap();
         let request = cell.jobs.cold_offload_requests(DATABASE, root).await.unwrap().into_iter()
-            .find(|request| matches!(&request.job, JobKind::ColdOffload { table: offered } if *offered == table())).unwrap();
+            .find(|request| matches!(&request.job, JobKind::ColdOffload { table: offered } if offered == table)).unwrap();
         let reply = cell.jobs.build_reply(&request, &tokio_util::sync::CancellationToken::new()).await.unwrap();
         assert_eq!(writer.flush_writer().accept_job(&request, reply).await.unwrap(), Some(Decision::Applied));
     }
