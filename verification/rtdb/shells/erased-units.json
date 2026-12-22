@@ -361,10 +361,18 @@
     },
     {
       "paths": [
+        "rust/crates/value/src/id.rs"
+      ],
+      "require": {
+        "xt is a schema of the engine": "matches!\\(schema, \"rtdb\" \\| \"store\" \\| \"xt\" \\| \"information_schema\" \\| \"pg_catalog\"\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/typed/src/client_write.rs"
       ],
       "require": {
-        "no transaction writes the xt schema, so only an erase by unit closes a unit": "if matches!\\(schema, \"rtdb\" \\| \"store\" \\| \"xt\" \\| \"information_schema\" \\| \"pg_catalog\"\\) \\|\\| TableRef::retired_owned_schema\\(schema\\) \\{\\s*return Owner::Engine;",
+        "no transaction writes the xt schema, so only an erase by unit closes a unit": "owner_of\\(Named \\{\\s*engine: TableRef::engine_schema\\(schema\\) \\|\\| TableRef::retired_owned_schema\\(schema\\),",
         "no typed operation names an entry of a receipt as a unit": "if names_receipt_dependency\\(unit\\) \\{ return UnitName::Receipt; \\}[\\s\\S]*?table && supplied_units\\(op\\)\\.into_iter\\(\\)\\.flatten\\(\\)\\.all\\(\\|unit\\| may_name\\(used, unit_name\\(unit\\)\\)\\)",
         "no counter of a condition is created under an entry of a receipt": "\\|\\| !add\\.units_on_create\\.iter\\(\\)\\.all\\(\\|unit\\| may_name\\(UnitUse::Attach, unit_name\\(unit\\)\\)\\)",
         "no untyped put carries an entry of a receipt as a unit": "if !units\\.into_iter\\(\\)\\.all\\(\\|unit\\| may_name\\(UnitUse::Attach, unit_name\\(&unit\\)\\)\\) \\{ return Err\\(Denied::Unit\\); \\}"

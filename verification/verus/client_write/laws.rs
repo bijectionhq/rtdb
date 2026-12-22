@@ -1,10 +1,19 @@
 // What a client's write may touch: one law for each row of `verification/rtdb/TRACE.md`, "State that only RTDB writes".
 // `rtdb_typed::client_write` reads a table's name into its `Owner` and a unit's bytes into its `UnitName`, and admits
-// nothing that these functions refuse. That reading is tested by name and is not proved here.
-use crate::gate::{may_name, may_touch, Act, Caller, Owner, UnitName, UnitUse};
+// nothing that these functions refuse. `owner_of` gives the owner from what the name says. That each name says it is tested
+// by name and is not proved here.
+use crate::gate::{may_name, may_touch, owner_of, Act, Caller, Named, Owner, UnitName, UnitUse};
 use vstd::prelude::*;
 
 verus! {
+
+/// An untyped write reaches only a table outside the engine's schemas and the typed ones.
+pub fn an_untyped_write_reaches_no_reserved_name(named: Named, act: Act)
+    requires named.engine || named.typed_schema,
+{
+    let may = may_touch(Caller::Untyped, owner_of(named), act);
+    assert(!may);
+}
 
 /// Receipts, batch times, counts, unit markers and the catalog.
 pub fn no_client_writes_the_engine_s_tables(caller: Caller, act: Act) {

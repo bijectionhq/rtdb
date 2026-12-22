@@ -21,7 +21,9 @@
     "proof::laws::an_untyped_write_reaches_no_typed_storage": "verification/verus/client_write/laws.rs",
     "proof::laws::a_typed_write_reaches_only_typed_storage": "verification/verus/client_write/laws.rs",
     "proof::laws::no_client_attaches_a_bound_unit": "verification/verus/client_write/laws.rs",
-    "proof::laws::no_client_names_an_entry_of_a_receipt": "verification/verus/client_write/laws.rs"
+    "proof::laws::no_client_names_an_entry_of_a_receipt": "verification/verus/client_write/laws.rs",
+    "proof::gate::owner_of": "rust/crates/typed/src/client_write/gate.rs",
+    "proof::laws::an_untyped_write_reaches_no_reserved_name": "verification/verus/client_write/laws.rs"
   },
   "controls": {
     "engine_table_written": {
@@ -208,6 +210,40 @@
           "file": "verification/verus/client_write/laws.rs",
           "function": "no_client_writes_the_engine_s_tables",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "reserved_name_read_as_typed": {
+      "defect": "A client names a bound table and it is taken for a typed table of the application.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/client_write/gate.rs",
+          "find": "        Owner::Bounds\n    } else if named.binding",
+          "replace": "        Owner::Typed\n    } else if named.binding"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/client_write/gate.rs",
+          "function": "owner_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "index_name_read_as_untyped": {
+      "defect": "A name of a typed schema that no client can declare is open to SQL.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/client_write/gate.rs",
+          "find": "        Owner::Index\n    } else if",
+          "replace": "        Owner::Untyped\n    } else if"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/client_write/gate.rs",
+          "function": "owner_of",
+          "category": "postcondition not satisfied"
         }
       ]
     }

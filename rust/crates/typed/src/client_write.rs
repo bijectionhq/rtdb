@@ -11,23 +11,20 @@ use crate::model::{SCHEMAS, TableName, typed_table};
 use crate::submit::{Branch, Mutation, Refusal, SWEEP_PRINCIPAL, Submit, SubmitSite, supplied_units};
 
 pub mod gate;
-use gate::{Act, Caller, Owner, UnitName, UnitUse, may_name, may_touch};
+use gate::{Act, Caller, Named, Owner, UnitName, UnitUse, may_name, may_touch, owner_of};
 
 /// Who writes the rows of `schema.name`.
 pub fn owner(schema: &str, name: &str) -> Owner {
-    if matches!(schema, "rtdb" | "store" | "xt" | "information_schema" | "pg_catalog") || TableRef::retired_owned_schema(schema) {
-        return Owner::Engine;
-    }
-    if !SCHEMAS.contains(&schema) { return Owner::Untyped; }
-    if name.starts_with('_') { return Owner::Registry; }
-    if !typed_table(schema, name) { return Owner::Index; }
-    if rtdb_value::id::matches_legal_hold_table(schema, name) { return Owner::Hold; }
-    if schema == "sys" {
-        let table = TableName { schema: schema.to_owned(), name: name.to_owned() };
-        if crate::bound::is_bound_table(&table) { return Owner::Bounds; }
-        if is_system_table(&table) { return Owner::Bindings; }
-    }
-    Owner::Typed
+    let sys = (schema == "sys").then(|| TableName { schema: schema.to_owned(), name: name.to_owned() });
+    owner_of(Named {
+        engine: TableRef::engine_schema(schema) || TableRef::retired_owned_schema(schema),
+        typed_schema: SCHEMAS.contains(&schema),
+        registry: name.starts_with('_'),
+        declared: typed_table(schema, name),
+        hold: rtdb_value::id::matches_legal_hold_table(schema, name),
+        bound: sys.as_ref().is_some_and(crate::bound::is_bound_table),
+        binding: sys.as_ref().is_some_and(is_system_table),
+    })
 }
 
 fn unit_name(unit: &[u8]) -> UnitName {

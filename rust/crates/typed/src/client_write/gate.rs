@@ -39,6 +39,22 @@ pub enum Owner {
     Untyped,
 }
 
+/// What the name of a table says about it. `bound` and `binding` hold only for tables of `sys`.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug))]
+pub struct Named {
+    /// Its schema belongs to the engine, now or before.
+    pub engine: bool,
+    /// Its schema holds typed tables.
+    pub typed_schema: bool,
+    pub registry: bool,
+    /// A client can declare a typed table under this name.
+    pub declared: bool,
+    pub hold: bool,
+    pub bound: bool,
+    pub binding: bool,
+}
+
 /// What a write does to its table.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
@@ -70,6 +86,41 @@ pub enum UnitUse {
     /// A row carries it, or a removal depends on it.
     Attach,
     Erase,
+}
+
+/// Who writes the rows of the table with this name. A name outside the engine's schemas and the typed ones is the only
+/// one that an untyped write reaches, and a name with several meanings takes the narrower owner.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Untyped <==> !named.engine && !named.typed_schema,
+        named.engine ==> out is Engine,
+        out is Typed ==> named.declared && !named.registry && !named.hold && !named.bound && !named.binding,
+        !named.engine && named.typed_schema && named.registry ==> out is Registry,
+        !named.engine && named.typed_schema && !named.registry ==> {
+            &&& !named.declared ==> out is Index
+            &&& named.declared && named.hold ==> out is Hold
+            &&& named.declared && !named.hold && named.bound ==> out is Bounds
+            &&& named.declared && !named.hold && !named.bound && named.binding ==> out is Bindings
+        },
+))]
+pub fn owner_of(named: Named) -> Owner {
+    if named.engine {
+        Owner::Engine
+    } else if !named.typed_schema {
+        Owner::Untyped
+    } else if named.registry {
+        Owner::Registry
+    } else if !named.declared {
+        Owner::Index
+    } else if named.hold {
+        Owner::Hold
+    } else if named.bound {
+        Owner::Bounds
+    } else if named.binding {
+        Owner::Bindings
+    } else {
+        Owner::Typed
+    }
 }
 
 /// Whether `caller` may do `act` to a table of `owner`.

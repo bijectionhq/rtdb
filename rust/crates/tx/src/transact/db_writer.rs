@@ -1090,7 +1090,7 @@ pub(super) fn application_event_table(effect: &Effect) -> Option<&TableRef> {
         | Effect::Erase { table, .. } | Effect::EraseIid { table, .. } => table,
         _ => return None,
     };
-    (!matches!(table.schema.as_str(), "rtdb" | "store" | "xt" | "information_schema" | "pg_catalog")
+    (!TableRef::engine_schema(&table.schema)
         && *table != receipts_table()).then_some(table)
 }
 
@@ -1122,7 +1122,7 @@ fn addressed_event<'a, S: TransactionBase>(
         | Effect::DeletePlaced { table, id: EntityId::Binary(_), .. } => table,
         _ => return Ok(None),
     };
-    if matches!(table.schema.as_str(), "rtdb" | "store" | "xt" | "information_schema" | "pg_catalog") {
+    if TableRef::engine_schema(&table.schema) {
         return Ok(None);
     }
     let header = buffer.last_buffered_event(table).ok_or_else(crate::errors::invalid_record)?;

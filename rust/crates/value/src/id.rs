@@ -428,6 +428,11 @@ impl TableRef {
 const RETIRED_OWNED_SCHEMA_PREFIX: &str = "rtdb_owned_";
 
 impl TableRef {
+    /// The schemas whose tables only the database writes.
+    pub fn engine_schema(schema: &str) -> bool {
+        matches!(schema, "rtdb" | "store" | "xt" | "information_schema" | "pg_catalog")
+    }
+
     pub fn retired_owned_schema(schema: &str) -> bool { schema.starts_with(RETIRED_OWNED_SCHEMA_PREFIX) }
 }
 

@@ -1702,7 +1702,8 @@ class TransactionShellTests(ShellCase):
             ("the unit digest hashes the unit under its dedicated domain",
              '    digest.update(b"rtdb.erased-unit.v1\\0");\n', ""),
             ("no transaction writes the xt schema, so only an erase by unit closes a unit",
-             '"store" | "xt" | ', '"store" | '),
+             "engine: TableRef::engine_schema(schema) || ", "engine: "),
+            ("xt is a schema of the engine", '"store" | "xt" | ', '"store" | '),
             ("every row a decision puts is checked against the units closed at its head before it is written",
              "// No write lands a row carrying a unit an erase ordered at or before this decision closed.\n                    let units = erased_units::row_units(cells.get(rtdb_typed::model::UNITS));\n                    rtdb_typed::erase::check_units(&*self, units.iter().map(Vec::as_slice))?;\n", "// No write lands a row carrying a unit an erase ordered at or before this decision closed.\n                    let units = erased_units::row_units(cells.get(rtdb_typed::model::UNITS));\n"),
             ("every row a decision puts is checked against the units closed at its head before it is written",
@@ -3717,7 +3718,7 @@ class TransactionShellTests(ShellCase):
              "let bounded = match bounds::spend(judged, &ordered, fit, reclaims) {",
              ("let bounded = match Ok::<_, Refusal>(bounds::Spend::Writes(Vec::new())) {",)),
             ("only the commit judge writes the tables a bound is held in (SHARD-v2 R59)",
-             "if crate::bound::is_bound_table(&table) { return Owner::Bounds; }", ("",)),
+             "bound: sys.as_ref().is_some_and(crate::bound::is_bound_table),", ("bound: false,",)),
             ("a listed owner's absent block contradicts the parent (SHARD-v2 R59)",
              "Read::Row(None) if !listed => BlockRow::default(),", ("Read::Row(None) => BlockRow::default(),",)),
             ("a selected bound refuses CapacityExceeded on its earliest refusable signed-prefix crossing (P11)",
@@ -3781,7 +3782,7 @@ class TransactionShellTests(ShellCase):
     def test_retired_shard_movement_leaves_reserved_wire_numbers_and_bound_authority(self):
         for shell, law, original, mutants in (
             ("system-xact", "only the commit judge can write a bound table",
-             "if crate::bound::is_bound_table(&table) { return Owner::Bounds; }", ("",)),
+             "bound: sys.as_ref().is_some_and(crate::bound::is_bound_table),", ("bound: false,",)),
             ("system-xact", "the retired system movement keeps its number and name reserved",
              'reserved 11;\n  reserved "move_bounds";', ("reserved 11;", 'reserved "move_bounds";')),
             ("system-xact", "a decoded mutation without an admitted kind is refused",
