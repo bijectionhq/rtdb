@@ -462,9 +462,23 @@ pub async fn begin_fork_root_pin(
     Ok(ForkRootPin { manifest, observed, lineage, child, root })
 }
 
-/// Closes the edge from `parent` to `child`, once the child's birth or its abort has settled the fork. A child that
-/// was born stays one of `parent`'s children.
-pub async fn close_edge(store: &UnitStore, parent: Uuid, child: Uuid) -> Result<()> {
+/// Closes the edge from `parent` to `child`, whichever attempt owns it, once `child`'s own register says that no birth
+/// needs it ([`Membership::settles_edge`]). Answers whether no edge to `child` is left. While a birth still may need one
+/// it changes nothing, and only the attempt itself ([`close_birth_edge`]) or its expiry ([`prune_expired_edges`]) closes it.
+/// A child that was born stays one of `parent`'s children.
+pub async fn close_edge(store: &UnitStore, parent: Uuid, child: Uuid) -> Result<bool> {
+    let recorded = lineage(store, child).await?;
+    if !recorded.membership().settles_edge(recorded.parent() == Some(parent), has_child(store, parent, child).await?) {
+        return Ok(!lineage(store, parent).await?.edges.contains_key(&edge_key(child)));
+    }
+    let child = edge_key(child);
+    edit(store, parent, |lineage| Ok(lineage.edges.remove(&child).is_some())).await?;
+    Ok(true)
+}
+
+/// Takes the edge to `child` away whatever stands, as a test's stand-in for losing it. Production has no such call.
+#[cfg(any(test, feature = "test-support"))]
+pub async fn withdraw_edge(store: &UnitStore, parent: Uuid, child: Uuid) -> Result<()> {
     let child = edge_key(child);
     edit(store, parent, |lineage| Ok(lineage.edges.remove(&child).is_some())).await
 }
@@ -640,7 +654,8 @@ pub async fn hold_disposing_child(store: &UnitStore, parent: Uuid, child: Uuid) 
     Ok(())
 }
 
-/// Releases the retention membership after the settled disposal receipt is durable.
+/// Releases the retention membership after the settled disposal receipt is durable. The receipt is a record of the
+/// collection, so its one caller in production is `CollectionRecords::release_disposed_child`, which reads it.
 pub async fn release_disposing_child(store: &UnitStore, parent: Uuid, child: Uuid) -> Result<()> {
     rtdb_unit_store::passthrough::delete_missing_ok(store, child_entry(parent, DISPOSING_CHILDREN, child)?.key()).await
 }
@@ -658,10 +673,25 @@ pub async fn reference_birth_root(
     Ok(())
 }
 
-/// Releases `child`'s reference. Only `child`'s certified disposal or its refused birth ([`refuse_birth`]) may, since a
-/// child born on the catalog reads it through this reference alone.
-pub async fn release_birth_root(store: &UnitStore, parent: Uuid, child: Uuid) -> Result<()> {
-    rtdb_unit_store::passthrough::delete_missing_ok(store, child_entry(parent, BIRTH_ROOTS, child)?.key()).await
+/// Releases `child`'s reference to a catalog of `owner`, once `child`'s own register says that nobody reads through it
+/// ([`Membership::settles_reference`]). Answers false, and changes nothing, otherwise: a child born on the catalog reads it
+/// through this reference alone. [`refuse_birth`] settles a child of which nothing is recorded.
+pub async fn release_birth_root(store: &UnitStore, owner: Uuid, child: Uuid) -> Result<bool> {
+    let recorded = lineage(store, child).await?;
+    let owned = admits_birth_owner(store, owner, child).await?;
+    if !recorded.membership().settles_reference(owned, recorded.placed_ever) { return Ok(false); }
+    delete_birth_root(store, owner, child).await?;
+    Ok(true)
+}
+
+async fn delete_birth_root(store: &UnitStore, owner: Uuid, child: Uuid) -> Result<()> {
+    rtdb_unit_store::passthrough::delete_missing_ok(store, child_entry(owner, BIRTH_ROOTS, child)?.key()).await
+}
+
+/// Takes a reference away whatever stands, as a test's stand-in for losing it. Production has no such call.
+#[cfg(any(test, feature = "test-support"))]
+pub async fn withdraw_birth_root(store: &UnitStore, owner: Uuid, child: Uuid) -> Result<()> {
+    delete_birth_root(store, owner, child).await
 }
 
 pub async fn birth_root_reference(store: &UnitStore, parent: Uuid, child: Uuid) -> Result<Option<(u64, [u8; 32])>> {
@@ -841,13 +871,8 @@ pub async fn refuse_birth(store: &UnitStore, owner: Uuid, child: Uuid) -> Result
             _ => Ok(false),
         }
     }).await?;
-    if admitted {
-        if !admits_birth_owner(store, owner, child).await? {
-            release_birth_root(store, owner, child).await?;
-        }
-        return Ok(false);
-    }
     release_birth_root(store, owner, child).await?;
+    if admitted { return Ok(false); }
     super::lineage_secrets::forget_birth(store, child).await?;
     Ok(true)
 }
@@ -1528,7 +1553,8 @@ mod tests {
         super::super::lineage_secrets::write_birth(&store, founder, founder).await.unwrap();
         assert!(!exists(&store, founder).await.unwrap());
         open_birth_edge(&store, founder, child, 9_000, Uuid::from_u128(1), i64::MAX, None).await.unwrap();
-        close_edge(&store, founder, child).await.unwrap();
+        assert!(!close_edge(&store, founder, child).await.unwrap(), "the attempt may still bear the child");
+        assert!(close_birth_edge(&store, founder, child, Uuid::from_u128(1)).await.unwrap());
         let register = manifest(founder);
         let first = register.read(&store).await.unwrap();
         let first_bytes = first.bytes.as_ref().unwrap();
@@ -1540,7 +1566,8 @@ mod tests {
         // A second open/close cycle returns to the same logical Lineage but writes a fresh
         // manifest write identity so S3 ETag / byte comparison never aliases A->B->A.
         open_birth_edge(&store, founder, child, 9_500, Uuid::from_u128(1), i64::MAX, None).await.unwrap();
-        close_edge(&store, founder, child).await.unwrap();
+        assert!(!close_edge(&store, founder, child).await.unwrap(), "the attempt may still bear the child");
+        assert!(close_birth_edge(&store, founder, child, Uuid::from_u128(1)).await.unwrap());
         let second = register.read(&store).await.unwrap();
         assert_ne!(first.bytes, second.bytes);
         assert!(!register.is_current(&store, &first).await.unwrap());
@@ -1586,7 +1613,7 @@ mod tests {
         let [parent, child, successor] = [1, 2, 3].map(Uuid::from_u128);
         open_birth_edge(&store, parent, child, 9_000, Uuid::from_u128(1), i64::MAX, None).await.unwrap();
         record_child(&store, parent, child, FORK, Some(Timestamp(200))).await.unwrap();
-        close_edge(&store, parent, child).await.unwrap();
+        assert!(close_edge(&store, parent, child).await.unwrap());
         record_child(&store, parent, child, FORK, Some(Timestamp(400))).await.unwrap();
         let birth = lineage(&store, child).await.unwrap().born_of.unwrap();
         assert_eq!(birth.t_birth_hi, Some(Timestamp(200)));
@@ -1972,7 +1999,7 @@ mod tests {
         assert!(forget_child(&store, parent, child).await.unwrap());
         open_birth_edge(&store, parent, late, 7, attempt, 9, None).await.unwrap();
         assert!(!close_to_children(&store, parent).await.unwrap(), "an open edge holds it open");
-        close_edge(&store, parent, late).await.unwrap();
+        withdraw_edge(&store, parent, late).await.unwrap();
         reference_birth_root(&store, parent, late, 7, [9; 32]).await.unwrap();
 
         assert!(close_to_children(&store, parent).await.unwrap());
@@ -2088,7 +2115,8 @@ mod tests {
         reference_birth_root(&store, parent, sibling, 8, [2; 32]).await.unwrap();
         reference_birth_root(&store, other, child, 9, [3; 32]).await.unwrap();
 
-        release_birth_root(&store, parent, child).await.unwrap();
+        assert!(!release_birth_root(&store, parent, child).await.unwrap(), "the child may still be born");
+        assert!(refuse_birth(&store, parent, child).await.unwrap());
         assert_eq!(birth_root_references(&store, parent).await.unwrap().into_value(), BTreeMap::from([(sibling, (8, [2; 32]))]));
         assert_eq!(birth_root_references(&store, other).await.unwrap().into_value(), BTreeMap::from([(child, (9, [3; 32]))]));
     }

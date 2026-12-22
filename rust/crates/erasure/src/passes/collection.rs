@@ -364,7 +364,7 @@ impl ByReachability {
         Ok(collected)
     }
 
-    pub async fn close_fork_edge(&self, storage: &ErasureStorage, parent: &DatabaseLog, child: Uuid) -> Result<()> {
+    pub async fn close_fork_edge(&self, storage: &ErasureStorage, parent: &DatabaseLog, child: Uuid) -> Result<bool> {
         Reclamation::over(storage, KeeperTime::new(parent)).with_retirement_opt(self.retirement.as_ref()).close_fork_edge(parent, child).await
     }
 
@@ -1374,11 +1374,10 @@ async fn settle_interrupted_births(store: &UnitStore, owner: Uuid, disposed: boo
             lineage::refuse_birth(store, owner, child).await?;
         } else if !recorded.birth_admitted() {
             unadmitted.push((child, reference));
-        } else if !lineage::admits_birth_owner(store, owner, child).await? {
+        } else if lineage::release_birth_root(store, owner, child).await? {
             // `child` was admitted under a different lineage owner (e.g. a losing multi-parent
-            // attempt left this stale reverse reference). Release only our reference; never touch
+            // attempt left this stale reverse reference). Only our reference went, and never
             // `child`'s winning manifest or birth secret.
-            lineage::release_birth_root(store, owner, child).await?;
         } else if !CollectionRecords::new(store).has_published_root(child).await?
         {
             // One that stopped before its link on a closed parent is never born, so its reference keeps nothing.
@@ -1401,15 +1400,16 @@ async fn settle_interrupted_births(store: &UnitStore, owner: Uuid, disposed: boo
 }
 
 impl Reclamation<'_> {
-    /// Closes a settled or aborted child's edge from the parent's lineage manifest without waking the parent.
+    /// Closes a settled child's edge from the parent's lineage manifest without waking the parent. The edge of a child that
+    /// may still be born stays ([`lineage::close_edge`]), and the answer is whether none is left.
     /// A collection pass follows because the edge may have been the last reference to the roots it pinned.
-    pub async fn close_fork_edge(&self, parent: &DatabaseLog, child: Uuid) -> Result<()> {
+    pub async fn close_fork_edge(&self, parent: &DatabaseLog, child: Uuid) -> Result<bool> {
         let database = parent.database();
-        lineage::close_edge(self.storage.store().as_ref(), database, child).await?;
+        if !lineage::close_edge(self.storage.store().as_ref(), database, child).await? { return Ok(false); }
         if let Err(error) = self.collect_db(parent).await {
             tracing::warn!(%database, code = %error.code.name, "Could not collect after a fork edge closed");
         }
-        Ok(())
+        Ok(true)
     }
 
     /// Closes `child`'s birth edge from `parent`'s lineage manifest only if the edge still belongs to `attempt`.
@@ -1628,11 +1628,7 @@ impl Reclamation<'_> {
         let mut failure = None;
         for child in lineage::disposing_children(store, parent).await? {
             let result = async {
-                if records.finish_disposal(child).await?.is_some() {
-                    lineage::release_disposing_child(store, parent, child).await?;
-                } else {
-                    pending += 1;
-                }
+                if !records.release_disposed_child(parent, child).await? { pending += 1; }
                 Ok(())
             }.await;
             if let Err(error) = result {
@@ -2926,7 +2922,9 @@ impl Reclamation<'_> {
         }
         // The successor's published root or terminal disposition settled the birth pin.
         // Its live lineage still protects every ancestor file its roots or retained cuts reach.
-        lineage::close_edge(store, database, lost.successor()).await?;
+        if !lineage::close_edge(store, database, lost.successor()).await? {
+            return Err(LossReleaseRefusal::Await(rtdb_reclaim::AwaitReason::LineageHoldsRemain));
+        }
         if !self.fork_uploads_in_flight(database).await? {
             self.delete_root_register_with_leases(database).await?;
         }
@@ -3239,8 +3237,7 @@ impl Reclamation<'_> {
             collection.forget_tombstones(tombstones).await?;
         }
         let progress = self.disposal_progress(db_id).await?;
-        if let Some(parent) = parent && collection.disposal_settled(db_id).await?.is_some() {
-            lineage::release_disposing_child(store, parent, db_id).await?;
+        if let Some(parent) = parent && collection.release_disposed_child(parent, db_id).await? {
             if lost_predecessor != Some(parent)
                 && (collection.has_final_retirement(parent).await? || collection.is_disposed(parent).await?)
             {

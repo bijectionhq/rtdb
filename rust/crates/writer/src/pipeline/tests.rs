@@ -4663,7 +4663,7 @@ async fn a_release_waits_for_a_fork_under_way_and_admits_no_other() {
     assert!(!collection.has_final_retirement(DATABASE).await.unwrap());
     assert_eq!(lineage::open_birth_edge(store, DATABASE, late, 0, attempt, i64::MAX, None).await.unwrap_err().code, LINEAGE_UNLINKED);
 
-    lineage::close_edge(store, DATABASE, pending).await.unwrap();
+    lineage::withdraw_edge(store, DATABASE, pending).await.unwrap();
     reclamation.release_lost(witness).await.unwrap();
     let birth = lineage::Birth::fork(at, None, None);
     assert_eq!(lineage::record_child(store, DATABASE, pending, birth, None).await.unwrap_err().code, LINEAGE_UNLINKED);

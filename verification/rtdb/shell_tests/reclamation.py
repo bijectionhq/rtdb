@@ -607,8 +607,12 @@ class ReclamationShellTests(ShellCase):
         retired = "manifest.packs[..manifest.seek(floor)].iter()"
         for law, original, replacement in (
             ("closing the first fork edge leaves the separate reverse reference",
-             "edit(store, parent, |lineage| Ok(lineage.edges.remove(&child).is_some())).await",
-             "release_birth_root(store, parent, child_id).await"),
+             "edit(store, parent, |lineage| Ok(lineage.edges.remove(&child).is_some())).await?;",
+             "release_birth_root(store, parent, child_id).await?;"),
+            ("closing the first fork edge leaves the separate reverse reference",
+             "recorded.membership().settles_edge(recorded.parent() == Some(parent), has_child(store, parent, child).await?)", "true"),
+            ("a birth reference goes only where the child's own register lets it go",
+             "recorded.membership().settles_reference(owned, recorded.placed_ever)", "true"),
             ("the archive encoder accepts a birth only in the first singleton batch",
              "opening.batch_position(genesis, batch, index as u64).is_none()", "false"),
             ("an archived opening selects its birth flag and the exact batch bounds",
@@ -842,7 +846,10 @@ class ReclamationShellTests(ShellCase):
     def test_absence_cannot_end_erasure_work(self):
         for law, original, changed in (
             ("a parent drops a child hold only on that child's settled receipt",
-             "if records.finish_disposal(child).await?.is_some() {", "if true {"),
+             "if !records.release_disposed_child(parent, child).await? { pending += 1; }",
+             "lineage::release_disposing_child(store, parent, child).await?;"),
+            ("a disposing child leaves the family only on its settled receipt",
+             "        if self.finish_disposal(child).await?.is_none() { return Ok(false); }\n", ""),
             ("a rootless issuer needs its own settled disposal past the lease",
              "disposed.lease_deadline.judge(time.witness_scope().await?) == rtdb_log::DeadlineVerdict::Past", "true"),
             ("a missing entry alone cannot settle a member review",

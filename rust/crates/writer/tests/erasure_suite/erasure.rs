@@ -2117,7 +2117,7 @@ async fn an_erase_reports_its_stored_images_retired_only_after_the_older_census_
     assert!(alert.to_string().contains(&CHILD.simple().to_string()), "the alert names the fork: {alert}");
     assert!(!recorded().await);
 
-    Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE)).close_fork_edge(&log, CHILD).await.unwrap();
+    Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE)).close_fork_edge_attempt(&log, CHILD, Uuid::from_u128(1)).await.unwrap();
     let parked = writer.park_cold().await.unwrap();
     writer.seal_parked(parked).await.unwrap();
     for _ in 0..3 {

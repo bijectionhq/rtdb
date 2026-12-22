@@ -2659,7 +2659,7 @@ pub(crate) mod tests {
             require_birth_source(&store, child, &borrowed, &parent_basis(&checkpoint)).await.unwrap();
             let (_, rechecked) = registered.pin_fork(&store, child, 11).await.unwrap();
             assert_eq!(rechecked.image(&store).await.unwrap().1, root);
-            rtdb_lineage::lineage::close_edge(&store, db, child).await.unwrap();
+            rtdb_lineage::lineage::withdraw_edge(&store, db, child).await.unwrap();
             let (image, restored) = selected.image(&store).await.unwrap();
             assert_eq!(restored, root);
             assert_eq!(durable_point(&store, db).await.unwrap().unwrap().1, image.root);
@@ -2807,7 +2807,7 @@ pub(crate) mod tests {
             assert_eq!(point_of(store, db).await, Some((7, [8; 32])), "the point never falls below a live fork's root");
             install(7, [9; 32], None).await;
             assert_eq!(point_of(store, db).await, Some((7, [9; 32])), "the root published later at that position supersedes the pinned copy");
-            lineage::close_edge(store, db, Uuid::from_u128(2)).await.unwrap();
+            lineage::withdraw_edge(store, db, Uuid::from_u128(2)).await.unwrap();
             assert_eq!(point_of(store, db).await, Some((7, [9; 32])));
 
             // 13 N13-7: a fork that died between its provisional pin and the admission.

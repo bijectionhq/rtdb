@@ -169,7 +169,7 @@ impl DomainCollection {
         self.reach.history_writer_needed(&self.erasure(opener), log, head).await
     }
 
-    pub async fn close_fork_edge(&self, opener: &DatabaseOpener, parent: &DatabaseLog, child: Uuid) -> Result<()> {
+    pub async fn close_fork_edge(&self, opener: &DatabaseOpener, parent: &DatabaseLog, child: Uuid) -> Result<bool> {
         self.reach.close_fork_edge(&self.erasure(opener), parent, child).await
     }
 

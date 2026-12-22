@@ -71,6 +71,7 @@ rtdb-catalog = { workspace = true, features = ["test-support"] }
 rtdb-log = { workspace = true, features = ["test-fixtures"] }
 rtdb-reclaim-ledger = { workspace = true, features = ["test-support"] }
 rtdb-unit-store = { workspace = true, features = ["test-support"] }
+rtdb-lineage = { workspace = true, features = ["test-support"] }
 logkeeper-testkit.workspace = true
 arrow-array.workspace = true
 arrow-schema.workspace = true

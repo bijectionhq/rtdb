@@ -187,6 +187,23 @@ impl<P, E> Membership<P, E> {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.spent || self.free())))]
     pub fn closes(&self) -> bool { self.spent || !self.held() }
 
+    /// Whether no birth of this child needs its fork edge on a parent any more, whichever attempt opened it. `here` is whether
+    /// the recorded birth is of that parent, and `linked` whether the parent lists the child. From its link on the birth
+    /// reference and the parent's list keep what the edge kept. A birth that was recorded and not linked still needs the
+    /// edge: a closed parent links only a child whose edge is open.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.spent || (self.born is Some && (!here || linked)))))]
+    pub fn settles_edge(&self, here: bool, linked: bool) -> bool { self.spent || (self.born.is_some() && (!here || linked)) }
+
+    /// Whether nobody reads through this child's birth reference to a catalog of some owner. `owned` is whether the recorded
+    /// birth leads to that owner, and `placed` whether the database was placed as the founder of a family. A database that
+    /// is alive with no recorded birth was not born of the owner. One of which nothing is recorded may still be born.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (
+        self.spent || (self.born is Some && !owned) || (self.born is None && (placed || !self.free()))
+    )))]
+    pub fn settles_reference(&self, owned: bool, placed: bool) -> bool {
+        if self.spent { true } else if self.born.is_some() { !owned } else { placed || self.held() }
+    }
+
     /// Lets no new reader in, for good. `None` when none is let in already.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match out {
         Some(next) => opens(self.spent, self.closed) && next == (Membership { closed: true, ..self }),
@@ -377,6 +394,19 @@ mod tests {
             }
         }
         assert!(spent().closes());
+    }
+
+    #[test]
+    fn a_birth_under_way_keeps_its_edge_and_its_reference() {
+        let [born, spent] = [Register { born: Some(1), ..FRESH }, Register { spent: true, ..FRESH }];
+        for (here, linked) in [(false, false), (true, false), (false, true), (true, true)] {
+            assert!(!FRESH.settles_edge(here, linked) && spent.settles_edge(here, linked));
+            assert_eq!(born.settles_edge(here, linked), !here || linked);
+        }
+        assert!(!FRESH.settles_reference(false, false), "nothing recorded: an attempt may still bear the child");
+        assert!(!born.settles_reference(true, false) && !born.settles_reference(true, true), "it reads through the reference");
+        assert!(born.settles_reference(false, false) && spent.settles_reference(true, false));
+        assert!(FRESH.settles_reference(false, true) && Register { children: 1, ..FRESH }.settles_reference(false, false));
     }
 
     #[test]

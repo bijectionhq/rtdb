@@ -2872,6 +2872,9 @@ async fn a_fork_as_of_a_time_records_the_parked_root_on_its_edge_and_its_settlem
     assert_eq!(parent.forks().cold_fork_point(COPY, ForkFrom::AsOf(cut)).await.unwrap().point.root, point.root, "a repeat keeps the edge");
 
     Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).close_fork_edge(&cell.logs.observer(DATABASE), COPY).await.unwrap();
+    assert!(!rtdb_lineage::lineage::edges(cell.store.as_ref(), DATABASE).await.unwrap().is_empty(), "the copy may still be born");
+    let rtdb_lineage::lineage::EdgeOwner::BirthAttempt { attempt, .. } = edges[&rtdb_lineage::lineage::edge_key(COPY)].owner;
+    Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).close_fork_edge_attempt(&cell.logs.observer(DATABASE), COPY, attempt).await.unwrap();
     assert!(rtdb_lineage::lineage::edges(cell.store.as_ref(), DATABASE).await.unwrap().is_empty());
 }
 
@@ -3022,7 +3025,7 @@ async fn fork_birth_open_and_unflushed_loss_require_the_registered_birth() {
     assert_eq!(refused.code.name, retired);
     let reader = cell.storage.recorded_reader_state_at_head(child, head).await.unwrap();
     assert_eq!(super::visible_docs(&reader).await, 1);
-    rtdb_lineage::lineage::release_birth_root(cell.store.as_ref(), DATABASE, CHILD).await.unwrap();
+    rtdb_lineage::lineage::withdraw_birth_root(cell.store.as_ref(), DATABASE, CHILD).await.unwrap();
     let witnessed = rtdb_log::KeeperTime::new(&parent.sibling(CHILD)).witness().await.unwrap();
     let refused = put_unflushed_loss_successor(cell.store.as_ref(), CHILD, COPY, witnessed, None).await;
     assert!(matches!(refused, Err(error) if error.code.name == retired));
@@ -3067,7 +3070,7 @@ async fn a_fork_birth_cannot_register_a_source_root_removed_from_the_inventory()
     let picked = writer.forks().fork_root(CHILD, ForkFrom::Head).await.unwrap();
     let window = rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW;
     let birth = writer.forks().shared_birth(CHILD, &picked, window, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed)).await.unwrap();
-    rtdb_lineage::lineage::close_edge(cell.store.as_ref(), DATABASE, CHILD).await.unwrap();
+    rtdb_lineage::lineage::withdraw_edge(cell.store.as_ref(), DATABASE, CHILD).await.unwrap();
     rtdb_reclaim_ledger::collection::CollectionRecords::new(cell.store.as_ref()).withdraw_root_register(DATABASE).await.unwrap();
 
     let retired = rtdb_fold_persisted::errors::BASIS_RETIRED.name;
@@ -3105,7 +3108,7 @@ async fn a_capped_shared_fork_opens_its_recorded_census_with_row_reads_disabled(
     let child = parent.sibling(CHILD);
     let observed = child.adopt_fork(image.root, basis).await.unwrap();
     let lineage = cell.store.as_ref();
-    rtdb_lineage::lineage::close_edge(lineage, DATABASE, CHILD).await.unwrap();
+    assert!(rtdb_lineage::lineage::close_edge(lineage, DATABASE, CHILD).await.unwrap());
     assert!(rtdb_lineage::lineage::birth_root_reference(lineage, DATABASE, CHILD).await.unwrap().is_some());
 
     let reader = cell.storage.recorded_reader_state_at_head(child, observed).await.unwrap();
@@ -3931,7 +3934,7 @@ async fn a_failed_birth_attempt_keeps_the_reference_of_a_successor_another_attem
     let reference = lineage::birth_root_reference(store, DATABASE, admitted).await.unwrap();
     assert!(reference.is_some());
     cell.lose(birth_object_path(admitted).unwrap().key()).await;
-    lineage::release_birth_root(store, DATABASE, CHILD).await.unwrap();
+    lineage::withdraw_birth_root(store, DATABASE, CHILD).await.unwrap();
 
     let retired = rtdb_fold_persisted::errors::BASIS_RETIRED;
     assert_eq!(put_birth_root(store, admitted, &successor, Some(witnessed)).await.unwrap_err().code, retired);

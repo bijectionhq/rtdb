@@ -199,7 +199,7 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
     assert!(!registers.timers().armed(&retire).await.unwrap());
     assert_eq!(before, keys(&store).await);
 
-    lineage::close_edge(storage.store().as_ref(), db.0, child).await.unwrap();
+    lineage::withdraw_edge(storage.store().as_ref(), db.0, child).await.unwrap();
     assert_eq!(runner.dispose_until(ended).await.unwrap(), None);
     before.extend(keys(&store).await);
     let restarted = DueStore::new(store.space().clone());

@@ -566,7 +566,7 @@ impl PoolDueWork for NodePoolDueWork {
     }
 
     async fn close_fork_edge(&self, parent: Db, child: Db) -> Result<()> {
-        self.databases.collection().close_fork_edge(self.databases.opener(), &self.log.database(parent.0), child.0).await
+        self.databases.collection().close_fork_edge(self.databases.opener(), &self.log.database(parent.0), child.0).await.map(drop)
     }
 
     async fn close_fork_edge_attempt(&self, parent: Db, child: Db, attempt: Uuid) -> Result<()> {

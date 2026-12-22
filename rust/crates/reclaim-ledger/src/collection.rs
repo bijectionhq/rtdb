@@ -2477,6 +2477,14 @@ impl<'a> CollectionRecords<'a> {
         Ok(Some(record))
     }
 
+    /// Ends the hold of `child`'s disposal on `parent`'s family once that disposal is settled. Answers false, and changes
+    /// nothing, while it is not. The family lists the child until then, live or disposing.
+    pub async fn release_disposed_child(&self, parent: Uuid, child: Uuid) -> Result<bool> {
+        if self.finish_disposal(child).await?.is_none() { return Ok(false); }
+        lineage::release_disposing_child(self.store, parent, child).await?;
+        Ok(true)
+    }
+
     /// Removes the birth record and the birth root a birth attempt wrote after `database` was swept, and answers whether
     /// its disposal is far enough for that. The attempt can have stopped through the whole life of the database, and what
     /// it writes would hold the receipt, and every erase of the family with it, for ever.

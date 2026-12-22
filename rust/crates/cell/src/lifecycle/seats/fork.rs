@@ -100,7 +100,7 @@ impl Seats {
         if let Some((root, basis)) = self.prepared_fork_image(child, fork, selection.as_ref()).await? {
             self.verify_fork_log_cut(parent, fork.cut, seal).await?;
             let adopted = self.adopt_fork_head(child, fork, selection.as_ref(), root, basis, feed_key).await?;
-            if self.databases.collection().close_fork_edge(self.databases.opener(), &self.log(parent), child.0).await.is_err() {
+            if !self.databases.collection().close_fork_edge(self.databases.opener(), &self.log(parent), child.0).await.unwrap_or(false) {
                 tracing::warn!(%child, "A settled fork's edge stays open until its timer");
             }
             return self.born(child, adopted).await;
@@ -211,7 +211,8 @@ impl Seats {
             rtdb_lineage::lineage::close_edge(opener.buffers().object_store().as_ref(), edge.parent.0, edge.child.0).await
         };
         match closed {
-            Ok(()) => { let _ = self.registers.timers().clear(&edge.marker).await; }
+            Ok(true) => { let _ = self.registers.timers().clear(&edge.marker).await; }
+            Ok(false) => tracing::warn!(child = %edge.child, "The edge of a birth without its link stays open until its timer"),
             Err(error) => tracing::warn!(child = %edge.child, code = %error.code.name, "A settled birth's edge stays open until its timer"),
         }
     }

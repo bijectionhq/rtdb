@@ -334,7 +334,7 @@ class HistoryShellTests(ShellCase):
             ("disposal keeps its retirement membership from unlink through the settled receipt",
              "lineage::hold_disposing_child(store, parent, db_id).await?;", ""),
             ("disposal keeps its retirement membership from unlink through the settled receipt",
-             "if let Some(parent) = parent && collection.disposal_settled(db_id).await?.is_some() {",
+             "if let Some(parent) = parent && collection.release_disposed_child(parent, db_id).await? {",
              "if let Some(parent) = parent {"),
         ):
             self.check_rejected_replacements("erase-retirement", law, original, (mutant,))

@@ -1,5 +1,5 @@
 {
-  "summary": "What one database's lineage register decides and what each decision stores: a birth, the start and the end of a link or unlink, the spent id, the closing to new readers and the end of the register. Each stored value is one step of RTDB.System.Compose.Lifecycle: over every order of these steps and every crash between them, an ended id is never born again, no id is spent while a child is linked to it, a stopped edit can always be finished, and a database that its disposal closed gets no new reader.",
+  "summary": "What one database's lineage register decides and what each decision stores: a birth, the start and the end of a link or unlink, the spent id, the closing to new readers and the end of the register. It also says when an edge and a birth reference may go. Each stored value is one step of RTDB.System.Compose.Lifecycle: over every order of these steps and every crash between them, an ended id is never born again, no id is spent while a child is linked to it, a stopped edit can always be finished, and a database that its disposal closed gets no new reader.",
   "flags": [
     "--no-external-by-default",
     "--triggers-mode",
@@ -20,6 +20,8 @@
     "proof::membership::Membership::admits": "rust/crates/lineage/src/lineage/membership.rs",
     "proof::membership::Membership::closes": "rust/crates/lineage/src/lineage/membership.rs",
     "proof::membership::Membership::close": "rust/crates/lineage/src/lineage/membership.rs",
+    "proof::membership::Membership::settles_edge": "rust/crates/lineage/src/lineage/membership.rs",
+    "proof::membership::Membership::settles_reference": "rust/crates/lineage/src/lineage/membership.rs",
     "proof::membership::Membership::begin": "rust/crates/lineage/src/lineage/membership.rs",
     "proof::membership::Membership::finish": "rust/crates/lineage/src/lineage/membership.rs",
     "proof::membership::Membership::spend": "rust/crates/lineage/src/lineage/membership.rs",
@@ -28,6 +30,40 @@
     "proof::membership::Finish::leaves": "rust/crates/lineage/src/lineage/membership.rs"
   },
   "controls": {
+    "a_recorded_birth_loses_its_edge_before_its_link": {
+      "defect": "A caller closes the edge of a birth that was recorded and not linked, and the closed parent refuses the link.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/membership.rs",
+          "find": "-> bool { self.spent || (self.born.is_some() && (!here || linked)) }",
+          "replace": "-> bool { self.spent || self.born.is_some() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/membership.rs",
+          "function": "settles_edge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_child_loses_the_reference_it_reads_through": {
+      "defect": "A caller releases the reference of a child that was born on the owner's catalog, and collection deletes that catalog.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/membership.rs",
+          "find": "if self.spent { true } else if self.born.is_some() { !owned }",
+          "replace": "if self.spent { true } else if self.born.is_some() { true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/membership.rs",
+          "function": "settles_reference",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_pruned_attempt_is_born_on_a_closed_database": {
       "defect": "An attempt whose edge expired links to the closed parent, where no disposal looks for it any more.",
       "mutate": [

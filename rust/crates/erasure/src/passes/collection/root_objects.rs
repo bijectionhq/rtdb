@@ -188,13 +188,12 @@ async fn lineage_protected_roots(
             lineage::refuse_birth(store, db, child).await?;
             continue;
         }
-        if recorded.birth_admitted() && !lineage::admits_birth_owner(store, db, child).await? {
-            lineage::release_birth_root(store, db, child).await?;
-            continue;
-        }
+        if lineage::release_birth_root(store, db, child).await? { continue; }
         let replaced = CollectionRecords::new(store).has_published_root(child).await?;
         if !lineage::exists(store, child).await? && !lineage_secrets::has_birth(store, child).await? {
-            lineage::release_birth_root(store, db, child).await?;
+            // A birth writes its record before its reference, so none is under way. The id is spent all the same before the
+            // reference goes, and no attempt can record a parent after that.
+            lineage::refuse_birth(store, db, child).await?;
         } else if !replaced {
             birth_roots.insert(reference);
         }

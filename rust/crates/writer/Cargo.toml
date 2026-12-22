@@ -58,6 +58,7 @@ rtdb-catalog = { workspace = true, features = ["test-support"] }
 rtdb-writer = { path = ".", features = ["test-support"] }
 rtdb-reclaim-ledger = { workspace = true, features = ["test-support"] }
 rtdb-unit-store = { workspace = true, features = ["test-support"] }
+rtdb-lineage = { workspace = true, features = ["test-support"] }
 rtdb-keys = { workspace = true, features = ["test-support"] }
 rtdb-text-epochs.workspace = true
 rtdb-fold-persisted = { workspace = true, features = ["test-support"] }
