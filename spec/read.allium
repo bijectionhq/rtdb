@@ -2461,6 +2461,7 @@ entity ReadWithEpoch {
 -- Repeated legs share that source, and distinct tables may use different physical field names.
 -- Only an explicitly text-encoded identity converts between exact UTF-8 bytes and text, with a nonempty native ID of at most 1024 bytes.
 -- The partner's physical representation is used for seed membership, local repair, guard membership and refill.
+-- A seed refuses a resident left key that the partner's key column cannot hold, such as a decimal of another scale, whether or not partner rows are cached.
 -- A malformed key invalidates reuse even when a missing or null key would have no match.
 -- Fetch and retain companion presence fields for sparse left keys and include them in pending probes, projecting only requested fields on completion.
 -- Shared ranked and partner rows agree on origin and all commonly fetched fields including both equality keys before marker or output pruning.

@@ -2867,6 +2867,13 @@ fn ingest_describe_inner(
     });
     *done = true;
 
+    let keys = seed_left_join_eligibility(spec, preceding, partner)?;
+    // A partner row is matched by the key's own value, which stands for the join only where both columns have one type.
+    if let Some(field) = partner.right_key_column.declared_field().and_then(|name| described.def.column(name))
+        && keys.iter().flatten().any(|key| !field.ty.admits(key))
+    {
+        return Err(RefillReason::InvalidJoinKey);
+    }
     if let Some(SeedLegState::PartnerRows {
         partner: rows_partner,
         cached_keys,
@@ -2875,17 +2882,11 @@ fn ingest_describe_inner(
         ..
     }) = after_describe.first_mut()
     {
-        match seed_left_join_eligibility(spec, preceding, rows_partner)? {
+        match keys {
             Some(keys) if keys.is_empty() => {
                 cached_keys.clear();
                 *partner_complete = true;
                 *rows_done = true;
-            }
-            Some(keys) if rows_partner.right_key_column.declared_field()
-                .and_then(|name| described.def.column(name))
-                .is_some_and(|field| keys.iter().any(|key| !field.ty.admits(key))) =>
-            {
-                return Err(RefillReason::InvalidJoinKey);
             }
             Some(keys)
                 if build_partner_seed_predicate(rows_partner, &keys)
@@ -7118,6 +7119,74 @@ mod tests {
                 assert!(!entries[0].0.row.columns.contains_key("emb"));
             }
             other => panic!("expected JoinedLeft, got {other:?}"),
+        }
+    }
+
+    /// 1.50 joins 1.500, but their stored values differ, so a guard on the value would stay quiet when the partner changes.
+    #[test]
+    fn a_partner_guard_refuses_a_join_key_of_another_decimal_scale() {
+        let leg = VectorLegSpec {
+            predicate: pred("chunks", &["p1"], None),
+            index: "by_emb".to_owned(),
+            column: "emb".to_owned(),
+            query_vector: vec![F32(1.0), F32(0.0)],
+            within: None,
+            tracks_counters: true,
+        };
+        let guard = JoinedPartnerSpec::guard_only(
+            pred("docs", &["p1"], None),
+            [(table("chunks"), JoinKeyColumn::Field("price".into()))].into(),
+            JoinKeyColumn::Field("price".into()),
+            None,
+        );
+        let repaired = JoinedPartnerSpec {
+            right_order: vec![OrderKey { column: Column::Id, descending: false }],
+            pair_limit: 4,
+            max_partner_fanout_per_key: 4,
+            max_total_partner_rows: 16,
+            ..guard.clone()
+        };
+        assert!(!guard.supports_partner_repair() && repaired.supports_partner_repair());
+        for partner in [guard, repaired] {
+            for (scale, answer) in [(2, Ok(())), (3, Err(RefillReason::InvalidJoinKey))] {
+                let spec = RankedStateSpec::Joined {
+                    left: Box::new(RankedStateSpec::Vector {
+                        leg: leg.clone(), limit: 2, lookahead: 1, projection: RankedProjection::all(),
+                    }),
+                    partner: partner.clone(),
+                };
+                let mut session = RankedSeedSession::new(spec, 1 << 20).unwrap();
+                let row = mk_row("c1", "p1", [
+                    ("price", Value::decimal(150, 2).unwrap()),
+                    ("emb", Value::Vector(vec![F32(1.0), F32(0.0)])),
+                ]);
+                session.ingest_ranked_page(0, RankedPage {
+                    rows: vec![((row, origin(1)), F64(0.0))],
+                    resume: None,
+                    footprint: ReadFootprint::from(&leg.predicate),
+                    meta: Some(RankedPageMeta { index_version: ver(1, 1), text_served: None }),
+                }, Some(VectorServed {
+                    route: crate::query::VectorRoute::Unknown, mode: Nearness::Exact, exact: true,
+                    bound: F64(2.0), examined: 1, beyond: 0,
+                })).unwrap();
+                let described = Described {
+                    def: TableDef {
+                        table: table("docs"),
+                        columns: vec![ColumnDef {
+                            name: "price".into(), ty: ColumnType::decimal(10, scale).unwrap(), nullable: false, backfill: None,
+                        }],
+                        indexes: vec![],
+                        valid_mode: false.into(),
+                        expires: false,
+                        place_by: None,
+                        domain: None,
+                    },
+                    uncovered_fields: BTreeSet::new(),
+                    added: BTreeMap::new(),
+                    staged: Vec::new(),
+                };
+                assert_eq!(session.ingest_describe(1, &described), answer, "scale {scale}");
+            }
         }
     }
 
