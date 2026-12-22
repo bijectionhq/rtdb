@@ -314,6 +314,8 @@ struct Speculation {
     keeper_time: rtdb_log::KeeperTime,
     /// Paces owner-read Beacons after seating, committing a batch or appending a Beacon.
     idle_since: logkeeper_contract::effects::Tick,
+    /// When the keepers last answered an append of this writer, or when it was seated.
+    answered: logkeeper_contract::effects::Tick,
     hold_gate: Option<Arc<rtdb_lineage::lineage::hold_fence::HoldGate>>,
     /// Every record the writer appends reserves its `Lsn` here.
     next: Lsn,

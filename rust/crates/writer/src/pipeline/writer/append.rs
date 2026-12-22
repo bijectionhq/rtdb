@@ -1075,6 +1075,7 @@ impl Writes<'_> {
         };
         writer.acknowledged = through;
         if !receipts.is_empty() { writer.idle_since = runtime.now(); }
+        writer.answered = runtime.now();
         let released = confirmed.released(writer.acknowledged).ok_or_else(no_writer)?;
         Ok(Published::new(released, receipts))
     }

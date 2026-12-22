@@ -2802,6 +2802,51 @@ mod schema_admission_tests {
         Ok(())
     }
 
+    /// A root whose witness was lowered opens, since no merge is folded in it yet. The log above it still names the floor
+    /// each merge reclaimed under, so replay stops at the first record above the root's floor.
+    #[tokio::test]
+    async fn a_merge_above_a_lowered_retry_floor_does_not_replay() -> Result<()> {
+        use super::*;
+        use rtdb_catalog::{PublishRecord, publish::Publication};
+        use rtdb_fold_persisted::{catalog::roots, sections::CatalogPublish};
+        use rtdb_value::{coord::{Cut, Lsn as RootLsn, TimedCut}, object::{ObjectName, ObjectSpace}};
+
+        let catalogs = crate::follower::tests::test_catalogs();
+        let db = Uuid::from_u128(42);
+        let empty = roots::empty(db, &catalogs);
+        let (time, through) = (Timestamp(10), RootLsn(1));
+        let merge = PublishRecord::fixture(&Publication {
+            table_oid: 1, base: RootLsn(1), inputs: vec![ObjectName { space: ObjectSpace::from_bytes([1; 32]), seq: 0 }],
+            tail: None, outputs: Vec::new(), drop_markers_below: None, absorbs_erase: None, horizon: None,
+        }, Vec::new())?;
+        let mut wire = merge.wire().clone();
+        wire.retry_floor = Some(20);
+        let merge = PublishRecord::try_from(wire)?;
+        for (floor, stops) in [(None, true), (Some(Timestamp(19)), true), (Some(Timestamp(20)), false)] {
+            let meta = empty.meta.advance(TimedCut { basis: Cut::new(db.into_bytes(), 1), system_time: time })?;
+            let meta = match floor { Some(floor) => meta.witnessed(floor), None => meta };
+            let image = catalogs.checkpoint(empty.catalog(), &meta)?;
+            let (root, sealed) = roots::write_root(&image, empty.catalog(), through, &catalogs.store).await?;
+            let publish = RootPublish {
+                through, frontier: Version(1), root: root.digest, chain: [0; 32],
+                fold: sealed.fold_digest(through)?, t_through: time, reader_lease_floor: Timestamp::MIN, writer_history_floor: 0,
+            };
+            let mut state = Committed::from_root_object(db, &catalogs, meta.readable_window(), publish).await?;
+            assert_eq!(state.transactions.head().meta.effective_retry_floor(), floor);
+            let entry = Entry {
+                record: Record::Beacon, epoch: WriterEpoch(1), coordinates: FrameCoordinates::default(),
+                sections: rtdb_history::Entry::single(&CatalogPublish(merge.clone()))?, fork: None, witnessed: Vec::new(),
+            };
+            // The input is in no catalog, so the admitted record fails too, for that and not for its floor.
+            let refused = state.apply(Lsn(2), entry, 17).await.err();
+            let for_floor = refused.as_ref().is_some_and(|error| error.code == crate::errors::MULTI_REPLAY
+                && error.message.as_deref().is_some_and(|message| message.contains("above the retry floor")));
+            assert_eq!(for_floor, stops, "{floor:?}: {refused:?}");
+            if stops { assert_eq!(state.head, Lsn(1)); }
+        }
+        Ok(())
+    }
+
     #[tokio::test]
     async fn a_cached_catalog_cannot_stand_for_another_cut_or_time() -> Result<()> {
         use rtdb_catalog::publish::RootPublish;

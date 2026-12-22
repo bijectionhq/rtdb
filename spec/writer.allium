@@ -759,6 +759,7 @@ rule GroupCommitQueuedWrites {
     -- The writer loop runs the next step before it takes more writes, at once when the log floor, the segment or the newest root moved since that step last ran, and otherwise after 1 s doubling to 32 s.
     -- Pressure ends when keepers are not crowded and the stock fell below the stock at which it was noted, or nothing is left to release.
     -- Crowded keepers report space only in an append's answer, so a writer with nothing left to release appends a Beacon on that backoff to ask.
+    -- A writer that no append answered for the flush age asks the same way while its log holds work or a sealed segment, so a database that stopped writing learns that keepers are crowded. With nothing to release it asks nothing.
     -- What still holds the log: a history pin or fork that keeps a sealed segment needed, a suspension's unread segments, a checkpoint that does not finish, and keepers that do not answer a drop. While one of them lasts, segments still end once per T/4 bytes, no early roll repeats, and client commands may be refused.
     -- An append above T/4 is admitted while it fits the Client limit, and an append above the Client limit less the least stock a database retains is always refused.
     -- A group over its limit is refused log flush pressure before it takes a position, leaving the cursor and the charge unchanged and noting flush pressure.

@@ -20,6 +20,9 @@ sealed segment, so no bound on the upkeep's size is assumed.
 * `Log.step_safe`: every step keeps each acknowledged position in the log or under a published root. A roll moves
   neither, and a drop reaches only below the root.
 
+`WriterCore::next_relief` also runs `probe` for a quiet writer that this decision gives no step, once per flush age. `probe`
+leaves the load as it is here, so the results stand; that its answer sets `crowded` is Logkeeper's.
+
 A step that fails, a drop that is refused, and writes admitted between steps are outside `after`. `ReliefSchedule` repeats
 such a step after a delay; that it is run again is an assumption on the writer's clock, not a result here.
 -/

@@ -6,7 +6,12 @@
 //! root, drop the segments below. The order matters. A roll that leaves rows only in the log frees nothing until their
 //! root is published, so under pressure the root comes first.
 //!
-//! Nothing here waits for a timer or an idle database, and nothing repeats without progress: [`ReliefSchedule`] runs a step
+//! Keepers say that they are full only in the answer to an append. A database that stopped writing gets none, so it would
+//! hold its log while others run out of space. While its log holds work or a sealed segment, it therefore appends a Beacon
+//! once per `flush_max_age` without an answer (`WriterCore::quiet_probe_at`), the timer that also cuts its live rows. A
+//! writer with nothing to release asks nothing.
+//!
+//! No other step waits for a timer or an idle database, and nothing repeats without progress: [`ReliefSchedule`] runs a step
 //! at once when the log has moved since that step last ran, and backs off otherwise. While a history pin, a fork, a
 //! suspension or an unreachable keeper holds the oldest sealed segment, the step is its drop, never another roll.
 
@@ -192,6 +197,10 @@ impl super::WriterCore {
         let mut load = self.log_load()?;
         load.cut &= !after_cut;
         let step = load.relief().or_else(|| self.evidence_unmeasured().then_some(Relief::Measure))?;
+        self.relief_mark(step)
+    }
+
+    fn relief_mark(&self, step: Relief) -> Option<ReliefMark> {
         let stand = self.db_log.seat()?.stand();
         Some(ReliefMark {
             step, segment: stand.segment.genesis.base, floor: stand.floor(),
@@ -199,9 +208,42 @@ impl super::WriterCore {
         })
     }
 
+    /// When a writer that appends nothing asks the keepers for their space, or `None` while its log holds nothing it could
+    /// release. A `flush_max_age` of zero turns this off with the cut by age.
+    pub(super) fn quiet_probe_at(&self) -> Option<Tick> {
+        let age = self.options.flush_max_age;
+        if age.is_zero() { return None; }
+        self.settled_prefix().ok()?;
+        let stand = self.db_log.seat()?.stand();
+        let releasable = !stand.tail.is_empty() || self.seat.phase.prefix()?.holds_work_from(stand.segment.genesis.base);
+        if !releasable { return None; }
+        self.seat.phase.writer()?.answered.checked_add(age)
+    }
+
+    /// The next step of the loop and when it runs: the relief the log asks for, else the question of a quiet writer. A
+    /// measure of evidence can repeat for a day, so it does not hold the question back; `relieve_log` measures beside
+    /// every step.
+    pub(super) fn next_relief(&mut self, schedule: &ReliefSchedule, now: Tick) -> Option<(ReliefMark, Tick)> {
+        let asked = self.log_relief(false);
+        if let Some(at) = self.quiet_probe_at() && quiet_probe_goes(asked.map(|mark| mark.step), at <= now) {
+            let mark = self.relief_mark(Relief::Probe)?;
+            return Some((mark, schedule.due(mark, now).max(at)));
+        }
+        asked.map(|mark| (mark, schedule.due(mark, now)))
+    }
+
     /// Whether the segment rolls once the pending cut publishes, so no further cut may start ahead of it.
     pub(super) fn log_roll_next(&mut self, schedule: &ReliefSchedule, now: Tick) -> bool {
         self.log_relief(true).is_some_and(|mark| mark.step == Relief::Roll && schedule.due(mark, now) <= now)
+    }
+}
+
+/// Whether the question of a quiet writer goes ahead of the step the log asks for.
+fn quiet_probe_goes(asked: Option<Relief>, due: bool) -> bool {
+    match asked {
+        None => true,
+        Some(Relief::Measure) => due,
+        Some(_) => false,
     }
 }
 
@@ -259,6 +301,15 @@ mod tests {
         let held = LogLoad { retained: 1 << 19, segment: 1 << 17, sealed: true, noted: true, ..CALM };
         assert_eq!(held.relief(), Some(Relief::Drop));
         assert_eq!(LogLoad { crowded: true, ..held }.relief(), Some(Relief::Drop));
+    }
+
+    #[test]
+    fn a_quiet_writer_asks_when_the_log_needs_no_other_step() {
+        assert!(quiet_probe_goes(None, false) && quiet_probe_goes(None, true));
+        assert!(quiet_probe_goes(Some(Relief::Measure), true) && !quiet_probe_goes(Some(Relief::Measure), false));
+        for step in [Relief::Publish, Relief::Cut, Relief::Roll, Relief::Drop, Relief::Probe] {
+            assert!(!quiet_probe_goes(Some(step), true), "{step:?}");
+        }
     }
 
     #[test]

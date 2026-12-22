@@ -96,6 +96,36 @@ async fn pressure_during_an_unpublished_cut_publishes_it_before_the_roll() {
     assert_eq!(visible_docs(&cell.writer(DATABASE, 2).await).await, u64::from(ROWS));
 }
 
+/// Only an append's answer says that the keepers are full. A writer that stopped writing with work in its log keeps asking,
+/// and one whose log holds nothing to release does not.
+#[tokio::test]
+async fn a_quiet_writer_asks_the_keepers_for_their_space_while_its_log_holds_work() {
+    const AGE: Duration = Duration::from_millis(50);
+    let cell = small(QUOTA);
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.apply_transaction(&put(1, 1, "quiet")).await.unwrap();
+    assert!(writer.quiet_probe_at().is_none(), "an age of zero asks nothing");
+    writer.flush_writer().flush().await.unwrap();
+    writer.options.flush_max_age = AGE;
+    let head = writer.require_prefix().unwrap().head;
+    let pipeline = crate::WriterHandle::new(writer);
+    tokio::time::timeout(Duration::from_secs(30), async {
+        while pipeline.inspect(|db| db.state().head).await.0 < head.0 + 3 {
+            tokio::time::sleep(AGE).await;
+        }
+    }).await.expect("the writer asks again after each answer");
+    pipeline.shutdown().await.unwrap();
+
+    let mut next = cell.writer(DATABASE, 2).await;
+    next.options.flush_max_age = AGE;
+    let epoch = next.authority().unwrap();
+    next.flush_writer().flush().await.unwrap();
+    next.flush_writer().cover_rolled(epoch).await.unwrap();
+    assert!(next.db_log.seat().unwrap().stand().tail.is_empty());
+    assert!(next.quiet_probe_at().is_none(), "nothing is left to release");
+}
+
 /// Full evidence holds a new write back and not the retry of a decided one. Nothing lies below this database's floor, so the
 /// writer's next measure finds room and the refused write goes through without a restart.
 #[tokio::test]

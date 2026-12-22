@@ -180,6 +180,14 @@ A quota refusal, an append every keeper refused and `Seat::crowded` set one stat
 `LogLoad::relief` picks one step from the applied prefix: `Publish`, `Cut`, `Roll`, `Drop` or `Probe`.
 `Writer::run` runs that step ahead of `input.recv` and asks again.
 `ReliefSchedule` repeats a step at once only if the segment, the log floor or the newest root moved, and backs off to 32 s otherwise.
+The keepers say that they are full only when they answer an append, so a database that writes nothing would never hear it.
+`WriterCore::next_relief` therefore appends a Beacon once `flush_max_age` (60 s) has passed without an answer, while the log holds work or a sealed segment.
+A crowded answer starts the relief path above; an answer that says there is space changes nothing.
+A database that nobody uses parks after 60 s instead, and a park publishes its root and drops its sealed segments.
+The question reaches a quiet database within that minute, so it helps only if the busy ones take longer than that to fill the two rings between a warning and the end of appends.
+Once keepers refuse appends, no database on them can publish a flush.
+They still accept fences and drops, so a database whose root already covers a sealed segment still releases it.
+The way out for the others is new keepers: a writer whose append every member refused fences its segment and opens the next one on keepers with space, publishes there and drops the old segment.
 The covered drop normally runs as the last phase of the boundary cut's own checkpoint; `Drop` is the retry when that phase could not finish.
 A due roll holds back the next policy cut, since back-to-back cuts would leave no instant without one.
 A history pin, a fork, a suspension, a checkpoint that does not finish or keepers that do not answer can still hold a sealed segment.

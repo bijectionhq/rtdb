@@ -1969,8 +1969,7 @@ impl Writer {
                     .map(|deadline| retry_cut.map_or(deadline, |retry| deadline.max(retry)))
             } else { None };
             // An upload in flight is itself a step. Its completion comes back here.
-            let relief = if cuts.is_active() { None } else { database.log_relief(false) };
-            let relief_due = relief.map(|mark| relief_schedule.due(mark, monotonic.now()));
+            let relief = if cuts.is_active() { None } else { database.next_relief(&relief_schedule, monotonic.now()) };
             let submission = {
                 let CutLifecycle { upload, waiting } = &mut cuts;
                 if let Some(control) = pending.take() {
@@ -2002,8 +2001,8 @@ impl Writer {
                     }
                     // Ahead of fresh writes: under pressure they would only be refused, and a due segment must end while
                     // there is still room for the cut and root that release it.
-                    () = async { monotonic.sleep_until(relief_due.expect("armed log relief")).await }, if relief_due.is_some() => {
-                        let mark = relief.expect("armed log relief");
+                    () = async { monotonic.sleep_until(relief.expect("armed log relief").1).await }, if relief.is_some() => {
+                        let (mark, _) = relief.expect("armed log relief");
                         if let Some(slot) = IdleSlot::of(upload) { relieve_log(&mut database, slot, mark.step).await; }
                         relief_schedule.ran(mark, monotonic.now());
                         status.publish(&database);
@@ -3213,6 +3212,7 @@ impl Writes<'_> {
             pipeline,
             keeper_time: rtdb_log::KeeperTime::seated(&seat),
             idle_since: self.database.options.monotonic.now(),
+            answered: self.database.options.monotonic.now(),
             hold_gate: self.database.family_hold_gate(self.database.options.database, writer_epoch.epoch.0, head)?,
             next,
             sequencer,
