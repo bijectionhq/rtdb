@@ -65,6 +65,10 @@ groups:
         expr: increase(rtdb_erasure_images_held_late_total{job="rtdb"}[15m]) > 0
         annotations:
           summary: A database still stores a root, a page or an upload that an erase covers, and the deadline of the erase is near or has passed
+      - alert: RtdbErasureLedgerShort
+        expr: increase(rtdb_erasure_ledger_short_total{job="rtdb"}[1h]) > 0
+        annotations:
+          summary: An erase ledger lost an entry or its masking mark, so an erase can be owed that nothing names, and the files its jobs claimed are kept until an operator acts
       - alert: RtdbRegionCoverageStale
         # In a cell that ships recovery images. Compare the age with three shipping periods if yours exceeds ten minutes.
         expr: time() - max by (cell) (rtdb_region_covered_timestamp_seconds{job="rtdb"}) > 1800

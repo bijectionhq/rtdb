@@ -140,6 +140,12 @@ impl Raw {
         assert!(matches!(self.0.create(&Self::at(key), bytes).await.unwrap(), rtdb_blob::CreateOutcome::Created(_)));
     }
 
+    async fn remove(&self, key: &ObjectKey) {
+        let at = Self::at(key);
+        let (_, tag) = self.0.get_tagged(&at, &ReadContext::foreground()).await.unwrap().expect("the unit is stored");
+        assert!(self.0.delete_tagged(&at, &tag).await.unwrap().is_deleted());
+    }
+
     async fn holds(&self, key: &ObjectKey) -> bool {
         match self.0.head(&Self::at(key), &ReadContext::foreground()).await {
             Ok(_) => true,
@@ -154,6 +160,7 @@ struct Fixture {
     store: Arc<UnitStore>,
     raw: Raw,
     roots: Arc<rtdb_fold_persisted::durable_roots::ParentRoots>,
+    incidents: Arc<rtdb_observe::recording::IncidentRecorder>,
     erasure: crate::ErasureStorage,
 }
 
@@ -226,6 +233,7 @@ fn fixture_with_keyrings(keyrings: Arc<rtdb_keys::keyrings::UnitKeyrings>) -> (F
         erase_ledger_bytes: 64 << 20,
         erase_audit_pages: 1024,
     };
+    let incidents = Arc::new(rtdb_observe::recording::IncidentRecorder::default());
     let erasure = crate::ErasureStorage::new(
         StorageDomain::new("test").unwrap(),
         Arc::clone(&unit_store),
@@ -234,7 +242,7 @@ fn fixture_with_keyrings(keyrings: Arc<rtdb_keys::keyrings::UnitKeyrings>) -> (F
         families,
         units,
         rtdb_log::terminal_register::Registers::new(spaces.registers),
-        Arc::new(rtdb_observe::recording::IncidentRecorder::default()),
+        Arc::clone(&incidents) as Arc<dyn rtdb_observe::IncidentSink>,
         Arc::new(NoopParkedFloor),
         ObjectRetirement::new(Arc::new(retirement)),
     ).with_masking_marks(Some(rtdb_erase_ledger::erase_ledger::MaskingMarks::new(
@@ -244,7 +252,7 @@ fn fixture_with_keyrings(keyrings: Arc<rtdb_keys::keyrings::UnitKeyrings>) -> (F
     roots.read_objects(unit_store).unwrap();
     let world = MemoryLog::world(Duration::from_millis(100));
     world.lock().unwrap().set_time(10);
-    (Fixture { world, store: Arc::clone(&store), raw: Raw(blob), roots, erasure }, store)
+    (Fixture { world, store: Arc::clone(&store), raw: Raw(blob), roots, incidents, erasure }, store)
 }
 
 fn collector(cell: &Fixture) -> crate::Collector {
@@ -1979,6 +1987,7 @@ async fn collect_orphans_samples_witness_before_listing_claims_so_concurrent_pub
         erase_ledger_bytes: 64 << 20,
         erase_audit_pages: 1024,
     };
+    let incidents = Arc::new(rtdb_observe::recording::IncidentRecorder::default());
     let erasure = crate::ErasureStorage::new(
         StorageDomain::new("test").unwrap(),
         Arc::clone(&store),
@@ -1987,13 +1996,13 @@ async fn collect_orphans_samples_witness_before_listing_claims_so_concurrent_pub
         families,
         units,
         rtdb_log::terminal_register::Registers::new(spaces.registers),
-        Arc::new(rtdb_observe::recording::IncidentRecorder::default()),
+        Arc::clone(&incidents) as Arc<dyn rtdb_observe::IncidentSink>,
         Arc::new(NoopParkedFloor),
         ObjectRetirement::new(Arc::new(retirement)),
     );
     let roots = Arc::new(rtdb_fold_persisted::durable_roots::ParentRoots::cached());
     roots.read_objects(Arc::clone(&store)).unwrap();
-    let cell = Fixture { world, store: Arc::clone(&store), raw: Raw(blob), roots, erasure };
+    let cell = Fixture { world, store: Arc::clone(&store), raw: Raw(blob), roots, incidents, erasure };
 
     cell.create(CHILD).await;
     let collection = CollectionRecords::new(store.as_ref());
@@ -2312,6 +2321,144 @@ mod erase_retirement {
                 assert!(lineage::refuse_birth(store, DATABASE, CHILD).await.unwrap(), "nothing keeps the parent's catalog for it");
             }
         }
+    }
+
+    async fn erase_at(cell: &Fixture, ledger: &EraseLedger, issuer: Uuid, position: u64) {
+        let tag = rtdb_unit_store::publication::UploadTag::erase_job(Arc::clone(&cell.store), issuer, position);
+        let (keys, writer) = cell.store.as_ref().clone()
+            .confined_to(rtdb_keys::names::LineageId(issuer.into_bytes())).publication(tag.clone());
+        publish_erase(ledger, &writer, position, &[[position as u8; 32]], Default::default()).await;
+        keys.publish().await.unwrap();
+        tag.release_all().await.unwrap();
+    }
+
+    async fn lose_entry(cell: &Fixture, issuer: Uuid, position: u64) {
+        cell.raw.remove(&ObjectKey::new(format!("data/{DOMAIN}/erase-ledger/{}/{position:016x}", issuer.simple())).unwrap()).await;
+    }
+
+    fn ledger_shorts(cell: &Fixture) -> usize { cell.incidents.count(crate::incidents::LEDGER_SHORT_TOTAL) }
+
+    /// The entry of the erase at 4 is gone from a live database, so nothing names that erase. A patch that its job claimed was
+    /// then taken as finished and deleted. Now it stays, every other object still goes, and each pass says so.
+    #[tokio::test]
+    async fn a_live_ledger_that_lost_an_entry_keeps_what_its_erase_jobs_claimed_and_says_so_in_every_pass() {
+        use rtdb_unit_store::publication::claims::Claimant;
+
+        let (cell, ledger, _) = retirement_fixture();
+        cell.create(DATABASE).await;
+        for position in [4, 8] { erase_at(&cell, &ledger, DATABASE, position).await; }
+        let records = CollectionRecords::new(&cell.store);
+        let object = |name: &str| ObjectKey::new(format!("~objects/{}/{name}", DATABASE.simple())).unwrap();
+        let claim = async |name: &str, issuer, position| {
+            let key = object(name);
+            cell.publish_unit(DATABASE, DATABASE, &key, Bytes::from_static(b"patch")).await;
+            records.claim(DATABASE, Claimant::EraseJob { issuer, position, expires: 0 }, None, key.clone()).await.unwrap();
+            key
+        };
+        let collect = async || {
+            Reclamation::over(&cell.erasure, cell.keeper_time(DATABASE)).collect_after_head(DATABASE, false, None, None).await.unwrap()
+        };
+        let patch = claim("patch", DATABASE, 4).await;
+        let first = claim("first", CHILD, 1).await;
+        collect().await;
+        assert!(cell.raw.holds(&patch).await, "its erase is active");
+        assert!(!cell.raw.holds(&first).await, "the ledger of its issuer names no erase");
+        assert_eq!(ledger_shorts(&cell), 0);
+
+        lose_entry(&cell, DATABASE, 4).await;
+        let second = claim("second", CHILD, 1).await;
+        for _ in 0..2 {
+            let before = ledger_shorts(&cell);
+            collect().await;
+            assert!(cell.raw.holds(&patch).await, "nothing says that its erase finished");
+            assert!(ledger_shorts(&cell) > before);
+        }
+        assert!(!cell.raw.holds(&second).await, "the gap holds nothing else");
+
+        // Nothing is claimed any more, and the pass over the live database still finds the gap.
+        records.release_claims(&records.claims(DATABASE).await.unwrap()[&patch]).await.unwrap();
+        let before = ledger_shorts(&cell);
+        let refused = Reclamation::over(&cell.erasure, cell.keeper_time(DATABASE)).collect_db(&cell.observer(DATABASE)).await.unwrap_err();
+        assert_eq!(refused.code, rtdb_erase_ledger::errors::ERASE_LEDGER, "the retirement of erases refuses it too");
+        assert!(ledger_shorts(&cell) > before);
+    }
+
+    /// A missing entry is a loss until a disposal sweep may have deleted it. Neither the closed register nor the admission
+    /// says that alone: relatives read the ledger of a database closed to readers, and a loss is admitted while forks live.
+    #[tokio::test]
+    async fn a_missing_entry_is_a_loss_until_the_sweep_of_a_disposal_may_have_begun() {
+        for admitted_first in [true, false] {
+            let (cell, ledger, _) = retirement_fixture();
+            let store = cell.store.as_ref();
+            lineage_secrets::write_birth(store, DATABASE, DATABASE).await.unwrap();
+            for position in [4, 8] { erase_at(&cell, &ledger, DATABASE, position).await; }
+            lineage::record_child(store, DATABASE, CHILD, lineage::Birth::fork(1, None, None), None).await.unwrap();
+            let short = async || cell.erasure.active_erases(DATABASE).await.unwrap().short.is_some();
+            assert!(!short().await);
+            lose_entry(&cell, DATABASE, 4).await;
+            assert!(short().await);
+
+            let admit = async || CollectionRecords::new(store).write_tombstone(DATABASE, None, DisposalEnd::Dropped { end: 9 }).await.unwrap();
+            if admitted_first { admit().await; }
+            assert!(short().await, "a linked fork still reads the ledger");
+            lineage::close_to_readers(store, DATABASE).await.unwrap();
+            assert!(short().await, "a closed database keeps the readers that it has");
+            assert!(lineage::forget_child(store, DATABASE, CHILD).await.unwrap());
+            if !admitted_first {
+                assert!(short().await, "no disposal was admitted, so none has deleted anything");
+                admit().await;
+            }
+            let raised = ledger_shorts(&cell);
+            assert!(!short().await, "the sweep may have deleted the entry");
+            assert_eq!(ledger_shorts(&cell), raised);
+        }
+    }
+
+    /// The sweep stopped after the first entry. The next pass finds a shorter ledger under the mark, and it goes on.
+    #[tokio::test]
+    async fn a_disposal_that_stopped_inside_the_ledger_finishes_without_an_incident() {
+        let (cell, ledger, _) = retirement_fixture();
+        let store = cell.store.as_ref();
+        lineage_secrets::write_birth(store, DATABASE, DATABASE).await.unwrap();
+        for position in [4, 8] { erase_at(&cell, &ledger, DATABASE, position).await; }
+        CollectionRecords::new(store).write_tombstone(DATABASE, None, DisposalEnd::Dropped { end: 9 }).await.unwrap();
+        assert!(lineage::close_to_children(store, DATABASE).await.unwrap());
+        lose_entry(&cell, DATABASE, 4).await;
+
+        let active = cell.erasure.active_erases(DATABASE).await.unwrap();
+        assert_eq!((active.listed.to_vec(), active.short.is_none()), (vec![8], true));
+        let reclamation = Reclamation::over(&cell.erasure, cell.keeper_time(DATABASE));
+        let mut family = super::super::Reachability::of(&reclamation, DATABASE).await.unwrap();
+        for _ in 0..2 { reclamation.sweep_disposed(&mut family, DATABASE).await.unwrap(); }
+        assert_eq!(erase_ledger::stored_positions(store, DOMAIN, DATABASE).await.unwrap(), Vec::<u64>::new());
+
+        // The id is spent before the admission is forgotten, and the mark still counts two entries.
+        assert!(lineage::spend(store, DATABASE).await.unwrap());
+        let records = CollectionRecords::new(store);
+        records.forget_tombstones(records.tombstones(DATABASE).await.unwrap()).await.unwrap();
+        assert!(!records.disposal_admitted(DATABASE).await.unwrap());
+        assert!(cell.erasure.active_erases(DATABASE).await.unwrap().short.is_none());
+        assert_eq!(ledger_shorts(&cell), 0);
+    }
+
+    /// A fork from before the loss reads the erases of the successor. The only entry is gone, so the ledger lists none, and
+    /// the disposal of the successor would have ended the link of the fork.
+    #[tokio::test]
+    async fn a_lost_entry_beside_a_loss_keeps_the_dropped_successor() {
+        let (cell, _, _) = retirement_fixture();
+        let store = cell.store.as_ref();
+        let fork = Uuid::from_u128(110);
+        lineage::record_child(store, DATABASE, fork, lineage::Birth::fork(1, None, None), None).await.unwrap();
+        lineage::record_loss(store, DATABASE, CHILD, 2, None).await.unwrap();
+        let ledger = EraseLedger::new(Arc::clone(&cell.store), store.clone(), DOMAIN.into(), CHILD, cell.erasure.masking_marks().cloned());
+        let reclamation = Reclamation::over(&cell.erasure, cell.keeper_time(CHILD));
+        assert!(!reclamation.owes_beside_loss(CHILD).await.unwrap());
+        erase_at(&cell, &ledger, CHILD, 8).await;
+        assert!(reclamation.owes_beside_loss(CHILD).await.unwrap());
+        assert_eq!(ledger_shorts(&cell), 0);
+        lose_entry(&cell, CHILD, 8).await;
+        assert!(reclamation.owes_beside_loss(CHILD).await.unwrap());
+        assert_eq!(ledger_shorts(&cell), 1);
     }
 
     #[tokio::test]

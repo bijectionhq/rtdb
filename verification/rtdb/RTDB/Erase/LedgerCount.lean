@@ -22,6 +22,17 @@ listing has no duplicate.
   each one needs no mark for the same answer.
 * `the_newest_entry_alone_hides_a_missing_one`: the older rule asked only for the entry at the mark.
 * `a_retirement_over_a_gap_hides_it`: a retirement that took the number of the entry it retires would close the gap.
+
+A deletion asks more than a reader: an erase that the ledger does not name has finished, so what its job claimed can go. The
+sweep of a disposal deletes entries under a mark that stays, so there a missing entry is no loss (`ErasureStorage`,
+`active_erases` and `ledger_sweep_begun`).
+
+* `a_finished_erase_is_owed_to_nobody`: a marked entry that is missing counts as finished only if nobody reads the ledger,
+  whatever was lost.
+* `a_disposal_is_not_held`: unless something outside the model lost an entry, a missing one always counts as finished, also
+  after a sweep that stopped halfway (`the_sweep_lasts`).
+* `one_flag_is_not_a_sweep`: the closed register alone, the admission alone and no check at all each free the files of an
+  erase that a relative still needs.
 -/
 
 namespace RTDB.Erase.LedgerCount
@@ -120,6 +131,90 @@ theorem opened_in_order {gone last : Nat} {numbers : List Nat} (followed : follo
       exact decide_eq_true (by simp only [List.length_cons]; omega)
     · cases followed
 
+/-! ## A ledger that a disposal sweeps -/
+
+structure Store where
+  ledger : Ledger
+  /-- The entries that a listing finds. -/
+  stored : List Nat
+  /-- The disposal of the database is recorded. -/
+  admitted : Bool
+  /-- The lineage register lets no new reader in. -/
+  closed : Bool
+  /-- The children, open edges and edits in the lineage register. -/
+  readers : Nat
+
+/-- The sweep of the ledger may have begun. -/
+def swept (s : Store) : Bool := s.admitted && (s.closed && decide (s.readers = 0))
+
+theorem swept_iff {s : Store} : swept s = true ↔ s.admitted = true ∧ s.closed = true ∧ s.readers = 0 := by
+  simp only [swept, Bool.and_eq_true, decide_eq_true_eq]
+
+/-- What RTDB itself does. A lost entry is no step. A writer lists the ledger before it adds or retires an entry. -/
+inductive Act : Store → Store → Prop where
+  | write {s : Store} {l : Ledger} (step : Step s.ledger l) (whole : s.stored = s.ledger.live) :
+      Act s { s with ledger := l, stored := l.live }
+  | join {s : Store} (opened : s.closed = false) : Act s { s with readers := s.readers + 1 }
+  | leave {s : Store} : Act s { s with readers := s.readers - 1 }
+  | admit {s : Store} : Act s { s with admitted := true }
+  | close {s : Store} : Act s { s with closed := true }
+  | sweep {s : Store} (entry : Nat) (begun : swept s = true) : Act s { s with stored := s.stored.erase entry }
+
+inductive Kept : Store → Prop where
+  | opened : Kept ⟨⟨[], [], 0, 0⟩, [], false, false, 0⟩
+  | step {s s' : Store} (run : Kept s) (act : Act s s') : Kept s'
+
+/-- **A sweep that stopped is found again**: nothing takes back what allowed it. -/
+theorem the_sweep_lasts {s s' : Store} (act : Act s s') (begun : swept s = true) : swept s' = true := by
+  obtain ⟨admitted, closed, free⟩ := swept_iff.mp begun
+  cases act with
+  | write _ _ => exact swept_iff.mpr ⟨admitted, closed, free⟩
+  | join opened => rw [closed] at opened; cases opened
+  | leave =>
+    refine swept_iff.mpr ⟨admitted, closed, ?_⟩
+    show s.readers - 1 = 0
+    omega
+  | admit => exact swept_iff.mpr ⟨rfl, closed, free⟩
+  | close => exact swept_iff.mpr ⟨admitted, rfl, free⟩
+  | sweep _ _ => exact swept_iff.mpr ⟨admitted, closed, free⟩
+
+theorem whole_or_swept {s : Store} (run : Kept s) : Run s.ledger ∧ (swept s = true ∨ s.stored = s.ledger.live) := by
+  induction run with
+  | opened => exact ⟨.opened, .inr rfl⟩
+  | step _ act ih =>
+    obtain ⟨ran, kept⟩ := ih
+    have lasts := the_sweep_lasts act
+    cases act with
+    | write step _ => exact ⟨.step ran step, .inr rfl⟩
+    | join _ => exact ⟨ran, kept.elim (fun begun => .inl (lasts begun)) (fun whole => .inr whole)⟩
+    | leave => exact ⟨ran, kept.elim (fun begun => .inl (lasts begun)) (fun whole => .inr whole)⟩
+    | admit => exact ⟨ran, kept.elim (fun begun => .inl (lasts begun)) (fun whole => .inr whole)⟩
+    | close => exact ⟨ran, kept.elim (fun begun => .inl (lasts begun)) (fun whole => .inr whole)⟩
+    | sweep _ begun => exact ⟨ran, .inl (lasts begun)⟩
+
+/-- Whether a deletion takes the erase at `p` as finished, where `rule` says that the sweep may have begun. -/
+def finishedBy (rule : Store → Bool) (s : Store) (p : Nat) : Bool :=
+  decide (p ∉ s.stored) && (rule s || accounts s.ledger.entries s.ledger.gone s.stored.length)
+
+/-- **No erase that somebody still needs is taken as finished**, whichever entries were lost. -/
+theorem a_finished_erase_is_owed_to_nobody {s : Store} (ran : Run s.ledger) (once : s.stored.Nodup)
+    (subset : ∀ p, p ∈ s.stored → p ∈ s.ledger.live) {p : Nat} (marked : p ∈ s.ledger.live)
+    (finished : finishedBy swept s p = true) : s.readers = 0 := by
+  unfold finishedBy at finished
+  rw [Bool.and_eq_true, Bool.or_eq_true] at finished
+  obtain ⟨absent, begun | admitted⟩ := finished
+  · exact (swept_iff.mp begun).2.2
+  · exact absurd (an_admitted_listing_is_whole ran once subset admitted p marked) (of_decide_eq_true absent)
+
+/-- **A disposal, a resumed one too, is never held**, and neither is a live ledger that lost nothing. -/
+theorem a_disposal_is_not_held {s : Store} (run : Kept s) {p : Nat} (absent : p ∉ s.stored) :
+    finishedBy swept s p = true := by
+  obtain ⟨ran, begun | whole⟩ := whole_or_swept run
+  · simp [finishedBy, absent, begun]
+  · have all := a_whole_ledger_is_read ran
+    rw [← whole] at all
+    simp [finishedBy, absent, all]
+
 /-! ## One history for each guard -/
 
 /-- The erases at three, five and seven are marked. -/
@@ -140,10 +235,26 @@ theorem a_retirement_over_a_gap_hides_it :
     accounts three.entries 2 [7].length = true ∧ accounts three.entries 1 [7].length = false ∧ follow 0 [2, 3] = none :=
   ⟨by decide, by decide, by decide⟩
 
+/-- The entry at five was lost while one relative still reads the ledger. -/
+def beside (admitted closed : Bool) : Store := ⟨three, [7, 3], admitted, closed, 1⟩
+
+/-- **Each flag alone.** `close_to_readers` closes the register while relatives read, and a declared loss is admitted while
+forks live. With one of them as the rule, or with no check, the erase at five counts as finished and its files go. -/
+theorem one_flag_is_not_a_sweep :
+    5 ∈ three.live ∧ finishedBy (fun s => s.closed) (beside false true) 5 = true
+      ∧ finishedBy (fun s => s.admitted) (beside true false) 5 = true ∧ finishedBy (fun _ => true) (beside false false) 5 = true
+      ∧ finishedBy swept (beside false true) 5 = false ∧ finishedBy swept (beside true false) 5 = false
+      ∧ finishedBy swept (beside true true) 5 = false :=
+  ⟨by decide, by decide, by decide, by decide, by decide, by decide, by decide⟩
+
 #print axioms a_whole_ledger_is_read
 #print axioms an_admitted_listing_is_whole
 #print axioms opened_in_order
 #print axioms the_newest_entry_alone_hides_a_missing_one
 #print axioms a_retirement_over_a_gap_hides_it
+#print axioms the_sweep_lasts
+#print axioms a_finished_erase_is_owed_to_nobody
+#print axioms a_disposal_is_not_held
+#print axioms one_flag_is_not_a_sweep
 
 end RTDB.Erase.LedgerCount

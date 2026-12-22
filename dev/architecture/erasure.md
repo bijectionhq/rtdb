@@ -573,6 +573,41 @@ What refuses, in the database and in every descendant that has it as an ancestor
 
 Do not write a mark by hand. A mark that is too low shows erased rows in every descendant, and one that is too high hides that an entry is missing.
 
+## An erase ledger that lost an entry
+
+No step of RTDB deletes a ledger entry before it is retired, except the disposal of its database.
+So an entry that is missing below the masking mark was lost outside RTDB: a deleted object, or a store restored to an older state.
+The mark counts the entries, so every reader refuses such a ledger with `rtdb.multi/erase-ledger`.
+
+Collection does not read the rows. It takes an erase that the ledger does not name as finished, and frees what its job claimed.
+So it checks the count too (`ErasureStorage::active_erases`). Where an entry or the mark is missing:
+
+- It keeps each file that an erase job of that database claimed above the retirement frontier. All other files are collected as before.
+- It counts `rtdb_erasure_ledger_short_total` and logs the database as `issuer`. Each collection pass of a database checks its ledger, also when it holds no claim. The alert is `RtdbErasureLedgerShort`.
+- Its own retirement of erases stops, a cold file is not settled, and a purge is not reported.
+
+A disposal deletes the entries under a mark that stays, so a missing entry is no loss once its sweep may have begun.
+That is once the disposal is admitted and the lineage register is closed with nothing linked to it, or once the id is spent.
+All of these stay, so a sweep that stopped halfway goes on without an alert.
+`closed` alone does not say it, because `close_to_readers` sets it while relatives still read the ledger.
+`RTDB.Erase.LedgerCount` has the proof, and one counterexample for each flag alone.
+
+An operator does this:
+
+1. Read the log line. With the code `rtdb.erasure/masking-mark-missing` the mark is lost, and the section above applies. Its repair also ends this alert.
+   A dropped database has no writer that repairs it. Then the files stay, and the alert goes on, until the last relative that reads the ledger has ended.
+2. Otherwise list `data/<domain>/erase-ledger/<database>/`. The last part of each name is the log position of an erase in 16 hexadecimal digits.
+   The head at `lineage/<database>/erase-retirement/<domain>/head` says how far the ledger was retired. The missing entry is above that.
+3. Put the lost object back from a version of the bucket or from its recovery copy, under the same name and with the same bytes. Its pages are under `data/<domain>/erase-ledger/pages/<database>/<position>/`.
+   The next pass then finds the count right and collects what it kept. Nothing else has to be done.
+4. If no copy exists, RTDB has no command that ends this state. The files stay, and the database and its descendants refuse new readers.
+   The erases that are still named do not go on either, so their deadlines can pass. Treat it as an erase that may be overdue, and keep the log and the files: they show what it covered.
+
+Do not lower the mark or its count, and do not write an entry by hand. Either one makes the ledger look whole, and the rows of the lost erase come back.
+
+A successor of a declared loss that has ended is kept in the same way while a fork from before the loss lives.
+If its mark is lost and not an entry, it is not kept for that: it has ended, so no writer puts the mark back, and its disposal flagged the relatives as the next section says.
+
 ## An erase that a dropped database still owes
 
 A writer can stop after the commit of an erase and before its masking mark rises.

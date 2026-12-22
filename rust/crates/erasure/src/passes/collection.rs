@@ -1527,6 +1527,9 @@ impl Reclamation<'_> {
         if !lost && self.certify_history_collection(log, head, collected.pending + pending_keys).await? {
             collected.pending += 1;
         }
+        // A quiet database claims nothing, and no reader may open it. So each of its passes looks for a missing entry, also
+        // after its end while relatives still read its ledger.
+        self.storage.active_erases(log.database()).await?;
         if !matches!(head.value, Head::End { .. }) {
             collected.deleted += rtdb_reclaim_ledger::held_answers::HeldAnswers::new(
                 self.storage.store().ephemeral_custody(), log.database(),
@@ -2401,23 +2404,28 @@ impl Reclamation<'_> {
     }
 
     /// What keeps each claimed object, as the decisions take it. The active erases are listed after the claims that name
-    /// them, and an entry precedes the claims of its job, so a job that the ledger does not name has finished.
+    /// them, and an entry precedes the claims of its job, so a job that the ledger does not name has finished. Where the
+    /// ledger lost an entry this does not follow, so each job above its frontier counts as active: only the files that those
+    /// jobs claimed stay, and the incident is raised in every pass.
     async fn project_claims(
         &self, tags: &Listing<BTreeMap<ObjectKey, Vec<Claim>>>, rooted_through: Option<u64>, witnessed_lower: Option<Timestamp>,
     ) -> Result<Listing<Claims>> {
-        let store = self.storage.store().as_ref();
-        let erase_issuers: BTreeSet<Uuid> = tags.values().flatten()
+        let erase_jobs: BTreeSet<(Uuid, u64)> = tags.values().flatten()
             .filter_map(|claim| match claim.claimant {
-                Claimant::EraseJob { issuer, .. } => Some(issuer),
+                Claimant::EraseJob { issuer, position, .. } => Some((issuer, position)),
                 _ => None,
             })
             .collect();
+        let erase_issuers: BTreeSet<Uuid> = erase_jobs.iter().map(|&(issuer, _)| issuer).collect();
         let mut since = tags.since();
         let mut active_erases = BTreeSet::new();
         for issuer in erase_issuers {
-            let active = rtdb_erase_ledger::erase_ledger::active_erases(store, self.storage.domain_name(), issuer).await?;
-            since = since.earliest(active.since());
-            active_erases.extend(active.iter().map(|&position| (issuer, position)));
+            let active = self.storage.active_erases(issuer).await?;
+            since = since.earliest(active.listed.since());
+            active_erases.extend(active.listed.iter().map(|&position| (issuer, position)));
+            if active.short.is_some() {
+                active_erases.extend(erase_jobs.iter().filter(|&&(of, position)| of == issuer && Some(position) > active.retired));
+            }
         }
         let by_object: BTreeMap<_, Vec<_>> = tags.iter().map(|(key, claims)| {
             let effective = claims.iter().filter(|claim| {
@@ -2961,10 +2969,14 @@ impl Reclamation<'_> {
     /// Whether `successor`, born of a declared loss, holds an erase in its ledger that a fork taken before the loss still
     /// needs. That fork is no child of `successor`, and it finds the ledger only while `successor` stays linked to the lost
     /// database. So the disposal of `successor` ends neither before the erase is archived nor before every such fork ended.
+    /// A missing entry holds it too, and an operator has to act. A lost mark does not: `successor` has ended, so nobody puts
+    /// the mark back, and `record_lost_erases` or `settle_issuer` flagged the relatives for it.
     async fn owes_beside_loss(&self, successor: Uuid) -> Result<bool> {
         let store = self.storage.store().as_ref();
         if !lineage::read_beside_loss(store, successor).await? { return Ok(false); }
-        rtdb_erase_ledger::erase_ledger::holds_unarchived(store, self.storage.domain_name(), successor).await
+        let active = self.storage.active_erases(successor).await?;
+        Ok(!active.listed.is_empty()
+            || active.short.is_some_and(|refused| refused.code != rtdb_erase_ledger::errors::MASKING_MARK_MISSING))
     }
 
     async fn sweep_disposed(&self, family: &mut Reachability<'_>, db_id: Uuid) -> Result<Swept> {

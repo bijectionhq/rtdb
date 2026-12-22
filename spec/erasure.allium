@@ -393,6 +393,10 @@ rule LedgerEntryCreateOnly {
 -- The mark counts the entries that the ledger ever had through it, and the retirement head those that it retired. The rest has to be listed, so a reader opens no entry to find one missing (RTDB.Erase.LedgerCount.an_admitted_listing_is_whole).
 -- Retired entries and the resolutions of a member are counted like any other, so neither makes a read refuse (RTDB.Erase.LedgerCount.a_whole_ledger_is_read).
 -- Each entry carries its number in the ledger. The mark and the retirement take only the next one, so neither passes over a gap.
+-- A deletion takes an erase that the ledger does not name as finished, so it judges the ledger as a reader does. Over a ledger with a gap or without its mark it keeps every file that an erase job above the retirement frontier claimed, and each such pass counts rtdb_erasure_ledger_short_total.
+-- Only the sweep of a disposal deletes entries under a mark that stays. It may have begun once the disposal is admitted, the lineage register is closed and nothing is linked there, or once the id is spent. None of these is taken back, so a sweep that stopped halfway finishes (RTDB.Erase.LedgerCount.a_disposal_is_not_held).
+    -- The closed register alone does not say it: relatives still read the ledger of a database that is closed to new readers. The admission alone does not either: a loss is admitted while forks live (RTDB.Erase.LedgerCount.one_flag_is_not_a_sweep).
+-- The settlement of a cold file opens each entry of the ledger through the erase and refuses one whose number does not follow.
 -- A database reads the ledgers of itself, of its ancestors and of every database that a declared loss joins to one of these, in either direction and over any number of losses.
 -- The register of a successor joins it to the lost database, also where the listing does not show it. The register is written first.
 -- A register that must be there and is not, or a listed successor whose register does not record the loss, refuses the read. A shorter chain would serve erased rows.

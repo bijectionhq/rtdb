@@ -618,14 +618,64 @@ async fn stored_listing(store: &UnitStore, domain: &str, issuer: Uuid) -> Result
     Ok(listing.with(listed))
 }
 
-/// The retained positions as a deletion takes them: an erase that it does not name has finished. The frontier is the
-/// same before and after the listing, so it moves no position out of the answer.
-pub async fn active_erases(store: &UnitStore, domain: &str, issuer: Uuid) -> Result<rtdb_blob::Listing<Vec<u64>>> {
+/// The erases of one ledger as a deletion takes them.
+pub struct ActiveErases {
+    /// The entries above the retirement frontier, published or not.
+    pub listed: rtdb_blob::Listing<Vec<u64>>,
+    /// The newest erase that the ledger retired. It and every erase below it have finished.
+    pub retired: Option<u64>,
+    /// Why a reader refuses the ledger: it lacks an entry that its mark counts, or its mark was lost. Then an erase above
+    /// the frontier that `listed` does not name can still be owed. Where this is `None`, such an erase has finished.
+    pub short: Option<Anomaly>,
+}
+
+/// The active erases of `issuer`, judged against its masking mark as a reader judges them. The mark is read before the
+/// listing, so the listing holds each entry that the mark counts. The frontier is the same before and after the listing, so
+/// it moves no position out of the answer. A disposal that sweeps the ledger deletes entries under a mark that stays, so its
+/// caller has to tell that apart from a loss.
+pub async fn active_erases(
+    store: &UnitStore, domain: &str, marks: Option<&MaskingMarks>, issuer: Uuid,
+) -> Result<ActiveErases> {
+    let mark = match marks {
+        Some(marks) => Some((marks, marks.read(issuer).await?)),
+        None => None,
+    };
     let before = retirement::frontier(store, domain, issuer).await?;
     let positions = stored_listing(store, domain, issuer).await?;
     require_frontier(store, domain, issuer, before).await?;
-    let retired = before.map(|record| record.through);
-    Ok(positions.map(|positions| positions.into_iter().filter(|position| Some(*position) > retired).collect()))
+    let retired = retirement::through(before);
+    let listed = positions.map(|positions| positions.into_iter().filter(|position| Some(*position) > retired).collect::<Vec<_>>());
+    let read = match mark {
+        Some((marks, mark)) => marks.committed(store, issuer, mark, before, listed.to_vec()).await,
+        None => unmarked(issuer, before, listed.to_vec()),
+    };
+    let short = match read {
+        Ok(_) => None,
+        Err(error) if error.code == crate::errors::ERASE_LEDGER || error.code == crate::errors::MASKING_MARK_MISSING => Some(error),
+        Err(error) => return Err(error),
+    };
+    Ok(ActiveErases { listed, retired, short })
+}
+
+/// The erases of `issuer` after `after` and before `through` whose entries name `table`. Each entry through `through` is
+/// opened, and its number shows that none before it is missing, so this needs no mark. A retired entry owes nothing.
+/// Answers `None` where the ledger holds no entry at `through`.
+pub async fn naming_table(
+    store: &UnitStore, domain: &str, issuer: Uuid, table: &TableRef, after: u64, through: u64,
+) -> Result<Option<Vec<u64>>> {
+    let (retired, positions) = retained_positions(store, domain, issuer).await?;
+    let (mut number, mut newest) = (retirement::entries(retired), retirement::through(retired));
+    let mut naming = Vec::new();
+    for position in positions.into_iter().take_while(|position| *position <= through) {
+        let entry = entry(store, domain, issuer, position).await?;
+        number += 1;
+        if entry.number != number { return Err(gap(issuer, position)); }
+        newest = Some(position);
+        if position > after && position < through && entry.tables.iter().any(|(named, _)| named == table) {
+            naming.push(position);
+        }
+    }
+    Ok((newest >= Some(through)).then_some(naming))
 }
 
 /// The retained positions of `issuer`'s entries in `domain`, ascending.
@@ -638,13 +688,6 @@ async fn retained_positions(store: &UnitStore, domain: &str, issuer: Uuid) -> Re
     let positions = positions_above(store, domain, issuer, retirement::through(retired)).await?;
     require_frontier(store, domain, issuer, retired).await?;
     Ok((retired, positions))
-}
-
-/// Whether `issuer`'s ledger stores an entry above its retirement frontier, published or not. Some database of its scope may
-/// still have to purge that erase. The answer needs no masking mark, so it also stands while a disposal sweeps the ledger.
-pub async fn holds_unarchived(store: &UnitStore, domain: &str, issuer: Uuid) -> Result<bool> {
-    let retired = retirement::frontier(store, domain, issuer).await?.map(|record| record.through);
-    Ok(!positions_above(store, domain, issuer, retired).await?.is_empty())
 }
 
 async fn require_frontier(
@@ -2408,6 +2451,10 @@ mod tests {
         marks.advance(&store, root, 7).await.unwrap();
         assert_eq!(marks.read(root).await.unwrap(), MaskingMark { erase: Some(7), entries: 3 });
         let planned = mark(&store, "test", Some(&marks), &[fork, root]).await.unwrap();
+        let docs = TableRef::new("public", "docs");
+        assert_eq!(naming_table(&store, "test", root, &docs, 0, 7).await.unwrap(), Some(vec![]), "these erases name no table");
+        assert_eq!(naming_table(&store, "test", root, &docs, 0, 9).await.unwrap(), None, "no entry stands at 9 yet");
+        assert!(active_erases(&store, "test", Some(&marks), root).await.unwrap().short.is_none());
         assert!(reader(fork).refresh(&[fork, root], limit, AncestorMarks::Fresh).await.unwrap().closes(&[5; 32]));
 
         raw.remove(&entry_key("test", root, 5).unwrap()).await;
@@ -2424,6 +2471,11 @@ mod tests {
             refused(mark(&store, "test", Some(&marks), chain).await.unwrap_err());
         }
         refused(chain_erasures(&store, "test", &[fork, root], &planned, limit).await.unwrap_err());
+        refused(naming_table(&store, "test", root, &docs, 0, 7).await.unwrap_err());
+        refused(naming_table(&store, "test", root, &docs, 5, 7).await.unwrap_err());
+        let active = active_erases(&store, "test", Some(&marks), root).await.unwrap();
+        assert_eq!(active.listed.to_vec(), [3, 7]);
+        refused(active.short.expect("the erase at 5 may be owed"));
     }
 
     /// Retired entries are no longer listed, and a member's resolution is an entry like any other. Neither makes a read

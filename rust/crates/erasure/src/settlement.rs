@@ -498,6 +498,7 @@ impl MemberPurge {
 /// the erase's `Settled` progress, the keeper-witnessed upper bound read after an audit that walked every retained root
 /// of the subtree, cold archives included, through the issuer's successors, together with a `Covered` record for the
 /// settling database. An audit settled without a witness, or one that never covered the database, leaves the line owed.
+/// A ledger that lost an entry is refused, because the line of the lost erase could not be named.
 pub struct ProgressCoverage;
 
 #[async_trait::async_trait]
@@ -506,13 +507,10 @@ impl rtdb_maintenance::jobs::ErasureCoverage for ProgressCoverage {
         &self, store: &UnitStore, domain: &str, database: Uuid, table: &rtdb_value::id::TableRef, after: Version,
         through: Version,
     ) -> Result<Vec<(u64, Option<Timestamp>)>> {
-        let mut positions = Vec::new();
-        for position in erase_ledger::stored_positions(store, domain, database).await? {
-            if position <= after.0 || position >= through.0 { continue; }
-            let names = erase_ledger::written_entry(store, domain, database, position).await?
-                .is_none_or(|entry| entry.tables.iter().any(|(named, _)| named == table));
-            if names { positions.push(position); }
-        }
+        // An erase that its ledger does not name yet cannot be told settled.
+        let Some(mut positions) = erase_ledger::naming_table(store, domain, database, table, after.0, through.0).await? else {
+            return Ok(vec![(through.0, None)]);
+        };
         positions.push(through.0);
         let records = EraseProgressRecords::new(store, domain);
         let mut lines = Vec::with_capacity(positions.len());

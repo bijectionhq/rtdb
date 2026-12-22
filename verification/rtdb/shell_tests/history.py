@@ -256,6 +256,31 @@ class HistoryShellTests(ShellCase):
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 
+    def test_a_ledger_that_lost_an_entry_frees_nothing_that_its_erase_jobs_claimed(self):
+        sweep = "a missing entry is excused only once the sweep of a disposal may have begun"
+        for law, original, mutant in (
+            ("a deletion judges a ledger against its mark, which it reads before the listing",
+             "marks.committed(store, issuer, mark, before, listed.to_vec()).await,", "Ok(listed.to_vec()),"),
+            ("a deletion judges a ledger against its mark, which it reads before the listing",
+             "None => unmarked(issuer, before, listed.to_vec()),", "None => Ok(listed.to_vec()),"),
+            ("the erases that name a table come only from a ledger without a gap",
+             "if entry.number != number { return Err(gap(issuer, position)); }", ""),
+            ("the erases that name a table come only from a ledger without a gap",
+             "Ok((newest >= Some(through)).then_some(naming))", "Ok(Some(naming))"),
+            (sweep, "if active.short.is_some() && self.ledger_sweep_begun(issuer).await? {", "if active.short.is_some() {"),
+            (sweep, "Ok(lineage.is_spent() || (admitted && lineage.is_closed_and_free()))",
+             "Ok(lineage.is_spent() || lineage.is_closed_and_free())"),
+            (sweep, "Ok(lineage.is_spent() || (admitted && lineage.is_closed_and_free()))", "Ok(lineage.is_spent() || admitted)"),
+            ("a ledger is swept only when its database is closed and nothing is linked to it",
+             "found.closes() && !found.opens()", "!found.opens()"),
+            ("a ledger with a gap keeps what each erase job above its frontier claimed", "if active.short.is_some() {", "if false {"),
+            ("each pass over a database checks its ledger", "self.storage.active_erases(log.database()).await?;", ""),
+            ("a successor beside a loss keeps a ledger that lost an entry",
+             "|| active.short.is_some_and(|refused| refused.code != rtdb_erase_ledger::errors::MASKING_MARK_MISSING))", ")"),
+            ("a cold settlement waits on each erase that its ledger names", "return Ok(vec![(through.0, None)]);", "return Ok(Vec::new());"),
+        ):
+            self.check_rejected_replacements("captured-erasure", law, original, (mutant,))
+
     def test_retirement_keeps_the_strict_floor_and_refuses_a_retired_entry(self):
         for law, original, mutant in (
             ("retirement advances strictly monotonically with checked floor above through",

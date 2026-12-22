@@ -159,6 +159,15 @@ impl Lineage {
 
     pub fn has_pending_child_edit(&self) -> bool { self.child_edit.is_some() }
 
+    /// Whether the id has ended or is about to: nothing is linked to it and nothing will be.
+    pub fn is_spent(&self) -> bool { self.unlinked }
+
+    /// Whether the database is closed to readers and none is linked to it, which lasts ([`close_to_children`]).
+    pub fn is_closed_and_free(&self) -> bool {
+        let found = self.membership();
+        found.closes() && !found.opens()
+    }
+
     fn membership(&self) -> Membership<Parent, ChildEdit> {
         Membership {
             born: self.born_of, spent: self.unlinked, children: self.live_children,

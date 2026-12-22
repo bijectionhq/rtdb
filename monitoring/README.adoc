@@ -154,7 +154,7 @@ A sparse checkout can hide `monitoring/`, so a search of the working tree finds 
 == Erasure incidents
 
 The passes of an erase count these incidents, listed in `rust/crates/reclaim/src/physical.rs`.
-Only the series below has an alert so far.
+Only the series below have an alert so far.
 
 [cols="3,4,2"]
 |===
@@ -164,6 +164,12 @@ Only the series below has an alert so far.
 |From one margin before the deadline of an erase on, a database still stores a root, a page or an upload that the erase covers.
 The error log names the database, what holds it and who keeps the root. A fork that has not yet resolved an erase of its parent is one cause.
 |`RtdbErasureImagesHeldLate`
+
+|`rtdb_erasure_ledger_short_total`
+|A collection pass met an erase ledger that lacks an entry, or its masking mark, although no disposal sweeps it. An erase can be owed that nothing names.
+Every pass counts it again, and the files that the erase jobs of that database claimed are kept until it ends.
+The error log names the database as `issuer`. The link:../dev/architecture/erasure.md[erasure guide] says under "An erase ledger that lost an entry" what to do.
+|`RtdbErasureLedgerShort`
 |===
 
 == Tracing

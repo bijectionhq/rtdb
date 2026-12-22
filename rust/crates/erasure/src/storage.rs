@@ -8,7 +8,7 @@ use std::{sync::Arc, time::Duration};
 use logkeeper_contract::{Head, Versioned};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_persisted::{BaseHead, HeadExtension, catalog::{BoundedCatalog, PageCache}, history::DbHead};
-use rtdb_erase_ledger::erase_ledger::{self, MaskingMarks};
+use rtdb_erase_ledger::erase_ledger::{self, ActiveErases, MaskingMarks};
 use rtdb_keys::lineage::{ErasedPlaces, LineageKeys, LineageSecrets, ObjectNameKey};
 use rtdb_log::{DatabaseLog, deadline::{EndedCopies, KeptHistory}, restorable_floor::RestorableFloor};
 use rtdb_observe::IncidentSink;
@@ -17,9 +17,11 @@ use rtdb_store::{register::Db, fork_upload::staging::ForkStaging};
 use rtdb_keys::{KeyService, StorageDomain};
 use rtdb_unit_store::{cache::BufferPool, retirement::ObjectRetirement, unit_store::UnitStore};
 use rtdb_reclaim_ledger::collection::CollectionRecords;
-use rtdb_lineage::lineage_secrets::KeyHomeLineageSecrets;
+use rtdb_lineage::{lineage, lineage_secrets::KeyHomeLineageSecrets};
 use rtdb_value::{error::Result, timestamp::Timestamp};
 use uuid::Uuid;
+
+use crate::passes::erasure::ErasureIncident;
 
 /// What one disposal step reported to the cell's due runner.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -184,6 +186,34 @@ impl ErasureStorage {
             return marks.purge_positions(self.store.as_ref(), issuer).await;
         }
         Ok((erase_ledger::unmarked_positions(self.store.as_ref(), self.domain_name(), issuer).await?, false))
+    }
+
+    /// The active erases of `issuer`, for a decision that takes an erase the ledger does not name as finished. A disposal
+    /// deletes the entries under a mark that stays, so an entry may be missing once its sweep may have begun. Any other
+    /// missing entry is raised as [`ErasureIncident::LedgerShort`] each time it is met, and the caller has to hold.
+    ///
+    /// The ledger is listed first: a sweep that deleted an entry before the listing began before these reads, and what they
+    /// show of it lasts.
+    pub(crate) async fn active_erases(&self, issuer: Uuid) -> Result<ActiveErases> {
+        let mut active = erase_ledger::active_erases(self.store.as_ref(), self.domain_name(), self.masking_marks(), issuer).await?;
+        if active.short.is_some() && self.ledger_sweep_begun(issuer).await? { active.short = None; }
+        if let Some(refused) = &active.short {
+            ErasureIncident::LedgerShort {
+                issuer, code: refused.code.name.to_owned(), refusal: refused.message.clone().unwrap_or_default(),
+            }.raise(self.incidents());
+        }
+        Ok(active)
+    }
+
+    /// Whether a disposal of `issuer` may have deleted entries of its ledger. The sweep follows both a recorded admission and
+    /// [`lineage::close_to_children`], and neither is taken back, so a sweep that stopped halfway answers the same. The
+    /// closed register alone does not say it: `lineage::close_to_readers` closes it while relatives still read the ledger.
+    /// The admission is read first: a disposal removes its last record of it only after the id is spent.
+    /// `RTDB.Erase.LedgerCount.a_finished_erase_is_owed_to_nobody` proves that both together are enough.
+    async fn ledger_sweep_begun(&self, issuer: Uuid) -> Result<bool> {
+        let admitted = CollectionRecords::new(self.store.as_ref()).disposal_admitted(issuer).await?;
+        let lineage = lineage::lineage(self.store.as_ref(), issuer).await?;
+        Ok(lineage.is_spent() || (admitted && lineage.is_closed_and_free()))
     }
 
     pub fn object_retirement(&self) -> &ObjectRetirement {

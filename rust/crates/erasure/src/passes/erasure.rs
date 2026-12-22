@@ -658,6 +658,9 @@ pub enum ErasureIncident {
     /// [`DEADLINE_MARGIN`] of it. It is absent where `database` itself is dropped: its disposal reaches this storage domain
     /// only, so the drop's deadline is not kept in `regions`.
     LostRegionHeld { database: Uuid, erase: Option<(u64, Timestamp)>, regions: Vec<rtdb_lineage::lineage_secrets::ReplacedRegion> },
+    /// The erase ledger of `issuer`, which no disposal sweeps, lacks an entry that its masking mark counts, or its mark was
+    /// lost. Each file that an erase job of `issuer` claimed is kept until the ledger is whole.
+    LedgerShort { issuer: Uuid, code: String, refusal: String },
 }
 
 /// The family window one pass claims before its first rewrite (SHARD-v2 R53,
@@ -766,6 +769,11 @@ impl ErasureIncident {
                     erase_by = ?erase.map(|(_, by)| by.0), ?regions,
                     "A region that this family was imported from still holds copies of what is to be destroyed. Destroy everything each lost Cell stored, then record it with `rtdb destroyed-region`");
                 (IncidentKind::LostRegionHeld, Some(*database))
+            }
+            Self::LedgerShort { issuer, code, refusal } => {
+                tracing::error!(metric = IncidentKind::LedgerShort.metric(), %issuer, %code, %refusal,
+                    "An erase ledger lacks an entry or its masking mark, so an erase can be owed that nothing names. The files that its erase jobs claimed are kept");
+                (IncidentKind::LedgerShort, Some(*issuer))
             }
         };
         erasure_incidents::record(incidents, kind, database, format!("{self:?}"));
