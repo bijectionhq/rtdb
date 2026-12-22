@@ -133,7 +133,8 @@
     "proof::order::Queue::is_deciding": "rust/crates/writer/src/speculation/order.rs",
     "proof::order::Queue::edit": "rust/crates/writer/src/speculation/order.rs",
     "proof::order::remove_name": "rust/crates/writer/src/speculation/order.rs",
-    "proof::order::pop": "rust/crates/writer/src/speculation/order.rs"
+    "proof::order::pop": "rust/crates/writer/src/speculation/order.rs",
+    "proof::applied::at_head": "rust/crates/writer/src/speculation/applied.rs"
   },
   "controls": {
     "accept_a_different_group_head": {
@@ -2200,8 +2201,8 @@
       }],
       "expect": [{
         "file": "rust/crates/writer/src/speculation/applied.rs",
-        "function": "commit",
-        "category": "invariant not satisfied before loop"
+        "function": "at_head",
+        "category": "postcondition not satisfied"
       }]
     },
     "applied_ignore_database": {
@@ -2212,20 +2213,20 @@
       }],
       "expect": [{
         "file": "rust/crates/writer/src/speculation/applied.rs",
-        "function": "commit",
-        "category": "invariant not satisfied before loop"
+        "function": "at_head",
+        "category": "postcondition not satisfied"
       }]
     },
     "applied_cut_time": {
       "mutate": [{
         "file": "rust/crates/writer/src/speculation/applied.rs",
-        "find": "last.system_time.0 != folded.system_time.0",
-        "replace": "false"
+        "find": "last.system_time.0 == folded.system_time.0",
+        "replace": "true"
       }],
       "expect": [{
         "file": "rust/crates/writer/src/speculation/applied.rs",
-        "function": "commit",
-        "category": "invariant not satisfied before loop"
+        "function": "at_head",
+        "category": "postcondition not satisfied"
       }]
     },
     "applied_empty_head": {
@@ -2824,6 +2825,19 @@
         "file": "verification/verus/retained_watch_ack/proof.rs",
         "function": "pending_history",
         "category": "assertion failed"
+      }]
+    },
+    "applied_skip_endpoint": {
+      "defect": "Install receipts without matching the applied head to the pending prefix.",
+      "mutate": [{
+        "file": "rust/crates/writer/src/speculation/applied.rs",
+        "find": "if !at_head(q, receipts.len(), through, applied, folded)",
+        "replace": "if false"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/speculation/applied.rs",
+        "function": "commit",
+        "category": "invariant not satisfied before loop"
       }]
     }
   }

@@ -102,10 +102,26 @@ verus! {
     }
 }
 
+/// An applied group must end at both the claimed version and the complete
+/// installed cut. Reject this mismatch before opening a single staged write.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == ready(q@, count as int, through, applied, folded),
+    out && order::ordered(q@) ==> order::exact(q@, count as int, through),
+))]
+fn at_head<B, W, M>(
+    q: &order::Queue<B, W, M>, count: usize, through: Version, applied: Version, folded: TimedCut,
+) -> bool {
+    if applied.0 != through.0 { return false; }
+    let Some(last) = prefix(q, count, through) else { return false; };
+    last.basis.is_at(folded.basis.database_id(), folded.basis.position())
+        && last.system_time.0 == folded.system_time.0
+}
+
 /// A stale predecessor takes priority over a malformed receipt at the
 /// same position. An earlier failure always wins, including a bad endpoint.
 /// The same value supplies the endpoint and replaces the durable state.
 /// On failure neither the durable state nor the pending queue changes.
+#[cfg_attr(verus_keep_ghost, verifier::rlimit(30))]
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires obs@.describes(old(q)@, inspect, same, view),
     ensures
@@ -139,11 +155,7 @@ where
 {
     let (applied, folded, after) = view(&next);
     let before = view(durable).2;
-    if applied.0 != through.0 { return Err(Failure::Receipt); }
-    let Some(last) = prefix(q, receipts.len(), through) else { return Err(Failure::Receipt); };
-    if !last.basis.is_at(folded.basis.database_id(), folded.basis.position())
-        || last.system_time.0 != folded.system_time.0
-    {
+    if !at_head(q, receipts.len(), through, applied, folded) {
         return Err(Failure::Receipt);
     }
     let mut predecessor = before;

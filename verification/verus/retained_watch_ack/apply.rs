@@ -8,6 +8,7 @@ verus! {
 /// Use any state type, including every opaque policy and successor field.
 /// The batch, initial durable state, replacement and returning receipts
 /// may disagree at any position.
+#[verifier::rlimit(30)]
 fn installed<B, W, M, F, E, D, H>(
     q: &mut order::Queue<B, W, M>, receipts: &[Receipt], through: Version,
     durable: &mut D, next: D, view: H, inspect: F, same: E, obs: Ghost<applied::Observation<D>>,
