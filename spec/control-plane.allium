@@ -20,7 +20,7 @@
 -- For a Copy leaf without cell coverage, preparation, replay and discard require full Read and Export at the requested parent birth in the serving pool.
 -- A confined replay also requires the named child to record the requested parent and cut.
 -- Fresh Attach resolves the parent from the prepared child and rechecks the signed leaf against that exact birth in its current pool.
--- Inherited Attach retains the cell coverage requirement for capability callers.
+-- Inherited Attach requires lifecycle access over the cell, or over the parent that the prepared child records. It requires no Read.
 -- Fork and loss-successor adoption read the exact root bytes and basis from the current registered fork birth.
 -- Fork deadline preparation reads the pinned Home catalog's placement version only after checking its retained-root registration.
 -- Control-plane subsystem: class-based registers, Standing in the head annex, LifecycleDesk

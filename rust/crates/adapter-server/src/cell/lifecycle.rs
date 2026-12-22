@@ -152,15 +152,13 @@ impl BoundLifecycle {
                     self.api.authorize_copy_parent(capability, &self.creator, fork.parent).await?;
                 }
             }
-            if matches!(&request, Request::Attach(_))
-                && (!capability.rights().contains(rtdb_auth::Right::Read)
-                    || capability.reader_scope() != rtdb_value::labels::ReaderScope::Unrestricted)
-            {
-                return Err(Reason::Forbidden(Empty {}));
-            }
+            // A fresh audience is given rows that it could not read, so the caller reads all of them and exports them. An
+            // inherited audience only narrows the one of the source, and the answer names no row, so `admit` is enough for it.
             if matches!(&request, Request::Attach(request) if matches!(&request.audience, crate::protocol::decode::cell::AttachAudience::Fresh { .. }))
-                // Control decides a birth-gated Export at the exact source birth.
-                && (!capability.held_rights().contains(rtdb_auth::Right::Export)
+                && (!capability.rights().contains(rtdb_auth::Right::Read)
+                    || capability.reader_scope() != rtdb_value::labels::ReaderScope::Unrestricted
+                    // Control decides a birth-gated Export at the exact source birth.
+                    || !capability.held_rights().contains(rtdb_auth::Right::Export)
                     || !capability.access().is_some_and(rtdb_trust::access::Access::admits_copy_export))
             {
                 return Err(Reason::Forbidden(Empty {}));

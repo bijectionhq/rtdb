@@ -798,6 +798,71 @@ async fn a_hosted_caller_forks_attaches_and_splits_only_a_database_that_it_reach
     assert!(dispatcher.acts.lock().is_empty() && dispatcher.reads.lock().is_empty(), "a refused order reaches no pool");
 }
 
+/// Records each attach that reaches the placement, and answers none.
+#[derive(Default)]
+struct AskedAttaches(Mutex<Vec<Db>>);
+
+#[async_trait::async_trait]
+impl rtdb_cell::lifecycle::placement::BirthPlacement for AskedAttaches {
+    async fn create(&self, _: &ReceiptKey, _: rtdb_cell::lifecycle::placement::PlacedCreate) -> Result<LifecycleOutcome> {
+        panic!("expected an attach")
+    }
+
+    async fn create_installation(&self, _: &ReceiptKey, _: rtdb_cell::lifecycle::placement::InstallationCreate) -> Result<LifecycleOutcome> {
+        panic!("expected an attach")
+    }
+
+    async fn attach(&self, request: rtdb_cell::lifecycle::placement::PlacedAttach) -> Result<LifecycleOutcome> {
+        self.0.lock().push(request.child);
+        Err(Anomaly::from_code(rtdb_cell_records::errors::FORK_NEVER_ADMITTED, "this placement publishes nothing"))
+    }
+}
+
+/// An attach that inherits its audience reads no row, so it asks for lifecycle access alone: Shape or Recover over the cell,
+/// or Recover over the parent.
+#[tokio::test]
+async fn an_inherited_attach_needs_no_read() {
+    use crate::protocol::decode::cell::{AttachAudience, DecodedAttach};
+    use rtdb_cell_records::records::{ForkRetryKey, ForkSource, NamedRecord};
+    use rtdb_database::attached::TenantAccess;
+    use rtdb_domain::tenant::TenantSelectors;
+    use rtdb_trust::{access::Access, capability::{Coverage, LabelCoverage}, rights::{Right, RightSet}};
+
+    let (api, _, records) = api_harness();
+    let asked = Arc::new(AskedAttaches::default());
+    let api = LifecycleApi::new(
+        Arc::clone(&api.desk), Pool::new("pool-1"), rtdb_effects::system::wall(), asked.clone(), &rtdb_history::frame_facts::AlignedFacts,
+    );
+    let (parent, child) = (Db(Uuid::from_u128(1)), Db(Uuid::from_u128(6)));
+    let over_parent = Coverage::Database { id: parent.0.into_bytes(), birth_key: vec![9], labels: LabelCoverage::All };
+    let leaf = |access, coverage| assigned(&api, 8, RightSet::only(Right::Read), access, coverage);
+    let admitted = [
+        leaf(Access::SHAPE, Coverage::Cell), leaf(Access::RECOVER, Coverage::Cell), leaf(Access::RECOVER, over_parent.clone()),
+    ];
+    let birth = |fork_source| NamedRecord {
+        feed_key: vec![9], fork_source,
+        birth_access: Some(TenantAccess::restricted(TenantSelectors::provision(admitted[0].creator.clone(), None).unwrap(), Default::default())),
+        ..NamedRecord::new(Uuid::from_u128(77).to_string(), rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())
+    };
+    let cell = Cell::new("cell-1");
+    records.create_named(&cell, parent, &birth(None)).await.unwrap();
+    records.create_named(&cell, child, &birth(Some(ForkSource { parent, cut: TerminalCut { position: 7, time_micros: None } }))).await.unwrap();
+    let order = || DecodedAttach {
+        child, fork_retry_key: ForkRetryKey::from_wire(&[0; 32]).unwrap(), name: None,
+        audience: AttachAudience::Inherited(None), ceilings: Default::default(),
+    };
+    for (asks, caller) in admitted.iter().enumerate() {
+        assert!(!caller.capability.as_ref().unwrap().rights().contains(Right::Read));
+        assert_ne!(caller.attach(order()).await, Err(Reason::Forbidden(Empty {})));
+        assert_eq!(asked.0.lock().len(), asks + 1);
+    }
+    // Reading the data gives no lifecycle access, and Shape over one database splits nothing.
+    for (access, coverage) in [(Access::READ, Coverage::Cell), (Access::READ.union(Access::SHAPE), over_parent)] {
+        assert_eq!(leaf(access, coverage).attach(order()).await, Err(Reason::Forbidden(Empty {})));
+    }
+    assert_eq!(*asked.0.lock(), vec![child; 3]);
+}
+
 #[tokio::test]
 async fn confined_copy_checks_the_parent_even_when_both_births_name_the_same_exporter() {
     use rtdb_cell_records::records::NamedRecord;

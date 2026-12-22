@@ -733,6 +733,7 @@ Both are checked before anything of the database is read, for these verbs and fo
 | Create; Split | Recover; Shape | never |
 
 A grant that only copies must not carry Recover, because Recover over the source also ends it.
+An Attach that inherits its audience needs no Read: the audience stays within the source's one, and the answer names no row.
 
 Names belong to the whole cell.
 Under a grant over one database, the name of an Attach and the name of the fork that a Restore keeps must be `<database id>.<rest>`, with the id as 32 lowercase hex digits and a rest that is not empty (`AdmittedCapability::binds_name`).
