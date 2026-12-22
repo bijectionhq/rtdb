@@ -824,7 +824,7 @@ impl SpeculativeHead {
                 return Ok(None);
             }
             frames.push(StagedFrame {
-                at, entry, charge, batch: &pending.batch, write: &pending.write, meta: &pending.meta, cut: pending.cut(),
+                at, entry, charge, batch: &pending.batch, write: &pending.write, meta: &pending.meta,
             });
         }
         state.apply_staged_group(log, &mut frames)

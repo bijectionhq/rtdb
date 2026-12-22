@@ -423,7 +423,9 @@ Each decision binds its encoded `TxBatch` and optional co-folded `StagingRootEdi
 A staging settlement renews that binding only if the staged receipt remains unchanged.
 Before promotion the writer checks every frame against that binding, the log order, epoch, stream version, receipt, cut and staged predecessor.
 An overlap, birth, segment boundary requiring a cut, prepared census, control or unmatched frame sends the entire group through ordinary replay.
-Promotion folds the signed witnesses, carries their lower bound into each staged metadata image and adopts the staged writes without opening the batches or fetching index reads again.
+The receipt supplies the frame's timed cut after its metadata and write predecessor pass the promotion checks.
+The transaction fold borrows the same frames, checks every signed write key and carries the highest witnessed lower bound into the last metadata image.
+It adopts the staged writes without opening the batches or fetching index reads again.
 Both paths retain the same records, charges, frame digests and tail evidence.
 The [resident frame index](../../rust/crates/tx/src/replay/frame_index.rs) records one 32-byte digest per observed physical position.
 Overlapping recovery and replay observations must agree.
@@ -433,7 +435,7 @@ With r runs, a historical insertion uses a binary search and can shift up to r d
 A complete k-frame read copies exactly 32k payload bytes into the result across as many adjacent runs as needed.
 Retirement can move the surviving descriptors and copy the surviving suffix of the single run it splits.
 After installation, authority checks and any required evidence packs, the writer compares all receipts with the staged prefix and checks its predecessor chain and final applied version.
-The writer restores each request-local reservation guard before comparison.
+Any request-local reservation guard prevents the receipt from representing an original staged decision.
 The speculative pipeline adopts the committed fold with its catalog, shared erase obligation and applied coordinates, then propagates the keeper lower bound to the remaining suffix.
 Control records and overlapping replay still require ordered anchor processing, and records that replace the writer fold rebuild the pipeline.
 The applied watch and placement callback run after installation of the prefix and exact mirror.

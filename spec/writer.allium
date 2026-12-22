@@ -754,6 +754,8 @@ rule GroupCommitQueuedWrites {
     -- The exact successful oldest landing confirms its group before publication advances the applied prefix.
     -- The serving writer may promote a contiguous group of fresh application batches only when every frame matches its staged decision, cut and predecessor under the acknowledged epoch.
     -- Only keeper witnesses and the transaction's own staging release may accompany those batches.
+    -- The batch receipt supplies the staged frame's timed cut. The metadata must agree with that cut.
+    -- The fold adopts the checked frames in order and applies their witnessed lower bound to the last metadata image.
     -- Promotion produces the same committed head, receipts, retained charges and frame evidence as ordered replay.
     -- If any frame fails to qualify, the whole group follows ordinary replay, including its checks for births, segment boundaries and controls.
     -- For a freshly applied transaction group the writer matches every receipt and staged predecessor before releasing any pending key.

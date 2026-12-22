@@ -1378,8 +1378,16 @@ async fn catalog_replacement_invalidates_an_empty_boundary_publication() -> Resu
     let (batch, sections) = StagedBatch::from_decision(append)?;
     let mut entry = beacon(sections.clone());
     let log = SegmentLog::aligned(db, Replication::Standard);
-    let frame = StagedFrame { at: Lsn(3), entry: &mut entry, charge: 0, batch: &batch, write: &write, meta: &meta, cut };
+    let before = staged.transactions.cut();
+    let previous = Arc::clone(&staged.transactions.head().meta);
+    let stale = StagedFrame { at: Lsn(3), entry: &mut entry, charge: 0, batch: &batch, write: &write, meta: &previous };
+    assert!(staged.apply_staged_group(&log, &mut [stale])?.is_none());
+    assert_eq!(staged.transactions.cut(), before);
+    assert!(entry.sections == sections);
+
+    let frame = StagedFrame { at: Lsn(3), entry: &mut entry, charge: 0, batch: &batch, write: &write, meta: &meta };
     assert!(staged.apply_staged_group(&log, &mut [frame])?.is_some());
+    assert_eq!(staged.transactions.cut(), cut);
 
     let mut replayed = open().await?;
     replayed.apply(Lsn(2), beacon(boundary(1)?), 0).await?;

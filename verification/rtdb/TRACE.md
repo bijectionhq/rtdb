@@ -802,6 +802,11 @@ The original lower input is `admitted_at` in `transact/outcome.rs`.
 `stage_ordered` installs exactly that candidate before taking the grant.
 `publish_staged_with_evidence` binds settlement to the accepted group.
 `Committed::apply_staged_group` checks the prefix and matching sections before `adopt_staged_group`.
+`Receipt::promotion_version` compares the actual predecessor to the ordered one and the staged metadata cut to the receipt.
+`staged_origin` proves that choosing the version from the receipt after this check agrees with the issued position and the original pending cut whenever the staged slot binds.
+It also derives the signed live-index key from that receipt.
+The transaction fold borrows the very same frame slice, with no second vector of projected adoption records.
+The identity of the batch and write supplied by each caller, installation of the final witness bound and the live-index fold remain unverified.
 `Committed::fold_entry` applies an uncovered transaction through `apply_prefetched` and `apply_staged`.
 `JoinedRetries::answer` reads each waiter's own durable slot.
 The `anchored-receipts`, `window-pending` and `group-commit` shells bind these paths.

@@ -5,8 +5,8 @@
 
 use super::receipt::Receipt;
 use rtdb_value::{
-    coord::TimedCut,
-    position::TransactionKey,
+    coord::{TimedCut, Version},
+    position::{TransactionKey, same_tx_basis},
     retry_identity::{RetryIdentity, same_slot},
 };
 #[cfg(verus_keep_ghost)]
@@ -49,6 +49,28 @@ verus! {
     }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (cut == receipt)))]
+fn same_cut(cut: TimedCut, receipt: TimedCut) -> bool {
+    receipt.basis.is_at(cut.basis.database_id(), cut.basis.position())
+        && cut.system_time.0 == receipt.system_time.0
+}
+
+impl Receipt {
+    /// A replay frame carries the staged batch and metadata. The receipt
+    /// already supplies the complete cut once both predecessors agree.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == if staged.basis == self.basis && staged.system_time == self.system_time && previous == expected {
+            Some(self.basis.version)
+        } else { None },
+    ))]
+    pub(crate) fn promotion_version(
+        &self, staged: TimedCut, previous: Option<TransactionKey>, expected: Option<TransactionKey>,
+    ) -> Option<Version> {
+        if !same_tx_basis(previous, expected) || !same_cut(staged, self.timed_cut()) { return None; }
+        Some(self.basis.version())
+    }
+}
+
 /// Check the complete timed cut before converting the version. An unequal
 /// receipt is a mismatch even if the expected version also exceeds i64.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
@@ -56,11 +78,7 @@ verus! {
     out.is_none() == (cut == receipt && cut.basis.version.0 > i64::MAX),
 ))]
 pub(crate) fn matches_cut(cut: TimedCut, receipt: TimedCut, write: TransactionKey) -> Option<bool> {
-    if !receipt.basis.is_at(cut.basis.database_id(), cut.basis.position())
-        || cut.system_time.0 != receipt.system_time.0
-    {
-        return Some(false);
-    }
+    if !same_cut(cut, receipt) { return Some(false); }
     let expected = cut.basis.version().transaction_key(cut.system_time)?;
     Some(expected.tx_id.0 == write.tx_id.0 && expected.system_time.0 == write.system_time.0)
 }

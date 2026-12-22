@@ -29,7 +29,6 @@ use rtdb_history::lineage::{ForkCatalog, ForkedBirth};
 use rtdb_value::coord::WriterEpoch;
 use crate::transact::{EntryBatch, PreparedAppend, Receipt, ResolvedTransact, TransactState, TransactionRecord};
 use rtdb_fold_persisted::live::StagedWrite;
-use rtdb_value::coord::TimedCut;
 use {
     rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, coord::Version, position::TransactionKey},
     rtdb_value::object::ObjectRef, rtdb_catalog::publish::{ForkEdge, RootPublish},
@@ -297,9 +296,8 @@ pub struct StagedFrame<'a> {
     pub entry: &'a mut Entry<Record>,
     pub charge: u64,
     pub batch: &'a StagedBatch,
-    pub write: &'a Arc<StagedWrite>,
+    pub write: &'a StagedWrite,
     pub meta: &'a Arc<DbHead>,
-    pub cut: TimedCut,
 }
 
 struct CheckedEntry {
@@ -1615,16 +1613,16 @@ impl Committed {
 
     /// Check the entire group before consuming any sections. None leaves every frame available for ordinary replay.
     pub fn apply_staged_group(&mut self, log: &SegmentLog, frames: &mut [StagedFrame<'_>]) -> Result<Option<Vec<Receipt>>> {
-        if frames.is_empty() || self.prepared_census.is_some() || !self.stream_fixed {
-            return Ok(None);
-        }
+        let Some(last) = frames.last() else { return Ok(None); };
+        if self.prepared_census.is_some() || !self.stream_fixed { return Ok(None); }
         let (mut head, mut epoch) = (self.head, self.epoch);
         let mut predecessor = self.transactions.head().snapshot().tx_basis();
         let mut staging = self.transactions.head().meta.staging_root();
         for frame in frames.iter() {
             let entry = &*frame.entry;
             let tx = frame.batch.transaction();
-            let version = frame.cut.basis.version();
+            let Some(version) = tx.receipt().promotion_version(frame.meta.head(), frame.write.predecessor(), predecessor)
+                else { return Ok(None); };
             if let Some(edit) = tx.staging_settlement() {
                 if edit.decision_time().is_some() || &edit.predecessor != staging || edit.next == edit.predecessor {
                     return Ok(None);
@@ -1637,7 +1635,6 @@ impl Committed {
                 || require_base_entry(entry).is_err() || entry.coordinates != self.stream
                 || self.stream.check_aligned(frame.at, version).is_err() || self.rooted(version)
                 || matches!(FrameSegment::of(log, frame.at), FrameSegment::First { boundary: Some(_) })
-                || frame.write.predecessor() != predecessor || frame.meta.head() != frame.cut
                 || frame.meta.staging_root() != staging
                 || !frame.batch.matches(&entry.sections)
                 || crate::typed::bound_places::check_replay_bounds(self.transactions.head(), tx).is_err()
@@ -1663,19 +1660,8 @@ impl Committed {
                 witness_lo = Some(witness_lo.map_or(safe_lo, |prev| prev.max(safe_lo)));
             }
         }
-        let last_frame_meta = frames.last().expect("checked non-empty").meta;
-        let last_meta = match witness_lo {
-            Some(lo) if last_frame_meta.witnessed_lo() < Some(lo) => Arc::new(last_frame_meta.witnessed(lo)),
-            _ => Arc::clone(last_frame_meta),
-        };
-        let adoptions: Vec<_> = frames.iter().map(|frame| crate::transact::state::StagedAdoption {
-            tx: frame.batch.transaction(),
-            write: frame.write,
-            meta: frame.meta,
-            cut: frame.cut,
-        }).collect();
-        let receipts = candidate.prefix.transactions.adopt_staged_group(&adoptions, last_meta)?;
-        candidate.prefix.since_root.metadata = frames.last().map(|frame| frame.cut.basis.version());
+        let receipts = candidate.prefix.transactions.adopt_staged_group(frames, witness_lo)?;
+        candidate.prefix.since_root.metadata = Some(last.batch.transaction().receipt().basis.version());
         candidate.previous = None;
         for frame in frames {
             let sections = std::mem::take(&mut frame.entry.sections);
@@ -2748,6 +2734,7 @@ mod scan_tests {
 #[cfg(test)]
 mod stream_index_tests {
     use super::*;
+    use rtdb_value::coord::TimedCut;
 
     #[test]
     fn a_replayed_import_requires_the_opened_predecessor_and_recorded_time() -> Result<()> {

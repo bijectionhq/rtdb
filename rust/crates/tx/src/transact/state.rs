@@ -2028,12 +2028,10 @@ impl TransactState {
     /// Folds a writer-authored group of acknowledged staged decisions in one durable live-index step.
     pub(crate) fn adopt_staged_group(
         &mut self,
-        frames: &[StagedAdoption<'_>],
-        last_meta: Arc<DbHead>,
+        frames: &[crate::replay::StagedFrame<'_>],
+        witness_lo: Option<Timestamp>,
     ) -> Result<Vec<Receipt>> {
-        if frames.is_empty() {
-            return Ok(Vec::new());
-        }
+        let Some(last) = frames.last() else { return Ok(Vec::new()); };
         let mut head_cut = self.cut();
         let mut census_moment_floor = self.head.meta.census_fold().moment_time();
         let mut writes = Vec::with_capacity(frames.len());
@@ -2042,10 +2040,11 @@ impl TransactState {
         let mut final_owed: Option<OwedNotice> = None;
 
         for frame in frames {
-            let tx = frame.tx;
-            let position = frame.cut.basis.position();
+            let tx = frame.batch.transaction();
+            let cut = tx.receipt.timed_cut();
+            let position = cut.basis.position();
             self.check_staged_record(position, tx, head_cut, census_moment_floor)?;
-            if !db_writer::matches_staged_cut(frame.cut, tx.receipt.timed_cut(), frame.write.tx_key())? {
+            if db_writer::tx_key(cut)? != frame.write.tx_key() {
                 return Err(invalid_record());
             }
             let (frame_taints, owed) = taints(frame.meta, tx, &tx.effects, frame.write, position)?;
@@ -2055,28 +2054,22 @@ impl TransactState {
             if owed.is_some() {
                 final_owed = owed;
             }
-            writes.push(frame.write.as_ref());
+            writes.push(frame.write);
             receipts.push(tx.receipt.clone());
-            head_cut = frame.cut;
+            head_cut = cut;
             census_moment_floor = frame.meta.census_fold().moment_time();
         }
 
+        let last_meta = match witness_lo {
+            Some(lo) if last.meta.witnessed_lo() < Some(lo) => Arc::new(last.meta.witnessed(lo)),
+            _ => Arc::clone(last.meta),
+        };
         let snapshot = self.head.snapshot().with_applied_group(&writes)?;
         let head = HeadState::new(snapshot, Arc::clone(self.head.catalog()), last_meta);
         self.install_head(head, all_taints, final_owed)?;
         Ok(receipts)
     }
-}
 
-/// One writer-authored staged transaction passed to [`TransactState::adopt_staged_group`].
-pub(crate) struct StagedAdoption<'a> {
-    pub(crate) tx: &'a ResolvedTransact,
-    pub(crate) write: &'a Arc<StagedWrite>,
-    pub(crate) meta: &'a Arc<DbHead>,
-    pub(crate) cut: Cut,
-}
-
-impl TransactState {
     fn install_record(&mut self, tx: &ResolvedTransact) -> Result<Arc<StagedWrite>> {
         let receipt = &tx.receipt;
         let effects = &tx.effects;

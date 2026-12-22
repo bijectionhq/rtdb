@@ -340,7 +340,8 @@ rust/crates/tx/src/family/request/canonical.rs	retained_watch_ack	verus	keep	r-w
 rust/crates/writer/src/pipeline/writer/stages/binding.rs	retained_watch_ack	verus	keep	r-w2-fold	RTDB.Writer.Outcome pre-Apply scope, original cut, key, admission and canonical request binding	design	active
 rust/crates/value/src/retry_identity/slot.rs	retained_watch_ack	verus	keep	r-w2-fold	RTDB.Writer.Outcome identical retry-slot probes before Apply and after recovery	design	active
 rust/crates/value/src/position/key.rs	retained_watch_ack	verus	keep	r-w2-fold	RTDB.Writer.Outcome signed write identifier computed from the receipt version and exact optional predecessor comparison shared with the batch clock	design	active
-rust/crates/tx/src/model/identity.rs	retained_watch_ack	verus	keep	r-w2-fold	RTDB.Writer.Outcome typed receipt, exact staged cut, signed write key, original receipt and pending retry identity	design	active
+rust/crates/tx/src/model/identity.rs	retained_watch_ack	verus	keep	r-w2-fold	RTDB.Writer.Outcome typed receipt, metadata and predecessor promotion check, exact staged cut, signed write key, original receipt and pending retry identity	design	active
+rust/crates/tx/src/replay.rs	retained_watch_ack	verus	keep	r-w2-fold	Caller supplies predecessor, metadata and staged receipt for frame promotion before the transaction fold	design	active
 rust/crates/tx/src/model/slot_order.rs	retained_watch_ack	verus	keep	r-w2-fold	RTDB.Writer.Outcome total order and exact equality of the native transaction slot	design	active
 rust/crates/value/src/lex.rs	retained_watch_ack	verus	keep	r-w2-fold	RTDB.Writer.Outcome lexicographic byte order on retry namespaces and ledger words	design	active
 rust/crates/value/src/lib.rs	retained_watch_ack	verus	keep	r-w2-fold	RTDB.Writer.Outcome shared byte comparison module registration	design	active

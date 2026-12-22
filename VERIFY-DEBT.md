@@ -1595,3 +1595,9 @@ Written, not run (no cargo, no terraform under the owner rule):
   `python3.14 -B verification/rtdb/shell_gate.py --selftest`.
   Direct Verus checked the production name scans with standard string ordering and valid sets.
   The definition walk, resolution of sum names and types, generation selection and error routing remain open.
+- `refactor(tx): adopt grouped writes directly from the checked frames`.
+  Unexecuted native scenarios include `catalog_replacement_invalidates_an_empty_boundary_publication`
+  and `a_substituted_batch_leaves_the_entire_prefix_and_frames_available_for_replay`.
+  The `retained-trust-predecessor` and `multi-replay` shell checks and mutations remain unexecuted.
+  Verus checks the typed promotion and signed-position predicates. The actor projections,
+  caller-supplied write and metadata, witness handling and live-index installation remain open.

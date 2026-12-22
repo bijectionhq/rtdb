@@ -1,5 +1,5 @@
 {
-  "summary": "The pending deque stays strictly ordered across arbitrary staging, withheld applications, retirement and withdrawal. The queue owns a retry index equal to precisely its distinct pending namespace and ledger-word pairs. Duplicate refusal precedes non-advancing order. Batch and metadata edits preserve the complete slot sequence, cuts and writes. One indexed boundary lookup selects exactly the eligible prefix. Its timed cut determines the conflict position, signed live-index key and physical receipt origin. Each confirmed frame binds the complete request and retry slot to its waiter. Replays, reservation guards and transient adapter answers are excluded from staging and original-frame release. Directly check the native Receipt, typed Evidence variants and original-at-cut test. Payloads copied through without inspection have separate opaque carriers. A lookup consumes its original receipt and sets the replay flag while preserving every other field. Distinct originals stay distinct, repeated replay is idempotent and no replay is eligible at any new cut. A deterministic retirement projection commutes with replay and preserves request locality. Serial and sparse dispatch inspect the typed receipt directly. They agree after any earlier requests on a valid batch. Malformed batches and exhausted cursors withhold every reply. A sparse cursor consists of the pending receipt sequence and the gap before its first member. This state is the exact quotient for all finite key probes. A fixed one-row family needs one code per possible gap, with a 64-bit worst case on the standalone selector's signed input range. The applied writer checks every pending predecessor and owner against the returned receipts, with exact first-failure attribution. The same replacement supplies the observed endpoint and becomes the entire durable state on success. Any failure leaves both the durable state and the pending queue intact. Typed projections of the heads, staged write and batch, and equality of nested receipt values are parameters. Retry slots are ordered by namespace presence, then namespace bytes, then the complete ledger word. The native PartialEq, PartialOrd and Ord implementations induce exactly slot equality and satisfy the ordered collection laws. Anchored serial adoption passes each original pending entry and preceding result to the next callback. It checks every returned receipt at its slot and cut before any retirement. Success installs the last result and frees exactly the eligible prefix. A failed callback or mismatched owner preserves the entire durable state and queue. The original state copy follows the supplied Clone contract. The transaction fold is a callback. For one successful-empty-reply observation at every requested version the optional front position is the exact quotient. After a successful anchored acknowledgement precisely the later slots remain pending. A second acknowledgement returns an empty success exactly when no original position lies above the first bound and at or below the second one. Repeating an earlier bound leaves the queue and state unchanged.",
+  "summary": "The pending deque stays strictly ordered across arbitrary staging, withheld applications, retirement and withdrawal. The queue owns a retry index equal to precisely its distinct pending namespace and ledger-word pairs. Duplicate refusal precedes non-advancing order. Batch and metadata edits preserve the complete slot sequence, cuts and writes. One indexed boundary lookup selects exactly the eligible prefix. Its timed cut determines the conflict position, signed live-index key and physical receipt origin. Grouped promotion reads the timed cut from the receipt after comparing staged metadata and both predecessor projections. Under pending ownership this recovers the discarded cut and signed live-index key exactly. Each confirmed frame binds the complete request and retry slot to its waiter. Replays, reservation guards and transient adapter answers are excluded from staging and original-frame release. Directly check the native Receipt, typed Evidence variants and original-at-cut test. Payloads copied through without inspection have separate opaque carriers. A lookup consumes its original receipt and sets the replay flag while preserving every other field. Distinct originals stay distinct, repeated replay is idempotent and no replay is eligible at any new cut. A deterministic retirement projection commutes with replay and preserves request locality. Serial and sparse dispatch inspect the typed receipt directly. They agree after any earlier requests on a valid batch. Malformed batches and exhausted cursors withhold every reply. A sparse cursor consists of the pending receipt sequence and the gap before its first member. This state is the exact quotient for all finite key probes. A fixed one-row family needs one code per possible gap, with a 64-bit worst case on the standalone selector's signed input range. The applied writer checks every pending predecessor and owner against the returned receipts, with exact first-failure attribution. The same replacement supplies the observed endpoint and becomes the entire durable state on success. Any failure leaves both the durable state and the pending queue intact. Typed projections of the heads, staged write and batch, and equality of nested receipt values are parameters. Retry slots are ordered by namespace presence, then namespace bytes, then the complete ledger word. The native PartialEq, PartialOrd and Ord implementations induce exactly slot equality and satisfy the ordered collection laws. Anchored serial adoption passes each original pending entry and preceding result to the next callback. It checks every returned receipt at its slot and cut before any retirement. Success installs the last result and frees exactly the eligible prefix. A failed callback or mismatched owner preserves the entire durable state and queue. The original state copy follows the supplied Clone contract. The transaction fold is a callback. For one successful-empty-reply observation at every requested version the optional front position is the exact quotient. After a successful anchored acknowledgement precisely the later slots remain pending. A second acknowledgement returns an empty success exactly when no original position lies above the first bound and at or below the second one. Repeating an earlier bound leaves the queue and state unchanged.",
   "caller_sources": [
     "rust/crates/writer/src/pipeline/writer/append.rs",
     "rust/crates/writer/src/pipeline/writer/row_deadlines.rs",
@@ -22,7 +22,7 @@
     "rust/crates/tx/src/transact/decide/router.rs",
     "rust/crates/tx/src/transact/adapter_resolve/judgment.rs",
     "rust/crates/tx/src/transact/adapter_resolve/receipt_admission.rs",
-    "rust/crates/tx/src/model.rs",
+    "rust/crates/tx/src/replay.rs",
     "rust/crates/value/src/lib.rs"
   ],
   "flags": [
@@ -140,7 +140,9 @@
     "proof::adoption::prepare": "rust/crates/writer/src/speculation/adoption.rs",
     "proof::apply::empty_probe": "verification/verus/retained_watch_ack/apply.rs",
     "proof::apply::quiet_iff": "verification/verus/retained_watch_ack/apply.rs",
-    "proof::apply::anchored": "verification/verus/retained_watch_ack/apply.rs"
+    "proof::apply::anchored": "verification/verus/retained_watch_ack/apply.rs",
+    "proof::identity::same_cut": "rust/crates/tx/src/model/identity.rs",
+    "proof::receipt::Receipt::promotion_version": "rust/crates/tx/src/model/identity.rs"
   },
   "controls": {
     "accept_a_different_group_head": {
@@ -1331,7 +1333,7 @@
       }],
       "expect": [{
         "file": "rust/crates/tx/src/model/identity.rs",
-        "function": "matches_cut",
+        "function": "same_cut",
         "category": "postcondition not satisfied"
       }]
     },
@@ -1343,19 +1345,19 @@
       }],
       "expect": [{
         "file": "rust/crates/tx/src/model/identity.rs",
-        "function": "matches_cut",
+        "function": "same_cut",
         "category": "postcondition not satisfied"
       }]
     },
     "staged_ignore_receipt_time": {
       "mutate": [{
         "file": "rust/crates/tx/src/model/identity.rs",
-        "find": "|| cut.system_time.0 != receipt.system_time.0",
+        "find": "&& cut.system_time.0 == receipt.system_time.0",
         "replace": ""
       }],
       "expect": [{
         "file": "rust/crates/tx/src/model/identity.rs",
-        "function": "matches_cut",
+        "function": "same_cut",
         "category": "postcondition not satisfied"
       }]
     },
@@ -3090,6 +3092,71 @@
       "expect": [{
         "file": "verification/verus/retained_watch_ack/apply.rs",
         "function": "anchored",
+        "category": "assertion failed"
+      }]
+    },
+    "promotion_predecessor": {
+      "defect": "Retain a decision following an unrelated predecessor.",
+      "mutate": [{
+        "file": "rust/crates/tx/src/model/identity.rs",
+        "find": "!same_tx_basis(previous, expected) || ",
+        "replace": ""
+      }],
+      "expect": [{
+        "file": "rust/crates/tx/src/model/identity.rs",
+        "function": "promotion_version",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "promotion_metadata": {
+      "defect": "Use the receipt's own cut instead of the staged metadata.",
+      "mutate": [{
+        "file": "rust/crates/tx/src/model/identity.rs",
+        "find": "!same_cut(staged, self.timed_cut())",
+        "replace": "!same_cut(self.timed_cut(), self.timed_cut())"
+      }],
+      "expect": [{
+        "file": "rust/crates/tx/src/model/identity.rs",
+        "function": "promotion_version",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "promotion_version": {
+      "defect": "Promote the last position in place of the receipt position.",
+      "mutate": [{
+        "file": "rust/crates/tx/src/model/identity.rs",
+        "find": "Some(self.basis.version())",
+        "replace": "Some(Version(u64::MAX))"
+      }],
+      "expect": [{
+        "file": "rust/crates/tx/src/model/identity.rs",
+        "function": "promotion_version",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "promotion_witness": {
+      "defect": "Replace the physical metadata at the promotion boundary.",
+      "mutate": [{
+        "file": "verification/verus/retained_watch_ack/proof.rs",
+        "find": "promotion_version(metadata, previous, expected)",
+        "replace": "promotion_version(receipt, previous, expected)"
+      }],
+      "expect": [{
+        "file": "verification/verus/retained_watch_ack/proof.rs",
+        "function": "staged_origin",
+        "category": "assertion failed"
+      }]
+    },
+    "promotion_signed_time": {
+      "defect": "Substitute the initial timestamp when deriving the grouped live-index key.",
+      "mutate": [{
+        "file": "verification/verus/retained_watch_ack/proof.rs",
+        "find": "let live = receipt.basis.version().transaction_key(receipt.system_time);",
+        "replace": "let live = receipt.basis.version().transaction_key(timestamp::Timestamp(0));"
+      }],
+      "expect": [{
+        "file": "verification/verus/retained_watch_ack/proof.rs",
+        "function": "staged_origin",
         "category": "assertion failed"
       }]
     }

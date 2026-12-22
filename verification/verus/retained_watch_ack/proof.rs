@@ -253,6 +253,7 @@ fn retained_probe<F: Fn() -> Option<canonical::CanonicalRequest>>(
 fn staged_origin<F: Fn() -> Option<canonical::CanonicalRequest>>(
     owner: &identity::TxKey, proposed: cut::TimedCut, footprint: Option<u64>,
     write: position::TransactionKey, tx: &Staged,
+    metadata: cut::TimedCut, previous: Option<position::TransactionKey>, expected: Option<position::TransactionKey>,
     database: [u8; 16], caller: &Submitted<F>, at: u64, offset: i64,
 )
     requires encodes(*caller),
@@ -269,6 +270,16 @@ fn staged_origin<F: Fn() -> Option<canonical::CanonicalRequest>>(
         && write.tx_id.0 as int == tx.version as int && write.system_time == time
         && owner.namespace == tx.receipt.namespace && owner.key.wire() == tx.receipt.source.key.wire()));
     assert(owned ==> adopt == Some(true));
+
+    // The writer's ordered cut can be discarded between placement and
+    // promotion. Projecting the batch receipt checks the same metadata,
+    // predecessor and issued version, including mismatches and overflow.
+    let promoted = tx.receipt.source.promotion_version(metadata, previous, expected);
+    assert((owned && promoted == Some(line::Version(tx.version))) == (
+        owned && proposed.basis.version.0 == tx.version && metadata == proposed && previous == expected));
+    let live = receipt.basis.version().transaction_key(receipt.system_time);
+    assert(owned ==> live == Some(write));
+    assert(metadata == receipt ==> (identity::agrees(metadata, receipt, write) == (live == Some(write))));
 
     let bound = binding::matches(database, tx.version,
         &tx.receipt, &caller.request, caller.encoded);
