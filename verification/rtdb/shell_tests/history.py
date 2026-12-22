@@ -3216,7 +3216,7 @@ class HistoryShellTests(ShellCase):
         ):
             self.check_rejected_replacements(
                 shell, law, "Some(_) => None,\n        };",
-                ("Some(_) => lineage_secrets::family_root(store, db_id).await?,\n        };",),
+                ("Some(_) => self.last_root(db_id).await?,\n        };",),
             )
             self.check_rejected_replacements(
                 shell, law, "self.storage.families().destroy_last_member(db_id, founder).await?;",

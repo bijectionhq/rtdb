@@ -12,7 +12,7 @@ use rtdb_log::{DatabaseLog, ended::{EndKind, LogEnded}, lost_end::LostEnd, unrea
 use rtdb_reclaim::{FamilyReaders, MarkCloseAdmission, OwedFacts, OwedVerdict, owed_verdict};
 use rtdb_reclaim_ledger::collection::CollectionRecords;
 use rtdb_unit_store::unit_store::UnitStore;
-use rtdb_value::{coord::Version, error::{Anomaly, Result}, ordered_hex::hex_bytes};
+use rtdb_value::{coord::Version, error::{Anomaly, Kind, Result}, ordered_hex::hex_bytes};
 use uuid::Uuid;
 
 use super::{
@@ -41,22 +41,38 @@ fn kept(reason: impl std::fmt::Display) -> Anomaly {
 
 /// The erases of `database` past `published` that the ledger describes. An entry is written before its mark rises, so an
 /// erase can be named here although the log that committed it is lost.
+///
+/// An entry that is damaged for good is named by its position and by what of it still opens, and raises an incident of its
+/// own. It must not keep the database: the files of the family would then outlive every deadline for one that nobody can read.
 async fn named_erases(storage: &crate::ErasureStorage, database: Uuid, published: u64) -> Result<Vec<NamedErase>> {
     let (store, domain) = (storage.store().as_ref(), storage.domain_name());
     let mut named = Vec::new();
     for position in erase_ledger::listed(store, domain, database).await?.into_iter().filter(|&position| position > published) {
-        let (entry, subjects) = erase_ledger::subjects(store, domain, database, position).await?;
+        let (entry, subjects, unread) = match erase_ledger::subjects(store, domain, database, position).await {
+            Ok((entry, subjects)) => (Some(entry), Some(subjects), None),
+            Err(error) if matches!(error.kind, Kind::Fault(_) | Kind::NotFound(_)) => {
+                ErasureIncident::LedgerShort {
+                    issuer: database, code: error.code.name.to_owned(),
+                    refusal: format!("The entry at {position} cannot be read. {}", error.message.clone().unwrap_or_default()),
+                }.raise(storage.incidents());
+                let entry = erase_ledger::written_entry(store, domain, database, position).await.ok().flatten();
+                (entry, None, Some(error.code.name.to_owned()))
+            }
+            Err(error) => return Err(error),
+        };
         let mut rows: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
-        let whole = subjects.tables.iter().flat_map(|(table, iids)| iids.keys().map(move |iid| (table, iid)));
-        let exact = subjects.versions.iter().flat_map(|(table, iids)| iids.keys().map(move |iid| (table, iid)));
-        for (table, iid) in whole.chain(exact) {
-            rows.entry(format!("{}.{}", table.schema, table.table)).or_default().insert(hex_bytes(&iid.0));
+        for subjects in &subjects {
+            let whole = subjects.tables.iter().flat_map(|(table, iids)| iids.keys().map(move |iid| (table, iid)));
+            let exact = subjects.versions.iter().flat_map(|(table, iids)| iids.keys().map(move |iid| (table, iid)));
+            for (table, iid) in whole.chain(exact) {
+                rows.entry(format!("{}.{}", table.schema, table.table)).or_default().insert(hex_bytes(&iid.0));
+            }
         }
         named.push(NamedErase {
             position,
-            erase_ids: entry.erase_ordinals.iter()
+            erase_ids: entry.iter().flat_map(|entry| &entry.erase_ordinals)
                 .map(|&ordinal| hex_bytes(&rtdb_typed::submit::erasure_id(Version(position), ordinal))).collect(),
-            rows, units: entry.units.iter().map(|unit| hex_bytes(unit)).collect(),
+            rows, units: entry.iter().flat_map(|entry| &entry.units).map(|unit| hex_bytes(unit)).collect(), unread,
         });
     }
     Ok(named)
@@ -71,7 +87,7 @@ async fn flagged(store: &UnitStore, database: Uuid, end: u64, relatives: &Relati
 fn known(relatives: &Relatives) -> FamilyReaders {
     match relatives {
         Relatives::Named(relatives) => readers(relatives),
-        Relatives::Open | Relatives::UnderWay | Relatives::Abroad => FamilyReaders::Unknown,
+        Relatives::Open | Relatives::UnderWay | Relatives::Unlisted => FamilyReaders::Unknown,
     }
 }
 
@@ -79,6 +95,10 @@ fn known(relatives: &Relatives) -> FamilyReaders {
 /// still describes and its mark never covered, and everything past the point that survived, which nobody can name.
 /// Every living relative is flagged, a fork that is older than the loss as well as the successor. Answers false while
 /// somebody may still be born of the lost database.
+///
+/// The record is stored for every loss, because nobody can say what stood past the surviving point. The alert is raised only
+/// where an erase is known to be lost: the ledger names one above the mark, or the End knew of a masking record above both the
+/// mark and that point.
 pub(super) async fn record_lost_erases(storage: &crate::ErasureStorage, lost: LostEnd) -> Result<bool> {
     let (store, database) = (storage.store().as_ref(), lost.db());
     lineage::close_to_readers(store, database).await?;
@@ -104,7 +124,12 @@ pub(super) async fn record_lost_erases(storage: &crate::ErasureStorage, lost: Lo
     };
     if OwedErase::of(store, database).await?.is_some_and(|stored| stored == incident) { return Ok(true); }
     incident.record(store).await?;
-    ErasureIncident::OwedErase { incident }.raise(storage.incidents());
+    let settled = erased_through.unwrap_or(0).max(lost.durable().unwrap_or(0));
+    if incident.named.is_empty() && lost.last_masking() <= settled {
+        tracing::info!(%database, relatives = ?incident.relatives, "A declared loss is recorded on the relatives, and no erase is known to be lost");
+    } else {
+        ErasureIncident::OwedErase { incident }.raise(storage.incidents());
+    }
     Ok(true)
 }
 

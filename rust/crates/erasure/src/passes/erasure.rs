@@ -670,7 +670,8 @@ pub enum ErasureIncident {
     /// only, so the drop's deadline is not kept in `regions`.
     LostRegionHeld { database: Uuid, erase: Option<(u64, Timestamp)>, regions: Vec<rtdb_lineage::lineage_secrets::ReplacedRegion> },
     /// The erase ledger of `issuer`, which no disposal sweeps, lacks an entry that its masking mark counts, or its mark was
-    /// lost. Each file that an erase job of `issuer` claimed is kept until the ledger is whole.
+    /// lost. Each file that an erase job of `issuer` claimed is kept until the ledger is whole. An entry that cannot be read
+    /// when `issuer` ends is raised here as well, and the record of its owed erases then gives its position.
     LedgerShort { issuer: Uuid, code: String, refusal: String },
     /// The audit of a pass found a row of the erase at `position` of `issuer` still reachable. The erase stays owed, and its
     /// job walks and audits every member again.
@@ -806,7 +807,7 @@ impl ErasureIncident {
             }
             Self::LedgerShort { issuer, code, refusal } => {
                 tracing::error!(metric = IncidentKind::LedgerShort.metric(), %issuer, %code, %refusal,
-                    "An erase ledger lacks an entry or its masking mark, so an erase can be owed that nothing names. The files that its erase jobs claimed are kept");
+                    "An erase ledger lacks an entry or its masking mark, or holds an entry that cannot be read, so an erase can be owed that nothing names in full. The files that its erase jobs claimed are kept while the database lives");
                 (IncidentKind::LedgerShort, Some(*issuer))
             }
             Self::AuditFailed { issuer, position, audit } => {

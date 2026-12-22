@@ -318,7 +318,8 @@ impl ByReachability {
                 DisposalProgress::Gone(_) => DisposalStep::Gone,
                 DisposalProgress::Remaining { until } => DisposalStep::Remaining { until },
             }),
-            Err(error) if error.is(&Kind::Busy(BusyKind::UncertifiedCoverage)) => {
+            // A lost predecessor whose release waits keeps its successor waiting too. The pass is not a failed one.
+            Err(error) if error.is(&Kind::Busy(BusyKind::UncertifiedCoverage)) || error.code == crate::errors::DISPOSAL_AWAIT => {
                 Ok(DisposalStep::Deferred)
             }
             Err(error) if matches!(error.kind, Kind::Incorrect(IncorrectKind::NotDisposed) | Kind::Fault(FaultKind::DisposedMarkLost)) => {
@@ -3196,7 +3197,7 @@ impl Reclamation<'_> {
         let parent = tombstone.parent();
         // The family's last member here: its founder, or a regional replacement that inherited a family founded elsewhere.
         let rooted = match parent {
-            None => lineage_secrets::family_root(store, db_id).await?,
+            None => self.last_root(db_id).await?,
             Some(_) => None,
         };
         let last_member = rooted.is_some();
@@ -3292,6 +3293,22 @@ impl Reclamation<'_> {
             }
         }
         Ok((deleted, progress))
+    }
+
+    /// The family that `database` roots in this storage domain, if it is the last to do so. Several databases of one family
+    /// can be imported from a lost region, and all of them and their forks read under the one key that was adopted. Each is
+    /// admitted to disposal for good before it asks, so of two that end together at least one finds itself the last.
+    async fn last_root(&self, database: Uuid) -> Result<Option<Uuid>> {
+        let store = self.storage.store().as_ref();
+        let Some(founder) = lineage_secrets::family_root(store, database).await? else { return Ok(None) };
+        if founder == database { return Ok(Some(founder)); }
+        let records = CollectionRecords::new(store);
+        for member in lineage::descendants(store, founder).await? {
+            if member != database && lineage_secrets::has_birth(store, member).await? && !records.disposal_admitted(member).await? {
+                return Ok(None);
+            }
+        }
+        Ok(Some(founder))
     }
 
     /// The pages and published files each root reaches.

@@ -78,7 +78,7 @@ impl Seats {
             true => Some(self.give_up_replaced(db, &current, genesis, durable.through(), &order.evidence).await?),
             false => None,
         };
-        let next = decide::lost(&order.evidence, Some(continued));
+        let next = decide::lost(&order.evidence, continued);
         let admitted = order.evidence.clone();
         let envelope = crate::lifecycle::pool_heads::encode_terminal(&crate::lifecycle::pool_heads::PreparedTerminal::Loss {
             predecessor: version,

@@ -863,6 +863,8 @@ So `Collector::settle_issuer` judges the log before it closes the mark, whatever
   A fork inherits the flags: `OwedErase::flagged` and `DisposedUnread::flagged` answer for the database, for each ancestor and for the incident of each ancestor. An ancestor's flags stay while a child is linked to it, also after its own disposal.
   `rtdb_erasure_owed_erase_total` counts it, and an operator repeats the erase on the flagged relatives.
   The record names every owed erase whose ledger entry was written: its erase ids, its row ids and the digests of its units, all without plaintext.
+  An entry that is damaged for good names its erase by position, with the refusal in `unread`, and raises `RtdbErasureLedgerShort` for itself.
+  A declared loss records the unnamed range on every relative, but it raises the incident only if an erase is known to be lost.
   An owed erase without an entry cannot be described any more. Its caller got no answer, and its erase id would start with a position in the lost range.
   The admin request `read_lost_erases` answers, for one living database, these records and those of disposed unread ranges.
 - If the members of the family are unknown, nobody can be flagged, and such a database is kept.

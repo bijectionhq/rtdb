@@ -640,7 +640,7 @@ async fn the_lost_erases_of_a_database_are_read_from_the_records_its_disposed_re
         database: first, end: 9, erased_through: Some(2), last_masking: 7, unreadable: vec![lost.clone()],
         named: vec![NamedErase {
             position: 5, erase_ids: vec!["05".into()], rows: BTreeMap::from([("public.docs".into(), BTreeSet::from(["07".into()]))]),
-            units: Vec::new(),
+            units: Vec::new(), unread: None,
         }],
         refusal: "refused".into(), relatives: BTreeSet::from([db.0]),
     };

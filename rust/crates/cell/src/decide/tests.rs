@@ -345,10 +345,8 @@ fn a_window_is_within_the_history_policy_cap() {
 
 #[test]
 fn a_loss_end_carries_its_evidence_and_continuation() {
-    let Next::End(Ending::Lost { successor, evidence: _, durable: None }) = lost(&evidence(), None) else { panic!("a whole loss") };
-    assert_eq!(successor, None);
     let continued = Continued::of(db(1), (pool_b(), db_id(db(2))), &DurablePoint::Empty, None, &RootBasis::Empty).unwrap();
-    let Next::End(Ending::Lost { successor: Some(_), .. }) = lost(&evidence(), Some(continued)) else { panic!("a continued loss") };
+    let Next::End(Ending::Lost { successor: Some(_), durable: None, .. }) = lost(&evidence(), continued) else { panic!("a continued loss") };
 }
 
 /// The operator's statement speaks of single members of the segment before the lost one. When that segment is given up, the
@@ -375,7 +373,7 @@ async fn a_statement_about_the_replaced_segment_counts_for_each_named_member_alo
     let end = genesis.replaced_end().unwrap();
     assert_eq!((end.through, end.has_root()), (Lsn(10), false));
     let continued = Continued::of(db(1), (pool_b(), db_id(db(2))), &DurablePoint::Empty, Some(end.clone()), &RootBasis::Empty).unwrap();
-    let Next::End(Ending::Lost { durable: Some(durable), .. }) = lost(&naming(&[1, 2, 3]), Some(continued)) else { panic!("a loss at the recorded end") };
+    let Next::End(Ending::Lost { durable: Some(durable), .. }) = lost(&naming(&[1, 2, 3]), continued) else { panic!("a loss at the recorded end") };
     assert_eq!(durable, end);
 }
 

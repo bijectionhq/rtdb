@@ -291,7 +291,7 @@ A row can name several functions that ask one question.
 
 | File | Where | Form | Question | Verdict | Why |
 | --- | --- | --- | --- | --- | --- |
-| `erasure/src/passes/collection.rs`, `collection/disposal_evidence.rs` | `witnessed_lower`, `observation`, `later_holds`, `accounting` | `.ok()`, `Err(_)` | Is there a hold, a fork or a witnessed time? | safe | Without a time nothing retires. An unknown founder is a possible hold, an unreadable name an unborn fork, and an unread range waits. |
+| `erasure/src/passes/collection.rs`, `collection/disposal_evidence.rs` | `witnessed_lower`, `observation`, `later_holds`, `accounting` | `.ok()`, `Err(_)` | Is there a hold, a fork or a witnessed time? | safe | Without a time nothing retires. An unknown founder is a possible hold, an unreadable name an unborn fork, and an unread range waits. A lost predecessor whose release waits (`DISPOSAL_AWAIT`) defers its successor and is no failed pass. |
 | `erasure/src/passes/collector.rs` | `retained_disposal_until`, `hold_evidence` | `matches!(.., Ok(true))`, `.ok()` | Has the retention hold ended? | safe | Unread evidence keeps it. |
 | `erasure/src/passes/collection.rs` | `WithdrawnRoots::hold`, `withdrawn_roots`, `erase_reader`, the orphan pass | `Err(_) => true`, first error | Does a root or an erase still need this file? | safe | The file stays. Only a missing object with a settled retirement drops a root. |
 | `erasure/src/passes/collection.rs` | `sweep_retired_catalog_pages`, `collect_confirmed` | `Err(_)`, `if let Ok` | May these pages go? | safe | Nothing is deleted. The loss witness has "not lost" as its only error. |

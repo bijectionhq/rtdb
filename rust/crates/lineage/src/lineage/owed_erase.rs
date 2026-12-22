@@ -6,7 +6,7 @@
 
 use super::{*, unread::{UnreadableRange, read_record, write_record}};
 
-const RECORD_FORMAT: u8 = 3;
+const RECORD_FORMAT: u8 = 4;
 pub(super) const OWED_ERASES: &str = "owed-erases";
 
 /// An owed erase whose ledger entry was written before the database ended. It holds no plaintext: each value is what a
@@ -21,6 +21,9 @@ pub struct NamedErase {
     pub rows: BTreeMap<String, BTreeSet<String>>,
     /// The digests of the units that the erase closed (`rtdb_value::unit_digest::UnitDigest`), in hex.
     pub units: Vec<String>,
+    /// The code of the refusal where the entry, or a page of it, cannot be read. The erase stands at `position`, and what is
+    /// missing above is unknown.
+    pub unread: Option<String>,
 }
 
 /// Leaves the row ids and unit digests out: whoever guesses an erased value can confirm it against either, and an incident's
@@ -29,7 +32,7 @@ impl std::fmt::Debug for NamedErase {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("NamedErase").field("position", &self.position).field("erase_ids", &self.erase_ids)
             .field("rows", &self.rows.values().map(std::collections::BTreeSet::len).sum::<usize>())
-            .field("units", &self.units.len()).finish_non_exhaustive()
+            .field("units", &self.units.len()).field("unread", &self.unread).finish_non_exhaustive()
     }
 }
 
@@ -109,7 +112,7 @@ async fn a_stored_owed_erase_is_flagged_on_every_living_relative_and_outlives_th
         database: dropped, end: 9, erased_through: Some(2), last_masking: 7, unreadable: Vec::new(),
         named: vec![NamedErase {
             position: 5, erase_ids: vec!["05".into()], rows: BTreeMap::from([("public.docs".into(), BTreeSet::from(["07".into()]))]),
-            units: vec!["09".into()],
+            units: vec!["09".into()], unread: None,
         }],
         refusal: "refused".into(), relatives: BTreeSet::from([relative]),
     };
@@ -142,7 +145,7 @@ async fn a_stored_owed_erase_is_flagged_on_every_living_relative_and_outlives_th
 fn the_text_of_a_named_erase_shows_no_row_id_and_no_unit_digest() {
     let named = NamedErase {
         position: 5, erase_ids: vec!["0e".into()], rows: BTreeMap::from([("public.docs".into(), BTreeSet::from(["a11ce0".into(), "b0b0".into()]))]),
-        units: vec!["d19e57".into()],
+        units: vec!["d19e57".into()], unread: None,
     };
-    assert_eq!(format!("{named:?}"), "NamedErase { position: 5, erase_ids: [\"0e\"], rows: 2, units: 1, .. }");
+    assert_eq!(format!("{named:?}"), "NamedErase { position: 5, erase_ids: [\"0e\"], rows: 2, units: 1, unread: None, .. }");
 }

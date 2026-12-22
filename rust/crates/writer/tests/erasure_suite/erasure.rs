@@ -4446,6 +4446,34 @@ async fn disposing_an_inherited_family_root_retires_the_adopted_lineage_key() {
     assert!(!lineage_secrets::has_birth(store, CHILD).await.unwrap(), "the root's birth record goes after the key");
 }
 
+/// Unrun. Two databases of one lost region share the lineage key that the partner Cell adopted. The first one that ends
+/// leaves it for the other, and the last one takes it along.
+#[tokio::test]
+async fn the_adopted_lineage_key_goes_with_the_last_import_of_the_family() {
+    use rtdb_keys::keyrings::{Key32, LineageKey};
+    use rtdb_lineage::lineage_secrets;
+    const FOUNDER: Uuid = Uuid::from_u128(0xf0);
+
+    let cell = Cell::new();
+    cell.set_keeper_interval(10, 10);
+    let erasure = cell.erasure();
+    let families = erasure.families();
+    let store = cell.store.as_ref();
+    families.adopt(&LineageKey::new(FOUNDER, Key32::new([6; 32]))).await.unwrap();
+    let lost = lineage_secrets::ReplacedRegion::new("east-cell", Uuid::from_u128(0xe1), "east", Timestamp(10)).unwrap();
+    let region = lineage_secrets::ReplacedRegions::default().followed_by(lost).unwrap();
+    for import in [CHILD, SIBLING] {
+        cell.create(import).await;
+        lineage_secrets::forget_birth(store, import).await.unwrap();
+        lineage_secrets::inherit_birth(store, import, FOUNDER, &region).await.unwrap();
+    }
+    for (import, kept) in [(CHILD, true), (SIBLING, false)] {
+        let ended = cell.end(import).await;
+        Collector::over(&erasure, cell.keeper_time(Uuid::from_u128(1))).dispose(&cell.logs.observer(ended.db()), ended).await.unwrap();
+        assert_eq!(families.holds(FOUNDER).await.unwrap(), kept, "{import}");
+    }
+}
+
 /// P6-07 (unrun). A birth that referenced a root and stopped before its manifest named the parent is refused once nothing
 /// else keeps that root. Control: one whose root is still registered is left to finish, and can.
 #[tokio::test]

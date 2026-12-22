@@ -191,6 +191,8 @@ pub async fn record_region_destruction(
 /// inherits its lost source's lineage, whose founder was never born in this storage domain. `replaced` names every region
 /// the family was taken from, the source's last, and is recorded first. A retry finds the same records, and a second
 /// database of the family keeps the times of the first; a family is not imported here from two losses of its own.
+/// The founder's permanent register lists `database` before its birth record is written, so that each import of the family
+/// finds the others there.
 pub async fn inherit_birth(store: &UnitStore, database: Uuid, founder: Uuid, replaced: &ReplacedRegions) -> Result<()> {
     if replaced.is_empty() { return Err(unnamed_region(database)); }
     require_foreign(store, database, founder).await?;
@@ -204,6 +206,7 @@ pub async fn inherit_birth(store: &UnitStore, database: Uuid, founder: Uuid, rep
         }
         Err(error) => return Err(error.into()),
     }
+    super::lineage::enter_import(store, founder, database).await?;
     write_family(store, database, FamilyBirth::Root(founder)).await
 }
 
@@ -610,6 +613,7 @@ mod tests {
         for member in [CHILD, GRANDCHILD, sibling] {
             assert_eq!(replaced_regions(store, member).await.unwrap(), lost_from("east", 1, 17));
         }
+        assert_eq!(crate::lineage::descendants(store, ROOT).await.unwrap(), [CHILD, sibling], "each import is listed under the founder");
         assert_eq!(inherit_birth(store, Uuid::from_u128(6), ROOT, &lost_from("west", 2, 17)).await.unwrap_err().code.name, "rtdb/birth-record");
 
         write_birth(store, OTHER, OTHER).await.unwrap();

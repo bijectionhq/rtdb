@@ -482,6 +482,9 @@ rule ImageDigestHidesItsObject {
 -- The issuer's writer finishes a prepared entry when it opens again.
 -- After a declared loss nobody finishes it: it is among the writes above the surviving root that the loss reports as lost, and its caller must ask the successor again.
 -- The release of the lost database flags every living relative, older forks included, with the erases that the ledger still describes and with the range that nobody can name.
+-- An entry of the ledger that is damaged for good keeps no file: its erase is named by its position and by what still opens, and the damage raises an incident of its own.
+-- The incident of a lost erase is raised only if an erase is known to be lost: the ledger names one above the mark, or the End knew of a masking record above both the mark and the surviving point.
+-- A loss is sealed only with a successor that continues it, because nothing else would ever release what the lost database stored.
 -- A disposal, and the release of a declared loss, first close the database to new readers in the lineage register that admits its forks. From then on no fork edge opens, and a child links only while its own edge is open there. Only after that do they read who else reads.
 -- While a retention hold still admits forks, nobody is said to read nothing, so an owed erase is published or the mark stays open.
 -- A fork inherits the flags of its ancestors.

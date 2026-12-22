@@ -1050,7 +1050,7 @@ pub fn skips_coverage_step<S>(ending: &EndingStep<S>) -> bool {
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
 pub enum FamilyReaders {
-    /// The register was not read whole, or its founder was born elsewhere.
+    /// The register was not read whole, or does not list the database.
     Unknown,
     /// Every other member is itself admitted to disposal.
     Nobody,

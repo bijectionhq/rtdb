@@ -461,17 +461,11 @@ pub fn loss(name: &str, db: Db, head: Head, successor: Db, evidence: &LossEviden
 }
 
 /// The `End` a declared loss seals: the CAS without a quorum fence, carrying `evidence`, at the durable point
-/// `continued` names (its checkpoint, or the birth basis). Without `continued`, the database had no durable point, and
-/// nothing continues it.
-pub fn lost(evidence: &LossEvidence, continued: Option<Continued>) -> Next {
-    let evidence = log_evidence(evidence);
-    match continued {
-        Some(continued) => {
-            let (successor, durable) = continued.into_parts();
-            Next::End(Ending::Lost { evidence, durable, successor: Some(successor) })
-        }
-        None => Next::End(Ending::Lost { evidence, durable: None, successor: None }),
-    }
+/// `continued` names (its checkpoint, or the birth basis). A loss that nothing continues is never sealed: no release would
+/// ever free what the lost database stored.
+pub fn lost(evidence: &LossEvidence, continued: Continued) -> Next {
+    let (successor, durable) = continued.into_parts();
+    Next::End(Ending::Lost { evidence: log_evidence(evidence), durable, successor: Some(successor) })
 }
 
 pub fn log_evidence(evidence: &LossEvidence) -> logkeeper_contract::LossEvidence {

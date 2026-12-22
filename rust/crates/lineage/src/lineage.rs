@@ -1492,6 +1492,12 @@ pub async fn descendants(store: &UnitStore, database: Uuid) -> Result<Vec<Uuid>>
     custody::scope(store, database).await
 }
 
+/// Lists `database`, imported from a lost region, in the permanent register of `founder`, which was never born in this
+/// storage domain. No fork of the founder happens here, so the register holds the imports of its family and nothing else.
+pub(crate) async fn enter_import(store: &UnitStore, founder: Uuid, database: Uuid) -> Result<()> {
+    custody::register(store, founder, database).await
+}
+
 /// The retained route to the actual catalog source, nearest loss first.
 /// Only the terminal edge may be a fork. A missing parent never completes a route.
 #[derive(Debug, PartialEq, Eq)]

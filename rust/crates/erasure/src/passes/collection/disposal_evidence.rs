@@ -46,7 +46,7 @@ pub enum UnreadWait {
     MaskingMark,
     /// The stored roots and packs reach past the checked end.
     StoredPastEnd,
-    /// The fork family is unreadable, or its founder was born in another storage domain.
+    /// The fork family is unreadable, or its register does not list the database.
     Family,
     /// A fork of the database, or of a relative that ended, is still under way.
     ForkStaging,
@@ -75,8 +75,8 @@ impl std::fmt::Display for UnreadWait {
                         A repeated order does not change the first one. {certified}"),
             Self::MaskingMark => write!(f, "The database has no masking mark that could be closed, so an erase can still be under way. {certified} {never}"),
             Self::StoredPastEnd => write!(f, "The stored generations reach past the end of the log. {certified}"),
-            Self::Family => write!(f, "The members of the fork family are not all known. It continues once the family's register can be read; \
-                        a founder born in another storage domain never qualifies. {certified}"),
+            Self::Family => write!(f, "The members of the fork family are not all known. It continues once the family's register can be read and \
+                        lists the database. {certified}"),
             Self::ForkStaging => write!(f, "A fork of the database is still being staged. It continues once the staging ends."),
             Self::StillForkable => write!(f, "The drop retains the database, and until that hold ends it can still be forked. It continues then."),
             Self::OwedErase { code } => write!(f, "The log may hold an erase that the living relatives never got, and publishing it was \
@@ -153,8 +153,8 @@ pub(in crate::passes) enum Relatives {
     Open,
     /// A fork is under way, or a child stands in one register and not in the other.
     UnderWay,
-    /// The founder was born in another storage domain, whose members this domain's register does not list.
-    Abroad,
+    /// The family's register does not list the database, or nothing says where its founder was born.
+    Unlisted,
 }
 
 impl Relatives {
@@ -163,7 +163,7 @@ impl Relatives {
             Self::Named(_) => None,
             Self::Open => Some(UnreadWait::StillForkable),
             Self::UnderWay => Some(UnreadWait::ForkStaging),
-            Self::Abroad => Some(UnreadWait::Family),
+            Self::Unlisted => Some(UnreadWait::Family),
         }
     }
 }
@@ -177,6 +177,10 @@ impl Relatives {
 /// 3. The family's permanent register is read last. A child is entered there before its link is, so it names each child of
 ///    step 2. A child that only step 2 names is under way. One that only the register names never linked and never can, so
 ///    its id is spent here.
+///
+/// The founder of a family imported from a lost region was never born here, and its register lists each import instead. Two
+/// imports of one family hold copies of the same rows, so each is a relative of the other. A member that only the lost region
+/// had reads nothing here: what that region still stores is the wait of [`lineage_secrets::replaced_regions`].
 pub(in crate::passes) async fn relatives(store: &UnitStore, records: &CollectionRecords<'_>, database: Uuid) -> Result<Relatives> {
     let (mut ended, mut living) = (BTreeSet::from([database]), BTreeSet::new());
     let mut pending = vec![database];
@@ -201,18 +205,25 @@ pub(in crate::passes) async fn relatives(store: &UnitStore, records: &Collection
         }
     }
     let founder = lineage_secrets::lineage_of(store, database).await?;
-    if !lineage_secrets::has_birth(store, founder).await? || lineage_secrets::lineage_of(store, founder).await? != founder {
-        return Ok(Relatives::Abroad);
-    }
+    let imported = !lineage_secrets::has_birth(store, founder).await?;
+    let known = if imported {
+        !lineage_secrets::replaced_regions(store, database).await?.is_empty()
+    } else {
+        lineage_secrets::lineage_of(store, founder).await? == founder
+    };
+    if !known { return Ok(Relatives::Unlisted); }
     let mut members: BTreeSet<Uuid> = lineage::descendants(store, founder).await?.into_iter().collect();
-    members.insert(founder);
-    if !members.contains(&database) { return Ok(Relatives::Abroad); }
+    if !imported { members.insert(founder); }
+    if !members.contains(&database) { return Ok(Relatives::Unlisted); }
     if !living.is_subset(&members) { return Ok(Relatives::UnderWay); }
     for member in members {
         if ended.contains(&member) || living.contains(&member) || records.disposal_admitted(member).await? { continue; }
         let recorded = lineage::lineage(store, member).await?;
         // A spent id was refused at its birth or has ended.
         if recorded.birth_refused() { continue; }
+        // An import that is not born yet, or never will be. It is born from the image of the lost region, not through a
+        // database of this one.
+        if imported && recorded.parent().is_none() && !lineage_secrets::has_birth(store, member).await? { continue; }
         // An attempt that stopped before its link, on a parent that now takes none. Its id is spent, so that no retry waits
         // on it and no list names it as a reader.
         if recorded.parent().is_some_and(|parent| ended.contains(&parent)) {
@@ -601,6 +612,23 @@ mod tests {
         lineage::record_child(&store, parent, fork, birth, None).await.unwrap();
         lineage::open_birth_edge(&store, fork, late, 0, attempt, i64::MAX, None).await.unwrap();
         assert_eq!(known().await, Relatives::Named(BTreeSet::from([fork])));
+    }
+
+    /// Unrun. Two databases of one family are imported from a lost region, and one of them is forked.
+    #[tokio::test]
+    async fn the_imports_of_one_family_are_relatives_although_their_founder_was_born_elsewhere() {
+        let store = rtdb_unit_store::memory::units();
+        let records = CollectionRecords::new(&store);
+        let [founder, first, second, fork] = [1, 2, 3, 4].map(Uuid::from_u128);
+        let lost = lineage_secrets::ReplacedRegion::new("east-cell", Uuid::from_u128(9), "east", rtdb_value::timestamp::Timestamp(10)).unwrap();
+        let regions = lineage_secrets::ReplacedRegions::default().followed_by(lost).unwrap();
+        for import in [first, second] { lineage_secrets::inherit_birth(&store, import, founder, &regions).await.unwrap(); }
+        lineage::open_birth_edge(&store, second, fork, 0, Uuid::from_u128(9), i64::MAX, None).await.unwrap();
+        lineage::record_child(&store, second, fork, lineage::Birth::fork(7, None, None), None).await.unwrap();
+        lineage_secrets::write_birth(&store, fork, second).await.unwrap();
+        lineage::close_to_readers(&store, first).await.unwrap();
+        // The fork of the other import reads the same rows too.
+        assert_eq!(relatives(&store, &records, first).await.unwrap(), Relatives::Named(BTreeSet::from([second, fork])));
     }
 
     #[tokio::test]
