@@ -256,6 +256,9 @@
 -- A failed admission read places no segment, and an earlier reading never stands in for it.
 -- A keeper that read only an earlier generation creates no segment that names a later one.
 -- An append that every member refuses because its segment names an admission from before a build removal is definite Expired and leaves no record on the old segment.
+-- A sent append that every member refused for want of space is definite too (`SegmentLogError::Refused`, `rtdb/append-refused`): no member can hold it, so its write is answered as not applied and retryable.
+-- The writer signed that batch, so it never sends the same frames again: it rolls onto a fresh segment and decides the retry anew.
+-- `Busy` before a send is another fact: the pipeline has no room, nothing was claimed and the writer waits.
 -- A member lookup reads only the walk to the keeper's leaf and never a keeper presence object.
 -- Discovery preserves every live IPv6 endpoint for the keeper, and the Logkeeper transport dials those endpoints.
 -- The peer certificate must name the requested keeper.

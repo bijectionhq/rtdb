@@ -2052,3 +2052,9 @@ Written, not run (no cargo, no terraform under the owner rule):
 - refactor(writer): a withdrawn writer acknowledges nothing more (Confirmed::acknowledge, Verus final_acknowledgement discharges SuccessorCut.Final).
   Owes `cargo test --locked -p rtdb-writer`, Verus `retained_watch_ack` (baseline + publish_acknowledge_any_epoch, publish_acknowledge_backwards,
   publish_acknowledge_contract_without_order, final_without_withdrawal), and the shell gate with `multi-replay`.
+
+- fix(writer): settle an append that every keeper refused as definite, and roll before the retry.
+  `SegmentLogError::Refused` maps Logkeeper's `Definite(Busy)` for a sent append only. A burst does not resend the refused frames.
+  Owes `cargo test --locked -p rtdb-log -p rtdb-writer`, including `a_sent_append_that_every_member_refused_is_definite_and_names_no_outage`
+  and `an_append_every_member_refused_is_answered_as_not_applied_and_the_writer_rolls`. Unbuilt.
+  The test injects the refusal. It does not show that real keepers short of space give it.

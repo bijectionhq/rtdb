@@ -132,6 +132,9 @@ pub enum SegmentLogError {
     /// Definite: the segment reached its lifetime and nothing of the batch was appended. The writer rolls onto a fresh
     /// segment before it appends again, and is never withdrawn.
     Expired,
+    /// Definite: every member refused the sent batch and none can hold it. The writer signed the batch, so it rolls onto a
+    /// fresh segment before it appends again, and is never withdrawn.
+    Refused,
     /// No keeper accepted the proposed ceiling.
     WallAhead { wall_us: i64 },
     Conflict { head: Lsn },
@@ -1572,8 +1575,11 @@ impl AppendFailure {
         }
     }
 
+    /// The outcome of an append that was sent. There `Busy` says that every member refused the batch. Before a send it
+    /// says only that the pipeline has no room, and [`Self::of`] leaves that to the caller.
     pub fn of_verified(error: VerifiedAppendError) -> Self {
         match error {
+            VerifiedAppendError::Write(WriteError::Definite(Refusal::Busy)) => Self::Definite(SegmentLogError::Refused),
             VerifiedAppendError::Write(error) => Self::of(error),
             VerifiedAppendError::InvalidAck(AppendVerificationError::EndMismatch { .. }) => {
                 Self::Unknown(SegmentLogError::Unavailable)
@@ -2511,6 +2517,7 @@ pub fn segment_log_error(error: SegmentLogError) -> Anomaly {
         }
         SegmentLogError::WallAhead { .. } | SegmentLogError::PastEnd { .. } => crate::errors::REFUSED_CONFLICT,
         SegmentLogError::Expired => crate::errors::SEGMENT_EXPIRED,
+        SegmentLogError::Refused => crate::errors::APPEND_REFUSED,
         SegmentLogError::Ended { split: true, .. } => return Anomaly::ended(),
         SegmentLogError::Ended { split: false, .. } => crate::errors::DATABASE_ENDED,
         SegmentLogError::Conflict { .. } => crate::errors::LOG_CONFLICT,
@@ -2547,6 +2554,16 @@ impl QuorumHead {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_sent_append_that_every_member_refused_is_definite_and_names_no_outage() {
+        let refused = AppendFailure::of_verified(VerifiedAppendError::Write(WriteError::Definite(Refusal::Busy)));
+        assert_eq!(refused, AppendFailure::Definite(SegmentLogError::Refused));
+        let error = segment_log_error(SegmentLogError::Refused);
+        assert_eq!(error.code, crate::errors::APPEND_REFUSED);
+        assert_eq!(error.effect(), rtdb_value::error::OutcomeEffect::NotApplied);
+        assert_eq!(AppendFailure::of(WriteError::Definite(Refusal::Busy)), AppendFailure::Definite(SegmentLogError::Unavailable));
+    }
 
     #[derive(Default)]
     struct ProbeProtection {

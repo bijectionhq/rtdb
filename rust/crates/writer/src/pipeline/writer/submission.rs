@@ -885,7 +885,11 @@ fn handle_append_failure<'a>(
             } if batch.member_ceiling.is_some() => Some(*wall_us),
             _ => None,
         }).max();
-        if definite && (wall_ahead.is_some() || !*resent && !stage.is_stopped()) {
+        // The frames are sealed for a segment that takes no later append, so only a new decision can land on the next one.
+        let refused = failures.iter().any(|(_, failure)| matches!(failure, AppendFailed::Definite {
+            error: AttemptError::SegmentLog(SegmentLogError::Refused), ..
+        }));
+        if definite && !refused && (wall_ahead.is_some() || !*resent && !stage.is_stopped()) {
             stage.reopen_gate();
             if wall_ahead.is_none() && let Some((prep, gate)) = stage.take_preparing() {
                 let outcome = match prep.task.await {

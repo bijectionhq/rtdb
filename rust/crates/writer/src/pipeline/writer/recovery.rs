@@ -20,6 +20,7 @@ pub(super) fn resume_position(stream: FrameCoordinates, head: Lsn, through: Vers
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum AttemptFailureKind {
     Unsent,
+    /// Nothing of the batch was appended, and the segment takes no later append: the writer rolls.
     Expired,
     DefiniteSegmentLog,
     Indefinite,
@@ -33,8 +34,8 @@ impl AttemptFailureKind {
         match error {
             AttemptError::BeforeAppend(_) => Self::Unsent,
             // Logkeeper's contract: "Expired: nothing of this batch was appended; retry on a new segment at the same
-            // position."
-            AttemptError::SegmentLog(SegmentLogError::Expired) => Self::Expired,
+            // position." A batch every member refused leaves the same: its writer signed that position and must reseal.
+            AttemptError::SegmentLog(SegmentLogError::Expired | SegmentLogError::Refused) => Self::Expired,
             AttemptError::SegmentLog(
                 SegmentLogError::PastEnd { .. }
                 | SegmentLogError::Ended { split: true, .. }
@@ -692,6 +693,7 @@ mod tests {
         let refusals = [
             SegmentLogError::Fenced,
             SegmentLogError::Expired,
+            SegmentLogError::Refused,
             SegmentLogError::PastEnd { last_allowed: Lsn(9), end: None },
             SegmentLogError::Unauthorized,
             SegmentLogError::Ended { size: Lsn(9), split: true },

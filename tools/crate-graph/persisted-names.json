@@ -1768,6 +1768,7 @@
    "rtdb/allocation-failed",
    "rtdb/allocation-overflow",
    "rtdb/already-present",
+   "rtdb/append-refused",
    "rtdb/array-layout",
    "rtdb/arrow-array-type",
    "rtdb/arrow-cell",

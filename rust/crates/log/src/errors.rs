@@ -69,6 +69,9 @@ pub const REFUSED_UNAVAILABLE: Code = Code::new("rtdb.multi/log-refused-unavaila
 pub const ROOT_BEYOND_TAIL: Code = Code::new("rtdb/root-beyond-tail", Kind::Fault(FaultKind::Internal));
 /// The code of a park whose root and the log's recovered end disagree: the park retries over a fresh root.
 pub const ROOT_UNSETTLED: Code = Code::new("rtdb.multi/root-unsettled", Kind::Busy(BusyKind::Busy));
+/// An append that every keeper refused, so none can hold it: the keepers of its segment have no space for it. The writer
+/// rolls before it appends again, and a retry lands on the fresh segment.
+pub const APPEND_REFUSED: Code = Code::new("rtdb/append-refused", Kind::Busy(BusyKind::FlushPressure));
 /// A write the log refused, appending nothing, because its segment reached its lifetime: the writer rolls at once, and a
 /// retry lands on the fresh segment.
 pub const SEGMENT_EXPIRED: Code = Code::new("rtdb/segment-expired", Kind::Unavailable(UnavailableKind::SegmentExpired));

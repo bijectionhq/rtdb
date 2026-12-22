@@ -4130,6 +4130,26 @@ async fn a_segment_log_keeps_several_batches_in_flight_and_a_definite_failure_fa
     assert!(matches!(behind.await, Err(AppendFailure::Unknown(_))), "unknown on one batch is unknown for every batch behind it");
 }
 
+/// Every member refused the sent batch, so the write is answered as not applied and retryable. The writer rolls before it
+/// appends again, and the retry of the same key lands once.
+#[tokio::test]
+async fn an_append_every_member_refused_is_answered_as_not_applied_and_the_writer_rolls() {
+    let cell = Cell::new();
+    let (faults, mut writer) = faulted(&cell).await;
+    writer.apply_transaction(&put(1, 1, "before")).await.unwrap();
+    let before = writer.db_log.seat().unwrap().segment().id;
+
+    faults.inject(LogCall::Append, WriteError::Definite(Refusal::Busy));
+    let refused = writer.apply_transaction(&put(2, 2, "refused")).await.unwrap_err();
+    assert_eq!(refused.code, rtdb_log::errors::APPEND_REFUSED);
+    assert_eq!(refused.effect(), rtdb_value::error::OutcomeEffect::NotApplied);
+
+    let retried = writer.apply_transaction(&put(2, 2, "refused")).await.unwrap();
+    assert!(!retried.replayed, "nothing of the refused send was applied");
+    assert_ne!(writer.db_log.seat().unwrap().segment().id, before, "the retry is on a fresh segment");
+    assert_eq!(visible_docs(&writer).await, 2);
+}
+
 #[tokio::test]
 async fn a_burst_batch_refused_before_anything_was_sent_is_sent_again_at_its_positions_and_every_write_commits() {
     let cell = Cell::new();
