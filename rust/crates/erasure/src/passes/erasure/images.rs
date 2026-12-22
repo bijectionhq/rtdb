@@ -10,7 +10,7 @@
 use rtdb_keys::lineage::ErasedPlaces;
 use rtdb_log::{DatabaseLog, Witnessed, deadline::{CopyBasis, EndedCopies}};
 use sha2::{Digest, Sha256};
-use rtdb_fold_persisted::{catalog::{BoundedCatalog, PageCache, database_id, page_directory, root_ref}, history::DbHead};
+use rtdb_fold_persisted::{catalog::{BoundedCatalog, PageCache, database_id, page_directory, root_ref}, durable_roots::staged_selection::StagedSelection, history::DbHead};
 use rtdb_reclaim_ledger::collection::Claim;
 use rtdb_unit_store::{publication::claims::Claimant, unit_name::KeyFamily};
 use rtdb_value::coord::{Basis, Lsn};
@@ -298,6 +298,13 @@ impl Collector {
             Err(error) if error.code == crate::errors::ROOT_DAMAGED => return Ok(false),
             retained => retained?.cut,
         };
+        // A fork that never woke keeps the selection it was born with, which only its first writer turns into a record.
+        if cut.published.is_empty()
+            && let Some(selection) = StagedSelection::of(store.as_ref(), self.storage.units().keys(), member).await?
+            && selection.opens().await?
+        {
+            return Ok(true);
+        }
         let Covered::Image(root) = covered_root(store.as_ref(), member, &cut).await? else { return Ok(false) };
         if root.is_none_or(|root| !root.owed().is_empty()) { return Ok(true); }
         // A database that published no root of its own stands on the root of its birth.

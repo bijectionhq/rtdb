@@ -428,7 +428,7 @@ No erase relies on those keys, because each stored copy of a record's ciphertext
 | the birth root of a filtered fork, which keeps the selection sealed under the key of the birth record | the drop destroys that key with the copy in the birth root (`puncture_staged_filter`) |
 | the birth root of a loss successor | it keeps no selection (`ForkRoot::after_loss`) |
 
-The segments of an ended database are retired without a puncture of any record. There the selection in its own birth root opens until the disposal deletes that root.
+The segments of an ended database are retired without a puncture of any record. The selection in its own birth root then still opens, so the review of an erase destroys its key before it settles the frames (`Collector::selection_held`).
 
 The pack stays until that drop is settled, however far the restorable floor has moved: `Archive::evidence_bound` stops at the first pack of a segment in `CollectionRecords::segments_owed_a_drop`. Those are the segments that a head installed or names, and the unsettled rows of the drop journal.
 A segment that still keeps its pack a day after no retry can need it raises `rtdb_erasure_segment_undropped_total`, and each pass names it again until the drop is settled. The segment that a writer appends to is left out.

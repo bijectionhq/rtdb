@@ -801,6 +801,7 @@ invariant ReplacedRegionIsOutstanding {
 -- Serving and recovery keyring copies: the punctured keyring revision, evidenced by the recovery region holding that revision or a later one (PunctureReachesEveryRegion).
 -- Checkpoint roots, fork-birth roots and restore regions: the same pass over every retained catalog K11 walks, fork edges and the root register included, so a root a child or restore still reads keeps its copy until a RewriteCondemned follow-up rewrites the reader's inherited file.
 -- Log frames: covered segment drop, which punctures every frame record and tombstones the segment key K_S in both key-home regions (Logkeeper keyhome), evidenced only by a Dropped disposition after the retirement settles; a Pending disposition is no evidence.
+-- The selection that a filtered fork was born with is one of its frames, because it names rows and its birth root keeps it sealed under the key of the birth record. No review settles the member while it opens. A member that published no root of its own is held as Unpublished and woken, and the drop of its first segment destroys the key. For an ended member, or one whose birth root was replaced, the review destroys it.
 -- A landed segment create owes its database and segment path even when genesis or the secondary follow never replies.
 -- Full and paged reconciliation refuse noncanonical outstanding paths rather than retiring a different spelling of the same number.
 -- Both regional listings must cover the fenced namespace, including unpublished attempts behind any saved cursor.

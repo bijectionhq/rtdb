@@ -475,6 +475,7 @@ A cold member does its share of an erase in a wake, early enough for the purge t
   The members of a family therefore wake at different times, and an hour is left for the issuer's pass to rewrite the files first.
 - **How often.** All erases that a member owes at an instant share one wake.
   The follow-up wakes it only while its newest root does not show the erase (`Collector::awaits_writer`), and the root that the wake leaves shows all of them.
+  A filtered fork keeps its selection, which names rows, in its birth root under the key of its birth record. A fork that never woke holds the erase as `Unpublished` and is woken too, because its first writer turns the selection into that record. Where the fork ended or a later root replaced its birth root, the review destroys the key itself.
   That is at most two wakes a day while the wakes succeed, however many erases the family has.
   If the reviews of two erases run on two nodes at the same moment, one instant can cost a second wake.
 - **What a wake costs.** One admission and one seat, the replay of what the member's root does not hold, one record for each erase it resolves, a flush with its root, and the park with its seal.

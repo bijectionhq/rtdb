@@ -2257,9 +2257,17 @@ class WriterShellTests(ShellCase):
 
     def test_a_staged_fork_filter_is_named_on_the_line_of_its_root(self):
         self.check_rejected_replacements(
-            "frame-address", "a fork's filter is staged and opened at the address of its birth record, on the line of its root",
-            "fork.line()?.address(rtdb_log::segment_log::next(Lsn(fork.at))?)",
-            ("Ok(FrameAddress::birth(rtdb_log::segment_log::next(Lsn(fork.at))?))",),
+            "frame-address", "the birth record of a fork is sealed on the line of its root",
+            "self.line()?.address(rtdb_log::segment_log::next(Lsn(self.at))?)",
+            ("Ok(rtdb_history::frame_header::FrameAddress::birth(rtdb_log::segment_log::next(Lsn(self.at))?))",),
+        )
+        self.check_rejected_replacements(
+            "frame-address", "the puncture of a staged selection names the address it was staged at",
+            "address: birth_address(fork)?, sealed", ("address: FrameAddress::birth(Lsn(fork.at + 1)), sealed",),
+        )
+        self.check_rejected_replacements(
+            "frame-address", "a key home that does not answer never says that a selection is closed",
+            "            Err(error) => Err(error),\n        }", ("            Err(_) => Ok(false),\n        }",),
         )
 
     def test_only_a_fork_at_a_point_is_sealed_above_its_log_position(self):

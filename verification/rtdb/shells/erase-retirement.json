@@ -9,7 +9,15 @@
     {
       "paths": ["rust/crates/erasure/src/passes/erasure/frames.rs"],
       "require": {
-        "a missing entry alone cannot settle a member review": "(?s)fn reviewed\\(.*?Ok\\(None\\) => \\{\\s*if let Some\\(disposal\\) = CollectionRecords::new\\(store\\)\\.disposal_settled\\(issuer\\)\\.await\\?\\s*&& disposal\\.lease_deadline\\.judge\\(self\\.time\\.witness_scope\\(\\)\\.await\\?\\) == DeadlineVerdict::Past\\s*\\{\\s*return Ok\\(None\\);\\s*\\}\\s*return Err\\(Anomaly::from_code\\(rtdb_log::errors::LOG_UNAVAILABLE,.*?Err\\(error\\) if error\\.code == rtdb_erase_ledger::errors::ERASE_RETIRED => return Ok\\(None\\),"
+        "a missing entry alone cannot settle a member review": "(?s)fn reviewed\\(.*?Ok\\(None\\) => \\{\\s*if let Some\\(disposal\\) = CollectionRecords::new\\(store\\)\\.disposal_settled\\(issuer\\)\\.await\\?\\s*&& disposal\\.lease_deadline\\.judge\\(self\\.time\\.witness_scope\\(\\)\\.await\\?\\) == DeadlineVerdict::Past\\s*\\{\\s*return Ok\\(None\\);\\s*\\}\\s*return Err\\(Anomaly::from_code\\(rtdb_log::errors::LOG_UNAVAILABLE,.*?Err\\(error\\) if error\\.code == rtdb_erase_ledger::errors::ERASE_RETIRED => return Ok\\(None\\),",
+        "no erase settles the frames of a fork whose staged selection still opens": "if through\\.is_ok\\(\\) && let Some\\(held\\) = self\\.selection_held\\(log\\.database\\(\\), head\\)\\.await\\? \\{\\s*return Ok\\(Err\\(held\\)\\);\\s*\\}\\s*Ok\\(through\\)",
+        "a selection that a first writer still needs holds the erase, and any other is destroyed": "if !selection\\.opens\\(\\)\\.await\\? \\{ return Ok\\(None\\); \\}\\s*let ended = head\\.is_none_or\\(\\|head\\| matches!\\(head\\.value, Head::End \\{ \\.\\. \\}\\)\\);\\s*if !ended && super::super::collection::read_cut\\(store, member\\)\\.await\\?\\.published\\.is_empty\\(\\) \\{\\s*return Ok\\(Some\\(FramesHeld::Unpublished\\)\\);\\s*\\}\\s*selection\\.destroy\\(\\)\\.await\\?;\\s*Ok\\(None\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/erasure/src/passes/erasure/images.rs"],
+      "require": {
+        "a fork that never woke is woken for the selection it still keeps": "if cut\\.published\\.is_empty\\(\\)\\s*&& let Some\\(selection\\) = StagedSelection::of\\([^\\n]*\\)\\.await\\?\\s*&& selection\\.opens\\(\\)\\.await\\?\\s*\\{\\s*return Ok\\(true\\);\\s*\\}\\s*let Covered::Image"
       }
     },
     {

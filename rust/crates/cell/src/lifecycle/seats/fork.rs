@@ -801,7 +801,8 @@ impl Seats {
         let staged = storage.record_keys().open_staged_fork_filter(child.0, fork).await?;
         if time_micros != target.cut.time_micros
             || fork.filtered.is_some() != target.filter.is_some()
-            || staged.as_ref().map(|opening| &opening.filter) != target.filter.as_ref()
+            // An erase can have destroyed the selection of a fork that ended before it wrote its birth.
+            || staged.as_ref().is_some_and(|opening| Some(&opening.filter) != target.filter.as_ref())
         {
             return Err(conflict());
         }

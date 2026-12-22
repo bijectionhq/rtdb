@@ -30,6 +30,8 @@ mod object_frame;
 pub mod publication;
 pub mod retained;
 mod root_layout;
+pub mod staged_selection;
+
 pub use fetch::{ParentLogs, ParentRoots, StoredRoots};
 
 use object_frame::Unframed;
@@ -205,6 +207,11 @@ impl ForkRoot {
     /// The line of a child born on this root: its log follows `at` and its versions follow `frontier`.
     pub fn line(&self) -> Result<rtdb_history::frame_header::FrameCoordinates> {
         rtdb_history::frame_header::FrameCoordinates::aligned_at(Lsn(self.at), self.frontier)
+    }
+
+    /// Where the birth record of a child born on this root is sealed, and with it the child's staged selection.
+    pub fn birth_address(&self) -> Result<rtdb_history::frame_header::FrameAddress> {
+        self.line()?.address(rtdb_log::segment_log::next(Lsn(self.at))?)
     }
 
     /// The parent system time the child reads its inherited root as of, within the cap its basis names.

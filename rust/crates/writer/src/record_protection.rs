@@ -1,4 +1,5 @@
 use rtdb_unit_store::unit_store::UnitStore;
+use rtdb_fold_persisted::durable_roots::staged_selection::StagedSelection;
 use std::sync::Arc;
 
 use bytes::Bytes;
@@ -70,14 +71,8 @@ impl DomainRecordKeys {
     ) -> Result<()> {
         let Some(image) = fork.filtered_child(fork.parent, database) else { return Ok(()); };
         let founder = lineage_secrets::lineage_of(self.store.as_ref(), database).await?;
-        let at = rtdb_log::segment_log::next(logkeeper_contract::Lsn(fork.at))?;
-        match self.log_record_keys(database, founder)
-            .puncture(rtdb_history::frame_header::FrameAddress::birth(at), &image.sealed_filter).await
-        {
-            // The whole keyring was destroyed before.
-            Err(error) if error.code == rtdb_blob::error::UNIT_UNREADABLE => Ok(()),
-            outcome => outcome,
-        }
+        StagedSelection { keys: self.log_record_keys(database, founder), address: birth_address(fork)?, sealed: image.sealed_filter.clone() }
+            .destroy().await
     }
 
     /// The fork filter the birth record of `log`'s database carries, opened from its checked ciphertext; `None` for a
@@ -102,7 +97,7 @@ impl DomainRecordKeys {
 /// Where the birth record of a child born on `fork` is sealed: at the version after the root's, also where the log position
 /// is another. Its filter is staged under the same unit, so the puncture of the record erases both.
 fn birth_address(fork: &rtdb_fold_persisted::durable_roots::ForkRoot) -> Result<FrameAddress> {
-    fork.line()?.address(rtdb_log::segment_log::next(Lsn(fork.at))?)
+    fork.birth_address()
 }
 
 pub struct LogRecordProtection {

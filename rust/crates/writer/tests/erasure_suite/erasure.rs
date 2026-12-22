@@ -2205,6 +2205,65 @@ async fn one_wake_serves_every_erase_that_a_parked_member_owes() {
     }
 }
 
+/// Unrun. The birth root of a filtered fork keeps the fork's selection, which names rows. A fork that never woke wrote no
+/// frame, yet the erase waits for it and asks for a wake. A fork that ended before it woke has no writer to come, so the
+/// review destroys the key. No erase is settled while the selection opens.
+#[tokio::test]
+async fn an_erase_waits_for_the_selection_of_a_sleeping_filtered_fork_and_destroys_that_of_an_ended_one() {
+    use rtdb_erasure::{FrameStanding, FramesHeld};
+    use rtdb_fold_persisted::durable_roots::{put_birth_root, staged_selection::StagedSelection};
+    use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, persisted::history::ForkFrom};
+    use rtdb_history::{fork_filter::ForkFilter, lineage::{Audience, BirthStatement}};
+
+    let cell = Cell::new();
+    cell.at(1_000);
+    cell.create(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, 1).await;
+    parent.transact(put(1, 1, "kept")).await.unwrap();
+    parent.retained_root(None).await.unwrap();
+    let filter = ForkFilter::family(rtdb_value::id::TableRef::new("app", "rows"), b"person-17/").unwrap();
+    for child in [CHILD, SIBLING] {
+        let origin = parent.fork_root(child, ForkFrom::Head).await.unwrap();
+        let cut = parent.confirmed_head().await.unwrap().cut();
+        let terms = BirthStatement::new([0x5a; 32]).unwrap().over(Audience::Closed);
+        let birth = parent.filtered_birth(child, &origin, DEFAULT_HISTORY_WINDOW, &filter, cut, None, terms).await.unwrap();
+        put_birth_root(cell.store.as_ref(), child, &birth, None).await.unwrap();
+        cell.logs.observer(child).adopt_fork(birth.root, birth.basis).await.unwrap();
+    }
+    cell.at(2_000);
+    erase_unit(&cell, &mut parent, DATABASE, &[0x11; 16]).await;
+    parent.retained_root(None).await.unwrap();
+    let collector = || Collector::over(&cell.erasure(), cell.keeper_time(DATABASE));
+    let (position, _) = collector().run_erasures(DATABASE).await.unwrap().into_iter().next().unwrap();
+    let opens = async |child| {
+        let units = cell.units();
+        StagedSelection::of(units.as_ref(), units.keys(), child).await.unwrap().unwrap().opens().await.unwrap()
+    };
+    let review = async |child| collector().review_frames(&cell.logs.observer(child), DATABASE, position).await.unwrap();
+
+    let FrameStanding::Owed { held, .. } = review(CHILD).await else { panic!("the sleeping fork still opens its selection") };
+    assert_eq!(held, FramesHeld::Unpublished);
+    assert!(opens(CHILD).await, "the first writer of the fork needs it");
+    assert!(collector().awaits_writer(DATABASE, position, CHILD).await.unwrap(), "one wake turns it into a record");
+
+    cell.end(SIBLING).await;
+    assert_eq!(review(SIBLING).await, FrameStanding::Settled);
+    assert!(!opens(SIBLING).await, "the ended fork settled with its selection destroyed");
+
+    let mut child = cell.writer(CHILD, 1).await;
+    child.refresh().await.unwrap();
+    let parked = child.park_cold().await.unwrap();
+    child.seal_parked(parked).await.unwrap();
+    drop(child);
+    let mut child = cell.writer(CHILD, 1).await;
+    child.transact(put(2, 2, "after the wake")).await.unwrap();
+    let parked = child.park_cold().await.unwrap();
+    child.seal_parked(parked).await.unwrap();
+    cell.advance_by(100_000_000_000);
+    assert_eq!(review(CHILD).await, FrameStanding::Settled);
+    assert!(!opens(CHILD).await, "the record of the birth and the selection share one key");
+}
+
 /// C10-1: at the deadline margin a held frame raises an incident that names what holds it, and records no destruction.
 #[tokio::test]
 async fn frames_still_held_at_the_deadline_margin_raise_an_incident_and_stay_owed() {

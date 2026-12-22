@@ -46,7 +46,24 @@
         "rust/crates/writer/src/record_protection.rs"
       ],
       "require": {
-        "a fork's filter is staged and opened at the address of its birth record, on the line of its root": "\\.stage_fork_filter\\(birth_address\\(fork\\)\\?,\\s+filter\\)\\.await[\\s\\S]*?\\.open_staged_fork_filter\\(birth_address\\(fork\\)\\?,\\s+\\&image\\.sealed_filter\\)\\.await\\?;[\\s\\S]*?fn\\s*birth_address\\(fork:\\s*\\&rtdb_fold_persisted::durable_roots::ForkRoot\\)\\s*\\->\\s*Result<FrameAddress>\\s*\\{\\s*fork\\.line\\(\\)\\?\\.address\\(rtdb_log::segment_log::next\\(Lsn\\(fork\\.at\\)\\)\\?\\)"
+        "a fork's filter is staged and opened at the address of its birth record, on the line of its root": "\\.stage_fork_filter\\(birth_address\\(fork\\)\\?,\\s+filter\\)\\.await[\\s\\S]*?\\.open_staged_fork_filter\\(birth_address\\(fork\\)\\?,\\s+\\&image\\.sealed_filter\\)\\.await\\?;[\\s\\S]*?fn\\s*birth_address\\(fork:\\s*\\&rtdb_fold_persisted::durable_roots::ForkRoot\\)\\s*\\->\\s*Result<FrameAddress>\\s*\\{\\s*fork\\.birth_address\\(\\)",
+        "the puncture of a staged selection names the address it was staged at": "StagedSelection \\{ keys: self\\.log_record_keys\\(database, founder\\), address: birth_address\\(fork\\)\\?, sealed: image\\.sealed_filter\\.clone\\(\\) \\}\\s*\\.destroy\\(\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/durable_roots.rs"
+      ],
+      "require": {
+        "the birth record of a fork is sealed on the line of its root": "pub fn birth_address\\(&self\\) -> Result<rtdb_history::frame_header::FrameAddress> \\{\\s*self\\.line\\(\\)\\?\\.address\\(rtdb_log::segment_log::next\\(Lsn\\(self\\.at\\)\\)\\?\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/durable_roots/staged_selection.rs"
+      ],
+      "require": {
+        "a key home that does not answer never says that a selection is closed": "Ok\\(opening\\) => Ok\\(opening\\.is_some\\(\\)\\),\\s*(?://[^\\n]*\\s*)*Err\\(error\\) if error\\.code == rtdb_blob::error::UNIT_UNREADABLE => Ok\\(false\\),\\s*Err\\(error\\) => Err\\(error\\),"
       }
     },
     {

@@ -438,6 +438,19 @@ class HistoryShellTests(ShellCase):
              "if let Some(parent) = parent {"),
         ):
             self.check_rejected_replacements("erase-retirement", law, original, (mutant,))
+        for law, original, mutant in (
+            ("no erase settles the frames of a fork whose staged selection still opens",
+             "if through.is_ok() && let Some(held) = self.selection_held(log.database(), head).await? {",
+             "if through.is_err() && let Some(held) = self.selection_held(log.database(), head).await? {"),
+            ("a selection that a first writer still needs holds the erase, and any other is destroyed",
+             "return Ok(Some(FramesHeld::Unpublished));", "return Ok(None);"),
+            ("a selection that a first writer still needs holds the erase, and any other is destroyed",
+             "        selection.destroy().await?;\n", ""),
+            ("a fork that never woke is woken for the selection it still keeps",
+             "            && selection.opens().await?\n        {\n            return Ok(true);",
+             "            && selection.opens().await?\n        {\n            return Ok(false);"),
+        ):
+            self.check_rejected_replacements("erase-retirement", law, original, (mutant,))
 
     def test_physical_removal_by_unit_fingerprint_is_throttled_only_for_its_own_database_and_only_after_reprioritizing(self):
         shell = "erasure-removal"

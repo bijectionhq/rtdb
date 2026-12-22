@@ -4,9 +4,12 @@
 //! Neither destroys a frame written before it: that takes a covered drop of each segment holding one, with the segment
 //! key tombstoned in both regions and its leases past. A pending journal row proves no drop.
 //! A settled disposal, whole-log retirement or declared-loss settlement can cover the whole member log.
+//!
+//! The birth root of a filtered fork keeps the fork's selection, sealed under the key of the birth record. It names rows, so
+//! it counts as a frame of the member: no answer here settles an erase while it opens ([`Collector::selection_held`]).
 
 use logkeeper_contract::{Head, Lsn, Refusal, Versioned};
-use rtdb_fold_persisted::durable_roots::{self, ColdRoot};
+use rtdb_fold_persisted::durable_roots::{self, ColdRoot, staged_selection::StagedSelection};
 use rtdb_log::{DatabaseLog, Witnessed, database_scope::HeldSegment};
 use rtdb_reclaim_ledger::collection::{LostLog, SegmentRetirement, SegmentRetirementState, segment_collection_frontier};
 
@@ -209,7 +212,27 @@ impl Collector {
         {
             return Ok(Err(FramesHeld::KeyLease));
         }
+        if through.is_ok() && let Some(held) = self.selection_held(log.database(), head).await? {
+            return Ok(Err(held));
+        }
         Ok(through)
+    }
+
+    /// Whether the selection that `member` was born with still opens, once no other frame of it does. The first writer needs
+    /// it for the birth record, so a member that published no root of its own keeps it until a wake wrote that record
+    /// ([`Self::awaits_writer`]), and the drop of its segment destroys the key. Where the log ended, or a later root
+    /// replaced the birth root, nobody opens it any more, and the key is destroyed here.
+    async fn selection_held(&self, member: Uuid, head: Option<&Versioned<Head>>) -> Result<Option<FramesHeld>> {
+        let store = self.storage.store().as_ref();
+        if CollectionRecords::new(store).disposal_settled(member).await?.is_some() { return Ok(None); }
+        let Some(selection) = StagedSelection::of(store, self.storage.units().keys(), member).await? else { return Ok(None) };
+        if !selection.opens().await? { return Ok(None); }
+        let ended = head.is_none_or(|head| matches!(head.value, Head::End { .. }));
+        if !ended && super::super::collection::read_cut(store, member).await?.published.is_empty() {
+            return Ok(Some(FramesHeld::Unpublished));
+        }
+        selection.destroy().await?;
+        Ok(None)
     }
 
     /// The lowest published root that bounds the frames of `member` the erase covers. One whose object does not open is
