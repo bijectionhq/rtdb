@@ -435,7 +435,7 @@ theorem about_link {c x : Nat} (h : x ≠ c) : Edit.link c ≠ .link x ∧ ∀ i
 
 theorem about_unlink {c id : Nat} {linked : Bool} {x : Nat} (h : x ≠ c) :
     Edit.unlink c id linked ≠ .link x ∧ ∀ id' linked', Edit.unlink c id linked ≠ .unlink x id' linked' :=
-  ⟨fun e => nomatch e, fun _ _ e => h (Edit.unlink.inj e).1.symm⟩
+  ⟨(fun e => nomatch e), fun _ _ e => h (Edit.unlink.inj e).1.symm⟩
 
 /-- An idle register counts only living children. -/
 theorem Inv.idle {s : State} (inv : Inv s) {p c : Nat} (idle : (s p).edit = none) (here : c ∈ (s p).kids) :
@@ -867,13 +867,14 @@ theorem an_edit_can_always_be_finished {s : State} (runs : Runs start s) {p : Na
       cases f : (s c).free with
       | true =>
         have first := Step.spend p c id linked pending v kept f
-        have still : (put s c { s c with spent := true } p).edit = some (.unlink c id linked) := (put_edit rfl).trans pending
+        have still : (put s c { s c with spent := true } p).edit = some (.unlink c id linked) :=
+          (put_edit (r := { s c with spent := true }) rfl).trans pending
         have gone : (put s c { s c with spent := true } c).spent = true := at_put Register.spent rfl
         exact ⟨_, .step (.step .refl first) (.leave p c id linked still gone), at_put Register.edit rfl⟩
       | false =>
         have first := Step.refuse p c id linked pending v f
         have still : (put s c { s c with refused := some id } p).edit = some (.unlink c id linked) :=
-          (put_edit rfl).trans pending
+          (put_edit (r := { s c with refused := some id }) rfl).trans pending
         have answer : (put s c { s c with refused := some id } c).refused = some id :=
           at_put Register.refused rfl
         obtain ⟨t, step, over⟩ := refused_finishes still answer
@@ -1037,6 +1038,7 @@ theorem linked_put {s : State} {d : Nat} {r : Register}
     (own : ∀ c, c ∈ r.kids → (∀ id, r.edit ≠ some (.unlink c id false)) → Linked s d c) :
     ∀ p c, Linked (put s d r) p c → Linked s p c := by
   intro p c h
+  unfold Linked at h ⊢
   by_cases e : p = d
   · subst e
     rw [put_at] at h
@@ -1099,7 +1101,7 @@ theorem every_move_is_a_lifecycle_run {rule : Rule} {w v : World} (move : Move r
   | other step _ => exact .step .refl step
 
 theorem linked_edges {s : State} {d : Nat} {open_ : Bool} {p c : Nat} (h : Linked (put s d { s d with edges := open_ }) p c) :
-    Linked s p c := linked_put (fun _ m e => ⟨m, e⟩) p c h
+    Linked s p c := linked_put (r := { s d with edges := open_ }) (fun _ m e => ⟨m, e⟩) p c h
 
 theorem closed_move {w v : World} (move : Move asked w v) {p : Nat} (shut : w.closed p = true) :
     v.closed p = true ∧ ∀ c, Reader v p c → Reader w p c := by
@@ -1145,6 +1147,7 @@ theorem closed_move {w v : World} (move : Move asked w v) {p : Nat} (shut : w.cl
     · have linked' : Linked (put w.reg q { w.reg q with kids := x :: (w.reg q).kids, edit := some (.link x) }) p c := linked
       by_cases e : p = q
       · subst e
+        unfold Linked at linked'
         rw [put_at] at linked'
         rcases List.mem_cons.mp linked'.1 with same | here
         · have ok := allowed rfl
@@ -1152,7 +1155,8 @@ theorem closed_move {w v : World} (move : Move asked w v) {p : Nat} (shut : w.cl
           rw [same]
           exact .inl (of_decide_eq_true (admits_shut ok))
         · exact .inr ⟨here, fun _ held => by rw [idle] at held; exact no_edit held⟩
-      · rw [put_off _ e] at linked'
+      · unfold Linked at linked'
+        rw [put_off _ e] at linked'
         exact .inr linked'
   | other _ quiet =>
     refine ⟨shut, fun c h => ?_⟩
