@@ -113,6 +113,12 @@ mod simulation {
             Ok(Self { ca, next: AtomicU64::new(2) })
         }
 
+        pub(super) fn fork_snapshot(&self, effects: &Effects) -> Result<Self> {
+            let ca = self.ca.replay_at(effects.wall().clone(), 1 << 63);
+            let next = self.next.load(Ordering::Relaxed);
+            Ok(Self { ca, next: AtomicU64::new(next) })
+        }
+
         pub(super) async fn issue(&self, scope: PoolAddress, role: PoolRole, now: SystemTime) -> Result<(NodeSubject, NodeIdentity)> {
             static SLOTS: parking_lot::Mutex<Vec<Arc<Slot>>> = parking_lot::Mutex::new(Vec::new());
             let serial = self.next.fetch_add(1, Ordering::Relaxed);
@@ -150,6 +156,8 @@ mod simulation {
 pub struct MemoryMedia {
     effects: Effects,
     registers: RegisterSpace,
+    #[cfg(feature = "sim")]
+    registers_store: Arc<MemoryBlobStore>,
     heads: Arc<keyhome::MemoryKeyBucket>,
     objects: Arc<MemoryBlobStore>,
     keepers: KeeperSet,
@@ -158,6 +166,8 @@ pub struct MemoryMedia {
     authority: Authority,
     keys: LocalKeyService,
     key_home: KeyHomeMedia,
+    #[cfg(feature = "sim")]
+    kms_key: [u8; 32],
     #[cfg(feature = "sim")]
     recovery: Arc<crate::logkeeper_logs::RecoveryKeyBucket>,
     #[cfg(feature = "sim")]
@@ -224,11 +234,14 @@ impl MemoryMedia {
             Arc::new(keyhome::MemoryKms::new(keyhome::Key32::new(kms_key), effects.entropy().clone())),
             &effects,
         );
-        let (registers, _) = MemoryBlobStore::new(format!("{MEMORY_CELL}-registers")).open_with_retirement(&StorageRoot::root())?;
+        let registers_store = MemoryBlobStore::new(format!("{MEMORY_CELL}-registers"));
+        let (registers, _) = registers_store.open_with_retirement(&StorageRoot::root())?;
         Ok(Self {
             keys: LocalKeyService::new(effects.entropy().clone()),
             effects,
             registers: registers.registers,
+            #[cfg(feature = "sim")]
+            registers_store,
             heads: Arc::new(keyhome::MemoryKeyBucket::new("logkeeper")),
             objects: MemoryBlobStore::new(MEMORY_CELL),
             keepers: set,
@@ -237,8 +250,95 @@ impl MemoryMedia {
             authority,
             key_home,
             #[cfg(feature = "sim")]
+            kms_key,
+            #[cfg(feature = "sim")]
             recovery,
             #[cfg(feature = "sim")]
+            primary,
+        })
+    }
+
+    #[cfg(feature = "sim")]
+    /// Forks a quiescent simulated cell's entire persistent and in-memory distributed state
+    /// (`SimKeeperStore`s + `SimDisk` durable/unflushed WAL tails, `MemoryBlobStore` sealed objects,
+    /// `RegisterSpace` cell registers, `KeyHome` buckets, `LocalKeyService` generations, and CA
+    /// identity serials) onto independent `effects` with zero replay from step 0.
+    pub fn fork_snapshot(&self, effects: Effects) -> Result<Self> {
+        use futures::FutureExt as _;
+        use logkeeper_proto::{Bucket as _, Condition, Objects as _};
+
+        fn clone_key_bucket(src: &keyhome::MemoryKeyBucket) -> keyhome::MemoryKeyBucket {
+            let versioning = src
+                .versioning()
+                .now_or_never()
+                .expect("MemoryKeyBucket::versioning is immediate")
+                .expect("MemoryKeyBucket::versioning succeeds");
+            let dst = keyhome::MemoryKeyBucket::with_versioning(src.name(), versioning);
+            for path in src.paths() {
+                if let Some((bytes, _tag)) = src
+                    .get(&path)
+                    .now_or_never()
+                    .expect("MemoryKeyBucket::get is immediate")
+                    .expect("MemoryKeyBucket::get succeeds")
+                {
+                    let _ = dst
+                        .put_if(&path, bytes, Condition::Absent)
+                        .now_or_never()
+                        .expect("MemoryKeyBucket::put_if is immediate");
+                }
+            }
+            dst
+        }
+
+        let (keepers, ports) = self.ports.fork_snapshot(&effects)?;
+        let registers_store = self.registers_store.fork_snapshot();
+        let (registers_opened, _) = registers_store.open_with_retirement(&StorageRoot::root())?;
+        let objects = self.objects.fork_snapshot();
+        let heads = Arc::new(clone_key_bucket(&self.heads));
+        let primary = Arc::new(crate::logkeeper_logs::RecoveryKeyBucket {
+            inner: clone_key_bucket(&self.primary.inner),
+            faults: Default::default(),
+        });
+        let recovery = Arc::new(crate::logkeeper_logs::RecoveryKeyBucket {
+            inner: clone_key_bucket(&self.recovery.inner),
+            faults: Default::default(),
+        });
+        keepers.read_keys(rtdb_log::memory::key_copies(primary.clone(), recovery.clone()));
+        let key_home = KeyHomeMedia::new(
+            StorageDomain::new(MEMORY_DOMAIN)?,
+            primary.clone(),
+            recovery.clone(),
+            Arc::new(keyhome::MemoryKms::new(
+                keyhome::Key32::new(self.kms_key),
+                effects.entropy().clone(),
+            )),
+            &effects,
+        );
+        let authority = match &self.authority {
+            Authority::Simulated(cluster) => Authority::Simulated(cluster.fork_snapshot(&effects)?),
+            Authority::Local(_) => {
+                return Err(Anomaly::from_code(
+                    crate::errors::MEMORY_MEDIA,
+                    "MemoryMedia::fork_snapshot requires simulated media",
+                ));
+            }
+        };
+        let keys = self.keys.fork_snapshot(effects.entropy().clone());
+        let network = Arc::new(MemoryNetwork::new(Arc::clone(effects.monotonic())));
+        Ok(Self {
+            effects,
+            registers: registers_opened.registers,
+            registers_store,
+            heads,
+            objects,
+            keepers,
+            ports,
+            network,
+            authority,
+            keys,
+            key_home,
+            kms_key: self.kms_key,
+            recovery,
             primary,
         })
     }

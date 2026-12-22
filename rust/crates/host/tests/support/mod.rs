@@ -469,4 +469,14 @@ impl CellMedia {
     pub fn trace(&self) -> Vec<TraceEntry> {
         self.scheduler.trace()
     }
+
+    /// Forks a quiescent cell's entire distributed simulation state (virtual clock continuity,
+    /// fault scheduler, 6 live `SimKeeperStore`s + `SimDisk` durable/unflushed WAL state, sealed
+    /// `MemoryBlobStore` objects, cell registers, `KeyHome` buckets, and `LocalKeyService`) onto
+    /// an independent branch seeded by `branch_seed` with zero replay from step 0.
+    pub fn fork_snapshot(&self, branch_seed: Seed, faults: Option<FaultPlan>) -> Result<Self> {
+        let scheduler = self.scheduler.fork_snapshot(branch_seed, faults)?;
+        let media = self.media.fork_snapshot(scheduler.effects())?;
+        Ok(Self { scheduler, media })
+    }
 }

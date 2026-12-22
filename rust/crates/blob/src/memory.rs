@@ -37,12 +37,13 @@ use crate::{
     store::{BlobRetirement, BlobStore, DEFAULT_LIST_PAGE_LIMIT},
 };
 
-#[derive(PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 enum Creator {
     Staged(UploadOperationId),
     Fork(ForkUploadToken),
 }
 
+#[derive(Clone)]
 struct StoredEntry {
     bytes: Bytes,
     digest: OnceCell<[u8; 32]>,
@@ -58,6 +59,7 @@ impl StoredEntry {
     }
 }
 
+#[derive(Clone)]
 struct StagedEntry {
     key: ObjectKey,
     bytes: Bytes,
@@ -183,6 +185,25 @@ impl MemoryBlobStore {
 
     pub fn set_clock_micros(&self, now_micros: i64) {
         self.state.lock().now = now_micros;
+    }
+
+    /// Forks an independent CoW snapshot of this in-memory blob store.
+    /// Every stored [`Bytes`] payload is shared by reference count with zero byte copying, while
+    /// future writes, deletes, holds, and tags in either store stay completely isolated.
+    pub fn fork_snapshot(&self) -> Arc<Self> {
+        let state = self.state.lock();
+        Arc::new(Self {
+            namespace: self.namespace.clone(),
+            state: Mutex::new(State {
+                objects: state.objects.clone(),
+                staged: state.staged.clone(),
+                fork_allocations: state.fork_allocations.clone(),
+                now: state.now,
+            }),
+            next_tag: AtomicU64::new(self.next_tag.load(Ordering::Relaxed)),
+            report_sha256: self.report_sha256,
+            tagging: self.tagging,
+        })
     }
 
     fn physical_version(&self, key: &ObjectKey, version: &str) -> PhysicalObjectVersion {

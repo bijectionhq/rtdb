@@ -7,6 +7,12 @@ use std::{
     time::{Duration, Instant as WallInstant},
 };
 
+use rtdb_effects::guidance::{
+    BranchLineage, BranchStep, EdgeBitmap, ExtremityTracker, FaultMutation, FrontierCorpus,
+    FrontierRecord, METRIC_MAX_BRANCH_DEPTH, METRIC_MAX_PINNED_CUTS, METRIC_MAX_RETRIES,
+    METRIC_MAX_UNCOLLECTED_TOMBSTONES, sancov_is_compiled, sancov_reset, sancov_snapshot_into,
+    shrink_lineage,
+};
 use rtdb_history::history_pin::{FeedPinRequest, PinClass, PinTerms};
 use rtdb_typed::{
     filter::{Predicate, ValidSelect},
@@ -29,11 +35,13 @@ const NUM_UNITS: usize = 16;
 const ALL_UNITS_MASK: u16 = u16::MAX;
 const MAX_BRANCHES: usize = 3;
 const MAX_PINS_PER_BRANCH: usize = 3;
-const MAX_FRONTIER: usize = 24;
-const MAX_FRONTIER_DEPTH: u32 = 96;
-const FANOUT_BRANCHES: usize = 48;
+const MAX_FRONTIER: usize = 32;
+const MAX_FRONTIER_DEPTH: u32 = 160;
+const DEFAULT_MAX_TREE_DEPTH: u32 = 4;
+const FANOUT_BRANCHES: usize = 32;
 const CHILD_BURST_STEPS: usize = 8;
 const LINEAR_TRAJECTORY_LEN: usize = 64;
+const FRONTIER_ENV_VAR: &str = "RTDB_VOPR_FRONTIER_FILE";
 
 const PLACES: [&[u8]; NUM_PLACES] = [b"p0", b"p1"];
 const UNITS: [&[u8]; NUM_UNITS] = [
@@ -2434,18 +2442,106 @@ struct FrontierEntry {
     feature_mask: u32,
     precursor_mask: u32,
     progress: u32,
-    depth: u32,
+    step_depth: u32,
+    tree_depth: u32,
+    novelty_bonus: f64,
+    lineage: BranchLineage,
     visits: u32,
 }
 
-fn frontier_score(
+fn mutation_to_profile(mutation: FaultMutation, rng: &mut SplitMix64) -> StrategyProfile {
+    match mutation {
+        FaultMutation::CrashBeforeFsync => StrategyProfile::BranchAndErase,
+        FaultMutation::DropCommitAck => StrategyProfile::PurgeAndReinsert,
+        FaultMutation::DelayQuorumPastLease => StrategyProfile::PinAndReclaim,
+        FaultMutation::PartitionDuringRepair => StrategyProfile::BranchAndErase,
+        FaultMutation::BitflipUnflushedTail => StrategyProfile::BitemporalChaos,
+        FaultMutation::FlipBuggifySite => StrategyProfile::DeepLifecycle,
+        FaultMutation::RandomDiverge => ALL_PROFILES[rng.range_usize(ALL_PROFILES.len())],
+    }
+}
+
+fn record_universe_extremities(
+    tracker: &mut ExtremityTracker,
+    universe: &Universe,
+    tree_depth: u32,
+) -> f64 {
+    let max_pins = universe
+        .branches
+        .iter()
+        .map(|b| b.oracle.pins.len() as i64)
+        .max()
+        .unwrap_or(0);
+    let max_tombstones = universe
+        .branches
+        .iter()
+        .map(|b| {
+            (b.oracle.closed_mask.count_ones() as i64)
+                + (b.oracle.pending_ancestral_erases.len() as i64)
+                + (b.oracle.purged_ancestral_units.count_ones() as i64)
+        })
+        .max()
+        .unwrap_or(0);
+    let max_lineage_depth = universe
+        .branches
+        .iter()
+        .map(|b| b.oracle.depth_in_lineage as i64)
+        .max()
+        .unwrap_or(0);
+    let max_retries = universe
+        .branches
+        .iter()
+        .map(|b| b.oracle.retry_seq as i64)
+        .max()
+        .unwrap_or(0);
+    let max_history_span = universe
+        .branches
+        .iter()
+        .map(|b| b.oracle.head.saturating_sub(b.oracle.floor) as i64)
+        .max()
+        .unwrap_or(0);
+
+    let mut novelty = 0.0;
+    novelty += tracker.record_max(METRIC_MAX_BRANCH_DEPTH, i64::from(tree_depth));
+    novelty += tracker.record_max(METRIC_MAX_PINNED_CUTS, max_pins);
+    novelty += tracker.record_max(METRIC_MAX_UNCOLLECTED_TOMBSTONES, max_tombstones);
+    novelty += tracker.record_max(METRIC_MAX_RETRIES, max_retries);
+    novelty += tracker.record_max("max_lineage_depth", max_lineage_depth);
+    novelty += tracker.record_max("max_history_span", max_history_span);
+    novelty
+}
+
+fn universe_location_id(universe: &Universe, mutation_tag: u32, step_features: u32) -> u32 {
+    let mut h = 0x811c_9dc5u32;
+    let mix = |acc: &mut u32, v: u32| {
+        *acc ^= v;
+        *acc = acc.wrapping_mul(0x0100_0193);
+    };
+    mix(&mut h, mutation_tag);
+    mix(&mut h, step_features);
+    mix(&mut h, universe.branches.len() as u32);
+    mix(&mut h, universe.stage_progress().min(63));
+    if let Some(slot) = universe.branches.first() {
+        mix(&mut h, slot.oracle.pins.len() as u32);
+        mix(&mut h, slot.oracle.closed_mask.count_ones());
+        mix(&mut h, u32::from(slot.oracle.pin_waterfall_stage));
+        mix(&mut h, u32::from(slot.oracle.lifecycle_stage));
+    }
+    h
+}
+
+fn frontier_score_fields(
     feature_mask: u32,
     precursor_mask: u32,
     progress: u32,
+    tree_depth: u32,
+    novelty_bonus: f64,
     visits: u32,
     freq: &[u64; FEATURE_COUNT],
 ) -> f64 {
-    let mut score = (progress as f64) * 0.08;
+    let mut score = (progress as f64) * 0.08 + novelty_bonus * 0.35;
+    // Encourage recursive tree climbing across depths 1 -> 4+ while keeping novelty primary.
+    score += (tree_depth as f64) * 0.45;
     for (idx, &count) in freq.iter().enumerate() {
         let bit = 1u32 << idx;
         if (feature_mask & bit) != 0 {
@@ -2459,6 +2555,18 @@ fn frontier_score(
     score / (1.0 + 1.25 * (visits as f64))
 }
 
+fn frontier_score(entry: &FrontierEntry, freq: &[u64; FEATURE_COUNT]) -> f64 {
+    frontier_score_fields(
+        entry.feature_mask,
+        entry.precursor_mask,
+        entry.progress,
+        entry.tree_depth,
+        entry.novelty_bonus,
+        entry.visits,
+        freq,
+    )
+}
+
 #[derive(Clone, Debug)]
 struct RunStats {
     steps: usize,
@@ -2469,6 +2577,13 @@ struct RunStats {
     wall_dur: Duration,
     feature_freqs: [u64; FEATURE_COUNT],
     final_state_hash: u64,
+    max_tree_depth_reached: u32,
+    depth_histogram: [usize; 8],
+    covered_edges: usize,
+    covered_buckets: usize,
+    edge_digest: u64,
+    extremity_watermarks: BTreeMap<String, i64>,
+    frontier_records: Vec<FrontierRecord>,
 }
 
 impl RunStats {
@@ -2503,34 +2618,48 @@ fn record_features(freq: &mut [u64; FEATURE_COUNT], mask: u32) -> bool {
     hit_new
 }
 
+#[allow(clippy::too_many_arguments)]
 fn maybe_insert_frontier(
     frontier: &mut Vec<FrontierEntry>,
     universe: &Universe,
     step_features: u32,
     hit_new: bool,
+    tree_depth: u32,
+    max_tree_depth: u32,
+    novelty_bonus: f64,
+    lineage: BranchLineage,
     freq: &[u64; FEATURE_COUNT],
     cow_forks: &mut usize,
     total_fork_dur: &mut Duration,
     fork_samples_ns: &mut Vec<u64>,
 ) {
-    if universe.step_depth > MAX_FRONTIER_DEPTH {
+    if universe.step_depth > MAX_FRONTIER_DEPTH || tree_depth > max_tree_depth {
         return;
     }
     let mask = universe.active_features | step_features;
     let precursor_mask = universe.precursor_mask();
     let progress = universe.stage_progress();
-    if mask == 0 && precursor_mask == 0 {
+    if mask == 0 && precursor_mask == 0 && novelty_bonus <= 0.0 {
         return;
     }
-    let candidate_score = frontier_score(mask, precursor_mask, progress, 0, freq);
-    let should_insert = if hit_new || frontier.len() < MAX_FRONTIER {
+    let candidate_score = frontier_score_fields(
+        mask,
+        precursor_mask,
+        progress,
+        tree_depth,
+        novelty_bonus,
+        0,
+        freq,
+    );
+    let has_deeper_slot = frontier.iter().all(|e| e.tree_depth < tree_depth);
+    let should_insert = if hit_new || has_deeper_slot || frontier.len() < MAX_FRONTIER {
         true
     } else {
         let min_existing = frontier
             .iter()
-            .map(|e| frontier_score(e.feature_mask, e.precursor_mask, e.progress, e.visits, freq))
+            .map(|e| frontier_score(e, freq))
             .fold(f64::INFINITY, f64::min);
-        candidate_score > min_existing * 1.02
+        candidate_score > min_existing * 1.01
     };
     if !should_insert {
         return;
@@ -2543,7 +2672,10 @@ fn maybe_insert_frontier(
         fork_samples_ns.push((dur.as_nanos() as u64) / (n_forks as u64));
     }
     let entry = FrontierEntry {
-        depth: snap.step_depth,
+        step_depth: snap.step_depth,
+        tree_depth,
+        novelty_bonus,
+        lineage,
         precursor_mask,
         progress,
         universe: snap,
@@ -2582,9 +2714,9 @@ fn maybe_insert_frontier(
                 let pa = is_unique_rare_holder(a);
                 let pb = is_unique_rare_holder(b);
                 pa.cmp(&pb).then_with(|| {
-                    let sa = frontier_score(a.feature_mask, a.precursor_mask, a.progress, a.visits, freq);
-                    let sb = frontier_score(b.feature_mask, b.precursor_mask, b.progress, b.visits, freq);
-                    sa.total_cmp(&sb).then_with(|| b.depth.cmp(&a.depth))
+                    let sa = frontier_score(a, freq);
+                    let sb = frontier_score(b, freq);
+                    sa.total_cmp(&sb).then_with(|| b.step_depth.cmp(&a.step_depth))
                 })
             })
             .map(|(i, _)| i)
@@ -2596,6 +2728,8 @@ fn maybe_insert_frontier(
 fn run_linear_search(master_seed: u64, budget_steps: usize) -> RunStats {
     let start = WallInstant::now();
     let mut freq = [0u64; FEATURE_COUNT];
+    let mut global_edges = EdgeBitmap::new();
+    let mut extremities = ExtremityTracker::new();
     let mut steps_done = 0usize;
     let mut trajectories = 0usize;
     let mut state_hash = 0xcbf2_9ce4_8422_2325u64;
@@ -2606,6 +2740,8 @@ fn run_linear_search(master_seed: u64, budget_steps: usize) -> RunStats {
         let mut universe = Universe::new();
         let profile = ALL_PROFILES[trajectories % ALL_PROFILES.len()];
         let run_len = LINEAR_TRAJECTORY_LEN.min(budget_steps - steps_done);
+        let mut branch_edges = EdgeBitmap::new();
+        let mut prev_loc = 0u32;
 
         for local_step in 0..run_len {
             let active_profile = if local_step % 16 == 0 && local_step > 0 {
@@ -2615,12 +2751,17 @@ fn run_linear_search(master_seed: u64, budget_steps: usize) -> RunStats {
             };
             let step_features = universe.step(&mut rng, active_profile);
             record_features(&mut freq, step_features);
+            let cur_loc = universe_location_id(&universe, 0, step_features);
+            branch_edges.record_transition(prev_loc, cur_loc);
+            prev_loc = cur_loc;
             steps_done += 1;
             if (local_step + 1) % CHILD_BURST_STEPS == 0 {
                 universe.verify_all_invariants(&mut rng);
             }
         }
         universe.verify_all_invariants(&mut rng);
+        let _ = global_edges.merge_and_score(&branch_edges);
+        let _ = record_universe_extremities(&mut extremities, &universe, 0);
         state_hash = fnv_mix(state_hash, universe.state_hash());
         trajectories += 1;
     }
@@ -2634,12 +2775,35 @@ fn run_linear_search(master_seed: u64, budget_steps: usize) -> RunStats {
         wall_dur: start.elapsed(),
         feature_freqs: freq,
         final_state_hash: state_hash,
+        max_tree_depth_reached: 0,
+        depth_histogram: [trajectories, 0, 0, 0, 0, 0, 0, 0],
+        covered_edges: global_edges.covered_edges(),
+        covered_buckets: global_edges.covered_buckets(),
+        edge_digest: global_edges.digest(),
+        extremity_watermarks: extremities.max_watermarks().clone(),
+        frontier_records: Vec::new(),
     }
 }
 
 fn run_cow_tree_explorer(master_seed: u64, budget_steps: usize) -> RunStats {
+    let max_tree_depth: u32 = std::env::var("RTDB_VOPR_MAX_DEPTH")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .filter(|&d| d >= 1)
+        .unwrap_or(DEFAULT_MAX_TREE_DEPTH);
+    run_cow_tree_explorer_with_options(master_seed, budget_steps, max_tree_depth, None)
+}
+
+fn run_cow_tree_explorer_with_options(
+    master_seed: u64,
+    budget_steps: usize,
+    max_tree_depth: u32,
+    frontier_file: Option<&std::path::Path>,
+) -> RunStats {
     let start = WallInstant::now();
     let mut freq = [0u64; FEATURE_COUNT];
+    let mut global_edges = EdgeBitmap::new();
+    let mut extremities = ExtremityTracker::new();
     let mut frontier: Vec<FrontierEntry> = Vec::with_capacity(MAX_FRONTIER);
     let mut steps_done = 0usize;
     let mut branches_explored = 0usize;
@@ -2647,8 +2811,75 @@ fn run_cow_tree_explorer(master_seed: u64, budget_steps: usize) -> RunStats {
     let mut total_fork_dur = Duration::ZERO;
     let mut fork_samples_ns: Vec<u64> = Vec::with_capacity(2048);
     let mut state_hash = 0xcbf2_9ce4_8422_2325u64;
+    let mut max_tree_depth_reached = 0u32;
+    let mut depth_histogram = [0usize; 8];
 
-    // Phase 1: Root seeding (~8% of budget) to discover initial mid-run frontier checkpoints.
+    // Optional warm-start from a persistent JSON frontier corpus.
+    let imported_corpus = frontier_file
+        .and_then(|p| p.exists().then(|| FrontierCorpus::load_from_path(p).ok()).flatten())
+        .unwrap_or_else(FrontierCorpus::new);
+    for rec in imported_corpus.records_for_suite("vopr_tree").into_iter().take(4) {
+        if steps_done >= budget_steps / 8 {
+            break;
+        }
+        let mut universe = Universe::new();
+        let mut rng = SplitMix64::new(rec.lineage.root_seed);
+        let mut branch_edges = EdgeBitmap::new();
+        let mut prev_loc = 0u32;
+        let mut features_acc = 0u32;
+        let mut hit_new = false;
+        let seed_steps = 16.min(budget_steps - steps_done);
+        for _ in 0..seed_steps {
+            let sf = universe.step(&mut rng, StrategyProfile::Balanced);
+            hit_new |= record_features(&mut freq, sf);
+            features_acc |= sf;
+            let cur_loc = universe_location_id(&universe, 0, sf);
+            branch_edges.record_transition(prev_loc, cur_loc);
+            prev_loc = cur_loc;
+            steps_done += 1;
+        }
+        for step in &rec.lineage.steps {
+            if steps_done >= budget_steps {
+                break;
+            }
+            let mut step_rng = SplitMix64::new(step.child_seed);
+            let profile = mutation_to_profile(step.mutation, &mut step_rng);
+            let burst = CHILD_BURST_STEPS.min(budget_steps - steps_done);
+            for _ in 0..burst {
+                let sf = universe.step(&mut step_rng, profile);
+                hit_new |= record_features(&mut freq, sf);
+                features_acc |= sf;
+                let cur_loc = universe_location_id(&universe, step.mutation.tag(), sf);
+                branch_edges.record_transition(prev_loc, cur_loc);
+                prev_loc = cur_loc;
+                steps_done += 1;
+            }
+        }
+        universe.verify_all_invariants(&mut rng);
+        let edge_nov = global_edges.merge_and_score(&branch_edges);
+        let ext_nov = record_universe_extremities(&mut extremities, &universe, rec.depth.min(max_tree_depth));
+        state_hash = fnv_mix(state_hash, universe.state_hash());
+        branches_explored += 1;
+        let clamped_depth = rec.depth.min(max_tree_depth);
+        max_tree_depth_reached = max_tree_depth_reached.max(clamped_depth);
+        depth_histogram[(clamped_depth as usize).min(7)] += 1;
+        maybe_insert_frontier(
+            &mut frontier,
+            &universe,
+            features_acc,
+            hit_new || edge_nov.is_novel() || ext_nov > 0.0,
+            clamped_depth,
+            max_tree_depth,
+            edge_nov.score + ext_nov,
+            rec.lineage.clone(),
+            &freq,
+            &mut cow_forks,
+            &mut total_fork_dur,
+            &mut fork_samples_ns,
+        );
+    }
+
+    // Phase 1: Root seeding (~8% of budget) to discover initial Depth-0 checkpoints.
     let seed_budget = (budget_steps / 12).clamp(80, 800).min(budget_steps);
     let mut root_idx = 0usize;
     while steps_done < seed_budget {
@@ -2657,6 +2888,11 @@ fn run_cow_tree_explorer(master_seed: u64, budget_steps: usize) -> RunStats {
         let mut universe = Universe::new();
         let run_len = 56.min(seed_budget - steps_done);
         let profile = ALL_PROFILES[root_idx % ALL_PROFILES.len()];
+        let mut branch_edges = EdgeBitmap::new();
+        let mut prev_loc = 0u32;
+        if sancov_is_compiled() {
+            sancov_reset();
+        }
 
         for local_step in 0..run_len {
             let active_profile = if local_step % 14 == 0 && local_step > 0 {
@@ -2666,13 +2902,22 @@ fn run_cow_tree_explorer(master_seed: u64, budget_steps: usize) -> RunStats {
             };
             let step_features = universe.step(&mut rng, active_profile);
             let hit_new = record_features(&mut freq, step_features);
+            let cur_loc = universe_location_id(&universe, 0, step_features);
+            branch_edges.record_transition(prev_loc, cur_loc);
+            prev_loc = cur_loc;
             steps_done += 1;
             if step_features != 0 || (local_step + 1) % 10 == 0 {
+                let edge_nov = global_edges.merge_and_score(&branch_edges);
+                let ext_nov = record_universe_extremities(&mut extremities, &universe, 0);
                 maybe_insert_frontier(
                     &mut frontier,
                     &universe,
                     step_features,
-                    hit_new,
+                    hit_new || edge_nov.is_novel() || ext_nov > 0.0,
+                    0,
+                    max_tree_depth,
+                    edge_nov.score + ext_nov,
+                    BranchLineage::root(root_seed),
                     &freq,
                     &mut cow_forks,
                     &mut total_fork_dur,
@@ -2681,30 +2926,61 @@ fn run_cow_tree_explorer(master_seed: u64, budget_steps: usize) -> RunStats {
             }
         }
         universe.verify_all_invariants(&mut rng);
+        if sancov_is_compiled() {
+            sancov_snapshot_into(&mut branch_edges, true);
+        }
+        let _ = global_edges.merge_and_score(&branch_edges);
+        let _ = record_universe_extremities(&mut extremities, &universe, 0);
         state_hash = fnv_mix(state_hash, universe.state_hash());
         branches_explored += 1;
+        depth_histogram[0] += 1;
         root_idx += 1;
     }
 
-    // Phase 2: Antithesis rarity-weighted mid-run CoW multiverse branching!
+    // Phase 2: Recursive multi-depth CoW priority-queue multiverse climbing (Depth 1 -> max_tree_depth).
     let mut wave = 0u64;
     while steps_done < budget_steps {
-        if frontier.is_empty() || frontier.iter().all(|e| e.visits >= 4) {
+        let expandable = frontier
+            .iter()
+            .enumerate()
+            .filter(|(_, e)| e.tree_depth < max_tree_depth && e.visits < 4)
+            .max_by(|(_, a), (_, b)| {
+                let sa = frontier_score(a, &freq);
+                let sb = frontier_score(b, &freq);
+                sa.total_cmp(&sb)
+                    .then_with(|| a.visits.cmp(&b.visits).reverse())
+                    .then_with(|| a.tree_depth.cmp(&b.tree_depth))
+            })
+            .map(|(i, _)| i);
+
+        let Some(best_idx) = expandable else {
+            // Re-seed a fresh Depth-0 root if all existing frontier nodes are exhausted.
             let root_seed = fnv_mix(master_seed ^ 0x5eed_9999, wave + 1);
             let mut rng = SplitMix64::new(root_seed);
             let mut universe = Universe::new();
             let run_len = 36.min(budget_steps - steps_done);
             let profile = ALL_PROFILES[(wave as usize) % ALL_PROFILES.len()];
+            let mut branch_edges = EdgeBitmap::new();
+            let mut prev_loc = 0u32;
             for _ in 0..run_len {
                 let sf = universe.step(&mut rng, profile);
                 let hit_new = record_features(&mut freq, sf);
+                let cur_loc = universe_location_id(&universe, 0, sf);
+                branch_edges.record_transition(prev_loc, cur_loc);
+                prev_loc = cur_loc;
                 steps_done += 1;
                 if sf != 0 {
+                    let edge_nov = global_edges.merge_and_score(&branch_edges);
+                    let ext_nov = record_universe_extremities(&mut extremities, &universe, 0);
                     maybe_insert_frontier(
                         &mut frontier,
                         &universe,
                         sf,
-                        hit_new,
+                        hit_new || edge_nov.is_novel() || ext_nov > 0.0,
+                        0,
+                        max_tree_depth,
+                        edge_nov.score + ext_nov,
+                        BranchLineage::root(root_seed),
                         &freq,
                         &mut cow_forks,
                         &mut total_fork_dur,
@@ -2715,23 +2991,17 @@ fn run_cow_tree_explorer(master_seed: u64, budget_steps: usize) -> RunStats {
             universe.verify_all_invariants(&mut rng);
             state_hash = fnv_mix(state_hash, universe.state_hash());
             branches_explored += 1;
+            depth_histogram[0] += 1;
             wave += 1;
             continue;
-        }
+        };
 
-        let best_idx = frontier
-            .iter()
-            .enumerate()
-            .max_by(|(_, a), (_, b)| {
-                let sa = frontier_score(a.feature_mask, a.precursor_mask, a.progress, a.visits, &freq);
-                let sb = frontier_score(b.feature_mask, b.precursor_mask, b.progress, b.visits, &freq);
-                sa.total_cmp(&sb).then_with(|| a.visits.cmp(&b.visits).reverse())
-            })
-            .map(|(i, _)| i)
-            .unwrap();
         frontier[best_idx].visits += 1;
         let parent_precursors = frontier[best_idx].precursor_mask;
         let parent_progress = frontier[best_idx].progress;
+        let parent_depth = frontier[best_idx].tree_depth;
+        let parent_step_depth = frontier[best_idx].step_depth;
+        let parent_lineage = frontier[best_idx].lineage.clone();
         let (parent_snap, dur, n_forks) = frontier[best_idx].universe.fork_snapshot();
         cow_forks += n_forks;
         total_fork_dur += dur;
@@ -2742,6 +3012,7 @@ fn run_cow_tree_explorer(master_seed: u64, budget_steps: usize) -> RunStats {
         let remaining_steps = budget_steps - steps_done;
         let fanout =
             FANOUT_BRANCHES.min((remaining_steps + CHILD_BURST_STEPS - 1) / CHILD_BURST_STEPS);
+        let child_depth = parent_depth + 1;
 
         for child_idx in 0..fanout {
             if steps_done >= budget_steps {
@@ -2759,8 +3030,15 @@ fn run_cow_tree_explorer(master_seed: u64, budget_steps: usize) -> RunStats {
                 child_idx as u64,
             );
             let mut rng = SplitMix64::new(child_seed);
-            let profile = ALL_PROFILES[child_idx % ALL_PROFILES.len()];
+            let mutation = FaultMutation::from_index(child_idx + (wave as usize));
+            let profile = mutation_to_profile(mutation, &mut rng);
             let burst = CHILD_BURST_STEPS.min(budget_steps - steps_done);
+
+            let mut branch_edges = EdgeBitmap::new();
+            let mut prev_loc = universe_location_id(&child, mutation.tag(), 0);
+            if sancov_is_compiled() {
+                sancov_reset();
+            }
 
             let mut best_child_features = 0u32;
             let mut child_hit_new = false;
@@ -2769,26 +3047,49 @@ fn run_cow_tree_explorer(master_seed: u64, budget_steps: usize) -> RunStats {
                 let is_new = record_features(&mut freq, sf);
                 best_child_features |= sf;
                 child_hit_new |= is_new;
+                let cur_loc = universe_location_id(&child, mutation.tag(), sf);
+                branch_edges.record_transition(prev_loc, cur_loc);
+                prev_loc = cur_loc;
                 steps_done += 1;
             }
 
             child.verify_all_invariants(&mut rng);
+            if sancov_is_compiled() {
+                sancov_snapshot_into(&mut branch_edges, true);
+            }
+            let edge_nov = global_edges.merge_and_score(&branch_edges);
+            let ext_nov = record_universe_extremities(&mut extremities, &child, child_depth);
             state_hash = fnv_mix(state_hash, child.state_hash());
             branches_explored += 1;
+            max_tree_depth_reached = max_tree_depth_reached.max(child_depth);
+            depth_histogram[(child_depth as usize).min(7)] += 1;
 
             let child_precursors = child.precursor_mask();
             let gained_precursor = (child_precursors & !parent_precursors) != 0;
             let gained_progress = child.stage_progress() > parent_progress;
-            if child_hit_new
+            let discovered_novelty = child_hit_new
                 || (best_child_features >> RARE_COMPOUND_START) != 0
                 || gained_precursor
                 || gained_progress
-            {
+                || edge_nov.is_novel()
+                || ext_nov > 0.0;
+
+            if discovered_novelty && child_depth <= max_tree_depth {
+                let child_lineage = parent_lineage.extend(BranchStep {
+                    depth: child_depth,
+                    step_offset: parent_step_depth,
+                    mutation,
+                    child_seed,
+                });
                 maybe_insert_frontier(
                     &mut frontier,
                     &child,
                     best_child_features,
-                    child_hit_new,
+                    child_hit_new || edge_nov.is_novel() || ext_nov > 0.0,
+                    child_depth,
+                    max_tree_depth,
+                    edge_nov.score + ext_nov,
+                    child_lineage,
                     &freq,
                     &mut cow_forks,
                     &mut total_fork_dur,
@@ -2806,6 +3107,41 @@ fn run_cow_tree_explorer(master_seed: u64, budget_steps: usize) -> RunStats {
         (fork_samples_ns[fork_samples_ns.len() / 2] as f64) / 1_000.0
     };
 
+    let mut frontier_records: Vec<FrontierRecord> = frontier
+        .iter()
+        .map(|entry| FrontierRecord {
+            suite: "vopr_tree".into(),
+            depth: entry.tree_depth,
+            rarity_score_milli: (frontier_score(entry, &freq).max(0.0) * 1000.0) as u64,
+            feature_mask: u64::from(entry.feature_mask),
+            edge_count: global_edges.covered_edges() as u64,
+            lineage: entry.lineage.clone(),
+        })
+        .collect();
+    frontier_records.sort_by(|a, b| {
+        b.rarity_score_milli
+            .cmp(&a.rarity_score_milli)
+            .then_with(|| b.depth.cmp(&a.depth))
+    });
+
+    if let Some(path) = frontier_file {
+        let mut corpus = if path.exists() {
+            FrontierCorpus::load_from_path(path).unwrap_or_else(|_| FrontierCorpus::new())
+        } else {
+            FrontierCorpus::new()
+        };
+        corpus.merge_bounded(
+            FrontierCorpus {
+                version: rtdb_effects::guidance::FRONTIER_CORPUS_VERSION,
+                records: frontier_records.clone(),
+            },
+            MAX_FRONTIER,
+        );
+        corpus
+            .save_to_path(path)
+            .expect("save vopr_tree frontier corpus");
+    }
+
     RunStats {
         steps: steps_done,
         branches_explored,
@@ -2815,6 +3151,13 @@ fn run_cow_tree_explorer(master_seed: u64, budget_steps: usize) -> RunStats {
         wall_dur: start.elapsed(),
         feature_freqs: freq,
         final_state_hash: state_hash,
+        max_tree_depth_reached,
+        depth_histogram,
+        covered_edges: global_edges.covered_edges(),
+        covered_buckets: global_edges.covered_buckets(),
+        edge_digest: global_edges.digest(),
+        extremity_watermarks: extremities.max_watermarks().clone(),
+        frontier_records,
     }
 }
 
@@ -2822,8 +3165,8 @@ fn run_cow_tree_explorer(master_seed: u64, budget_steps: usize) -> RunStats {
 fn antithesis_tree_replays_bit_for_bit_identically() {
     let seed = 0xA171_74E5_1500_0001u64;
     let budget = 2_000usize;
-    let run_a = run_cow_tree_explorer(seed, budget);
-    let run_b = run_cow_tree_explorer(seed, budget);
+    let run_a = run_cow_tree_explorer_with_options(seed, budget, DEFAULT_MAX_TREE_DEPTH, None);
+    let run_b = run_cow_tree_explorer_with_options(seed, budget, DEFAULT_MAX_TREE_DEPTH, None);
 
     assert_eq!(run_a.steps, budget);
     assert_eq!(run_a.steps, run_b.steps);
@@ -2833,15 +3176,147 @@ fn antithesis_tree_replays_bit_for_bit_identically() {
     assert_eq!(run_a.feature_freqs, run_b.feature_freqs);
     assert_eq!(run_a.unique_features(), run_b.unique_features());
     assert_eq!(run_a.rare_compound_hits(), run_b.rare_compound_hits());
+    assert_eq!(run_a.max_tree_depth_reached, run_b.max_tree_depth_reached);
+    assert_eq!(run_a.depth_histogram, run_b.depth_histogram);
+    if !sancov_is_compiled() {
+        assert_eq!(run_a.edge_digest, run_b.edge_digest);
+    }
     eprintln!(
-        "Determinism verified: seed={seed:#018x} steps={} branches={} cow_forks={} hash={:#018x} unique={}/{} rare_hits={}",
+        "Determinism verified: seed={seed:#018x} steps={} branches={} cow_forks={} max_depth={} edges={} buckets={} hash={:#018x} unique={}/{} rare_hits={}",
         run_a.steps,
         run_a.branches_explored,
         run_a.cow_forks,
+        run_a.max_tree_depth_reached,
+        run_a.covered_edges,
+        run_a.covered_buckets,
         run_a.final_state_hash,
         run_a.unique_features(),
         FEATURE_COUNT,
         run_a.rare_compound_hits(),
+    );
+}
+
+#[test]
+fn antithesis_tree_climbs_multi_depth_and_shrinks_lineage() {
+    let budget = 4_000usize;
+    let seed = 0xD570_4E11_CAFE_0004u64;
+    let frontier_path = std::env::temp_dir().join(format!(
+        "rtdb-vopr-frontier-{}-{}.json",
+        std::process::id(),
+        seed
+    ));
+    let _ = std::fs::remove_file(&frontier_path);
+
+    let first = run_cow_tree_explorer_with_options(
+        seed,
+        budget,
+        DEFAULT_MAX_TREE_DEPTH,
+        Some(&frontier_path),
+    );
+    assert!(
+        first.max_tree_depth_reached >= 4,
+        "recursive priority-queue climber must reach depth >= 4, got {} (hist={:?})",
+        first.max_tree_depth_reached,
+        first.depth_histogram
+    );
+    assert!(
+        first.covered_edges > 64,
+        "expected rich EdgeBitmap coverage, got {} edges",
+        first.covered_edges
+    );
+    assert!(
+        first
+            .extremity_watermarks
+            .get(METRIC_MAX_BRANCH_DEPTH)
+            .copied()
+            .unwrap_or(0)
+            >= 4
+    );
+
+    // Verify JSON frontier corpus export & warm-start import round-trip cleanly.
+    let corpus = FrontierCorpus::load_from_path(&frontier_path).expect("load exported frontier");
+    assert!(!corpus.records.is_empty());
+    let warm = run_cow_tree_explorer_with_options(
+        seed.wrapping_add(1),
+        1_500,
+        DEFAULT_MAX_TREE_DEPTH,
+        Some(&frontier_path),
+    );
+    assert!(warm.branches_explored > 0);
+    let _ = std::fs::remove_file(&frontier_path);
+
+    // Verify deterministic BranchLineage shrinking on a 5-hop failing lineage.
+    let deep_lineage = BranchLineage {
+        root_seed: seed,
+        steps: vec![
+            BranchStep {
+                depth: 1,
+                step_offset: 10,
+                mutation: FaultMutation::RandomDiverge,
+                child_seed: 1001,
+            },
+            BranchStep {
+                depth: 2,
+                step_offset: 18,
+                mutation: FaultMutation::DelayQuorumPastLease,
+                child_seed: 1002,
+            },
+            BranchStep {
+                depth: 3,
+                step_offset: 26,
+                mutation: FaultMutation::FlipBuggifySite,
+                child_seed: 1003,
+            },
+            BranchStep {
+                depth: 4,
+                step_offset: 34,
+                mutation: FaultMutation::PartitionDuringRepair,
+                child_seed: 1004,
+            },
+            BranchStep {
+                depth: 5,
+                step_offset: 42,
+                mutation: FaultMutation::BitflipUnflushedTail,
+                child_seed: 1005,
+            },
+        ],
+    };
+    let shrunk = shrink_lineage(&deep_lineage, &"pin-and-erasure-race", 0, |candidate| {
+        // Replay candidate lineage against a real MemoryDatabase Universe and trigger a synthetic
+        // compound predicate when both DelayQuorumPastLease and PartitionDuringRepair appear in order.
+        let mut universe = Universe::new();
+        let mut root_rng = SplitMix64::new(candidate.root_seed);
+        for _ in 0..8 {
+            let _ = universe.step(&mut root_rng, StrategyProfile::Balanced);
+        }
+        let mut saw_delay = false;
+        let mut saw_pair = false;
+        for step in &candidate.steps {
+            let mut rng = SplitMix64::new(step.child_seed);
+            let profile = mutation_to_profile(step.mutation, &mut rng);
+            let _ = universe.step(&mut rng, profile);
+            if step.mutation == FaultMutation::DelayQuorumPastLease {
+                saw_delay = true;
+            }
+            if saw_delay && step.mutation == FaultMutation::PartitionDuringRepair {
+                saw_pair = true;
+            }
+        }
+        Ok::<_, std::convert::Infallible>(saw_pair.then_some("pin-and-erasure-race"))
+    })
+    .unwrap();
+    assert_eq!(shrunk.steps.len(), 2);
+    assert_eq!(shrunk.steps[0].mutation, FaultMutation::DelayQuorumPastLease);
+    assert_eq!(shrunk.steps[1].mutation, FaultMutation::PartitionDuringRepair);
+
+    eprintln!(
+        "vopr_tree multi-depth verified: max_depth={} hist={:?} edges={} buckets={} extremities={:?} shrunk={}",
+        first.max_tree_depth_reached,
+        first.depth_histogram,
+        first.covered_edges,
+        first.covered_buckets,
+        first.extremity_watermarks,
+        shrunk.format_replay(),
     );
 }
 
@@ -2852,9 +3327,18 @@ fn antithesis_tree_beats_linear_search_on_rare_states() {
         .and_then(|s| s.parse().ok())
         .unwrap_or(10_000);
     let master_seed = 0xD570_C000_7BEE_2026u64;
+    let frontier_env_path = std::env::var(FRONTIER_ENV_VAR)
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .map(std::path::PathBuf::from);
 
     let lin = run_linear_search(master_seed, budget);
-    let tree = run_cow_tree_explorer(master_seed, budget);
+    let tree = run_cow_tree_explorer_with_options(
+        master_seed,
+        budget,
+        DEFAULT_MAX_TREE_DEPTH,
+        frontier_env_path.as_deref(),
+    );
 
     let t_lin = lin.wall_dur.as_secs_f64();
     let lin_sps = (lin.steps as f64) / t_lin.max(1e-9);
@@ -2873,26 +3357,31 @@ fn antithesis_tree_beats_linear_search_on_rare_states() {
     };
 
     eprintln!(
-        "Linear: {} steps in {:.3}s ({:.0} steps/s), unique_features={}/{}, rare_compound_hits={}",
-        lin.steps, t_lin, lin_sps, u_lin, FEATURE_COUNT, r_lin
+        "Linear: {} steps in {:.3}s ({:.0} steps/s), unique_features={}/{}, rare_compound_hits={}, edges={} buckets={}",
+        lin.steps, t_lin, lin_sps, u_lin, FEATURE_COUNT, r_lin, lin.covered_edges, lin.covered_buckets
     );
     eprintln!(
-        "CoW Tree: {} steps ({} branches, {} CoW forks, {:.2} us/fork) in {:.3}s ({:.1} branches/s), unique_features={}/{}, rare_compound_hits={} ({:.1}x rare hits!)",
+        "CoW Tree: {} steps ({} branches, {} CoW forks, {:.2} us/fork, max_depth={}, hist={:?}) in {:.3}s ({:.1} branches/s), unique_features={}/{}, rare_compound_hits={} ({:.1}x rare hits!), edges={} buckets={}",
         tree.steps,
         tree.branches_explored,
         tree.cow_forks,
         fork_us,
+        tree.max_tree_depth_reached,
+        tree.depth_histogram,
         t_tree,
         br_per_s,
         u_tree,
         FEATURE_COUNT,
         r_tree,
-        mult
+        mult,
+        tree.covered_edges,
+        tree.covered_buckets,
     );
     eprintln!(
-        "CoW Fork latency detail: mean={:.2} us/fork median={:.2} us/fork across {} forks",
-        fork_us, tree.median_fork_us, tree.cow_forks
+        "CoW Fork latency detail: mean={:.2} us/fork median={:.2} us/fork across {} forks (sancov={})",
+        fork_us, tree.median_fork_us, tree.cow_forks, sancov_is_compiled()
     );
+    eprintln!("Extremity watermarks: {:?}", tree.extremity_watermarks);
     eprintln!("Per-feature coverage breakdown (Linear vs CoW Tree):");
     for idx in 0..FEATURE_COUNT {
         let tag = if idx >= RARE_COMPOUND_START { "RARE" } else { "BASE" };
@@ -2904,6 +3393,11 @@ fn antithesis_tree_beats_linear_search_on_rare_states() {
 
     assert_eq!(lin.steps, budget);
     assert_eq!(tree.steps, budget);
+    assert!(
+        tree.max_tree_depth_reached >= 4,
+        "CoW Tree must climb to depth >= 4, got {}",
+        tree.max_tree_depth_reached
+    );
     assert!(
         u_tree >= u_lin,
         "CoW Tree unique features ({u_tree}) should be >= Linear ({u_lin})"

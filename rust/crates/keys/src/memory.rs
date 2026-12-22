@@ -18,6 +18,7 @@ use crate::{
     random_key, unwrap_wrapped_key, wrap_with_key,
 };
 
+#[derive(Clone)]
 enum Slot {
     Live(DataKey),
     Destroyed,
@@ -45,6 +46,18 @@ pub struct LocalKeyService {
 impl LocalKeyService {
     pub fn new(entropy: Arc<dyn logkeeper_contract::effects::Entropy>) -> Self {
         Self { service_id: ServiceId::new(), entropy, keys: Arc::default() }
+    }
+
+    /// Forks an independent snapshot of all live and destroyed key generations under `entropy`,
+    /// preserving the service identity so existing wrapped envelopes unwrap identically while
+    /// future creates/destroys stay isolated between multiverse branches.
+    pub fn fork_snapshot(&self, entropy: Arc<dyn logkeeper_contract::effects::Entropy>) -> Self {
+        let snapshot = self.keys.lock().clone();
+        Self {
+            entropy,
+            service_id: self.service_id,
+            keys: Arc::new(Mutex::new(snapshot)),
+        }
     }
 
     pub fn with_retirement(self) -> (Arc<Self>, KeyRetirement) {
