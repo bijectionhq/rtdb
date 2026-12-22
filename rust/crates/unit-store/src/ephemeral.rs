@@ -58,7 +58,7 @@ pub struct WitnessFence {
 
 impl WitnessFence {
     pub fn key(database: Uuid) -> Result<ObjectKey> {
-        Ok(crate::passthrough::Passthrough::collection(&format!("held-answer-floor/{}", database.simple()))?.key().clone())
+        ObjectKey::new(format!("{}/{}", crate::retirement::FLOOR, database.simple()))
     }
 
     pub fn decode(key: &ObjectKey, bytes: Option<&[u8]>) -> Result<Self> {

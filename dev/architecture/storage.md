@@ -125,7 +125,9 @@ The [family selector](../../rust/crates/unit-store/src/unit_name/family.rs) clas
 Every `catalog/` entry is a sealed unit that requires closure, travels to recovery and uses durable custody.
 Every `collection/` entry is a durable register outside that closure and transfer protocol.
 Only a unit is eligible for cache and peer reads.
-At a fixed register mount and admission directory, qualification and stripping recover the same catalog page name and therefore the same issued number.
+The [permanent directories](../../rust/crates/unit-store/src/retirement/permanent.rs) separate object admissions from witness floors.
+The raw mutation guard and listing projection check a complete component at each directory boundary.
+At a fixed register mount, qualification and stripping recover the same catalog page name and therefore the same issued number.
 The [flat listing adapter](../../rust/crates/blob/src/key.rs) appends the final slash after qualification, with an explicit size check.
 A present name that lies outside that byte prefix is skipped.
 An in-range row must start with the entire configured provider base when one exists.

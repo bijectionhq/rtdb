@@ -1676,7 +1676,11 @@ An exposed private first component still refuses.
 The [mounted address proof](../verus/page_reach/mounted.rs) derives path validity of every catalog child and its directory from the physical hexadecimal spelling.
 `under` and `disjoint` give the checked left inverse and injectivity at each directory.
 `mounted` runs the two qualifications for the admission directory and the provider mount, qualifies the listing prefix, strips both components, checks logical containment and feeds the actual bytes to `observe` before issuing a fresh number.
-The two prefixes must agree on write and listing, and their combined lengths plus 91 bytes must fit the addressable string budget.
+The production [permanent directories](../../rust/crates/unit-store/src/retirement/permanent.rs) supply the admission root on both sides.
+[Register separation](../verus/page_reach/register.rs) checks that neither a database witness fence nor a unit admission can be mistaken for the other, even with arbitrary relative names.
+Both are durable collection registers inside the raw mutation guard.
+The same strict path predicate checks the guard, listing scope and prefix removal.
+The write and listing mounts must agree, and the mount length plus 118 bytes must fit the addressable string budget.
 `flat` also covers an optional provider base outside those prefixes.
 With one, its length and one extra separator must fit as well.
 The production `listing` and `listed` methods round-trip the qualified row inside the requested directory before stripping begins.
@@ -1688,8 +1692,8 @@ It accepts the catalog and collection families exactly on their respective first
 For canonical paths the former use sealed durable units that ship to recovery and require closure.
 The latter use durable registers without those gates.
 Only a lease has ephemeral custody, and the closure gate covers the units and root positions.
-`mounted` runs the selector on both the written page and the name recovered from its register.
-The physical mapping of family spaces, the opaque name function, UTF-8 conversion, the pre-send register write, the destination choice and the asynchronous listing remain caller obligations.
+`mounted` runs the selector on the written page, the register, the listing scope and the name recovered from that register.
+The physical mapping of family spaces, applying the guard on every raw write, the opaque name function, UTF-8 conversion, the pre-send register write, the destination choice and the asynchronous listing remain caller obligations.
 Racing attempts can still conflict at the immutable store.
 One page and the set of observed continuation tokens are retained independently of the allocation counter.
 The [token guard](../../rust/crates/blob/src/object/listing.rs) inserts exactly the previously unseen nonempty strings, assuming the standard comparison laws for owned strings.

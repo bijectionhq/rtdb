@@ -145,11 +145,15 @@ impl ObjectKey {
         self.0.as_str()
     }
 
+    /// Strict containment at a slash boundary. This also applies before a
+    /// listed name has been validated or a fixed parent has been allocated.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        ensures out == child(dir.raw(), raw@), raw@.len() <= usize::MAX,
+        ensures out == child(utf8::encode_utf8(directory@), utf8::encode_utf8(path@)),
+            utf8::encode_utf8(path@).len() <= usize::MAX,
     ))]
-    fn below(raw: &[u8], dir: &ObjectKey) -> bool {
-        let base = dir.as_str().as_bytes();
+    pub fn below(path: &str, directory: &str) -> bool {
+        let raw = path.as_bytes();
+        let base = directory.as_bytes();
         raw.len() > base.len() && raw[base.len()] == b'/' && starts(raw, base)
     }
 
@@ -160,7 +164,7 @@ impl ObjectKey {
         let same = self.as_str().as_bytes() == directory.as_str().as_bytes();
         #[cfg(verus_keep_ghost)]
         proof! { if same { assert(self.raw() =~= directory.raw()); } }
-        same || Self::below(self.as_str().as_bytes(), directory)
+        same || Self::below(self.as_str(), directory.as_str())
     }
 }
 
@@ -289,7 +293,7 @@ impl ObjectKey {
             utf8::encode_utf8(path@) == base.raw().push(47u8) + utf8::encode_utf8(rest@),
     ))]
     fn suffix<'a>(path: &'a str, base: &ObjectKey) -> Option<&'a str> {
-        if !Self::below(path.as_bytes(), base) { return None; }
+        if !Self::below(path, base.as_str()) { return None; }
         let slash = base.as_str().as_bytes().len();
         #[cfg(verus_keep_ghost)]
         proof! {

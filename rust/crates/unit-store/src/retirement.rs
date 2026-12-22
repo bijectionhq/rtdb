@@ -8,6 +8,8 @@ use rtdb_blob::{CreateOutcome, ReplaceOutcome, Tag, error::{Error, Result as Sto
 
 mod admission;
 mod codec;
+mod permanent;
+pub(crate) use permanent::FLOOR;
 use admission::{Admission, Change, Closing, RecoveryTarget};
 
 use crate::unit_store::UnitStore;
@@ -151,7 +153,7 @@ async fn require_absence(store: &UnitStore, key: &ObjectKey) -> Result<()> {
 
 /// These registers outlive every collection record and database sweep.
 pub(crate) fn protect_fence(key: &ObjectKey) -> StorageResult<()> {
-    if key.as_str().starts_with("collection/object-admission/") || key.as_str().starts_with("collection/held-answer-floor/") {
+    if permanent::protected(key) {
         return Err(Error::InvalidKey(key.to_string()));
     }
     Ok(())
@@ -161,7 +163,7 @@ pub(crate) fn protect_fence(key: &ObjectKey) -> StorageResult<()> {
 /// root digests and retirement records. Never remove it, even after completion.
 /// Changing the bytes on every admission also fences content-derived provider tags.
 fn admission_key(object: &ObjectKey) -> StorageResult<ObjectKey> {
-    ObjectKey::new("collection/object-admission")?.join(object)
+    ObjectKey::new(permanent::ADMISSION)?.join(object)
 }
 
 impl Admission {
@@ -272,15 +274,15 @@ impl UnitStore {
     pub async fn fold_admission_names<T>(
         &self, directory: &ObjectKey, mut state: T, step: impl Fn(T, ObjectKey) -> T,
     ) -> StorageResult<T> {
-        let root = ObjectKey::new("collection/object-admission")?;
-        let prefix = admission_key(directory)?;
+        let root = ObjectKey::new(permanent::ADMISSION)?;
+        let prefix = root.join(directory)?;
         let mut after = None;
         let mut cursors = rtdb_blob::object::ListingCursors::default();
         loop {
             let page = self.list_page(&prefix, after.as_ref(), rtdb_blob::DEFAULT_LIST_PAGE_LIMIT).await?;
             cursors.observe(page.next.as_ref(), Some(&prefix))?;
             for row in page.entries {
-                let object = row.key.strip_prefix(&root).filter(|key| key.is_under(directory))
+                let object = permanent::object(&row.key, &root, directory)
                     .ok_or_else(|| Error::InvalidKey(row.key.to_string()))?;
                 if !KeyFamily::of(&object)?.requires_close() {
                     return Err(Error::InvalidKey(row.key.to_string()));

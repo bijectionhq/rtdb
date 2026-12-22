@@ -20,6 +20,11 @@ mod listing;
 #[path = "../../../rust/crates/unit-store/src/unit_name/family.rs"]
 mod family;
 mod routing;
+extern crate self as rtdb_blob;
+pub mod key { pub use crate::path::ObjectKey; }
+#[path = "../../../rust/crates/unit-store/src/retirement/permanent.rs"]
+mod permanent;
+mod register;
 mod pagination;
 mod mounted;
 mod names;

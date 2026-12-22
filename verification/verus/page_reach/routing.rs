@@ -15,19 +15,8 @@ proof fn labels()
     reveal_strlit("collection");
     is_ascii_spec_bytes("catalog");
     is_ascii_spec_bytes("collection");
-    assert("catalog".spec_bytes() =~= catalog()) by {
-        assert forall|i: int| 0 <= i < 7 implies "catalog".spec_bytes()[i] == #[trigger] catalog()[i] by {
-            if i == 0 {} else if i == 1 {} else if i == 2 {} else if i == 3 {}
-            else if i == 4 {} else if i == 5 {} else { assert(i == 6); }
-        }
-    }
-    assert("collection".spec_bytes() =~= collection()) by {
-        assert forall|i: int| 0 <= i < 10 implies "collection".spec_bytes()[i] == #[trigger] collection()[i] by {
-            if i == 0 {} else if i == 1 {} else if i == 2 {} else if i == 3 {}
-            else if i == 4 {} else if i == 5 {} else if i == 6 {} else if i == 7 {}
-            else if i == 8 {} else { assert(i == 9); }
-        }
-    }
+    assert("catalog".spec_bytes() =~= catalog());
+    assert("collection".spec_bytes() =~= collection());
     assert(!catalog().contains(47)) by(compute);
     assert(!collection().contains(47)) by(compute);
 }

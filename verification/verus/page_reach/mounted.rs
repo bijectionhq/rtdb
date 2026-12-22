@@ -1,9 +1,9 @@
 //! Catalog sequence reservations through the storage root and the
-//! permanent admission directory. The caller supplies the same two
-//! prefixes on publication and listing, with faithful UTF-8 conversion.
+//! permanent admission directory. The caller supplies the same mount
+//! on publication and listing, with faithful UTF-8 conversion.
 
 use crate::{
-    address, fixed, path::{self, ObjectKey}, readback, routing,
+    address, fixed, path::{self, ObjectKey}, permanent, readback, register, routing,
 };
 use vstd::{prelude::*, utf8};
 
@@ -147,15 +147,15 @@ fn sibling(dir: ObjectKey, raw: &str)
 // reflected in the projected destination cursor. Neither a body nor
 // a surviving unit object is needed for this reservation.
 fn mounted(
-    provider: Option<&ObjectKey>, mount: &ObjectKey, permanent: &ObjectKey, space: &[u8; 32], seq: u64,
+    provider: Option<&ObjectKey>, mount: &ObjectKey, space: &[u8; 32], seq: u64,
     directory: String, logical: String, base: u64,
 )
     requires
         0x8000_0000_0000_0000u64 <= seq < 0xc000_0000_0000_0000u64,
         utf8::encode_utf8(directory@) == address::directory(space@),
         utf8::encode_utf8(logical@) == address::base(space@, seq),
-        mount.raw().len() + permanent.raw().len() + 91 <= isize::MAX,
-        provider matches Some(root) ==> root.raw().len() + mount.raw().len() + permanent.raw().len() + 92 <= isize::MAX,
+        mount.raw().len() + 118 <= isize::MAX,
+        provider matches Some(root) ==> root.raw().len() + mount.raw().len() + 119 <= isize::MAX,
         base <= 0x4000_0000_0000_0000u64,
 {
     let given = address::key(space, seq, None);
@@ -170,9 +170,10 @@ fn mounted(
     assert(routing::below(routing::catalog(), page.raw()));
     let family = routing::route(page.as_str().as_bytes()).unwrap();
     assert(family is CatalogPage);
-    let record = under(permanent, &page).unwrap();
+    let root = register::admission();
+    let record = register::entry(&root, &page);
     let physical = under(mount, &record).unwrap();
-    let query = under(permanent, &dir).unwrap();
+    let query = register::entry(&root, &dir);
     let scope = under(mount, &query).unwrap();
     proof {
         assert(physical.raw() =~= scope.raw().push(47u8) + fixed::digits(seq, 16));
@@ -193,17 +194,15 @@ fn mounted(
     let row = returned.strip_prefix(mount).unwrap();
     proof {
         assert(row.raw() =~= record.raw());
-        let n = permanent.raw().len() as int;
-        assert(row.raw().take(n) =~= permanent.raw());
+        let n = root.raw().len() as int;
+        assert(row.raw().take(n) =~= root.raw());
         assert(row.raw()[n] == 47);
         assert(row.raw().skip(n + 1) =~= given@);
     }
-    let listed = row.strip_prefix(permanent).unwrap();
+    assert(given@.take(72) =~= dir.raw());
+    assert(given@[72] == 47);
+    let listed = permanent::object(&row, &root, &dir).unwrap();
     assert(listed.raw() =~= given@);
-    assert(listed.raw().take(72) =~= dir.raw());
-    assert(listed.raw()[72] == 47);
-    let local = listed.is_under(&dir);
-    assert(local);
 
     let kind = routing::route(listed.as_str().as_bytes()).unwrap();
     let fenced = kind.requires_close();

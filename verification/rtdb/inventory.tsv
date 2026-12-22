@@ -1105,6 +1105,10 @@ rust/crates/unit-store/src/unit_store.rs	page_reach	verus	keep	r-w3-reclaim	Call
 rust/crates/unit-store/src/unit_name/family.rs	page_reach	verus	keep	r-w3-reclaim	Component classification and the provider space, custody, closure and transfer decision for every family	design	active
 verification/verus/page_reach/routing.rs	-	verus	keep	r-w3-reclaim	Catalog and collection family selection	design	active
 verification/verus/page_reach/routing.rs	page_reach	verus	keep	r-w3-reclaim	Whole-component selection and distinct treatment of the page and its admission register	design	active
+rust/crates/unit-store/src/ephemeral.rs	page_reach	verus	keep	r-w3-reclaim	Caller uses the held-answer floor directory for every database's witness fence	design	active
+rust/crates/unit-store/src/retirement/permanent.rs	page_reach	verus	keep	r-w3-reclaim	Exact permanent register paths, raw protection and listed object projection	design	active
+verification/verus/page_reach/register.rs	-	verus	keep	r-w3-reclaim	Protected collection registers	design	active
+verification/verus/page_reach/register.rs	page_reach	verus	keep	r-w3-reclaim	Disjoint durable admission and held-answer registers with no raw mutation permission	design	active
 verification/verus/page_reach/mounted.rs	-	verus	keep	r-w3-reclaim	Catalog admission through physical mount qualification and logical listing	design	active
 verification/verus/page_reach/mounted.rs	page_reach	verus	keep	r-w3-reclaim	Optional provider root, exact qualification, validated key separation and fresh issue after a relisted reservation	design	active
 rust/crates/fold-persisted/src/catalog/pages/read.rs	page_reach	verus	keep	r-w3-reclaim	Caller enumerates pages protected by each live catalog root	design	active

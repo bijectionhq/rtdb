@@ -32,7 +32,8 @@
     "rust/crates/fold-persisted/src/catalog.rs",
     "rust/crates/blob/src/object.rs",
     "rust/crates/unit-store/src/unit_name.rs",
-    "rust/crates/unit-store/src/unit_store.rs"
+    "rust/crates/unit-store/src/unit_store.rs",
+    "rust/crates/unit-store/src/ephemeral.rs"
   ],
   "required_functions": {
     "proof::catalog_candidates::order": "rust/crates/erasure/src/passes/collection/catalog_candidates.rs",
@@ -169,9 +170,84 @@
     "proof::family::FamilySpace::custody": "rust/crates/unit-store/src/unit_name/family.rs",
     "proof::routing::labels": "verification/verus/page_reach/routing.rs",
     "proof::routing::directory": "verification/verus/page_reach/routing.rs",
-    "proof::routing::route": "verification/verus/page_reach/routing.rs"
+    "proof::routing::route": "verification/verus/page_reach/routing.rs",
+    "proof::permanent::labels": "rust/crates/unit-store/src/retirement/permanent.rs",
+    "proof::permanent::object": "rust/crates/unit-store/src/retirement/permanent.rs",
+    "proof::permanent::protected": "rust/crates/unit-store/src/retirement/permanent.rs",
+    "proof::register::directories": "verification/verus/page_reach/register.rs",
+    "proof::register::admission": "verification/verus/page_reach/register.rs",
+    "proof::register::entry": "verification/verus/page_reach/register.rs",
+    "proof::register::separation": "verification/verus/page_reach/register.rs"
   },
   "controls": {
+    "floor_erasure": {
+      "defect": "Let a general writer change the held-answer floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/permanent.rs",
+          "find": " || ObjectKey::below(key.as_str(), FLOOR)",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/permanent.rs",
+          "function": "protected",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "forgotten_admission": {
+      "defect": "Permit raw retirement of an object admission.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/permanent.rs",
+          "find": "ObjectKey::below(key.as_str(), ADMISSION) || ",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/permanent.rs",
+          "function": "protected",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "outside_subtree": {
+      "defect": "Return an object from a different catalog subtree.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/permanent.rs",
+          "find": "if key.is_under(directory) { Some(key) } else { None }",
+          "replace": "Some(key)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/permanent.rs",
+          "function": "object",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "misplaced_admission": {
+      "defect": "Change the admission root while keeping raw protection in sync.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/permanent.rs",
+          "find": "const ADMISSION: &str = \"collection/object-admission\";",
+          "replace": "const ADMISSION: &str = \"collection/object-admitted\";"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/retirement/permanent.rs",
+          "function": "labels",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "catalog_register": {
       "defect": "Classify an immutable catalog page as a mutable collection register.",
       "mutate": [
@@ -755,8 +831,8 @@
       "mutate": [
         {
           "file": "rust/crates/blob/src/key/path.rs",
-          "find": "same || Self::below(self.as_str().as_bytes(), directory)",
-          "replace": "Self::below(self.as_str().as_bytes(), directory)"
+          "find": "same || Self::below(self.as_str(), directory.as_str())",
+          "replace": "Self::below(self.as_str(), directory.as_str())"
         }
       ],
       "expect": [
