@@ -2152,3 +2152,6 @@ Written, not run (no cargo, no terraform under the owner rule):
   No test yet reads a frame back through `WriteView::commit_shown` from keepers, a sealed predecessor or the archive.
 - verify(writer): final_acknowledgement takes no ownership premise; the seat machine (occupy, withdraw, take/reoccupy token, ack) proves it in Verus and Lean SuccessorCut.
   Owes Verus `retained_watch_ack` (baseline + final_without_withdrawal, seat_epochs_contract_reoccupy, seat_token_forged, seat_token_reused, seat_take_untracked) and Lean `RTDB.System.SuccessorCut`.
+- verify(lean): decode a control suffix with any number of tables and no claim row. Unelaborated.
+  Owes the Lean build of `RTDB.System.Multi.SecondDecode` and `RTDB.System.Multi.FourthDecode` (risks: the `simp` steps over `placed` rows,
+  and the metavariables of `decode_settlement` and `decode_opening` when they are given a list tail).

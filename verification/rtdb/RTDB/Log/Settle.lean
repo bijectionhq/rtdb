@@ -45,7 +45,7 @@ namespace RTDB.Log.Settle
 
 open Logkeeper.Settlement
 
-/-! ## The live round (`FrontierRound::of`, `law::live_resume`) -/
+/-! ## The live round (`Stamps::judge_live`, `law::live_resume`) -/
 
 /-- One member's signed position in the live round: fenced or open, the end it accepted, and whether that end
     is on the writer's chain. -/
@@ -55,7 +55,7 @@ structure Stamp where
   onChain : Bool
   deriving DecidableEq, Repr
 
-/-- The member holds exactly the writer's frontier, open and on its chain: what `FrontierRound::of` counts. -/
+/-- The member holds exactly the writer's frontier, open and on its chain: what `Stamps::judge_live` counts. -/
 def atFrontier (frontier : Nat) (m : Stamp) : Bool :=
   !m.fenced && m.onChain && m.accepted == frontier
 
