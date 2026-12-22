@@ -104,6 +104,8 @@ Head grants use that same cell domain and the member account and pool role condi
 The first pool of the domain also binds the names of the domain's object store and both key buckets, and a process whose configuration names others does not start.
 To move a bucket, stop every process of every pool of the domain, copy the objects and both sets of keys, then run `rtdb move-domain-media --from OLD_FILE --config NEW_FILE` under the home control role with `allow_domain_rebind` set.
 Without that input the command is refused and the old media stay bound.
+If the command stops halfway, the domain has no media: every process of its pools ends or does not start and reports `rtdb.directory/pool-domain` with "has no media: a move of them is not complete", and `bind-pool-domain` refuses too.
+Nothing is lost then. Run the same `move-domain-media` command with the same two files again until it returns, and then start the pools.
 Start the pools with the new configuration and unset `allow_domain_rebind`.
 For a break-glass domain rebind, drain the pool and revoke grants using the old binding before deleting it or admitting the pool under another binding.
 `cargo test --locked -p rtdb-deploy --lib iam::tests` checks that the checked-in policy matches the IAM owner's rendering.

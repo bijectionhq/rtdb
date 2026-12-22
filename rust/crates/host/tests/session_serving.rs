@@ -576,11 +576,11 @@ async fn a_forks_record_of_its_parents_erase_ends_the_feed_of_a_reader_of_a_labe
     parent.write().transact(labelled.into(), &cancel).await.unwrap();
     let (at, root) = seat.maintenance().retained_root(None).await.unwrap();
     fixtures::lineage::bear_head_fork(&cell, child_id, parent_id, at, root).await;
-    let child_seat = Seat::new(cell.writer(child_id, 1).await);
-    let child = Attachment::new(HostedDatabase::new(Arc::clone(child_seat.handle()), Arc::clone(&cell.memory)));
+    let writer = Arc::new(cell.writer(child_id, 1).await);
+    let child = Attachment::new(HostedDatabase::new(DatabaseHandle::open(Arc::clone(&writer)), Arc::clone(&cell.memory)));
     let labels = LabelScope { read: BTreeSet::from([vec![1]]), write: BTreeSet::from([vec![1]]) };
     let request = Changes {
-        tables: BTreeSet::new(), after: Some(Basis::new(labels.main_read_database_id(child_id.into_bytes().into()), 1)), until: None,
+        tables: BTreeSet::new(), after: Some(Basis::new(labels.main_read_database_id(child_id.into_bytes()), 1)), until: None,
         order: ChangeOrder::Ascending, images: ChangeImages::Both, limit: 8, wait: Duration::ZERO,
     };
     let scope = ServingScope { labels, receipt_namespace: [7; 32], hold: None };
@@ -590,7 +590,7 @@ async fn a_forks_record_of_its_parents_erase_ends_the_feed_of_a_reader_of_a_labe
     parent.placed().handle().transact(erase_note(3, 1).into()).await.unwrap();
     cell.past_lease();
     clock.advance_to(40);
-    assert!(child_seat.handle().writer().apply_lineage_masks().await.unwrap(), "the fork records the erase and no batch");
+    assert!(writer.apply_lineage_masks().await.unwrap(), "the fork records the erase and no batch");
     assert_eq!(child.feed().changes_scoped(request, &scope, &cancel).await.err().unwrap().code.name, "rtdb/cursor-expired");
 }
 
