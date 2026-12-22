@@ -1159,6 +1159,8 @@ rule FlushOnBytesOrAge {
 -- A segment with an applied record owes no opening.
 -- Inspection borrows one installed genesis and compares the applied prefix with its base.
 -- Below base, only base minus one is admissible, and cut execution samples the head again before append.
+-- The CAS that installed the segment names the predecessor and the end it sealed, so the opening takes neither as a separate observation (Logkeeper.HotPublication.Opened.sealedAt).
+-- A verified page from the first position to that end supplies the predecessor row the boundary links to (RTDB.System.Multi.NativeSegment.openPage).
 -- A successful boundary advances the physical cursor once, even when it freezes no batch.
 -- Replaying that record suppresses a duplicate opening, but its pending cut still blocks Own until publication.
 -- The writer report and current grant remain separate service conditions (RTDB.System.Multi.NativeSegment).

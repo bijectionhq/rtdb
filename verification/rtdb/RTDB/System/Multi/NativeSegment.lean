@@ -60,11 +60,10 @@ structure Opened (e : Encoding V) (rows : List (Slot V)) (s : Keeper V)
 variable {s : Keeper V} {S T epoch time n writer : Nat} {g : Genesis Nat Nat}
   {votes : Nat → Bool} {e : Encoding V} {rows : List (Slot V)}
 
-/-- The winning hot transition fixes the predecessor kind and base.
-The seal, applied length and live writer cursor are independent observations. -/
+/-- The winning hot transition fixes the predecessor, its sealed end and the base.
+The applied length and live writer cursor are independent observations. -/
 theorem openFresh (e : Encoding V) (rows : List (Slot V)) (reach : Reachable HistoryA.hash [] s)
     (won : _root_.Logkeeper.HotPublication.Opened HistoryA.hash [] s S T n epoch writer)
-    (fence : ∃ sr, s.sealed S = some sr ∧ sr.E = n)
     (sync : Ready s T epoch time n g votes) (length : rows.length = n)
     (room : n+1 ≤ g.lastAllowed)
     (link : ∃ f, rows.getLast? = some (some f) ∧ history s n = some f) :
@@ -72,7 +71,7 @@ theorem openFresh (e : Encoding V) (rows : List (Slot V)) (reach : Reachable His
   obtain ⟨gen, found, _, base⟩ := won.genesis
   have same := Option.some.inj (found.symm.trans sync.gen)
   subst gen
-  obtain ⟨sr, sealedAt, stop⟩ := fence
+  obtain ⟨sr, sealedAt, stop⟩ := won.sealedAt HistoryA.inj
   obtain ⟨path, _, ack, prior, counted, installed⟩ :=
     attest HistoryA.inj reach sync (row e rows n) room
   have next := sync.advance (row e rows n)
@@ -85,6 +84,28 @@ theorem openFresh (e : Encoding V) (rows : List (Slot V)) (reach : Reachable His
     simp [segmentOpening]
   · unfold after
     rw [next.tip, length]
+
+/-- Open from the page replay actually verified. Its proof walks place the last row on
+the installed history, so only its start, length and last row are observed. A page
+short of the sealed end opens nothing (`refused`). -/
+theorem openPage (e : Encoding V) (reach : Reachable HistoryA.hash [] s)
+    (won : _root_.Logkeeper.HotPublication.Opened HistoryA.hash [] s S T n epoch writer)
+    (sync : Ready s T epoch time n g votes) (room : n+1 ≤ g.lastAllowed)
+    (page : Log.Logkeeper.VerifiedPage HistoryA.hash [] s) (start : page.after = 0)
+    (length : page.records.length = n) {f : Core.Framed V}
+    (last : page.records.getLast? = some (some f)) :
+    Opened e page.records s S T epoch time n g votes := by
+  have inside : n - 1 < page.records.length := by
+    cases rows : page.records with
+    | nil => rw [rows] at last; cases last
+    | cons r rest => rw [rows, List.length_cons] at length; rw [List.length_cons]; omega
+  have placed := (Log.Logkeeper.page_record_committed HistoryA.inj reach page (n-1) inside).1
+  have position : page.after + (n-1) + 1 = n := by omega
+  rw [position] at placed
+  have final : page.records[n-1] = some f := by
+    rw [List.getLast?_eq_getElem?, length, List.getElem?_eq_getElem inside] at last
+    exact Option.some.inj last
+  exact openFresh e page.records reach won sync length room ⟨f, last, placed.trans final⟩
 
 /-- For well-formed genesis the end accessor in Rust computes base - 1.
 Borrowing the stand instead of cloning its segment therefore preserves
