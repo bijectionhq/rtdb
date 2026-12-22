@@ -2082,11 +2082,12 @@ theorem installed_cons {V : Type} (root : State A) (decode : Framed V → Option
   rw [installed, List.foldlM_cons, installFrame]
   cases decode f <;> rfl
 
-theorem installed_checkpoint {V : Type} (xs : List (Event A))
+/-- Opened frames replay their events onto any root. -/
+theorem installed_groups {V : Type} (root : State A)
     (decode : Framed V → Option (List (Event A))) (frames : List (Framed V))
     (groups : List (List (Event A))) (opened : frames.mapM decode = some groups) :
-    installed (project xs) decode frames = some (project (xs ++ groups.flatten)) := by
-  induction frames generalizing xs groups with
+    installed root decode frames = some (groups.flatten.foldl step root) := by
+  induction frames generalizing root groups with
   | nil =>
     simp at opened
     subst groups
@@ -2100,7 +2101,13 @@ theorem installed_checkpoint {V : Type} (xs : List (Event A))
       | some tail =>
         simp [List.mapM_cons, h, rest] at opened
         subst groups
-        simpa [installed_cons, h, checkpoint, Logkeeper.Fold.machine_checkpoint] using ih (xs ++ es) tail rest
+        simpa [installed_cons, h] using ih (es.foldl step root) tail rest
+
+theorem installed_checkpoint {V : Type} (xs : List (Event A))
+    (decode : Framed V → Option (List (Event A))) (frames : List (Framed V))
+    (groups : List (List (Event A))) (opened : frames.mapM decode = some groups) :
+    installed (project xs) decode frames = some (project (xs ++ groups.flatten)) := by
+  rw [installed_groups _ decode frames groups opened, checkpoint]
 
 /-- Scenario 1 at the frame replay: one unopened frame refuses the whole
     recovery, wherever it sits, because `installed` is a `machineM` run and a
