@@ -178,7 +178,7 @@ pub enum HistoryRelease {
     /// covering `base - 1`.
     Trimmed { through: Lsn },
     /// A fenced segment holds quorum keeper tombstones AND a positively tombstoned
-    /// wrapping key `K_S` in the key home, proving `admit_drop` verified a covering checkpoint through `end`.
+    /// wrapping key `K_S` in the key home, proving `admit_drop` took a covering named checkpoint through `end`.
     Dropped { segment: SegmentId, through: Lsn },
 }
 
@@ -1215,20 +1215,19 @@ impl DatabaseLog {
     /// [`PreBarrierAuthorization`] token ONLY after verifying every required safety precondition:
     /// 1. `observed` is a freshly observed `Head::Hot` for `self.db` (not `Cold`, `End`, or `LostEnd`), read from the
     ///    public register and not through a restore's private view,
-    /// 2. `checkpoint` is for `self.db`, is named by the public head with its root read from `roots`, and matches the publication selected by the writer
+    /// 2. `checkpoint` is for `self.db`, is one that the public head named, and matches the publication selected by the writer
     ///    (or equals a verified same-database parked predecessor checkpoint in the walked chain),
     /// 3. The installed head reaches `barrier_parent` consuming exactly the supplied walk.
     ///    Its predecessor has a positive regional tombstone and keepers answer punctured or absent,
     /// 4. `barrier.end <= drop_limit <= checkpoint.through`, and
     /// 5. `birth`, `last_restore`, checkpoint segments, every walked live and tombstoned segment,
     ///    the barrier segment, and all `held_segments` are inserted into `protected`, and
-    /// 6. Logkeeper's `admit_covered_keys` reads the public head itself, takes the named checkpoint and finds
-    ///    the live key of every segment the head needs above `drop_limit`. It alone decides which keys are older.
+    /// 6. Logkeeper's `admit_covered_keys` reads the public head itself and finds the live key of every segment the
+    ///    head needs above `drop_limit`. It alone decides which keys are older.
     pub async fn authorize_pre_barrier_retirement(
         &self,
         observed: HeadObservation,
-        checkpoint: &Checkpoint,
-        roots: &dyn RootFetch,
+        coverage: &NamedCheckpoint,
         published_reference: Option<&logkeeper_contract::RootReference>,
         drop_limit: Lsn,
         walked_live: &[SegmentRef],
@@ -1236,6 +1235,7 @@ impl DatabaseLog {
         barrier_parent: &SegmentRef,
         held_segments: impl IntoIterator<Item = SegmentId>,
     ) -> Result<Option<PreBarrierAuthorization>> {
+        let checkpoint = coverage.checkpoint();
         if self.require_public_head().is_err() || crate::lost_end::LostEnd::is_lost(&observed.head.value) {
             return Ok(None);
         }
@@ -1305,17 +1305,13 @@ impl DatabaseLog {
         else {
             return Ok(None);
         };
-        let admitted = async {
-            let coverage = self.name_checkpoint(checkpoint, roots).await?;
-            logkeeper_contract::admit_covered_keys(
-                self.head_reads.as_ref(), self.segments.as_ref(), self.segment_keys.as_ref(), &self.db, drop_limit, &coverage,
-                self.verifier.as_ref(),
-            ).await
-        };
-        let covered = match admitted.await {
+        let covered = match logkeeper_contract::admit_covered_keys(
+            self.head_reads.as_ref(), self.segments.as_ref(), self.segment_keys.as_ref(), &self.db, drop_limit, coverage,
+            self.verifier.as_ref(),
+        ).await {
             Ok(covered) => covered,
             Err(Refusal::Corrupted) => return Err(crate::log_error(Refusal::Corrupted)),
-            // A moved head, a needed segment or an unread root authorizes nothing in this pass.
+            // A moved head or a needed segment authorizes nothing in this pass.
             Err(_) => return Ok(None),
         };
         Ok(Some(PreBarrierAuthorization {
@@ -2127,13 +2123,15 @@ impl DatabaseLog {
         }
     }
 
-    /// The seal of `segment` that `checkpoint` proves, once the public head of the database names that end. A fence
-    /// certificate alone proves an end some quorum reached, and only the installed chain says which end the segment has.
+    /// The seal of `segment` that `named`, a checkpoint of its own, reads under. A fence certificate alone proves an end some
+    /// quorum reached, and only the installed chain says which end the segment has.
     pub async fn named_read_basis(
-        &self, segment: &SegmentRef, checkpoint: &Checkpoint, roots: &dyn RootFetch,
+        &self, segment: &SegmentRef, named: &NamedCheckpoint, roots: &dyn RootFetch,
     ) -> ReadResult<NamedCheckpoint> {
-        let sealed = self.sealed_read_basis(segment, checkpoint).await?;
-        self.name_checkpoint(&sealed, roots).await
+        match self.sealed_read_basis(segment, named.checkpoint()).await? {
+            std::borrow::Cow::Borrowed(_) => Ok(named.clone()),
+            std::borrow::Cow::Owned(sealed) => self.name_checkpoint(&sealed, roots).await,
+        }
     }
 
     /// Observes `segment`'s wrapping key `K_S` retirement state in the key home inside `db`'s
@@ -2200,10 +2198,18 @@ impl DatabaseLog {
         let SegmentRetirementProbe::Undropped { segment, key } = probe else {
             return Ok(Some(probe));
         };
-        let sealed = self.named_read_basis(&segment, checkpoint, roots).await?;
         if key != SegmentKeyState::Live {
             return Ok(Some(SegmentRetirementProbe::Undropped { segment, key }));
         }
+        let sealed = self.sealed_read_basis(&segment, checkpoint).await?;
+        let sealed = match self.name_checkpoint(&sealed, roots).await {
+            Ok(sealed) => sealed,
+            // A newer root replaced this one, or a segment above it is gone. The parked segment goes under the newer root.
+            Err(Refusal::RootAbsent | Refusal::NotFound | Refusal::Punctured | Refusal::Lapsed) => {
+                return Ok(Some(SegmentRetirementProbe::Undropped { segment, key }));
+            }
+            Err(error) => return Err(error),
+        };
         let missing = match self.segments.read_sealed(&segment, &sealed, segment.genesis.base, 1).await {
             Ok(_) | Err(Refusal::Lapsed) => None,
             Err(Refusal::Trimmed { base }) => {

@@ -28,7 +28,7 @@ use rtdb_maintenance::jobs::{JobReply, JobRequest, JobRoot, RetirementOwner};
 use crate::flush_cut::{FlushPolicy, PublicationStores, flush_cut};
 use rtdb_fold_persisted::catalog::roots::write_root;
 use rtdb_blob::key::ObjectKey;
-use rtdb_reclaim_ledger::collection::{CollectionRecords, RegisteredRoot, Retirement, RetirementWrite, TrimBasis, TrimEvidence, WriterRoots};
+use rtdb_reclaim_ledger::collection::{CollectionRecords, RegisteredRoot, Retirement, RetirementWrite, TrimBasis, TrimEvidence, TrimRefusal, WriterRoots};
 use rtdb_unit_store::publication::UploadTag;
 use rtdb_unit_store::publication::WriterEpoch;
 use rtdb_unit_store::unit_store::LineageStore;
@@ -1818,6 +1818,7 @@ impl FlushWriter<'_> {
                     || (self.database.withheld_root().is_none()
                         && state.names_newest_root()
                         && !uncovered_tail
+                        && self.database.unnamed_root != Some(newest.at)
                         && !rtdb_effects::buggify!("writer.flush.force_catalog_due", 50_000))
                 {
                     return Ok(false);
@@ -1949,7 +1950,16 @@ impl FlushWriter<'_> {
             Some(published) => published.trim_evidence(),
             None => TrimEvidence::Parked(coverage),
         };
-        let basis = &self.database.write_view().trim_basis(trimmed).await?;
+        let decided = self.database.write_view().trim_decision(&seat.log, trimmed).await?;
+        let basis = &match decided {
+            Ok(basis) => basis,
+            // The records stay under this root for good. A root cut now lies in the head's own segment, which names it.
+            Err(TrimRefusal::Unnamed) if carried.is_some() => {
+                self.database.unnamed_root = published.map(|(at, _)| at);
+                return resumed;
+            }
+            Err(refusal) => return Err(super::cut_evidence::records_kept(refusal)),
+        };
         // An unreachable log fails only the drop, which the next flush retries: it fences nothing, so the writer stays.
 
         let result: std::result::Result<(), DropCoveredError> = {
@@ -2090,8 +2100,7 @@ impl FlushWriter<'_> {
                         if let Some(auth) = log
                             .authorize_pre_barrier_retirement(
                                 observed,
-                                checkpoint,
-                                roots,
+                                basis.named(),
                                 published_reference.as_ref(),
                                 drop_limit,
                                 &walked_live,
@@ -2140,7 +2149,7 @@ impl FlushWriter<'_> {
                     let header = parked.map_or(checkpoint, |cp| cp.as_ref()).genesis();
                     // The register may have moved past the park's own seal. The segment then goes under the current root.
                     let seal = match parked.filter(|cp| root_register.as_ref().is_some_and(|register| register.selects_seal(cp))) {
-                        Some(cp) => Some(database.write_view().trim_basis(TrimEvidence::Parked(cp)).await?),
+                        Some(cp) => Some(database.write_view().trim_basis(log, TrimEvidence::Parked(cp)).await?),
                         None => None,
                     };
                     let basis = seal.as_ref().unwrap_or(basis);

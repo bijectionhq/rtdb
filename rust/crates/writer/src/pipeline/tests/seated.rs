@@ -899,6 +899,16 @@ async fn a_parked_probe_propagates_failed_sealed_reads() {
     }
     faults.inject(LogCall::Read, WriteError::Definite(Refusal::Busy));
     assert_eq!(handle.probe_parked_retirement(checkpoint, cell.storage.parent_roots().as_ref()).await, Err(Refusal::Busy));
+    // The parked root went once a newer root replaced it. The segment goes under that one, so a wake must not fail here.
+    struct NoRoot;
+    impl logkeeper_contract::RootFetch for NoRoot {
+        fn fetch_root<'a>(&'a self, _: &'a logkeeper_contract::RootReference)
+            -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::RootLookup> {
+            Box::pin(async { logkeeper_contract::RootLookup::Absent })
+        }
+    }
+    assert!(matches!(handle.probe_parked_retirement(checkpoint, &NoRoot).await,
+        Ok(Some(SegmentRetirementProbe::Undropped { key: SegmentKeyState::Live, .. }))));
     faults.inject(LogCall::Read, WriteError::Definite(Refusal::Trimmed { base: checkpoint.genesis().base }));
     assert_eq!(handle.probe_parked_retirement(checkpoint, cell.storage.parent_roots().as_ref()).await, Err(Refusal::Corrupted));
     for refusal in [Refusal::Lapsed, Refusal::Trimmed { base: Lsn(checkpoint.genesis().base.0 + 1) }] {
@@ -929,6 +939,27 @@ async fn a_parked_probe_propagates_failed_sealed_reads() {
         handle.probe_parked_retirement(checkpoint, cell.storage.parent_roots().as_ref()).await.unwrap(),
         Some(SegmentRetirementProbe::Tombstoned { opened: None }),
     );
+}
+
+/// After a crash behind the drop of a segment between them, the head cannot name the newest root's checkpoint again. The
+/// writer then cuts one new root, so its log does not stay for good.
+#[tokio::test]
+async fn a_root_the_head_cannot_name_makes_one_new_root_due() {
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    writer.apply_transaction(&put(1, 1, "under the first root")).await.unwrap();
+    writer.flush_writer().flush().await.unwrap().expect("a first root");
+    let epoch = writer.authority().unwrap();
+    let first = writer.state().newest_root().unwrap().at;
+    assert_eq!(writer.flush_writer().publish_catalog(epoch).await.unwrap(), None, "an idle database owes no root");
+
+    writer.unnamed_root = Some(first);
+    let second = writer.flush_writer().publish_catalog(epoch).await.unwrap().expect("a new root");
+    assert!(second > first);
+    assert_eq!(writer.state().newest_root().unwrap().at, second);
+    assert_eq!(writer.flush_writer().publish_catalog(epoch).await.unwrap(), None, "one new root suffices");
 }
 
 #[tokio::test]
@@ -1037,7 +1068,7 @@ async fn a_parked_segment_outlives_a_seal_the_register_does_not_select() {
 
     let refused = writer.write_view().drop_parked_history(&handle, &parked_on, coverage).await.unwrap_err();
     assert_eq!(refused.code, crate::errors::PARK_TAIL_RETAINED);
-    let refused = writer.write_view().trim_basis(rtdb_reclaim_ledger::collection::TrimEvidence::Parked(coverage)).await.err().expect("an unregistered checkpoint lets no record go");
+    let refused = writer.write_view().trim_basis(&handle, rtdb_reclaim_ledger::collection::TrimEvidence::Parked(coverage)).await.err().expect("an unregistered checkpoint lets no record go");
     assert_eq!(refused.code, crate::errors::PARK_TAIL_RETAINED);
     assert!(log.holds_key(parked_on.id));
     assert!(rtdb_reclaim_ledger::collection::CollectionRecords::new(cell.store.as_ref())
@@ -1533,7 +1564,7 @@ async fn collector_resume_cannot_delete_a_key_while_writer_drop_is_refused_as_ne
 
     let records = CollectionRecords::new(cell.store.as_ref());
     let roots = cell.storage.parent_roots();
-    let basis = writer.write_view().trim_basis(rtdb_reclaim_ledger::collection::TrimEvidence::Parked(coverage)).await.unwrap();
+    let basis = writer.write_view().trim_basis(&log, rtdb_reclaim_ledger::collection::TrimEvidence::Parked(coverage)).await.unwrap();
     let send = records.drop_journalled_segment(
         &writing, &segment, coverage.through, &basis, roots.as_ref(), || async { Ok(()) },
     );
@@ -1992,7 +2023,7 @@ async fn a_covered_resume_refused_as_not_found_keeps_a_live_segment_pending() {
     let extent = SegmentExtent::fenced(&segment.genesis, coverage.through);
     let id = Uuid::from_u128(segment.id.0);
     records.record_outstanding_segment_drop(DATABASE, id, extent).await.unwrap();
-    let basis = writer.write_view().trim_basis(rtdb_reclaim_ledger::collection::TrimEvidence::Parked(coverage)).await.unwrap();
+    let basis = writer.write_view().trim_basis(&log, rtdb_reclaim_ledger::collection::TrimEvidence::Parked(coverage)).await.unwrap();
     let rejected = records.drop_journalled_segment(
         &log, &segment, coverage.through, &basis, roots.as_ref(), || async { Err(rtdb_log::no_writer()) },
     ).await;
@@ -2058,7 +2089,7 @@ async fn archived_birth_evidence_is_collected_strictly_below_the_committed_floor
     let available = child.segments.read(&segment, at, 1).await.unwrap();
     assert!(writer.db_log.open_frame(&available, at, &segment).await.unwrap().is_some());
     let coverage = cold.value.checkpoint().unwrap();
-    let basis = writer.write_view().trim_basis(rtdb_reclaim_ledger::collection::TrimEvidence::Parked(coverage)).await.unwrap();
+    let basis = writer.write_view().trim_basis(&child, rtdb_reclaim_ledger::collection::TrimEvidence::Parked(coverage)).await.unwrap();
     let above = Lsn(coverage.through.0 + 1);
     assert!(writer.write_view().puncture_segment_records(&child, &segment, above, &basis).await.is_err(), "nothing above the basis goes");
     assert!(writer.db_log.open_frame(&available, at, &segment).await.unwrap().is_some());
@@ -2423,7 +2454,7 @@ async fn prefix_disposal_refuses_a_forked_genesis_segment_without_a_durable_birt
     let manifest = rtdb_blob::key::ObjectKey::new(format!("{}/manifest", rtdb_reclaim_ledger::receipt_seals::prefix("test", CHILD))).unwrap();
     cell.lose(&manifest).await;
     let coverage = cold.value.checkpoint().unwrap();
-    let basis = writer.write_view().trim_basis(rtdb_reclaim_ledger::collection::TrimEvidence::Parked(coverage)).await.unwrap();
+    let basis = writer.write_view().trim_basis(&child, rtdb_reclaim_ledger::collection::TrimEvidence::Parked(coverage)).await.unwrap();
     let refused = writer.write_view()
         .puncture_segment_records(&child, &genesis, coverage.through, &basis)
         .await
@@ -6128,7 +6159,7 @@ async fn live_s1_behind_purged_s2_retires_durably_without_collecting_reachable_h
     assert_eq!(published_cp.published_reference(&wrong), None, "a reference digest cannot stand in for its catalog");
     let roots = cell.storage.parent_roots();
     let s2_end = s3.genesis.predecessor_end();
-    let basis = w3.write_view().trim_basis(published_cp.trim_evidence()).await.unwrap();
+    let basis = w3.write_view().trim_basis(&handle, published_cp.trim_evidence()).await.unwrap();
     assert!(matches!(
         CollectionRecords::new(cell.store.as_ref()).drop_journalled_segment(
             &handle,

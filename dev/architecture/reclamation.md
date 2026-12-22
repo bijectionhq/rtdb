@@ -373,6 +373,11 @@ An incompatible sweep scope loses its saved offset.
 One decision, `CollectionRecords::trim_basis`, admits every writer puncture, segment drop and residual key sweep, parks and resumed drops included.
 Its result is the only value those steps accept.
 It requires the root register to select the checkpoint, by published catalog or by a park's exact seal, and its object to open as this database's root.
+Then `DatabaseLog::name_checkpoint` asks Logkeeper to verify the evidence and the stored root and to find the cut on the chain of the public head.
+The `TrimBasis` holds the `NamedCheckpoint` that this returns, so one value carries both decisions into every puncture, drop and key sweep.
+After a crash, a segment between the head and the checkpoint can be gone, and the head then cannot name the checkpoint again.
+Its records stay, and the writer owes one new root (`WriterCore::unnamed_root`), which lies in the head's own segment and so is always nameable.
+A parked probe that meets this, or whose root a newer one replaced, reports the segment undropped, and the segment goes under the newer root.
 Nothing above that root's cut goes, so a replacement writer always finds what it recovers from.
 Absent a covering checkpoint, eligible listing, purged barrier, fresh ownership or collection reporter, the live key remains held.
 A delayed primary landing instead permits regional follow and independent confirmation by name.

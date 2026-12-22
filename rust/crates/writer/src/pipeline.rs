@@ -354,6 +354,8 @@ pub struct WriterCore {
     catalogs: Catalogs,
     flush_cut: FlushCut,
     residual_sweep: Option<flush::ResidualSweep>,
+    /// Where the newest root was published, once the head could not name its checkpoint. A new root is due.
+    unnamed_root: Option<Lsn>,
     row_expiry: expiry::OwnerExpiry,
     bound_reclaim: bound_reclaim::BoundReclaim,
     recent_frames: recent_frames::RecentFrames,
@@ -448,6 +450,7 @@ impl WriterCore {
             catalogs,
             flush_cut,
             residual_sweep: None,
+            unnamed_root: None,
             row_expiry: expiry::OwnerExpiry::default(),
             bound_reclaim: bound_reclaim::BoundReclaim::default(),
             recent_frames: recent_frames::RecentFrames::default(),

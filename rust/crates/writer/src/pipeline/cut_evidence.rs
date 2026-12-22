@@ -1,6 +1,6 @@
 use rtdb_unit_store::unit_store::UnitStore;
 use logkeeper_contract::{BatchSeal, Head, Lsn, Refusal, SegmentRef, Versioned};
-use rtdb_reclaim_ledger::{collection::{TrimBasis, TrimEvidence}, seal_archive::Archive, seal_archive::SegmentRange};
+use rtdb_reclaim_ledger::{collection::{TrimBasis, TrimEvidence, TrimRefusal}, seal_archive::Archive, seal_archive::SegmentRange};
 use rtdb_log::seal_pack::{self, malformed as invalid_evidence};
 use rtdb_log::{DatabaseLog, log_error, restorable_floor::RestorableFloor, segment_log::{commitment::StoredFrame, next}};
 use rtdb_log::sealed_frame::SealedFrame;
@@ -378,8 +378,10 @@ impl WriteView<'_> {
     }
 
     /// The ledger's trim decision for a checkpoint whose object opens as this database's root, since a replacement writer
-    /// has nothing else to recover from. A checkpoint the register does not select keeps the records.
-    pub(super) async fn trim_basis(&self, evidence: TrimEvidence<'_>) -> Result<TrimBasis> {
+    /// has nothing else to recover from.
+    pub(super) async fn trim_decision(
+        &self, log: &DatabaseLog, evidence: TrimEvidence<'_>,
+    ) -> Result<std::result::Result<TrimBasis, TrimRefusal>> {
         use rtdb_fold_persisted::durable_roots::{ColdRoot, RootNamed, object_at};
 
         let database = self.database.options.database;
@@ -391,9 +393,13 @@ impl WriteView<'_> {
             let ColdRoot::Root(root) = image.decode()? else { return Err(invalid_evidence()); };
             Ok(Lsn(root.root_publish.through.0))
         };
-        rtdb_reclaim_ledger::collection::CollectionRecords::new(store).trim_basis(database, evidence, opened).await?
-            .ok_or_else(|| Anomaly::from_code(crate::errors::PARK_TAIL_RETAINED,
-                "The root register does not select the checkpoint that replaces these records"))
+        rtdb_reclaim_ledger::collection::CollectionRecords::new(store)
+            .trim_basis(log, evidence, self.database.options.parent_roots.as_ref(), opened).await
+    }
+
+    /// [`Self::trim_decision`] for a caller that can only try again later.
+    pub(super) async fn trim_basis(&self, log: &DatabaseLog, evidence: TrimEvidence<'_>) -> Result<TrimBasis> {
+        self.trim_decision(log, evidence).await?.map_err(records_kept)
     }
 
     pub async fn drop_parked_history(
@@ -409,7 +415,7 @@ impl WriteView<'_> {
         if matches!(state, Some(rtdb_reclaim_ledger::collection::SegmentRetirementState::Settled(_))) {
             return Ok(());
         }
-        let basis = &self.trim_basis(TrimEvidence::Parked(coverage)).await?;
+        let basis = &self.trim_basis(log, TrimEvidence::Parked(coverage)).await?;
         let drop = records.drop_journalled_segment(log, segment, coverage.through, basis, roots.as_ref(),
             || self.puncture_segment_records(log, segment, coverage.through, basis)).await;
         match drop {
@@ -432,9 +438,8 @@ impl WriteView<'_> {
         if segment.genesis.base > through { return Ok(()); }
         self.require_durable_birth(log, segment).await?;
         if log.database() != self.database.options.database || !basis.covers(&log.db, through) { return Err(invalid_evidence()); }
-        let coverage = basis.checkpoint();
-        let sealed = if coverage.genesis().id() == segment.id {
-            Some(log.named_read_basis(segment, coverage, self.database.options.parent_roots.as_ref()).await.map_err(log_error)?)
+        let sealed = if basis.checkpoint().genesis().id() == segment.id {
+            Some(log.named_read_basis(segment, basis.named(), self.database.options.parent_roots.as_ref()).await.map_err(log_error)?)
         } else {
             None
         };
@@ -454,6 +459,13 @@ impl WriteView<'_> {
         Ok(())
     }
 
+}
+
+pub(super) fn records_kept(refusal: TrimRefusal) -> Anomaly {
+    Anomaly::from_code(crate::errors::PARK_TAIL_RETAINED, match refusal {
+        TrimRefusal::Unregistered => "The root register does not select the checkpoint that replaces these records",
+        TrimRefusal::Unnamed => "The head no longer names the checkpoint that replaces these records",
+    })
 }
 
 /// The store, domain, and lineage keys for the Home log's original seals.
