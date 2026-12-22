@@ -1,5 +1,4 @@
-//! Columnar Arrow IPC wire codecs for `Answer.Groups`, `Answer.Fused`, `Query.Staged`,
-//! and `CountContributorPage`.
+//! Columnar Arrow IPC wire codecs for `Answer.Groups`, `Answer.Fused` and `Query.Staged`.
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -15,9 +14,7 @@ use arrow_ipc::reader::StreamReader;
 use arrow_schema::{DataType, Field, Schema, TimeUnit};
 use bytes::Bytes;
 use prost::Message as _;
-use rtdb_index::projection::VersionId;
 use rtdb_typed::{
-    count_contributors::{self, Contributor, Occurrence, Page as ContributorPage},
     model::{
         self, ColumnType, EXPIRES, F64, FieldType, ID, PLACE, Row, TableName, UNITS, VALID_FROM,
         VALID_TO, ValidTime, Value,
@@ -37,11 +34,6 @@ const TABLE_SCHEMA_COL: &str = "_table_schema";
 const TABLE_NAME_COL: &str = "_table_name";
 const RANKS_COL: &str = "_ranks";
 const RETRACT_COL: &str = "_retract";
-const LABEL_COL: &str = "_label";
-const OCC_PRESENT_COL: &str = "_occ_present";
-const OCC_DATABASE_COL: &str = "_occ_database_id";
-const OCC_POSITION_COL: &str = "_occ_position";
-const OCC_VERSION_COL: &str = "_occ_version";
 
 const FUSED_SYSTEM_COLS: [&str; 12] = [
     TABLE_SCHEMA_COL,
@@ -59,19 +51,6 @@ const FUSED_SYSTEM_COLS: [&str; 12] = [
 ];
 
 const STAGED_SYSTEM_COLS: [&str; 7] = [ID, PLACE, RETRACT_COL, UNITS, VALID_FROM, VALID_TO, EXPIRES];
-
-const CONTRIBUTOR_SYSTEM_COLS: [&str; 10] = [
-    ID,
-    PLACE,
-    LABEL_COL,
-    UNITS,
-    VALID_FROM,
-    VALID_TO,
-    OCC_PRESENT_COL,
-    OCC_DATABASE_COL,
-    OCC_POSITION_COL,
-    OCC_VERSION_COL,
-];
 
 fn utc_timestamp_type() -> DataType {
     DataType::Timestamp(TimeUnit::Microsecond, Some(Arc::from("UTC")))
@@ -798,222 +777,4 @@ pub(super) fn decode_staged(bytes: &[u8]) -> Result<(Staged, usize), Status> {
     rows::require_end(remaining)?;
     let staged = Staged::new(additions, retractions).map_err(crate::status::invalid_request_status)?;
     Ok((staged, edit_count))
-}
-
-// =================================================================================================
-// 4. CountContributorPage
-// =================================================================================================
-
-/// Encodes a non-empty [`ContributorPage`]'s contributors into an Arrow IPC stream.
-pub(super) fn encode_contributors(page: &ContributorPage) -> Result<Bytes, Status> {
-    if page.contributors.is_empty() {
-        return Ok(Bytes::new());
-    }
-    let contributors = &page.contributors;
-    let mut data_names = BTreeSet::new();
-    for c in contributors {
-        for name in c.columns.keys() {
-            data_names.insert(name.as_str());
-        }
-    }
-
-    let mut fields = Vec::with_capacity(CONTRIBUTOR_SYSTEM_COLS.len() + data_names.len());
-    let mut columns: Vec<ArrayRef> = Vec::with_capacity(fields.capacity());
-
-    fields.push(Field::new(ID, DataType::Binary, false));
-    columns.push(Arc::new(
-        contributors
-            .iter()
-            .map(|c| Some(c.id.as_slice()))
-            .collect::<BinaryArray>(),
-    ));
-
-    fields.push(Field::new(PLACE, DataType::Binary, false));
-    columns.push(Arc::new(
-        contributors
-            .iter()
-            .map(|c| Some(c.place.as_slice()))
-            .collect::<BinaryArray>(),
-    ));
-
-    fields.push(Field::new(LABEL_COL, DataType::Binary, true));
-    columns.push(Arc::new(
-        contributors
-            .iter()
-            .map(|c| c.label.as_deref())
-            .collect::<BinaryArray>(),
-    ));
-
-    fields.push(units_field());
-    columns.push(build_units_array(contributors.iter().map(|c| &c.units)));
-
-    fields.push(Field::new(VALID_FROM, utc_timestamp_type(), false));
-    columns.push(rows::timestamps(
-        contributors.iter().map(|c| Some(c.valid.from)),
-    ));
-
-    fields.push(Field::new(VALID_TO, utc_timestamp_type(), true));
-    columns.push(rows::timestamps(contributors.iter().map(|c| c.valid.to)));
-
-    fields.push(Field::new(OCC_PRESENT_COL, DataType::Boolean, false));
-    columns.push(Arc::new(
-        contributors
-            .iter()
-            .map(|c| Some(c.occurrence.is_some()))
-            .collect::<BooleanArray>(),
-    ));
-
-    fields.push(Field::new(
-        OCC_DATABASE_COL,
-        DataType::FixedSizeBinary(16),
-        true,
-    ));
-    columns.push(Arc::new(
-        FixedSizeBinaryArray::try_from_sparse_iter_with_size(
-            contributors
-                .iter()
-                .map(|c| c.occurrence.as_ref().and_then(|o| o.database)),
-            16,
-        )
-        .map_err(|_| invalid("invalid contributor source database"))?,
-    ));
-
-    fields.push(Field::new(OCC_POSITION_COL, DataType::UInt64, true));
-    columns.push(Arc::new(
-        contributors
-            .iter()
-            .map(|c| c.occurrence.as_ref().map(|o| o.position))
-            .collect::<UInt64Array>(),
-    ));
-
-    fields.push(Field::new(OCC_VERSION_COL, DataType::Binary, true));
-    let mut ver_builder = BinaryBuilder::with_capacity(contributors.len(), contributors.len() * 40);
-    for c in contributors {
-        match &c.occurrence {
-            Some(occ) => {
-                let mut buf = Vec::new();
-                occ.version.encode(&mut buf);
-                ver_builder.append_value(&buf);
-            }
-            None => ver_builder.append_null(),
-        }
-    }
-    columns.push(Arc::new(ver_builder.finish()));
-
-    for name in data_names {
-        let values: Vec<_> = contributors.iter().map(|c| c.columns.get(name)).collect();
-        let (field, col) = encode_sparse_column(name, &values)?;
-        fields.push(field);
-        columns.push(col);
-    }
-
-    let schema = Arc::new(Schema::new(fields));
-    let batch = RecordBatch::try_new(schema, columns)
-        .map_err(|_| invalid("count contributors do not form an Arrow batch"))?;
-    rows::encode_batch(&batch)
-}
-
-/// Decodes a columnar Arrow IPC stream of count contributors.
-pub(super) fn decode_contributors(bytes: &[u8]) -> Result<Vec<Contributor>, Status> {
-    let mut remaining = bytes;
-    let reader = StreamReader::try_new(&mut remaining, None)
-        .map_err(|_| invalid("count contributors arrow_ipc is not an Arrow IPC stream"))?;
-    let schema = reader.schema();
-
-    let data_cols = sparse_columns(&schema, &CONTRIBUTOR_SYSTEM_COLS)?;
-
-    let mut contributors = Vec::new();
-    for batch in reader {
-        let batch = batch
-            .map_err(|_| invalid("count contributors arrow_ipc is not an Arrow IPC stream"))?;
-        if contributors.len().saturating_add(batch.num_rows()) > count_contributors::PAGE_OCCURRENCES
-        {
-            return Err(invalid("count contributor page exceeds its bound"));
-        }
-        let ids = col_as::<BinaryArray>(&batch, ID, "contributor lacks id")?;
-        let places = col_as::<BinaryArray>(&batch, PLACE, "contributor lacks place")?;
-        let labels = col_as::<BinaryArray>(&batch, LABEL_COL, "contributor lacks label")?;
-        let units = col_as::<ListArray>(&batch, UNITS, "contributor lacks units")?;
-        let valid_from = col_as::<TimestampMicrosecondArray>(
-            &batch,
-            VALID_FROM,
-            "contributor lacks valid_from",
-        )?;
-        let valid_to = col_as::<TimestampMicrosecondArray>(
-            &batch,
-            VALID_TO,
-            "contributor lacks valid_to",
-        )?;
-        let occ_present = col_as::<BooleanArray>(
-            &batch,
-            OCC_PRESENT_COL,
-            "contributor lacks _occ_present",
-        )?;
-        let occ_db = col_as::<FixedSizeBinaryArray>(
-            &batch,
-            OCC_DATABASE_COL,
-            "contributor lacks _occ_database_id",
-        )?;
-        let occ_pos =
-            col_as::<UInt64Array>(&batch, OCC_POSITION_COL, "contributor lacks _occ_position")?;
-        let occ_ver =
-            col_as::<BinaryArray>(&batch, OCC_VERSION_COL, "contributor lacks _occ_version")?;
-
-        for row in 0..batch.num_rows() {
-            if ids.is_null(row)
-                || places.is_null(row)
-                || valid_from.is_null(row)
-                || occ_present.is_null(row)
-            {
-                return Err(invalid("a contributor lacks a required system column"));
-            }
-            let valid = ValidTime::new(
-                valid_from.value(row),
-                (!valid_to.is_null(row)).then(|| valid_to.value(row)),
-            )
-            .ok_or_else(|| invalid("a contributor requires a nonempty valid interval"))?;
-
-            let occurrence = if occ_present.value(row) {
-                if occ_pos.is_null(row) || occ_ver.is_null(row) {
-                    return Err(invalid("invalid contributor version identity"));
-                }
-                let version = occ_ver
-                    .value(row)
-                    .try_into()
-                    .map_err(|_| invalid("invalid contributor version identity"))?;
-                let database = if occ_db.is_null(row) {
-                    None
-                } else {
-                    Some(
-                        occ_db
-                            .value(row)
-                            .try_into()
-                            .map_err(|_| invalid("invalid contributor source database"))?,
-                    )
-                };
-                Some(Occurrence {
-                    version: VersionId::decode(version),
-                    database,
-                    position: occ_pos.value(row),
-                })
-            } else {
-                None
-            };
-
-            let columns = sparse_row(&batch, row, &data_cols)?;
-
-            contributors.push(Contributor {
-                id: ids.value(row).to_vec(),
-                place: places.value(row).to_vec(),
-                label: (!labels.is_null(row)).then(|| labels.value(row).to_vec()),
-                units: rtdb_typed::submit::columnar::row_units(units, row).map_err(invalid)?,
-                valid,
-                columns,
-                occurrence,
-            });
-        }
-    }
-
-    rows::require_end(remaining)?;
-    Ok(contributors)
 }

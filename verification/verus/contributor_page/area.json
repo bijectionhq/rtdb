@@ -1,5 +1,5 @@
 {
-  "summary": "Primary byte and signed valid-start order for row/cursor comparison, single-key future slices, typed row liveness and its expiry predicate, Count contributor selection, measured prefix and charge, half-open fragment membership and exact cursor advancement through the delivered page.",
+  "summary": "Primary byte and signed valid-start order for row/cursor comparison, single-key future slices, typed row liveness and its expiry predicate, Count contributor selection, measured prefix and charge, one frame that either counts or keeps the same bytes, the exact bytes of a whole page, half-open fragment membership and exact cursor advancement through the delivered page.",
   "caller_sources": [
     "rust/crates/typed/src/count_contributors.rs",
     "rust/crates/typed/src/read/primary.rs",
@@ -20,10 +20,16 @@
     "proof::cursor::precedes": "rust/crates/typed/src/count_contributors/cursor.rs",
     "proof::cursor::spend": "rust/crates/typed/src/count_contributors/cursor.rs",
     "proof::cursor::through": "rust/crates/typed/src/count_contributors/cursor.rs",
+    "proof::cursor::whole": "rust/crates/typed/src/count_contributors/cursor.rs",
     "proof::expiry::expiry_live_at": "rust/crates/typed/src/expiry.rs",
     "proof::expiry_agrees": "verification/verus/contributor_page/proof.rs",
     "proof::expiry_transition": "verification/verus/contributor_page/proof.rs",
     "proof::filter::Filter::live_at": "rust/crates/typed/src/expiry.rs",
+    "proof::frame::Frame::charge": "rust/crates/typed/src/count_contributors/frame.rs",
+    "proof::frame::Frame::counting": "rust/crates/typed/src/count_contributors/frame.rs",
+    "proof::frame::Frame::into_bytes": "rust/crates/typed/src/count_contributors/frame.rs",
+    "proof::frame::Frame::keeping": "rust/crates/typed/src/count_contributors/frame.rs",
+    "proof::frame::Frame::put": "rust/crates/typed/src/count_contributors/frame.rs",
     "proof::future_slice": "verification/verus/contributor_page/proof.rs",
     "proof::lex::compare": "rust/crates/value/src/lex.rs",
     "proof::lex::compare_at": "rust/crates/value/src/lex.rs",
@@ -31,8 +37,11 @@
     "proof::lex::order": "rust/crates/value/src/lex.rs",
     "proof::lex::transitive": "rust/crates/value/src/lex.rs",
     "proof::model::Row::live_at": "rust/crates/typed/src/expiry.rs",
+    "proof::one_byte_short": "verification/verus/contributor_page/proof.rs",
+    "proof::prefix_charge": "verification/verus/contributor_page/proof.rs",
     "proof::primary_order::compare": "rust/crates/typed/src/primary_order.rs",
     "proof::primary_order::primary_cmp": "rust/crates/typed/src/primary_order.rs",
+    "proof::same_charge": "verification/verus/contributor_page/proof.rs",
     "proof::strict_page": "verification/verus/contributor_page/proof.rs",
     "proof::transitive": "verification/verus/contributor_page/proof.rs"
   },
@@ -718,6 +727,91 @@
         {
           "file": "rust/crates/value/src/lex.rs",
           "function": "compare",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "frame_short_charge": {
+      "defect": "Charge one byte less than a nonempty piece.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/frame.rs",
+          "find": "self.charge.checked_add(piece.len() as u64)",
+          "replace": "self.charge.checked_add(if piece.len() == 0 { 0 } else { piece.len() as u64 - 1 })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/frame.rs",
+          "function": "put",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "frame_saturates": {
+      "defect": "Hold the charge at the counter's width instead of refusing.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/frame.rs",
+          "find": "let Some(charge) = self.charge.checked_add(piece.len() as u64) else { return None };",
+          "replace": "let charge = self.charge.saturating_add(piece.len() as u64);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/frame.rs",
+          "function": "put",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "frame_counts_nothing": {
+      "defect": "Charge only the frame that is kept.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/frame.rs",
+          "find": "        self.charge = charge;\n",
+          "replace": "        if self.keep { self.charge = charge; }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/frame.rs",
+          "function": "put",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "frame_builds_while_counting": {
+      "defect": "Build the bytes of a row that is only measured.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/frame.rs",
+          "find": "        if self.keep {\n            self.bytes.extend_from_slice(piece);",
+          "replace": "        if true {\n            self.bytes.extend_from_slice(piece);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/frame.rs",
+          "function": "put",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "whole_accepts_prefix": {
+      "defect": "Accept a page whose last frames exceed a limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/cursor.rs",
+          "find": "if taken == rows.len() { Some(bytes) } else { None }",
+          "replace": "Some(bytes)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/cursor.rs",
+          "function": "whole",
           "category": "postcondition not satisfied"
         }
       ]

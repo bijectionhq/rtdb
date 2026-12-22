@@ -448,31 +448,13 @@ message RankedPageMeta {
 // storage order then effective valid-time start. Consume through the last page
 // before using the Count under an authority or custody gate.
 message CountContributorPage {
-  message Occurrence {
-    // Omitted for this database, otherwise the originating database's id.
-    optional bytes database_id = 1;
-    uint64 position = 2;
-    // Opaque version identity, including within-commit ordinal.
-    bytes version = 3;
-  }
-  message Contributor {
-    bytes id = 1;
-    bytes place = 2;
-    optional bytes label = 3;
-    repeated bytes units = 4;
-    sint64 valid_from_micros = 5;
-    optional sint64 valid_to_micros = 6;
-    repeated TypedValue.Field columns = 7;
-    // Present only for a committed occurrence eligible for strict reuse.
-    Occurrence occurrence = 8;
-  }
-  repeated Contributor contributors = 1;
-  reserved 2;
-  reserved "next_offset";
+  reserved 1, 2, 3;
+  reserved "contributors", "next_offset", "arrow_ipc";
   // Present while contributors remain. Echo as CountContributors.after.
   Query.ContributorPosition next = 4;
-  // Columnar Arrow IPC stream of contributing occurrences and their projected metadata.
-  bytes arrow_ipc = 3;
+  // One canonical frame for each contributor, in page order, as rtdb_typed::count_contributors writes it.
+  // At most 128 frames, whose lengths sum to at most 1 MiB. That sum is exactly what the page budget charged.
+  repeated bytes frames = 5;
 }
 
 message SpeculativeReadHeader {

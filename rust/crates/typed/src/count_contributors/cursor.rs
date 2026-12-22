@@ -213,6 +213,34 @@ where
     Ok(Some((i, limit - remaining)))
 }
 
+/// The exact bytes of a page every row of which fits both limits. The
+/// sender checks its frames against their charge with it and the receiver
+/// checks the frames it was sent.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    with Ghost(cost): Ghost<Measure<T, E>>
+    requires
+        forall|item: &T| #[trigger] measure.requires((item,)),
+        forall|item: &T, value: Result<u64, E>| #[trigger] measure.ensures((item,), value)
+            ==> cost(*item) == value,
+    ensures
+        out == match measured(rows@, cost, limit, limit, 0) {
+            Ok(Some((taken, bytes))) => if taken == rows@.len() { Some(bytes) } else { None },
+            _ => None,
+        },
+))]
+pub(super) fn whole<T, E, M>(rows: &[T], limit: u64, measure: M) -> Option<u64>
+where
+    M: Fn(&T) -> Result<u64, E>,
+{
+    #[cfg(verus_keep_ghost)]
+    proof_with! { Ghost(cost) }
+    let filled = fill(rows, limit, measure);
+    match filled {
+        Ok(Some((taken, bytes))) => if taken == rows.len() { Some(bytes) } else { None },
+        _ => None,
+    }
+}
+
 pub(super) enum End {
     Invalid,
     Complete,

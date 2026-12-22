@@ -11,8 +11,11 @@ mod expiry;
 mod primary_order;
 #[path = "../../../rust/crates/typed/src/count_contributors/cursor.rs"]
 mod cursor;
+#[path = "../../../rust/crates/typed/src/count_contributors/frame.rs"]
+mod frame;
 
-use cursor::{Projection, advances, ordered};
+use cursor::{Measure, PAGE_OCCURRENCES, Projection, advances, measured, ordered};
+use frame::Frame;
 use primary_order::{Coordinate, before, precedes_in};
 use vstd::prelude::*;
 
@@ -153,6 +156,70 @@ proof fn strict_page<T>(prior: Option<Coordinate>, page: Seq<T>, project: Projec
     assert(before(a, b));
     lex::order(a.0, b.0);
     assert(a != b);
+}
+
+// The same pieces, counted and kept. A row's charge is therefore the length
+// of its frame, whatever the pieces are and wherever the count overflows.
+fn same_charge(pieces: &[&[u8]]) -> (out: Option<(u64, Vec<u8>)>)
+    ensures out matches Some((charge, bytes)) ==> bytes@.len() == charge,
+{
+    let mut counted = Frame::counting();
+    let mut kept = Frame::keeping();
+    let mut i = 0usize;
+    while i < pieces.len()
+        invariant
+            i <= pieces@.len(), counted.exact(), kept.exact(),
+            counted.used() == kept.used(), kept.kept() is Some,
+        decreases pieces@.len() - i,
+    {
+        let count = counted.put(pieces[i]);
+        let keep = kept.put(pieces[i]);
+        assert(count.is_some() == keep.is_some());
+        if count.is_none() || keep.is_none() { return None; }
+        i += 1;
+    }
+    Some((counted.charge(), kept.into_bytes()))
+}
+
+spec fn spent<T, E>(rows: Seq<T>, cost: Measure<T, E>, from: int, to: int) -> int
+    decreases to - from,
+{
+    if from >= to { 0 } else {
+        (match cost(rows[from]) { Ok(bytes) => bytes as int, Err(_) => 0 }) + spent(rows, cost, from + 1, to)
+    }
+}
+
+// What a page is charged is the sum of its own rows, with nothing for the
+// row that ended it.
+proof fn prefix_charge<T, E>(rows: Seq<T>, cost: Measure<T, E>, limit: u64, remaining: u64, i: usize)
+    requires remaining <= limit, i <= rows.len(), rows.len() <= usize::MAX,
+    ensures measured(rows, cost, limit, remaining, i) matches Ok(Some((taken, bytes))) ==> {
+        &&& i <= taken <= rows.len()
+        &&& bytes == limit - remaining + spent(rows, cost, i as int, taken as int)
+    },
+    decreases rows.len() - i,
+{
+    if i < rows.len() && i < PAGE_OCCURRENCES {
+        if let Ok(bytes) = cost(rows[i as int]) {
+            if bytes <= remaining {
+                prefix_charge(rows, cost, limit, (remaining - bytes) as u64, (i + 1) as usize);
+            }
+        }
+    }
+}
+
+// An estimate one byte short of the encoding admits a row that does not fit.
+proof fn one_byte_short<T, E>(row: T, estimate: Measure<T, E>, encoded: Measure<T, E>, limit: u64)
+    requires
+        limit < u64::MAX,
+        estimate(row) == Ok::<u64, E>(limit),
+        encoded(row) == Ok::<u64, E>((limit + 1) as u64),
+    ensures
+        measured(seq![row], estimate, limit, limit, 0) == Ok::<Option<(usize, u64)>, E>(Some((1usize, limit))),
+        measured(seq![row], encoded, limit, limit, 0) == Ok::<Option<(usize, u64)>, E>(None),
+{
+    assert(seq![row].len() == 1 && seq![row][0] == row);
+    reveal_with_fuel(measured, 2);
 }
 
 }

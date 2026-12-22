@@ -726,6 +726,11 @@ entity TypedRead {
     -- A page refuses if two delivered rows share a storage key and valid start or fail to advance in that order, including across its predecessor boundary.
     -- Each page takes the longest ordered prefix that fits both the occurrence limit and the projected byte limit.
     -- Measure from borrowed rows through the first unaffordable occurrence or the row limit.
+    -- A row's cost is the exact length of the frame it leaves as: one traversal writes the frame, and measuring runs that traversal while keeping only the count.
+    -- A row nested deeper than one hundred lists or structs has no frame, and it fails the page only when the page reaches it.
+    -- A page carries its charge, and a sender whose frames differ from the charge by one byte refuses the page.
+    -- A receiver refuses a page over either limit before decoding any of its frames.
+    -- Framing by the transport and the successor position lie outside the byte limit.
     -- Charge the admitted prefix once before allocating its projected contributors. A failed measurement or oversized first occurrence incurs no projection charge.
     -- An exact fit is admitted, and a first occurrence exceeding the byte limit refuses without issuing a successor.
     -- A page that names a successor contains at least one contributor and has delivered fewer than the count.
@@ -2353,7 +2358,7 @@ entity CertifiedOwnerPage {
 -- Binary prefixes on ids compare bytes, while equality and membership retain the logical id type.
 -- An opt-in audited read (`require_audit_proof`) implies Exact cut evidence, forbids speculative reads and staged overlays, and attaches keyless offline audit proofs for every returned row.
 -- Normal reads omit audit evidence with zero extra wire bytes and zero audit hashing work.
--- Sparse contributor, fused and staged metadata distinguish an absent slot from a present encoded null.
+-- Sparse fused and staged metadata distinguish an absent slot from a present encoded null.
 -- A typed IPC payload ends at its first stream terminator and refuses any suffix.
 -- Live list items and required custody unit lists cannot be null.
 -- Arrow layout inference admits only valid typed declarations, including vector dimension bounds.
@@ -2364,7 +2369,7 @@ entity CertifiedOwnerPage {
 -- Sparse typed structs omit null members and refuse an explicit null map entry in place of omission.
 -- A null parent masks its children, while a live point or vector refuses null components and preserves both signs of zero.
 -- Submitted Arrow IPC table batches may be validated, charged against the append envelope, and converted into storage event batches directly over Arrow column arrays without materializing per-row maps while preserving identical validation and byte-charging semantics.
--- Grouped answers, fused ranked hits, staged query overlays, and count contributor pages stream as self-describing columnar Arrow IPC payloads alongside backward-compatible legacy protobuf decoding.
+-- Grouped answers, fused ranked hits and staged query overlays stream as self-describing columnar Arrow IPC payloads alongside backward-compatible legacy protobuf decoding.
 -- An attachment preflight cannot guard a transaction or its staged fallback.
 -- Freshness has one primitive, the structural epochs (spec/writer.allium `StructuralEpochs`); no request header carries an epoch and no committed position stands in for one.
 -- A `Read` may carry `expect_epochs` in its body, naming the intrinsic catalog and erasure epochs and any declared dependency domain, with a bucket for a partitioned one (spec/writer.allium `StructuralEpochs`).

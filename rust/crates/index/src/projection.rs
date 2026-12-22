@@ -46,7 +46,7 @@ impl VersionId {
         out.extend_from_slice(&self.to_bytes());
     }
 
-    pub(crate) fn to_bytes(self) -> [u8; Self::ENCODED] {
+    pub fn to_bytes(self) -> [u8; Self::ENCODED] {
         let mut bytes = [0; Self::ENCODED];
         bytes[..16].copy_from_slice(&self.iid);
         bytes[16..24].copy_from_slice(&self.system_from.to_be_bytes());

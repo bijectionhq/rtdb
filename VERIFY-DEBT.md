@@ -1774,3 +1774,10 @@ Written, not run (no cargo, no terraform under the owner rule):
   `winners::retain` is one ordered merge, `RootRegister::hold` inserts at the one place of a root and `valid_entries` compares neighbours.
   Unbuilt and unverified: `cargo test --locked -p rtdb-reclaim-ledger collection::tests`, the Verus `segment_collection` baseline and its controls.
   16 controls were rewritten and 8 deleted with the machinery they mutated; the categories they expect are read from source, not observed.
+
+- refactor(read): charge a contributor page the exact bytes of its encoded rows.
+  Nothing was executed. `count_contributors/{frame,row}.rs`, `cursor::whole`, `Page::charge` and the `CountContributorPage.frames` wire form are unbuilt.
+  Owes: `cargo test --locked -p rtdb-typed --lib count_contributors::`, `cargo test --locked -p rtdb-adapter-api --lib count_contributor`,
+  `cargo test --locked -p rtdb-adapter-api --lib remaining_answer_payloads`, and the held count cases of `rtdb-typed-memory`, `rtdb-adapter-server` and `rtdb-conformance`;
+  Verus `contributor_page` (baseline, `same_charge`, `prefix_charge`, `one_byte_short` and the controls `frame_*` and `whole_accepts_prefix`);
+  shell `test_held_count_contributor_admission_and_page_boundaries`, whose row cap and byte cap mutants named code that no longer existed and now target the live calls.

@@ -1,7 +1,6 @@
 use bytes::Bytes;
-use prost::Message as _;
 use rtdb_typed::{
-    count_contributors::{self, Contributor, Occurrence, Page},
+    count_contributors::{self, Page},
     maintained::{RankedIndexVersion, TextCorpusMode, TextStatistics},
     model::{F64, TableDef},
     query::{
@@ -576,88 +575,16 @@ pub fn answer(def: &TableDef, wire: &proto::Answer) -> Result<DecodedAnswer, Sta
 }
 
 fn contributors_to_wire(page: &Page) -> Result<proto::CountContributorPage, Status> {
-    if page.contributors.len() > count_contributors::PAGE_OCCURRENCES {
-        return Err(invalid("count contributor page exceeds its bound"));
-    }
-    let arrow_ipc = super::wire_ipc::encode_contributors(page)?;
-    let columnar = proto::CountContributorPage {
-        contributors: Vec::new(),
+    let frames = count_contributors::frames(page).map_err(|_| invalid("a count contributor page differs from its charge"))?;
+    Ok(proto::CountContributorPage {
+        frames: frames.into_iter().map(Bytes::from).collect(),
         next: page.next.as_ref().map(contributor_position_to_wire),
-        arrow_ipc,
-    };
-    if columnar.encoded_len() <= count_contributors::PAGE_BYTES {
-        return Ok(columnar);
-    }
-    // Fallback to protobuf encoding if fixed Arrow IPC schema framing pushed a near-limit page over PAGE_BYTES.
-    use proto::count_contributor_page as wire;
-    let legacy = proto::CountContributorPage {
-        contributors: page.contributors.iter().map(|contributor| wire::Contributor {
-            id: Bytes::copy_from_slice(&contributor.id),
-            place: Bytes::copy_from_slice(&contributor.place),
-            label: contributor.label.as_deref().map(Bytes::copy_from_slice),
-            units: contributor.units.iter().map(|unit| Bytes::copy_from_slice(unit)).collect(),
-            valid_from_micros: contributor.valid.from,
-            valid_to_micros: contributor.valid.to,
-            columns: contributor.columns.iter().map(|(name, value)| proto::typed_value::Field {
-                name: name.clone(), value: Some(typed_wire::value_to_wire(value)),
-            }).collect(),
-            occurrence: contributor.occurrence.as_ref().map(|occurrence| {
-                let mut version = Vec::new();
-                occurrence.version.encode(&mut version);
-                wire::Occurrence {
-                    database_id: occurrence.database.map(|id| Bytes::copy_from_slice(&id)),
-                    position: occurrence.position,
-                    version: version.into(),
-                }
-            }),
-        }).collect(),
-        next: page.next.as_ref().map(contributor_position_to_wire),
-        arrow_ipc: Bytes::new(),
-    };
-    check_contributor_page(&legacy)?;
-    Ok(legacy)
-}
-
-fn check_contributor_page(page: &proto::CountContributorPage) -> Result<(), Status> {
-    if page.contributors.len() > count_contributors::PAGE_OCCURRENCES || page.encoded_len() > count_contributors::PAGE_BYTES {
-        return Err(invalid("count contributor page exceeds its bound"));
-    }
-    Ok(())
+    })
 }
 
 fn contributors_from_wire(page: &proto::CountContributorPage) -> Result<Page, Status> {
-    use rtdb_index::projection::VersionId;
-
-    check_contributor_page(page)?;
-    if !page.arrow_ipc.is_empty() {
-        if !page.contributors.is_empty() {
-            return Err(invalid("count contributor page cannot carry both repeated contributors and arrow_ipc"));
-        }
-        let contributors = super::wire_ipc::decode_contributors(&page.arrow_ipc)?;
-        return Ok(Page { contributors, next: page.next.as_ref().map(contributor_position_from_wire) });
-    }
-    let contributors = page.contributors.iter().map(|contributor| {
-        let valid = rtdb_typed::model::ValidTime::new(contributor.valid_from_micros, contributor.valid_to_micros)
-            .ok_or_else(|| invalid("a contributor requires a nonempty valid interval"))?;
-        let mut columns = std::collections::BTreeMap::new();
-        for field in &contributor.columns {
-            if columns.insert(field.name.clone(), typed_wire::value(field.value.as_ref())?).is_some() {
-                return Err(invalid("duplicate contributor metadata field"));
-            }
-        }
-        let occurrence = contributor.occurrence.as_ref().map(|occurrence| {
-            let version = occurrence.version.as_ref().try_into().map_err(|_| invalid("invalid contributor version identity"))?;
-            let database = occurrence.database_id.as_deref().map(|id| {
-                id.try_into().map_err(|_| invalid("invalid contributor source database"))
-            }).transpose()?;
-            Ok::<_, Status>(Occurrence { version: VersionId::decode(version), database, position: occurrence.position })
-        }).transpose()?;
-        Ok(Contributor {
-            id: contributor.id.to_vec(), place: contributor.place.to_vec(), label: contributor.label.as_deref().map(<[u8]>::to_vec),
-            units: contributor.units.iter().map(|unit| unit.to_vec()).collect(), valid, columns, occurrence,
-        })
-    }).collect::<Result<_, Status>>()?;
-    Ok(Page { contributors, next: page.next.as_ref().map(contributor_position_from_wire) })
+    count_contributors::open(&page.frames, page.next.as_ref().map(contributor_position_from_wire))
+        .map_err(|_| invalid("a count contributor page exceeds its bound or holds a malformed frame"))
 }
 
 pub(crate) fn contributor_position_to_wire(position: &count_contributors::Position) -> proto::query::ContributorPosition {

@@ -2100,7 +2100,7 @@ Neither a missing session page nor read-only change delivery supplies a complete
 
 ## Held Count contributor pages
 
-The `contributor_page` harness mounts the shared [byte order](../../rust/crates/value/src/lex.rs) and `rtdb-typed`'s `expiry.rs`, `primary_order.rs` and `count_contributors/cursor.rs`.
+The `contributor_page` harness mounts the shared [byte order](../../rust/crates/value/src/lex.rs) and `rtdb-typed`'s `expiry.rs`, `primary_order.rs`, `count_contributors/cursor.rs` and `count_contributors/frame.rs`.
 `expiry_agrees` checks the production row call and typed filter constructor against an independent interpretation of the expiry column, null test, timestamp comparison and disjunction.
 The filter has the exact ordered terms `IsNull(Expires)` and `Expires > now`.
 `expiry_transition` proves that a live row becomes invisible exactly when its expiry is strictly after the opening and at or before the second instant.
@@ -2128,7 +2128,15 @@ For projected costs on an ordered selection, `Cursor.greedy_iff` constructs a sc
 `Cursor.Schedule.capacity` gives the two aggregate lower bounds.
 The four costs `6, 6, 4, 4` require three pages under caps of two occurrences and ten bytes, even though alternating the same costs fits in two.
 This counts page requests only, assuming known costs, a fixed selection and successful admission.
-The link to `spend` covers the single debit, leaving the projection loop and cost measurement open.
+`fill` consumes the measured prefix, and `prefix_charge` equates its charge with the sum of the costs of the rows it took.
+
+`Frame::put` advances the charge by exactly the length of its piece or refuses at the width of the counter, whether the frame counts or keeps the bytes.
+`same_charge` runs one sequence of pieces through both frames and equates the charge with the length of the kept bytes.
+`Projected::write` is the only production writer and cannot see which frame it feeds, so the measured charge is the encoded length.
+`whole` returns the exact bytes of a page only when every frame fits both limits, and `frames` refuses a page whose frames differ from its charge.
+`one_byte_short` separates an estimate one byte below the encoding at an exact fit.
+That the traversal is deterministic, and that the built contributor holds the fields measured on its row, are source obligations covered by the native cases.
+Allocation, protobuf and gRPC framing and the size of the successor position are outside the claim.
 
 `Cursor.redeemed` derives exact output order and coverage from a strictly ordered held list, membership of admitted rows and a complete chain of pages starting at zero.
 It does not assume that the window walk found every contributor.

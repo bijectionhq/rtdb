@@ -585,38 +585,18 @@ fn a_held_count_contributor_page_round_trips_its_projection_and_occurrence() {
             next: Some(rtdb_typed::count_contributors::Position {
                 key: rtdb_value::place::row_key(b"place", b"one"), valid_from: 4, delivered: 1,
             }),
+            charge: 184,
         }),
     };
     let mut wire = protobuf(answer_to_wire(&def, &reply).unwrap());
-    let cc = wire.count_contributors.as_ref().unwrap();
-    assert!(!cc.arrow_ipc.is_empty(), "contributors should stream as Arrow IPC");
-    assert!(cc.contributors.is_empty());
+    assert_eq!(wire.count_contributors.as_ref().unwrap().frames.iter().map(Bytes::len).collect::<Vec<_>>(), [184]);
     assert_eq!(answer(&def, &wire).unwrap(), reply);
-    wire.count_contributors.as_mut().unwrap().arrow_ipc = Bytes::from_static(b"not valid arrow");
+    let frames = &mut wire.count_contributors.as_mut().unwrap().frames;
+    frames[0] = [frames[0].as_ref(), &[0]].concat().into();
     assert!(answer(&def, &wire).is_err());
-    // Legacy protobuf contributors remain accepted and validated on decode.
-    let legacy = proto::Answer {
-        count_contributors: Some(proto::CountContributorPage {
-            contributors: vec![proto::count_contributor_page::Contributor {
-                id: Bytes::from_static(b"one"),
-                place: Bytes::from_static(b"place"),
-                valid_from_micros: 4,
-                valid_to_micros: Some(9),
-                occurrence: Some(proto::count_contributor_page::Occurrence {
-                    database_id: Some(Bytes::from_static(&[2; 16])),
-                    position: 5,
-                    version: Bytes::from_static(b"short"),
-                }),
-                ..Default::default()
-            }],
-            next: Some(proto::query::ContributorPosition {
-                key: Bytes::from(rtdb_value::place::row_key(b"place", b"one")), valid_from_micros: 4, delivered: 1,
-            }),
-            arrow_ipc: Bytes::new(),
-        }),
-        ..wire
-    };
-    assert!(answer(&def, &legacy).is_err());
+    let mut misstated = reply;
+    misstated.count_contributors.as_mut().unwrap().charge += 1;
+    assert!(answer_to_wire(&def, &misstated).is_err());
 }
 
 #[test]
@@ -888,7 +868,7 @@ fn columnar_decode_submit_matches_row_decode_bit_for_bit_across_all_types() {
 }
 
 #[test]
-fn remaining_arrow_ipc_wire_payloads_stream_columnar_and_preserve_legacy_compat() {
+fn remaining_answer_payloads_stream_and_preserve_legacy_compat() {
     use rtdb_index::projection::VersionId;
     use rtdb_typed::count_contributors::{Contributor, Occurrence, Page};
 
@@ -1024,13 +1004,13 @@ fn remaining_arrow_ipc_wire_payloads_stream_columnar_and_preserve_legacy_compat(
     });
     assert_eq!(query(&legacy_q).unwrap().query, staged_query);
 
-    // 4. CountContributorPage streams via arrow_ipc (with empty page staying Default).
+    // 4. CountContributorPage carries one frame per contributor (with empty page staying Default).
     let empty_cc_reply = DecodedAnswer {
         answer: Answer::Count(0),
         section_footprint: None,
         recorded_answer: None,
         answer_recipe: Bytes::new(),
-        count_contributors: Some(Page { contributors: Vec::new(), next: None }),
+        count_contributors: Some(Page { contributors: Vec::new(), next: None, charge: 0 }),
     };
     let wire_empty_cc = protobuf(answer_to_wire(&def, &empty_cc_reply).unwrap());
     assert_eq!(wire_empty_cc.count_contributors, Some(proto::CountContributorPage::default()));
@@ -1073,12 +1053,12 @@ fn remaining_arrow_ipc_wire_payloads_stream_columnar_and_preserve_legacy_compat(
             next: Some(rtdb_typed::count_contributors::Position {
                 key: rtdb_value::place::row_key(b"p2", b"c2"), valid_from: ValidTime::ALWAYS.from, delivered: 2,
             }),
+            charge: 263,
         }),
     };
     let wire_full_cc = protobuf(answer_to_wire(&def, &full_cc_reply).unwrap());
     let cc = wire_full_cc.count_contributors.as_ref().unwrap();
-    assert!(!cc.arrow_ipc.is_empty());
-    assert!(cc.contributors.is_empty());
+    assert_eq!(cc.frames.iter().map(Bytes::len).collect::<Vec<_>>(), [216, 47]);
     assert_eq!(answer(&def, &wire_full_cc).unwrap(), full_cc_reply);
 }
 

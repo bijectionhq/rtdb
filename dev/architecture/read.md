@@ -992,7 +992,11 @@ The original Count and its signed section boundaries must replay before the Stor
 The held observation names the immutable row versions, and the projection returns each qualifying contributor's place, label, unit references, and the declared fields requested for authority and release checks.
 A committed contributor also carries an occurrence identity and effective valid slice for strict reuse.
 Staged contributors carry the same projected metadata with no committed occurrence identity.
-The Store caps a page at 128 occurrences and 1 MiB, and uses the original cut and primary order: place length, place bytes and id, which is storage-key order, then valid start.
+The Store caps a page at 128 occurrences and 1 MiB of frames, where a frame is the canonical bytes of one contributor (`rtdb_typed::count_contributors`, `row.rs`).
+One traversal measures a borrowed row and encodes its built contributor, so `Page.charge` is the exact sum of the frame lengths, and a page that differs from it does not leave.
+The wire carries those frames unchanged in `CountContributorPage.frames`, and the receiver checks both caps before it decodes one.
+Protobuf and gRPC framing and the `next` position come on top of the cap.
+A page uses the original cut and primary order: place length, place bytes and id, which is storage-key order, then valid start.
 A page resumes strictly after `CountContributors.after`, the `ContributorPosition` the previous page returned as `next`: the last delivered row's storage key, its valid start and the number delivered through it.
 `rtdb_typed::count_contributors::page` walks the selected places (`RecordedAnswer::selected_places`) from that key through `SectionSource::primary_rows` in windows of 129 live keys (`PrimaryWalk`).
 It stops once the window's settled key and the staged overlay through it hold 129 admitted rows, or when the selection ends.

@@ -1,6 +1,6 @@
 //! Redeems the admitted occurrences of a held Count under the ordinary typed read capture.
 
-use std::{collections::{BTreeMap, BTreeSet}, mem::size_of, num::NonZeroUsize};
+use std::{collections::{BTreeMap, BTreeSet}, convert::Infallible, num::NonZeroUsize};
 
 use rtdb_index::{projection::VersionId, read_token::{AnswerReadToken, TokenPayload}};
 use rtdb_value::{coord::{Cut, TimedCut}, error::Result, id::TableRef, labels::{ReaderScope, RowAccess}};
@@ -16,6 +16,10 @@ use crate::{
 };
 
 mod cursor;
+mod frame;
+mod row;
+
+use row::Projected;
 
 /// A held count is redeemed alone at the exact cut of the observation.
 pub fn redemption(queries: &[Query], exact: bool) -> Result<Option<(&Query, &Request)>> {
@@ -31,6 +35,7 @@ pub fn redemption(queries: &[Query], exact: bool) -> Result<Option<(&Query, &Req
 /// reading a first page as the whole count.
 pub const FEATURE: &str = "typed.count-contributor-cursor";
 pub use cursor::{PAGE_OCCURRENCES, Position, admits_page};
+/// The most frame bytes one page carries. The transport's framing and [`Page::next`] are outside it.
 pub const PAGE_BYTES: usize = 1 << 20;
 /// Live storage keys one window of the redemption walk visits.
 const WALK_KEYS: NonZeroUsize = match NonZeroUsize::new(PAGE_OCCURRENCES + 1) { Some(keys) => keys, None => unreachable!() };
@@ -76,6 +81,8 @@ pub struct Page {
     pub contributors: Vec<Contributor>,
     /// Present while contributors remain after this page.
     pub next: Option<Position>,
+    /// The exact bytes of this page's [`frames`], as its budget was charged.
+    pub charge: u64,
 }
 
 type Selected = (Row, Option<Occurrence>);
@@ -247,8 +254,8 @@ pub async fn page<S: SectionSource>(
         selected.extend(staged.into_iter().map(|row| (row, None)));
     }
     selected.sort_unstable_by(|left, right| primary(left).cmp(&primary(right)));
-    let (taken, bytes) = cursor::fill(&selected, PAGE_BYTES as u64, |(row, _)| {
-        projected_bytes(row, visibility, &request.columns)
+    let (taken, bytes) = cursor::fill(&selected, PAGE_BYTES as u64, |selected| {
+        measure(selected, visibility, &request.columns)
     })?.ok_or_else(AnswerReadToken::invalid)?;
     let more = !exhausted || taken < selected.len();
     if bytes != 0 { budget.charge(bytes)?; }
@@ -266,25 +273,46 @@ pub async fn page<S: SectionSource>(
         cursor::End::Complete => None,
         cursor::End::More(key, valid_from, delivered) => Some(Position { key, valid_from, delivered }),
     };
-    Ok(Page { contributors, next })
+    Ok(Page { contributors, next, charge: bytes })
 }
 
-/// Projected working bytes, including names and encoding allowance. The
-/// probe borrows even the first row that cannot be admitted to this page.
-fn projected_bytes(row: &Row, visibility: Option<&str>, columns: &BTreeSet<String>) -> Result<u64> {
-    let mut size = size_of::<Contributor>().saturating_add(row.id.len()).saturating_add(row.place.len());
-    let label = visibility.and_then(|column| row.visibility_label(column));
-    size = size.saturating_add(label.map_or(0, <[u8]>::len));
-    for unit in &row.units {
-        size = size.saturating_add(size_of::<Vec<u8>>()).saturating_add(unit.len());
-    }
-    for (name, value) in &row.columns {
-        if !columns.contains(name) { continue; }
-        let encoded = bincode::serialized_size(value).map_err(|_| AnswerReadToken::invalid())?;
-        let encoded = usize::try_from(encoded).map_err(|_| AnswerReadToken::invalid())?;
-        size = size.saturating_add(size_of::<(String, Value)>()).saturating_add(name.len().saturating_mul(2)).saturating_add(encoded.saturating_mul(4));
-    }
-    Ok(size as u64)
+/// The exact length of the frame a selected row will leave as, measured before any of it is built.
+fn measure(
+    (row, occurrence): &Selected, visibility: Option<&str>, columns: &BTreeSet<String>,
+) -> Result<u64> {
+    Projected {
+        id: &row.id,
+        place: &row.place,
+        label: visibility.and_then(|column| row.visibility_label(column)),
+        units: &row.units,
+        valid: row.valid,
+        columns: &row.columns,
+        names: Some(columns),
+        occurrence: occurrence.as_ref(),
+    }.charge().ok_or_else(AnswerReadToken::invalid)
+}
+
+/// The bytes of a page's frames, when both page limits admit all of them.
+fn framed<B: AsRef<[u8]>>(frames: &[B]) -> Option<u64> {
+    cursor::whole(frames, PAGE_BYTES as u64, |frame| Ok::<_, Infallible>(frame.as_ref().len() as u64))
+}
+
+/// The page as it leaves the process, one frame for each contributor. A page whose frames are not
+/// exactly the bytes it was charged refuses.
+pub fn frames(page: &Page) -> Result<Vec<Vec<u8>>> {
+    let frames = page.contributors.iter().map(|contributor| Projected::from(contributor).encode())
+        .collect::<Option<Vec<_>>>().ok_or_else(AnswerReadToken::invalid)?;
+    if framed(&frames) != Some(page.charge) { return Err(AnswerReadToken::invalid()); }
+    Ok(frames)
+}
+
+/// Open the frames of a received page under the limits its sender filled. Nothing is decoded from
+/// a page over either limit.
+pub fn open<B: AsRef<[u8]>>(frames: &[B], next: Option<Position>) -> Result<Page> {
+    let charge = framed(frames).ok_or_else(AnswerReadToken::invalid)?;
+    let contributors = frames.iter().map(|frame| row::open(frame.as_ref()))
+        .collect::<Option<Vec<_>>>().ok_or_else(AnswerReadToken::invalid)?;
+    Ok(Page { contributors, next, charge })
 }
 
 fn frontier(cursor: Option<&SectionCursor>) -> Option<&[u8]> {
@@ -369,6 +397,115 @@ mod tests {
         let mut capped = vec![0; PAGE_OCCURRENCES];
         capped.push(u64::MAX);
         assert_eq!(cursor::fill(&capped, 0, cost), Ok(Some((PAGE_OCCURRENCES, 0))));
+    }
+
+    fn every_value() -> BTreeMap<String, Value> {
+        use crate::model::{F32, F64};
+        let nested = BTreeMap::from([("text".into(), Value::Utf8("inner".into())), ("flag".into(), Value::Bool(true))]);
+        [
+            Value::Null, Value::Bool(false), Value::Int64(i64::MIN), Value::Float64(F64(-0.0)), Value::Timestamp(-1),
+            Value::Decimal { scale: 2, unscaled: -12_345 }, Value::Point { lon: F64(2.5), lat: F64(-0.0) },
+            Value::Utf8("caf\u{e9}".into()), Value::Binary(vec![0, 255]), Value::Id(vec![7]), Value::Geometry(vec![1, 2, 3]),
+            Value::Vector(vec![F32(1.5), F32(-0.0)]), Value::List(vec![Value::Int64(1), Value::Int64(2)]), Value::Struct(nested),
+        ].into_iter().enumerate().map(|(number, value)| (format!("c{number:02}"), value)).collect()
+    }
+
+    fn contributor(columns: BTreeMap<String, Value>, occurrence: Option<Occurrence>) -> Contributor {
+        Contributor {
+            id: vec![4], place: vec![3], label: Some(vec![9, 9]), units: BTreeSet::from([vec![1], vec![1, 2]]),
+            valid: ValidTime::new(-2, Some(5)).unwrap(), columns, occurrence,
+        }
+    }
+
+    fn occurrence() -> Occurrence {
+        Occurrence { version: VersionId { iid: [1; 16], system_from: 4, version: 5, ordinal: 3 }, database: Some([2; 16]), position: 5 }
+    }
+
+    #[test]
+    fn a_measured_row_charges_exactly_the_frame_its_contributor_leaves_as() {
+        let columns = every_value();
+        let mut stored = row(&[3], &[4], -2);
+        stored.columns = columns.clone();
+        stored.columns.insert("unrequested".into(), Value::Binary(vec![0; 1 << 12]));
+        for names in [BTreeSet::new(), columns.keys().cloned().collect::<BTreeSet<_>>()] {
+            for occurrence in [None, Some(occurrence()), Some(Occurrence { database: None, ..occurrence() })] {
+                let selected = (stored.clone(), occurrence.clone());
+                let charge = measure(&selected, None, &names).unwrap();
+                let built = Contributor {
+                    id: vec![4], place: vec![3], label: None, units: BTreeSet::new(), valid: stored.valid,
+                    columns: columns.iter().filter(|(name, _)| names.contains(*name)).map(|(name, value)| (name.clone(), value.clone())).collect(),
+                    occurrence,
+                };
+                let page = Page { contributors: vec![built], next: None, charge };
+                let frames = frames(&page).unwrap();
+                assert_eq!(frames[0].len() as u64, charge);
+                assert_eq!(open(&frames, None).unwrap(), page);
+            }
+        }
+    }
+
+    #[test]
+    fn a_page_one_byte_from_its_charge_never_leaves() {
+        let built = contributor(every_value(), Some(occurrence()));
+        let charge = Projected::from(&built).charge().unwrap();
+        let page = |charge| Page { contributors: vec![built.clone(), built.clone()], next: None, charge };
+        assert!(frames(&page(2 * charge)).is_ok());
+        assert!(frames(&page(2 * charge - 1)).is_err());
+        assert!(frames(&page(2 * charge + 1)).is_err());
+    }
+
+    #[test]
+    fn a_row_fills_the_page_exactly_and_one_more_byte_refuses_it() {
+        let names = BTreeSet::from(["body".into()]);
+        let filled = |bytes: usize| {
+            let mut stored = row(&[3], &[4], 0);
+            stored.columns.insert("body".into(), Value::Binary(vec![0; bytes]));
+            (stored, None)
+        };
+        let fixed = measure(&filled(0), None, &names).unwrap() as usize;
+        let fill = |rows: &[Selected]| cursor::fill(rows, PAGE_BYTES as u64, |row| measure(row, None, &names)).unwrap();
+        assert_eq!(fill(&[filled(PAGE_BYTES - fixed)]), Some((1, PAGE_BYTES as u64)));
+        assert_eq!(fill(&[filled(PAGE_BYTES - fixed + 1)]), None);
+        assert_eq!(fill(&[filled(PAGE_BYTES - 2 * fixed), filled(0)]), Some((2, PAGE_BYTES as u64)));
+        assert_eq!(fill(&[filled(PAGE_BYTES - 2 * fixed + 1), filled(0)]), Some((1, (PAGE_BYTES - fixed) as u64 + 1)));
+    }
+
+    #[test]
+    fn a_row_without_an_encoding_matters_only_when_the_page_reaches_it() {
+        let names = BTreeSet::from(["body".into()]);
+        let nested = |depth: usize| {
+            let mut stored = row(&[3], &[4], 0);
+            let value = (0..depth).fold(Value::Int64(1), |value, _| Value::List(vec![value]));
+            stored.columns.insert("body".into(), value);
+            (stored, None)
+        };
+        let plain = (row(&[3], &[3], 0), None);
+        let fits = measure(&plain, None, &names).unwrap();
+        assert!(measure(&nested(100), None, &names).is_ok());
+        assert!(measure(&nested(101), None, &names).is_err());
+        let rows = [plain.clone(), plain, nested(101)];
+        let fill = |limit| cursor::fill(&rows, limit, |row| measure(row, None, &names));
+        assert_eq!(fill(2 * fits - 1).unwrap(), Some((1, fits)));
+        assert!(fill(2 * fits).is_err());
+    }
+
+    #[test]
+    fn a_received_page_opens_only_whole_canonical_frames_within_both_limits() {
+        let built = contributor(every_value(), Some(occurrence()));
+        let frame = Projected::from(&built).encode().unwrap();
+        assert_eq!(row::open(&frame), Some(built));
+        for end in 0..frame.len() { assert_eq!(row::open(&frame[..end]), None); }
+        let mut trailing = frame.clone();
+        trailing.push(0);
+        assert_eq!(row::open(&trailing), None);
+
+        let least = Projected::from(&contributor(BTreeMap::new(), None)).encode().unwrap();
+        assert!(open(&vec![least.clone(); PAGE_OCCURRENCES], None).is_ok());
+        assert!(open(&vec![least; PAGE_OCCURRENCES + 1], None).is_err());
+        assert!(open(&[vec![0; PAGE_BYTES + 1]], None).is_err());
+        let null = |value| Projected::from(&contributor(BTreeMap::from([("body".into(), value)]), None)).encode().unwrap();
+        assert!(row::open(&null(Value::Null)).is_some());
+        assert_eq!(row::open(&null(Value::List(vec![Value::Null]))), None);
     }
 
     #[test]
