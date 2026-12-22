@@ -3464,7 +3464,7 @@ Nothing in the log could discharge them. A caller avoids them by asking for a re
 | Trusted | Where | What stands behind it in RTDB |
 | --- | --- | --- |
 | An unrecorded refusal with effect `NOT_APPLIED` was given after the key's receipt was compared and found absent | `rust/crates/adapter-server/src/data/adapter.rs` (`submit_bound`, `settled_effect`) | `RTDB.Core.DecidedOnce` over the receipt lookup (Verus `decided_once`). |
-| `Refusal.appended_nothing`: the exchange sent no append and none can follow | `rust/crates/adapter-server/src/data/adapter.rs` (`submit_bound`), `rust/crates/tx/src/adapter.rs` (`AppendMark`) | `RTDB.Transaction.AppendedNothing`. |
+| `Refusal.appended_nothing`: the exchange sent no append and none can follow | `rust/crates/adapter-server/src/data/adapter.rs` (`submit_bound`), `rust/crates/tx/src/adapter.rs` (`AppendMark`), `rust/crates/writer/src/speculation.rs` (`unpublished`) | `RTDB.Transaction.AppendedNothing`, `shells/appended-nothing.json`. |
 | `Validated`: every guard held at the stated cut and the batch was empty there | `rust/crates/adapter-server/src/protocol/native.rs` (`receipt_submit`) | The judge's contracts (Verus `adapter_submit_judge`). |
 | A fence no-op: the raised fences already stood at the stated cut | the same | The fence register's fold. |
 

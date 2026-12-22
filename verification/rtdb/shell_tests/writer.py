@@ -3411,6 +3411,21 @@ class WriterShellTests(ShellCase):
         ):
             self.check_rejected_replacements("suspension", law, original, (replacement,))
 
+    def test_an_exchange_that_claims_to_have_appended_nothing_has_no_append(self):
+        for law, original, replacement in (
+            ("an append mark is only ever set, and one exchange's copies share it",
+             "self.0.store(true, std::sync::atomic::Ordering::SeqCst)", "self.0.store(false, std::sync::atomic::Ordering::SeqCst)"),
+            ("deciding an append marks the exchange that carries the request",
+             "adapter.append.decide();", "let _ = &adapter.append;"),
+            ("an append candidate marks its request before it exists",
+             "if let Some(request) = request { request.decide_append(); }", ""),
+            ("a transaction's candidate names the write it orders",
+             "self.unpublished(identity, frame, prepared, None, caller)", "self.unpublished(identity, frame, prepared, None, None)"),
+            ("an exchange claims that it appended nothing only after its answer, uncancelled and unmarked",
+             "!self.cancellation.is_cancelled() && !append.is_decided()", "!append.is_decided()"),
+        ):
+            self.check_rejected_replacements("appended-nothing", law, original, (replacement,))
+
     def test_a_granted_erasure_passes_a_suspended_scope_only_under_erase_rights(self):
         law = "every possible erasure in a granted transaction requires erase rights before seat classification"
         self.check_rejected_replacements(

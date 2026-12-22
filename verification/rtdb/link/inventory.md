@@ -267,6 +267,27 @@ These names come from the current area manifests and their matching equivalence 
 | `temporal` | `link_genesis_admits`, `link_admits_event`, `link_step`, `link_window`, `link_admission`, `link_query_clock`, `link_recency_bound_step`, `link_point_cell_clip`, `link_join_coverage`, `link_overwrite_at` |
 | `trie_leaf_merge` | `link_ordered` |
 
+## Lean models without a link area
+
+A link area compares a Lean definition with the contract of one Rust function.
+These models speak of an order of effects, of a protocol, or of cryptography, and no Rust function decides what they state.
+What ties each to production is named here, and `TRACE.md` lists its laws.
+
+| Model | What it states | What holds production to it |
+| --- | --- | --- |
+| `Erase/ForkDiscardFence.lean` | The order of two create-only writes to one slot, one equality of receipts, and the step order of a disposal | `log/src/ended.rs` `retired_unborn`; the create-only condition is Logkeeper's |
+| `Log/FrameCommitment.lean` | Hashes, signatures and ciphertext as parameters; each Rust step is a call of one of them and a comparison | Shell `frame-commitment` and `dependencies/logkeeper-frame-commitment.json` |
+| `Read/Sections.lean` | A read split over any partition of the versions; no Rust decides a partition by it | `cold_manifests.rs` `matching_cold_tries` selects runs, and the trie merge orders them |
+| `Reclaim/SegmentCustody.lean` | A run of Logkeeper's own system beside RTDB's release rows | Verus `annex_step::installs` and `release::release_complete`, named in the file |
+| `Repr/HomeFlush.lean` | One comparison for each table of a map | Shell `image-frontier` |
+| `Serve/ForkBirthRetention.lean` | The order of reads and writes in `ensure_durable_birth`, `require_durable_birth` and `fork_birth_proof` | Shell `inherited-restore` |
+| `System/CallReceipts.lean`, `System/LogCalls.lean`, `System/WriterReplacement.lean` | An execution of Logkeeper's model and the calls that make its events | Shell `log-calls` closes the list of calls; the rest is Logkeeper's |
+| `System/PublishedRestore.lean` | The writes that one head object can take | `unjudged_keeps` rests on `seat_ownership` `link_unsealed`; that these are all the writers is read from the code |
+| `Transaction/AppendedNothing.lean` | The order of a mark, an append and an answer | Shell `appended-nothing` |
+
+The decisions inside `Recovery/CanonicalPages.lean` are linked for `formatOf` (`data_format`).
+Its `checked` is one equality of byte strings, which Verus `codec` proves of `is_encoding`.
+
 ## Retired link areas
 
 These areas bound code that has since been deleted. Their `specs.json` entries, equivalences and controls are gone; the Lean references they linked stay unless noted.

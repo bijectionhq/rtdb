@@ -1,0 +1,37 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/tx/src/adapter.rs"
+      ],
+      "require": {
+        "an append mark is only ever set, and one exchange's copies share it": "#\\[derive\\(Clone, Debug, Default\\)\\]\\s*pub struct AppendMark\\(std::sync::Arc<std::sync::atomic::AtomicBool>\\);\\s*impl AppendMark \\{\\s*pub fn decide\\(&self\\) \\{ self\\.0\\.store\\(true, std::sync::atomic::Ordering::SeqCst\\); \\}\\s*pub fn is_decided\\(&self\\) -> bool \\{ self\\.0\\.load\\(std::sync::atomic::Ordering::SeqCst\\) \\}\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/model.rs"
+      ],
+      "require": {
+        "deciding an append marks the exchange that carries the request": "pub fn decide_append\\(&self\\) \\{\\s*if let Some\\(adapter\\) = &self\\.adapter \\{\\s*adapter\\.append\\.decide\\(\\);\\s*\\}\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/speculation.rs"
+      ],
+      "require": {
+        "an append candidate marks its request before it exists": "fn unpublished\\([^{]*\\{\\s*if let Some\\(request\\) = request \\{ request\\.decide_append\\(\\); \\}[\\s\\S]*?UnpublishedDecision::of\\(self\\.generation\\(\\)",
+        "a transaction's candidate names the write it orders": "let caller = match request \\{ Request::Write\\(write\\) => Some\\(&\\*\\*write\\), _ => None \\};\\s*self\\.unpublished\\(identity, frame, prepared, None, caller\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/data/adapter.rs"
+      ],
+      "require": {
+        "an exchange claims that it appended nothing only after its answer, uncancelled and unmarked": "let append = rtdb_tx::adapter::AppendMark::default\\(\\);\\s*let outcome = self\\.submit_decided\\([^;]*append\\.clone\\(\\)\\)\\.await;\\s*(?://[^\\n]*\\n\\s*)*let nothing_appended = !self\\.cancellation\\.is_cancelled\\(\\) && !append\\.is_decided\\(\\);"
+      }
+    }
+  ]
+}
