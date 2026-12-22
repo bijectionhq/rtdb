@@ -66,6 +66,33 @@ impl SeatOccupancy {
     }
 }
 
+/// How far the fence of a move got that a writer sends to its own segment.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum FenceSent {
+    NotSent,
+    /// Sent or seen, and not confirmed. It can close the segment at any later time.
+    Unconfirmed,
+    Confirmed,
+}
+
+/// Whether the writer keeps its seat after an attempt to fence it for a move. `held` says that it still held the seat
+/// then. A writer never stays on a segment that a fence may close, and an attempt that sent none costs the database
+/// nothing (Lean `SuccessorCut.a_fence_that_may_land_leaves_no_writer`, `a_move_without_a_fence_keeps_its_writer`).
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match sent {
+        FenceSent::NotSent => held,
+        FenceSent::Unconfirmed => false,
+        FenceSent::Confirmed => false,
+    },
+))]
+pub fn move_keeps_writer(sent: FenceSent, held: bool) -> bool {
+    match sent {
+        FenceSent::NotSent => held,
+        FenceSent::Unconfirmed | FenceSent::Confirmed => false,
+    }
+}
+
 /// The highest writer epoch this database's seat started serving. A writer starts only above it, so each epoch occupies
 /// the seat at most once: the writer a withdrawal consumes is the only one that ever served its epoch, and the seat never
 /// serves that epoch again. This is the seat's half of `RTDB.System.SuccessorCut.Final` (Verus `final_acknowledgement`).

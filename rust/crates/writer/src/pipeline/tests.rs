@@ -3083,7 +3083,7 @@ async fn the_actor_fences_a_move_at_its_settled_end() {
     let receipt = pipeline.transact(put(1, 1, "before move")).await.unwrap();
     let before = cell.logs.observer(DATABASE).head().await.unwrap();
 
-    let fenced = pipeline.fence_for_move().await.unwrap();
+    let fenced = pipeline.fence_for_move().await.unwrap().confirmed().unwrap();
     assert_eq!(fenced.version(), before.version);
     assert_eq!(fenced.writer(), before.value.segment().unwrap().genesis.writer);
     assert!(fenced.end().0 >= receipt.basis.position());
@@ -3091,6 +3091,29 @@ async fn the_actor_fences_a_move_at_its_settled_end() {
     assert!(pipeline.transact(put(2, 2, "after fence")).await.is_err());
     let mut successor = cell.writer(DATABASE, 2).await;
     assert_eq!(successor.writes().tx_status(&rtdb_value::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap()).await.unwrap().basis, receipt.basis);
+}
+
+#[tokio::test]
+async fn a_move_that_fails_before_its_fence_keeps_the_writer() {
+    use logkeeper_contract::{Refusal, WriteError};
+    use logkeeper_testkit::{FaultLog, LogCall};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let faults = Arc::new(FaultLog::new(cell.logs.handle(1)));
+    let writer = cell.logs.writer_on(DATABASE, 1, Arc::clone(&faults)).await.unwrap();
+    let pipeline = crate::WriterHandle::new(writer);
+    pipeline.transact(put(1, 1, "before the move")).await.unwrap();
+    let served = pipeline.status().role;
+    assert!(matches!(served, Role::Writer(_)));
+
+    // The refresh before the fence reads the last applied record, as it does on a node that cannot open it.
+    faults.inject(LogCall::Read, WriteError::Definite(Refusal::Busy));
+    assert!(matches!(pipeline.fence_for_move().await.unwrap(), crate::FencedForMove::NotFenced(_)));
+    assert_eq!(faults.pending(LogCall::Read), 0);
+    assert_eq!(pipeline.status().role, served);
+    pipeline.transact(put(2, 2, "after the failed move")).await.unwrap();
+    pipeline.fence_for_move().await.unwrap().confirmed().unwrap();
 }
 
 #[tokio::test]

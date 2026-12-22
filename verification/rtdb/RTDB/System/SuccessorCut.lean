@@ -536,6 +536,60 @@ theorem final_needs_withdrawal :
       ackedEnd 0 3 (Seat.fresh.trace [.occupy 3]) = 0 := by
   decide
 
+/-! ## A move that fails
+
+A writer fences its own segment before it hands its database over (`SeatLifecycle::fence_for_move`). A fence that was sent
+can land at any later time, whatever the sender heard. `move_keeps_writer` decides whether the writer stays. -/
+
+inductive FenceSent where
+  | notSent | unconfirmed | confirmed
+  deriving DecidableEq
+
+/-- Whether the segment may be closed to its writer, now or later. -/
+def FenceSent.mayClose : FenceSent → Bool
+  | .notSent => false
+  | .unconfirmed | .confirmed => true
+
+/-- `move_keeps_writer`: `held` says that the writer still held its seat when the attempt ended. -/
+def moveKeepsWriter (sent : FenceSent) (held : Bool) : Bool :=
+  match sent with
+  | .notSent => held
+  | .unconfirmed => false
+  | .confirmed => false
+
+/-- What the attempt does to the seat. -/
+def afterMove (sent : FenceSent) (held : Bool) : List SeatEvent :=
+  if moveKeepsWriter sent held = true then [] else [.withdraw]
+
+/-- **No writer stays on a segment that a fence may close.** -/
+theorem a_fence_that_may_land_leaves_no_writer (s : Seat) {sent : FenceSent} (closes : sent.mayClose = true) :
+    (s.run (afterMove sent s.serving.isSome)).serving = none := by
+  cases sent with
+  | notSent => simp [FenceSent.mayClose] at closes
+  | unconfirmed => simp [afterMove, moveKeepsWriter, Seat.run, Seat.step]
+  | confirmed => simp [afterMove, moveKeepsWriter, Seat.run, Seat.step]
+
+/-- **A move that sent no fence costs nothing.** The seat and its writer are what they were. -/
+theorem a_move_without_a_fence_keeps_its_writer (s : Seat) {sent : FenceSent} {epoch : Nat}
+    (stays : sent.mayClose = false) (serving : s.serving = some epoch) :
+    s.run (afterMove sent s.serving.isSome) = s := by
+  cases sent with
+  | notSent => simp [afterMove, moveKeepsWriter, Seat.run, serving]
+  | unconfirmed => simp [FenceSent.mayClose] at stays
+  | confirmed => simp [FenceSent.mayClose] at stays
+
+/-- **Control.** Withdrawing only on a confirmed fence leaves a writer on a segment that a fence may close. -/
+theorem keeping_a_writer_after_an_unknown_fence_leaves_it_on_a_closed_segment :
+    FenceSent.unconfirmed.mayClose = true ∧
+      (Seat.fresh.run (.occupy 3 :: if FenceSent.unconfirmed = .confirmed then [.withdraw] else [])).serving = some 3 := by
+  decide
+
+/-- **Control.** Withdrawing on every outcome, as the move did, loses a writer whose segment nothing closes. -/
+theorem withdrawing_without_a_fence_loses_a_writer_on_an_open_segment :
+    FenceSent.notSent.mayClose = false ∧ (Seat.fresh.run [.occupy 3, .withdraw]).serving = none ∧
+      (Seat.fresh.run (.occupy 3 :: afterMove .notSent true)).serving = some 3 := by
+  decide
+
 /-- What a route established before it reached the seal: on the quarantine path, the reported
 sent batch whose predecessor end bounds the writer's acknowledgements and which the held seal
 reaches. The held End owes the bound itself. -/

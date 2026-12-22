@@ -3,7 +3,8 @@
 use super::*;
 
 impl Seats {
-    /// Stops serving and returns the held writer's checked predecessor only after its fence confirms.
+    /// Fences the held writer and returns its checked predecessor only after the fence confirms. This node stops serving
+    /// and releases the seat when the segment is closed or may be. A failure before any fence was sent leaves both.
     /// When `target` is [`MoveFenceTarget::ExpectedTenure`], verifies under the database turn that
     /// both the held seat and observed head still match `(writer_epoch, segment)` before stopping
     /// or fencing, refusing `HEAD_MOVED` if the writer rolled, moved away, or returned on a newer epoch.
@@ -34,10 +35,13 @@ impl Seats {
                 seated.seat
             }
         };
-        self.residency.stop_serving(db).await;
-        let fenced = serving.fence_for_move().await;
+        let fenced = match serving.fence_for_move().await {
+            Ok(rtdb_writer::FencedForMove::NotFenced(error)) => return Err(error),
+            fenced => fenced,
+        };
         self.release(db).await;
-        fenced.map(|fenced| Some(Handed { version: fenced.version().0, last_writer: fenced.writer() }))
+        let cut = fenced?.confirmed()?;
+        Ok(Some(Handed { version: cut.version().0, last_writer: cut.writer() }))
     }
 
     /// Pulls a parked source head after staging the destination's due and owner records.

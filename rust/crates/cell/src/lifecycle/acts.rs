@@ -402,7 +402,7 @@ pub trait HeadAuthority: Send + Sync {
     /// Releases the writer this node holds of `db`, if any, and shuts it down.
     async fn release(&self, db: Db);
     /// The old writer's half of a planned move ([`Seats::fence_for_move`](crate::lifecycle::seats::Seats::fence_for_move)):
-    /// returns the exact predecessor the local writer successfully fenced.
+    /// returns the exact predecessor the local writer successfully fenced. An error leaves the seat held if no fence was sent.
     async fn fence_for_move(&self, db: Db, target: MoveFenceTarget) -> Result<Option<Handed>>;
 }
 

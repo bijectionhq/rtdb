@@ -55,6 +55,17 @@ theorem link_ack_step (s : RTDB.System.SuccessorCut.Seat) (ev : RTDB.System.Succ
   rcases s with ⟨⟨served⟩, serving, held⟩
   cases ev <;> simp [ack_step, modelOf, eventOf, stepOf, RTDB.System.SuccessorCut.SeatEvent.ackStep]
 
+def sentOf : RTDB.System.SuccessorCut.FenceSent → FenceSent
+  | .notSent => .NotSent
+  | .unconfirmed => .Unconfirmed
+  | .confirmed => .Confirmed
+
+/-- `move_keeps_writer` is `moveKeepsWriter`, on which `a_fence_that_may_land_leaves_no_writer` rests. -/
+theorem link_move_keeps_writer (sent : RTDB.System.SuccessorCut.FenceSent) (held : Bool) :
+    move_keeps_writer (sentOf sent) held ↔ RTDB.System.SuccessorCut.moveKeepsWriter sent held = true := by
+  cases sent <;> cases held <;> simp [move_keeps_writer, sentOf, RTDB.System.SuccessorCut.moveKeepsWriter]
+
+#print axioms link_move_keeps_writer
 #print axioms link_admits
 #print axioms link_seat_step
 #print axioms link_ack_step

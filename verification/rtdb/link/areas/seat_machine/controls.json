@@ -1,5 +1,19 @@
 [
   {
+    "name": "writer_kept_after_unknown_fence",
+    "file": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
+    "find": "        FenceSent::Unconfirmed => false,",
+    "replace": "        FenceSent::Unconfirmed => held,",
+    "theorem": "link_move_keeps_writer"
+  },
+  {
+    "name": "writer_lost_without_a_fence",
+    "file": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
+    "find": "        FenceSent::NotSent => held,\n        FenceSent::Unconfirmed => false,",
+    "replace": "        FenceSent::NotSent => false,\n        FenceSent::Unconfirmed => false,",
+    "theorem": "link_move_keeps_writer"
+  },
+  {
     "name": "seat_take_keeps_serving",
     "file": "rust/crates/writer/src/pipeline/seat/phase.rs",
     "find": "            Some(e) => (marks, None, Set::new(|x: u64| x == e || held.contains(x))),",

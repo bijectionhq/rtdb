@@ -11,7 +11,7 @@ use rtdb_value::error::{Anomaly, Kind, Result, UnavailableKind};
 use super::{
     AppendAuthority, WriterCore,
     flush::Trigger,
-    seat::SeatLifecycle,
+    seat::{FenceSent, SeatLifecycle, move_keeps_writer},
 };
 
 fn tail_moving() -> Anomaly {
@@ -49,15 +49,37 @@ pub trait CertifyPark: Send + Sync {
     async fn certify(&self, image: ParkImage<'_>) -> Result<()>;
 }
 
+/// What a writer's attempt to fence its own segment for a move left of it.
+#[derive(Debug)]
+pub enum FencedForMove {
+    /// The keepers confirmed the fence, and the writer is withdrawn.
+    Fenced(MoveCut),
+    /// The attempt failed before any fence was sent. The writer still holds its seat, and its database is served as before.
+    NotFenced(Anomaly),
+    /// The segment may be closed: a fence was sent, or one had been seen, and nothing confirms it. The writer is
+    /// withdrawn. A writer that lost its seat before the fence also answers this.
+    Unknown(Anomaly),
+}
+
+impl FencedForMove {
+    /// The cut a successor seals over, or why there is none.
+    pub fn confirmed(self) -> Result<MoveCut> {
+        match self {
+            Self::Fenced(cut) => Ok(cut),
+            Self::NotFenced(error) | Self::Unknown(error) => Err(error),
+        }
+    }
+}
+
 /// The checked Hot predecessor and recovered end of a confirmed voluntary fence.
 #[derive(Debug)]
-pub struct FencedForMove {
+pub struct MoveCut {
     version: HeadVersion,
     writer: KeyDigest,
     end: Lsn,
 }
 
-impl FencedForMove {
+impl MoveCut {
     pub fn version(&self) -> HeadVersion { self.version }
     pub fn writer(&self) -> KeyDigest { self.writer }
     pub fn end(&self) -> Lsn { self.end }
@@ -187,8 +209,9 @@ impl SeatLifecycle<'_> {
         }
     }
 
-    /// Settles admitted writes and fences the segment.
-    /// The attachment withdraws on every outcome.
+    /// Settles admitted writes and fences the segment. The writer stays only when no fence can have been sent
+    /// ([`move_keeps_writer`]). The stand's own mark says whether one was: it is set before the fence is, and by every
+    /// observation of another writer's.
     pub async fn fence_for_move(&mut self) -> Result<FencedForMove> {
         let fenced = async {
             self.database.writes().settle_on_exit().await?;
@@ -200,13 +223,25 @@ impl SeatLifecycle<'_> {
             seat.stand().mark_fenced();
             let (end, _) = fenced_end(seat.log.verifier.as_ref(), &seat.segment(),
                 seat.log.maintenance.fence(&seat.segment()).await.map_err(write_anomaly)?)?;
-            Ok(FencedForMove { version, writer: seat.segment().genesis.writer, end })
+            Ok(MoveCut { version, writer: seat.segment().genesis.writer, end })
         }.await;
-        self.database.writes().withdraw_writer();
-        if fenced.is_ok() {
-            self.database.seat.unseat();
-        }
-        fenced
+        let sent = if fenced.is_ok() {
+            FenceSent::Confirmed
+        } else if self.database.db_log.seat().is_some_and(|seat| seat.stand().fence_seen()) {
+            FenceSent::Unconfirmed
+        } else {
+            FenceSent::NotSent
+        };
+        let kept = move_keeps_writer(sent, self.database.seat.phase.writer().is_some());
+        if !kept { self.database.writes().withdraw_writer(); }
+        Ok(match fenced {
+            Ok(cut) => {
+                self.database.seat.unseat();
+                FencedForMove::Fenced(cut)
+            }
+            Err(error) if kept => FencedForMove::NotFenced(error),
+            Err(error) => FencedForMove::Unknown(error),
+        })
     }
 
     /// Seals the head to `parked` and writes its root object on the basis the seal gave it. A seal whose own fence

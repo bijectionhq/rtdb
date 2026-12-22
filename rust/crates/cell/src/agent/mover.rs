@@ -303,8 +303,9 @@ impl Mover {
         self.residency.maintain_held(hold, work, self).await
     }
 
-    /// A planned move to the selected member: this node stops, drains and fences its segment, then asks the peer to
-    /// seal the head to itself. If `to` does not, the database waits for the `awake` timer's failover.
+    /// A planned move to the selected member: this node settles and fences its segment, stops serving, then asks the
+    /// peer to seal the head to itself. If the peer does not, the database waits for the `awake` timer's failover. A move
+    /// that fails before its fence leaves the database served here.
     async fn hand_over(&self, db_id: DatabaseId, candidate: &WriterPeer, budget: &DispatchBudget) -> Result<()> {
         self.hand_over_for(db_id, candidate, budget, crate::lifecycle::acts::MoveFenceTarget::AnyHeld).await
     }
@@ -361,7 +362,12 @@ impl Mover {
                     None => self.residency.park(db_id).await,
                 };
                 if let Err(error) = moved {
-                    tracing::warn!(%db_id, code = %error.code.name, "A drain move failed; the database fails over after q");
+                    if self.residency.seats().held(Db(db_id.uuid())).is_some() {
+                        tracing::error!(%db_id, code = %error.code.name,
+                            "A drain could not move this database; this node serves it until it stops, and then it fails over after q");
+                    } else {
+                        tracing::warn!(%db_id, code = %error.code.name, "A drain move failed; the database fails over after q");
+                    }
                 }
                 tokio::time::sleep(self.pace).await;
             }

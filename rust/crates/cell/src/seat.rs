@@ -78,9 +78,11 @@ impl Seat {
         self.writes.end().await
     }
 
+    /// The seat's own jobs stop with its writer, and go on when the writer stays.
     pub(crate) async fn fence_for_move(&self) -> Result<rtdb_writer::FencedForMove> {
-        self.handle.stop_tasks();
-        self.writes.fence_for_move().await
+        let fenced = self.writes.fence_for_move().await;
+        if !matches!(fenced, Ok(rtdb_writer::FencedForMove::NotFenced(_))) { self.handle.stop_tasks(); }
+        fenced
     }
 
     pub(crate) fn bind_maintenance(&self) -> Result<CancellationToken> {

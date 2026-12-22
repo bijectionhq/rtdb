@@ -1,6 +1,7 @@
 {
   "summary": "The pending deque stays strictly ordered across arbitrary staging, withheld applications, retirement and withdrawal. The queue owns a retry index equal to precisely its distinct pending namespace and ledger-word pairs. Duplicate refusal precedes non-advancing order. Batch and metadata edits preserve the complete slot sequence and cuts. Each decision holds its record and the rows staged from it as one value, formed only by the staging call, and a settlement that rewrites the receipt ends those rows. One indexed boundary lookup selects exactly the eligible prefix. Its timed cut determines the conflict position, signed live-index key and physical receipt origin. Grouped promotion reads the timed cut from the receipt after comparing staged metadata and both predecessor projections. Under pending ownership this recovers the discarded cut and signed live-index key exactly. Each confirmed frame binds the complete request and retry slot to its waiter. Replays, reservation guards and transient adapter answers are excluded from staging and original-frame release. Directly check the native Receipt, typed Evidence variants and original-at-cut test. Payloads copied through without inspection have separate opaque carriers. A lookup consumes its original receipt and sets the replay flag while preserving every other field. Distinct originals stay distinct, repeated replay is idempotent and no replay is eligible at any new cut. A deterministic retirement projection commutes with replay and preserves request locality. Serial and sparse dispatch inspect the typed receipt directly. They agree after any earlier requests on a valid batch. Malformed batches and exhausted cursors withhold every reply. A sparse cursor consists of the pending receipt sequence and the gap before its first member. This state is the exact quotient for all finite key probes. A fixed one-row family needs one code per possible gap, with a 64-bit worst case on the standalone selector's signed input range. The applied writer checks every pending predecessor and owner against the returned receipts, with exact first-failure attribution. The same replacement supplies the observed endpoint and becomes the entire durable state on success. Any failure leaves both the durable state and the pending queue intact. Typed projections of the heads, staged write and batch, and equality of nested receipt values are parameters. Retry slots are ordered by namespace presence, then namespace bytes, then the complete ledger word. The native PartialEq, PartialOrd and Ord implementations induce exactly slot equality and satisfy the ordered collection laws. Anchored serial adoption passes each original pending entry and preceding result to the next callback. It checks every returned receipt at its slot and cut before any retirement. Success installs the last result and frees exactly the eligible prefix. A failed callback or mismatched owner preserves the entire durable state and queue. The original state copy follows the supplied Clone contract. The transaction fold is a callback. For one successful-empty-reply observation at every requested version the optional front position is the exact quotient. After a successful anchored acknowledgement precisely the later slots remain pending. A second acknowledgement returns an empty success exactly when no original position lies above the first bound and at or below the second one. Repeating an earlier bound leaves the queue and state unchanged. An applied answer has one maker. It takes the released group, which only the log's settlement of the records sealed from the judged entries, the ordered publication stages and the writer's own acknowledged end form. It carries the database, interval and epoch of that group, so an answer from it names that database. A decision that appended nothing is answered only in the same database at or below that end. A promoted group installs, for every frame and not only the last one, the staged rows of the decision whose exact sections that acknowledged frame carries.",
   "caller_sources": [
+    "rust/crates/writer/src/pipeline/park.rs",
     "rust/crates/writer/src/pipeline/writer/append.rs",
     "rust/crates/writer/src/pipeline/writer/row_deadlines.rs",
     "rust/crates/writer/src/pipeline/writer/stages.rs",
@@ -137,6 +138,7 @@
     "proof::occupancy::SeatEpochs::occupy": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
     "proof::occupancy::SeatOccupancy::holds": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
     "proof::occupancy::SeatOccupancy::releases": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
+    "proof::occupancy::move_keeps_writer": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
     "proof::residency_release": "verification/verus/retained_watch_ack/proof.rs",
     "proof::publish_stages": "verification/verus/retained_watch_ack/proof.rs",
     "proof::one_record": "verification/verus/retained_watch_ack/proof.rs",
@@ -4093,6 +4095,40 @@
         {
           "file": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
           "function": "holds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "move_keeps_writer_after_unknown_fence": {
+      "defect": "A writer stays on a segment that a sent fence may close.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
+          "find": "        FenceSent::NotSent => held,\n        FenceSent::Unconfirmed | FenceSent::Confirmed => false,\n",
+          "replace": "        FenceSent::NotSent => held,\n        FenceSent::Unconfirmed => held,\n        FenceSent::Confirmed => false,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
+          "function": "move_keeps_writer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "move_loses_writer_without_a_fence": {
+      "defect": "A move that sent no fence withdraws its writer.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
+          "find": "        FenceSent::NotSent => held,\n        FenceSent::Unconfirmed | FenceSent::Confirmed => false,\n",
+          "replace": "        FenceSent::NotSent => false,\n        FenceSent::Unconfirmed | FenceSent::Confirmed => false,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
+          "function": "move_keeps_writer",
           "category": "postcondition not satisfied"
         }
       ]

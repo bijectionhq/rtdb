@@ -675,14 +675,16 @@
     },
     "rust/crates/writer/src/pipeline/seat/occupancy.rs": {
       "admits": null,
-      "occupied": null
+      "occupied": null,
+      "move_keeps_writer": "RTDB.System.SuccessorCut.moveKeepsWriter"
     },
     "types": {
       "rust/crates/writer/src/pipeline/seat/phase.rs": [
         "SeatEvent"
       ],
       "rust/crates/writer/src/pipeline/seat/occupancy.rs": [
-        "SeatEpochs"
+        "SeatEpochs",
+        "FenceSent"
       ]
     }
   },

@@ -27,7 +27,7 @@ pub use pipeline::fork::{FORK_UNCHECKPOINTED, ChildBasis, PinnedRoot};
 pub use pipeline::seat::{SeatOccupancy, SeatStatus};
 pub use pipeline::suspension::{ReadTo, SegmentReading, UnreadSegment};
 pub use pipeline::fences::{FenceRegisters, PrincipalRevocationReader};
-pub use pipeline::{CertifyPark, ColdParked, FencedForMove, ParkControl, ParkImage, Roll};
+pub use pipeline::{CertifyPark, ColdParked, FencedForMove, MoveCut, ParkControl, ParkImage, Roll};
 pub use pipeline::{AppendAuthority, WriterCore};
 pub use pipeline::{adapter_submit, cut_evidence, erasure, expiry, flush, read_pins, turns, writer};
 #[cfg(test)]

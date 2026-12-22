@@ -788,7 +788,7 @@ mod tests {
 
                     // Phase 2: Source Node A fences its segment cleanly; Target Node B seals the successor epoch
                     // and activates its pre-warmed seat replaying ONLY the 2-batch delta (through..parked_cut].
-                    let fenced = writer_a.fence_for_move().await?;
+                    let fenced = writer_a.fence_for_move().await?.confirmed()?;
                     let log_b = cell.logs().database_log(Arc::new(cell.logs().handle(2)), id);
                     let sealed = log_b
                         .heads
@@ -912,7 +912,7 @@ mod tests {
             .pre_warm_seat(db_id, PreWarmConfig::default(), CancellationToken::new())
             .await
             .unwrap();
-        let fenced = writer_a.fence_for_move().await.unwrap();
+        let fenced = writer_a.fence_for_move().await.unwrap().confirmed().unwrap();
         let log_b = cell.logs().database_log(Arc::new(cell.logs().handle(2)), id);
         let sealed = log_b
             .heads
@@ -954,7 +954,7 @@ mod tests {
             .pre_warm_seat(db_id, PreWarmConfig::default(), CancellationToken::new())
             .await
             .unwrap();
-        let fenced = writer_a.fence_for_move().await.unwrap();
+        let fenced = writer_a.fence_for_move().await.unwrap().confirmed().unwrap();
         let log_b = cell.logs().database_log(Arc::new(cell.logs().handle(2)), id);
         let sealed = log_b
             .heads
@@ -1001,7 +1001,7 @@ mod tests {
             .pre_warm_seat(db_id, PreWarmConfig::default(), CancellationToken::new())
             .await
             .unwrap();
-        let fenced = other_writer.fence_for_move().await.unwrap();
+        let fenced = other_writer.fence_for_move().await.unwrap().confirmed().unwrap();
         let log_other = cell.logs().database_log(Arc::new(cell.logs().handle(2)), other);
         let sealed = log_other
             .heads
@@ -1082,7 +1082,7 @@ mod tests {
             .pre_warm_seat(db_id, PreWarmConfig::default(), CancellationToken::new())
             .await
             .unwrap();
-        let fenced = writer_a.fence_for_move().await.unwrap();
+        let fenced = writer_a.fence_for_move().await.unwrap().confirmed().unwrap();
         let log_b = cell.logs().database_log(Arc::new(cell.logs().handle(2)), id);
         let sealed = log_b
             .heads

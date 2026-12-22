@@ -208,7 +208,7 @@ async fn a_failed_move_fence_leaves_the_actor_withdrawn() {
     let pipeline = crate::WriterHandle::new(writer);
     log.short_fence(segment(&handle).await.id, 1);
 
-    assert!(pipeline.fence_for_move().await.is_err());
+    assert!(matches!(pipeline.fence_for_move().await.unwrap(), crate::FencedForMove::Unknown(_)));
     assert_eq!(pipeline.status().role, Role::Follower);
     assert!(pipeline.transact(put(1, 1, "after failed move")).await.is_err());
 }
@@ -2499,7 +2499,7 @@ async fn a_write_acknowledged_after_the_last_flush_survives_a_planned_move() {
     let next = log.log(&cell, [2; 32], DATABASE);
     let version = handle.head().await.unwrap().version;
     let committed = handle.segments.query(&segment(&handle).await).await.unwrap().commit;
-    assert_eq!(first.seat_lifecycle().fence_for_move().await.unwrap().end(), committed);
+    assert_eq!(first.seat_lifecycle().fence_for_move().await.unwrap().confirmed().unwrap().end(), committed);
     assert!(first.apply_transaction(&put(3, 3, "after the move")).await.is_err(), "the old writer has withdrawn");
     let (moved, writer) = seal_hot(&next, version).await;
     let won = Won::failover(next, writer, cell.store.as_ref(), moved).await.unwrap();
