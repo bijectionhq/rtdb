@@ -1,0 +1,97 @@
+{
+  "summary": "Keep precisely the unaccounted catalog keys not reached by a complete walk. Fail closed on any unreadable page and store at most the initial candidates.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/erasure/src/passes/collection.rs",
+    "rust/crates/blob/src/key.rs",
+    "rust/crates/fold-persisted/src/catalog/pages/read.rs"
+  ],
+  "required_functions": {
+    "proof::catalog_candidates::order": "rust/crates/erasure/src/passes/collection/catalog_candidates.rs",
+    "proof::catalog_candidates::congruent": "rust/crates/erasure/src/passes/collection/catalog_candidates.rs",
+    "proof::catalog_candidates::more": "rust/crates/erasure/src/passes/collection/catalog_candidates.rs",
+    "proof::catalog_candidates::checked": "rust/crates/erasure/src/passes/collection/catalog_candidates.rs",
+    "proof::catalog_candidates::include": "rust/crates/erasure/src/passes/collection/catalog_candidates.rs",
+    "proof::catalog_candidates::exclude": "rust/crates/erasure/src/passes/collection/catalog_candidates.rs",
+    "proof::catalog_candidates::unaccounted": "rust/crates/erasure/src/passes/collection/catalog_candidates.rs",
+    "proof::catalog_candidates::protect": "rust/crates/erasure/src/passes/collection/catalog_candidates.rs",
+    "proof::one_more": "verification/verus/page_reach/proof.rs",
+    "proof::walk": "verification/verus/page_reach/proof.rs"
+  },
+  "controls": {
+    "accounted": {
+      "defect": "Select keys that already have a claim or retirement record.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/catalog_candidates.rs",
+          "find": "        if !held {",
+          "replace": "        if held {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/catalog_candidates.rs",
+          "function": "unaccounted",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "forgotten": {
+      "defect": "Keep every candidate even if a reachable root names it.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/catalog_candidates.rs",
+          "find": "    let _removed = keys.remove(key);",
+          "replace": "    if !keys.is_empty() { return Ok(true); }\n    let _removed = keys.remove(key);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/catalog_candidates.rs",
+          "function": "protect",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unreadable": {
+      "defect": "Release a residual candidate after a failed root walk.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/catalog_candidates.rs",
+          "find": "            keys.clear();\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/catalog_candidates.rs",
+          "function": "protect",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "stop": {
+      "defect": "End the root walk while unreached candidates remain.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/catalog_candidates.rs",
+          "find": "    Ok(!keys.is_empty())",
+          "replace": "    Ok(false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/catalog_candidates.rs",
+          "function": "protect",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

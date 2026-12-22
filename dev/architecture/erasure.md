@@ -394,6 +394,11 @@ Late fenced uploads, live-epoch reclamation, disposal retries, and large lineage
 - When collection retires an absent or emptied upload-claim keyring it tombstones and settles it in both key-home buckets (`KeyringRegions::Retired`) before releasing the claim, and runs best-effort deletion of any late-landed object before releasing claims, so a stalled fenced writer's late create refuses `Punctured` (X08-3).
 - A missing sealed upload whose upload keyring is still live (another stored object or claim names it) keeps its claim and holds `ImagesHeld::Upload` until either the upload lands and is punctured or the keyring empties and retires.
 - A late-completed ciphertext catalog page under `catalog/<db_hex>/` whose publication keyring is confirmed `KeyringRegions::Retired` in both regions does not deadlock `review_images` on `ImagesHeld::Unregistered` (it remains bound by `RetiredKeyLeases` -> `ImagesHeld::KeyLease`) and is swept by collection (`sweep_retired_catalog_pages`) only after reachability confirms `RemovalDecision::Delete`.
+  Before probing seals, the collector forms the set of listed catalog keys outside the claim and retirement records.
+  Every live family root removes the keys it reaches, so the set retains at most one key per distinct candidate and never stores unrelated live pages.
+  An empty set ends the sweep and an unreadable walk withholds every remaining candidate.
+  A completed walk probes the survivors once each in key order.
+  Each still needs the regional keyring verdict, a new check of claims and reachability, a stable seal and the retirement lease.
 - Every collection, disposal, writer staged-payload retirement (`retire_unheld_payloads`), `admit_loss`/`delete_root_register`, and `EraseSwap::{discard, try_settle_partial_swap}` path that punctures or retires an upload, image, or staged-payload keyring records a keeper-witnessed `L_KEY` deadline in `collection/retired-key-leases/<db>` both before the first destructive puncture/delete and monotonically after the final tombstone (`F13-Q13`); `Collector::review_images` holds `ImagesHeld::KeyLease` until that deadline is past.
 - `WitnessedDeadline::after_key_lease` adds the true-time wait for a slow boot clock and timer precision to the post-retirement upper bound.
   The puncture incident threshold reserves the same interval before the erase deadline.

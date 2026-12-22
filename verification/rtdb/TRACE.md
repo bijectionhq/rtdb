@@ -1276,6 +1276,18 @@ A cutoff at n+k+10 lands the Own publication but never its cover (`oneShort`), a
 Successful publication requires its own records, and interrupted publication leaves work pending.
 A matching head or report count supplies no discharge.
 
+The [catalog sweep](../verus/page_reach/proof.rs) follows the production [candidate subtraction](../../rust/crates/erasure/src/passes/collection/catalog_candidates.rs) for any ordered key type.
+`unaccounted` inserts one representative of each listed key outside the observed claims and retirement records.
+`protect` can only shrink this set.
+A failed read empties it and returns the same error.
+`walk` derives the exact surviving keys after any sequence of visits, including duplicates, an empty directory or early termination after the last candidate is protected.
+The working set during traversal stores at most one key per unaccounted candidate, independent of the number of unrelated pages reached.
+This bound excludes the listing and observation ledger used at construction, the page cache and the walk's own traversal stack.
+The proof assumes a lawful ordering and a well-formed accounting set.
+The [asynchronous sweep](../../rust/crates/erasure/src/passes/collection.rs) owns the completeness and freshness of listings, live roots and page visits.
+A candidate is an input to the later regional, lineage, seal and lease checks.
+Those checks and the retirement effect remain separate obligations.
+
 ### Opening after trim
 
 The record stream in `segment_log/scan.rs` validates page bounds before deciding whether an empty tail probe can finish.

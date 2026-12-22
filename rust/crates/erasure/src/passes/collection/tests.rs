@@ -1838,6 +1838,25 @@ async fn collect_orphans_samples_witness_before_listing_claims_so_concurrent_pub
     assert!(cell.raw.holds(&published).await, "LogTail claim must keep the published object on later passes");
 }
 
+#[test]
+fn catalog_candidates_shrink_on_reach_and_disappear_on_incomplete_walks() {
+    use super::catalog_candidates::{protect, unaccounted};
+    use std::collections::BTreeSet;
+
+    let key = |n: u8| ObjectKey::new(format!("catalog/a/{n}")).unwrap();
+    let listed = vec![key(3), key(1), key(1), key(2)];
+    let accounted = BTreeSet::from([key(2), key(4)]);
+    let mut keys = unaccounted(listed, &accounted);
+    assert_eq!(keys, BTreeSet::from([key(1), key(3)]));
+    for n in [5, 1, 1] { assert_eq!(protect(&mut keys, Ok::<_, ()>(&key(n))), Ok(true)); }
+    assert_eq!(keys, BTreeSet::from([key(3)]));
+    let mut complete = keys.clone();
+    assert_eq!(protect(&mut complete, Ok::<_, ()>(&key(3))), Ok(false));
+    assert!(complete.is_empty());
+    assert_eq!(protect(&mut keys, Err(17)), Err(17));
+    assert!(keys.is_empty());
+}
+
 #[tokio::test]
 async fn late_completed_retired_keyring_catalog_page_is_swept_and_recorded() {
     use rtdb_keys::{keyrings::PublicationKeys, names::LineageId};

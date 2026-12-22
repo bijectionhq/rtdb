@@ -1018,6 +1018,14 @@ verification/verus/reclaim_kernel/trie_removal_receipt_laws.rs	-	verus	retire	r-
 verification/verus/reclaim_kernel/trie_removal_receipt_laws.rs	reclaim_kernel	verus	retire	r-w3-reclaim	classic replication boundary replaced by Multi recovery bindings in P25	design	retired
 verification/verus/reclaim_kernel/trie_retirement_intent_laws.rs	-	verus	retire	r-w3-reclaim	input deleted at 111ca4971e; was: P25 retained source binding after classic replication removal	design	retired
 verification/verus/reclaim_kernel/trie_retirement_intent_laws.rs	reclaim_kernel	verus	retire	r-w3-reclaim	input deleted at 111ca4971e; was: P25 retained source binding after classic replication removal	design	retired
+verification/verus/page_reach/proof.rs	-	verus	keep	r-w3-reclaim	Complete catalog sweep, early termination and failure	design	active
+verification/verus/page_reach/proof.rs	page_reach	verus	keep	r-w3-reclaim	Produce exactly the distinct candidates outside the claim ledger and successful page walk	design	active
+verification/verus/page_reach/area.json	-	verus	keep	r-w3-reclaim	Candidate subtraction, terminal failure and early stop controls	design	active
+verification/verus/page_reach/area.json	page_reach	verus	keep	r-w3-reclaim	Candidate subtraction, terminal failure and early stop controls	design	active
+rust/crates/erasure/src/passes/collection/catalog_candidates.rs	page_reach	verus	keep	r-w3-reclaim	Quotient by ordered key equality, construction and protection under repeated visits	design	active
+rust/crates/erasure/src/passes/collection.rs	page_reach	verus	keep	r-w3-reclaim	Caller supplies observed claims and live page walks before regional, lineage, seal and lease checks	design	active
+rust/crates/blob/src/key.rs	page_reach	verus	keep	r-w3-reclaim	Ordering of catalog object keys supplied to candidate subtraction	design	active
+rust/crates/fold-persisted/src/catalog/pages/read.rs	page_reach	verus	keep	r-w3-reclaim	Caller enumerates pages protected by each live catalog root	design	active
 verification/verus/reclaim_kernel_step/area.json	-	verus	keep	pass-D	RTDB.Reclaim.Kernel Pass D disposal_step, retire_and_gone_cover_every_ending, gone_only_with_complete_evidence, loss_retirement_takes_roots_once_and_resumes_only_after_lineage_clears	design	active
 verification/verus/reclaim_kernel_step/area.json	reclaim_kernel_step	verus	keep	pass-D	RTDB.Reclaim.Kernel Pass D disposal_step, retire_and_gone_cover_every_ending, gone_only_with_complete_evidence, loss_retirement_takes_roots_once_and_resumes_only_after_lineage_clears	design	active
 verification/verus/reclaim_kernel_step/laws.rs	-	verus	keep	pass-D	RTDB.Reclaim.Kernel Pass D disposal_step, retire_and_gone_cover_every_ending, gone_only_with_complete_evidence, loss_retirement_takes_roots_once_and_resumes_only_after_lineage_clears	design	active

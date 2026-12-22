@@ -59,6 +59,7 @@ pub(crate) mod coverage;
 pub(crate) mod loss;
 mod retirement_seals;
 mod root_objects;
+mod catalog_candidates;
 mod history_floor;
 mod erase_retirement;
 mod disposed_log;
@@ -2132,15 +2133,14 @@ impl Reclamation<'_> {
         if let Some(final_record) = collection.final_retirement(db).await? {
             accounted.extend(final_record.retired_keys());
         }
-        let mut candidates: Vec<ObjectKey> = listed.into_iter()
-            .map(|object| object.key)
-            .filter(|key| !accounted.contains(key))
-            .collect();
+        let listed = listed.into_iter().map(|object| object.key).collect();
+        let mut candidates = catalog_candidates::unaccounted(listed, &accounted);
+        drop(accounted);
         if candidates.is_empty() {
             return Ok(0);
         }
-        // Filter out pages reached by `db`'s own current roots using the shared page cache before probing seals.
-        let mut own_pages = BTreeSet::new();
+        // Discard each reached key immediately. The walk need not retain the
+        // live pages of this family, including those outside the listed database.
         let cache = crate::storage::page_cache(self.storage.options().cache_bytes, &self.storage.options().memory);
         let mut names_cache: BTreeMap<Uuid, _> = BTreeMap::new();
         for &(owner, through, digest) in &family.root_set.live {
@@ -2168,8 +2168,9 @@ impl Reclamation<'_> {
             );
             futures::pin_mut!(pages);
             while let Some(page) = pages.next().await {
-                match page {
-                    Ok(key) => { own_pages.insert(key); }
+                match catalog_candidates::protect(&mut candidates, page.as_ref()) {
+                    Ok(true) => {}
+                    Ok(false) => return Ok(0),
                     Err(error) => {
                         tracing::debug!(database = %db, code = %error.code.name,
                             "Skipping retired catalog page sweep while a current root is unreadable");
@@ -2177,10 +2178,6 @@ impl Reclamation<'_> {
                     }
                 }
             }
-        }
-        candidates.retain(|key| !own_pages.contains(key));
-        if candidates.is_empty() {
-            return Ok(0);
         }
         let mut deleted = 0usize;
         let mut leases = RetirementLeases::new(db);

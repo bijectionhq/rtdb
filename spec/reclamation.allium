@@ -149,6 +149,10 @@
 -- Delayed trim on member three preserves nineteen through twenty-two on member one and does not attest physical unlink.
 -- After release and completed trim, the restart view excludes earlier references of that database only.
 -- A surviving header or a register protection in any database keeps its catalog page through every partial sweep.
+-- For late catalog uploads the sweep takes the distinct listed keys outside all claims and retirement records.
+-- Each page reached by any live family root removes that key from consideration.
+-- An unreadable root walk leaves no candidate and an empty remainder permits immediate termination.
+-- Only after every root has been walked can a remaining key enter the separate seal, reachability and lease checks.
 -- In the leaf-page projection a visited page with neither dependency disappears, even when the interrupted sweep leaves other garbage.
 -- The selected successor still decodes its material and receipt directory without the old reference.
 -- Restricting a restart view does not authorize physical unlink from a shared bucket.
