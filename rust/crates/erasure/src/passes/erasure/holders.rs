@@ -60,10 +60,11 @@ impl Collector {
         let disposed = self.storage.disposed(member).await?;
         let kept = current_roots_unbounded(store.as_ref(), member, disposed).await?.cut.live;
         let cache = crate::storage::page_cache(self.storage.options());
+        let resolutions = self.resolutions(member, issuer, position).await?;
         let (mut own, mut held, mut holders) = (BTreeMap::new(), BTreeSet::new(), BTreeSet::new());
         for (owner, at, digest) in kept {
             let image = self.root_image(owner, at, digest, &cache).await?;
-            let clean = image.as_ref().map(|image| Ok::<_, Anomaly>(resolved(image, issuer, position, &closed)?
+            let clean = image.as_ref().map(|image| Ok::<_, Anomaly>(resolved(image, &resolutions, &closed)?
                 .is_some_and(|from| !image.reservation_register().holds_turn_from(from)))).transpose()?.unwrap_or(false);
             if owner != member {
                 if !clean { holders.insert(RootHolder::Inherited { owner }); }

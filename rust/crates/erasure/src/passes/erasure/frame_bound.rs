@@ -11,6 +11,32 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// The version that orders an erase at `position` of its issuer's log on another history, once that history has done all it
+/// owes for the erase. A history that shares the erase with its issuer has it at `position`.
+///
+/// Any other history hides the rows it inherited from `mask`, its first record of the issuer's masks. An erase by unit also
+/// ends the rows that carry its units in the history's own line, and only a `resolution` ends those. A mask alone says
+/// nothing of them, so such an erase (`by_unit`) is ordered where both have happened.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if shared { Some(position) } else if by_unit {
+        match mask {
+            Some(masked) => match resolution {
+                Some(resolved) => Some(if masked <= resolved { resolved } else { masked }),
+                None => None,
+            },
+            None => None,
+        }
+    } else { mask }),
+))]
+pub(super) fn ordered(shared: bool, position: u64, mask: Option<u64>, by_unit: bool, resolution: Option<u64>) -> Option<u64> {
+    if shared { return Some(position); }
+    if !by_unit { return mask; }
+    match (mask, resolution) {
+        (Some(masked), Some(resolved)) => Some(if masked <= resolved { resolved } else { masked }),
+        _ => None,
+    }
+}
+
 /// The version from which an image at `version` holds nothing the erase covers: `ordered`, the version its history
 /// orders the erase at, once the image has reached it.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -110,6 +136,17 @@ mod tests {
     use super::*;
 
     fn root(through: u64) -> Option<BoundingRoot> { BoundingRoot::judge(through, 20, 10, through, Some(1)) }
+
+    /// A fork that recorded the mask and stopped before it resolved the erase still stores its own row under the unit.
+    #[test]
+    fn a_mask_without_a_resolution_orders_no_erase_by_unit() {
+        assert_eq!(ordered(false, 5, Some(12), true, None), None);
+        assert_eq!(ordered(false, 5, None, true, Some(12)), None, "the inherited rows are not masked yet");
+        assert_eq!(ordered(false, 5, Some(12), true, Some(14)), Some(14), "a root between the two still holds the row");
+        assert_eq!(ordered(false, 5, Some(14), true, Some(12)), Some(14));
+        assert_eq!(ordered(false, 5, Some(12), false, None), Some(12), "an erase of rows by name owes no resolution");
+        assert_eq!(ordered(true, 5, None, true, None), Some(5), "a history that shares the erase resolves nothing");
+    }
 
     #[test]
     fn a_root_past_the_erase_in_time_alone_bounds_nothing() {

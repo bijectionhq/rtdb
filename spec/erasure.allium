@@ -482,6 +482,7 @@ rule MemberResolvesFamilyEraseInOrder {
     -- A prepared entry, a sibling member's resolution and an empty mask cache cannot discharge it.
     -- Its legal deadline runs from the resolution, and its own erase job records the physical progress.
     -- The unsharded sequence orders earlier decisions before the resolution and refuses later writes carrying a closed unit.
+    -- The resolution is charged to the node's memory and never waits for room under the unpublished limit, because only a flush makes that room and a flush resolves first.
     -- Flush applies the resolution before freezing rows, including on park and on recovery of an open cut.
     -- Before admitting uploaded files it refreshes the family closure and uploads again under the new mask if a resolution tainted a table.
     -- A compaction or other derived file is published only after the member resolved every family erase, because a file built under the family mask leaves out the closed rows and their units.

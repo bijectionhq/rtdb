@@ -1,5 +1,12 @@
 [
   {
+    "name": "orders_by_the_mask_alone",
+    "file": "rust/crates/erasure/src/passes/erasure/frame_bound.rs",
+    "find": "                None => None,\n            },\n            None => None,\n        }\n    } else { mask }),",
+    "replace": "                None => Some(masked),\n            },\n            None => None,\n        }\n    } else { mask }),",
+    "theorem": "link_ordered"
+  },
+  {
     "name": "reflects_before_the_erase",
     "file": "rust/crates/erasure/src/passes/erasure/frame_bound.rs",
     "find": "Some(at) => if at <= version { Some(at) } else { None }, None => None }),",

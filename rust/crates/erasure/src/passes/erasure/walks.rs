@@ -147,9 +147,10 @@ impl Collector {
     /// publish a root that holds what the erase covers.
     async fn walk(&self, erased: &Erased<'_>, member: &Member) -> Result<Option<Walk>> {
         let closed: BTreeSet<UnitDigest> = erased.closed_units.iter().copied().map(UnitDigest).collect();
+        let resolutions = self.resolutions(member.database, erased.issuer, erased.position).await?;
         let opened = OpenedRoot {
             at: member.through.0, digest: member.root_digest(), published: member.published,
-            resolved: !member.owing && self.resolves(&member.catalog, erased, &closed).await?,
+            resolved: !member.owing && self.resolves(&member.catalog, &resolutions, &closed).await?,
         };
         if !opened.resolved || !opened.published { return Ok(collect(&opened, &[]).map(Walk::from)); }
 
@@ -169,7 +170,7 @@ impl Collector {
                 let catalog = BoundedCatalog::install(
                     root_ref(owner, Lsn(at), digest), store.clone(), names.clone(), std::sync::Arc::clone(&cache), self.storage.head_codec(),
                 ).await?;
-                root.resolved = self.resolves(&catalog, erased, &closed).await?;
+                root.resolved = self.resolves(&catalog, &resolutions, &closed).await?;
             }
             listed.push(root);
         }
@@ -177,9 +178,9 @@ impl Collector {
     }
 
     /// Whether the image `catalog` names has resolved the erase, carries no inline row of its units and stages none.
-    async fn resolves(&self, catalog: &BoundedCatalog, erased: &Erased<'_>, closed: &BTreeSet<UnitDigest>) -> Result<bool> {
+    async fn resolves(&self, catalog: &BoundedCatalog, resolutions: &images::Resolutions, closed: &BTreeSet<UnitDigest>) -> Result<bool> {
         let Some(image) = self.storage.open_head(catalog)? else { return Ok(false) };
-        if images::resolved(&image, erased.issuer, erased.position, closed)?.is_none() { return Ok(false); }
+        if images::resolved(&image, resolutions, closed)?.is_none() { return Ok(false); }
         if closed.is_empty() { return Ok(true); }
         let reader = StagingPageReader::new(self.storage.store().as_ref());
         Ok(!catalog.staging_image()?.carries_units(&reader, &self.storage.options().memory, closed).await?)

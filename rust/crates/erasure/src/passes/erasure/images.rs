@@ -13,7 +13,7 @@ use sha2::{Digest, Sha256};
 use rtdb_fold_persisted::{catalog::{BoundedCatalog, PageCache, database_id, page_directory, root_ref}, history::DbHead};
 use rtdb_reclaim_ledger::collection::Claim;
 use rtdb_unit_store::{publication::claims::Claimant, unit_name::KeyFamily};
-use rtdb_value::coord::Lsn;
+use rtdb_value::coord::{Basis, Lsn};
 
 use super::super::collection::{covered_image, current_roots_unbounded, db_root, reach_catalogs_in};
 use super::{frames::Standing, holders::RootHolder, retained::{Retained, Root}, *};
@@ -53,18 +53,38 @@ pub enum ImagesHeld {
 
 pub type ImageStanding = Standing<ImagesHeld>;
 
-/// The version from which `image` holds nothing the erase at `position` of `issuer` covers, where it is at or past it.
-fn reflected(image: &DbHead, issuer: Uuid, position: u64) -> Option<u64> {
-    let ordered = image.erase_on_history(*issuer.as_bytes(), position).map(|at| at.0);
-    super::frame_bound::reflected(image.head().basis.version().0, ordered)
+/// Where a member and the databases it descends from resolved one erase, each at a position of its own ledger. Only
+/// [`Collector::resolutions`] forms it.
+pub(super) struct Resolutions {
+    issuer: Uuid,
+    position: u64,
+    /// `None` where no history owes a resolution: the erase names no unit, or it resolves another erase itself.
+    entries: Option<BTreeMap<Uuid, u64>>,
 }
 
-/// [`reflected`], refused while the image still carries an inline row of a unit in `closed`: a reflected position alone
-/// cannot attest to a completed inline rewrite.
+impl Resolutions {
+    /// The version `image`'s history orders the erase at ([`super::frame_bound::ordered`]).
+    ///
+    /// A resolution counts where its position lies in the image's history: one of the image's own database, or one an
+    /// ancestor made at or before the fork. After either, the image's line takes no row under the units again, because
+    /// the erase was acknowledged before the fork was born.
+    pub(super) fn order(&self, image: &DbHead) -> Option<u64> {
+        let shared = image.contains_origin(Basis::new(*self.issuer.as_bytes(), self.position));
+        let mask = image.erase_on_history(*self.issuer.as_bytes(), self.position).map(|at| at.0);
+        let resolution = self.entries.iter().flatten()
+            .filter(|&(database, &at)| image.contains_origin(Basis::new(*database.as_bytes(), at)))
+            .map(|(_, &at)| at).min();
+        super::frame_bound::ordered(shared, self.position, mask, self.entries.is_some(), resolution)
+    }
+}
+
+/// The version from which `image` holds nothing the erase of `resolutions` covers, where it is at or past it. Refused while
+/// the image still carries an inline row of a unit in `closed`: a reflected position alone cannot attest to a completed
+/// inline rewrite.
 pub(super) fn resolved(
-    image: &DbHead, issuer: Uuid, position: u64, closed: &BTreeSet<rtdb_value::unit_digest::UnitDigest>,
+    image: &DbHead, resolutions: &Resolutions, closed: &BTreeSet<rtdb_value::unit_digest::UnitDigest>,
 ) -> Result<Option<u64>> {
-    let clean_from = reflected(image, issuer, position);
+    let clean_from = super::frame_bound::reflected(image.head().basis.version().0, resolutions.order(image));
     let series = image.instant_series();
     if clean_from.is_some() && !closed.is_empty() && series.rewrite_excluding(closed)? != *series { return Ok(None); }
     Ok(clean_from)
@@ -113,6 +133,19 @@ fn image_inventory(
 }
 
 impl Collector {
+    /// Where `member` and its ancestors resolved the erase at `position` of `issuer`. A resolution stays in its ledger while
+    /// the erase it names is open, since an entry retires only after every erase it resolves.
+    pub(super) async fn resolutions(&self, member: Uuid, issuer: Uuid, position: u64) -> Result<Resolutions> {
+        let (store, domain) = (self.storage.store().as_ref(), self.storage.domain_name());
+        let entry = erase_ledger::entry(store, domain, issuer, position).await?;
+        if entry.units.is_empty() || !entry.resolves.is_empty() { return Ok(Resolutions { issuer, position, entries: None }); }
+        let mut entries = BTreeMap::new();
+        for database in self.ancestors(member).await?.into_iter().chain([member]).filter(|database| *database != issuer) {
+            if let Some(at) = erase_ledger::resolution(store, domain, database, issuer, position).await? { entries.insert(database, at); }
+        }
+        Ok(Resolutions { issuer, position, entries: Some(entries) })
+    }
+
     /// The ledger entries that together name every row the erase at `position` of `issuer`, whose own entry is `entry`,
     /// ended in `member`'s history. `None` while `member` has not resolved the erase.
     ///
@@ -300,9 +333,10 @@ impl Collector {
         let mut kept = Vec::with_capacity(roots.len());
         let cache = crate::storage::page_cache(self.storage.options());
         let closed: BTreeSet<_> = units.iter().copied().map(rtdb_value::unit_digest::UnitDigest).collect();
+        let resolutions = self.resolutions(member, issuer, position).await?;
         for &(owner, at, digest) in roots {
             let Some(image) = self.root_image(owner, at, digest, &cache).await? else { return Ok(Err(ImagesHeld::Root)) };
-            let clean_from = resolved(&image, issuer, position, &closed)?;
+            let clean_from = resolved(&image, &resolutions, &closed)?;
             kept.push(Root { own: owner == member, through: at, clean_from });
             if clean_from.is_none() { break; }
         }

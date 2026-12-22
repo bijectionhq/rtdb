@@ -179,11 +179,12 @@ impl Collector {
             _ => None,
         }).collect();
         roots.sort_unstable_by_key(|&(through, ..)| through);
+        if roots.is_empty() { return Ok(None); }
         let cache = crate::storage::page_cache(self.storage.options());
+        let resolutions = self.resolutions(member, issuer, position).await?;
         for (through, time, digest) in roots {
             let Some(image) = self.root_image(member, through, digest, &cache).await? else { continue };
-            let ordered = image.erase_on_history(*issuer.as_bytes(), position).map(|at| at.0);
-            let judged = BoundingRoot::judge(through, time.0, t_e.0, image.head().basis.version().0, ordered);
+            let judged = BoundingRoot::judge(through, time.0, t_e.0, image.head().basis.version().0, resolutions.order(&image));
             if judged.is_some() { return Ok(judged); }
         }
         Ok(None)

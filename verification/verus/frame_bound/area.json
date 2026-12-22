@@ -7,13 +7,27 @@
   ],
   "required_functions": {
     "proof::production::reflected": "rust/crates/erasure/src/passes/erasure/frame_bound.rs",
+    "proof::production::ordered": "rust/crates/erasure/src/passes/erasure/frame_bound.rs",
     "proof::production::bounds_covered": "rust/crates/erasure/src/passes/erasure/frame_bound.rs",
     "proof::production::BoundingRoot::judge": "rust/crates/erasure/src/passes/erasure/frame_bound.rs",
     "proof::production::bound": "rust/crates/erasure/src/passes/erasure/frame_bound.rs",
     "proof::a_reflecting_root_bounds_every_covered_frame": "verification/verus/frame_bound/proof.rs",
-    "proof::an_unresolved_member_has_no_bounding_root": "verification/verus/frame_bound/proof.rs"
+    "proof::an_unresolved_member_has_no_bounding_root": "verification/verus/frame_bound/proof.rs",
+    "proof::a_member_that_only_masks_has_no_bounding_root": "verification/verus/frame_bound/proof.rs"
   },
   "controls": {
+    "order_by_the_mask_alone": {
+      "mutate": [{
+        "file": "rust/crates/erasure/src/passes/erasure/frame_bound.rs",
+        "find": "        _ => None,\n    }\n}",
+        "replace": "        (masked, _) => masked,\n    }\n}"
+      }],
+      "expect": [{
+        "file": "rust/crates/erasure/src/passes/erasure/frame_bound.rs",
+        "function": "ordered",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "bound_by_time_alone": {
       "mutate": [{
         "file": "rust/crates/erasure/src/passes/erasure/frame_bound.rs",

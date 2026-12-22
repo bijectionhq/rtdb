@@ -6008,6 +6008,35 @@ async fn an_inherited_mask_is_recorded_only_after_the_family_erase_is_resolved()
     assert_eq!(named.len(), 1, "the resolution names the fork's own row");
 }
 
+/// A flush resolves the family erase before it publishes, and only a flush makes room under the unpublished limit. So a
+/// fork that has none left still resolves, and its next flush can run.
+#[tokio::test(start_paused = true)]
+async fn a_fork_without_unpublished_room_still_resolves_a_family_erase() {
+    use rtdb_fold_persisted::persisted::history::ForkFrom;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut root, root_epoch) = writer_with_history(&cell).await;
+    let (mut fork, fork_epoch) = forked_writer(&cell, &mut root, CHILD, ForkFrom::Head).await;
+    let own = submission(&cell, &fork, 1, vec![], vec![put_in_family(b"bob", b"erase", &[UNIT])]);
+    assert!(matches!(submit(&mut fork, fork_epoch, own).await.adapter, Some(Evidence::Applied { .. })));
+    end_idle_hold(&fork).await;
+    let erase = submission(&cell, &root, 1, vec![], vec![erase_unit(UNIT)]);
+    assert!(matches!(submit(&mut root, root_epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
+    let position = newest_erase(&root, DATABASE).await;
+
+    let budget = Arc::clone(&fork.write_state.unpublished);
+    let room = budget.limits().unpublished_bytes - budget.unpublished();
+    let full = budget.admit_erasing(room, 0).unwrap();
+    assert!(budget.admit_erasing(1, 0).is_err(), "no byte is left");
+
+    fork.erasure_work().hold_family_closure().await.unwrap();
+    let resolved = resolution_of(&fork, CHILD, DATABASE, position).await.expect("a full budget does not hold the resolution back");
+    let named = rtdb_erase_ledger::erase_ledger::places(cell.store.as_ref(), &fork.options.domain, CHILD, resolved).await.unwrap();
+    assert_eq!(named.len(), 1, "the resolution names the fork's own row");
+    drop(full);
+}
+
 /// The resolution of a family erase met while a write is in flight takes no position, and that write still lands. The
 /// resolution then follows it.
 #[tokio::test(start_paused = true)]

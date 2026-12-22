@@ -497,6 +497,7 @@
   "erase_review": {
     "rust/crates/erasure/src/passes/erasure/frame_bound.rs": {
       "reflected": "RTDB.Erase.FrameBound.reflectedAt",
+      "ordered": "RTDB.Erase.FrameBound.orderedAt",
       "bounds_covered": "RTDB.Erase.FrameBound.Root.Bounds"
     },
     "rust/crates/erasure/src/passes/erasure/retained.rs": {

@@ -48,6 +48,15 @@ fn an_unresolved_member_has_no_bounding_root(through: u64, time: i64, erased: i6
     assert(root.is_none());
 }
 
+/// A member that recorded the mask of an erase by unit and never resolved it yields no bounding root either.
+fn a_member_that_only_masks_has_no_bounding_root(
+    through: u64, time: i64, erased: i64, version: u64, position: u64, masked: u64,
+) {
+    let ordered = production::ordered(false, position, Some(masked), true, None);
+    let root = BoundingRoot::judge(through, time, erased, version, ordered);
+    assert(root.is_none());
+}
+
 }
 
 fn main() {}

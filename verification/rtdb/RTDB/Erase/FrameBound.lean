@@ -12,6 +12,11 @@ version. `reflecting_root_bounds` proves every covered frame lies at or below su
 carries it to the drop journal. `time_alone_leaves_a_covered_frame` and `reflection_alone_leaves_a_covered_frame` show
 that neither condition suffices by itself.
 
+`frame_bound::ordered` gives that version. A history that does not share the erase with its issuer hides the rows it
+inherited from its mask on, and ends the rows of its own line that carry the unit at its resolution.
+`an_ordered_image_holds_no_row` needs both, and `a_mask_alone_leaves_an_own_row` and
+`a_resolution_alone_leaves_an_inherited_row` show why.
+
 The premise `Root.Refuses` is about what a frame carries, so refusing the write alone does not give it.
 `recorded_requests_refuse` takes it from the form of the record, which keeps the arm its answer judged and no other part.
 `a_whole_request_leaves_a_covered_frame` shows that a record of the whole request breaks it, for a request refused unread
@@ -53,6 +58,67 @@ def reflectedAt (version : Nat) (ordered : Option Nat) : Option Nat :=
   match ordered with
   | some at_ => if at_ ≤ version then some at_ else none
   | none => none
+
+/-- `frame_bound::ordered`: the version that orders an erase at `position` of its issuer's log on another history. -/
+def orderedAt (shared : Bool) (position : Nat) (mask : Option Nat) (byUnit : Bool) (resolution : Option Nat) :
+    Option Nat :=
+  if shared then some position
+  else if byUnit then
+    match mask, resolution with
+    | some masked, some resolved => some (max masked resolved)
+    | _, _ => none
+  else mask
+
+/-- A row that carries a unit the erase closed, on a history that does not share the erase: the version that wrote it, and
+whether the history inherited it or wrote it on its own line. -/
+structure UnitRow where
+  version : Nat
+  inherited : Bool
+
+/-- An image at `at_` still holds the row. An inherited row leaves with the mask, and a row of the own line with the
+resolution. -/
+def StillHeld (mask resolution : Option Nat) (at_ : Nat) (row : UnitRow) : Prop :=
+  row.version ≤ at_ ∧ ∀ ended, (if row.inherited then mask else resolution) = some ended → at_ < ended
+
+/-- **An image that reached the version of the order holds no row under a closed unit.** -/
+theorem an_ordered_image_holds_no_row {position version from_ : Nat} {mask resolution : Option Nat} {row : UnitRow}
+    (h : reflectedAt version (orderedAt false position mask true resolution) = some from_) :
+    ¬ StillHeld mask resolution version row := by
+  intro still
+  have held := still.2
+  cases mask with
+  | none => cases resolution <;> cases h
+  | some masked =>
+    cases resolution with
+    | none => cases h
+    | some resolved =>
+      have reached : max masked resolved ≤ version := by
+        have h' : (if max masked resolved ≤ version then some (max masked resolved) else none) = some from_ := h
+        split at h'
+        · assumption
+        · cases h'
+      cases line : row.inherited
+      · have := held resolved (by simp [line])
+        omega
+      · have := held masked (by simp [line])
+        omega
+
+/-- **The mask alone leaves a row of the own line.** The fork writes row 7, records the parent's mask at 12 and stops. A
+root is cut there without a writer. The mask reads as reflected, and the root still holds the row. -/
+theorem a_mask_alone_leaves_an_own_row :
+    reflectedAt 12 (some 12) = some 12 ∧ StillHeld (some 12) none 12 ⟨7, false⟩
+      ∧ reflectedAt 12 (orderedAt false 5 (some 12) true none) = none := by
+  refine ⟨by decide, ⟨by decide, ?_⟩, by decide⟩
+  intro ended h
+  simp at h
+
+/-- The resolution alone leaves an inherited row, until the mask is recorded. -/
+theorem a_resolution_alone_leaves_an_inherited_row :
+    reflectedAt 12 (some 12) = some 12 ∧ StillHeld none (some 12) 12 ⟨3, true⟩
+      ∧ reflectedAt 12 (orderedAt false 5 none true (some 12)) = none := by
+  refine ⟨by decide, ⟨by decide, ?_⟩, by decide⟩
+  intro ended h
+  simp at h
 
 /-- Log order: a frame past the root commits at a later version and time than the root covers. -/
 def Root.Precedes (r : Root) (log : List Frame) : Prop :=

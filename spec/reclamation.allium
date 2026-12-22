@@ -699,6 +699,7 @@ rule EraseImageRetirement {
     -- No pass rewrites a census page, since a root commits to it by digest, so the page leaves with the roots that name it.
     -- The review reads the member's catalog pages, its upload claims, its roots and its retirement records, in the order an object moves through them.
     -- Every root the member keeps must reflect the erase: its registered roots, its fork-edge pins, and its newest or inherited birth root.
+    -- A root of a history that does not share an erase by unit with its issuer reflects it only past both the first recorded mask and a resolution, the member's own or one an ancestor made at or before the fork, since the mask says nothing of the rows of the own line (erasure frame_bound ordered).
     -- A newest root born owing family erases reflects none of them until a writer resolves the debt and cuts a root.
     -- A retirement record at or below the oldest kept root may name objects from before the erase, so none may be pending.
     -- A writer's upload claim names the version its content was projected at and carries a keeper-witnessed upload lease (`WRITER_UPLOAD_LEASE`); an unrooted upload is clean at or past the version that orders the erase, and an abandoned live-epoch upload whose lease lapses reconciles against reachability and unrooted log-tail records without ending the writer epoch.

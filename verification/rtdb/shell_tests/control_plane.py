@@ -1387,6 +1387,26 @@ class ControlPlaneShellTests(ShellCase):
             "None => return Ok(None),", ("None => {}",),
         )
         self.check_rejected_replacements(
+            "deadline-copies", "an erase by unit is proven on another history only past a resolution that lies in it",
+            "mask, self.entries.is_some(), resolution)",
+            ("mask, false, resolution)", "mask, self.entries.is_some(), mask)",),
+        )
+        self.check_rejected_replacements(
+            "deadline-copies", "an erase by unit is proven on another history only past a resolution that lies in it",
+            "image.contains_origin(Basis::new(*database.as_bytes(), at))",
+            ("true",),
+        )
+        self.check_rejected_replacements(
+            "deadline-copies", "every review of an erase reads its resolutions from the ledgers of the whole chain",
+            ".chain([member])",
+            ("",),
+        )
+        self.check_rejected_replacements(
+            "deadline-copies", "every review of an erase reads its resolutions from the ledgers of the whole chain",
+            "self.ancestors(member).await?.into_iter().chain([member])",
+            ("[member].into_iter()",),
+        )
+        self.check_rejected_replacements(
             "deadline-copies", "the rows a member inherited from a fork are named by that fork's resolution",
             "{ entries.push((ancestor, at)); }", ("{}",),
         )

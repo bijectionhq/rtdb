@@ -174,7 +174,7 @@
       ],
       "require": {
         "a never-throttled admission reaches the erasing gate (K11)": "Throttle::Never\\ =>\\ self\\.database\\.write_state\\.unpublished\\.admit_erasing\\(bytes,\\ max_l0\\),",
-        "a family erase resolution is never throttled (K11)": "self\\.reserve_unpublished\\(std::iter::empty\\(\\),\\ 0,\\ Throttle::Never\\)"
+        "a family erase resolution waits neither for the removal throttle nor for room under the unpublished limit (K11)": "(?s)fn admit_resolution\\(&self\\) -> Result<Admission> \\{(?:(?!\\n    \\}).)*Admission::read\\(&self\\.database\\.options\\.memory\\)\\n    \\}"
       }
     },
     {

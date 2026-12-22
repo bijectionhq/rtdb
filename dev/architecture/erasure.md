@@ -383,6 +383,9 @@ The review reads the database's catalog pages, upload claims, roots and retireme
 It records the fact only when all of these hold:
 
 - Every root the database keeps reflects the erase, fork-edge pins and an inherited birth root included.
+  A fork reflects an erase by unit of its parent only once it has both recorded the mask and resolved the erase.
+  The mask hides the inherited rows, and only the resolution ends the fork's own rows.
+  A resolution that an ancestor made at or before the fork counts too.
 - No retirement record at or below the oldest kept root is still pending.
 - Every upload no root names is proved clean.
   A writer's claim names the version its content was taken from, so an upload from at or past the erase is clean and a live writer keeps it.

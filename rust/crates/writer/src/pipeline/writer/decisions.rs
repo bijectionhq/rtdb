@@ -338,12 +338,16 @@ impl WriteView<'_> {
 
     /// A family erase resolution is an erasure: a suspended database admits it, and an ordered park can resolve
     /// before it publishes its files.
+    ///
+    /// It is charged to the node's memory and never waits for room under the unpublished limit. A flush resolves before it
+    /// publishes, and only a flush makes that room, so a resolution that needed some could leave a full database unable to
+    /// do either. The rows it stages count as unpublished once they apply, and every later write waits for them.
     pub(super) fn admit_resolution(&self) -> Result<Admission> {
         self.database.require_admitted(RequestKind::Erasure)?;
         if self.database.seat.phase.prefix().is_none() {
             return Err(no_writer());
         }
-        self.reserve_unpublished(std::iter::empty(), 0, Throttle::Never)
+        Admission::read(&self.database.options.memory)
     }
 
     pub(super) fn reserve_unpublished<'a>(&self, tables: impl Iterator<Item = &'a TableRef>, bytes: u64, throttle: Throttle) -> Result<Admission> {

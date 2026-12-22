@@ -1072,7 +1072,7 @@ class ReadShellTests(ShellCase):
             ("a joined database is clean only by its birth root's owner",
              "owner: fork.catalog_owner(), at: fork.at", ("owner: fork.parent, at: fork.at",)),
             ("a walk proves only roots whose image resolved the erase",
-             "if self.resolves(&catalog, erased, &closed).await? { walk.held", ("if true { walk.held",)),
+             "root.resolved = self.resolves(&catalog, &resolutions, &closed).await?;", ("root.resolved = true;",)),
             ("the family purge retires held ranges before recording settlement",
              "SpaceId::catalog(cut.basis.database)", ("SpaceId::catalog(issuer.into())",)),
             ("the family purge retires held ranges before recording settlement",

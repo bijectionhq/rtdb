@@ -14,6 +14,11 @@ theorem link_reflected (version : Nat) (ordered : Option Nat) :
     reflected version ordered = FrameBound.reflectedAt version ordered := by
   cases ordered <;> simp [reflected, FrameBound.reflectedAt]
 
+theorem link_ordered (shared : Bool) (position : Nat) (mask : Option Nat) (byUnit : Bool) (resolution : Option Nat) :
+    ordered shared position mask byUnit resolution = FrameBound.orderedAt shared position mask byUnit resolution := by
+  cases shared <;> cases byUnit <;> cases mask <;> cases resolution <;>
+    simp [ordered, FrameBound.orderedAt, Nat.max_def]
+
 theorem link_bounds_covered (time erased : Int) (version : Nat) (ordered : Option Nat) (through : Nat) :
     bounds_covered time erased version ordered ↔ FrameBound.Root.Bounds erased ⟨through, time, version, ordered⟩ := by
   cases ordered <;> simp [bounds_covered, FrameBound.Root.Bounds]
@@ -41,6 +46,7 @@ theorem link_dischargeable (member : Member) :
     simp [dischargeable, modelEntry, Review.Entry.Discharged]
 
 #print axioms link_reflected
+#print axioms link_ordered
 #print axioms link_bounds_covered
 #print axioms link_retired_after
 #print axioms link_starts_clean
