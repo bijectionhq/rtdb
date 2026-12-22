@@ -47,6 +47,7 @@ Area owners can register additional links as the source definitions and projecti
 | `compaction_step` | `Repr.Merge` visibility and merge step | Project one winner or emission decision to ordered cursor heads and precedence. Full heap mutation is differential. | Heap contract needs stable ordering, multiset preservation and correct peek/pop. |
 | `compaction_heap` | `Repr.Heap` comparator and choice | Ready for projected sort keys and lexicographic decisions. | Heap representation and mutable borrow behavior are native. |
 | `catalog_publish` | `Repr.Catalog.publish` | Project a checked publication to one revision and the touched table's inventory. | `imbl::OrdMap` and `BTreeMap` need lookup, insert, deletion, ordered iteration and unchanged-other-key contracts. Full apply by differential until those projections exist. |
+| `dated_file` | `Read.FileReach.meets` over `format/src/trie/reach_step.rs` `meets` | Ready over Int. | Verus `dated_file` checks `may_show` and `may_supersede`. That `select_pages` applies them to each page as `scan_reads_the_row` asks is tested. |
 | `page_summary` | `Repr.Summary.summarize` | Ready for bounds and join over position, time and IID range. | Arrow readers supply validated ranges. |
 | `iid_partition` | `Repr.Layout` IID partition and sibling ordering | Ready for byte-list projections and scalar comparisons. | Link signed Arrow word comparisons via the IID byte-rank proof. Check fixed width. |
 | `trie_leaf_merge` | `Repr.Layout` leaf emission | Project the selected child and row rank. | Arrow rows and the mutable leaf cursor by differential. |
@@ -102,6 +103,7 @@ These names come from the current area manifests and their matching equivalence 
 | `compaction_heap` | `link_all_heads` |
 | `compaction_step` | `link_earlier`, `link_marker_may_elide`, `link_precedes`, `link_visible_cell`, `link_below_erase_position`, `link_cell_closed_by_horizon` |
 | `contributor_page` | `link_initial`, `link_through`, `link_progress`, `link_spend` |
+| `dated_file` | `link_meets` |
 | `fold` | `link_may_acknowledge`, `link_advances_coordinate_order`, `link_next_ordinal`, `link_readiness_code`, `link_following`, `link_admits_checkpoint`, `link_admits_entry`, `link_admits_page_position`, `link_page_limit`, `link_page_start`, `link_observed_head`, `link_retained_span`, `link_retained_next`, `link_retained_retry`, `link_deliver`, `link_resume`, `link_anchor_matches`, `link_after_page`, `link_after_trim` |
 | `iid_partition` | `link_valid_path` |
 | `interval_intersection` | `link_intersects`, `link_project` |

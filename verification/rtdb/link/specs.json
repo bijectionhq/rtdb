@@ -206,6 +206,11 @@
       "tail_is_adjacent": "RTDB.Repr.Catalog.tailAdjacent"
     }
   },
+  "dated_file": {
+    "rust/crates/format/src/trie/reach_step.rs": {
+      "meets": "RTDB.Read.FileReach.meets"
+    }
+  },
   "page_summary": {
     "rust/crates/format/src/trie/summary_step.rs": {
       "minimum_bound": "RTDB.Repr.Summary.lowerBound",

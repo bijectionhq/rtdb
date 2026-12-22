@@ -1,0 +1,9 @@
+[
+  {
+    "name": "a_page_must_pass_both_times",
+    "file": "rust/crates/format/src/trie/reach_step.rs",
+    "find": "system_from < till && (lo < until || since < until)",
+    "replace": "system_from < till && (lo < until && since < until)",
+    "theorem": "link_meets"
+  }
+]

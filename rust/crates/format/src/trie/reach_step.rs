@@ -2,7 +2,8 @@
 
 //! When a scan may leave a file or a page unread.
 //!
-//! With these two tests the scan answers from the pages it reads as it would from all of them.
+//! With these two tests the scan answers from the pages it reads as it would from all of them
+//! (`RTDB.Read.FileReach.scan_reads_the_row`).
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
@@ -12,25 +13,25 @@ verus! {
 
 /// The bounds of a page meet those of a read: its versions are valid from `valid_from` and until `valid_to`, start at
 /// `system_from` or later, and none is current from `until` on. The read asks for valid times in `[lo, hi)` and system
-/// times in `[from, to)`.
+/// times in `[since, till)`.
 pub open spec fn meets(
-    valid_from: int, valid_to: int, system_from: int, until: int, lo: int, hi: int, from: int, to: int,
+    valid_from: int, valid_to: int, system_from: int, until: int, lo: int, hi: int, since: int, till: int,
 ) -> bool {
-    valid_from < hi && lo < valid_to && system_from < to && (lo < until || from < until)
+    valid_from < hi && lo < valid_to && system_from < till && (lo < until || since < until)
 }
 
 /// A page is read whenever it holds a version that the read can show, whether or not that version matches a filter.
 /// `closed` is the system time of the version that closed it, at the valid time `valid`.
 pub proof fn a_shown_version_is_read(
-    valid_from: int, valid_to: int, system_from: int, until: int, lo: int, hi: int, from: int, to: int,
+    valid_from: int, valid_to: int, system_from: int, until: int, lo: int, hi: int, since: int, till: int,
     first: int, last: int, start: int, closed: int, valid: int, system: int,
 )
     requires
         valid_from <= first, last <= valid_to, system_from <= start,
         (if last < closed { last } else { closed }) <= until,
         first <= valid < last, start <= system < closed,
-        lo <= valid < hi, from <= system < to,
-    ensures meets(valid_from, valid_to, system_from, until, lo, hi, from, to),
+        lo <= valid < hi, since <= system < till,
+    ensures meets(valid_from, valid_to, system_from, until, lo, hi, since, till),
 {
 }
 

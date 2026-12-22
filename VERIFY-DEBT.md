@@ -2469,6 +2469,8 @@ Written, not run (no cargo, no terraform under the owner rule):
   A rewrite of a capped historical file kept its old date, so later reads skipped a row the cap had made current again.
   A filtered fork kept its parent's cold archive, which held rows outside its filter. An imported database kept its source's archive without the caps.
   Owes `cargo test -p rtdb-maintenance`, `-p rtdb-writer` fork, filtered and import suites, and one end-to-end restore test with a cold manifest. None exists yet.
+- verify(read): `RTDB.Read.FileReach` says that a read opens every file and page that holds a current row.
+  Nothing was checked. Owes Lean `RTDB.Read.FileReach` with its axiom report, Verus `dated_file` with the new controls `a_stale_page_brings_no_other_page` and `a_page_past_one_time_is_skipped`, and the link `dated_file` with its control.
 - fix(maintenance): a slot rewrite gets an epoch above its base and is admitted as a cap rewrite, and the masking marks are a required argument of `DomainJobs::new`.
   Nothing was compiled or run. Owes the tests of `rtdb-maintenance` (new: `the_publication_of_a_slots_rewrite_is_a_cap_rewrite`), and a build of `rtdb-host`, `rtdb-writer`, `rtdb-cell` and `rtdb-adapter-server` with their tests.
 - fix(scan): a filtered SQL scan no longer reads a page past its date without the page that superseded its rows.

@@ -1,14 +1,18 @@
 {
-  "summary": "The test that lets a read skip a historical file by its date. A file whose date passes the last coordinate of each version is never skipped while one of them can answer.",
+  "summary": "The tests that let a read skip a file or a page. A historical file whose date passes the last coordinate of each version is never skipped while one of them can answer. A scan reads each page that may show a version and may hold a match or supersede one, and each page that may show a version once it reads one that shows nothing.",
   "caller_sources": [
-    "rust/crates/format/src/table_keys.rs"
+    "rust/crates/format/src/table_keys.rs",
+    "rust/crates/format/src/trie/metadata.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
     "proof::dated_file::a_current_version_is_never_skipped": "rust/crates/format/src/dated_file.rs",
-    "proof::dated_file::may_hold": "rust/crates/format/src/dated_file.rs"
+    "proof::dated_file::may_hold": "rust/crates/format/src/dated_file.rs",
+    "proof::reach_step::a_shown_version_is_read": "rust/crates/format/src/trie/reach_step.rs",
+    "proof::reach_step::may_show": "rust/crates/format/src/trie/reach_step.rs",
+    "proof::reach_step::may_supersede": "rust/crates/format/src/trie/reach_step.rs"
   },
   "controls": {
     "an_undated_file_is_skipped": {
@@ -51,6 +55,40 @@
         {
           "file": "rust/crates/format/src/dated_file.rs",
           "function": "may_hold",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_stale_page_brings_no_other_page": {
+      "defect": "A scan reads a page past its date and leaves out the page that superseded its rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie/reach_step.rs",
+          "find": "    stale || oldest_match <= newest\n}",
+          "replace": "    oldest_match <= newest\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie/reach_step.rs",
+          "function": "may_supersede",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_past_one_time_is_skipped": {
+      "defect": "A page is skipped once its versions end before the read's system times, although they are current at its valid times.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie/reach_step.rs",
+          "find": "&& (read_valid.0 < until || read_system.0 < until)",
+          "replace": "&& (read_valid.0 < until && read_system.0 < until)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie/reach_step.rs",
+          "function": "may_show",
           "category": "postcondition not satisfied"
         }
       ]

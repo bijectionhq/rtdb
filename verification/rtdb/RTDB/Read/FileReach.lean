@@ -1,0 +1,344 @@
+import RTDB.Read.DatedFile
+
+set_option autoImplicit false
+
+/-!
+# RTDB.Read.FileReach
+
+A read that leaves files unread answers as a read of all of them.
+
+The events of a table are the rows of its live files and of its live index, as
+the caps, the cell masks and the erasures leave them. At a valid time and a cut
+an entity shows the greatest event that covers both (`Current`). A read opens
+some of the files and resolves what they hold.
+
+`answer_kept` is the whole reason: a read that opens every file holding a current
+event shows the same events as a read of all files. Each reader then owes one
+fact, that it opens such a file:
+
+* `point_reads_the_row`: a point read, a range read or a count at the head skips a
+  file by its date and by its IID bounds (`seek.rs` `files_at`, `reader.rs`
+  `visit_source_rows`).
+* `scan_reads_the_row`: a scan also drops a page that holds no match and nothing as
+  new as a match (`select_pages`).
+* `index_reads_the_row`: an index read takes its candidates from each file's
+  section and resolves each candidate as a point read does.
+
+`Described` is what a file records of its rows. The bounds come from the page
+builder, and a merge computes the date from the versions it sees
+(`DatedFile.partial_history_bounds`). A cap makes the date say nothing, so a
+capped file is never skipped by it.
+
+`a_match_from_a_past_page_is_stale` is the history that an earlier `select_pages`
+got wrong.
+
+Levels and archived manifests need no case of their own: a level is not a field
+of `File`, and a cold run is a `File` whose date its manifest records. The test of
+a cold run (`standing.rs` `may_stand`) skips no run that passes `PassesDate`.
+-/
+
+namespace RTDB.Read.FileReach
+
+open RTDB.Read.DatedFile
+
+/-- One stored version, deletion or redaction. `order` is its rank among the events of its entity. -/
+structure Event where
+  iid : Nat
+  lo : Int
+  hi : Int
+  start : Int
+  order : Nat
+
+def Event.Covers (e : Event) (valid cut : Int) : Prop :=
+  e.lo ≤ valid ∧ valid < e.hi ∧ e.start ≤ cut
+
+/-- The event an entity shows. A put is the row, and a deletion says there is none. -/
+def Current (events : List Event) (e : Event) (valid cut : Int) : Prop :=
+  e ∈ events ∧ e.Covers valid cut ∧
+    ∀ o ∈ events, o.iid = e.iid → o.Covers valid cut → o.order ≤ e.order
+
+theorem greatest {events : List Event} (p : Event → Prop) {e : Event} (member : e ∈ events) (holds : p e) :
+    ∃ t ∈ events, p t ∧ ∀ o ∈ events, p o → o.order ≤ t.order := by
+  induction events generalizing e with
+  | nil => cases member
+  | cons first rest ih =>
+    by_cases found : ∃ o ∈ rest, p o
+    · obtain ⟨o, om, op⟩ := found
+      obtain ⟨t, tm, tp, most⟩ := ih om op
+      by_cases better : p first ∧ t.order < first.order
+      · refine ⟨first, List.mem_cons_self .., better.1, ?_⟩
+        intro x xm xp
+        rcases List.mem_cons.mp xm with same | later
+        · exact Nat.le_of_eq (congrArg Event.order same)
+        · exact Nat.le_trans (most x later xp) (Nat.le_of_lt better.2)
+      · refine ⟨t, List.mem_cons_of_mem _ tm, tp, ?_⟩
+        intro x xm xp
+        rcases List.mem_cons.mp xm with same | later
+        · subst same
+          exact Nat.le_of_not_lt (fun lt => better ⟨xp, lt⟩)
+        · exact most x later xp
+    · have here : p first := by
+        rcases List.mem_cons.mp member with same | later
+        · rw [← same]
+          exact holds
+        · exact absurd ⟨e, later, holds⟩ found
+      refine ⟨first, List.mem_cons_self .., here, ?_⟩
+      intro x xm xp
+      rcases List.mem_cons.mp xm with same | later
+      · exact Nat.le_of_eq (congrArg Event.order same)
+      · exact absurd ⟨x, later, xp⟩ found
+
+/-- Every covered entity shows some event, at least as great as any that covers it. -/
+theorem shows_some {events : List Event} {e : Event} {valid cut : Int} (member : e ∈ events)
+    (covers : e.Covers valid cut) : ∃ t, Current events t valid cut ∧ t.iid = e.iid ∧ e.order ≤ t.order := by
+  obtain ⟨t, tm, tp, most⟩ :=
+    greatest (fun x => x.iid = e.iid ∧ x.Covers valid cut) member ⟨rfl, covers⟩
+  exact ⟨t, ⟨tm, tp.2, fun o om same oc => most o om ⟨same.trans tp.1, oc⟩⟩, tp.1, most e member ⟨rfl, covers⟩⟩
+
+/-- **A read that opens every file holding a current event answers as a read of all files.** -/
+theorem answer_kept {events opened : List Event} {valid cut : Int}
+    (sub : ∀ e ∈ opened, e ∈ events)
+    (reach : ∀ e, Current events e valid cut → e ∈ opened) (e : Event) :
+    Current opened e valid cut ↔ Current events e valid cut := by
+  constructor
+  · intro ⟨member, covers, top⟩
+    refine ⟨sub e member, covers, ?_⟩
+    intro o om same oc
+    obtain ⟨t, now, tiid, most⟩ := shows_some om oc
+    exact Nat.le_trans most (top t (reach t now) (tiid.trans same) now.2.1)
+  · intro now
+    exact ⟨reach e now, now.2.1, fun o om => now.2.2 o (sub o om)⟩
+
+/-- What a file or a page records. `date` is none where it has no date. -/
+structure File where
+  rows : List Event
+  capped : Bool
+  date : Option Int
+  validFrom : Int
+  validTo : Int
+  startFrom : Int
+  startTo : Int
+  iidLo : Nat
+  iidHi : Nat
+
+def rowsOf (files : List File) : List Event := files.flatMap (fun f => f.rows)
+
+theorem mem_rowsOf {files : List File} {e : Event} : e ∈ rowsOf files ↔ ∃ f ∈ files, e ∈ f.rows :=
+  List.mem_flatMap
+
+/-- The start times of the events that close `e` at a valid time. -/
+def closers (events : List Event) (e : Event) (valid : Int) : List Int :=
+  (events.filter (fun o =>
+    decide (o.iid = e.iid ∧ o.lo ≤ valid ∧ valid < o.hi ∧ e.order < o.order))).map (fun o => o.start)
+
+/-- What the records of a file say of its rows. `top` is past every cut. The date bounds the last instant at which each
+row can be current, unless a cap hides versions. -/
+structure Described (events : List Event) (top : Int) (f : File) : Prop where
+  iids : ∀ e ∈ f.rows, f.iidLo ≤ e.iid ∧ e.iid ≤ f.iidHi
+  valid : ∀ e ∈ f.rows, f.validFrom ≤ e.lo ∧ e.hi ≤ f.validTo
+  starts : ∀ e ∈ f.rows, f.startFrom ≤ e.start ∧ e.start ≤ f.startTo
+  dated : f.capped = false → ∀ d, f.date = some d → ∀ e ∈ f.rows, ∀ v, e.lo ≤ v → v < e.hi →
+    min (v + 1) (closing top (closers events e v)) ≤ d
+
+theorem lt_closing {top cut : Int} (times : List Int) (before : cut < top) (each : ∀ t ∈ times, cut < t) :
+    cut < closing top times := by
+  induction times with
+  | nil => exact before
+  | cons t rest ih =>
+    have first := each t (List.mem_cons_self ..)
+    have later := ih (fun x member => each x (List.mem_cons_of_mem _ member))
+    simp only [closing]
+    omega
+
+theorem current_is_open {events : List Event} {e : Event} {valid cut top : Int} (before : cut < top)
+    (now : Current events e valid cut) : cut < closing top (closers events e valid) := by
+  refine lt_closing _ before ?_
+  intro t member
+  obtain ⟨o, picked, starts⟩ := List.mem_map.mp member
+  obtain ⟨om, held⟩ := List.mem_filter.mp picked
+  have facts : o.iid = e.iid ∧ o.lo ≤ valid ∧ valid < o.hi ∧ e.order < o.order := of_decide_eq_true held
+  have later : cut < o.start := by
+    apply Classical.byContradiction
+    intro no
+    exact absurd (now.2.2 o om facts.1 ⟨facts.2.1, facts.2.2.1, Int.not_lt.mp no⟩)
+      (Nat.not_le_of_lt facts.2.2.2)
+  exact starts ▸ later
+
+/-- The date test. A cap makes the date unknown (`CatalogTrie::may_hold_at`, `CatalogTrie::bounding_recency`). -/
+def PassesDate (f : File) (floor : Int) : Prop :=
+  f.capped = true ∨ ∀ d, f.date = some d → floor < d
+
+theorem current_passes_date {events : List Event} {top floor valid cut : Int} {f : File} {e : Event}
+    (described : Described events top f) (member : e ∈ f.rows) (now : Current events e valid cut)
+    (before : cut < top) (fromValid : floor ≤ valid) (fromCut : floor ≤ cut) : PassesDate f floor := by
+  cases capped : f.capped with
+  | true => exact Or.inl capped
+  | false =>
+    refine Or.inr (fun d dated => ?_)
+    have bound := described.dated capped d dated e member valid now.2.1.1 now.2.1.2.1
+    have opened := current_is_open before now
+    omega
+
+/-- What `files_at` and the IID tests of `visit_source_rows` ask of a file. -/
+def PointOpens (f : File) (floor : Int) (iid : Nat) : Prop :=
+  PassesDate f floor ∧ f.iidLo ≤ iid ∧ iid ≤ f.iidHi
+
+theorem rows_sub {files opened : List File} (sub : ∀ f ∈ opened, f ∈ files) :
+    ∀ x ∈ rowsOf opened, x ∈ rowsOf files := by
+  intro x member
+  obtain ⟨f, fm, held⟩ := mem_rowsOf.mp member
+  exact mem_rowsOf.mpr ⟨f, sub f fm, held⟩
+
+/-- **Point reads, range reads and counts.** Whatever its date, cap or level, the file of a current event is opened, and
+the read shows an event exactly if the table does. -/
+theorem point_reads_the_row {files opened : List File} {top floor valid cut : Int} {iid : Nat}
+    (described : ∀ f ∈ files, Described (rowsOf files) top f)
+    (sub : ∀ f ∈ opened, f ∈ files)
+    (opens : ∀ f ∈ files, PointOpens f floor iid → f ∈ opened)
+    (before : cut < top) (fromValid : floor ≤ valid) (fromCut : floor ≤ cut)
+    {e : Event} (asked : e.iid = iid) :
+    Current (rowsOf opened) e valid cut ↔ Current (rowsOf files) e valid cut := by
+  have smaller := rows_sub sub
+  have reach : ∀ t, Current (rowsOf files) t valid cut → t.iid = iid → t ∈ rowsOf opened := by
+    intro t now same
+    obtain ⟨f, fm, held⟩ := mem_rowsOf.mp now.1
+    have bounds := (described f fm).iids t held
+    rw [same] at bounds
+    exact mem_rowsOf.mpr ⟨f, opens f fm
+      ⟨current_passes_date (described f fm) held now before fromValid fromCut, bounds⟩, held⟩
+  constructor
+  · intro ⟨member, covers, most⟩
+    refine ⟨smaller e member, covers, ?_⟩
+    intro o om same oc
+    obtain ⟨t, now, tiid, above⟩ := shows_some om oc
+    exact Nat.le_trans above
+      (most t (reach t now (tiid.trans (same.trans asked))) (tiid.trans same) now.2.1)
+  · intro now
+    exact ⟨reach e now asked, now.2.1, fun o om => now.2.2 o (smaller o om)⟩
+
+/-- The temporal test of a page in a scan of valid times `[lo, hi)` and system times `[since, till)`. The Rust spec
+`meets` of `reach_step.rs` has the same body. -/
+def meets (validFrom validTo startFrom date lo hi since till : Int) : Prop :=
+  validFrom < hi ∧ lo < validTo ∧ startFrom < till ∧ (lo < date ∨ since < date)
+
+def Shows (f : File) (lo hi since till : Int) : Prop :=
+  f.capped = true ∨ ∀ d, f.date = some d → meets f.validFrom f.validTo f.startFrom d lo hi since till
+
+theorem current_shows {events : List Event} {top lo hi since till valid cut : Int} {f : File} {e : Event}
+    (described : Described events top f) (member : e ∈ f.rows) (now : Current events e valid cut)
+    (before : cut < top) (valids : lo ≤ valid ∧ valid < hi) (cuts : since ≤ cut ∧ cut < till) :
+    Shows f lo hi since till := by
+  cases capped : f.capped with
+  | true => exact Or.inl capped
+  | false =>
+    refine Or.inr (fun d dated => ?_)
+    have bound := described.dated capped d dated e member valid now.2.1.1 now.2.1.2.1
+    have opened := current_is_open before now
+    have spans := described.valid e member
+    have starts := (described.starts e member).1
+    have reached := now.2.1.1
+    have within := now.2.1.2.1
+    have begun := now.2.1.2.2
+    show f.validFrom < hi ∧ lo < f.validTo ∧ f.startFrom < till ∧ (lo < d ∨ since < d)
+    refine ⟨by omega, by omega, by omega, ?_⟩
+    omega
+
+/-- **Scans.** `content` says that a page may hold a match. A page that shows something is read if it may hold a match, if
+it holds an event as new as the oldest of a matching page, or if the scan reads a page that shows nothing (`stale`). Then
+each event the filter `wanted` accepts is shown exactly if the table shows it. -/
+theorem scan_reads_the_row {files opened : List File} {top lo hi since till valid cut : Int}
+    {content : File → Prop} {wanted : Event → Prop} {stale : Prop}
+    (described : ∀ f ∈ files, Described (rowsOf files) top f)
+    (sub : ∀ f ∈ opened, f ∈ files)
+    (sound : ∀ f ∈ files, ∀ e ∈ f.rows, wanted e → content f)
+    (opens : ∀ f ∈ files, Shows f lo hi since till →
+      (content f ∨ stale ∨
+        ∃ m ∈ files, Shows m lo hi since till ∧ content m ∧ m.startFrom ≤ f.startTo) → f ∈ opened)
+    (fresh : ¬ stale → ∀ f ∈ opened, Shows f lo hi since till ∨ till ≤ f.startFrom)
+    (ordered : ∀ a ∈ rowsOf files, ∀ b ∈ rowsOf files, a.iid = b.iid → a.start < b.start → a.order < b.order)
+    (before : cut < top) (valids : lo ≤ valid ∧ valid < hi) (cuts : since ≤ cut ∧ cut < till)
+    {e : Event} (want : wanted e) :
+    Current (rowsOf opened) e valid cut ↔ Current (rowsOf files) e valid cut := by
+  have smaller := rows_sub sub
+  constructor
+  · intro ⟨member, covers, most⟩
+    refine ⟨smaller e member, covers, ?_⟩
+    intro o om same oc
+    obtain ⟨t, now, tiid, above⟩ := shows_some om oc
+    obtain ⟨f, fm, held⟩ := mem_rowsOf.mp now.1
+    obtain ⟨m, mm, inside⟩ := mem_rowsOf.mp member
+    have shown := current_shows (described f fm) held now before valids cuts
+    by_cases older : t.start < e.start
+    · -- An older event is a lesser one, so nothing above `e` was left out.
+      exact Nat.le_trans above (Nat.le_of_lt (ordered t now.1 e (smaller e member) (tiid.trans same) older))
+    · have newer : e.start ≤ t.start := Int.not_lt.mp older
+      have starts := ((described m (sub m mm)).starts e inside).1
+      have ends := ((described f fm).starts t held).2
+      have covered : e.start ≤ cut := covers.2.2
+      have read : f ∈ opened := by
+        by_cases old : stale
+        · exact opens f fm shown (Or.inr (Or.inl old))
+        · rcases fresh old m mm with showing | later
+          · have reaches : m.startFrom ≤ f.startTo := Int.le_trans starts (Int.le_trans newer ends)
+            exact opens f fm shown
+              (Or.inr (Or.inr ⟨m, sub m mm, showing, sound m (sub m mm) e inside want, reaches⟩))
+          · have ended := cuts.2
+            exact False.elim (by omega)
+      exact Nat.le_trans above
+        (most t (mem_rowsOf.mpr ⟨f, read, held⟩) (tiid.trans same) now.2.1)
+  · intro now
+    obtain ⟨f, fm, held⟩ := mem_rowsOf.mp now.1
+    have shown := current_shows (described f fm) held now before valids cuts
+    exact ⟨mem_rowsOf.mpr ⟨f, opens f fm shown (Or.inl (sound f fm e held want)), held⟩, now.2.1,
+      fun o om => now.2.2 o (smaller o om)⟩
+
+/-- **Index reads.** Every file holding a match nominates its entity, through its section or by its rows. Each nominated
+entity is then resolved as a point read resolves it, so the index read shows the matches the table shows. -/
+theorem index_reads_the_row {files : List File} {opened : Nat → List File} {nominated : Nat → Prop}
+    {wanted : Event → Prop} {top floor valid cut : Int}
+    (described : ∀ f ∈ files, Described (rowsOf files) top f)
+    (sub : ∀ iid, ∀ f ∈ opened iid, f ∈ files)
+    (opens : ∀ iid, ∀ f ∈ files, PointOpens f floor iid → f ∈ opened iid)
+    (nominates : ∀ f ∈ files, ∀ e ∈ f.rows, wanted e → nominated e.iid)
+    (before : cut < top) (fromValid : floor ≤ valid) (fromCut : floor ≤ cut) (e : Event) :
+    (nominated e.iid ∧ Current (rowsOf (opened e.iid)) e valid cut ∧ wanted e) ↔
+      (Current (rowsOf files) e valid cut ∧ wanted e) := by
+  have same : Current (rowsOf (opened e.iid)) e valid cut ↔ Current (rowsOf files) e valid cut :=
+    point_reads_the_row described (sub e.iid) (opens e.iid) before fromValid fromCut rfl
+  constructor
+  · intro ⟨_, shown, want⟩
+    exact ⟨same.mp shown, want⟩
+  · intro ⟨shown, want⟩
+    obtain ⟨f, fm, held⟩ := mem_rowsOf.mp shown.1
+    exact ⟨nominates f fm e held want, same.mpr shown, want⟩
+
+/-- A match, the event that superseded it, and the only other match, of another entity. -/
+def oldMatch : Event := ⟨1, 0, 1000, 10, 1⟩
+def newerEvent : Event := ⟨1, 0, 1000, 20, 2⟩
+def otherMatch : Event := ⟨2, 0, 1000, 60, 1⟩
+
+/-- The page of `newerEvent` ends at 50, before the only other match starts at 60, so a scan that ignores `stale` drops it.
+The page of `oldMatch` is past its date. Read all the same, it shows at 100 a match that the table does not show. -/
+theorem a_match_from_a_past_page_is_stale :
+    Current [oldMatch, otherMatch] oldMatch 100 100 ∧
+      ¬ Current [oldMatch, newerEvent, otherMatch] oldMatch 100 100 := by
+  constructor
+  · refine ⟨List.mem_cons_self .., ⟨by decide, by decide, by decide⟩, ?_⟩
+    intro o om same _
+    rcases List.mem_cons.mp om with first | rest
+    · exact Nat.le_of_eq (congrArg Event.order first)
+    · rcases List.mem_cons.mp rest with second | nothing
+      · rw [second] at same
+        exact absurd same (by decide)
+      · cases nothing
+  · intro now
+    have above := now.2.2 newerEvent (List.mem_cons_of_mem _ (List.mem_cons_self ..)) rfl
+      ⟨by decide, by decide, by decide⟩
+    exact absurd above (by decide)
+
+#print axioms answer_kept
+#print axioms point_reads_the_row
+#print axioms scan_reads_the_row
+#print axioms index_reads_the_row
+
+end RTDB.Read.FileReach
