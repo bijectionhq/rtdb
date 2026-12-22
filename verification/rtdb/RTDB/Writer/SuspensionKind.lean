@@ -13,8 +13,8 @@ transaction, a mixed submit, an empty one and a native erase included, is the wr
 (b) Admission: a suspended writer admits exactly the erasure kind, so it records a transaction iff (a) makes it erasure.
 An adapter binding reads no submit and asks the erasure kind, so it binds on a suspended database; each submit it
 carries is then admitted by its own kind.
-(c) Granted path (`grantedKind`, `scopeAdmits`): a granted submit's scope is the erasure kind only when (a) makes it
-erasure and the grant carries erase rights; the erasure kind is checked against the epoch alone, every other kind also
+(c) Granted path (`grantedKind`, `scopeAdmits`): a grant without erase rights refuses a submit that erases in any branch,
+and any other granted submit's scope is the kind that (a) gives it; the erasure kind is checked against the epoch alone, every other kind also
 against the suspension. A capability erases under its write right, a workload grant never; an ungranted scope check
 is the write kind.
 (d) Parked wake: a submit exchange under the database's own authority refused `rtdb/suspended` at its Serving wake
@@ -38,9 +38,9 @@ Production correspondence (`shells/suspension.json`):
   erase`.
 - `writer/src/pipeline/adapter_submit.rs` `Writes::adapter_writer` (`bindingAdmits`): `an adapter binding admits the
   erasure kind and reads no submit`.
-- `writer/src/pipeline/writer.rs` `granted_kind`, `require_granted_scope` and `shard/src/multi/sharded.rs`
-  `shard_adapter` (`grantedKind`): `a granted erasure passes a suspended scope only under erase rights`, `a granted
-  shard erasure passes a suspended scope only under erase rights`.
+- `writer/src/pipeline/writer.rs` `granted_kind` and `writer/decisions.rs` `require_granted_scope` (`grantedKind`): `every
+  possible erasure in a granted transaction requires erase rights before seat classification`, `a serial grant checks the
+  scope using its erase rights`. The link area `scope_verdict` binds the refusal to `grant/scope_step.rs` `covered`.
 - `writer/src/pipeline/grant.rs` `WriterAdmission::require_scope_for` (`scopeAdmits`): `a suspended scope admits the
   erasure kind on its epoch alone`; `writer/src/pipeline/suspension.rs` `require_scope_in_pool`: `an ungranted scope
   check is the write kind`.
@@ -336,10 +336,24 @@ theorem a_write_through_a_bound_exchange_is_still_refused (t : Transact) (write 
 
 /-! ## (c) The granted path -/
 
-/-- `granted_kind`: the erasure kind only for a transaction that is erasure by its own operations under a grant that
-erases. -/
-def grantedKind (t : Transact) (erases : Bool) : Kind :=
-  if transactKind t = .erasure ∧ erases = true then .erasure else .write
+/-- `GuardedWrite::uses_erasure`: some branch erases. `native` says so of the effects outside the typed submit. -/
+def usesErasure (t : Transact) (native : Bool) : Bool :=
+  native || match t.submit with
+    | some s => s.allOps.any Op.isErase
+    | none => false
+
+theorem an_erasure_uses_erasure (t : Transact) (native : Bool) (erasure : transactKind t = .erasure) :
+    usesErasure t native = true := by
+  obtain ⟨s, submitted, _, _, nonempty, every⟩ :=
+    (a_transaction_is_the_erasure_kind_iff_every_op_erases_nothing_adds_and_no_otherwise t).mp erasure
+  obtain ⟨op, present⟩ := List.exists_mem_of_ne_nil s.allOps nonempty
+  have some_erases : s.allOps.any Op.isErase = true := List.any_eq_true.mpr ⟨op, present, every op present⟩
+  simp [usesErasure, submitted, some_erases]
+
+/-- `granted_kind`: a grant without erase rights refuses a transaction that can erase (`none`). Any other transaction
+has the kind of its own operations. -/
+def grantedKind (t : Transact) (native erases : Bool) : Option Kind :=
+  if usesErasure t native && !erases then none else some (transactKind t)
 
 /-- `WriterAdmission::require_scope_for`: the erasure kind is checked against the epoch alone, every other kind also
 against the suspension. -/
@@ -347,21 +361,24 @@ def scopeAdmits (epochHolds suspended : Bool) : Kind → Bool
   | .erasure => epochHolds
   | _ => epochHolds && !suspended
 
-theorem a_granted_erasure_passes_a_suspended_scope_only_under_erase_rights (t : Transact) (erases epochHolds : Bool) :
-    scopeAdmits epochHolds true (grantedKind t erases) = true ↔
+/-- The scope check of a granted transaction: a refused one never reaches it. -/
+def grantedAdmits (epochHolds suspended : Bool) (t : Transact) (native erases : Bool) : Bool :=
+  match grantedKind t native erases with
+  | some kind => scopeAdmits epochHolds suspended kind
+  | none => false
+
+theorem a_granted_erasure_passes_a_suspended_scope_only_under_erase_rights (t : Transact)
+    (native erases epochHolds : Bool) :
+    grantedAdmits epochHolds true t native erases = true ↔
       epochHolds = true ∧ erases = true ∧ transactKind t = .erasure := by
-  unfold grantedKind
-  by_cases c : transactKind t = .erasure ∧ erases = true
-  · rw [ite_eq_left c]
-    show epochHolds = true ↔ _
-    exact ⟨fun h => ⟨h, c.2, c.1⟩, fun h => h.1⟩
-  · rw [ite_eq_right c]
-    show (epochHolds && !true) = true ↔ _
-    constructor
-    · intro h
-      cases epochHolds <;> exact absurd h (by decide)
-    · intro h
-      exact (c ⟨h.2.2, h.2.1⟩).elim
+  have uses := an_erasure_uses_erasure t native
+  unfold grantedAdmits grantedKind scopeAdmits
+  cases kind : transactKind t <;> cases used : usesErasure t native <;> cases erases <;> simp_all
+
+/-- A grant without erase rights refuses a transaction that can erase, on a serving database too. -/
+theorem a_grant_without_erase_rights_refuses_every_erase (t : Transact) (native : Bool)
+    (uses : usesErasure t native = true) : grantedKind t native false = none := by
+  simp [grantedKind, uses]
 
 theorem every_kind_is_checked_against_its_epoch (suspended : Bool) (requested : Kind) :
     scopeAdmits false suspended requested = false := by
@@ -378,12 +395,12 @@ theorem an_ungranted_scope_check_is_the_write_kind (epochHolds : Bool) :
 
 /-- A grant without erase rights (a workload grant, and the serving submit at N > 1, which asks with none) never
 passes a suspended scope. -/
-theorem a_grant_without_erase_rights_never_passes_a_suspended_scope (t : Transact) (epochHolds : Bool) :
-    scopeAdmits epochHolds true (grantedKind t false) = false := by
-  cases passes : scopeAdmits epochHolds true (grantedKind t false) with
+theorem a_grant_without_erase_rights_never_passes_a_suspended_scope (t : Transact) (native epochHolds : Bool) :
+    grantedAdmits epochHolds true t native false = false := by
+  cases passes : grantedAdmits epochHolds true t native false with
   | false => rfl
   | true =>
-    have := ((a_granted_erasure_passes_a_suspended_scope_only_under_erase_rights t false epochHolds).mp passes).2.1
+    have := ((a_granted_erasure_passes_a_suspended_scope_only_under_erase_rights t native false epochHolds).mp passes).2.1
     exact absurd this (by decide)
 
 /-- The principal of a granted submit: `capabilityWrites` is `Some(rights contains Right::Write)` for a capability. -/
@@ -867,15 +884,15 @@ def grantedIgnoringRights (t : Transact) (erases : Bool) : Kind := transactKind 
 
 theorem a_grant_without_erase_rights_passes_a_suspended_scope_when_rights_are_ignored :
     scopeAdmits true true (grantedIgnoringRights eraseOnly false) = true ∧
-      scopeAdmits true true (grantedKind eraseOnly false) = false := by
+      grantedAdmits true true eraseOnly false false = false := by
   decide
 
 /-- Mutation: `require_scope_for` checks the erasure kind against the suspension too. -/
 def strictScope (epochHolds suspended : Bool) (requested : Kind) : Bool := epochHolds && !suspended
 
 theorem a_strict_scope_blocks_the_right_to_erasure :
-    strictScope true true (grantedKind eraseOnly true) = false ∧
-      scopeAdmits true true (grantedKind eraseOnly true) = true := by
+    strictScope true true (transactKind eraseOnly) = false ∧
+      grantedAdmits true true eraseOnly false true = true := by
   decide
 
 def tables : Tables := ⟨6, fun table => table + 100, [7]⟩

@@ -12,5 +12,12 @@
     "find": "        ScopeVerdict::Retired\n    } else if",
     "replace": "        ScopeVerdict::Suspended\n    } else if",
     "theorem": "link_judged"
+  },
+  {
+    "name": "a_grant_covers_every_erasure",
+    "file": "rust/crates/writer/src/pipeline/grant/scope_step.rs",
+    "find": "-> bool { !uses_erasure || erases }",
+    "replace": "-> bool { true }",
+    "theorem": "link_covered"
   }
 ]

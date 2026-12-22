@@ -3414,7 +3414,7 @@ class WriterShellTests(ShellCase):
     def test_a_granted_erasure_passes_a_suspended_scope_only_under_erase_rights(self):
         law = "every possible erasure in a granted transaction requires erase rights before seat classification"
         self.check_rejected_replacements(
-            "suspension", law, "if request.uses_erasure() && !erases {",
+            "suspension", law, "if !super::grant::scope_step::grant_covers(request.uses_erasure(), erases) {",
             ("if transact_kind(request) == RequestKind::Erasure && !erases {", "if false {"),
         )
         self.check_rejected_replacements(

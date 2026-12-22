@@ -4227,7 +4227,7 @@ pub(super) fn transact_kind(request: &GuardedWrite) -> RequestKind {
 
 /// A grant that can order this transaction must allow erasure in every possible branch.
 fn granted_kind(request: &GuardedWrite, erases: bool) -> Result<RequestKind> {
-    if request.uses_erasure() && !erases {
+    if !super::grant::scope_step::grant_covers(request.uses_erasure(), erases) {
         return Err(Anomaly::from_code(crate::errors::WORKLOAD_GRANT, "The workload grant does not authorize erasure"));
     }
     Ok(transact_kind(request))

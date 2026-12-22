@@ -1,7 +1,8 @@
 //! Whether a call that names a writer epoch may run under the seat's admission.
 //!
 //! `verification/verus/scope_verdict` mounts this file. The link area `scope_verdict` proves `judged` equal to Lean
-//! `RTDB.Writer.Suspension.scopeDecision` at the epoch in force, and `clears` to `RTDB.Writer.SuspensionKind.admits`.
+//! `RTDB.Writer.Suspension.scopeDecision` at the epoch in force, `clears` to `RTDB.Writer.SuspensionKind.admits`, and
+//! `covered` to the refusal of `RTDB.Writer.SuspensionKind.grantedKind`.
 
 #![allow(unexpected_cfgs)]
 
@@ -28,6 +29,10 @@ verus! {
 // lean-link: scope_verdict = RTDB.Writer.SuspensionKind.admits
 pub open spec fn clears(suspended: bool, erasure: bool) -> bool { erasure || !suspended }
 
+/// A grant covers a transaction that can erase in some branch only if it carries erase rights.
+// lean-link: scope_verdict = RTDB.Writer.SuspensionKind.grantedKind
+pub open spec fn covered(uses_erasure: bool, erases: bool) -> bool { !uses_erasure || erases }
+
 /// `named` is the epoch the call names, `current` the one in force, and `retired` the highest a resume retired, zero
 /// before the first.
 // lean-link: scope_verdict = RTDB.Writer.Suspension.scopeDecision
@@ -49,6 +54,12 @@ pub open spec fn judged(named: u64, current: u64, retired: u64, suspended: bool,
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == clears(suspended, erasure)))]
 pub fn admits(suspended: bool, erasure: bool) -> bool {
     erasure || !suspended
+}
+
+/// Whether a grant covers a transaction, `uses_erasure` when one of its branches erases and `erases` when the grant may.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == covered(uses_erasure, erases)))]
+pub fn grant_covers(uses_erasure: bool, erases: bool) -> bool {
+    !uses_erasure || erases
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == judged(named, current, retired, suspended, erasure)))]
