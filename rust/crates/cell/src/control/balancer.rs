@@ -1,11 +1,12 @@
 //! A class owner balances placement through the ordinary, journalled pool move.
 
+mod attach_turns;
 mod pressure;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::time::Duration;
 
-use futures::stream::FuturesUnordered;
+use rtdb_effects::actor::drive;
 use rtdb_store::register::{Register, Tagged};
 use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
@@ -13,6 +14,7 @@ use tokio_util::sync::CancellationToken;
 use super::*;
 use rtdb_cell_records::records::{ControlFamily, ForkPublication, MoveAuthority, Relocation, RouteGeneration, RouteRecord, UnfinishedMove};
 
+use attach_turns::{AttachTurns, PoolNews, StartScan};
 use pressure::{JournalWindow, PoolPressure};
 
 const MOVE_RECOVERY_INTERVAL: Duration = Duration::from_secs(5);
@@ -145,31 +147,17 @@ impl ControlPlane {
     async fn recover_attaches(&self) {
         let mut recovery = tokio::time::interval(MOVE_RECOVERY_INTERVAL);
         recovery.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-        let mut idle = BTreeMap::<Pool, AttachScan>::new();
-        let mut busy = BTreeSet::<Pool>::new();
-        let mut scans = FuturesUnordered::new();
-        loop {
-            tokio::select! {
-                _ = recovery.tick() => {
-                    let pools: BTreeSet<Pool> = self.membership().pool_views().into_iter().map(|(pool, _)| pool).collect();
-                    idle.retain(|pool, _| pools.contains(pool));
-                    for pool in pools {
-                        if !busy.insert(pool.clone()) { continue; }
-                        let mut scan = idle.remove(&pool).unwrap_or_default();
-                        scans.push(async move {
-                            if let Err(error) = self.recover_pool_attaches(&pool, &mut scan).await {
-                                tracing::warn!(pool = pool.as_str(), code = %error.code, "Could not scan for stopped fork attaches");
-                            }
-                            (pool, scan)
-                        });
-                    }
-                }
-                Some((pool, scan)) = scans.next(), if !scans.is_empty() => {
-                    busy.remove(&pool);
-                    idle.insert(pool, scan);
-                }
+        let reviews = stream::unfold(recovery, |mut recovery| async move {
+            recovery.tick().await;
+            let present = self.membership().pool_views().into_iter().map(|(pool, _)| pool).collect();
+            Some((PoolNews::Review(present), recovery))
+        });
+        drive(AttachTurns::<Pool, AttachScan>::new(), reviews, |StartScan { pool, mut scan }: StartScan<Pool, AttachScan>| async move {
+            if let Err(error) = self.recover_pool_attaches(&pool, &mut scan).await {
+                tracing::warn!(pool = pool.as_str(), code = %error.code, "Could not scan for stopped fork attaches");
             }
-        }
+            PoolNews::Scanned { pool, scan }
+        }).await;
     }
 
     async fn recover_pool_attaches(&self, pool: &Pool, scan: &mut AttachScan) -> Result<()> {

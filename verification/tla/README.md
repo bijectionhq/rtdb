@@ -1,0 +1,21 @@
+# TLA+ checks of actor cores
+
+A model here describes what surrounds an actor: what arrives, when, and what fails.
+It does not describe the actor.
+Its transitions are written by the running code (`rtdb_effects::actor::tla`) at each check and are never committed, so no second description of a step can fall behind the first.
+
+[ActorDrive.tla](ActorDrive.tla) is the loop of `rtdb_effects::actor::drive` over such transitions, for every actor.
+
+| Actor | Scope |
+| --- | --- |
+| [AttachTurns](AttachTurns/AttachTurns.tla) | `ControlPlane::recover_attaches`. Two pools that join and leave at any time. No pool has two scans, and a resident pool is scanned again and again. |
+
+`TLA2TOOLS_JAR=<tla2tools.jar> python3 verification/tla/check.py [actor ...]` exports the transitions and runs the baseline and the controls of `cases.json`.
+Each control names the violation that it must cause.
+A check covers the finite instance that the exporting test names, and nothing larger.
+
+## Adding an actor
+
+1. Write the decisions as an `ActorCore`, and pass `drive` a stream of what arrives and a function from an effect to its future.
+2. State the invariant between the state and the running effects as `Law::holds`, and mount the core beside `actor/contract.rs` in a Verus area. `every_run_keeps_the_invariant` then holds for the actor.
+3. If something must happen at some time, export the transitions from a unit test and add a directory here.

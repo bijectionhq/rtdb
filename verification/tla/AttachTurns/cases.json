@@ -1,0 +1,9 @@
+{
+  "crate": "rtdb-cell",
+  "export": "control::balancer::attach_turns::tests::the_transitions_of_two_pools_are_written_for_tlc",
+  "baseline": "AttachTurns.cfg",
+  "controls": {
+    "AttachTurnsControlStartsAgain.cfg": "Invariant OneScan is violated",
+    "AttachTurnsControlLosesAnAnswer.cfg": "Temporal properties were violated"
+  }
+}

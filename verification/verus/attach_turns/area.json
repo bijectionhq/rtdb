@@ -1,0 +1,72 @@
+{
+  "summary": "The scans for stopped fork attaches: a review starts one scan of each present pool that has none, from where its last scan stood, and the busy pools are exactly those with a running scan. The law of the actor loop (contract.rs) carries that invariant through every run of `rtdb_effects::actor::drive`, so no pool has two scans at a time. The order and the clone of a pool's name are premises (`named`).",
+  "caller_sources": [
+    "rust/crates/cell/src/control/balancer.rs",
+    "rust/crates/effects/src/actor.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::contract::every_run_keeps_the_invariant": "rust/crates/effects/src/actor/contract.rs",
+    "proof::attach_turns::AttachTurns::review": "rust/crates/cell/src/control/balancer/attach_turns.rs",
+    "proof::attach_turns::reviewed": "rust/crates/cell/src/control/balancer/attach_turns.rs",
+    "proof::attach_turns::scanned": "rust/crates/cell/src/control/balancer/attach_turns.rs",
+    "proof::laws::no_run_scans_a_pool_twice_at_a_time": "verification/verus/attach_turns/laws.rs"
+  },
+  "controls": {
+    "an_ended_scan_leaves_its_pool_busy": {
+      "defect": "The end of a scan does not free its pool, which is then never scanned again.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/control/balancer/attach_turns.rs",
+          "find": "                if busy.remove(&pool) {\n",
+          "replace": "                if busy.contains(&pool) {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/control/balancer/attach_turns.rs",
+          "function": "step",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "a_scan_starts_over": {
+      "defect": "Every scan starts from the first page, so none ever finds an attach twice in a row.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/control/balancer/attach_turns.rs",
+          "find": "idle.remove(&pool).unwrap_or_default()",
+          "replace": "S::default()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/control/balancer/attach_turns.rs",
+          "function": "review",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "review_contract_dropped": {
+      "defect": "The review does not say which pools are busy after it.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/control/balancer/attach_turns.rs",
+          "find": "                &&& forall|k: K| #[trigger] out.0.busy@.contains(k) <==> self.busy@.contains(k) || present@.contains(k)\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/control/balancer/attach_turns.rs",
+          "function": "step",
+          "category": "precondition not satisfied"
+        }
+      ]
+    }
+  }
+}
