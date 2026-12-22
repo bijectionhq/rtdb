@@ -2697,6 +2697,40 @@
         }
       ]
     },
+    "commit_other_votes": {
+      "defect": "Votes for another end show this batch.",
+      "mutate": [
+        {
+          "find": "        if !exact { return None; }\n",
+          "replace": "",
+          "file": "rust/crates/history/src/writer_evidence/commit.rs"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/writer_evidence/commit.rs",
+          "function": "shown",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "commit_votes_dropped": {
+      "defect": "A quorum that holds the batch is read as a weaker answer.",
+      "mutate": [
+        {
+          "find": "return Some(committed || held.is_some());",
+          "replace": "return Some(committed);",
+          "file": "rust/crates/history/src/writer_evidence/commit.rs"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/writer_evidence/commit.rs",
+          "function": "shown",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "reply_other_decision": {
       "defect": "A reply is admitted over a frame that signs another decision.",
       "mutate": [

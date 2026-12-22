@@ -585,10 +585,10 @@ message Applied {
   CommitEvidence commit = 18;
 }
 
-// Writer signatures past a batch that show it committed. A writer signs a batch
-// before a keeper quorum holds it, and each of its seals states how far it saw
-// its segment committed. No keeper signature is carried: this rests on the word
-// of writers the cell certified.
+// Signatures past a batch that show it committed. A writer signs a batch before
+// a keeper quorum holds it, and each of its seals states how far it saw its
+// segment committed. links and successor rest on the word of writers the cell
+// certified. held rests on the cell's certificate authority alone.
 message CommitEvidence {
   // BatchSeal::put of later batches of the same segment, each linking onto the
   // one before and the first onto sealed.seal. At most 64.
@@ -599,6 +599,12 @@ message CommitEvidence {
   // A seal of that segment whose commit reaches one of its own records.
   // Present exactly with successor.
   bytes successor_seal = 3;
+  // HeldVotes::put of the votes a keeper quorum signed, while the segment was
+  // open, for the last link, or for sealed.seal without links. RTDB keeps one set
+  // for each segment, of its last acknowledged append, and stores it before the
+  // segment is fenced. A segment fenced before a set was stored can get none:
+  // the decision then has the other two or stays signed only.
+  bytes held = 4;
 }
 
 // The opening of a typed decision's signed commitment. The frame header signs

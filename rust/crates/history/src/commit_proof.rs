@@ -4,16 +4,24 @@
 //! `commit` field states how far the writer saw its segment committed. This proof reaches such a statement at or above a
 //! position in one of three ways: in the batch's own seal, in a later seal of the same segment that links onto it, or in
 //! the segment that continues it, whose certified writer signs only after its installation fixed where this one ends.
+//! Those three rest on the word of a writer the cell certified.
 //!
-//! Every way rests on the word of a writer the cell certified. No keeper signature is read here.
+//! The fourth reads no commit field: a quorum of the segment's keepers signed, while the segment was open, that they held
+//! the batch or a later one ([`HeldVotes`]). It rests on the cell's certificate authority alone. RTDB keeps one such set for
+//! each segment, of its last acknowledged append, and must have stored it before the segment is fenced: no keeper signs an
+//! open vote afterwards. A segment fenced before a set was stored, by a crash or by a takeover whose round did not succeed,
+//! can get none, and a decision there keeps the first three ways only.
 
-use logkeeper_contract::{BatchSeal, IdentityVerifier, Lsn, Predecessor, SegmentGenesis};
+use logkeeper_contract::{BatchSeal, HeldVotes, IdentityVerifier, Lsn, Predecessor, SegmentGenesis, SegmentRef};
 
 use crate::certificate::{Invalid, MAX_GENESIS_BYTES, verify_writer};
 use crate::writer_evidence::{BatchEnd, Continuation, VerifiedSeal, shown};
 
 /// The most later seals one proof carries. A writer's unacknowledged batches are far fewer.
 pub const MAX_LINKS: usize = 64;
+
+/// The most bytes of keeper votes one proof carries. A quorum's votes with their certificate chains take a few kilobytes.
+pub const MAX_HELD_BYTES: usize = 64 << 10;
 
 /// The seals past a batch that show its commit. Empty when the batch's own seal does.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -22,31 +30,42 @@ pub struct CommitProof {
     pub links: Vec<BatchSeal>,
     /// The segment that continues the last link, and a seal of its writer whose commit reaches that segment's records.
     pub successor: Option<Box<(SegmentGenesis, BatchSeal)>>,
+    /// A quorum's votes for the last link, or for the batch itself without links.
+    pub held: Option<HeldVotes>,
 }
 
 impl CommitProof {
-    /// The proof of the wire evidence's fields: the links, then the successor's genesis and seal, both empty without one.
+    /// The proof of the wire evidence's fields: the links, then the successor's genesis and seal, both empty without one,
+    /// then the votes, empty without any.
     /// Decoding verifies nothing: [`Self::commits`] does.
-    pub fn decode<S: AsRef<[u8]>>(links: &[S], successor: &[u8], successor_seal: &[u8]) -> Result<Self, Invalid> {
+    pub fn decode<S: AsRef<[u8]>>(links: &[S], successor: &[u8], successor_seal: &[u8], held: &[u8]) -> Result<Self, Invalid> {
         let seal = |bytes: &[u8]| BatchSeal::decode(bytes).ok_or(Invalid::Malformed);
-        if links.len() > MAX_LINKS || successor.len() > MAX_GENESIS_BYTES { return Err(Invalid::Malformed); }
+        if links.len() > MAX_LINKS || successor.len() > MAX_GENESIS_BYTES || held.len() > MAX_HELD_BYTES {
+            return Err(Invalid::Malformed);
+        }
         let successor = match (successor.is_empty(), successor_seal.is_empty()) {
             (true, true) => None,
             (false, false) => Some(Box::new((SegmentGenesis::decode(successor).ok_or(Invalid::Malformed)?, seal(successor_seal)?))),
             _ => return Err(Invalid::Malformed),
         };
-        Ok(Self { links: links.iter().map(|link| seal(link.as_ref())).collect::<Result<_, _>>()?, successor })
+        let held = match held {
+            [] => None,
+            bytes => Some(HeldVotes::decode(bytes).ok_or(Invalid::Malformed)?),
+        };
+        Ok(Self { links: links.iter().map(|link| seal(link.as_ref())).collect::<Result<_, _>>()?, successor, held })
     }
 
     /// The fields [`Self::decode`] takes.
-    pub fn encode(&self) -> (Vec<Vec<u8>>, Vec<u8>, Vec<u8>) {
+    pub fn encode(&self) -> (Vec<Vec<u8>>, Vec<u8>, Vec<u8>, Vec<u8>) {
         let signed = |seal: &BatchSeal| {
             let mut bytes = Vec::new();
             seal.put(&mut bytes);
             bytes
         };
         let (successor, seal) = self.successor.as_deref().map(|(genesis, seal)| (genesis.bytes(), signed(seal))).unwrap_or_default();
-        (self.links.iter().map(signed).collect(), successor, seal)
+        let mut held = Vec::new();
+        if let Some(votes) = &self.held { votes.put(&mut held); }
+        (self.links.iter().map(signed).collect(), successor, seal, held)
     }
 
     /// Whether the signatures show `at` committed, for a batch that `seal` seals in `segment` and that holds `at`.
@@ -69,7 +88,15 @@ impl CommitProof {
                 })
             }
         };
-        shown(segment.id(), seal, &links, next, at).ok_or(Invalid::Seal)
+        let held = match &self.held {
+            None => None,
+            // `check` binds the votes to certified members of this genesis, along `links` to the batch they were kept for.
+            Some(votes) => {
+                let round = votes.check(&SegmentRef::new(segment.clone()), seal, &self.links, trust).ok_or(Invalid::Seal)?;
+                Some(BatchEnd { segment: round.segment(), last: round.last(), chain: round.chain() })
+            }
+        };
+        shown(segment.id(), seal, &links, next, held, at).ok_or(Invalid::Seal)
     }
 }
 

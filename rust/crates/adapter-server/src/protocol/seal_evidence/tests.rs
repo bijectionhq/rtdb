@@ -423,7 +423,7 @@ fn a_batch_counts_as_committed_only_under_a_signed_commit_that_reaches_it() {
     let (first, second, third) = (leaves(start, &[1, 2]), leaves(start, &[1, 2, 3]), leaves(start, &[1, 2, 3, 4]));
     let batch = |commit| seal(&signer, &segment, 0, 2, start, first, commit);
     let shown = |held: &BatchSeal, proof: &CommitProof| proof.commits(&segment, held, Lsn(2), &trust);
-    let links = |links: Vec<BatchSeal>| CommitProof { links, successor: None };
+    let links = |links: Vec<BatchSeal>| CommitProof { links, ..Default::default() };
 
     assert_eq!(shown(&batch(2), &CommitProof::default()), Ok(true));
     assert_eq!(shown(&batch(1), &CommitProof::default()), Ok(false), "signed before its quorum");
@@ -446,6 +446,7 @@ fn a_batch_counts_as_committed_only_under_a_signed_commit_that_reaches_it() {
         let start = chain_base(next.id());
         CommitProof {
             links: vec![],
+            held: None,
             successor: Some(Box::new((next.clone(), seal(&next_signer, next, 2, 3, start, leaves(start, &[5]), commit)))),
         }
     };
@@ -1001,4 +1002,40 @@ fn restore_chain_from_head_refuses_first_entry_differing_from_last_restore() {
         verify_restore_chain_page(&db_id, RestoreChainStart::FromMarker(0), &empty_above_last_floor, &rtdb_history::frame_facts::AlignedFacts),
         Err(SealRefused::Discontinuous),
     );
+}
+
+#[test]
+fn a_batch_counts_as_committed_under_the_votes_of_a_quorum_that_held_it() {
+    use logkeeper_contract::{HeldVotes, PositionState, Stamps};
+    use rtdb_history::{certificate::Invalid, commit_proof::CommitProof};
+
+    let signer = Signer::generate().unwrap();
+    let segment = genesis(&signer, 1, Predecessor::Empty);
+    let trust = TestIdentities::new();
+    let start = chain_base(segment.id());
+    let (first, second) = (leaves(start, &[1, 2]), leaves(start, &[1, 2, 3]));
+    let batch = seal(&signer, &segment, 0, 2, start, first, 0);
+    let later = seal(&signer, &segment, 2, 3, first, second, 0);
+    let vote = |member: &Member, segment: &SegmentGenesis, state, accepted, chain| SignedPosition::sign(
+        &trust.issue(member.keeper, member.zone.clone()), member.store, segment.id(), state, Lsn(accepted), chain,
+        0, logkeeper_contract::ClockBounds::DEFAULT, [0; 32],
+    ).unwrap();
+    let round = |stamps| Stamps { segment: segment.id(), nonce: None, stamps };
+    let votes = |accepted, chain| {
+        let stamps = segment.members.iter().take(2).map(|member| vote(member, &segment, PositionState::Open, accepted, chain)).collect();
+        HeldVotes::for_end(&round(stamps), &[], Lsn(accepted), 2).unwrap()
+    };
+    let shown = |links: Vec<BatchSeal>, held: HeldVotes| {
+        let (links, successor, seal, held) = CommitProof { links, successor: None, held: Some(held) }.encode();
+        CommitProof::decode(&links, &successor, &seal, &held).unwrap().commits(&segment, &batch, Lsn(2), &trust)
+    };
+
+    assert_eq!(CommitProof::default().commits(&segment, &batch, Lsn(2), &trust), Ok(false), "no signed commit reaches it");
+    assert_eq!(shown(vec![], votes(2, first)), Ok(true));
+    assert_eq!(shown(vec![later], votes(3, second)), Ok(true), "votes for a later batch hold this one");
+    assert_eq!(shown(vec![], votes(3, second)), Err(Invalid::Seal), "the batch between is missing");
+    assert_eq!(shown(vec![], votes(2, second)), Err(Invalid::Seal), "votes for another chain");
+    let fenced = segment.members.iter().take(2).map(|member| vote(member, &segment, PositionState::Fenced, 2, first)).collect();
+    assert_eq!(HeldVotes::for_end(&round(fenced), &[], Lsn(2), 2), None, "a fenced segment gives no set");
+    assert_eq!(CommitProof::decode::<&[u8]>(&[], &[], &[], &[2]), Err(Invalid::Malformed));
 }

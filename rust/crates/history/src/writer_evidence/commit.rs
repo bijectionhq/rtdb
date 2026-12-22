@@ -2,7 +2,7 @@
 //!
 //! The seals passed here already verified under their segment's writer key. That the key belongs to a certified writer is
 //! the caller's check, and that such a writer signs only commits it observed is the premise of
-//! `RTDB.Log.CommitEvidence.shown_in_journal`.
+//! `RTDB.Log.CommitEvidence.shown_in_journal`. A round of keeper votes needs no such premise: `HeldVotes::check` answered it.
 
 #![allow(unexpected_cfgs)]
 
@@ -64,13 +64,17 @@ pub open spec fn continued(end: BatchEnd, next: Continuation) -> bool {
     next.after == end && next.base.0 == end.last.0 + 1 && next.seal.value().commit.0 >= next.base.0
 }
 
+// The votes a quorum signed are for this batch and no other.
+pub open spec fn upheld(segment: SegmentId, seal: BatchSeal, held: BatchEnd) -> bool {
+    held == (BatchEnd { segment, last: seal.last, chain: seal.chain })
+}
+
 pub open spec fn connected(
-    segment: SegmentId, seal: BatchSeal, links: Seq<VerifiedSeal>, next: Option<Continuation>,
+    segment: SegmentId, seal: BatchSeal, links: Seq<VerifiedSeal>, next: Option<Continuation>, held: Option<BatchEnd>,
 ) -> bool {
-    linked(segment, seal, links) && match next {
-        None => true,
-        Some(next) => continued(end_of(segment, seal, links, links.len() as int), next),
-    }
+    &&& linked(segment, seal, links)
+    &&& (next matches Some(next) ==> continued(end_of(segment, seal, links, links.len() as int), next))
+    &&& (held matches Some(held) ==> upheld(segment, seal, held))
 }
 
 pub proof fn advances(segment: SegmentId, seal: BatchSeal, links: Seq<VerifiedSeal>, n: int)
@@ -87,21 +91,31 @@ pub proof fn advances(segment: SegmentId, seal: BatchSeal, links: Seq<VerifiedSe
 }
 
 /// Whether signatures show `at` committed, for a batch that `seal` seals in `segment`. `None` when the links do not each
-/// extend the one before, or `next` does not continue the last: such a proof is refused, never read as a weaker one.
+/// extend the one before, `next` does not continue the last, or `held`, the end a quorum's votes hold, is not this batch's:
+/// such a proof is refused, never read as a weaker one.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out.is_some() == connected(segment, *seal, links@, next),
-    out matches Some(shown) ==> shown == (claimed(*seal, links@, links@.len() as int, at) || next.is_some()),
-    // What a caller relies on: a signed commit at or above `at`, or a
-    // successor whose own first record lies past `at`.
+    out.is_some() == connected(segment, *seal, links@, next, held),
+    out matches Some(shown) ==>
+        shown == (claimed(*seal, links@, links@.len() as int, at) || next.is_some() || held.is_some()),
+    // What a caller relies on: a signed commit at or above `at`, a
+    // successor whose own first record lies past `at`, or a quorum
+    // that holds the batch.
     out == Some(true) && at.0 <= seal.last.0 ==>
         claimed(*seal, links@, links@.len() as int, at)
-        || (next matches Some(next) && at.0 < next.base.0 <= next.seal.value().commit.0),
+        || (next matches Some(next) && at.0 < next.base.0 <= next.seal.value().commit.0)
+        || (held matches Some(held) && held.segment == segment && held.last == seal.last && held.chain == seal.chain),
 ))]
 pub fn shown(
-    segment: SegmentId, seal: &BatchSeal, links: &[VerifiedSeal], next: Option<Continuation>, at: Lsn,
+    segment: SegmentId, seal: &BatchSeal, links: &[VerifiedSeal], next: Option<Continuation>, held: Option<BatchEnd>, at: Lsn,
 ) -> Option<bool> {
     let mut end = BatchEnd { segment, last: seal.last, chain: seal.chain };
+    if let Some(held) = &held {
+        let exact = held.segment.0 == segment.0 && held.last.0 == seal.last.0 && held.chain == seal.chain;
+        #[cfg(verus_keep_ghost)]
+        proof! { if exact { assert(held.chain =~= seal.chain); } }
+        if !exact { return None; }
+    }
     let mut committed = seal.commit.0 >= at.0;
     let mut i = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
@@ -131,7 +145,7 @@ pub fn shown(
     }
     #[cfg(verus_keep_ghost)]
     proof! { advances(segment, *seal, links@, links@.len() as int); }
-    let Some(next) = next else { return Some(committed); };
+    let Some(next) = next else { return Some(committed || held.is_some()); };
     let exact = next.after.segment.0 == end.segment.0 && next.after.last.0 == end.last.0 && next.after.chain == end.chain;
     #[cfg(verus_keep_ghost)]
     proof! { if exact { assert(next.after.chain =~= end.chain); } }

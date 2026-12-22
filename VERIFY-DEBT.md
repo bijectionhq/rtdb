@@ -2639,3 +2639,7 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes Verus `join_push` (3 controls), link `--area join_push` (2 theorems, 3 controls), `lake build RTDB.Query.OuterJoin`, `cargo test --locked -p rtdb-plan` (optimize, join_push).
 - fix(log): pin Logkeeper dbda2a60 in Rust, Lean and the keeper fleet (from 2c26ad79: additive page-row and signed-commit contracts, D_SEG lifetime cap; SurvivingPages and SuccessorCustody archived, not imported by RTDB); the test key bucket forwards `put_retired`; TRACE `#rtdb-trusted-base` states that the RootBasis `RoundTrips` row holds only on the encodable domain.
   Nothing was compiled, proved or run. Owes a Rust check of rtdb-host (feature sim), the Lean build of RTDB at the new pin, and dev/check-logkeeper-pin.py.
+
+- feat(evidence): a commit proof may carry the votes of the keeper quorum that held the batch (`CommitProof::held`, `CommitEvidence.held`).
+  Owes `python3 verification/rtdb/run_area.py packet_cover` with the new controls `commit_other_votes` and `commit_votes_dropped`, `lake build RTDB.Log.CommitEvidence`, and `cargo test --locked -p rtdb-adapter-server a_batch_counts_as_committed`.
+  Nothing was compiled, proved or run. `HeldVotes::check` is Logkeeper's: RTDB relies on it that the votes are a quorum's for the batch it is given.
