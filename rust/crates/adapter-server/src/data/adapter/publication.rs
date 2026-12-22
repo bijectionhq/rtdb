@@ -349,7 +349,7 @@ impl Iterator for PublicationPages {
 fn publish_reply(
     database_id: Bytes, result: SubmitResult, kind: proto::SealKind,
 ) -> Result<proto::SubmitReply, Status> {
-    let mut refusal_site = None;
+    let (mut refusal_site, mut refusal_evidence) = (None, None);
     let outcome = match result {
         SubmitResult::Applied(applied) => {
             data::applied(&applied, &database_id)?;
@@ -363,8 +363,9 @@ fn publish_reply(
         SubmitResult::FenceNoop(_) => return Err(crate::protocol::status::internal_status(
             "Publications must settle their staged parts", crate::protocol::RefusalEffect::MayHaveApplied,
         )),
-        SubmitResult::Refused { recorded_at, reason, site, effect } => {
+        SubmitResult::Refused { recorded_at, reason, site, effect, evidence } => {
             refusal_site = site.map(|site| site as i32);
+            refusal_evidence = evidence;
             let refusal = match recorded_at {
                 Some(cut) => {
                     data::recorded_refusal(&cut, &database_id)?;
@@ -375,7 +376,7 @@ fn publish_reply(
             submit_reply::Outcome::Refusal(refusal)
         }
     };
-    Ok(proto::SubmitReply { database_id, outcome: Some(outcome), refusal_site })
+    Ok(proto::SubmitReply { database_id, outcome: Some(outcome), refusal_site, refusal_evidence })
 }
 
 #[cfg(test)]

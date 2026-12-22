@@ -61,7 +61,8 @@ pub struct AppliedOpening {
     pub version: u64,
     pub time: i64,
     pub owner: u32,
-    /// The signed commitment to the outcome recorded at this cut. [`super::reply::ReplyVerifier::applied`] opens it.
+    /// The signed commitment to the outcome recorded at this cut. [`super::reply::ReplyVerifier::applied`] and
+    /// [`super::reply::ReplyVerifier::refused`] open it.
     pub decision: Option<[u8; 32]>,
 }
 

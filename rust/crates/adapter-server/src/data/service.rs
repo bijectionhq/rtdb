@@ -2160,7 +2160,7 @@ impl DataService {
                 let submitted = run_until(&admitted, service.0.monotonic.as_ref(), deadline, submitted, RefusalEffect::MayHaveApplied);
                 tokio::pin!(submitted);
                 let progress_reply = |decided: rtdb_typed::submit::Decided| proto::SubmitReply {
-                    database_id: database_id.clone(), refusal_site: None,
+                    database_id: database_id.clone(), refusal_site: None, refusal_evidence: None,
                     outcome: Some(proto::submit_reply::Outcome::Decided(proto::Decided {
                         position: decided.position,
                         generation: Some(rtdb_adapter_api::typed::speculative_generation_to_wire(decided.generation)),

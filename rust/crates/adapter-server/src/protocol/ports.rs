@@ -50,6 +50,8 @@ pub enum SubmitResult {
         reason: proto::refusal::Reason,
         site: Option<proto::SubmitSite>,
         effect: super::RefusalEffect,
+        /// Proves a recorded refusal to a caller that asked for an Exact seal.
+        evidence: Option<proto::RecordedRefusalEvidence>,
     },
 }
 

@@ -389,7 +389,7 @@ pub fn decode_status_refusal(status: &Status) -> Option<Refusal> {
 
 pub fn indeterminate_submit(reason: Reason) -> super::SubmitResult {
     super::SubmitResult::Refused {
-        recorded_at: None, reason, site: None, effect: RefusalEffect::MayHaveApplied,
+        recorded_at: None, reason, site: None, effect: RefusalEffect::MayHaveApplied, evidence: None,
     }
 }
 

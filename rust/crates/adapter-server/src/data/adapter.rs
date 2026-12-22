@@ -1190,7 +1190,7 @@ impl WriteCall {
                 let effect = crate::protocol::status::effect_for(crate::protocol::Verb::Submit, &reason, true);
                 match self.settled_effect(&key, effect).await {
                     settled if settled == effect => Err(reason),
-                    effect => Ok(SubmitResult::Refused { recorded_at: None, reason, site: None, effect }),
+                    effect => Ok(SubmitResult::Refused { recorded_at: None, reason, site: None, effect, evidence: None }),
                 }
             }
             (outcome, _) => outcome,
@@ -1372,19 +1372,23 @@ impl WriteCall {
         submit_principal(&self.principal)
     }
 
+    /// The reply to `receipt`, with the evidence its caller asked for. An Exact reply proves an applied batch and a recorded
+    /// refusal alike: a caller that cannot check a refusal could not tell a lost write from a refused one.
     async fn submit_receipt(
         &self, database: DatabaseId, receipt: &rtdb_typed::submit::AdapterReceipt,
         exact: Option<rtdb_log::sealed_frame::SealedFrame>, kind: proto::SealKind,
     ) -> Outcome<SubmitResult> {
+        let require_plain_cut = || match receipt.extension {
+            Some(_) => Err(refusal_of(&Anomaly::from_code(
+                rtdb_adapter_api::evidence::certificate::UNSUPPORTED_CUT_EXTENSION,
+                "The cut requires an installed cut verifier",
+            ))),
+            None => Ok(()),
+        };
         match receipt_submit(database, receipt)? {
             SubmitResult::Applied(applied) => {
                 let cut = applied.cut.clone().ok_or(Reason::Unavailable(proto::Empty {}))?;
-                if receipt.extension.is_some() {
-                    return Err(refusal_of(&Anomaly::from_code(
-                        rtdb_adapter_api::evidence::certificate::UNSUPPORTED_CUT_EXTENSION,
-                        "The cut requires an installed cut verifier",
-                    )));
-                }
+                require_plain_cut()?;
                 let (sealed, frame) = match kind {
                     proto::SealKind::Covering => (tip_evidence(self.attachment(), &self.cancellation).await, None),
                     proto::SealKind::Exact => {
@@ -1393,6 +1397,21 @@ impl WriteCall {
                     }
                 };
                 Ok(SubmitResult::Applied(proto::Applied { sealed, frame, ..applied }))
+            }
+            SubmitResult::Refused { recorded_at: Some(cut), reason, site, effect, evidence: _ } if kind == proto::SealKind::Exact => {
+                require_plain_cut()?;
+                // A decision of an in-process caller signed no commitment, and its refusal stays unproved.
+                let evidence = match receipt.decision {
+                    Some(binding) => {
+                        let (sealed, frame) = frame_sealed_exactly(exact, &cut)?;
+                        Some(proto::RecordedRefusalEvidence {
+                            sealed: Some(sealed), frame: Some(frame),
+                            decision: Some(proto::DecisionEvidence { salt: Bytes::copy_from_slice(&binding.salt) }),
+                        })
+                    }
+                    None => None,
+                };
+                Ok(SubmitResult::Refused { recorded_at: Some(cut), reason, site, effect, evidence })
             }
             answered => Ok(answered),
         }

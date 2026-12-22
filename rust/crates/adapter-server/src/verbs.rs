@@ -103,7 +103,7 @@ impl SubmitSession {
         };
         let post = |error| status_after_handoff(Verb::Submit, error);
         let carried_genesis = &mut self.carried_genesis;
-        let mut refusal_site = None;
+        let (mut refusal_site, mut refusal_evidence) = (None, None);
         let mut outcome = (|| -> Result<Outcome, Status> {
             Ok(match resolved {
                 Ok(SubmitResult::Applied(mut applied)) => {
@@ -125,8 +125,9 @@ impl SubmitSession {
                     data::fence_noop(&applied, &database)?;
                     Outcome::Applied(applied)
                 }
-                Ok(SubmitResult::Refused { recorded_at, reason, site, effect }) => {
+                Ok(SubmitResult::Refused { recorded_at, reason, site, effect, evidence }) => {
                     refusal_site = site.map(|site| site as i32);
+                    refusal_evidence = evidence;
                     let refusal = match recorded_at {
                         Some(cut) => {
                             data::recorded_refusal(&cut, &database)?;
@@ -163,7 +164,7 @@ impl SubmitSession {
                 | Reason::Redirect(_)), ..
         }));
         Ok(Submitted {
-            reply: proto::SubmitReply { database_id: database, outcome: Some(outcome), refusal_site },
+            reply: proto::SubmitReply { database_id: database, outcome: Some(outcome), refusal_site, refusal_evidence },
             handed_off: after_handoff,
             end_session,
         })

@@ -190,9 +190,7 @@ impl WriteView<'_> {
     /// A caller-supplied receipt is a nomination. Only the durable Home row
     /// can select a frame, including after a checkpoint replaced the writer.
     pub(super) async fn reopen_adapter_frame(&self, receipt: &Receipt) -> Result<Option<SealedFrame>> {
-        if receipt.extension.is_some() || !matches!(receipt.adapter, Some(adapter::Evidence::Applied { .. })) {
-            return Ok(None);
-        }
+        if !opens_frame(receipt) { return Ok(None); }
         let stored = self.current_tx_status(&receipt.key, None).await.map_err(Anomaly::with_prior_use_unknown)?
             .answer(&self.database.current_receipts().await?);
         if !stored.same_recorded_decision(receipt) {
@@ -211,9 +209,7 @@ impl WriteView<'_> {
     /// A receipt can outlive its cut when a history floor is raised explicitly. Its evidence ends with the cut, so the
     /// retry is refused `rtdb.adapter/cut-retired` from the fold that raised the floor on, as a read at that cut is.
     pub async fn adapter_exact_seal(&self, receipt: &Receipt) -> Result<Option<SealedFrame>> {
-        if receipt.extension.is_some() || !matches!(receipt.adapter, Some(adapter::Evidence::Applied { .. })) {
-            return Ok(None);
-        }
+        if !opens_frame(receipt) { return Ok(None); }
         let lookup = if receipt.replayed { HomeFrameLookup::Retained } else { HomeFrameLookup::Acknowledged };
         let at = self.cut_lsn(receipt.basis.version()).map_err(Anomaly::with_prior_use_unknown)?;
         let head = adapter::Head {
@@ -222,7 +218,7 @@ impl WriteView<'_> {
             },
             time: Some(receipt.system_time),
         };
-        if !receipt.adapter.as_ref().is_some_and(|answer| answer.matches_recorded_head(head)) {
+        if !receipt.adapter.as_ref().is_none_or(|answer| answer.matches_recorded_head(head)) {
             return Err(super::missing_receipt());
         }
         // The archive drops what the floor passes at its own pace, so the floor decides and never what is still held.
@@ -246,6 +242,13 @@ impl WriteView<'_> {
             Role::Follower => Err(fenced(None)),
         }
     }
+}
+
+/// Whether the frame at the receipt's cut is evidence of its outcome: an applied batch, or a recorded refusal whose header
+/// signs a commitment to it. A validation and an unrecorded refusal have no frame.
+fn opens_frame(receipt: &Receipt) -> bool {
+    receipt.extension.is_none()
+        && (receipt.decision.is_some() || matches!(receipt.adapter, Some(adapter::Evidence::Applied { .. })))
 }
 
 /// Passive: what an erase act reads of the database it runs in.

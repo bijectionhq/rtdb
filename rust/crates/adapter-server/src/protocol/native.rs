@@ -207,7 +207,7 @@ pub fn receipt_submit(
 fn refused_submit(database: DatabaseId, recorded_at: Option<proto::Cut>, refusal: &tx::Refusal, prior_use_unknown: bool) -> SubmitResult {
     let (reason, site) = submit_refusal_to_wire(database, refusal);
     let effect = if prior_use_unknown { RefusalEffect::MayHaveApplied } else { effect_for(Verb::Submit, &reason, true) };
-    SubmitResult::Refused { recorded_at, reason, site, effect }
+    SubmitResult::Refused { recorded_at, reason, site, effect, evidence: None }
 }
 
 /// Lower a typed submission for the bound writer's log. Its rows are decoded by table; each put names one.

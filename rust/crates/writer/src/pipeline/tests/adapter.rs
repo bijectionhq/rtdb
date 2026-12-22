@@ -2697,6 +2697,38 @@ async fn a_receipt_only_submit_keeps_the_original_seal_for_an_exact_retry() {
 }
 
 #[tokio::test]
+async fn an_exact_submit_proves_its_recorded_refusal_first_and_on_retry() {
+    use rtdb_tx::adapter::AdapterSubmitOptions;
+    use rtdb_typed::submit::{HistoryWindow, WindowSide};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (writer, epoch) = writer_with_history(&cell).await;
+    let late = |key| {
+        let mut request = submission(&cell, &writer, key, vec![], vec![put_value(b"k", b"v")]);
+        request.within = Some(HistoryWindow::Before(rtdb_value::timestamp::Timestamp(0)));
+        request
+    };
+    let (sent, unnamed) = (late(1), late(2));
+    let pipeline = crate::WriterHandle::new(writer);
+    let submit = |request, digest| pipeline.adapter_submit_ordered(epoch, PRINCIPAL, request, adapter::SubmitSeal::Exact, None,
+        DecisionVisibility::unrestricted(), Default::default(), None, AdapterSubmitOptions { request: digest, ..Default::default() });
+    let (refused, first) = submit(sent.clone(), Some([7; 32])).await.unwrap();
+    assert_eq!(refused.adapter, Some(Evidence::Refused(Refusal::OutsideWindow(WindowSide::Late))));
+    assert_eq!(refused.decision.unwrap().request, [7; 32]);
+    let first = first.expect("a recorded refusal has a frame");
+    let (retried, again) = submit(sent, Some([7; 32])).await.unwrap();
+    assert!(retried.replayed);
+    assert_eq!((retried.basis, retried.decision), (refused.basis, refused.decision));
+    assert_eq!(again.unwrap(), first);
+    seals_exactly(Some(first.witness), refused.basis.position());
+
+    let (unproved, frame) = submit(unnamed, None).await.unwrap();
+    assert!(matches!(unproved.adapter, Some(Evidence::Refused(_))));
+    assert!(unproved.decision.is_none() && frame.is_none(), "no request was named, so none is proved");
+}
+
+#[tokio::test]
 async fn an_exact_submit_opens_the_original_frame_after_the_commit_beacon() {
     use logkeeper_contract::WriteError;
     use logkeeper_testkit::{FaultLog, LogCall};

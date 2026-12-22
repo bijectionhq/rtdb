@@ -195,6 +195,7 @@ impl TestBackend {
                 reason: reason.clone(),
                 site: None,
                 effect: RefusalEffect::NotApplied,
+                evidence: None,
             });
         }
         Ok(SubmitResult::Validated(proto::Validated {

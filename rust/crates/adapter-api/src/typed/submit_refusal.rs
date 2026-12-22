@@ -190,6 +190,27 @@ fn submit_refusal(database: DatabaseId, refusal: &tx::Refusal) -> proto::refusal
     }
 }
 
+/// The class that the signed commitment of a recorded refusal binds, from the reason on the wire. `None` for a reason the
+/// writer never records.
+pub fn recorded_refusal_class(reason: &proto::refusal::Reason) -> Option<tx::decision::RefusalClass> {
+    use proto::refusal::{Reason, outside_window::Side};
+    use tx::decision::RefusalClass;
+
+    match reason {
+        Reason::OutsideWindow(window) => match window.side() {
+            Side::Early => Some(RefusalClass::OutsideEarly),
+            Side::Late => Some(RefusalClass::OutsideLate),
+            Side::Unspecified => None,
+        },
+        Reason::ClockExhausted(_) => Some(RefusalClass::ClockExhausted),
+        Reason::CapacityExceeded(_) => Some(RefusalClass::Capacity),
+        Reason::Fenced(proto::refusal::Fenced { fence: Some(_), .. }) | Reason::FencesUnconfirmed(_) | Reason::FencesUnenrolled(_) =>
+            Some(RefusalClass::Fence),
+        Reason::ReactionSourcesRetired(_) => Some(RefusalClass::SourcesRetired),
+        _ => None,
+    }
+}
+
 /// Encode the typed submit refusal and its optional batch site.
 pub fn submit_refusal_to_wire(
     database: DatabaseId,
@@ -203,6 +224,29 @@ pub fn submit_refusal_to_wire(
 mod tests {
     use super::*;
     use append::binding_refs;
+
+    #[test]
+    fn a_recorded_refusal_keeps_its_signed_class_on_the_wire() {
+        use rtdb_typed::fence::FenceRefusal;
+        use rtdb_value::error::{Anomaly, ConflictKind, Kind};
+        use tx::{Refusal, SubmitSite, WindowSide, decision::RefusalClass};
+
+        let fence = rtdb_typed::fence::FenceId {
+            namespace: rtdb_typed::fence::FenceNamespace([1; 32]), key: rtdb_typed::fence::FenceKey::from_bytes([2; 32]),
+        };
+        let retired = Anomaly::from_code(Kind::Conflict(ConflictKind::ReactionSourcesRetired).code(), "retired");
+        for refusal in [
+            Refusal::OutsideWindow(WindowSide::Early), Refusal::OutsideWindow(WindowSide::Late), Refusal::ClockExhausted,
+            Refusal::Fence(FenceRefusal::Fenced { fence, current: None }), Refusal::Fence(FenceRefusal::FencesUnconfirmed { fence }),
+            Refusal::Fence(FenceRefusal::FencesUnenrolled { fence }), Refusal::Reaction(retired),
+        ] {
+            let (reason, _) = submit_refusal_to_wire(DatabaseId([1; 16]), &refusal);
+            assert_eq!(recorded_refusal_class(&reason), RefusalClass::of(&refusal));
+            assert!(recorded_refusal_class(&reason).is_some());
+        }
+        let (reason, _) = submit_refusal_to_wire(DatabaseId([1; 16]), &Refusal::KeyConflict.at(SubmitSite::Primary));
+        assert_eq!(recorded_refusal_class(&reason), None);
+    }
 
     #[test]
     fn ordered_binding_wire_requires_exact_proposals_and_echoes_the_refused_reference() {

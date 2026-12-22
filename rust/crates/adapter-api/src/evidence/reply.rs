@@ -8,7 +8,7 @@
 use rtdb_history::certificate::{IdentityVerifier, Invalid, SealedFrame};
 use rtdb_history::frame_facts::AlignedFacts;
 use rtdb_history::lineage::{Birth, DatabaseClass};
-use rtdb_typed::submit::decision::{Binding, Outcome, commitment};
+use rtdb_typed::submit::decision::{Binding, Outcome, RefusalClass, commitment};
 use rtdb_value::{coord::DatabaseId, error::Result, hash::Digest, retry_identity::RetryIdentity};
 
 use super::certificate::{AppliedOpening, exact_frame_at, required};
@@ -84,6 +84,26 @@ impl<'a> ReplyVerifier<'a> {
             &applied.sealed, &applied.frame, &applied.cut, &applied.decision, principal, request, retry_key,
             &Outcome::Applied { evidence: &evidence, admission: admission.as_deref() },
         )
+    }
+
+    /// Verifies that the request with digest `request`, which `principal` sent under `retry_key`, was recorded as refused,
+    /// and returns the class of the refusal. The caller may then settle that send, and only that one, as not applied: a retry
+    /// under the same key returns this decision, and another request under it has another digest.
+    ///
+    /// The certified writer signed the cut, its time and the class. The details of the reason beyond its class, the refusal
+    /// site and the work report are RTDB's word. A refusal without a recorded cut has no record to prove and is refused here.
+    pub fn refused(
+        &self, reply: &proto::SubmitReply, principal: &[u8; 32], request: &Digest, retry_key: &RetryIdentity,
+    ) -> Result<(RefusalClass, AppliedOpening)> {
+        let Some(proto::submit_reply::Outcome::Refusal(refusal)) = &reply.outcome else { return Err(Invalid::Malformed.anomaly()) };
+        if reply.database_id.as_ref() != self.database { return Err(Invalid::Identity.anomaly()); }
+        let class = crate::typed::recorded_refusal_class(required(&refusal.reason)?).ok_or_else(|| Invalid::Malformed.anomaly())?;
+        let evidence = required(&reply.refusal_evidence)?;
+        let opened = self.decision(
+            &evidence.sealed, &evidence.frame, &refusal.recorded_cut, &evidence.decision, principal, request, retry_key,
+            &Outcome::Refused(class),
+        )?;
+        Ok((class, opened))
     }
 
     /// Verifies that the frame at `cut` is a certified writer's and commits to `outcome` of `request`, sent by `principal`

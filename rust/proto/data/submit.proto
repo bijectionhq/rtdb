@@ -615,6 +615,19 @@ message SubmitReply {
   // On a conditional refusal, the list addressed by mutation_index:
   // BoundedAddGroup.adds, SubmitRequest.mutations, or Alternative.on_false.
   optional SubmitSite refusal_site = 4;
+  // Present with a recorded refusal when the request asked for an Exact seal.
+  // rtdb_adapter_api::evidence::reply::ReplyVerifier::refused checks the refusal against it.
+  RecordedRefusalEvidence refusal_evidence = 6;
+}
+
+// Proof that a certified writer recorded this refusal of exactly this request, so
+// the request was not applied and never will be under its retry key. The signed
+// commitment names the class of the refusal. The details beside it, such as the
+// bound a capacity refusal names, and refusal_site are RTDB's word.
+message RecordedRefusalEvidence {
+  SealEvidence sealed = 1;
+  FrameEvidence frame = 2;
+  DecisionEvidence decision = 3;
 }
 
 message HandoffRequest {

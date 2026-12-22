@@ -2115,3 +2115,6 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes Verus `retained_watch_ack` (baseline + final_without_withdrawal, seat_epochs_*), `cargo test --locked -p rtdb-writer`.
 - refactor(writer, reclaim-ledger): the live pre-barrier settlement decision is collection::settles_before_barrier (Verus, reclaim_kernel), called by flush.rs ResidualSweep.
   Owes Verus `reclaim_kernel` (baseline + settle_reaching_barrier, settle_past_limit), cargo -p rtdb-reclaim-ledger -p rtdb-writer.
+- feat(evidence): prove a recorded refusal to the caller it answers.
+  Owes `cargo test --locked -p rtdb-adapter-api -p rtdb-writer -p rtdb-adapter-server` and the `seal-evidence`, `restorable-floor` and `saturating-adds` shell gates with their mutants.
+  Nothing was compiled or run.

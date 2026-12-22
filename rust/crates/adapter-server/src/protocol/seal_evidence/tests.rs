@@ -410,6 +410,50 @@ fn an_applied_reply_is_refused_when_any_stated_part_differs_from_the_signed_outc
 }
 
 #[test]
+fn a_recorded_refusal_settles_only_the_request_it_answers() {
+    use proto::refusal::{self, Reason, outside_window::Side};
+    use rtdb_adapter_api::evidence::reply::ReplyVerifier;
+    use rtdb_typed::submit::{self as tx, decision};
+    use rtdb_value::{coord::DatabaseId, retry_identity::RetryIdentity};
+
+    let signer = Signer::generate().unwrap();
+    let segment = genesis(&signer, 1, Predecessor::Empty);
+    let database = DatabaseId(segment.db.db.0.to_be_bytes());
+    let retry = RetryIdentity::perpetual([5; 16]).unwrap();
+    let (binding, principal) = (decision::Binding { salt: [4; 32], request: [7; 32] }, [3; 32]);
+    let signed = decision::commitment(
+        &binding, &tx::receipt_key(&principal, &retry), &decision::Outcome::Refused(decision::RefusalClass::OutsideLate),
+    ).unwrap();
+    let (sealed, frame) = decided_frame(&signer, &segment, 0, 3, 2, 0, Some(signed));
+    let window = |side: Side| Reason::OutsideWindow(refusal::OutsideWindow { side: side.into() });
+    let cut = proto::Cut { database_id: Bytes::copy_from_slice(&database.0), position: 2, time_micros: Some(2) };
+    let honest = proto::SubmitReply {
+        database_id: Bytes::copy_from_slice(&database.0),
+        outcome: Some(proto::submit_reply::Outcome::Refusal(proto::Refusal::recorded(cut.clone(), window(Side::Late)))),
+        refusal_evidence: Some(proto::RecordedRefusalEvidence { sealed: Some(sealed), frame: Some(frame), decision: Some(opening()) }),
+        ..Default::default()
+    };
+    let trust = TestIdentities::new();
+    let verifier = ReplyVerifier::new("cell", database.0, &trust);
+    let check = |reply: &proto::SubmitReply| verifier.refused(reply, &principal, &binding.request, &retry);
+    let (class, opened) = check(&honest).unwrap();
+    assert_eq!((class, opened.version), (decision::RefusalClass::OutsideLate, 2));
+    assert!(verifier.refused(&honest, &principal, &[8; 32], &retry).is_err(), "another request under the same key");
+    assert!(verifier.refused(&honest, &[2; 32], &binding.request, &retry).is_err(), "another principal");
+    assert!(verifier.refused(&honest, &principal, &binding.request, &RetryIdentity::perpetual([8; 16]).unwrap()).is_err());
+    let restated = |cut: proto::Cut, side| proto::SubmitReply {
+        outcome: Some(proto::submit_reply::Outcome::Refusal(proto::Refusal::recorded(cut, window(side)))), ..honest.clone()
+    };
+    assert!(check(&restated(cut.clone(), Side::Early)).is_err(), "another class");
+    assert!(check(&restated(proto::Cut { position: 3, ..cut.clone() }, Side::Late)).is_err(), "another cut");
+    let unrecorded = proto::Refusal { recorded_cut: None, ..proto::Refusal::recorded(cut, window(Side::Late)) };
+    assert!(check(&proto::SubmitReply {
+        outcome: Some(proto::submit_reply::Outcome::Refusal(unrecorded)), ..honest.clone()
+    }).is_err());
+    assert!(check(&proto::SubmitReply { refusal_evidence: None, ..honest }).is_err());
+}
+
+#[test]
 fn an_opened_database_is_refused_under_another_class_cell_or_writer_authority() {
     use rtdb_adapter_api::evidence::reply::ReplyVerifier;
     use rtdb_history::lineage::DatabaseClass;

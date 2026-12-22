@@ -71,7 +71,10 @@ A retry must repeat every other field, or its replayed reply does not verify.
 The batch digest cannot stand in for it, since it covers the resolved frame and the caller cannot rebuild that from its request.
 `rtdb_adapter_api::evidence::reply::ReplyVerifier::applied` rebuilds the outcome from the reply and checks the writer certificate, the seal, the frame, the cut and the commitment.
 A stated part that differs from the recorded one, an added part and a missing part are all refused.
-The commitment does not cover the details of a recorded refusal beyond its class.
+A recorded refusal answers an Exact request with the same proof in `SubmitReply.refusal_evidence`, and `ReplyVerifier::refused` returns its signed class.
+It settles only the send with that request digest as not applied.
+The commitment does not cover the details of a recorded refusal beyond its class, so a caller trusts RTDB for those and for the refusal site.
+A refusal whose evidence has retired with its cut is answered as one that may have applied, as an applied retry is.
 A decision of an in-process caller has no wire request, so it signs no commitment.
 
 ## Ordered point decisions

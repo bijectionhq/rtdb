@@ -1456,7 +1456,7 @@ pub fn guard(wire: &proto::Guard) -> Result<rtdb_typed::submit::Guard, Status> {
 mod round_trip;
 
 mod submit_refusal;
-pub use submit_refusal::{submit_cut_to_wire, submit_refusal_to_wire};
+pub use submit_refusal::{recorded_refusal_class, submit_cut_to_wire, submit_refusal_to_wire};
 
 pub fn instant_edit(wire: &proto::InstantSeriesEdit) -> Result<rtdb_typed::instant::Edit, Status> {
     use proto::instant_series_edit::Op as Wire;
