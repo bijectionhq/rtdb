@@ -10,7 +10,7 @@ impl Append {
     /// Compare the canonical ordered request, including both arms, operation order
     /// and client admission commitment. A scoped retry key alone can collide.
     pub(super) fn matches_request(&self, database: [u8; 16], request: &GuardedWrite, namespace: Option<[u8; 32]>) -> bool {
-        let Some(tx) = &self.staged_tx else { return false };
+        let Some(tx) = self.transaction() else { return false };
         binding::matches(
             database, self.version.0,
             &binding::Request {
@@ -28,11 +28,29 @@ impl Append {
         )
     }
 
-    /// Materializes `entry.sections` if its `TxBatch` encoding was deferred off the writer actor.
-    pub(in crate::pipeline) fn materialize_entry(&mut self) -> Result<()> {
-        if let Some(deferred) = self.deferred_entry.take() {
-            self.entry.sections = deferred.materialize()?;
+    /// The transaction this append records, read in memory rather than decoded from the entry.
+    pub(super) fn transaction(&self) -> Option<&rtdb_tx::transact::ResolvedTransact> {
+        self.decision.as_ref().map(rtdb_tx::replay::RecordedDecision::transaction)
+    }
+
+    /// The sections the frame carries. Empty while a decision's encoding is deferred.
+    pub(super) fn sections(&self) -> &rtdb_history::Entry {
+        self.decision.as_ref().and_then(rtdb_tx::replay::RecordedDecision::body).unwrap_or(&self.entry.sections)
+    }
+
+    /// Encodes the decision's body if that was deferred off the writer actor.
+    fn materialize_decision(&mut self) -> Result<()> {
+        if let Some(decision) = self.decision.take() {
+            self.decision = Some(decision.materialize()?);
         }
+        Ok(())
+    }
+
+    /// Shows a test the sections the frame will carry before it is encoded.
+    #[cfg(test)]
+    pub(in crate::pipeline) fn materialize_entry(&mut self) -> Result<()> {
+        self.materialize_decision()?;
+        self.entry.sections = self.sections().clone();
         Ok(())
     }
 
@@ -131,26 +149,21 @@ fn sealed_tail(first: Lsn, count: usize, sealed: &[Sealed]) -> Result<[u8; 32]> 
         .ok_or_else(|| order_error("The sealed group lacks its final read-back hash"))
 }
 
-/// Encodes one captured continuing frame, materializing any deferred `TxBatch` encoding and
-/// supplying precomputed `ContinuingHints` to avoid redundant `TxBatch` protobuf decodes.
+/// Encodes one captured continuing frame. A recorded decision gives both the header's statement and the body.
 async fn encode_one_captured(
     mut write: Append, capture: CapturedFrame, last: Lsn,
 ) -> Result<Sealed> {
     if capture.at() != write.at {
         return Err(order_error("The captured frame belongs to another append position"));
     }
-    write.materialize_entry()?;
-    let hints = match write.staged_tx.as_deref() {
-        Some(tx) if matches!(write.entry.record, Record::Beacon) => {
-            let basis = rtdb_value::coord::Cut::new(
-                capture.log().database.into_bytes(),
-                capture.coordinates().version(capture.at())?.0,
-            );
-            Some(rtdb_tx::log_entry::tx_continuing_hints(tx, basis)?)
+    let frame = match write.decision.take() {
+        Some(decision) => {
+            let (frame, decision) = rtdb_tx::log_entry::encode_decided(capture, &mut write.entry, decision).await?;
+            write.decision = Some(decision);
+            frame
         }
-        _ => None,
+        None => rtdb_tx::log_entry::encode_captured(capture, &mut write.entry).await?,
     };
-    let frame = rtdb_tx::log_entry::encode_captured_with_hints(capture, &mut write.entry, hints).await?;
     Ok(Sealed::new(write, frame, last))
 }
 
@@ -329,12 +342,11 @@ impl Authority {
             if !places_version(self.stream, &write) {
                 return Err(AttemptError::Local(order_error("A frame's append position does not hold the version its grant gave it")));
             }
-            let is_deferred = write.deferred_entry.is_some();
-            let has_tx_batch = is_deferred || write.entry.sections.section(TxBatch::NAME).is_some();
+            let is_deferred = write.decision.as_ref().is_some_and(rtdb_tx::replay::RecordedDecision::is_deferred);
+            let has_tx_batch = write.decision.is_some() || write.entry.sections.section(TxBatch::NAME).is_some();
             if has_tx_batch
-                && (is_deferred
+                && (write.decision.is_some()
                     || write.skip_deadline_decode
-                    || write.staged_tx.is_some()
                     || !rtdb_tx::transact::is_trust_only_entry(&write.entry.sections).map_err(AttemptError::Local)?)
             {
                 application_batch = true;
@@ -347,8 +359,9 @@ impl Authority {
                 let reporter = Arc::clone(reporter);
                 let db = self.db_log.database;
                 let facts = self.db_log.record_facts();
+                let (record, sections) = (&write.entry.record, write.sections());
                 Box::pin(async {
-                    crate::due::arm_index_stages(reporter.as_ref(), db, &write.entry.record, &write.entry.sections, facts).await
+                    crate::due::arm_index_stages(reporter.as_ref(), db, record, sections, facts).await
                 })
                 .await
                 .map_err(AttemptError::Local)?;
@@ -445,7 +458,7 @@ impl Authority {
         if let Some(fence) = fence.map_err(AttemptError::BeforeAppend)? {
             let fence = Timestamp(fence);
             for Frame { write, .. } in &frames {
-                let earliest = if let Some(tx) = write.staged_tx.as_deref()
+                let earliest = if let Some(tx) = write.transaction()
                     && matches!(write.entry.record, Record::Beacon)
                 {
                     Some(tx.census_moment())
@@ -849,8 +862,8 @@ impl Writes<'_> {
         }
         let through = Lsn(cut.through);
         let armed_expiry = frames.iter().filter_map(|frame| frame.write.armed_expiry_micros).min();
-        let ends_bound = frames.iter().any(|frame| frame.write.staged_tx.as_deref().is_some_and(crate::pipeline::bound_reclaim::ends_bound));
-        let begins_seed = frames.iter().any(|frame| frame.write.staged_tx.as_deref().is_some_and(crate::pipeline::bound_seed::begins_seed));
+        let ends_bound = frames.iter().any(|frame| frame.write.transaction().is_some_and(crate::pipeline::bound_reclaim::ends_bound));
+        let begins_seed = frames.iter().any(|frame| frame.write.transaction().is_some_and(crate::pipeline::bound_seed::begins_seed));
         if self.database.seat.phase.prefix().is_none() {
             Box::pin(self.database.catch_up(through)).await?;
         }
@@ -1039,11 +1052,11 @@ impl Writes<'_> {
         mut write: Append,
     ) -> Result<Published> {
         Box::pin(async move {
-        write.materialize_entry()?;
+        write.materialize_decision()?;
         if let Err(error) = self.database.settle_erased_staging(writer_epoch, &mut write).await {
             return Err(self.begin_write_recovery(AttemptError::BeforeAppend(error)));
         }
-        self.database.write_view().require_append_admitted(&write.entry)?;
+        self.database.write_view().require_append_admitted(&write.entry.record, write.sections())?;
         let mut authority = self.database.write_view().append_authority(writer_epoch.epoch)?;
         let Appended { accepted, .. } = match authority.append(vec![write]).await {
             Ok(appended) => appended,
@@ -1059,7 +1072,7 @@ impl Writes<'_> {
     pub(in crate::pipeline) async fn commit_group(&mut self, writer_epoch: AppendAuthority, writes: Vec<Append>) -> Result<Published> {
         Box::pin(async move {
         for write in &writes {
-            self.database.write_view().require_append_admitted(&write.entry)?;
+            self.database.write_view().require_append_admitted(&write.entry.record, write.sections())?;
         }
         let mut authority = self.database.write_view().append_authority(writer_epoch.epoch)?;
         let Appended { accepted, .. } = match authority.append(writes).await {

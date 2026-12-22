@@ -46,7 +46,6 @@ mod receipt;
 mod canonical;
 mod transact {
     pub use crate::{canonical::CanonicalRequest, receipt::Receipt};
-    pub type ResolvedTransact = crate::Payload<24>;
 }
 
 #[path = "../../../rust/crates/writer/src/pipeline/writer/stages/binding.rs"]
@@ -141,7 +140,7 @@ type ExpiryDeadline = Payload<19>;
 mod log_entry { pub type GenesisAppend = crate::Payload<20>; }
 mod history { pub type IndexHead = crate::Payload<21>; }
 mod erasure { pub type LedgerMark = crate::Payload<22>; }
-mod replay { pub type DeferredEntry = crate::Payload<23>; }
+mod replay { pub type RecordedDecision = crate::Payload<23>; }
 // The pack rule and the evidence that due packs were kept are checked verbatim.
 #[path = "../../../rust/crates/writer/src/pipeline/cut_evidence/packs.rs"]
 mod packs;

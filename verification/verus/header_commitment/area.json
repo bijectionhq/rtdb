@@ -1,10 +1,12 @@
 {
-  "summary": "The decision a frame header commits. The writer's header names exactly the commitment of the decision its body records, and an opening accepts no other header, so no header names a decision the record does not hold and no restore or idle evidence passes for a decision.",
+  "summary": "The decision a frame header commits. The writer's header names exactly the commitment of the decision its body records, and an opening accepts no other header, so no header names a decision the record does not hold and no restore or idle evidence passes for a decision. The writer seals one held decision: the header states the commitment to that record's own binding, key and outcome, and the body is the one encoded from it.",
   "caller_sources": [
     "rust/crates/history/src/frame_header.rs",
     "rust/crates/log/src/segment_log.rs",
     "rust/crates/tx/src/log_entry.rs",
-    "rust/crates/adapter-api/src/evidence/certificate.rs"
+    "rust/crates/adapter-api/src/evidence/certificate.rs",
+    "rust/crates/tx/src/replay.rs",
+    "rust/crates/tx/src/transact/entry.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -15,7 +17,17 @@
     "proof::commitment::of_decision": "rust/crates/history/src/frame_header/commitment.rs",
     "proof::laws::opened_names_recorded": "verification/verus/header_commitment/laws.rs",
     "proof::laws::written_opens": "verification/verus/header_commitment/laws.rs",
-    "proof::laws::foreign_is_refused": "verification/verus/header_commitment/laws.rs"
+    "proof::laws::foreign_is_refused": "verification/verus/header_commitment/laws.rs",
+    "proof::decided::Decided::later": "rust/crates/tx/src/replay/decided.rs",
+    "proof::decided::Decided::encoded": "rust/crates/tx/src/replay/decided.rs",
+    "proof::decided::Decided::of": "rust/crates/tx/src/replay/decided.rs",
+    "proof::decided::Decided::is_deferred": "rust/crates/tx/src/replay/decided.rs",
+    "proof::decided::Decided::current": "rust/crates/tx/src/replay/decided.rs",
+    "proof::decided::Decided::materialized": "rust/crates/tx/src/replay/decided.rs",
+    "proof::decided::Decided::seal": "rust/crates/tx/src/replay/decided.rs",
+    "proof::stated::stated": "rust/crates/tx/src/transact/stated.rs",
+    "proof::laws::sealed_header": "verification/verus/header_commitment/laws.rs",
+    "proof::laws::header_commits_record": "verification/verus/header_commitment/laws.rs"
   },
   "controls": {
     "evidence_passes_for_no_decision": {
@@ -65,6 +77,57 @@
         {
           "file": "rust/crates/history/src/frame_header/commitment.rs",
           "function": "decision",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "settled_body_is_lost": {
+      "defect": "A body encoded when its erase settled is dropped before it is sealed.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/decided.rs",
+          "find": "body => Ok(Self { decision, body }),",
+          "replace": "_ => Ok(Self { decision, body: Body::Sealed }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/decided.rs",
+          "function": "materialized",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "deferral_is_hidden": {
+      "defect": "A deferred body reports itself encoded, so its digest is never published.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/decided.rs",
+          "find": "matches!(&self.body, Body::Deferred(_))",
+          "replace": "matches!(&self.body, Body::Sealed)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/decided.rs",
+          "function": "is_deferred",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unbound_outcome_is_passed_over": {
+      "defect": "A record that binds no committed outcome is signed as if it recorded no decision.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/stated.rs",
+          "find": "None => Err(Uncommitted),\n            Some(outcome)",
+          "replace": "None => Ok(None),\n            Some(outcome)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/stated.rs",
+          "function": "stated",
           "category": "postcondition not satisfied"
         }
       ]

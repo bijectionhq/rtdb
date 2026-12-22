@@ -49,6 +49,7 @@ mod birth;
 mod checkpoint;
 mod charges;
 mod cut;
+mod decided;
 mod evidence;
 mod frame_index;
 mod staged;
@@ -190,75 +191,93 @@ pub struct StagedBatch {
     digest: Arc<std::sync::OnceLock<Option<[u8; 32]>>>,
 }
 
-/// A deferred application entry whose `TxBatch` protobuf encoding and SHA-256 binding digest
-/// are materialized off the single-threaded writer actor inside `encode_group`.
-pub struct DeferredEntry {
-    tx: Arc<ResolvedTransact>,
-    sections: crate::transact::MetadataSections,
+/// A recorded decision with the body its frame carries, made only where a decision is staged or settled.
+///
+/// [`crate::log_entry::encode_decided`] takes from it both what the header states and what the body records. A `TxBatch`
+/// encoding and its binding digest may be left to that call, which runs off the writer actor.
+pub struct RecordedDecision {
+    held: decided::Decided<Arc<ResolvedTransact>, crate::transact::MetadataSections, rtdb_history::Entry>,
     digest: Arc<std::sync::OnceLock<Option<[u8; 32]>>>,
 }
 
-impl DeferredEntry {
-    pub fn tx(&self) -> &Arc<ResolvedTransact> { &self.tx }
+impl RecordedDecision {
+    pub fn transaction(&self) -> &ResolvedTransact { self.held.of() }
 
-    /// Materializes the canonical entry sections and publishes the exact binding digest for
-    /// `StagedBatch::matches` before the frame is sealed and acknowledged.
-    pub fn materialize(self) -> Result<rtdb_history::Entry> {
-        let entry = crate::transact::entry::encode_tx_entry(&self.tx, &self.sections)?;
-        let _ = self.digest.set(StagedBatch::digest(&entry));
-        Ok(entry)
+    pub fn is_deferred(&self) -> bool { self.held.is_deferred() }
+
+    /// The encoded body, until a frame takes it.
+    pub fn body(&self) -> Option<&rtdb_history::Entry> { self.held.current() }
+
+    /// Encodes a deferred body and publishes its digest for `StagedBatch::matches`, before the frame is sealed.
+    pub fn materialize(self) -> Result<Self> {
+        let Self { held, digest } = self;
+        let deferred = held.is_deferred();
+        let held = held.materialized(
+            |tx: &Arc<ResolvedTransact>, sections: &crate::transact::MetadataSections|
+                crate::transact::entry::encode_tx_entry(tx, sections),
+        )?;
+        if deferred && let Some(body) = held.current() {
+            let _ = digest.set(StagedBatch::digest(body));
+        }
+        Ok(Self { held, digest })
+    }
+
+    /// Gives out the body once, with what `state` says of the decision it records.
+    pub(crate) fn seal<F>(
+        self, state: impl FnOnce(&ResolvedTransact) -> Result<F>,
+    ) -> Result<(Self, Option<(F, rtdb_history::Entry)>)> {
+        let Self { held, digest } = self;
+        let (sealed, held) = held.seal(|tx: &Arc<ResolvedTransact>| state(tx));
+        let sealed = match sealed {
+            Some((stated, body)) => Some((stated?, body)),
+            None => None,
+        };
+        Ok((Self { held, digest }, sealed))
     }
 }
 
 impl StagedBatch {
-    pub fn from_decision(prepared: PreparedAppend) -> Result<(Self, rtdb_history::Entry)> {
-        let entry = prepared.entry()?;
-        let TransactionRecord::Tx(tx) = prepared.into_record();
-        let digest = Arc::new(std::sync::OnceLock::new());
-        let _ = digest.set(Self::digest(&entry));
-        Ok((Self { tx: Arc::new(tx), digest }, entry))
-    }
-
-    /// Defers `TxBatch` protobuf encoding and SHA-256 binding off the writer actor for plain
-    /// application batches; falls back to eager encoding for erasure/metadata/retirement records.
-    pub fn from_decision_deferred(
-        prepared: PreparedAppend,
-    ) -> Result<(Self, Option<DeferredEntry>, rtdb_history::Entry)> {
-        if !prepared.can_defer_entry() {
-            let (batch, entry) = Self::from_decision(prepared)?;
-            return Ok((batch, None, entry));
-        }
+    /// Leaves the `TxBatch` encoding and its SHA-256 binding to the encoder for a plain application batch. An erasure,
+    /// metadata or retirement record is encoded here.
+    pub fn from_decision(prepared: PreparedAppend) -> Result<(Self, RecordedDecision)> {
+        let defers = prepared.can_defer_entry();
         let (TransactionRecord::Tx(tx), sections) = prepared.into_parts();
         let tx = Arc::new(tx);
         let digest = Arc::new(std::sync::OnceLock::new());
-        let deferred = DeferredEntry {
-            tx: Arc::clone(&tx),
-            sections,
-            digest: Arc::clone(&digest),
+        let held = if defers {
+            decided::Decided::later(Arc::clone(&tx), sections)
+        } else {
+            let held = decided::Decided::encoded(
+                Arc::clone(&tx), |tx: &Arc<ResolvedTransact>| crate::transact::entry::encode_tx_entry(tx, &sections),
+            )?;
+            let _ = digest.set(held.current().and_then(Self::digest));
+            held
         };
-        Ok((Self { tx, digest }, Some(deferred), rtdb_history::Entry::default()))
+        Ok((Self { tx, digest: Arc::clone(&digest) }, RecordedDecision { held, digest }))
     }
 
     pub fn transaction(&self) -> &ResolvedTransact { &self.tx }
 
-    pub fn transaction_arc(&self) -> Arc<ResolvedTransact> { Arc::clone(&self.tx) }
-
+    /// Settles the staging this decision's erase releases. Returns the settled decision with the body that records it.
     pub fn settle_erased_staging(
-        &mut self, entry: &rtdb_history::Entry, edit: rtdb_fold_persisted::history::StagingRootEdit,
-    ) -> Result<rtdb_history::Entry> {
+        &mut self, decision: RecordedDecision, edit: rtdb_fold_persisted::history::StagingRootEdit,
+    ) -> Result<RecordedDecision> {
+        let decision = decision.materialize()?;
+        let Some(entry) = decision.body() else { return Err(crate::errors::invalid_record()) };
+        if !Arc::ptr_eq(&self.tx, decision.held.of()) { return Err(crate::errors::invalid_record()); }
+        let mut tx = ResolvedTransact::clone(&self.tx);
+        let metadata = tx.settle_erased_staging(entry, edit)?;
         // An adapter settlement can rewrite receipt evidence after its row was staged.
         // Only a settlement that preserves that row can renew the binding.
-        let receipt = self.tx.receipt().clone();
-        let bound = self.matches(entry);
-        let next_digest = Arc::new(std::sync::OnceLock::new());
-        let settled = Arc::make_mut(&mut self.tx).settle_erased_staging(entry, edit)?;
-        if bound && self.tx.receipt() == &receipt {
-            let _ = next_digest.set(Self::digest(&settled));
-        } else {
-            let _ = next_digest.set(None);
-        }
-        self.digest = next_digest;
-        Ok(settled)
+        let renews = self.matches(entry) && tx.receipt() == self.tx.receipt();
+        let held = decided::Decided::encoded(
+            Arc::new(tx), |tx: &Arc<ResolvedTransact>| tx.settled_entry(&metadata, entry),
+        )?;
+        let digest = Arc::new(std::sync::OnceLock::new());
+        let _ = digest.set(if renews { held.current().and_then(Self::digest) } else { None });
+        self.tx = Arc::clone(held.of());
+        self.digest = Arc::clone(&digest);
+        Ok(RecordedDecision { held, digest })
     }
 
     fn matches(&self, entry: &rtdb_history::Entry) -> bool {

@@ -240,11 +240,11 @@ pub fn capture_continuing(
 /// Precomputed continuing frame metadata for a writer-authored application transaction,
 /// eliminating redundant `TxBatch` protobuf decodes in `continuing_body`.
 #[derive(Clone, Copy, Debug)]
-pub struct ContinuingHints {
-    pub time: ContinuingTime,
+pub(crate) struct ContinuingHints {
+    pub(crate) time: ContinuingTime,
     /// The commitment to a typed decision's recorded outcome.
-    pub decision: Option<[u8; 32]>,
-    pub masks: bool,
+    decision: Option<[u8; 32]>,
+    masks: bool,
 }
 
 fn committed_time(tx: &crate::transact::ResolvedTransact, frame_basis: Basis) -> Result<ContinuingTime> {
@@ -256,7 +256,7 @@ fn committed_time(tx: &crate::transact::ResolvedTransact, frame_basis: Basis) ->
 }
 
 /// Computes exact `ContinuingHints` directly from an in-memory `ResolvedTransact`.
-pub fn tx_continuing_hints(tx: &crate::transact::ResolvedTransact, frame_basis: Basis) -> Result<ContinuingHints> {
+pub(crate) fn tx_continuing_hints(tx: &crate::transact::ResolvedTransact, frame_basis: Basis) -> Result<ContinuingHints> {
     Ok(ContinuingHints {
         time: committed_time(tx, frame_basis)?,
         decision: tx.decision_commitment()?,
@@ -269,9 +269,21 @@ pub async fn encode_captured(frame: CapturedFrame, entry: &mut Entry<Record>) ->
     encode_captured_with_hints(frame, entry, None).await
 }
 
-/// Encode using only the captured seat inputs, this entry, and optional precomputed hints
-/// for a writer-authored plain `Record::Beacon` application batch.
-pub async fn encode_captured_with_hints(
+/// Encode a recorded decision. The header states and the body records the one decision given, whatever `entry` held before.
+/// A decision whose body already went into `entry` is read back from it.
+pub async fn encode_decided(
+    frame: CapturedFrame, entry: &mut Entry<Record>, decision: crate::replay::RecordedDecision,
+) -> Result<(PreparedFrame, crate::replay::RecordedDecision)> {
+    let basis = Basis::new(frame.log().database.into_bytes(), frame.coordinates().version(frame.at())?.0);
+    let (decision, sealed) = decision.materialize()?.seal(|tx| tx_continuing_hints(tx, basis))?;
+    let hints = sealed.map(|(hints, body)| {
+        entry.sections = body;
+        hints
+    });
+    Ok((encode_captured_with_hints(frame, entry, hints).await?, decision))
+}
+
+async fn encode_captured_with_hints(
     frame: CapturedFrame, entry: &mut Entry<Record>, hints: Option<ContinuingHints>,
 ) -> Result<PreparedFrame> {
     let coordinates = frame.coordinates();

@@ -117,9 +117,8 @@ impl WriterCore {
         };
         pages.finish().await?;
         let writer = self.seat.phase.writer_mut().ok_or_else(no_writer)?;
-        let (sections, settled) = writer.pipeline.settle_erased_staging(write.version.0, &write.entry.sections, edit)?;
-        write.entry.sections = sections;
-        write.staged_tx = Some(settled);
+        let decision = write.decision.take().ok_or_else(|| super::order_error("A staging release needs its recorded decision"))?;
+        write.decision = Some(writer.pipeline.settle_erased_staging(write.version.0, decision, edit)?);
         Ok(())
     }
 

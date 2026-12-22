@@ -1376,7 +1376,8 @@ async fn catalog_replacement_invalidates_an_empty_boundary_publication() -> Resu
     let (append, write) = prepare_typed(&staged.transactions, &buffers, &erase, 3, None).await?;
     let cut = append.cut();
     let meta = Arc::clone(append.meta());
-    let (batch, sections) = StagedBatch::from_decision(append)?;
+    let (batch, decision) = StagedBatch::from_decision(append)?;
+    let sections = decision.materialize()?.body().unwrap().clone();
     let mut entry = beacon(sections.clone());
     let log = SegmentLog::aligned(db, Replication::Standard);
     let before = staged.transactions.cut();

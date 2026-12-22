@@ -3323,7 +3323,7 @@ class ControlPlaneShellTests(ShellCase):
             ("pub governed: bool,\n    pub label: Vec<u8>,",))
 
     def test_no_shard_decision_reads_a_wall_clock(self):
-        gate = "pub(super) fn require_append_admitted(&self, entry: &rtdb_log::segment_log::Entry<Record>) -> Result<()> {"
+        gate = "pub(super) fn require_append_admitted(&self, record: &Record, sections: &rtdb_history::Entry) -> Result<()> {"
         self.check_forbidden_replacements(
             "shard-clock", "no shard decision reads a wall clock", gate,
             (gate + "\n        let instant = self.options.wall.now();",),

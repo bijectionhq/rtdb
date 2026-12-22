@@ -2667,12 +2667,12 @@ class WriterShellTests(ShellCase):
              binding.replace("self.database.require_admitted(rtdb_tx::request::RequestKind::Erasure)?;\n        ", "")),
         )
         append = ("for write in &writes {\n"
-                  "            self.database.write_view().require_append_admitted(&write.entry)?;\n        }")
+                  "            self.database.write_view().require_append_admitted(&write.entry.record, write.sections())?;\n        }")
         self.check_rejected_replacements(
             "suspension", "both commit paths enforce the append backstop", append, ("",),
         )
         filter_record = ("WriterAdmission::Suspended { .. } if commits_beyond_erasure("
-                         "&entry.record, &entry.sections, self.database.db_log.record_facts())? => self.database.require_unsuspended(),")
+                         "record, sections, self.database.db_log.record_facts())? => self.database.require_unsuspended(),")
         self.check_rejected_replacements(
             "suspension", "the append backstop rejects records that commit more than an erase",
             filter_record, ("", filter_record.replace("&entry.sections", "&empty")),

@@ -22,7 +22,7 @@ use rtdb_keys::claims::ClaimVerifier;
 use rtdb_tx::{
     decide::{DecisionContext, Dispatched, WriteContext, dispatch_request, read_keys as dispatch_read_keys},
     ledger::TxKey,
-    replay::{Committed, StagedBatch, StagedFrame},
+    replay::{Committed, RecordedDecision, StagedBatch, StagedFrame},
     request::{PublicationDecision, Request},
     transact::{
         Frame, HeadState,
@@ -280,8 +280,7 @@ pub(crate) struct UnpublishedDecision {
     predecessor: Arc<DbHead>,
     pending: InFlight,
     footprint: ReadFootprint,
-    entry: rtdb_history::Entry,
-    deferred: Option<rtdb_tx::replay::DeferredEntry>,
+    decision: RecordedDecision,
 }
 
 impl UnpublishedDecision {
@@ -749,12 +748,12 @@ impl SpeculativeHead {
             None => ReadFootprint::of(position, &write)?,
         };
         let meta = Arc::clone(prepared.meta());
-        let (batch, deferred, entry) = StagedBatch::from_decision_deferred(prepared)?;
+        let (batch, decision) = StagedBatch::from_decision(prepared)?;
         let pending = InFlight::new(cut, identity, batch, write, meta);
         Ok(UnpublishedDecision {
             generation: self.generation(),
             predecessor: Arc::clone(self.predecessor_meta()),
-            pending, footprint, entry, deferred,
+            pending, footprint, decision,
         })
     }
 
@@ -769,10 +768,8 @@ impl SpeculativeHead {
     }
 
     /// Installs the candidate after checking admission and before consuming the grant.
-    pub(crate) fn stage_decided(
-        &mut self, candidate: UnpublishedDecision,
-    ) -> Result<(rtdb_history::Entry, Option<rtdb_tx::replay::DeferredEntry>, Arc<ResolvedTransact>)> {
-        let UnpublishedDecision { generation, predecessor, pending, footprint, entry, deferred } = candidate;
+    pub(crate) fn stage_decided(&mut self, candidate: UnpublishedDecision) -> Result<RecordedDecision> {
+        let UnpublishedDecision { generation, predecessor, pending, footprint, decision } = candidate;
         // A witness can move the retry floor even at the same timed cut.
         if generation != self.generation() || !Arc::ptr_eq(&predecessor, self.predecessor_meta())
             || pending.write.predecessor() != self.tx_basis()
@@ -784,20 +781,19 @@ impl SpeculativeHead {
             order::Refused::Occupied => pending_error(),
             order::Refused::Regressed => order_error("A staged decision must follow every pending position"),
         })?;
-        let tx = pending.batch.transaction_arc();
         self.conflicts.record_written(footprint, Arc::clone(&pending.write));
-        Ok((entry, deferred, tx))
+        Ok(decision)
     }
 
     pub(crate) fn staged_erasure(&self, position: u64) -> Option<&ResolvedTransact> {
         self.in_flight.entries().back().filter(|pending| pending.position() == position).map(|pending| pending.batch.transaction())
     }
 
-    /// Updates the pending record and its speculative metadata before either is exposed to append. Returns the body to
-    /// append with the decision it records: settling can change the decision's evidence, and the frame header commits it.
+    /// Updates the pending record and its speculative metadata before either is exposed to append. Returns the settled
+    /// decision to append: settling can change its evidence, which the frame header commits and the body records.
     pub(crate) fn settle_erased_staging(
-        &mut self, position: u64, entry: &rtdb_history::Entry, edit: rtdb_fold_persisted::history::StagingRootEdit,
-    ) -> Result<(rtdb_history::Entry, Arc<ResolvedTransact>)> {
+        &mut self, position: u64, decision: RecordedDecision, edit: rtdb_fold_persisted::history::StagingRootEdit,
+    ) -> Result<RecordedDecision> {
         let n = self.in_flight();
         if n == 0 || self.in_flight.entries()[n - 1].position() != position {
             return Err(order_error("The staging release has no pending transaction"));
@@ -807,11 +803,10 @@ impl SpeculativeHead {
         let delta = rtdb_fold_persisted::history::StagingRootEdit::new(installed.clone(), edit.next.clone());
         let delta = rtdb_value::schema::Framed::encode(&delta)?;
         let meta = Arc::new(pending_meta.fold_control(&delta, position)?);
-        let entry = batch.settle_erased_staging(entry, edit)?;
-        let tx = batch.transaction_arc();
+        let decision = batch.settle_erased_staging(decision, edit)?;
         *pending_meta = meta;
         self.invalidate_speculative_cache();
-        Ok((entry, tx))
+        Ok(decision)
     }
 
     /// Bind exactly the pending prefix, leaving its keys in flight through installation and evidence publication.
@@ -1034,12 +1029,8 @@ mod tests {
                 SpeculationDecision::Append(candidate) => {
                     let position = candidate.cut().basis.position();
                     admission.hold_staged(candidate.write().retained_batch_bytes())?;
-                    let (entry, deferred, _) = head_state.stage_decided(candidate)?;
-                    let entry = match deferred {
-                        Some(deferred) => deferred.materialize()?,
-                        None => entry,
-                    };
-                    return Ok(Decision::Append { position, entry });
+                    let decision = head_state.stage_decided(candidate)?.materialize()?;
+                    return Ok(Decision::Append { position, entry: decision.body().unwrap().clone() });
                 }
                 SpeculationDecision::Publication(_) => unreachable!("write never produces publication"),
             }
@@ -1173,9 +1164,7 @@ mod tests {
     }
 
     fn materialized(mut decision: UnpublishedDecision) -> Result<UnpublishedDecision> {
-        if let Some(deferred) = decision.deferred.take() {
-            decision.entry = deferred.materialize()?;
-        }
+        decision.decision = decision.decision.materialize()?;
         Ok(decision)
     }
 
@@ -1214,8 +1203,8 @@ mod tests {
         assert_eq!(fast.pending.batch.transaction().receipt(), slow.pending.batch.transaction().receipt());
         assert_eq!(fast.pending.meta.snapshots()?, slow.pending.meta.snapshots()?);
         assert_eq!(fast.pending.meta.census_fold().moment_time(), Timestamp(21_000));
-        assert_eq!(fast.entry.section(TxBatch::NAME).unwrap().bytes(), slow.entry.section(TxBatch::NAME).unwrap().bytes());
-        assert_eq!(fast.entry, slow.entry);
+        assert_eq!(fast.decision.body().unwrap().section(TxBatch::NAME).unwrap().bytes(), slow.decision.body().unwrap().section(TxBatch::NAME).unwrap().bytes());
+        assert_eq!(fast.decision.body(), slow.decision.body());
         assert_eq!(fast.write().tables().len(), slow.write().tables().len());
         for (table, actual) in fast.write().tables() {
             let expected = &slow.write().tables()[table];
@@ -2102,8 +2091,8 @@ mod tests {
         assert_eq!(fast.pending.batch.transaction().receipt(), slow.pending.batch.transaction().receipt());
         assert_eq!(fast.pending.meta.snapshots()?, slow.pending.meta.snapshots()?);
         assert_eq!(fast.pending.meta.census_fold().moment_time(), slow.pending.meta.census_fold().moment_time());
-        assert_eq!(fast.entry.section(TxBatch::NAME).unwrap().bytes(), slow.entry.section(TxBatch::NAME).unwrap().bytes());
-        assert_eq!(fast.entry, slow.entry);
+        assert_eq!(fast.decision.body().unwrap().section(TxBatch::NAME).unwrap().bytes(), slow.decision.body().unwrap().section(TxBatch::NAME).unwrap().bytes());
+        assert_eq!(fast.decision.body(), slow.decision.body());
         assert_eq!(fast.write().index(), slow.write().index());
         assert_eq!(fast.write().tables().len(), slow.write().tables().len());
         for (table, actual) in fast.write().tables() {

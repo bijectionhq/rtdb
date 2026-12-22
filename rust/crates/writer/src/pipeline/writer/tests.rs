@@ -1483,7 +1483,8 @@ async fn grouped_witnessed_writes_take_successive_grant_versions_and_times() {
     assert_eq!(decisions.len(), 2);
     let expected = [(first, time), (Lsn(first.0 + 1), time.next().unwrap())];
     for (decision, (position, time)) in decisions.into_iter().zip(expected) {
-        let decisions::GroupDecision::Decided(Ok(Planned::Append(write))) = decision else { panic!("expected an append"); };
+        let decisions::GroupDecision::Decided(Ok(Planned::Append(mut write))) = decision else { panic!("expected an append"); };
+        write.materialize_entry().unwrap();
         let Some(EntryBatch::Application(tx)) = EntryBatch::read(&write.entry.sections, &rtdb_format::log_record::AlignedRecordFacts).unwrap() else {
             panic!("expected a transaction record");
         };
@@ -1709,6 +1710,7 @@ async fn a_planned_entry_carries_its_grants_version_and_the_append_checks_its_po
     let mut writer = cell.writer(DATABASE, 1).await;
     let Planned::Append(mut sample) = writer.writes().decide_one(&put(1, 1, "planned"), TransactionOrder::Local, &VerifiedClaims::default(), None, rtdb_tx::adapter::FreshPremises::NONE).await.unwrap()
     else { panic!("decide_one plans an append") };
+    sample.materialize_entry().unwrap();
     assert!(sample.entry.sections.section(<rtdb_fold_persisted::sections::TxBatch as rtdb_value::schema::Schema>::NAME).is_some());
     assert!(places_version(writer.state().stream, &sample));
     for offset in [0, 9] {

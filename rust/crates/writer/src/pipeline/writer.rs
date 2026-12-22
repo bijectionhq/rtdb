@@ -2714,7 +2714,7 @@ pub(super) enum Planned {
 
 impl Planned {
     fn mark_plain_put_without_deadlines(mut self, request: &GuardedWrite) -> Self {
-        use rtdb_fold_persisted::{history::ReactionRetirements, sections::TxBatch};
+        use rtdb_fold_persisted::history::ReactionRetirements;
         use rtdb_tx::transact::RowEffect;
         use rtdb_value::schema::Schema;
 
@@ -2722,15 +2722,15 @@ impl Planned {
             && write.automatic_expiries.is_empty()
             && write.head_removals.is_empty()
             && !write.reaction_edits
-            && write.entry.sections.section(ReactionRetirements::NAME).is_none()
-            && (write.deferred_entry.is_some() || write.entry.sections.section(TxBatch::NAME).is_some())
+            && write.sections().section(ReactionRetirements::NAME).is_none()
+            && write.decision.is_some()
         {
             let plain_sql = request.adapter.is_none()
                 && request.then.catalog.is_empty()
                 && request.otherwise.catalog.is_empty()
                 && request.then.rows.iter().all(|row| matches!(row, RowEffect::Put { .. }))
                 && request.otherwise.rows.iter().all(|row| matches!(row, RowEffect::Put { .. }));
-            let plain_adapter = write.staged_tx.as_deref().is_some_and(|tx| {
+            let plain_adapter = write.transaction().is_some_and(|tx| {
                 tx.reaction_retirements().is_none()
                     && tx.row_removals().is_empty()
                     && matches!(
@@ -3433,7 +3433,7 @@ impl Writes<'_> {
             let mut write = self.reserve_control(writer_epoch, Record::Beacon)?;
             write.entry.sections = sections;
             write.rewind = rewind.map(Arc::new);
-            self.database.write_view().require_append_admitted(&write.entry)?;
+            self.database.write_view().require_append_admitted(&write.entry.record, write.sections())?;
             let mut authority = self.database.write_view().append_authority(writer_epoch.epoch)?;
             let Appended { accepted, restore_opening } = match authority.append(vec![write]).await {
                 Ok(appended) => appended,
@@ -3464,8 +3464,7 @@ impl Writes<'_> {
             decided_wall_us: None,
             family_mask_read: rtdb_fold_core::erasure::LedgerMark::empty(),
             skip_deadline_decode: false,
-            deferred_entry: None,
-            staged_tx: None,
+            decision: None,
             _admission: None,
             head_removals: Default::default(),
             rewind: None,
@@ -3673,7 +3672,7 @@ fn stage_ordered(
     let next = writer.after_grant(stream, grant, version)?;
     let at = writer.next;
     let automatic_expiries = candidate.write().automatic_expiries().clone();
-    let (entry, deferred_entry, staged_tx) = writer.pipeline.stage_decided(candidate)?;
+    let decision = writer.pipeline.stage_decided(candidate)?;
     writer.take_grant(grant, next);
     Ok(Planned::Append(Append {
         genesis: None,
@@ -3685,8 +3684,7 @@ fn stage_ordered(
         decided_wall_us: None,
         family_mask_read,
         skip_deadline_decode: false,
-        deferred_entry,
-        staged_tx: Some(staged_tx),
+        decision: Some(decision),
         _admission: None,
         head_removals: Default::default(),
         rewind: None,
@@ -3698,7 +3696,7 @@ fn stage_ordered(
             epoch: writer_epoch.epoch,
             record: Record::Beacon,
             fork: None,
-            sections: entry,
+            sections: rtdb_history::Entry::default(),
             witnessed: Vec::new(),
             coordinates: Default::default(),
         },

@@ -28,7 +28,7 @@ use rtdb_format::log_record::{RecordFacts};
 use rtdb_typed::generation_floor::GenerationFloors;
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
 
-use super::{BranchTable, ResolvedTransact, TransactionRecord};
+use super::{BranchTable, ResolvedTransact, TransactionRecord, stated};
 use crate::record_effect::Effect;
 use crate::errors::invalid_record;
 use crate::family::{self, array, cut, cut_of, entity_id, entity_id_of, proto, required, table_of, table_ref, timestamp_of};
@@ -478,10 +478,10 @@ impl ResolvedTransact {
     /// ([`rtdb_typed::submit::decision`]). `None` for a decision that carries no binding, which no caller is answered with
     /// evidence of. A binding on anything but a recorded typed outcome is refused.
     pub(crate) fn decision_commitment(&self) -> Result<Option<[u8; 32]>> {
-        let Some(binding) = &self.receipt.decision else { return Ok(None) };
-        self.decision_outcome()
-            .and_then(|outcome| rtdb_typed::submit::decision::commitment(binding, &self.receipt.key, &outcome))
-            .map(Some).ok_or_else(invalid_record)
+        stated::stated(
+            self.receipt.decision.as_ref(), &self.receipt.key, self.decision_outcome(),
+            rtdb_typed::submit::decision::commitment,
+        ).map_err(|stated::Uncommitted| invalid_record())
     }
 
     /// The recorded typed outcome, `None` for any other transaction.
@@ -580,7 +580,8 @@ impl ResolvedTransact {
     }
 
     /// Finalizes the staged root after the selected effects have named the units they close.
-    pub fn settle_erased_staging(&mut self, entry: &Entry, edit: StagingRootEdit) -> Result<Entry> {
+    /// Returns the metadata sections of the settled record, which [`Self::settled_entry`] encodes.
+    pub(crate) fn settle_erased_staging(&mut self, entry: &Entry, edit: StagingRootEdit) -> Result<MetadataSections> {
         if entry.section(GenerationFloorSection::NAME).is_some() { return Err(invalid_record()); }
         let mut metadata = MetadataSections::from_entry(entry, &self.metadata)?;
         metadata.staging = Some(edit.clone());
@@ -591,9 +592,13 @@ impl ResolvedTransact {
             *bytes = frame.encode()?;
             self.receipt.adapter = Some(frame.evidence(rtdb_typed::submit::batch_digest(bytes)));
         }
-        let rebuilt = TransactionRecord::Tx(self.clone()).entry(&metadata)?;
+        Ok(metadata)
+    }
+
+    /// The settled record's entry, with the sections of `entry` that lie outside transaction metadata.
+    pub(crate) fn settled_entry(&self, metadata: &MetadataSections, entry: &Entry) -> Result<Entry> {
+        let rebuilt = encode_tx_entry(self, metadata)?;
         let mut sections = rebuilt.sections().to_vec();
-        // Preserve append-owner sections that are outside transaction metadata.
         for section in entry.sections() {
             if rebuilt.section(section.family()).is_none() {
                 sections.push(section.clone());

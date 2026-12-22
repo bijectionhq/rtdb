@@ -23,7 +23,7 @@
         "rust/crates/writer/src/pipeline/writer.rs"
       ],
       "require": {
-        "a decided transaction's frame holds its transaction's entry alone": "let \\(entry, deferred_entry, staged_tx\\) = writer\\.pipeline\\.stage_decided\\(candidate\\)\\?;\\s*writer\\.take_grant\\(grant, next\\);\\s*Ok\\(Planned::Append\\(Append \\{(?:(?!\\n\\}\\n)[\\s\\S])*?record:\\s*Record::Beacon,\\s*fork:\\s*None,\\s*sections:\\s*entry,"
+        "a decided transaction's frame holds its transaction's entry alone": "let decision = writer\\.pipeline\\.stage_decided\\(candidate\\)\\?;\\s*writer\\.take_grant\\(grant, next\\);\\s*Ok\\(Planned::Append\\(Append \\{(?:(?!\\n\\}\\n)[\\s\\S])*?decision:\\s*Some\\(decision\\),(?:(?!\\n\\}\\n)[\\s\\S])*?record:\\s*Record::Beacon,\\s*fork:\\s*None,\\s*sections:\\s*rtdb_history::Entry::default\\(\\),"
       }
     },
     {

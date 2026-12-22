@@ -221,8 +221,7 @@ mod tests {
             admit_before: None,
             family_mask_read: rtdb_fold_core::erasure::LedgerMark::empty(),
             skip_deadline_decode: false,
-            deferred_entry: None,
-            staged_tx: None,
+            decision: None,
             _admission: None,
         }
     }

@@ -33,10 +33,8 @@ pub(crate) struct Append {
     /// automatic expiries, or reaction retirements, allowing `DeadlineBatch::from_writes` to skip
     /// re-decoding `TxBatch` when no reaction enrollments are active.
     pub(super) skip_deadline_decode: bool,
-    /// Deferred `TxBatch` protobuf encoding and SHA-256 binding digest, materialized in parallel inside `encode_group`.
-    pub(super) deferred_entry: Option<rtdb_tx::replay::DeferredEntry>,
-    /// In-memory resolved transaction for this append, avoiding redundant `TxBatch` protobuf decodes on the write path.
-    pub(super) staged_tx: Option<Arc<rtdb_tx::transact::ResolvedTransact>>,
+    /// The transaction this append records, with its body until the frame takes it. `entry.sections` is empty until then.
+    pub(in crate::pipeline) decision: Option<rtdb_tx::replay::RecordedDecision>,
     /// The unpublished bytes this batch reserved at admission, released once it applies.
     pub(in crate::pipeline) _admission: Option<Admission>,
 }

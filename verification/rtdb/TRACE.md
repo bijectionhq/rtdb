@@ -2553,11 +2553,12 @@ A replaced writer's late write to its own old segment is a quiet step (`late_wri
 Bijection's lost-reply theorem assumes `Faithful`: every signed header names the decision recorded at its position, in the signer's own log.
 `RTDB.System.Compose.SignedLog.Signer.stands` gives it at every later time from the moment of the signature.
 [header_commitment](../verus/header_commitment/area.json) proves over production Rust that a header names exactly the commitment of the decision it was built for, and that an opening accepts no other body.
+`RecordedDecision` holds a decision with the body encoded from it, and `encode_decided` takes the header's statement and the body from that one value. The statement is `commitment` at the record's own binding, key and outcome.
 
 | Trusted | Where | What would discharge it |
 | --- | --- | --- |
-| The commitment given to the encoder is that of the decision in the encoded body | `rust/crates/writer/src/pipeline/writer/append.rs` (`encode_one_captured`), `rust/crates/tx/src/log_entry.rs` (`tx_continuing_hints`, `sections_facts`) | RTDB: `staged_tx` and the entry come from one staged decision. Releasing an erased staged part rewrites both, and `SpeculativeHead::settle_erased_staging` returns both. A body that disagrees is refused by every opening, but its signed header alone would mislead a reply's reader. Make the staged decision hand out both as one value. |
-| `decision_commitment` commits the request, principal, key and outcome of the record | `rust/crates/tx/src/transact/entry.rs`, `rust/crates/typed/src/submit/decision.rs` | RTDB: a contract from the decoded receipt to the hashed fields. |
+| The body of a recorded decision opens to the binding, key and outcome it was encoded from | `rust/crates/tx/src/transact/entry.rs` (`encode_tx_entry`, `EntryBatch::read`, `decision_outcome`) | RTDB: a round-trip contract on the transaction codec. Every opening recomputes the commitment from the body, so a disagreement is refused there. |
+| `commitment` binds every field of the binding, key and outcome it is given | `rust/crates/typed/src/submit/decision.rs` | RTDB: the contract on that function. |
 | A segment's key signs a record only after it was written to that segment | Logkeeper client | Logkeeper: a contract on the seat's seal. |
 
 ### The fold encoder

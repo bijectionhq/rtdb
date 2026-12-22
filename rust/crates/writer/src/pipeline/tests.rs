@@ -36,7 +36,8 @@ pub(super) async fn end_idle_hold(writer: &WriterCore) {
 async fn stage_local(writer: &mut WriterCore, request: GuardedWrite) -> writer::Append {
     let claims = rtdb_unit_store::crypt::tokens::VerifiedClaims::default();
     let planned = writer.writes().decide_one(&request, writer::TransactionOrder::Local, &claims, None, rtdb_tx::adapter::FreshPremises::NONE).await.unwrap();
-    let writer::Planned::Append(write) = planned else { panic!("expected a fresh decision") };
+    let writer::Planned::Append(mut write) = planned else { panic!("expected a fresh decision") };
+    write.materialize_entry().unwrap();
     write
 }
 
@@ -217,6 +218,8 @@ async fn a_control_in_the_last_frame_replays_the_whole_transaction_group() {
     let mut sections = last.entry.sections.sections().to_vec();
     sections.push(rtdb_value::schema::Framed::encode(&control).unwrap());
     last.entry.sections = rtdb_history::Entry::new(sections).unwrap();
+    // The frame carries more than the decision alone, so its header is taken from the entry.
+    last.decision = None;
     let epoch = writer.authority().unwrap();
     let receipts = writer.writes().commit_group(epoch, vec![first, last]).await.unwrap().receipts();
     assert_eq!(receipts.len(), 2);

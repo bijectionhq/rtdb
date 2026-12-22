@@ -2462,3 +2462,5 @@ Written, not run (no cargo, no terraform under the owner rule):
   and the `membership`, `standing`, `tenure-fences` and `multi-replay` shell gates with their mutants. No test marks a head during a roll.
 - fix(typed-memory): a guard over rows a pending ancestor erase masks has no evidence that they are unchanged.
   Nothing was compiled or run. Owes the `rtdb-typed-memory` suite, the `rtdb-tx` guard tests and the shell gate `version-time`. No hosted test covers a guard pinned by id beside an inherited erase.
+- refactor(tx): a recorded decision and its body are one value, `RecordedDecision`, and `encode_decided` signs and seals it; `commitment` is applied to the record's own binding, key and outcome in transact/stated.rs.
+  Owes Verus `header_commitment` (+3 controls) and `retained_watch_ack` (stub renamed), `cargo test --locked -p rtdb-tx -p rtdb-writer`, and the shell gates window-pending, timed-global, group-commit, staged-publication, dated-unit-frame, row-deadline-head, suspension and shard-clock with their mutants. Nothing was compiled or run.

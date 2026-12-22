@@ -2669,7 +2669,7 @@ pub(super) mod tests {
         assert_eq!(decisions.len(), 6);
         for (index, decision) in decisions.into_iter().enumerate() {
             let GroupDecision::Decided(Ok(Planned::Append(write))) = decision else { panic!("expected append") };
-            if index > 0 { assert!(write.staged_tx.as_ref().unwrap().receipt().system_time >= suffix_floor); }
+            if index > 0 { assert!(write.transaction().unwrap().receipt().system_time >= suffix_floor); }
         }
     }
 

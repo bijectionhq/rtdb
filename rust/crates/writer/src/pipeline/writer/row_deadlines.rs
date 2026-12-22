@@ -73,7 +73,7 @@ impl DeadlineEdits {
             return Ok(None);
         }
         let decoded_tx;
-        let tx: &rtdb_tx::transact::ResolvedTransact = if let Some(staged) = write.staged_tx.as_deref() {
+        let tx: &rtdb_tx::transact::ResolvedTransact = if let Some(staged) = write.transaction() {
             staged
         } else {
             let Some(EntryBatch::Application(tx)) = EntryBatch::read(&write.entry.sections, facts)? else {
