@@ -1,0 +1,51 @@
+{
+  "summary": "Bit laws that codec proofs share, each one bit_vector query: ZigZag at 64 and 128 bits, the base-128 group, the sign flip that orders signed words, and the injectivity of big-endian bytes. Lean RTDB.Bits.Codec states the same laws on BitVec; no link area binds the two.",
+  "flags": [
+    "--no-external-by-default",
+    "--verify-module",
+    "laws"
+  ],
+  "required_functions": {
+    "proof::laws::zigzag_64": "verification/verus/bit_laws/laws.rs",
+    "proof::laws::zigzag_128": "verification/verus/bit_laws/laws.rs",
+    "proof::laws::base128_group": "verification/verus/bit_laws/laws.rs",
+    "proof::laws::sign_flip_order": "verification/verus/bit_laws/laws.rs",
+    "proof::laws::word_bytes_injective": "verification/verus/bit_laws/laws.rs"
+  },
+  "controls": {
+    "short_group": {
+      "defect": "A group keeps six bits of its number instead of seven.",
+      "mutate": [
+        {
+          "file": "verification/verus/bit_laws/laws.rs",
+          "find": "    assert(n & 127 == n % 128) by (bit_vector);",
+          "replace": "    assert(n & 63 == n % 128) by (bit_vector);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/bit_laws/laws.rs",
+          "function": "base128_group",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "order_unflipped": {
+      "defect": "The sign bit is left in place, so negative words sort last.",
+      "mutate": [
+        {
+          "file": "verification/verus/bit_laws/laws.rs",
+          "find": "        ==> (a ^ 0x8000_0000_0000_0000) < (b ^ 0x8000_0000_0000_0000)) by (bit_vector);",
+          "replace": "        ==> a < b) by (bit_vector);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/bit_laws/laws.rs",
+          "function": "sign_flip_order",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

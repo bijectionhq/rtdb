@@ -603,6 +603,12 @@ verification/verus/apply_before_observe/link_projection.rs	-	verus	keep	r-w4-tem
 verification/verus/apply_before_observe/link_projection.rs	apply_before_observe	verus	keep	r-w4-temporal	RTDB.Core.Resolve publication_excludes_reentry, checked TransactionRecord handoff and ordered catalog fold (68efada563)	design	active
 verification/verus/apply_before_observe/proof.rs	-	verus	keep	r-w4-temporal	RTDB.Core.Resolve publication_excludes_reentry, checked TransactionRecord handoff and ordered catalog fold (68efada563)	design	active
 verification/verus/apply_before_observe/proof.rs	apply_before_observe	verus	keep	r-w4-temporal	RTDB.Core.Resolve publication_excludes_reentry, checked TransactionRecord handoff and ordered catalog fold (68efada563)	design	active
+verification/verus/bit_laws/area.json	-	verus	keep	r-w1-core	RTDB.Bits.Codec: bit laws that codec proofs share (ZigZag, base-128 group, sign flip, big-endian bytes)	design	active
+verification/verus/bit_laws/area.json	bit_laws	verus	keep	r-w1-core	RTDB.Bits.Codec: bit laws that codec proofs share (ZigZag, base-128 group, sign flip, big-endian bytes)	design	active
+verification/verus/bit_laws/laws.rs	-	verus	keep	r-w1-core	RTDB.Bits.Codec: bit laws that codec proofs share (ZigZag, base-128 group, sign flip, big-endian bytes)	design	active
+verification/verus/bit_laws/laws.rs	bit_laws	verus	keep	r-w1-core	RTDB.Bits.Codec: bit laws that codec proofs share (ZigZag, base-128 group, sign flip, big-endian bytes)	design	active
+verification/verus/bit_laws/proof.rs	-	verus	keep	r-w1-core	RTDB.Bits.Codec: bit laws that codec proofs share (ZigZag, base-128 group, sign flip, big-endian bytes)	design	active
+verification/verus/bit_laws/proof.rs	bit_laws	verus	keep	r-w1-core	RTDB.Bits.Codec: bit laws that codec proofs share (ZigZag, base-128 group, sign flip, big-endian bytes)	design	active
 verification/verus/bound_cutoff/area.json	-	verus	keep	pass-K	RTDB.Query.RankCutoff	design	active
 verification/verus/bound_cutoff/area.json	bound_cutoff	verus	keep	pass-K	RTDB.Query.RankCutoff	design	active
 verification/verus/bound_cutoff/laws.rs	-	verus	keep	pass-K	RTDB.Query.RankCutoff	design	active
