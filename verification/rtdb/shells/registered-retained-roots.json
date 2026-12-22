@@ -57,14 +57,14 @@
     {
       "paths": ["rust/crates/writer/src/pipeline/fork.rs"],
       "require": {
-        "the child basis checks publication before selecting the parent checkpoint": "RegisteredRetainedRoot::require_published\\(store, Uuid::from_u128\\(self\\.parent\\.db\\.db\\.0\\), Lsn\\(self\\.point\\.at\\), self\\.point\\.root\\)\\.await\\?\\.at_checkpoint\\(&self\\.parent\\)",
+        "the child basis checks publication before selecting the parent checkpoint": "(?s)let\\s+parent\\s+=\\s+Uuid::from_u128\\(self\\.parent\\.db\\.db\\.0\\);\\s+if\\s+child\\s+!=\\s+self\\.child\\s+\\{\\s+return\\s+Err\\(basis_retired\\(\\)\\);\\s+\\}\\s+RegisteredRetainedRoot::require_fork_pin\\(store,\\s+parent,\\s+child,\\s+self\\.owner,\\s+Lsn\\(self\\.point\\.at\\),\\s+self\\.point\\.root\\)\\s+\\.await\\?\\.at_checkpoint\\(&self\\.parent\\)",
         "awake selection requires publication of the exact digest": "(?s)async fn registered_root\\(.*?RegisteredRetainedRoot::require_published\\(self\\.database\\.store\\.as_ref\\(\\), self\\.database\\.options\\.database, Lsn\\(through\\.0\\), root\\)\\.await"
       }
     },
     {
       "paths": ["rust/crates/fold-persisted/src/durable_roots/retained.rs"],
       "require": {
-        "provisional pins recheck publication before admission": "let pin = lineage::begin_fork_root_pin\\(store, self\\.database, child, now, target\\)\\.await\\?;\\s+if let Err\\(error\\) = Self::require_published\\(store, self\\.database, self\\.through, self\\.digest\\)\\.await \\{\\s+pin\\.cancel\\(store\\)\\.await\\?;\\s+return Err\\(error\\);\\s+\\}\\s+if pin\\.admit\\(store\\)\\.await\\? \\{ return Ok\\(\\(\\)\\); \\}"
+        "provisional pins recheck publication before admission": "(?s)let\\s+fresh\\s+=\\s+Self::require_published\\(store,\\s+self\\.database,\\s+self\\.through,\\s+self\\.digest\\)\\.await\\?;\\s+self\\.narrow\\(fresh\\.selection\\).*?let\\s+mut\\s+registered\\s+=\\s+self\\.clone\\(\\);\\s+loop\\s+\\{\\s+let\\s+pin\\s+=\\s+lineage::begin_fork_root_pin\\(store,\\s+self\\.database,\\s+child,\\s+now,\\s+target\\)\\.await\\?;\\s+registered\\s+=\\s+match\\s+registered\\.recheck_published\\(store\\)\\.await\\s+\\{\\s+Ok\\(registered\\)\\s+=>\\s+registered,\\s+Err\\(error\\)\\s+=>\\s+\\{\\s+pin\\.cancel\\(store\\)\\.await\\?;\\s+return\\s+Err\\(error\\);\\s+\\}\\s+\\};\\s+if\\s+let\\s+Some\\(owner\\)\\s+=\\s+pin\\.admit\\(store\\)\\.await\\?\\s+\\{\\s+return\\s+Ok\\(\\(owner,\\s+registered\\)\\);\\s+\\}"
       }
     },
     {
@@ -90,8 +90,8 @@
         "rust/crates/fold-persisted/src/durable_roots/retained.rs"
       ],
       "require": {
-        "the capability requires an exact root in the K11 register or a fork edge": "let target = \\(through\\.0, digest\\);[\\s\\S]*?register\\.protected\\(\\)\\.any\\(\\|root\\| \\*root == target\\)[\\s\\S]*?edge\\.roots\\.contains\\(&target\\)[\\s\\S]*?return Ok\\(Self \\{ database, through, digest, reference: None \\}\\)",
-        "cold selection takes a published identity from the inventory": "read_root_register\\(database\\)\\.await\\?;\\s*Ok\\(register\\.and_then\\(\\|register\\| register\\.root_published\\(\\)\\.max\\(\\)\\)",
+        "the capability requires an exact root in the K11 register or a fork edge": "(?s)let\\s+target\\s+=\\s+\\(through\\.0,\\s+digest\\);.*?if\\s+register\\.is_some_and\\(\\|register\\|\\s+register\\.protected\\(\\)\\.any\\(\\|root\\|\\s+\\*root\\s+==\\s+target\\)\\)\\s+\\{\\s+return\\s+Ok\\(Self\\s+\\{\\s+database,\\s+through,\\s+digest,\\s+selection:\\s+Selection::Catalog\\s+\\}\\);\\s+\\}\\s+Self::on_edge\\(store,\\s+database,\\s+through,\\s+digest\\)\\.await.*?async\\s+fn\\s+on_edge\\(.*?edges\\.values\\(\\)\\.any\\(\\|edge\\|\\s+edge\\.roots\\.contains\\(&target\\)\\)\\s+\\{\\s+return\\s+Ok\\(Self\\s+\\{\\s+database,\\s+through,\\s+digest,\\s+selection:\\s+Selection::Catalog\\s+\\}\\);\\s+\\}\\s+Err\\(unregistered\\(\\)\\)",
+        "cold selection takes a published identity from the inventory": "(?s)let\\s+\\(\\(through,\\s+digest\\),\\s+selection\\)\\s+=\\s+Selection::registered\\(entry\\);\\s+Self\\s+\\{\\s+database,\\s+through:\\s+Lsn\\(through\\),\\s+digest,\\s+selection\\s+\\}.*?if\\s+let\\s+Some\\(entry\\)\\s+=\\s+register\\.as_ref\\(\\)\\.and_then\\(\\|register\\|\\s+register\\.publication\\(target\\)\\)\\s+\\{\\s+return\\s+Ok\\(Self::published\\(database,\\s+entry\\)\\);\\s+\\}\\s+Self::on_edge\\(store,\\s+database,\\s+through,\\s+digest\\)\\.await.*?pub\\s+async\\s+fn\\s+newest_published\\(.*?read_root_register\\(database\\)\\.await\\?;\\s+Ok\\(register\\.as_ref\\(\\)\\.and_then\\(\\|register\\|\\s+register\\.published_objects\\(\\)\\.max_by_key\\(\\|entry\\|\\s+entry\\.root\\(\\)\\.0\\)\\)\\s+\\.map\\(\\|entry\\|\\s+Self::published\\(database,\\s+entry\\)\\)\\)",
         "an image must match the admitted physical position and catalog digest": "\\(root\\.root_publish\\.through, root\\.root_publish\\.root\\) == self\\.identity\\(\\)\\s*&& root\\.through == self\\.through"
       },
       "note": "The K11 walk admits the physical identity independently of its logical version frontier."
@@ -101,7 +101,7 @@
         "rust/crates/writer/src/pipeline/fork.rs"
       ],
       "require": {
-        "the cold fork pins and rechecks its registered image before installing the catalog": "async fn fork_over\\(\\s*&mut self, registered: RegisteredRetainedRoot, image: &ColdImage,[\\s\\S]*?let root = registered\\.bind\\(image\\)\\?;[\\s\\S]*?self\\.open_pinned_fork\\(registered, child, from, None\\)\\.await\\?;[\\s\\S]*?registered\\.pin_fork\\(self\\.database\\.store\\.as_ref\\(\\), child, self\\.database\\.options\\.wall\\.now\\(\\)\\.as_micros\\(\\)\\)\\.await\\?;[\\s\\S]*?self\\.fork_cut\\(registered\\.at_checkpoint\\(&parent\\)\\?, from, ceiling\\)\\.await\\?;",
+        "the cold fork pins and rechecks its registered image before installing the catalog": "(?s)async\\s+fn\\s+fork_over\\(.*?let\\s+registered\\s+=\\s+registered\\.at_checkpoint\\(image\\.basis\\.checkpoint\\(\\)\\.ok_or_else\\(unrooted\\)\\?\\)\\?;\\s+let\\s+root\\s+=\\s+registered\\.bind\\(image\\)\\?;.*?self\\.open_pinned_fork\\(registered,\\s+child,\\s+from,\\s+None\\)\\.await\\?;.*?let\\s+\\(owner,\\s+registered\\)\\s+=\\s+registered\\.pin_fork\\(self\\.database\\.store\\.as_ref\\(\\),\\s+child,\\s+self\\.database\\.options\\.wall\\.now\\(\\)\\.as_micros\\(\\)\\)\\.await\\?;.*?let\\s+\\(parent,\\s+owed\\)\\s+=\\s+self\\.root_checkpoint\\(&registered\\)\\.await\\?;\\s+let\\s+selection\\s+=\\s+self\\.fork_cut\\(registered\\.at_checkpoint\\(&parent\\)\\?,\\s+from,\\s+ceiling\\)\\.await\\?;",
         "awake selection includes covered roots below the replay opening": "(?s)async fn local_retained_root\\(.*?state.root_history.newest_covered\\(at.map\\(\\|lsn\\| lsn.0\\)\\).ok_or_else\\(basis_retired\\).*?self.registered_root\\(RootLsn\\(through\\), root\\).await\\?",
         "flushed fork points register a publication that covers the observed frontier": "async fn local_retained_root_covering\\([\\s\\S]*?self\\.local_retained_root\\(None\\)\\.await\\?;\\s*if publish\\.covers_version\\(frontier\\)[\\s\\S]*?let at = flush\\.publish_current_root\\(writer_epoch\\)\\.await\\?;[\\s\\S]*?self\\.database\\.flush_writer\\(\\)\\.drop_covered_segments\\(writer_epoch\\)\\.await\\?;[\\s\\S]*?state\\.newest_root\\(\\)\\.filter\\(\\|record\\| record.at == at\\)[\\s\\S]*?publish\\.covers_version\\(frontier\\) && state\\.root_history\\.covers\\(\\(publish.through.0, publish.root\\)\\)[\\s\\S]*?self\\.registered_root\\(publish\\.through, publish\\.root\\)\\.await\\?;"
       }
@@ -139,7 +139,7 @@
       ],
       "require": {
         "a wake selects the exact parked checkpoint and checks its inner position": "(?s)pub fn parked_publication\\(.*?self\\.require_owner\\(db\\)\\?;.*?if root\\.root_publish\\.through\\.0 != self\\.through\\.0 \\{.*?Ok\\(\\(self\\.through\\.0, root\\.root_publish\\.root\\)\\).*?pub async fn register_woken_root\\(.*?let image = object_at\\(store, db, parked\\.through, RootNamed::Checkpoint\\(&parked\\.reference\\(\\)\\)\\)\\.await\\?;\\s+let registered = image\\.parked_publication\\(db\\)\\?;",
-        "borrowed birth rechecks an independent published source": "(?s)record_birth\\(store, child, &root\\)\\.await\\?;.*?if !settled && let Err\\(refused\\) = require_birth_source\\(store, child, &root, &cold\\.basis\\)\\.await.*?async fn require_birth_source\\(.*?_ => retained::RegisteredRetainedRoot::require_published\\(store, fork\\.parent, Lsn\\(fork\\.at\\), fork\\.root\\)\\.await\\.map\\(\\|_\\| \\(\\)\\)",
+        "borrowed birth rechecks an independent published source": "(?s)record_birth\\(store,\\s+child,\\s+&root\\)\\.await\\?;.*?if\\s+!settled\\s+&&\\s+let\\s+Err\\(refused\\)\\s+=\\s+require_birth_source\\(store,\\s+child,\\s+&root,\\s+&cold\\.basis\\)\\.await.*?async\\s+fn\\s+require_birth_source\\(.*?let\\s+RootBasis::Fork\\s+\\{\\s+parent,\\s+\\.\\.\\s+\\}\\s+=\\s+basis\\s+else\\s+\\{\\s+return\\s+Err\\(retained::unregistered\\(\\)\\);\\s+\\};\\s+retained::RegisteredRetainedRoot::require_published\\(store,\\s+fork\\.parent,\\s+Lsn\\(fork\\.at\\),\\s+fork\\.root\\)\\s+\\.await\\?\\.at_checkpoint\\(parent\\)\\?;",
         "registering a new fork birth checks its source before writing references": "let settled = birth_object\\(store, child\\).*?\\.object\\(\\) == cold\\.object\\(\\)\\);[\\s\\S]*?ColdRoot::Fork\\(fork\\) => Some\\(registered_fork_version\\(store, cold, fork\\)\\.await\\?\\),[\\s\\S]*?record_birth\\(store, child, &root\\)\\.await\\?;[\\s\\S]*?async fn registered_fork_version\\([\\s\\S]*?let registered = retained::RegisteredRetainedRoot::require_published\\(store, fork\\.parent, Lsn\\(fork\\.at\\), fork\\.root\\)\\.await\\?;[\\s\\S]*?registered\\.open_checkpoint_basis\\(store, parent\\)\\.await\\?;[\\s\\S]*?basis\\.into_coverage\\(\\)\\.decode\\(\\)\\?\\.owed\\(\\) != fork\\.owed\\.as_slice\\(\\)",
         "unflushed loss checks the registered prior birth before pinning another edge": "registered_inherited_loss\\(store, lost, fork, &cold\\.basis\\)\\.await\\?;[\\s\\S]*?let birth = retained::RegisteredForkBirth::current\\(store, lost\\)\\.await\\?[\\s\\S]*?if basis != &birth\\.image\\(\\)\\.basis[\\s\\S]*?if &inherited != fork"
       }
@@ -215,6 +215,18 @@
       ],
       "require": {
         "declared loss verifies the registered checkpoint before inheriting the durable root": "let registered = self\\.registered_root\\(root\\.root_publish\\.through, root\\.root_publish\\.root\\)\\.await\\?;\\s*let \\(point, _\\) = self\\.fork_over\\(registered, &image, child, ForkFrom::Head\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": ["rust/crates/fold-persisted/src/durable_roots/retained.rs"],
+      "require": {
+        "retained rechecks preserve the intersection before using a checkpoint": "(?s)self\\.selection\\s+=\\s+self\\.selection\\.meet\\(evidence\\)\\.ok_or_else\\(unregistered\\)\\?;.*?self\\.clone\\(\\)\\.narrow\\(Selection::Checkpoint\\(checkpoint\\.reference\\(\\)\\)\\).*?let\\s+named\\s+=\\s+match\\s+&self\\.selection\\s+\\{\\s+Selection::Catalog\\s+=>\\s+RootNamed::Catalog\\(self\\.digest\\),\\s+Selection::Object\\(digest\\)\\s+=>\\s+RootNamed::Object\\(\\*digest\\),\\s+Selection::Checkpoint\\(reference\\)\\s+=>\\s+RootNamed::Checkpoint\\(reference\\),\\s+\\};.*?self\\.at_checkpoint\\(image\\.basis\\.checkpoint\\(\\)\\.ok_or_else\\(unregistered\\)\\?\\)\\?;"
+      }
+    },
+    {
+      "paths": ["rust/crates/writer/src/pipeline/fork.rs"],
+      "require": {
+        "the recorded fork pin rechecks the checkpoint read before the tentative edge": "(?s)let\\s+\\(selected,\\s+image\\)\\s+=\\s+registered\\.image\\(self\\.database\\.store\\.as_ref\\(\\)\\)\\.await\\?;\\s+let\\s+registered\\s+=\\s+registered\\.at_checkpoint\\(selected\\.basis\\.checkpoint\\(\\)\\.ok_or_else\\(unrooted\\)\\?\\)\\?;.*?let\\s+\\(owner,\\s+_\\)\\s+=\\s+registered\\.pin_fork\\(self\\.database\\.store\\.as_ref\\(\\),\\s+child\\.uuid\\(\\),\\s+self\\.database\\.options\\.wall\\.now\\(\\)\\.as_micros\\(\\)\\)\\.await\\?;"
       }
     }
   ]

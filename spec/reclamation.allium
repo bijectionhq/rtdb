@@ -333,6 +333,11 @@ entity SegmentRetirement {
     -- Neither a listing nor a pending registration supplies the carried checkpoint.
     -- One register observation carries a covered catalog and its optional whole-image seal together.
     -- The exact catalog at its physical position must still be covered on recheck. An installed seal additionally requires its complete image digest.
+    -- A protected catalog and a published image are different observations. Only the latter carries the register's installed seal.
+    -- A retained fork, restore or loss birth must satisfy every installed seal and exact checkpoint selected along that attempt.
+    -- Comparing two checkpoint references includes the original placement, position, chain, image digest and masking frontier.
+    -- A weaker later edge observation cannot remove a stronger constraint. A different seal invalidates the attempt even at an identical catalog.
+    -- For a disposed member the latest registered publication wins a tie with an older catalog protected by a fork at the same position.
     -- Count the scanned entries through the first exact catalog match or all covered entries on a miss. An image mismatch after a match does not require another scan.
     -- The checkpoint a writer hands over when it rolls or reseals is held to the same rule (PublishedCheckpoint::newest_in): a writer with no published root in its segment hands over none.
     -- The hot writer protects the pending catalog before putting the certified root object.

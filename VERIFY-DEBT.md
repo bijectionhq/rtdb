@@ -1463,3 +1463,9 @@ Written, not run (no cargo, no terraform under the owner rule):
   The typed receipt and evidence projection is checked with independent
   opaque carriers for unread nested payloads. Capturing the transaction
   fields and caller serialization still require refinement.
+- `fix(recovery): retain the installed seal through fork and restore selection`.
+  Pending native runs include `cargo test --locked -p rtdb-fold-persisted fork_selection_survives_a_later_certification_of_the_same_catalog` and
+  `cargo test --locked -p rtdb-fold-persisted retained_root_after_purge_refuses_a_candidate_removed_before_its_pin`.
+  Unexecuted caller checks include `python3.14 -B verification/rtdb/shell_gate.py registered-retained-roots retained-root-after-purge floor-raise terminal-successor erase-shards`
+  and `python3.14 -B verification/rtdb/shell_gate.py --selftest`.
+  Verus covers the retained selector and full Logkeeper reference comparison. It does not cover the native pin loop, publication enumeration or correspondence of image bytes to verified checkpoint evidence.

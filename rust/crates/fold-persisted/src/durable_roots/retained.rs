@@ -3,7 +3,7 @@
 use logkeeper_contract::{Checkpoint, Lsn, RootBasis};
 use rtdb_history::basis::{BasisSelector, History, OpenedBasis};
 use rtdb_lineage::{lineage, lineage_secrets};
-use rtdb_reclaim_ledger::collection::CollectionRecords;
+use rtdb_reclaim_ledger::collection::{CollectionRecords, PublishedRoot};
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::{coord::{Cut, Lsn as CatalogLsn, Version}, error::{Anomaly, Result}, timestamp::Timestamp};
 use uuid::Uuid;
@@ -12,6 +12,9 @@ use crate::catalog::{BoundedCatalog, root_ref};
 
 use super::{ColdImage, ColdRoot, ForkCut, ForkRoot, RootNamed, RootRef, birth_object, object_at};
 
+mod selection;
+use selection::Selection;
+
 /// Evidence that this exact catalog can be selected for a fork or a restore.
 /// A root object's presence or checkpoint alone is insufficient.
 #[derive(Clone, Debug)]
@@ -19,11 +22,20 @@ pub struct RegisteredRetainedRoot {
     database: Uuid,
     through: Lsn,
     digest: [u8; 32],
-    // A selected fork has stronger evidence than the catalog register alone.
-    reference: Option<logkeeper_contract::RootReference>,
+    selection: Selection<logkeeper_contract::RootReference>,
 }
 
 impl RegisteredRetainedRoot {
+    fn published(database: Uuid, entry: PublishedRoot<'_>) -> Self {
+        let ((through, digest), selection) = Selection::registered(entry);
+        Self { database, through: Lsn(through), digest, selection }
+    }
+
+    fn narrow(mut self, evidence: Selection<logkeeper_contract::RootReference>) -> Result<Self> {
+        self.selection = self.selection.meet(evidence).ok_or_else(unregistered)?;
+        Ok(self)
+    }
+
     /// An installed Cold head is independent sealed evidence. A pending
     /// upload alone never supplies this capability.
     pub async fn parked(store: &UnitStore, database: Uuid, image: &ColdImage) -> Result<Self> {
@@ -36,12 +48,10 @@ impl RegisteredRetainedRoot {
     pub async fn require(store: &UnitStore, database: Uuid, through: Lsn, digest: [u8; 32]) -> Result<Self> {
         let target = (through.0, digest);
         let register = CollectionRecords::new(store).read_root_register(database).await?;
-        if register.is_some_and(|register| register.protected().any(|root| *root == target))
-            || lineage::lineage(store, database).await?.edges.values().any(|edge| edge.roots.contains(&target))
-        {
-            return Ok(Self { database, through, digest, reference: None });
+        if register.is_some_and(|register| register.protected().any(|root| *root == target)) {
+            return Ok(Self { database, through, digest, selection: Selection::Catalog });
         }
-        Err(unregistered())
+        Self::on_edge(store, database, through, digest).await
     }
 
     /// [`Self::require`] for a caller with no log evidence that the root was published: a declared loss, whose database has
@@ -50,12 +60,25 @@ impl RegisteredRetainedRoot {
     pub async fn require_published(store: &UnitStore, database: Uuid, through: Lsn, digest: [u8; 32]) -> Result<Self> {
         let target = (through.0, digest);
         let register = CollectionRecords::new(store).read_root_register(database).await?;
-        if register.is_some_and(|register| register.root_published().any(|root| root == target))
-            || lineage::lineage(store, database).await?.edges.values().any(|edge| edge.roots.contains(&target))
-        {
-            return Ok(Self { database, through, digest, reference: None });
+        if let Some(entry) = register.as_ref().and_then(|register| register.publication(target)) {
+            return Ok(Self::published(database, entry));
+        }
+        Self::on_edge(store, database, through, digest).await
+    }
+
+    async fn on_edge(store: &UnitStore, database: Uuid, through: Lsn, digest: [u8; 32]) -> Result<Self> {
+        let target = (through.0, digest);
+        if lineage::lineage(store, database).await?.edges.values().any(|edge| edge.roots.contains(&target)) {
+            return Ok(Self { database, through, digest, selection: Selection::Catalog });
         }
         Err(unregistered())
+    }
+
+    /// The catalog must still be published. An edge that now keeps it
+    /// alive cannot erase the seal observed before the register changed.
+    pub async fn recheck_published(self, store: &UnitStore) -> Result<Self> {
+        let fresh = Self::require_published(store, self.database, self.through, self.digest).await?;
+        self.narrow(fresh.selection)
     }
 
     /// Reopen only the admitted edge that selected this child's root. A
@@ -69,19 +92,24 @@ impl RegisteredRetainedRoot {
         }) {
             return Err(unregistered());
         }
-        Ok(Self { database, through, digest, reference: None })
+        Ok(Self { database, through, digest, selection: Selection::Catalog })
     }
 
-    /// Converts the provisional edge pin to a source only after rechecking K11's walk.
-    pub async fn pin_fork(&self, store: &UnitStore, child: Uuid, now: i64) -> Result<lineage::EdgeOwner> {
+    /// An installed seal can narrow or invalidate the source while the
+    /// provisional pin is being taken. Carry the intersection to the reader.
+    pub async fn pin_fork(&self, store: &UnitStore, child: Uuid, now: i64) -> Result<(lineage::EdgeOwner, Self)> {
         let target = (self.through.0, self.digest);
+        let mut registered = self.clone();
         loop {
             let pin = lineage::begin_fork_root_pin(store, self.database, child, now, target).await?;
-            if let Err(error) = Self::require_published(store, self.database, self.through, self.digest).await {
-                pin.cancel(store).await?;
-                return Err(error);
-            }
-            if let Some(owner) = pin.admit(store).await? { return Ok(owner); }
+            registered = match registered.recheck_published(store).await {
+                Ok(registered) => registered,
+                Err(error) => {
+                    pin.cancel(store).await?;
+                    return Err(error);
+                }
+            };
+            if let Some(owner) = pin.admit(store).await? { return Ok((owner, registered)); }
         }
     }
 
@@ -95,8 +123,8 @@ impl RegisteredRetainedRoot {
     /// but only a checked head or log publication can establish that a pending root was installed.
     pub async fn newest_published(store: &UnitStore, database: Uuid) -> Result<Option<Self>> {
         let register = CollectionRecords::new(store).read_root_register(database).await?;
-        Ok(register.and_then(|register| register.root_published().max())
-            .map(|(through, digest)| Self { database, through: Lsn(through), digest, reference: None }))
+        Ok(register.as_ref().and_then(|register| register.published_objects().max_by_key(|entry| entry.root().0))
+            .map(|entry| Self::published(database, entry)))
     }
 
     pub fn database(&self) -> Uuid { self.database }
@@ -109,15 +137,15 @@ impl RegisteredRetainedRoot {
         if checkpoint.db.db.0 != self.database.as_u128() || checkpoint.through != self.through {
             return Err(unregistered());
         }
-        let reference = checkpoint.reference();
-        if self.reference.as_ref().is_some_and(|selected| selected != &reference) {
-            return Err(unregistered());
-        }
-        Ok(Self { reference: Some(reference), ..self.clone() })
+        self.clone().narrow(Selection::Checkpoint(checkpoint.reference()))
     }
 
     pub async fn image(&self, store: &UnitStore) -> Result<(ColdImage, RootRef)> {
-        let named = self.reference.as_ref().map_or(RootNamed::Catalog(self.digest), RootNamed::Checkpoint);
+        let named = match &self.selection {
+            Selection::Catalog => RootNamed::Catalog(self.digest),
+            Selection::Object(digest) => RootNamed::Object(*digest),
+            Selection::Checkpoint(reference) => RootNamed::Checkpoint(reference),
+        };
         let image = object_at(store, self.database, self.through, named).await?;
         let root = self.bind(&image)?;
         Ok((image, root))
@@ -125,13 +153,11 @@ impl RegisteredRetainedRoot {
 
     pub fn bind(&self, image: &ColdImage) -> Result<RootRef> {
         image.require_owner(self.database)?;
-        if let Some(reference) = &self.reference && !RootNamed::Checkpoint(reference).names(image)? {
-            return Err(unregistered());
-        }
         if let ColdRoot::Root(root) = image.decode()?
             && (root.root_publish.through, root.root_publish.root) == self.identity()
             && root.through == self.through
         {
+            self.at_checkpoint(image.basis.checkpoint().ok_or_else(unregistered)?)?;
             return Ok(root);
         }
         Err(Anomaly::from_code(crate::errors::ROOT_MISMATCH, "The root image disagrees with its registered catalog"))
@@ -229,7 +255,7 @@ impl RegisteredForkBirth {
             database: self.fork.parent,
             through: Lsn(self.fork.at),
             digest: self.fork.root,
-            reference: None,
+            selection: Selection::Catalog,
         }.at_checkpoint(parent)?))
     }
 }
@@ -262,7 +288,7 @@ mod tests {
 
     #[tokio::test]
     async fn retained_home_root_requires_the_same_physical_position_as_its_publication() {
-        let registered = RegisteredRetainedRoot { database: Uuid::from_u128(1), through: Lsn(7), digest: [3; 32], reference: None };
+        let registered = RegisteredRetainedRoot { database: Uuid::from_u128(1), through: Lsn(7), digest: [3; 32], selection: Selection::Catalog };
         let root_publish = rtdb_catalog::publish::RootPublish {
             frontier: Version(47), through: CatalogLsn(7), root: [3; 32],
             codec: 1, chain: [0; 32], fold: [5; 32], t_through: Timestamp(113),
@@ -292,7 +318,7 @@ mod tests {
             root_publish, through: Lsn(7), last_masking: Lsn(0), depth: 0, owed: Vec::new(),
         }).await;
         let checkpoint = image.basis.checkpoint().unwrap();
-        let registered = RegisteredRetainedRoot { database: parent, through: Lsn(7), digest: [3; 32], reference: None };
+        let registered = RegisteredRetainedRoot { database: parent, through: Lsn(7), digest: [3; 32], selection: Selection::Catalog };
         let pinned = registered.at_checkpoint(checkpoint).unwrap();
         assert!(pinned.bind(&image).is_ok());
         let other = RegisteredRetainedRoot { database: child, ..registered };

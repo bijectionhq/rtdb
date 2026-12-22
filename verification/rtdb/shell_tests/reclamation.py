@@ -336,6 +336,8 @@ class ReclamationShellTests(ShellCase):
              "pending.extend(page.children);", ""),
             ("a disposed member uses a checked protected image",
              "self.newest_protected_image(database).await?", "newest_cold(store.as_ref(), database).await?"),
+            ("a disposed member uses a checked protected image",
+             "root.recheck_published(store).await?", "root"),
             ("the purge plans objects through each retained root of the member",
              "for (owner, through, digest) in retained.cut.live {", "for (owner, through, digest) in [] {"),
         ):

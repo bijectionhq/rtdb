@@ -6,7 +6,7 @@
       ],
       "note": "R104 RC-K11 G1 (scale limits rev 3 §7.1). A provisional pin does not make an unregistered root installable.",
       "require": {
-        "validation follows the provisional pin and precedes its admission": "let pin = lineage::begin_fork_root_pin\\(store, self\\.database, child, now, target\\)\\.await\\?;\\s*if let Err\\(error\\) = Self::require\\(store, self\\.database, self\\.through, self\\.digest\\)\\.await \\{\\s*pin\\.cancel\\(store\\)\\.await\\?;\\s*return Err\\(error\\);\\s*\\}\\s*if pin\\.admit\\(store\\)\\.await\\?",
+        "validation follows the provisional pin and precedes its admission": "(?s)let\\s+fresh\\s+=\\s+Self::require_published\\(store,\\s+self\\.database,\\s+self\\.through,\\s+self\\.digest\\)\\.await\\?;\\s+self\\.narrow\\(fresh\\.selection\\).*?let\\s+mut\\s+registered\\s+=\\s+self\\.clone\\(\\);\\s+loop\\s+\\{\\s+let\\s+pin\\s+=\\s+lineage::begin_fork_root_pin\\(store,\\s+self\\.database,\\s+child,\\s+now,\\s+target\\)\\.await\\?;\\s+registered\\s+=\\s+match\\s+registered\\.recheck_published\\(store\\)\\.await\\s+\\{\\s+Ok\\(registered\\)\\s+=>\\s+registered,\\s+Err\\(error\\)\\s+=>\\s+\\{\\s+pin\\.cancel\\(store\\)\\.await\\?;\\s+return\\s+Err\\(error\\);\\s+\\}\\s+\\};\\s+if\\s+let\\s+Some\\(owner\\)\\s+=\\s+pin\\.admit\\(store\\)\\.await\\?\\s+\\{\\s+return\\s+Ok\\(\\(owner,\\s+registered\\)\\);\\s+\\}",
         "an open candidate cannot authorize itself": "edges\\.values\\(\\)\\.any\\(\\|edge\\| edge\\.roots\\.contains\\(&target\\)\\)"
       }
     },

@@ -14,6 +14,11 @@ mod head_record;
 mod big_endian;
 mod batch_wire;
 mod positions;
+mod database;
+mod root_reference;
+pub use acceptance::digest_eq;
+pub use database::DbRef;
+pub use root_reference::RootReference;
 pub type Digest32 = [u8; 32];
 pub use batch_wire::BatchSeal;
 pub use positions::Lsn;
@@ -68,6 +73,9 @@ mod frontier;
 
 #[path = "../../../../rust/crates/reclaim-ledger/src/collection/register.rs"]
 mod register;
+
+#[path = "../../../../rust/crates/fold-persisted/src/durable_roots/retained/selection.rs"]
+mod selection;
 
 #[path = "../../../../rust/crates/reclaim-ledger/src/collection/retirement.rs"]
 mod retirement;

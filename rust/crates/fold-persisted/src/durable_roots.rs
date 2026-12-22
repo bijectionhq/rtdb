@@ -1542,7 +1542,12 @@ async fn require_birth_source(store: &UnitStore, child: Uuid, root: &ColdRoot, b
     match root {
         ColdRoot::Fork(fork) => match fork.cut {
             ForkCut::DeclaredLoss { lost, .. } if fork.parent != lost => registered_inherited_loss(store, lost, fork, basis).await,
-            _ => retained::RegisteredRetainedRoot::require_published(store, fork.parent, Lsn(fork.at), fork.root).await.map(|_| ()),
+            _ => {
+                let RootBasis::Fork { parent, .. } = basis else { return Err(retained::unregistered()); };
+                retained::RegisteredRetainedRoot::require_published(store, fork.parent, Lsn(fork.at), fork.root)
+                    .await?.at_checkpoint(parent)?;
+                Ok(())
+            }
         },
         ColdRoot::Imported(imported) => registered_imported_loss(store, imported).await,
         ColdRoot::Empty { .. } | ColdRoot::Root(_) => Ok(()),
@@ -2218,7 +2223,33 @@ pub(crate) mod tests {
             let mut twin = root.clone();
             twin.root_publish.writer_history_floor = 2;
             publication::put_root(&store, db, 2, &twin, certified(writer.as_ref(), &twin)).await.unwrap();
-            assert_eq!(registered.image(&store).await.unwrap().1, twin);
+            let (twin_image, retrieved) = registered.image(&store).await.unwrap();
+            assert_eq!(retrieved, twin, "protection alone has no installed image constraint");
+            let twin_cp = twin_image.basis.checkpoint().unwrap();
+            let published = RegisteredRetainedRoot::require_published(&store, db, Lsn(7), [3; 32]).await.unwrap();
+            let newest = RegisteredRetainedRoot::newest_published(&store, db).await.unwrap().unwrap();
+            for winner in [&published, &newest] {
+                assert_eq!(winner.image(&store).await.unwrap().1, root);
+                assert_eq!(winner.bind(&twin_image).unwrap_err().code, crate::errors::BASIS_RETIRED);
+                assert_eq!(winner.at_checkpoint(twin_cp).unwrap_err().code, crate::errors::BASIS_RETIRED);
+                assert_eq!(winner.at_checkpoint(&checkpoint).unwrap().image(&store).await.unwrap().1, root);
+            }
+            let child = Uuid::from_u128(42);
+            let overtaken = registered.at_checkpoint(twin_cp).unwrap();
+            assert_eq!(overtaken.pin_fork(&store, child, 10).await.unwrap_err().code, crate::errors::BASIS_RETIRED);
+            assert!(rtdb_lineage::lineage::edges(&store, db).await.unwrap().is_empty());
+            let borrowed = ColdRoot::Fork(ForkRoot {
+                parent: db, at: 7, root: [3; 32], cut: ForkCut::Head, depth: 1,
+                window: crate::meta::DEFAULT_HISTORY_WINDOW, birth_time: Timestamp(120),
+                filtered: None, shared: None, owed: Vec::new(), custody_edep: None, witnessed_floor: None,
+            });
+            let parent_basis = |cp: &Checkpoint| RootBasis::Fork { parent: Box::new(cp.clone()), cap: Lsn(7) };
+            assert_eq!(require_birth_source(&store, child, &borrowed, &parent_basis(twin_cp)).await.unwrap_err().code,
+                crate::errors::BASIS_RETIRED);
+            require_birth_source(&store, child, &borrowed, &parent_basis(&checkpoint)).await.unwrap();
+            let (_, rechecked) = registered.pin_fork(&store, child, 11).await.unwrap();
+            assert_eq!(rechecked.image(&store).await.unwrap().1, root);
+            rtdb_lineage::lineage::close_edge(&store, db, child).await.unwrap();
             let (image, restored) = selected.image(&store).await.unwrap();
             assert_eq!(restored, root);
             assert_eq!(durable_point(&store, db).await.unwrap().unwrap().1, image.root);
@@ -2255,6 +2286,8 @@ pub(crate) mod tests {
             assert!(ColdImage::of(&ColdRoot::Root(twin), RootBasis::Checkpoint(Box::new(checkpoint))).is_err());
             store.delete(&key).await.unwrap();
             assert!(selected.image(&store).await.is_err());
+            assert!(published.image(&store).await.is_err());
+            assert!(newest.image(&store).await.is_err());
             assert!(durable_point(&store, db).await.is_err());
         }
 

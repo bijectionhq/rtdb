@@ -1446,6 +1446,8 @@ invariant SpeculativeReadObservesDecided {
 -- The hosted installation provides only the aligned writer and refuses retired catalog admission, including admission inherited at birth.
 -- Fork registration compares the source root and observed parent floor before adopting the child.
 -- An awake fork or restore pins a registered catalog root covering its observed version, including untimed records on an otherwise unchanged image.
+-- Recheck publication after each provisional fork pin and before its admission, carrying every previously selected seal and checkpoint through retries.
+-- A conflicting seal cancels the tentative pin. A borrowed birth rechecks the same parent checkpoint once its catalog reference is durable.
 -- A fork compares its signed log proof with the position supplied by the checked aligned lifecycle.
 -- The fork of a parked parent uses the witnessed birth time acquired for that operation.
 -- It inherits the witnessed lower bound from the selected registered parent image even when no live writer prefix is installed.

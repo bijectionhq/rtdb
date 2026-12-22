@@ -536,14 +536,20 @@ impl<'a> ErasePlan<'a> {
     /// Erasure can still open the exact published root a register or fork edge protects.
     async fn newest_protected_image(&self, database: Uuid) -> Result<Option<ColdRoot>> {
         let store = self.storage.store().as_ref();
-        let published = RegisteredRetainedRoot::newest_published(store, database).await?.map(|root| {
-            let (at, digest) = root.identity();
-            (at.0, digest)
-        });
+        let published = RegisteredRetainedRoot::newest_published(store, database).await?;
         let manifest = lineage(store, database).await?;
         let pinned = manifest.edges.values().flat_map(|edge| edge.pinned().copied()).max();
-        let Some((at, digest)) = pinned.max(published) else { return Ok(None); };
-        let registered = RegisteredRetainedRoot::require(store, database, logkeeper_contract::Lsn(at), digest).await?;
+        // As for the durable point, at the same position the current
+        // publication wins over a catalog kept only by a fork edge.
+        let registered = match (published, pinned) {
+            (Some(root), pin) if pin.is_none_or(|(at, _)| Lsn(at) <= root.identity().0) => {
+                root.recheck_published(store).await?
+            }
+            (_, Some((at, digest))) => {
+                RegisteredRetainedRoot::require(store, database, logkeeper_contract::Lsn(at), digest).await?
+            }
+            _ => return Ok(None),
+        };
         let (_, root) = registered.image(store).await?;
         Ok(Some(ColdRoot::Root(root)))
     }

@@ -481,7 +481,8 @@ impl Forks<'_> {
                 _ => return Err(basis_retired()),
             };
             let registered = self.registered_root(rtdb_value::coord::Lsn(through), root).await?;
-            let (_, image) = registered.image(self.database.store.as_ref()).await?;
+            let (selected, image) = registered.image(self.database.store.as_ref()).await?;
+            let registered = registered.at_checkpoint(selected.basis.checkpoint().ok_or_else(unrooted)?)?;
             rtdb_lineage::lineage::require_fork_cut(
                 self.database.store.as_ref(), registered.database(), image.root_publish.frontier.0,
             ).await?;
@@ -495,7 +496,7 @@ impl Forks<'_> {
             ).await?;
             // An old register read cannot turn a provisional edge into a
             // published source after collection has removed that catalog.
-            let owner = registered.pin_fork(self.database.store.as_ref(), child.uuid(), self.database.options.wall.now().as_micros()).await?;
+            let (owner, _) = registered.pin_fork(self.database.store.as_ref(), child.uuid(), self.database.options.wall.now().as_micros()).await?;
             if owner != EdgeOwner::LogPin { return Err(basis_retired()); }
             self.database.writes().append_sections(writer_epoch, rtdb_history::Entry::new(vec![section])?).await?;
             self.database.flush_read().register_roots(writer_epoch, None).await?;
@@ -792,7 +793,7 @@ impl Forks<'_> {
     async fn open_pinned_fork(
         &mut self, registered: RegisteredRetainedRoot, child: Uuid, from: ForkFrom, ceiling: Option<Version>,
     ) -> Result<PinnedFork> {
-        let owner = registered.pin_fork(self.database.store.as_ref(), child, self.database.options.wall.now().as_micros()).await?;
+        let (owner, registered) = registered.pin_fork(self.database.store.as_ref(), child, self.database.options.wall.now().as_micros()).await?;
         // Once the edge is recorded, disposal will see it before removing a reachable page.
         // A disposal that already passed its last reachability check has written the tombstone.
         let store = self.database.store.as_ref();

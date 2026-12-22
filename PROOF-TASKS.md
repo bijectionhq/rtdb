@@ -2314,8 +2314,10 @@ Model reseal as replacement by an injective generation unit and prove that closi
 ## R104 G1 provisional fork pin
 
 - status: todo
-- files: `rust/crates/fold-persisted/src/durable_roots/retained.rs`, `rust/crates/unit-store/src/crypt/lineage.rs`, `rust/crates/writer/src/multi/fork.rs`, `spec/shard.allium`.
+- files: `rust/crates/fold-persisted/src/durable_roots/retained.rs`, `rust/crates/fold-persisted/src/durable_roots/retained/selection.rs`, `rust/crates/lineage/src/lineage.rs`, `rust/crates/writer/src/pipeline/fork.rs`, `spec/writer.allium`.
 - obligation: If selection races deregistration, K11 either walks the pinned root before it can be installed or the cold fork refuses it. An unvalidated provisional edge cannot serve as coverage for itself or a concurrent fork.
+- Verified in `segment_collection`, `Selection::registered` takes the exact position, catalog and seal of one covered entry. `Selection::meet` uses Logkeeper's location-sensitive checkpoint equality. The admitted references after any finite sequence of rechecks are exactly those admitted by every observation. A seal excludes a later certification with a different image even if the catalog and position agree.
+- Open work includes the actual sequence of register and lineage reads, provisional edge cancellation and admission, enumeration and correspondence of the returned image to its durable bytes.
 - maps-to: scale limits rev 3 §7.1 RC-K11 G1 and `retained-root-after-purge`.
 - mutation-controls: check before pin, accept a provisional edge as source evidence, install without the checked pin.
 
