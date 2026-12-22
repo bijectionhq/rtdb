@@ -15,6 +15,8 @@ A connective is known exactly when every completion of its unknown operands give
 A relation is a bag of rows held as a list. Unless a law says otherwise, the order of the list carries no meaning.
 `WHERE` keeps a row exactly when its predicate is true (`select`).
 A comparison with an absent operand is unknown (`compared`), and `IN` is the disjunction of its equalities (`within`).
+Equality is the comparison order's, so a NaN equals a NaN (`nan_equals_nan`).
+IEEE equality is the equality of no reflexive order (`ieee_equality_is_no_order`).
 An index range answers a comparison exactly when it holds the values that compare as asked and no absent value (`index_scan_exact`).
 The as-of read keeps the rows whose valid and system intervals meet the window (`RTDB.Core.Temporal.project`).
 A predicate on identity and value commutes with it (`select_as_of`).
@@ -157,9 +159,10 @@ end Bags
 
 /-! ## Comparison, `BETWEEN` and `IN` -/
 
-/-- The comparisons a predicate and an index range share. -/
+/-- The comparisons of a predicate. An index range answers all but `ne`. -/
 inductive Comparison where
   | eq
+  | ne
   | lt
   | le
   | gt
@@ -169,6 +172,7 @@ inductive Comparison where
 /-- Whether an order between the left and right operands satisfies the comparison. -/
 def Comparison.holds : Comparison → Ordering → Bool
   | .eq, o => o == .eq
+  | .ne, o => o != .eq
   | .lt, o => o == .lt
   | .le, o => o != .gt
   | .gt, o => o == .gt
@@ -177,6 +181,7 @@ def Comparison.holds : Comparison → Ordering → Bool
 /-- The same comparison read from the other operand. -/
 def Comparison.mirror : Comparison → Comparison
   | .eq => .eq
+  | .ne => .ne
   | .lt => .gt
   | .le => .ge
   | .gt => .lt
@@ -206,6 +211,110 @@ theorem compared_mirror (antisymm : ∀ a b, order b a = (order a b).swap) (op :
     rw [antisymm a b, Ordering.swap_swap]
   | none, y => cases y <;> rfl
   | some _, none => rfl
+
+/-! ### Equality is the order's
+
+SQL equality is the equality of the comparison order, as in PostgreSQL: there is one comparison semantics.
+Over a reflexive order every present value equals itself, so a NaN equals a NaN (`nan_equals_nan`).
+IEEE equality, where a NaN equals nothing, is the equality of no reflexive order (`ieee_equality_is_no_order`),
+so a sort, `MIN`/`MAX` or a grouping, which need one, would disagree with it. -/
+
+/-- `<>` is the negation of `=`, unknown exactly when `=` is. -/
+theorem compared_ne (x y : Option α) :
+    compared order .ne x y = neg (compared order .eq x y) := by
+  match x, y with
+  | some a, some b =>
+    show some (Comparison.holds .ne (order a b)) = neg (some (Comparison.holds .eq (order a b)))
+    cases order a b <;> rfl
+  | none, y => cases y <;> rfl
+  | some _, none => rfl
+
+/-- `=` holds exactly when `<=` and `>=` both do. -/
+theorem compared_eq_le_ge (x y : Option α) :
+    compared order .eq x y = conj (compared order .le x y) (compared order .ge x y) := by
+  match x, y with
+  | some a, some b =>
+    show some (Comparison.holds .eq (order a b))
+      = conj (some (Comparison.holds .le (order a b))) (some (Comparison.holds .ge (order a b)))
+    cases order a b <;> rfl
+  | none, y => cases y <;> rfl
+  | some _, none => rfl
+
+/-- Over a reflexive order a present value equals itself. -/
+theorem compared_eq_refl (refl : ∀ a, order a a = .eq) (a : α) :
+    compared order .eq (some a) (some a) = some true := by
+  show some (order a a == .eq) = some true
+  rw [refl a]
+  rfl
+
+/-- Equality is symmetric over an antisymmetric order. -/
+theorem compared_eq_symm (antisymm : ∀ a b, order b a = (order a b).swap) (x y : Option α) :
+    compared order .eq y x = compared order .eq x y :=
+  compared_mirror order antisymm .eq x y
+
+end Compare
+
+/-- Binary64 as SQL orders it (`rtdb_value::order::TotalF64`, Rust `float_order::cmp_f64`):
+`-inf < finite < +inf < NaN`. Finite values are ordered by `inner`, under which `-0.0` and `0.0` tie. -/
+inductive Extended (α : Type) where
+  | negInf
+  | finite (value : α)
+  | posInf
+  | nan
+
+/-- The position of a value's class in the order. -/
+def Extended.rank {α : Type} : Extended α → Nat
+  | .negInf => 0
+  | .finite _ => 1
+  | .posInf => 2
+  | .nan => 3
+
+/-- The SQL order of extended values: classes by rank, finite values by `inner`. Every NaN is one greatest value. -/
+def extended {α : Type} (inner : α → α → Ordering) : Extended α → Extended α → Ordering
+  | .finite a, .finite b => inner a b
+  | x, y => compare x.rank y.rank
+
+theorem extended_refl {α : Type} (inner : α → α → Ordering) (refl : ∀ a, inner a a = .eq) :
+    ∀ x, extended inner x x = .eq := by
+  intro x
+  cases x with
+  | finite a => exact refl a
+  | negInf => rfl
+  | posInf => rfl
+  | nan => rfl
+
+/-- NaN is above every other value. -/
+theorem nan_greatest {α : Type} (inner : α → α → Ordering) (x : Extended α) (other : x ≠ .nan) :
+    extended inner x .nan = .lt := by
+  cases x with
+  | negInf => rfl
+  | finite _ => rfl
+  | posInf => rfl
+  | nan => exact absurd rfl other
+
+/-- `'NaN' = 'NaN'` is true. -/
+theorem nan_equals_nan {α : Type} (inner : α → α → Ordering) (refl : ∀ a, inner a a = .eq) :
+    compared (extended inner) .eq (some (Extended.nan : Extended α)) (some .nan) = some true :=
+  compared_eq_refl (extended inner) (extended_refl inner refl) .nan
+
+/-- IEEE equality: a NaN equals nothing, and other values are compared by the order. -/
+def ieeeEq {α : Type} (inner : α → α → Ordering) : Extended α → Extended α → Bool
+  | .nan, _ => false
+  | _, .nan => false
+  | x, y => extended inner x y == .eq
+
+/-- Lower bound: no reflexive order has IEEE equality as its `=`. A NaN is the witness. -/
+theorem ieee_equality_is_no_order {α : Type} (inner : α → α → Ordering)
+    (order : Extended α → Extended α → Ordering) (refl : ∀ a, order a a = .eq) :
+    ∃ x y, compared order .eq (some x) (some y) ≠ some (ieeeEq inner x y) := by
+  refine ⟨.nan, .nan, ?_⟩
+  show some (order .nan .nan == .eq) ≠ some false
+  rw [refl]
+  decide
+
+section Compare
+
+variable {α : Type} (order : α → α → Ordering)
 
 /-- `x BETWEEN low AND high`. -/
 def between (x low high : Option α) : Truth :=

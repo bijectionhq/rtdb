@@ -2432,13 +2432,14 @@ SQL truth has three values, with conjunction the minimum and disjunction the max
 `negation_is_not_complement` and `unknown_row_is_lost` show why the third value cannot be dropped: a row with an unknown predicate is kept by neither `WHERE p` nor `WHERE NOT p`, and `select_partition` counts every row in exactly one of the two or as unknown.
 `select_conj` filters a conjunction in stages, `select_pushes_into_join` moves a left conjunct below an inner join, and `select_as_of` commutes a predicate on identity and value with the bitemporal window of `RTDB.Core.Temporal.project`.
 `within_true`, `within_false` and `not_within_absent` give `IN` and `NOT IN` over absent values.
+Equality is the comparison order's, as in PostgreSQL: `compared_eq_refl` makes every present value equal itself, so `nan_equals_nan` holds over the extended binary64 order (`-inf < finite < +inf < NaN`, `extended`), and `ieee_equality_is_no_order` shows that IEEE equality, where a NaN equals nothing, is the `=` of no reflexive order, so a sort, `MIN`/`MAX` or grouping would disagree with it. `compared_ne` and `compared_eq_le_ge` tie `<>` and `=` to the order.
 `index_scan_exact` composes the range contract of `ordered_selection`'s `compared_range` with an order-preserving key: the rows an index range nominates are exactly the rows `WHERE column op bound` keeps.
 That the column's values share the bound's variant and that SQL compares them as the key orders them remain caller obligations of `rtdb-sql-indexes`.
 The module has not been built.
 [`rtdb_value::truth`](../../rust/crates/value/src/truth.rs) carries these connectives into production.
 Verus `three_valued` checks that `and`, `or` and `not` meet the order-theoretic contracts, and that every row of `and_words`, `or_words`, `not_words` and `test_words` is the scalar connective or definite test of that row, for any operand words.
 Link area `three_valued` proves the contracts equal to `Relational.conj`, `disj` and `neg`.
-The row evaluator (`rtdb-eval` `sql_and`, `sql_or`, `NOT` and the `IN` fold) and the word evaluator (`rtdb-query-operators` `TruthBits`, one `combine` for both connectives with an absent validity word read as all known) call these functions.
+The row evaluator (`rtdb-eval` `sql_and`, `sql_or`, `NOT` and the `IN` fold), the nested equalities of `OrderKey::sql_eq`, the direct list keys of `rtdb-query-operators` (`equal_children`, float-vector equality, which answer unknown for an unknown element, as `sql_eq` does) and the word evaluator (`rtdb-query-operators` `TruthBits`, one `combine` for both connectives with an absent validity word read as all known) call these functions.
 The columnar evaluator still uses Arrow's `and_kleene` and `or_kleene`, a trusted dependency.
 Neither the harness nor the link has been run.
 `rtdb-sql-indexes` reads a bound written before its column through the verified `Comparison::mirrored` (Verus `ordered_selection`): `admits(op.mirrored(), held, value)` is `admits(op, value, held)` for every pair of keys, the Rust half of `Relational.compared_mirror`.
