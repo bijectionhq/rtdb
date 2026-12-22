@@ -1,0 +1,23 @@
+[
+  {
+    "name": "ended_while_born",
+    "file": "rust/crates/lineage/src/lineage/membership.rs",
+    "find": "{ spent && !born }",
+    "replace": "{ spent }",
+    "theorem": "link_ended"
+  },
+  {
+    "name": "a_spent_birth_bears",
+    "file": "rust/crates/lineage/src/lineage/membership.rs",
+    "find": "{ born && !spent }",
+    "replace": "{ born }",
+    "theorem": "link_bears"
+  },
+  {
+    "name": "an_unfinished_edit_does_not_hold",
+    "file": "rust/crates/lineage/src/lineage/membership.rs",
+    "find": "{ children == 0 && !editing && !edges }",
+    "replace": "{ children == 0 && !edges }",
+    "theorem": "link_unheld"
+  }
+]

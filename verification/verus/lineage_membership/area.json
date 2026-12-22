@@ -1,0 +1,161 @@
+{
+  "summary": "What one database's lineage register decides: whether a birth may record a parent, a child may join, an edit leaves the count, and the disposal may spend and end the id. RTDB.System.Compose.Lifecycle: over every order of these steps and every crash between them, an ended id is never born again, no id is spent while a child is linked to it, and a stopped edit can always be finished.",
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent",
+    "--verify-module",
+    "membership"
+  ],
+  "caller_sources": [
+    "rust/crates/lineage/src/lineage.rs",
+    "rust/crates/erasure/src/passes/collection.rs"
+  ],
+  "required_functions": {
+    "proof::membership::Membership::ended": "rust/crates/lineage/src/lineage/membership.rs",
+    "proof::membership::Membership::bears": "rust/crates/lineage/src/lineage/membership.rs",
+    "proof::membership::Membership::bear": "rust/crates/lineage/src/lineage/membership.rs",
+    "proof::membership::Membership::join": "rust/crates/lineage/src/lineage/membership.rs",
+    "proof::membership::Membership::held": "rust/crates/lineage/src/lineage/membership.rs",
+    "proof::membership::Membership::leave": "rust/crates/lineage/src/lineage/membership.rs",
+    "proof::membership::Membership::end": "rust/crates/lineage/src/lineage/membership.rs"
+  },
+  "controls": {
+    "a_spent_id_is_born_again": {
+      "defect": "A birth ignores that the id is spent.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/membership.rs",
+          "find": "        if self.spent {\n            Bearing::Spent\n        } else if !self.born {",
+          "replace": "        if !self.born {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/membership.rs",
+          "function": "bear",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_parent_bears_it_too": {
+      "defect": "A birth of another parent is taken for a retry.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/membership.rs",
+          "find": "            Bearing::Other\n        }\n",
+          "replace": "            Bearing::Recorded\n        }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/membership.rs",
+          "function": "bear",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_child_joins_a_spent_database": {
+      "defect": "Only an ended parent refuses a child, not one whose keys are going.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/membership.rs",
+          "find": "        if self.spent {\n            Joining::Spent",
+          "replace": "        if self.ended() {\n            Joining::Spent"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/membership.rs",
+          "function": "join",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_link_is_not_counted": {
+      "defect": "A link leaves the count as it was.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/membership.rs",
+          "find": "Joining::Join(self.children + 1)",
+          "replace": "Joining::Join(self.children)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/membership.rs",
+          "function": "join",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_child_leaves_twice": {
+      "defect": "An unlink takes nothing off the count.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/membership.rs",
+          "find": "Some(self.children - 1)",
+          "replace": "Some(self.children)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/membership.rs",
+          "function": "leave",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_edge_does_not_hold": {
+      "defect": "A database ends while a fork edge is open.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/membership.rs",
+          "find": "self.children != 0 || self.editing || self.edges",
+          "replace": "self.children != 0 || self.editing"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/membership.rs",
+          "function": "held",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unfinished_edit_is_ignored": {
+      "defect": "A database ends in the middle of a link.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/membership.rs",
+          "find": "        } else if self.editing {\n            Ending::Settle\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/membership.rs",
+          "function": "end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "children_do_not_hold": {
+      "defect": "A database ends while children are linked to it.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/membership.rs",
+          "find": "        } else if self.held() {\n            Ending::Held\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/membership.rs",
+          "function": "end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

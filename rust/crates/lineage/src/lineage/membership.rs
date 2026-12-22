@@ -2,8 +2,8 @@
 //! it, and whether the register may end.
 //!
 //! `verification/verus/lineage_membership` mounts this file. Its law is `RTDB.System.Compose.Lifecycle`: over every order
-//! of births, links, disposals and crashes, an ended id is never born again, and no database ends while a child that was
-//! linked to it has not ended.
+//! of births, links, disposals and crashes, an ended id is never born again, no id is spent while a child is linked to it,
+//! and a stopped link or unlink can always be finished.
 
 #![allow(unexpected_cfgs)]
 
@@ -114,6 +114,10 @@ impl Membership {
         }
     }
 
+    /// Whether something links to the database. Then it is alive, and neither a settled birth nor a disposal spends its id.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == !unheld(self.children as nat, self.editing, self.edges)))]
+    pub fn held(self) -> bool { self.children != 0 || self.editing || self.edges }
+
     /// The count once one linked child has left, or an unfinished link was withdrawn. `None` when none was counted.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match out {
         Some(children) => children + 1 == self.children,
@@ -134,7 +138,7 @@ impl Membership {
             Ending::Ended
         } else if self.editing {
             Ending::Settle
-        } else if self.children != 0 || self.edges {
+        } else if self.held() {
             Ending::Held
         } else {
             Ending::End
@@ -160,7 +164,8 @@ mod tests {
         for born in [false, true] {
             assert_eq!(Membership { born, spent: true, ..FRESH }.join(), Joining::Spent);
         }
-        assert_eq!(Membership { children: u64::MAX, ..FRESH }.join(), Joining::Full);    }
+        assert_eq!(Membership { children: u64::MAX, ..FRESH }.join(), Joining::Full);
+    }
 
     #[test]
     fn a_register_ends_only_when_nothing_links_to_it() {

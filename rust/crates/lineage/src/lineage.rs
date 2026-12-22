@@ -244,8 +244,7 @@ impl Manifest {
                     settle_child_edit(store, self.database).await?;
                     continue;
                 }
-                Ending::Held => return Err(Anomaly::from_code(crate::errors::LINEAGE_MANIFEST,
-                    "A database still has children or open fork edges")),
+                Ending::Held => return Err(still_linked()),
                 Ending::End => {}
             }
             let tombstone = Lineage { placed_ever: lineage.placed_ever, unlinked: true, ..Lineage::default() };
@@ -820,7 +819,7 @@ pub async fn live_birth_catalogs(store: &UnitStore, parent: Uuid) -> Result<Vec<
 /// The child's manifest decides, whatever its attempts saw. An attempt writes its birth object only after the manifest
 /// records the parent ([`record_child`], [`record_loss`]). When it already does, some attempt may have borne the child
 /// or may still bear it: if `owner` is the admitted birth's catalog owner ([`admits_birth_owner`]), its reference stays;
-/// if `child` was admitted under a disjoint lineage (or is a placed founder), only the losing `owner`'s stale reference
+/// if `child` was admitted under a disjoint lineage (or is a founder that was placed or has children), only the losing `owner`'s stale reference
 /// is released while leaving `child`'s manifest and birth secret untouched. Otherwise the refusal is written in the same
 /// register first, and no attempt can record a parent after it, so the reference and the family record can go.
 /// A settlement interrupted after the refusal is completed by any later call, which also removes what a stalled attempt
@@ -828,7 +827,7 @@ pub async fn live_birth_catalogs(store: &UnitStore, parent: Uuid) -> Result<Vec<
 pub async fn refuse_birth(store: &UnitStore, owner: Uuid, child: Uuid) -> Result<bool> {
     let mut admitted = false;
     edit(store, child, |lineage| {
-        admitted = lineage.birth_admitted() || lineage.placed_ever;
+        admitted = lineage.birth_admitted() || lineage.placed_ever || lineage.membership().held();
         if admitted || lineage.unlinked { return Ok(false); }
         lineage.unlinked = true;
         Ok(true)
@@ -910,6 +909,10 @@ async fn record_parent(store: &UnitStore, child: Uuid, born: Parent) -> Result<(
 
 fn parent_conflict() -> Anomaly {
     Anomaly::from_code(crate::errors::FORK_PARENT_CONFLICT, "A fork child is already recorded under another parent")
+}
+
+fn still_linked() -> Anomaly {
+    Anomaly::from_code(crate::errors::LINEAGE_MANIFEST, "A database still has children or open fork edges")
 }
 
 fn unlinked() -> Anomaly {
@@ -1219,7 +1222,9 @@ pub async fn edges(store: &UnitStore, parent: Uuid) -> Result<ForkEdges> {
 
 /// Ends `database`'s lineage and removes the unread flags it carries. Its register keeps the spent id and any founder
 /// placement flag for good, and its own unread incident stays.
+/// Refuses while something is still linked to it.
 pub async fn remove(store: &UnitStore, database: Uuid) -> Result<()> {
+    if !spend(store, database).await? { return Err(still_linked()); }
     manifest(database).remove(store).await?;
     for index in [CHILDREN, LOSSES, BIRTH_ROOTS, unread::UNREAD_RELATIVES] {
         for child in indexed(store, database, index).await? {

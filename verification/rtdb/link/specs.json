@@ -400,6 +400,13 @@
       ]
     }
   },
+  "lineage_membership": {
+    "rust/crates/lineage/src/lineage/membership.rs": {
+      "ended": "RTDB.System.Compose.Lifecycle.ended",
+      "bears": "RTDB.System.Compose.Lifecycle.bears",
+      "unheld": "RTDB.System.Compose.Lifecycle.unheld"
+    }
+  },
   "root_cover": {
     "rust/crates/fold-persisted/src/live/coverage.rs": {
       "lives": "RTDB.System.Compose.CutCoverage.liveThrough",
