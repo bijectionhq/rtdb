@@ -965,5 +965,24 @@
       "boundary": "RTDB.Writer.SessionClaim.boundary",
       "later": "RTDB.Writer.SessionClaim.later"
     }
+  },
+  "outcome": {
+    "rust/crates/value/src/outcome.rs": {
+      "classify_spec": "RTDB.Core.Outcome.classify",
+      "turn_spec": "RTDB.Core.Outcome.turn",
+      "standing_after": "RTDB.Core.Outcome.standingAfter",
+      "withholds_spec": "RTDB.Core.Outcome.withholds"
+    },
+    "types": {
+      "rust/crates/value/src/outcome.rs": [
+        "OutcomeEffect",
+        "Retry",
+        "Recourse",
+        "Fate",
+        "Turn",
+        "Audience",
+        "Standing"
+      ]
+    }
   }
 }

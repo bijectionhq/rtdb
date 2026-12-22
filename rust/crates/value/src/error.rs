@@ -4,6 +4,8 @@ use std::{collections::BTreeMap, fmt, time::Duration};
 
 mod diagnostics;
 pub use diagnostics::Diagnostics;
+pub use crate::outcome::{OutcomeEffect, Retry};
+use crate::outcome::{Fate, classify};
 
 pub type Result<T> = std::result::Result<T, Anomaly>;
 
@@ -97,27 +99,6 @@ impl AnomalyCategory {
             Self::Incorrect | Self::Unsupported | Self::NotFound | Self::Forbidden | Self::Conflict => false,
         }
     }
-}
-
-/// Closed, payload-free action an automatic, key-agnostic retrier takes from `Kind` alone.
-/// Never transmitted on a wire; clients compute it from the typed `Kind`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Retry {
-    /// Definite refusal or client-requested stop: do not retry automatically.
-    Never,
-    /// Re-run after caller backoff, floored by any diagnosed `retry_after`, within caller budget.
-    Later,
-    /// Outcome is unknown: do not re-run blindly; re-run under a held `Client` key, read status by key, or reconcile.
-    ResolveFirst,
-    /// Another node of the pool may take this request now; try the next candidate without reading `retry_after`.
-    Now,
-}
-
-/// Whether a refused or interrupted operation may have mutated durable state (Amendment 9).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum OutcomeEffect {
-    NotApplied,
-    MayHaveApplied,
 }
 
 /// Closed enum of resource and structural limits (Amendment 9: no limit meaning carried in free strings).
@@ -1242,6 +1223,19 @@ impl Anomaly {
 
     pub fn effect(&self) -> OutcomeEffect {
         if self.prior_use_unknown() { OutcomeEffect::MayHaveApplied } else { self.kind.effect() }
+    }
+
+    /// What the error says of its request, where it ended the request.
+    pub fn fate(&self) -> Fate {
+        classify(self.effect(), self.retry(), self.prior_use_unknown(), false)
+    }
+
+    /// What the error says of a request that was sent, as the reply to it. A cancellation or a deadline that the other
+    /// side reports does not say whether it had already handed the request on.
+    pub fn fate_after_send(&self) -> Fate {
+        let interrupted = matches!(self.kind,
+            Kind::Interrupted(InterruptedKind::CompletionUnknown | InterruptedKind::Cancelled | InterruptedKind::DeadlineExceeded));
+        classify(self.effect(), self.retry(), self.prior_use_unknown(), interrupted)
     }
 
     pub fn limit(&self) -> Option<LimitKind> {

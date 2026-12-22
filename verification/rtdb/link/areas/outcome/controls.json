@@ -1,0 +1,30 @@
+[
+  {
+    "name": "fault_read_as_refusal",
+    "file": "rust/crates/value/src/outcome.rs",
+    "find": "                Retry::Never => Fate::Unknown { recourse: Recourse::Resolve },",
+    "replace": "                Retry::Never => Fate::Refused,",
+    "theorem": "link_classify_spec"
+  },
+  {
+    "name": "refusal_sent_again",
+    "file": "rust/crates/value/src/outcome.rs",
+    "find": "        Fate::Refused => Turn::Stop,",
+    "replace": "        Fate::Refused => Turn::Again,",
+    "theorem": "link_turn_spec"
+  },
+  {
+    "name": "doubt_discharged",
+    "file": "rust/crates/value/src/outcome.rs",
+    "find": "        Fate::Unknown { .. } => Standing::InDoubt,",
+    "replace": "        Fate::Unknown { .. } => prior,",
+    "theorem": "link_standing_after"
+  },
+  {
+    "name": "client_reads_a_private_cause",
+    "file": "rust/crates/value/src/outcome.rs",
+    "find": "        Audience::Client => private,\n    }\n}\n\npub open",
+    "replace": "        Audience::Client => false,\n    }\n}\n\npub open",
+    "theorem": "link_withholds_spec"
+  }
+]

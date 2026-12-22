@@ -64,6 +64,7 @@ pub mod object;
 pub mod order;
 pub mod ordered;
 pub mod ordered_hex;
+pub mod outcome;
 pub mod percentile;
 pub mod period_relation;
 pub mod place;

@@ -1,0 +1,161 @@
+{
+  "summary": "One reading of an error's effect and retry advice as a fate, and the combinators that keep it. An unknown fate is never told as a refusal or as transient, a refusal is never sent again, a send that may have applied is repeated only under its key, and a client reads a private cause as a stand-in made from the fate alone.",
+  "caller_sources": [
+    "rust/crates/value/src/error.rs",
+    "rust/crates/session/src/txn.rs",
+    "rust/crates/session/src/connection/write_retry.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent",
+    "--verify-module",
+    "outcome",
+    "--verify-module",
+    "laws"
+  ],
+  "required_functions": {
+    "proof::outcome::classify": "rust/crates/value/src/outcome.rs",
+    "proof::outcome::Fate::turn": "rust/crates/value/src/outcome.rs",
+    "proof::outcome::Audience::withholds": "rust/crates/value/src/outcome.rs",
+    "proof::outcome::Standing::mark_uncertain": "rust/crates/value/src/outcome.rs",
+    "proof::outcome::Standing::after": "rust/crates/value/src/outcome.rs",
+    "proof::outcome::Standing::settle": "rust/crates/value/src/outcome.rs",
+    "proof::outcome::Outcome::undecided": "rust/crates/value/src/outcome.rs",
+    "proof::outcome::Outcome::of": "rust/crates/value/src/outcome.rs",
+    "proof::outcome::Outcome::bind": "rust/crates/value/src/outcome.rs",
+    "proof::outcome::Outcome::map_refusal": "rust/crates/value/src/outcome.rs",
+    "proof::outcome::Outcome::retry_boundary": "rust/crates/value/src/outcome.rs",
+    "proof::outcome::Outcome::redact_for_audience": "rust/crates/value/src/outcome.rs",
+    "proof::laws::a_possible_effect_is_unknown": "verification/verus/outcome/laws.rs",
+    "proof::laws::an_unknown_fate_never_collapses": "verification/verus/outcome/laws.rs",
+    "proof::laws::a_refusal_is_never_sent_again": "verification/verus/outcome/laws.rs",
+    "proof::laws::private_causes_are_told_alike": "verification/verus/outcome/laws.rs"
+  },
+  "controls": {
+    "fault_read_as_refusal": {
+      "defect": "A fault after a send, which may have applied, is read as a refusal.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/outcome.rs",
+          "find": "(OutcomeEffect::MayHaveApplied, Retry::Never | Retry::ResolveFirst) => Fate::Unknown { recourse: Recourse::Resolve },",
+          "replace": "(OutcomeEffect::MayHaveApplied, Retry::Never | Retry::ResolveFirst) => Fate::Refused,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/outcome.rs",
+          "function": "classify",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "map_collapses_unknown": {
+      "defect": "Changing the cause of an unknown fate tells it as a refusal.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/outcome.rs",
+          "find": "Self::UnknownFate { recourse, evidence } => Outcome::UnknownFate { recourse, evidence: map(evidence) },",
+          "replace": "Self::UnknownFate { evidence, .. } => Outcome::Refused(map(evidence)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/outcome.rs",
+          "function": "map_refusal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "bind_collapses_unknown": {
+      "defect": "Judging an answer that never came tells an unknown fate as transient.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/outcome.rs",
+          "find": "Self::UnknownFate { recourse, evidence } => Outcome::UnknownFate { recourse, evidence },",
+          "replace": "Self::UnknownFate { evidence, .. } => Outcome::Transient(evidence),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/outcome.rs",
+          "function": "bind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "refusal_sent_again": {
+      "defect": "A refused request is sent again.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/outcome.rs",
+          "find": "            Self::Refused => Turn::Stop,\n            Self::Transient",
+          "replace": "            Self::Refused => Turn::Again,\n            Self::Transient"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/outcome.rs",
+          "function": "turn",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unknown_sent_without_its_key": {
+      "defect": "A request that may have applied is sent again without its key.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/outcome.rs",
+          "find": "Self::Unknown { recourse: Recourse::SameKey } => Turn::SameKey,",
+          "replace": "Self::Unknown { recourse: Recourse::SameKey } => Turn::Again,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/outcome.rs",
+          "function": "turn",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "client_reads_a_private_cause": {
+      "defect": "A client reads a private cause.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/outcome.rs",
+          "find": "            Self::Client => private,",
+          "replace": "            Self::Client => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/outcome.rs",
+          "function": "withholds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "client_reads_a_private_cause_contract": {
+      "defect": "The code and its contract both let a client read a private cause.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/outcome.rs",
+          "find": "            Self::Client => private,",
+          "replace": "            Self::Client => false,"
+        },
+        {
+          "file": "rust/crates/value/src/outcome.rs",
+          "find": "        Audience::Client => private,",
+          "replace": "        Audience::Client => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/outcome/laws.rs",
+          "function": "private_causes_are_told_alike",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

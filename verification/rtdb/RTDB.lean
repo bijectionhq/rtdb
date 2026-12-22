@@ -16,6 +16,7 @@ import RTDB.Core.AdmissionBits
 import RTDB.Core.EmbeddedSnapshot
 import RTDB.Core.Values
 import RTDB.Core.Controls
+import RTDB.Core.Outcome
 import RTDB.Core.PinSettlement
 import RTDB.Core.PinCharge
 import RTDB.Core.History.Time
