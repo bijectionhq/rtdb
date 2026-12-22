@@ -800,6 +800,37 @@ async fn an_installed_root_restores_the_catalog_and_a_delta_rewrites_only_change
 }
 
 #[tokio::test]
+async fn a_projection_in_the_same_database_keeps_every_issued_page_name_reserved() -> Result<()> {
+    let store = rtdb_unit_store::memory::writer();
+    let empty = BoundedCatalog::empty(
+        database_id(), registry(), Arc::clone(&store), rtdb_keys::memory::object_name_key(),
+        PageCache::new(MemoryBudget::new(0)),
+    );
+    let parent = empty.step(Version(2), &flush(0, 1, 100)).unwrap();
+    let prior = written(&parent, &empty, &store).await;
+    let source = installed(prior, &store).await;
+    assert_eq!(source.reincarnate(database_id(), Version(2)).unwrap_err().code, crate::errors::FORK_PAST_ROOT);
+
+    let basis = source.empty_projection()?;
+    assert_eq!(basis.tables().count(), 0);
+    assert_eq!(basis.root.next_page, source.root.next_page);
+    let next = basis.step(Version(3), &flush(0, 2, 101)).unwrap();
+    let delta = next.write_delta(&basis, Lsn(3))?;
+    assert!(delta.pages.iter().any(|(name, _)| name.seq == LEAF_PAGE_SEQ + source.root.next_page));
+    assert!(delta.pages.iter().all(|(name, _)| is_top(name) || name.seq >= LEAF_PAGE_SEQ + source.root.next_page));
+    let now = written(&next, &basis, &store).await;
+    for (root, expected) in [(prior, 100), (now, 101)] {
+        let listing = installed(root, &store).await.tries(&table()).await?;
+        assert_eq!(listing.files().len(), 1);
+        assert_eq!(listing.files()[0].meta.object.name.seq, expected);
+    }
+
+    let child = source.reincarnate(SpaceId([4; 32]), Version(2))?.empty_projection()?;
+    assert_eq!(child.root.next_page, 0);
+    Ok(())
+}
+
+#[tokio::test]
 async fn a_fork_child_writes_only_the_pages_changed_since_the_fork_under_its_own_database_id() {
     let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
     let empty = BoundedCatalog::empty(database_id(), registry(), store.clone(), rtdb_keys::memory::object_name_key(), PageCache::new(MemoryBudget::new(1 << 20)));
@@ -1368,7 +1399,7 @@ async fn only_the_held_whole_image_survives_every_interrupted_transfer_prefix() 
         assert!(candidate.require_stationary().is_err());
         assert!(candidate.top_digest(Lsn(4)).is_err());
         assert!(candidate.compose_birth(child, Version(5)).await.is_err());
-        assert!(candidate.empty_fork_image().is_err());
+        assert!(candidate.empty_projection().is_err());
         assert!(candidate.split_candidate(receiver, range).is_err());
     }
     let alone = home.compose_birth(child, Version(5)).await.unwrap();

@@ -1435,6 +1435,9 @@ It checks a derived publication on the prepared resident head before claiming th
 Sketch drops check the proposed successor and fork scans check the page localization that replay will perform.
 These previews may repeat the fold or page reads later executed by replay.
 The private-image discipline, version selection and propagation of exhaustion through those production callers remain separate obligations.
+The [projection writer](../../rust/crates/writer/src/pipeline/fork.rs) starts a new image with the source counter.
+Reincarnation first rejects the same catalog identity before zeroing the child counter.
+The binding of this cursor to the latest issued page across concurrent uploads and retries remains a separate obligation.
 `delta` characterizes fresh names by the difference in child eligibility between two images.
 `partition` derives additivity across an intermediate cut with no slot charged twice.
 The top encoder and decoder apply the direct-child predicate to all page roles.

@@ -456,6 +456,9 @@ impl BoundedCatalog {
     /// parent root's cut that it folded are the parent's, and their files are judged by their data-through.
     pub fn reincarnate(&self, child: SpaceId, basis: Version) -> Result<Self> {
         self.require_stationary()?;
+        if child == self.root.database_id {
+            return Err(Anomaly::from_code(crate::errors::FORK_PAST_ROOT, "A fork cannot reuse its source catalog space"));
+        }
         let mut next = self.clone();
         next.tables.clear_pruning_frontiers();
         next.root.database_id = child;

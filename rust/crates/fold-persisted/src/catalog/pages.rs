@@ -471,9 +471,17 @@ impl BoundedCatalog {
 
     pub(crate) fn head_codec(&self) -> &'static dyn crate::HeadExtension { self.store.codec }
 
-    pub fn empty_fork_image(&self) -> Result<Self> {
+    /// Clear the projected contents while keeping this namespace's allocation history.
+    /// A writerless boundary can share its database with an earlier retained root.
+    pub fn empty_projection(&self) -> Result<Self> {
         self.require_stationary()?;
-        Ok(Self::empty(self.database_id(), self.schema.for_filtered_fork(), Arc::clone(&self.store.objects), self.store.names.clone(), Arc::clone(&self.cache)))
+        let mut empty = Self::empty(
+            self.database_id(), self.schema.for_filtered_fork(), Arc::clone(&self.store.objects),
+            self.store.names.clone(), Arc::clone(&self.cache),
+        );
+        empty.root.version_line = self.root.version_line;
+        empty.root.next_page = self.root.next_page;
+        Ok(empty)
     }
 
     /// Seeds a fork's new table from the file built at its birth cut.
