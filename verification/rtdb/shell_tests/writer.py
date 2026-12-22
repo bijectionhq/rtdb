@@ -3338,7 +3338,7 @@ class WriterShellTests(ShellCase):
              "                seat.log.maintenance.fence(&seat.segment()).await.map_err(write_anomaly)?)?;\n"
              "            seat.stand().mark_fenced();"),
             ("scoped-delivery", "a move invalidates the segment lease before sending its voluntary fence",
-             "seat.stand().mark_fenced();\n            let (end, _)", "let (end, _)"),
+             "seat.stand().mark_fenced();\n            let (end, chain)", "let (end, chain)"),
             ("scoped-delivery", "the read handoff still checks its custody delivery grant",
              "handoff(&egress, grant.into_transport(), authority, cutoff.clone())?;\n                    trace_page(&service, &database, &reply);",
              "trace_page(&service, &database, &reply);"),

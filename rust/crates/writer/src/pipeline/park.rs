@@ -11,7 +11,7 @@ use rtdb_value::error::{Anomaly, Kind, Result, UnavailableKind};
 use super::{
     AppendAuthority, WriterCore,
     flush::Trigger,
-    seat::{FenceSent, SeatLifecycle, move_keeps_writer},
+    seat::{FenceSent, SeatLifecycle, fence_follows, move_keeps_writer},
 };
 
 fn tail_moving() -> Anomaly {
@@ -47,6 +47,17 @@ pub struct ParkImage<'a> {
 #[async_trait::async_trait]
 pub trait CertifyPark: Send + Sync {
     async fn certify(&self, image: ParkImage<'_>) -> Result<()>;
+}
+
+/// What a writer does before it fences its own segment for a move.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MoveBasis {
+    /// It finishes an erase that it owes and confirms the end of its log, both of which read records.
+    Settled,
+    /// Neither, for a node that cannot open its records. A writer that is still recovering an append can also go this way.
+    /// The successor replays the fenced log to its end and finishes the erase before it serves, as after a node's death.
+    /// Nothing acknowledged rests on the difference: the fence closes the log above every acknowledged write.
+    Unread,
 }
 
 /// What a writer's attempt to fence its own segment for a move left of it.
@@ -209,21 +220,35 @@ impl SeatLifecycle<'_> {
         }
     }
 
-    /// Settles admitted writes and fences the segment. The writer stays only when no fence can have been sent
+    /// Fences the segment on `basis` and checks that the recovered end follows what this writer applied
+    /// ([`fence_follows`]). The writer stays only when no fence can have been sent
     /// ([`move_keeps_writer`]). The stand's own mark says whether one was: it is set before the fence is, and by every
     /// observation of another writer's.
-    pub async fn fence_for_move(&mut self) -> Result<FencedForMove> {
+    pub async fn fence_for_move(&mut self, basis: MoveBasis) -> Result<FencedForMove> {
         let fenced = async {
-            self.database.writes().settle_on_exit().await?;
-            self.database.refresh().await?;
-            self.database.authority()?;
+            match basis {
+                MoveBasis::Settled => {
+                    self.database.writes().settle_on_exit().await?;
+                    self.database.refresh().await?;
+                    self.database.authority()?;
+                }
+                MoveBasis::Unread => {
+                    self.database.require_locally_clear()?;
+                    if self.database.seat.phase.writer().is_none() { return Err(no_writer()); }
+                }
+            }
             let seat = self.database.db_log.seat().cloned().ok_or_else(no_writer)?;
             let version = super::seat::seat_version(&seat).await?;
             seat.writer.keep_votes().await;
             seat.stand().mark_fenced();
-            let (end, _) = fenced_end(seat.log.verifier.as_ref(), &seat.segment(),
+            let (end, chain) = fenced_end(seat.log.verifier.as_ref(), &seat.segment(),
                 seat.log.maintenance.fence(&seat.segment()).await.map_err(write_anomaly)?)?;
-            Ok(MoveCut { version, writer: seat.segment().genesis.writer, end })
+            let (segment, applied) = (seat.segment(), self.database.require_prefix()?);
+            let named = applied.consumed().admits_end(segment.id, segment.genesis.base, end, &chain);
+            if !fence_follows(applied.head.0, end.0, named) {
+                return Err(Anomaly::from_code(crate::errors::PARK_HEAD, "The move's fence names another history than its writer applied"));
+            }
+            Ok(MoveCut { version, writer: segment.genesis.writer, end })
         }.await;
         let sent = if fenced.is_ok() {
             FenceSent::Confirmed

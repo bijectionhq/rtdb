@@ -3083,7 +3083,7 @@ async fn the_actor_fences_a_move_at_its_settled_end() {
     let receipt = pipeline.transact(put(1, 1, "before move")).await.unwrap();
     let before = cell.logs.observer(DATABASE).head().await.unwrap();
 
-    let fenced = pipeline.fence_for_move().await.unwrap().confirmed().unwrap();
+    let fenced = pipeline.fence_for_move(crate::MoveBasis::Settled).await.unwrap().confirmed().unwrap();
     assert_eq!(fenced.version(), before.version);
     assert_eq!(fenced.writer(), before.value.segment().unwrap().genesis.writer);
     assert!(fenced.end().0 >= receipt.basis.position());
@@ -3109,11 +3109,50 @@ async fn a_move_that_fails_before_its_fence_keeps_the_writer() {
 
     // The refresh before the fence reads the last applied record, as it does on a node that cannot open it.
     faults.inject(LogCall::Read, WriteError::Definite(Refusal::Busy));
-    assert!(matches!(pipeline.fence_for_move().await.unwrap(), crate::FencedForMove::NotFenced(_)));
+    assert!(matches!(pipeline.fence_for_move(crate::MoveBasis::Settled).await.unwrap(), crate::FencedForMove::NotFenced(_)));
     assert_eq!(faults.pending(LogCall::Read), 0);
     assert_eq!(pipeline.status().role, served);
     pipeline.transact(put(2, 2, "after the failed move")).await.unwrap();
-    pipeline.fence_for_move().await.unwrap().confirmed().unwrap();
+    pipeline.fence_for_move(crate::MoveBasis::Settled).await.unwrap().confirmed().unwrap();
+}
+
+#[tokio::test]
+async fn a_move_without_a_tail_read_hands_over_every_acknowledged_write() {
+    use logkeeper_contract::{Refusal, WriteError};
+    use logkeeper_testkit::{FaultLog, LogCall};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let faults = Arc::new(FaultLog::new(cell.logs.handle(1)));
+    let writer = cell.logs.writer_on(DATABASE, 1, Arc::clone(&faults)).await.unwrap();
+    let pipeline = crate::WriterHandle::new(writer);
+    pipeline.transact(put(1, 1, "first")).await.unwrap();
+    let acknowledged = pipeline.transact(put(2, 2, "last")).await.unwrap().basis;
+
+    // No record of this segment can be opened here. The unread move never asks for one.
+    faults.inject(LogCall::Read, WriteError::Definite(Refusal::Busy));
+    let cut = pipeline.fence_for_move(crate::MoveBasis::Unread).await.unwrap().confirmed().unwrap();
+    assert_eq!(faults.pending(LogCall::Read), 1);
+    assert!(cut.end().0 >= acknowledged.position(), "the fence closes the log above every acknowledged write");
+    assert!(!matches!(pipeline.status().role, Role::Writer(_)));
+    assert!(pipeline.transact(put(3, 3, "after the fence")).await.is_err());
+
+    // Without a writer there is nothing to hand over.
+    assert!(matches!(
+        pipeline.fence_for_move(crate::MoveBasis::Unread).await.unwrap(), crate::FencedForMove::Unknown(_),
+    ));
+    let mut successor = cell.writer(DATABASE, 2).await;
+    let last = rtdb_value::retry_identity::RetryIdentity::perpetual([2; 16]).unwrap();
+    assert_eq!(successor.writes().tx_status(&last).await.unwrap().basis, acknowledged);
+}
+
+#[test]
+fn a_fence_follows_only_the_history_that_its_writer_applied() {
+    use super::seat::fence_follows;
+    assert!(fence_follows(7, 7, true));
+    assert!(!fence_follows(7, 7, false), "another record at the applied position");
+    assert!(!fence_follows(7, 6, true), "an applied record is missing");
+    assert!(fence_follows(7, 8, false), "an append whose outcome was unknown landed");
 }
 
 #[tokio::test]

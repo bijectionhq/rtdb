@@ -139,6 +139,7 @@
     "proof::occupancy::SeatOccupancy::holds": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
     "proof::occupancy::SeatOccupancy::releases": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
     "proof::occupancy::move_keeps_writer": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
+    "proof::occupancy::fence_follows": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
     "proof::residency_release": "verification/verus/retained_watch_ack/proof.rs",
     "proof::publish_stages": "verification/verus/retained_watch_ack/proof.rs",
     "proof::one_record": "verification/verus/retained_watch_ack/proof.rs",
@@ -4112,6 +4113,23 @@
         {
           "file": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
           "function": "move_keeps_writer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "move_hands_over_another_history": {
+      "defect": "A move hands over a fence whose end the writer applied under another history.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
+          "find": "    applied < fenced || applied == fenced && named\n}\n",
+          "replace": "    applied <= fenced\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
+          "function": "fence_follows",
           "category": "postcondition not satisfied"
         }
       ]

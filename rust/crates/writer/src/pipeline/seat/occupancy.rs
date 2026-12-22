@@ -93,6 +93,16 @@ pub fn move_keeps_writer(sent: FenceSent, held: bool) -> bool {
     }
 }
 
+/// Whether the end that a fence recovered can follow what the writer applied. A fence closes the segment at or above every
+/// acknowledged record, so an end below `applied`, or one at `applied` that the applied history does not name, is of
+/// another history. An end above it holds records whose outcome the writer never learned, which the successor replays.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (applied < fenced || applied == fenced && named),
+))]
+pub fn fence_follows(applied: u64, fenced: u64, named: bool) -> bool {
+    applied < fenced || applied == fenced && named
+}
+
 /// The highest writer epoch this database's seat started serving. A writer starts only above it, so each epoch occupies
 /// the seat at most once: the writer a withdrawal consumes is the only one that ever served its epoch, and the seat never
 /// serves that epoch again. This is the seat's half of `RTDB.System.SuccessorCut.Final` (Verus `final_acknowledgement`).

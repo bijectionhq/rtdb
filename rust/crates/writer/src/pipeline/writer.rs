@@ -136,7 +136,7 @@ enum Submission {
     Inspect(Box<dyn FnOnce(&WriterCore) + Send>),
     Shutdown(Reply<()>),
     End(Reply<()>),
-    FenceForMove(Reply<super::FencedForMove>),
+    FenceForMove(super::MoveBasis, Reply<super::FencedForMove>),
     DrainFenceLineage { namespace: rtdb_typed::fence::FenceNamespace, rebuild: Uuid, reply: Reply<Lsn> },
     ResumeFenceLineage { namespace: rtdb_typed::fence::FenceNamespace, rebuild: Uuid, reply: Reply<()> },
     Flush(Reply<Option<LogPosition>>),
@@ -154,7 +154,7 @@ enum Submission {
 enum Control {
     Shutdown(Reply<()>),
     End(Reply<()>),
-    FenceForMove(Reply<super::FencedForMove>),
+    FenceForMove(super::MoveBasis, Reply<super::FencedForMove>),
     DrainFenceLineage { namespace: rtdb_typed::fence::FenceNamespace, rebuild: Uuid, reply: Reply<Lsn> },
 }
 
@@ -1248,8 +1248,8 @@ impl WriterHandle {
         if self.ended.load(std::sync::atomic::Ordering::Acquire) { no_writer() } else { pipeline_closed() }
     }
 
-    pub async fn fence_for_move(&self) -> Result<super::FencedForMove> {
-        self.control(Control::FenceForMove).await
+    pub async fn fence_for_move(&self, basis: super::MoveBasis) -> Result<super::FencedForMove> {
+        self.control(|reply| Control::FenceForMove(basis, reply)).await
     }
 
     pub async fn drain_fence_lineage(&self, namespace: rtdb_typed::fence::FenceNamespace, rebuild: Uuid) -> Result<Lsn> {
@@ -1718,7 +1718,7 @@ impl WriterRecoverySchedule {
 impl CutSubmissionKind {
     fn of(submission: &Submission) -> Self {
         match submission {
-            Submission::Shutdown(_) | Submission::End(_) | Submission::FenceForMove(_) => Self::ShutdownOrMove,
+            Submission::Shutdown(_) | Submission::End(_) | Submission::FenceForMove(..) => Self::ShutdownOrMove,
             Submission::Flush(_)
             | Submission::Park(_)
             | Submission::AfterCut(_)
@@ -1952,7 +1952,7 @@ impl Writer {
                     match control {
                         Control::Shutdown(reply) => Submission::Shutdown(reply),
                         Control::End(reply) => Submission::End(reply),
-                        Control::FenceForMove(reply) => Submission::FenceForMove(reply),
+                        Control::FenceForMove(basis, reply) => Submission::FenceForMove(basis, reply),
                         Control::DrainFenceLineage { namespace, rebuild, reply } => Submission::DrainFenceLineage { namespace, rebuild, reply },
                     }
                 } else if let Some(ordered) = barrier.take() {
@@ -2023,7 +2023,7 @@ impl Writer {
                                         Err(_) => {}
                                     }
                                 }
-                                if matches!(pending, Some(Control::Shutdown(_) | Control::End(_) | Control::FenceForMove(_))) {
+                                if matches!(pending, Some(Control::Shutdown(_) | Control::End(_) | Control::FenceForMove(..))) {
                                     turn.withdraw();
                                 } else {
                                     Box::pin(turn.commit(&mut database, &status)).await;
@@ -2182,8 +2182,8 @@ impl Writer {
                     let _ = reply.send(result);
                     return;
                 }
-                Submission::FenceForMove(reply) => {
-                    let result = Box::pin(database.seat_lifecycle().fence_for_move()).await;
+                Submission::FenceForMove(basis, reply) => {
+                    let result = Box::pin(database.seat_lifecycle().fence_for_move(basis)).await;
                     status.publish(&database);
                     let _ = reply.send(result);
                 }

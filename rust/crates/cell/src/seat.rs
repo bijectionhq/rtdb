@@ -79,8 +79,8 @@ impl Seat {
     }
 
     /// The seat's own jobs stop with its writer, and go on when the writer stays.
-    pub(crate) async fn fence_for_move(&self) -> Result<rtdb_writer::FencedForMove> {
-        let fenced = self.writes.fence_for_move().await;
+    pub(crate) async fn fence_for_move(&self, basis: rtdb_writer::MoveBasis) -> Result<rtdb_writer::FencedForMove> {
+        let fenced = self.writes.fence_for_move(basis).await;
         if !matches!(fenced, Ok(rtdb_writer::FencedForMove::NotFenced(_))) { self.handle.stop_tasks(); }
         fenced
     }

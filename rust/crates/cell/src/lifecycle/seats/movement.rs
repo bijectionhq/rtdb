@@ -35,7 +35,7 @@ impl Seats {
                 seated.seat
             }
         };
-        let fenced = match serving.fence_for_move().await {
+        let fenced = match serving.fence_for_move(rtdb_writer::MoveBasis::Settled).await {
             Ok(rtdb_writer::FencedForMove::NotFenced(error)) => return Err(error),
             fenced => fenced,
         };

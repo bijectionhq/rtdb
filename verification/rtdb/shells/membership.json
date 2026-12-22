@@ -312,7 +312,7 @@
         "rust/crates/writer/src/pipeline/park.rs"
       ],
       "require": {
-        "the source hands over its checked revision only after the keeper fence verifies": "fn fence_for_move\\([\\s\\S]*?let version = super::seat::seat_version\\(&seat\\)\\.await\\?;[\\s\\S]*?fenced_end\\(seat\\.log\\.verifier\\.as_ref\\(\\), &seat\\.segment\\(\\),\\s*seat\\.log\\.maintenance\\.fence\\(&seat\\.segment\\(\\)\\)\\.await\\.map_err\\(write_anomaly\\)\\?\\)\\?;\\s*Ok\\(MoveCut \\{ version, writer: seat\\.segment\\(\\)\\.genesis\\.writer, end \\}\\)",
+        "the source hands over its checked revision only after the keeper fence verifies": "fn fence_for_move\\([\\s\\S]*?let version = super::seat::seat_version\\(&seat\\)\\.await\\?;[\\s\\S]*?fenced_end\\(seat\\.log\\.verifier\\.as_ref\\(\\), &seat\\.segment\\(\\),\\s*seat\\.log\\.maintenance\\.fence\\(&seat\\.segment\\(\\)\\)\\.await\\.map_err\\(write_anomaly\\)\\?\\)\\?;[\\s\\S]*?if !fence_follows\\(applied\\.head\\.0, end\\.0, named\\) \\{\\s*return Err\\([\\s\\S]*?\\}\\s*Ok\\(MoveCut \\{ version, writer: segment\\.genesis\\.writer, end \\}\\)",
         "a move keeps its writer unless its fence was sent or seen": "let\\s+sent\\s+=\\s+if\\s+fenced\\.is_ok\\(\\)\\s+\\{\\s+FenceSent::Confirmed\\s+\\}\\s+else\\s+if\\s+self\\.database\\.db_log\\.seat\\(\\)\\.is_some_and\\(\\|seat\\|\\s+seat\\.stand\\(\\)\\.fence_seen\\(\\)\\)\\s+\\{\\s+FenceSent::Unconfirmed\\s+\\}\\s+else\\s+\\{\\s+FenceSent::NotSent\\s+\\};\\s+let\\s+kept\\s+=\\s+move_keeps_writer\\(sent,\\s+self\\.database\\.seat\\.phase\\.writer\\(\\)\\.is_some\\(\\)\\);\\s+if\\s+!kept\\s+\\{\\s+self\\.database\\.writes\\(\\)\\.withdraw_writer\\(\\);\\s+\\}[\\s\\S]*?Err\\(error\\)\\s+if\\s+kept\\s+=>\\s+FencedForMove::NotFenced\\(error\\),\\s+Err\\(error\\)\\s+=>\\s+FencedForMove::Unknown\\(error\\),"
       }
     },
@@ -353,7 +353,7 @@
         "rust/crates/cell/src/lifecycle/seats/movement.rs"
       ],
       "require": {
-        "a move releases the seat only when its fence is confirmed or unknown": "let\\s+fenced\\s+=\\s+match\\s+serving\\.fence_for_move\\(\\)\\.await\\s+\\{\\s+Ok\\(rtdb_writer::FencedForMove::NotFenced\\(error\\)\\)\\s+=>\\s+return\\s+Err\\(error\\),\\s+fenced\\s+=>\\s+fenced,\\s+\\};\\s+self\\.release\\(db\\)\\.await;\\s+let\\s+cut\\s+=\\s+fenced\\?\\.confirmed\\(\\)\\?;"
+        "a move releases the seat only when its fence is confirmed or unknown": "let\\s+fenced\\s+=\\s+match\\s+serving\\.fence_for_move\\(rtdb_writer::MoveBasis::Settled\\)\\.await\\s+\\{\\s+Ok\\(rtdb_writer::FencedForMove::NotFenced\\(error\\)\\)\\s+=>\\s+return\\s+Err\\(error\\),\\s+fenced\\s+=>\\s+fenced,\\s+\\};\\s+self\\.release\\(db\\)\\.await;\\s+let\\s+cut\\s+=\\s+fenced\\?\\.confirmed\\(\\)\\?;"
       }
     }
   ]

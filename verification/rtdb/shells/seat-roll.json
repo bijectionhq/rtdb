@@ -202,7 +202,7 @@
         "rust/crates/writer/src/pipeline/park.rs"
       ],
       "require": {
-        "a park and a move store the seat's votes before their fence": "seat\\.writer\\.keep_votes\\(\\)\\.await;[\\s\\S]*?keep_segment_evidence\\([\\s\\S]*?seat\\.stand\\(\\)\\.mark_fenced\\(\\);[\\s\\S]*?seat\\.writer\\.keep_votes\\(\\)\\.await;\\s*seat\\.stand\\(\\)\\.mark_fenced\\(\\);\\s*let\\s+\\(end,\\s+_\\)\\s+=\\s+fenced_end\\("
+        "a park and a move store the seat's votes before their fence": "seat\\.writer\\.keep_votes\\(\\)\\.await;[\\s\\S]*?keep_segment_evidence\\([\\s\\S]*?seat\\.stand\\(\\)\\.mark_fenced\\(\\);[\\s\\S]*?seat\\.writer\\.keep_votes\\(\\)\\.await;\\s*seat\\.stand\\(\\)\\.mark_fenced\\(\\);\\s*let\\s+\\(end,\\s+chain\\)\\s+=\\s+fenced_end\\("
       }
     },
     {

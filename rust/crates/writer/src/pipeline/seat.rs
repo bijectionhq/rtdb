@@ -189,7 +189,7 @@ pub(super) type SeatPhase = phase::Phase<Committed, Anomaly, SeatOpened, super::
 
 mod occupancy;
 pub use occupancy::{SeatEpochs, SeatOccupancy};
-pub(super) use occupancy::{FenceSent, move_keeps_writer};
+pub(super) use occupancy::{FenceSent, fence_follows, move_keeps_writer};
 
 impl SeatPhase {
     /// The seat's occupancy: the only place a phase is judged for residency.
@@ -1567,7 +1567,7 @@ async fn prewarmed_reader_promotes_to_writer_replaying_only_cutover_delta() {
     assert!((2..=4).contains(&delta), "expected 2 delta batches (plus at most 2 flush records), got {delta}");
 
     // Phase 2: Node A fences its segment cleanly, then Node B seals the successor epoch and promotes.
-    let fenced = writer_a.fence_for_move().await.unwrap().confirmed().unwrap();
+    let fenced = writer_a.fence_for_move(crate::MoveBasis::Settled).await.unwrap().confirmed().unwrap();
     let log_b = cell.logs.database_log(Arc::new(cell.logs.handle(2)), DATABASE);
     let sealed = log_b
         .heads
@@ -1686,7 +1686,7 @@ async fn prewarmed_reader_rejects_changed_branch_and_rehydrates_from_new_cold_ro
     for id in 1..=6 {
         writer_2.transact(put(id, "branch2")).await.unwrap();
     }
-    let fenced_2 = writer_2.fence_for_move().await.unwrap().confirmed().unwrap();
+    let fenced_2 = writer_2.fence_for_move(crate::MoveBasis::Settled).await.unwrap().confirmed().unwrap();
     let log_b = branch_2.logs.database_log(Arc::new(branch_2.logs.handle(2)), DATABASE);
     let logkeeper_contract::Sealed::Hot { head, writer } = log_b
         .heads
