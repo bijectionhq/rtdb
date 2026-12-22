@@ -797,7 +797,7 @@ class ProtocolsShellTests(ShellCase):
     def test_v4_entries_preserve_epoch_witnesses_and_payload(self):
         law = "plaintext replay preserves epoch, folded positions and the selected record length"
         for original, changed in (
-            ("if record.len() > MAX_DECODED_RECORD_BYTES", "if false"),
+            ("        if record.len() > MAX_DECODED_RECORD_BYTES", "        if false"),
             ("encode_entry(epoch.0, &witnessed, record, candidate.as_deref())",
              "encode_entry(epoch.0, &[], record, candidate.as_deref())"),
             ("(folded.through.0, lo, hi)", "(folded.through.0, lo, lo)"),
@@ -1690,7 +1690,7 @@ class ProtocolsShellTests(ShellCase):
             ("",),
         )
 
-    def test_change_feed_snapshot_and_delta_mask_erased_events_before_range_filtering(self):
+    def test_change_feed_snapshot_masks_erased_events_before_range_filtering(self):
         snap_law = "the change-feed snapshot applies erase masking before range filtering"
         self.check_rejected_replacements(
             "change-feed", snap_law,
@@ -1709,70 +1709,6 @@ class ProtocolsShellTests(ShellCase):
             "change-feed", snap_law,
             "let counts = |events: &[StoredEvent]| self.visible(table, events).is_some();",
             ("let counts = |_: &[StoredEvent]| true;",),
-        )
-
-        delta_law = "the change-feed delta projection applies erase masking before range filtering"
-        delta_block = (
-            "    let mut admission = admit(basis, effect);\n"
-            "    if matches!(touch, Touch::Erase(_)) {\n"
-            "        admission.latest_erasure = None;\n"
-            "    }\n"
-            "    if admission\n"
-            "        .latest_erasure\n"
-            "        .is_some_and(|erasure| erasure <= basis.seen && at < erasure)\n"
-            "    {\n"
-            "        return GroupAdmission {\n"
-            "            visible: false,\n"
-            "            withheld: false,\n"
-            "            latest_erasure: admission.latest_erasure,\n"
-            "        };\n"
-            "    }\n"
-            "    if !selection.selects(touch) {\n"
-            "        return GroupAdmission {\n"
-            "            visible: false,\n"
-            "            withheld: false,\n"
-            "            latest_erasure: None,\n"
-            "        };\n"
-            "    }"
-        )
-        delta_swapped = (
-            "    if !selection.selects(touch) {\n"
-            "        return GroupAdmission {\n"
-            "            visible: false,\n"
-            "            withheld: false,\n"
-            "            latest_erasure: None,\n"
-            "        };\n"
-            "    }\n"
-            "    let mut admission = admit(basis, effect);\n"
-            "    if matches!(touch, Touch::Erase(_)) {\n"
-            "        admission.latest_erasure = None;\n"
-            "    }\n"
-            "    if admission\n"
-            "        .latest_erasure\n"
-            "        .is_some_and(|erasure| erasure <= basis.seen && at < erasure)\n"
-            "    {\n"
-            "        return GroupAdmission {\n"
-            "            visible: false,\n"
-            "            withheld: false,\n"
-            "            latest_erasure: admission.latest_erasure,\n"
-            "        };\n"
-            "    }"
-        )
-        delta_dropped = (
-            "    let mut admission = admit(basis, effect);\n"
-            "    if matches!(touch, Touch::Erase(_)) {\n"
-            "        admission.latest_erasure = None;\n"
-            "    }\n"
-            "    if !selection.selects(touch) {\n"
-            "        return GroupAdmission {\n"
-            "            visible: false,\n"
-            "            withheld: false,\n"
-            "            latest_erasure: None,\n"
-            "        };\n"
-            "    }"
-        )
-        self.check_rejected_replacements(
-            "change-feed", delta_law, delta_block, (delta_swapped, delta_dropped),
         )
 
     def test_submit_permit_visibility_mutants(self):

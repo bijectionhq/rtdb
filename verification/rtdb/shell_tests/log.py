@@ -1567,6 +1567,15 @@ class LogShellTests(ShellCase):
             "        self.commit_head(Replaced::unsealed(before), bytes, &KeepersOnRecord::nothing()).await",
             ("        self.store.put_if(before.key(), bytes, Condition::Matches(before.tag().clone())).await",),
         )
+        for law, original, mutant in (
+            ("a pending restore is lost only under a verified certificate of its segment",
+             "certificate.verify(&segment, working.version, self.verifier.as_ref())", "Ok::<(), Refusal>(())"),
+            ("a settled restore is given up only where its key records that it was",
+             "if self.database.fork_history().given_up(committed.retry).await? {", "if true {"),
+            ("a writer that asks the keepers for space appends a Beacon as a control",
+             "Relief::Probe => Box::pin(database.writes().append_control(epoch, Record::Beacon)).await,", "Relief::Probe => Ok(()),"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (mutant,))
         for law, original, mutants in (
             ("the head handle has no act beside the four", "        self.0.set_annex(db, expected, annex).await",
              ("        self.0.replace_register(db, expected, annex).await",)),
@@ -1584,12 +1593,20 @@ class LogShellTests(ShellCase):
              ("        self.port.call_member(member, request).await",)),
             ("a head object is written over in five places", "            let tag = self.commit_head(replaced, encoded, &on_record).await?.into_tag();",
              ("            self.commit_head(again, encoded.clone(), &on_record).await?;\n            let tag = self.commit_head(replaced, encoded, &on_record).await?.into_tag();",)),
-            ("evidence and a private restore write the head in six places", "        self.write_head(&object, published).await.map_err(read_error).map_err(crate::log_error)?;",
+            ("evidence and a private restore write the head in seven places", "        self.write_head(&object, published).await.map_err(read_error).map_err(crate::log_error)?;",
              ("        self.write_head(&object, published.clone()).await.map_err(read_error).map_err(crate::log_error)?;\n"
               "        self.write_head(&object, published).await.map_err(read_error).map_err(crate::log_error)?;",)),
             ("beside those the store takes a directory, a cursor and an unborn fence",
              "                    return self.store.put_if(key, bytes, condition).await;",
              ("                    return self.store.put_if(&head_key(&receipt.child), bytes, condition).await;",)),
+            ("one place finds a pending restore lost",
+             "            Err(refusal) => HiddenRestore::Unproven { refusal, segment },\n        })",
+             ("            Err(_) => HiddenRestore::Lost(LostRestore { retry, base, segment, claim }),\n        })",)),
+            ("a restore is given up by the holder of its loss or of its settled fence",
+             "        let private = self.for_restore(&claim).map_err(crate::log_anomaly)?;\n        match private.maintenance.fence(&segment).await {",
+             ("        claim.give_up().await.map_err(crate::log_anomaly)?;\n        match self.maintenance.fence(&segment).await {",)),
+            ("no other module gives a restore up", "        self.segment_keys.delete(dead).await.map_err(segment_key_error_to_anomaly)",
+             ("        claim.give_up().await.map_err(crate::log_anomaly)",)),
             ("the other parts of the register write only objects of their own", "        let key = preparations_key(db);\n        for _ in 0..MAX_HEAD_CAS_ATTEMPTS {",
              ("        let key = head_key(db);\n        for _ in 0..MAX_HEAD_CAS_ATTEMPTS {",)),
         ):

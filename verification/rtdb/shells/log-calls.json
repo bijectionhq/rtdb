@@ -74,7 +74,7 @@
       },
       "forbid": {
         "a head object is written over in five places": "\\A(?:(?!^#\\[cfg\\(test\\)\\]\\nmod \\w+ \\{)[\\s\\S])*?(?:\\.commit_head\\((?:(?!^#\\[cfg\\(test\\)\\]\\nmod \\w+ \\{)[\\s\\S])*?){6}",
-        "evidence and a private restore write the head in six places": "\\A(?:(?!^#\\[cfg\\(test\\)\\]\\nmod \\w+ \\{)[\\s\\S])*?(?:\\.write_head\\((?:(?!^#\\[cfg\\(test\\)\\]\\nmod \\w+ \\{)[\\s\\S])*?){7}",
+        "evidence and a private restore write the head in seven places": "\\A(?:(?!^#\\[cfg\\(test\\)\\]\\nmod \\w+ \\{)[\\s\\S])*?(?:\\.write_head\\((?:(?!^#\\[cfg\\(test\\)\\]\\nmod \\w+ \\{)[\\s\\S])*?){8}",
         "beside those the store takes a directory, a cursor and an unborn fence": "\\A(?:(?!^#\\[cfg\\(test\\)\\]\\nmod \\w+ \\{)[\\s\\S])*?\\bstore\\s*\\.\\s*(?:put_if|put|delete)\\((?!&self\\.directory_key\\(domain\\)\\?, bytes, condition\\)|&key, bytes, condition\\)|key, bytes, condition\\))"
       }
     },
@@ -87,6 +87,63 @@
       ],
       "forbid": {
         "the other parts of the register write only objects of their own": "\\b(?:commit_head|write_head)\\(|\\blet key = (?:\\w+::)*head_key\\(|\\bput_if_exact\\((?!self\\.store\\.as_ref\\(\\), &key, )"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/database_scope.rs"
+      ],
+      "require": {
+        "a pending restore is lost only under a verified certificate of its segment": "Ok\\(match\\s+certificate\\.verify\\(\\&segment,\\s+working\\.version,\\s+self\\.verifier\\.as_ref\\(\\)\\)\\s+\\{(?:(?!\\n    \\}\\n)[\\s\\S])*?Ok\\(\\(\\)\\)\\s+=>\\s+HiddenRestore::Lost\\(LostRestore\\s+\\{\\s+retry,\\s+base,\\s+segment,\\s+claim\\s+\\}\\),"
+      },
+      "forbid": {
+        "one place finds a pending restore lost": "(?:\\bLostRestore \\{[\\s\\S]*?){2}",
+        "a restore is given up by the holder of its loss or of its settled fence": "(?:\\.give_up\\([\\s\\S]*?){3}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/*/src/**/*.rs"
+      ],
+      "exclude": [
+        "rust/crates/*/src/**/tests.rs",
+        "rust/crates/*/src/**/tests/**/*.rs",
+        "rust/crates/*/src/**/test_support/**/*.rs",
+        "rust/crates/log/src/database_scope.rs"
+      ],
+      "forbid": {
+        "no other module gives a restore up": "\\.give_up\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/restore.rs"
+      ],
+      "require": {
+        "a settled restore is given up only where its key records that it was": "if\\s+self\\.database\\.fork_history\\(\\)\\.given_up\\(committed\\.retry\\)\\.await\\?\\s+\\{\\s+committed\\.finish_giving_up\\(\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/*/src/**/*.rs"
+      ],
+      "exclude": [
+        "rust/crates/*/src/**/tests.rs",
+        "rust/crates/*/src/**/tests/**/*.rs",
+        "rust/crates/*/src/**/test_support/**/*.rs",
+        "rust/crates/writer/src/pipeline/restore.rs"
+      ],
+      "forbid": {
+        "only that place finishes a recorded give-up": "\\.finish_giving_up\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/writer.rs"
+      ],
+      "require": {
+        "a writer that asks the keepers for space appends a Beacon as a control": "async\\s+fn\\s+relieve_log\\((?:(?!\\n    \\}\\n)[\\s\\S])*?Relief::Probe\\s+=>\\s+Box::pin\\(database\\.writes\\(\\)\\.append_control\\(epoch,\\s+Record::Beacon\\)\\)\\.await,",
+        "a control append carries no decision": "fn\\s+reserve_control\\((?:(?!\\n    \\}\\n)[\\s\\S])*?decision:\\s+None,"
       }
     }
   ]

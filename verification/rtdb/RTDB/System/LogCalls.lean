@@ -113,7 +113,8 @@ inductive Call where
   | retireUnborn
   /-- `HeadActs::set_annex`. -/
   | annex
-  /-- `Writer::append`, from the seat. -/
+  /-- `Writer::append`, from the seat: a decided batch, a control or a Beacon. A writer that decides nothing and holds
+  releasable log also appends a Beacon, to hear whether the keepers are crowded. -/
   | append
   /-- `Maintenance::fence`. -/
   | fence
@@ -129,7 +130,8 @@ inductive Call where
   | control
   /-- `ScopedHeadRegisters::{publish_birth, publish_last_restore}`. -/
   | evidence
-  /-- The claim and the cancel of a private restore, and each call through its handle. -/
+  /-- The claim and the cancel of a private restore, the release of one whose own segment is lost, and each call through
+  its handle. -/
   | restore
   /-- `OwnKeepers::ask_empty`: keeper `k` is asked about segment `S`. -/
   | askEmpty (k S : Nat)
