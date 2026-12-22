@@ -313,6 +313,8 @@ The file `reserve` in the keeper's data directory holds that disk space.
 Do not delete it: without it a keeper on a full disk does not start until space is freed.
 Each start claims the keeper's entry under `hint/<cell>/` before it answers.
 After a quick restart it waits until the last entry expires, up to `hint_ttl_secs` (30 seconds), within the 240 seconds that its unit has to start.
+A running keeper that cannot reach that entry for `hint_ttl_secs` answers nobody, neither appends nor reads nor fences, until it reaches it again.
+So an outage of the registers bucket that lasts longer stops the databases of the cell until it ends, also for reads that need a keeper.
 Never start a copy of a keeper's data directory.
 A keeper that finds its disk older than its entry moves the data to `refused-<number>` in its data directory, exits, and starts again as an empty store.
 That directory still holds the records of the refused store.
@@ -343,7 +345,7 @@ No order lets two writers be live, because each segment names its window and eve
 A keeper that restarts can be silent for `hint_ttl_secs` (30 seconds) plus the time of its start, and its unit allows 240 seconds for both.
 A declared loss can wait for less than that, so a keeper that only restarts may not answer in time to refute it.
 Wait longer than `hint_ttl_secs` plus a start before you name a silent keeper, and establish that its instance is terminated.
-Silence alone is never evidence.
+Silence alone is never evidence: a keeper that cannot reach the registers bucket is silent and alive.
 
 === Keeper metrics
 
