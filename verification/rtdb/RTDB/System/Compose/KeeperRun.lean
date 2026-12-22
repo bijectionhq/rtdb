@@ -5,6 +5,10 @@ set_option autoImplicit false
 /-!
 # Every run of the keepers is a log trace of the backend
 
+**For Bijection only.** `Names`, `moves_of_step`, `Execution.realizes` and `served_framed` number an epoch by the version of the register, which production does not.
+RTDB uses `RecordedRun` and `RecordedJournal.served_framed` instead. They stay while Bijection's pin of RTDB imports them, and go when that pin has moved.
+`Execution`, `Framed`, `step_shape` and `Clean` are shared by both.
+
 Bijection's flagship (`LostAckRun`) quantifies over a `LogRun`: service states joined by
 `LogkeeperJournal.Moves` from a cold keeper and a zero floor. This module says which facts about an
 execution make it one, so that nobody has to exhibit the `Act` of each step.

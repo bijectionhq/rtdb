@@ -3141,6 +3141,7 @@ Bijection's lost-acknowledgement theorem quantifies over a `LogRun`.
 `RTDB.System.Compose.KeeperRun.Execution.realizes` builds its fields from the three facts below, so no act has to be exhibited.
 A replaced writer's late write to its own old segment is a quiet step (`late_write`), and an epoch is the register version the step ran under.
 In `RTDB.System.Compose.RecordedJournal` it is the epoch that the head recorded, which a roll keeps (`Moves.recorded`). The log of a run there is a log trace too (`older`), and the run is one installed history with those epochs (`timeline`).
+`RecordedRun.realizes` builds such a run from the same three facts and the rule of `sealed_epoch` over the heads. `RecordedWitness` is one that contains a roll. The machine with the register version stays for Bijection's pin only.
 
 | Trusted | Where | What would discharge it |
 | --- | --- | --- |

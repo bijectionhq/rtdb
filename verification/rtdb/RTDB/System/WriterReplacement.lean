@@ -49,7 +49,7 @@ derives `Places` from the answer of one `HeadActs::replace`: its receipt names t
 a new epoch. Production records the version of the head, and a roll keeps its epoch. `recorded_timeline` is the history
 with the epochs that the heads record (`Log.RecordedEpochs`), and `Shown.reads` gives `SeatOwnership.Reads` over it. So
 nothing about the numbering is left in the premise about the store. `replaced_writer_is_refused` holds for any
-`Timeline` and still takes `Reads` as given.
+`Timeline` and still takes `Reads` as given. `writer_replacement_by_records` is `writer_replacement` with that history.
 
 Lean was not run on this file.
 -/
@@ -266,6 +266,23 @@ theorem recorded_timeline (hash : ChainInjective H) {key : W → Nat} (keyInj : 
     (fun i => records.backs hash (b.reachable (Nat.min_le_right i n))
       (b.between (Nat.min_le_right i n) (Nat.le_refl n)))
 
+/-- **Writer replacement, with the epochs that the heads record.** `writer_replacement` gives some installed history. This
+one has the recorded epochs, so a decoded head and a request speak of it. -/
+theorem writer_replacement_by_records {t : Execution W R X} (native : Native H d0 t) (hash : ChainInjective H)
+    {key : W → Nat} (keyInj : ∀ w1 w2, key w1 = key w2 → w1 = w2) {number epoch : Nat → Nat}
+    (rise : ∀ v w, v < w → number v < number w) {n : Nat} (length : n ≤ t.length)
+    (records : ∀ G, Built H d0 t n G → RTDB.Log.RecordedEpochs.Recorded number epoch (inRun t G n)) :
+    ∃ G, Built H d0 t n G ∧
+      (∃ line : Timeline H d0 key (fun i => inRun t G (min i n)),
+        ∀ i S k, (inRun t G (min i n)).installed S = some k → (line.prefixAt i).tenure.epochOf S = epoch S) ∧
+      ∀ (w : Setting Nat W R D X) (x : _root_.Logkeeper.ReplacedWriter.Trace Nat W R D X) (a e : Nat),
+        Places w t G a e n → LogkeeperOwes H d0 t G n w x → DeploymentOwes H d0 w x → RtdbOwes H d0 x.calls →
+        Available w → ∀ first second, w.genesis.base ≤ first → first < second →
+          (w.heard first ∨ Committed w.now w.S first) → (w.heard second ∨ Committed w.now w.S second) →
+          Replaced H d0 w first second := by
+  obtain ⟨G, b, _, replaced⟩ := writer_replacement native hash keyInj length
+  exact ⟨G, b, recorded_timeline hash keyInj rise b (records G b), replaced⟩
+
 /-- **A replaced writer is refused, from what the register recorded.** `replaced_writer_is_refused` with the history
 built from the records, so each observation needs only what the store promises (`Shown`). -/
 theorem replaced_writer_is_refused_by_records {K : Type} [DecidableEq K] (hash : ChainInjective H) {key : W → Nat}
@@ -313,6 +330,7 @@ theorem contract_of_run {t : Execution W R X} (native : Native H d0 t) (hash : C
 #print axioms replaced_writer_is_refused
 #print axioms Shown.reads
 #print axioms recorded_timeline
+#print axioms writer_replacement_by_records
 #print axioms replaced_writer_is_refused_by_records
 #print axioms contract_of_run
 

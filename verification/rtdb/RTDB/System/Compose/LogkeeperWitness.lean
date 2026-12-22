@@ -5,6 +5,10 @@ set_option autoImplicit false
 /-!
 # A concrete run of the Logkeeper-backed backend
 
+**For Bijection only.** `states`, `acts` and `moves` number an epoch by the version of the register, which production does not.
+RTDB uses `RecordedWitness` instead. They stay while Bijection's pin of RTDB imports them, and go when that pin has moved.
+The keeper states and steps are shared by both.
+
 One log trace of `LogkeeperJournal.backend hash [] home others`, one `Act` per log action, for the
 flagship witness. Every keeper state is a concrete term built step by step from `Sys.init`, so
 slot, version and answer facts close by evaluation (`rfl`).

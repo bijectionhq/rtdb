@@ -1,5 +1,5 @@
 import Logkeeper.ReplacedWriter
-import RTDB.System.Compose.LogkeeperJournal
+import RTDB.System.Compose.RecordedJournal
 
 set_option autoImplicit false
 
@@ -13,6 +13,7 @@ Logkeeper's `replaced_writer` takes one structure of premises for each owner. Th
   (`sealed_by`), and that step has both guards. A deployment run that contains the CAS needs no premise about the
   register beside the run. The premise did not vanish. It is the guard of one step of `KeeperRun.Execution`, so
   that production refines those steps is what remains to prove of the head register and the key home.
+  `register_of_recorded_moves` is the same for `RecordedJournal`, where a roll is a move of its own.
 * `ImageFolds` says that the image behind a checkpoint folds to the digest it carries. `image_folds` derives it
   from two facts about how RTDB writes a root. `Roots` is the first: a root's digest is the digest of the root before
   it, or of the birth, linked over the frames between the two cuts. The second is that the image holds the records of
@@ -91,6 +92,15 @@ theorem register_of_moves {V : Type} {H : ChainHash D (Database.Slot V)} (inj : 
   · rw [← before, ← after] at step
     rw [← before] at reach
     exact register_of_step (reachable_inv inj reach) step
+
+/-- The same from a move of the deployment with the recorded epochs, a roll included. -/
+theorem register_of_recorded_moves {V : Type} {H : ChainHash D (Database.Slot V)} (inj : ChainInjective H)
+    {w : Setting Nat W (Database.Slot V) D X} {home : DatabaseId} {stored : Nat → Nat}
+    {c u : RecordedJournal.Service W V X} {a : RecordedJournal.Act} (reach : Reachable H d0 c.log.keeper)
+    (move : RecordedJournal.Moves H d0 home stored c a u) (before : w.before = c.log.keeper)
+    (after : w.after = u.log.keeper) : Register w := by
+  obtain ⟨_, old⟩ := move.older ⟨0, 0⟩
+  exact register_of_moves inj reach old before after
 
 end Register
 

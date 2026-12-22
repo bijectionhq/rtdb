@@ -3580,3 +3580,6 @@ Written, not run (no cargo, no terraform under the owner rule):
 - proof(tx,fold-persisted): `staged_from` has a definition, and a frozen tail holds each row that a replaying node has live through the cut. No statement of production Rust changed. Nothing was compiled, proved or run.
   Owes Verus `root_cover` (new module `written`, fourteen laws, new controls `a_receipt_row_without_its_receipt`, `staged_rows_without_their_batch_time` and `a_tail_frozen_before_its_cut`) and `retained_watch_ack`, whose captured `judged.rs` changed.
   Stays a contract: that `db_writer::stage` writes the rows its record says. A test compares two stagings, and no proof reads the Arrow buffers.
+- proof(compose): RTDB's half moves to the deployment with the recorded epochs. `RecordedRun.realizes`, `RecordedWitness.moves` (a run with a roll), `ReplacedWriter.register_of_recorded_moves`, `TrimRelease.released_moves` and `WriterReplacement.writer_replacement_by_records` are new. No earlier statement changed. Not elaborated.
+  Owes `lake build RTDB` for those five modules and `check_inventory.py`.
+  Open: `RecordedWitness` is a trace of the log. No run of the whole deployment with its sessions is exhibited. The old machine goes when Bijection's pin of RTDB has moved.

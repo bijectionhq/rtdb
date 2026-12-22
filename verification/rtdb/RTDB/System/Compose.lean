@@ -24,6 +24,8 @@ import RTDB.System.Compose.StampedHistory
 import RTDB.System.Compose.TrimRelease
 import RTDB.System.Compose.SignedLog
 import RTDB.System.Compose.ReplacedWriter
+import RTDB.System.Compose.RecordedRun
 import RTDB.System.Compose.LogkeeperWitness
+import RTDB.System.Compose.RecordedWitness
 import RTDB.System.Compose.Lifecycle
 import RTDB.System.Compose.RecoveryStore

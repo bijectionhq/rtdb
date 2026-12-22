@@ -7,6 +7,10 @@ set_option autoImplicit false
 /-!
 # A Logkeeper-backed deployment backend
 
+**For Bijection only.** `backend` and the theorems over its runs number an epoch by the version of the register, which
+production does not. RTDB uses `RecordedJournal.backend` instead. They stay while Bijection's pin of RTDB imports them,
+and go when that pin has moved. The log service, the journal and the theorems about a `Trace` are shared by both.
+
 `backend H d0 home others` is a `Compose.Backend` whose log is the ideal Logkeeper system of
 the one database `home`, born `Cold{empty}`, together with the retained floor RTDB has released
 (`Service`). It serves only `home`'s requests (`Moves.own`), and every other database sees an

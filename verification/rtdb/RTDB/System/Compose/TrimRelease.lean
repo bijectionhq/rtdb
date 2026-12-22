@@ -1,4 +1,4 @@
-import RTDB.System.Compose.KeeperRun
+import RTDB.System.Compose.RecordedJournal
 
 set_option autoImplicit false
 
@@ -17,6 +17,7 @@ checkpoint holds (`trim_cut.rs`, spec `trim_limit`, link area `trim_release`).
 * `released_covered`: a floor released through a verified checkpoint is covered (`CheckpointCovers.of_verified`
   and `CheckpointCovers.mono`).
 * `Released`, `released_step`: a floor move by the trim basis is the floor arm of `Execution.next`.
+* `released_moves`: the same move of the deployment with the recorded epochs.
 * `execution_reachable`: every keeper state of an `Execution` is reachable, so `released_step` applies at each step.
 
 Read, not proved: that `confirm_trim`'s `name_checkpoint` is `Checkpoint.Verified` at the keepers' state of the release
@@ -65,6 +66,16 @@ theorem released_step (inj : ChainInjective H) {keeper : Sys Nat W (Database.Slo
     rw [at_limit]
     exact released_covered inj reach verified most
 
+/-- **A release is a move of the deployment with the recorded epochs**, and it changes no epoch. -/
+theorem released_moves (inj : ChainInjective H) {home : DatabaseId} {stored : Nat → Nat}
+    {s : RecordedJournal.Service W V X} (reach : Reachable H d0 s.log.keeper) {next : Nat}
+    (released : Released H d0 s.log.keeper s.log.floor next) :
+    ∃ a, RecordedJournal.Moves H d0 home stored s a ⟨{ s.log with floor := next }, s.epochs⟩ := by
+  rcases released_step inj reach released with same | ⟨up, covered⟩
+  · subst same
+    exact ⟨_, .idle s⟩
+  · exact ⟨_, .reclaim s next up covered⟩
+
 /-- Every keeper state of an execution is reachable from the cold birth. -/
 theorem execution_reachable (e : KeeperRun.Execution H d0 W X) : ∀ n, Reachable H d0 (e.keeper n)
   | 0 => by
@@ -82,6 +93,7 @@ theorem a_floor_past_the_checkpoint_is_not_released : limit 10 12 = 10 ∧ limit
 
 #print axioms released_covered
 #print axioms released_step
+#print axioms released_moves
 #print axioms execution_reachable
 
 end RTDB.System.Compose.TrimRelease
