@@ -357,9 +357,12 @@ impl ResidualSweep {
         let saved = observed_cursor.as_ref().map(|(entry, _)| entry).filter(|entry| entry.scope == scope);
         let after = saved.and_then(|entry| entry.after).map(|id| SegmentId(id.as_u128()));
         let mut attempted = after;
+        let ledger = &records;
         let page = log.retire_pre_barrier_keys(
             &self.auth,
-            |id| register_segment_for_collection(&records, db, id, barrier.base, drop_limit, async {
+            |id| register_segment_for_collection(ledger, db, id, barrier.base, drop_limit, async move {
+                // A listing names no keeper, so the members recorded at the installation become the row's.
+                ledger.take_over_listed(log, id).await?;
                 let reporter = database.options.due_reporter.as_ref().ok_or_else(|| {
                     Anomaly::from_code(crate::errors::FLUSH, "Segment retirement has no collection reporter")
                 })?;

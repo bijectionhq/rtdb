@@ -177,7 +177,7 @@ A private restore uses its published base for this bound until it exposes its wo
 After exposure, the closed claim can have no further private readback.
 Its retirement cutoff is the exposed version, preserving any preparations for a new public seal at that version.
 A failed cleanup can retain old preparations until a later seal advances the cutoff.
-The census lists the head prefix. Preparations and retained content-addressed annex evidence live under the separate head-annex prefix.
+The census lists the head prefix. Preparations, the members of installed segments and retained content-addressed annex evidence live under the separate head-annex prefix.
 The passive scoped register binds once to the tier client and keeps its served database as the source of cell and pool.
 The host checks that client and certificate node before sharing its address with the routed revocation ledger.
 The served exception compares full placement, including the pool name omitted from a head key.

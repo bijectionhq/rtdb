@@ -87,6 +87,14 @@ pub fn release_complete(key_tombstoned: bool, members: &[MemberBytes]) -> bool {
     true
 }
 
+/// Whether an ended log's drop journal alone settles the log. The caller skips the key listing on `true`. A segment whose
+/// members are recorded or owed outside the journal can still have a live key, which only that listing finds, so the
+/// caller relies on there being none. `tiled` says that the settled rows cover the log from its start to its end.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (tiled && !recorded && !owed_outside_journal)))]
+pub fn journal_settles_log(tiled: bool, recorded: bool, owed_outside_journal: bool) -> bool {
+    tiled && !recorded && !owed_outside_journal
+}
+
 /// Whether an ended database can be forgotten. The caller deletes the last record that leads to its log on `true`, so it
 /// relies on no key being left to drop, after which no new row can appear, and on no keeper owing a dropped segment.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (keys_settled && !keepers_owe)))]

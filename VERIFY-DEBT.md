@@ -2663,3 +2663,7 @@ Written, not run (no cargo, no terraform under the owner rule):
 
 - verify(shells): bind 14 source rules to the code they moved with.
   Owes `python3 verification/rtdb/shell_gate.py` and `python3 verification/rtdb/shell_gate.py --selftest`. The rules and most of their mutants were matched as text by a script. Nothing was run.
+- feat(reclaim)!: record a segment's keepers before the head swap that installs it, and turn the record into a keeper-release row before any sweep deletes a listed key. Nothing was compiled, proved or run.
+  Owes `cargo test --locked -p rtdb-log -p rtdb-reclaim-ledger -p rtdb-writer -p rtdb-cell -p rtdb-host -p rtdb-erasure` (new: `an_entry_names_its_own_pool_and_goes_only_by_name`, `one_segment_never_changes_its_members`, `a_journal_settles_a_log_only_without_a_segment_outside_it`), Verus `reclaim_kernel` with its controls, `lake build RTDB` for `RTDB.Reclaim.SegmentCustody`, and the `shard-disposal`, `restorable-floor`, `floor-evidence` and `terminal-successor` shell gates with their mutants.
+  A database born before this change has no `installed-keepers` object, and its next wake or roll is refused as unprovisioned. Installations are reset, so none is migrated.
+  No test ends a log whose keepers are all unreachable while an older segment is still live. The added write on each wake and roll is not measured.

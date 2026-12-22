@@ -199,6 +199,24 @@ impl DatabaseLog {
         }
     }
 
+    /// The keepers of every segment that a head of this database installed or tried to install, until
+    /// [`Self::forget_installed_keepers`]. A segment that is in neither this answer nor the collection ledger never held
+    /// a record. Empty on a handle without the head registers, which installs through none.
+    pub async fn installed_keepers(&self) -> ReadResult<Vec<SegmentKeepers>> {
+        match &self.scoped_heads {
+            Some(heads) => heads.installed_keepers(&self.db).await,
+            None => Ok(Vec::new()),
+        }
+    }
+
+    /// Forgets the keepers of `segments`, for which the collection ledger already holds a row.
+    pub async fn forget_installed_keepers(&self, segments: &[SegmentId]) -> ReadResult<()> {
+        match &self.scoped_heads {
+            Some(heads) => heads.forget_installed_keepers(&self.db, segments).await,
+            None => Ok(()),
+        }
+    }
+
     /// Asks each member of `kept` in `owed` once to drop the segment, and answers those that store nothing of it. `erased`
     /// shows that the segment's key is tombstoned in both regions, so nothing readable is lost. `NotInScope` when the
     /// segment belongs to another pool, whose nodes ask instead.

@@ -682,7 +682,7 @@ fn effective_register_bucket_policy_preserves_conditional_heads_and_annexes() {
     let keys = |db: &DbRef| {
         let control = rtdb_log::scoped_head::control_record_key(db, [0; 32]);
         let (annex, _) = control.rsplit_once('/').unwrap();
-        [logkeeper::locator::head_key(db), format!("{annex}/seal-preparations"), control]
+        [logkeeper::locator::head_key(db), format!("{annex}/seal-preparations"), format!("{annex}/installed-keepers"), control]
     };
     let bucket = section(None, "bucket");
     let tls = [("aws:SecureTransport", "true")];

@@ -2,6 +2,7 @@ mod annex_records;
 mod annex_step;
 mod cut;
 mod evidence;
+mod installed_keepers;
 mod marks;
 mod restore;
 mod restore_debt;
@@ -1639,7 +1640,13 @@ impl ScopedHeadRegisters {
             let roll = envelope.and_then(SealEnvelope::roll);
             let current = match &condition {
                 Condition::Matches(expected) => {
-                    let Some((before, tag)) = self.store.get(key).await? else { return Err(RegisterError::Lost); };
+                    // A segment's members are durable before the swap that installs it, so a segment that can hold a
+                    // record can always be dropped from its keepers. The two calls run together to save a round trip.
+                    let installs = async {
+                        if envelope.is_some() { self.record_installed_keepers(&next).await } else { Ok(()) }
+                    };
+                    let (held, ()) = futures::try_join!(self.store.get(key), installs)?;
+                    let Some((before, tag)) = held else { return Err(RegisterError::Lost); };
                     if &tag != expected { return Err(RegisterError::Lost); }
                     Some((before, tag))
                 }

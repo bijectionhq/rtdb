@@ -114,10 +114,11 @@ impl ScopedHeadRegisters {
             self.provision_if_absent(&self.cursor_key(db, kind)?, Bytes::from_static(&[0; 16])).await?;
         }
         let empty = serde_json::to_vec(&SealPreparations::default()).map_err(|_| malformed())?;
-        self.provision_if_absent(&preparations_key(db), empty.into()).await
+        self.provision_if_absent(&preparations_key(db), empty.into()).await?;
+        self.provision_installed_keepers(db).await
     }
 
-    async fn provision_if_absent(&self, key: &str, empty: Bytes) -> Result<(), RegisterError> {
+    pub(super) async fn provision_if_absent(&self, key: &str, empty: Bytes) -> Result<(), RegisterError> {
         for _ in 0..MAX_HEAD_CAS_ATTEMPTS {
             match self.store.put_if(key, empty.clone(), Condition::Absent).await {
                 Ok(_) | Err(RegisterError::Lost) => return Ok(()),
@@ -331,7 +332,10 @@ mod tests {
         assert_eq!(registers.read_preparations(&sibling_key).await.err(),
             Some(RegisterError::unprovisioned(sibling_key)));
 
-        let mut expected = [control_record_key(&db, control.digest), preparations_key(&db)];
+        let mut expected = [
+            control_record_key(&db, control.digest), preparations_key(&db), logkeeper::locator::head_annex_key(&db, "installed-keepers"),
+            MaintenanceCursor::Retirement.key(&db), MaintenanceCursor::Orphan.key(&db),
+        ];
         expected.sort();
         let (heads, annexes): (Vec<_>, Vec<_>) = store.keys().into_iter()
             .partition(|key| key.starts_with(HeadCensus::PREFIX));

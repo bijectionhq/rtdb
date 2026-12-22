@@ -272,6 +272,9 @@ entity KeeperRelease {
     -- What the keepers of one dropped segment still store. This row alone owns that fact, and a second row owns it because the segment's journal row settles with its key and is swept with the database's journal.
     -- The row is written before the first drop. It holds the segment's identity and one state per genesis member, and its key names the segment's pool. It needs no checkpoint: a keeper frees the segment because the segment's key is dead.
     -- A segment of an ended database gets the same row, a declared loss and a segment known only by name included.
+    -- The head's annex records the members of every segment before the head swap that installs it, so before its first record (installed-keepers). The record of a segment goes only after its row is stored.
+    -- A sweep that finds a key only by listing learns no member from it. It turns the record into a row before it deletes the key. A listed segment without a record or a row was never installed and never held a record.
+    -- An ended log settles from its journal alone only when no record is left and no row names a segment outside the journal (release::journal_settles_log). Otherwise the complete key listing settles it.
     -- The segment key is then destroyed in both regions, by a node of any pool of the domain.
     -- Only a node of the segment's own pool then sends the drop, and only to members that still owe, for a database that has moved to another pool too.
     -- A keeper frees the segment only after it reads both key tombstones itself. Until then it refuses, and it is asked again.

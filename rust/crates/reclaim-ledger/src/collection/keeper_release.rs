@@ -21,8 +21,8 @@ use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::{CollectionKey, CollectionRecords, bad_key};
-pub use super::release::{MemberBytes, MemberEvidence, drops_complete, release_complete, settle_member};
+use super::{CollectionKey, CollectionRecords, SegmentRetirement, bad_key};
+pub use super::release::{MemberBytes, MemberEvidence, drops_complete, journal_settles_log, release_complete, settle_member};
 
 const KEEPER_RELEASE_FORMAT: u8 = 1;
 const KEEPER_RELEASE_PREFIX: &str = "collection/keeper-release";
@@ -170,6 +170,52 @@ impl CollectionRecords<'_> {
         }
     }
 
+    /// Gives this ledger the segment whose key is about to be destroyed: its keepers owe its bytes from here on, and the
+    /// members that its installation recorded are no longer needed. A crash in between leaves both, which only asks again.
+    pub(super) async fn take_over_segment(&self, log: &DatabaseLog, kept: SegmentKeepers) -> Result<()> {
+        let segment = kept.segment;
+        self.owe_keeper_release(kept).await?;
+        log.forget_installed_keepers(&[segment]).await.map_err(rtdb_log::log_error)
+    }
+
+    /// Does the same for every segment that `log` still records, before a sweep deletes keys that a listing found. Such a
+    /// listing names no keeper. For an ended log nothing can be installed later, so the ledger then names every segment
+    /// that ever held a record.
+    pub(super) async fn take_over_installed(&self, log: &DatabaseLog) -> Result<()> {
+        let installed = log.installed_keepers().await.map_err(rtdb_log::log_error)?;
+        let segments: Vec<_> = installed.iter().map(|kept| kept.segment).collect();
+        for kept in installed {
+            self.owe_keeper_release(kept).await?;
+        }
+        if segments.is_empty() {
+            return Ok(());
+        }
+        log.forget_installed_keepers(&segments).await.map_err(rtdb_log::log_error)
+    }
+
+    /// Does the same for the listed `segment` of a live log, whose key a sweep is about to delete.
+    pub async fn take_over_listed(&self, log: &DatabaseLog, segment: SegmentId) -> Result<()> {
+        let installed = log.installed_keepers().await.map_err(rtdb_log::log_error)?;
+        match installed.into_iter().find(|kept| kept.segment == segment) {
+            Some(kept) => self.take_over_segment(log, kept).await,
+            None => Ok(()),
+        }
+    }
+
+    /// Whether a row of `database` names a segment outside `journal`.
+    pub(super) async fn owes_outside_journal(&self, database: Uuid, journal: &[(Uuid, SegmentRetirement)]) -> Result<bool> {
+        let prefix = ObjectKey::new(format!("{KEEPER_RELEASE_PREFIX}/{}", database.simple()))?;
+        for object in self.store.list(Some(&prefix)).await? {
+            let CollectionKey::KeeperRelease { segment, .. } = CollectionKey::parse(&object.key, database)? else {
+                return Err(bad_key(&object.key, "unexpected key under keeper release prefix"));
+            };
+            if !journal.iter().any(|(named, _)| *named == segment) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     /// Whether the keepers of the ended `database` gave up everything. `keys_settled` says that every segment key of its
     /// log is tombstoned in both regions: no segment can still be dropped then, so no row can still appear.
     pub(super) async fn drops_completed(&self, database: Uuid, keys_settled: bool) -> Result<Option<DropsCompleted>> {
@@ -309,6 +355,14 @@ mod tests {
         assert!(drops_complete(true, false));
         assert!(!drops_complete(true, true), "a keeper still stores a dropped segment");
         assert!(!drops_complete(false, false), "a live key can still leave a keeper owing");
+    }
+
+    #[test]
+    fn a_journal_settles_a_log_only_without_a_segment_outside_it() {
+        assert!(journal_settles_log(true, false, false));
+        for (tiled, recorded, outside) in [(false, false, false), (true, true, false), (true, false, true)] {
+            assert!(!journal_settles_log(tiled, recorded, outside));
+        }
     }
 
     #[test]

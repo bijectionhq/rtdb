@@ -1601,6 +1601,21 @@ class WriterShellTests(ShellCase):
             shell, "the cell disposes of an ended shard database as of any ended database, and reports Gone only for a gone one (SHARD-v2 R1)",
             "DisposalStep::Deferred | DisposalStep::Remaining { .. } => DisposalProgress::Pending,",
             ("DisposalStep::Deferred | DisposalStep::Remaining { .. } => DisposalProgress::Gone,",))
+        for law, original, replacement in (
+            ("a segment's keepers are on record before the swap that installs it",
+             "if envelope.is_some() { self.record_installed_keepers(&next).await } else { Ok(()) }", "Ok(())"),
+            ("an ended log hands its recorded segments to the ledger before any key goes and before the log settles",
+             "        self.take_over_installed(log).await?;\n", ""),
+            ("an ended log hands its recorded segments to the ledger before any key goes and before the log settles",
+             "let outside = self.owes_outside_journal(log.database(), &rows).await?;", "let outside = false;"),
+            ("a lost log settles from its journal only without a segment outside it",
+             "journal_settles_log(tiled.is_some(), recorded, outside)", "journal_settles_log(tiled.is_some(), false, outside)"),
+            ("a recorded segment is forgotten only after its row is stored",
+             "        self.owe_keeper_release(kept).await?;\n        log.forget", "        log.forget"),
+            ("a listed key of a live log is owed to its keepers before it goes",
+             "ledger.take_over_listed(log, id).await?;", ""),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
 
     def test_a_visible_segment_without_a_section_is_repaired_and_never_reads_as_empty(self):
         shell = "pin-floor"

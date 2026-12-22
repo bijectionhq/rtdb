@@ -239,6 +239,9 @@ async fn head_publication_keeps_the_fenced_predecessors_exact_cut() {
     let source = crate::PoolLog::new(log, keepers.identities(), crate::CellLimits::TEST_DEFAULT, Scope {
         cell: cell.clone(), pool: db.pool.clone(),
     }).with_scoped_heads(tier.scoped_heads()).database(uuid::Uuid::from_u128(db.db.0));
+    let installed = source.installed_keepers().await.unwrap();
+    assert_eq!(installed.len(), 2, "each installed segment is on record, the rolled one included");
+    assert!(installed.contains(&crate::database_scope::SegmentKeepers::from(&segment)));
     let move_id = uuid::Uuid::from_u128(88);
     let next = Next::Park { root: Bytes::from_static(b"source checkpoint"), through: end, chain, last_masking: Lsn(0) };
     let parked = source.seal_parked_for_move(head.version, next, cut, move_id, Bytes::from_static(b"order")).await.unwrap();

@@ -855,7 +855,7 @@ pub struct CollectionRecords<'a> {
 
 mod frontier;
 pub mod keeper_release;
-use keeper_release::DropsCompleted;
+use keeper_release::{DropsCompleted, journal_settles_log};
 mod release;
 mod retirement;
 mod staged_payload;
@@ -1505,7 +1505,7 @@ impl<'a> CollectionRecords<'a> {
 
         // The keepers' debt is durable before the key can go. `Ok` below means only that the key is gone: a keeper that
         // missed the drop, or every keeper when the segment belongs to another pool, still stores the bytes.
-        self.owe_keeper_release(segment.into()).await.map_err(DropCoveredError::Evidence)?;
+        self.take_over_segment(log, segment.into()).await.map_err(DropCoveredError::Evidence)?;
         let refusal = match log.drop_covered_segment(segment, Lsn(extent.end), basis).await {
             Ok(acknowledgement) => {
                 self.acknowledge_segment_drop(log, extent, acknowledgement).await.map_err(DropCoveredError::Evidence)?;
@@ -1698,9 +1698,16 @@ impl<'a> CollectionRecords<'a> {
         let Some(lost) = log.lost_segment(head).await.map_err(rtdb_log::log_error)? else { return Ok(LostLog::Unnamed) };
         let lost = Uuid::from_u128(lost.id.0);
         let whole = self.log_keys_retired(log.database()).await?;
-        let retirements = if whole.is_some() { Vec::new() } else { self.segment_retirements(log.database()).await? };
-        Ok(ended_log_deadline(head.value.recorded().0, lost, &retirements, whole)
-            .map_or(LostLog::Held, LostLog::Settled))
+        let end = head.value.recorded().0;
+        if whole.is_some() {
+            return Ok(ended_log_deadline(end, lost, &[], whole).map_or(LostLog::Held, LostLog::Settled));
+        }
+        let recorded = !log.installed_keepers().await.map_err(rtdb_log::log_error)?.is_empty();
+        let retirements = self.segment_retirements(log.database()).await?;
+        let outside = self.owes_outside_journal(log.database(), &retirements).await?;
+        let tiled = ended_log_deadline(end, lost, &retirements, None);
+        let settled = journal_settles_log(tiled.is_some(), recorded, outside);
+        Ok(tiled.filter(|_| settled).map_or(LostLog::Held, LostLog::Settled))
     }
 
     /// Whether the local log is proven empty. Every extent it opens is journalled before its key is deleted.
@@ -1712,6 +1719,9 @@ impl<'a> CollectionRecords<'a> {
             TerminalSegments::Empty => return Ok(true),
             TerminalSegments::Local { segments, ended } => (segments, ended),
         };
+        // The chain ends at the first segment that no keeper describes, while the installed record names every segment. The
+        // head is a checked End, so no later segment can be installed.
+        self.take_over_installed(log).await?;
         let terminal = local.first().map(|candidate| Uuid::from_u128(candidate.id().0));
         let settled: BTreeSet<Uuid> = self.segment_retirements(log.database()).await?.into_iter()
             .filter(|(_, row)| row.state.deadline().is_some()).map(|(segment, _)| segment).collect();
@@ -1743,8 +1753,11 @@ impl<'a> CollectionRecords<'a> {
         let whole = self.log_keys_retired(log.database()).await?;
         if whole.is_none() && self.retired_key_leases(log.database()).await?.pending_segments.is_empty() {
             let rows = self.segment_retirements(log.database()).await?;
-            if let Some(last) = terminal
-                && let Some(lease_deadline) = ended_log_deadline(end, last, &rows, None)
+            let outside = self.owes_outside_journal(log.database(), &rows).await?;
+            let tiled = terminal.and_then(|last| ended_log_deadline(end, last, &rows, None));
+            // The recorded members became rows above.
+            if journal_settles_log(tiled.is_some(), false, outside)
+                && let Some(lease_deadline) = tiled
             {
                 self.record_log_keys_retired(log.database(), LogKeysRetired { end, lease_deadline }).await?;
                 return Ok(false);

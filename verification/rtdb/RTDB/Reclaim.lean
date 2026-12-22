@@ -59,4 +59,5 @@ import RTDB.Reclaim.PlacedCertification
 import RTDB.Reclaim.PlacedRegister
 import RTDB.Reclaim.SharedReach
 import RTDB.Reclaim.RootRetention
+import RTDB.Reclaim.SegmentCustody
 import RTDB.Reclaim.SegmentDropJournal

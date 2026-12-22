@@ -16,7 +16,7 @@
         "rust/crates/reclaim-ledger/src/collection.rs"
       ],
       "require": {
-        "a segment drop records its admitted extent before Logkeeper deletes it, and settles its keys after (SHARD-v2 R1)": "(?s)async fn drop_journalled_segment<Prepare>\\(.*?prepare\\(\\)\\.await\\.map_err\\(DropCoveredError::Evidence\\)\\?;\\s*self\\.send_segment_drop\\(log, segment, extent, basis, LiveDrop::Prepared\\)\\.await.*?async fn send_segment_drop\\(.*?let id = Uuid::from_u128\\(segment\\.id\\.0\\);\\s+let Some\\(row\\) = self\\.edit_segment_drop\\(log\\.database\\(\\), id, DropEdit::Send\\(extent, request\\)\\)\\s+\\.await\\.map_err\\(DropCoveredError::Evidence\\)\\? else \\{\\s+return Ok\\(DropDisposition::StillNeeded\\);\\s+\\};\\s+if row\\.state\\.deadline\\(\\)\\.is_some\\(\\) \\{\\s+return Ok\\(DropDisposition::Dropped\\);\\s+\\}\\s+if !row\\.state\\.prepared\\(\\)\\s*\\|\\|\\s*!self\\.segment_sends_open\\(log\\.database\\(\\)\\)\\.await\\.map_err\\(DropCoveredError::Evidence\\)\\?\\s* \\{\\s+return Ok\\(DropDisposition::StillNeeded\\);\\s+\\}\\s+(?://[^\\n]*\\s+)*self\\.owe_keeper_release\\(segment\\.into\\(\\)\\)\\.await\\.map_err\\(DropCoveredError::Evidence\\)\\?;\\s+let refusal = match log\\.drop_covered_segment\\(segment, Lsn\\(extent\\.end\\), basis\\)\\.await \\{\\s+Ok\\(acknowledgement\\) => \\{\\s+self\\.acknowledge_segment_drop\\(log, extent, acknowledgement\\)\\.await\\.map_err\\(DropCoveredError::Evidence\\)\\?;\\s+return Ok\\(DropDisposition::Dropped\\);.*?let outcome = self\\.reconcile_segment_drop\\(log, segment\\.id, extent\\)\\.await\\.map_err\\(DropCoveredError::Evidence\\)\\?;.*?if outcome == DropDisposition::Dropped \\{\\s+return Ok\\(outcome\\);\\s+\\}\\s+match refusal \\{\\s+Refusal::Needed \\{ \\.\\. \\} => \\{\\s+if let SegmentRetirementState::First\\(generation\\) = row\\.state \\{\\s+let _ = self\\.edit_segment_drop\\(log\\.database\\(\\), id, DropEdit::Withdraw\\(generation\\)\\)\\s+\\.await\\.map_err\\(DropCoveredError::Evidence\\)\\?;\\s+\\}\\s+Ok\\(DropDisposition::StillNeeded\\)"
+        "a segment drop records its admitted extent before Logkeeper deletes it, and settles its keys after (SHARD-v2 R1)": "(?s)async fn drop_journalled_segment<Prepare>\\(.*?prepare\\(\\)\\.await\\.map_err\\(DropCoveredError::Evidence\\)\\?;\\s*self\\.send_segment_drop\\(log, segment, extent, basis, LiveDrop::Prepared\\)\\.await.*?async fn send_segment_drop\\(.*?let id = Uuid::from_u128\\(segment\\.id\\.0\\);\\s+let Some\\(row\\) = self\\.edit_segment_drop\\(log\\.database\\(\\), id, DropEdit::Send\\(extent, request\\)\\)\\s+\\.await\\.map_err\\(DropCoveredError::Evidence\\)\\? else \\{\\s+return Ok\\(DropDisposition::StillNeeded\\);\\s+\\};\\s+if row\\.state\\.deadline\\(\\)\\.is_some\\(\\) \\{\\s+return Ok\\(DropDisposition::Dropped\\);\\s+\\}\\s+if !row\\.state\\.prepared\\(\\)\\s*\\|\\|\\s*!self\\.segment_sends_open\\(log\\.database\\(\\)\\)\\.await\\.map_err\\(DropCoveredError::Evidence\\)\\?\\s* \\{\\s+return Ok\\(DropDisposition::StillNeeded\\);\\s+\\}\\s+(?://[^\\n]*\\s+)*self\\.take_over_segment\\(log, segment\\.into\\(\\)\\)\\.await\\.map_err\\(DropCoveredError::Evidence\\)\\?;\\s+let refusal = match log\\.drop_covered_segment\\(segment, Lsn\\(extent\\.end\\), basis\\)\\.await \\{\\s+Ok\\(acknowledgement\\) => \\{\\s+self\\.acknowledge_segment_drop\\(log, extent, acknowledgement\\)\\.await\\.map_err\\(DropCoveredError::Evidence\\)\\?;\\s+return Ok\\(DropDisposition::Dropped\\);.*?let outcome = self\\.reconcile_segment_drop\\(log, segment\\.id, extent\\)\\.await\\.map_err\\(DropCoveredError::Evidence\\)\\?;.*?if outcome == DropDisposition::Dropped \\{\\s+return Ok\\(outcome\\);\\s+\\}\\s+match refusal \\{\\s+Refusal::Needed \\{ \\.\\. \\} => \\{\\s+if let SegmentRetirementState::First\\(generation\\) = row\\.state \\{\\s+let _ = self\\.edit_segment_drop\\(log\\.database\\(\\), id, DropEdit::Withdraw\\(generation\\)\\)\\s+\\.await\\.map_err\\(DropCoveredError::Evidence\\)\\?;\\s+\\}\\s+Ok\\(DropDisposition::StillNeeded\\)"
       }
     },
     {
@@ -25,6 +25,39 @@
       ],
       "require": {
         "the cell disposes of an ended shard database as of any ended database, and reports Gone only for a gone one (SHARD-v2 R1)": "async\\s+fn\\s+dispose_ended\\([\\s\\S]*?match\\s+self\\.reach\\.dispose\\(&self\\.erasure_for\\(floor\\),\\s+pool,\\s+ended\\)\\.await\\?\\s+\\{\\s+DisposalStep::Gone\\s+=>\\s+DisposalProgress::Gone,\\s+DisposalStep::Deferred\\s+\\|\\s+DisposalStep::Remaining\\s+\\{\\s+\\.\\.\\s+\\}\\s+=>\\s+DisposalProgress::Pending,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/scoped_head.rs"
+      ],
+      "require": {
+        "a segment's keepers are on record before the swap that installs it": "(?s)fn put_head<'a>\\(.*?let installs = async \\{\\s+if envelope\\.is_some\\(\\) \\{ self\\.record_installed_keepers\\(&next\\)\\.await \\} else \\{ Ok\\(\\(\\)\\) \\}\\s+\\};\\s+let \\(held, \\(\\)\\) = futures::try_join!\\(self\\.store\\.get\\(key\\), installs\\)\\?;.*?self\\.commit_head\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/reclaim-ledger/src/collection.rs"
+      ],
+      "require": {
+        "an ended log hands its recorded segments to the ledger before any key goes and before the log settles": "(?s)async fn retire_local_segments\\(.*?TerminalSegments::Local \\{ segments, ended \\} => \\(segments, ended\\),\\s+\\};\\s+(?://[^\\n]*\\s+)*self\\.take_over_installed\\(log\\)\\.await\\?;.*?log\\.drop_terminal_segment\\(.*?let outside = self\\.owes_outside_journal\\(log\\.database\\(\\), &rows\\)\\.await\\?;.*?log\\.retire_remaining_keys_page\\(",
+        "a lost log settles from its journal only without a segment outside it": "(?s)pub async fn lost_log\\(.*?let recorded = !log\\.installed_keepers\\(\\)\\.await\\.map_err\\(rtdb_log::log_error\\)\\?\\.is_empty\\(\\);.*?let outside = self\\.owes_outside_journal\\(log\\.database\\(\\), &retirements\\)\\.await\\?;.*?let settled = journal_settles_log\\(tiled\\.is_some\\(\\), recorded, outside\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/reclaim-ledger/src/collection/keeper_release.rs"
+      ],
+      "require": {
+        "a recorded segment is forgotten only after its row is stored": "(?s)async fn take_over_segment\\(.*?self\\.owe_keeper_release\\(kept\\)\\.await\\?;\\s+log\\.forget_installed_keepers\\(&\\[segment\\]\\).*?async fn take_over_installed\\(.*?for kept in installed \\{\\s+self\\.owe_keeper_release\\(kept\\)\\.await\\?;\\s+\\}.*?log\\.forget_installed_keepers\\(&segments\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/flush.rs"
+      ],
+      "require": {
+        "a listed key of a live log is owed to its keepers before it goes": "log\\.retire_pre_barrier_keys\\(\\s+&self\\.auth,\\s+\\|id\\| register_segment_for_collection\\(ledger, db, id, barrier\\.base, drop_limit, async move \\{\\s+(?://[^\\n]*\\s+)*ledger\\.take_over_listed\\(log, id\\)\\.await\\?;"
       }
     }
   ]

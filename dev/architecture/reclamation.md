@@ -149,6 +149,9 @@ Root collection grants keys through the ranking of the [root retention model](..
   The Lean model keeps the per-member trim step, so it allows more runs than production has, and the trim results below are results about that model.
   A drop from another pool deletes only the segment key; the keepers release the bytes only to the segment's own pool, whose nodes repeat the drop from the durable keeper-release row (`cell/src/keeper_releases.rs`).
   A keeper releases them only after it reads in both key buckets that the segment's key is retired, and an ended database leaves the same rows and is not forgotten before they are gone.
+  The members come from the segment's genesis, or from the `installed-keepers` object that the head register writes before each head swap that installs a segment (`log/src/scoped_head/installed_keepers.rs`).
+  The second source covers a segment that is found only by listing its key, because no keeper described a newer one.
+  It costs one conditional write for each wake and roll, sent beside the head read.
   Logkeeper `TrimRound.query_reaches` characterizes the final round's minimum for a nonempty membership, after the finite position check and before the genesis base check.
   `keeper/src/core/read.rs` (`read_durable_with_overlay`) refuses an absent slot.
   In `dispatch_gap` the two voters at fifteen suffice for deferred success, but the missing third reply prevents any send.

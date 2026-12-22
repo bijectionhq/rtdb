@@ -68,6 +68,7 @@
     "proof::release::settle_member": "rust/crates/reclaim-ledger/src/collection/release.rs",
     "proof::release::release_complete": "rust/crates/reclaim-ledger/src/collection/release.rs",
     "proof::release::drops_complete": "rust/crates/reclaim-ledger/src/collection/release.rs",
+    "proof::release::journal_settles_log": "rust/crates/reclaim-ledger/src/collection/release.rs",
     "proof::retirement::transition": "rust/crates/reclaim-ledger/src/collection/retirement.rs",
     "proof::retirement::SegmentRetirementState::deadline": "rust/crates/reclaim-ledger/src/collection/retirement.rs",
     "proof::retirement::SegmentRetirementState::pending": "rust/crates/reclaim-ledger/src/collection/retirement.rs",
@@ -195,6 +196,23 @@
         {
           "file": "rust/crates/reclaim-ledger/src/collection/release.rs",
           "function": "drops_complete",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "journal_settles_past_an_unlisted_segment": {
+      "defect": "Settle an ended log from its journal while a segment outside the journal can still have a live key.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/release.rs",
+          "find": "    tiled && !recorded && !owed_outside_journal\n",
+          "replace": "    tiled && !recorded\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/release.rs",
+          "function": "journal_settles_log",
           "category": "postcondition not satisfied"
         }
       ]
