@@ -182,64 +182,7 @@ impl FootprintIndex {
     }
 
     pub fn record(&mut self, footprint: &ReadFootprint, write: &crate::live::StagedWrite) {
-        let pos = footprint.position;
-        if write.tables().values().any(|tw| !tw.placement().is_home()) {
-            self.non_home_pos = self.non_home_pos.max(pos);
-        }
-        let receipts = receipts_table();
-        if let Some(ledger) = write.tables().get(&receipts) {
-            match ledger.batch() {
-                Some(batch) => {
-                    for header in batch.headers() {
-                        self.receipt_iid_pos.entry(header.iid)
-                            .and_modify(|p| *p = (*p).max(pos))
-                            .or_insert(pos);
-                    }
-                }
-                None => {
-                    self.everything_pos = self.everything_pos.max(pos);
-                }
-            }
-        }
-        let Some(tables) = &footprint.tables else {
-            self.everything_pos = self.everything_pos.max(pos);
-            return;
-        };
-        for (table, touch) in tables {
-            if touch.whole || touch.whole_ranges || !touch.rows.is_empty() {
-                if let Some(existing) = self.table_pos.get_mut(table) {
-                    *existing = (*existing).max(pos);
-                } else {
-                    self.table_pos.insert(table.clone(), pos);
-                }
-            }
-            if touch.whole {
-                if let Some(existing) = self.whole_table_pos.get_mut(table) {
-                    *existing = (*existing).max(pos);
-                } else {
-                    self.whole_table_pos.insert(table.clone(), pos);
-                }
-            }
-            if *table != receipts && !touch.rows.is_empty() {
-                let rows = if let Some(rows) = self.row_pos.get_mut(table) {
-                    rows
-                } else {
-                    self.row_pos.entry(table.clone()).or_default()
-                };
-                for &iid in touch.rows.keys() {
-                    match rows.entry(iid) {
-                        std::collections::hash_map::Entry::Occupied(mut slot) => {
-                            let p = slot.get_mut();
-                            *p = (*p).max(pos);
-                        }
-                        std::collections::hash_map::Entry::Vacant(slot) => {
-                            slot.insert(pos);
-                            self.row_entries += 1;
-                        }
-                    }
-                }
-            }
-        }
+        self.record_at_position(footprint.position, footprint, write);
     }
 
     pub fn has_non_home_after(&self, snapshot: u64) -> bool {
@@ -255,9 +198,8 @@ impl FootprintIndex {
             || self.receipt_iid_pos.get(&iid).is_some_and(|&pos| pos > snapshot)
     }
 
-    /// Conservatively checks whether `self` overlaps any table or row in `other` after `snapshot`.
-    /// Used during deterministic parallel batch pre-flight to ensure every write in a parallel wave
-    /// is strictly disjoint from all earlier writes in the same wave.
+    /// Records a write at the position `pos` it will take, before its footprint names one.
+    /// Receipt rows are kept in `receipt_iid_pos` alone.
     pub fn record_at_position(&mut self, pos: u64, footprint: &ReadFootprint, write: &crate::live::StagedWrite) {
         if write.tables().values().any(|tw| !tw.placement().is_home()) {
             self.non_home_pos = self.non_home_pos.max(pos);
@@ -363,6 +305,8 @@ impl FootprintIndex {
         self.everything_pos > snapshot
             || self.whole_table_pos.get(table).is_some_and(|&pos| pos > snapshot)
             || self.row_pos.get(table).and_then(|rows| rows.get(&iid)).is_some_and(|&pos| pos > snapshot)
+            // An iid is keyed by its table, so only a read of the receipts table itself finds one here.
+            || self.receipt_iid_pos.get(&iid).is_some_and(|&pos| pos > snapshot)
     }
 }
 

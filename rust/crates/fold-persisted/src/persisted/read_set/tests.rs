@@ -714,6 +714,15 @@ fn footprint_index_matches_linear_only_receipt_touched_and_tracks_disjointness()
     );
     assert!(!index.reads_disjoint_after(&conflict, 1, None));
 
+    // A point read of a receipt row conflicts with the decision that wrote it, as in the linear check.
+    let mut ledger = read_at(1);
+    ledger.points.insert((receipts.clone(), Iid([102; 16])), Vec::new());
+    assert_eq!(
+        ledger.only_receipt_touched_indexed(1, &index, written.iter().copied(), rtdb_value::id::Place::Home, None, b"k-ledger"),
+        ledger.only_receipt_touched(1, written.iter().copied(), rtdb_value::id::Place::Home, None, b"k-ledger"),
+    );
+    assert!(!index.reads_disjoint_after(&ledger, 1, None));
+
     // Pruning below position 2 preserves positions >= 2.
     index.prune_before(2);
     assert!(index.receipt_iid_touched_after(Iid([102; 16]), 1));
