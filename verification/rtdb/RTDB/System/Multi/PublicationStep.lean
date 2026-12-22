@@ -1,4 +1,5 @@
 import RTDB.System.Multi.RecoveredImage
+import RTDB.Recovery.CheckpointReadback
 
 set_option autoImplicit false
 
@@ -57,7 +58,10 @@ def leaseWithin (lease floor : Int) : Bool := decide (lease ≤ floor)
 hands its verified decisions: `positioned` is `roots::positioned`; `rowsLive`, `conflicting`, `renamesDirty`,
 `chainMatches` and `timeMatches` are the arguments of `roots::refused` (the head's `Cover::RowsLive`, an existing root
 at the same `through` with other facts, a re-published newest root over a changed catalog, the replayed frame chain
-naming the publication's chain at its cut, `t_through` against the head's system time); `leaseWithinFloor` is `roots::lease_within` of the reader lease floor and the fold's history floor. -/
+naming the publication's chain at its cut, `t_through` against the head's system time); `leaseWithinFloor` is `roots::lease_within` of the reader lease floor and the fold's history floor; `imageMatches` is
+`readback::same_image` of the catalog top and fold digests the installed image reproduces at the publication's cut
+against the publication's `root` and `fold` (`BoundedCatalog::matches_publication`, through which `for_publication`
+and an existing root's image both answer; link area `checkpoint_readback`, `link_same_image`). -/
 structure Admission where
   positioned : Bool
   rowsLive : Bool
@@ -66,22 +70,31 @@ structure Admission where
   chainMatches : Bool
   timeMatches : Bool
   leaseWithinFloor : Bool
+  imageMatches : Bool
 
 def Admission.admits (a : Admission) : Bool :=
-  factsAdmit a.positioned a.rowsLive a.conflicting a.renamesDirty a.chainMatches a.timeMatches && a.leaseWithinFloor
+  factsAdmit a.positioned a.rowsLive a.conflicting a.renamesDirty a.chainMatches a.timeMatches && a.leaseWithinFloor &&
+    a.imageMatches
 
-/-- The admission production reads: the six facts `roots::refused` decides and the lease floor against the history
-floor `roots::lease_within` decides. -/
-def Admission.read (positioned rowsLive conflicting renamesDirty chainMatches timeMatches : Bool) (lease floor : Int) :
-    Admission :=
-  ⟨positioned, rowsLive, conflicting, renamesDirty, chainMatches, timeMatches, leaseWithin lease floor⟩
+/-- The admission production reads: the six facts `roots::refused` decides, the lease floor against the history floor
+`roots::lease_within` decides, and whether the image's reproduced top and fold digests are the publication's
+(`readback::same_image`, Lean `CheckpointReadback.sameImage`). -/
+def Admission.read {D : Type} [DecidableEq D]
+    (positioned rowsLive conflicting renamesDirty chainMatches timeMatches : Bool) (lease floor : Int)
+    (top fold root publishedFold : D) : Admission :=
+  ⟨positioned, rowsLive, conflicting, renamesDirty, chainMatches, timeMatches, leaseWithin lease floor,
+    RTDB.Recovery.CheckpointReadback.sameImage top fold root publishedFold⟩
 
-/-- Production admits exactly when `roots::refused` returns none and `roots::lease_within` holds. -/
-theorem Admission.read_admits (positioned rowsLive conflicting renamesDirty chainMatches timeMatches : Bool)
-    (lease floor : Int) :
-    (Admission.read positioned rowsLive conflicting renamesDirty chainMatches timeMatches lease floor).admits = true ↔
-      factsAdmit positioned rowsLive conflicting renamesDirty chainMatches timeMatches = true ∧ lease ≤ floor := by
-  simp [Admission.read, Admission.admits, leaseWithin]
+/-- Production admits exactly when `roots::refused` returns none, `roots::lease_within` holds and the image it installs
+reproduces both of the publication's digests. -/
+theorem Admission.read_admits {D : Type} [DecidableEq D]
+    (positioned rowsLive conflicting renamesDirty chainMatches timeMatches : Bool) (lease floor : Int)
+    (top fold root publishedFold : D) :
+    (Admission.read positioned rowsLive conflicting renamesDirty chainMatches timeMatches lease floor top fold root
+        publishedFold).admits = true ↔
+      factsAdmit positioned rowsLive conflicting renamesDirty chainMatches timeMatches = true ∧ lease ≤ floor ∧
+        top = root ∧ fold = publishedFold := by
+  simp [Admission.read, Admission.admits, leaseWithin, RTDB.Recovery.CheckpointReadback.sameImage]
 
 /-- The replay's publication state: the held roots, the open cut and whether a publication is still owed. -/
 structure State (R : Type) where
@@ -158,12 +171,22 @@ theorem rows_live_refused (live : a.rowsLive = true) : step s a newest renames =
   simp [step, Admission.admits, factsAdmit, live]
 
 /-- Fault control: a root whose reader lease floor exceeds the history floor is refused, whatever its facts. -/
-theorem lease_above_floor_refused (positioned rowsLive conflicting renamesDirty chainMatches timeMatches : Bool)
-    {lease floor : Int} (above : floor < lease) :
-    step s (Admission.read positioned rowsLive conflicting renamesDirty chainMatches timeMatches lease floor) newest
-      renames = none := by
+theorem lease_above_floor_refused {D : Type} [DecidableEq D]
+    (positioned rowsLive conflicting renamesDirty chainMatches timeMatches : Bool)
+    {lease floor : Int} (top fold root publishedFold : D) (above : floor < lease) :
+    step s (Admission.read positioned rowsLive conflicting renamesDirty chainMatches timeMatches lease floor top fold
+      root publishedFold) newest renames = none := by
   have within : ¬ lease ≤ floor := by omega
   simp [step, Admission.admits, Admission.read, leaseWithin, within]
+
+/-- Fault control: an image whose reproduced catalog top is not the publication's root is refused, whatever the other
+facts say: a root is installed only over the catalog it was published from. -/
+theorem other_image_refused {D : Type} [DecidableEq D]
+    (positioned rowsLive conflicting renamesDirty chainMatches timeMatches : Bool) (lease floor : Int)
+    {top root : D} (fold publishedFold : D) (other : top ≠ root) :
+    step s (Admission.read positioned rowsLive conflicting renamesDirty chainMatches timeMatches lease floor top fold
+      root publishedFold) newest renames = none := by
+  simp [step, Admission.admits, Admission.read, RTDB.Recovery.CheckpointReadback.sameImage, other]
 
 /-- Fault control: a root that re-names the newest one over a changed catalog is refused. -/
 theorem dirty_rename_refused (dirty : a.renamesDirty = true) : step s a newest renames = none := by

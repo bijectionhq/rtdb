@@ -878,17 +878,16 @@ impl Committed {
         };
         let fresh = existing.is_none();
         let image = match existing {
-            Some(_) => {
-                let image = Arc::clone(head.catalog());
-                if image.matches_publication(publish).ok() != Some(true) { return Err(mismatch()); }
-                image
-            }
+            Some(_) => Arc::clone(head.catalog()),
             None => {
                 let base = self.delta_base().map_or(0, |base| base.next_page());
                 let image = self.checkpoint_image(head.catalog(), meta)?;
                 Arc::new(image.for_publication(base, publish).await?.ok_or_else(mismatch)?)
             }
         };
+        // The step's image fact (Lean `PublicationStep.Admission.imageMatches`): the image installed, the existing root's
+        // or the one built for the publication, reproduces the publication's top and fold digests (`readback::same_image`).
+        if image.matches_publication(publish).ok() != Some(true) { return Err(mismatch()); }
         let window = meta.readable_window();
         let mut unpinned = image.fold().clone();
         unpinned.fold_publish(publish.t_through, window, None);
