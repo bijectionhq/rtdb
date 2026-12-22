@@ -10,10 +10,10 @@ Production correspondence (`shells/restore-chain.json`):
 `verify_restore_chain_reply` (`Expected.unanchored`) and `verify_restore_chain_page_with` (`verify`, with
 `accepts`, `follow` and `finish` for its loop and its typed end).
 
-Each entry stands for a `SealedRestore` that `verify_sealed_restore` already authenticated, reduced to its
-`marker_position` and `previous_marker`; a head's `RestoredControlFields` are compared whole, as the code compares
-them. A floor end carries the position its `RestorableFloor` evidence claims and whether `verify_restorable_floor`
-authenticated it.
+The name and page-end projection uses the authenticated `marker_version` and `previous_marker`.
+It models equality to a supplied head at those coordinates. Production compares every signed field.
+A floor end carries the position claimed by its `RestorableFloor` and the evidence check result.
+`Reverse` studies the stronger continuation language with physical slots, commit instants and caps.
 -/
 
 namespace RTDB.Serve.RestoreChain
@@ -169,7 +169,7 @@ theorem a_start_at_marker_zero_is_refused (entries : List Link) (pageEnd : PageE
     verify (.marker 0) entries pageEnd = none := by
   simp [verify]
 
-/-- Every verified page is a chain: each entry's `previous_marker` equals the next entry's `marker_position`. -/
+/-- Every verified page is a chain: each entry's `previous_marker` equals the next entry's `marker_version`. -/
 theorem a_verified_page_is_linked {start : Expected} {entries : List Link} {pageEnd : PageEnd}
     {chainEnd : ChainEnd} (verified : verify start entries pageEnd = some chainEnd) : Linked entries := by
   obtain ⟨_, after, walked, _⟩ := verify_some verified
@@ -555,3 +555,320 @@ example : observe 5 (publish ⟨10, 12, none⟩ [⟨3, 8, none⟩]) ≠
     observe 5 (publish ⟨10, 12, none⟩ []) := by decide
 
 end RTDB.Serve.RestoreChain.Register
+
+namespace RTDB.Serve.RestoreChain.Reverse
+
+set_option linter.unusedSimpArgs true
+
+/-!
+A page can end between a new cap and an older interval that hides it.
+The observation here is acceptance of a finite list of further opened
+records. A final list can stop at any marker. An authenticated floor
+and the identity of the database are checked separately.
+
+The upper bounds are exclusive. Zero as a predecessor denotes birth.
+Each candidate already has a valid optional data time, which never
+affects another record's admissibility.
+-/
+
+structure Entry where
+  marker : Nat
+  cap : Nat
+  previous : Nat
+  slot : Nat
+  clock : Int
+  deriving DecidableEq
+
+structure Cursor where
+  marker : Nat
+  slot : Nat
+  clock : Int
+  caps : List Nat
+  deriving DecidableEq
+
+def Clear (caps : List Nat) (e : Entry) : Prop :=
+  ∀ q ∈ caps, ¬ (e.cap < q ∧ q < e.marker)
+
+def Accepts (c : Cursor) (e : Entry) : Prop :=
+  e.marker = c.marker ∧ e.cap < e.marker ∧ e.previous < e.marker ∧
+  0 < e.slot ∧ e.slot < c.slot ∧ -9223372036854775808 < e.clock ∧
+  e.clock < c.clock ∧ Clear c.caps e
+
+def append (c : Cursor) (e : Entry) : Cursor :=
+  ⟨e.previous, e.slot, e.clock, e.cap :: c.caps⟩
+
+def compact (c : Cursor) : Cursor :=
+  { c with caps := c.caps.filter (fun q => decide (0 < q ∧ q < c.marker)) }
+
+def Reads : Cursor → List Entry → Prop
+  | _, [] => True
+  | c, e :: rest => Accepts c e ∧ Reads (append c e) rest
+
+def Checked : Cursor → List Entry → Prop
+  | _, [] => True
+  | c, e :: rest => Accepts c e ∧ Checked (compact (append c e)) rest
+
+def Same (a b : Cursor) : Prop :=
+  a.marker = b.marker ∧ a.slot = b.slot ∧ a.clock = b.clock ∧
+  ∀ q, 0 < q → q < a.marker → (q ∈ a.caps ↔ q ∈ b.caps)
+
+theorem compact_same (c : Cursor) : Same (compact c) c := by
+  refine ⟨rfl, rfl, rfl, ?_⟩
+  intro q pos before
+  simp [compact] at before ⊢
+  exact fun _ => ⟨pos, before⟩
+
+private theorem preserve {a b : Cursor} {e : Entry} (h : Same a b)
+    (accepted : Accepts a e) : Accepts b e ∧ Same (append a e) (append b e) := by
+  obtain ⟨marker, slot, clock, caps⟩ := h
+  obtain ⟨atMarker, cap, previous, pos, earlier, valid, before, clear⟩ := accepted
+  constructor
+  · refine ⟨atMarker.trans marker, cap, previous, pos, slot ▸ earlier,
+      valid, clock ▸ before, ?_⟩
+    intro q member inside
+    exact clear q ((caps q (by omega) (by omega)).mpr member) inside
+  · refine ⟨rfl, rfl, rfl, ?_⟩
+    intro q positive lt
+    change q < e.previous at lt
+    simp only [append, List.mem_cons]
+    rw [caps q positive (by omega)]
+
+theorem congruent (a b : Cursor) (h : Same a b) (future : List Entry) :
+    Reads a future ↔ Reads b future := by
+  induction future generalizing a b with
+  | nil => exact Iff.rfl
+  | cons e rest ih =>
+    have reverse : Same b a := by
+      exact ⟨h.1.symm, h.2.1.symm, h.2.2.1.symm,
+        fun q pos lt => (h.2.2.2 q pos (h.1.symm ▸ lt)).symm⟩
+    rw [Reads, Reads]
+    constructor
+    · rintro ⟨edge, tail⟩
+      have step := preserve h edge
+      exact ⟨step.1, (ih _ _ step.2).mp tail⟩
+    · rintro ⟨edge, tail⟩
+      have step := preserve reverse edge
+      exact ⟨step.1, (ih _ _ step.2).mp tail⟩
+
+/-- After every accepted entry the discarded caps are permanently
+irrelevant, including across arbitrary subsequent page boundaries. -/
+theorem compact_reads (c : Cursor) (future : List Entry) :
+    Checked c future ↔ Reads c future := by
+  induction future generalizing c with
+  | nil => exact Iff.rfl
+  | cons e rest ih =>
+    rw [Checked, Reads, ih, congruent _ _ (compact_same _) rest]
+
+private def needle (q : Nat) : Entry := ⟨q + 1, q - 1, 0, 1, 1⟩
+
+/-- A direct predecessor test suffices at the highest pending position.
+Else a marker adjacent to its cap names the desired predecessor. -/
+def probe (m q : Nat) : List Entry :=
+  if q + 1 = m then [needle q]
+  else [⟨m, m - 1, q + 1, 2, 2⟩, needle q]
+
+private theorem needle_clear (qs : List Nat) (q : Nat) (pos : 0 < q) :
+    Clear qs (needle q) ↔ q ∉ qs := by
+  simp only [Clear, needle]
+  constructor
+  · intro h mem
+    exact h q mem (by omega)
+  · intro miss k mem inside
+    have same : k = q := by omega
+    exact miss (same ▸ mem)
+
+theorem read_probe (c : Cursor) (q : Nat)
+    (room : 2 < c.slot) (time : 2 < c.clock) (pos : 0 < q) (lt : q < c.marker) :
+    Reads c (probe c.marker q) ↔ q ∉ c.caps := by
+  have one (s : Cursor) (m : s.marker = q + 1) (r : 1 < s.slot) (t : 1 < s.clock) :
+      Reads s [needle q] ↔ q ∉ s.caps := by
+    rw [Reads, Reads, and_true, Accepts, needle_clear _ _ pos]
+    simp only [needle]
+    exact ⟨fun h => h.2.2.2.2.2.2.2, fun miss =>
+      ⟨m.symm, by omega, by omega, by decide, r, by decide, t, miss⟩⟩
+  unfold probe
+  split
+  · rename_i top
+    exact one c top.symm (by omega) (by omega)
+  · rename_i low
+    let bridge : Entry := ⟨c.marker, c.marker - 1, q + 1, 2, 2⟩
+    have safe : Accepts c bridge := by
+      unfold bridge
+      refine ⟨rfl, by simp only; omega, by simp only; omega, by simp only; decide, room, by simp only; decide, time, ?_⟩
+      intro k _ h
+      simp only at h
+      omega
+    change Reads c (bridge :: [needle q]) ↔ _
+    rw [Reads, one _ rfl (by show 1 < (2 : Nat); decide) (by show 1 < (2 : Int); decide), and_iff_right safe]
+    have apart : q ≠ c.marker - 1 := by omega
+    simp [append, bridge, apart]
+
+/-- For fixed marker and clock bounds with room for two more records,
+equality on continuations of length at most two decides equality for
+all finite continuations. -/
+theorem exact (a b : Cursor) (marker : a.marker = b.marker) (slot : a.slot = b.slot)
+    (clock : a.clock = b.clock) (room : 2 < a.slot) (time : 2 < a.clock) :
+    (∀ future, future.length ≤ 2 → (Reads a future ↔ Reads b future)) ↔ Same a b := by
+  constructor
+  · intro responses
+    refine ⟨marker, slot, clock, ?_⟩
+    intro q pos lt
+    have tested := responses (probe a.marker q) (by unfold probe; split <;> simp)
+    rw [read_probe a q room time pos lt, marker,
+      read_probe b q (slot ▸ room) (clock ▸ time) pos (marker ▸ lt)] at tested
+    by_cases ha : q ∈ a.caps <;> by_cases hb : q ∈ b.caps <;> simp [ha, hb] at tested ⊢
+  · exact fun h future _ => congruent a b h future
+
+/-- A legal projected prefix, newest first. -/
+inductive Reached (start : Cursor) : Cursor → Prop where
+  | start : Reached start start
+  | advance {c : Cursor} (e : Entry) (earlier : Reached start c) (ok : Accepts c e) :
+      Reached start (compact (append c e))
+
+/-- A reachable cursor stands for an accepted page. The cursor is
+sufficient for every suffix even if the page itself is discarded. -/
+theorem after_page {start c : Cursor} (h : Reached start c) :
+    ∃ page, Reads start page ∧ ∀ rest, Reads start (page ++ rest) ↔ Reads c rest := by
+  induction h with
+  | start => exact ⟨[], trivial, fun _ => Iff.rfl⟩
+  | @advance c e _ ok ih =>
+    obtain ⟨page, _, resume⟩ := ih
+    refine ⟨page ++ [e], ?_, ?_⟩
+    · rw [resume, Reads, Reads]
+      exact ⟨ok, trivial⟩
+    · intro rest
+      rw [List.append_assoc, resume, List.singleton_append, Reads, and_iff_right ok]
+      exact (congruent _ _ (compact_same _) rest).symm
+
+def origin (m : Nat) : Cursor :=
+  ⟨m + (m - 1), 2 * m, (2 * m : Nat), []⟩
+
+private theorem realize (m : Nat) (room : 2 ≤ m) (want : Nat → Bool)
+    (i : Nat) (count : i ≤ m - 1) :
+    ∃ c, Reached (origin m) c ∧ c.marker + i = m + (m - 1) ∧
+        c.slot = c.marker + 1 ∧ c.clock = Int.ofNat c.slot ∧
+        ∀ q, q ∈ c.caps ↔ 0 < q ∧ q ≤ i ∧ want q = true := by
+  induction i with
+  | zero =>
+    refine ⟨origin m, .start, rfl, ?_, rfl, ?_⟩
+    · simp only [origin]
+      omega
+    · intro q
+      exact ⟨fun h => False.elim (List.not_mem_nil h), fun h => by omega⟩
+  | succ i ih =>
+    obtain ⟨c, reached, marker, slot, clock, caps⟩ := ih (by omega)
+    let cut := if want (i + 1) then i + 1 else c.marker - 1
+    let e : Entry := ⟨c.marker, cut, c.marker - 1, c.marker, c.marker⟩
+    have low : i < cut := by unfold cut; split <;> omega
+    have high : cut < c.marker := by unfold cut; split <;> omega
+    have ok : Accepts c e := by
+      simp only [Accepts, e]
+      refine ⟨trivial, high, by omega, by omega, by omega, by omega, ?_, ?_⟩
+      · rw [clock]
+        show (c.marker : Int) < (c.slot : Int)
+        omega
+      intro q mem inside
+      have := (caps q).mp mem
+      simp only at inside
+      omega
+    refine ⟨compact (append c e), .advance e reached ok, ?_, ?_, rfl, ?_⟩
+    · simp only [compact, append, e]
+      omega
+    · simp only [compact, append, e]
+      omega
+    · intro q
+      simp [compact, append, e, caps, cut]
+      grind
+
+/-- Fix all other observations of the continuation. -/
+def Family (m : Nat) (c : Cursor) : Prop :=
+  Reached (origin m) c ∧ c.marker = m ∧ c.slot = m + 1 ∧ c.clock = Int.ofNat (m + 1)
+
+def profile (m : Nat) (c : Cursor) (i : Fin (m - 1)) : Bool :=
+  decide (i.val + 1 ∈ c.caps)
+
+/-- Start at marker 2m - 1. At each descending marker, a selected cap
+is the next index in increasing order. An unselected cap is the marker's
+immediate predecessor and creates no later obligation. -/
+theorem reachable_profiles (m : Nat) (room : 2 ≤ m) (bits : Fin (m - 1) → Bool) :
+    ∃ c, Family m c ∧ profile m c = bits := by
+  let want (q : Nat) := if h : q - 1 < m - 1 then bits ⟨q - 1, h⟩ else false
+  obtain ⟨c, reached, marker, slot, clock, caps⟩ := realize m room want (m - 1) (by omega)
+  have last : c.marker = m := by omega
+  have bound : c.slot = m + 1 := by omega
+  refine ⟨c, ⟨reached, last, bound, by rw [clock, bound]⟩, ?_⟩
+  funext i
+  have inside : i.val + 1 ≤ m - 1 := by omega
+  simp [profile, caps, inside, want, i.isLt]
+
+/-- Every future observation is determined by these m - 1 bits, and
+two more records suffice to require all of them. -/
+theorem profile_exact {m : Nat} {a b : Cursor} (room : 2 ≤ m)
+    (left : Family m a) (right : Family m b) :
+    (∀ future : List Entry, future.length ≤ 2 → (Reads a future ↔ Reads b future)) ↔
+      profile m a = profile m b := by
+  obtain ⟨_, ma, sa, ta⟩ := left
+  obtain ⟨_, mb, sb, tb⟩ := right
+  have time : 2 < a.clock := by rw [ta]; show 2 < ((m + 1 : Nat) : Int); omega
+  rw [exact a b (ma.trans mb.symm) (sa.trans sb.symm) (ta.trans tb.symm) (by omega) time]
+  constructor
+  · intro h
+    funext i
+    simp only [profile, h.2.2.2 (i.val + 1) (by omega) (by omega)]
+  · intro h
+    refine ⟨ma.trans mb.symm, sa.trans sb.symm, ta.trans tb.symm, ?_⟩
+    intro q pos before
+    have eq := congrFun h (⟨q - 1, by omega⟩ : Fin (m - 1))
+    have index : q - 1 + 1 = q := by omega
+    simpa [profile, index] using eq
+
+theorem profile_suffices {m : Nat} {a b : Cursor} (room : 2 ≤ m)
+    (left : Family m a) (right : Family m b) (same : profile m a = profile m b)
+    (future : List Entry) : Reads a future ↔ Reads b future := by
+  have answers := (profile_exact room left right).mpr same
+  obtain ⟨_, ma, sa, ta⟩ := left
+  obtain ⟨_, mb, sb, tb⟩ := right
+  have time : 2 < a.clock := by rw [ta]; show 2 < ((m + 1 : Nat) : Int); omega
+  exact congruent _ _ ((exact a b (ma.trans mb.symm) (sa.trans sb.symm)
+    (ta.trans tb.symm) (by omega) time).mp answers) future
+
+/-- A faithful reader of any representation must distinguish every
+bit-vector. No fixed continuation width suffices as the marker grows. -/
+theorem required_states {X : Type} (m : Nat) (room : 2 ≤ m)
+    (encode : Cursor → X) (answer : X → List Entry → Prop)
+    (faithful : ∀ c, Family m c → ∀ future : List Entry, future.length ≤ 2 →
+      (answer (encode c) future ↔ Reads c future)) :
+    ∃ key : (Fin (m - 1) → Bool) → X, ∀ x y, key x = key y → x = y := by
+  let state := fun bits => Classical.choose (reachable_profiles m room bits)
+  have realizes (bits) : Family m (state bits) ∧ profile m (state bits) = bits :=
+    Classical.choose_spec (reachable_profiles m room bits)
+  refine ⟨fun bits => encode (state bits), ?_⟩
+  intro x y eq
+  have left := realizes x
+  have right := realizes y
+  have same : profile m (state x) = profile m (state y) := by
+    apply (profile_exact room left.1 right.1).mp
+    intro future short
+    change encode (state x) = encode (state y) at eq
+    rw [← faithful _ left.1 _ short, ← faithful _ right.1 _ short, eq]
+  exact left.2.symm.trans (same.trans right.2)
+
+/-- Caps 5 and 8 each pass the adjacent check. Only version 5
+lies in the older open interval from 3 to 7. -/
+theorem adjacent_caps_are_insufficient :
+    let start : Cursor := ⟨12, 4, 4, []⟩
+    let bad : Entry := ⟨12, 5, 10, 3, 3⟩
+    let good : Entry := ⟨12, 3, 10, 3, 3⟩
+    let middle : Entry := ⟨10, 8, 7, 2, 2⟩
+    let old : Entry := ⟨7, 3, 0, 1, 1⟩
+    Reads start [bad, middle] ∧ Reads ⟨10, 3, 3, []⟩ [middle, old] ∧
+    ¬ Reads start [bad, middle, old] ∧ Reads start [good, middle, old] := by
+  simp [Reads, Accepts, append, Clear]
+
+theorem marker_alone_is_insufficient :
+    let old : Entry := ⟨2, 1, 0, 2, 2⟩
+    Reads ⟨2, 3, 3, []⟩ [old] ∧ ¬ Reads ⟨2, 2, 3, []⟩ [old] ∧
+      ¬ Reads ⟨2, 3, 2, []⟩ [old] := by
+  simp [Reads, Accepts, Clear]
+
+end RTDB.Serve.RestoreChain.Reverse

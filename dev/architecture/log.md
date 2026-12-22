@@ -532,6 +532,28 @@ The successor genesis authenticates the logical cut in the inherited fold.
 Copied adopted frames prefix the shared sectioned log body with the giver's big-endian version.
 The copy encoder returns `rtdb.shard/copied-frame-ambiguous` for a shard operation mixed with other sections or supplied as a Beacon's section.
 
+## Reverse restore pages
+
+The [reverse-page model](../../verification/rtdb/RTDB/Serve/RestoreChain.lean) asks whether a further list of older signed records is admissible.
+An older interval must leave every newer cap visible.
+Checking only neighboring entries misses a chain with markers 12, 10 and 7 and respective caps 5, 8 and 3.
+The last open interval hides 5 even though it leaves 8 visible.
+
+When the next marker is `m`, only previously seen caps strictly between 0 and `m` can still be hidden.
+Retaining their membership bits suffices for every continuation with the same physical and time bounds.
+To detect a particular position `q`, choose the older interval from `q - 1` to `q + 1`.
+When `q + 1` is below `m`, first use a marker at `m` with cap `m - 1` naming `q + 1`.
+The first interval hides nothing and the second hides exactly `q`.
+
+The model realizes every subset by a valid descending prefix of `m - 1` records ending at the same bounds.
+The chosen caps increase from 1 to `m - 1` and an unchosen position uses the current marker's immediate predecessor instead.
+The last record has slot and commit instant `m + 1`.
+Hence all `m - 1` bits are necessary in the worst case, even with no requirement to return the prefix itself.
+This is a projected observation bound for `m ≥ 2` and enough earlier slots and instants.
+The construction fits the native scalar ranges when `2m` is below the reserved upper timestamp.
+It assumes no limit on the number of records already divided into pages.
+Issuer reachability, wire pagination and matching these bounds in a client remain separate obligations.
+
 ## Whole packet observations
 
 `DatabaseLog::open_frame_batch` derives the next LSN from the signed predecessor and the number of accepted openings.
