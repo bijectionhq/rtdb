@@ -1667,7 +1667,9 @@ class LogShellTests(ShellCase):
         )
         for law, original, mutant in (
             ("a pending restore is lost only under a verified certificate of its segment",
-             "certificate.verify(&segment, working.version, self.verifier.as_ref())", "Ok::<(), Refusal>(())"),
+             "GivenUp::by_loss(&certificate, &segment, working.version, self.verifier.as_ref())", "Ok::<GivenUp, Refusal>(GivenUp::by_decision(Decided(())))"),
+            ("a loss gives a restore up only by Logkeeper's own rule",
+             "certificate.verify(segment, version, verifier).map(|()| Self(()))", "Ok(Self(()))"),
             ("a settled restore is given up only where its key records that it was",
              "if self.database.fork_history().given_up(committed.retry).await? {", "if true {"),
             ("RTDB asks Logkeeper's own client for the key probe and the wake of its worker",
@@ -1702,14 +1704,6 @@ class LogShellTests(ShellCase):
             ("beside those the store takes a directory, a cursor and an unborn fence",
              "                    return self.store.put_if(key, bytes, condition).await;",
              ("                    return self.store.put_if(&head_key(&receipt.child), bytes, condition).await;",)),
-            ("one place finds a pending restore lost",
-             "            Err(refusal) => HiddenRestore::Unproven { refusal, segment },\n        })",
-             ("            Err(_) => HiddenRestore::Lost(LostRestore { retry, base, segment, claim }),\n        })",)),
-            ("a restore is given up by the holder of its loss or of its settled fence",
-             "        let private = self.for_restore(&claim).map_err(crate::log_anomaly)?;\n        match private.maintenance.fence(&segment).await {",
-             ("        claim.give_up().await.map_err(crate::log_anomaly)?;\n        match self.maintenance.fence(&segment).await {",)),
-            ("no other module gives a restore up", "        self.segment_keys.delete(dead).await.map_err(segment_key_error_to_anomaly)",
-             ("        claim.give_up().await.map_err(crate::log_anomaly)",)),
             ("the other parts of the register write only objects of their own", "        let key = preparations_key(db);\n        for _ in 0..MAX_HEAD_CAS_ATTEMPTS {",
              ("        let key = head_key(db);\n        for _ in 0..MAX_HEAD_CAS_ATTEMPTS {",)),
         ):

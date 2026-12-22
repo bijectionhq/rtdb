@@ -15,6 +15,7 @@ pub mod errors;
 mod fresh;
 pub mod held_votes;
 pub mod database_scope;
+mod given_up;
 pub mod segment_log;
 pub mod limits;
 pub mod refusal;

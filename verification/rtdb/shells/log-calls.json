@@ -94,25 +94,15 @@
         "rust/crates/log/src/database_scope.rs"
       ],
       "require": {
-        "a pending restore is lost only under a verified certificate of its segment": "Ok\\(match\\s+certificate\\.verify\\(\\&segment,\\s+working\\.version,\\s+self\\.verifier\\.as_ref\\(\\)\\)\\s+\\{(?:(?!\\n    \\}\\n)[\\s\\S])*?Ok\\(\\(\\)\\)\\s+=>\\s+HiddenRestore::Lost\\(LostRestore\\s+\\{\\s+retry,\\s+base,\\s+segment,\\s+claim\\s+\\}\\),"
-      },
-      "forbid": {
-        "one place finds a pending restore lost": "(?:\\bLostRestore \\{[\\s\\S]*?){2}",
-        "a restore is given up by the holder of its loss or of its settled fence": "(?:\\.give_up\\([\\s\\S]*?){3}"
+        "a pending restore is lost only under a verified certificate of its segment": "Ok\\(match\\s+GivenUp::by_loss\\(\\&certificate,\\s+\\&segment,\\s+working\\.version,\\s+self\\.verifier\\.as_ref\\(\\)\\)\\s+\\{(?:(?!\\n    \\}\\n)[\\s\\S])*?Ok\\(given_up\\)\\s+=>\\s+HiddenRestore::Lost\\(LostRestore\\s+\\{\\s+retry,\\s+base,\\s+segment,\\s+claim,\\s+given_up\\s+\\}\\),"
       }
     },
     {
       "paths": [
-        "rust/crates/*/src/**/*.rs"
+        "rust/crates/log/src/given_up.rs"
       ],
-      "exclude": [
-        "rust/crates/*/src/**/tests.rs",
-        "rust/crates/*/src/**/tests/**/*.rs",
-        "rust/crates/*/src/**/test_support/**/*.rs",
-        "rust/crates/log/src/database_scope.rs"
-      ],
-      "forbid": {
-        "no other module gives a restore up": "\\.give_up\\("
+      "require": {
+        "a loss gives a restore up only by Logkeeper's own rule": "certificate\\.verify\\(segment, version, verifier\\)\\.map\\(\\|\\(\\)\\| Self\\(\\(\\)\\)\\)"
       }
     },
     {

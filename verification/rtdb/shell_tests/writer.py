@@ -148,7 +148,7 @@ class WriterShellTests(ShellCase):
              'if fence.settled()? == RestoreEnd::Empty {\n                fence.cancel_empty().await.map_err(crate::log_anomaly)?;',
              ('if true {\n                fence.cancel_empty().await.map_err(crate::log_anomaly)?;',)),
             ('hold-private-rewind', "a restore is judged lost only when no quorum answers its fence and Logkeeper's rule for a lost segment accepts the evidence",
-             'certificate.verify(&segment, working.version, self.verifier.as_ref())',
+             'GivenUp::by_loss(&certificate, &segment, working.version, self.verifier.as_ref())',
              ('Ok::<(), Refusal>(())',)),
             ('hold-private-rewind', 'a restore that a declared loss gives up is recorded under its own key before its mark is released',
              'lost.release().await?;',

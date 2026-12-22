@@ -45,6 +45,7 @@ use rtdb_history::frame_facts::{AlignedFacts, FenceTime, FrameFacts};
 use rtdb_history::lineage::RestoreMark;
 use rtdb_value::coord::{Cut, Version};
 use rtdb_value::error::Anomaly;
+use crate::given_up::GivenUp;
 use crate::sealed_frame::{SealedBirth, SealedRestore, SignedHomeBoundary};
 use uuid::Uuid;
 
@@ -191,9 +192,9 @@ impl RestoreClaim<'_> {
         Ok(())
     }
 
-    /// Returns the head to its parked base although the restore reserved a segment that no fence settled. Its caller has shown
-    /// that the restore is given up ([`crate::LostRestore`]). A mark that changed since this claim was read stays.
-    pub(crate) async fn give_up(&self) -> ReadResult<()> {
+    /// Returns the head to its parked base although the restore reserved a segment that no fence settled. `given_up`
+    /// is the evidence that nothing of the restore is awaited any more. A mark that changed since this claim was read stays.
+    pub(crate) async fn give_up(&self, _given_up: GivenUp) -> ReadResult<()> {
         let pending = restore::decode(self.object.bytes()).ok_or(Refusal::Corrupted)?;
         self.registers.write_head(&self.object, self.object.bytes().slice_ref(pending.base))
             .await.map_err(read_error)?;

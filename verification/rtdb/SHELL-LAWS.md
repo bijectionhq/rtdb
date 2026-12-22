@@ -42,6 +42,11 @@ Between `rtdb-log` and `rtdb-reclaim-ledger` the edge does not separate modules:
 | `one place makes a cut root` | The field of `CutRoot` is private to `writer/src/pipeline/flush/cut_root.rs`, which holds `cut_root` and `park` and nothing else. The rest of the flush cannot make one. |
 | `a parked root is made in one place there` | `ParkedRoot::cut` is reached from that module alone: the law `only the writer's cut root makes a parked root` now excludes only it. |
 
+| Prior law of `log-calls` | What enforces it now |
+| --- | --- |
+| `a restore is given up by the holder of its loss or of its settled fence` and `no other module gives a restore up` | `RestoreClaim::give_up` takes a `GivenUp` by value. It is private to `log/src/given_up.rs`, which makes one from a verified loss certificate or from the decision that a settled restore holds. |
+| `one place finds a pending restore lost` | A `LostRestore` holds a `GivenUp`, so one made anywhere else needs the same verified certificate. |
+
 ## Receipt rows after removal of placed handoff
 
 The former `retaining_places` filter was the only source of a missing receipt row or excluded deadline edits.

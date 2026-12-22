@@ -12,7 +12,7 @@ use rtdb_value::error::{Anomaly, Result};
 use rtdb_value::coord::Version;
 use uuid::Uuid;
 
-use crate::{CellLimits, deadline::RowDeadlineRoots, parked_root::ParkedRoot, restorable_floor::RestorableFloor, scoped_head::{ControlBasis, HeadObservation, RecordedCut, RestoreClaim, RestoreTurn, ScopedHeadRegisters, ScopedHeads, check_seal_predecessor}};
+use crate::{CellLimits, deadline::RowDeadlineRoots, given_up::GivenUp, parked_root::ParkedRoot, restorable_floor::RestorableFloor, scoped_head::{ControlBasis, HeadObservation, RecordedCut, RestoreClaim, RestoreTurn, ScopedHeadRegisters, ScopedHeads, check_seal_predecessor}};
 use crate::head_annex::{ControlDigest, ControlKind, HeadAnnex};
 use crate::log_address;
 use crate::append_capacity::AppendCapacity;
@@ -922,10 +922,11 @@ pub struct CommittedRestore<'a> {
     pub base: Versioned<Head>,
     pub working: Versioned<Head>,
     pub claim: RestoreClaim<'a>,
-    _decided: Decided,
+    decided: Decided,
 }
 
-struct Decided;
+/// The restore above is decided. Only [`DatabaseLog::end_unrecorded_restore`] makes one.
+pub(crate) struct Decided(());
 
 /// Why an erase cannot fence the restore that hides its head. The erase stays owed and asks again, and an operator reads
 /// here what it waits for.
@@ -940,7 +941,7 @@ impl CommittedRestore<'_> {
     /// Returns the head to its parked base. Only a restore whose key already records that it was given up may end so: a
     /// declared loss stopped between that record and the release. A writer of the restore that still runs can store no receipt
     /// over that record, so nothing that it still appends is ever shown, and no keeper is asked.
-    pub async fn finish_giving_up(self) -> Result<()> { self.claim.give_up().await.map_err(crate::log_anomaly) }
+    pub async fn finish_giving_up(self) -> Result<()> { self.claim.give_up(GivenUp::by_decision(self.decided)).await.map_err(crate::log_anomaly) }
 }
 
 /// What a declared loss finds of the restore that hides a database's head.
@@ -962,12 +963,13 @@ pub struct LostRestore<'a> {
     pub base: Versioned<Head>,
     pub segment: SegmentRef,
     claim: RestoreClaim<'a>,
+    given_up: GivenUp,
 }
 
 impl LostRestore<'_> {
     /// Returns the head to the parked base. The restore cannot seal or be exposed any more. Its key must already record that
     /// it was given up, because its writer may still run and would store its receipt otherwise.
-    pub async fn release(self) -> Result<()> { self.claim.give_up().await.map_err(crate::log_anomaly) }
+    pub async fn release(self) -> Result<()> { self.claim.give_up(self.given_up).await.map_err(crate::log_anomaly) }
 }
 
 /// A parked database whose head a restore hides, and the log that can end it there. The End leaves no mark and no restore, so
@@ -1739,7 +1741,7 @@ impl DatabaseLog {
                 return Ok(None);
             }
         }
-        Ok(Some(CommittedRestore { retry, predecessor_epoch, base, working, claim, _decided: Decided }))
+        Ok(Some(CommittedRestore { retry, predecessor_epoch, base, working, claim, decided: Decided(()) }))
     }
 
     /// The retry of the restore that hides this database's head.
@@ -1786,8 +1788,8 @@ impl DatabaseLog {
             segment: segment.id, round: working.version.0, members: segment.genesis.members.clone(),
             evidence: evidence.clone(), fences: FenceCertificate { replies: stamps.stamps },
         };
-        Ok(match certificate.verify(&segment, working.version, self.verifier.as_ref()) {
-            Ok(()) => HiddenRestore::Lost(LostRestore { retry, base, segment, claim }),
+        Ok(match GivenUp::by_loss(&certificate, &segment, working.version, self.verifier.as_ref()) {
+            Ok(given_up) => HiddenRestore::Lost(LostRestore { retry, base, segment, claim, given_up }),
             Err(refusal) => HiddenRestore::Unproven { refusal, segment },
         })
     }

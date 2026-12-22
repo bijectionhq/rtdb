@@ -1,0 +1,26 @@
+//! The permission to return a hidden head to its parked base over a restore that reserved a segment.
+//!
+//! A wrong value drops a restore whose record may stand. So a declared loss makes one from its verified certificate, a settled
+//! restore gives its own decision for one, and `RestoreClaim::give_up` takes it by value.
+
+use logkeeper_contract::{HeadVersion, IdentityVerifier, LossCertificate, Refusal, SegmentRef};
+
+use crate::database_scope::Decided;
+
+#[must_use]
+pub(crate) struct GivenUp(());
+
+impl GivenUp {
+    /// The restore's own `segment` is lost: Logkeeper's rule accepts `certificate` for it.
+    pub(crate) fn by_loss(
+        certificate: &LossCertificate, segment: &SegmentRef, version: HeadVersion, verifier: &dyn IdentityVerifier,
+    ) -> Result<Self, Refusal> {
+        certificate.verify(segment, version, verifier).map(|()| Self(()))
+    }
+
+    /// The restore was settled before, and its holder ends it.
+    pub(crate) fn by_decision(_: Decided) -> Self { Self(()) }
+
+    #[cfg(test)]
+    pub(crate) fn assumed() -> Self { Self(()) }
+}

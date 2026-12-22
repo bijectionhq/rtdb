@@ -744,7 +744,7 @@ async fn a_restore_is_parked_from_the_end_that_its_receipt_keeps() {
 
         let (_, _, standing) = registers.restore_state(&log.db, [9; 32], epoch).await.unwrap().unwrap();
         let finisher = log.for_restore(&standing).unwrap();
-        if given_up { standing.give_up().await.unwrap(); }
+        if given_up { standing.give_up(crate::given_up::GivenUp::assumed()).await.unwrap(); }
         let park = |root: &'static [u8]| crate::ParkedRoot::assumed(Bytes::from_static(root), at, end.chain(), Lsn(0));
         let cut = crate::scoped_head::RecordedCut::parked(None, [3; 32]);
         let parked = finisher.seal_parked_rewind(head.version, park(b"restored"), cut, None, None, &kept).await;
@@ -819,7 +819,7 @@ async fn a_drop_ends_the_database_over_a_committed_restore_without_its_keepers()
     // The finisher, the restore and a late release each compare the object they read.
     assert_eq!(private.head().await, Err(Refusal::Busy));
     assert!(committed.finish_giving_up().await.is_err());
-    assert_eq!(claim.give_up().await, Err(Refusal::Busy));
+    assert_eq!(claim.give_up(crate::given_up::GivenUp::assumed()).await, Err(Refusal::Busy));
     assert_eq!(log.head().await.unwrap(), ended);
     assert!(log.installed_keepers().await.unwrap().iter().any(|kept| kept.segment == segment.id),
         "the disposal of the ended log finds the restore's segment on record");
