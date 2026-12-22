@@ -49,8 +49,9 @@ pub(super) fn pass_due(covered: Option<u64>, through: u64, judged: &[bool]) -> b
 }
 
 /// Whether a passed audit judged the root at `at`. `opened` says that each reading of the register that the audit made named
-/// the root, so the audit read its files. `newest` is the newest published root that each reading named. A published root
-/// at or above `at` holds what is left of the files of the root, and no register takes a root back below it.
+/// the root, so the audit read its files. `newest` is the newest published root that each reading named. A root at or
+/// below it that is not published was dropped by a takeover, and no later root need name its files. They are safe because no
+/// writer registers that root again and a receipt then finds their claims beside no root that reaches them.
 ///
 /// The caller relies on `false` for a root that the audit did not read and that a writer can still register: a takeover
 /// drops a pending root from the register, and the next writer can register the same root again.

@@ -353,6 +353,10 @@ impl Collector {
             inherited.push(records.claims(ancestor).await?);
         }
         let disposed = self.storage.disposed(member).await?;
+        // The claims below pass by the roots that are read next, and what a pass judges later says nothing of them: its audit
+        // can have found one replaced that a takeover dropped, whose files are in no root any more.
+        let progress = EraseProgressRecords::new(store.as_ref(), self.storage.domain_name());
+        let judged_before = progress.evidence(issuer, position).await?;
         let retained = match current_roots_unbounded(store.as_ref(), member, disposed).await {
             Err(error) if error.code == crate::errors::ROOT_DAMAGED => return Ok(Err(ImagesHeld::Root)),
             retained => retained?,
@@ -410,9 +414,9 @@ impl Collector {
         // Read after the claims: a later erase's upload is claimed only once the failure before it is recorded.
         // The claims below pass by the roots of the first reading, so its pending roots are asked too: a takeover can have
         // dropped one from the register since, and the next writer can register the same root again.
-        let mut unread = retained.pending;
-        unread.extend(pending_roots(store.as_ref(), member).await?);
-        let evidence = EraseProgressRecords::new(store.as_ref(), self.storage.domain_name()).evidence(issuer, position).await?;
+        if !super::joins::all_judged(&judged_before.judged(member, &retained.pending)) { return Ok(Err(ImagesHeld::Root)); }
+        let mut unread = pending_roots(store.as_ref(), member).await?;
+        let evidence = progress.evidence(issuer, position).await?;
         // The roots above reflect the erase by their history. That says nothing of files written under older masks: a claim
         // of one is passed below because the root reaches it. So a pending root and an owed one hold the erase until an audit
         // read their files. The records are read after the register, and a root is owed before it is published.
