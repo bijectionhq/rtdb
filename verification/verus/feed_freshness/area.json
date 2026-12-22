@@ -1,5 +1,5 @@
 {
-  "summary": "Freshness of a followed database: a point one head read saw is delivered by the next, or the follower is told that its history is incomplete, whatever the keeper range owners answer between the two reads. A page claims a range complete only up to the start of a sweep of head reads that found nothing missing.",
+  "summary": "Freshness of a followed database: a point one head read saw is delivered by the next, or the follower is told that its history is incomplete, whatever the keeper range owners answer between the two reads. A page claims completeness only up to the start of a sweep that read every followed head and found nothing missing, and only for the databases of that sweep.",
   "flags": [
     "--no-external-by-default",
     "--triggers-mode",
@@ -19,7 +19,13 @@
     "proof::head_read::HeadSweeps::finish": "rust/crates/pool-feed/src/head_read.rs",
     "proof::head_read::HeadSweeps::claim": "rust/crates/pool-feed/src/head_read.rs",
     "proof::laws::a_sweep_proves_only_what_was_delivered": "verification/verus/feed_freshness/laws.rs",
-    "proof::laws::a_claim_needs_both": "verification/verus/feed_freshness/laws.rs"
+    "proof::laws::a_claim_needs_both": "verification/verus/feed_freshness/laws.rs",
+    "proof::head_read::OwnerWord::new": "rust/crates/pool-feed/src/head_read.rs",
+    "proof::head_read::OwnerWord::is_given": "rust/crates/pool-feed/src/head_read.rs",
+    "proof::head_read::Claim::through_us": "rust/crates/pool-feed/src/head_read.rs",
+    "proof::head_read::Claim::pages": "rust/crates/pool-feed/src/head_read.rs",
+    "proof::head_read::HeadSweeps::settled": "rust/crates/pool-feed/src/head_read.rs",
+    "proof::laws::an_unread_head_proves_nothing": "verification/verus/feed_freshness/laws.rs"
   },
   "controls": {
     "head_version_ignored": {
@@ -95,8 +101,8 @@
       "mutate": [
         {
           "file": "rust/crates/pool-feed/src/head_read.rs",
-          "find": "            (Some(proved), Some(owner)) => Some(if proved <= owner { proved } else { owner }),",
-          "replace": "            (_, Some(owner)) => Some(owner),"
+          "find": "through_us: if proved.through_us <= owner { proved.through_us } else { owner },",
+          "replace": "through_us: owner,"
         }
       ],
       "expect": [
@@ -108,7 +114,7 @@
       ]
     },
     "a_missing_advance_is_ignored": {
-      "defect": "A sweep that found an advance missing still counts.",
+      "defect": "A sweep that could not read a head still counts.",
       "mutate": [
         {
           "file": "rust/crates/pool-feed/src/head_read.rs",
@@ -120,6 +126,40 @@
         {
           "file": "rust/crates/pool-feed/src/head_read.rs",
           "function": "missed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unread_head_is_forgotten": {
+      "defect": "A sweep ends as proof although a head was never read.",
+      "mutate": [
+        {
+          "file": "rust/crates/pool-feed/src/head_read.rs",
+          "find": "if sweep.left == 0 && later {",
+          "replace": "if later {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pool-feed/src/head_read.rs",
+          "function": "finish",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_undelivered_head_counts": {
+      "defect": "A head that is ahead of the follower counts as delivered.",
+      "mutate": [
+        {
+          "file": "rust/crates/pool-feed/src/head_read.rs",
+          "find": "if sweep.left == 0 || reads.overdue(held) {",
+          "replace": "if sweep.left == 0 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pool-feed/src/head_read.rs",
+          "function": "settled",
           "category": "postcondition not satisfied"
         }
       ]

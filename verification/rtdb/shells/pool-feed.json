@@ -29,8 +29,8 @@
         "lookup keeps the first cursor per range in stable order": "(?s)pub fn initial_position_from_lookup[(].*?let mut starts = std::collections::BTreeMap::new[(][)];.*?for range_ref in ranges [{]\\s*if range_ref[.]start_cursor[.]range_id != range_ref[.]range_id [{]\\s*return Err[(]format![(].*?if intersects_selection[(]&range_ref[.]range_id[.]interval, selection[)].*?starts[.]entry[(]range_ref[.]range_id[)][.]or_insert[(]range_ref[.]start_cursor[)];.*?FeedPosition::new[(]starts[.]into_values[(][)][.]collect[(][)][)]",
         "restart selects both borrowed lists before activating in stable range order": "(?s)next[.]cursors[.]extend[(]ready[)];\\s*next[.]cursors[.]sort_by[(].*?pub async fn read_page.*?Some[(]existing[)] if !existing[.]is_empty[(][)] => [{]\\s*let selected = [|]cursors: &\\[RangeCursor\\][|] cursors[.]iter[(][)]\\s*[.]filter[(][|]cursor[|] intersects_selection[(]&cursor[.]range_id[.]interval, selection[)][)]\\s*[.]cloned[(][)][.]collect[(][)];\\s*let mut position = FeedPosition [{]\\s*cursors: selected[(]&existing[.]cursors[)],\\s*pending_merges: selected[(]&existing[.]pending_merges[)],\\s*[}];\\s*activate_successors[(]&mut position, selection, [|]_[|] [{][}][)];",
         "terminal traversal includes every activated key in its lower bound": "(?s)let \\(next_pos, activated\\) =\\s*expand_drained\\(&pos, selection, &cursor\\.range_id, &ranges, &start_cursors\\).*?let first = activated\\.iter\\(\\)\\.fold\\(&cursor\\.range_id, std::cmp::min\\);\\s*index = next_pos\\.cursors\\.partition_point\\(\\|c\\| &c\\.range_id < first\\);\\s*advanced \\|= next_pos != pos;\\s*pos = next_pos;",
-        "only a drained keeper range supplies a page horizon": "(?s)let mut index = 0;\\s*while remaining > 0 \\{\\s*let Some\\(cursor\\) = pos\\.cursors\\.get\\(index\\) else \\{ break \\};\\s*if sampled\\.contains_key\\(&cursor\\.range_id\\) \\{\\s*index \\+= 1;\\s*continue;\\s*\\}.*?self\\.source\\.read\\(cursor, read_limit\\)\\.await.*?if next_cursor == \\*cursor \\{\\s*if examined != 0 \\{\\s*return Err\\(FeedPollError::MalformedFrame \\{[^}]*\\}\\);\\s*\\}\\s*if from_replay \\{\\s*return Err\\(FeedPollError::MalformedFrame \\{[^}]*\\}\\);\\s*\\}\\s*sampled\\.insert\\(cursor\\.range_id\\.clone\\(\\), page\\.complete_through_us\\);\\s*index \\+= 1;\\s*\\} else",
-        "the horizon vector includes live and waiting successor ranges without inventing timestamps": "position\\.cursors\\.iter\\(\\)\\.chain\\(&position\\.pending_merges\\)\\.map\\(\\|cursor\\|\\s*\\{\\s*\\(cursor\\.range_id\\.clone\\(\\),\\s*sampled\\.get\\(&cursor\\.range_id\\)\\.copied\\(\\)\\.flatten\\(\\)\\)",
+        "only a drained keeper range supplies a page horizon": "(?s)let mut index = 0;\\s*while remaining > 0 \\{\\s*let Some\\(cursor\\) = pos\\.cursors\\.get\\(index\\) else \\{ break \\};\\s*if sampled\\.contains_key\\(&cursor\\.range_id\\) \\{\\s*index \\+= 1;\\s*continue;\\s*\\}.*?self\\.source\\.read\\(cursor, read_limit\\)\\.await.*?if next_cursor == \\*cursor \\{\\s*if examined != 0 \\{\\s*return Err\\(FeedPollError::MalformedFrame \\{[^}]*\\}\\);\\s*\\}\\s*if from_replay \\{\\s*return Err\\(FeedPollError::MalformedFrame \\{[^}]*\\}\\);\\s*\\}\\s*sampled\\.insert\\(cursor\\.range_id\\.clone\\(\\), OwnerWord::new\\(page\\.complete_through_us\\)\\);\\s*index \\+= 1;\\s*\\} else",
+        "the horizon vector includes live and waiting successor ranges without inventing timestamps": "position\\.cursors\\.iter\\(\\)\\.chain\\(&position\\.pending_merges\\)\\.map\\(\\|cursor\\|\\s*\\{\\s*\\(cursor\\.range_id\\.clone\\(\\),\\s*sampled\\.get\\(&cursor\\.range_id\\)\\.copied\\(\\)\\.unwrap_or\\(OwnerWord::new\\(None\\)\\)\\)",
         "bounded replay uses only the sampled retained span and completes only at its ceiling": "(?s)pub async fn read_replay_page\\b(?:(?!\\n    pub async fn read_page).)*?let through = replay\\.through;\\s*if !through\\.pending_merges\\.is_empty\\(\\) \\{\\s*return Err\\(FeedPollError::InvalidReplaySpan\\);\\s*\\}\\s*let start = replay\\.continuation\\.or\\(replay\\.after\\)\\.unwrap_or\\(through\\);.*?while remaining > 0 && &\\*cursor != end \\{\\s*let span = ReplaySpan \\{ to: Some\\(end\\.at\\.clone\\(\\)\\), limit: remaining, selection \\};\\s*let \\(page, scanned\\) = match self\\.source\\.replay\\(cursor, &span\\)\\.await.*?let complete = matches!\\(continuity, Continuity::Continuous\\)\\s*&& position\\.cursors\\.iter\\(\\)\\.all\\(\\|cursor\\| through\\.cursors\\.contains\\(cursor\\)\\);.*?if complete && position != \\*through \\{\\s*position = through\\.clone\\(\\);\\s*\\}.*?end: if complete \\{ FeedPageEnd::CaughtUp \\} else \\{ FeedPageEnd::More \\}",
         "bounded replay validates returned progress before decoding and settlement": "(?s)pub async fn read_replay_page\\b.*?if scanned < entries\\.len\\(\\) \\|\\| scanned > remaining \\|\\| next_cursor == \\*cursor\\s*\\|\\| scanned == 0 && next_cursor != \\*end\\s*\\|\\| next_cursor\\.range_id != cursor\\.range_id \\|\\| !self\\.source\\.admits_replay_bounds\\(&next_cursor, end\\)\\s*\\{\\s*return Err\\(FeedPollError::MalformedFrame.*?decode_advances\\(selection, entries, &mut changes\\)\\?;\\s*remaining -= scanned;\\s*\\*cursor = next_cursor;\\s*advanced = true;",
         "bounded replay settles a proved prefix before a later gap": "(?s)pub async fn read_replay_page\\b.*?Ok\\(ReplayOutcome::ReplayRefused \\{ gap \\}\\) => \\{\\s*if gap\\.range != cursor\\.range_id \\|\\| gap\\.from != cursor\\.at \\|\\| gap\\.to != end\\.at \\{\\s*return Err\\(FeedPollError::MalformedFrame \\{[^{}]*\\}\\);\\s*\\}\\s*if !advanced \\{\\s*continuity = Continuity::Reset \\{ reason: ResetReason::Gap \\{\\s*range: gap\\.range, from: gap\\.from, to: gap\\.to,\\s*\\}\\};\\s*\\}\\s*let horizons = page_horizons\\(&position, &FeedHorizons::new\\(\\)\\);\\s*return Ok\\(FeedPage \\{ changes, position, continuity, end: FeedPageEnd::More, horizons \\}\\);",
@@ -81,6 +81,37 @@
       },
       "forbid": {
         "keeper repair substituting a mutable head register for a historical transition": "(?s)async fn replay\\b(?:(?!async fn await_advance).)*?\\.scoped_heads\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs"
+      ],
+      "require": {
+        "a page claims completeness only with a sweep's claim": "fn wire_horizons\\(horizons: &FeedHorizons, sweeps: &HeadSweeps\\)[^{]*\\{\\s*horizons\\.iter\\(\\)\\.map\\(\\|\\(range, word\\)\\| \\(range, sweeps\\.claim\\(word\\)\\)\\)[\\s\\S]*?complete_through_us: claim\\.as_ref\\(\\)\\.map\\(Claim::through_us\\),\\s*named_in_pages: claim\\.as_ref\\(\\)\\.map\\(Claim::pages\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/**/*.rs"
+      ],
+      "exclude": [
+        "rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs",
+        "rust/crates/adapter-server/src/cell/heads/route/tests.rs",
+        "rust/crates/adapter-server/src/cell/heads/route/test_fixtures.rs"
+      ],
+      "forbid": {
+        "completeness is claimed in one place": "complete_through_us:|named_in_pages:"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed.rs"
+      ],
+      "require": {
+        "a sweep takes its databases and the pages that named them together": "let mut state = self\\.state\\.lock\\(\\)\\.await;\\s*let followed: [^=]*= state\\.cursors\\.values\\(\\)[\\s\\S]*?let pages = state\\.pages;\\s*state\\.sweeps\\.begin\\(sweep_start\\(watch, &self\\.verifier\\), pages, followed\\.len\\(\\)\\);\\s*followed",
+        "a page is counted before it is sent": "\\*pages \\+= 1;\\s*tx\\.send\\(Ok\\(\\(closure\\.over\\(page\\), release\\)\\)\\)\\.await\\.is_ok\\(\\)",
+        "a head that could not be read shows nothing": "if !matches!\\(head, Ok\\(Some\\(_\\)\\)\\) \\{(?:\\s*//[^\\n]*)*\\s*sweeps\\.missed\\(\\);\\s*\\}[\\s\\S]*?sweeps\\.settled\\(seen, held_point\\("
       }
     }
   ]

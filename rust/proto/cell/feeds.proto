@@ -319,8 +319,16 @@ message OwnerCounterWakeCursor {
 message PoolFeedShardHorizon {
   rtdb.data.v1.FeedKeyInterval interval = 1;
   uint64 birth_view = 2;
-  // Inclusive Unix microseconds through which the feed position has delivered the shard's advances.
+  // The feed has delivered every change of the shard that was acknowledged by
+  // this time, in Unix microseconds, for the databases that named_in_pages
+  // covers. A later page can still carry a change with an earlier commit time:
+  // it was acknowledged after this time. Nothing a later page says corrects it.
   optional int64 complete_through_us = 3;
+  // Which databases complete_through_us speaks for: those the request resumed,
+  // and those named by the first named_in_pages pages of this subscription. It
+  // does not cover any other database, also not one that lies in the shard.
+  // Present exactly when complete_through_us is.
+  optional uint64 named_in_pages = 4;
 }
 
 message PoolWatchChange {

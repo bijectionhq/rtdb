@@ -54,9 +54,9 @@ pub fn a_current_follower_is_not_told(reads: &mut HeadReads, before: FeedPoint, 
 /// the read is settled. The sweep proves its start only if the follower then holds every head it read.
 ///
 /// With the premise above, the follower holds every advance of a followed database that was acknowledged before the sweep
-/// began. A database that no page had named by then has no head here.
+/// began. `pages` names those databases. Any other database has no head here, and the claim does not speak for it.
 pub fn a_sweep_proves_only_what_was_delivered(
-    sweeps: &mut HeadSweeps, at_us: i64, before: &[FeedPoint], heads: &[FeedPoint], after: &[FeedPoint],
+    sweeps: &mut HeadSweeps, at_us: i64, pages: u64, before: &[FeedPoint], heads: &[FeedPoint], after: &[FeedPoint],
 )
     requires
         old(sweeps).proved() is None,
@@ -64,10 +64,10 @@ pub fn a_sweep_proves_only_what_was_delivered(
         after@.len() == heads@.len(),
         forall|i: int| 0 <= i < heads@.len() ==> reaches(#[trigger] after@[i], before@[i]),
     ensures
-        final(sweeps).proved() is Some ==> final(sweeps).proved() == Some(at_us)
+        final(sweeps).proved() is Some ==> final(sweeps).proved() == Some((at_us, pages))
             && forall|i: int| 0 <= i < heads@.len() ==> reaches(#[trigger] after@[i], heads@[i]),
 {
-    sweeps.begin(at_us);
+    sweeps.begin(at_us, pages, heads.len());
     let mut next = 0;
     while next < heads.len()
         invariant
@@ -76,7 +76,7 @@ pub fn a_sweep_proves_only_what_was_delivered(
             after@.len() == heads@.len(),
             forall|i: int| 0 <= i < heads@.len() ==> reaches(#[trigger] after@[i], before@[i]),
             sweeps.proved() is None,
-            sweeps.running() is Some ==> sweeps.running() == Some(at_us)
+            sweeps.running() is Some ==> sweeps.running() == Some((at_us, pages, (heads@.len() - next) as usize))
                 && forall|i: int| 0 <= i < next ==> reaches(#[trigger] after@[i], heads@[i]),
         decreases heads@.len() - next,
     {
@@ -87,18 +87,28 @@ pub fn a_sweep_proves_only_what_was_delivered(
             assert(reaches(after@[next as int], before@[next as int]));
             if reaches(held, head) { reaches_is_transitive(holds, held, head); }
         }
-        if reads.overdue(holds) { sweeps.missed(); }
+        sweeps.settled(&reads, holds);
         next += 1;
     }
     sweeps.finish();
 }
 
-/// No page claims more than its owner said or than the sweeps proved.
-pub proof fn a_claim_needs_both(proved: Option<i64>, owner: Option<i64>)
+/// A sweep that left a head unread proves nothing new, whatever else it read.
+pub fn an_unread_head_proves_nothing(sweeps: &mut HeadSweeps, at_us: i64, pages: u64, followed: usize)
+    requires followed > 0,
+    ensures final(sweeps).proved() == old(sweeps).proved(),
+{
+    sweeps.begin(at_us, pages, followed);
+    sweeps.finish();
+}
+
+/// No page claims more than its owner said or than the sweeps proved, nor for a database that the sweep did not read.
+pub proof fn a_claim_needs_both(proved: Option<(i64, u64)>, owner: Option<i64>)
     requires claimed(proved, owner) is Some,
     ensures
-        proved is Some && claimed(proved, owner)->0 <= proved->0,
-        owner is Some && claimed(proved, owner)->0 <= owner->0,
+        proved is Some && claimed(proved, owner)->0.0 <= proved->0.0,
+        proved is Some && claimed(proved, owner)->0.1 == proved->0.1,
+        owner is Some && claimed(proved, owner)->0.0 <= owner->0,
 {
 }
 

@@ -45,7 +45,7 @@ use tokio_util::sync::CancellationToken;
 mod advance;
 pub use advance::{IncompleteHistory, SealStep};
 mod head_read;
-pub use head_read::{FeedPoint, HeadReads, HeadSweeps};
+pub use head_read::{Claim, FeedPoint, HeadReads, HeadSweeps, OwnerWord};
 pub mod errors;
 
 const POSITION_TAG_V1: &[u8] = b"rtdb/pool-feed-pos/v1\0";
@@ -445,13 +445,13 @@ pub struct FeedPage {
     pub horizons: FeedHorizons,
 }
 
-/// One entry per live or pending keeper range in the selection.
-/// A missing timestamp means the page has no completeness evidence for that range.
-pub type FeedHorizons = std::collections::BTreeMap<RangeId, Option<i64>>;
+/// What the owner of each live or pending keeper range in the selection said about its completeness. It is no claim: only
+/// [`HeadSweeps::claim`] makes one of it.
+pub type FeedHorizons = std::collections::BTreeMap<RangeId, OwnerWord>;
 
 fn page_horizons(position: &FeedPosition, sampled: &FeedHorizons) -> FeedHorizons {
     position.cursors.iter().chain(&position.pending_merges).map(|cursor| {
-        (cursor.range_id.clone(), sampled.get(&cursor.range_id).copied().flatten())
+        (cursor.range_id.clone(), sampled.get(&cursor.range_id).copied().unwrap_or(OwnerWord::new(None)))
     }).collect()
 }
 
@@ -888,7 +888,7 @@ impl PoolFeed {
                                 detail: "Replay made no progress on expired cursor".into(),
                             });
                         }
-                        sampled.insert(cursor.range_id.clone(), page.complete_through_us);
+                        sampled.insert(cursor.range_id.clone(), OwnerWord::new(page.complete_through_us));
                         index += 1;
                     } else {
                         validate_more_range(&cursor.range_id, &next_cursor)
@@ -1037,7 +1037,7 @@ impl FeedSubscription {
                     let is_reset = matches!(page.continuity, Continuity::Reset { .. });
                     let wait = (page.changes.is_empty() && page.end == FeedPageEnd::CaughtUp) || is_reset;
                     let horizon_advanced = page.horizons != delivered_horizons
-                        && page.horizons.values().any(Option::is_some);
+                        && page.horizons.values().any(OwnerWord::is_given);
                     let position = if !page.changes.is_empty() || is_reset || horizon_advanced {
                         let position = self.position.insert(page.position.clone());
                         delivered_horizons.clone_from(&page.horizons);
@@ -1903,7 +1903,7 @@ mod tests {
         let page = feed.read_page(&selection, None, 1).await.unwrap();
         assert_eq!(page.end, FeedPageEnd::CaughtUp);
         assert_eq!(*source.read_log.lock(), ids.iter().map(|id| (id.clone(), 7)).collect::<Vec<_>>());
-        assert_eq!(page.horizons, ids.iter().cloned().map(|id| (id, None)).collect::<FeedHorizons>());
+        assert_eq!(page.horizons, ids.iter().cloned().map(|id| (id, OwnerWord::new(None))).collect::<FeedHorizons>());
 
         source.append(&ids[0], advance(&0_u16.to_be_bytes(), 1, 1, 1));
         let next = feed.read_page(&selection, Some(&page.position), 1).await.unwrap();
@@ -2415,7 +2415,7 @@ mod tests {
         assert_eq!(prefix.continuity, Continuity::Continuous);
         assert_eq!(prefix.end, FeedPageEnd::More);
         assert_eq!(prefix.position.cursors, vec![cursor(&left, 2), cursor(&right, 1)]);
-        assert_eq!(prefix.horizons, FeedHorizons::from([(left.clone(), Some(10)), (right.clone(), None)]));
+        assert_eq!(prefix.horizons, FeedHorizons::from([(left.clone(), OwnerWord::new(Some(10))), (right.clone(), OwnerWord::new(None))]));
 
         source.read_log.lock().clear();
         let gap = feed.read_page(&selection, Some(&prefix.position), 10).await.unwrap();
@@ -2519,13 +2519,13 @@ mod tests {
         assert_eq!(cut.end, FeedPageEnd::More);
         assert_eq!(cut.changes.iter().map(|c| c.source_seq).collect::<Vec<_>>(), vec![1, 2]);
         assert_eq!(cut.position.cursors, vec![cursor(&only, 3)]);
-        assert_eq!(cut.horizons, FeedHorizons::from([(only.clone(), None)]));
+        assert_eq!(cut.horizons, FeedHorizons::from([(only.clone(), OwnerWord::new(None))]));
 
         let rest = feed.read_page(std::slice::from_ref(&client_interval), Some(&cut.position), 10).await.unwrap();
         assert_eq!(rest.end, FeedPageEnd::CaughtUp);
         assert_eq!(rest.changes.iter().map(|c| c.source_seq).collect::<Vec<_>>(), vec![3]);
         assert_eq!(rest.position.cursors, vec![cursor(&only, 4)]);
-        assert_eq!(rest.horizons, FeedHorizons::from([(only, Some(40))]));
+        assert_eq!(rest.horizons, FeedHorizons::from([(only, OwnerWord::new(Some(40)))]));
     }
 
     #[tokio::test]
@@ -2543,7 +2543,7 @@ mod tests {
         let feed = PoolFeed::new(source.clone());
         let wider = FeedPosition::new(vec![cursor(&left, 1), cursor(&gap, 1), cursor(&right, 1)]);
         let page = feed.read_page(&[left.interval.clone(), right.interval.clone()], Some(&wider), 3).await.unwrap();
-        assert_eq!(page.horizons, FeedHorizons::from([(left.clone(), Some(120)), (right.clone(), None)]));
+        assert_eq!(page.horizons, FeedHorizons::from([(left.clone(), OwnerWord::new(Some(120))), (right.clone(), OwnerWord::new(None))]));
         assert_eq!(*source.read_log.lock(), vec![(left, 1), (right, 1)]);
     }
 
@@ -2561,7 +2561,7 @@ mod tests {
         );
         let end = tokio::time::timeout(Duration::from_secs(5), sub.run(CancellationToken::new(), |page| {
             assert!(page.changes.is_empty());
-            assert_eq!(page.horizons, FeedHorizons::from([(shard.clone(), Some(40))]));
+            assert_eq!(page.horizons, FeedHorizons::from([(shard.clone(), OwnerWord::new(Some(40)))]));
             async { false }
         })).await.unwrap();
         assert_eq!(end, FeedEnd::Cancelled);

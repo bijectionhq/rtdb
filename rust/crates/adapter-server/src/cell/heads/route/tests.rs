@@ -2613,12 +2613,16 @@ async fn an_owner_that_hides_an_advance_cannot_have_the_feed_claim_to_be_complet
         ..Default::default()
     }.try_into().unwrap(), MemoryBudget::new(32 << 20)).await.unwrap();
 
-    let mut told = false;
-    let claimed = loop {
+    let (mut told, mut pages) = (false, 0);
+    let (claimed, named_in) = loop {
         let page = subscription.next().await.unwrap().unwrap().0.split().0;
         told |= page.changes.iter().any(|change| change.committed.as_ref().is_some_and(|cut| cut.position == 4));
-        if let Some(claimed) = page.shard_horizons.iter().find_map(|shard| shard.complete_through_us) { break claimed; }
+        if let Some(claimed) = page.shard_horizons.iter().find_map(|shard| shard.complete_through_us.zip(shard.named_in_pages)) {
+            break claimed;
+        }
+        pages += 1;
     };
+    assert!(named_in <= pages, "a claim speaks for no database that only its own page names");
     assert!(told, "the advance is delivered before the range is said to be complete");
     assert!(claimed <= fixture.heads.pool_watch.as_ref().unwrap().wall.now().as_micros(), "the owner's word alone goes no further");
 }

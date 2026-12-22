@@ -1209,6 +1209,7 @@ entity PoolFeedShardHorizon {
     intersects_selection: Boolean
     drained_at_delivered_position: Boolean
     complete_through_us: Integer?
+    named_in_pages: Integer?
 
     invariant OnlySelectedRangesReportHorizons {
         intersects_selection
@@ -1219,10 +1220,16 @@ entity PoolFeedShardHorizon {
     }
 
     -- `rtdb_pool_feed::HeadSweeps` (Verus `feed_freshness`): the range owner's word is passed on only up to the start of the last sweep that read every followed head and found each one delivered.
-    -- The start is taken back by the error of both clocks, so a keeper stamps nothing it accepts later with an earlier time.
-    -- A sweep shows the advances acknowledged before it began. For one stamped earlier and acknowledged later, the claim rests on the owner's word until the next sweep.
+    -- The start is taken back by the error of two clocks, so a change that any clock within its bounds saw acknowledged by then is one the sweep read.
+    -- The claim is about the time of acknowledgement: a later page can carry a change with an earlier commit time, and no later sweep corrects a claim.
     -- A poll and a head replay read no heads and claim nothing.
-    -- A claim speaks for the databases a page had named when that sweep began. That no other database lies in the range is the owner's word.
+
+    invariant ClaimNamesItsDatabases {
+        (complete_through_us != null) = (named_in_pages != null)
+    }
+
+    -- The claim covers the databases that the request resumed and those named by the first `named_in_pages` pages of the subscription, which are the ones the sweep read.
+    -- It does not cover any other database, also not one that lies in the range.
 }
 
 -- A selection is complete through the least certified timestamp of its intersecting keeper ranges.

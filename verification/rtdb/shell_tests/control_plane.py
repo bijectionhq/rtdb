@@ -1852,6 +1852,26 @@ class ControlPlaneShellTests(ShellCase):
                 ".map(|cursor|",
             ),
             (
+                "a page claims completeness only with a sweep's claim",
+                "named_in_pages: claim.as_ref().map(Claim::pages),",
+                "named_in_pages: None,",
+            ),
+            (
+                "a sweep takes its databases and the pages that named them together",
+                "let pages = state.pages;",
+                "let pages = state.pages + 1;",
+            ),
+            (
+                "a page is counted before it is sent",
+                "    *pages += 1;\n",
+                "",
+            ),
+            (
+                "a head that could not be read shows nothing",
+                "if !matches!(head, Ok(Some(_))) {",
+                "if head.is_err() {",
+            ),
+            (
                 "a full subscription page carries no horizon from its undelivered tail",
                 "shard_horizons: Vec::new(), owner_counters,",
                 "shard_horizons: wire_horizons(&feed_page.horizons, sweeps), owner_counters,",

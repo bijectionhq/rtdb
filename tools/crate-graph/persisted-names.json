@@ -2773,6 +2773,7 @@
    "rtdb.cell.v1.PoolFeedShardHorizon.birth_view=2",
    "rtdb.cell.v1.PoolFeedShardHorizon.complete_through_us=3",
    "rtdb.cell.v1.PoolFeedShardHorizon.interval=1",
+   "rtdb.cell.v1.PoolFeedShardHorizon.named_in_pages=4",
    "rtdb.cell.v1.PoolHeadReplayPage.changes=3",
    "rtdb.cell.v1.PoolHeadReplayPage.complete=5",
    "rtdb.cell.v1.PoolHeadReplayPage.continuation=4",

@@ -2586,9 +2586,11 @@ A node reads the head of each followed database from its register and its segmen
 
 - A hidden advance is delivered by the first read after its commit: at most 30 s later, plus the time of the sweep.
 - If the log cannot supply it then, the feed ends with `IncompleteHistory` at the next read: at most 60 s after the commit, plus that time.
-- Until then the change is late, and no page says otherwise. `complete_through_us` is the earlier of the owner's word and the start of the last sweep that found every followed head delivered (`HeadSweeps`, laws `a_sweep_proves_only_what_was_delivered` and `a_claim_needs_both`). Before, a page passed the owner's word on unchecked.
+- Until then the change is late, and no page says otherwise. `complete_through_us` is the earlier of the owner's word and the start of the last sweep that found every followed head delivered (`HeadSweeps`, laws `a_sweep_proves_only_what_was_delivered`, `an_unread_head_proves_nothing` and `a_claim_needs_both`).
 - While a head cannot be read, the bound does not run, and the claim does not move. A followed database that left the pool holds it back too.
-- A sweep shows what was acknowledged before it began. A commit that a keeper stamped before then and that was acknowledged only after it is left out of a claim by the owner's word alone, until the next sweep reads it.
+- The claim is about when a change was acknowledged, not about the time stamped on it. The code does not bound the time between the two: a successor can commit a batch that an earlier writer had stamped, and an idle head's own time never moves. So a later page can carry an older commit time, and no sweep corrects a claim.
+- The claim names its databases: those that the request resumed and those named by the first `named_in_pages` pages of the subscription. It covers no other database, also not one in the range, because only the owner's word says that there is none.
+- `OwnerWord` has no accessor outside `pool-feed`, and only `HeadSweeps::claim` makes a `Claim`. That the server builds `complete_through_us` from nothing else, in the one place `wire_horizons`, is read (shell gate `pool-feed`). So is that the followed set and the page count are taken under one lock (`HeadSweep::begin`).
 
 An expired cursor is met in two ways.
 The owner may have lost a record, and it records that as a gap in its replay index.

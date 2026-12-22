@@ -11,7 +11,7 @@ use crate::protocol::change_feed::{MAX_GRPC_MESSAGE_BYTES, feed_item_bytes_refus
 use crate::protocol::{decode::cell::PoolWatchSelection, seal_evidence::decode};
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_pool_feed::{
-    Continuity, FeedChange, FeedChangeKind, FeedEndKind, FeedHorizons, FeedPageEnd, FeedPollError, FeedPosition,
+    Claim, Continuity, FeedChange, FeedChangeKind, FeedEndKind, FeedHorizons, FeedPageEnd, FeedPollError, FeedPosition,
     HeadSweeps, PoolFeed, PoolFeedVerifier, ResetReason, SealStep, WatchTime,
 };
 use logkeeper_contract::effects::{Monotonic, WallClock};
@@ -992,15 +992,16 @@ fn last_seal(
         .transpose()
 }
 
-/// The ranges of a page, each complete through what its owner says and `sweeps` bear out.
+/// The ranges of a page, each with what `sweeps` lets the page claim of it. The only place that claims completeness.
 fn wire_horizons(horizons: &FeedHorizons, sweeps: &HeadSweeps) -> Vec<proto::PoolFeedShardHorizon> {
-    horizons.iter().map(|(range, through)| proto::PoolFeedShardHorizon {
+    horizons.iter().map(|(range, word)| (range, sweeps.claim(word))).map(|(range, claim)| proto::PoolFeedShardHorizon {
         interval: Some(proto::FeedKeyInterval {
             start: range.interval.start.clone().into(),
             end: range.interval.end.clone().map(Into::into),
         }),
         birth_view: range.birth_view,
-        complete_through_us: sweeps.claim(*through),
+        complete_through_us: claim.as_ref().map(Claim::through_us),
+        named_in_pages: claim.as_ref().map(Claim::pages),
     }).collect()
 }
 
