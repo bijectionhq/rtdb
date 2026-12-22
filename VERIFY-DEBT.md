@@ -3605,3 +3605,5 @@ Written, not run (no cargo, no terraform under the owner rule):
 - proof(tx,log): the record that a replay opens from an entry has the fields that the writer encoded. No production file changed. Nothing was compiled, proved or run.
   Owes Verus `codec` (new module `read_back`, changed `entry_round_trip`, new controls `a_batch_codec_that_changes_its_record` and `a_compression_that_is_not_undone`).
   Stays a contract: the protobuf codec of `TxBatch` and of the effects, zstd, and the plaintext commitment. No proof says that decoded effects equal the encoded ones.
+- verify(publication): Publish gathers every row of every staged part once, in manifest order (Verus area `gathered_parts`). Nothing was compiled, proved or run.
+  Owes Verus `gathered_parts` (2 controls), the shell gate `staged-publication` with its mutants, `check_inventory.py`, the census, and the tests of `rtdb-tx` and `rtdb-writer`.

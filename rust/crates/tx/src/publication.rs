@@ -28,6 +28,7 @@ impl PublicationId {
 }
 
 mod address;
+mod gathered;
 pub use address::{PartCell, PartKey, directory_end, parse_entry};
 
 impl PartCell {
@@ -444,23 +445,26 @@ impl ConditionParts {
 pub fn join<'a>(
     database: LogId, retry_key: RetryIdentity, within: Option<HistoryWindow>, parts: impl IntoIterator<Item = &'a Part>,
 ) -> Result<Submit, PartError> {
-    let mut guards = Vec::new();
-    let mut ops = Vec::new();
+    let parts: Vec<&Part> = parts.into_iter().collect();
     let mut condition = ConditionParts::default();
-    let mut on_false = Vec::new();
-    for part in parts {
+    for part in &parts {
         part.require_expected_incarnation()?;
-        guards.extend_from_slice(&part.guards);
-        ops.extend_from_slice(&part.primary);
         if let Some(member) = &part.condition {
             condition.append(member)?;
         }
-        on_false.extend_from_slice(&part.on_false);
     }
+    let alternative = condition.finish(gather(&parts, |part| part.on_false.as_slice()))?;
     Ok(Submit {
         fence_lineage: None, blinding: None,
-        database_id: database.bytes(), retry_key, guards, ops, alternative: condition.finish(on_false)?, within,
+        database_id: database.bytes(), retry_key, guards: gather(&parts, |part| part.guards.as_slice()),
+        ops: gather(&parts, |part| part.primary.as_slice()), alternative, within,
     })
+}
+
+/// One list of the publication, whole and in manifest order.
+fn gather<'a, T: Clone>(parts: &[&'a Part], list: impl Fn(&'a Part) -> &'a [T]) -> Vec<T> {
+    let lists: Vec<&[T]> = parts.iter().map(|&part| list(part)).collect();
+    gathered::gathered(&lists).into_iter().cloned().collect()
 }
 
 fn publication_part(part: &Part) -> proto::PublicationPart {

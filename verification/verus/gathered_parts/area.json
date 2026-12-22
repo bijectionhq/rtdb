@@ -1,0 +1,56 @@
+{
+  "summary": "A staged publication is judged on the lists its client cut: Publish gathers every row of every part once, in the order of the manifest, so a list cut in order comes back as it was sent.",
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent",
+    "--verify-module",
+    "gathered",
+    "--verify-module",
+    "laws"
+  ],
+  "caller_sources": [
+    "rust/crates/tx/src/publication.rs"
+  ],
+  "required_functions": {
+    "proof::gathered::gathered": "rust/crates/tx/src/publication/gathered.rs",
+    "proof::laws::a_prefix_is_whole": "verification/verus/gathered_parts/laws.rs",
+    "proof::laws::a_list_cut_in_order_comes_back": "verification/verus/gathered_parts/laws.rs"
+  },
+  "controls": {
+    "last_row_dropped": {
+      "defect": "The last row of each part is left out of the judged batch.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/publication/gathered.rs",
+          "find": "        while j < part.len() {",
+          "replace": "        while j + 1 < part.len() {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/publication/gathered.rs",
+          "function": "gathered",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "contract_dropped": {
+      "defect": "The gathering promises nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/publication/gathered.rs",
+          "find": "    ensures rows(out@) == joined(parts@),",
+          "replace": "    ensures true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/gathered_parts/laws.rs",
+          "function": "a_list_cut_in_order_comes_back",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
