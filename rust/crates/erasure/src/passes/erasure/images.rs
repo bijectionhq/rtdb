@@ -220,12 +220,13 @@ impl Collector {
         if evidence.images_retired(member) {
             return Ok(Standing::Settled);
         }
+        let due = MemberDue::of(&entry, member);
         let now = self.time.witness_scope().await?;
         if evidence.audited_masks.is_empty() {
-            return Ok(Standing::owed(ImagesHeld::Unaudited, entry.erase_by, now));
+            return Ok(Standing::owed(ImagesHeld::Unaudited, due, now));
         }
         if !evidence.reader_leases_expired(now.lower().0) {
-            return Ok(Standing::owed(ImagesHeld::KeyLease, entry.erase_by, now));
+            return Ok(Standing::owed(ImagesHeld::KeyLease, due, now));
         }
         match self.images_through(member, issuer, position, now, &entry.units).await? {
             Ok((through, reflected_at, inventory)) => {
@@ -256,18 +257,18 @@ impl Collector {
                 };
                 match copies {
                     EndedCopies::Cleared => {}
-                    EndedCopies::Stored => return Ok(Standing::owed(ImagesHeld::Deadlines, entry.erase_by, now)),
+                    EndedCopies::Stored => return Ok(Standing::owed(ImagesHeld::Deadlines, due, now)),
                     EndedCopies::Wake { enrollment } => {
-                        return Ok(Standing::owed(ImagesHeld::Wake { enrollment }, entry.erase_by, now));
+                        return Ok(Standing::owed(ImagesHeld::Wake { enrollment }, due, now));
                     }
                 }
                 if let Some((_, places, entries)) = &kept
                     && let Some(held) = self.census_names_erased(member, issuer, position, reflected_at, entries.as_deref(), places).await?
                 {
-                    return Ok(Standing::owed(held, entry.erase_by, now));
+                    return Ok(Standing::owed(held, due, now));
                 }
                 if kept.is_some() && let Some(held) = self.turns_before(member, reflected_at).await? {
-                    return Ok(Standing::owed(held, entry.erase_by, now));
+                    return Ok(Standing::owed(held, due, now));
                 }
                 self.record(issuer, position, &EraseProgress::ImagesRetired {
                     db: *member.as_bytes(), through, inventory, keyrings: evidence.keyrings_digest(), lower: now.lower().0, at_micros: now.upper().0,
@@ -275,12 +276,38 @@ impl Collector {
                 let current = EraseProgressRecords::new(self.storage.store().as_ref(), self.storage.domain_name())
                     .evidence(issuer, position).await?;
                 if !current.images_retired(member) {
-                    return Ok(Standing::owed(ImagesHeld::KeyLease, entry.erase_by, now));
+                    return Ok(Standing::owed(ImagesHeld::KeyLease, due, now));
                 }
                 Ok(Standing::Settled)
             }
-            Err(held) => Ok(Standing::owed(held, entry.erase_by, now)),
+            Err(held) => Ok(Standing::owed(held, due, now)),
         }
+    }
+
+    /// Whether the newest root of `member` does not show the erase at `position` of `issuer` yet, so that its writer has to
+    /// resolve the erase or to publish past it. One wake changes that for every erase the member owes by then, and the root
+    /// it leaves says so to each later review on every node. What else holds an erase leaves without the writer.
+    pub async fn awaits_writer(&self, issuer: Uuid, position: u64, member: Uuid) -> Result<bool> {
+        let Some((entry, _)) = self.reviewed(issuer, position).await? else { return Ok(false) };
+        let store = self.storage.store();
+        let records = CollectionRecords::new(store.as_ref());
+        if self.storage.disposed(member).await? || records.final_retirement(member).await?.is_some() { return Ok(false); }
+        let cut = match current_roots_unbounded(store.as_ref(), member, false).await {
+            // Collection replaces a damaged root, and wakes the member for it.
+            Err(error) if error.code == crate::errors::ROOT_DAMAGED => return Ok(false),
+            retained => retained?.cut,
+        };
+        let Covered::Image(root) = covered_root(store.as_ref(), member, &cut).await? else { return Ok(false) };
+        if root.is_none_or(|root| !root.owed().is_empty()) { return Ok(true); }
+        // A database that published no root of its own stands on the root of its birth.
+        let newest = cut.published.last().map(|&(at, digest)| (member, at, digest)).or_else(|| cut.live.last().copied());
+        let Some((owner, at, digest)) = newest else { return Ok(true) };
+        let cache = crate::storage::page_cache(self.storage.options());
+        let Some(image) = self.root_image(owner, at, digest, &cache).await? else { return Ok(true) };
+        let closed: BTreeSet<_> = entry.units.iter().copied().map(rtdb_value::unit_digest::UnitDigest).collect();
+        let resolutions = self.resolutions(member, issuer, position).await?;
+        Ok(resolved(&image, &resolutions, &closed)?
+            .is_none_or(|reflected_at| image.reservation_register().holds_turn_from(reflected_at)))
     }
 
     /// The database state of `owner`'s root published through `at`.

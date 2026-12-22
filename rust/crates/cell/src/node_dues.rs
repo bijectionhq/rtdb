@@ -234,17 +234,37 @@ pub struct NodePoolDueWork {
     disposal: DisposalRunner,
     acts: Arc<LifecycleActs>,
     family_peers: Option<Arc<crate::agent::mover::Mover>>,
+    /// The members that a review on this node is waking. A second review of one waits, and then reads what the wake left.
+    waking: parking_lot::Mutex<std::collections::HashMap<Uuid, std::sync::Weak<tokio::sync::Mutex<()>>>>,
 }
 
 impl NodePoolDueWork {
+    fn wake_turn(&self, member: Db) -> Arc<tokio::sync::Mutex<()>> {
+        let mut waking = self.waking.lock();
+        waking.retain(|_, turn| turn.strong_count() > 0);
+        if let Some(turn) = waking.get(&member.0).and_then(std::sync::Weak::upgrade) { return turn; }
+        let turn = Arc::new(tokio::sync::Mutex::new(()));
+        waking.insert(member.0, Arc::downgrade(&turn));
+        turn
+    }
+
     /// Retries `member`'s admitted segment drops, and parks a cold member again so that its last segment is covered and
     /// dropped. A hot member's current writer flushes and drops what it already rolled. Nothing rolls it early, so its
     /// lease and sessions stand, and the open segment leaves at its own roll within a segment's lifetime.
+    /// `erase` is the position of the one erase of `issuer` to look for: once the collection ran, no writer is set to
+    /// work where the member's newest root shows it already. Without one the writer is driven whatever holds the member.
     /// A member placed in another pool is driven there: the obligations follow it, and the issuer's next review reads
     /// the journal they leave. An ended member is driven in the pool that holds its head.
-    async fn drive_frame_drops(&self, issuer: Db, member: Db) -> Result<()> {
+    async fn drive_frame_drops(
+        &self, issuer: Db, member: Db, collector: &rtdb_erasure::Collector, erase: Option<u64>,
+    ) -> Result<()> {
+        let writer_helps = async || match erase {
+            Some(position) => collector.awaits_writer(issuer.0, position, member.0).await,
+            None => Ok(true),
+        };
         if member_pool(&self.registers, &self.cell, &self.pool, member).await?.is_some() {
-            return arm_member_drops(&self.registers, &self.cell, &self.pool, member, issuer, &[DueKind::Collect, DueKind::Maintenance]).await;
+            let kinds: &[DueKind] = if writer_helps().await? { &[DueKind::Collect, DueKind::Maintenance] } else { &[DueKind::Collect] };
+            return arm_member_drops(&self.registers, &self.cell, &self.pool, member, issuer, kinds).await;
         }
         // A restore that was not finished hides the head from the reads below.
         self.acts.settle_hidden_restore(member).await?;
@@ -255,7 +275,12 @@ impl NodePoolDueWork {
             Err(error) => return Err(log_error(error)),
         };
         match (&head.value, &self.family_peers) {
-            (Head::Cold(..), Some(mover)) => mover.prune_parked_history(member).await,
+            (Head::Cold(..), Some(mover)) => {
+                let turn = self.wake_turn(member);
+                let _turn = turn.lock().await;
+                if !writer_helps().await? { return Ok(()); }
+                mover.prune_parked_history(member).await
+            }
             (Head::Hot { .. }, _) => arm_member_drops(&self.registers, &self.cell, &self.pool, member, issuer, &[DueKind::Maintenance]).await,
             _ => Ok(()),
         }
@@ -296,7 +321,7 @@ impl NodePoolDueWork {
             log.clone(),
             Arc::clone(&databases),
         );
-        Self { cell, pool, registers, log, databases, disposal, acts, family_peers: None }
+        Self { cell, pool, registers, log, databases, disposal, acts, family_peers: None, waking: Default::default() }
     }
 
     pub(crate) fn with_family_peers(mut self, peers: Arc<crate::agent::mover::Mover>) -> Self {
@@ -466,7 +491,7 @@ impl PoolDueWork for NodePoolDueWork {
 
 
     async fn destroy_frames(&self, issuer: Db, position: u64, member: Db) -> Result<FireOutcome> {
-        use rtdb_erasure::Standing;
+        use rtdb_erasure::{Drive, Standing};
 
         let opener = self.databases.opener();
         let storage = self.databases.collection().erasure(opener);
@@ -498,10 +523,15 @@ impl PoolDueWork for NodePoolDueWork {
         if !late {
             // Nothing else makes a quiet member publish past a turn that lapsed, and its root names the turn's keys until then.
             let lapsed = matches!(images, Standing::Owed { held: rtdb_erasure::ImagesHeld::Turns { current: true }, .. });
-            // The same work starts a day before the incident, so that what a wake can finish raises none.
-            let due = matches!(frames, Standing::Owed { drive: true, .. }) || matches!(images, Standing::Owed { drive: true, .. });
-            if (lapsed || due)
-                && let Err(error) = self.drive_frame_drops(issuer, member).await
+            let drive = [
+                match frames { Standing::Settled => Drive::Waits, Standing::Owed { drive, .. } => drive },
+                match images { Standing::Settled => Drive::Waits, Standing::Owed { drive, .. } => drive },
+            ].into_iter().max().unwrap_or(Drive::Waits);
+            // The work starts at the member's own instant, early enough for the purge target. One wake there serves every
+            // erase that the member owes, so a later visit only collects. A day before the incident everything is tried again.
+            let erase = (drive != Drive::Pressing).then_some(position);
+            if (lapsed || drive != Drive::Waits)
+                && let Err(error) = self.drive_frame_drops(issuer, member, &collector, erase).await
             {
                 tracing::warn!(%issuer, position, %member, code = %error.code.name,
                     "The work that a member still owes an erase did not finish; the next review retries it");
@@ -514,7 +544,7 @@ impl PoolDueWork for NodePoolDueWork {
         let driven = if matches!((&frames, &images), (Standing::Settled, Standing::Settled)) {
             Ok(())
         } else {
-            self.drive_frame_drops(issuer, member).await
+            self.drive_frame_drops(issuer, member, &collector, None).await
         };
         let code = driven.err().map(|error| error.code.name.to_owned());
         let mut held_late = Vec::new();

@@ -12,6 +12,10 @@ one timing premise is the scheduler's: a due is served within `gap` of its insta
 
 `work_is_driven_before_it_pages` says the same of the work that a quiet member still owes. It starts some time before the
 paging, and `deadline::next_stop` lets no review wait past that start. An alert then means that the work did not help.
+
+A sleeping member does that work in a wake. Its instants lie one period apart (`deadline::until_instant`), and
+`erases_before_one_instant_share_it` says that all erases that are ready before the same instant wait for that one. So the
+period bounds the wakes, and `a_share_starts_within_a_period` bounds the wait.
 -/
 
 namespace RTDB.Erase.Deadline
@@ -122,6 +126,59 @@ theorem work_is_driven_before_it_pages {ran upper : Nat → Int} {regular : Nat 
       forward begun (by omega)
     change ran k ≤ paging - 1 at early
     exact ⟨k, by omega, driven⟩
+
+/-- `deadline::until_instant`: the wait from `after` to the next time at `phase` within a period. -/
+def untilInstant (after phase period : Nat) : Nat :=
+  if after % period ≤ phase then phase - after % period else period - after % period + phase
+
+/-- The work of a member starts less than one period after the erase is ready for it. -/
+theorem a_share_starts_within_a_period (after : Nat) {phase period : Nat} (inside : phase < period) :
+    untilInstant after phase period < period := by
+  have rest := Nat.mod_lt after (Nat.zero_lt_of_lt inside)
+  unfold untilInstant
+  generalize after % period = past at *
+  split <;> omega
+
+/-- The wait ends at an instant of the member. -/
+theorem the_wait_ends_at_an_instant (after : Nat) {phase period : Nat} (inside : phase < period) :
+    (after + untilInstant after phase period) % period = phase := by
+  have rest := Nat.mod_lt after (Nat.zero_lt_of_lt inside)
+  have whole := Nat.div_add_mod after period
+  unfold untilInstant
+  split
+  · have same : after + (phase - after % period) = period * (after / period) + phase := by omega
+    rw [same, Nat.mul_add_mod, Nat.mod_eq_of_lt inside]
+  · have same : after + (period - after % period + phase) = period * (after / period) + (period + phase) := by omega
+    rw [same, Nat.mul_add_mod, Nat.add_mod_left, Nat.mod_eq_of_lt inside]
+
+/-- Two different instants of one member lie at least one period apart. -/
+theorem instants_lie_a_period_apart {first second period : Nat} (same : second % period = first % period)
+    (before : first < second) : first + period ≤ second := by
+  have divides : period ∣ second - first := Nat.dvd_of_mod_eq_zero (Nat.sub_mod_eq_zero_of_mod_eq same)
+  have := Nat.le_of_dvd (by omega) divides
+  omega
+
+/-- **One wake for all of them.** An erase that is ready no later than the instant another one waits for waits for the same
+instant. -/
+theorem erases_before_one_instant_share_it {first second phase period : Nat} (inside : phase < period)
+    (after : first ≤ second) (ready : second ≤ first + untilInstant first phase period) :
+    second + untilInstant second phase period = first + untilInstant first phase period := by
+  have one := the_wait_ends_at_an_instant first inside
+  have other := the_wait_ends_at_an_instant second inside
+  have near := a_share_starts_within_a_period first inside
+  have far := a_share_starts_within_a_period second inside
+  rcases Nat.lt_trichotomy (second + untilInstant second phase period) (first + untilInstant first phase period) with
+    early | same | late
+  · have := instants_lie_a_period_apart (one.trans other.symm) early
+    omega
+  · exact same
+  · have := instants_lie_a_period_apart (other.trans one.symm) late
+    omega
+
+/-- **Without common instants each erase costs a wake.** Two erases that are ready at 5 and at 7 start at two times if each
+only waits a fixed while. With instants at 3 of every 12 both start at 15. -/
+theorem a_fixed_wait_wakes_once_for_each_erase :
+    (5 : Nat) + 1 ≠ 7 + 1 ∧ 5 + untilInstant 5 3 12 = 15 ∧ 7 + untilInstant 7 3 12 = 15 := by decide
 
 /-- **A review that stops at the page alone comes too late.** Before the start of the work, with no regular review, it is
 armed at the page itself, where the visit that first drives the member also pages. -/

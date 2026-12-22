@@ -134,7 +134,7 @@ impl Seats {
         let due = match purpose {
             AskedFollowUp::ReviewArchive | AskedFollowUp::RouterRetirement => Timestamp(0),
             AskedFollowUp::RewriteCondemned { .. } => rtdb_erasure::rewrite_due(entry.erase_by),
-            AskedFollowUp::DestroyFrames { .. } => rtdb_erasure::frame_review_due(entry.t_e, entry.erase_by),
+            AskedFollowUp::DestroyFrames { member } => rtdb_erasure::frame_review_due(&entry, member),
         };
         DatabaseDue::follow_up(&self.pool, &purpose.owed(database, &self.cell, position, due), self.node.as_str()).map(Some)
     }

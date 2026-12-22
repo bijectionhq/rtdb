@@ -692,9 +692,17 @@ struct ClaimWindow {
 /// [`ErasureIncident::PassContended`] and [`ErasureIncident::PassFailedNearDeadline`].
 pub const DEADLINE_MARGIN: std::time::Duration = std::time::Duration::from_secs(7 * 24 * 60 * 60);
 
-/// How long before [`DEADLINE_MARGIN`] a review starts the work that a quiet member still owes. Without it the first
-/// visit that wakes the member would also be the first that raises the incident.
+/// How long before [`DEADLINE_MARGIN`] a review drives a quiet member whatever holds it, although a wake already made it
+/// take the erase in. Without it the first visit that tries again would also be the first that raises the incident.
 const DRIVE_LEAD: std::time::Duration = std::time::Duration::from_secs(24 * 60 * 60);
+
+/// How far apart the instants lie at which a member starts the work it owes to erases. All erases that it owes at one of
+/// them share one wake, so a member is woken at most twice a day for erases that go as they should.
+const WAKE_PERIOD: std::time::Duration = std::time::Duration::from_secs(12 * 60 * 60);
+
+/// How long after an erase a member starts its share at the earliest. The issuer's pass rewrites the files first.
+/// With [`WAKE_PERIOD`] the share starts within 13 hours, before the purge target of 24 hours.
+const REWRITE_LEAD: std::time::Duration = std::time::Duration::from_secs(60 * 60);
 
 impl ErasureIncident {
     /// Counts the incident and logs it, once, where it is found.
@@ -886,16 +894,63 @@ fn paging_from(erase_by: Timestamp) -> Timestamp {
 /// When the rewrite of the files that a reader still names is due, for an erase due at `erase_by`.
 pub fn rewrite_due(erase_by: Timestamp) -> Timestamp { paging_from(erase_by) }
 
-/// When the frames and images of a member are reviewed, for an erase committed at `erased` and due at `erase_by`. No purge
-/// target armed (past the timestamp range) leaves the paging deadline as the review: liveness only.
-pub fn frame_review_due(erased: Timestamp, erase_by: Timestamp) -> Timestamp {
-    let due = paging_from(erase_by);
-    rtdb_history::erasure_time::purge_target(erased).map_or(due, |target| due.min(target))
+/// When the frames and images of `member` are first reviewed for the erase of `entry`: when the member's share starts.
+pub fn frame_review_due(entry: &erase_ledger::Entry, member: Uuid) -> Timestamp { MemberDue::of(entry, member).start }
+
+/// When the reviews of one member's share of an erase act. Each time is no later than the next.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct MemberDue {
+    erase_by: Timestamp,
+    /// The member's work starts: it is woken where its newest root does not show the erase yet.
+    start: Timestamp,
+    /// It is driven whatever holds it.
+    pressing: Timestamp,
+    /// What is still owed raises incidents.
+    paging: Timestamp,
 }
 
-/// When a review of an erase due at `erase_by` starts the work that a member still owes.
-fn driving_from(erase_by: Timestamp) -> Timestamp {
-    Timestamp(paging_from(erase_by).0.saturating_sub(i64::try_from(DRIVE_LEAD.as_micros()).unwrap_or(i64::MAX)))
+impl MemberDue {
+    pub(super) fn of(entry: &erase_ledger::Entry, member: Uuid) -> Self {
+        let paging = paging_from(entry.erase_by);
+        let pressing = Timestamp(paging.0.saturating_sub(i64::try_from(DRIVE_LEAD.as_micros()).unwrap_or(i64::MAX)));
+        let start = Timestamp(wake_instant(entry.t_e, member).0.min(pressing.0));
+        Self { erase_by: entry.erase_by, start, pressing, paging }
+    }
+}
+
+/// The first instant of `member` at which the pass of an erase from `t_e` had [`REWRITE_LEAD`]. The instants of a member
+/// follow from its id, so the members of one family are spread over the period.
+fn wake_instant(t_e: Timestamp, member: Uuid) -> Timestamp {
+    use sha2::{Digest as _, Sha256};
+    let micros = |duration: std::time::Duration| u64::try_from(duration.as_micros()).unwrap_or(u64::MAX);
+    let digest: [u8; 32] = Sha256::new().chain_update(b"rtdb.erase.wake-instant.v1").chain_update(member.as_bytes()).finalize().into();
+    let period = micros(WAKE_PERIOD);
+    let phase = u64::from_be_bytes(*digest.first_chunk().expect("a digest is longer than eight bytes")) % period;
+    let after = u64::try_from(t_e.0).unwrap_or(0).saturating_add(micros(REWRITE_LEAD));
+    let instant = after.saturating_add(deadline::until_instant(after, phase, period));
+    Timestamp(i64::try_from(instant).unwrap_or(i64::MAX))
+}
+
+#[cfg(test)]
+mod member_due_tests {
+    use super::*;
+
+    const HOUR: i64 = 3_600_000_000;
+
+    #[test]
+    fn a_members_share_of_every_erase_starts_within_thirteen_hours_at_an_instant_its_erases_share() {
+        let family: Vec<_> = (1..=64_u128).map(Uuid::from_u128).collect();
+        let mut starts = BTreeSet::new();
+        for &member in &family {
+            let first = wake_instant(Timestamp(100 * HOUR), member);
+            assert!(first.0 >= 101 * HOUR && first.0 < 113 * HOUR);
+            // Every erase whose pass had its hour before that instant waits for the same one.
+            assert_eq!(wake_instant(Timestamp(first.0 - HOUR), member), first);
+            assert_eq!(wake_instant(Timestamp(first.0 - HOUR + 1), member).0, first.0 + 12 * HOUR);
+            starts.insert(first);
+        }
+        assert_eq!(starts.len(), family.len(), "the members of a family do not wake together");
+    }
 }
 
 /// Raises [`ErasureIncident::SuspendedSegmentUnread`] where the suspended `database`'s segment ending at `end`, still
@@ -1142,7 +1197,6 @@ impl Collector {
             };
             if let Some(follow_ups) = &self.follow_ups {
                 let due = rewrite_due(entry.erase_by);
-                let review = frame_review_due(entry.t_e, entry.erase_by);
                 // Armed before coverage is recorded, so no covered member lacks the review of its frames and images.
                 let mut reviews = outcome.reached.clone();
                 // A failed pass may have registered another target after the previous review ended.
@@ -1152,6 +1206,7 @@ impl Collector {
                 if !reviews.is_empty() {
                     let lost = frames::lost_databases(self.storage.store().as_ref(), issuer, reviews.iter().copied()).await?;
                     for &member in reviews.union(&lost) {
+                        let review = frame_review_due(&entry, member);
                         follow_ups.arm_frames(DestroyFrames { issuer, position, member, due: review }).await?;
                     }
                 }

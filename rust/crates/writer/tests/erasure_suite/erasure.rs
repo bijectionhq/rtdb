@@ -2090,13 +2090,18 @@ async fn an_erase_reports_its_log_frames_destroyed_only_after_their_segment_is_d
 
 /// Erases every version that carries `unit` from `database`, through the writer that serves it.
 async fn erase_unit(cell: &Cell, writer: &mut WriterHandle, database: Uuid, unit: &[u8]) {
+    erase_unit_as(cell, writer, database, unit, 9).await;
+}
+
+/// [`erase_unit`] under a retry key of its own, for a test that erases more than once.
+async fn erase_unit_as(cell: &Cell, writer: &mut WriterHandle, database: Uuid, unit: &[u8], retry: u8) {
     let epoch = cell.logs.observer(database).observe_head().await.unwrap().writer_epoch;
     writer.adapter_submit(
         epoch,
         [4; 32],
         rtdb_typed::submit::Submit {
             database_id: rtdb_fold_persisted::catalog::database_id(database).0,
-            retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([9; 16]).unwrap(),
+            retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([retry; 16]).unwrap(),
             guards: vec![],
             ops: vec![rtdb_typed::submit::Mutation::Erase(rtdb_typed::submit::EraseUnits {
                 units: BTreeSet::from([unit.to_vec()]),
@@ -2162,10 +2167,48 @@ async fn a_member_that_wrote_before_it_resolved_a_unit_erase_keeps_its_log_line_
     assert_eq!(collector().review_frames(&log, DATABASE, position).await.unwrap(), FrameStanding::Settled);
 }
 
+/// A parked member owes two erases. The root that one wake leaves shows both, so no review asks for a second wake.
+#[tokio::test]
+async fn one_wake_serves_every_erase_that_a_parked_member_owes() {
+    let cell = Cell::new();
+    cell.at(1_000);
+    cell.create(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, 1).await;
+    parent.transact(put(1, 1, "kept")).await.unwrap();
+    let (at, root) = parent.retained_root(None).await.unwrap();
+    cell.child(DATABASE, at, root).await;
+    let mut child = cell.writer(CHILD, 1).await;
+    child.transact(put(2, 2, "written before the erases")).await.unwrap();
+    let parked = child.park_cold().await.unwrap();
+    child.seal_parked(parked).await.unwrap();
+    drop(child);
+
+    cell.at(2_000);
+    erase_unit(&cell, &mut parent, DATABASE, &[0x11; 16]).await;
+    cell.at(3_000);
+    erase_unit_as(&cell, &mut parent, DATABASE, &[0x12; 16], 10).await;
+    parent.retained_root(None).await.unwrap();
+    let collector = Collector::over(&cell.erasure(), cell.keeper_time(DATABASE));
+    let positions: Vec<_> = collector.run_erasures(DATABASE).await.unwrap().into_iter().map(|(position, _)| position).collect();
+    assert_eq!(positions.len(), 2);
+    for &position in &positions {
+        assert!(collector.awaits_writer(DATABASE, position, CHILD).await.unwrap(), "the child sleeps since before erase {position}");
+        assert!(!collector.awaits_writer(DATABASE, position, DATABASE).await.unwrap(), "the issuer published past erase {position}");
+    }
+
+    let mut child = cell.writer(CHILD, 1).await;
+    child.refresh().await.unwrap();
+    let parked = child.park_cold().await.unwrap();
+    child.seal_parked(parked).await.unwrap();
+    for &position in &positions {
+        assert!(!collector.awaits_writer(DATABASE, position, CHILD).await.unwrap(), "the wake resolved erase {position}");
+    }
+}
+
 /// C10-1: at the deadline margin a held frame raises an incident that names what holds it, and records no destruction.
 #[tokio::test]
 async fn frames_still_held_at_the_deadline_margin_raise_an_incident_and_stay_owed() {
-    use rtdb_erasure::{FrameStanding, FramesHeld, progress::EraseProgressRecords};
+    use rtdb_erasure::{Drive, FrameStanding, FramesHeld, progress::EraseProgressRecords};
 
     let cell = Cell::new();
     cell.at(1_000);
@@ -2179,16 +2222,22 @@ async fn frames_still_held_at_the_deadline_margin_raise_an_incident_and_stay_owe
     let entry = rtdb_erase_ledger::erase_ledger::entry(cell.store.as_ref(), "test", DATABASE, position).await.unwrap();
     let margin = entry.erase_by.0 - rtdb_erasure::DEADLINE_MARGIN.as_micros() as i64;
     let log = cell.logs.observer(DATABASE);
-    // The work starts a day before the incident, and a review waits past neither.
-    let start = margin - 24 * 60 * 60 * 1_000_000;
-    for (now, driven, stop) in [(start - 2_000_000, false, start), (start, true, margin), (margin - 2_000_000, true, margin)] {
+    // The work starts at the member's instant, within 13 hours of the erase. A day before the incident everything is tried
+    // again, and a review waits past neither, nor past the incident.
+    let hours = |hours: i64| hours * 60 * 60 * 1_000_000;
+    let (started, pressing) = (entry.t_e.0 + hours(13), margin - hours(24));
+    for (now, driven, stop) in [
+        (entry.t_e.0 + 1, Drive::Waits, started), (started, Drive::Unresolved, pressing),
+        (pressing - 2_000_000, Drive::Unresolved, pressing), (pressing, Drive::Pressing, margin),
+        (margin - 2_000_000, Drive::Pressing, margin),
+    ] {
         cell.set_keeper_interval(now, now + 1);
         let FrameStanding::Owed { drive, late: false, review, .. } =
             collector.review_frames(&log, DATABASE, position).await.unwrap()
         else {
             panic!("the open segment holds the frames, and nothing is late yet");
         };
-        assert!(drive == driven && review.0 <= stop, "at {now}: {drive}, {review:?}");
+        assert!(drive == driven && review.0 <= stop, "at {now}: {drive:?}, {review:?}");
     }
     cell.set_keeper_interval(margin, margin + 1);
 

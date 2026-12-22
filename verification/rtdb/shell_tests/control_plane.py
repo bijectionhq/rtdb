@@ -1605,7 +1605,11 @@ class ControlPlaneShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "deadline-copies", "the work a member still owes an erase starts before the incident",
-            "if (lapsed || due)", ("if lapsed",),
+            "if (lapsed || drive != Drive::Waits)", ("if lapsed",),
+        )
+        self.check_rejected_replacements(
+            "deadline-copies", "a parked member is woken only for an erase its newest root does not show",
+            "if !writer_helps().await? { return Ok(()); }", ("",),
         )
         self.check_rejected_replacements(
             "deadline-copies", "a listed timer is cleared only at the write it was listed at",

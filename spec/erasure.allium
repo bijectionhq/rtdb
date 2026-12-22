@@ -1542,7 +1542,9 @@ rule FamilyEraseCompletesInTwoPhases {
 -- That a deadline is met rests on the scheduler, the keepers and the providers. That a miss is not hidden rests on this: every visit that leaves an erase owed within the margin of its deadline, or without a witnessed time or a readable deadline, pages.
 -- This holds for the pass, for a pass that cannot list the owed erases, for the frame and image reviews, and for the archive visit until its receipt is published.
 -- A visit that ends with the erase owed arms its next review no later than the start of that margin.
--- From a day before that margin a visit also drives what a quiet member still owes: it collects, and it wakes a parked member to publish. Before that day the next review is armed no later than its start.
+-- A visit also drives what a quiet member still owes, from an instant of that member. Its instants lie 12 hours apart at a phase that its id gives, and the first one that is at least one hour after the erase counts, so the share starts within 13 hours and before the purge target. No review is armed past that start.
+-- From then on each visit collects, and it wakes a parked member only where the member's newest root does not show the erase yet. One wake resolves every erase the member owes by then, so the later reviews of all of them find that root and wake nobody (RTDB.Erase.Deadline.erases_before_one_instant_share_it).
+-- A wake that failed is tried again by the next hourly review. From a day before the margin a visit drives the member whatever holds the erase.
 -- These transient observations authorize no receipt or deletion.
 -- An archive records the historical observation and closes admission for its position.
 -- A pass that observed its absence after publishing the intent can still land until the registered generation is fenced.

@@ -30,6 +30,15 @@ fn a_review_stops_at_the_work_and_then_at_the_page(regular: Option<i64>, start: 
     assert(upper < start ==> !driven && review <= start);
 }
 
+/// The wait for a member's next instant is shorter than one period.
+fn an_instant_is_less_than_a_period_away(after: u64, phase: u64, period: u64)
+    requires
+        phase < period,
+{
+    let wait = production::until_instant(after, phase, period);
+    assert(wait < period);
+}
+
 }
 
 fn main() {}

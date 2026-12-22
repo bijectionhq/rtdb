@@ -464,7 +464,23 @@ It records the fact only when all of these hold:
 - No stored catalog page lacks a root, a claim and a retirement record.
 
 The review runs with the frame review, from the same follow-up, and deletes nothing.
-From a day before the deadline margin the follow-up collects and wakes a cold member that must publish.
+A cold member does its share of an erase in a wake, early enough for the purge target of 24 hours:
+
+- **When.** Each member has two instants a day, 12 hours apart, at a phase that its id gives (`wake_instant`).
+  The share starts at the first one that is at least an hour after the erase, so within 13 hours.
+  The members of a family therefore wake at different times, and an hour is left for the issuer's pass to rewrite the files first.
+- **How often.** All erases that a member owes at an instant share one wake.
+  The follow-up wakes it only while its newest root does not show the erase (`Collector::awaits_writer`), and the root that the wake leaves shows all of them.
+  That is at most two wakes a day while the wakes succeed, however many erases the family has.
+  If the reviews of two erases run on two nodes at the same moment, one instant can cost a second wake.
+- **What a wake costs.** One admission and one seat, the replay of what the member's root does not hold, one record for each erase it resolves, a flush with its root, and the park with its seal.
+  The collection of the older segments and roots follows without a writer.
+- **When it fails.** The next hourly review tries again. An incident is raised from the deadline margin on.
+
+A member that is awake flushes and drops through a maintenance due, which its hourly reviews arm.
+A suspended member is woken for this too, but only from its own pool.
+If the issuer lives in another pool, the due waits there until the member is resumed.
+From a day before the deadline margin the follow-up drives the member at every review, whatever holds the erase.
 Inside the margin it does the same, and raises `rtdb_erasure_images_held_late_total` for what is still held.
 The issuer's follow-up also reviews the regions that the family was lost from ([storage](storage.md)), and stays armed until each has a recorded destruction.
 
