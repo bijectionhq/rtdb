@@ -283,6 +283,9 @@ rust/crates/tx/src/resolver/footprint_grant.rs	reclaim_kernel	verus	retire	r-w4-
 rust/crates/tx/src/resolver/owned_flight_decision.rs	owned_flight_decision	verus	retire	r-w9-retire-docs	area owned_flight_decision deleted at 6b28d62a2d; was: retire with the C.4 / D.3 mechanism	design	retired
 rust/crates/tx/src/resolver/prepared_landing_basis.rs	prepared_landing_basis	verus	retire	r-w9-retire-docs	area prepared_landing_basis deleted at 6b28d62a2d; was: retire with the C.4 / D.3 mechanism	design	retired
 rust/crates/tx/src/system_time.rs	system_time	verus	keep	r-w4-temporal	RTDB.Core.History.Time signed clock code, observation and successful predecessor (earliest, predecessor, assign)	design	active
+rust/crates/writer/src/pipeline/erasure.rs	system_time	verus	keep	r-w4-temporal	Caller of the committed erase time and ordinal comparison in ledger publication and archive [P6]	design	active
+rust/crates/erase-ledger/src/erase_ledger.rs	system_time	verus	keep	r-w4-temporal	Caller of the committed erase time and ordinal comparison in ledger publication and archive [P6]	design	active
+rust/crates/erase-ledger/src/purge_archive.rs	system_time	verus	keep	r-w4-temporal	Caller of the committed erase time and ordinal comparison in ledger publication and archive [P6]	design	active
 rust/crates/erase-ledger/src/operations.rs	system_time	verus	keep	r-w4-temporal	Ledger and archive preserve the committed erase time and exactly the original operation ordinals [P6]	design	active
 rust/crates/tx/src/transact/erasure_ids.rs	system_time	verus	keep	r-w4-temporal	Canonical erasures of the original operations at the ordered receipt position in replay_erasures [P6]	design	active
 rust/crates/typed/src/submit/erasure.rs	system_time	verus	keep	r-w4-temporal	Canonical erasures of the original operations at the ordered receipt position in replay_erasures [P6]	design	active
