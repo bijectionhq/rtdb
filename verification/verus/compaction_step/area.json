@@ -1,6 +1,6 @@
 {
-  "summary": "The ordered compaction predicates reject duplicate and inverted keys, elide erase markers only through an admitted bound, and send retained erase markers to the current file.",
-  "flags": ["--no-external-by-default", "--verify-module", "decision_step", "--verify-module", "horizon_step", "--verify-module", "laws", "--rlimit", "40"],
+  "summary": "The ordered compaction predicates reject duplicate and inverted keys, elide erase markers only through an admitted bound, and send retained erase markers to the current file. A row keeps its source's date only from a source no cap covers.",
+  "flags": ["--no-external-by-default", "--verify-module", "decision_step", "--verify-module", "horizon_step", "--verify-module", "kept_date", "--verify-module", "laws", "--rlimit", "40"],
   "required_functions": {
     "proof::decision_step::advance": "rust/crates/maintenance/src/compact/decision_step.rs",
     "proof::decision_step::erase_masks": "rust/crates/maintenance/src/compact/decision_step.rs",
@@ -8,11 +8,26 @@
     "proof::decision_step::emission": "rust/crates/maintenance/src/compact/decision_step.rs",
     "proof::horizon_step::system_cell_closed": "rust/crates/maintenance/src/compact/horizon_step.rs",
     "proof::laws::a_closed_cell_is_never_read": "verification/verus/compaction_step/laws.rs",
+    "proof::kept_date::kept": "rust/crates/maintenance/src/compact/kept_date.rs",
+    "proof::kept_date::KeptDate::bound": "rust/crates/maintenance/src/compact/kept_date.rs",
     "proof::laws::strict_key_is_total": "verification/verus/compaction_step/laws.rs",
     "proof::laws::ordered_keys_are_transitive": "verification/verus/compaction_step/laws.rs",
     "proof::laws::duplicate_leaves_the_prior_key_unchanged": "verification/verus/compaction_step/laws.rs"
   },
   "controls": {
+    "copy_a_capped_date": {
+      "defect": "A rewrite copies the date of a capped source, so a row the cap made current again is skipped past it.",
+      "mutate": [{
+        "file": "rust/crates/maintenance/src/compact/kept_date.rs",
+        "find": "    if !capped && bound <= output { Some(KeptDate { bound }) } else { None }",
+        "replace": "    if bound <= output { Some(KeptDate { bound }) } else { None }"
+      }],
+      "expect": [{
+        "file": "rust/crates/maintenance/src/compact/kept_date.rs",
+        "function": "kept",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "drop_on_valid_time_end": {
       "defect": "A finite valid-time end is treated as system supersession.",
       "mutate": [{

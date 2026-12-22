@@ -70,9 +70,10 @@ fn layout_uses_recency_and_iid_runs_for_every_historical_partition() {
 fn layout_preserves_stored_recency_and_fills_an_unknown_bound_from_the_source() {
     let source = CivilDate::from_ymd(1970, 1, 5).unwrap();
     let ceiling = Timestamp(4 * 86_400_000_000);
-    assert_eq!(preserved_recency(Some(Timestamp(17)), Some(source), ceiling).unwrap(), Timestamp(17));
-    assert_eq!(preserved_recency(None, Some(source), ceiling).unwrap(), ceiling);
-    assert!(preserved_recency(Some(Timestamp(ceiling.0 + 1)), Some(source), ceiling).is_err());
+    assert_eq!(preserved_recency(false, Some(Timestamp(17)), Some(source), ceiling).unwrap(), Timestamp(17));
+    assert_eq!(preserved_recency(false, None, Some(source), ceiling).unwrap(), ceiling);
+    assert!(preserved_recency(false, Some(Timestamp(ceiling.0 + 1)), Some(source), ceiling).is_err());
+    assert!(preserved_recency(true, Some(Timestamp(17)), Some(source), ceiling).is_err(), "a capped source's dates are not copied");
 }
 
 #[test]

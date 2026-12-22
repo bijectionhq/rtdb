@@ -1762,6 +1762,91 @@ async fn a_fork_at_a_cut_between_two_writes_has_the_first_and_not_the_second_and
     assert!(parent.writes().tx_status(&rtdb_value::retry_identity::RetryIdentity::perpetual([2; 16]).unwrap()).await.is_ok(), "the parent keeps its own");
 }
 
+const DAY: i64 = 86_400_000_000;
+
+/// A database whose document 1 is "first" at the time this returns and "second" a day later, with both versions merged,
+/// so that the closed one is in a historical file dated the week it was closed.
+async fn closed_into_a_dated_file(cell: &Cell) -> (WriterCore, Timestamp) {
+    use rtdb_maintenance::jobs::{JobBuilder, JobReply};
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    cell.at(10 * DAY);
+    writer.apply_transaction(&put(1, 1, "first")).await.unwrap();
+    let c = writer.head().cut().system_time;
+    cell.at(11 * DAY);
+    writer.apply_transaction(&put(2, 1, "second")).await.unwrap();
+    writer.flush_writer().flush().await.unwrap().expect("live rows are due");
+    let cancellation = tokio_util::sync::CancellationToken::new();
+    for _ in 0..8 {
+        writer.forks().retained_root(None).await.unwrap();
+        let requests = cell.jobs.compaction_requests(DATABASE, writer.flush_read().job_root().unwrap()).await.unwrap();
+        if requests.is_empty() { break; }
+        for request in requests {
+            if let Some(built) = cell.jobs.build(&request, &cancellation).await.unwrap() {
+                writer.flush_writer().accept_job(&request, JobReply::Built(built)).await.unwrap();
+            }
+        }
+    }
+    let head = writer.head();
+    let tries = head.catalog().tries(&table()).await.unwrap();
+    assert!(tries.files().iter().any(|file| file.meta.class == rtdb_format::trie::FileClass::Historical),
+        "the closed version is in a dated file");
+    (writer, c)
+}
+
+/// The text of document 1 that `writer`'s head reads by point, and by scan.
+async fn document_one(writer: &WriterCore) -> Vec<String> {
+    use rtdb_catalog::{Limits, UnpublishedBudget};
+    use rtdb_fold_persisted::persisted::ReadKey;
+    use rtdb_format::event::StoredOperation;
+    let (head, table) = (writer.head(), table());
+    let iid = head.snapshot().iids(&table).of(&EntityId::Integer(1));
+    let point = ReadKey::Point { table: table.clone(), iid };
+    let scan = ReadKey::Range { table: table.clone(), lo: Vec::new(), hi: Vec::new() };
+    let budget = UnpublishedBudget::new(Limits { unpublished_bytes: 16 << 20, l0_files_per_table: u32::MAX }).unwrap();
+    let mut admission = budget.admit(0, 0).unwrap();
+    let keys = BTreeSet::from([point, scan]);
+    let reads = rtdb_fold_persisted::persisted::prefetch(&head, &writer.buffers, &keys, head.cut(), &mut admission).await.unwrap();
+    let scanned: Vec<_> = reads.range(&table, &[], &[]).unwrap().iter().flat_map(|(_, events)| events).filter(|event| event.iid == iid).collect();
+    let mut found = Vec::new();
+    for events in [reads.point(&table, iid).unwrap().iter().collect(), scanned] {
+        let [event] = events.as_slice() else { panic!("one version of document 1 is left: {events:?}") };
+        let StoredOperation::Put(cells) = &event.operation else { panic!("document 1 is present: {event:?}") };
+        let Some(Value::Utf8(text)) = cells.get("text") else { panic!("document 1 has its text: {event:?}") };
+        found.push(text.clone());
+    }
+    found
+}
+
+/// The restore hides the version that closed "first", so it is current again, past the date of the file that held it.
+#[tokio::test]
+async fn a_row_a_restore_made_current_again_is_read_after_the_date_of_its_old_file() {
+    let cell = Cell::new();
+    let (mut writer, c) = closed_into_a_dated_file(&cell).await;
+    writer.forks().restore_to(c).await.unwrap();
+    assert_eq!(document_one(&writer).await, ["first", "first"], "under the cap");
+    materialize(&cell, DATABASE, &mut writer, 3).await;
+    assert!(writer.head().meta.fork_caps().is_empty(), "rewritten files need no cap");
+    cell.at(40 * DAY);
+    writer.apply_transaction(&put(4, 4, "weeks later")).await.unwrap();
+    assert_eq!(document_one(&writer).await, ["first", "first"], "a point read and a scan find it past the old date");
+    assert_eq!(visible_docs(&writer).await, 3, "and so does a count");
+}
+
+#[tokio::test]
+async fn a_row_a_fork_below_its_root_made_current_again_is_read_after_the_date_of_its_old_file() {
+    let cell = Cell::new();
+    let (mut parent, c) = closed_into_a_dated_file(&cell).await;
+    let mut child = capped_fork(&cell, &mut parent, c).await;
+    assert_eq!(document_one(&child).await, ["first", "first"], "under the cap");
+    materialize(&cell, CHILD, &mut child, 3).await;
+    assert!(child.head().meta.fork_caps().is_empty(), "rewritten files need no cap");
+    cell.at(40 * DAY);
+    child.apply_transaction(&put(4, 4, "weeks later")).await.unwrap();
+    assert_eq!(document_one(&child).await, ["first", "first"], "a point read and a scan find it past the old date");
+    assert_eq!(visible_docs(&child).await, 3, "and so does a count");
+}
+
 /// The latest expiry a pin at `time` may take.
 fn longest(time: Timestamp) -> Timestamp {
     Timestamp(time.0 + i64::try_from(rtdb_history::history_pin::MAX_HISTORY_WINDOW.as_micros()).unwrap())

@@ -486,7 +486,7 @@ impl SegmentCompactor {
                     (true, RecencyMode::Preserve) => {
                         let ceiling = historical_ceiling.ok_or_else(|| crate::invalid("Historical output has no recency ceiling"))?;
                         let source = &inputs[task.pages[stream].segment];
-                        Some(preserved_recency(event.recency, source.key.recency(), ceiling)?)
+                        Some(preserved_recency(source.cap.is_some(), event.recency, source.key.recency(), ceiling)?)
                     }
                 };
                 if let Some(written) = &mut outputs[target].written {
@@ -571,13 +571,18 @@ fn historical_partition(recency: Timestamp, partition: RecencyPartition) -> Resu
     Ok(partition_ceiling(date).map(|_| date))
 }
 
-fn preserved_recency(stored: Option<Timestamp>, source: Option<CivilDate>, ceiling: Timestamp) -> Result<Timestamp> {
-    let bound = stored.or_else(|| source.and_then(partition_ceiling))
-        .ok_or_else(|| crate::invalid("Historical input has no representable recency bound"))?;
-    if bound > ceiling {
-        return Err(crate::invalid("Historical recency exceeds the output partition"));
-    }
-    Ok(bound)
+/// The date a row keeps from its source, which no cap may cover ([`crate::compact::kept_date`]).
+fn preserved_recency(capped: bool, stored: Option<Timestamp>, source: Option<CivilDate>, ceiling: Timestamp) -> Result<Timestamp> {
+    let source = source.and_then(partition_ceiling);
+    crate::compact::kept_date::kept(capped, stored.map(|bound| bound.0), source.map(|bound| bound.0), ceiling.0)
+        .map(|date| Timestamp(date.bound()))
+        .ok_or_else(|| crate::invalid(if capped {
+            "A capped historical file keeps no date, because the cap can hide the version that closed a row"
+        } else if stored.or(source).is_none() {
+            "Historical input has no representable recency bound"
+        } else {
+            "Historical recency exceeds the output partition"
+        }))
 }
 
 impl MergeOutput {

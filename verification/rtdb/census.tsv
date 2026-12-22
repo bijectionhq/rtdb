@@ -1408,6 +1408,7 @@ rust/crates/maintenance/src/compact/decision_step.rs	rust/crates/maintenance	ker
 rust/crates/maintenance/src/compact/decision_step/differential.rs	rust/crates/maintenance	test	3	0	0	0	0	0	3	-
 rust/crates/maintenance/src/compact/decision_step/stream.rs	rust/crates/maintenance	test	6	0	0	0	0	0	6	-
 rust/crates/maintenance/src/compact/horizon_step.rs	rust/crates/maintenance	kernel	1	1	0	0	0	0	0	compaction_step
+rust/crates/maintenance/src/compact/kept_date.rs	rust/crates/maintenance	kernel	2	2	0	0	0	0	0	compaction_step
 rust/crates/maintenance/src/compact/key.rs	rust/crates/maintenance	kernel	2	0	0	1	0	1	0	-
 rust/crates/maintenance/src/compact/route.rs	rust/crates/maintenance	kernel	2	0	0	0	0	2	0	-
 rust/crates/maintenance/src/compact/step.rs	rust/crates/maintenance	kernel	6	0	0	1	0	5	0	-

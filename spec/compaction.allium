@@ -114,6 +114,8 @@ rule PlanAvailableJob {
     -- A worker replans from the request turn at the named root with all eligibility checks intact.
     -- A publication error leaves other queued requests runnable under the original cancellation token and the pass reports failure.
     -- The output preserves recency and takes the last input position with its epoch incremented.
+    -- A date is copied only from a file no cap covers, because the versions that closed its rows can lie above the cap.
+    -- A capped historical file is rewritten with every file of its slot, and each row is dated from the versions the caps leave.
     -- This selection confers no additional pruning or retirement authority.
     when: JobPlanned(compactor, job)
     requires: not compactor.catalog.retired

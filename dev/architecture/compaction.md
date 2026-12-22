@@ -88,6 +88,8 @@ A missing erase witness that excluded any input disables this selection.
 Keeping the last scan position preserves the maximum through position and avoids moving the group across an outside source on a time tie.
 The existing preserve merge carries row recency or its conservative partition ceiling.
 The date alone grants no permission to prune, expire rows or release input objects.
+A restore or a fork below the root can hide the version that closed a row, so the row is current again past its file's date.
+`compact/kept_date.rs` refuses to copy a date from a capped file, and `redate_capped` plans such a file as a partitioning merge of its whole slot.
 The normal complete-input horizon gate, ledger checks, catalog publication and independent lineage collection still apply.
 
 ## Layout and representation independence

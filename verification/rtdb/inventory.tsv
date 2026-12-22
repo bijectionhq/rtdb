@@ -208,6 +208,7 @@ rust/crates/log/src/segment_log/retained.rs	fold	verus	keep	r-w2-fold	Caller of 
 rust/crates/log/src/segment_log/scan.rs	fold	verus	keep	r-w2-fold	Caller of bounded page requests, admission, record delivery and maximum evidence retention in the ordered stream	design	active
 rust/crates/maintenance/src/compact/decision_step.rs	compaction_step	verus	keep	r-w5-compaction	RTDB.Repr.Merge	design	active
 rust/crates/maintenance/src/compact/horizon_step.rs	compaction_step	verus	keep	r-w5-compaction	RTDB.Repr.Merge	design	active
+rust/crates/maintenance/src/compact/kept_date.rs	compaction_step	verus	keep	r-w5-compaction	RTDB.Repr.Merge	design	active
 rust/crates/maintenance/src/merge/row_heap.rs	compaction_heap	verus	keep	r-w5-compaction	RTDB.Repr	design	active
 rust/crates/maintenance/src/retention.rs	catalog_reclamation	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
 rust/crates/maintenance/src/retention.rs	reclaim_kernel	verus	retire	r-w3-storage	block retention laws GC-1-GROUP and GC-2-LATEST lost with maintenance/src/retention.rs at 116a1d18f0; reachability collection has no block horizon	design	retired

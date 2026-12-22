@@ -2437,7 +2437,10 @@ Written, not run (no cargo, no terraform under the owner rule):
 - fix(restore): two wrong answers after a restore or a fork. Unexecuted.
   A rewrite of a capped historical file kept its old date, so later reads skipped a row the cap had made current again.
   A filtered fork kept its parent's cold archive, which held rows outside its filter. An imported database kept its source's archive without the caps.
-  Owes `cargo test -p rtdb-maintenance`, `-p rtdb-writer` fork, filtered and import suites, and one end-to-end restore test with a dated file and one with a cold manifest. None exists yet.
+  Owes `cargo test -p rtdb-maintenance`, `-p rtdb-writer` fork, filtered and import suites, and one end-to-end restore test with a cold manifest. None exists yet.
+- fix(maintenance): the merge itself refuses to copy a date from a capped file (`compact/kept_date.rs`), whatever job names it.
+  Nothing was compiled, proved or run. Owes Verus `compaction_step` with its new control `copy_a_capped_date`, `cargo test -p rtdb-maintenance layout_preserves_stored_recency` and
+  `cargo test -p rtdb-writer made_current_again`: the two end-to-end tests of the dated file, after a restore and after a fork below its root.
 - fix(identity)!: control, ingress and keeper are kinds of their own, and no process is a writing member by default.
   Owes `cargo test --locked -p rtdb-identity -p rtdb-identity-aws -p rtdb-cell-records -p rtdb-cell-membership -p rtdb-cell -p rtdb-host` and the shell gates `cell-ingress`, `founder-authority`, `membership`, `remote-port` and `keeper-zone-issuance` with their mutants.
   Nothing was compiled or run.

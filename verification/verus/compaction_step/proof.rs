@@ -6,6 +6,9 @@ mod decision_step;
 #[path = "../../../rust/crates/maintenance/src/compact/horizon_step.rs"]
 mod horizon_step;
 
+#[path = "../../../rust/crates/maintenance/src/compact/kept_date.rs"]
+mod kept_date;
+
 mod laws;
 
 fn main() {}
