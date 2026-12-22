@@ -45,6 +45,7 @@ mod dated_file;
 pub mod key_bound;
 pub use statistics::columns_for_event_page;
 mod iid_block;
+mod iid_native;
 mod iid_prefix;
 
 pub mod generated {

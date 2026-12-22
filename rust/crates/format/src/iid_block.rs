@@ -5,11 +5,11 @@
 //! A read skips a page whose block holds none of the ids it wants, so a wrong miss loses rows. [`contains`], [`meets`] and
 //! [`intersects`] answer exactly for a block that [`in_order`] accepts. The Verus area `iid_block` proves it.
 
-use std::cmp::Ordering;
-
 #[cfg(verus_keep_ghost)]
 use rtdb_value::lex;
-use rtdb_value::{id::Iid, lex_native};
+use rtdb_value::id::Iid;
+
+use crate::iid_native;
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
@@ -62,7 +62,7 @@ pub proof fn trails(a: Seq<u8>, b: Seq<u8>, c: Seq<u8>)
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == lex::before(left@, right@)))]
 fn less(left: &[u8; 16], right: &[u8; 16]) -> bool {
-    matches!(lex_native::compare(left.as_slice(), right.as_slice()), Ordering::Less)
+    iid_native::before(left, right)
 }
 
 /// Whether the keys never descend. A repeated key is another version of its entity.

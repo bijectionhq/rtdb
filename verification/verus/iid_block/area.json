@@ -1,5 +1,5 @@
 {
-  "summary": "A page's sorted block of entity ids answers a point, a range and a selection exactly, so a read that skips a page on it skips no row it wants. Whether the block holds the id of every row of the page is a premise of the laws. lex_native::compare is a trusted library specification.",
+  "summary": "A page's sorted block of entity ids answers a point, a range and a selection exactly, so a read that skips a page on it skips no row it wants. Whether the block holds the id of every row of the page is a premise of the laws. iid_native::before is a trusted library specification.",
   "caller_sources": [
     "rust/crates/format/src/run_index.rs",
     "rust/crates/fold-persisted/src/persisted/page_reader.rs"

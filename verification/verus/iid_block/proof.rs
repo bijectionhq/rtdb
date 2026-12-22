@@ -10,8 +10,8 @@ pub mod id {
 #[path = "../../../rust/crates/value/src/lex.rs"]
 pub mod lex;
 
-#[path = "../../../rust/crates/value/src/lex_native.rs"]
-pub mod lex_native;
+#[path = "../../../rust/crates/format/src/iid_native.rs"]
+mod iid_native;
 
 #[path = "../../../rust/crates/format/src/iid_block.rs"]
 pub mod iid_block;

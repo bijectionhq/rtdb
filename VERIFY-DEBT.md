@@ -3246,3 +3246,5 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes the Lean build of `RTDB.Repr.Layout.MemoryTrie` and its importers (`RTDB.Repr.Layout`, `RTDB.Query.RangeObservation`).
 - test(maintenance): the cold-run Parquet assert in `jobs/domain.rs` names the verified `rtdb_format::detect_format`. Nothing was compiled or run.
   Owes the `rtdb-maintenance` jobs domain tests.
+- perf(format): the search of a page's block of entity ids compares two ids as big-endian numbers (`iid_native::before`), under a trusted contract, and calls no slice comparison. Nothing was compiled, proved, run or measured.
+  Owes Verus `iid_block` with its controls, a regenerated `census.tsv` with the new trusted function, the build and tests of `rtdb-format` (new: `the_number_order_is_the_verified_order`), and a measurement of a selection over many pages.
