@@ -2,9 +2,40 @@
 
 use super::*;
 
+/// What makes the digest of a top page hide the page. The digest outlives the page: receipts, heads, forks, erase records
+/// and object names keep it. The page holds counter keys, group places and turn footprints, so an unsalted digest would
+/// confirm a guess of them after an erase. Each written root draws its own, from the source of the record salts. The
+/// page is its only stored copy, so it goes with the page.
+#[derive(Clone, Copy, Eq, PartialEq, Serialize, Deserialize)]
+pub(super) struct TopSalt(pub(super) [u8; 32]);
+
+impl TopSalt {
+    /// The salt of an image that no root was written from. No page with it is written or opened.
+    pub(super) const MISSING: Self = Self([0; 32]);
+    /// Lets a test encode and digest an image that it never writes. Every written root still draws its own.
+    #[cfg(any(test, feature = "test-support"))]
+    pub(super) const FIXTURE: Self = Self([0x5a; 32]);
+
+    pub(super) fn draw(entropy: &dyn logkeeper_contract::effects::Entropy) -> Result<Self> {
+        let mut salt = Self::MISSING;
+        entropy.fill_bytes(&mut salt.0).map_err(rtdb_effects::entropy_failed)?;
+        salt.require()
+    }
+
+    pub(super) fn require(self) -> Result<Self> {
+        if self == Self::MISSING { return Err(corrupt("A top page has no salt")); }
+        Ok(self)
+    }
+}
+
+impl std::fmt::Debug for TopSalt {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str("TopSalt(..)") }
+}
+
 #[derive(Serialize, Deserialize)]
 pub(super) struct TopPage {
     pub(super) format: u32,
+    pub(super) salt: TopSalt,
     pub(super) database_id: Digest,
     pub(super) version_line: Digest,
     pub(super) at: u64,
@@ -331,6 +362,7 @@ pub(super) fn decode_top(bytes: &[u8]) -> Result<TopPage> {
     }
     let mut rest = bytes;
     let mut page: TopPage = bincode::deserialize_from(&mut rest).map_err(|error| corrupt(error.to_string()))?;
+    page.salt.require()?;
     // A receiver could otherwise shed its range and reopen as a whole database.
     if page.version_line != page.database_id {
         return Err(super::extension::missing_admission());

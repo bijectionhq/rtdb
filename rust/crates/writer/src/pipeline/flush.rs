@@ -25,7 +25,7 @@ use rtdb_catalog::{Decision, PublicationRequest};
 use rtdb_fold_persisted::history::{DbHead, settlement::Settlement};
 use rtdb_maintenance::jobs::{JobReply, JobRequest, JobRoot, RetirementOwner};
 use crate::flush_cut::{FlushPolicy, PublicationStores, flush_cut};
-use rtdb_fold_persisted::catalog::roots::write_root;
+use rtdb_fold_persisted::catalog::roots::{rewrite_root, write_root};
 use rtdb_blob::key::ObjectKey;
 use rtdb_reclaim_ledger::collection::{CollectionRecords, ParkAdmission, ParkedObject, RegisteredRoot, Retirement, RetirementWrite, TrimEvidence, TrimRefusal, WriterRoots};
 use rtdb_unit_store::publication::UploadTag;
@@ -160,7 +160,20 @@ struct RootImage {
 impl RootImage {
     async fn write(catalog: &BoundedCatalog, since: &BoundedCatalog, through: Lsn, publication: &Publication) -> Result<Self> {
         let through = rtdb_value::coord::Lsn(through.0);
-        let (root, catalog) = write_root(catalog, since, through, &publication.store).await?;
+        let written = write_root(catalog, since, through, &publication.store).await?;
+        Self::written(written, through, publication).await
+    }
+
+    /// The image of a cut whose root is already published, under the salt of the published page.
+    async fn rewrite(catalog: &BoundedCatalog, since: &BoundedCatalog, through: Lsn, publication: &Publication) -> Result<Self> {
+        let through = rtdb_value::coord::Lsn(through.0);
+        let written = rewrite_root(catalog, since, through, &publication.store).await?;
+        Self::written(written, through, publication).await
+    }
+
+    async fn written(
+        (root, catalog): (ObjectRef, BoundedCatalog), through: rtdb_value::coord::Lsn, publication: &Publication,
+    ) -> Result<Self> {
         publication.keys.publish().await?;
         let fold = catalog.fold_digest(through)?;
         Ok(Self { catalog, root, fold })
@@ -545,7 +558,10 @@ impl Checkpoint {
             rtdb_fold_persisted::catalog::roots::empty(self.database, &self.catalogs).catalog(),
         ));
         let chain = self.scan.read().await?;
-        let image = RootImage::write(&catalog, &since, basis.through, &self.publication).await?;
+        let image = match &basis.existing {
+            Some(_) => RootImage::rewrite(&catalog, &since, basis.through, &self.publication).await?,
+            None => RootImage::write(&catalog, &since, basis.through, &self.publication).await?,
+        };
         #[cfg(test)]
         if let Some(gate) = self.gate {
             gate.wait().await;

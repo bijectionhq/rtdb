@@ -18,7 +18,7 @@ use super::{
     BoundedCatalog, CatalogDelta, ColumnTypes, FoldImage, LeafPage, head, PAGE_FORMAT, PageCache,
     PageRef, PageStore, SchemaPage, SchemaTable, SketchImages, StatsPage, StatsTable, TablePage, encode_table,
     masks::{MaskPage, MergeImage},
-    TopMeta, TopPage, decode_table,
+    TopMeta, TopPage, TopSalt, decode_table,
     census_pages::CensusPages, corrupt, decode, decode_schema, encode, encode_schema, encode_top, root_name, sha256,
     TopTail, tables::{TableBody, TopTables},
 };
@@ -66,6 +66,8 @@ fn register_page(bytes: &[u8], slot: usize) -> Result<Vec<u8>> {
 #[derive(Clone, Debug)]
 pub(super) struct RootImage {
     pub(super) database_id: SpaceId,
+    /// Of the root this image was last written as or read from. The next root draws its own.
+    pub(super) salt: TopSalt,
     /// A shard's catalog id is distinct from the database-wide version line it writes.
     pub(super) version_line: SpaceId,
     pub(super) at: Version,
@@ -82,8 +84,12 @@ pub(super) struct RootImage {
 
 impl RootImage {
     pub(super) fn empty(database_id: SpaceId) -> Self {
+        #[cfg(any(test, feature = "test-support"))]
+        let salt = TopSalt::FIXTURE;
+        #[cfg(not(any(test, feature = "test-support")))]
+        let salt = TopSalt::MISSING;
         Self {
-            database_id, version_line: database_id, at: Version(0), next_page: 0, fold: FoldImage::default(),
+            database_id, salt, version_line: database_id, at: Version(0), next_page: 0, fold: FoldImage::default(),
             head: HeadImage::default(), census: CensusPages::default(), schema_page: SchemaImage::default(), stats_page: StatsImage::default(),
             split: None, merges: MergeImage::default(),
         }
@@ -361,7 +367,7 @@ impl InstalledImage {
         let stats_page = StatsImage { bytes: stats_bytes, page: stats_ref };
         let census = CensusPages::read(store, top.census, &mut weight).await?;
         let image = RootImage {
-            database_id: SpaceId(root.name.space.bytes()), version_line: SpaceId(top.version_line), at: Version(top.at), next_page: top.next_page, fold: FoldImage { frontier, ..top.fold },
+            database_id: SpaceId(root.name.space.bytes()), salt: top.salt, version_line: SpaceId(top.version_line), at: Version(top.at), next_page: top.next_page, fold: FoldImage { frontier, ..top.fold },
             head, census, schema_page, stats_page, split: None, merges: MergeImage::default(),
         };
         Ok((Self { root: image, schema: Arc::new(schema), tables, sketches }, weight))
@@ -555,9 +561,12 @@ impl BoundedCatalog {
         Ok(next)
     }
 
-    /// Check the prepared image itself. The ordinary case needs no storage
-    /// read. A shifted or unsealed image takes its counter and sketch digests
-    /// from a single authenticated top and must still reproduce both digests.
+    /// Check the prepared image against the page that `publish` names. The digest alone says nothing of the content, since
+    /// the page holds its salt. The image takes the salt, the counter and the sketch digests from that one authenticated
+    /// page and must then reproduce both digests. So every other field is compared, and no digest is made without the salt.
+    ///
+    /// The page of a root that was replaced since can be collected. That is refused as `rtdb.catalog/root-collected`, and
+    /// a replay then opens on a newer root.
     pub async fn for_publication(
         self, base: u64, publish: &rtdb_catalog::publish::RootPublish,
     ) -> Result<Option<Self>> {
@@ -565,25 +574,21 @@ impl BoundedCatalog {
         if base > self.next_page() || !readback::representable(publish.through.0) {
             return Ok(None);
         }
-        let sketches = self.adopts_sketches();
-        if !sketches {
-            let (top, fold) = self.publication_digests(publish.through)?;
-            if top == publish.root {
-                return Ok(readback::same_image(&top, &fold, &publish.root, &publish.fold).then_some(self));
-            }
-        }
         let root = ObjectRef { name: root_name(self.database_id(), publish.through), digest: publish.root };
-        let candidate = match self.with_publication_pages(base, root).await {
-            Ok(Some(candidate)) => candidate,
-            Ok(None) => return Ok(None),
-            Err(error) if !sketches && error.code == rtdb_blob::error::MISSING_OBJECT => return Ok(None),
-            Err(error) => return Err(error),
-        };
+        let Some(candidate) = self.with_publication_pages(base, root).await? else { return Ok(None) };
         match candidate.matches_publication(publish) {
             Ok(matched) => Ok(matched.then_some(candidate)),
             Err(error) if error.code == crate::errors::SKETCH_UNSEALED => Ok(None),
             Err(error) => Err(error),
         }
+    }
+
+    /// This image under a salt of its own, for a root that is about to be written. A root that kept the salt of an earlier
+    /// one would let its page confirm a guess against the digest of the earlier page.
+    pub(in crate::catalog) fn with_drawn_salt(&self, entropy: &dyn logkeeper_contract::effects::Entropy) -> Result<Self> {
+        let mut next = self.clone();
+        next.root.salt = TopSalt::draw(entropy)?;
+        Ok(next)
     }
 
     /// Advance the live read view. Only a subsequent checkpoint names new schema bytes.
@@ -654,8 +659,8 @@ impl BoundedCatalog {
         Ok(())
     }
 
-    /// `σ_cat`: what an `RootPublish` names as `fold`, binding the top page and the fold image it holds,
-    /// so replay to the same position reproduces it.
+    /// `σ_cat`: what an `RootPublish` names as `fold`, binding the top page and the fold image it holds.
+    /// A replay to the same position reproduces it with the salt of that page. Two pages of one state have two of them.
     /// Refuses as [`BoundedCatalog::top_digest`] does.
     pub fn fold_digest(&self, through: Lsn) -> Result<Digest> {
         Ok(self.publication_digests(through)?.1)
@@ -815,7 +820,7 @@ impl BoundedCatalog {
             return Err(corrupt("The checkpoint register entry has the wrong number of children"));
         }
         let top = TopPage {
-            format: PAGE_FORMAT, database_id: self.root.database_id.0, version_line: self.root.version_line.0,
+            format: PAGE_FORMAT, salt: self.root.salt.require()?, database_id: self.root.database_id.0, version_line: self.root.version_line.0,
             at: self.root.at.0, next_page: self.root.next_page,
             fold: self.root.fold.clone(),
             head: if self.root.head.pages.is_empty() { TopMeta::Inline(self.root.head.bytes.as_ref().clone()) }

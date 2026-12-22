@@ -106,6 +106,9 @@ pub const RESTORE_CATALOG: Code = Code::new("rtdb/restore-catalog", Kind::Fault(
 pub const RESTORE_CHAIN: Code = Code::new("rtdb/restore-chain", Kind::Incorrect(IncorrectKind::Invalid));
 pub const RESTORE_PAST_HEAD: Code = Code::new("rtdb/restore-past-head", Kind::Incorrect(IncorrectKind::Invalid));
 pub const RESTORE_UNFLUSHED: Code = Code::new("rtdb.fold-persisted/restore-unflushed", Kind::Incorrect(IncorrectKind::Invalid));
+/// The page of a root that a replay met was collected, because a newer root stands.
+pub const ROOT_COLLECTED: Code =
+    Code::new("rtdb.catalog/root-collected", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const ROOT_CUT: Code = Code::new("rtdb.catalog/root-cut", Kind::Incorrect(IncorrectKind::Invalid));
 pub const ROOT_FETCH_UNAVAILABLE: Code =
     Code::new("rtdb/root-fetch-unavailable", Kind::Unavailable(UnavailableKind::Unavailable));

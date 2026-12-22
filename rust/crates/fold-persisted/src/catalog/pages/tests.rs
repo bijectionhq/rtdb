@@ -1362,7 +1362,7 @@ fn the_top_page_checks_its_own_cursor_and_the_subspace_of_every_child() -> Resul
     let full = TOP_PAGE_SEQ - LEAF_PAGE_SEQ;
     let reference = |space: SpaceId, seq| PageRef { name: ObjectName { space: space.into(), seq }, digest: [1; 32] };
     let mut top = TopPage {
-        format: PAGE_FORMAT, database_id: database_id().0, version_line: database_id().0, at: 1, next_page: full,
+        format: PAGE_FORMAT, salt: TopSalt::FIXTURE, database_id: database_id().0, version_line: database_id().0, at: 1, next_page: full,
         fold: FoldImage::default(), head: TopMeta::Inline(Vec::new()), census: None, schema: None, stats: None,
         sketches: Vec::new(), tables: Vec::new(), tail: TopTail::default(), pruning_frontiers: Vec::new(),
         extension_refs: None,
@@ -1416,7 +1416,7 @@ fn delta_rejects_a_table_at_the_unissued_cursor_even_with_the_new_digest() -> Re
 #[test]
 fn a_catalog_top_page_refuses_a_retired_anchor_reference() {
     let page = TopPage {
-        format: PAGE_FORMAT, database_id: [3; 32], version_line: [3; 32], at: 1, next_page: 0,
+        format: PAGE_FORMAT, salt: TopSalt::FIXTURE, database_id: [3; 32], version_line: [3; 32], at: 1, next_page: 0,
         fold: FoldImage::default(), head: TopMeta::Inline(Vec::new()), census: None, schema: None, stats: None,
         sketches: Vec::new(), tables: Vec::new(), tail: TopTail::default(), pruning_frontiers: Vec::new(),
         extension_refs: None,
@@ -1477,6 +1477,74 @@ fn catalog_root_refuses_the_page_format_before_census_register_history() {
 #[test]
 fn catalog_root_refuses_the_page_format_without_file_source_catalogs() {
     refuses_retired_page_format(26);
+}
+
+#[test]
+fn catalog_root_refuses_the_page_format_without_a_salt() {
+    refuses_retired_page_format(31);
+}
+
+#[test]
+fn a_top_page_without_a_salt_is_neither_written_nor_opened() {
+    let mut empty = BoundedCatalog::empty(
+        database_id(), registry(), rtdb_unit_store::memory::writer(),
+        rtdb_keys::memory::object_name_key(), PageCache::new(MemoryBudget::new(1 << 20)),
+    );
+    let delta = empty.write_delta(&empty, Lsn(0)).unwrap();
+    let mut page = decode_top(&delta.pages.last().unwrap().1).unwrap();
+    page.salt = TopSalt::MISSING;
+    assert_eq!(decode_top(&encode_top(&page).unwrap()).err().unwrap().code, crate::errors::CORRUPT_PAGE);
+    empty.root.salt = TopSalt::MISSING;
+    assert_eq!(empty.write_delta(&empty, Lsn(0)).unwrap_err().code, crate::errors::CORRUPT_PAGE);
+    assert_eq!(empty.top_digest(Lsn(0)).unwrap_err().code, crate::errors::CORRUPT_PAGE);
+}
+
+/// The digests of a root outlive its page. The page names the row that a census counter counts, so without its salt they
+/// would tell whether a guess of that key is right.
+#[tokio::test]
+async fn once_a_root_is_collected_no_stored_digest_confirms_a_guessed_counter_key() {
+    use crate::catalog::roots::{base_inventory, write_root};
+    use rtdb_format::census::{CensusCounter, CensusRegister};
+
+    let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
+    let names = rtdb_keys::memory::object_name_key();
+    let cold = || PageCache::new(MemoryBudget::new(0));
+    let empty = BoundedCatalog::empty(database_id(), registry(), store.clone(), names.clone(), cold());
+    // Everything else of the state is known to the one who guesses.
+    let state = |key: &[u8]| {
+        let counted = CensusRegister::with_counters(1, Vec::new(), vec![CensusCounter {
+            name: "balance".into(), table: table(), key: key.to_vec(), field: "total".into(),
+        }]).unwrap();
+        empty.with_head_image_with(&DbHead::genesis([1; 16]).with_census_register(counted), &crate::BaseHead, &base_inventory()).unwrap()
+    };
+    let (erased, through) = (state(b"alice@example.com"), Lsn(7));
+    let (root, written) = write_root(&erased, &empty, through, &store).await.unwrap();
+    let kept = [root.digest, written.fold_digest(through).unwrap()];
+    // The root that replaces it is of the same state here. That is the most that a later page can disclose.
+    let (later, _) = write_root(&erased, &empty, Lsn(8), &store).await.unwrap();
+    assert_ne!(later.digest, root.digest, "two pages of one state have two digests");
+
+    // The guess is right in every field but the salt.
+    let confirms = |salt: TopSalt| {
+        let mut guess = written.clone();
+        guess.root.salt = salt;
+        kept.contains(&guess.top_digest(through).unwrap()) || kept.contains(&guess.fold_digest(through).unwrap())
+    };
+    let page = |root: ObjectRef| {
+        let pages = PageStore { objects: store.clone(), names: names.clone(), codec: &crate::BaseHead };
+        async move { pages.read_top(PageRef::from(root)).await.map(|(top, _)| top.salt) }
+    };
+    let salt = page(root).await.unwrap();
+    assert!(confirms(salt), "the page gives the salt while it stands, so the guess is exact");
+    let (_, mut other) = write_root(&state(b"bob@example.com"), &empty, through, &store).await.unwrap();
+    other.root.salt = salt;
+    assert!(!kept.contains(&other.top_digest(through).unwrap()), "the digest does depend on the counted key");
+
+    store.delete(&root_key(&root, &names).unwrap()).await.unwrap();
+    assert_eq!(page(root).await.unwrap_err().code, rtdb_blob::error::MISSING_OBJECT);
+    for salt in [page(later).await.unwrap(), TopSalt::FIXTURE, TopSalt([0xff; 32])] {
+        assert!(!confirms(salt), "no salt that is left confirms the guess");
+    }
 }
 
 fn refuses_retired_page_format(format: u32) {

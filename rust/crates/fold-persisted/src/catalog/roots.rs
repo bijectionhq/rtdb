@@ -473,9 +473,22 @@ pub fn catalog_event(sections: &rtdb_history::Entry) -> Result<Option<CatalogEve
 /// Every root of a writer, a fork, an import and a rebuild is written here, and the first step reads the image back as an
 /// opener does ([`BoundedCatalog::require_openable`]), so no root is stored whose schema, statistics or head this build cannot read.
 ///
+/// Each call draws the salt of its top page, so two roots written from one state have two digests. The answered image holds it.
+///
 /// A validated closed admission can force publication to move past a retired orphan.
 /// An immutable collision, damaged register or exhausted open revision is a hard failure.
 pub async fn write_root(
+    catalog: &BoundedCatalog,
+    since: &BoundedCatalog,
+    through: rtdb_value::coord::Lsn,
+    store: &Arc<UnitStore>,
+) -> Result<(ObjectRef, BoundedCatalog)> {
+    rewrite_root(&catalog.with_drawn_salt(store.keys().entropy().as_ref())?, since, through, store).await
+}
+
+/// Writes the root that `catalog` was written as or read from again, under the salt it has. Only a cut whose root is
+/// already published does this: its page must keep the digest that the log names.
+pub async fn rewrite_root(
     catalog: &BoundedCatalog,
     since: &BoundedCatalog,
     through: rtdb_value::coord::Lsn,
@@ -1075,7 +1088,8 @@ mod tests {
             let probe = RetirementProbe::begin(&catalogs.store, &names[0].0).await.unwrap();
             assert!(probe.close(&catalogs.store).await.unwrap());
         }
-        let (root, moved) = write_root(&sealed, &sealed, Lsn(8), &catalogs.store).await.unwrap();
+        // Only a root written under the same salt can meet a closed top: any other has another digest, so another name.
+        let (root, moved) = rewrite_root(&sealed, &sealed, Lsn(8), &catalogs.store).await.unwrap();
         assert_eq!(moved.next_page(), sealed.next_page() + 11);
         assert_eq!(moved.top_digest(Lsn(8)).unwrap(), root.digest);
     }
@@ -1171,6 +1185,15 @@ mod tests {
         assert_eq!(adopted.next_page(), sealed.next_page());
         assert_eq!(adopted.top_digest(through).unwrap(), rebased_root.digest);
         assert!(adopted.matches_publication(&publish).unwrap());
+
+        // The same state written again is another root, and a follower takes the salt of the page that its record names.
+        let (again, resealed) = write_root(&sealed, &sealed, through, &store).await.unwrap();
+        assert_ne!(again.digest, rebased_root.digest);
+        assert!(!resealed.matches_publication(&publish).unwrap());
+        let second = RootPublish { root: again.digest, fold: resealed.fold_digest(through).unwrap(), ..publish.clone() };
+        assert!(adopted.clone().for_publication(adopted.next_page(), &second).await.unwrap().unwrap().matches_publication(&second).unwrap());
+        store.delete(&crate::catalog::root_key(&again, catalogs.lineage_keys.object_names()).unwrap()).await.unwrap();
+        assert_eq!(adopted.clone().for_publication(adopted.next_page(), &second).await.unwrap_err().code, crate::errors::ROOT_COLLECTED);
 
         // The rebased root also installs cleanly from storage.
         let installed = BoundedCatalog::install(

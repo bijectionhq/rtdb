@@ -1258,6 +1258,12 @@ impl Committed {
                     return Err(ReplayError::failed(error, Some(state)));
                 }
                 if let Err(error) = state.apply_log(db_log, lsn, opening.entry, opening.charge).await {
+                    // A root is collected only once a newer one covers its cut. The opening starts at the newest root up to
+                    // `end`. If the newer one is above `end`, it fails, and the next refresh reads a later end.
+                    if error.code == rtdb_fold_persisted::errors::ROOT_COLLECTED {
+                        let expected = state.stream_fixed.then_some(state.stream);
+                        return Self::open(db_log, catalogs, receipt_retention, end, expected).await;
+                    }
                     if let Some(kind) = ExtensionKind::from_anomaly(&error) {
                         return Err(ReplayError::extension(state, lsn, end, kind, None));
                     }

@@ -67,6 +67,7 @@ async fn fresh_boundary_validates_the_frozen_time_and_keeps_later_metadata() {
     let window = meta.readable_window();
     let head = empty.with_meta(Arc::new(meta));
     let image = catalogs.checkpoint(head.catalog(), &head.meta).unwrap();
+    let (_, image) = roots::write_root(&image, head.catalog(), through, &catalogs.store).await.unwrap();
     let publish = RootPublish {
         frontier: Version(7), through, root: image.top_digest(through).unwrap(),
         chain: [1; 32], fold: image.fold_digest(through).unwrap(), t_through: system_time,

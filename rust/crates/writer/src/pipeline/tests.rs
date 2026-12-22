@@ -2705,7 +2705,7 @@ async fn roots_with_equal_images_at_different_positions_both_replay() {
         writer.flush_writer().publish_root(writer_epoch, super::flush::RootCut::Head).await.unwrap();
         roots.push(writer.state().root_publishes.clone().unwrap().1.root_publish);
     }
-    assert_eq!(roots[0].root, roots[1].root, "a beacon leaves the image unchanged");
+    assert_ne!(roots[0].root, roots[1].root, "a beacon leaves the image unchanged, and each page has its own salt");
     assert!(roots[0].through < roots[1].through);
 
     follower.refresh().await.unwrap();
@@ -2714,6 +2714,33 @@ async fn roots_with_equal_images_at_different_positions_both_replay() {
     assert_eq!(base_checkpoint(&follower.head()).fold_digest(rtdb_value::coord::Lsn(0)).unwrap(), base_checkpoint(&writer.head()).fold_digest(rtdb_value::coord::Lsn(0)).unwrap());
     let mut reopened = cell.reader(DATABASE).await;
     assert!(reopened.writes().tx_status(&rtdb_value::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap()).await.is_ok(), "a database opens from the later root");
+}
+
+/// A follower checks a root against its page, since the digest alone hides what the page holds. One that is so late that
+/// the page is gone opens on the newest root instead.
+#[tokio::test]
+async fn a_follower_that_meets_the_record_of_a_collected_root_goes_on_from_a_newer_one() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.apply_transaction(&put(1, 1, "flushed")).await.unwrap();
+    writer.flush_writer().flush().await.unwrap().expect("live rows are due");
+    let mut follower = cell.reader(DATABASE).await;
+    let writer_epoch = writer.authority().unwrap();
+    writer.writes().append_control(writer_epoch, Record::Beacon).await.unwrap();
+    writer.flush_writer().publish_root(writer_epoch, super::flush::RootCut::Head).await.unwrap();
+    let collected = writer.state().root_publishes.clone().unwrap().1.root;
+    writer.apply_transaction(&put(2, 2, "after")).await.unwrap();
+    writer.flush_writer().flush().await.unwrap().expect("live rows are due");
+    let newest = writer.state().root_publishes.clone().unwrap().1.root;
+    assert_ne!(collected, newest);
+    let top = rtdb_fold_persisted::catalog::root_key(&collected, &cell.passes.object_names(DATABASE).await.unwrap()).unwrap();
+    cell.store.delete(&top).await.unwrap();
+
+    follower.refresh().await.unwrap();
+    assert_eq!(follower.head().cut(), writer.head().cut());
+    assert_eq!(follower.state().root_publishes.clone().unwrap().1.root, newest);
+    assert!(follower.writes().tx_status(&rtdb_value::retry_identity::RetryIdentity::perpetual([2; 16]).unwrap()).await.is_ok());
 }
 
 #[tokio::test]

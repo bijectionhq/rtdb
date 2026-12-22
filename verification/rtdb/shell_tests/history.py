@@ -24,6 +24,20 @@ class HistoryShellTests(ShellCase):
             "self.retention.closed.rejects(&name, request.until, self.retention.witnessed_lo)", ("false",),
         )
 
+    def test_a_top_page_hides_behind_its_own_salt(self):
+        for law, before, after in (
+            ("a salt is drawn whole, and a page without one is refused", "entropy.fill_bytes(&mut salt.0)", "entropy.fill_bytes(&mut salt.0[..1])"),
+            ("a top page opens only with its salt", "page.salt.require()?;", ""),
+            ("every written root draws the salt of its top page from the source of the record salts",
+             "rewrite_root(&catalog.with_drawn_salt(store.keys().entropy().as_ref())?, since", "rewrite_root(catalog, since"),
+            ("a root is adopted only from the page that holds its salt",
+             "let Some(candidate) = self.with_publication_pages(base, root).await? else { return Ok(None) };", "let candidate = self;"),
+            ("a top page is made only with a salt", "salt: self.root.salt.require()?", "salt: self.root.salt"),
+            ("an adopted root takes the salt of its page", "next.root.salt = top.salt;", ""),
+            ("only a cut whose root is published keeps a salt", "let image = match &basis.existing {", "let image = match &Some(()) {"),
+        ):
+            self.check_rejected_replacements("top-page-salt", law, before, (after,))
+
     def test_the_writes_that_recovery_reads_are_the_listed_ones(self):
         shell = "durable-writes"
         for law, original, mutant in (

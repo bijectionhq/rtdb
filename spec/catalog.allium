@@ -202,7 +202,9 @@
 -- Two high sequence bits identify a top page, leaving a 62-bit physical cut.
 -- Refuse an oversized cut on publication and recovery even if its truncated address and digest match an earlier page.
 -- Before installing a published catalog, invert the object sequence to its physical cut and match the object digest.
--- Reconstruct the top page once and check both its digest and the fold digest computed from it.
+-- Every written root draws a random salt for its top page, so two pages of one state have two digests.
+-- Take the salt from the page that the publication names, reconstruct the top page once and check both its digest and the fold digest computed from it.
+-- A replay that meets the record of a root whose page was collected opens on the newest root instead.
 -- The installed metadata may precede the publication frontier and must have the publication's exact system time.
 -- The ordinary source remains independently readable under its held cut and current erasure obligations.
 -- No candidate, lost copy or absent acknowledgement permits source retirement or distributed retry.

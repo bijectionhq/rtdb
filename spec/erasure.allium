@@ -356,6 +356,17 @@ rule LedgerEntryCreateOnly {
         erase.first_entry_stands = true
 }
 
+rule RootDigestHidesItsPage {
+    -- The digest of a catalog's top page outlives the page: in restore receipts, the restore list of the head, fork edges and pinned forks, erase progress, retirement records, the key-sweep cursor, the log and object names. The fold digest is taken from it.
+    -- The page names what no other erased record names: the keys of the rows that census counters count, the places of groups, and the footprints of turns.
+    -- So every written top page holds 32 random bytes, drawn for that page from the source of the record salts. A page without them is refused. They are stored nowhere else, no later page repeats them, and they go with the page when its root is collected.
+    -- From then on whoever holds every copy of the digest, RTDB's operator included, cannot test a guess of what the page held, even one who knows all the rest of it.
+    -- It says nothing for one who kept the page or its salt: a backup outside RTDB, a reader that was given an audit proof with the page in it, or a node that still has the page in memory (plaintext_hold, CatalogPage). While the root is kept, the page itself is there to read.
+    when: RootPageCollected(root)
+    ensures:
+        root.digest_confirms_no_guess = true
+}
+
 ---- Family masking marks
 
 -- An erase's admission time t_e is a Logkeeper stamp (logkeeper_law::stamp, tx time_window::erase_stamp): the upper bound of the keeper witness its grant was taken under, carried as its ceiling.

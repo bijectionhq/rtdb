@@ -239,7 +239,7 @@ async fn a_replayed_fork_pin_holds_the_authenticated_version_instead_of_its_root
     let version = Version(physical.0 + 40);
     let image = head.catalog().with_frontier(Version(version.0 - 1), physical);
     let publication = writer.flush_read().publications().unwrap().publication();
-    let (root, _) = rtdb_fold_persisted::catalog::roots::write_root(&image, head.catalog(), physical, &publication.store).await.unwrap();
+    let (root, image) = rtdb_fold_persisted::catalog::roots::write_root(&image, head.catalog(), physical, &publication.store).await.unwrap();
     publication.keys.publish().await.unwrap();
     let publish = rtdb_catalog::publish::RootPublish {
         frontier: version, through: physical, root: root.digest,

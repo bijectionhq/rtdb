@@ -307,15 +307,22 @@ impl BoundedCatalog {
         Ok(Self { sketches: self.sketches.sealed(store).await?, ..self.clone() })
     }
 
-    /// Prepare a private candidate from a single checked top. Never take a
+    /// Prepare a private candidate from a single authenticated top. Never take a
     /// sketch from a different name or a conflicting legible plaintext.
     /// The caller compares both digests before installing any part of it.
     pub(super) async fn with_publication_pages(&self, base: u64, root: ObjectRef) -> Result<Option<Self>> {
-        let super::root::CheckedTop { top, .. } = self.store.checked_top(PageRef::from(root)).await?;
+        let (top, _) = match self.store.read_top(PageRef::from(root)).await {
+            // A removal takes the key of the page before the page.
+            Err(error) if error.code == rtdb_blob::error::MISSING_OBJECT || error.code == rtdb_blob::error::UNIT_UNREADABLE => return Err(Anomaly::from_code(
+                crate::errors::ROOT_COLLECTED, "The page of a published root was collected before this replay reached its record",
+            )),
+            read => read?,
+        };
         let Some(shift) = crate::catalog::readback::published_shift(base, self.next_page(), top.next_page) else {
             return Ok(None);
         };
         let mut next = self.with_shifted_fresh_pages(base, shift)?;
+        next.root.salt = top.salt;
         if next.adopts_sketches() {
             let (sketches, adopted) = next.sketches.adopted(&next.store, top.sketches).await?;
             let schema = Arc::make_mut(&mut next.schema);
