@@ -4,7 +4,7 @@ use prost::Message;
 use rtdb_typed::{
     model::{F32, F64, ValidTime},
     query::{
-        AggregateFragment, Answer, FuseComponent, FuseRank, FusedHit, GroupFragment, MeasureFragment,
+        AggregateFragment, Answer, ExpiryUnknown, FirstExpiry, FuseComponent, FuseRank, FusedHit, GroupFragment, MeasureFragment,
         RankedPage,
     },
     read::AdapterOrigin,
@@ -335,6 +335,8 @@ fn codec_round_trips_every_typed_query_shape() {
         Shape::CompleteGroups { group_by: vec!["body".into()], measures: vec![Measure::Count] },
         Shape::LiveMin { index: "ordered".into(), column: "n".into() },
         Shape::EmptyRange { index: "by_hash".into(), after: rtdb_value::coord::Version(9), lower: vec![1], upper: vec![2] },
+        Shape::FirstExpiry { after: -3, through: None },
+        Shape::FirstExpiry { after: 3, through: Some(7) },
         Shape::CountContributors(rtdb_typed::count_contributors::Request {
             handle: vec![1], answer_recipe: vec![2], columns: BTreeSet::from(["name".into()]),
             after: Some(rtdb_typed::count_contributors::Position {
@@ -717,6 +719,11 @@ fn codec_round_trips_section_pages_ranked_pages_and_summary_answers() {
         ),
         (Answer::Count(7), None),
         (Answer::EmptyRange { first_occupied: Some(rtdb_value::coord::Version(2)) }, None),
+        (Answer::FirstExpiry(FirstExpiry::At(-5)), Some(footprint.clone())),
+        (Answer::FirstExpiry(FirstExpiry::Absent), Some(footprint.clone())),
+        (Answer::FirstExpiry(FirstExpiry::Unknown { reason: ExpiryUnknown::ReaderLabels, not_before: None }), Some(footprint.clone())),
+        (Answer::FirstExpiry(FirstExpiry::Unknown { reason: ExpiryUnknown::Places, not_before: None }), Some(footprint.clone())),
+        (Answer::FirstExpiry(FirstExpiry::Unknown { reason: ExpiryUnknown::Examined, not_before: Some(5) }), Some(footprint.clone())),
         (
             Answer::Groups(vec![Group {
                 key: vec![Value::Bool(true)],

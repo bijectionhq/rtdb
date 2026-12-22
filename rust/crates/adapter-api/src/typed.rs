@@ -837,6 +837,7 @@ pub fn query(query: &proto::Query) -> Result<DecodedQuery, Status> {
         Wire::EmptyRange(range) => Shape::EmptyRange {
             index: range.index.clone(), after: rtdb_value::coord::Version(range.after), lower: range.lower.to_vec(), upper: range.upper.to_vec(),
         },
+        Wire::FirstExpiry(first) => Shape::FirstExpiry { after: first.after_micros, through: first.through_micros },
         Wire::CountContributors(request) => Shape::CountContributors(rtdb_typed::count_contributors::Request {
             handle: request.handle.to_vec(), answer_recipe: request.answer_recipe.to_vec(),
             columns: request.columns.iter().cloned().collect(),
@@ -1150,7 +1151,7 @@ pub fn typed_read_cursor_cut(request: &proto::ReadRequest) -> Result<Option<Cut>
             Some(Shape::Spatial(spatial)) => spatial.after.as_ref(),
             Some(Shape::Fuse(fuse)) => fuse.after.as_ref(),
             Some(Shape::SpatialJoin(_) | Shape::NearestJoin(_)) => None,
-            Some(Shape::Rows(_) | Shape::UnitRows(_) | Shape::InstantSeries(_) | Shape::PrimaryRows(_) | Shape::StrictScan(_) | Shape::FamilySubjects(_) | Shape::Count(_) | Shape::CompleteCount(_) | Shape::CountContributors(_) | Shape::Aggregate(_) | Shape::CompleteGroups(_) | Shape::LiveMin(_) | Shape::EmptyRange(_) | Shape::Total(_) | Shape::Describe(_)) | None => None,
+            Some(Shape::Rows(_) | Shape::UnitRows(_) | Shape::InstantSeries(_) | Shape::PrimaryRows(_) | Shape::StrictScan(_) | Shape::FamilySubjects(_) | Shape::Count(_) | Shape::CompleteCount(_) | Shape::CountContributors(_) | Shape::Aggregate(_) | Shape::CompleteGroups(_) | Shape::LiveMin(_) | Shape::EmptyRange(_) | Shape::FirstExpiry(_) | Shape::Total(_) | Shape::Describe(_)) | None => None,
         };
         let joined = match &query.shape {
             Some(Shape::SpatialJoin(join)) => join.after.as_ref(),

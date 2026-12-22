@@ -15,7 +15,7 @@ use rtdb_typed::{
         ColumnDef, ColumnType, F32, F64, IndexDef, IndexKind, OnExpire, PlaceBy, Row,
         TableDef, TableName, TotalBound, ValidTime, Value,
     },
-    query::{Group, Measure, Nearness, Projection, Query, Shape, SpatialArea, Staged, FuseComponent, FuseRank},
+    query::{FirstExpiry, Group, Measure, Nearness, Projection, Query, Shape, SpatialArea, Staged, FuseComponent, FuseRank},
     submit::{
         AdmittedBoundFit, Alternative, AssertionGroup, BoundContributors, BoundCrossing, BoundDebit, BoundDebits, BoundDisposition, BoundGroup,
         BoundedAdd, Branch, Capacity, Condition,
@@ -68,6 +68,7 @@ pub fn vectors(epoch: Timestamp) -> Vec<Vector> {
     vectors.push(f.summary_contributor_witnesses());
     vectors.push(f.count_contributor_redemption());
     vectors.push(f.empty_range_witness());
+    vectors.push(f.first_expiry());
     vectors.push(f.live_minimum_witness());
     vectors.extend(f.total_frames());
     vectors.extend(f.refusals());
@@ -1680,6 +1681,39 @@ impl Fixture {
                 guard(6, "before", Expected::Refused(Refusal::AssertFailed { guard: 0, competitor: None })),
                 empty_range("occupied", Some("after"), None),
                 guard(7, "after", Expected::Validated),
+            ],
+        }
+    }
+
+    fn first_expiry(&self) -> Vector {
+        let mut def = self.def("first_expiry");
+        def.expires = true;
+        let expiring = |seconds: i64| {
+            let mut row = row(HERE, 1, "item");
+            row.expires = Some(Instant::At(self.time(seconds).0));
+            put(&def, row)
+        };
+        let first = |at, through: Option<i64>, expected| read(
+            Some(at),
+            shape(&def, Shape::FirstExpiry { after: self.time(0).0, through: through.map(|seconds| self.time(seconds).0) }),
+            Expected::Read(ReadAnswer::FirstExpiry(expected)),
+        );
+        let at = |seconds| FirstExpiry::At(self.time(seconds).0);
+        Vector {
+            name: "a first expiry follows the row stored at its cut past a superseded deadline",
+            features: &["typed.first-expiry"],
+            setup: vec![self.batch(1, vec![define(&def)])],
+            operation: vec![
+                applied(self.batch(2, vec![expiring(600)]), "granted"),
+                applied(self.batch(3, vec![expiring(1200)]), "renewed"),
+                applied(self.batch(4, vec![Mutation::Delete {
+                    table: def.table.clone(), place: HERE.to_vec(), id: vec![1], units: Default::default(),
+                }]), "deleted"),
+                first("granted", None, at(600)),
+                first("granted", Some(599), FirstExpiry::Absent),
+                first("renewed", None, at(1200)),
+                first("renewed", Some(600), FirstExpiry::Absent),
+                first("deleted", None, FirstExpiry::Absent),
             ],
         }
     }

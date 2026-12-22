@@ -5,7 +5,7 @@ use rtdb_typed::{
     maintained::{RankedIndexVersion, TextCorpusMode, TextStatistics},
     model::{F64, TableDef},
     query::{
-        AggregateFragment, Answer, FusedHit, Group, GroupFragment, MeasureFragment, Nearness,
+        AggregateFragment, Answer, ExpiryUnknown, FirstExpiry, FusedHit, Group, GroupFragment, MeasureFragment, Nearness,
         RankedPage, RankedPageMeta, ReadFootprint, TextServed, VectorServed,
     },
     read::{AdapterOrigin, AdapterRow, ColumnarRows, TypedAnswer},
@@ -158,6 +158,7 @@ fn encode_answer<C, D>(
         Answer::EmptyRange { first_occupied } => Wire::EmptyRange(proto::answer::EmptyRange {
             first_occupied: first_occupied.map(|version| version.0),
         }),
+        Answer::FirstExpiry(first) => Wire::FirstExpiry(first_expiry_to_wire(*first)),
         Answer::Groups(groups) => match super::wire_ipc::encode_groups(groups)? {
             Some(arrow_ipc) => Wire::Groups(Groups {
                 groups: Vec::new(),
@@ -264,10 +265,47 @@ fn encode_answer<C, D>(
         summary_footprint: match answer {
             Answer::Count(_)
             | Answer::EmptyRange { .. }
+            | Answer::FirstExpiry(_)
             | Answer::Groups(_)
             | Answer::SectionAggregate { .. }
             | Answer::Total { .. } => section_footprint.map(&footprint),
             _ => None,
+        },
+    })
+}
+
+fn first_expiry_to_wire(first: FirstExpiry) -> proto::answer::FirstExpiry {
+    use proto::answer::first_expiry::{Horizon, Unknown, unknown::Reason};
+
+    let horizon = match first {
+        FirstExpiry::At(at) => Horizon::AtMicros(at),
+        FirstExpiry::Absent => Horizon::Absent(proto::Empty {}),
+        FirstExpiry::Unknown { reason, not_before } => {
+            let reason = match reason {
+                ExpiryUnknown::ReaderLabels => Reason::ReaderLabels,
+                ExpiryUnknown::Places => Reason::Places,
+                ExpiryUnknown::Examined => Reason::Examined,
+            };
+            Horizon::Unknown(Unknown { reason: reason.into(), not_before_micros: not_before })
+        }
+    };
+    proto::answer::FirstExpiry { horizon: Some(horizon) }
+}
+
+fn first_expiry_from_wire(wire: &proto::answer::FirstExpiry) -> Result<FirstExpiry, Status> {
+    use proto::answer::first_expiry::{Horizon, unknown::Reason};
+
+    Ok(match wire.horizon.as_ref().ok_or_else(|| invalid("a first expiry answer states no horizon"))? {
+        Horizon::AtMicros(at) => FirstExpiry::At(*at),
+        Horizon::Absent(_) => FirstExpiry::Absent,
+        Horizon::Unknown(unknown) => FirstExpiry::Unknown {
+            reason: match Reason::try_from(unknown.reason) {
+                Ok(Reason::ReaderLabels) => ExpiryUnknown::ReaderLabels,
+                Ok(Reason::Places) => ExpiryUnknown::Places,
+                Ok(Reason::Examined) => ExpiryUnknown::Examined,
+                Ok(Reason::Unspecified) | Err(_) => return Err(invalid("an unknown first expiry states no known reason")),
+            },
+            not_before: unknown.not_before_micros,
         },
     })
 }
@@ -357,6 +395,7 @@ pub fn answer(def: &TableDef, wire: &proto::Answer) -> Result<DecodedAnswer, Sta
         Wire::EmptyRange(range) => Answer::EmptyRange {
             first_occupied: range.first_occupied.map(rtdb_value::coord::Version),
         },
+        Wire::FirstExpiry(first) => Answer::FirstExpiry(first_expiry_from_wire(first)?),
         Wire::Groups(groups) => {
             if !groups.arrow_ipc.is_empty() {
                 if !groups.groups.is_empty() {

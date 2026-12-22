@@ -53,7 +53,7 @@ use crate::{
     index_projection::{ordered_slices, section_key},
     maintained::{RankedIndexVersion, TextCorpusMode},
     model::{ColumnType, Defined, F64, IndexKind, Row, TableDef, TableName, Value as TypedValue},
-    query::{AggregateFold, AggregateFragment, Answer, JoinCursor, LeafOrder, LiveRows, Nearness, Projection, Query, Rank, RankedPage, RankedPageMeta, RankedPosition, RankedWindow, ReadFootprint, SectionCursor, SectionPosition, Shape, SpatialProbe, TextServed, VectorCandidate, VectorCandidates, VectorRanking, VectorStatistics, effective_limit},
+    query::{AggregateFold, AggregateFragment, Answer, ExpiryUnknown, FirstExpiry, JoinCursor, LeafOrder, LiveRows, Nearness, Projection, Query, Rank, RankedPage, RankedPageMeta, RankedPosition, RankedWindow, ReadFootprint, SectionCursor, SectionPosition, Shape, SpatialProbe, TextServed, VectorCandidate, VectorCandidates, VectorRanking, VectorStatistics, effective_limit},
     seek::{self as index, Index, ReadSeek},
     text::{Document, TextRead},
     workspace::{self, Workspace},
@@ -61,6 +61,7 @@ use crate::{
 
 mod analytics;
 mod empty_range;
+mod first_expiry;
 mod held;
 mod minimum;
 mod page_cuts;
@@ -68,6 +69,7 @@ mod primary;
 pub mod series;
 mod work;
 
+pub use first_expiry::ExpiryWindow;
 use held::{Held, HeldRanked, Reads};
 pub(crate) use held::Reach;
 use minimum::{minimum_answer, ordered_minimum};
@@ -360,7 +362,12 @@ pub trait SectionSource: OwnerSectionSource {
         &self, key: &SectionKey, prefix: &[u8], valid_until: Timestamp, width: usize,
     ) -> Result<(rtdb_index::section::WideSummary, Option<Timestamp>)>;
 
+    /// Opens the `units` and `expires` index tables the read seeks.
     fn prepare_units(&mut self, tables: &BTreeSet<TableRef>) -> impl Future<Output = Result<()>> + Send;
+    /// Resolves at most `wanted` keys of the table's `expires` index from the start of `range`. A retired key counts,
+    /// so ended lifetimes cannot make a window unbounded.
+    fn expiries(&self, table: &TableName, range: &KeyRange, wanted: std::num::NonZeroUsize, budget: &mut Self::Budget)
+        -> impl Future<Output = Result<ExpiryWindow>> + Send;
     /// With a limit, `Places` must either return a complete selection or refuse.
     fn keys(&self, index: KeyIndex, table: &TableName, ranges: Vec<KeyRange>, wanted: Option<usize>, budget: &mut Self::Budget)
         -> impl Future<Output = Result<Vec<Vec<u8>>>> + Send;
@@ -1400,12 +1407,18 @@ async fn answer_at<S: SectionSource>(
                 && !query.predicate.has_membership() && visible_table(&query.predicate.table)
         });
         let seeks = ordered_seeks(captured_ref, remaining, definitions);
-        let entry_tables = if units.is_empty() {
+        let mut entry_tables: BTreeSet<TableRef> = if units.is_empty() {
             BTreeSet::new()
         } else {
             units.keys().map(|&number| &queries[number].predicate.table)
                 .filter(|name| visible_table(name)).map(|name| Index::Units.of(name)).collect()
         };
+        entry_tables.extend(queries.iter().filter(|query| matches!(query.shape, Shape::FirstExpiry { .. }))
+            .filter(|query| {
+                let visibility = cached_vis(&query.predicate.table);
+                ordered_rows_admitted(&query.predicate, visibility, scope.for_table(visibility.is_some()))
+            })
+            .map(|query| Index::Expires.of(&query.predicate.table)));
         (staged_additions, indexed, operators, seeks, entry_tables)
     };
     let page_cut = SectionPageCut { cut, scope: scope.read_fingerprint(), erasures, incarnation };
@@ -1478,6 +1491,7 @@ async fn answer_at<S: SectionSource>(
                         };
                         section_answers[number] = Some((Answer::Total { count: 0, sums: vec![0; sums.len()] }, None));
                     }
+                    Shape::FirstExpiry { .. } => section_answers[number] = Some(restricted_expiry(&query.predicate)),
                     _ => {}
                 }
             }
@@ -1485,7 +1499,7 @@ async fn answer_at<S: SectionSource>(
         }
         let families: BTreeSet<Vec<u8>> = selected.iter()
             .filter(|(number, _)| !units.contains_key(number) && indexed[*number].is_none())
-            .filter(|(number, _)| !matches!(operators[*number], PageOperator::PrimaryRows))
+            .filter(|(number, _)| !matches!(operators[*number], PageOperator::PrimaryRows | PageOperator::FirstExpiry { .. }))
             .flat_map(|(_, query)| query.predicate.families.iter().cloned()).collect();
         let all_section_places = selected.iter().any(|(number, query)| {
             query.predicate.every_place() && match &operators[*number] {
@@ -1507,6 +1521,30 @@ async fn answer_at<S: SectionSource>(
         }
         for &(number, query) in &selected {
             let max_page_bytes = page_limit(number);
+            if let PageOperator::FirstExpiry { after, through } = operators[number] {
+                let mut telemetry = work.get_mut(number);
+                let admitted = ordered_rows_admitted(&query.predicate, visibility, access);
+                if let Some(telemetry) = &mut telemetry {
+                    let (path, strategy) = if admitted { (AccessPath::OrderedIndexSeek, PhysicalStrategy::OrderedIndexSeek) }
+                        else { (AccessPath::NoAccess, PhysicalStrategy::NoAccess) };
+                    telemetry.path(path, None);
+                    telemetry.set_plan(PlanReceipt::new(PlanDomain::Scan, strategy, SelectionBasis::OnlyLegalCandidate));
+                }
+                // An answer that read past hidden rows would disclose them, and so would a work limit they exhaust.
+                if !admitted {
+                    section_answers[number] = Some(restricted_expiry(&query.predicate));
+                    continue;
+                }
+                let started = clock.map(|now| now());
+                let result = first_expiry::answer(
+                    captured, defined, &query.predicate, after, through, admission, telemetry.as_deref_mut(),
+                ).await;
+                if let Some(((clock, started), telemetry)) = clock.zip(started).zip(telemetry) {
+                    telemetry.elapsed(clock, started);
+                }
+                section_answers[number] = Some((Answer::FirstExpiry(result?), Some(ReadFootprint::from(&query.predicate))));
+                continue;
+            }
             if matches!(operators[number], PageOperator::PrimaryRows) {
                 let mut telemetry = work.get_mut(number);
                 let started = clock.map(|now| now());
@@ -1980,6 +2018,12 @@ pub fn unknown_table(table: &TableName) -> Anomaly {
         .with_context("table", table.to_string().into())
 }
 
+/// The first expiry of a table the reader's labels restrict, which is the same whatever the table holds.
+fn restricted_expiry(predicate: &Predicate) -> (Answer<AdapterRow>, Option<ReadFootprint>) {
+    let answer = FirstExpiry::Unknown { reason: ExpiryUnknown::ReaderLabels, not_before: None };
+    (Answer::FirstExpiry(answer), Some(ReadFootprint::from(predicate)))
+}
+
 fn section_places(
     predicate: &crate::filter::Predicate, members: &BTreeSet<Vec<u8>>,
 ) -> BTreeSet<Vec<u8>> {
@@ -2024,6 +2068,7 @@ enum PageOperator<'a> {
     Describe,
     PrimaryRows,
     Units(&'a [u8]),
+    FirstExpiry { after: i64, through: Option<i64> },
     Ordered(OrderedQuery<'a>),
     Section,
     Scalar,
@@ -2043,6 +2088,7 @@ impl<'a> PageOperator<'a> {
             Shape::Describe => Self::Describe,
             Shape::InstantSeries { .. } => Self::Section,
             Shape::Rows { .. } | Shape::PrimaryRows { .. } => Self::PrimaryRows,
+            Shape::FirstExpiry { after, through } => Self::FirstExpiry { after, through },
             Shape::Text { .. } | Shape::Vector { .. } | Shape::Total { .. }
                 | Shape::Spatial { .. } | Shape::EmptyRange { .. } => Self::Section,
             Shape::UnitRows { .. } | Shape::Count | Shape::CompleteCount | Shape::CountContributors(_)
@@ -4124,7 +4170,8 @@ fn row_answer_bounded<'r, R: Clone + 'r>(
         }).min()),
         Shape::Text { .. } | Shape::Vector { .. } | Shape::Spatial { .. } | Shape::Total { .. } | Shape::Fuse { .. }
         | Shape::Describe | Shape::UnitRows { .. } | Shape::CountContributors(_)
-        | Shape::InstantSeries { .. } | Shape::EmptyRange { .. } | Shape::StrictScan { .. } | Shape::SpatialJoin { .. } | Shape::NearestJoin { .. } =>
+        | Shape::InstantSeries { .. } | Shape::EmptyRange { .. } | Shape::FirstExpiry { .. } | Shape::StrictScan { .. }
+        | Shape::SpatialJoin { .. } | Shape::NearestJoin { .. } =>
             unreachable!(),
     })
 }

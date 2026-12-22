@@ -1044,6 +1044,14 @@ A positive result names the first occupied version, even if a later commit delet
 An empty result issues a derived seal that binds both interval bounds and the exact index range.
 The witness has no row projection in Changes, and a later occurrence in its range invalidates it.
 Valid-time and expiry tables, interrupted definition or restore history, and an erasure mask that could hide historical occupancy require different evidence and are refused.
+`Query.first_expiry` under `typed.first-expiry` answers the first instant in `(after, through]` at which a row stored at the read's cut expires.
+It counts a row that has expired and is not swept yet, because no commit records that change.
+It seeks each selected place's `expires` entries in instant order and reads the rows they name, because a renewed row keeps its earlier entry until a sweep.
+One read seeks at most 256 places and resolves at most 1,024 entries, retired ones included.
+Past either limit it answers `unknown`, with the instant before which nothing expires when it knows one.
+A reader whose labels restrict the table gets `unknown` with `READER_LABELS` whatever the table holds, unless the table is labelled by place and the scope admits every place the query names.
+The answer covers time alone: to extend an earlier answer, a caller also proves that no relevant commit follows its cut.
+It carries a place-wide footprint, no value witness and no recorded answer.
 A complete aggregate can be watched through the derived seal or through `Interest.held_answer_with_recipe`.
 Under `typed.held-aggregate-witness`, the authenticated client recipe carries the live value inputs, and the server-held dependency keeps the exact ranges and recipe digest.
 The shared held live opener checks erasure custody before restoring the summary matcher on those ranges.

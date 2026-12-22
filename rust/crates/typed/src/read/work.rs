@@ -297,7 +297,7 @@ impl QueryWork {
             Answer::Fused { page, .. } => page.rows.len(),
             Answer::Joined { right, .. } => right.iter().map(|page| page.rows.len()).sum(),
             Answer::Count(_) | Answer::Groups(_) | Answer::SectionAggregate { .. } | Answer::Total { .. } | Answer::Described(_)
-                | Answer::EmptyRange { .. } => 0,
+                | Answer::EmptyRange { .. } | Answer::FirstExpiry(_) => 0,
         } as u64;
         match answer {
             Answer::Nearest { served, .. } => {

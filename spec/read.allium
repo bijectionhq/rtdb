@@ -574,6 +574,13 @@ entity TypedRead {
     -- A row present at any included version prevents issuance even if the answering cut no longer contains it.
     -- An empty result authenticates the lower version, the answering cut and exact index bounds in the ordinary derived witness.
     -- Opening that witness as a live interest checks later ordered changes and has no row projection.
+    -- FirstExpiry answers the first instant in a half-open interval, open below, at which a row stored at the cut expires.
+    -- It includes rows whose expiry has passed and that no sweep has removed.
+    -- An expiry index entry only nominates its row. The version visible at the cut decides whether the instant is still its expiry.
+    -- It answers unknown, never an unproved instant, when the places or the resolved entries exceed their fixed limits.
+    -- An unknown's lower bound is an instant before which no selected row expires in the interval.
+    -- A reader that may not see every selected row receives one constant unknown, independent of stored rows and work limits.
+    -- It refuses a filter, staged edits and a moving present, and issues no value witness.
     -- When the value witness exceeds the inline budget, the caller redeems its sealed recipe and retained answer handle together.
     -- Held aggregate custody stores the original ranges and digest of that recipe; the sealed client recipe carries the live value inputs.
     -- Opening the held aggregate for Changes checks the cut, scope and erasure dependencies before restoring the matcher on the exact held ranges.
@@ -1049,6 +1056,7 @@ entity TypedRead {
         -- A row whose _expires has passed at the cut, and a version an erase masked, reads as absent.
         -- The one exception is a row page read in primary order under the expiry projection: it answers an expired-but-unswept
         -- row's system columns, never a declared column, so the row's owner can judge its lifetime before the sweep.
+        -- FirstExpiry states an instant and no row, so it answers no expired row.
         -- Admission requires a lifetime table, no overlay or section continuation, and either no filter or exact id equality.
         -- Primary selection and recorded replay skip only the expiry comparison, including at the minimum timestamp.
         -- A sweep or replacement changes the visible version at its own cut.

@@ -291,6 +291,7 @@ impl Runner for Memory {
             Answer::Total { count, sums } => ReadAnswer::Total { count, sums },
             Answer::Described(description) => ReadAnswer::Described(description),
             Answer::EmptyRange { first_occupied } => ReadAnswer::EmptyRange { first_occupied },
+            Answer::FirstExpiry(first) => ReadAnswer::FirstExpiry(first),
             other => return Err(format!("unexpected typed answer {other:?}").into()),
         };
         Ok(Read {

@@ -2691,6 +2691,47 @@ async fn empty_hash_range_finds_a_removed_row_across_durable_section_runs() {
 }
 
 #[tokio::test]
+async fn first_expiry_finds_a_passed_deadline_across_durable_index_files() {
+    use rtdb_database::feeds::AdapterReadEvidence::None as NoEvidence;
+    use rtdb_typed::{query::{Answer, FirstExpiry, Shape}, submit::{Instant, Mutation}};
+    use rtdb_value::labels::ReaderScope;
+
+    let (cell, clock) = HostedClock::new(100);
+    let id = Uuid::from_u128(1);
+    cell.create(id).await;
+    let mut writer = cell.writer(id, 1).await;
+    let epoch = writer.adapter_writer().await.unwrap().epoch;
+    let Mutation::Define(mut lasting) = notes_definition() else { unreachable!() };
+    lasting.expires = true;
+    submit_typed!(&writer, epoch, 0, vec![Mutation::Define(lasting)]);
+    let put = |id: &[u8], expires: i64| {
+        let mut mutation = note_write(id, Some("kept"));
+        let Mutation::Put { row, .. } = &mut mutation else { unreachable!() };
+        row.expires = Some(Instant::At(expires));
+        mutation
+    };
+    clock.advance_to(110);
+    let first = submit_typed!(&writer, epoch, 1, vec![put(b"renewed", 70_000_000), put(b"passed", 80_000_000)]).basis.position();
+    clock.advance_by(61_000_000);
+    assert!(writer.flush().await.unwrap().is_some());
+    submit_typed!(&writer, epoch, 2, vec![put(b"renewed", 90_000_000)]);
+    clock.advance_to(85_000_000);
+    submit_typed!(&writer, epoch, 3, vec![note_write(b"plain", Some("kept"))]);
+    let driver = HostedDatabase::new(DatabaseHandle::open(Arc::new(writer)), Arc::clone(&cell.memory));
+    for (at, after, through, expected) in [
+        (None, 200, None, FirstExpiry::At(80_000_000)),
+        (None, 200, Some(79_999_999), FirstExpiry::Absent),
+        (None, 80_000_000, None, FirstExpiry::At(90_000_000)),
+        (Some(first), 200, None, FirstExpiry::At(70_000_000)),
+    ] {
+        let query = notes_query(Shape::FirstExpiry { after, through });
+        let (page, _) = driver.adapter_read(vec![query], at, NoEvidence, &ReaderScope::Unrestricted, &CancellationToken::new(), false).await.unwrap();
+        assert_eq!(page.answers[0].answer, Answer::FirstExpiry(expected));
+        assert!(page.answers[0].read_footprint().is_some_and(|footprint| footprint.derived.is_none()));
+    }
+}
+
+#[tokio::test]
 async fn covered_aggregate_prefixes_summarize_only_live_valid_slices() {
     use rtdb_database::feeds::AdapterReadEvidence::None as NoEvidence;
     use rtdb_typed::{submit::{Instant, Mutation}, filter::{Column, Compare, Filter, ValidSelect}, model::{IndexDef, IndexKind, Value}, query::{Answer, Group, Measure, Shape}};

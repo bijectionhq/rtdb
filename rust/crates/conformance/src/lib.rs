@@ -335,6 +335,7 @@ pub enum ReadAnswer {
     InvalidQuery,
     UnknownTable,
     EmptyRange { first_occupied: Option<Version> },
+    FirstExpiry(rtdb_typed::query::FirstExpiry),
 }
 
 pub struct Read {

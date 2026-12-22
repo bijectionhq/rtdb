@@ -192,6 +192,9 @@ pub enum Shape {
     NearestJoin {
         left: Box<Shape>, origin: String, right: JoinRight, radius_m: F64, per: u32, after: Option<JoinCursor>,
     },
+    /// The first expiry in `(after, through]` among the rows stored at the cut, expired unswept ones included.
+    /// Without `through` the interval is unbounded above.
+    FirstExpiry { after: i64, through: Option<i64> },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -265,6 +268,29 @@ pub enum Answer<R, C = SectionCursor, D = rtdb_index_witness::witness::DerivedFo
     Joined { left: RankedPage<R, D>, right: Vec<RankedPage<R, D>>, right_def: Box<TableDef>, resume: Option<JoinCursor> },
     Described(crate::read::Described),
     EmptyRange { first_occupied: Option<rtdb_value::coord::Version> },
+    FirstExpiry(FirstExpiry),
+}
+
+/// When time alone first removes a stored row from a selection. A commit after the cut is outside the answer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FirstExpiry {
+    /// The first instant at which a selected row expires.
+    At(i64),
+    /// No selected row expires in the interval.
+    Absent,
+    /// The read proved neither. No selected row expires in the interval before `not_before`.
+    Unknown { reason: ExpiryUnknown, not_before: Option<i64> },
+}
+
+/// Why a read answers no first expiry. The reason never depends on a row the reader cannot see.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ExpiryUnknown {
+    /// The reader's labels restrict the table, whether or not they hide a row.
+    ReaderLabels,
+    /// The selection holds more places than one read seeks.
+    Places,
+    /// The index holds more entries before the answer than one read resolves.
+    Examined,
 }
 
 /// Narrow caller coordinates once, before choosing a snapshot or maintenance.
@@ -497,6 +523,19 @@ impl Query {
                         .is_some_and(|column| column.ty == ColumnType::Binary) => Ok(()),
                     _ => Err("An empty-range read requires an ordered index led by a binary column".into()),
                 }
+            }
+            Shape::FirstExpiry { after, through } => {
+                // A residual would disclose an expired row's declared columns through membership, and a moving present
+                // also changes at valid-time edges, which no expiry names.
+                if !def.expires || self.predicate.filter.is_some() || !self.staged.is_empty() || self.section_after.is_some()
+                    || matches!(self.predicate.valid, ValidSelect::Present(_))
+                {
+                    return Err("A first expiry requires a committed lifetime table without a filter or a moving present".into());
+                }
+                if through.is_some_and(|through| through <= *after) {
+                    return Err("A first expiry requires an interval that ends after it starts".into());
+                }
+                Ok(())
             }
             Shape::Aggregate { group_by, measures } | Shape::CompleteGroups { group_by, measures } => {
                 for column in group_by {

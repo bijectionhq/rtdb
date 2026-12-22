@@ -213,6 +213,15 @@ message Query {
     bytes lower = 3;
     bytes upper = 4;
   }
+  // The first instant in (after_micros, through_micros] at which a row stored at the answering cut expires,
+  // expired rows a sweep has not removed included. Without through_micros the interval is unbounded above.
+  // The predicate selects committed places and families of a table with a lifetime. It carries no filter
+  // and no moving present, whose valid-time edges are not expiries.
+  // The answer covers time alone. A write, delete, erase or renewal after the cut is a commit after the cut.
+  message FirstExpiry {
+    sint64 after_micros = 1;
+    optional sint64 through_micros = 2;
+  }
   // Reads a single group from a total projection. The predicate selects
   // places and valid time.
   message Total {
@@ -460,6 +469,8 @@ message Query {
     SpatialJoin spatial_join = 33;
     NearestJoin nearest_join = 34;
     InstantSeries instant_series = 35;
+    // Requires typed.first-expiry.
+    FirstExpiry first_expiry = 36;
   }
   Staged staged = 8;
   SectionCursor section_after = 22;

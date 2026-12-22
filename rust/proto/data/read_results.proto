@@ -267,6 +267,28 @@ message Answer {
     // authenticates the interval for Guard.witnessed and Interest.witnessed.
     optional uint64 first_occupied = 1;
   }
+  message FirstExpiry {
+    message Unknown {
+      enum Reason {
+        REASON_UNSPECIFIED = 0;
+        // The reader's labels restrict the table. Stated whether or not they hide a row.
+        READER_LABELS = 1;
+        // The selection holds more places than one read seeks.
+        PLACES = 2;
+        // The expiry index holds more entries before the answer than one read resolves.
+        EXAMINED = 3;
+      }
+      Reason reason = 1;
+      // When present, no selected row expires in the interval before this instant.
+      optional sint64 not_before_micros = 2;
+    }
+    // Exactly one is present. at_micros and absent are exact at the cut.
+    oneof horizon {
+      sint64 at_micros = 1;
+      Empty absent = 2;
+      Unknown unknown = 3;
+    }
+  }
   message Rows {
     // The rows with _origin. A staged row has origin zero.
     // Ranked rows carry Float64 _score, best first.
@@ -381,8 +403,9 @@ message Answer {
     EmptyRange empty_range = 28;
     FamilySubjectPage family_subjects = 29;
     Joined joined = 30;
+    FirstExpiry first_expiry = 31;
   }
-  // Present for a section-served or witnessed count, group aggregate or total.
+  // Present for a section-served or witnessed count, group aggregate or total, and for a first expiry.
   ReadFootprint summary_footprint = 22;
   // Authenticated logical answer of a supported complete read. Use it unchanged in Guard.answer.
   bytes recorded_answer = 24;

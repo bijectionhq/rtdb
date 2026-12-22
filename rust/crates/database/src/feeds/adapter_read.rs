@@ -1105,6 +1105,7 @@ struct DurableSections<'a> {
     cut: Cut,
     scope: &'a ReaderScope,
     range: OrderedRanges<'a>,
+    /// The `units` and `expires` index tables the evaluated queries seek.
     units: Option<OrderedRanges<'a>>,
     derivation: TypedDerivation,
     /// The physical window of a single certified family member owner page.
@@ -1333,6 +1334,10 @@ fn at_owner(head: &CapturedHead, cut: Cut) -> Cut {
     Cut { basis: Basis::new(head.cut().basis.database_id(), cut.basis.position()), system_time: cut.system_time }
 }
 
+fn not_typed_index(table: &TableRef) -> Anomaly {
+    Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, format!("The index table {table} holds a key that is not binary"))
+}
+
 async fn owner_coverage(head: &CapturedHead, key: &SectionKey, position: u64) -> Result<PersistedCoverage> {
     let head = head.fold();
     let missing = head.unresident([&key.table]);
@@ -1426,6 +1431,24 @@ impl SectionSource for DurableSections<'_> {
         self.units = if tables.is_empty() { None }
             else { Some(OrderedRanges::open(self.head, self.storage, self.cut, tables).await?) };
         Ok(())
+    }
+
+    async fn expiries(
+        &self, table: &TableName, range: &KeyRange, wanted: NonZeroUsize, budget: &mut ReadBudget,
+    ) -> Result<read::ExpiryWindow> {
+        let table = rtdb_typed::seek::Index::Expires.of(table);
+        let captured = self.units.as_ref().expect("the typed reader opens the expiry indexes it seeks");
+        let mut allowance = RowWindowAllowance::new(wanted);
+        let found = captured.seek_row_window(&table, &byte_range(range.clone())?, false, wanted, &mut allowance, budget).await?;
+        let examined = found.entries.len();
+        let mut entries = Vec::new();
+        let mut last = None;
+        for (id, history) in found.entries {
+            let EntityId::Binary(key) = id else { return Err(not_typed_index(&table)); };
+            if captured.visible(&table, &history).is_some() { entries.push(key.clone()); }
+            last = Some(key);
+        }
+        Ok(read::ExpiryWindow { entries, last, examined, exhausted: found.exhausted })
     }
 
     async fn keys(&self, index: KeyIndex, table: &TableName, ranges: Vec<KeyRange>, wanted: Option<usize>, budget: &mut ReadBudget)

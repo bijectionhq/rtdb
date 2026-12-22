@@ -203,6 +203,30 @@ impl SectionSource for MemorySections<'_> {
 
     async fn prepare_units(&mut self, _: &BTreeSet<TableRef>) -> Result<()> { Ok(()) }
 
+    async fn expiries(
+        &self, table: &TableName, range: &KeyRange, wanted: std::num::NonZeroUsize, budget: &mut Budget,
+    ) -> Result<rtdb_typed::read::ExpiryWindow> {
+        let corrupt = || Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "An expiry range names no place and instant");
+        let (place, from, _) = rtdb_typed::seek::split_expires_key(&range.0).ok_or_else(corrupt)?;
+        // The engine orders a table's expiries by instant alone, so another place's entries are passed over here.
+        let mut found = self.state.expiries_by_table.get(table).into_iter()
+            .flat_map(|expiries| expiries.range((from, Vec::new())..))
+            .filter_map(|(expires, key)| {
+                let (at, id) = rtdb_value::place::split_key(key)?;
+                (at == place.as_slice()).then(|| rtdb_typed::seek::expires_key(at, *expires, id))
+            })
+            .filter(|key| key >= &range.0)
+            .take_while(|key| inside(range, key));
+        let mut entries = Vec::new();
+        for key in found.by_ref().take(wanted.get()) {
+            budget.charge(key.len() as u64)?;
+            entries.push(key);
+        }
+        Ok(rtdb_typed::read::ExpiryWindow {
+            last: entries.last().cloned(), examined: entries.len(), exhausted: found.next().is_none(), entries,
+        })
+    }
+
     async fn keys(&self, index: KeyIndex, table: &TableName, ranges: Vec<KeyRange>, wanted: Option<usize>, budget: &mut Budget) -> Result<Vec<Vec<u8>>> {
         let table = &self.state.tables[table];
         let mut entries = BTreeSet::new();

@@ -910,6 +910,144 @@ fn sweep_removal_depends_on_liveness_at_each_original_basis() {
 }
 
 #[test]
+fn first_expiry_reports_a_deadline_that_passed_before_its_sweep() {
+    use rtdb_typed::query::FirstExpiry;
+
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    let Mutation::Define(mut def) = definition() else { unreachable!() };
+    def.expires = true;
+    apply(&mut db, 1, vec![Mutation::Define(def)]);
+    apply(&mut db, 2, vec![expiring_at(b"one", b"a", Some(5)), expiring_at(b"two", b"b", Some(4))]);
+    let held = db.head;
+    let first = |db: &MemoryDatabase, at, after, through| {
+        first_expiry(db, at, &ReaderScope::Unrestricted, first_expiry_query(&[b"one"], &[], after, through))
+    };
+    assert_eq!(first(&db, None, 3, Some(4)), FirstExpiry::Absent);
+    assert_eq!(first(&db, None, 3, Some(6)), FirstExpiry::At(5));
+    assert_eq!(first(&db, None, 3, None), FirstExpiry::At(5));
+    assert_eq!(first(&db, None, 5, None), FirstExpiry::Absent);
+
+    // The log's own clock passes the deadline and nothing has swept the row.
+    db.publish_control(db.head + 1, Timestamp(6));
+    assert_eq!(first(&db, None, 3, Some(6)), FirstExpiry::At(5));
+
+    let page = db.expired_keys(db.head, Timestamp(7), None).unwrap();
+    let sweep = Submit::sweep(LogId::of(DatabaseId(db.id)).bytes(), db.head, page);
+    db.submit(&sweep, rtdb_typed::submit::SWEEP_PRINCIPAL, &DecisionVisibility::unrestricted(), Timestamp(7)).unwrap();
+    assert_eq!(first(&db, None, 3, None), FirstExpiry::Absent);
+    assert_eq!(first(&db, Some(held), 3, None), FirstExpiry::At(5));
+
+    let mut filtered = first_expiry_query(&[b"one"], &[], 3, None);
+    filtered.predicate.filter = filtered_at(b"one", "fox").filter;
+    assert!(complete(db.read(&[filtered], None, &ReaderScope::Unrestricted, 1 << 20, Timestamp(7), None)).is_err());
+}
+
+#[test]
+fn first_expiry_follows_the_stored_row_past_renewal_erasure_and_fork() {
+    use rtdb_typed::query::FirstExpiry;
+
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    let Mutation::Define(mut def) = definition() else { unreachable!() };
+    def.expires = true;
+    apply(&mut db, 1, vec![Mutation::Define(def)]);
+    apply(&mut db, 2, vec![expiring_at(b"one", b"a", Some(50))]);
+    let held = db.head;
+    let mut child = db.fork([2; 16], db.head, [8; 32], None).unwrap();
+    let first = |db: &MemoryDatabase, at| {
+        first_expiry(db, at, &ReaderScope::Unrestricted, first_expiry_query(&[b"one"], &[], 3, None))
+    };
+    // The renewal leaves the entry at 50 behind until a sweep ends it.
+    apply(&mut db, 3, vec![expiring_at(b"one", b"a", Some(90))]);
+    assert_eq!(first(&db, None), FirstExpiry::At(90));
+    assert_eq!(first(&db, Some(held)), FirstExpiry::At(50));
+    assert_eq!(first(&child, None), FirstExpiry::At(50));
+    apply(&mut child, 4, vec![expiring_at(b"one", b"b", Some(40))]);
+    assert_eq!(first(&child, None), FirstExpiry::At(40));
+    assert_eq!(first(&db, None), FirstExpiry::At(90));
+
+    apply(&mut db, 5, vec![erase_unit(b"unit/one")]);
+    assert_eq!(first(&db, None), FirstExpiry::Absent);
+    assert_eq!(first(&db, Some(held)), FirstExpiry::Absent);
+}
+
+#[test]
+fn first_expiry_tells_a_restricted_reader_nothing_about_the_rows() {
+    use rtdb_typed::query::{ExpiryUnknown, FirstExpiry};
+
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    let Mutation::Define(mut def) = definition() else { unreachable!() };
+    def.expires = true;
+    apply(&mut db, 1, vec![Mutation::DefineGoverned { def, visibility: Visibility { column: rtdb_typed::model::PLACE.into() } }]);
+    let scope = ReaderScope::scoped(LabelScope { read: [b"one".to_vec()].into(), ..Default::default() });
+    let restricted = FirstExpiry::Unknown { reason: ExpiryUnknown::ReaderLabels, not_before: None };
+    let own = first_expiry_query(&[b"one"], &[], 3, None);
+    let wider = [first_expiry_query(&[b"one", b"two"], &[], 3, None), first_expiry_query(&[], &[b"one"], 3, None)];
+    let before = db.head;
+    apply(&mut db, 2, vec![expiring_at(b"one", b"a", Some(50)), expiring_at(b"two", b"b", Some(40))]);
+    for at in [Some(before), None] {
+        for query in &wider {
+            assert_eq!(first_expiry(&db, at, &scope, query.clone()), restricted);
+        }
+        assert_eq!(first_expiry(&db, at, &ReaderScope::PublicOnly, own.clone()), restricted);
+    }
+    // The scope admits this place whole, so no row there is hidden.
+    assert_eq!(first_expiry(&db, None, &scope, own), FirstExpiry::At(50));
+}
+
+#[test]
+fn first_expiry_states_what_its_bounds_left_open() {
+    use rtdb_typed::query::{ExpiryUnknown, FirstExpiry};
+
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    let Mutation::Define(mut def) = definition() else { unreachable!() };
+    def.expires = true;
+    apply(&mut db, 1, vec![Mutation::Define(def)]);
+    let rows = |group: u8, expires| (0..=u8::MAX).map(|id| expiring_at(b"one", &[group, id], expires)).collect::<Vec<_>>();
+    for group in 0..5 {
+        apply(&mut db, 2 + 2 * group, rows(group, Some(50)));
+        apply(&mut db, 3 + 2 * group, rows(group, None));
+    }
+    let first = |db: &MemoryDatabase, query| first_expiry(db, None, &ReaderScope::Unrestricted, query);
+    let one = first_expiry_query(&[b"one"], &[], 20, None);
+    assert_eq!(first(&db, one.clone()), FirstExpiry::Unknown { reason: ExpiryUnknown::Examined, not_before: Some(50) });
+    // An instant before the unresolved entries needs none of them.
+    apply(&mut db, 20, vec![expiring_at(b"early", b"a", Some(30))]);
+    assert_eq!(first(&db, first_expiry_query(&[b"early", b"one"], &[], 20, None)), FirstExpiry::At(30));
+
+    let member = |n: u16| [b"f\0".as_slice(), &n.to_be_bytes()].concat();
+    apply(&mut db, 21, (0..256).map(|n| expiring_at(&member(n), b"a", Some(60 + i64::from(n)))).collect());
+    let family = first_expiry_query(&[], &[b"f"], 20, None);
+    assert_eq!(first(&db, family.clone()), FirstExpiry::At(60));
+    apply(&mut db, 22, vec![expiring_at(&member(256), b"a", Some(40))]);
+    assert_eq!(first(&db, family), FirstExpiry::Unknown { reason: ExpiryUnknown::Places, not_before: None });
+}
+
+fn expiring_at(place: &[u8], id: &[u8], expires: Option<i64>) -> Mutation {
+    let Mutation::Put { table, mut row } = put(0, "fox", b"unit/one") else { unreachable!() };
+    row.place = place.to_vec();
+    row.id = id.to_vec();
+    row.expires = expires.map(Instant::At);
+    Mutation::Put { table, row }
+}
+
+fn first_expiry_query(places: &[&[u8]], families: &[&[u8]], after: i64, through: Option<i64>) -> Query {
+    Query {
+        predicate: Predicate {
+            table: table(), places: places.iter().map(|place| place.to_vec()).collect(),
+            families: families.iter().map(|family| family.to_vec()).collect(), valid: ValidSelect::All, filter: None,
+        },
+        shape: Shape::FirstExpiry { after, through }, staged: Default::default(), section_after: None,
+    }
+}
+
+fn first_expiry(db: &MemoryDatabase, at: Option<u64>, scope: &ReaderScope, query: Query) -> rtdb_typed::query::FirstExpiry {
+    let read = complete(db.read(&[query], at, scope, 1 << 24, db.cut().system_time, None)).unwrap();
+    assert!(read.witnesses[0].is_none());
+    let Answer::FirstExpiry(first) = read.result.answers[0].answer else { panic!("expected a first expiry") };
+    first
+}
+
+#[test]
 fn a_missing_indexed_change_is_not_a_quiet_window() {
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     apply(&mut db, 1, vec![definition()]);
