@@ -229,6 +229,8 @@
     "proof::phase::Phase::take": "rust/crates/writer/src/pipeline/seat/phase.rs",
     "proof::phase::Phase::without_ready": "rust/crates/writer/src/pipeline/seat/phase.rs",
     "proof::phase::Phase::start": "rust/crates/writer/src/pipeline/seat/phase.rs",
+    "proof::cut_action::CutAction::classify": "rust/crates/writer/src/pipeline/writer/cut_action.rs",
+    "proof::cut_action::checkpoint_sees_no_concurrent_change": "rust/crates/writer/src/pipeline/writer/cut_action.rs",
     "proof::phase::Phase::vacate": "rust/crates/writer/src/pipeline/seat/phase.rs",
     "proof::phase::Phase::take_out": "rust/crates/writer/src/pipeline/seat/phase.rs",
     "proof::phase::Phase::put_back": "rust/crates/writer/src/pipeline/seat/phase.rs",
@@ -4418,6 +4420,23 @@
           "file": "verification/verus/retained_watch_ack/proof.rs",
           "function": "failed_append_answers",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "cut_erasure_beside_checkpoint": {
+      "defect": "An erasing write or a checkpoint-sensitive control proceeds beside a checkpoint upload.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/cut_action.rs",
+          "find": "                CutPhase::Checkpoint => Self::DrainBeforeDispatch,",
+          "replace": "                CutPhase::Checkpoint => Self::ProceedConcurrently,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/cut_action.rs",
+          "function": "classify",
+          "category": "postcondition not satisfied"
         }
       ]
     },

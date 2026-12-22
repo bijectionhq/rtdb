@@ -516,5 +516,17 @@
     "rust/crates/fold-persisted/src/catalog/readback.rs": {
       "reference_agrees": "RTDB.System.Multi.NativeOpening.referenceAgrees"
     }
+  },
+  "cut_action": {
+    "rust/crates/writer/src/pipeline/writer/cut_action.rs": {
+      "cut_action": "RTDB.Writer.CutAdmission.classify"
+    },
+    "types": {
+      "rust/crates/writer/src/pipeline/writer/cut_action.rs": [
+        "CutPhase",
+        "CutSubmissionKind",
+        "CutAction"
+      ]
+    }
   }
 }

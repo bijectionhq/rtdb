@@ -1,4 +1,5 @@
 mod confirmed;
+mod cut_action;
 mod decisions;
 mod erase_hold;
 mod inquiry;
@@ -11,6 +12,7 @@ mod stages;
 mod submission;
 mod submission_time;
 
+use cut_action::{CutAction, CutPhase, CutSubmissionKind};
 use decisions::resolve_prefetched;
 use maintenance_authority::MaintenancePermit;
 use stages::{AppliedGroup, LoggedGroup};
@@ -1679,22 +1681,6 @@ impl WriterRecoverySchedule {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum CutPhase {
-    Idle,
-    Files,
-    Checkpoint,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum CutSubmissionKind {
-    ShutdownOrMove,
-    BarrierAfterCut,
-    ErasureWrite,
-    CheckpointSensitiveControl,
-    Other,
-}
-
 impl CutSubmissionKind {
     fn of(submission: &Submission) -> Self {
         match submission {
@@ -1716,31 +1702,6 @@ impl CutSubmissionKind {
                 Self::CheckpointSensitiveControl
             }
             _ => Self::Other,
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum CutAction {
-    AbortAndWithdrawWaiting,
-    DrainBeforeDispatch,
-    ProceedConcurrently,
-}
-
-impl CutAction {
-    /// Pure synchronous policy deciding how a submission interacts with the active flush-cut phase.
-    fn classify(kind: CutSubmissionKind, phase: CutPhase) -> Self {
-        match kind {
-            CutSubmissionKind::ShutdownOrMove => Self::AbortAndWithdrawWaiting,
-            CutSubmissionKind::BarrierAfterCut => Self::DrainBeforeDispatch,
-            CutSubmissionKind::ErasureWrite | CutSubmissionKind::CheckpointSensitiveControl => {
-                if phase == CutPhase::Checkpoint {
-                    Self::DrainBeforeDispatch
-                } else {
-                    Self::ProceedConcurrently
-                }
-            }
-            CutSubmissionKind::Other => Self::ProceedConcurrently,
         }
     }
 }
@@ -3965,32 +3926,7 @@ mod run_state_tests {
     }
 
     #[test]
-    fn cut_action_exhaustive_matrix_matches_writer_run_ordering() {
-        let phases = [CutPhase::Idle, CutPhase::Files, CutPhase::Checkpoint];
-        let kinds = [
-            CutSubmissionKind::ShutdownOrMove,
-            CutSubmissionKind::BarrierAfterCut,
-            CutSubmissionKind::ErasureWrite,
-            CutSubmissionKind::CheckpointSensitiveControl,
-            CutSubmissionKind::Other,
-        ];
-
-        for phase in phases {
-            for kind in kinds {
-                let action = CutAction::classify(kind, phase);
-                let expected = match (kind, phase) {
-                    (CutSubmissionKind::ShutdownOrMove, _) => CutAction::AbortAndWithdrawWaiting,
-                    (CutSubmissionKind::BarrierAfterCut, _) => CutAction::DrainBeforeDispatch,
-                    (
-                        CutSubmissionKind::ErasureWrite | CutSubmissionKind::CheckpointSensitiveControl,
-                        CutPhase::Checkpoint,
-                    ) => CutAction::DrainBeforeDispatch,
-                    _ => CutAction::ProceedConcurrently,
-                };
-                assert_eq!(action, expected, "kind={kind:?}, phase={phase:?}");
-            }
-        }
-
+    fn cut_lifecycle_starts_idle() {
         let lifecycle = CutLifecycle::default();
         assert_eq!(lifecycle.phase(), CutPhase::Idle);
         assert!(!lifecycle.is_active());

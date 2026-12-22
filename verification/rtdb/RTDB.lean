@@ -53,6 +53,7 @@ import RTDB.Writer.RetainedRelease
 import RTDB.Writer.BatchLength
 import RTDB.Writer.FoldedCount
 import RTDB.Writer.Window
+import RTDB.Writer.CutAdmission
 import RTDB.Writer.RootLife
 import RTDB.Writer.AdapterWindow
 import RTDB.Multi.Activation

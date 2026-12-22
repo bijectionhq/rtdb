@@ -2727,3 +2727,4 @@ Written, not run (no cargo, no terraform under the owner rule):
   The in-process keepers on disk sign `Dropped` in place of `Erasing`, because the real store signs only after its 30 s checkpoint and has no setting for it. Only the simulated keepers take that checkpoint and sign themselves.
 - verify(format,value): a data page decodes to what was written or is refused. Nothing was compiled, proved or run.
   Owes Verus `event_page` with its controls, Lean `RTDB.Read.PageBytes`, the generated census, and `cargo test --locked -p rtdb-format batch`, `-p rtdb-value time` and `-p rtdb-fold-persisted`.
+- refactor(writer): carve the cut admission into the verified cut_action.rs. Owes: cargo check/test -p rtdb-writer (cut_lifecycle_starts_idle); Verus retained_watch_ack + cut_erasure_beside_checkpoint; link --area cut_action (2 controls); Lean RTDB.Writer.CutAdmission.

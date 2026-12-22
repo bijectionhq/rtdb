@@ -1,0 +1,16 @@
+[
+  {
+    "name": "cut_erasure_beside_checkpoint",
+    "file": "rust/crates/writer/src/pipeline/writer/cut_action.rs",
+    "find": "            CutPhase::Checkpoint => CutAction::DrainBeforeDispatch,\n            _ => CutAction::ProceedConcurrently,",
+    "replace": "            CutPhase::Checkpoint => CutAction::ProceedConcurrently,\n            _ => CutAction::ProceedConcurrently,",
+    "theorem": "link_cut_action"
+  },
+  {
+    "name": "cut_barrier_proceeds",
+    "file": "rust/crates/writer/src/pipeline/writer/cut_action.rs",
+    "find": "        CutSubmissionKind::BarrierAfterCut => CutAction::DrainBeforeDispatch,",
+    "replace": "        CutSubmissionKind::BarrierAfterCut => CutAction::ProceedConcurrently,",
+    "theorem": "link_cut_action"
+  }
+]
