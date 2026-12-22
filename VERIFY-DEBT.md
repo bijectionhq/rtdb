@@ -2058,3 +2058,6 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes `cargo test --locked -p rtdb-log -p rtdb-writer`, including `a_sent_append_that_every_member_refused_is_definite_and_names_no_outage`
   and `an_append_every_member_refused_is_answered_as_not_applied_and_the_writer_rolls`. Unbuilt.
   The test injects the refusal. It does not show that real keepers short of space give it.
+- verify(lean): LogkeeperWitness head_observed / head_covers / reach18 (the lost-ack inquiry reply is observed and covers both appends).
+  Owes Lean `RTDB.System.Compose.LogkeeperWitness` (risks: `rw [journalFor_home rfl]`, `show` through `states c 18`, `List.Mem` paths into
+  `(k18 c).facts`, `decide` on keeper times).

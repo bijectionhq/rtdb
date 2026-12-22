@@ -17,7 +17,7 @@ The trace (`states`, `acts`, `moves`, `initial`):
 | 5 | `wake` | the writer's claim, `claimRequest` (`claim_held`: cover = genesis base - 1 = 0) |
 | 6 to 9 | `write`, `accept` x2, `commit` | first transaction, `firstAppend`, committed at 1 |
 | 10 to 13 | `write`, `accept` x2, `commit` | second transaction, `secondAppend`, committed at 2 |
-| 14 to 17 | `invoke`, `respond` x2, `answerQuorum` | one fresh read round for `headRequest`, answered 2 (`fresh_head`, `head_answers`) |
+| 14 to 17 | `invoke`, `respond` x2, `answerQuorum` | one fresh read round for `headRequest`, answered 2 (`fresh_head`, `head_answers`); the journal observes that reply (`head_observed`) and it covers both acknowledged appends (`head_covers`) |
 | 18 to 21 | `createKey`, `genesis`, `fence` x2 | the successor's segment 2 prepared, segment 1 fenced |
 | 22 | `sealTo` | writer replacement through `Heads::seal`: the successor's claim `successorClaim` (`successor_held`: cover 2, `sealed_one`) |
 | 23 | `reclaim 2` | RTDB releases its floor to 2 over the sealed checkpoint (`checkpoint_verified`, `checkpoint_covers`) |
@@ -353,6 +353,14 @@ theorem step24 : Step hash [] (k24 c) (k25 c) :=
   Step.trim _ 2 1 (checkpoint c) 2 genesis1 rfl (by decide) ⟨rfl, rfl⟩ (checkpoint_verified24 c)
     (Nat.le_refl _) (Nat.le_refl _) (by decide)
 
+/-- The answered head round's state is reachable. -/
+theorem reach18 : Reachable hash [] (k18 c) :=
+  .step (.step (.step (.step (.step (.step (.step (.step (.step (.step (.step (.step (.step
+    (.step (.step (.step (.step (.step (.init _ _)
+    step0) step1) step2) step3) step4) (served5 c).step) (served6 c).step) (step7 c)) (step8 c))
+    (step9 c)) (served10 c).step) (step11 c)) (step12 c)) (step13 c)) (served14 c).step)
+    (step15 c)) (step16 c)) (step17 c)
+
 /-- The seal's state is reachable. -/
 theorem reach23 : Reachable hash [] (k23 c) :=
   .step (.step (.step (.step (.step (.step (.step (.step (.step (.step (.step (.step (.step
@@ -478,6 +486,30 @@ theorem fresh_head : FreshHead (k18 c) 0 2 := ⟨14, 17, rfl, rfl⟩
 
 /-- Round 0 answers the writer's head inquiry, from the round's invocation on. -/
 theorem head_answers : HeadAnswers (sv18 c) c.writer 2 0 0 := ⟨c.home, 0, rfl⟩
+
+/-- **The lost-ack inquiry, observed.** At time 18 the home database's journal observes the
+writer's linearizable head reply to `headRequest` (applied 2, invocation 0): register version
+`(k18 c).ver`, position 2, the answer of the fresh round 0 invoked for that inquiry. -/
+theorem head_observed (others : Keeper V → SessionId → Database.Observation → Prop) :
+    (journalFor hash [] c.home others (states c 18) c.home).observed c.writer
+      (.head (k18 c).ver 2 2 true 0) := by
+  rw [journalFor_home rfl]
+  show ∃ round, HeadAnswers (sv18 c) c.writer 2 0 round ∧ HeadReply (k18 c) round (k18 c).ver 2 true
+  exact ⟨0, head_answers c, rfl, Or.inr ⟨rfl, fresh_head c⟩⟩
+
+/-- **The head reply covers both appends.** The answered position 2 is at or past every position
+the writer acknowledged before round 0 was invoked (at keeper time 14; Logkeeper
+`t2i_fresh_read_covers_acks`), and the writer acknowledged both appends, positions 1 and 2 of
+segment 1 holding the first and the second frame, before that invocation. -/
+theorem head_covers :
+    (∀ segment p atTime, AckedAt (k18 c) segment p atTime → atTime < 14 → p ≤ 2) ∧
+      (∃ t, AckedAt (k18 c) 1 1 t ∧ t < 14) ∧ (∃ t, AckedAt (k18 c) 1 2 t ∧ t < 14) ∧
+      (k18 c).log 1 1 = some c.first ∧ (k18 c).log 1 2 = some c.second := by
+  refine ⟨fun _ _ _ acked before =>
+      t2i_fresh_read_covers_acks inj (reach18 c) (rfl : (k18 c).ans 0 = some (2, 17))
+        (rfl : (k18 c).inv 0 = some 14) acked before,
+    ⟨_, ⟨_, List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _)), rfl, rfl, rfl, rfl⟩, by decide⟩,
+    ⟨_, ⟨_, List.Mem.tail _ (List.Mem.head _), rfl, rfl, rfl, rfl⟩, by decide⟩, rfl, rfl⟩
 
 /-- The writer replacement: segment 1 sealed at its recovered end 2 by keepers 1 and 2. -/
 theorem sealed_one : (k23 c).sealed 1 = some ⟨2, votes, 22⟩ := rfl
