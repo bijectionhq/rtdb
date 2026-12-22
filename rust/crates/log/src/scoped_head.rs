@@ -147,11 +147,16 @@ pub(crate) fn move_refusal(id: Uuid) -> Refusal {
     Refusal::JudgeRefused { code: crate::errors::MOVING.name.to_owned(), detail: id.to_string() }
 }
 
+/// `current` is the head a seal over `expected` was prepared from. Whether that head has the versions the seal needs is
+/// Logkeeper's decision when it takes the seal (`law::seal_over`).
 pub(crate) fn check_seal_predecessor(current: &Versioned<Head>, expected: HeadVersion) -> ReadResult<()> {
     if matches!(&current.value, Head::End { cause: EndCause::Split { .. }, .. }) {
         return Err(Refusal::Ended { current: Box::new(current.clone()) });
     }
-    current.seal_over(expected).map(|_| ())
+    if current.version != expected {
+        return Err(Refusal::HeadMoved { current: Box::new(current.clone()) });
+    }
+    Ok(())
 }
 
 fn resume_register_refusal() -> RegisterError {
