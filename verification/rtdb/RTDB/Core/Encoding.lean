@@ -104,31 +104,51 @@ theorem fits (observe : X → A) (room : n ≤ width) : Fits legal observe width
   obtain ⟨bound, back⟩ := book.packed x ok
   simp [store, Nat.lt_of_lt_of_le bound room, back]
 
-/-- Count a many-to-one observation directly from a ranking of its
-    image. The domain may contain infinitely many distinct histories
-    with the same answer and need not admit a ranking of its own. -/
+/-- Count a finite quotient of histories directly, including when
+the history domain is infinite. The projection need only classify
+observational equivalence. The reader can recover every answer by
+running it on one representative of the decoded class. -/
+theorem quotient_iff {allowed : Y → Prop} (project : Y → X) (observe : Y → A)
+    (into : ∀ y, allowed y → legal (project y))
+    (onto : ∀ x, legal x → ∃ y, allowed y ∧ project y = x)
+    (same : ∀ y z, allowed y → allowed z → (observe y = observe z ↔ project y = project z)) :
+    Fits allowed observe width ↔ n ≤ width := by
+  obtain ⟨sample, valid⟩ := samples
+    (admits := fun i : Fin n => fun y => allowed y ∧ project y = book.decode i.val)
+    fun i => onto _ (book.unpacked _ i.isLt).1
+  constructor
+  · rintro ⟨store, read, correct⟩
+    refine fit_codes (fun i => store (sample i)) ?_
+    intro i j equal
+    have left := valid i
+    have right := valid j
+    have eq := (same _ _ left.1 right.1).mp
+      ((correct _ left.1).symm.trans ((congrArg read equal).trans (correct _ right.1)))
+    have decode := left.2.symm.trans (eq.trans right.2)
+    exact Fin.ext ((book.unpacked _ i.isLt).2.symm.trans
+      ((congrArg book.rank decode).trans (book.unpacked _ j.isLt).2))
+  · intro room
+    let representative (x : X) :=
+      if h : book.rank x < n then sample ⟨book.rank x, h⟩ else sample ⟨0, book.positive⟩
+    obtain ⟨store, read, correct⟩ := book.fits (fun x => observe (representative x)) room
+    refine ⟨store ∘ project, read, ?_⟩
+    intro y ok
+    have legal' := into y ok
+    obtain ⟨bound, back⟩ := book.packed _ legal'
+    have rep := valid ⟨book.rank (project y), bound⟩
+    apply (correct _ legal').trans
+    simp only [representative, bound, dite_true]
+    exact (same _ _ rep.1 ok).mpr (rep.2.trans back)
+
+/-- A reader already expressed on the quotient only needs to
+separate its legal values. -/
 theorem image_iff {allowed : Y → Prop} (project : Y → X) (observe : X → A)
     (into : ∀ y, allowed y → legal (project y))
     (onto : ∀ x, legal x → ∃ y, allowed y ∧ project y = x)
     (separate : ∀ x y, legal x → legal y → observe x = observe y → x = y) :
-    Fits allowed (fun y => observe (project y)) width ↔ n ≤ width := by
-  constructor
-  · rintro ⟨store, read, correct⟩
-    obtain ⟨sample, valid⟩ := samples
-      (admits := fun i : Fin n => fun y => allowed y ∧ project y = book.decode i.val)
-      fun i => onto _ (book.unpacked _ i.isLt).1
-    refine fit_codes (fun i => store (sample i)) ?_
-    intro i j equal
-    have answer (k : Fin n) : read (store (sample k)) = observe (book.decode k.val) :=
-      (correct _ (valid k).1).trans (congrArg observe (valid k).2)
-    obtain ⟨left, ri⟩ := book.unpacked i i.isLt
-    obtain ⟨right, rj⟩ := book.unpacked j j.isLt
-    have same := separate _ _ left right
-      ((answer i).symm.trans ((congrArg read equal).trans (answer j)))
-    exact Fin.ext (ri.symm.trans ((congrArg book.rank same).trans rj))
-  · intro room
-    obtain ⟨store, read, correct⟩ := book.fits observe room
-    exact ⟨store ∘ project, read, fun y ok => correct _ (into y ok)⟩
+    Fits allowed (fun y => observe (project y)) width ↔ n ≤ width :=
+  book.quotient_iff project (fun y => observe (project y)) into onto fun y z hy hz =>
+    ⟨separate _ _ (into y hy) (into z hz), congrArg observe⟩
 
 /-- Every legal index needs a different code if observations separate
 the domain. The representation need not use the exhibited ranking. -/

@@ -288,26 +288,12 @@ theorem interval_codes {X : Type} {legal : X → Prop} (used : X → Nat)
       remaining limit horizon lo - remaining limit horizon hi + 1 ≤ width := by
   let room := remaining limit horizon
   let rank := fun x => room (used x) - room hi
-  let read := fun n => answers horizon (room hi + n)
   have range (x : X) (h : legal x) : lo ≤ used x ∧ used x ≤ hi :=
     (interval _).mp ⟨x, h, rfl⟩
   have monotone {a b : Nat} (h : a ≤ b) : room b ≤ room a :=
     Nat.le_min.mpr ⟨Nat.min_le_left _ _, Nat.le_trans (Nat.min_le_right _ _) (Nat.sub_le_sub_left h _)⟩
-  have projected (x : X) (h : legal x) :
-      observe limit horizon (used x) = read (rank x) := by
-    have right := (range x h).2
-    rw [project _ _ _ (Nat.le_trans right valid)]
-    unfold read rank
-    rw [Nat.add_sub_of_le (monotone right)]
-  have reduced : Fits legal (fun x => observe limit horizon (used x)) width ↔
-      Fits legal (fun x => read (rank x)) width := by
-    constructor
-    · rintro ⟨store, decode, ok⟩
-      exact ⟨store, decode, fun x h => (ok x h).trans (projected x h)⟩
-    · rintro ⟨store, decode, ok⟩
-      exact ⟨store, decode, fun x h => (ok x h).trans (projected x h).symm⟩
-  rw [reduced]
-  refine (counts (room lo - room hi)).image_iff rank read ?_ ?_ ?_
+  refine (counts (room lo - room hi)).quotient_iff rank
+    (fun x => observe limit horizon (used x)) ?_ ?_ ?_
   · intro x h
     exact Nat.sub_le_sub_right (monotone (range x h).1) _
   · intro i bound
@@ -321,12 +307,14 @@ theorem interval_codes {X : Type} {legal : X → Prop} (used : X → Nat)
     rw [exact']
     simp only [n, room, remaining] at bound ⊢
     omega
-  · intro i j left right same
-    have small (k : Nat) (bound : k ≤ room lo - room hi) : room hi + k ≤ horizon := by
-      have orderedRoom := monotone ordered
-      have maxRoom : room lo ≤ horizon := Nat.min_le_left _ _
-      omega
-    exact Nat.add_left_cancel (separate (small i left) (small j right) same)
+  · intro x y hx hy
+    have a := (range x hx).2
+    have b := (range y hy).2
+    rw [quotient _ _ _ _ (Nat.le_trans a valid) (Nat.le_trans b valid)]
+    change room (used x) = room (used y) ↔ room (used x) - room hi = room (used y) - room hi
+    have xBound := monotone a
+    have yBound := monotone b
+    constructor <;> intro eq <;> omega
 
 theorem exact_codes (limit horizon width : Nat) :
     Fits (fun used => used ≤ limit) (observe limit horizon) width ↔

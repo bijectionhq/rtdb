@@ -1903,7 +1903,9 @@ The asynchronous calls, identity of the stand, authenticity of page and trim rep
 [Finite encoding](RTDB/Core/Encoding.lean) supplies the common state-counting law.
 A `Ranking` explicitly enumerates the legal states without holes, giving a total encoder and decoder on a nonempty finite domain.
 `Ranking.exact` proves that every separating observation requires the whole code space.
-`Ranking.image_iff` selects one witness per observable state by finite induction, even when the underlying histories have no decidable equality.
+`Ranking.quotient_iff` turns any surjective classification of histories by observational equivalence into an exact representation cost.
+It selects one witness per observable state by finite induction, even when the underlying histories have no decidable equality.
+`Ranking.image_iff` specializes this to an observation already expressed on the quotient.
 This includes function-valued observations that answer arbitrarily chosen continuations.
 `Ranking.transport` reuses both bounds through inverse constructions, without assuming a lower bound for the new domain.
 The [durable admission probes](RTDB/Core/AdmissionBits.lean) use the same finite injection bound.
