@@ -1,0 +1,119 @@
+{
+  "summary": "Each fork record of contracts/records/fork_lineage.json decodes exactly the bytes that it encodes: required fields at their places, minimal numbers, exact widths, an optional cut time and nothing after the last field.",
+  "caller_sources": [
+    "rust/crates/history/src/lineage.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::proto_field::lemma_number_read": "rust/crates/value/src/proto_field.rs",
+    "proof::proto_field::lemma_signed_read": "rust/crates/value/src/proto_field.rs",
+    "proof::proto_field::lemma_bytes_read": "rust/crates/value/src/proto_field.rs",
+    "proof::proto_field::lemma_fixed_read": "rust/crates/value/src/proto_field.rs",
+    "proof::proto_field::has": "rust/crates/value/src/proto_field.rs",
+    "proof::proto_field::put_number": "rust/crates/value/src/proto_field.rs",
+    "proof::proto_field::put_signed": "rust/crates/value/src/proto_field.rs",
+    "proof::proto_field::put_bytes": "rust/crates/value/src/proto_field.rs",
+    "proof::proto_field::take_number": "rust/crates/value/src/proto_field.rs",
+    "proof::proto_field::take_signed": "rust/crates/value/src/proto_field.rs",
+    "proof::proto_field::take_bytes": "rust/crates/value/src/proto_field.rs",
+    "proof::proto_field::take_fixed": "rust/crates/value/src/proto_field.rs",
+    "proof::proto_field::end": "rust/crates/value/src/proto_field.rs",
+    "proof::fork_wire::ForkCatalogRecord::read_back": "rust/crates/history/src/lineage/fork_wire.rs",
+    "proof::fork_wire::ForkCatalogRecord::injective": "rust/crates/history/src/lineage/fork_wire.rs",
+    "proof::fork_wire::ForkCatalogRecord::encode": "rust/crates/history/src/lineage/fork_wire.rs",
+    "proof::fork_wire::ForkCatalogRecord::decode": "rust/crates/history/src/lineage/fork_wire.rs",
+    "proof::fork_wire::ForkFilterOpeningRecord::read_back": "rust/crates/history/src/lineage/fork_wire.rs",
+    "proof::fork_wire::ForkFilterOpeningRecord::injective": "rust/crates/history/src/lineage/fork_wire.rs",
+    "proof::fork_wire::ForkFilterOpeningRecord::encode": "rust/crates/history/src/lineage/fork_wire.rs",
+    "proof::fork_wire::ForkFilterOpeningRecord::decode": "rust/crates/history/src/lineage/fork_wire.rs",
+    "proof::fork_wire::ForkPinnedRecord::read_back": "rust/crates/history/src/lineage/fork_wire.rs",
+    "proof::fork_wire::ForkPinnedRecord::injective": "rust/crates/history/src/lineage/fork_wire.rs",
+    "proof::fork_wire::ForkPinnedRecord::encode": "rust/crates/history/src/lineage/fork_wire.rs",
+    "proof::fork_wire::ForkPinnedRecord::decode": "rust/crates/history/src/lineage/fork_wire.rs",
+    "proof::fork_wire::ForkReleasedRecord::read_back": "rust/crates/history/src/lineage/fork_wire.rs",
+    "proof::fork_wire::ForkReleasedRecord::injective": "rust/crates/history/src/lineage/fork_wire.rs",
+    "proof::fork_wire::ForkReleasedRecord::encode": "rust/crates/history/src/lineage/fork_wire.rs",
+    "proof::fork_wire::ForkReleasedRecord::decode": "rust/crates/history/src/lineage/fork_wire.rs",
+    "proof::fork_wire::ForkMaterializedRecord::read_back": "rust/crates/history/src/lineage/fork_wire.rs",
+    "proof::fork_wire::ForkMaterializedRecord::injective": "rust/crates/history/src/lineage/fork_wire.rs",
+    "proof::fork_wire::ForkMaterializedRecord::encode": "rust/crates/history/src/lineage/fork_wire.rs",
+    "proof::fork_wire::ForkMaterializedRecord::decode": "rust/crates/history/src/lineage/fork_wire.rs",
+    "proof::catalog": "verification/verus/fork_wire/proof.rs",
+    "proof::opening": "verification/verus/fork_wire/proof.rs",
+    "proof::pinned": "verification/verus/fork_wire/proof.rs",
+    "proof::released": "verification/verus/fork_wire/proof.rs",
+    "proof::materialized": "verification/verus/fork_wire/proof.rs"
+  },
+  "controls": {
+    "another_width": {
+      "defect": "Accept a value of another width as a digest.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/proto_field.rs",
+          "find": "    if value.len() != N {\n",
+          "replace": "    if value.len() < N {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/proto_field.rs",
+          "function": "take_fixed",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "another_field": {
+      "defect": "Take any field for the one with the key.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/proto_field.rs",
+          "find": "    if !has(input, key) {\n",
+          "replace": "    if input.is_empty() {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/proto_field.rs",
+          "function": "take_number",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "bytes_after_the_last_field": {
+      "defect": "Accept bytes after the last field.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/proto_field.rs",
+          "find": "    if rest.is_empty() { Ok(()) } else { Err(FieldError::Trailing) }\n",
+          "replace": "    Ok(())\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/proto_field.rs",
+          "function": "end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cut_time_before_the_root": {
+      "defect": "Write the cut time before the root.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/fork_wire.rs",
+          "find": "        put_bytes(&mut out, 18, &self.root);\n        if let Some(value) = self.cap_time { put_signed(&mut out, 24, value); }\n",
+          "replace": "        if let Some(value) = self.cap_time { put_signed(&mut out, 24, value); }\n        put_bytes(&mut out, 18, &self.root);\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/fork_wire.rs",
+          "function": "encode",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

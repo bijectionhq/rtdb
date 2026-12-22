@@ -140,6 +140,7 @@ import RTDB.Recovery.Controls
 import RTDB.Recovery.Cover
 import RTDB.Recovery.CoverLedger
 import RTDB.Recovery.FoldableLog
+import RTDB.Recovery.ForkLineage
 import RTDB.Recovery.FrameIndex
 import RTDB.Recovery.Framing
 import RTDB.Recovery.Install
@@ -147,6 +148,7 @@ import RTDB.Recovery.Successor
 import RTDB.Recovery.Cursor
 import RTDB.Recovery.Image
 import RTDB.Recovery.MultiBindings
+import RTDB.Recovery.ProtoRecord
 import RTDB.Recovery.Readiness
 import RTDB.Recovery.ReclaimedReceipts
 import RTDB.Recovery.RegisterPlacement

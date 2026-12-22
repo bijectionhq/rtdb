@@ -1,4 +1,5 @@
 pub mod fork_pins;
+mod fork_wire;
 mod imported;
 pub mod restore;
 mod audience;
@@ -9,6 +10,7 @@ pub use audience::Audience;
 pub use statement::{AudienceDigest, BirthStatement, BirthTerms};
 use crate::fork_filter::ForkFilter;
 use fork_pins::PinnedRoot;
+use fork_wire::{ForkCatalogRecord, ForkFilterOpeningRecord, ForkMaterializedRecord, ForkPinnedRecord, ForkReleasedRecord};
 pub use restore::{KeptFork, RestoreCutProof, RestoreScopeChange, Restored, RestoredCutSeal, restore_cap_time_micros};
 
 use prost::Message;
@@ -122,25 +124,13 @@ impl Schema for ForkFilterOpening {
     const ID: SchemaId = FORK_FILTER_OPENING_ID;
 
     fn encode(&self) -> Result<Vec<u8>> {
-        Ok(proto::ForkFilterOpening {
-            salt: Some(self.salt.to_vec()),
-            filter: Some(self.filter.split_bytes()?),
-        }.encode_to_vec())
+        Ok(ForkFilterOpeningRecord { salt: self.salt, filter: &self.filter.split_bytes()? }.encode())
     }
 
     fn try_decode(bytes: &[u8]) -> Result<Self> {
-        proto::ForkFilterOpening::decode(bytes).map_err(|error| invalid(error.to_string()))?.try_into()
-    }
-}
-
-impl TryFrom<proto::ForkFilterOpening> for ForkFilterOpening {
-    type Error = Anomaly;
-
-    fn try_from(opening: proto::ForkFilterOpening) -> Result<Self> {
-        let salt = opening.salt.and_then(|salt| salt.try_into().ok())
-            .ok_or_else(|| invalid("A fork-filter opening requires a 32-byte derived salt"))?;
-        let filter = opening.filter.ok_or_else(|| invalid("A fork-filter opening requires its canonical filter"))?;
-        Ok(Self { salt, filter: ForkFilter::from_split_bytes(&filter)? })
+        let opening = ForkFilterOpeningRecord::decode(bytes)
+            .map_err(|error| invalid(format!("A fork-filter opening does not decode: {error}")))?;
+        Ok(Self { salt: opening.salt, filter: ForkFilter::from_split_bytes(opening.filter)? })
     }
 }
 
@@ -156,24 +146,13 @@ impl Schema for ForkCatalog {
     const ID: SchemaId = FORK_CATALOG_ID;
 
     fn encode(&self) -> Result<Vec<u8>> {
-        Ok(proto::ForkCatalog {
-            through: Some(self.through.0), root: Some(self.root.to_vec()), cap_time: self.cap_time,
-        }.encode_to_vec())
+        Ok(ForkCatalogRecord { through: self.through.0, root: self.root, cap_time: self.cap_time }.encode())
     }
 
     fn try_decode(bytes: &[u8]) -> Result<Self> {
-        proto::ForkCatalog::decode(bytes).map_err(|error| invalid(error.to_string()))?.try_into()
-    }
-}
-
-impl TryFrom<proto::ForkCatalog> for ForkCatalog {
-    type Error = Anomaly;
-
-    fn try_from(catalog: proto::ForkCatalog) -> Result<Self> {
-        let through = catalog.through.ok_or_else(|| invalid("A fork catalog requires the root's log position"))?;
-        let root = catalog.root.and_then(|root| root.try_into().ok())
-            .ok_or_else(|| invalid("A fork catalog requires a 32-byte root digest"))?;
-        Ok(Self { through: Lsn(through), root, cap_time: catalog.cap_time })
+        let catalog = ForkCatalogRecord::decode(bytes)
+            .map_err(|error| invalid(format!("A fork catalog does not decode: {error}")))?;
+        Ok(Self { through: Lsn(catalog.through), root: catalog.root, cap_time: catalog.cap_time })
     }
 }
 
@@ -195,29 +174,13 @@ impl Schema for ForkPinned {
     const ID: SchemaId = FORK_PINNED_ID;
 
     fn encode(&self) -> Result<Vec<u8>> {
-        Ok(proto::ForkPinned {
-            child: Some(self.child.0.to_vec()),
-            at: Some(self.pin.at.0),
-            root: Some(self.pin.root.to_vec()),
-        }.encode_to_vec())
+        Ok(ForkPinnedRecord { child: self.child.0, at: self.pin.at.0, root: self.pin.root }.encode())
     }
 
     fn try_decode(bytes: &[u8]) -> Result<Self> {
-        proto::ForkPinned::decode(bytes).map_err(|error| invalid(error.to_string()))?.try_into()
-    }
-}
-
-impl TryFrom<proto::ForkPinned> for ForkPinned {
-    type Error = Anomaly;
-
-    fn try_from(pin: proto::ForkPinned) -> Result<Self> {
-        let child = pin.child.and_then(|bytes| bytes.try_into().ok())
-            .map(DatabaseId)
-            .ok_or_else(|| invalid("A fork pin requires a 16-byte child database id"))?;
-        let at = pin.at.ok_or_else(|| invalid("A fork pin requires the pinned root's log position"))?;
-        let root = pin.root.and_then(|bytes| bytes.try_into().ok())
-            .ok_or_else(|| invalid("A fork pin requires a 32-byte root digest"))?;
-        Ok(Self::new(child, Lsn(at), root))
+        let pin = ForkPinnedRecord::decode(bytes)
+            .map_err(|error| invalid(format!("A fork pin does not decode: {error}")))?;
+        Ok(Self::new(DatabaseId(pin.child), Lsn(pin.at), pin.root))
     }
 }
 
@@ -232,22 +195,13 @@ impl Schema for ForkReleased {
     const ID: SchemaId = FORK_RELEASED_ID;
 
     fn encode(&self) -> Result<Vec<u8>> {
-        Ok(proto::ForkReleased { child: Some(self.child.0.to_vec()) }.encode_to_vec())
+        Ok(ForkReleasedRecord { child: self.child.0 }.encode())
     }
 
     fn try_decode(bytes: &[u8]) -> Result<Self> {
-        proto::ForkReleased::decode(bytes).map_err(|error| invalid(error.to_string()))?.try_into()
-    }
-}
-
-impl TryFrom<proto::ForkReleased> for ForkReleased {
-    type Error = Anomaly;
-
-    fn try_from(released: proto::ForkReleased) -> Result<Self> {
-        let child = released.child.and_then(|bytes| bytes.try_into().ok())
-            .map(DatabaseId)
-            .ok_or_else(|| invalid("A fork release requires a 16-byte child database id"))?;
-        Ok(Self { child })
+        let released = ForkReleasedRecord::decode(bytes)
+            .map_err(|error| invalid(format!("A fork release does not decode: {error}")))?;
+        Ok(Self { child: DatabaseId(released.child) })
     }
 }
 
@@ -262,20 +216,13 @@ impl Schema for ForkMaterialized {
     const ID: SchemaId = FORK_MATERIALIZED_ID;
 
     fn encode(&self) -> Result<Vec<u8>> {
-        Ok(proto::ForkMaterialized { at: Some(self.at.0) }.encode_to_vec())
+        Ok(ForkMaterializedRecord { at: self.at.0 }.encode())
     }
 
     fn try_decode(bytes: &[u8]) -> Result<Self> {
-        proto::ForkMaterialized::decode(bytes).map_err(|error| invalid(error.to_string()))?.try_into()
-    }
-}
-
-impl TryFrom<proto::ForkMaterialized> for ForkMaterialized {
-    type Error = Anomaly;
-
-    fn try_from(materialized: proto::ForkMaterialized) -> Result<Self> {
-        let at = materialized.at.ok_or_else(|| invalid("A fork materialization requires its cut version"))?;
-        Ok(Self { at: Version(at) })
+        let materialized = ForkMaterializedRecord::decode(bytes)
+            .map_err(|error| invalid(format!("A fork materialization does not decode: {error}")))?;
+        Ok(Self { at: Version(materialized.at) })
     }
 }
 
@@ -698,6 +645,55 @@ mod tests {
         assert!(ForkGenesis::encode(filtered, wrong_cut, Some(&opening)).is_err());
         let missing_salt = proto::ForkFilterOpening { salt: None, filter: Some(opening.filter.split_bytes().unwrap()) };
         assert!(ForkFilterOpening::try_decode(&missing_salt.encode_to_vec()).is_err());
+    }
+
+    /// Prost writes the same bytes, so it stays the independent reading of the `.proto` files.
+    #[test]
+    fn the_fork_records_are_the_protobuf_messages() {
+        fn same<T: Schema + PartialEq + std::fmt::Debug>(value: T, message: impl Message) {
+            let bytes = message.encode_to_vec();
+            assert_eq!(value.encode().unwrap(), bytes);
+            assert_eq!(T::try_decode(&bytes).unwrap(), value);
+        }
+        for cap_time in [None, Some(0), Some(-1), Some(i64::MIN), Some(i64::MAX)] {
+            for through in [0, 127, 128, u64::MAX] {
+                same(
+                    ForkCatalog { through: Lsn(through), root: [4; 32], cap_time },
+                    proto::ForkCatalog { through: Some(through), root: Some(vec![4; 32]), cap_time },
+                );
+            }
+        }
+        let filter = ForkFilter::family(rtdb_value::id::TableRef::new("app", "rows"), b"orders/").unwrap();
+        let clear = filter.split_bytes().unwrap();
+        same(ForkFilterOpening { filter, salt: [5; 32] }, proto::ForkFilterOpening { salt: Some(vec![5; 32]), filter: Some(clear) });
+        same(
+            ForkPinned::new(DatabaseId([6; 16]), Lsn(300), [7; 32]),
+            proto::ForkPinned { child: Some(vec![6; 16]), at: Some(300), root: Some(vec![7; 32]) },
+        );
+        same(ForkReleased { child: DatabaseId([8; 16]) }, proto::ForkReleased { child: Some(vec![8; 16]) });
+        same(ForkMaterialized { at: Version(0) }, proto::ForkMaterialized { at: Some(0) });
+    }
+
+    #[test]
+    fn a_fork_record_has_one_encoding() {
+        let refused = |bytes: &[u8]| ForkPinned::try_decode(bytes).unwrap_err().code == crate::errors::INVALID_BIRTH;
+        let pin = |child: &[u8], at, root: &[u8]| {
+            proto::ForkPinned { child: Some(child.to_vec()), at, root: Some(root.to_vec()) }.encode_to_vec()
+        };
+        let good = pin(&[6; 16], Some(1), &[7; 32]);
+        assert!(ForkPinned::try_decode(&good).is_ok());
+        for cut in 0..good.len() {
+            assert!(refused(&good[..cut]), "cut {cut}");
+        }
+        assert!(refused(&pin(&[6; 15], Some(1), &[7; 32])));
+        assert!(refused(&pin(&[6; 16], None, &[7; 32])));
+        assert!(refused(&pin(&[6; 16], Some(1), &[7; 33])));
+        // Protobuf reads these three as the same pin: an unknown field, a repeated field and a padded number.
+        assert!(refused(&[&good[..], &[32, 0]].concat()));
+        assert!(refused(&[&good[..], &[16, 1]].concat()));
+        assert!(refused(&[&good[..18], &[16, 129, 0], &good[20..]].concat()));
+        let child = &good[..18];
+        assert!(refused(&[&good[18..20], child, &good[20..]].concat()));
     }
 
     #[test]

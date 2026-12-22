@@ -71,6 +71,7 @@ pub mod period_relation;
 pub mod place;
 mod scratch;
 pub mod position;
+pub mod proto_field;
 pub mod retry_identity;
 pub mod scalar_order;
 #[cfg(feature = "arrow")]

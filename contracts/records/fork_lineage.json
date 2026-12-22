@@ -1,0 +1,47 @@
+{
+  "about": "The catalog and filter that open a fork, and the pin that its parent holds for it.",
+  "rust": "rust/crates/history/src/lineage/fork_wire.rs",
+  "lean": "ForkLineage",
+  "records": [
+    {
+      "name": "ForkCatalog",
+      "proto": "rust/crates/history/proto/fork_entry.proto",
+      "fields": [
+        ["through", "uint64"],
+        ["root", "bytes 32"],
+        ["cap_time", "optional sint64"]
+      ]
+    },
+    {
+      "name": "ForkFilterOpening",
+      "proto": "rust/crates/history/proto/fork_entry.proto",
+      "fields": [
+        ["salt", "bytes 32"],
+        ["filter", "bytes"]
+      ]
+    },
+    {
+      "name": "ForkPinned",
+      "proto": "rust/crates/history/proto/lineage.proto",
+      "fields": [
+        ["child", "bytes 16"],
+        ["at", "uint64"],
+        ["root", "bytes 32"]
+      ]
+    },
+    {
+      "name": "ForkReleased",
+      "proto": "rust/crates/history/proto/lineage.proto",
+      "fields": [
+        ["child", "bytes 16"]
+      ]
+    },
+    {
+      "name": "ForkMaterialized",
+      "proto": "rust/crates/history/proto/lineage.proto",
+      "fields": [
+        ["at", "uint64"]
+      ]
+    }
+  ]
+}

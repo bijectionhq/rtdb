@@ -1566,6 +1566,7 @@ invariant AlignedBirth {
 -- Before applying the singleton over its imported image, retained and incremental replay compare the signed child,
 -- immediate predecessor, version, recorded time and commitment to the exact encoded imported root with the opened image.
 -- The imported arm requires a positive source version and forbids a filter or a fork catalog.
+-- A fork's catalog, filter opening, pin, release and materialization each have one encoding: a missing, unknown, reordered or repeated field, a number that is not minimal and a digest of another width are refused.
 -- A regional opening requires an Empty predecessor at physical one, distinct from an empty loss successor.
 -- To select an imported loss restore floor the writer reopens the immutable birth object and compares its digest, predecessor, version and recorded time with the signed aligned opening.
 -- A missing object withholds that floor even if the version alone survives.
