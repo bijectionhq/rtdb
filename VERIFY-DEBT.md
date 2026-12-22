@@ -2069,14 +2069,16 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes `cargo test --locked -p rtdb-log -p rtdb-writer`, including `a_sent_append_that_every_member_refused_is_definite_and_names_no_outage`
   and `an_append_every_member_refused_is_answered_as_not_applied_and_the_writer_rolls`. Unbuilt.
   The test injects the refusal. It does not show that real keepers short of space give it.
+  Owes the `group-commit` shell gate with its new mutant, which drops the `!refused` guard.
 - verify(lean): LogkeeperWitness head_observed / head_covers / reach18 (the lost-ack inquiry reply is observed and covers both appends).
   Owes Lean `RTDB.System.Compose.LogkeeperWitness` (risks: `rw [journalFor_home rfl]`, `show` through `states c 18`, `List.Mem` paths into
   `(k18 c).facts`, `decide` on keeper times).
 - feat(adapter-api): an Exact applied reply opens its signed decision and `ReplyVerifier::applied` checks every stated part. Unbuilt.
   Owes `cargo test --locked -p rtdb-adapter-api -p rtdb-adapter-server -p rtdb-database -p rtdb-typed`, including `an_applied_reply_is_refused_when_any_stated_part_differs_from_the_signed_outcome`.
 
-
-  Owes the `group-commit` shell gate with its new mutant, which drops the `!refused` guard.
 - refactor(writer): SeatOccupancy holds/releases verified in pipeline/seat/occupancy.rs (law residency_release).
   Owes `cargo test --locked -p rtdb-writer -p rtdb-cell` and Verus `retained_watch_ack` (baseline + occupancy_holds_any_epoch,
   occupancy_releases_handed_off, occupancy_releases_contract_handed_off).
+- feat(tx): count the bytes the writer's own segment holds. Unbuilt and unproved.
+  Owes `cargo test --locked -p rtdb-log -p rtdb-tx -p rtdb-fold-persisted -p rtdb-writer` and the Verus area that mounts
+  `tx/src/replay/charges.rs`, for the new `Charges::leading` and its lemma `leading_fits`.

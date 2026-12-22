@@ -65,6 +65,11 @@ pub fn backstop(cell_quota: u64, unpublished: u64) -> Result<()> {
     )))
 }
 
+/// The bytes a writer's own segment holds when it comes due to roll: a quarter of the retained byte `quota`, and at least
+/// one byte. The keepers release a log one whole segment at a time, and client appends stop at three quarters of the quota
+/// (`LogAppend::Client`), so a segment has to end well before that for its bytes to be released while clients write.
+pub const fn roll_bytes(quota: u64) -> u64 { if quota < 4 { 1 } else { quota / 4 } }
+
 /// How long before its segment's lifetime a writer rolls: a writer tick and as much again as a margin. Logkeeper refuses a
 /// segment's appends `Expired` once it reaches its lifetime, so a writer that rolled only then would have its writes
 /// refused until the next tick rolled it.
@@ -76,6 +81,14 @@ pub fn roll_lead(lifetime: Duration) -> Duration { ROLL_LEAD.min(lifetime / 4) }
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_segment_comes_due_at_a_quarter_of_the_quota_and_never_at_zero_bytes() {
+        assert_eq!(roll_bytes(1 << 30), 256 << 20);
+        assert_eq!(roll_bytes(7), 1);
+        for tiny in 0..4 { assert_eq!(roll_bytes(tiny), 1); }
+        assert_eq!(roll_bytes(u64::MAX), u64::MAX / 4);
+    }
 
     #[test]
     fn from_quiet_ms_converts_to_microseconds_without_overflow() {

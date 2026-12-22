@@ -1277,6 +1277,21 @@ impl Committed {
         self.charges.bytes()
     }
 
+    /// The part of [`Self::retained_bytes`] held below `base`: the sealed segments under a segment that starts there. It
+    /// visits each record below `base`, so a caller keeps the answer while `base` and the log floor stay.
+    pub fn retained_below(&self, base: Lsn) -> u64 {
+        self.charges.leading(usize::try_from(base.0.saturating_sub(self.floor.0)).unwrap_or(usize::MAX))
+    }
+
+    /// Whether a record from `base` up is anything but upkeep: a publication, a cut or a bare Beacon, which every segment
+    /// holds after its first root. Rolling a segment of upkeep alone would write as much upkeep into the next one.
+    pub fn holds_work_from(&self, base: Lsn) -> bool {
+        self.retained_entries(Lsn(base.0.max(self.floor.0)), self.head).is_some_and(|mut entries| {
+            entries.any(|(record, sections)| *record != Record::Beacon
+                || !sections.sections().is_empty() && !rtdb_fold_persisted::sections::releases_log(sections))
+        })
+    }
+
     /// The ordered record and sections of every entry in an inclusive applied range, if it is resident.
     pub fn retained_entries(
         &self, first: Lsn, last: Lsn,
@@ -2162,8 +2177,16 @@ mod schema_admission_tests {
         assert_eq!(state.apply(Lsn(3), beacon(), 1).await.unwrap_err().code, crate::errors::MULTI_REPLAY);
         assert_eq!(state.head, Lsn(2));
         assert_eq!(state.retained_bytes(), u64::MAX);
+        assert_eq!(state.retained_below(Lsn(0)), 0);
+        assert_eq!(state.retained_below(Lsn(1)), 0);
+        assert_eq!(state.retained_below(Lsn(2)), u64::MAX - 7);
+        assert_eq!(state.retained_below(Lsn(9)), u64::MAX);
+        assert!(!state.holds_work_from(Lsn(1)), "bare Beacons are upkeep");
+        assert!(!state.holds_work_from(Lsn(3)), "a segment with no record holds no work");
         state.trim_to(Lsn(2));
         assert_eq!(state.retained_bytes(), 7);
+        assert_eq!(state.retained_below(Lsn(2)), 0);
+        assert_eq!(state.retained_below(Lsn(3)), 7);
         state.apply(Lsn(3), beacon(), 1).await?;
         assert_eq!(state.retained_bytes(), 8);
         state.trim_to(Lsn(4));

@@ -422,13 +422,7 @@ impl Authority {
             LogAppend::Client
         } else {
             let sections = &frames[0].write.entry.sections;
-            if sections.section(<rtdb_fold_persisted::sections::CatalogPublish as rtdb_value::schema::Schema>::NAME).is_some()
-                || sections.section(<rtdb_fold_persisted::sections::RootCovered as rtdb_value::schema::Schema>::NAME).is_some()
-                || sections.section(<rtdb_fold_persisted::sections::RootPublish as rtdb_value::schema::Schema>::NAME).is_some()
-                || sections.section(<rtdb_fold_persisted::sections::Removed as rtdb_value::schema::Schema>::NAME).is_some()
-                || sections.section(<rtdb_fold_persisted::sections::FlushCut as rtdb_value::schema::Schema>::NAME).is_some()
-                || sections.section(<rtdb_fold_persisted::sections::SketchesDropped as rtdb_value::schema::Schema>::NAME).is_some()
-            {
+            if rtdb_fold_persisted::sections::releases_log(sections) {
                 LogAppend::Flush
             } else if sections.section(<rtdb_history::lineage::ForkReleased as rtdb_value::schema::Schema>::NAME).is_some()
                 || sections.section(<rtdb_fold_persisted::sections::HistoryPinReleased as rtdb_value::schema::Schema>::NAME).is_some()

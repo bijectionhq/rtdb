@@ -34,6 +34,20 @@ verus! {
         }
     }
 
+    /// A leading part never exceeds the whole, so summing it cannot overflow.
+    proof fn leading_fits(rows: Seq<u64>, count: int)
+        requires 0 <= count <= rows.len(),
+        ensures sum(rows.take(count)) <= sum(rows),
+        decreases rows.len(),
+    {
+        if count == rows.len() {
+            assert(rows.take(count) =~= rows);
+        } else {
+            leading_fits(rows.drop_last(), count);
+            assert(rows.drop_last().take(count) =~= rows.take(count));
+        }
+    }
+
     impl Charges {
         pub(super) closed spec fn records(&self) -> Seq<u64> { self.rows@ }
 
@@ -50,6 +64,37 @@ impl Charges {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => requires self.exact(), ensures out == sum(self.records())))]
     pub(super) fn bytes(&self) -> u64 {
         self.held
+    }
+
+    /// The charges of the `oldest` first records.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires self.exact(),
+        ensures out == sum(self.records().take(
+            if oldest < self.records().len() { oldest as int } else { self.records().len() as int })),
+    ))]
+    pub(super) fn leading(&self, oldest: usize) -> u64 {
+        let count = oldest.min(self.rows.len());
+        let mut total = 0u64;
+        let mut i = 0usize;
+        #[cfg_attr(verus_keep_ghost, verus_spec(
+            invariant
+                i <= count,
+                count == if oldest < self.rows@.len() { oldest as int } else { self.rows@.len() as int },
+                self.held == sum(self.rows@),
+                total == sum(self.rows@.take(i as int)),
+            decreases count - i,
+        ))]
+        while i < count {
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                let next = self.rows@.take(i + 1);
+                assert(next.drop_last() =~= self.rows@.take(i as int));
+                leading_fits(self.rows@, i + 1);
+            }
+            total += self.rows[i];
+            i += 1;
+        }
+        total
     }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.records().len()))]

@@ -34,6 +34,12 @@ use crate::{
     },
 };
 
+/// Whether `entry` records a publication or a cut, the work that lets the keepers release retained log.
+pub fn releases_log(entry: &rtdb_history::Entry) -> bool {
+    [CatalogPublish::NAME, RootCovered::NAME, RootPublish::NAME, Removed::NAME, FlushCut::NAME, SketchesDropped::NAME]
+        .into_iter().any(|name| entry.section(name).is_some())
+}
+
 /// Holds this database's history from system time `time` (microseconds) under `name` until `expires`.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct HistoryPin {
