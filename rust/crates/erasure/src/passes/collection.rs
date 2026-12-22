@@ -2836,7 +2836,9 @@ impl Reclamation<'_> {
                 // By name: an object that does not open is retired with the others.
                 retired.extend(durable_roots::root_keys(store, db_id).await?);
             }
-            let record = FinalRetirement::from_keys(db_id, ending, retired)?;
+            // The log has ended, so its writer has no lease from after this round.
+            let leases = rtdb_log::WitnessedDeadline::after_key_lease(self.time.witness_scope().await?)?;
+            let record = FinalRetirement::from_keys(db_id, ending, leases, retired)?;
             records.write_final_retirement(&record).await?;
         }
         Ok(())

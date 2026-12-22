@@ -247,7 +247,7 @@ impl Collector {
                 let basis = match (&kept, disposed) {
                     (Some((kept, places, _)), _) => Some(CopyBasis::Kept(*kept, places)),
                     (None, Some(receipt)) => receipt.unread(member, now).map(CopyBasis::Unread),
-                    (None, None) => records.final_retirement(member).await?.and_then(|record| record.unread_loss()).map(CopyBasis::Unread),
+                    (None, None) => records.final_retirement(member).await?.and_then(|record| record.unread_loss(now)).map(CopyBasis::Unread),
                 };
                 let copies = match basis {
                     Some(basis) => self.storage.clear_ended_deadlines(self.time.cell().as_str(), member, log, basis).await?,

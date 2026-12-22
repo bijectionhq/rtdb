@@ -557,6 +557,9 @@ The head's selected move names both pools until the source's copies are gone, so
 A stager checks its move again after its last write, against the head that must still select it.
 When the move is over, the stager clears from its pool what the head does not name.
 A finisher reads a source copy, checks that the head still selects the move, and removes only the write it read.
+The call that ends a move empties the source first, and only then takes the move off the head.
+A timer that is armed again keeps its generation, so a removal by generation is safe because of that order.
+The whole index and the timers of a dropped or lost database go only after the last write of its fenced writer can have landed: the end of its leases, and then `REQUEST_IN_FLIGHT`.
 The row-deadline index belongs to the cell and the database, not to a pool, so a move copies and deletes no page.
 Timers and fired entries stay by pool: a pool finds its work by listing its own queue, and a node may list and write only its own pool.
 The row keys in the index are not sealed by a key of the database.

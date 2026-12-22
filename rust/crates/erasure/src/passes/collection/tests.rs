@@ -1402,7 +1402,7 @@ async fn disposal_preserves_the_root_register_while_fork_staging_is_unsettled() 
     let sealed = log.seal(cold.version, terminal).await.unwrap().into_head();
     let ended = LogEnded::checked(CHILD, EndWitness::Drop(&sealed.value)).unwrap();
     let ending = DisposalEnd::Dropped { end: ended.end().0 };
-    collection.write_final_retirement(&FinalRetirement::from_keys(CHILD, ending, []).unwrap()).await.unwrap();
+    collection.write_final_retirement(&FinalRetirement::from_keys(CHILD, ending, rtdb_log::WitnessedDeadline::from_micros(0), []).unwrap()).await.unwrap();
     collection.write_tombstone(CHILD, None, ending).await.unwrap();
     let reclamation = Reclamation::over(&cell.erasure, cell.keeper_time(CHILD));
 
@@ -1461,7 +1461,7 @@ async fn settle_retired_objects_refuses_foreign_database_records_and_objects() {
     let mut family = super::Reachability::of(&reclamation, CHILD).await.unwrap();
     let claims = BTreeMap::new();
 
-    let foreign_record = FinalRetirement::from_keys(DATABASE, DisposalEnd::DeclaredLoss, [foreign_root.clone()]).unwrap();
+    let foreign_record = FinalRetirement::from_keys(DATABASE, DisposalEnd::DeclaredLoss, rtdb_log::WitnessedDeadline::from_micros(0), [foreign_root.clone()]).unwrap();
     let err = reclamation
         .settle_final_retirement(&mut family, CHILD, &foreign_record)
         .await
@@ -2197,7 +2197,7 @@ mod erase_retirement {
 
     async fn end_images(cell: &Fixture, member: Uuid, end: u64) {
         CollectionRecords::new(&cell.store).write_final_retirement(
-            &FinalRetirement::from_keys(member, DisposalEnd::Dropped { end }, []).unwrap(),
+            &FinalRetirement::from_keys(member, DisposalEnd::Dropped { end }, rtdb_log::WitnessedDeadline::from_micros(0), []).unwrap(),
         ).await.unwrap();
     }
 
@@ -2923,7 +2923,7 @@ mod erase_retirement {
         cell.world.lock().unwrap().set_time(until + 1);
         assert_eq!(restart().resume_archive(issuer, position, 0).await.unwrap(), ArchiveVisit::Pending);
         CollectionRecords::new(&cell.store).write_final_retirement(
-            &FinalRetirement::from_keys(DATABASE, DisposalEnd::Dropped { end: position }, []).unwrap(),
+            &FinalRetirement::from_keys(DATABASE, DisposalEnd::Dropped { end: position }, rtdb_log::WitnessedDeadline::from_micros(0), []).unwrap(),
         ).await.unwrap();
         for _ in 0..2 {
             assert_eq!(restart().resume_archive(issuer, position, 0).await.unwrap(), ArchiveVisit::Reviewed);
@@ -3161,7 +3161,7 @@ mod erase_retirement {
         assert_eq!(restart().retire_erases(DATABASE).await.unwrap().pending, 1);
         assert!(retirement::frontier(&cell.store, DOMAIN, DATABASE).await.unwrap().is_none());
         CollectionRecords::new(&cell.store).write_final_retirement(
-            &FinalRetirement::from_keys(DATABASE, DisposalEnd::Dropped { end: position }, []).unwrap(),
+            &FinalRetirement::from_keys(DATABASE, DisposalEnd::Dropped { end: position }, rtdb_log::WitnessedDeadline::from_micros(0), []).unwrap(),
         ).await.unwrap();
         record_child_clear(&cell, position, until + 1).await;
         settle_disposal(&cell, CHILD, 1).await;

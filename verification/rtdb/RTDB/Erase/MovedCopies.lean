@@ -18,6 +18,9 @@ stored by database, so a move copies no page.
 A stager can stop at any point before the database leaves its pool. The premise that remains is `dies`: one that is
 suspended until its pool was left, writes, and then stops before it looks again, leaves its last copy. Such a timer
 clears itself when it fires, and a reader forgets such a fired entry.
+
+The call that ends a move first empties the source, and takes the move off the head after that (`Generations`). A listing
+that is the last one waits for the last write of the writer that was fenced (`Settled`).
 -/
 
 namespace RTDB.Erase.MovedCopies
@@ -219,6 +222,84 @@ theorem a_finisher_takes_only_what_its_move_left (r : Removal) (selected : r.che
 /-- Control 4. The route's record of the move stays true after the finish. A finisher that asks only it takes a later copy. -/
 theorem a_finisher_that_asks_only_the_route_takes_a_later_copy : ∃ r : Removal, r.finished < r.written :=
   ⟨⟨1, 2, 3, 3, 3, by decide, Or.inr (by decide), by decide, by decide⟩, by decide⟩
+
+/-! ## Generations: why the source is emptied before the move ends -/
+
+/-- What the index of one pool holds for one deadline: the generation of its timer, and the next one that is free. -/
+structure Index where
+  stored : Option Nat
+  next : Nat
+
+/-- A timer that is armed again keeps its generation. Only one that is not there gets a new one. -/
+def Index.arm (i : Index) : Index :=
+  match i.stored with
+  | some _ => i
+  | none => { stored := some i.next, next := i.next + 1 }
+
+def Index.empty (i : Index) : Index := { i with stored := none }
+
+/-- A removal names the generation that it read. -/
+def Index.remove (i : Index) (generation : Nat) : Index := if i.stored = some generation then i.empty else i
+
+inductive After (i : Index) : Index → Prop where
+  | refl : After i i
+  | arm (m : Index) (rest : After i m) : After i m.arm
+  | empties (m : Index) (rest : After i m) : After i m.empty
+
+/-- The order that a removal by generation relies on. Once the source was emptied, no later timer has a generation that was
+read before, so a removal that wakes after the end of its move takes nothing. -/
+theorem a_removal_after_an_emptied_source_takes_no_later_timer {i j : Index} (after : After i.empty j) {generation : Nat}
+    (read : generation < i.next) : j.remove generation = j := by
+  have later : i.next ≤ j.next ∧ ∀ g, j.stored = some g → i.next ≤ g := by
+    induction after with
+    | refl => exact And.intro (Nat.le_refl _) (fun _ held => by simp [Index.empty] at held)
+    | arm m _ ih =>
+        cases held : m.stored with
+        | some g =>
+            have same : m.arm = m := by simp [Index.arm, held]
+            rw [same]; exact ih
+        | none =>
+            have armed : m.arm = { stored := some m.next, next := m.next + 1 } := by simp [Index.arm, held]
+            rw [armed]
+            refine And.intro (Nat.le_succ_of_le ih.1) (fun g new => ?_)
+            have same : m.next = g := Option.some.inj new
+            exact same.symm.subst (motive := fun g => i.next ≤ g) ih.1
+    | empties m _ ih => exact And.intro ih.1 (fun _ held => by simp [Index.empty] at held)
+  unfold Index.remove
+  split
+  next held => exact absurd (later.2 _ held) (Nat.not_le_of_lt read)
+  next => rfl
+
+/-- Control 6. When the move ends before its source is empty, the database can come back and arm the timer again under the
+same generation. A removal of the first call then takes a timer that the head names. -/
+theorem a_removal_after_a_source_that_was_not_emptied_takes_a_later_timer :
+    ∃ (i : Index) (generation : Nat), generation < i.next ∧ i.arm.stored = some generation ∧
+      (i.arm.remove generation).stored = none :=
+  Exists.intro { stored := some 0, next := 1 } (Exists.intro 0 (And.intro (by decide) (And.intro rfl (by decide))))
+
+/-! ## Settled: the last write of a writer that was fenced -/
+
+/-- The last storage request of a fenced writer, in the time of the keepers. It was sent while a lease of the writer still
+held. A process that was suspended before it sent the request is outside this premise, and no number covers it. -/
+structure LastWrite where
+  leases : Nat
+  inFlight : Nat
+  sent : Nat
+  landed : Nat
+  leased : sent ≤ leases
+  bounded : landed ≤ sent + inFlight
+
+/-- `UnreadHead::of_settled`, for a disposal and for a declared loss alike: a listing after the wait finds every copy. -/
+theorem a_listing_after_the_wait_finds_the_last_copy (w : LastWrite) {listed : Nat}
+    (waited : w.leases + w.inFlight < listed) : w.landed < listed := by
+  have := w.leased
+  have := w.bounded
+  omega
+
+/-- Control 7. A release that waits for the leases alone, or for nothing, can list before the last copy lands. -/
+theorem a_listing_without_the_wait_misses_the_last_copy :
+    ∃ (w : LastWrite) (listed : Nat), w.leases < listed ∧ listed < w.landed :=
+  Exists.intro (LastWrite.mk 1 5 1 4 (by decide) (by decide)) (Exists.intro 2 (And.intro (by decide) (by decide)))
 
 /-! ## Unread: what lets a whole index go -/
 

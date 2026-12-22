@@ -76,15 +76,12 @@ impl UnreadHead {
     /// The database was dropped, or it was retired before its birth.
     pub fn of_ended(ended: &crate::ended::LogEnded) -> Self { Self { database: ended.db() } }
 
-    /// The disposal of `database` is settled and its key leases end by `leases`. `None` until the last write of its writer
-    /// can no longer land, so a listing under this value finds every copy.
+    /// The disposal of `database` is settled, or its declared loss released its roots, and the leases of its writer end by
+    /// `leases`. `None` until the last write of that writer can no longer land, so a listing under this value finds every
+    /// copy. Lean `RTDB.Erase.MovedCopies.a_listing_after_the_wait_finds_the_last_copy`.
     pub fn of_settled(database: uuid::Uuid, leases: crate::WitnessedDeadline, now: crate::Witnessed) -> Option<Self> {
         (leases.after_late_writes().judge(now) == crate::DeadlineVerdict::Past).then_some(Self { database })
     }
-
-    /// The roots of `database` were released after its declared loss, once its successor had its own root or had ended.
-    /// Only the record of that release may ask (`FinalRetirement::unread_loss`).
-    pub fn of_released_loss(database: uuid::Uuid) -> Self { Self { database } }
 
     pub fn database(self) -> uuid::Uuid { self.database }
 }

@@ -687,10 +687,14 @@ async fn the_copies_of_an_ended_deadline_are_cleared_and_a_live_one_keeps_its_ow
     for timer in [&erased, &live] { arm(&registers, &pool, db, timer, "test").await.unwrap(); }
     registers.fired_dues().record(&pool, &FiredDue { db, timer: erased.clone() }).await.unwrap();
 
-    use rtdb_log::deadline::{CopyBasis, EndedCopies};
+    use rtdb_log::{KeeperTime, deadline::{CopyBasis, EndedCopies, UnreadHead}};
     let places = rtdb_row_deadlines::ErasedPlaces::of(rtdb_keys::memory::lineage_keys(), []);
     let kept = CopyBasis::Kept(rtdb_log::deadline::KeptHistory { oldest: rtdb_value::coord::Version(1), erased: rtdb_value::coord::Version(1) }, &places);
-    let other = CopyBasis::Unread(rtdb_log::deadline::UnreadHead::of_released_loss(Uuid::from_u128(20)));
+    let (now, past) = (KeeperTime::new(&log).witness_scope().await.unwrap(), rtdb_log::WitnessedDeadline::from_micros(i64::MIN));
+    let running = rtdb_log::WitnessedDeadline::after_key_lease(now).unwrap();
+    let unread = |database, leases| UnreadHead::of_settled(database, leases, now).map(CopyBasis::Unread);
+    assert!(unread(db.0, running).is_none(), "the last write of a fenced writer can still land");
+    let other = unread(Uuid::from_u128(20), past).unwrap();
     assert!(clear_ended_copies(&registers, &pool, "cell", db, Some(&log), other, &memory).await.is_err(), "the end of another database forgets nothing here");
     assert_eq!(clear_ended_copies(&registers, &pool, "cell", db, Some(&log), kept, &memory).await.unwrap(), EndedCopies::Cleared);
 
@@ -700,6 +704,11 @@ async fn the_copies_of_an_ended_deadline_are_cleared_and_a_live_one_keeps_its_ow
     assert!(registers.fired_dues().of_database(&pool, db, usize::MAX).await.unwrap().is_empty());
     assert!(index.slots(armed, &address(&erased)).await.is_err(), "the superseded root is gone");
     assert_eq!(index.slots(ended, &address(&live)).await.unwrap(), slots(&live));
+
+    let whole = unread(db.0, past).unwrap();
+    assert_eq!(clear_ended_copies(&registers, &pool, "cell", db, Some(&log), whole, &memory).await.unwrap(), EndedCopies::Cleared);
+    assert!(index.slots(ended, &address(&live)).await.is_err(), "a database that nothing reads keeps no index");
+    assert!(timers.row_deadline_markers_of(&pool, db).await.unwrap().is_empty());
 }
 
 /// A reaction's wake names the place of the row that an erase ended, and its handler never consumes it. The erase stays

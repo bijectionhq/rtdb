@@ -4329,7 +4329,7 @@ async fn declared_loss_retires_unheld_hot_epoch_staged_payloads_and_unblocks_era
     records.claim_staged_payload(DATABASE, StagedPayloadKey {
         address, epoch: 1, seal, units: ProtectedUnits::new(BTreeSet::from([unit])).unwrap(),
     }).await.unwrap();
-    records.write_final_retirement(&FinalRetirement::from_keys(DATABASE, DisposalEnd::DeclaredLoss, std::iter::empty()).unwrap()).await.unwrap();
+    records.write_final_retirement(&FinalRetirement::from_keys(DATABASE, DisposalEnd::DeclaredLoss, rtdb_log::WitnessedDeadline::from_micros(0), std::iter::empty()).unwrap()).await.unwrap();
 
     // Successor issues an erase of raw_unit: blocked by ERASE_STAGING_HELD while the lost DB holds the payload key.
     let mut successor = cell.writer(CHILD, 1).await;

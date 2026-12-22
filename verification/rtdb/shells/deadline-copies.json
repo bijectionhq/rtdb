@@ -36,7 +36,7 @@
         "rust/crates/erasure/src/passes/erasure/images.rs"
       ],
       "require": {
-        "a member retires its images only once its ended deadline copies are gone": "\\(None, Some\\(receipt\\)\\) => receipt\\.unread\\(member, now\\)\\.map\\(CopyBasis::Unread\\),\\s*\\(None, None\\) => records\\.final_retirement\\(member\\)\\.await\\?\\.and_then\\(\\|record\\| record\\.unread_loss\\(\\)\\)\\.map\\(CopyBasis::Unread\\),[\\s\\S]*?None if self\\.storage\\.keeps_deadline_copies\\(\\) => EndedCopies::Stored,[\\s\\S]*?match copies \\{\\s*EndedCopies::Cleared\\s+=>\\s+\\{\\}\\s+EndedCopies::Stored\\s+=>\\s+return\\s+Ok\\(Standing::owed\\(ImagesHeld::Deadlines,\\s+entry\\.erase_by,\\s+now\\)\\),\\s+EndedCopies::Wake\\s+\\{\\s+enrollment\\s+\\}\\s+=>\\s+\\{\\s+return\\s+Ok\\(Standing::owed\\(ImagesHeld::Wake\\s+\\{\\s+enrollment\\s+\\},\\s+entry\\.erase_by,\\s+now\\)\\);\\s+\\}\\s+\\}",
+        "a member retires its images only once its ended deadline copies are gone": "\\(None, Some\\(receipt\\)\\) => receipt\\.unread\\(member, now\\)\\.map\\(CopyBasis::Unread\\),\\s*\\(None, None\\) => records\\.final_retirement\\(member\\)\\.await\\?\\.and_then\\(\\|record\\| record\\.unread_loss\\(now\\)\\)\\.map\\(CopyBasis::Unread\\),[\\s\\S]*?None if self\\.storage\\.keeps_deadline_copies\\(\\) => EndedCopies::Stored,[\\s\\S]*?match copies \\{\\s*EndedCopies::Cleared\\s+=>\\s+\\{\\}\\s+EndedCopies::Stored\\s+=>\\s+return\\s+Ok\\(Standing::owed\\(ImagesHeld::Deadlines,\\s+entry\\.erase_by,\\s+now\\)\\),\\s+EndedCopies::Wake\\s+\\{\\s+enrollment\\s+\\}\\s+=>\\s+\\{\\s+return\\s+Ok\\(Standing::owed\\(ImagesHeld::Wake\\s+\\{\\s+enrollment\\s+\\},\\s+entry\\.erase_by,\\s+now\\)\\);\\s+\\}\\s+\\}",
         "a member retires its images only once no kept census declaration names an erased row": "if\\s+let\\s+Some\\(\\(_,\\s+places,\\s+entries\\)\\)\\s+=\\s+&kept\\s+&&\\s+let\\s+Some\\(held\\)\\s+=\\s+self\\.census_names_erased\\(member,\\s+issuer,\\s+position,\\s+reflected_at,\\s+entries\\.as_deref\\(\\),\\s+places\\)\\.await\\?\\s+\\{\\s+return\\s+Ok\\(Standing::owed\\(held,\\s+entry\\.erase_by,\\s+now\\)\\);\\s+\\}",
         "a member retires its images only once no kept root holds a turn from before the erase": "if\\s+kept\\.is_some\\(\\)\\s+\\&\\&\\s+let\\s+Some\\(held\\)\\s+=\\s+self\\.turns_before\\(member,\\s+reflected_at\\)\\.await\\?\\s+\\{\\s+return\\s+Ok\\(Standing::owed\\(held,\\s+entry\\.erase_by,\\s+now\\)\\);\\s+\\}",
         "a root that cannot be read counts as one that holds a turn": "\\.is_none_or\\(\\|image\\|\\s+image\\.reservation_register\\(\\)\\.holds_turn_from\\(reflected_at\\)\\);",
@@ -238,6 +238,22 @@
    },
    "forbid": {
     "no head is proof that nothing reads the database": "pub fn \\w+\\([^)]*Head>?\\) -> (?:Option<)?Self"
+   }
+  },
+  {
+   "paths": [
+    "rust/crates/reclaim-ledger/src/collection.rs"
+   ],
+   "require": {
+    "a released loss is proof only once the last write of its fenced writer has landed": "if self\\.ending != DisposalEnd::DeclaredLoss \\{ return None; \\}\\s*rtdb_log::deadline::UnreadHead::of_settled\\(self\\.database, self\\.lease_deadline, now\\)"
+   }
+  },
+  {
+   "paths": [
+    "rust/crates/erasure/src/passes/collection.rs"
+   ],
+   "require": {
+    "the record of an ended database carries the leases of its fenced writer": "let leases = rtdb_log::WitnessedDeadline::after_key_lease\\(self\\.time\\.witness_scope\\(\\)\\.await\\?\\)\\?;\\s*let record = FinalRetirement::from_keys\\(db_id, ending, leases, retired\\)\\?;"
    }
   }
   ]

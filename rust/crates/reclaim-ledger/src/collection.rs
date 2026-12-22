@@ -723,22 +723,31 @@ pub struct FinalRetirement {
     format: u8,
     pub database: Uuid,
     pub ending: DisposalEnd,
+    /// Every lease that the database's fenced writer held ends by then. It was taken after the log had ended.
+    pub lease_deadline: rtdb_log::WitnessedDeadline,
     pub retired: BTreeSet<RetiredObject>,
 }
 
 impl FinalRetirement {
-    pub fn new(database: Uuid, ending: DisposalEnd, retired: BTreeSet<RetiredObject>) -> Self {
-        Self { format: COLLECTION_FORMAT, database, ending, retired }
+    pub fn new(
+        database: Uuid, ending: DisposalEnd, lease_deadline: rtdb_log::WitnessedDeadline, retired: BTreeSet<RetiredObject>,
+    ) -> Self {
+        Self { format: COLLECTION_FORMAT, database, ending, lease_deadline, retired }
     }
 
-    pub fn from_keys(database: Uuid, ending: DisposalEnd, retired: impl IntoIterator<Item = ObjectKey>) -> Result<Self> {
+    pub fn from_keys(
+        database: Uuid, ending: DisposalEnd, lease_deadline: rtdb_log::WitnessedDeadline,
+        retired: impl IntoIterator<Item = ObjectKey>,
+    ) -> Result<Self> {
         let retired = retired.into_iter().map(RetiredObject::from_key).collect::<Result<BTreeSet<_>>>()?;
-        Ok(Self::new(database, ending, retired))
+        Ok(Self::new(database, ending, lease_deadline, retired))
     }
 
-    /// The database that nothing reads again, when a declared loss released its roots. A dropped one waits for its [`DisposalSettled`].
-    pub fn unread_loss(&self) -> Option<rtdb_log::deadline::UnreadHead> {
-        (self.ending == DisposalEnd::DeclaredLoss).then(|| rtdb_log::deadline::UnreadHead::of_released_loss(self.database))
+    /// The database that nothing reads again, when a declared loss released its roots. `None` while the last write of its
+    /// fenced writer can still land. A dropped one waits for its [`DisposalSettled`].
+    pub fn unread_loss(&self, now: rtdb_log::Witnessed) -> Option<rtdb_log::deadline::UnreadHead> {
+        if self.ending != DisposalEnd::DeclaredLoss { return None; }
+        rtdb_log::deadline::UnreadHead::of_settled(self.database, self.lease_deadline, now)
     }
 
     pub fn retired_keys(&self) -> Vec<ObjectKey> {
@@ -3076,14 +3085,14 @@ mod tests {
         let (lost, dropped) = (Uuid::from_u128(1), Uuid::from_u128(2));
         assert_eq!(records.stored_ending(lost).await.unwrap(), None);
 
-        records.write_final_retirement(&FinalRetirement::from_keys(lost, DisposalEnd::DeclaredLoss, []).unwrap()).await.unwrap();
+        records.write_final_retirement(&FinalRetirement::from_keys(lost, DisposalEnd::DeclaredLoss, rtdb_log::WitnessedDeadline::from_micros(0), []).unwrap()).await.unwrap();
         let ended = records.stored_ending(lost).await.unwrap().unwrap();
         records.write_tombstone(lost, None, DisposalEnd::DeclaredLoss).await.unwrap();
         assert_eq!(records.stored_ending(lost).await.unwrap(), Some(ended));
         records.delete_final_retirement(lost).await.unwrap();
         assert_eq!(records.stored_ending(lost).await.unwrap(), Some(ended), "the tombstone answers once the retirement is gone");
 
-        records.write_final_retirement(&FinalRetirement::from_keys(dropped, DisposalEnd::Dropped { end: 4 }, []).unwrap()).await.unwrap();
+        records.write_final_retirement(&FinalRetirement::from_keys(dropped, DisposalEnd::Dropped { end: 4 }, rtdb_log::WitnessedDeadline::from_micros(0), []).unwrap()).await.unwrap();
         records.write_tombstone(dropped, None, DisposalEnd::Dropped { end: 5 }).await.unwrap();
         assert!(records.stored_ending(dropped).await.is_err());
     }
@@ -3218,7 +3227,7 @@ mod tests {
         let db = Uuid::from_u128(1);
         let ending = DisposalEnd::DeclaredLoss;
         assert!(!records.fork_staging_closed(db).await.unwrap());
-        records.write_final_retirement(&FinalRetirement::from_keys(db, ending, []).unwrap()).await.unwrap();
+        records.write_final_retirement(&FinalRetirement::from_keys(db, ending, rtdb_log::WitnessedDeadline::from_micros(0), []).unwrap()).await.unwrap();
         assert!(!records.disposal_admitted(db).await.unwrap());
         assert!(records.fork_staging_closed(db).await.unwrap());
         records.write_tombstone(db, None, ending).await.unwrap();
@@ -4144,7 +4153,7 @@ mod tests {
         let store = rtdb_unit_store::memory::units();
         let records = CollectionRecords::new(&store);
         let db = Uuid::from_u128(2);
-        let final_record = FinalRetirement::from_keys(db, DisposalEnd::Unborn, [data]).unwrap();
+        let final_record = FinalRetirement::from_keys(db, DisposalEnd::Unborn, rtdb_log::WitnessedDeadline::from_micros(0), [data]).unwrap();
         records.write_final_retirement(&final_record).await.unwrap();
         assert_eq!(records.final_retirement(db).await.unwrap(), Some(final_record));
     }

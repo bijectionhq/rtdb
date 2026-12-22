@@ -4707,7 +4707,7 @@ async fn a_release_that_stopped_after_its_marker_deregisters_the_lost_roots_on_r
     successor.writes().transact(&put(3, 3, "successor")).await.unwrap();
     successor.forks().retained_root(None).await.unwrap();
     let collection = rtdb_reclaim_ledger::collection::CollectionRecords::new(cell.store.as_ref());
-    collection.write_final_retirement(&rtdb_reclaim_ledger::collection::FinalRetirement::new(DATABASE, rtdb_reclaim_ledger::collection::DisposalEnd::DeclaredLoss, Default::default())).await.unwrap();
+    collection.write_final_retirement(&rtdb_reclaim_ledger::collection::FinalRetirement::new(DATABASE, rtdb_reclaim_ledger::collection::DisposalEnd::DeclaredLoss, rtdb_log::WitnessedDeadline::from_micros(0), Default::default())).await.unwrap();
     assert!(collection.has_registered_root(DATABASE).await.unwrap(), "the stop left its roots registered");
     Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).release_lost(witness).await.unwrap();
     assert!(!collection.has_registered_root(DATABASE).await.unwrap(), "the retry finishes the release");

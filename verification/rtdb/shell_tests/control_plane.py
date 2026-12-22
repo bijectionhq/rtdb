@@ -962,6 +962,12 @@ class ControlPlaneShellTests(ShellCase):
              "        selected.check().await?;\n", "        guard.check().await?;\n"),
             ("a settled disposal is proof only once its writer's last write has landed",
              "(leases.after_late_writes().judge(now)", "(leases.judge(now)"),
+            ("a released loss is proof only once the last write of its fenced writer has landed",
+             "UnreadHead::of_settled(self.database, self.lease_deadline, now)",
+             "UnreadHead::of_settled(self.database, rtdb_log::WitnessedDeadline::from_micros(0), now)"),
+            ("the record of an ended database carries the leases of its fenced writer",
+             "FinalRetirement::from_keys(db_id, ending, leases, retired)?",
+             "FinalRetirement::from_keys(db_id, ending, rtdb_log::WitnessedDeadline::from_micros(0), retired)?"),
         ):
             self.check_rejected_replacements("deadline-copies", law, original, (mutant,))
 
