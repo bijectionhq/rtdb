@@ -29,6 +29,13 @@ def openLimited (input : Except Stage Unit) (offset fetch : Bound) : Observation
       | .error issue => ([.input, .offset, .fetch], .error issue)
       | .ok count => ([.input, .offset, .fetch], .ok (start.getD 0, count))
 
+/-- The rows that the bounds of an opened read keep. `RTDB.Read.WholeAnswer.a_window_needs_no_later_page` says when the
+pages read so far decide them. -/
+def window {R : Type} (bounds : Nat × Option Nat) (rows : List R) : List R :=
+  match bounds.2 with
+  | none => rows.drop bounds.1
+  | some count => (rows.drop bounds.1).take count
+
 theorem input_failure_precedes_every_bound (issue : Stage) (offset fetch : Bound) :
     openLimited (.error issue) offset fetch = ([.input], .error issue) := by
   rfl

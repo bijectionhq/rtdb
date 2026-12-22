@@ -1,3 +1,4 @@
+import RTDB.Query.LimitOpen
 import RTDB.Read.ServedPage
 
 set_option autoImplicit false
@@ -19,6 +20,10 @@ pages give the premises:
 
 `gone` are the rows that an erase had removed when a page was served. An erase masks its rows at every cut, so a page may
 omit a row that an earlier page would have shown. No row is shown twice for it, and no other row is lost.
+
+`pages_join` is `Logkeeper.PageCursor.pages_join` for a cursor that is a stop, whose unbounded read is the rows not yet at
+or before it. The pinned Logkeeper does not have that module yet. Once it does, `Reads` with nothing erased is a
+`PageCursor.Chain`, and the induction here goes.
 -/
 
 namespace RTDB.Read.WholeAnswer
@@ -127,6 +132,22 @@ theorem pages_are_the_rows_between {whole : List R} {start last : R → Bool} {p
     rw [given_cons, shown, joined fun q member => kept q (List.mem_cons_of_mem _ member)]
     exact between_joins divides onward (reads_go_on later)
 
+/-- The rows given, followed by what lies past the last stop, are what lay past the first. Wherever a cursor stops, it
+has skipped nothing and repeated nothing. -/
+theorem pages_join {whole : List R} {start last : R → Bool} {pages : List (Page R)}
+    (reads : Reads whole start pages last) (kept : ∀ p, p ∈ pages → ∀ r, p.gone r = false) :
+    (given pages ++ whole.filter fun r => !last r) = whole.filter fun r => !start r := by
+  induction reads with
+  | none => rfl
+  | @page start _ p _ rows divides onward _ joined =>
+    have here := kept p List.mem_cons_self
+    have shown : p.rows = whole.filter fun r => !start r && p.stop r :=
+      rows.trans (List.filter_congr fun r _ => by simp [here r])
+    have parted := between_joins (a := start) (b := p.stop) (c := fun _ => true) divides onward (fun _ _ _ => rfl)
+    simp only [Bool.and_true] at parted
+    rw [given_cons, List.append_assoc, joined fun q member => kept q (List.mem_cons_of_mem _ member), shown]
+    exact parted
+
 /-- A finished cursor answers the whole answer. The first page starts before every row and the last one names no stop. -/
 theorem a_finished_cursor_is_the_whole_answer {whole : List R} {pages : List (Page R)}
     (reads : Reads whole (fun _ => false) pages (fun _ => true)) (kept : ∀ p, p ∈ pages → ∀ r, p.gone r = false) :
@@ -135,22 +156,38 @@ theorem a_finished_cursor_is_the_whole_answer {whole : List R} {pages : List (Pa
 
 /-- A cursor that is refused, or left, part of the way has answered a prefix. It never skipped a row. -/
 theorem an_unfinished_cursor_is_a_prefix {whole : List R} {last : R → Bool} {pages : List (Page R)}
-    (reads : Reads whole (fun _ => false) pages last) (divides : Divides whole last)
-    (kept : ∀ p, p ∈ pages → ∀ r, p.gone r = false) :
-    ∃ rest, given pages ++ rest = whole := by
-  refine ⟨whole.filter fun r => !last r && true, ?_⟩
-  rw [pages_are_the_rows_between reads kept]
-  exact (between_joins (a := fun _ => false) (b := last) (c := fun _ => true) divides
-    (fun _ _ held => Bool.noConfusion held) (fun _ _ _ => rfl)).trans (List.filter_eq_self.mpr fun _ _ => rfl)
+    (reads : Reads whole (fun _ => false) pages last) (kept : ∀ p, p ∈ pages → ∀ r, p.gone r = false) :
+    ∃ rest, given pages ++ rest = whole :=
+  ⟨_, (pages_join reads kept).trans (List.filter_eq_self.mpr fun _ _ => rfl)⟩
 
 /-- A client that keeps the first `limit` rows has the first `limit` rows of the whole answer, however the pages divided
 it. -/
 theorem a_limited_answer {whole : List R} {last : R → Bool} {pages : List (Page R)} {limit : Nat}
-    (reads : Reads whole (fun _ => false) pages last) (divides : Divides whole last)
-    (kept : ∀ p, p ∈ pages → ∀ r, p.gone r = false) (enough : limit ≤ (given pages).length) :
-    (given pages).take limit = whole.take limit := by
-  obtain ⟨rest, joined⟩ := an_unfinished_cursor_is_a_prefix reads divides kept
+    (reads : Reads whole (fun _ => false) pages last) (kept : ∀ p, p ∈ pages → ∀ r, p.gone r = false)
+    (enough : limit ≤ (given pages).length) : (given pages).take limit = whole.take limit := by
+  obtain ⟨rest, joined⟩ := an_unfinished_cursor_is_a_prefix reads kept
   rw [← joined, List.take_append_of_le_length enough]
+
+/-- `OFFSET` and `FETCH` over pages. Once the pages hold the rows skipped and the rows kept, the window over them is the
+window over the whole answer, and no later page changes it. -/
+theorem a_window_needs_no_later_page {whole : List R} {last : R → Bool} {pages : List (Page R)} {start count : Nat}
+    (reads : Reads whole (fun _ => false) pages last) (kept : ∀ p, p ∈ pages → ∀ r, p.gone r = false)
+    (enough : start + count ≤ (given pages).length) :
+    RTDB.Query.LimitOpen.window (start, some count) (given pages) =
+      RTDB.Query.LimitOpen.window (start, some count) whole := by
+  obtain ⟨rest, joined⟩ := an_unfinished_cursor_is_a_prefix reads kept
+  have skipped : start ≤ (given pages).length := by omega
+  have taken : count ≤ ((given pages).drop start).length := by
+    rw [List.length_drop]
+    omega
+  show ((given pages).drop start).take count = (whole.drop start).take count
+  rw [← joined, List.drop_append_of_le_length skipped, List.take_append_of_le_length taken]
+
+/-- A finished cursor answers every window, one without `FETCH` included. -/
+theorem a_finished_cursor_answers_every_window {whole : List R} {pages : List (Page R)} (bounds : Nat × Option Nat)
+    (reads : Reads whole (fun _ => false) pages (fun _ => true)) (kept : ∀ p, p ∈ pages → ∀ r, p.gone r = false) :
+    RTDB.Query.LimitOpen.window bounds (given pages) = RTDB.Query.LimitOpen.window bounds whole :=
+  congrArg _ (a_finished_cursor_is_the_whole_answer reads kept)
 
 /-- While erases remove rows, the pages still answer a part of the whole answer, in its order. -/
 theorem pages_are_in_the_answer {whole : List R} {start last : R → Bool} {pages : List (Page R)}
@@ -328,7 +365,9 @@ theorem a_resume_at_another_cut_is_not_whole :
     ([1] ++ ([0, 1, 2] : List Nat).filter (fun r => decide (1 < r))) ≠ [1, 2, 3] ∧
       ([1] ++ ([0, 1, 2] : List Nat).filter (fun r => decide (1 < r))) ≠ [0, 1, 2] := by decide
 
+#print axioms pages_join
 #print axioms a_finished_cursor_is_the_whole_answer
+#print axioms a_window_needs_no_later_page
 #print axioms each_row_exactly_once
 #print axioms a_page_from_any_node
 

@@ -2525,6 +2525,10 @@ A read of position `p` needs only `p <= cut` (`covered_position`), and a fresh p
 `RTDB.Read.WholeAnswer` states what a client has after the last page of one cursor.
 `each_row_exactly_once` gives the rows of the whole answer at the cut, in its order, each once.
 `a_limited_answer` gives the first rows of a limited read, however its pages divide it, and `an_unfinished_cursor_is_a_prefix` says that a cursor refused part of the way has skipped nothing.
+Both follow from `pages_join`: the rows given, followed by the rows past the last stop, are the rows past the first.
+`a_window_needs_no_later_page` says the same for `OFFSET` and `FETCH`: once the pages hold the rows skipped and the rows kept, the window over them (`RTDB.Query.LimitOpen.window`) is the window over the whole answer.
+`pages_join` is Logkeeper's generic `Logkeeper.PageCursor.pages_join` with a stop as the cursor.
+The import waits for the Logkeeper pin to reach `93625f2fee689592551cbdb5e13f681efeeb0bb9`.
 `a_page_from_any_node` lets another node serve the next page, or the same node after a merge: both pages are the log's fold at the cut (`served_page_is_the_fold`), and a strict order leaves one list of the same rows (`one_order`).
 An erase between two pages may take a row off the later one, never repeat or drop another.
 
