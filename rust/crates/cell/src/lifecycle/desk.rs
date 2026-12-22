@@ -683,6 +683,9 @@ pub enum LifecycleRead {
     /// The committed head's version, position and writer epoch, and the `Standing` it carries: a
     /// suspension's state, and the scope a client serves under.
     Head { db: Db },
+    /// The same for the head that an act on the database starts from, answered as a [`LifecycleReadAnswer::Head`]. A
+    /// pending restore hides the head, and this answers the parked head under it. The act ends that restore.
+    Basis { db: Db },
     /// The readable floor and restorable range.
     RestorePoints { db: Db },
     /// The signed birth a fork child's head carries, once it has one.
@@ -724,7 +727,7 @@ impl LifecycleRead {
     /// The database the read is of; `None` for a pool-wide read.
     pub fn db(&self) -> Option<&Db> {
         match self {
-            Self::Head { db } | Self::RestorePoints { db } | Self::RestoreTime { db, .. }
+            Self::Head { db } | Self::Basis { db } | Self::RestorePoints { db } | Self::RestoreTime { db, .. }
             | Self::ReplayTerminal { db } | Self::LostErases { db } => Some(db),
             Self::ForkBirth { child, .. } => Some(child),
             Self::ForkTime { .. } => None,
@@ -823,9 +826,10 @@ pub struct LifecycleDesk {
 }
 
 impl LifecycleDesk {
+    /// A pending restore does not keep a database from its move, which ends the restore first.
     pub(crate) async fn may_balance(&self, pool: &Pool, db: Db) -> Result<bool> {
         let budget = &DispatchBudget::standard(&self.monotonic);
-        match self.dispatcher.read(pool, LifecycleRead::Head { db }, budget).await? {
+        match self.dispatcher.read(pool, LifecycleRead::Basis { db }, budget).await? {
             LifecycleReadAnswer::Head(head) => Ok(head.is_some_and(|head| !head.standing.is_ended() && !head.standing.is_quarantined())),
             _ => Err(Anomaly::from_code(rtdb_cell_records::errors::READ_ANSWER, "A pool balance probe did not answer with a head")),
         }

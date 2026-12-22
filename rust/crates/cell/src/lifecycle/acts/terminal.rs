@@ -245,6 +245,9 @@ impl LifecycleActs {
     /// and calls with the same ones each time. A call that finds the loss sealed answers it. Any other call waits the whole
     /// quiet window: nothing durable proves an earlier wait. The seal replaces `expected_version` alone, so of all the calls
     /// for one version one seal lands.
+    ///
+    /// Only a `Hot` head is ever lost, and a pending restore stands on a parked one, so a successor never starts from a
+    /// restore: one that is still pending is ended before the loss is judged.
     pub async fn declare_lost(
         &self,
         db: Db,
@@ -256,12 +259,12 @@ impl LifecycleActs {
         custody_edep: Option<u64>,
     ) -> Result<LifecycleOutcome> {
         let (successor_name, successor) = successor;
-        let (version, lsn, current) = self.heads.read_standing(db).await?;
+        let (version, lsn, current) = self.loss_standing(db).await?;
         let declared = |original: &LossOrder| {
             &original.name == name && original.successor_name == successor_name && original.successor == successor
                 && original.window == window && original.custody_edep == custody_edep && original.evidence == evidence
         };
-        if let Some(outcome) = self.finish_declared_loss(db, version, &current, name, successor, expected_version, &declared).await? {
+        if let Some(outcome) = self.finish_declared_loss(db, version, &current, successor, expected_version, &declared).await? {
             return Ok(outcome);
         }
         let after = self.heads.derive(db, Disposition::Ended(EndDisposition::Moved)).await?;
@@ -305,7 +308,7 @@ impl LifecycleActs {
                 let (found, _, standing) = self.heads.read_standing(db).await?;
                 // A concurrent call under the same retry key can have sealed this very loss.
                 // What the head says now goes before what this seal met.
-                let refusal = match self.finish_declared_loss(db, found, &standing, name, successor, expected_version, &declared).await {
+                let refusal = match self.finish_declared_loss(db, found, &standing, successor, expected_version, &declared).await {
                     Ok(Some(outcome)) => return Ok(outcome),
                     Ok(None) => error,
                     Err(judged) => judged,
@@ -318,21 +321,60 @@ impl LifecycleActs {
         }
     }
 
+    /// The standing a declared loss is judged over. Only a head that a pending restore hides costs the call the database's
+    /// turn, because a wake that waits for lost keepers can hold it for long.
+    async fn loss_standing(&self, db: Db) -> Result<(u64, u64, Standing)> {
+        match self.heads.read_standing(db).await {
+            Err(error) if error.code == rtdb_log::errors::REFUSED_BUSY => {
+                let tenancy = self.residency.tenancy(db);
+                let _turn = tenancy.lock_turn().await;
+                self.heads.settle_standing_restore(db).await?;
+                self.heads.read_standing(db).await
+            }
+            read => read,
+        }
+    }
+
+    /// Completes what a call left out that stopped after it had sealed the loss of `db` at `version`. The End selects the
+    /// whole order, so any later caller can do it: the name passes to the sealed successor, whoever asks.
+    async fn finish_sealed_loss(&self, db: Db, version: u64, end_position: u64) -> Result<LossOrder> {
+        let order = self.heads.selected_loss(db, version).await?;
+        let after = self.heads.derive(db, Disposition::Ended(EndDisposition::Moved)).await?;
+        let records = succession_records(&order.name, db, order.successor, &order.born);
+        self.finish_standing_seal(db, version, end_position, &after, records).await?;
+        Ok(order)
+    }
+
+    /// Completes the loss that `successor` was born to continue, once its seal stands. The successor's own unbound timer
+    /// comes here, so a loss whose caller never returns is finished without one.
+    async fn finish_loss_into(&self, successor: Db) -> Result<()> {
+        let Some(named) = self.records.named(&self.cell, successor).await? else { return Ok(()) };
+        let Some(lost) = named.value.succeeds else { return Ok(()) };
+        // The disposal of the lost database deletes its birth record, long after its loss was finished.
+        if self.heads.loss_successor_status(lost, successor, named.value.succeeds_at).await? != super::LossSuccessorStatus::Accepted
+            || self.records.named(&self.cell, lost).await?.is_none()
+        {
+            return Ok(());
+        }
+        let Some(view) = self.heads.head_view(lost).await? else { return Ok(()) };
+        if let Standing::Ended(TerminalDecision::Lost { end_position, .. }) = view.standing {
+            self.finish_sealed_loss(lost, view.version, end_position).await?;
+        }
+        Ok(())
+    }
+
     /// Judges a call that declares the loss of `db` to `successor` at the head version `planned`, over the `current`
-    /// standing read at `version` ([`loss_call`]). Answers the outcome of the loss that already ended `db`, and completes
-    /// the records that a crash after its seal left out. `None` when the call is to act. `declared` says whether an order
-    /// is the caller's.
+    /// standing read at `version` ([`loss_call`]). A loss that already ended `db` is finished first, whoever declared it,
+    /// and answers this call when it is the caller's. `None` when the call is to act. `declared` says whether an order is
+    /// the caller's.
     async fn finish_declared_loss(
-        &self, db: Db, version: u64, current: &Standing, name: &DatabaseName, successor: Db, planned: u64,
+        &self, db: Db, version: u64, current: &Standing, successor: Db, planned: u64,
         declared: &(dyn Fn(&LossOrder) -> bool + Send + Sync),
     ) -> Result<Option<LifecycleOutcome>> {
         let (head, sealed) = match current {
             Standing::Ended(TerminalDecision::Lost { successor: named, end_position }) => {
-                let order = if *named == successor.0 { Some(self.heads.selected_loss(db, version).await?) } else { None };
-                (
-                    LostHead::Lost { successor: named.as_u128(), same_order: order.as_ref().is_some_and(|order| declared(order)) },
-                    order.map(|order| (*end_position, order.born)),
-                )
+                let order = self.finish_sealed_loss(db, version, *end_position).await?;
+                (LostHead::Lost { successor: named.as_u128(), same_order: declared(&order) }, Some((*end_position, order.born)))
             }
             Standing::Ended(_) => (LostHead::Ended, None),
             Standing::Live { .. } => (LostHead::Open { version }, None),
@@ -341,9 +383,6 @@ impl LifecycleActs {
             (LossCall::Act, _) => Ok(None),
             (LossCall::Superseded, _) => Err(crate::decide::loss_superseded(db, planned, version)),
             (LossCall::Answer, Some((end_position, born))) => {
-                let after = self.heads.derive(db, Disposition::Ended(EndDisposition::Moved)).await?;
-                let records = succession_records(name, db, successor, &born);
-                self.finish_standing_seal(db, version, end_position, &after, records).await?;
                 Ok(Some(loss_outcome(&self.pool, db, successor, end_position, born)))
             }
             _ => Err(ended(db)),
@@ -415,16 +454,18 @@ impl LifecycleActs {
     /// admitted birth whose Logkeeper head was never created (fenced via `retire_unborn` before arming `DueKind::Dispose`).
     ///
     /// Never ends a database whose pool name binds it, a fork reservation whose disposition has selected
-    /// `Attaching` / `Attached`, or a declared-loss successor accepted by its lost predecessor's `End{Lost}`.
+    /// `Attaching` / `Attached`, or a declared-loss successor accepted by its lost predecessor's `End{Lost}`. It finishes
+    /// the records of that loss instead ([`Self::finish_loss_into`]).
     /// Returns `Ok(true)` when this call ended or fenced the database, and `Ok(false)` when nothing remained to end.
     pub async fn end_unbound(&self, db: Db) -> Result<bool> {
         let ended = {
             let tenancy = self.residency.tenancy(db);
             let _turn = tenancy.lock_turn().await;
             self.end_unbound_locked(db, &tenancy).await
-        };
-
-        ended
+        }?;
+        // Only after the successor's turn is given back: the loss is finished under the lost database's own.
+        if !ended { self.finish_loss_into(db).await?; }
+        Ok(ended)
     }
 
     /// The fork timer is armed before Named exists. Serialize expiry with Attach and

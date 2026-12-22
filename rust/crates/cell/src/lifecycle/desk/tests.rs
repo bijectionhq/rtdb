@@ -1068,6 +1068,7 @@ fn a_loss_digest_binds_every_part_of_the_statement() {
 /// A pool whose lost head stands at version 7. It records each loss it is asked to declare. The replies to the first
 /// `unanswered` of them are lost.
 struct LosingPool {
+    head: parking_lot::Mutex<HeadView>,
     asked: parking_lot::Mutex<Vec<(Pool, Db, u64)>>,
     unanswered: AtomicUsize,
 }
@@ -1087,17 +1088,17 @@ impl ActDispatcher for LosingPool {
         })
     }
     async fn read(&self, _pool: &Pool, read: LifecycleRead, _budget: &DispatchBudget) -> Result<LifecycleReadAnswer> {
-        assert!(matches!(read, LifecycleRead::Head { .. }));
-        Ok(LifecycleReadAnswer::Head(Some(HeadView {
-            version: 7, position: 9, time_micros: None, writer_epoch: 4, standing: Default::default(),
-        })))
+        assert!(matches!(read, LifecycleRead::Basis { .. }));
+        Ok(LifecycleReadAnswer::Head(Some(self.head.lock().clone())))
     }
 }
 
 fn losing_desk(unanswered: usize) -> (Arc<LosingPool>, LifecycleDesk, DispatchBudget) {
     let effects = rtdb_effects::system::effects();
     let policy = HistoryPolicy::new(Duration::from_secs(3600), Duration::from_secs(86_400)).unwrap();
-    let pool = Arc::new(LosingPool { asked: Default::default(), unanswered: AtomicUsize::new(unanswered) });
+    let pool = Arc::new(LosingPool { head: parking_lot::Mutex::new(HeadView {
+        version: 7, position: 9, time_micros: None, writer_epoch: 4, standing: Default::default(),
+    }), asked: Default::default(), unanswered: AtomicUsize::new(unanswered) });
     let desk = LifecycleDesk::new(&effects, Cell::new("c1"), ControlRecords::on(rtdb_store::register::RegisterStore::in_memory()), policy, 30_000,
         Arc::new(AllowAll), pool.clone(), rtdb_history::erasure_time::LEGAL_ERASURE_BOUND);
     (pool, desk, DispatchBudget::standard(effects.monotonic()))
@@ -1146,6 +1147,28 @@ async fn two_calls_that_race_for_a_fresh_loss_key_dispatch_one_plan() {
     assert_eq!(first.unwrap(), second.unwrap());
     let asked = pool.asked.lock().clone();
     assert!(asked.iter().all(|ask| *ask == asked[0]), "{asked:?}");
+}
+
+/// The name still leads to a database whose loss is sealed. A new key asks the pool to finish that loss, with its
+/// successor and version, and never makes a second successor.
+#[tokio::test]
+async fn a_new_loss_key_for_a_sealed_loss_plans_the_sealed_successor() {
+    use rtdb_cell_records::standing::{Standing, TerminalDecision};
+
+    let (pool, desk, budget) = losing_desk(0);
+    let operator = CallerScope::Control { principal: "operator.c1.alice".into() };
+    let bound = || async { Ok(Some((Pool::new("p1"), Db(Uuid::from_u128(1))))) };
+    let successor = Uuid::from_u128(2);
+    *pool.head.lock() = HeadView {
+        version: 8, position: 9, time_micros: None, writer_epoch: 4,
+        standing: Standing::Ended(TerminalDecision::Lost { successor, end_position: 9 }),
+    };
+    desk.declare_loss(&operator, &loss_key(6), 1_000, declared_loss(complete_evidence()), bound(), &budget).await.unwrap();
+    assert_eq!(*pool.asked.lock(), vec![(Pool::new("p1"), Db(successor), 7)]);
+
+    pool.head.lock().standing = Standing::Ended(TerminalDecision::Dropped { end_position: 9 });
+    let refused = desk.declare_loss(&operator, &loss_key(7), 1_000, declared_loss(complete_evidence()), bound(), &budget).await.unwrap_err();
+    assert_eq!(refused.code, rtdb_cell_records::errors::LOSS_NOT_HOT);
 }
 
 #[tokio::test]

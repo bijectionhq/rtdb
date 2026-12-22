@@ -59,6 +59,9 @@ bytes, then 24 random bytes. A digest is refused. Keep the key before you send. 
 with the same key: it answers the one outcome, for any operator, and never makes a second successor. Each repeated call\n\
 can take the whole wait again. The key refuses a changed statement. If the database has moved on, the call says so and\n\
 declares nothing: look at the database again, and use a new key only if it is still lost.\n\
+Do not declare a database lost only because it is slow. One that can still be read is not lost. The successor holds nothing\n\
+that was written after the surviving point, also when a legal hold covers it, and RTDB asks for no hold here. So check that\n\
+no legal hold stands on the database, or keep its bucket and its logs until the hold ends.\n\
 members prints every process advertised in the Cell's pools with the RTDB commit it was built from, as one JSON object.\n\
 A process whose lease lapsed is listed, because it may still run. One that is missing is not known to have stopped.\n\
 settle_member states that a lapsed process ended, by the pool, node and instance that members prints, and because says how\n\

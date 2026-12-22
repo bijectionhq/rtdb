@@ -9,7 +9,7 @@ use super::*;
 use super::suspension::resume_unsettled;
 use rtdb_cell_due::due::DuePurpose;
 use crate::lifecycle::desk::{DropScope, IdClaim, LifecycleAct};
-use rtdb_cell_records::records::{ControlFamily, ForkDiscard, ForkDiscardFence, ForkDisposition, MoveAdmission, MoveReservation, Relocation, RouteClaim, RouteGeneration};
+use rtdb_cell_records::records::{ControlFamily, ForkDiscard, ForkDiscardFence, ForkDisposition, MoveAdmission, MoveReservation, NamedRecord, Relocation, RouteClaim, RouteGeneration};
 use rtdb_history::lineage::DatabaseClass;
 use rtdb_cell_records::restore_points::RestorePoints;
 use rtdb_cell_records::standing::Quarantine;
@@ -103,8 +103,6 @@ impl HeadAuthority for Trace {
         Ok(())
     }
 
-    async fn restore_basis_standing(&self, _db: Db) -> Result<Standing> { Ok(self.standing.lock().2.clone()) }
-
     async fn restore_frontier(&self, _db: Db, expected: logkeeper_contract::HeadVersion) -> Result<(Version, WriterEpoch)> {
         let standing = self.standing.lock();
         assert_eq!(standing.0, expected.0);
@@ -164,6 +162,7 @@ impl HeadAuthority for Trace {
 
     async fn apply_seal(&self, _db: Db, op: SealOp) -> Result<SealOutcome> {
         if matches!(&op, SealOp::PrepareMove { .. }) {
+            self.require_visible_head()?;
             let standing = &self.standing.lock().2;
             if standing.is_ended() { return Err(Anomaly::ended()); }
             standing.require_unquarantined(_db)?;
@@ -396,6 +395,18 @@ impl HeadAuthority for Trace {
         self.require_visible_head()?;
         let (version, position, standing) = self.standing.lock().clone();
         Ok(Some(HeadView { version, position, time_micros: None, writer_epoch: *self.epoch.lock(), standing }))
+    }
+
+    async fn basis_view(&self, _db: Db) -> Result<Option<HeadView>> {
+        let (version, position, standing) = self.standing.lock().clone();
+        Ok(Some(HeadView { version, position, time_micros: None, writer_epoch: *self.epoch.lock(), standing }))
+    }
+
+    async fn loss_successor_status(&self, _lost: Db, successor: Db, _seals_at: Option<u64>) -> Result<LossSuccessorStatus> {
+        Ok(match &self.standing.lock().2 {
+            Standing::Ended(TerminalDecision::Lost { successor: named, .. }) if *named == successor.0 => LossSuccessorStatus::Accepted,
+            _ => LossSuccessorStatus::Superseded,
+        })
     }
 
     async fn verify_fork_log_cut(&self, _: Db, _: TerminalCut, _: &[u8]) -> Result<()> { Ok(()) }
@@ -1443,6 +1454,49 @@ async fn declared_loss_waits_the_quiet_window_births_the_successor_then_ends_the
     );
 }
 
+fn loss_of(lost: Db, successor: Db, statement: &str) -> LifecycleAct {
+    LifecycleAct::DeclareLost {
+        custody_edep: None, name: name("orders"), db: lost, successor: (name("orders"), successor), expected_version: 4,
+        window: Duration::from_secs(60),
+        evidence: crate::decide::LossEvidence {
+            keepers: vec![1, 2], terminated: vec!["i-1".into(), "i-2".into()], statement: statement.into(), confirmed: true,
+        },
+    }
+}
+
+/// The call that sealed the loss stopped before it wrote the name. The successor's timer finishes the loss, and so does a
+/// declaration with another statement or another successor, which is refused itself.
+#[tokio::test]
+async fn a_loss_whose_caller_stopped_after_the_seal_is_finished_by_any_later_caller() {
+    let (cell, pool) = (Cell::new("c1"), Pool::new("p1"));
+    let (lost, successor, other) = (Db(Uuid::from_u128(72)), Db(Uuid::from_u128(73)), Db(Uuid::from_u128(74)));
+    let statement = || rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap();
+    for later in [None, Some((successor, "another statement")), Some((other, "terminated by the operator"))] {
+        let (trace, acts, records, _) = harness((5, 10, Standing::Ended(TerminalDecision::Lost { successor: successor.0, end_position: 10 })));
+        records.create_named(&cell, lost, &NamedRecord::new("orders", statement())).await.unwrap();
+        records.create_named(&cell, successor, &NamedRecord {
+            succeeds: Some(lost), succeeds_at: Some(4), ..NamedRecord::new("orders", statement())
+        }).await.unwrap();
+        records.bind_name(&cell, &pool, "orders", lost, RouteClaim::Claim).await.unwrap();
+        let LifecycleAct::DeclareLost { evidence, window, .. } = loss_of(lost, successor, "terminated by the operator") else { unreachable!() };
+        *trace.loss_evidence.lock() = Some(LossOrder {
+            name: name("orders"), successor_name: name("orders"), successor, window, custody_edep: None, evidence,
+            born: Born { version: 1, lsn: 10, writer_epoch: 1, birth_bytes: Vec::new(), loss_cut: None },
+        });
+
+        match later {
+            None => assert!(!acts.end_unbound(successor).await.unwrap(), "an accepted successor never ends as unbound"),
+            Some((asked, said)) => {
+                let refused = acts.act(loss_of(lost, asked, said)).await.unwrap_err();
+                assert_eq!(refused.code, super::verbs::ended(lost).code, "the call declared nothing itself");
+            }
+        }
+        assert_eq!(records.name(&pool, "orders").await.unwrap().unwrap().value.serving(), Some(successor), "{later:?}");
+        assert_eq!(records.read_named_route(&cell, "orders").await.unwrap().unwrap().value.database, successor, "{later:?}");
+        assert!(trace.births.lock().is_empty(), "nobody births a second successor");
+    }
+}
+
 #[tokio::test]
 async fn discard_retires_the_unborn_child_once_and_records_the_fence() {
     let (trace, acts, records, _) = harness((0, 0, Standing::default()));
@@ -1627,6 +1681,33 @@ async fn a_wake_a_restore_and_a_drop_settle_the_restore_another_caller_left() {
         holds: rtdb_cell_records::records::DropHolds::Unbound,
     };
     acts.act(LifecycleAct::Drop { name: name("orders"), db, record, scope: DropScope::Ordinary }).await.unwrap();
+}
+
+/// The plan of either act reads the parked head under the restore and leaves the restore alone. The act ends it.
+#[tokio::test]
+async fn a_move_and_a_declared_loss_settle_the_restore_another_caller_left() {
+    use crate::lifecycle::desk::{LifecycleRead, LifecycleReadAnswer};
+
+    let (cell, from, to) = (Cell::new("c1"), Pool::new("p1"), Pool::new("p2"));
+    let db = Db(Uuid::from_u128(102));
+    for moves in [true, false] {
+        let (trace, acts, records, _) = harness((4, 10, Standing::default()));
+        records.create_named(&cell, db, &NamedRecord::new("orders", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())).await.unwrap();
+        records.bind_name(&cell, &from, "orders", db, RouteClaim::Claim).await.unwrap();
+        *trace.pending_restore.lock() = true;
+        let LifecycleReadAnswer::Head(Some(basis)) = acts.read(LifecycleRead::Basis { db }).await.unwrap() else { panic!("a head") };
+        assert_eq!((basis.version, basis.standing), (4, Standing::default()));
+        assert!(*trace.pending_restore.lock(), "a read ends no restore");
+        if moves {
+            let MoveReservation::Selected(stamp) = records.reserve_route_move(
+                &cell, &from, &to, db, RouteGeneration::FIRST, &Relocation::Balance(Uuid::from_u128(63)), MoveAdmission::Order { name: None },
+            ).await.unwrap() else { panic!("expected a selected move") };
+            acts.act(LifecycleAct::MovePool { db, to_pool: to.clone(), authority: MoveAuthority::Route(stamp) }).await.unwrap();
+        } else {
+            acts.act(loss_of(db, Db(Uuid::from_u128(103)), "terminated by the operator")).await.unwrap();
+        }
+        assert!(!*trace.pending_restore.lock());
+    }
 }
 
 #[tokio::test]

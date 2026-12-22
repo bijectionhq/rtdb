@@ -309,8 +309,6 @@ pub trait HeadAuthority: Send + Sync {
     /// holds the database's turn. A restore whose record is committed is finished and never asked for again, so an act that
     /// may refuse a restore refuses before its record.
     async fn settle_standing_restore(&self, db: Db) -> Result<()>;
-    /// The standing a restore of `db` starts from, read also while a restore is pending.
-    async fn restore_basis_standing(&self, db: Db) -> Result<Standing>;
     /// The logical frontier and writer epoch of the recorded head at `expected`.
     async fn restore_frontier(&self, db: Db, expected: logkeeper_contract::HeadVersion) -> Result<(Version, WriterEpoch)>;
     /// The committed head's version and where it is from this node; `None` when `db` does not exist.
@@ -343,6 +341,9 @@ pub trait HeadAuthority: Send + Sync {
     async fn lost_erases(&self, db: Db) -> Result<LostErases>;
     /// The committed head of `db` and the `Standing` it carries; `None` before its birth.
     async fn head_view(&self, db: Db) -> Result<Option<HeadView>>;
+    /// The head an act on `db` starts from. While a restore is pending that is its parked base, and the act ends the
+    /// restore before it writes ([`Self::settle_standing_restore`]). Without one it is [`Self::head_view`].
+    async fn basis_view(&self, db: Db) -> Result<Option<HeadView>> { self.head_view(db).await }
     /// Reopens an already admitted prepared-fork attachment during its own adoption.
     async fn head_for_attach(&self, db: Db) -> Result<Option<HeadView>>;
     /// The signed birth `child`'s head carries, once it has one.

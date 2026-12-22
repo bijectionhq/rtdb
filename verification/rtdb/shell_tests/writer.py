@@ -151,6 +151,12 @@ class WriterShellTests(ShellCase):
             ('hold-private-rewind', 'a drop settles a pending restore under its turn before it reads the head',
              'self.heads.settle_standing_restore(db).await?;\n        let (version, lsn, current)',
              ('let (version, lsn, current)',)),
+            ('hold-private-rewind', 'a pool move settles a pending restore under its turn before it fences the head',
+             'self.heads.settle_standing_restore(db).await?;\n        match self.heads.apply_seal',
+             ('match self.heads.apply_seal',)),
+            ('hold-private-rewind', 'a declared loss settles a pending restore under the turn before it judges the head',
+             'self.heads.settle_standing_restore(db).await?;\n                self.heads.read_standing(db).await',
+             ('self.heads.read_standing(db).await',)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 

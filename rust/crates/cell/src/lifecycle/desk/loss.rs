@@ -7,6 +7,7 @@ use super::admission::ReceiptClaim;
 use super::*;
 use crate::decide::check_loss_evidence;
 use crate::lifecycle::succession::{LossCall, LossRecord, LostHead, loss_call};
+use rtdb_cell_records::standing::{Standing, TerminalDecision};
 
 /// Owns the retry record of every declared loss of the Cell. Operators share it, so a second operator who repeats a
 /// declaration finds the first one's record. An operator's own principal starts with `operator.`.
@@ -131,23 +132,28 @@ impl LifecycleDesk {
         }).await.map(Some)
     }
 
-    /// Plans the loss of `database` over the head that stands now, to a successor with a fresh id.
+    /// Plans the loss of `database` over the head that stands now, to a successor with a fresh id. A pending restore hides
+    /// that head, and the act ends the restore before it judges the loss.
+    ///
+    /// A name that still leads to a database whose loss is sealed means that a call stopped between the seal and its
+    /// records. This plan names the sealed successor and version, so the act finishes that loss. It answers it to a
+    /// declaration with the same statement and refuses any other.
     async fn plan_loss(&self, pool: Pool, database: Db, budget: &DispatchBudget) -> Result<LossPlan> {
         // A ledger is never re-created from an earlier cut: refused before any record or act.
         self.records.refuse_ledger_rebuild(&self.cell, database).await?;
-        let LifecycleReadAnswer::Head(head) = self.dispatcher.read(&pool, LifecycleRead::Head { db: database }, budget).await? else {
+        let LifecycleReadAnswer::Head(head) = self.dispatcher.read(&pool, LifecycleRead::Basis { db: database }, budget).await? else {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::READ_ANSWER, "The pool did not answer the head of the lost database"));
         };
-        let Some(head) = head.filter(|head| !head.standing.is_ended()) else {
-            return Err(Anomaly::from_code(rtdb_cell_records::errors::LOSS_NOT_HOT, format!(
-                "{database} has ended or was never born, so there is no loss to declare. If a declaration of its loss is unfinished, repeat it under its own retry key",
-            )));
+        let ended = || Anomaly::from_code(rtdb_cell_records::errors::LOSS_NOT_HOT, format!(
+            "{database} has ended or was never born, so there is no loss to declare",
+        ));
+        let (successor, expected_version) = match head {
+            Some(HeadView { version, standing: Standing::Ended(TerminalDecision::Lost { successor, .. }), .. }) => {
+                (Db(successor), version.checked_sub(1).ok_or_else(ended)?)
+            }
+            Some(HeadView { version, standing: Standing::Live { .. }, .. }) => (Db(crate::fresh_uuid(self.entropy())?), version),
+            Some(HeadView { standing: Standing::Ended(_), .. }) | None => return Err(ended()),
         };
-        Ok(LossPlan {
-            database, pool,
-            successor: Db(crate::fresh_uuid(self.entropy())?),
-            expected_version: head.version,
-            window: self.policy.resolve(None)?,
-        })
+        Ok(LossPlan { database, pool, successor, expected_version, window: self.policy.resolve(None)? })
     }
 }

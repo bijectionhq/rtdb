@@ -14,6 +14,7 @@ impl LifecycleActs {
     pub async fn read(&self, read: LifecycleRead) -> Result<LifecycleReadAnswer> {
         Ok(match read {
             LifecycleRead::Head { db } => LifecycleReadAnswer::Head(self.heads.head_view(db).await?),
+            LifecycleRead::Basis { db } => LifecycleReadAnswer::Head(self.heads.basis_view(db).await?),
             LifecycleRead::RestorePoints { db } => LifecycleReadAnswer::RestorePoints(self.restore_points(db).await?),
             LifecycleRead::ForkBirth { child, log_cut } => {
                 let birth = self.heads.fork_birth(child).await?;
@@ -82,7 +83,7 @@ impl LifecycleActs {
         let tenancy = self.residency.tenancy(db);
         let resolved = {
             let _turn = tenancy.lock_turn().await;
-            match self.heads.restore_basis_standing(db).await? {
+            match self.heads.basis_view(db).await?.ok_or_else(rtdb_log::no_head)?.standing {
                 Standing::Ended(_) => Err(Anomaly::from_code(STANDING_STATE, format!("{db} has ended"))),
                 Standing::Live { service: Service::Suspending { .. } | Service::Suspended { .. }, .. } => Err(Anomaly::from_code(rtdb_writer::errors::SUSPENDED, format!("{db} is suspended; it restores nothing until it resumes"))),
                 Standing::Live { .. } => self.heads.resolve_restore_time(db, as_of_micros).await,

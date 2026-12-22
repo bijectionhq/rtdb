@@ -9,13 +9,15 @@ use rtdb_cell_records::records::{LifecycleOutcome, MoveAuthority, MoveGuard, Mov
 use super::verbs::quarantined_during;
 
 impl LifecycleActs {
-    /// Parks the source at a complete checkpoint before the destination pulls its head.
+    /// Parks the source at a complete checkpoint before the destination pulls its head. A restore that another caller left
+    /// pending is ended first: only the pool that parked the database can end it.
     pub async fn move_out(&self, db: Db, to_pool: Pool, authority: &MoveAuthority) -> Result<LifecycleOutcome> {
         let tenancy = self.residency.tenancy(db);
         let _turn = tenancy.lock_turn().await;
         MoveGuard::new(
             &self.records, &self.cell, db, &self.pool, &to_pool, authority, MovePhase::Adopt,
         ).check().await?;
+        self.heads.settle_standing_restore(db).await?;
         match self.heads.apply_seal(db, SealOp::PrepareMove { to_pool: to_pool.clone(), authority: authority.clone() }).await {
             Ok(SealOutcome::Sealed { lsn, .. }) => Ok(LifecycleOutcome::Moved { database: db, to_pool, end_position: lsn }),
             Ok(SealOutcome::Equivocated(_)) => Err(quarantined_during("pool move")),

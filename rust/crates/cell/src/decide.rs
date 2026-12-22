@@ -536,8 +536,9 @@ pub fn loss_uncovered(name: &str, db: Db, through: Lsn, base: Lsn) -> Anomaly {
 }
 
 pub fn not_lost(name: &str, db: Db) -> Anomaly {
-    Anomaly::from_code(rtdb_cell_records::errors::LOSS_REFUTED, format!("{name} ({db}) was not lost: its keepers' quorum is reachable, so the loss evidence was wrong. Nothing was \
-                 declared, the name still binds the same database, and it failed over normally"))
+    Anomaly::from_code(rtdb_cell_records::errors::LOSS_REFUTED, format!(
+        "{name} ({db}) was not lost: it is parked, or a quorum of its keepers answers. Nothing was declared, and the name still binds the same database",
+    ))
 }
 
 // -------------------------------------------------------------------------------------------------

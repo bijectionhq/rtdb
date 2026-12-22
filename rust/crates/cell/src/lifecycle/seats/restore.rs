@@ -1,6 +1,7 @@
 //! Writer-side restore and resume cuts.
 
 use super::*;
+use crate::lifecycle::desk::HeadView;
 
 impl Seats {
     pub(in crate::lifecycle) async fn restore_frontier(&self, db: Db, expected: HeadVersion) -> Result<(Version, WriterEpoch)> {
@@ -101,16 +102,22 @@ impl Seats {
         Ok(())
     }
 
-    /// The standing of the head a restore would replace. While a restore is pending that head is its parked base, which a
-    /// reader may see and nobody may write.
-    pub async fn restore_basis_standing(&self, db: Db) -> Result<Standing> {
+    /// The head a restore would replace. While a restore is pending that head is its parked base, which a reader may see
+    /// and nobody may write.
+    pub async fn restore_basis(&self, db: Db) -> Result<HeadView> {
         let log = self.log(db);
         let observed = match &log.scoped_heads {
             Some(registers) => registers.observe_restore_basis(&log.db).await,
             None => log.observe_head().await,
         }.map_err(log_error)?;
         rtdb_log::checked_head(&log, &observed.head.value)?;
-        Standing::read_live(&log, &observed.head).await
+        Ok(HeadView {
+            version: observed.head.version.0,
+            position: observed.head.value.recorded().0,
+            time_micros: observed.cut.time_micros,
+            writer_epoch: observed.writer_epoch,
+            standing: Standing::read_live(&log, &observed.head).await?,
+        })
     }
 
     /// Reads the recorded restore receipt (including its cut proof and marker seal) for `retry_digest`, if

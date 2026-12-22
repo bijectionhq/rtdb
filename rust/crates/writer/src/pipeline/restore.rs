@@ -66,8 +66,8 @@ pub(in crate::pipeline) use attempt::{RestoreAttempt, RestoreStep, Unsent, commi
 ///
 /// A decline that cannot be carried out leaves the pending mark: keepers without a fence quorum, or a register that does
 /// not answer or has moved. So does a writer that stops here. The next writer with the same retry then decides from its own
-/// fence of the segment the mark names, and so does a later wake, restore or drop of the database
-/// ([`Forks::settle_standing_restore`]). No other error keeps the mark, because an attempt begun again loses only an empty
+/// fence of the segment the mark names, and so does a later wake, restore, drop, pool move
+/// or declared loss of the database ([`Forks::settle_standing_restore`]). No other error keeps the mark, because an attempt begun again loses only an empty
 /// segment. An attempt whose mark another act released meets it at its next step and is refused: nothing was restored.
 mod attempt {
     use super::*;

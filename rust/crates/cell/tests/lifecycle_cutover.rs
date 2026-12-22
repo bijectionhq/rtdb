@@ -100,7 +100,6 @@ impl HeadAuthority for FakeHeads {
     }
 
     async fn settle_standing_restore(&self, _: Db) -> Result<()> { Ok(()) }
-    async fn restore_basis_standing(&self, db: Db) -> Result<Standing> { Ok(self.read_standing(db).await?.2) }
     async fn restore_frontier(&self, db: Db, expected: logkeeper_contract::HeadVersion) -> Result<(Version, WriterEpoch)> {
         let heads = self.heads.lock();
         let (generation, lsn, writer_epoch, _) = heads.get(&db).unwrap();

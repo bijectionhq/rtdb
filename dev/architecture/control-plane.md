@@ -167,6 +167,9 @@ All operators of the Cell share the key's record, which belongs to the exact sta
 Before any act the record fixes one successor id and the version of the lost head, and every call under the key uses them (`LossPlan`, `LifecycleDesk::declare_loss`).
 A finished loss answers the same outcome from the record or from the End. Any other repeated call waits the whole quiet window again.
 If the lost head is at another version, the key declares nothing any more, and a loss that still stands needs a new key.
+A call that stops between the seal and the name record leaves the rest to any later caller, because the End selects the whole order (`LifecycleActs::finish_sealed_loss`).
+A repeat, a declaration under another key and the unbound timer of the successor all finish it, and a new key plans the sealed successor instead of a second one.
+A declared loss and a pool move end a restore that another caller left pending before they judge the head (`HeadAuthority::settle_standing_restore`).
 The successor ends as unbound only once no seal to it can land (`loss_can_land`), so a rejected declaration can leave it until the lost head moves on.
 Declared Hot loss uses Logkeeper's quorum judgment at the exact predecessor.
 Disposal collects other staged evidence for the database and preserves the selected record.

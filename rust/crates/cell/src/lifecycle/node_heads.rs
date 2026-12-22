@@ -109,13 +109,6 @@ impl HeadAuthority for NodeHeads {
         self.seats.settle_standing_restore(db).await
     }
 
-    async fn restore_basis_standing(&self, db: Db) -> Result<Standing> {
-        match self.heads.read_standing(db).await {
-            Err(error) if error.code == rtdb_log::errors::REFUSED_BUSY => self.seats.restore_basis_standing(db).await,
-            read => read.map(|(_, _, standing)| standing),
-        }
-    }
-
     async fn restore_frontier(&self, db: Db, expected: logkeeper_contract::HeadVersion) -> Result<(Version, WriterEpoch)> {
         self.seats.restore_frontier(db, expected).await
     }
@@ -293,6 +286,13 @@ impl HeadAuthority for NodeHeads {
             writer_epoch: committed.writer_epoch,
             standing: committed.standing,
         }))
+    }
+
+    async fn basis_view(&self, db: Db) -> Result<Option<HeadView>> {
+        match self.head_view(db).await {
+            Err(error) if error.code == rtdb_log::errors::REFUSED_BUSY => self.seats.restore_basis(db).await.map(Some),
+            read => read,
+        }
     }
 
     async fn head_for_attach(&self, db: Db) -> Result<Option<HeadView>> {
