@@ -69,7 +69,7 @@ pub fn overlaps(from: i64, to: Option<i64>, since: i64, until: Option<i64>) -> b
 }
 
 /// The end of the window from `present` through `commit`. A commit ordered before the present gets no end: the window then
-/// admits what the present does, and the judge has already refused (`before_present`).
+/// admits what the present does, and the judge has already refused (`Question::at`).
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         present <= commit ==> reaches(out, commit),

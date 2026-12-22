@@ -511,9 +511,9 @@ pub enum ValidSelect {
     /// what a read of the moving present needs to find its answer at the instant and the horizon after it.
     /// A guard is judged at its commit's own instant (Bijection `Laws.Storage.Absence.atCommit`): an `absent` guard at
     /// that instant alone ([`Self::at_commit`]), an `unchanged` guard by every changed version that holds from the
-    /// read's instant through it ([`Self::through_commit`]) and by every stored version that holds at only one of the
-    /// two ([`Self::moved`]). No stored start needs a bound before the commit, and no version dated after the commit
-    /// refuses it. A commit ordered before the instant cannot be judged from the versions it selects, so it conflicts.
+    /// read's instant through it and by every stored version that holds at only one of the two
+    /// ([`crate::judge::unchanged::Question`]). No stored start needs a bound before the commit, and no version dated
+    /// after the commit refuses it. A commit ordered before the instant cannot be judged from the versions it selects, so it conflicts.
     Present(i64),
 }
 
