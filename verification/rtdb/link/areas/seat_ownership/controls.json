@@ -145,5 +145,12 @@
     "find": "        held.0 == fenced.0 && held.1 == fenced.1 && end as int + 1 == held.1\n",
     "replace": "        held.0 == fenced.0 && held.1 == fenced.1 && end as int + 1 >= held.1\n",
     "theorem": "link_cancels"
+  },
+  {
+    "name": "database_moved_without_a_proof",
+    "file": "rust/crates/cell/src/lifecycle/succession.rs",
+    "find": "                    (if proved && age_us <= good_us { KeyAct::Move } else { KeyAct::Alarm }),\n",
+    "replace": "                    (if age_us <= good_us { KeyAct::Move } else { KeyAct::Alarm }),\n",
+    "theorem": "link_key_act"
   }
 ]

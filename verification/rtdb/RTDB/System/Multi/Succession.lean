@@ -227,6 +227,83 @@ def lossCanLand (stage : Stage) (version : Nat) (sealsAt : Option Nat) : Bool :=
   | .cold => false
   | .ended => false
 
+/-! ## A writer whose node cannot read its key
+
+Its reads of the segment's key have failed for `unread` microseconds. `wait` passes before it asks the ranked successor
+whether that one can use its keys, and between two questions. All times of one writer are on its own clock. -/
+
+inductive KeyQuestion where
+  /-- No question is open, and the last one began so long ago. -/
+  | idle (since : Option Nat)
+  /-- The question that began `age` ago is over. -/
+  | answered (proved : Bool) (age : Nat)
+  deriving DecidableEq
+
+inductive KeyAct where
+  | keep | ask | move | alarm
+  deriving DecidableEq
+
+def keyAct (unread : Option Nat) (question : KeyQuestion) (wait good : Nat) : KeyAct :=
+  match unread with
+  | none => .keep
+  | some unread =>
+    if unread < wait then .keep
+    else match question with
+      | .idle (some since) => if since < wait then .keep else .ask
+      | .idle none => .ask
+      | .answered proved age => if proved && decide (age ≤ good) then .move else .alarm
+
+/-- **A database moves only on a proof.** Its own node could not read the key for the whole wait, up to the read after the
+answer, and the successor used its keys within `good`. -/
+theorem a_key_move_has_its_reasons {unread : Option Nat} {question : KeyQuestion} {wait good : Nat}
+    (moves : keyAct unread question wait good = .move) :
+    ∃ failed age, unread = some failed ∧ wait ≤ failed ∧ question = .answered true age ∧ age ≤ good := by
+  cases unread with
+  | none => simp [keyAct] at moves
+  | some failed =>
+    by_cases early : failed < wait
+    · simp [keyAct, early] at moves
+    · cases question with
+      | idle since =>
+        cases since with
+        | none => simp [keyAct, early] at moves
+        | some since => by_cases soon : since < wait <;> simp [keyAct, early, soon] at moves
+      | answered proved age =>
+        cases proved with
+        | false => simp [keyAct, early] at moves
+        | true =>
+          by_cases fresh : age ≤ good
+          · exact ⟨failed, age, rfl, by omega, rfl, fresh⟩
+          · simp [keyAct, early, fresh] at moves
+
+/-- **An outage for every node moves nothing.** No node can prove its keys then, and the writers stay where they are. -/
+theorem no_proof_no_move (unread : Option Nat) (question : KeyQuestion) (wait good : Nat)
+    (unproved : ∀ age, question ≠ .answered true age) : keyAct unread question wait good ≠ .move := by
+  intro moves
+  obtain ⟨_, age, _, _, proved, _⟩ := a_key_move_has_its_reasons moves
+  exact unproved age proved
+
+/-- **A database does not go round.** The node that took it at `moved` read the key of the segment before to open it, and
+its own failures begin later, at `failed`. So its next move on this rule, at `now`, is at least a whole wait after. -/
+theorem key_moves_are_a_wait_apart {moved failed now wait good : Nat} {question : KeyQuestion}
+    (opened : moved ≤ failed) (past : failed ≤ now)
+    (moves : keyAct (some (now - failed)) question wait good = .move) : moved + wait ≤ now := by
+  obtain ⟨length, _, same, waited, _, _⟩ := a_key_move_has_its_reasons moves
+  have : now - failed = length := Option.some.inj same
+  omega
+
+/-- **Control.** The rule that moves a database after the wait alone. -/
+def keyActOnTime (unread : Option Nat) (wait : Nat) : KeyAct :=
+  match unread with
+  | none => .keep
+  | some unread => if unread < wait then .keep else .move
+
+/-- **Control.** Time alone moves a database in an outage for every node, to a node that cannot open it either. -/
+theorem time_alone_moves_in_an_outage :
+    keyActOnTime (some 35_000_000) 35_000_000 = .move ∧
+      keyAct (some 35_000_000) (.answered false 0) 35_000_000 30_000_000 = .alarm := by
+  decide
+
 /-! ## The time of a declared loss
 
 The call that asks for a loss ends after `ACT_TIMEOUT`, on the clock of the control process. Inside it the pool node waits

@@ -260,6 +260,63 @@ pub const fn loss_waits_fit(wait_us: u64, call_us: u64) -> bool {
     wait_us <= call_us / 4
 }
 
+/// How far the question to the ranked successor has come, for a writer whose node cannot read its segment's key.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum KeyQuestion {
+    /// No question is open. The last one began `since_us` ago, or there was none.
+    Idle { since_us: Option<u64> },
+    /// The question that began `age_us` ago is over. `proved` says that the successor used its keys for exactly this
+    /// database, head version and segment, and answered this question.
+    Answered { proved: bool, age_us: u64 },
+}
+
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum KeyAct {
+    /// The writer stays, and nothing is asked.
+    Keep,
+    /// Ask the ranked successor whether it can use its keys.
+    Ask,
+    /// Hand the database to the successor that gave the proof.
+    Move,
+    /// The writer stays, and an operator is told. No node is known to do better.
+    Alarm,
+}
+
+/// What a node does with a writer whose own reads of its segment's key have failed for `unread_us`, or `None` where the
+/// last one worked. Between an answer and this call the node reads its own key once more. It waits `wait_us` before it
+/// asks and between two questions, and an answer is good for `good_us` from the start of its question
+/// (Lean `Succession.keyAct`).
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match unread_us {
+        None => KeyAct::Keep,
+        Some(unread) => if unread < wait_us { KeyAct::Keep } else {
+            match question {
+                KeyQuestion::Idle { since_us: Some(since) } => (if since < wait_us { KeyAct::Keep } else { KeyAct::Ask }),
+                KeyQuestion::Idle { since_us: None } => KeyAct::Ask,
+                KeyQuestion::Answered { proved, age_us } =>
+                    (if proved && age_us <= good_us { KeyAct::Move } else { KeyAct::Alarm }),
+            }
+        },
+    },
+))]
+pub fn key_act(unread_us: Option<u64>, question: KeyQuestion, wait_us: u64, good_us: u64) -> KeyAct {
+    match unread_us {
+        None => KeyAct::Keep,
+        Some(unread) => {
+            if unread < wait_us {
+                return KeyAct::Keep;
+            }
+            match question {
+                KeyQuestion::Idle { since_us: Some(since) } => if since < wait_us { KeyAct::Keep } else { KeyAct::Ask },
+                KeyQuestion::Idle { since_us: None } => KeyAct::Ask,
+                KeyQuestion::Answered { proved, age_us } => if proved && age_us <= good_us { KeyAct::Move } else { KeyAct::Alarm },
+            }
+        }
+    }
+}
+
 /// How far a pool move whose control the head selects has come.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
@@ -400,6 +457,22 @@ mod tests {
         // One such wait fits the call and two do not.
         assert!(!loss_waits_fit(61, 120));
         assert!(loss_waits_fit(u64::MAX / 4, u64::MAX) && !loss_waits_fit(u64::MAX, u64::MAX));
+    }
+
+    #[test]
+    fn a_node_without_its_key_moves_a_database_only_on_a_fresh_proof() {
+        let act = |unread, question| key_act(unread, question, 35, 30);
+        let answered = |proved, age_us| KeyQuestion::Answered { proved, age_us };
+        // A key that works again keeps the database, whatever the successor proved.
+        assert_eq!(act(None, answered(true, 1)), KeyAct::Keep);
+        assert_eq!(act(Some(34), answered(true, 1)), KeyAct::Keep);
+        assert_eq!(act(Some(34), KeyQuestion::Idle { since_us: None }), KeyAct::Keep);
+        assert_eq!(act(Some(35), KeyQuestion::Idle { since_us: None }), KeyAct::Ask);
+        assert_eq!(act(Some(90), KeyQuestion::Idle { since_us: Some(34) }), KeyAct::Keep);
+        assert_eq!(act(Some(90), KeyQuestion::Idle { since_us: Some(35) }), KeyAct::Ask);
+        assert_eq!(act(Some(35), answered(true, 30)), KeyAct::Move);
+        assert_eq!(act(Some(90), answered(true, 31)), KeyAct::Alarm);
+        assert_eq!(act(Some(90), answered(false, 1)), KeyAct::Alarm);
     }
 
     #[test]

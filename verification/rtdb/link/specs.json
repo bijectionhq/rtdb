@@ -665,6 +665,7 @@
       "loss_call": "RTDB.System.Multi.Succession.lossCall",
       "loss_can_land": "RTDB.System.Multi.Succession.lossCanLand",
       "loss_waits_fit": "RTDB.System.Multi.Succession.lossWaitsFit",
+      "key_act": "RTDB.System.Multi.Succession.keyAct",
       "move_step": "RTDB.System.Multi.Succession.moveStep",
       "adoption": "RTDB.System.Multi.Succession.adoption"
     },
@@ -685,6 +686,8 @@
         "LostHead",
         "LossCall",
         "LossRoute",
+        "KeyQuestion",
+        "KeyAct",
         "MoveStep",
         "Landing",
         "Adoption"

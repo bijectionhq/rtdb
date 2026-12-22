@@ -205,6 +205,34 @@ theorem link_loss_waits_fit (wait call : Nat) :
   rw [decide_eq_true_iff]
   omega
 
+def keyQuestionOf : Succession.KeyQuestion -> KeyQuestion
+  | .idle since => .Idle since
+  | .answered proved age => .Answered proved age
+
+def keyActOf : Succession.KeyAct -> KeyAct
+  | .keep => .Keep
+  | .ask => .Ask
+  | .move => .Move
+  | .alarm => .Alarm
+
+theorem link_key_act (unread : Option Nat) (question : Succession.KeyQuestion) (wait good : Nat) :
+    key_act unread (keyQuestionOf question) wait good = keyActOf (Succession.keyAct unread question wait good) := by
+  cases unread with
+  | none => simp [key_act, Succession.keyAct, keyActOf]
+  | some unread =>
+    by_cases early : unread < wait
+    · simp [key_act, Succession.keyAct, keyActOf, early]
+    · cases question with
+      | idle since =>
+        cases since with
+        | none => simp [key_act, Succession.keyAct, keyQuestionOf, keyActOf, early]
+        | some since =>
+          by_cases soon : since < wait <;>
+            simp [key_act, Succession.keyAct, keyQuestionOf, keyActOf, early, soon]
+      | answered proved age =>
+        cases proved <;> by_cases fresh : age ≤ good <;>
+          simp [key_act, Succession.keyAct, keyQuestionOf, keyActOf, early, fresh]
+
 theorem link_move_step (source destination : Bool) (version last_seal cut : Nat) :
     move_step source destination version last_seal cut =
       (Succession.moveStep source destination version last_seal cut).map moveStepOf := by
@@ -241,6 +269,7 @@ theorem link_adoption (landing : Succession.Landing) (committed : Bool) :
 #print axioms link_loss_call
 #print axioms link_loss_can_land
 #print axioms link_loss_waits_fit
+#print axioms link_key_act
 #print axioms link_move_step
 #print axioms link_adoption
 

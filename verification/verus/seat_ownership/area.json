@@ -58,6 +58,10 @@
     "proof::laws::a_loss_that_can_land_keeps_its_successor": "verification/verus/seat_ownership/laws.rs",
     "proof::succession::loss_waits_fit": "rust/crates/cell/src/lifecycle/succession.rs",
     "proof::laws::both_loss_waits_leave_half_the_call": "verification/verus/seat_ownership/laws.rs",
+    "proof::succession::key_act": "rust/crates/cell/src/lifecycle/succession.rs",
+    "proof::laws::a_working_key_keeps_the_database": "verification/verus/seat_ownership/laws.rs",
+    "proof::laws::no_database_moves_without_a_fresh_proof": "verification/verus/seat_ownership/laws.rs",
+    "proof::laws::a_second_question_waits_a_whole_period": "verification/verus/seat_ownership/laws.rs",
     "proof::succession::move_step": "rust/crates/cell/src/lifecycle/succession.rs",
     "proof::succession::adoption": "rust/crates/cell/src/lifecycle/succession.rs",
     "proof::laws::an_act_runs_here_only_on_its_own_hot_head": "verification/verus/seat_ownership/laws.rs",
@@ -464,6 +468,57 @@
         {
           "file": "rust/crates/cell/src/lifecycle/succession.rs",
           "function": "loss_waits_fit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "moves_without_a_proof": {
+      "defect": "A node hands a database over although the successor proved nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "find": "                KeyQuestion::Answered { proved, age_us } => if proved && age_us <= good_us { KeyAct::Move } else { KeyAct::Alarm },\n",
+          "replace": "                KeyQuestion::Answered { proved, age_us } => if age_us <= good_us { KeyAct::Move } else { KeyAct::Alarm },\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "function": "key_act",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "moves_on_an_old_proof": {
+      "defect": "A node hands a database over on an answer that has lapsed.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "find": "                KeyQuestion::Answered { proved, age_us } => if proved && age_us <= good_us { KeyAct::Move } else { KeyAct::Alarm },\n",
+          "replace": "                KeyQuestion::Answered { proved, age_us } => if proved { KeyAct::Move } else { KeyAct::Alarm },\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "function": "key_act",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "asks_without_a_pause": {
+      "defect": "A node asks its successor again at once.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "find": "                KeyQuestion::Idle { since_us: Some(since) } => if since < wait_us { KeyAct::Keep } else { KeyAct::Ask },\n",
+          "replace": "                KeyQuestion::Idle { since_us: Some(_) } => KeyAct::Ask,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "function": "key_act",
           "category": "postcondition not satisfied"
         }
       ]

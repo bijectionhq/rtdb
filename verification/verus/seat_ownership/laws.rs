@@ -6,7 +6,7 @@
 use crate::absence::{Advertised, ExactNegative, covers, exact_negative};
 use crate::ownership::{HeldTenure, HotHead, Named, SeatName, held_back, sealed_epoch, unsealed};
 use crate::tenure::{Basis, Decision, Permit, SealOver, SealedTenure, Serving, Tenure, authorizes, begins_after, floor};
-use crate::succession::{Landing, LossCall, LossRecord, LostHead, MoveStep, Stage, adoption, end_route, ends_unplaced, loss_call, loss_can_land, loss_route, loss_waits_fit, move_step, stand};
+use crate::succession::{KeyAct, KeyQuestion, Landing, LossCall, LossRecord, LostHead, MoveStep, Stage, adoption, end_route, ends_unplaced, key_act, loss_call, loss_can_land, loss_route, loss_waits_fit, move_step, stand};
 use vstd::prelude::*;
 
 verus! {
@@ -248,6 +248,35 @@ pub fn both_loss_waits_leave_half_the_call(first: u64, second: u64, wait: u64, c
     if loss_waits_fit(wait, call) {
         assert(2 * (first + second) <= call);
     }
+}
+
+// A node whose own key works, or failed only now, keeps its database, whatever another node proved.
+pub fn a_working_key_keeps_the_database(unread: u64, question: KeyQuestion, wait: u64, good: u64)
+    requires unread < wait,
+{
+    let works = key_act(None, question, wait, good);
+    assert(works is Keep);
+    let short = key_act(Some(unread), question, wait, good);
+    assert(short is Keep);
+}
+
+// Without a fresh proof nothing moves, however long the outage lasts. So an outage of the key service for every node moves
+// no database.
+pub fn no_database_moves_without_a_fresh_proof(unread: Option<u64>, since: Option<u64>, proved: bool, age: u64, wait: u64, good: u64)
+    requires !proved || good < age,
+{
+    let asked = key_act(unread, KeyQuestion::Answered { proved, age_us: age }, wait, good);
+    assert(!(asked is Move));
+    let idle = key_act(unread, KeyQuestion::Idle { since_us: since }, wait, good);
+    assert(!(idle is Move));
+}
+
+// Two questions of one writer begin at least a whole wait apart.
+pub fn a_second_question_waits_a_whole_period(unread: Option<u64>, since: u64, wait: u64, good: u64)
+    requires since < wait,
+{
+    let act = key_act(unread, KeyQuestion::Idle { since_us: Some(since) }, wait, good);
+    assert(act is Keep);
 }
 
 // Once a destination's seal is the head's last, the source never finds the move still fenced and takes the database back.
