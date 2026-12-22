@@ -141,7 +141,7 @@ class LogShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "group-commit", "a busy bound group delivers the oldest pending group before waiting for a capability",
-            "inflight.push_back(delivery(at, expected, pending))", ("inflight.push_front(delivery(at, expected, pending))",),
+            "Ok(pending) => inflight.push_back(pending),", ("Ok(pending) => inflight.push_front(pending),",),
         )
         self.check_rejected_replacements(
             "append-witness", "the placed append updates the witness at the acknowledged end and checks that end",

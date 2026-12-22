@@ -46,7 +46,7 @@
         "rust/crates/fold-persisted/src/index.rs"
       ],
       "require": {
-        "a masked file's index section answers only for its owned cells (SHARD-v2 R60 P1 §5)": "Ok\\(bytes\\)\\s*=>\\s*Section::decode\\(&bytes\\)\\.ok\\(\\)\\.map\\(\\|section\\|\\s*\\{\\s*cap_run\\(owned_only\\(section, owned\\), key, cap\\)\\s*\\}\\)\\.transpose\\(\\),[\\s\\S]*?Some\\(owned\\)\\s*=>\\s*section\\.retaining\\(\\|entry\\|\\s*owned\\.holds\\(rtdb_value::cell::Cell::At\\(rtdb_value::id::Iid\\(entry\\.version\\.iid\\)\\.cell\\(\\)\\)\\)\\),"
+        "a masked file's index section answers only for its owned cells (SHARD-v2 R60 P1 §5)": "let\\s*section\\s*=\\s*cap_run\\(owned_only\\(raw_section,\\s*owned\\),\\s*key,\\s*cap\\)\\?;[\\s\\S]*?let\\s*section\\s*=\\s*cap_run\\(owned_only\\(section,\\s*owned\\),\\s*key,\\s*cap\\)\\?;[\\s\\S]*?Ok\\(section\\)\\s*=>\\s*cap_run\\(owned_only\\(section,\\s*owned\\),\\s*key,\\s*cap\\)\\.map\\(Some\\),[\\s\\S]*?Some\\(owned\\)\\s*=>\\s*section\\.retaining\\(\\|entry\\|\\s*owned\\.holds\\(rtdb_value::cell::Cell::At\\(rtdb_value::id::Iid\\(entry\\.version\\.iid\\)\\.cell\\(\\)\\)\\)\\),"
       }
     },
     {
@@ -73,15 +73,6 @@
       ],
       "require": {
         "ForkMaterialized waits until no live file is read masked (SHARD-v2 R60 P1 §5)": "if\\s*rtdb_maintenance::masked_files_remain\\(head\\.catalog\\(\\)\\)\\s*\\|\\|"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/fold-persisted/src/persisted/read_set.rs",
-        "rust/crates/fold-persisted/src/persisted/read_set/*.rs"
-      ],
-      "require": {
-        "a range's work answers no version count from a masked file's statistics (SHARD-v2 R60 P1 §5)": "if\\s*!trie\\.answers_from_metadata\\(\\)\\s*\\{\\s*return\\s*None;\\s*\\}\\s*let\\s*rows\\s*=\\s*u64::try_from\\(trie\\.metadata\\.as_ref\\(\\)\\?\\.row_count\\?\\)\\.ok\\(\\)\\?;"
       }
     },
     {

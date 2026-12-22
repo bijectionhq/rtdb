@@ -8,7 +8,8 @@
         "a re-enrollment is a new enrollment with its own fixed window, judged like the first (SHARD-v2 R62)": "let window = CursorPinWindow::starting\\(started, \\(after != 0\\)\\.then_some\\(pin\\.time\\)\\)\\?;\\s*if window\\.expires != pin\\.expires \\{",
         "a cursor pin is superseded only by a later enrollment of a live cursor pin": "held\\.cursor_started\\.is_some\\(\\) && held\\.at < pin\\.at",
         "a superseding enrollment never lowers the cut and never ends sooner": "pin\\.time >= held\\.time && pin\\.expires >= held\\.expires",
-        "the superseding enrollment replaces the old hold whole": "Some\\(held\\) if supersedes\\(held, pin\\) => Ok\\(pin\\),"
+        "the superseding enrollment replaces the old hold whole": "Some\\(held\\) if supersedes\\(held, pin\\) => Ok\\(pin\\),",
+        "inside its notice a repeat enrollment is a fresh hold, never the old grant": "\\(pin\\.cursor_started\\.is_some\\(\\)\\s*&&\\s*pin\\.after\\s*==\\s*Some\\(after\\.0\\)\\s*&&\\s*rtdb_value::lapse::before\\(window\\.warn_at,\\s*witnessed_upper\\)\\)\\s*\\.then_some\\(Self\\s*\\{\\s*enrollment,\\s*window,\\s*witnessed_upper\\s*\\}\\)"
       },
       "forbid": {
         "a supersession never carries the old deadline forward": "supersedes\\(held, pin\\) => Ok\\(HeldPin"
@@ -19,7 +20,6 @@
         "rust/crates/writer/src/pipeline/backup.rs"
       ],
       "require": {
-        "inside its notice a repeat enrollment is a fresh hold, never the old grant": "rtdb_value::lapse::before\\(CursorPinWindow::from_expiry\\(pin.expires\\).warn_at, witnessed.upper\\(\\)\\)",
         "reopening cannot change the charged account and acknowledgement retains it": "(?s)require_same_account\\(&name, pin, account\\)\\?;.*?live.map_or\\(account, .*?pin.account\\).*?Some\\(enrollment\\), Some\\(pin\\), pin.account.*?settling: None, account,"
       }
     }

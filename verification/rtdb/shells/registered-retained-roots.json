@@ -125,7 +125,7 @@
       ],
       "require": {
         "birth replay and fork preparation enter through sealed root handles": "pub async fn open_fork\\(\\s*database: Uuid, registered: RegisteredRetainedRoot,[\\s\\S]*?pub async fn open_fork_birth\\(registered: &RegisteredForkBirth, catalogs: &Catalogs\\)",
-        "an unprojected birth replays the exact parent catalog from its own retained reference": "(?s)pub async fn open_fork_birth\\(registered: &RegisteredForkBirth, catalogs: &Catalogs\\).*?let \\(mut head, selected\\) = if let Some\\(parent\\) = registered\\.inherited_parent_root\\(\\)\\? \\{.*?open_fork\\(database, parent, cap, exact, valid_time, fork\\.birth_time, catalogs\\)\\.await\\?\\s+\\} else \\{.*?Ok\\(\\(head, selected\\)\\)",
+        "an unprojected birth replays the exact parent catalog from its own retained reference": "pub\\s*async\\s*fn\\s*open_fork_birth\\(registered:\\s*&RegisteredForkBirth,\\s*catalogs:\\s*&Catalogs\\)\\s*->\\s*Result<\\(HeadState,\\s*Cut\\)>\\s*\\{\\s*let\\s*database\\s*=\\s*registered\\.database\\(\\);\\s*let\\s*fork\\s*=\\s*registered\\.fork\\(\\);\\s*let\\s*\\(mut\\s*head,\\s*selected\\)\\s*=\\s*if\\s*let\\s*Some\\(parent\\)\\s*=\\s*registered\\.inherited_parent_root\\(\\)\\?\\s*\\{[\\s\\S]*?let\\s*\\(_,\\s*root\\)\\s*=\\s*parent\\.image\\(&catalogs\\.store\\)\\.await\\?;\\s*if\\s*root\\.owed\\s*!=\\s*fork\\.owed\\s*\\{\\s*return\\s*Err\\(install_refused\\(\"The\\s*fork\\s*changed\\s*the\\s*obligations\\s*of\\s*its\\s*registered\\s*checkpoint\"\\)\\);\\s*\\}\\s*open_inherited_catalog\\(database,\\s*parent\\.database\\(\\),\\s*root\\.root_publish,\\s*cap,\\s*exact,\\s*valid_time,\\s*fork\\.birth_time,\\s*catalogs\\)\\.await\\?\\s*\\}\\s*else\\s*\\{[\\s\\S]*?Ok\\(\\(head,\\s*selected\\)\\)",
         "a projected birth pairs the inherited version with its recorded image time": "(?s)let head = open_projected_birth\\(database, fork, catalogs\\)\\.await\\?;\\s+let version = head\\.meta\\.inherited_birth_version\\(\\)\\.ok_or_else\\(.*?let system_time = fork\\.filtered\\.as_ref\\(\\)\\.map\\(\\|image\\| image\\.time\\)\\s+\\.or_else\\(\\|\\| fork\\.shared\\.as_ref\\(\\)\\.map\\(\\|image\\| image\\.time\\)\\)\\s+\\.ok_or_else\\(.*?\\(head, Cut \\{ basis: Basis::new\\(fork\\.parent\\.into_bytes\\(\\), version\\.0\\), system_time \\}\\)"
       }
     },
@@ -194,7 +194,7 @@
         "rust/crates/cell/src/lifecycle/seats/birth.rs"
       ],
       "require": {
-        "cell lifecycle births and loss successors adopt the registered image": "(?s)let registered = self\\.registered_fork_image\\(db, &root, &basis\\)\\.await\\?;.*?let folded = self\\.fold_fork_birth\\(&registered\\)\\.await\\?;.*?self\\.fork_reaction_roots\\(&registered, &folded\\)\\.await\\?;.*?let image = registered\\.image\\(\\);\\s*log\\.adopt_fork_with_deadlines\\(image\\.root\\.clone\\(\\), image\\.basis\\.clone\\(\\), deadlines\\)\\.await"
+        "cell lifecycle births and loss successors adopt the registered image": "let\\s*registered\\s*=\\s*self\\.registered_fork_image\\(db,\\s*&root,\\s*&basis\\)\\.await\\?;\\s*let\\s*folded\\s*=\\s*self\\.fold_fork_birth\\(&registered\\)\\.await\\?;\\s*self\\.arm_filtered_birth_erasures\\(&registered,\\s*&folded\\)\\.await\\?;[\\s\\S]*?let\\s*deadlines\\s*=\\s*self\\.fork_reaction_roots\\(&registered,\\s*&folded\\)\\.await\\?;\\s*let\\s*image\\s*=\\s*registered\\.image\\(\\);\\s*Ok\\(log\\.adopt_fork_with_deadlines\\(image\\.root\\.clone\\(\\),\\s*image\\.basis\\.clone\\(\\),\\s*deadlines\\)\\.await"
       }
     },
     {
@@ -210,7 +210,7 @@
         "rust/crates/writer/src/pipeline/fork.rs"
       ],
       "require": {
-        "declared loss verifies the registered checkpoint before inheriting the durable root": "let registered = self\\.registered_root\\(RootLsn\\(through\\),\\s*root\\)\\.await\\?;"
+        "declared loss verifies the registered checkpoint before inheriting the durable root": "if\\s*root_digest\\(&image\\.root\\)\\s*!=\\s*durable\\.root\\s*\\|\\|\\s*image\\.chain\\(\\)\\s*!=\\s*durable\\.chain\\s*\\|\\|\\s*image\\.last_masking\\s*!=\\s*durable\\.last_masking\\s*\\{[\\s\\S]*?let\\s*registered\\s*=\\s*RegisteredRetainedRoot::require_published\\(\\s*self\\.database\\.store\\.as_ref\\(\\),\\s*self\\.database\\.options\\.database,\\s*durable\\.through,\\s*root\\.root_publish\\.root,\\s*\\)\\.await\\?;\\s*let\\s*\\(point,\\s*PinnedFork\\s*\\{\\s*owner,\\s*owed,\\s*\\.\\.\\s*\\}\\)\\s*=\\s*self\\.fork_over\\(registered,\\s*&image,\\s*child,\\s*ForkFrom::Head\\)\\.await\\?;"
       }
     },
     {

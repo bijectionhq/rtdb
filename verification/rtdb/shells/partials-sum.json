@@ -85,7 +85,7 @@
         "rust/crates/tx/src/transact/adapter_resolve/witness.rs"
       ],
       "require": {
-        "a placed total's kept residue sums every owner's timeline at the pinned cut, never the deciding head's alone (SHARD-v2 R57 §3.1)": "rtdb_index::total::kept_total\\(owners\\.timeline\\(section, &place, through\\)\\?\\.into_iter\\(\\), valid_until\\)\\?"
+        "a placed total's kept residue sums every owner's timeline at the pinned cut, never the deciding head's alone (SHARD-v2 R57 §3.1)": "let\\s*through\\s*=\\s*\\(view\\.cut\\.system_time,\\s*view\\.cut\\.basis\\.position\\(\\)\\);[\\s\\S]*?places\\.into_iter\\(\\)\\.try_fold\\(0,\\s*\\|count,\\s*place\\|\\s*\\{\\s*let\\s*kept\\s*=\\s*view\\.meta\\(\\)\\.kept_erased_total\\(section,\\s*place,\\s*through,\\s*valid_until\\)\\?;\\s*rtdb_index::total::add_kept\\(count,\\s*kept\\.count\\)"
       }
     },
     {

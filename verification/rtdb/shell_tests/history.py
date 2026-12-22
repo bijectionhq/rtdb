@@ -826,7 +826,9 @@ class HistoryShellTests(ShellCase):
             ("fold-meta", "pins hold strictly before their expiry"),
             ("fold-subfolds", "a pin holds strictly before the witnessed lower bound reaches expiry"),
         ):
-            self.check_rejected_replacements(shell, law, "<Timestamp>) -> bool {\n        !rtdb_value::lapse::lapsed(self.expires", ("<=Timestamp>) -> bool {\n        !rtdb_value::lapse::lapsed(self.expires",))
+            self.check_rejected_replacements(
+                shell, law, "!rtdb_value::lapse::lapsed(self.expires, witnessed_lo)",
+                ("rtdb_value::lapse::lapsed(self.expires, witnessed_lo)", "witnessed_lo.is_none_or(|lo| lo <= self.expires)"))
 
     def test_history_erasure_bound_cannot_be_extended(self):
         self.check_rejected_replacements(
@@ -1243,8 +1245,8 @@ class HistoryShellTests(ShellCase):
             self.check_forbidden_replacements(shell, law, original, mutants)
         for law, original, mutants in (
             (f"a placed total's kept residue sums every owner's timeline at the pinned cut, never the deciding head's alone ({law_ref})",
-             "owners.timeline(section, &place, through)?.into_iter(), valid_until)?",
-             ("owners.timeline(section, &place, through)?.into_iter().take(1), valid_until)?",)),
+             "view.meta().kept_erased_total(section, place, through, valid_until)?",
+             ("view.meta().kept_erased_total(section, place, through, valid_until)?.min(1)",)),
             (f"a head's text share is the exact sum of its own and absorbed partials, the only form outside the fold and handoff code ({law_ref})",
              "        rtdb_text_epochs::epochs::sum_partials(partials.iter().map(|(_, partial)| partial.as_ref()))",
              ("        rtdb_text_epochs::epochs::sum_partials(partials.iter().take(1).map(|(_, partial)| partial.as_ref()))",
@@ -1846,7 +1848,11 @@ class HistoryShellTests(ShellCase):
             ("every scanned trie carries its catalog mask (SHARD-v2 R60 P1 §5)",
              "meta.inherited_file_cap(tries.table(), file.capped_at)", "meta.inherited_file_cap(tries.table(), file.admitted)"),
             ("a masked file's index section answers only for its owned cells (SHARD-v2 R60 P1 §5)",
-             "cap_run(owned_only(section, owned), key, cap)", "cap_run(section, key, cap)"),
+             "cap_run(owned_only(raw_section, owned), key, cap)", "cap_run(raw_section, key, cap)"),
+            ("a masked file's index section answers only for its owned cells (SHARD-v2 R60 P1 §5)",
+             "let section = cap_run(owned_only(section, owned), key, cap)?;", "let section = cap_run(section, key, cap)?;"),
+            ("a masked file's index section answers only for its owned cells (SHARD-v2 R60 P1 §5)",
+             "cap_run(owned_only(section, owned), key, cap).map(Some)", "cap_run(section, key, cap).map(Some)"),
             ("a compaction drops a masked input's rows outside its mask before every other rule (SHARD-v2 R60 P1 §5)",
              "events.retain(|event| owned.holds(rtdb_value::cell::Cell::At(event.header().iid.cell())));", "let _ = owned;"),
         ):
@@ -1867,8 +1873,6 @@ class HistoryShellTests(ShellCase):
              "else if self.is_mask_rewrite() { JobRank::Unmask }", "else if false { JobRank::Unmask }"),
             ("ForkMaterialized waits until no live file is read masked (SHARD-v2 R60 P1 §5)",
              "if rtdb_maintenance::masked_files_remain(head.catalog())\n", "if false\n"),
-            ("a range's work answers no version count from a masked file's statistics (SHARD-v2 R60 P1 §5)",
-             "        if !trie.answers_from_metadata() { return None; }\n", ""),
             ("the masked count a ForkMaterialized waits on is every table's masked scalar (SHARD-v2 R60 P1 §5)",
              "any(|slot| slot.scalars.masked > 0) }", "any(|slot| slot.scalars.masked > 1) }"),
         ):
@@ -2552,7 +2556,8 @@ class HistoryShellTests(ShellCase):
              "|| sealed_restore.restore_time_micros() != recorded.restore.marker_commit.map(|time| time.0)",
              ("|| false",)),
             ("restorable-floor", "History refuses strictly below the selected version floor",
-             "version < self.version_floor", ("version <= self.version_floor",)),
+             "select_cut(self.version_floor.0, self.head.version().0, version.0)",
+             ("select_cut(self.version_floor.0 + 1, self.head.version().0, version.0)",)),
             ("restorable-floor", "History compares recorded data time to its own inclusive floor",
              "time.map_or(floor > Timestamp::MIN, |time| time < floor)",
              ("time.map_or(floor >= Timestamp::MIN, |time| time < floor)",

@@ -1194,7 +1194,7 @@ class WriterShellTests(ShellCase):
             ("every later batch in flight is drained behind a failure, and only batches no member holds are sent again, once",
              "matches!(failed, AppendFailed::Definite { .. })", "matches!(failed, _)"),
             ("every later batch in flight is drained behind a failure, and only batches no member holds are sent again, once",
-             "wall_ahead.is_some() || !resent && !stage.is_stopped()", "wall_ahead.is_some() || !stage.is_stopped()"),
+             "wall_ahead.is_some() || !*resent && !stage.is_stopped()", "wall_ahead.is_some() || !stage.is_stopped()"),
             ("a write behind an unknown failure is answered unknown, never withdrawn",
              "AppendFailed::Unknown(AttemptError::SegmentLog(error) | AttemptError::MayHold(error)) => interrupted(super::super::segment_log_error(error)),",
              "AppendFailed::Unknown(AttemptError::SegmentLog(error) | AttemptError::MayHold(_)) => withdrawn(),"),
@@ -1473,7 +1473,11 @@ class WriterShellTests(ShellCase):
              "self.end_generation_and_withdraw_from(0)",
              "Vec::new()"),
             ("a fresh conflict window starts at generation zero in a fresh random incarnation",
-             "incarnation: uuid::Uuid::new_v4().into_bytes(),\n                generation: 0,", "incarnation: [0; 16],\n                generation: 0,"),
+             "incarnation,\n                generation: 0,", "incarnation: [0; 16],\n                generation: 0,"),
+            ("each speculation draws a fresh random incarnation for its conflict window",
+             "conflicts: ConflictWindow::new(incarnation),", "conflicts: ConflictWindow::new([0; 16]),"),
+            ("a failure the writer recovers from once, after every batch behind it was answered",
+             "let error = failed_behind(failed);\n            for work in later {", "for work in later {"),
             ("a prefetched key is touched where a later write meets it, and a read at the cut's time by any write",
              "if range.valid_at().is_none() || written.iter()", "if written.iter()"),
             ("a prefetched key is touched where a later write meets it, and a read at the cut's time by any write",
@@ -1789,7 +1793,7 @@ class WriterShellTests(ShellCase):
             ("Some(held) if supersedes(held, pin) => Ok(HeldPin { expires: held.expires.max(pin.expires), ..pin }),",))
         for law, original, mutants in (
             ("inside its notice a repeat enrollment is a fresh hold, never the old grant",
-             "&& witnessed.lower() < CursorPinWindow::from_expiry(pin.expires).warn_at", ("&& true",)),
+             "&& rtdb_value::lapse::before(window.warn_at, witnessed_upper)", ("&& true",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
@@ -2713,9 +2717,9 @@ class WriterShellTests(ShellCase):
             ("either parked checkpoint retains a local undropped segment",
              "if end != checkpoint.through || chain != checkpoint.chain", "if end != checkpoint.through"),
             ("either parked checkpoint retains a local undropped segment",
-             "if key.is_tombstoned() {", "if true {"),
+             "if missing.is_some() && !latest.is_tombstoned() {", "if false {"),
             ("either parked checkpoint retains a local undropped segment",
-             "Ok(Some(SegmentRetirementProbe::Unresolved { key: rechecked, keeper: Some(refusal) }))", "Ok(None)"),
+             "return Err(SegmentRetirementProbe::unresolved_refusal(&latest, missing.as_ref()));", "Ok(None)"),
             ("a verified park selects Resume before seating the exact successor",
              "let successor_epoch = selected.successor_epoch;",
              "let successor_epoch = selected.cut.head_version;"),
@@ -2736,7 +2740,7 @@ class WriterShellTests(ShellCase):
             ("self.lifecycle(&call)?;\n        " + grant_roots, "Ok(Response::new(verbs::grant_roots(&self.directory(&call, None)?, &body)?))"))
         # A data directory read that checked a writer scope first would refuse a suspended database's evidence.
         scope = "self.unbound(&admitted, body.writer_epoch).bound_scope().await.map_err(pre)?;\n        "
-        dispatch = "let backend = self.heads(&admitted, body.writer_epoch)?;\n        let answer = run(&admitted, verbs::sealed_changes("
+        dispatch = "let backend = self.heads(&admitted, body.writer_epoch)?;\n        let answer = run_until(&admitted, self.0.monotonic.as_ref(), deadline, verbs::sealed_changes("
         self.check_rejected_replacements(
             "suspension", "data directory reads go directly to their evidence route", dispatch, (scope + dispatch,))
         for verb, law in (
@@ -2799,8 +2803,8 @@ class WriterShellTests(ShellCase):
             ("only the exact previous suspended cut advances erase verification and keeps the original fence",
              "verified_through: if merged_non_erase.is_none() {", "verified_through: if true {"),
             ("either parked checkpoint retains a local undropped segment",
-             "    let (CheckpointEvidence::Sealed { genesis, .. } | CheckpointEvidence::Committed { genesis, .. }) = &checkpoint.evidence;",
-             "    let CheckpointEvidence::Sealed { genesis, .. } = &checkpoint.evidence else { return Ok(None) };"),
+             "let genesis = checkpoint.genesis();\n        if !genesis.db.same_database(",
+             "let CheckpointEvidence::Sealed { genesis, .. } = &checkpoint.evidence else { return Ok(None) };\n        if !genesis.db.same_database("),
             ("a verified park selects Resume before seating the exact successor",
              "let ResumeCut { cut, fence_sealed, sealed } = self.heads.resume_cut(db, view.version, *fence).await?;",
              "let ResumeCut { cut, fence_sealed, sealed } = self.heads.resume_cut(db, view.version, SuspensionCut { head_version: view.version, ..*fence }).await?;"),
@@ -2852,11 +2856,11 @@ class WriterShellTests(ShellCase):
              "let snapshot = reading.monotonic.now();\n                let scope = if speculative {",
              "let scope = if speculative {"),
             ("reads check the writer scope after capturing each chunk",
-             "\n    async fn read(&self, request: DecodedRead) -> Outcome<AdapterRead> {",
-             "\n    pub(crate) async fn read(&self, request: DecodedRead) -> Outcome<AdapterRead> {"),
+             "\n    async fn read(&self, request: DecodedRead) -> std::result::Result<AdapterRead, CheckedReadFailure> {",
+             "\n    pub(crate) async fn read(&self, request: DecodedRead) -> std::result::Result<AdapterRead, CheckedReadFailure> {"),
             ("a read publishes its delivery view only for a page that passed its checked read",
-             "let read = reading.checked_read(request).await?;",
-             "let read = reading.read(request).await?;"),
+             "let read = match reading.checked_read_outcome(request).await {",
+             "let read = match reading.read(request).await {"),
             ("a read publishes its delivery view only for a page that passed its checked read",
              "                    if page.is_ok() {\n",
              "                    if true {\n"),
@@ -2905,7 +2909,7 @@ class WriterShellTests(ShellCase):
              "self.require_scope_admitting(epoch, None, granted_kind(request, true)?).await"),
             # The granted order checks the write kind's scope: a suspension blocks the granted erasure.
             ("a serial grant checks the scope using its erase rights",
-             "self.require_granted_scope(request, epoch, erases).await.map_err(Anomaly::with_prior_use_unknown)?;",
+             "Box::pin(self.require_granted_scope(request, epoch, erases)).await.map_err(Anomaly::with_prior_use_unknown)?;",
              "self.require_scope(epoch).await?;"),
             # The adapter's grant is dropped on the way to the decision, or a serving grant erases.
             ("a typed submission carries its grant to ordered admission", "grant: grant.as_ref(),", "grant: None,"),
@@ -3088,7 +3092,11 @@ class WriterShellTests(ShellCase):
              "let admission = self.seat.admission.suspension;",
              "let admission = WriterAdmission::Serving { retired_through: 0 };"),
             ("suspension", "writer scope is checked against the held admission and the live writer seat",
-             "seat.writer.observe_head(log).await", "cached_head(log).await"),
+             "seat.head_epoch().await", "cached_head(log).await"),
+            ("suspension", "the scope epoch is the seat's own only while it holds or owns the head",
+             "Ok((if owns_head { self.epoch.0 } else { recorded }, owns_head))", "Ok((self.epoch.0, owns_head))"),
+            ("suspension", "a retirement probe samples the exact key after its description attempt",
+             "let key = self.segment_key_state(db, id).await;", "let key = SegmentKeyState::Absent;"),
             ("seat-roll", "the segment lease checks monotonic elapsed time and both fence signals",
              "elapsed.checked_add(margin)? < quiet", "elapsed < quiet"),
             ("seat-roll", "the segment lease checks monotonic elapsed time and both fence signals",
@@ -3110,8 +3118,8 @@ class WriterShellTests(ShellCase):
             ("scoped-delivery", "a move invalidates the segment lease before sending its voluntary fence",
              "seat.stand().mark_fenced();\n            let (end, _)", "let (end, _)"),
             ("scoped-delivery", "the read handoff still checks its custody delivery grant",
-             "handoff(&egress, grant.into_transport(), authority, cutoff.clone())?;\n                }\n                yield reply;",
-             "}\n                yield reply;"),
+             "handoff(&egress, grant.into_transport(), authority, cutoff.clone())?;\n                    trace_page(&service, &database, &reply);",
+             "trace_page(&service, &database, &reply);"),
             ("scoped-delivery", "the read handoff still checks its custody delivery grant",
              "service.check_read(&admitted, &database)?;\n                    handoff(", "handoff("),
             ("scoped-delivery", "the read handoff still checks its custody delivery grant",

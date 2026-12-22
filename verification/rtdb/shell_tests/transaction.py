@@ -648,8 +648,8 @@ class TransactionShellTests(ShellCase):
         law = "fusion carries the witnessed dependencies of every component read"
         self.check_rejected_replacements(
             "derived-read-footprint", law,
-            "footprints.push(page.footprint);",
-            ("if component.weight.0 == 0.0 { continue; }\n            footprints.push(page.footprint);",),
+            "footprints.push(page.footprint.clone());",
+            ("if component.weight.0 == 0.0 { continue; }\n            footprints.push(page.footprint.clone());",),
         )
         self.check_rejected_replacements(
             "derived-read-footprint", law,
@@ -695,9 +695,9 @@ class TransactionShellTests(ShellCase):
     def test_a_witnessed_guard_checks_ordered_signed_commits_at_the_predecessor(self):
         self.check_rejected_replacements(
             "derived-read-footprint", "one matcher judges every complete signed commit in version order (SHARD-v2 ix-guard)",
-            "matcher.commit(&writes, new_member, |_, _| true, |_| true) == Matched::Recheck",
-            ("false", "matcher.commit(&writes, new_member, |_, _| false, |_| true) == Matched::Recheck",
-             "matcher.commit(&writes, false, |_, _| true, |_| true) == Matched::Recheck"),
+            "(new_member || matcher.commit(&writes, |_, _| true, |_| true) == Matched::Recheck)",
+            ("(new_member)", "(new_member || matcher.commit(&writes, |_, _| false, |_| true) == Matched::Recheck)",
+             "(matcher.commit(&writes, |_, _| true, |_| true) == Matched::Recheck)"),
         )
         self.check_rejected_replacements(
             "derived-read-footprint", "the ordered judge matches authenticated witness evidence from complete commits",
@@ -706,7 +706,7 @@ class TransactionShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "derived-read-footprint", "the ordered decision routes authenticated witness evidence to its complete-commit judge",
-            "Some(Ok(OpenedWitness::Derived(witness))) => witnessed_changes(view, &self.definitions, witness, request.visibility.read_scope(), false)?,",
+            "Some(Ok(OpenedWitness::Derived(witness))) => witnessed_changes(view, &self.definitions, witness, request.visibility.read_scope(), None)?,",
             ("Some(Ok(OpenedWitness::Derived(_))) => WitnessCheck::Checked { first: None, expiry: None },",),
         )
 
@@ -737,11 +737,11 @@ class TransactionShellTests(ShellCase):
         for law, original, mutants in (
             (live, "(Sections::Summary(_, summary), Use::Live)", ("(Sections::Summary(_, summary), Use::Unchanged)",)),
             (live, "keys.contains_candidate(&entry.key) && residual(entry)", ("residual(entry)",)),
-            (count, "delta += entry.signed_summary().rows;", ("delta += i128::from(entry.summary.rows);",)),
-            (count, "delta += entry.signed_summary().rows;\n                    after = after.combine(ContributorDigest::signed(entry));",
-             ("delta += entry.signed_summary().rows;\n                    after = *contributors;",)),
-            (count, "(i128::from(*count) + delta, after) != (i128::from(*count), *contributors)", ("delta != 0", "after != *contributors")),
-            (groups, "answer(inputs) != before", ("true",)),
+            (count, "delta.checked_add(entry.signed_summary().rows)", ("delta.checked_add(i128::from(entry.summary.rows))",)),
+            (count, "delta = next;\n                    after = after.combine(ContributorDigest::signed(entry));",
+             ("delta = next;\n                    after = *contributors;",)),
+            (count, "i128::from(*count).checked_add(delta) != Some(i128::from(*count)) || after != *contributors", ("delta != 0", "after != *contributors")),
+            (groups, "answer(next).is_some_and(|after| after == before)", ("true", "answer(next).is_some()")),
             (groups, "Self::Total(total) => return total.commit(entries, kept_rows)", ("Self::Total(_) => return Effect::Stable",)),
             (totals, "rtdb_index::total::observed_sum(before, *overflow) != rtdb_index::total::observed_sum(after, *overflow)", ("before != after",)),
         ):
@@ -752,9 +752,8 @@ class TransactionShellTests(ShellCase):
         totals = "total witnesses compare both value and contributor changes after netting all signs"
         seed = "summary clock seeds preserve the originating version when deriving each slice"
         for law, original, mutants in (
-            (groups, "return if after == *contributors { Effect::Stable } else { Effect::Recheck };",
-             ("return Effect::Stable;", "return Effect::Recheck;")),
-            (groups, "answer(inputs) != before || after != *contributors", ("answer(inputs) != before",)),
+            (groups, "if after != *contributors { return Effect::Recheck; }\n                !maintain_groups(inputs, keys, measures, deltas)",
+             ("!maintain_groups(inputs, keys, measures, deltas)", "if after != *contributors { return Effect::Recheck; }\n                false")),
             (totals, "let mut changed = delta.rows + kept_rows != 0 || after_contributors != *contributors;",
              ("let mut changed = true;", "let mut changed = delta.rows + kept_rows != 0;")),
             (seed, "let image = Image { row, version };", ("let image = Image { row, version: synthetic };",)),
@@ -912,14 +911,14 @@ class TransactionShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             shell, at_cut,
-            ".filter(|(position, _)| *position <= through.0)",
-            (".filter(|(position, _)| *position >= through.0)", ".filter(|(_position, _)| true)"),
+            "let needed = |at: &u64| *at <= through.0 && first_change.is_none_or(|change| *at < change.0);",
+            ("let needed = |at: &u64| first_change.is_none_or(|change| *at < change.0);",
+             "let needed = |at: &u64| *at <= through.0;",
+             "let needed = |at: &u64| *at <= through.0 && first_change.is_none_or(|change| *at <= change.0);"),
         )
-        for kind in ("router", "epoch"):
-            self.check_rejected_replacements(
-                shell, at_cut, f"part.{kind}.filter(|version| *version <= through)",
-                (f"part.{kind}",),
-            )
+        self.check_rejected_replacements(
+            shell, at_cut, ".min().filter(|at| *at <= through);", (".min();",),
+        )
         self.check_rejected_replacements(
             shell, "a part's stale definition, erase or restore invalidates at any version",
             "if let Some(conflict) = conflict {\n        return Ok(super::LiveWitness::Invalidated { at: conflict.min(through) });",
@@ -930,8 +929,7 @@ class TransactionShellTests(ShellCase):
         for original, mutants in (
             ("return Ok(super::LiveWitness::Invalidated { at: Version(position) });",
              ("return Ok(super::LiveWitness::Invalidated { at: through });",)),
-            ("if unordered.is_some_and(|at| at.0 <= position) { break; }", ("",)),
-            ("return Ok(super::LiveWitness::Invalidated { at: unordered.unwrap_or(through) });",
+            ("return Ok(super::LiveWitness::Invalidated { at: first_change.unwrap_or(through) });",
              ("return Ok(super::LiveWitness::Invalidated { at: through });",)),
             ("(Some(at), _) => super::LiveWitness::Invalidated { at },",
              ("(Some(_), _) => super::LiveWitness::Invalidated { at: through },",)),
@@ -1055,7 +1053,8 @@ class TransactionShellTests(ShellCase):
             (fixed, "inverse.sign = match entry.sign { Sign::Plus => Sign::Minus, Sign::Minus => Sign::Plus };", ("inverse.sign = entry.sign;",)),
             (fixed, "self.due(time, entries);", ("0;",)),
             (merged, "summary_slices.extend(part.summary_slices);", ("drop(part.summary_slices);",)),
-            (merged, "clock.commit(time, writes, kept_commits.remove(&position).unwrap_or_default(), new_member, &mut matcher) == Matched::Recheck", ("false",)),
+            (merged, "(new_member || clock.commit(time, writes, kept_commits.remove(&position).unwrap_or_default(), &mut matcher) == Matched::Recheck)",
+             ("(new_member)", "(clock.commit(time, writes, kept_commits.remove(&position).unwrap_or_default(), &mut matcher) == Matched::Recheck)")),
             (merged, "clock.advance(now, &mut matcher) == Matched::Recheck", ("false",)),
         ):
             self.check_rejected_replacements("derived-read-footprint", law, original, mutants)
@@ -2558,7 +2557,7 @@ class TransactionShellTests(ShellCase):
             ("the complete part tree must have the declared page sequence",
              "        if !sequence.complete() {", "        if false {"),
             ("the protected page charge uses the canonical reference count",
-             "reference_bytes(body_bytes)", "reference_bytes(0)"),
+             "extensions::charge(\n            body_bytes, protected,", "extensions::charge(\n            0, protected,"),
             ("protected staged pages authenticate each chunk against its reference",
              " || cow_page::digest(&bytes) != page.digest", ""),
             ("protected staged pages form one complete ordered sequence of distinct allocations",
@@ -2674,8 +2673,8 @@ class TransactionShellTests(ShellCase):
             ("checkpoint retirement compares the old and new staging graphs",
              "into.retired.extend(old.difference(&new).cloned());", ""),
             ("the staging keyring publishes before ordering the root edit",
-             "            Some(edit) => {\n                pages.finish().await?;\n                edit",
-             "            Some(edit) => {\n                edit"),
+             "pages.finish().await?;\n            self.commit_staging_root(",
+             "self.commit_staging_root("),
             ("Abandon publishes its keyring before ordering its release",
               "        pages.finish().await?;\n        self.commit_staging_root(admission, id, edit.at_stage_decision(at, None)?, StagingRootInstall::Abandon).await?;",
              "        self.commit_staging_root(admission, id, edit.at_stage_decision(at, None)?, StagingRootInstall::Abandon).await?;"),
@@ -4558,21 +4557,32 @@ class TransactionShellTests(ShellCase):
     def test_primary_row_page_cannot_decode_or_retain_without_allowance(self):
         window = "a Rows window cannot materialize beyond the limit plus one block"
         reader = "a Rows window's reader charges every row, retained version and history header to its allowance"
+        page = "a persisted page is charged to the row window before it is decoded"
         for law, original, replacement in (
-            (window, "Self { unread: rows, unretained: rows, unexamined_history: rows }",
-             "Self { unread: usize::MAX, unretained: rows, unexamined_history: rows }"),
-            (reader, "allowance.read(1)?;", "let _ = allowance;"),
-            (reader, "allowance.read(keyed[*trie].page_rows(*page, &self.memory).await?)?;", "let _ = allowance;"),
-            (reader, "allowance.read(keyed.page_rows(page, &self.memory).await?)?;", "let _ = allowance;"),
+            (window, "unread: rows,", "unread: usize::MAX,"),
+            (window, "unread_persisted: persisted_rows,", "unread_persisted: usize::MAX,"),
+            (window, "unexamined_history: rows,", "unexamined_history: usize::MAX,"),
+            (reader, "allowance.read(1)?; }\n                        live_runs[run].next();", "}\n                        live_runs[run].next();"),
+            (reader, "event_page(*page, &self.memory, Some(&identity), window)", "event_page(*page, &self.memory, Some(&identity), None)"),
+            (reader, "keyed.event_page_with_order(page, &self.memory, None, window)", "keyed.event_page_with_order(page, &self.memory, None, None)"),
+            (reader, "keyed[trie].event_page_with_order(page, &self.memory, None, window)", "keyed[trie].event_page_with_order(page, &self.memory, None, None)"),
+            (page, "window.read_persisted(opened.file.page_rows(page)?)?;", ""),
+            (page, "window.read_persisted(self.opened_page_rows(page, memory, reader).await?)?;", ""),
             (reader, "allowance.retain()?;", "let _ = allowance;"),
             (reader, "allowance.examine_history_header()?;", "let _ = allowance;"),
         ):
             self.check_rejected_replacements("primary-row-page", law, original, (replacement,))
 
+    def test_a_condition_add_has_no_binding_for_stage_to_miss(self):
+        self.check_rejected_replacements(
+            "staged-publication", "a condition's adds carry no unit binding for Stage to miss",
+            "add.overflow == Overflow::Refuse && add.bindings.is_empty()", ("add.overflow == Overflow::Refuse",),
+        )
+
     def test_primary_row_page_stops_after_the_window_in_both_sources(self):
         for law, original, replacement in (
             ("primary Rows seek a bounded window after the storage key",
-             "else { seek::row_point(key).1 }", "else { key.to_vec() }"),
+             "else { seek::after_row(key) }", "else { key.to_vec() }"),
             ("primary Rows seek a bounded window after the storage key",
              "ranges(query, source.reads_point_cells(&defined.def.table.table_ref()), destinations, physical_after, reverse)",
              "ranges(query, source.reads_point_cells(&defined.def.table.table_ref()), destinations, None, reverse)"),
@@ -4585,18 +4595,23 @@ class TransactionShellTests(ShellCase):
             ("primary Rows seek a bounded window after the storage key",
              "if !more_keys { return Ok(Self::Exhausted); }",
              "if more_keys { return Ok(Self::Exhausted); }"),
+            ("a primary walk ends one candidate past its limit and refuses an unfinished window",
+             "NonZeroUsize::new(self.limit.get() + 1 - self.candidates)?", "NonZeroUsize::new(self.limit.get() + 1)?"),
+            ("a primary walk ends one candidate past its limit and refuses an unfinished window",
+             "self.candidates += usize::from(counts);", "let _ = counts;"),
             ("hosted primary Rows share one allowance across ranges and stop after one lookahead",
-             "let Some(remaining) = NonZeroUsize::new(wanted - window.candidates)",
-             "let Some(remaining) = NonZeroUsize::new(wanted)"),
+             "wanted: Some(remaining.get()) };\n            let found", "wanted: None };\n            let found"),
+            ("hosted primary Rows share one allowance across ranges and stop after one lookahead",
+             "if !found.exhausted { break; }\n            walk.drained(range)?;", ""),
             ("embedded primary Rows hydrate only the bounded ordered prefix",
-             "in ordered {\n                if window.candidates == wanted { break; }", "in ordered {"),
+             "if walk.current().is_none() { return Ok(window); }", ""),
             ("ordinary Rows selects a bounded row plan before the scalar read ranges",
              "if matches!(operators[number], PageOperator::PrimaryRows) {", "if false {"),
             ("ordinary Rows selects a bounded row plan before the scalar read ranges",
              "let selected = selected.into_iter().filter(|(number, _)| {\n            matches!(operators[*number], PageOperator::Scalar)",
              "let selected = selected.into_iter().filter(|(number, _)| {\n            matches!(operators[*number], PageOperator::Scalar | PageOperator::PrimaryRows)"),
             ("recorded Rows carry their bounded erasure evidence without a second data seek",
-             "if access != RowAccess::Hidden && !matches!(self.query.shape, Shape::Rows { .. } | Shape::PrimaryRows { .. }) {", "if access != RowAccess::Hidden {"),
+             "if access != RowAccess::Hidden && !matches!(self.query.shape, Shape::InstantSeries { .. } | Shape::Rows { .. } | Shape::PrimaryRows { .. }) {", "if access != RowAccess::Hidden {"),
             ("recorded Rows carry their bounded erasure evidence without a second data seek",
              "let Some(erasure) = answer.row_erasure.clone() else { return Ok(None); };",
              "let erasure = answer.row_erasure.clone().unwrap_or_default();"),

@@ -3494,8 +3494,8 @@ class ControlPlaneShellTests(ShellCase):
              "                HeadAnnex::decode(&current.annex).ok_or_else(malformed)?;",
              "HeadAnnex::decode(&next.annex).ok_or_else(malformed)?;"),
             ("cold restore validates the exact base annex before the register claim",
-             "HeadAnnex::decode(&base.annex).ok_or(Refusal::Corrupted)?;\n            let staged = PendingRestore",
-             "let staged = PendingRestore"),
+             "HeadAnnex::decode(&base.annex).ok_or(Refusal::Corrupted)?;\n            if !restore::claim_room(",
+             "if !restore::claim_room("),
         ):
             self.check_rejected_replacements("scoped-delivery", law, original, (mutant,))
 
@@ -4387,7 +4387,9 @@ class ControlPlaneShellTests(ShellCase):
             ("a declared loss awaits the quiet window before birthing its successor and sealing the lost head",
              "self.heads.await_quiet(db).await?;", ""),
             ("a declared loss checks confirmed operator evidence before sealing",
-             "decide::check_loss_evidence(&order.evidence)?;", ""),
+             "decide::check_loss_evidence(evidence)?;", ""),
+            ("a declared loss checks confirmed operator evidence before sealing",
+             "self.admit_loss(db, version, successor, &order.evidence).await?;", "self.observe(db).await?;"),
         ):
             self.check_rejected_replacements("scoped-delivery", law, original, (replacement,))
 
@@ -4395,10 +4397,10 @@ class ControlPlaneShellTests(ShellCase):
         law = "a log tier takes only the keepers' non-zero q as its writer silence"
         for original, replacement in (
             # Drop the equality: a writer silence other than the keepers' q is accepted.
-            ("if config.quiet.as_millis() != u128::from(quiet_ms) || quiet_ms == 0 {", "if quiet_ms == 0 {"),
+            ("if config.quiet != Duration::from_millis(quiet_ms) || quiet_ms == 0 {", "if quiet_ms == 0 {"),
             # Drop the non-zero check: a zero q (and so a zero writer silence) is accepted.
-            ("if config.quiet.as_millis() != u128::from(quiet_ms) || quiet_ms == 0 {",
-             "if config.quiet.as_millis() != u128::from(quiet_ms) {"),
+            ("if config.quiet != Duration::from_millis(quiet_ms) || quiet_ms == 0 {",
+             "if config.quiet != Duration::from_millis(quiet_ms) {"),
         ):
             self.check_rejected_replacements("scoped-delivery", law, original, (replacement,))
 

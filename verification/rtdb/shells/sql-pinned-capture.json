@@ -108,7 +108,7 @@
         "rust/crates/query/src/context/snapshot.rs"
       ],
       "require": {
-        "a placed SQL scan uses the pinned time and keeps the statement cap": "if partition\\.contains_table\\(table\\)\\s*\\{\\s*include_table_oid\\(&mut\\s*oid,\\s*partition,\\s*table\\)\\?;",
+        "a placed SQL scan uses the pinned time and keeps the statement cap": "pub\\s*fn\\s*system_limit\\(&self,\\s*cap:\\s*Option<Timestamp>\\)\\s*->\\s*Option<Timestamp>\\s*\\{\\s*self\\.basis\\(\\)\\.and_then\\(\\|basis\\|\\s*basis\\.system_limit\\(cap\\)\\)[\\s\\S]*?if\\s*let\\s*ReadStage::Catalog\\s*\\{\\s*reopen_cap,\\s*\\.\\.\\s*\\}\\s*=\\s*&mut\\s*self\\.stage\\s*\\{\\s*\\*reopen_cap\\s*=\\s*Some\\(reopen_cap\\.map_or\\(cap,\\s*\\|held\\|\\s*held\\.min\\(cap\\)\\)\\);[\\s\\S]*?let\\s*effective\\s*=\\s*snapshot\\.tx_basis\\(\\)\\.map\\(\\|head\\|\\s*\\{\\s*let\\s*next\\s*=\\s*snapshot\\.system_time_cap\\(\\)\\.unwrap_or\\(head\\.system_time\\)\\.min\\(cap\\);\\s*if\\s*shared\\s*\\{\\s*next\\.min\\(head\\.system_time\\)\\s*\\}\\s*else\\s*\\{\\s*next\\s*\\}\\s*\\}\\);\\s*\\*partition\\s*=\\s*partition\\.clone\\(\\)\\.with_system_time_cap\\(effective\\)\\?;",
         "the SQL planner reads claims from the captured declarations": "self\\.partitions\\(\\)\\.iter\\(\\)\\.flat_map\\(Partition::index_declarations\\)"
       }
     },
