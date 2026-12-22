@@ -239,6 +239,24 @@ impl<'a> Origin<'a> {
         Some(complete)
     }
 
+    /// Once the key and cut have been read, the following field can
+    /// supply only the signed time and the bytes left for the answer.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.is_none() == integer(next@, 24).is_none(),
+        out matches Some((origin, rest)) ==>
+            origin.key == key && origin.database == database && origin.position == position &&
+            (integer(next@, 24) matches Some((code, suffix)) &&
+                origin.time == varint::decoded_signed(code) && suffix == rest@) &&
+            next@ == number(24, varint::encoded_signed(origin.time)) + rest@,
+    ))]
+    fn read_time(
+        key: &'a [u8], database: [u8; 16], position: u64, next: &'a [u8],
+    ) -> Option<(Self, &'a [u8])> {
+        let (code, answer) = read(next, 24)?;
+        let origin = Self { key, database, position, time: varint::unzigzag(code) };
+        Some((origin, answer))
+    }
+
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out matches Some((origin, rest)) ==> parse(input@) == Some((origin.stamp(), rest@))
             && input@ == prefix(origin.stamp()) + rest@,
@@ -248,13 +266,9 @@ impl<'a> Origin<'a> {
         let (key, rest) = submessage::split(input, 10)?;
         let (cut, next) = submessage::split(rest, 18)?;
         let (database, position) = read_cut(cut)?;
-        let (code, answer) = read(next, 24)?;
-        let origin = Self { key, database, position, time: varint::unzigzag(code) };
+        let (origin, answer) = Self::read_time(key, database, position, next)?;
         #[cfg(verus_keep_ghost)]
-        proof! {
-            assert(next@ == number(24, varint::encoded_signed(origin.time)) + answer@);
-            prefix_parts(origin.stamp(), answer@);
-        }
+        proof! { prefix_parts(origin.stamp(), answer@); }
         Some((origin, answer))
     }
 }
