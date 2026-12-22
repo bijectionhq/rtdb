@@ -104,9 +104,8 @@ impl LifecycleApi {
     async fn resolve_name_for_db(&self, db: Db) -> Result<DatabaseName> {
         if let Some(binding) = self.desk.records().binding(self.desk.cell(), db).await?
             && let Some(name) = binding.birth.name.as_deref()
-            && let Ok(parsed) = DatabaseName::parse(name)
         {
-            return Ok(parsed);
+            return DatabaseName::parse(name);
         }
         DatabaseName::parse(&db.to_string())
     }

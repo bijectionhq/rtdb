@@ -3435,3 +3435,4 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes Verus `kind_summary` (6 laws, 4 controls), Lean `RTDB.Read.FileReach` (`kindHeld_covers`, `holdsOnly_sound`, `incomplete_summary_misses`) and `cargo test -p rtdb-format kind_summary metadata` plus `-p rtdb-query-scan page_metadata`.
 - fix(log): a pool keeps its hold on a database whose register shows no head. `keeps_segments_in_this_pool` answered "none", which let the pool release the hold that protects the segments on its keepers.
   Owes the build and tests of `rtdb-log`, `rtdb-cell` and `rtdb-host`. No test holds a database without a head.
+- fix(adapter): a recorded name that does not parse refuses a lifecycle act, where policy judged the database under its id. Owes the build of `rtdb-adapter-server`.
