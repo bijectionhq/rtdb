@@ -23,7 +23,9 @@ pub use home_archive::{HOME_OWNER,
 
 const ARCHIVE_PAGE: usize = 128;
 pub(super) use packs::PACK_RECORDS;
-pub(crate) use packs::{FullEvidence, RolledEvidence, packs_due};
+#[cfg(test)]
+pub(crate) use packs::KEPT_EVIDENCE_QUOTAS;
+pub(crate) use packs::{FullEvidence, RolledEvidence, evidence_has_room, packs_due};
 #[cfg(verus_keep_ghost)]
 pub(crate) use packs::obligations;
 

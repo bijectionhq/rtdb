@@ -2345,6 +2345,8 @@ async fn start_cut(database: &mut WriterCore) -> Option<CutTask> {
 /// Runs one step of the log's relief path at a settled prefix, and returns the upload it began.
 async fn relieve_log(database: &mut WriterCore, step: Relief) -> Option<CutTask> {
     let epoch = database.settled_prefix().ok()?.authority;
+    // Beside every step, so a step that keeps failing cannot hide that collection made room.
+    if database.evidence_unmeasured() { database.measure_evidence(); }
     let done = match step {
         // A floor raise the boundary root would absorb unseen finishes first, and may publish that root itself.
         Relief::Publish => match Box::pin(database.flush_writer().finish_raised_floor(epoch)).await {
@@ -2359,6 +2361,7 @@ async fn relieve_log(database: &mut WriterCore, step: Relief) -> Option<CutTask>
             if rolled == super::Roll::Lost { database.writes().withdraw_writer(); }
         }),
         Relief::Drop => Box::pin(database.flush_writer().cover_rolled(epoch)).await,
+        Relief::Measure => Ok(()),
         Relief::Probe => Box::pin(database.writes().append_control(epoch, Record::Beacon)).await,
     };
     if let Err(error) = done {
@@ -3630,6 +3633,7 @@ impl WriteView<'_> {
             byte_limit: self.database.db_log.quota_bytes(),
             retained_bytes: state.retained_bytes(),
             crowded: self.database.log_crowded(),
+            evidence_has_room: self.database.evidence_has_room(),
         }
     }
 

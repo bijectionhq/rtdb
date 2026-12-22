@@ -56,6 +56,7 @@
     "proof::publish_order::Due::full": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
     "proof::publish_order::Due::kept": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
     "proof::packs::packs_due": "rust/crates/writer/src/pipeline/cut_evidence/packs.rs",
+    "proof::packs::evidence_has_room": "rust/crates/writer/src/pipeline/cut_evidence/packs.rs",
     "proof::packs::RolledEvidence::kept": "rust/crates/writer/src/pipeline/cut_evidence/packs.rs",
     "proof::packs::RolledEvidence::epoch": "rust/crates/writer/src/pipeline/cut_evidence/packs.rs",
     "proof::packs::FullEvidence::kept": "rust/crates/writer/src/pipeline/cut_evidence/packs.rs",
@@ -3715,6 +3716,8 @@
         "category": "postcondition not satisfied"
       }]
     },
+    "evidence_limit_inclusive": {"mutate": [{"file": "rust/crates/writer/src/pipeline/cut_evidence/packs.rs", "find": "Some(quota) => kept / KEPT_EVIDENCE_QUOTAS < quota,", "replace": "Some(quota) => kept / KEPT_EVIDENCE_QUOTAS <= quota,"}], "expect": [{"file": "rust/crates/writer/src/pipeline/cut_evidence/packs.rs", "function": "evidence_has_room", "category": "postcondition not satisfied"}]},
+    "evidence_unlimited": {"mutate": [{"file": "rust/crates/writer/src/pipeline/cut_evidence/packs.rs", "find": "Some(quota) => kept / KEPT_EVIDENCE_QUOTAS < quota,", "replace": "Some(_) => true,"}], "expect": [{"file": "rust/crates/writer/src/pipeline/cut_evidence/packs.rs", "function": "evidence_has_room", "category": "postcondition not satisfied"}]},
     "packs_rolled_strict": {
       "mutate": [{
         "file": "rust/crates/writer/src/pipeline/cut_evidence/packs.rs",

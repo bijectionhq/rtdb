@@ -23,6 +23,19 @@ that the owed bytes and the flush cycle fit `T / 4 - r`.
 
 namespace RTDB.Writer.LogHeadroom
 
+/-- `evidence_has_room` (rust/crates/writer/src/pipeline/cut_evidence/packs.rs): the second condition on a client append,
+for `kept` bytes of retry evidence below the history floor. Its Verus contract states the right side of `room_iff`. -/
+def room (T kept : Nat) : Bool := decide (kept / 48 < T)
+
+theorem room_iff (T kept : Nat) : room T kept = true ↔ kept < 48 * T := by
+  simp only [room, decide_eq_true_eq]
+  omega
+
+/-- Control: evidence at its limit leaves no room. -/
+theorem full_has_no_room (T : Nat) : room T (48 * T) = false := by
+  simp only [room, decide_eq_false_iff_not]
+  omega
+
 /-- `LogAppend`, lowest ceiling first.
 `client` holds application batches, history pin placements and renewals (a cursor pin's acknowledgement advance
 included), and turn reservations and redemptions.

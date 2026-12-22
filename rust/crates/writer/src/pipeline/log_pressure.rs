@@ -64,6 +64,8 @@ pub(super) enum Relief {
     Drop,
     /// Append a Beacon to learn whether the keepers still lack space: only an append's answer says so.
     Probe,
+    /// Measure the evidence kept below the history floor. It releases no log, so it comes after every step that does.
+    Measure,
 }
 
 impl LogLoad {
@@ -189,7 +191,7 @@ impl super::WriterCore {
         self.settled_prefix().ok()?;
         let mut load = self.log_load()?;
         load.cut &= !after_cut;
-        let step = load.relief()?;
+        let step = load.relief().or_else(|| self.evidence_unmeasured().then_some(Relief::Measure))?;
         let stand = self.db_log.seat()?.stand();
         Some(ReliefMark {
             step, segment: stand.segment.genesis.base, floor: stand.floor(),

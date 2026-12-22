@@ -37,6 +37,25 @@ pub(crate) fn packs_due(before: u64, through: u64, segment_base: u64) -> (bool, 
     (rolled, from / PACK_RECORDS < to / PACK_RECORDS)
 }
 
+/// How many times the retained-log quota the archive may keep below the history floor before client writes wait.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(crate) const KEPT_EVIDENCE_QUOTAS: u64 = 48;
+
+/// Whether a database that keeps `kept` bytes of evidence below its history floor may take client writes under the retained-log
+/// quota `quota`. Without a quota nothing is limited.
+///
+/// The answer is about new writes only. It never lets evidence go: a pack leaves when `Archive::evidence_bound` says that no
+/// retry can need it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (quota matches Some(quota) ==> kept < KEPT_EVIDENCE_QUOTAS * quota),
+))]
+pub(crate) fn evidence_has_room(kept: u64, quota: Option<u64>) -> bool {
+    match quota {
+        None => true,
+        Some(quota) => kept / KEPT_EVIDENCE_QUOTAS < quota,
+    }
+}
+
 /// The fenced predecessor segments' packs were kept, under the writer at `epoch`.
 pub(crate) struct RolledEvidence {
     epoch: u64,

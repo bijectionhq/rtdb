@@ -3214,13 +3214,14 @@ async fn a_dropped_databases_uncertified_generation_gap_is_kept_until_it_is_cert
         "{}/manifest", rtdb_reclaim_ledger::receipt_seals::prefix(storage.domain_name(), DATABASE),
     )).unwrap();
     let sealing = |packs: &[(u64, u64)]| {
-        let mut bytes = b"RTDB-SEAL-INDEX\x01".to_vec();
+        let mut bytes = b"RTDB-SEAL-INDEX\x02".to_vec();
         bytes.extend_from_slice(&0_u64.to_be_bytes());
         for (segment, &(first, last)) in packs.iter().enumerate() {
             bytes.extend_from_slice(&first.to_be_bytes());
             bytes.extend_from_slice(&last.to_be_bytes());
             bytes.extend_from_slice(&(segment as u128 + 1).to_be_bytes());
             bytes.push(0);
+            bytes.extend_from_slice(&1_u64.to_be_bytes());
         }
         bytes::Bytes::from(bytes)
     };

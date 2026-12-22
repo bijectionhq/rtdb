@@ -1,0 +1,81 @@
+//! How much evidence a database keeps below its history floor, as its writer last measured it.
+//!
+//! A raised floor ends the reads of the cuts it passes. The packs of those cuts stay until the horizon of every retry decided
+//! there has passed, so only new writes can be held back when they grow past the limit
+//! ([`super::cut_evidence::evidence_has_room`]).
+//!
+//! The stock grows when the floor passes packs and falls when collection deletes them. Only this writer raises the floor of an
+//! awake database, so it measures after each raise. While the stock is over the limit it measures again until collection has
+//! made room.
+
+use std::sync::{Arc, Mutex, PoisonError};
+
+use logkeeper_contract::{Head, Lsn, Versioned};
+use tokio_util::task::AbortOnDropHandle;
+
+use rtdb_reclaim_ledger::seal_archive::Archive;
+
+#[derive(Clone, Copy, Debug, Default)]
+struct Stock {
+    /// The archive's floor, as the head annex records it.
+    floor: Lsn,
+    /// What lay below the floor at the last measure.
+    bytes: u64,
+    /// The floor moved since the last measure.
+    stale: bool,
+}
+
+#[derive(Default)]
+pub(super) struct KeptEvidence {
+    stock: Arc<Mutex<Stock>>,
+    measuring: Option<AbortOnDropHandle<()>>,
+}
+
+impl KeptEvidence {
+    fn stock(&self) -> Stock { *self.stock.lock().unwrap_or_else(PoisonError::into_inner) }
+
+    /// Takes the archive floor that `head` carries after a raise.
+    pub(super) fn floor_raised(&self, head: &Versioned<Head>) {
+        let Ok(Some(floor)) = rtdb_log::restorable_floor::RestorableFloor::recorded_lsn(head) else { return };
+        let mut stock = self.stock.lock().unwrap_or_else(PoisonError::into_inner);
+        if floor > stock.floor { (stock.floor, stock.stale) = (floor, true); }
+    }
+
+    pub(super) fn bytes(&self) -> u64 { self.stock().bytes }
+
+    #[cfg(test)]
+    pub(super) fn measured(&self, bytes: u64) { self.stock.lock().unwrap().bytes = bytes; }
+}
+
+impl super::WriterCore {
+    /// Whether the evidence kept below the floor leaves room for client writes.
+    pub(super) fn evidence_has_room(&self) -> bool {
+        super::cut_evidence::evidence_has_room(self.kept_evidence.bytes(), self.db_log.quota_bytes())
+    }
+
+    /// Whether the stock needs a measure: the floor moved, or the limit holds writes back and collection may have made room.
+    pub(super) fn evidence_unmeasured(&self) -> bool {
+        self.db_log.quota_bytes().is_some() && (self.kept_evidence.stock().stale || !self.evidence_has_room())
+    }
+
+    /// Measures the stock beside the writer. A failed read leaves the last measure in force and is tried again.
+    pub(super) fn measure_evidence(&mut self) {
+        if self.kept_evidence.measuring.as_ref().is_some_and(|task| !task.is_finished()) { return; }
+        let (store, domain) = (Arc::clone(&self.store), self.options.domain.clone());
+        let (database, replication) = (self.options.database, self.db_log.replication());
+        let stock = Arc::clone(&self.kept_evidence.stock);
+        self.kept_evidence.measuring = Some(AbortOnDropHandle::new(tokio::spawn(async move {
+            let floor = stock.lock().unwrap_or_else(PoisonError::into_inner).floor;
+            match Archive::new(store.as_ref(), &domain, database, replication).bytes_below(floor).await {
+                Ok(bytes) => {
+                    let mut stock = stock.lock().unwrap_or_else(PoisonError::into_inner);
+                    stock.bytes = bytes;
+                    // A raise during the read asks for another measure.
+                    if stock.floor == floor { stock.stale = false; }
+                    tracing::debug!(target: "rtdb::writer::commit", %database, kept_evidence_bytes = bytes, "Measured the kept evidence");
+                }
+                Err(error) => tracing::warn!(%database, code = %error.code.name, "The kept evidence was not measured; the writer retries"),
+            }
+        })));
+    }
+}

@@ -96,6 +96,29 @@ async fn pressure_during_an_unpublished_cut_publishes_it_before_the_roll() {
     assert_eq!(visible_docs(&cell.writer(DATABASE, 2).await).await, u64::from(ROWS));
 }
 
+/// Full evidence holds a new write back and not the retry of a decided one. Nothing lies below this database's floor, so the
+/// writer's next measure finds room and the refused write goes through without a restart.
+#[tokio::test]
+async fn full_evidence_holds_back_a_new_write_until_a_measure_finds_room() {
+    let cell = small(QUOTA);
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let decided = put(1, 1, "decided");
+    let first = writer.apply_transaction(&decided).await.unwrap();
+    writer.kept_evidence.measured(u64::MAX);
+    let refused = writer.apply_transaction(&put(2, 2, "new")).await.unwrap_err();
+    assert_eq!(refused.code, crate::errors::EVIDENCE_FULL);
+    assert_eq!(writer.apply_transaction(&decided).await.unwrap().basis, first.basis, "a retry is answered at any stock");
+    let pipeline = crate::WriterHandle::new(writer);
+    tokio::time::timeout(Duration::from_secs(60), async {
+        while pipeline.transact(put(2, 2, "new")).await.is_err_and(|error| error.code == crate::errors::EVIDENCE_FULL) {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }).await.expect("room is found without a floor raise");
+    pipeline.shutdown().await.unwrap();
+    assert_eq!(visible_docs(&cell.writer(DATABASE, 2).await).await, 2);
+}
+
 /// One append above a quarter of the quota is accepted, and the segment that holds it rolls.
 #[tokio::test]
 async fn an_append_larger_than_the_roll_threshold_is_accepted_and_released() {

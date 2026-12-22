@@ -185,6 +185,17 @@ A due roll holds back the next policy cut, since back-to-back cuts would leave n
 A history pin, a fork, a suspension, a checkpoint that does not finish or keepers that do not answer can still hold a sealed segment.
 Clients may then be refused `rtdb/log-flush-pressure` until the hold ends.
 
+### Limiting kept retry evidence
+
+A raised history floor ends reads, not retries, so the seal packs below it stay for 24 hours (`Archive::evidence_bound`).
+`Archive::bytes_below` sums their lengths from the archive manifest, and `pipeline/kept_evidence.rs` keeps the writer's last measure.
+The limit is 48 times the database's retained-log quota (`KEPT_EVIDENCE_QUOTAS`), so 48 GiB for a quota of 1 GiB.
+At the limit `LogBudget::admit` refuses new client writes with `rtdb/evidence-full`, a busy refusal that appended nothing and can be sent again.
+Nothing deletes evidence to make room: writes resume as the oldest packs expire and collection deletes them.
+A retry of a decided key appends nothing, so it is answered at any stock.
+An erase is a client write and waits like the others.
+Packs above the floor are the history that reads need, and the history window bounds them, not this limit.
+
 ## Policy flush preparation
 
 `FlushRead::settled_authority` reads the actor's current serving epoch, applied fold, acknowledged end, speculative queue and physical reservation cursor.

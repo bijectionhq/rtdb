@@ -18,6 +18,8 @@ pub const CUT_UNSEALABLE: Code = Code::new(rtdb_value::error::CUT_UNSEALABLE, Ki
 pub const DERIVED_WAITING_FULL: Code = Code::new("rtdb/derived-waiting-full", Kind::Busy(BusyKind::Busy));
 pub const ERASURE_DEADLINE_UNKNOWN: Code =
     Code::new("rtdb.multi/erasure-deadline-unknown", Kind::Fault(FaultKind::Internal));
+/// Busy and not flush pressure: no cut or roll makes room, only the passing of the oldest retries' horizon.
+pub const EVIDENCE_FULL: Code = Code::new("rtdb/evidence-full", Kind::Busy(BusyKind::Busy));
 pub const EXPIRY_SWEEP: Code = Code::new("rtdb.writer/expiry-sweep", Kind::Fault(FaultKind::Internal));
 /// A read of a fork family member that has not yet resolved an erase by unit its family's root issued, and has no
 /// writer to resolve it: retried once its writer resolves.

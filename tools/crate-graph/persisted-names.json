@@ -1825,6 +1825,7 @@
    "rtdb/erased-under-view",
    "rtdb/erased-unit",
    "rtdb/erasure-behind",
+   "rtdb/evidence-full",
    "rtdb/extension-storage-type",
    "rtdb/feature-required",
    "rtdb/feed-restored",

@@ -52,6 +52,8 @@ impl SegmentRange {
 struct Entry {
     range: SegmentRange,
     birth: bool,
+    /// The pack's length. The archive's stock is a sum of these, so no reader lists or opens a pack to measure it.
+    bytes: u64,
 }
 
 /// The packs a collection pass may retire, from [`Archive::evidence_bound`].
@@ -68,8 +70,8 @@ pub struct Pack {
     seal: Option<UnitSeal>,
 }
 
-const MANIFEST_MAGIC: &[u8] = b"RTDB-SEAL-INDEX\x01";
-const ENTRY_BYTES: usize = 33;
+const MANIFEST_MAGIC: &[u8] = b"RTDB-SEAL-INDEX\x02";
+const ENTRY_BYTES: usize = 41;
 
 struct Manifest {
     retired_through: Lsn,
@@ -101,10 +103,12 @@ impl Manifest {
                 last: Lsn(u64::from_be_bytes(*last)),
                 segment: u128::from_be_bytes(*segment),
             };
+            let (flag, length) = flag.split_first_chunk::<1>().ok_or_else(seal_pack::malformed)?;
+            let bytes = u64::from_be_bytes(length.try_into().map_err(|_| seal_pack::malformed())?);
             let birth = match flag { [0] => false, [1] if packs.is_empty() && retired_through == Lsn(0) => true, _ => return Err(seal_pack::malformed()) };
             if range.first <= previous || range.last < range.first { return Err(seal_pack::malformed()); }
             previous = range.last;
-            packs.push(Entry { range, birth });
+            packs.push(Entry { range, birth, bytes });
         }
         Ok(Self { retired_through, packs })
     }
@@ -118,6 +122,7 @@ impl Manifest {
             bytes.extend_from_slice(&pack.range.last.0.to_be_bytes());
             bytes.extend_from_slice(&pack.range.segment.to_be_bytes());
             bytes.push(u8::from(pack.birth));
+            bytes.extend_from_slice(&pack.bytes.to_be_bytes());
         }
         bytes.into()
     }
@@ -166,6 +171,13 @@ impl<'a> Archive<'a> {
         })
     }
 
+    /// The bytes of the packs wholly below `floor` that collection has not deleted. No read needs them: they are the evidence
+    /// of retries whose horizon has not passed ([`Self::evidence_bound`]), and what collection is about to delete.
+    pub async fn bytes_below(&self, floor: Lsn) -> Result<u64> {
+        let (manifest, _) = self.manifest().await?;
+        Ok(manifest.packs[..manifest.seek(floor)].iter().fold(0, |sum, pack| sum.saturating_add(pack.bytes)))
+    }
+
     pub async fn contains(&self, range: SegmentRange) -> Result<bool> {
         let (manifest, _) = self.manifest().await?;
         Ok(manifest.packs.get(manifest.seek(range.first)).is_some_and(|pack| pack.range == range))
@@ -189,14 +201,16 @@ impl<'a> Archive<'a> {
         let prefix = bytes.get(..seal_pack::HEADER_BYTES as usize).ok_or_else(seal_pack::malformed)?;
         let header = seal_pack::Header::decode(prefix, bytes.len() as u64, range.first, range.last)?;
         let name = rtdb_unit_store::unit_name::UnitName::new(self.key(range)?)?;
+        let mut length = bytes.len() as u64;
         let stored = match sealing.put_unit(&name, &rtdb_layout::FIXED, bytes.clone()).await {
             Err(rtdb_blob::error::Error::ConflictingObject(_)) => {
                 let kept = self.kept_pack(sealing, range, &bytes).await?;
+                length = kept.len() as u64;
                 sealing.put_unit(&name, &rtdb_layout::FIXED, kept).await?
             }
             stored => stored?,
         };
-        Ok(Pack { entry: Entry { range, birth: header.birth() }, seal: stored.sealed.map(|stored| stored.seal) })
+        Ok(Pack { entry: Entry { range, birth: header.birth(), bytes: length }, seal: stored.sealed.map(|stored| stored.seal) })
     }
 
     /// The pack already stored for `range`, once every seal in it verifies over the frames `offered` holds.
@@ -429,7 +443,7 @@ mod tests {
     fn seal_manifest_refuses_pack_bytes_and_unknown_versions() {
         let manifest = Manifest::default().encode();
         let mut future = manifest.to_vec();
-        future[MANIFEST_MAGIC.len() - 1] = 2;
+        future[MANIFEST_MAGIC.len() - 1] = 3;
         for refused in [b"RTDB-SEALS\x05".as_slice(), &future] {
             assert_eq!(Manifest::decode(refused).err().unwrap().code.name, "rtdb.adapter/cut-evidence");
         }
@@ -450,9 +464,9 @@ mod tests {
     async fn concurrent_pack_publications_survive_retirement_and_retry() {
         let store = rtdb_unit_store::memory::units();
         let archive = Archive::new(&store, "domain", Uuid::nil(), Replication::Standard);
-        let first = Entry { range: SegmentRange { first: Lsn(4), last: Lsn(7), segment: 1 }, birth: true };
-        let second = Entry { range: SegmentRange { first: Lsn(8), last: Lsn(9), segment: 2 }, birth: false };
-        let third = Entry { range: SegmentRange { first: Lsn(12), last: Lsn(13), segment: 3 }, birth: false };
+        let first = Entry { range: SegmentRange { first: Lsn(4), last: Lsn(7), segment: 1 }, birth: true, bytes: 1 };
+        let second = Entry { range: SegmentRange { first: Lsn(8), last: Lsn(9), segment: 2 }, birth: false, bytes: 1 };
+        let third = Entry { range: SegmentRange { first: Lsn(12), last: Lsn(13), segment: 3 }, birth: false, bytes: 1 };
         archive.index(first).await.unwrap();
         let (second_write, third_write) = logkeeper_contract::effects::join2(archive.index(second), archive.index(third)).await;
         second_write.unwrap();
@@ -476,8 +490,10 @@ mod tests {
         let archive = Archive::new(&store, "domain", Uuid::nil(), Replication::Standard);
         assert_eq!(archive.evidence_bound(Lsn(0), None).await.unwrap(), EvidenceBound { before: Lsn(0), until: None });
         // The indexed pack's object is gone already, so it holds nothing back. The upload after it may be in flight.
-        let indexed = Entry { range: SegmentRange { first: Lsn(1), last: Lsn(4), segment: 1 }, birth: false };
+        let indexed = Entry { range: SegmentRange { first: Lsn(1), last: Lsn(4), segment: 1 }, birth: false, bytes: 90 };
         archive.index(indexed).await.unwrap();
+        assert_eq!(archive.bytes_below(Lsn(4)).await.unwrap(), 0, "a pack that reaches the floor still serves reads");
+        assert_eq!(archive.bytes_below(Lsn(5)).await.unwrap(), 90);
         let bound = archive.evidence_bound(Lsn(20), None).await.unwrap();
         assert_eq!(bound, EvidenceBound { before: Lsn(5), until: None });
         assert_eq!(archive.retired(bound.before).await.unwrap(), vec![archive.key(indexed.range).unwrap()]);
@@ -494,10 +510,12 @@ mod tests {
         bytes.extend_from_slice(&9u64.to_be_bytes());
         bytes.extend_from_slice(&1u128.to_be_bytes());
         bytes.push(0);
+        bytes.extend_from_slice(&512u64.to_be_bytes());
 
         let manifest = Manifest::decode(&bytes).unwrap();
         assert_eq!(manifest.retired_through, Lsn(6));
         assert_eq!(manifest.packs[0].range, SegmentRange { first: Lsn(7), last: Lsn(9), segment: 1 });
+        assert_eq!(manifest.packs[0].bytes, 512);
         assert_eq!(manifest.seek(Lsn(9)), 0);
         assert_eq!(manifest.seek(Lsn(10)), 1);
         assert_eq!(manifest.encode().as_ref(), bytes.as_slice());
