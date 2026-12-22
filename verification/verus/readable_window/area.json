@@ -1,0 +1,64 @@
+{
+  "summary": "The history floor trails each published root by the folded history window, or by the default one while none is folded, never by a zero window that would refuse every exact cut below the root (RTDB Core.FoldMetaLaws readableWindow).",
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent",
+    "--verify-module",
+    "readable_window",
+    "--verify-module",
+    "laws"
+  ],
+  "required_functions": {
+    "proof::readable_window::readable_window_micros": "rust/crates/fold-persisted/src/history/retention/readable_window.rs",
+    "proof::laws::a_folded_window_is_kept": "verification/verus/readable_window/laws.rs",
+    "proof::laws::an_unset_window_reads_as_the_default": "verification/verus/readable_window/laws.rs",
+    "proof::laws::the_floor_trails_every_root": "verification/verus/readable_window/laws.rs"
+  },
+  "controls": {
+    "unset_window_read_as_zero": {
+      "defect": "An unset window reads as zero, so the floor sits at the published root.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/retention/readable_window.rs",
+          "find": "    if window_micros == 0 { DEFAULT_WINDOW_MICROS } else { window_micros }\n}",
+          "replace": "    window_micros\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/retention/readable_window.rs",
+          "function": "readable_window_micros",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "contract_dropped": {
+      "defect": "The window promises nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/retention/readable_window.rs",
+          "find": "    out == (if window_micros == 0 { DEFAULT_WINDOW_MICROS } else { window_micros }),\n    out > 0,",
+          "replace": "    true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/readable_window/laws.rs",
+          "function": "a_folded_window_is_kept",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/readable_window/laws.rs",
+          "function": "an_unset_window_reads_as_the_default",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/readable_window/laws.rs",
+          "function": "the_floor_trails_every_root",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

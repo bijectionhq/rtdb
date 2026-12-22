@@ -270,6 +270,37 @@ theorem restore_keeps_monotone_and_erasure_state (state : State) (cut : Cut) (po
       next.own.latestRevocation = state.own.latestRevocation ∧ next.usedPlacements = state.usedPlacements := by
   exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
+/-! ### Readable window
+
+The history floor trails each published root by the folded history window, or by a positive default while none is
+folded (`fold-persisted/src/history/retention/readable_window.rs`, Verus area `readable_window`). -/
+
+def readableWindow (window default : Nat) : Nat :=
+  if window = 0 then default else window
+
+def State.readableWindow (state : State) (default : Nat) : Nat :=
+  FoldMetaLaws.readableWindow state.historyWindow default
+
+/-- With a positive default the floor trails every published root strictly. -/
+theorem floor_trails_root (window default root : Nat) (positive : 0 < default) (published : 0 < root) :
+    root - readableWindow window default < root := by
+  unfold readableWindow
+  split <;> omega
+
+/-- A fork reads its history through its parent's window. -/
+theorem fork_keeps_readable_window (parent : State) (child pinned : Nat) (selected : Option Cut) (default : Nat) :
+    (fork parent child pinned selected).readableWindow default = parent.readableWindow default :=
+  rfl
+
+/-- So does a restore. -/
+theorem restore_keeps_readable_window (state : State) (cut : Cut) (position : Position) (kept : Option Position)
+    (default : Nat) : (restore state cut position kept).readableWindow default = state.readableWindow default :=
+  rfl
+
+/-- Control: reading an unset window as zero puts the floor at the root. -/
+theorem zero_window_floor_at_root : (5 : Nat) - (if (0 : Nat) = 0 then 0 else 0) = 5 := by
+  decide
+
 #print axioms accepted_writer_fence_preserves_epoch
 #print axioms fork_uses_the_pinned_root_and_selected_visibility
 #print axioms restore_keeps_monotone_and_erasure_state

@@ -7,9 +7,11 @@ use rtdb_value::{coord::Version, error::{Anomaly, Result}, timestamp::Timestamp}
 
 use rtdb_history::history_pin::{ClosedPins, HistoryPinState, MAX_HISTORY_WINDOW};
 
-use crate::meta::{DEFAULT_HISTORY_WINDOW, Map};
+use crate::meta::Map;
 
 use super::{DbHead, HeldScope};
+
+mod readable_window;
 
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Retention {
@@ -50,10 +52,10 @@ impl DbHead {
 impl Retention {
     pub fn history_window(&self) -> Duration { Duration::from_micros(self.window_micros) }
 
-    /// The window the history floor trails each published root by: the folded one, or [`DEFAULT_HISTORY_WINDOW`] while
+    /// The window the history floor trails each published root by: the folded one, or [`crate::meta::DEFAULT_HISTORY_WINDOW`] while
     /// none is set.
     pub fn readable_window(&self) -> Duration {
-        match self.window_micros { 0 => DEFAULT_HISTORY_WINDOW, _ => self.history_window() }
+        Duration::from_micros(readable_window::readable_window_micros(self.window_micros))
     }
 
     pub fn check_store_purge_retention(&self) -> Result<()> {
