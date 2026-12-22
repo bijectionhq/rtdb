@@ -63,12 +63,16 @@ pub enum Asked {
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct UncoveredHistory {
     unreadable: Vec<UnreadableRange>,
+    not_asked: Vec<(u64, u64)>,
     owes_erase: bool,
     last_segment_opens: bool,
 }
 
 impl UncoveredHistory {
     pub fn unreadable(&self) -> &[UnreadableRange] { &self.unreadable }
+
+    /// The parts of the given ranges that [`Asked`] left out. Nothing is known about them.
+    pub fn not_asked(&self) -> &[(u64, u64)] { &self.not_asked }
 
     /// Whether an opened generation may hold an erase that was never published. It lies after the last published one, and
     /// the log has a masking record at or after it. An opening does not say which records erase, so a later record that
@@ -113,14 +117,16 @@ fn last_segment_from(head: &Head) -> Option<u64> {
     }
 }
 
-/// The part of `ranges` that `asked` needs, where the last segment starts at `last_from`.
-fn asked_ranges(asked: Asked, ranges: &[(u64, u64)], last_from: Option<u64>) -> Vec<(u64, u64)> {
+/// The part of `ranges` that `asked` needs, and the part that it leaves out, where the last segment starts at `last_from`.
+fn split_asked(asked: Asked, ranges: &[(u64, u64)], last_from: Option<u64>) -> (Vec<(u64, u64)>, Vec<(u64, u64)>) {
     let from = match (asked, last_from) {
         (Asked::Every, _) => 0,
         (Asked::LastSegment, Some(from)) => from,
-        (Asked::LastSegment, None) => return Vec::new(),
+        (Asked::LastSegment, None) => return (Vec::new(), ranges.to_vec()),
     };
-    ranges.iter().filter(|range| range.1 >= from).map(|range| (range.0.max(from), range.1)).collect()
+    let needed = ranges.iter().filter(|range| range.1 >= from).map(|range| (range.0.max(from), range.1)).collect();
+    let left_out = ranges.iter().filter(|range| range.0 < from).map(|range| (range.0, range.1.min(from - 1))).collect();
+    (needed, left_out)
 }
 
 /// Why a walk stopped before the end of its ranges.
@@ -194,7 +200,9 @@ impl DatabaseLog {
         let last_masking = ended.last_masking();
         let mut history = UncoveredHistory::default();
         let last_from = last_segment_from(&head.value);
-        for (from, last) in asked_ranges(asked, ranges, last_from) {
+        let (needed, left_out) = split_asked(asked, ranges, last_from);
+        history.not_asked = left_out;
+        for (from, last) in needed {
             if from == 0 || from > last || last > ended.end().0 { return Err(log_error(Refusal::InvalidBasis).into()); }
             let mut at = from;
             while at <= last {
@@ -420,11 +428,11 @@ mod tests {
     #[test]
     fn without_a_reader_only_the_last_segment_is_asked_about() {
         let ranges = [(1, 4), (6, 12)];
-        assert_eq!(asked_ranges(Asked::Every, &ranges, Some(9)), ranges);
-        assert_eq!(asked_ranges(Asked::LastSegment, &ranges, Some(9)), [(9, 12)]);
-        assert_eq!(asked_ranges(Asked::LastSegment, &ranges, Some(3)), [(3, 4), (6, 12)]);
-        assert!(asked_ranges(Asked::LastSegment, &ranges, Some(13)).is_empty());
-        assert!(asked_ranges(Asked::LastSegment, &ranges, None).is_empty(), "a parked End names no segment");
+        assert_eq!(split_asked(Asked::Every, &ranges, Some(9)), (ranges.to_vec(), vec![]));
+        assert_eq!(split_asked(Asked::LastSegment, &ranges, Some(9)), (vec![(9, 12)], vec![(1, 4), (6, 8)]));
+        assert_eq!(split_asked(Asked::LastSegment, &ranges, Some(3)), (vec![(3, 4), (6, 12)], vec![(1, 2)]));
+        assert_eq!(split_asked(Asked::LastSegment, &ranges, Some(13)), (vec![], ranges.to_vec()));
+        assert_eq!(split_asked(Asked::LastSegment, &ranges, None), (vec![], ranges.to_vec()), "a parked End names no segment");
     }
 
     #[test]

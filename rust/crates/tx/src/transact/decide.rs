@@ -311,6 +311,7 @@ impl WrittenRows {
     }
 }
 
+/// Whether an end of `valid` lies after `start` and no later than `end`.
 pub(super) fn crosses_valid_boundary(start: Timestamp, end: Timestamp, valid: Interval) -> bool {
     let crossed = |at: Timestamp| start < at && at <= end;
     crossed(valid.lower()) || crossed(valid.upper())
@@ -324,7 +325,8 @@ pub(super) fn crosses_expiry(judged: Timestamp, now: Timestamp, cells: &StructFi
 }
 
 /// Nothing in the claim's footprint changed between its cut and `now`: no write, no erase, no
-/// redeclaration, no valid-time boundary crossed the reader's clock, and no row's lifetime ended since it was judged.
+/// redeclaration, and no row's valid time or lifetime begins or ends between the instant its statements judged it at and
+/// `now`, whichever of the two is later.
 /// A restricted caller's claim is judged only over rows it writes; a footprint over a table, an index range or the whole
 /// database names no closed set of rows and refuses before any version is read.
 pub(super) fn claim_unchanged(
@@ -346,16 +348,18 @@ pub(super) fn claim_unchanged(
     }
     let basis = claim.basis;
     let cut = state::claim_cut(rows.meta(), rows.reads(), rows.head(), basis)?;
+    let judged = claim.judged_at.unwrap_or(cut.system_time);
+    let (first, last) = (judged.min(now), judged.max(now));
     let meta = rows.meta();
     let changed = |table, history: &[db_writer::Version]| -> Result<bool> {
         for version in history {
             require_version(visibility, rows.meta(), table, version)?;
         }
         for cells in history.iter().filter_map(|version| version.cells.as_ref()) {
-            if crosses_expiry(claim.judged_at.unwrap_or(cut.system_time), now, cells)? { return Ok(true); }
+            if crosses_expiry(judged, now, cells)? { return Ok(true); }
         }
         Ok(history.iter().any(|version| {
-            version.written_after(cut) || crosses_valid_boundary(cut.system_time, now, version.valid)
+            version.written_after(cut) || crosses_valid_boundary(first, last, version.valid)
         }))
     };
     let redeclared = |table: &TableRef| meta.defined_at(table).is_some_and(|at| at.order(basis).is_none_or(std::cmp::Ordering::is_gt));

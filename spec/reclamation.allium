@@ -493,7 +493,6 @@ rule EraseFrameDestruction {
     -- They are destroyed once the settled and lapsed prefix of the segment journal passes that bound, or once the member's disposal receipt is past its lease deadline.
     -- A member still parked at its birth, with no journalled segment and no checkpoint of its own, holds no frame.
     -- Destroyed means that the segment's key is destroyed in both regions and no lease on it is left, so no holder of the bytes can read a frame.
-    -- One holder is not covered: a replaced writer that is cut off keeps the segment's key in memory until the segment lifetime ends (RTDB.Erase.SegmentKeyCopies).
     -- The receipt therefore reports the log Punctured and never Deleted: a keeper, a returning one of a declared loss included, may still hold the ciphertext.
     -- The result is recorded once as an erase progress fact (FramesDestroyed), which a restart reads back and no later root or segment withdraws.
     -- The erase pass arms one follow-up per reached member, and per database whose declared loss the family continues, before it records coverage.
@@ -1066,7 +1065,8 @@ rule DestroyDisposedGenerationSeries {
     -- On retry a durable retirement or tombstone for this ending survives the loss of those frames.
     -- Neither an absent root nor a missing publication discharges a generation.
     -- One exception releases a dropped database whose uncertified range can never be certified. It needs every condition below, and an unknown answer keeps the database.
-    -- The stored drop order carries a legal-hold decision that its owner read from a complete list. A missing or unreadable order, a decision outside any installation, a record that the End did not select and a discarded fork count as a hold. The holds are not read again: a hold placed after the order stops no disposal, certified or not.
+    -- The stored drop order carries a legal-hold decision that its owner read from a complete list. A missing or unreadable order, a decision outside any installation, a record that the End did not select and a discarded fork count as a hold. The holds are not read again, so a hold placed after the order stops no disposal whose range is certified.
+    -- An uncertified range also needs proof that no hold came after the order. Only an original gives it, which is closed to holds before its order reads them. A database with a parent, or without a readable birth record that names it as founder, waits for a later decision.
     -- After the checked End one conditional write closes the database's masking mark. Then no delayed publisher can raise it, and only then may the disposal remove the fence instances the database issued.
     -- While such an instance stands, nothing of the database is recorded, retired or swept.
     -- The other members of the fork family are read from its permanent register after the staging scan. A founder born in another storage domain, or an unreadable register, means that they are unknown.
@@ -1074,7 +1074,7 @@ rule DestroyDisposedGenerationSeries {
     -- Without one, only the positions of the last segment are asked about. In both cases a last segment that opens keeps the database for the next pass, so an outage never becomes a recorded loss.
     -- A range is unreadable for good only if its segment's key is tombstoned, or every store that the genesis named signs itself that it stores nothing of it. A store that replaced it under the same keeper is silence of the named one. A quorum, a silent member, a trim, a lapsed lease or an outage proves nothing.
     -- An operator's record that one exact keeper store is destroyed stands in for that silent member. A member that answers outranks the record.
-    -- Each living relative is flagged with the range, the proofs, the statements and the last published erase. The incident is stored after the flags and before anything is destroyed.
+    -- Each living relative is flagged with the range, the proofs, the statements and the last published erase. The incident is stored after the flags and before anything is destroyed. It keeps apart what is uncertified, what is proven lost and what nobody tried to read.
     -- A keeper that returns after the admission serves nothing: the log has ended, and the terminal key sweep lists the keys of the log and not its keepers, so it also tombstones the key of a segment nobody described.
     -- A disposal that waits raises rtdb_erasure_disposal_waits_total and says what it waits for: the segment, each silent keeper with its store, and the record that would end the wait. It says so when nothing can: an owed erase over the closed mark, or a lost mark, also where only a standing fence instance keeps the database.
     -- Each closed attempt still holding a native allocation or attachment contributes a writer even if the recovered root owes no inherited erases.

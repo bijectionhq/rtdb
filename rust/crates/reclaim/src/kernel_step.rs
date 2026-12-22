@@ -300,7 +300,7 @@ pub open spec fn skips_coverage<S>(ending: EndingStep<S>) -> bool {
 /// The incident is recorded before anything is excused.
 pub open spec fn unread_of<H, S>(facts: DisposalFacts<H, S>) -> UnreadStep {
     if !(facts.ending is Dropped) || !facts.unread.no_hold || facts.has_fork_staging_writers
-        || facts.unread.readers is Unknown || !facts.unread.accounted
+        || !facts.unread.hold_current || facts.unread.readers is Unknown || !facts.unread.accounted
     {
         UnreadStep::Keep
     } else if facts.unread.recorded {
@@ -1000,6 +1000,8 @@ pub struct UnreadFacts {
     pub recorded: bool,
     /// The drop's order carried a decision that no legal hold applies, and the masking mark is closed.
     pub no_hold: bool,
+    /// No hold can have been acknowledged after that decision was read. The order alone shows this only for an original.
+    pub hold_current: bool,
     pub readers: FamilyReaders,
     /// Each uncovered generation that was asked about was read whole and owes no erase, is proven unreadable for good, or was
     /// never this log's. With a living reader all of them are asked about. Without one only those of the last segment are, which
@@ -1025,6 +1027,9 @@ pub fn unread_step<H, S>(facts: &DisposalFacts<H, S>) -> UnreadStep {
         return UnreadStep::Keep;
     }
     if !facts.unread.no_hold {
+        return UnreadStep::Keep;
+    }
+    if !facts.unread.hold_current {
         return UnreadStep::Keep;
     }
     if facts.has_fork_staging_writers {
@@ -1154,12 +1159,12 @@ mod tests {
             lineage_holds: false,
             inventory_empty: false,
             issued_instance: false,
-            unread: UnreadFacts { recorded: false, no_hold: false, readers: FamilyReaders::Unknown, accounted: false },
+            unread: UnreadFacts { recorded: false, no_hold: false, hold_current: false, readers: FamilyReaders::Unknown, accounted: false },
         }
     }
 
     const EXCUSED: UnreadFacts =
-        UnreadFacts { recorded: true, no_hold: true, readers: FamilyReaders::Living, accounted: true };
+        UnreadFacts { recorded: true, no_hold: true, hold_current: true, readers: FamilyReaders::Living, accounted: true };
 
     #[test]
     fn an_uncovered_drop_retires_only_once_every_condition_of_its_exemption_holds() {
@@ -1169,6 +1174,7 @@ mod tests {
             disposal_step(DisposalFacts { coverage_known: false, unread, ..facts(EndingStep::Dropped) })
         }
         assert_eq!(step(UnreadFacts { no_hold: false, ..EXCUSED }), Disposal::AwaitCoverage);
+        assert_eq!(step(UnreadFacts { hold_current: false, ..EXCUSED }), Disposal::AwaitCoverage, "a hold placed after the order");
         assert_eq!(step(UnreadFacts { recorded: false, ..EXCUSED }), Disposal::RecordUnread);
         assert_eq!(step(UnreadFacts { accounted: false, ..EXCUSED }), Disposal::AwaitCoverage);
         assert_eq!(step(UnreadFacts { readers: FamilyReaders::Unknown, ..EXCUSED }), Disposal::AwaitCoverage);

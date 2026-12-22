@@ -9,7 +9,7 @@ from translate import ty
 IMPORTS = ("Logkeeper.Fold", "Logkeeper.WitnessedTime", "RTDB.Log.Port", "RTDB.Read.CutView",
            "RTDB.Read.SectionStatus", "RTDB.Recovery.Cover", "RTDB.Recovery.Tail",
            "RTDB.Query.Relational", "RTDB.Query.Scoping", "RTDB.Query.Operators",
-           "RTDB.Query.OuterJoin")
+           "RTDB.Query.OuterJoin", "RTDB.Query.Binary64")
 
 SHAPES = {}
 
