@@ -8,7 +8,6 @@ pub mod events {
     //! Feed positions and address-only markers exchanged with the typed read and placed runtimes.
     pub use rtdb_typed::changes::events::{Access, EventPosition, Marker, admits_reader};
 }
-pub mod retained_changes;
 mod follower_read;
 
 pub use feed::{BatchOrder, ChangeGroup, ChangeImages, ChangeKind, ChangeOrder, ChangePage, ChangeRow, ChangeSource, Changes, CHANGE_IMAGE_READ_BYTES, append_change_rows, change_page, cursor_expired};

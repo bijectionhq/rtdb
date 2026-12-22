@@ -140,13 +140,10 @@
       "supported_codec": "RTDB.Recovery.Image.supported"
     }
   },
-  "retained_change_history": {
-    "rust/crates/database/src/feeds/retained_changes.rs": {
-      "pending": "RTDB.Read.Changes.shouldWait"
-    },
-    "verification/verus/retained_change_history/kernel_laws.rs": {
-      "changes": "RTDB.Read.Changes.admitWindow",
-      "changes_erasure_masks": "RTDB.Read.Changes.erasureMasks"
+  "feed_delivery": {
+    "rust/crates/typed/src/changes/delivery.rs": {
+      "is_owed": "RTDB.Read.FeedPage.owed",
+      "stays_clear": "RTDB.Read.FeedPage.clear"
     }
   },
   "reclaim_kernel": {

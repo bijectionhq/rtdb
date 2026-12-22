@@ -3234,3 +3234,6 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes Verus `live_install` (`relation::append`, `run_end`, new control `run-past-the-end`) and the tests of `rtdb-fold-persisted`.
 - fix(database, adapter-server): erase status denies an erase only from a confirmed head, and only by its own code. Nothing was compiled, proved or run.
   Owes the tests of `rtdb-database` and `rtdb-adapter-server` (new: `a_deposed_writer_does_not_deny_an_erase_above_its_head`) and the shells `adapter-erase` and `adapter-controls` with their new mutants.
+- proof(read)!: the served change feed is `RTDB.Read.Changes.changes` (`RTDB.Read.FeedPage`). `feeds/retained_changes.rs` is deleted: nothing called it, and it was the only code linked to that law. Nothing was compiled, elaborated, proved or run.
+  Owes the build of `rtdb-database`, the Lean build of `RTDB.Read.FeedPage` and `RTDB`, link `--area feed_delivery` (new, 2 controls), the shell gate `change-feed` and the census.
+  By reading only: each version of a selected row inside a page gives one touch, at its recorded version, and a page ends no later than any of its scans.

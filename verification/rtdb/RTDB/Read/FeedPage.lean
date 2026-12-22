@@ -1,0 +1,264 @@
+import RTDB.Read.Changes
+import RTDB.Read.WholeAnswer
+
+set_option autoImplicit false
+
+/-!
+# RTDB.Read.FeedPage
+
+The change feed RTDB serves is `Read.Changes.changes`.
+
+`Changes.changes` reads a dense log: one slot for each position from the trimmed one to the head. RTDB keeps no such
+log. A served page selects deliveries from the row histories by their version, and pages may end inside a commit.
+`slots` lays the deliveries out by version, so a version that wrote nothing here is an empty slot. That holds for a
+control record, for a version of another shard and for one that a restore undid. The log then has every slot by
+construction (`slots_length`), and its positions are versions, never the physical positions of a segment.
+
+* `a_served_page_is_changes`: `changes` over the slots answers the visible deliveries after the cursor through the
+  page's end, grouped by version.
+* `a_feed_is_changes`: the pages of one cursor, wherever they end between two whole versions, give those same
+  deliveries, once and in order.
+* `an_undone_version_is_on_no_page`: the ends that `restore_step` leaves keep every undone version out.
+
+`owed` and `clear` are the rules of `rtdb_typed::changes::delivery`, linked by the area `feed_delivery`.
+
+What the feed may give beyond `changes`: a change whose image was erased reaches a reader of the whole table as the
+address of its receipt, without the row. `without_withholding` elides it. So `shows` is false of such a delivery where
+the model's answer is compared, and a mirror that ignores erased addresses holds the model's answer.
+-/
+
+namespace RTDB.Read.FeedPage
+
+open RTDB.Read.Changes RTDB.Read.WholeAnswer
+
+/-- A delivery at `at_` lies after the cursor. `past` compares it with the delivery the cursor names, if any. -/
+def owed (at_ after : Nat) (past : Option Bool) : Prop := after < at_ ∨ (at_ = after ∧ past = some true)
+
+/-- A page from `after` through `through` leaves the restore of `[cap, marker)` for a later page. -/
+def clear (after through cap marker : Nat) : Prop :=
+  ¬ (cap ≤ after ∧ after < marker) ∧ (after < cap → through ≤ cap)
+
+theorem an_undone_version_is_on_no_page {after through cap marker at_ : Nat} (stays : clear after through cap marker)
+    (later : after < at_) (within : at_ ≤ through) : ¬ (cap < at_ ∧ at_ < marker) := by
+  intro undone
+  by_cases before : after < cap
+  · have ends := stays.2 before
+    omega
+  · exact stays.1 ⟨by omega, by omega⟩
+
+section Slots
+
+variable {G : Type}
+
+/-- The deliveries of one version, in their order. -/
+def atPosition (cs : List (Nat × G)) (p : Nat) : List G := (cs.filter fun c => c.1 == p).map Prod.snd
+
+/-- The log of the `n` versions after `p`. -/
+def slots (cs : List (Nat × G)) : Nat → Nat → List (Option (List G))
+  | _, 0 => []
+  | p, n + 1 => some (atPosition cs (p + 1)) :: slots cs (p + 1) n
+
+/-- The visible deliveries of the `n` versions after `p`, grouped by version, without the empty groups. -/
+def batches (cs : List (Nat × G)) (shows : Nat → G → Bool) : Nat → Nat → List (Nat × List G)
+  | _, 0 => []
+  | p, n + 1 =>
+    if ((atPosition cs (p + 1)).filter (shows (p + 1))).isEmpty then batches cs shows (p + 1) n
+    else (p + 1, (atPosition cs (p + 1)).filter (shows (p + 1))) :: batches cs shows (p + 1) n
+
+def flat (bs : List (Nat × List G)) : List (Nat × G) := bs.flatMap fun b => b.2.map fun g => (b.1, g)
+
+theorem flat_cons (p : Nat) (groups : List G) (rest : List (Nat × List G)) :
+    flat ((p, groups) :: rest) = groups.map (fun g => (p, g)) ++ flat rest := by
+  simp [flat]
+
+theorem slots_length (cs : List (Nat × G)) : ∀ n p, (slots cs p n).length = n
+  | 0, _ => rfl
+  | n + 1, p => by
+    show (slots cs (p + 1) n).length + 1 = n + 1
+    rw [slots_length cs n (p + 1)]
+
+theorem drop_slots (cs : List (Nat × G)) : ∀ k n p, (slots cs p n).drop k = slots cs (p + k) (n - k)
+  | 0, _, _ => rfl
+  | k + 1, 0, p => by simp [slots]
+  | k + 1, n + 1, p => by
+    have moved : p + 1 + k = p + (k + 1) := by omega
+    have fewer : n + 1 - (k + 1) = n - k := by omega
+    show (some (atPosition cs (p + 1)) :: slots cs (p + 1) n).drop (k + 1) = slots cs (p + (k + 1)) (n + 1 - (k + 1))
+    rw [List.drop_succ_cons, drop_slots cs k n (p + 1), moved, fewer]
+
+theorem take_slots (cs : List (Nat × G)) : ∀ k n p, k ≤ n → (slots cs p n).take k = slots cs p k
+  | 0, _, _, _ => by simp [slots]
+  | k + 1, 0, _, fits => absurd fits (Nat.not_succ_le_zero k)
+  | k + 1, n + 1, p, fits => by
+    show (some (atPosition cs (p + 1)) :: slots cs (p + 1) n).take (k + 1) =
+      some (atPosition cs (p + 1)) :: slots cs (p + 1) k
+    rw [List.take_succ_cons, take_slots cs k n (p + 1) (Nat.le_of_succ_le_succ fits)]
+
+theorem segment_slots (cs : List (Nat × G)) {trimmed after through seen : Nat} (retained : trimmed ≤ after)
+    (ordered : after ≤ through) (applied : through ≤ seen) :
+    segment (slots cs trimmed (seen - trimmed)) trimmed after through =
+      (slots cs after (through - after)).zipIdx (after + 1) := by
+  have start : trimmed + (after - trimmed) = after := by omega
+  unfold segment
+  rw [drop_slots, start, take_slots cs (through - after) _ after (by omega)]
+
+variable {basis : Basis} {classify : Basis → G → GroupAdmission} {shows : Nat → G → Bool}
+
+theorem visible_groups (answers : ∀ p g, groupVisible basis p (classify basis g) = .ok (shows p g)) (p : Nat)
+    (groups : List G) :
+    groups.filterM (fun g => groupVisible basis p (classify basis g)) = .ok (groups.filter (shows p)) := by
+  have each : ∀ acc, groups.filterAuxM (fun g => groupVisible basis p (classify basis g)) acc =
+      .ok ((groups.filter (shows p)).reverse ++ acc) := by
+    induction groups with
+    | nil => intro acc; rfl
+    | cons g rest ih =>
+      intro acc
+      cases held : shows p g with
+      | false =>
+        simp only [List.filterAuxM, answers, held, List.filter_cons, Bool.false_eq_true, ite_false, bind, Except.bind,
+          Bool.cond_false]
+        exact ih acc
+      | true =>
+        simp only [List.filterAuxM, answers, held, List.filter_cons, ite_true, bind, Except.bind, Bool.cond_true]
+        rw [ih (g :: acc)]
+        simp
+  rw [List.filterM, each []]
+  simp [bind, Except.bind, pure, Except.pure]
+
+theorem project_slots (answers : ∀ p g, groupVisible basis p (classify basis g) = .ok (shows p g))
+    (cs : List (Nat × G)) : ∀ n p,
+    projectBatches basis classify ((slots cs p n).zipIdx (p + 1)) = .ok (batches cs shows p n)
+  | 0, _ => rfl
+  | n + 1, p => by
+    have later := project_slots answers cs n (p + 1)
+    simp only [projectBatches] at later ⊢
+    simp only [slots, List.zipIdx_cons, List.filterMapM_cons, later, visible_groups answers]
+    cases own : ((atPosition cs (p + 1)).filter (shows (p + 1))).isEmpty <;>
+      simp only [batches, own, bind, Except.bind, pure, Except.pure, Bool.false_eq_true, ite_false, ite_true]
+
+/-- `changes` over the deliveries laid out by version answers the visible ones after the cursor through the page's end.
+Nothing is assumed about which versions wrote. -/
+theorem a_served_page_is_changes (cs : List (Nat × G)) {trimmed floor after through seen : Nat}
+    (answers : ∀ p g, groupVisible ⟨through, seen⟩ p (classify ⟨through, seen⟩ g) = .ok (shows p g))
+    (retained : max trimmed floor ≤ after) (ordered : after ≤ through) (applied : through ≤ seen) :
+    changes (slots cs trimmed (seen - trimmed)) trimmed floor after through seen classify =
+      .ok (⟨through, seen⟩, batches cs shows after (through - after)) := by
+  rw [changes_exact _ _ retained ordered applied (slots_length cs _ _),
+    segment_slots cs (Nat.le_trans (Nat.le_max_left _ _) retained) ordered applied, project_slots answers]
+  rfl
+
+/-- The visible deliveries of one version are those between two neighbouring stops. -/
+theorem own_batch (shows : Nat → G → Bool) (p : Nat) (cs : List (Nat × G)) :
+    ((atPosition cs (p + 1)).filter (shows (p + 1))).map (fun g => (p + 1, g)) =
+      (cs.filter fun c => shows c.1 c.2).filter fun c => !decide (c.1 ≤ p) && decide (c.1 ≤ p + 1) := by
+  induction cs with
+  | nil => rfl
+  | cons c rest ih =>
+    obtain ⟨q, g⟩ := c
+    unfold atPosition at ih ⊢
+    by_cases same : q = p + 1
+    · subst same
+      have low : ¬ p + 1 ≤ p := by omega
+      have inside : (!decide (p + 1 ≤ p) && decide (p + 1 ≤ p + 1)) = true := by simp [low]
+      have here : ((p + 1) == (p + 1)) = true := by simp
+      cases held : shows (p + 1) g with
+      | false =>
+        simp only [List.filter_cons, here, held, ite_true, List.map_cons, Bool.false_eq_true, ite_false]
+        exact ih
+      | true =>
+        simp only [List.filter_cons, here, held, inside, ite_true, List.map_cons]
+        exact congrArg ((p + 1, g) :: ·) ih
+    · have other : (q == p + 1) = false := by simpa using same
+      have outside : (!decide (q ≤ p) && decide (q ≤ p + 1)) = false := by
+        by_cases low : q ≤ p
+        · simp [low]
+        · have high : ¬ q ≤ p + 1 := by omega
+          simp [high]
+      cases held : shows q g <;>
+        simp only [List.filter_cons, other, outside, held, Bool.false_eq_true, ite_false, ite_true] <;> exact ih
+
+theorem a_version_divides {cs : List (Nat × G)} (sorted : cs.Pairwise fun a b => a.1 ≤ b.1) (shows : Nat → G → Bool)
+    (p : Nat) : Divides (cs.filter fun c => shows c.1 c.2) (fun c => decide (c.1 ≤ p)) := by
+  refine List.Pairwise.imp ?_ (List.Pairwise.sublist List.filter_sublist sorted)
+  intro a b before held
+  exact decide_eq_true (Nat.le_trans before (of_decide_eq_true held))
+
+/-- Read in one list, the groups are the visible deliveries between the two ends, in their order. -/
+theorem flat_batches {cs : List (Nat × G)} (sorted : cs.Pairwise fun a b => a.1 ≤ b.1) (shows : Nat → G → Bool) :
+    ∀ n p, flat (batches cs shows p n) =
+      (cs.filter fun c => shows c.1 c.2).filter fun c => !decide (c.1 ≤ p) && decide (c.1 ≤ p + n)
+  | 0, p => (filter_none fun c _ => by
+      show (!decide (c.1 ≤ p) && decide (c.1 ≤ p)) = false
+      cases decide (c.1 ≤ p) <;> rfl).symm
+  | n + 1, p => by
+    have joined :
+        ((cs.filter fun c => shows c.1 c.2).filter fun c => !decide (c.1 ≤ p) && decide (c.1 ≤ p + 1)) ++
+          ((cs.filter fun c => shows c.1 c.2).filter fun c => !decide (c.1 ≤ p + 1) && decide (c.1 ≤ p + 1 + n)) =
+        (cs.filter fun c => shows c.1 c.2).filter fun c => !decide (c.1 ≤ p) && decide (c.1 ≤ p + 1 + n) :=
+      between_joins (a := fun c => decide (c.1 ≤ p)) (b := fun c => decide (c.1 ≤ p + 1))
+        (c := fun c => decide (c.1 ≤ p + 1 + n)) (a_version_divides sorted shows (p + 1))
+        (fun _ _ held => decide_eq_true (Nat.le_succ_of_le (of_decide_eq_true held)))
+        (fun _ _ held => decide_eq_true (Nat.le_trans (of_decide_eq_true held) (Nat.le_add_right _ _)))
+    have reach : p + (n + 1) = p + 1 + n := by omega
+    rw [reach, ← joined, ← own_batch shows p cs, ← flat_batches sorted shows n (p + 1)]
+    cases own : ((atPosition cs (p + 1)).filter (shows (p + 1))).isEmpty with
+    | false =>
+      have shape : batches cs shows p (n + 1) =
+          (p + 1, (atPosition cs (p + 1)).filter (shows (p + 1))) :: batches cs shows (p + 1) n := by
+        simp only [batches, own, Bool.false_eq_true, ite_false]
+      rw [shape, flat_cons]
+    | true =>
+      have shape : batches cs shows p (n + 1) = batches cs shows (p + 1) n := by
+        simp only [batches, own, ite_true]
+      rw [shape, List.isEmpty_iff.mp own]
+      rfl
+
+/-- The pages of one cursor over the visible deliveries, from the whole version `after` to the whole version `through`,
+give what `changes` answers for that interval. A page in between may end inside a version. -/
+theorem a_feed_is_changes {cs : List (Nat × G)} {trimmed floor after through seen : Nat}
+    {start last : Nat × G → Bool} {pages : List (Page (Nat × G))}
+    (answers : ∀ p g, groupVisible ⟨through, seen⟩ p (classify ⟨through, seen⟩ g) = .ok (shows p g))
+    (sorted : cs.Pairwise fun a b => a.1 ≤ b.1)
+    (retained : max trimmed floor ≤ after) (ordered : after ≤ through) (applied : through ≤ seen)
+    (reads : Reads (cs.filter fun c => shows c.1 c.2) start pages last)
+    (from_ : ∀ c, start c = decide (c.1 ≤ after)) (to_ : ∀ c, last c = decide (c.1 ≤ through))
+    (kept : ∀ p, p ∈ pages → ∀ c, p.gone c = false) :
+    ∃ bs, changes (slots cs trimmed (seen - trimmed)) trimmed floor after through seen classify =
+        .ok (⟨through, seen⟩, bs) ∧ given pages = flat bs := by
+  refine ⟨_, a_served_page_is_changes cs answers retained ordered applied, ?_⟩
+  have reach : after + (through - after) = through := by omega
+  rw [pages_are_the_rows_between reads kept, flat_batches sorted shows, reach]
+  exact List.filter_congr fun c _ => by rw [from_ c, to_ c]
+
+end Slots
+
+/-- The premise `answers` for a classifier that withholds nothing: a delivery is shown when it is visible and no erase
+at or below the head came after it. RTDB never answers `withheld`. -/
+theorem without_withholding (basis : Basis) (p : Nat) (visible : Bool) (erased : Option Nat) :
+    groupVisible basis p ⟨visible, false, erased⟩ =
+      .ok (visible && !(erased.any fun x => decide (x ≤ basis.seen) && decide (p < x))) := by
+  cases visible with
+  | false => simp [groupVisible]
+  | true =>
+    cases erased with
+    | none => simp [groupVisible]
+    | some x =>
+      by_cases low : x ≤ basis.seen
+      · by_cases masked : p < x
+        · have beyond : ¬ x ≤ p := by omega
+          simp [groupVisible, low, masked, beyond]
+        · have reached : x ≤ p := by omega
+          simp [groupVisible, low, masked, reached]
+      · simp [groupVisible, low]
+
+/-- Control: physical positions in place of versions lose a change. A segment that starts at version 5 holds version 6
+at position 1, so a page after version 5 finds no slot of position 6. -/
+theorem physical_positions_miss_a_change :
+    batches [(1, 7)] (fun _ _ => true) 5 1 = [] ∧
+      batches [(6, 7)] (fun _ _ => true) 5 1 = [(6, [7])] := by decide
+
+#print axioms a_served_page_is_changes
+#print axioms a_feed_is_changes
+#print axioms an_undone_version_is_on_no_page
+
+end RTDB.Read.FeedPage
