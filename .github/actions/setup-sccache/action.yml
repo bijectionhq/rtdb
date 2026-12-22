@@ -17,12 +17,11 @@ runs:
       if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
       uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
 
-    - name: Export sccache and path-remap environment
+    - name: Export sccache environment
       if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
       shell: bash
       run: |
         set -euo pipefail
-        cargo_home="${CARGO_HOME:-$HOME/.cargo}"
         rw_mode="READ_ONLY"
         if [[ "${GITHUB_REF}" == "refs/heads/main" || "${GITHUB_REF}" == refs/tags/* ]]; then
           rw_mode="READ_WRITE"
@@ -35,8 +34,4 @@ runs:
           echo "SCCACHE_S3_KEY_PREFIX=rust-v1/"
           echo "SCCACHE_S3_USE_SSL=true"
           echo "SCCACHE_S3_RW_MODE=${rw_mode}"
-          base_flags="${RUSTFLAGS:---cfg tokio_unstable}"
-          if [[ "$base_flags" != *"--remap-path-prefix"* ]]; then
-            echo "RUSTFLAGS=${base_flags} --remap-path-prefix=${GITHUB_WORKSPACE}=/workspace --remap-path-prefix=${cargo_home}=/cargo"
-          fi
         } >> "$GITHUB_ENV"

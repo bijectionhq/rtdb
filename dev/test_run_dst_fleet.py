@@ -78,9 +78,7 @@ class FleetTests(unittest.TestCase):
                 if expected and "sccache" in expected:
                     self.assertEqual(env.get("CARGO_INCREMENTAL"), "0")
                     rustflags = env.get("RUSTFLAGS", "") or env.get("CARGO_ENCODED_RUSTFLAGS", "")
-                    self.assertIn("--cfg", rustflags)
-                    self.assertIn("tokio_unstable", rustflags)
-                    self.assertIn(f"--remap-path-prefix={fleet.ROOT.resolve()}=/workspace", rustflags)
+                    self.assertNotIn(str(fleet.ROOT.resolve()), rustflags)
 
         passthrough = {
             "SCCACHE_BUCKET": "bijection-sccache-227022023689-eu-north-1",
@@ -97,8 +95,6 @@ class FleetTests(unittest.TestCase):
             env = run.call_args.kwargs["env"]
             for key, value in passthrough.items():
                 self.assertEqual(env.get(key), value)
-            rustflags = env.get("RUSTFLAGS", "") or env.get("CARGO_ENCODED_RUSTFLAGS", "")
-            self.assertIn(f"--remap-path-prefix={Path('/tmp/cargo-home').resolve()}=/cargo", rustflags)
 
     def test_modes_and_post_sweep_receipt(self):
         for mode in ("unique", "none", "inline"):
