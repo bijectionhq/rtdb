@@ -39,6 +39,12 @@ Layering and narrow ports::
 Follow the crate layers in `dev/architecture/README.md`.
 Supply time, storage, networking, and randomness through explicit port values rather than ambient globals or environment variables.
 
+Checked quantities::
++
+A position, version, epoch, generation or byte count has a type of its own, and arithmetic on it is checked.
+Release builds trap on integer overflow (`overflow-checks` in `Cargo.toml`), which is the last line and not the first: code that reads a number from the wire or from storage bounds it before it adds to it, because a trap there would let the sender stop the process.
+Write arithmetic that means to wrap with `wrapping_*`.
+
 Hard cutovers::
 +
 When replacing an interface or persisted shape, update every workspace consumer in the same commit and leave no compatibility shims, aliases, or fallback branches.

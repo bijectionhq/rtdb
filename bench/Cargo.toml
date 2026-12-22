@@ -12,3 +12,5 @@ rustls = { path = "../rust/vendor/rustls" }
 [profile.release]
 lto = "thin"
 codegen-units = 1
+# As in the product release profile, so that a measurement pays for the same checks.
+overflow-checks = true

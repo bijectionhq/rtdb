@@ -183,6 +183,9 @@ disallowed_types = "allow"
 [profile.release]
 lto = "thin"
 codegen-units = 1
+# A position, epoch or byte count that leaves its range stops the operation. It never wraps into a smaller valid one.
+# Arithmetic that means to wrap (hashes, mixers) says so with `wrapping_*`. No crate is exempt.
+overflow-checks = true
 
 [profile.perf]
 inherits = "release"
