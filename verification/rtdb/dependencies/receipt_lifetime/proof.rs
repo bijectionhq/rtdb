@@ -71,6 +71,9 @@ mod big_endian;
 #[path = "../../../../rust/crates/value/src/retry_identity/ledger.rs"]
 mod ledger;
 
+#[path = "../../../../rust/crates/value/src/retry_identity/slot.rs"]
+mod retry_identity;
+
 #[path = "../../../../rust/crates/reclaim/src/kernel_step.rs"]
 mod kernel_step;
 

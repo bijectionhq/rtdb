@@ -6,6 +6,7 @@
 use rtdb_fold_persisted::persisted::ReceiptVersion;
 use rtdb_typed::judge::judge_step::{ReceiptState, ReceiptStep, decide_receipt};
 use rtdb_value::id::Place;
+use rtdb_value::retry_identity::same_slot;
 use rtdb_value::timestamp::Timestamp;
 
 #[cfg(verus_keep_ghost)]
@@ -108,20 +109,6 @@ impl<T> Retained<T> {
             Self::Expired { horizon } => Retained::Expired { horizon },
         })
     }
-}
-
-/// Both key words include the lifetime class and the whole supplied
-/// payload. An absent namespace is distinct from every named namespace.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (key@ == recorded@ && namespace == owner),
-))]
-pub(super) fn same_slot(
-    key: &[u8], namespace: Option<[u8; 32]>, recorded: &[u8], owner: Option<[u8; 32]>,
-) -> bool {
-    let same = key == recorded;
-    #[cfg(verus_keep_ghost)]
-    proof! { if same { assert(key@ =~= recorded@); } }
-    same && namespace == owner
 }
 
 /// The physical row must be at the requested anchor and reproduce

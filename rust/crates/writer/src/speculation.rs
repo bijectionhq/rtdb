@@ -34,6 +34,7 @@ use rtdb_tx::{
 use rtdb_value::{
     coord::{Cut as Basis, SpeculativeGeneration, TimedCut as Cut, Version},
     error::{Anomaly, Result},
+    retry_identity::same_slot,
     timestamp::Timestamp,
 };
 
@@ -271,7 +272,8 @@ struct InFlight {
 impl InFlight {
     fn matches_identity(&self, receipt: &Receipt) -> bool {
         self.position == receipt.basis.position() && self.cut == (Cut { basis: receipt.basis, system_time: receipt.system_time })
-            && self.key.key == receipt.key && self.key.namespace == self.batch.transaction().receipt_namespace()
+            && same_slot(self.key.key.as_bytes(), self.key.namespace,
+                receipt.key.as_bytes(), self.batch.transaction().receipt_namespace())
             && receipt.basis.version().transaction_key(receipt.system_time) == Some(self.write.tx_key())
     }
 }

@@ -126,7 +126,7 @@
     "proof::imposed": "verification/rtdb/dependencies/receipt_lifetime/proof.rs",
     "proof::additional_restore": "verification/rtdb/dependencies/receipt_lifetime/proof.rs",
     "proof::delivery::Scope::accepts": "verification/verus/receipt_visibility/delivery.rs",
-    "proof::retained::same_slot": "rust/crates/tx/src/transact/receipts/retained.rs",
+    "proof::retry_identity::same_slot": "rust/crates/value/src/retry_identity/slot.rs",
     "proof::cut_selection::on_history": "rust/crates/value/src/cut_selection.rs",
     "proof::ancestry::Ancestor::shared_through": "rust/crates/fold-core/src/ancestry.rs",
     "proof::ancestry::Ancestor::contains_origin": "rust/crates/fold-core/src/ancestry.rs",
@@ -646,14 +646,14 @@
       "defect": "The same key from another namespace aliases this receipt.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/transact/receipts/retained.rs",
+          "file": "rust/crates/value/src/retry_identity/slot.rs",
           "find": "same && namespace == owner",
           "replace": "same"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/transact/receipts/retained.rs",
+          "file": "rust/crates/value/src/retry_identity/slot.rs",
           "function": "same_slot",
           "category": "postcondition not satisfied"
         }
@@ -663,14 +663,14 @@
       "defect": "A different key in the same namespace aliases this receipt.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/transact/receipts/retained.rs",
+          "file": "rust/crates/value/src/retry_identity/slot.rs",
           "find": "same && namespace == owner",
           "replace": "namespace == owner"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/transact/receipts/retained.rs",
+          "file": "rust/crates/value/src/retry_identity/slot.rs",
           "function": "same_slot",
           "category": "postcondition not satisfied"
         }

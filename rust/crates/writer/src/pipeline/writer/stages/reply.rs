@@ -3,7 +3,7 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_history::frame_header::original_position;
-use rtdb_value::{coord::Cut, retry_identity::RetryIdentity};
+use rtdb_value::{coord::Cut, retry_identity::{RetryIdentity, same_slot}};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -43,15 +43,7 @@ verus! {
         left.valid() && right.valid() && out ==> ((left is Bounded) == (right is Bounded)),
 ))]
 pub(crate) fn same_key(left: &RetryIdentity, right: &RetryIdentity) -> bool {
-    same_bytes(left.as_bytes(), right.as_bytes())
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (a@ == b@)))]
-pub(crate) fn same_bytes(a: &[u8], b: &[u8]) -> bool {
-    let same = a == b;
-    #[cfg(verus_keep_ghost)]
-    proof! { assert(same == (a@ =~= b@)); }
-    same
+    same_slot(left.as_bytes(), None, right.as_bytes(), None)
 }
 
 /// Other transactions' receipts do not prevent selection. Two matches,

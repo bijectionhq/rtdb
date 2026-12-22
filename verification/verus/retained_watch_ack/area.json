@@ -1,5 +1,5 @@
 {
-  "summary": "The writer confirms the longest admissible queue prefix, binds every staged request to its caller before Apply and answers each waiter only at its matching original slot.",
+  "summary": "The writer confirms the longest admissible queue prefix and binds each staged request to its caller before Apply. Every retained slot probe agrees with the caller after a successful binding. A released receipt must match its original slot.",
   "caller_sources": [
     "rust/crates/writer/src/pipeline/writer/append.rs",
     "rust/crates/writer/src/pipeline/writer/row_deadlines.rs",
@@ -8,7 +8,9 @@
     "rust/crates/history/src/frame_header.rs",
     "rust/crates/writer/src/pipeline/writer/decisions.rs",
     "rust/crates/writer/src/pipeline/writer.rs",
-    "rust/crates/tx/src/family/request.rs"
+    "rust/crates/tx/src/family/request.rs",
+    "rust/crates/value/src/retry_identity.rs",
+    "rust/crates/writer/src/speculation.rs"
   ],
   "flags": [
     "--no-external-by-default",
@@ -48,16 +50,18 @@
     "proof::sparse_waiter": "verification/verus/retained_watch_ack/proof.rs",
     "proof::sparse::Slots::answer": "rust/crates/writer/src/pipeline/writer/stages/sparse.rs",
     "proof::reply::same_key": "rust/crates/writer/src/pipeline/writer/stages/reply.rs",
-    "proof::retry_identity::PerpetualIdentity::as_bytes": "rust/crates/value/src/retry_identity/ledger.rs",
-    "proof::retry_identity::BoundedIdentity::as_bytes": "rust/crates/value/src/retry_identity/ledger.rs",
-    "proof::retry_identity::RetryIdentity::as_bytes": "rust/crates/value/src/retry_identity/ledger.rs",
+    "proof::ledger::PerpetualIdentity::as_bytes": "rust/crates/value/src/retry_identity/ledger.rs",
+    "proof::ledger::BoundedIdentity::as_bytes": "rust/crates/value/src/retry_identity/ledger.rs",
+    "proof::ledger::RetryIdentity::as_bytes": "rust/crates/value/src/retry_identity/ledger.rs",
     "proof::project": "verification/verus/retained_watch_ack/proof.rs",
-    "proof::reply::same_bytes": "rust/crates/writer/src/pipeline/writer/stages/reply.rs",
+    "proof::binding::same_bytes": "rust/crates/writer/src/pipeline/writer/stages/binding.rs",
     "proof::acknowledged::Acknowledged::for_waiters": "rust/crates/writer/src/acknowledged.rs",
     "proof::binding::matches": "rust/crates/writer/src/pipeline/writer/stages/binding.rs",
     "proof::canonical::CanonicalRequest::as_bytes": "rust/crates/tx/src/family/request/canonical.rs",
     "proof::cut::Cut::is_at": "rust/crates/value/src/coord/cut.rs",
-    "proof::bound_waiters": "verification/verus/retained_watch_ack/proof.rs"
+    "proof::bound_waiters": "verification/verus/retained_watch_ack/proof.rs",
+    "proof::slot::same_slot": "rust/crates/value/src/retry_identity/slot.rs",
+    "proof::retained_probe": "verification/verus/retained_watch_ack/proof.rs"
   },
   "controls": {
     "accept_a_different_group_head": {
@@ -858,13 +862,13 @@
     },
     "same_length_key": {
       "mutate": [{
-        "file": "rust/crates/writer/src/pipeline/writer/stages/reply.rs",
-        "find": "let same = a == b;",
-        "replace": "let same = a.len() == b.len();"
+        "file": "rust/crates/value/src/retry_identity/slot.rs",
+        "find": "let same = key == recorded;",
+        "replace": "let same = key.len() == recorded.len();"
       }],
       "expect": [{
-        "file": "rust/crates/writer/src/pipeline/writer/stages/reply.rs",
-        "function": "same_bytes",
+        "file": "rust/crates/value/src/retry_identity/slot.rs",
+        "function": "same_slot",
         "category": "assertion failed"
       }]
     },
@@ -875,10 +879,6 @@
         "replace": "out ==> left.wire() == right.wire(),"
       }],
       "expect": [{
-        "file": "rust/crates/writer/src/pipeline/writer/stages/binding.rs",
-        "function": "matches",
-        "category": "postcondition not satisfied"
-      }, {
         "file": "rust/crates/writer/src/pipeline/writer/stages/reply.rs",
         "function": "unique",
         "category": "assertion failed"
@@ -951,8 +951,8 @@
     "reuse_staged_key": {
       "mutate": [{
         "file": "rust/crates/writer/src/pipeline/writer/stages/binding.rs",
-        "find": "!same_key(staged.key, waiter.key)",
-        "replace": "!same_key(staged.key, staged.key)"
+        "find": "same_slot(waiter.key.as_bytes(), waiter.namespace,",
+        "replace": "same_slot(staged.key.as_bytes(), waiter.namespace,"
       }],
       "expect": [{
         "file": "rust/crates/writer/src/pipeline/writer/stages/binding.rs",
@@ -963,14 +963,10 @@
     "lose_receipt_scope": {
       "mutate": [{
         "file": "rust/crates/writer/src/pipeline/writer/stages/binding.rs",
-        "find": "if staged.namespace != waiter.namespace { return false; }",
-        "replace": "if false { return false; }"
+        "find": "staged.key.as_bytes(), staged.namespace)",
+        "replace": "staged.key.as_bytes(), waiter.namespace)"
       }],
       "expect": [{
-        "file": "rust/crates/writer/src/pipeline/writer/stages/binding.rs",
-        "function": "matches",
-        "category": "assertion failed"
-      }, {
         "file": "rust/crates/writer/src/pipeline/writer/stages/binding.rs",
         "function": "matches",
         "category": "postcondition not satisfied"
@@ -1154,6 +1150,74 @@
         "file": "rust/crates/writer/src/pipeline/writer/stages/binding.rs",
         "function": "matches",
         "category": "postcondition not satisfied"
+      }]
+    },
+    "same_length_admission": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/writer/stages/binding.rs",
+        "find": "let same = a == b;",
+        "replace": "let same = a.len() == b.len();"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/pipeline/writer/stages/binding.rs",
+        "function": "same_bytes",
+        "category": "assertion failed"
+      }]
+    },
+    "same_slot_waive_namespace": {
+      "mutate": [{
+        "file": "rust/crates/value/src/retry_identity/slot.rs",
+        "find": "same && namespace == owner",
+        "replace": "same"
+      }],
+      "expect": [{
+        "file": "rust/crates/value/src/retry_identity/slot.rs",
+        "function": "same_slot",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "same_slot_waive_key": {
+      "mutate": [{
+        "file": "rust/crates/value/src/retry_identity/slot.rs",
+        "find": "same && namespace == owner",
+        "replace": "namespace == owner"
+      }],
+      "expect": [{
+        "file": "rust/crates/value/src/retry_identity/slot.rs",
+        "function": "same_slot",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "drop_slot_equivalence": {
+      "mutate": [{
+        "file": "rust/crates/value/src/retry_identity/slot.rs",
+        "find": "out == (key@ == recorded@ && namespace == owner)",
+        "replace": "out ==> (key@ == recorded@ && namespace == owner)"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/pipeline/writer/stages/binding.rs",
+        "function": "matches",
+        "category": "postcondition not satisfied"
+      }, {
+        "file": "rust/crates/writer/src/pipeline/writer/stages/reply.rs",
+        "function": "same_key",
+        "category": "postcondition not satisfied"
+      }, {
+        "file": "verification/verus/retained_watch_ack/proof.rs",
+        "function": "retained_probe",
+        "category": "assertion failed"
+      }]
+    },
+    "swap_retained_owner": {
+      "mutate": [{
+        "file": "verification/verus/retained_watch_ack/proof.rs",
+        "find": "let reopened = slot::same_slot(recorded, tx.receipt.namespace, row, owner);",
+        "replace": "let reopened = slot::same_slot(recorded, tx.receipt.namespace, row, tx.receipt.namespace);"
+      }],
+      "expect": [{
+        "file": "verification/verus/retained_watch_ack/proof.rs",
+        "function": "retained_probe",
+        "category": "assertion failed"
       }]
     }
   }

@@ -5,6 +5,7 @@
 use super::*;
 use judge_step::ReceiptStep;
 use retained::Retained;
+use rtdb_value::retry_identity::same_slot;
 
 verus! {
 
@@ -195,7 +196,7 @@ impl<'a> Scope<'a> {
             if decoded.outcome.paired(evidence).is_none() { return None; }
         }
         let frameless = !adapter && matches!(decoded.outcome, answer::Decision::Refused { .. }) && body.retired;
-        if !retained::same_slot(key, self.namespace, origin.key, fields.namespace)
+        if !same_slot(key, self.namespace, origin.key, fields.namespace)
             || !ancestry::Ancestor::contains_origin(self.ancestors, self.local, origin.database, origin.position) {
             return None;
         }

@@ -5,6 +5,9 @@ extern crate self as rtdb_value;
 extern crate self as rtdb_fold_persisted;
 extern crate self as rtdb_typed;
 
+#[path = "../../../rust/crates/value/src/retry_identity/slot.rs"]
+mod retry_identity;
+
 #[path = "../../../rust/crates/value/src/varint.rs"]
 mod varint;
 

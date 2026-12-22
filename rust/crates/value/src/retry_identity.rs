@@ -17,6 +17,8 @@ use crate::{
 pub const INVALID_RETRY_IDENTITY: Code = Code::new("rtdb/invalid-retry-identity", Kind::Incorrect(IncorrectKind::Invalid));
 
 mod ledger;
+mod slot;
+pub use slot::same_slot;
 pub use ledger::{
     BOUNDED_BIT, BoundedIdentity, HORIZON_BYTES, MAX_LEDGER_BYTES, MAX_NONCE_BYTES, MAX_PERPETUAL_PAYLOAD_BYTES,
     MIN_BOUNDED_LEDGER_BYTES, MIN_NONCE_BYTES, MIN_PERPETUAL_LEDGER_BYTES, MIN_PERPETUAL_PAYLOAD_BYTES,

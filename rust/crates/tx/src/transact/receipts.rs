@@ -5,7 +5,7 @@ use rtdb_format::log_record::RecordFacts;
 use rtdb_catalog::Admission;
 use rtdb_fold_persisted::persisted::prefetch;
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_value::retry_identity::RetryIdentity;
+use rtdb_value::retry_identity::{RetryIdentity, same_slot};
 use rtdb_value::unit_digest::UnitDigest;
 
 use rtdb_typed::judge::judge_step::ReceiptStep;
@@ -165,7 +165,7 @@ pub(super) fn find_receipt_at(reads: &Reads<'_>, anchor: Place, key: &RetryIdent
     let Some(row) = reads.receipt_at(anchor, namespace, key)? else { return Ok(None) };
     let retained = row.try_map(|(body, position, system_time)| {
         let stored = StoredReceipt::decode(body, anchor, reads.record_facts())?;
-        if !retained::same_slot(key.as_bytes(), namespace, stored.receipt.key.as_bytes(), stored.receipt_namespace)
+        if !same_slot(key.as_bytes(), namespace, stored.receipt.key.as_bytes(), stored.receipt_namespace)
             || !meta.contains_origin(stored.receipt.basis)
         {
             return Err(invalid_record());

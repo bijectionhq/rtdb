@@ -321,6 +321,7 @@ rust/crates/history/src/frame_header/original.rs	retained_watch_ack	verus	keep	r
 rust/crates/writer/src/pipeline/writer/stages/reply.rs	retained_watch_ack	verus	keep	r-w2-fold	RTDB.Writer.Outcome unique original serial occurrence with the full retry ledger word	design	active
 rust/crates/tx/src/family/request/canonical.rs	retained_watch_ack	verus	keep	r-w2-fold	RTDB.Writer.Outcome canonical body bytes of the recorded and submitted requests	design	active
 rust/crates/writer/src/pipeline/writer/stages/binding.rs	retained_watch_ack	verus	keep	r-w2-fold	RTDB.Writer.Outcome pre-Apply scope, original cut, key, admission and canonical request binding	design	active
+rust/crates/value/src/retry_identity/slot.rs	retained_watch_ack	verus	keep	r-w2-fold	RTDB.Writer.Outcome identical retry-slot probes before Apply and after recovery	design	active
 rust/crates/writer/src/pipeline/writer/stages/sparse.rs	retained_watch_ack	verus	keep	r-w2-fold	RTDB.Writer.Outcome one slot per waiter, matching retry ledger word, stable suffix on misses	design	active
 rust/crates/writer/src/multi/store_hold/admission.rs	retained_store_delivery	verus	retire	eg-multi-holder	input deleted at c0402e70a5; was: client store adapter	design	retired
 rust/vendor/bijection-store-judge/src/judge.rs	store_append_application	verus	retire	r-w9-retire-docs	area store_append_application deleted at cfe4648e61; was: client store adapter	design	retired
@@ -921,6 +922,7 @@ rust/crates/tx/src/transaction_api/settlement.rs	receipt_visibility	verus	keep	r
 rust/crates/tx/src/transact/answer_writer.rs	receipt_visibility	verus	keep	r-w1-core	Bitemporal row and receipt selection after deletion, erasure and redaction [M6, M23]	design	active
 rust/crates/tx/src/transact/refusal_label.rs	receipt_visibility	verus	keep	r-w1-core	Bitemporal row and receipt selection after deletion, erasure and redaction [M6, M23]	design	active
 rust/crates/tx/src/transact/receipts/retained.rs	receipt_visibility	verus	keep	r-w1-core	Bitemporal row and receipt selection after deletion, erasure and redaction [M6, M23]	design	active
+rust/crates/value/src/retry_identity/slot.rs	receipt_visibility	verus	keep	r-w1-core	RTDB.Core.Resolve.Retained complete retry-slot equality at the selected row	design	active
 rust/crates/typed/src/judge/judge_step.rs	receipt_visibility	verus	keep	r-w1-core	Bitemporal row and receipt selection after deletion, erasure and redaction [M6, M23]	design	active
 rust/crates/history/src/basis/interval.rs	restore_spans	verus	keep	r-w1-core	Restore membership, inherited receipt status and chronology [N-T, A9]	design	active
 rust/crates/fold-persisted/src/history/restore/chain.rs	restore_spans	verus	keep	r-w1-core	Checkpoint restore acceptance equals full-history admission [N-T, A9]	design	active
@@ -1869,6 +1871,7 @@ rust/crates/tx/src/transaction_api/settlement.rs	receipt_lifetime	verus	keep	r-w
 rust/crates/tx/src/transact/answer_writer.rs	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active
 rust/crates/tx/src/transact/refusal_label.rs	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active
 rust/crates/tx/src/transact/receipts/retained.rs	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active
+rust/crates/value/src/retry_identity/slot.rs	receipt_lifetime	verus	keep	r-w1-log-link	RTDB.Core.Resolve.Retained complete slot equality after recovery	design	active
 verification/verus/restore_spans/lookup.rs	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active
 rust/crates/history/src/basis/interval.rs	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active
 rust/crates/fold-persisted/src/history/restore/chain.rs	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active

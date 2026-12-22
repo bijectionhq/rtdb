@@ -3,6 +3,7 @@
 //! versions of the member's own history carrying one of the erase's units and owes the member's own ledger entry.
 
 use rtdb_value::coord::Version;
+use rtdb_value::retry_identity::same_slot;
 
 use crate::request::{FamilyResolution, resolution_namespace};
 
@@ -27,7 +28,8 @@ pub(in crate::transact) fn validate_admission(tx: &ResolvedTransact) -> Result<(
     } };
     let (key, fingerprint) = resolution.retry();
     if request != &canonical_resolution(&resolution, request.custody_edep()?)
-        || tx.receipt_namespace != key.namespace || tx.receipt.key != key.key || tx.fingerprint != fingerprint
+        || !same_slot(key.key.as_bytes(), key.namespace, tx.receipt.key.as_bytes(), tx.receipt_namespace)
+        || tx.fingerprint != fingerprint
         || !matches!(tx.receipt.outcome, Outcome::Then)
         || tx.adapter_frame.is_some()
         || tx.admitted_at > tx.receipt.system_time

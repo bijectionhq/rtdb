@@ -1513,6 +1513,8 @@ entity CensusFencedAppend {
 -- A keeper reply ending at h confirms n writes only if h is the prepared end, 0 < n <= h, and their positions are
 -- h - n + 1 through h in the prepared writer epoch. The last accepted record supplies the distinct read-back hash.
 -- The ordering authority fixes the optional receipt namespace. The request names its key and anchor.
+-- Staging, publication and retained reads use the same pair of namespace and complete retry ledger word.
+-- An absent namespace differs from every named namespace, including the all-zero name.
 -- Before Apply consumes the staged transactions, bind each one to its waiter in order. The staged receipt
 -- must be fresh at the database and granted version. Its namespace, complete retry key and canonical request
 -- must match that caller. Any stored admission must also be present byte for byte on the waiting request.

@@ -3,9 +3,8 @@
 
 #![allow(unexpected_cfgs)]
 
-use super::reply::{same_bytes, same_key};
 use rtdb_tx::transact::CanonicalRequest;
-use rtdb_value::{coord::Cut, retry_identity::RetryIdentity};
+use rtdb_value::{coord::Cut, retry_identity::{RetryIdentity, same_slot}};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -36,6 +35,14 @@ verus! {
     }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (a@ == b@)))]
+fn same_bytes(a: &[u8], b: &[u8]) -> bool {
+    let same = a == b;
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(same == (a@ =~= b@)); }
+    same
+}
+
 /// All stored evidence is binding. A refusal with no application event may
 /// omit the admission. Both sides must still carry the same canonical body.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -49,13 +56,10 @@ pub(crate) fn matches<F: Fn() -> Option<CanonicalRequest>>(
     staged: &Request<Option<&CanonicalRequest>>, waiter: &Request<F>,
     #[cfg(verus_keep_ghost)] encoded: Ghost<Option<CanonicalRequest>>,
 ) -> bool {
-    if replayed || !basis.is_at(database, version) || !same_key(staged.key, waiter.key) {
+    if replayed || !basis.is_at(database, version)
+        || !same_slot(waiter.key.as_bytes(), waiter.namespace, staged.key.as_bytes(), staged.namespace)
+    {
         return false;
-    }
-    if staged.namespace != waiter.namespace { return false; }
-    #[cfg(verus_keep_ghost)]
-    proof! {
-        if let (Some(a), Some(b)) = (staged.namespace, waiter.namespace) { assert(a =~= b); }
     }
     if let Some(recorded) = staged.admission {
         let Some(submitted) = waiter.admission else { return false; };

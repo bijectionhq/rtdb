@@ -1,6 +1,7 @@
 //! Validate a resolved record against its authenticated typed submit frame.
 
 use rtdb_value::{coord::HOME_OWNER, id::{Iid, PlacementClass}};
+use rtdb_value::retry_identity::same_slot;
 use super::*;
 /// The checks a follower makes of an adapter record against the submit frame it carries, with no prior rows: the
 /// frame decodes and binds the request, the receipt is the frame's, and a whole record repeats every lowered storage definition and row effect in order.
@@ -953,8 +954,7 @@ fn check_typed_identity(tx: &ResolvedTransact, request: &GuardedWrite, head: Cut
     let adapter = request.adapter.as_ref().ok_or_else(invalid_record)?;
     let submit = &adapter.submit;
     if super::receipt_admission::check_slot(head, adapter, &request.key).is_err()
-        || tx.receipt_namespace.is_some()
-        || tx.receipt.key != request.key
+        || !same_slot(request.key.as_bytes(), None, tx.receipt.key.as_bytes(), tx.receipt_namespace)
         || crate::adapter::ordered_fingerprint(adapter, submit, request.client_admission_digest()).ok() != Some(tx.fingerprint)
     {
         return Err(invalid_record());

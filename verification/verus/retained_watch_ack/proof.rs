@@ -17,7 +17,12 @@ mod binding;
 #[path = "../../../rust/crates/value/src/timestamp.rs"]
 mod timestamp;
 #[path = "../../../rust/crates/value/src/retry_identity/ledger.rs"]
-mod retry_identity;
+mod ledger;
+#[path = "../../../rust/crates/value/src/retry_identity/slot.rs"]
+mod slot;
+mod retry_identity {
+    pub use crate::{ledger::RetryIdentity, slot::same_slot};
+}
 use retry_identity::RetryIdentity;
 #[path = "../../../rust/crates/value/src/coord/line.rs"]
 mod line;
@@ -128,6 +133,30 @@ fn bound_waiters<'a, F: Fn() -> Option<canonical::CanonicalRequest>>(
             &&& tx.receipt.body.unwrap().wire() == waiter.encoded@.unwrap().wire()
         } by {}
     }
+}
+
+/// For any reopened row, successful publication makes the identity test on
+/// the stored transaction agree with the test on the caller. Conversely the
+/// caller's own slot distinguishes any different key or namespace.
+fn retained_probe<F: Fn() -> Option<canonical::CanonicalRequest>>(
+    database: [u8; 16], tx: &Staged, caller: &Submitted<F>, row: &[u8], owner: Option<[u8; 32]>,
+)
+    requires encodes(*caller),
+{
+    let valid = binding::matches(database, tx.version, tx.basis, tx.replayed,
+        &tx.receipt, &caller.request, caller.encoded);
+    let supplied = caller.request.key.as_bytes();
+    let recorded = tx.receipt.key.as_bytes();
+    let namespace = caller.request.namespace;
+    let reopened = slot::same_slot(recorded, tx.receipt.namespace, row, owner);
+    let requested = slot::same_slot(supplied, namespace, row, owner);
+    assert(valid ==> reopened == requested);
+
+    let own = slot::same_slot(supplied, namespace, supplied, namespace);
+    let probe = slot::same_slot(recorded, tx.receipt.namespace, supplied, namespace);
+    assert((own != probe) == (tx.receipt.key.wire() != caller.request.key.wire()
+        || tx.receipt.namespace != namespace));
+    assert(!probe ==> !valid);
 }
 
 /// In a confirmed writer interval every waiter consumes exactly one slot.

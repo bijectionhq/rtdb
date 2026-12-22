@@ -1415,3 +1415,8 @@ Written, not run (no cargo, no terraform under the owner rule):
   across prefetch, retry, decision and publication. Native transaction and writer
   tests and the group-commit and window-pending source controls are unexecuted.
   The supplied namespace comparison is verified separately from its selection.
+- refactor(value): use one slot comparison across staged publication, promotion,
+  physical rows and recovered receipt bodies. Native transaction and writer
+  tests, the unscoped slot case and the anchored-receipts shell mutations are
+  unexecuted. Projection from callers and the physical placement of a row
+  remain separate from the checked predicate.
