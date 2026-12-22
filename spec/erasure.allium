@@ -276,8 +276,10 @@ entity RecordedRequest {
         -- It keeps a SHA-256 commitment, bound to the retry key, to every other part: the guards, the condition and each other arm. A refused request keeps no arm.
         -- The one exception is an arm a bound had no room for, which a follower checks the named bound against. The judge reads that arm's closed units before it settles the bounds, at the same position.
         -- Every unit and write label of an arm is judged before the arm is denied, those of its bindings included. So a closed unit wins over a full bound, over a fit that fails and over a taken unique tuple, whether the unit is written on a row or named by a binding.
-        -- After a closure is retired, the date of a proposal and the evidence of a descendant are what tells the unit from an open one, so an expired proposal and an unproven adoption are refused first as well. A conflict with another live unit is not, because it says nothing of this unit.
-        -- A binding refusal has no record, so the retry key stays unused and the next attempt under it is judged afresh. The denial by the alternative that it replaces did use the key.
+        -- After a closure is retired, the date of a proposal and the evidence of a descendant are what tells the unit from an open one, so an expired proposal and an unproven adoption are refused first as well.
+        -- An existing unit has neither. It is open only while it is the live unit at its point, so any other live unit there refuses it first, one that the same arm creates included. For a proposal, an adoption or an attachment such a conflict says nothing of the unit, and the alternative is not delayed.
+        -- A binding refusal leaves no receipt, so the next attempt under the retry key is judged afresh. The denial by the alternative that it replaces did use the key.
+        -- A request that armed a history pin is the exception: its refusal settles the pin, and where that frees a live placement it fences the key until the placement would have expired, so an attempt before then is a key conflict (history.allium HistoryPinRequestRefused). The hosted log and the register keep a digest of the receipt key for it, and nothing else of the request.
         -- A unit erased later is covered too, because the frame then lies below that erase's bound.
         -- A native write keeps only its commitment, whatever its answer: its frame holds the effects it had.
         -- The record's message has no field for a withheld part, and a record that says more does not open, so no writer can log one.

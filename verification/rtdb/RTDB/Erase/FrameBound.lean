@@ -17,6 +17,8 @@ The premise `Root.Refuses` is about what a frame carries, so refusing the write 
 `a_whole_request_leaves_a_covered_frame` shows that a record of the whole request breaks it, for a request refused unread
 and for the arm that was not selected. `an_unread_binding_leaves_a_covered_frame` shows that the premise `Judged` is needed for
 both answers of a full bound: the refusal that keeps the denied arm, and the alternative whose frame names the denied scopes.
+`an_admitted_existing_unit_is_open` gives `Judged` for a unit that must exist, and `a_passed_conflict_leaves_a_covered_frame`
+shows that a closure marker alone does not.
 -/
 
 namespace RTDB.Erase.FrameBound
@@ -204,6 +206,36 @@ theorem an_unread_binding_leaves_a_covered_frame :
     exact judged .primary rfl (by decide) (by decide)
   · intro judged
     exact judged .primary trivial (by decide) (by decide)
+
+/-- What the decision reads of a binding point: the live unit, and whether the closure marker of the named unit is there. A
+marker is retired in time, so its absence shows nothing. -/
+structure Point where
+  live : Option Nat
+  marker : Bool
+
+/-- `judge::require_open_bindings` for `BindingIntent::Existing`. -/
+def Point.admitsExisting (p : Point) (unit : Nat) : Bool := !p.marker && p.live == some unit
+
+/-- The same pass where it leaves a conflict to the pass that binds. -/
+def Point.passesConflict (p : Point) : Bool := !p.marker && p.live.isSome
+
+/-- **An existing unit that is admitted is open.** The premise is `ErasedUnitsStayClosed`: a closed unit is live nowhere. -/
+theorem an_admitted_existing_unit_is_open {p : Point} {unit : Nat} {closed : Prop}
+    (ended : closed → p.live ≠ some unit) (admitted : p.admitsExisting unit = true) : ¬ closed := by
+  intro erased
+  simp [Point.admitsExisting] at admitted
+  exact ended erased admitted.2
+
+/-- **A conflict passed over breaks the premise.** Unit 7 is erased, the member resolves the erase at version 12, the
+marker is retired and unit 8 becomes live at the point. A write that needs unit 7 is ordered at version 20 while its bound is
+full. The pass that leaves the conflict alone lets the bound answer, and the frame that keeps the arm lies above the bound. -/
+theorem a_passed_conflict_leaves_a_covered_frame :
+    let point : Point := ⟨some 8, false⟩
+    let root : Root := ⟨12, 20, 12, some 12⟩
+    let full : Decision := ⟨20, 20, 30, ⟨[7], [1]⟩, .full .primary⟩
+    point.passesConflict = true ∧ point.admitsExisting 7 = false
+      ∧ root.Bounds 10 ∧ Covered 10 (full.frame 7) ∧ ¬ (full.frame 7).position ≤ root.through :=
+  ⟨by decide, by decide, ⟨by decide, 12, rfl, by decide⟩, Or.inr (by decide), by decide⟩
 
 /-- **Time alone is no bound.** The member published through 5 at time 20, then committed a frame carrying the unit at
 position 6, then resolved the erase of time 10 at version 7. The root is past the erase in time and the log order and

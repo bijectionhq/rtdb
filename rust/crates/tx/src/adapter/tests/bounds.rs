@@ -270,6 +270,29 @@ fn a_full_bound_denies_no_arm_before_its_bindings_are_judged() {
     let other = BoundUnit::new_dated(54, 0, [4; 10]).unwrap();
     let conflicting = full(BindingEvidence::Live { point: binding.point(54), unit: other });
     assert!(matches!(outcome(&conflicting, &request(true)), BatchOutcome::Writes { branch: Branch::Alternative, .. }));
+
+    // An existing unit is open only while it is the live one. Here it was erased, its closure is retired and another unit
+    // is live at its point, or an earlier write of the arm creates that other unit.
+    let bind = |id: &[u8], intent| {
+        let Mutation::Put { table, row } = put_seat(id, 1) else { unreachable!("a put") };
+        Mutation::PutBound { table, row, bindings: vec![BindingRef { intent, ..binding.clone() }] }
+    };
+    let existing = BindingIntent::Existing(binding.intent.unit());
+    for (view, before) in [(&conflicting, Vec::new()), (&open, vec![bind(b"first", BindingIntent::Propose(other))])] {
+        let mutation = before.len();
+        for fit in [false, true] {
+            let ops = before.iter().cloned().chain([bind(b"bound", existing)]).collect();
+            let refused = decide(view, &Submit { ops, ..request(fit) }).unwrap_err();
+            assert_eq!(refused.site_and_cause().1, &Refusal::BindingConflict {
+                mutation, current: other, binding_ref_index: 0, binding_ref: BindingRef { intent: existing, ..binding.clone() },
+            });
+        }
+    }
+
+    // An undecided erase parks the attempt before anything is answered.
+    for fit in [false, true] {
+        assert_eq!(decide(&full(BindingEvidence::Freezing), &request(fit)).unwrap_err().site_and_cause().1, &Refusal::BindingParked);
+    }
 }
 
 #[test]

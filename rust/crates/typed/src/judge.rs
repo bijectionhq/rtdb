@@ -1200,8 +1200,8 @@ fn adoption_witness(
 ///
 /// A denial keeps the arm, or names a scope of it, or passes it over for the alternative. A unit written on a row is judged
 /// first, and so is one a binding names. A retired closure leaves only the proposal's date and the descendant's evidence to
-/// tell a closed unit by, so both are asked. A conflict with another live unit says nothing of this one, and is left to the
-/// pass that binds.
+/// tell a closed unit by, so both are asked. An existing unit has neither: it is open only while it is the live one, so a
+/// conflict refuses it. For the other intents a conflict says nothing of the unit, and is left to the pass that binds.
 fn require_open_bindings<V: Predecessor>(
     judged: &AtCommit<'_, V>, ops: &[Mutation], closing: &BTreeSet<Vec<u8>>,
 ) -> Result<(), Refusal> {
@@ -1236,7 +1236,11 @@ fn require_open_bindings<V: Predecessor>(
             let key = binding.key();
             match view.unit_binding(binding, &carrier)?.decide(intent, issued.get(&key).copied()) {
                 Ok(BindingDecision::Create(created)) if !binding.intent.attach_only() => { issued.entry(key).or_insert(created); }
-                Ok(_) | Err(BindingRefusal::Conflict { .. } | BindingRefusal::Park) => {}
+                Ok(_) => {}
+                Err(BindingRefusal::Conflict { current }) if matches!(binding.intent, BindingIntent::Existing(_)) =>
+                    return Err(Refusal::BindingConflict { mutation, current, binding_ref_index, binding_ref: binding.clone() }),
+                Err(BindingRefusal::Conflict { .. }) => {}
+                Err(BindingRefusal::Park) => return Err(Refusal::BindingParked),
                 Err(BindingRefusal::Closed) => return Err(closed()),
                 Err(BindingRefusal::WrongCell) => return Err(invalid()),
             }

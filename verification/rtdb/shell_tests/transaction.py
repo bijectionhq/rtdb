@@ -2379,7 +2379,12 @@ class TransactionShellTests(ShellCase):
             ("no arm is kept, named, disclosed or passed over before all its units and labels are judged",
              "    if defer_bindings { require_open_bindings(judged, ops, &closing)?; }\n", ("", "    if defer_bindings && submit.fit_condition().is_some() { require_open_bindings(judged, ops, &closing)?; }\n", "    if defer_bindings && submit.fit_condition().is_none() { require_open_bindings(judged, ops, &closing)?; }\n", "    if defer_bindings && submit.unique_conditions().is_empty() { require_open_bindings(judged, ops, &closing)?; }\n", "    if defer_bindings && submit.scoped_unique().is_none() { require_open_bindings(judged, ops, &closing)?; }\n",)),
             ("no arm is kept, named, disclosed or passed over before all its units and labels are judged",
-             "Err(BindingRefusal::Conflict { .. } | BindingRefusal::Park) => {}\n                Err(BindingRefusal::Closed) => return Err(closed()),", ("Err(BindingRefusal::Conflict { .. } | BindingRefusal::Park | BindingRefusal::Closed) => {}",)),
+             "                Err(BindingRefusal::Closed) => return Err(closed()),\n                Err(BindingRefusal::WrongCell)", ("                Err(BindingRefusal::Closed) => {}\n                Err(BindingRefusal::WrongCell)",)),
+            # The pass of 843dc6de5e, which passed over the conflict of an existing unit whose closure is retired.
+            ("no arm is kept, named, disclosed or passed over before all its units and labels are judged",
+             "                Err(BindingRefusal::Conflict { current }) if matches!(binding.intent, BindingIntent::Existing(_)) =>\n                    return Err(Refusal::BindingConflict { mutation, current, binding_ref_index, binding_ref: binding.clone() }),\n", ("",)),
+            ("no arm is kept, named, disclosed or passed over before all its units and labels are judged",
+             "                Err(BindingRefusal::Park) => return Err(Refusal::BindingParked),\n", ("                Err(BindingRefusal::Park) => {}\n",)),
             # A retired closure is known by the proposal's date alone.
             ("no arm is kept, named, disclosed or passed over before all its units and labels are judged",
              "            if matches!(binding.intent, BindingIntent::Propose(_)) && !view.binding_time().admits_proposal(unit) {", ("            if false {",)),
