@@ -3240,3 +3240,9 @@ Written, not run (no cargo, no terraform under the owner rule):
 - fix(feeds)!: a pool feed page says a range is complete only as far as a sweep of the followed heads showed (`rtdb_pool_feed::HeadSweeps`), not on the range owner's word. A poll claims nothing. Nothing was compiled, proved or run.
   Owes Verus `feed_freshness` (new laws `a_sweep_proves_only_what_was_delivered` and `a_claim_needs_both`, 2 new controls), the shell gate `pool-feed` with its mutants, and the tests of `rtdb-pool-feed` and `rtdb-adapter-server` (new: `an_owner_that_hides_an_advance_cannot_have_the_feed_claim_to_be_complete`; changed: `pool_feed_repairs_expired_keeper_range_inline_and_reports_refused_gap_as_cursor_expired`).
   A database that no page has named stays the range owner's word, for its existence and for the completeness of its range.
+- fix(cell-due)!: the time index refuses pre-cutover erase keys (DueSelection::Retired and retired_erase_key deleted; first_ready_at reads the first entry). Nothing was compiled or run.
+  Owes the `rtdb-cell-due` unit tests (time index refusal, repair pages, armed deadlines, first_ready_at).
+- verify(repr): `MemoryTrie.chunk_iid_is_flat` / `live_lookup_reads_the_flat_history` consume `LiveRowAddress` (the live trie build reads IIDs through chunk addresses). Nothing was proved.
+  Owes the Lean build of `RTDB.Repr.Layout.MemoryTrie` and its importers (`RTDB.Repr.Layout`, `RTDB.Query.RangeObservation`).
+- test(maintenance): the cold-run Parquet assert in `jobs/domain.rs` names the verified `rtdb_format::detect_format`. Nothing was compiled or run.
+  Owes the `rtdb-maintenance` jobs domain tests.

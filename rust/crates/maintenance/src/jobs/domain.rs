@@ -1549,7 +1549,7 @@ mod tests {
         forged.cold_unit = Some(UnitDigest::of(&[2]).0.to_vec());
         assert!(forged.cold_compartment().is_err());
         let cold_bytes = store.read_object(&cold_data_key, ObjectRead::Whole).await?;
-        assert_eq!(DataFormat::from_magic(&cold_bytes), Some(DataFormat::Parquet));
+        assert_eq!(rtdb_format::detect_format(&cold_bytes), Some(DataFormat::Parquet));
 
         // Apply the graduated cold Parquet run to the catalog and publish a second root.
         let catalog2 = sealed1.step(Version(3), &CatalogEvent::Publish(graduated)).unwrap();
