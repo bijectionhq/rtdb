@@ -3,7 +3,7 @@
     {
       "paths": ["rust/crates/log/src/seat.rs"],
       "require": {
-        "the held sender binds the checked group and ceiling before accepting the writer claim": "(?s)async fn send_group_on_held\\(.*?let \\(at, records\\) = group\\.claim\\(\\)\\s+\\.ok_or\\(WriteError::Definite\\(Refusal::Malformed\\)\\)\\?;\\s+self\\.send_on\\(held, at, records, kind, max_wall_us, verifier\\)\\.await.*?async fn send_on\\(.*?let caller_expected = AppendExpectation::for_records\\(sent_segment\\.id, at, &records, max_wall_us\\)\\s+\\.ok_or\\(WriteError::Definite\\(Refusal::Malformed\\)\\)\\?;.*?let outcome = observed\\(&stand, writer\\.append_with_ceiling\\(at, records, max_wall_us\\)\\);.*?let pending = outcome\\?;\\s+let Some\\(bound\\) = caller_expected\\.refine\\(&pending\\.expectation\\(\\)\\) else \\{\\s+stand\\.mark_unknown_claim\\(caller_expected\\);"
+        "the held sender binds the checked group and ceiling before accepting the writer claim": "(?s)async fn send_group_on_held\\(.*?let \\(at, records\\) = group\\.claim\\(\\)\\s+\\.ok_or\\(WriteError::Definite\\(Refusal::Malformed\\)\\)\\?;\\s+self\\.send_on\\(held, at, records, kind, max_wall_us, verifier\\)\\.await.*?async fn send_on\\(.*?let caller_expected = AppendExpectation::for_records\\(sent_segment\\.id, at, &records, max_wall_us\\)\\s+\\.ok_or\\(WriteError::Definite\\(Refusal::Malformed\\)\\)\\?;.*?let outcome = observed\\(&stand, writer\\.append_with_ceiling\\(at, records, max_wall_us, start\\)\\);.*?let mut pending = outcome\\?;\\s+let Some\\(bound\\) = caller_expected\\.refine\\(&pending\\.expectation\\(\\)\\) else \\{\\s+stand\\.mark_unknown_claim\\(caller_expected\\);"
       }
     },
     {

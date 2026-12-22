@@ -4,7 +4,7 @@ use std::{collections::VecDeque, sync::{Arc, Mutex, atomic::{AtomicBool, Orderin
 
 use futures::future::BoxFuture;
 use logkeeper_contract::{
-    BatchSeal, Checkpoint, Digest32, Lsn, Pending, ReadResult, Record, ResealFailed, SegmentRef, Stamps, TenureSigner,
+    BatchSeal, Checkpoint, Digest32, LeaseStart, Lsn, Pending, ReadResult, Record, ResealFailed, SegmentRef, Stamps, TenureSigner,
     WriteResult, Writer,
 };
 use tokio::sync::{oneshot, watch};
@@ -48,9 +48,9 @@ impl Writer for GatedWriter {
     fn segment(&self) -> &SegmentRef { self.inner.segment() }
     fn installed_head(&self) -> &logkeeper_contract::Versioned<logkeeper_contract::Head> { self.inner.installed_head() }
     fn ready(&self) -> BoxFuture<'_, ()> { self.inner.ready() }
-    fn append_with_ceiling(&self, at: Lsn, records: Vec<Record>, max_wall_us: Option<i64>) -> WriteResult<Pending> {
+    fn append_with_ceiling(&self, at: Lsn, records: Vec<Record>, max_wall_us: Option<i64>, start: LeaseStart) -> WriteResult<Pending> {
         let len = records.len();
-        let pending = self.inner.append_with_ceiling(at, records, max_wall_us)?;
+        let pending = self.inner.append_with_ceiling(at, records, max_wall_us, start)?;
         if !self.gate.armed.load(Ordering::Acquire) {
             return Ok(pending);
         }

@@ -275,7 +275,7 @@ mod attempt {
                 let ceiling = self.log.bounded_append(None);
                 let expected = logkeeper_contract::AppendExpectation::for_records(writer.segment().id, at, &records, ceiling)
                     .ok_or_else(invalid_restore)?;
-                let pending = writer.append_with_ceiling(at, records, ceiling).map_err(write_anomaly)?;
+                let pending = writer.append_with_ceiling(at, records, ceiling, logkeeper_contract::LeaseStart::none()).map_err(write_anomaly)?;
                 Ok((pending, expected))
             }.await;
             match started {
@@ -302,7 +302,7 @@ mod attempt {
 
     #[cfg(test)]
     mod tests {
-        use logkeeper_contract::{AppendExpectation, Pending, Record as KeeperRecord, UnknownCause, WriteError};
+        use logkeeper_contract::{AppendExpectation, LeaseStart, Pending, Record as KeeperRecord, UnknownCause, WriteError};
 
         use super::*;
         use crate::{pipeline::tests::seated::restorable, test_support::Cell};
@@ -326,8 +326,8 @@ mod attempt {
             let Stage::Reserved { writer, .. } = &attempt.stage else { panic!("the segment is reserved") };
             let records = vec![KeeperRecord::plain(b"restore".to_vec().into(), [0; 32])];
             let expected = AppendExpectation::for_records(writer.segment().id, at, &records, None).unwrap();
-            if stored { writer.append_with_ceiling(at, records, None).unwrap().await.unwrap(); }
-            let pending = Pending::new(expected, Box::pin(async move { Err(error) }));
+            if stored { writer.append_with_ceiling(at, records, None, LeaseStart::none()).unwrap().await.unwrap(); }
+            let pending = Pending::new(expected, LeaseStart::none(), Box::pin(async move { Err(error) }));
             let refused = match attempt.land(at, Started { pending, expected, ticket: None }).await {
                 Ok(_) => panic!("the append answered an error"),
                 Err(NotLanded::Unknown(error)) => error,

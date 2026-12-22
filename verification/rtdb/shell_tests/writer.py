@@ -2930,13 +2930,16 @@ class WriterShellTests(ShellCase):
             ("let standing = Standing::default();",
              wake.replace("seat_grant(&standing, kind)?;", "")),
         )
-        admission = "self.database.require_admitted(transact_kind(request))?;\n        self.require_available_for_admission()?;\n        self.reserve_unpublished(request.tables()"
-        self.check_rejected_replacements(
-            "suspension", "transaction admission requires erase only operations", admission,
-            # A constant Write kind blocks erasure on a suspended database; no check at all admits writes.
-            (admission.replace("transact_kind(request)", "RequestKind::Write"),
-             admission.replace("self.database.require_admitted(transact_kind(request))?;\n        ", "")),
-        )
+        for law, answer in (
+            ("transaction admission requires erase only operations", "request: &GuardedWrite) -> Result<Admission> {\n"),
+            ("a write admitted from a prepared decision requires erase only operations too", ") -> Result<(Admission, bool)> {\n"),
+        ):
+            admission = answer + "        self.database.require_admitted(transact_kind(request))?;\n"
+            self.check_rejected_replacements(
+                "suspension", law, admission,
+                # A constant Write kind blocks erasure on a suspended database; no check at all admits writes.
+                (admission.replace("transact_kind(request)", "RequestKind::Write"), answer),
+            )
         classify = ("let erase_only = request.otherwise.is_empty() && "
                     "rtdb_typed::submit::erases_only(&submit.ops, submit.alternative.as_ref());\n"
                     "    if erase_only { RequestKind::Erasure } else { RequestKind::Write }")
@@ -2990,7 +2993,7 @@ class WriterShellTests(ShellCase):
                          "record, sections, self.database.db_log.record_facts())? => self.database.require_unsuspended(),")
         self.check_rejected_replacements(
             "suspension", "the append backstop rejects records that commit more than an erase",
-            filter_record, ("", filter_record.replace("&entry.sections", "&empty")),
+            filter_record, ("", filter_record.replace("record, sections,", "record, &[],")),
         )
         self.check_rejected_replacements(
             "suspension", "a suspended scan supplies the transaction classifier and treats a gap as unread",
@@ -3447,10 +3450,10 @@ class WriterShellTests(ShellCase):
             ("seat-roll", "only a quorum-acknowledged nonempty append publishes its send time",
              "*last = Some(HeadLease::latest(last.take(), next));", "*last = Some(next);"),
             ("seat-roll", "the lease start is read for this append before the append is handed to the writer",
-             "let start = self.lease_clock.as_ref().and_then(|judge| judge.clock.start(&caller_expected));\n"
-             "        let outcome = observed(&stand, writer.append_with_ceiling(at, records, max_wall_us));",
-             "let outcome = observed(&stand, writer.append_with_ceiling(at, records, max_wall_us));\n"
-             "        let start = self.lease_clock.as_ref().and_then(|judge| judge.clock.start(&caller_expected));"),
+             "let start = self.lease_clock.as_ref().map_or_else(LeaseStart::none, |judge| judge.clock.start());\n"
+             "        let outcome = observed(&stand, writer.append_with_ceiling(at, records, max_wall_us, start));",
+             "let outcome = observed(&stand, writer.append_with_ceiling(at, records, max_wall_us, start));\n"
+             "        let start = self.lease_clock.as_ref().map_or_else(LeaseStart::none, |judge| judge.clock.start());"),
             ("seat-roll", "a seat stores the votes of its last acknowledged append before it takes the capability",
              "self.store_votes(&stand).await;\n        let writer", "let writer"),
             ("seat-roll", "a seat stores the votes of its last acknowledged append before it takes the capability",

@@ -18,7 +18,7 @@ class LogShellTests(ShellCase):
              "self.send_on(held, at, records, kind, None, verifier).await"),
             ("AppendExpectation::for_records(sent_segment.id, at, &records, max_wall_us)",
              "AppendExpectation::for_records(sent_segment.id, at, &records, None)"),
-            ("writer.append_with_ceiling(at, records, max_wall_us)", "writer.append_with_ceiling(at, records, None)"),
+            ("writer.append_with_ceiling(at, records, max_wall_us, start)", "writer.append_with_ceiling(at, records, None, start)"),
             ("caller_expected.refine(&pending.expectation())", "caller_expected.refine(&caller_expected)"),
         ):
             self.check_rejected_replacements("append-witness", law, original, (replacement,))

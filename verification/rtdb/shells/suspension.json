@@ -155,7 +155,8 @@
         "rust/crates/writer/src/pipeline/writer/decisions.rs"
       ],
       "require": {
-        "transaction admission requires erase only operations": "pub\\(in crate::pipeline\\)\\s+fn\\s+admit\\(&self,\\s+request:\\s+&GuardedWrite\\)\\s+->\\s+Result<Admission>\\s+\\{\\s+self\\.database\\.require_admitted\\(transact_kind\\(request\\)\\)\\?;"
+        "transaction admission requires erase only operations": "pub\\(in crate::pipeline\\)\\s+fn\\s+admit\\(&self,\\s+request:\\s+&GuardedWrite\\)\\s+->\\s+Result<Admission>\\s+\\{\\s+self\\.database\\.require_admitted\\(transact_kind\\(request\\)\\)\\?;",
+        "a write admitted from a prepared decision requires erase only operations too": "pub\\(super\\)\\s+fn\\s+admit_prepared\\((?:(?!\\{)[\\s\\S])*\\)\\s+->\\s+Result<\\(Admission,\\s+bool\\)>\\s+\\{\\s+self\\.database\\.require_admitted\\(transact_kind\\(request\\)\\)\\?;"
       }
     },
     {

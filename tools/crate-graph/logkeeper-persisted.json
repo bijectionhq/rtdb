@@ -1,5 +1,5 @@
 {
-  "revision": "dd86e54a799c67f07efa97bd9fa7c8608ee171de",
+  "revision": "f1a34555a347f908c60c4c3866197b38df909cbc",
   "names": {
     "key.prefix": [
       "dir/",
@@ -11,7 +11,7 @@
     "wire.literal": [
       "logkeeper LOG_FORMAT=33",
       "logkeeper STORE_VERSION=19",
-      "logkeeper segment wire=0xCE",
+      "logkeeper segment wire=0xCD",
       "logkeeper-retired-key",
       "logkeeper/drop/v1",
       "logkeeper/fence/v1",

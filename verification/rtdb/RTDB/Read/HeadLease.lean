@@ -19,7 +19,8 @@ Instants are true time in nanoseconds. The premises are named where they enter:
 * `Held.clock` and `keeper`: X-5, the holder's clock and each acknowledging member's clock run within their rates, to
   within one tick (`coarsestTickNs`) at each of their two readings, and count suspension. Bijection
   accepts it in the clock row of its proof scope.
-* `after`: the lease starts at a reading taken before the append is sent (`LeaseClock::start`).
+* `after`: the lease starts at a reading taken before the append is sent (`LeaseClock::start`). The append takes the
+  reading by value, and only `Pending::take_lease` gives it back, so a later reading supports no lease.
 * `still`: a fenced member stores no append (`law::may_store`).
 * `quiet` and `broken`: a member admits a fence of a live segment after its quiet window (`law::fence_wait`), or for the
   holder itself, which signs one only after it broke its own writer. `Seat::has_head_lease` reads `needs_reseal` last.

@@ -43,9 +43,10 @@ impl logkeeper_contract::Writer for GatedWriter {
         at: Lsn,
         records: Vec<Record>,
         max_wall_us: Option<i64>,
+        start: logkeeper_contract::LeaseStart,
     ) -> logkeeper_contract::WriteResult<logkeeper_contract::Pending> {
         if !self.barrier.armed.swap(false, Ordering::SeqCst) {
-            return self.inner.append_with_ceiling(at, records, max_wall_us);
+            return self.inner.append_with_ceiling(at, records, max_wall_us, start);
         }
         let expected = logkeeper_contract::AppendExpectation::for_records(
             self.segment().id,
@@ -58,9 +59,9 @@ impl logkeeper_contract::Writer for GatedWriter {
         let append = tokio::spawn(async move {
             barrier.entered.notify_one();
             barrier.release.notified().await;
-            writer.append_with_ceiling(at, records, max_wall_us)?.await
+            writer.append_with_ceiling(at, records, max_wall_us, logkeeper_contract::LeaseStart::none())?.await
         });
-        Ok(logkeeper_contract::Pending::new(expected, Box::pin(async move { append.await.unwrap() })))
+        Ok(logkeeper_contract::Pending::new(expected, start, Box::pin(async move { append.await.unwrap() })))
     }
 
     fn ready(&self) -> logkeeper_contract::BoxFuture<'_, ()> { self.inner.ready() }

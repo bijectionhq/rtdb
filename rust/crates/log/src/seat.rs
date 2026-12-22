@@ -12,7 +12,7 @@ use std::{
 
 use logkeeper_contract::{
     AppendExpectation, AppendSettlement, BatchSeal, BoxFuture, Checkpoint, D_SEG, Digest32,
-    DurablePoint, EndCause, Head, HeadLease, HeadVersion, IdentityVerifier, LeaseClock, LiveSettlement, Lsn, Next, ReadResult, Record, Refusal, RootBasis, Sealed,
+    DurablePoint, EndCause, Head, HeadLease, HeadVersion, IdentityVerifier, LeaseClock, LeaseStart, LiveSettlement, Lsn, Next, ReadResult, Record, Refusal, RootBasis, Sealed,
     SegmentId, SegmentReads, SegmentRef, TenureEvidence, TenureSigner, Unknown, UnknownCause, VerifiedAppend,
     VerifiedAppendError, Versioned, WriteError, WriteResult, Writer, effects::Monotonic,
 };
@@ -934,8 +934,8 @@ impl Seat {
         }).transpose()?;
         let database = self.demand_database(&stand);
         let mut sending = Sending::begin(&self.owed);
-        let start = self.lease_clock.as_ref().and_then(|judge| judge.clock.start(&caller_expected));
-        let outcome = observed(&stand, writer.append_with_ceiling(at, records, max_wall_us));
+        let start = self.lease_clock.as_ref().map_or_else(LeaseStart::none, |judge| judge.clock.start());
+        let outcome = observed(&stand, writer.append_with_ceiling(at, records, max_wall_us, start));
         if let (Some((capacity, round)), Err(WriteError::Unknown(_))) = (&round, &outcome) {
             capacity.unknown(round);
         }
@@ -946,7 +946,7 @@ impl Seat {
             stand.mark_unknown_claim(caller_expected);
         }
         if let Err(error) = &outcome { sending.judge(reply_of(error)); }
-        let pending = outcome?;
+        let mut pending = outcome?;
         let Some(bound) = caller_expected.refine(&pending.expectation()) else {
             stand.mark_unknown_claim(caller_expected);
             if let Some((capacity, round)) = round {
@@ -966,6 +966,8 @@ impl Seat {
         // original trust anchors may turn a reply into a verified claim.
         let verifier = self.settlement_origin.get()
             .map_or(verifier, |(origin, _)| Arc::clone(&origin.verifier));
+        // The clock reading this very append took. No reading taken later can support its lease.
+        let lease = pending.take_lease();
         let pending_stand = Arc::clone(&stand);
         let mut guard = InFlightGuard::new(Arc::clone(&stand), held, sending, bound);
         Ok(VerifiedPending {
@@ -1020,7 +1022,7 @@ impl Seat {
                 if let Ok(acknowledged) = &verified
                     && stand.is_current_authority()
                     && !withdrawn.load(Ordering::Acquire)
-                    && let Some(next) = start.and_then(|start| start.acknowledged(acknowledged))
+                    && let Some(next) = lease.and_then(|lease| lease.acknowledged(acknowledged))
                 {
                     let mut last = lock(&stand.head_lease);
                     *last = Some(HeadLease::latest(last.take(), next));
@@ -1842,9 +1844,9 @@ pub mod test_support {
         fn stamps(&self) -> BoxFuture<'_, ReadResult<Stamps>> { self.inner.stamps() }
         fn settle_live(&self) -> BoxFuture<'_, WriteResult<LiveSettlement>> { self.inner.settle_live() }
         fn tenure_signer(&self) -> ReadResult<TenureSigner> { self.inner.tenure_signer() }
-        fn append_with_ceiling(&self, at: Lsn, records: Vec<Record>, max_wall_us: Option<i64>) -> WriteResult<Pending> {
+        fn append_with_ceiling(&self, at: Lsn, records: Vec<Record>, max_wall_us: Option<i64>, start: LeaseStart) -> WriteResult<Pending> {
             let action = lock(&self.script).pop_front().unwrap_or(AckRewrite::Pass);
-            let pending = self.inner.append_with_ceiling(at, records, max_wall_us)?;
+            let pending = self.inner.append_with_ceiling(at, records, max_wall_us, start)?;
             let captured = Arc::clone(&self.captured);
             match action {
                 AckRewrite::Pass => Ok(pending.map_outcome(move |outcome| Box::pin(async move {
@@ -1877,7 +1879,7 @@ pub mod test_support {
                         [0xEE; 32],
                         pending.expectation().max_wall_us(),
                     ).unwrap();
-                    Ok(Pending::new(wrong, Box::pin(async move { pending.await })))
+                    Ok(Pending::new(wrong, LeaseStart::none(), Box::pin(async move { pending.await })))
                 }
                 AckRewrite::ReplaceWith(replacement) => Ok(pending.map_outcome(move |outcome| Box::pin(async move {
                     let _ = outcome.await?;
@@ -2453,8 +2455,8 @@ mod tests {
         fn installed_head(&self) -> &Versioned<Head> { self.0.installed_head() }
         fn stamps(&self) -> logkeeper_contract::BoxFuture<'_, ReadResult<logkeeper_contract::Stamps>> { self.0.stamps() }
         fn settle_live(&self) -> BoxFuture<'_, WriteResult<LiveSettlement>> { self.0.settle_live() }
-        fn append_with_ceiling(&self, at: Lsn, records: Vec<Record>, max_wall_us: Option<i64>) -> WriteResult<Pending> {
-            let pending = self.0.append_with_ceiling(at, records, max_wall_us)?;
+        fn append_with_ceiling(&self, at: Lsn, records: Vec<Record>, max_wall_us: Option<i64>, start: LeaseStart) -> WriteResult<Pending> {
+            let pending = self.0.append_with_ceiling(at, records, max_wall_us, start)?;
             let monotonic = Arc::clone(&self.1);
             let delay = (self.2)(pending.at().0 - self.segment().genesis.base.0);
             Ok(pending.map_outcome(|outcome| Box::pin(async move {
@@ -2881,7 +2883,7 @@ mod tests {
         fn installed_head(&self) -> &Versioned<Head> { self.0.installed_head() }
         fn stamps(&self) -> logkeeper_contract::BoxFuture<'_, ReadResult<logkeeper_contract::Stamps>> { self.0.stamps() }
         fn settle_live(&self) -> BoxFuture<'_, WriteResult<LiveSettlement>> { self.0.settle_live() }
-        fn append_with_ceiling(&self, at: Lsn, records: Vec<Record>, max_wall_us: Option<i64>) -> WriteResult<Pending> { self.0.append_with_ceiling(at, records, max_wall_us) }
+        fn append_with_ceiling(&self, at: Lsn, records: Vec<Record>, max_wall_us: Option<i64>, start: LeaseStart) -> WriteResult<Pending> { self.0.append_with_ceiling(at, records, max_wall_us, start) }
         fn ready(&self) -> BoxFuture<'_, ()> { self.0.ready() }
         fn checkpoint(&self, through: Lsn, root: Digest32, last_masking: Lsn) -> ReadResult<Checkpoint> {
             self.0.checkpoint(through, root, last_masking)
@@ -2909,7 +2911,7 @@ mod tests {
         fn installed_head(&self) -> &Versioned<Head> { self.inner.installed_head() }
         fn stamps(&self) -> logkeeper_contract::BoxFuture<'_, ReadResult<logkeeper_contract::Stamps>> { self.inner.stamps() }
         fn settle_live(&self) -> BoxFuture<'_, WriteResult<LiveSettlement>> { self.inner.settle_live() }
-        fn append_with_ceiling(&self, at: Lsn, records: Vec<Record>, max_wall_us: Option<i64>) -> WriteResult<Pending> { self.inner.append_with_ceiling(at, records, max_wall_us) }
+        fn append_with_ceiling(&self, at: Lsn, records: Vec<Record>, max_wall_us: Option<i64>, start: LeaseStart) -> WriteResult<Pending> { self.inner.append_with_ceiling(at, records, max_wall_us, start) }
         fn ready(&self) -> BoxFuture<'_, ()> { self.inner.ready() }
         fn checkpoint(&self, through: Lsn, root: Digest32, last_masking: Lsn) -> ReadResult<Checkpoint> {
             self.inner.checkpoint(through, root, last_masking)
@@ -4127,8 +4129,8 @@ mod tests {
                 Ok(settled)
             })
         }
-        fn append_with_ceiling(&self, at: Lsn, records: Vec<Record>, max_wall_us: Option<i64>) -> WriteResult<Pending> {
-            self.inner.append_with_ceiling(at, records, max_wall_us)
+        fn append_with_ceiling(&self, at: Lsn, records: Vec<Record>, max_wall_us: Option<i64>, start: LeaseStart) -> WriteResult<Pending> {
+            self.inner.append_with_ceiling(at, records, max_wall_us, start)
         }
         fn ready(&self) -> BoxFuture<'_, ()> { self.inner.ready() }
         fn checkpoint(&self, through: Lsn, root: Digest32, last_masking: Lsn) -> ReadResult<Checkpoint> {
