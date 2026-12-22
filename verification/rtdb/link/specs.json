@@ -1049,5 +1049,11 @@
     "rust/crates/fold-persisted/src/history/retention/readable_window.rs": {
       "readable": "RTDB.Core.FoldMetaLaws.readableWindow"
     }
+  },
+  "frame_address": {
+    "rust/crates/history/src/frame_header/version_line.rs": {
+      "located": "RTDB.Log.FrameAddress.position",
+      "names_earlier": "RTDB.Log.FrameAddress.earlierCut"
+    }
   }
 }
