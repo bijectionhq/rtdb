@@ -698,7 +698,7 @@ async fn seals_after_pages_from_the_archive_into_the_live_segment_and_refuses_a_
 }
 
 #[test]
-fn an_idle_subscription_reads_the_feed_once_then_waits_for_publication() {
+fn a_subscription_reads_the_feed_after_every_wait_including_one_that_elapsed() {
     let det = rtdb_effects::deterministic::DeterministicEffects::new(
         rtdb_effects::deterministic::Seed(0),
         rtdb_effects::deterministic::FaultPlan::empty(),
@@ -752,12 +752,12 @@ fn an_idle_subscription_reads_the_feed_once_then_waits_for_publication() {
 
     source.elapsed.notify_one();
     assert!(futures::poll!(&mut next).is_pending());
-    assert_eq!(source.reads.load(Ordering::Relaxed), 1);
+    assert_eq!(source.reads.load(Ordering::Relaxed), 2);
     assert_eq!(source.waits.load(Ordering::Relaxed), 2);
 
     source.advance.notify_one();
     assert!(futures::poll!(&mut next).is_pending());
-    assert_eq!(source.reads.load(Ordering::Relaxed), 2);
+    assert_eq!(source.reads.load(Ordering::Relaxed), 3);
     assert_eq!(source.waits.load(Ordering::Relaxed), 3);
     });
 }

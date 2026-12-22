@@ -3,7 +3,7 @@ use std::collections::VecDeque;
 use prost::Message;
 use crate::protocol::decode::cell::DecodedWatchPosition;
 use crate::protocol::{Outcome, Subscription, watch_bytes_refusal, watch_subscription_refusal};
-use rtdb_pool_feed::{ADVANCE_WAIT, AdvanceWait, FeedPosition};
+use rtdb_pool_feed::{ADVANCE_WAIT, FeedPosition};
 use rtdb_log::feed_key::MAX_FEED_KEY;
 
 use super::*;
@@ -195,8 +195,9 @@ impl Subscriber {
                 return Ok(None);
             }
 
-            let feed_advanced = self.catch_up
-                || self.await_advance(&node, watch).await.map_err(|error| watch_subscription_refusal(&error))?;
+            if !self.catch_up {
+                self.await_advance(&node, watch).await.map_err(|error| watch_subscription_refusal(&error))?;
+            }
             match node.access.moved_from(watch.serving_pool(), self.database, self.principal.tenant_member()).await {
                 Ok(Some((key, route))) if key == self.interval.start => {
                     self.ended = true;
@@ -209,7 +210,6 @@ impl Subscriber {
                 Err(error) if error.code == rtdb_cell_records::errors::MOVE_IN_FLIGHT => {}
                 Err(error) => return Err(watch_subscription_refusal(&error)),
             }
-            if !feed_advanced { continue; }
             let request = PoolWatchSelection {
                 pool: rtdb_cell_records::records::Pool::new(watch.pool.clone()),
                 intervals: vec![self.interval.clone()],
@@ -262,15 +262,16 @@ impl Subscriber {
         }
     }
 
-    /// Waits, bounded, until the keeper reports an advance past the subscription's feed position;
-    /// dropping the subscription stream cancels the wait.
-    async fn await_advance(&self, node: &NodeHeads, watch: &PoolWatch) -> Result<bool> {
+    /// Waits, bounded, until the keeper reports an advance past the subscription's feed position.
+    /// The answer only paces the subscriber: it reads a page after every wait, so no single owner can hide an advance by
+    /// reporting that its wait elapsed. Dropping the subscription stream cancels the wait.
+    async fn await_advance(&self, node: &NodeHeads, watch: &PoolWatch) -> Result<()> {
         let feed = node.access.pool_feed(watch.serving_pool())
             .ok_or_else(|| feed_unavailable("The pool change feed is unavailable"))?;
         let empty = FeedPosition::default();
         let position = self.prior.as_ref().and_then(|position| position.cursor.as_ref()).unwrap_or(&empty);
-        let advanced = feed.await_advance(position, ADVANCE_WAIT).await.map_err(feed_wait_error)?;
-        Ok(advanced == AdvanceWait::Advanced || position.cursors.is_empty())
+        feed.await_advance(position, ADVANCE_WAIT).await.map_err(feed_wait_error)?;
+        Ok(())
     }
 
     fn emit(&mut self, event: Event) {

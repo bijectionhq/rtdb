@@ -2217,3 +2217,5 @@ Written, not run (no cargo, no terraform under the owner rule):
   Owes `cargo test --locked -p rtdb-log` (including `a_takeover_refuses_a_head_whose_standing_changed_after_it_was_read`), `-p rtdb-cell -p rtdb-host -p rtdb-adapter-server`, and the `inherited-restore`, `tenure-fences` and `seal-evidence` shell gates with their mutants.
 - refactor(sql-index): read a bound written before its column through the verified Comparison::mirrored.
   Owes Verus `ordered_selection` (baseline + mirror_keeps_the_direction, mirror_drops_equality), `cargo test --locked -p rtdb-sql-indexes`. Nothing was compiled or run.
+- fix(cell): read a feed page after every wait, including one that elapsed. Nothing was compiled or run.
+  Owes `cargo test --locked -p rtdb-adapter-server a_subscription_reads_the_feed_after_every_wait_including_one_that_elapsed` and the `pool-feed` shell gate.
