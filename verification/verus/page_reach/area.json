@@ -263,7 +263,7 @@
         {
           "file": "rust/crates/blob/src/key/path.rs",
           "function": "located",
-          "category": "precondition not satisfied"
+          "category": "Call to non-static function fails to satisfy `callee.requires(args)`"
         }
       ]
     },
