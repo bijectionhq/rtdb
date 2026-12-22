@@ -62,7 +62,8 @@ that was reclaimed.
   (`CommitStep`).
 * That a deployed node makes only these calls. `Performed` is a premise about the execution, and no theorem refines
   the code to it.
-* That some execution meets all premises at once. No witness is given here.
+* An execution longer than the example. `OneRunWitness` gives one that meets all premises at once, with a roll, a lost
+  reply, a replacement, a reclaim, a lost store and a recovery.
 
 Lean was not run on this file.
 -/
