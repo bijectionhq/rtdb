@@ -132,6 +132,7 @@ pub(super) enum WriterControl {
         scope: RestoreScopeChange,
         reply: Reply<(Versioned<Head>, Option<RecordedRestore>)>,
     },
+    SettleStandingRestore { log: DatabaseLog, reply: Reply<Option<RecordedRestore>> },
     RestoreCold { log: DatabaseLog, time: Timestamp, expected: HeadVersion, reply: Reply<(Versioned<Head>, Restored)> },
     RecordedCensusAt { time: Option<Timestamp>, reply: Reply<(Aggregate, Timestamp)> },
     ConfirmRecordedMasks { recorded: u64, reply: Reply<bool> },
@@ -586,6 +587,10 @@ impl WriterControl {
             }
             Self::RestoreColdCut { log, to, expected, scope, custody_edep, reply } => {
                 let result = db.forks().restore_cold_cut(&log, to, expected, scope, custody_edep).await;
+                finish(db, status, reply, result);
+            }
+            Self::SettleStandingRestore { log, reply } => {
+                let result = db.forks().settle_standing_restore(&log).await;
                 finish(db, status, reply, result);
             }
             Self::RestoreCold { log, time, expected, reply } => {
@@ -1321,6 +1326,13 @@ impl WriterHandle {
     ) -> Result<(Versioned<Head>, Option<RecordedRestore>)> {
         let log = log.clone();
         self.call_control(|reply| WriterControl::RestoreColdCut { log, to, expected, scope, custody_edep, reply }).await
+    }
+
+    /// Ends the restore that another caller left pending on the parked head of `log`'s database, and answers the rewind it
+    /// finished. `None` leaves the head without a pending restore too.
+    pub async fn settle_standing_restore(&self, log: &DatabaseLog) -> Result<Option<RecordedRestore>> {
+        let log = log.clone();
+        self.call_control(|reply| WriterControl::SettleStandingRestore { log, reply }).await
     }
 
     pub async fn restore_cold(

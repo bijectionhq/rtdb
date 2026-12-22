@@ -463,6 +463,7 @@
 -- A fence can release only its own working segment under the same database, retry and predecessor epoch.
 -- The pending bytes are the same before and after the append, so only a fence of the segment they name decides for a stopped writer.
 -- An empty fence lets no record in later. A fence at the base position holds the record for good.
+-- Any later act may ask for that fence. It takes the claim from the register it read, and the fence and the cancellation name that claim's segment and turn.
 -- The working id, genesis, writer and base are checked on the register bytes matched by the cancellation write.
 -- Only an unfenced parked head may select a new move or resume. An active move requires its identity and a parked head.
 -- A pending resume permits its own edit on a parked or installed head. It excludes a move on either one.

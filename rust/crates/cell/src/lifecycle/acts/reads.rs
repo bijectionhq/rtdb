@@ -82,8 +82,7 @@ impl LifecycleActs {
         let tenancy = self.residency.tenancy(db);
         let resolved = {
             let _turn = tenancy.lock_turn().await;
-            let (_, _, standing) = self.heads.read_standing(db).await?;
-            match standing {
+            match self.heads.restore_basis_standing(db).await? {
                 Standing::Ended(_) => Err(Anomaly::from_code(STANDING_STATE, format!("{db} has ended"))),
                 Standing::Live { service: Service::Suspending { .. } | Service::Suspended { .. }, .. } => Err(Anomaly::from_code(rtdb_writer::errors::SUSPENDED, format!("{db} is suspended; it restores nothing until it resumes"))),
                 Standing::Live { .. } => self.heads.resolve_restore_time(db, as_of_micros).await,

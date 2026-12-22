@@ -1102,6 +1102,8 @@ proof fn fence_fixes(h: Seq<Reached>, f: int, n: int)
 /// that fence. An empty answer holds for every later delivery, including
 /// the first writer's own record, so the attempt may be declined or begun
 /// again. Otherwise the record is there for good and must be finished.
+/// No premise says who fences: a wake, a drop or a restore with another
+/// retry decides here as the first caller's own retry does.
 fn crashed_attempt(
     write: [u8; 16], pending: &restore::PendingRestore<'_>, id: u128, at: u64, end: u64,
     Ghost(h): Ghost<Seq<Reached>>, Ghost(f): Ghost<int>,

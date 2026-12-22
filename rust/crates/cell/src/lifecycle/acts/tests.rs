@@ -24,6 +24,8 @@ struct TerminalCasGate {
 #[derive(Default)]
 struct Trace {
     standing_refusal: Mutex<Option<Anomaly>>,
+    /// A restore that another caller left pending. It hides the head until an act settles it.
+    pending_restore: Mutex<bool>,
     events: Mutex<Vec<String>>,
     reports: Mutex<Vec<ReportPosition>>,
     standing: Mutex<(u64, u64, Standing)>,
@@ -79,12 +81,29 @@ impl DueReporter for Trace {
     }
 }
 
+impl Trace {
+    fn require_visible_head(&self) -> Result<()> {
+        if *self.pending_restore.lock() {
+            return Err(rtdb_log::log_error(logkeeper_contract::Refusal::Busy));
+        }
+        Ok(())
+    }
+}
+
 #[async_trait]
 impl HeadAuthority for Trace {
     async fn read_standing(&self, _db: Db) -> Result<(u64, u64, Standing)> {
         if let Some(error) = self.standing_refusal.lock().clone() { return Err(error); }
+        self.require_visible_head()?;
         Ok(self.standing.lock().clone())
     }
+
+    async fn settle_standing_restore(&self, _db: Db) -> Result<()> {
+        *self.pending_restore.lock() = false;
+        Ok(())
+    }
+
+    async fn restore_basis_standing(&self, _db: Db) -> Result<Standing> { Ok(self.standing.lock().2.clone()) }
 
     async fn restore_frontier(&self, _db: Db, expected: logkeeper_contract::HeadVersion) -> Result<(Version, WriterEpoch)> {
         let standing = self.standing.lock();
@@ -93,6 +112,7 @@ impl HeadAuthority for Trace {
     }
 
     async fn locate(&self, _db: Db) -> Result<Option<(u64, Place)>> {
+        self.require_visible_head()?;
         let version = self.standing.lock().0;
         let place = self.place.lock().clone().unwrap_or(Place::Parked {
             version: logkeeper_contract::HeadVersion(version),
@@ -373,6 +393,7 @@ impl HeadAuthority for Trace {
     }
 
     async fn head_view(&self, _db: Db) -> Result<Option<HeadView>> {
+        self.require_visible_head()?;
         let (version, position, standing) = self.standing.lock().clone();
         Ok(Some(HeadView { version, position, time_micros: None, writer_epoch: *self.epoch.lock(), standing }))
     }
@@ -1572,6 +1593,40 @@ async fn a_wake_seats_at_the_standing_floor_and_reports_the_seat_before_hygiene(
     assert_eq!(woken, rtdb_cell_membership::outcome::Outcome::Writing { db });
     assert_eq!(*trace.events.lock(), vec!["seat:v5:e1", "exact:v5", "hygiene"]);
     assert_eq!(*trace.derived.lock(), vec![(db, Disposition::Serving)]);
+}
+
+/// The caller that began the restore is gone. A read shows that the head is hidden and ends nothing; a wake, a restore and
+/// a drop each settle the restore before they read the head.
+#[tokio::test]
+async fn a_wake_a_restore_and_a_drop_settle_the_restore_another_caller_left() {
+    use crate::lifecycle::desk::{LifecycleRead, LifecycleReadAnswer};
+
+    let db = Db(Uuid::from_u128(100));
+    let hidden = || {
+        let (trace, acts, records, _) = harness((4, 10, Standing::default()));
+        *trace.pending_restore.lock() = true;
+        (trace, acts, records)
+    };
+
+    let (trace, acts, _) = hidden();
+    let refused = acts.read(LifecycleRead::Head { db }).await.unwrap_err();
+    assert_eq!(refused.code, rtdb_log::errors::REFUSED_BUSY);
+    let cut = acts.read(LifecycleRead::RestoreTime { db, as_of_micros: 55 }).await.unwrap();
+    assert!(matches!(cut, LifecycleReadAnswer::RestoreTime { .. }), "a restore's time reads the parked base");
+    assert!(*trace.pending_restore.lock(), "a read ends no restore");
+    let woken = acts.wake(db, super::WakeBasis::Ordinary, crate::seat::SeatKind::Serving).await.unwrap();
+    assert_eq!(woken, rtdb_cell_membership::outcome::Outcome::Writing { db });
+
+    let (_, acts, _) = hidden();
+    acts.restore(db, Version(6), None, Duration::from_secs(60), [1; 32], None).await.unwrap();
+
+    let (_, acts, records) = hidden();
+    records.bind_name(&Cell::new("c1"), &Pool::new("p1"), "orders", db, RouteClaim::Claim).await.unwrap();
+    let record = DropRecord {
+        unreadable_by_micros: 77, origin: rtdb_cell_records::records::DropOrigin::default(),
+        holds: rtdb_cell_records::records::DropHolds::Unbound,
+    };
+    acts.act(LifecycleAct::Drop { name: name("orders"), db, record, scope: DropScope::Ordinary }).await.unwrap();
 }
 
 #[tokio::test]

@@ -103,6 +103,18 @@ impl Drop for ForkBirthGuard {
     }
 }
 
+/// The pending restore of any caller, both of its heads and its claim from one register read.
+pub(crate) struct StandingRestore<'a> {
+    pub(crate) retry: [u8; 32],
+    /// The epoch of the parked base.
+    pub(crate) predecessor_epoch: u64,
+    pub(crate) base: Versioned<Head>,
+    pub(crate) working: Versioned<Head>,
+    /// The restore reserved no segment: its working head is still the parked base.
+    pub(crate) unstarted: bool,
+    pub(crate) claim: RestoreClaim<'a>,
+}
+
 /// A private claim is tied to the exact wrapper read or installed by
 /// this caller. Reusing the same retry after cancellation creates a new
 /// tag. Releasing this claim never reads a newer one into its place.
@@ -992,6 +1004,22 @@ impl ScopedHeadRegisters {
         if !restore::resumes(&pending, &retry, predecessor_epoch) { return Ok(None); }
         let (base, working) = pending.heads(db)?;
         Ok(Some((base, working, RestoreClaim { registers: self, object })))
+    }
+
+    /// The pending restore on `db`'s head, whoever began it. The caller needs neither the retry nor the epoch: it only ends
+    /// this restore, and the claim names the exact wrapper read here, so it never ends a later one.
+    pub(crate) async fn standing_restore(&self, db: &DbRef) -> ReadResult<Option<StandingRestore<'_>>> {
+        let Some(object) = self.head_object(&head_key(db)).await.map_err(read_error)? else { return Ok(None) };
+        if !restore::marked(object.bytes()) { return Ok(None); }
+        let pending = restore::decode(object.bytes()).ok_or(Refusal::Corrupted)?;
+        let (parked, ..) = decode(pending.base).ok_or(Refusal::Corrupted)?;
+        // The pool that parked the database ends its restores.
+        if parked.db != *db && parked.db.same_database(db) { return Err(Refusal::Busy); }
+        let (base, working) = pending.heads(db)?;
+        let (_, predecessor_epoch) = pending.base(db).ok_or(Refusal::Corrupted)?;
+        let (retry, unstarted) = (pending.retry, restore::untouched(&pending));
+        let claim = RestoreClaim { registers: self, object };
+        Ok(Some(StandingRestore { retry, predecessor_epoch, base, working, unstarted, claim }))
     }
 
     /// Fix the current annex and version for a private rewind. A cold

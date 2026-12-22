@@ -833,10 +833,14 @@ impl ControlPlane {
                 let holds = rtdb_cell_records::records::DropHolds::ordered(holds, db)?;
                 let scope = match self.desk.read_until(caller, LifecycleReadRequest {
                     name: db_name.clone(), pool: pool.clone(), read: LifecycleRead::Head { db },
-                }, budget).await? {
-                    LifecycleReadAnswer::Head(Some(view)) => DropScope::observed(view.version, &view.standing),
-                    LifecycleReadAnswer::Head(None) => DropScope::Ordinary,
-                    other => return Err(unexpected_read(&other)),
+                }, budget).await {
+                    Ok(LifecycleReadAnswer::Head(Some(view))) => DropScope::observed(view.version, &view.standing),
+                    Ok(LifecycleReadAnswer::Head(None)) => DropScope::Ordinary,
+                    Ok(other) => return Err(unexpected_read(&other)),
+                    // A pending restore hides the head from a read, and only an act ends it. No quarantined head carries one,
+                    // and the act compares this scope with the head it finds under its turn.
+                    Err(error) if error.code == rtdb_log::errors::REFUSED_BUSY => DropScope::Ordinary,
+                    Err(error) => return Err(error),
                 };
                 let lo_micros = match self
                     .desk

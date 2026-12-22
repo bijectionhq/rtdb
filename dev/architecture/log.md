@@ -452,6 +452,13 @@ A signed empty end for the old segment cannot release its replacement, even if c
 The observed pool, head, annex, version, writer epoch, cut and last seal must still match the decoded object.
 The edit takes the prior control, birth and restore evidence from those same bytes.
 
+The caller that began a restore can disappear, and its mark hides the head from every reader.
+`DatabaseLog::end_unrecorded_restore` ends such a mark for whoever needs the head next, without the first caller's retry.
+It answers a `CommittedRestore` when the segment holds the record, and only that value lets another caller finish the exposure.
+The keepers are the cheap question whether the writer still answers: they refuse the fence while they heard it within the quiet window.
+A mark without a segment carries no name, so a running restore that has not reserved its segment yet cannot be asked and loses its work.
+It is refused at its next step, and its retry starts again.
+
 An explicit seal always follows seal admission.
 A [bounded control](../../rust/crates/log/src/head_annex/control.rs) uses one kind byte in the annex and the immutable record.
 A direct update may carry standing data.

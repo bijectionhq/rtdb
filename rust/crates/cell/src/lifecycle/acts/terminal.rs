@@ -82,6 +82,7 @@ impl LifecycleActs {
     pub async fn drop_database(&self, db: Db, name: &DatabaseName, record: DropRecord, scope: DropScope) -> Result<LifecycleOutcome> {
         let tenancy = self.residency.tenancy(db);
         let _turn = tenancy.lock_turn().await;
+        self.heads.settle_standing_restore(db).await?;
         let (version, lsn, current) = self.heads.read_standing(db).await?;
         let dropped = self.heads.derive(db, Disposition::Ended(EndDisposition::Dropped)).await?;
         if let Standing::Ended(TerminalDecision::Dropped { end_position }) = current {

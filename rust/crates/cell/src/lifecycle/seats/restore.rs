@@ -88,6 +88,31 @@ impl Seats {
         Ok(SealOutcome::Sealed { version: head.version.0, lsn: head.value.recorded().0, writer_epoch: after.writer_epoch })
     }
 
+    /// Ends a restore that another caller left pending on `db`'s parked head, under the caller's turn. The first look costs
+    /// one register read and settles every mark but a recorded one, whose exposure and timers are finished here.
+    pub async fn settle_standing_restore(&self, db: Db) -> Result<()> {
+        let log = self.log(db);
+        if log.end_unrecorded_restore().await?.is_none() { return Ok(()); }
+        let reader = self.databases.reader_database(DatabaseId::from(db.0)).await?;
+        if reader.settle_standing_restore(&log).await?.is_some() {
+            self.reconcile_restored_row_deadlines(db).await?;
+            self.arm_restored_row_expiry(db).await?;
+        }
+        Ok(())
+    }
+
+    /// The standing of the head a restore would replace. While a restore is pending that head is its parked base, which a
+    /// reader may see and nobody may write.
+    pub async fn restore_basis_standing(&self, db: Db) -> Result<Standing> {
+        let log = self.log(db);
+        let observed = match &log.scoped_heads {
+            Some(registers) => registers.observe_restore_basis(&log.db).await,
+            None => log.observe_head().await,
+        }.map_err(log_error)?;
+        rtdb_log::checked_head(&log, &observed.head.value)?;
+        Standing::read_live(&log, &observed.head).await
+    }
+
     /// Reads the recorded restore receipt (including its cut proof and marker seal) for `retry_digest`, if
     /// storage already recorded that restore for `db`.
     pub async fn recorded_restore(&self, db: Db, retry_digest: [u8; 32]) -> Result<Option<(Option<Db>, RestoreReceipt)>> {

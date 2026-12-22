@@ -305,6 +305,12 @@ pub enum LossSuccessorStatus {
 pub trait HeadAuthority: Send + Sync {
     /// The committed head's version, log position and `Standing`.
     async fn read_standing(&self, db: Db) -> Result<(u64, u64, Standing)>;
+    /// Ends a restore that another caller left pending on `db`'s parked head, so that the act can use the head. The caller
+    /// holds the database's turn. A restore whose record is committed is finished and never asked for again, so an act that
+    /// may refuse a restore refuses before its record.
+    async fn settle_standing_restore(&self, db: Db) -> Result<()>;
+    /// The standing a restore of `db` starts from, read also while a restore is pending.
+    async fn restore_basis_standing(&self, db: Db) -> Result<Standing>;
     /// The logical frontier and writer epoch of the recorded head at `expected`.
     async fn restore_frontier(&self, db: Db, expected: logkeeper_contract::HeadVersion) -> Result<(Version, WriterEpoch)>;
     /// The committed head's version and where it is from this node; `None` when `db` does not exist.

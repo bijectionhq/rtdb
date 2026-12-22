@@ -874,6 +874,29 @@ impl RestoreFence<'_> {
     }
 }
 
+/// A pending restore whose record is in the log for good: a quorum fence of its segment holds it, or its private head is
+/// already parked over it. The restore is decided, so what is left is to expose it, and nobody is asked again whether it may
+/// happen. Only [`DatabaseLog::end_unrecorded_restore`] makes one.
+#[must_use = "a committed restore keeps the head from every reader until it is exposed"]
+pub struct CommittedRestore<'a> {
+    pub retry: [u8; 32],
+    pub predecessor_epoch: u64,
+    pub base: Versioned<Head>,
+    pub working: Versioned<Head>,
+    pub claim: RestoreClaim<'a>,
+    _decided: Decided,
+}
+
+struct Decided;
+
+/// A keeper that heard the segment's writer within the quiet window refuses the fence. That writer still restores.
+fn restore_fence_refused(error: WriteError) -> Anomaly {
+    match error {
+        WriteError::Definite(Refusal::NotSilent { .. }) => crate::log_anomaly(Refusal::Busy),
+        error => crate::write_anomaly(error),
+    }
+}
+
 impl DatabaseLog {
     pub fn monotonic(&self) -> &Arc<dyn logkeeper_contract::effects::Monotonic> { &self.monotonic }
 
@@ -1538,6 +1561,41 @@ impl DatabaseLog {
         };
         let through = base.recorded().0;
         capture_restore(base, through, unchanged, seen).map(Some).ok_or_else(corrupt)
+    }
+
+    /// Ends the restore that another caller left pending on the parked head, or answers it when its record is committed.
+    /// `None` leaves no pending restore: there was none, or the head is back at its parked base.
+    ///
+    /// The mark names its segment, and only the fence of that segment decides, no clock and no guess about the first
+    /// caller. The keepers refuse the fence while they heard the segment's writer within the quiet window, and
+    /// this answers Busy then. A mark that names no segment yet names no writer either, so nobody can be asked: it is
+    /// released by a comparison with the exact bytes read here. The restore that loses its mark cannot seal, append or
+    /// expose any more, and is refused.
+    pub async fn end_unrecorded_restore(&self) -> Result<Option<CommittedRestore<'_>>> {
+        use crate::scoped_head::{RestoreEnd, StandingRestore};
+
+        let Some(registers) = &self.scoped_heads else { return Ok(None) };
+        let Some(standing) = registers.standing_restore(&self.db).await.map_err(crate::log_anomaly)? else { return Ok(None) };
+        let StandingRestore { retry, predecessor_epoch, base, working, unstarted, claim } = standing;
+        self.check_head(&base.value).map_err(crate::log_anomaly)?;
+        self.check_head(&working.value).map_err(crate::log_anomaly)?;
+        if unstarted {
+            claim.cancel_unstarted().await.map_err(crate::log_anomaly)?;
+            return Ok(None);
+        }
+        if let Some(segment) = working.value.segment() {
+            let private = self.for_restore(&claim).map_err(crate::log_anomaly)?;
+            let owner = Some(private.restore_owner().map_err(crate::log_anomaly)?);
+            let (end, chain) = private.restore_end(&segment, restore_fence_refused).await?;
+            let fence = RestoreFence { owner, segment: &segment, end, chain };
+            if fence.settled()? == RestoreEnd::Empty {
+                fence.cancel_empty().await.map_err(crate::log_anomaly)?;
+                return Ok(None);
+            }
+        } else if !matches!(working.value, Head::Cold(_)) {
+            return Err(crate::log_anomaly(Refusal::Corrupted));
+        }
+        Ok(Some(CommittedRestore { retry, predecessor_epoch, base, working, claim, _decided: Decided }))
     }
 
     /// Fence one restore attempt. A scoped cancellation always carries

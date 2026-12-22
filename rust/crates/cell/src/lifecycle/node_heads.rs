@@ -105,6 +105,17 @@ impl HeadAuthority for NodeHeads {
         self.heads.read_standing(db).await
     }
 
+    async fn settle_standing_restore(&self, db: Db) -> Result<()> {
+        self.seats.settle_standing_restore(db).await
+    }
+
+    async fn restore_basis_standing(&self, db: Db) -> Result<Standing> {
+        match self.heads.read_standing(db).await {
+            Err(error) if error.code == rtdb_log::errors::REFUSED_BUSY => self.seats.restore_basis_standing(db).await,
+            read => read.map(|(_, _, standing)| standing),
+        }
+    }
+
     async fn restore_frontier(&self, db: Db, expected: logkeeper_contract::HeadVersion) -> Result<(Version, WriterEpoch)> {
         self.seats.restore_frontier(db, expected).await
     }

@@ -576,6 +576,81 @@ async fn a_delayed_empty_fence_cannot_cancel_a_retried_private_segment_at_the_sa
     assert_eq!(log.head().await, Err(Refusal::Busy));
 }
 
+/// The first caller of a restore is gone. Another node ends its restore by the fence alone, whatever retry it had.
+#[tokio::test(start_paused = true)]
+async fn another_node_ends_a_restore_only_when_the_fence_shows_its_segment_empty() {
+    use logkeeper_contract::Record;
+
+    let cell = CellId::new("cell").unwrap();
+    let pool = logkeeper_testkit::test_pool("pool");
+    let keepers = MemoryKeepers::new(3, 3, 1000).in_cell(cell.clone()).unwrap();
+    let registers = Arc::new(MemoryRegisters::new());
+    let keys = Arc::new(MemorySegmentKeys::new());
+    let open = |node: u8| {
+        let tier = LogTier::new(
+            super::KeeperBoundary::standard(
+                keepers.port([node; 32], NodeId(node.into()), cell.clone(), pool.clone()), Placement::Static(keepers.members()),
+            ),
+            registers.clone(), cell.clone(), pool.clone(), 1000, LogConfig::new(Q), keepers.identities(), keys.clone(),
+            Arc::new(NoRoots), crate::keeper::node_ports(&rtdb_effects::system::effects()),
+        ).unwrap();
+        let log = crate::PoolLog::new(
+            tier.log().unwrap(), keepers.identities(), crate::CellLimits::TEST_DEFAULT, Scope { cell: cell.clone(), pool: pool.clone() },
+        ).with_scoped_heads(tier.scoped_heads()).database(uuid::Uuid::from_u128(79));
+        (tier, log)
+    };
+    let ((_first_tier, first), (_later_tier, later)) = (open(1), open(2));
+    let cold = first.create(Bytes::from_static(b"root")).await.unwrap();
+    let epoch = first.observe_head().await.unwrap().writer_epoch;
+    let restoring = first.scoped_heads.as_ref().unwrap();
+    let wake = Next::Hot { checkpoint: None, last_allowed: None };
+    assert!(later.end_unrecorded_restore().await.unwrap().is_none(), "no restore is pending");
+
+    // A mark that names no segment names no writer to ask. The restore meets the released head at its next step.
+    let (_, _, claim) = restoring.begin_restore(&first.db, cold.version, [9; 32], epoch).await.unwrap();
+    let private = first.for_restore(&claim).unwrap();
+    assert_eq!(later.head().await, Err(Refusal::Busy));
+    assert!(later.end_unrecorded_restore().await.unwrap().is_none());
+    assert_eq!(later.head().await.unwrap(), cold);
+    assert!(matches!(private.seal(cold.version, wake.clone()).await, Err(WriteError::Definite(Refusal::Busy))));
+
+    // The keepers heard the segment's writer a moment ago, so they refuse the fence and the restore goes on.
+    let (_, _, claim) = restoring.begin_restore(&first.db, cold.version, [9; 32], epoch).await.unwrap();
+    let private = first.for_restore(&claim).unwrap();
+    let Sealed::Hot { writer, .. } = private.seal(cold.version, wake.clone()).await.unwrap()
+        else { panic!("expected a private writer"); };
+    let refused = later.end_unrecorded_restore().await.err().unwrap();
+    assert_eq!(refused.code, crate::errors::LOG_BUSY);
+    assert_eq!(later.head().await, Err(Refusal::Busy));
+
+    tokio::time::advance(Q * 2).await;
+    assert!(later.end_unrecorded_restore().await.unwrap().is_none());
+    assert_eq!(later.head().await.unwrap(), cold);
+    let record = || vec![Record::plain(Bytes::from_static(b"private"), [3; 32])];
+    let at = writer.segment().genesis.base;
+    let late = match writer.send(at, record()) {
+        Ok(pending) => pending.await.is_err(),
+        Err(_) => true,
+    };
+    assert!(late, "the fence lets no late record in");
+    assert_eq!(private.head().await, Err(Refusal::Busy));
+
+    // A record in the segment decides the restore. Nobody can end it any more, only finish it.
+    let (_, _, claim) = restoring.begin_restore(&first.db, cold.version, [9; 32], epoch).await.unwrap();
+    let private = first.for_restore(&claim).unwrap();
+    let Sealed::Hot { head, writer } = private.seal(cold.version, wake).await.unwrap()
+        else { panic!("expected a private writer"); };
+    writer.send(at, record()).unwrap().await.unwrap();
+    drop(writer);
+    tokio::time::advance(Q * 2).await;
+    for _ in 0..2 {
+        let committed = later.end_unrecorded_restore().await.unwrap().expect("the record is committed");
+        assert_eq!((committed.retry, committed.predecessor_epoch), ([9; 32], epoch));
+        assert_eq!((&committed.base, &committed.working), (&cold, &head));
+        assert_eq!(later.head().await, Err(Refusal::Busy));
+    }
+}
+
 #[tokio::test(start_paused = true)]
 async fn only_the_public_resume_can_install_and_replay_after_a_restore_withdraws() {
     use crate::database_scope::ResumeSeat;

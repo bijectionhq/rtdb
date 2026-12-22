@@ -222,6 +222,8 @@ impl LifecycleActs {
             standing.require_not_resuming()?;
             return Ok(Outcome::Writing { db });
         }
+        // A handoff pins a Hot head, which carries no restore.
+        if handed.is_none() { self.heads.settle_standing_restore(db).await?; }
         let mut silence_waits = 0;
         let mut moved = 0;
         while moved < WAKE_ATTEMPTS {

@@ -15,6 +15,7 @@ impl LifecycleActs {
     /// Restore: when `keep_as` is named, first forks the current state to it; then restores `db`
     /// to `target_position`, bracketed by both reports (restore leaves `Cold` with no writer seated),
     /// and carries the recorded [`RestoreReceipt`] (with cut proof and marker seal) in the outcome.
+    /// A restore left pending by an earlier call is ended first. When that was this order's, its receipt answers.
     pub async fn restore(
         &self,
         db: Db,
@@ -30,6 +31,7 @@ impl LifecycleActs {
         let restored = {
             let tenancy = self.residency.tenancy(db);
             let _turn = tenancy.lock_turn().await;
+            self.heads.settle_standing_restore(db).await?;
             self.restore_locked(&tenancy, db, target_position, keep_as, window, retry_digest, custody_edep).await
         };
         restored
