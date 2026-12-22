@@ -298,9 +298,14 @@ fn bound_mul(left: usize, right: usize) -> Result<usize> {
     left.checked_mul(right).ok_or_else(|| invalid_schema("Arrow allocation exceeds addressable memory"))
 }
 
+/// The deepest data type of a schema that an Arrow message can carry. The FlatBuffers verifier of every reader refuses a table
+/// more than 64 levels down, and the type of a field `depth` levels below the schema's own fields is table `depth + 4`: the
+/// message or footer, the schema, one table for each field on the way, and the type itself.
+pub const DEEPEST_TYPE: usize = 60;
+
 /// Bounds schema clones, decimal translation tables and encoded schema/footer scratch without allocating.
-/// Reserve before encoding, and retain the guard until the derived schema objects are released.
-pub fn schema_translation_bound(schema: &Schema) -> Result<usize> { Ok(schema_metrics(schema, 64)?.0) }
+/// Refuses a schema that no reader would open. Reserve before encoding, and retain the guard until the derived schema objects are released.
+pub fn schema_translation_bound(schema: &Schema) -> Result<usize> { Ok(schema_metrics(schema, DEEPEST_TYPE)?.0) }
 
 pub fn schema_metadata_bound(entries: &HashMap<String, String>) -> Result<usize> {
     entries.iter().try_fold(0, |bytes, (key, value)| bound_add(bytes, bound_add(512, bound_mul(bound_add(key.len(), value.len())?, 16)?)?))

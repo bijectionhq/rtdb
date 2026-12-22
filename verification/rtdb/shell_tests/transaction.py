@@ -5282,6 +5282,10 @@ class TransactionShellTests(ShellCase):
     def test_capacity_conditions_share_the_unadorned_refusal(self):
         shell = "capacity-refusal"
         for law, original, replacement in (
+            ("a write that no page can hold is refused by its author, before its record is appended",
+             "base.snapshot().require_page_layout(&write, memory)?;", ""),
+            ("the layout asked for joins the write with everything its table holds",
+             "&merge_column_types(&self.column_types(table), types)", "types"),
             ("an ordered range bound uses the shared fit or full refusal",
              "if !self.count_at_most(range, cut.system_time)? {", "if false {"),
             ("an ordered grouped bound uses the shared fit or full refusal",

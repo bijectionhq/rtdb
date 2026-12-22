@@ -1,6 +1,18 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/tx/src/transact/db_writer.rs"],
+      "require": {
+        "a write that no page can hold is refused by its author, before its record is appended": "let write = buffer\\.stage\\(\\)\\?[^;]*;\\s*(?://[^\\n]*\\s*)*if matches!\\(address_source, RecordRowAddresses::Author\\(_\\)\\) \\{ base\\.snapshot\\(\\)\\.require_page_layout\\(&write, memory\\)\\?; \\}"
+      }
+    },
+    {
+      "paths": ["rust/crates/fold-persisted/src/snapshot/snapshot.rs"],
+      "require": {
+        "the layout asked for joins the write with everything its table holds": "if held\\.any\\(\\|held\\| absorbs_column_types\\(held, types\\)\\) \\{ continue; \\}\\s*rtdb_format::batch::require_event_layout\\(&merge_column_types\\(&self\\.column_types\\(table\\), types\\), memory\\)\\?;"
+      }
+    },
+    {
       "paths": ["rust/crates/tx/src/transact/candidate.rs"],
       "require": {
         "an ordered range bound uses the shared fit or full refusal": "if !self\\.count_at_most\\(range, cut\\.system_time\\)\\? \\{\\s*return Err\\(Anomaly::capacity_exceeded\\(\\)\\);",

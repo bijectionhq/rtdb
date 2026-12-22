@@ -983,6 +983,8 @@ fn stage_over(
     let renewed = renewed_tables(before, metadata);
     labels.extend(ended.iter().cloned());
     let write = buffer.stage()?.with_labels(labels).with_renewed_tables(renewed.clone());
+    // Only an author refuses: a replay installs what the log acknowledged.
+    if matches!(address_source, RecordRowAddresses::Author(_)) { base.snapshot().require_page_layout(&write, memory)?; }
     let keys = base.snapshot().lineage_keys();
     for table in &renewed {
         meta.census_fold_mut().drop_table(census::table_id(keys, table))?;

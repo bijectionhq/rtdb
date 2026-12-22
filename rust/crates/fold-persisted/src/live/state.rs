@@ -39,7 +39,7 @@ fn position(key: TransactionKey) -> Result<u64> {
 }
 
 /// Whether `merge_column_types(table, appended)` would give `table` back unchanged, in field and leg order too.
-fn absorbs_column_types(table: &StructFields<LogicalType>, appended: &StructFields<LogicalType>) -> bool {
+pub(crate) fn absorbs_column_types(table: &StructFields<LogicalType>, appended: &StructFields<LogicalType>) -> bool {
     if identical_types(table, appended) { return true; }
     let appended_absent = absent_type(appended);
     appended.keys().all(|name| table.contains_key(name))

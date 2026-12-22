@@ -19,6 +19,30 @@ use super::{
 };
 
 #[test]
+fn the_deepest_schema_that_is_written_is_the_deepest_that_is_read() {
+    let nested = |depth: usize| {
+        let leaf = arrow_schema::Field::new("leaf", DataType::Int64, true);
+        Schema::new(vec![(0..depth).fold(leaf, |field, _| arrow_schema::Field::new_list("item", field, true))])
+    };
+    let deepest = nested(rtdb_columnar::ipc::DEEPEST_TYPE);
+    let bytes = write_file_pages(&deepest, [&RecordBatch::new_empty(Arc::new(deepest.clone()))]).unwrap();
+    let tail = bytes.len() - 10;
+    let length = i32::from_le_bytes(bytes[tail..tail + 4].try_into().unwrap()) as usize;
+    assert!(arrow_ipc::root_as_footer(&bytes[tail - length..tail]).is_ok());
+
+    let deeper = nested(rtdb_columnar::ipc::DEEPEST_TYPE + 1);
+    let mut encoder = flatbuffers::FlatBufferBuilder::new();
+    let schema = arrow_ipc::convert::schema_to_fb_offset(&mut encoder, &deeper);
+    let mut message = arrow_ipc::MessageBuilder::new(&mut encoder);
+    message.add_header_type(arrow_ipc::MessageHeader::Schema);
+    message.add_header(schema.as_union_value());
+    let message = message.finish();
+    encoder.finish(message, None);
+    assert!(arrow_ipc::root_as_message(encoder.finished_data()).is_err(), "a reader refuses one level more");
+    assert_eq!(schema_translation_bound(&deeper).unwrap_err().code.name, "rtdb.format/invalid-arrow");
+}
+
+#[test]
 fn standard_ipc_writes_empty_run_slices() {
     use arrow_array::{Array, Int16Array, Int64Array, ListArray, ListViewArray, RunArray, cast::AsArray, types::Int16Type};
     use arrow_buffer::OffsetBuffer;

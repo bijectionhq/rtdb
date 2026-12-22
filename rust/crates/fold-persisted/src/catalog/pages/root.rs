@@ -282,6 +282,39 @@ impl PageStore {
     }
 }
 
+/// The table registry that a schema page and its stats page record, and the table each oid names. Refuses pages that disagree.
+fn named_tables(page: SchemaPage, counted: StatsPage) -> Result<(TableCatalog, BTreeMap<u32, TableRef>)> {
+    let mut counts: BTreeMap<u32, StatsTable> = BTreeMap::new();
+    for table in counted.tables {
+        if let Some(repeated) = counts.insert(table.oid, table) {
+            return Err(corrupt(format!("The stats page counts table oid {} twice", repeated.oid)));
+        }
+    }
+    let mut entries = Vec::with_capacity(page.tables.len());
+    let mut stats = BTreeMap::new();
+    for wire in page.tables {
+        if let Some(types) = wire.types {
+            let StatsTable { row_count, dropped, sketched, .. } = counts.remove(&wire.oid).unwrap_or_default();
+            stats.insert(wire.table.clone(), TableMeta {
+                column_types: types.column_types, declared_columns: types.declared_columns, row_count, hlls: BTreeMap::new(),
+                sketches_dropped: dropped, sketched,
+            });
+        }
+        entries.push(TableEntry { oid: wire.oid, table: wire.table, slug: TableSlug::recorded(wire.slug)? });
+    }
+    if !counts.is_empty() {
+        return Err(corrupt("The stats page counts a table the schema page records no column types for"));
+    }
+    let by_oid: BTreeMap<u32, TableRef> = entries.iter().map(|entry| (entry.oid, entry.table.clone())).collect();
+    if by_oid.len() != entries.len() {
+        return Err(corrupt("The schema page names one table oid twice"));
+    }
+    let schema = TableCatalog::from_schema(entries, stats)?.with_next_oid(page.next_oid).with_definitions(page.definitions)?
+        .with_recorded_index_declarations(page.index_declarations)?
+        .with_recorded_placements(page.placements)?;
+    Ok((schema, by_oid))
+}
+
 /// The immutable part of an installed checkpoint. Sketch references are shared, but each install opens the
 /// separately sealed sketch pages under current key custody.
 #[derive(Debug)]
@@ -314,34 +347,7 @@ impl InstalledImage {
             None => (Bytes::new(), StatsPage::default()),
         };
         weight = weight.saturating_add(stats_bytes.len());
-        let mut counts: BTreeMap<u32, StatsTable> = BTreeMap::new();
-        for table in counted.tables {
-            if let Some(repeated) = counts.insert(table.oid, table) {
-                return Err(corrupt(format!("The stats page counts table oid {} twice", repeated.oid)));
-            }
-        }
-        let mut entries = Vec::with_capacity(page.tables.len());
-        let mut stats = BTreeMap::new();
-        for wire in page.tables {
-            if let Some(types) = wire.types {
-                let StatsTable { row_count, dropped, sketched, .. } = counts.remove(&wire.oid).unwrap_or_default();
-                stats.insert(wire.table.clone(), TableMeta {
-                    column_types: types.column_types, declared_columns: types.declared_columns, row_count, hlls: BTreeMap::new(),
-                    sketches_dropped: dropped, sketched,
-                });
-            }
-            entries.push(TableEntry { oid: wire.oid, table: wire.table, slug: TableSlug::recorded(wire.slug)? });
-        }
-        if !counts.is_empty() {
-            return Err(corrupt("The stats page counts a table the schema page records no column types for"));
-        }
-        let by_oid: BTreeMap<u32, TableRef> = entries.iter().map(|entry| (entry.oid, entry.table.clone())).collect();
-        if by_oid.len() != entries.len() {
-            return Err(corrupt("The schema page names one table oid twice"));
-        }
-        let schema = TableCatalog::from_schema(entries, stats)?.with_next_oid(page.next_oid).with_definitions(page.definitions)?
-            .with_recorded_index_declarations(page.index_declarations)?
-            .with_recorded_placements(page.placements)?;
+        let (schema, by_oid) = named_tables(page, counted)?;
         let mut tables = TopTables::from_wire(top.tables, &by_oid)?;
         tables.restore_pruning_frontiers(top.pruning_frontiers, &by_oid)?;
         let mut sketches = BTreeMap::new();
@@ -678,10 +684,18 @@ impl BoundedCatalog {
         Ok(())
     }
 
-    /// Reads the head this image records as an opener of its root does, and refuses the image that no opener takes: every
-    /// limit and every rule that a register's reader has holds here, because it is that reader. A writer that recorded more
-    /// than a reader takes keeps its last root and its log.
+    /// Reads the schema page, the stats page and the head this image records as an opener of its root does, and refuses the
+    /// image where one of them cannot be read: every limit and every rule their readers have holds here, because these are
+    /// those readers. A writer that recorded more than a reader takes keeps its last root and its log.
+    ///
+    /// An opener asks more, which this does not: that the table, sketch and census pages read, that the head stays within
+    /// the node's own limits, that it matches the publication, and that every bound's parent row lies at its place.
     pub(in crate::catalog) fn require_openable(&self) -> Result<()> {
+        let (schema, stats) = (&self.root.schema_page.bytes, &self.root.stats_page.bytes);
+        named_tables(
+            if schema.is_empty() { SchemaPage::default() } else { decode_schema(schema)? },
+            if stats.is_empty() { StatsPage::default() } else { decode(stats)? },
+        )?;
         let codec = self.store.codec;
         match self.head_image_with(codec, &codec.inventory()?)? {
             Some(_) => Ok(()),

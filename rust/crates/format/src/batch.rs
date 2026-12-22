@@ -909,6 +909,15 @@ pub fn owned_live_event_schema(
     Ok((schema, reservation))
 }
 
+/// Refuses columns that no page of a table can hold: more union legs, or deeper nesting, than the widest layout a flush or a
+/// compaction writes them in can carry to a reader.
+pub fn require_event_layout(put_fields: &StructFields<LogicalType>, memory: &Arc<MemoryBudget>) -> Result<()> {
+    let _types = memory.reserve(event_schema_bytes(Some(put_fields))?)?;
+    let schema = event_schema(Some(put_fields), Some(RunEndWidth::I32), true, true)?;
+    let _layout = memory.reserve(rtdb_columnar::ipc::schema_translation_bound(&schema)?)?;
+    Ok(())
+}
+
 pub fn owned_tombstone_batch(
     iids: &FixedSizeBinaryArray, system_time: Timestamp,
     delete_intervals: Option<impl ExactSizeIterator<Item = Result<Interval>>>, memory: &Arc<MemoryBudget>,

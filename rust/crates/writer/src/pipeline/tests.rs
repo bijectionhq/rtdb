@@ -509,6 +509,27 @@ async fn a_flush_cut_publishes_the_live_rows_and_a_fresh_database_opens_from_its
 }
 
 #[tokio::test]
+async fn a_write_whose_types_no_page_can_hold_is_refused_and_the_table_still_flushes() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    // Each width is a type of its own, so every row adds one leg to the union that is the column's type.
+    let typed = |width: u8| {
+        let mut request = put(width, i64::from(width), "");
+        let RowEffect::Put { rows, .. } = &mut request.then.rows[0] else { unreachable!("a put") };
+        rows[0].cells = StructFields::from([("v".into(), TxCell::Value(Value::FixedSizeBinary(vec![1; usize::from(width)])))]);
+        request
+    };
+    for width in 1..=127 { writer.apply_transaction(&typed(width)).await.unwrap(); }
+    let refused = writer.apply_transaction(&typed(128)).await.unwrap_err();
+    assert_eq!(refused.code.name, "rtdb/too-many-union-legs", "{refused:?}");
+
+    writer.flush_writer().flush().await.unwrap().expect("live rows are due");
+    let refused = writer.apply_transaction(&typed(128)).await.unwrap_err();
+    assert_eq!(refused.code.name, "rtdb/too-many-union-legs", "a compaction joins the flushed types: {refused:?}");
+}
+
+#[tokio::test]
 async fn jobs_and_leases_name_the_newest_published_root_not_the_one_the_database_opened_from() {
     let cell = Cell::new();
     cell.create(DATABASE).await;

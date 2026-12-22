@@ -14,10 +14,10 @@ use {
 use rtdb_catalog::{CatalogTrie, TrieCatalog};
 use crate::history::DbHead;
 use rtdb_fold_core::erasure::LineageErasures;
-use crate::live::{LiveIndex, LiveTable, StagedWrite, TransactionBase};
+use crate::live::{absorbs_column_types, LiveIndex, LiveTable, StagedWrite, TransactionBase};
 use rtdb_format::catalog::entry::TableEntry;
 use rtdb_catalog::TableCatalog;
-use rtdb_format::relation_types::absent_type;
+use rtdb_format::relation_types::{absent_type, merge_column_types};
 use rtdb_index::section::SectionKey;
 
 #[derive(Clone, Debug)]
@@ -596,6 +596,22 @@ impl Snapshot {
             for (types, absent) in sources.iter().zip(&absent) { ty = ty.join(types.get(&name).unwrap_or(absent)); }
             (name, ty)
         }).collect()
+    }
+
+    /// Refuses a write after which some table's columns fit no page. A flush lays a whole live table out under the join of its
+    /// rows' types, and a compaction lays out what several flushes wrote, so types that each transaction could write alone can
+    /// join to a layout neither can write. Refused here, before its record is appended, such a write leaves the table as it
+    /// was; accepted, every later flush of the table would fail.
+    pub fn require_page_layout(&self, write: &StagedWrite, memory: &Arc<rtdb_budget::memory::MemoryBudget>) -> Result<()> {
+        for (table, written) in write.tables() {
+            let types = written.column_types();
+            let mut held = self.visible.table_catalog.metadata(table).map(|metadata| &metadata.column_types).into_iter()
+                .chain(self.visible.applied_segments(table).chain(self.visible.layers(table).map(|layer| &layer.rows))
+                    .map(|segment| segment.column_types()));
+            if held.any(|held| absorbs_column_types(held, types)) { continue; }
+            rtdb_format::batch::require_event_layout(&merge_column_types(&self.column_types(table), types), memory)?;
+        }
+        Ok(())
     }
 
     /// Layers a transaction's own segments over this snapshot, as staging its whole write would.

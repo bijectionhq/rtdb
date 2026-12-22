@@ -471,7 +471,7 @@ pub fn catalog_event(sections: &rtdb_history::Entry) -> Result<Option<CatalogEve
 /// holding each sketch page by the digest storing it gave, which is what the root commits to.
 ///
 /// Every root of a writer, a fork, an import and a rebuild is written here, and the first step reads the image back as an
-/// opener does ([`BoundedCatalog::require_openable`]), so no root is stored that this build cannot open.
+/// opener does ([`BoundedCatalog::require_openable`]), so no root is stored whose schema, statistics or head this build cannot read.
 ///
 /// A validated closed admission can force publication to move past a retired orphan.
 /// An immutable collision, damaged register or exhausted open revision is a hard failure.
