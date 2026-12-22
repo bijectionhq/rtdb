@@ -231,6 +231,8 @@
     "proof::phase::Phase::start": "rust/crates/writer/src/pipeline/seat/phase.rs",
     "proof::cut_action::CutAction::classify": "rust/crates/writer/src/pipeline/writer/cut_action.rs",
     "proof::cut_action::checkpoint_sees_no_concurrent_change": "rust/crates/writer/src/pipeline/writer/cut_action.rs",
+    "proof::cut_action::CutPhase::next": "rust/crates/writer/src/pipeline/writer/cut_action.rs",
+    "proof::cut_action::checkpoint_follows_files": "rust/crates/writer/src/pipeline/writer/cut_action.rs",
     "proof::witness_time::WitnessTime::of": "rust/crates/writer/src/pipeline/writer/witness_time.rs",
     "proof::witness_time::witness_interval_admissible": "rust/crates/writer/src/pipeline/writer/witness_time.rs",
     "proof::phase::Phase::vacate": "rust/crates/writer/src/pipeline/seat/phase.rs",
@@ -4455,6 +4457,45 @@
         {
           "file": "rust/crates/writer/src/pipeline/writer/witness_time.rs",
           "function": "of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cut_advance_from_idle": {
+      "defect": "An idle slot advances straight to a checkpoint step, so a checkpoint follows no files of its cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/cut_action.rs",
+          "find": "                Self::Idle => None,\n                Self::Files | Self::Checkpoint => Some(Self::Checkpoint),",
+          "replace": "                Self::Idle => Some(Self::Checkpoint),\n                Self::Files | Self::Checkpoint => Some(Self::Checkpoint),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/cut_action.rs",
+          "function": "next",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cut_begin_beside_a_cut": {
+      "defect": "The phase machine admits a begin while files upload, so a new cut would replace the one in flight.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/cut_action.rs",
+          "find": "            CutPhase::Idle => Some(CutPhase::Files),\n            _ => None,",
+          "replace": "            CutPhase::Idle => Some(CutPhase::Files),\n            _ => Some(CutPhase::Files),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/cut_action.rs",
+          "function": "checkpoint_follows_files",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/cut_action.rs",
+          "function": "next",
           "category": "postcondition not satisfied"
         }
       ]

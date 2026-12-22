@@ -593,7 +593,8 @@
   },
   "cut_action": {
     "rust/crates/writer/src/pipeline/writer/cut_action.rs": {
-      "cut_action": "RTDB.Writer.CutAdmission.classify"
+      "cut_action": "RTDB.Writer.CutAdmission.classify",
+      "cut_next": "RTDB.Writer.CutAdmission.next"
     },
     "rust/crates/writer/src/pipeline/writer/witness_time.rs": {
       "witness_horizon": null,
@@ -603,7 +604,8 @@
       "rust/crates/writer/src/pipeline/writer/cut_action.rs": [
         "CutPhase",
         "CutSubmissionKind",
-        "CutAction"
+        "CutAction",
+        "CutEvent"
       ],
       "rust/crates/writer/src/pipeline/writer/witness_time.rs": [
         "WitnessTime"

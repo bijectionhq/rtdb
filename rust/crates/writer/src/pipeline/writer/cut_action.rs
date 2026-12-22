@@ -10,6 +10,13 @@
 //! so the checkpoint never names state such a submission changed beside it (`checkpoint_sees_no_concurrent_change`);
 //! every other submission proceeds beside the cut. Verus area `retained_watch_ack` checks `classify` against
 //! [`cut_action`]; link area `cut_action` proves it equal to Lean `RTDB.Writer.CutAdmission.classify`.
+//!
+//! The phase itself moves only by the steps of [`cut_next`]: a cut begins its files in an idle slot
+//! ([`CutEvent::Begin`]), advances to or within the checkpoint that names them ([`CutEvent::Advance`]), hands off to a
+//! successor's files while its segments drop ([`CutEvent::Handoff`]), or retires ([`CutEvent::Retire`]). The writer run
+//! begins a cut only through an idle slot made by [`CutPhase::next`] at `Begin`, so a cut in flight is never replaced.
+//! Lean `RTDB.Writer.CutAdmission.checkpoint_follows_files` proves from these steps that every checkpoint a run reaches
+//! follows the files of its own cut: a files phase lies after the run's last idle phase.
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
@@ -43,6 +50,20 @@ pub(super) enum CutAction {
     ProceedConcurrently,
 }
 
+/// A step of a cut's life.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(super) enum CutEvent {
+    /// A new cut begins uploading its files.
+    Begin,
+    /// The cut's files or a checkpoint step finished, and a checkpoint step follows.
+    Advance,
+    /// The cut's segment drop finished beside a successor that already began uploading its files.
+    Handoff,
+    /// The cut is done, needed nothing more, failed or was aborted.
+    Retire,
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
 
@@ -70,7 +91,61 @@ pub proof fn checkpoint_sees_no_concurrent_change(kind: CutSubmissionKind, phase
 {
 }
 
+/// The phase after `event` in `phase`, or `None` where the step is not one of a cut's.
+pub open spec fn cut_next(phase: CutPhase, event: CutEvent) -> Option<CutPhase> {
+    match event {
+        CutEvent::Begin => match phase {
+            CutPhase::Idle => Some(CutPhase::Files),
+            _ => None,
+        },
+        CutEvent::Advance => match phase {
+            CutPhase::Idle => None,
+            _ => Some(CutPhase::Checkpoint),
+        },
+        CutEvent::Handoff => match phase {
+            CutPhase::Checkpoint => Some(CutPhase::Files),
+            _ => None,
+        },
+        CutEvent::Retire => Some(CutPhase::Idle),
+    }
+}
+
+/// A checkpoint is entered only from its files or an earlier checkpoint step, files only by a begin in an idle slot or
+/// a hand-off, and a begin is admitted exactly in an idle slot.
+pub proof fn checkpoint_follows_files(phase: CutPhase, event: CutEvent)
+    ensures
+        cut_next(phase, event) == Some(CutPhase::Checkpoint) ==> !(phase is Idle),
+        cut_next(phase, event) == Some(CutPhase::Files)
+            ==> (phase is Idle && event is Begin) || (phase is Checkpoint && event is Handoff),
+        event is Begin ==> (cut_next(phase, event) is Some <==> phase is Idle),
+{
+}
+
 } // verus!
+
+impl CutPhase {
+    /// The phase after `event` ([`cut_next`]).
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out == cut_next(self, event),
+    ))]
+    pub(super) fn next(self, event: CutEvent) -> Option<Self> {
+        match event {
+            CutEvent::Begin => match self {
+                Self::Idle => Some(Self::Files),
+                Self::Files | Self::Checkpoint => None,
+            },
+            CutEvent::Advance => match self {
+                Self::Idle => None,
+                Self::Files | Self::Checkpoint => Some(Self::Checkpoint),
+            },
+            CutEvent::Handoff => match self {
+                Self::Checkpoint => Some(Self::Files),
+                Self::Idle | Self::Files => None,
+            },
+            CutEvent::Retire => Some(Self::Idle),
+        }
+    }
+}
 
 impl CutAction {
     /// The action for `kind` in `phase` ([`cut_action`]).

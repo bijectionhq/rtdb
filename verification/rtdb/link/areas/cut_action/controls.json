@@ -14,6 +14,20 @@
     "theorem": "link_cut_action"
   },
   {
+    "name": "cut_next_advances_idle",
+    "file": "rust/crates/writer/src/pipeline/writer/cut_action.rs",
+    "find": "            CutPhase::Idle => None,\n            _ => Some(CutPhase::Checkpoint),",
+    "replace": "            CutPhase::Idle => Some(CutPhase::Checkpoint),\n            _ => Some(CutPhase::Checkpoint),",
+    "theorem": "link_cut_next"
+  },
+  {
+    "name": "cut_next_handoff_from_files",
+    "file": "rust/crates/writer/src/pipeline/writer/cut_action.rs",
+    "find": "            CutPhase::Checkpoint => Some(CutPhase::Files),\n            _ => None,",
+    "replace": "            CutPhase::Checkpoint => Some(CutPhase::Files),\n            _ => Some(CutPhase::Files),",
+    "theorem": "link_cut_next"
+  },
+  {
     "name": "witness_time_ignores_the_before_bound",
     "file": "rust/crates/writer/src/pipeline/writer/witness_time.rs",
     "find": "        Some(b) => if b <= ceiling { WitnessTime::Refused } else { witness_horizon(horizon, lower, ceiling) },",

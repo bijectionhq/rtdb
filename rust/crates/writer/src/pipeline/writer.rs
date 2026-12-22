@@ -13,7 +13,7 @@ mod submission;
 mod submission_time;
 mod witness_time;
 
-use cut_action::{CutAction, CutPhase, CutSubmissionKind};
+use cut_action::{CutAction, CutEvent, CutPhase, CutSubmissionKind};
 use decisions::resolve_prefetched;
 use maintenance_authority::MaintenancePermit;
 use stages::{AppliedGroup, LoggedGroup};
@@ -1736,13 +1736,33 @@ struct CutLifecycle {
     waiting: Waiting,
 }
 
+/// The phase of the cut a slot holds.
+fn cut_phase(upload: Option<&CutTask>) -> CutPhase {
+    match upload {
+        None => CutPhase::Idle,
+        Some(CutTask::Files { .. }) => CutPhase::Files,
+        Some(CutTask::Checkpoint { .. }) => CutPhase::Checkpoint,
+    }
+}
+
+/// A writer run's cut slot that holds no cut. Only [`IdleSlot::of`] makes one, through the verified phase machine
+/// ([`CutPhase::next`] at [`CutEvent::Begin`]), and only [`IdleSlot::begin`] fills it, with a cut's files: a cut begins
+/// only where none is in flight, so no cut in flight is ever replaced (and so aborted) by a new one.
+struct IdleSlot<'a>(&'a mut Option<CutTask>);
+
+impl<'a> IdleSlot<'a> {
+    fn of(upload: &'a mut Option<CutTask>) -> Option<Self> {
+        cut_phase(upload.as_ref()).next(CutEvent::Begin).map(|_| Self(upload))
+    }
+
+    fn begin(self, epoch: AppendAuthority, task: AbortOnDropHandle<Result<UploadedCut>>) {
+        *self.0 = Some(CutTask::Files { epoch, task });
+    }
+}
+
 impl CutLifecycle {
     fn phase(&self) -> CutPhase {
-        match &self.upload {
-            None => CutPhase::Idle,
-            Some(CutTask::Files { .. }) => CutPhase::Files,
-            Some(CutTask::Checkpoint { .. }) => CutPhase::Checkpoint,
-        }
+        cut_phase(self.upload.as_ref())
     }
 
     fn is_active(&self) -> bool {
@@ -1758,8 +1778,8 @@ impl CutLifecycle {
         self.upload.as_ref()
     }
 
-    fn set_task(&mut self, task: Option<CutTask>) {
-        self.upload = task;
+    fn idle(&mut self) -> Option<IdleSlot<'_>> {
+        IdleSlot::of(&mut self.upload)
     }
 
     fn offer_waiting(
@@ -1932,7 +1952,7 @@ impl Writer {
                         continue;
                     }
                     () = async { monotonic.sleep_until(idle_cut.expect("armed flush deadline")).await }, if idle_cut.is_some() => {
-                        *upload = start_cut(&mut database).await;
+                        if let Some(slot) = IdleSlot::of(upload) { start_cut(&mut database, slot).await; }
                         retry_cut = Some(monotonic.now().saturating_add(std::time::Duration::from_secs(1)));
                         status.publish(&database);
                         continue;
@@ -1941,7 +1961,7 @@ impl Writer {
                     // there is still room for the cut and root that release it.
                     () = async { monotonic.sleep_until(relief_due.expect("armed log relief")).await }, if relief_due.is_some() => {
                         let mark = relief.expect("armed log relief");
-                        *upload = relieve_log(&mut database, mark.step).await;
+                        if let Some(slot) = IdleSlot::of(upload) { relieve_log(&mut database, slot, mark.step).await; }
                         relief_schedule.ran(mark, monotonic.now());
                         status.publish(&database);
                         continue;
@@ -1993,8 +2013,9 @@ impl Writer {
                             }
                             if pending.is_none() && !database.log_roll_next(&relief_schedule, monotonic.now())
                                 && database.settled_prefix().is_ok_and(|prefix| interleaved || prefix.bytes_due())
+                                && let Some(slot) = IdleSlot::of(upload)
                             {
-                                *upload = start_cut(&mut database).await;
+                                start_cut(&mut database, slot).await;
                                 status.publish(&database);
                             }
                         }
@@ -2030,8 +2051,8 @@ impl Writer {
                     {
                         Box::pin(database.writes().recover_after_failure()).await;
                         writer_recovery_schedule.record_attempt(database.seat.phase.recovering(), monotonic.now());
-                        if upload.is_none() {
-                            *upload = start_cut(&mut database).await;
+                        if let Some(slot) = IdleSlot::of(upload) {
+                            start_cut(&mut database, slot).await;
                         }
                         status.publish(&database);
                         continue;
@@ -2048,7 +2069,7 @@ impl Writer {
                     }
                     () = async { monotonic.sleep(expiry_delay.expect("armed row expiry")).await }, if expiry_delay.is_some() => {
                         match Box::pin(database.sweep_row_expiry_page()).await {
-                            Ok(true) if upload.is_none() => *upload = start_cut(&mut database).await,
+                            Ok(true) => if let Some(slot) = IdleSlot::of(upload) { start_cut(&mut database, slot).await },
                             Ok(_) => {}
                             Err(error) => {
                                 tracing::warn!(code = %error.code.name, "The row expiry sweep will retry");
@@ -2066,7 +2087,7 @@ impl Writer {
                     // Last, so a page runs only while nothing else is ready.
                     () = async { monotonic.sleep(reclaim_delay.expect("armed bound reclamation")).await }, if reclaim_delay.is_some() && !pressure => {
                         match Box::pin(database.reclaim_bound_page()).await {
-                            Ok(true) if upload.is_none() => *upload = start_cut(&mut database).await,
+                            Ok(true) => if let Some(slot) = IdleSlot::of(upload) { start_cut(&mut database, slot).await },
                             Ok(_) => {}
                             Err(error) => {
                                 tracing::warn!(code = %error.code.name, "The reclamation of ended bounds will retry");
@@ -2103,8 +2124,8 @@ impl Writer {
                 Submission::Write(work) if work.batchable() => {
                     Box::pin(burst(&mut database, &status, &mut input, &mut barrier, &mut controls, &mut pending,
                         &mut revocations, work, submission::Turn::Foreground(cuts.task()))).await;
-                    if !cuts.is_active() && !database.log_roll_next(&relief_schedule, monotonic.now()) {
-                        cuts.set_task(start_cut(&mut database).await);
+                    if let Some(slot) = cuts.idle() && !database.log_roll_next(&relief_schedule, monotonic.now()) {
+                        start_cut(&mut database, slot).await;
                         status.publish(&database);
                     }
                     status.publish(&database);
@@ -2123,8 +2144,8 @@ impl Writer {
                         resolved.receipt
                     });
                     Box::pin(origin.reply(&database, result)).await;
-                    if !cuts.is_active() && !database.log_roll_next(&relief_schedule, monotonic.now()) {
-                        cuts.set_task(start_cut(&mut database).await);
+                    if let Some(slot) = cuts.idle() && !database.log_roll_next(&relief_schedule, monotonic.now()) {
+                        start_cut(&mut database, slot).await;
                         status.publish(&database);
                     }
                 }
@@ -2221,8 +2242,8 @@ impl Writer {
                     let _ = reply.send(result);
                 }
                 Submission::Publication(record, reply) => {
-                    if !cuts.is_active() {
-                        cuts.set_task(start_cut(&mut database).await);
+                    if let Some(slot) = cuts.idle() {
+                        start_cut(&mut database, slot).await;
                         status.publish(&database);
                     }
                     if let Err(error) = database.settled_prefix() {
@@ -2333,24 +2354,24 @@ impl CutTask {
     }
 }
 
-/// Captures a flush cut between append groups, then uploads its files while the actor accepts more work.
-async fn start_cut(database: &mut WriterCore) -> Option<CutTask> {
-    start_cut_for(database, super::flush::Trigger::Policy).await
+/// Captures a flush cut between append groups, then uploads its files in `slot` while the actor accepts more work.
+async fn start_cut(database: &mut WriterCore, slot: IdleSlot<'_>) {
+    start_cut_for(database, slot, super::flush::Trigger::Policy).await;
 }
 
-/// Runs one step of the log's relief path at a settled prefix, and returns the upload it began.
-async fn relieve_log(database: &mut WriterCore, step: Relief) -> Option<CutTask> {
-    let epoch = database.settled_prefix().ok()?.authority;
+/// Runs one step of the log's relief path at a settled prefix; an upload it begins goes to `slot`.
+async fn relieve_log(database: &mut WriterCore, slot: IdleSlot<'_>, step: Relief) {
+    let Ok(epoch) = database.settled_prefix().map(|prefix| prefix.authority) else { return };
     // Beside every step, so a step that keeps failing cannot hide that collection made room.
     if database.evidence_unmeasured() { database.measure_evidence(); }
     let done = match step {
         // A floor raise the boundary root would absorb unseen finishes first, and may publish that root itself.
         Relief::Publish => match Box::pin(database.flush_writer().finish_raised_floor(epoch)).await {
-            Ok(None) => return Box::pin(start_cut(database)).await,
+            Ok(None) => return Box::pin(start_cut(database, slot)).await,
             published => published.map(drop),
         },
         // The policy's thresholds do not apply: the roll that follows needs these rows in a root.
-        Relief::Cut => return Box::pin(start_cut_for(database, super::flush::Trigger::Park)).await,
+        Relief::Cut => return Box::pin(start_cut_for(database, slot, super::flush::Trigger::Park)).await,
         Relief::Roll => Box::pin(database.seat_lifecycle().roll_for_space()).await.map(|rolled| {
             // The seat holds no capability to append with. Vacating it wakes residency, which opens the next writer. A
             // fenced segment keeps its writer: residency reseals with it.
@@ -2364,13 +2385,12 @@ async fn relieve_log(database: &mut WriterCore, step: Relief) -> Option<CutTask>
         tracing::warn!(code = %error.code.name, ?step, "The log could not release space; the writer retries");
         Box::pin(database.writes().recover_after_failure()).await;
     }
-    None
 }
 
 /// Runs one page of a bound's seeding, and begins a cut where the page appended and none is uploading.
 async fn seed_bound(database: &mut WriterCore, upload: &mut Option<CutTask>) {
     match Box::pin(database.seed_bound_page()).await {
-        Ok(true) if upload.is_none() => *upload = start_cut(database).await,
+        Ok(true) => if let Some(slot) = IdleSlot::of(upload) { start_cut(database, slot).await },
         Ok(_) => {}
         Err(error) => {
             tracing::warn!(code = %error.code.name, "The seeding of a bound will retry");
@@ -2379,19 +2399,19 @@ async fn seed_bound(database: &mut WriterCore, upload: &mut Option<CutTask>) {
     }
 }
 
-async fn start_cut_for(database: &mut WriterCore, trigger: super::flush::Trigger) -> Option<CutTask> {
-    let epoch = database.settled_prefix().ok()?.authority;
+async fn start_cut_for(database: &mut WriterCore, slot: IdleSlot<'_>, trigger: super::flush::Trigger) {
+    let Ok(epoch) = database.settled_prefix().map(|prefix| prefix.authority) else { return };
     match Box::pin(database.flush_writer().begin_cut(epoch, trigger)).await {
-        Ok(cut) => cut.map(|cut| {
+        Ok(Some(cut)) => {
             let now = database.monotonic().now();
             let used = database.write_state.unpublished.unpublished();
             database.flush_cut.flow.begin(now, used);
-            CutTask::Files { epoch, task: AbortOnDropHandle::new(tokio::spawn(cut.upload())) }
-        }),
+            slot.begin(epoch, AbortOnDropHandle::new(tokio::spawn(cut.upload())));
+        }
+        Ok(None) => {}
         Err(error) => {
             tracing::warn!(code = %error.code.name, "A flush cut did not begin; the next group retries it");
             Box::pin(database.writes().recover_after_failure()).await;
-            None
         }
     }
 }
@@ -2445,6 +2465,11 @@ async fn finish_cut(
     let clock = database.monotonic();
     let started = clock.now();
     if database.settled_prefix().is_ok() { waiting.hold_publication_pages(database); }
+    let prior = match &ready {
+        Ok((_, CutReady::Files(_))) => Some(CutPhase::Files),
+        Ok(_) => Some(CutPhase::Checkpoint),
+        Err(_) => None,
+    };
     let phase = match &ready {
         Ok((_, CutReady::Files(_))) => "files",
         Ok((_, CutReady::Tables(_))) => "tables",
@@ -2456,9 +2481,17 @@ async fn finish_cut(
     let schedule = if waiting.entries.is_empty() { continuation } else { Continuation::Drain };
     let finished = Box::pin(advance_cut(database, ready, schedule)).await;
     let used = database.write_state.unpublished.unpublished();
-    let handoff = matches!(finished, Ok(Some(CutTask::Files { .. })));
+    // The step this cut took: `advance_cut` makes a checkpoint step only from a finished files or checkpoint step, and
+    // a successor's files only from a finished segment drop (a checkpoint step).
+    let event = match &finished {
+        Ok(Some(CutTask::Checkpoint { .. })) => CutEvent::Advance,
+        Ok(Some(CutTask::Files { .. })) => CutEvent::Handoff,
+        Ok(None) | Err(_) => CutEvent::Retire,
+    };
+    debug_assert!(prior.is_none_or(|prior| prior.next(event).is_some()), "a cut stepped outside its phase machine");
+    let handoff = event == CutEvent::Handoff;
     let now = clock.now();
-    database.flush_cut.flow.advance(now, used, phase, handoff || !matches!(finished, Ok(Some(_))), finished.is_ok());
+    database.flush_cut.flow.advance(now, used, phase, event != CutEvent::Advance, finished.is_ok());
     if handoff {
         database.flush_cut.flow.begin(now, used);
         tracing::debug!(target: "rtdb::writer::flow", overlapping_uploads = 1u64);
@@ -3896,7 +3929,9 @@ mod run_state_tests {
             writer.seat.phase.recover(cause);
             assert!(writer.seat.phase.prefix().is_some());
             assert!(writer.settled_prefix().is_err());
-            assert!(start_cut(&mut writer).await.is_none());
+            let mut upload = None;
+            start_cut(&mut writer, IdleSlot::of(&mut upload).expect("an empty slot is idle")).await;
+            assert!(upload.is_none());
             let (send, reply) = oneshot::channel();
             assert!(Submission::Park(send).admit_maintenance(&writer).is_none());
             assert!(reply.await.unwrap().is_err());
@@ -3913,7 +3948,9 @@ mod run_state_tests {
         assert!(writer.settled_flush(epoch).is_ok());
         writer.seat.phase.fail(|_| Health::Unavailable(None));
         assert!(!writer.settled_prefix().is_ok_and(|prefix| prefix.bytes_due()));
-        assert!(start_cut(&mut writer).await.is_none());
+        let mut upload = None;
+        start_cut(&mut writer, IdleSlot::of(&mut upload).expect("an empty slot is idle")).await;
+        assert!(upload.is_none());
         let (send, reply) = oneshot::channel();
         assert!(Submission::Flush(send).admit_maintenance(&writer).is_none());
         assert!(reply.await.unwrap().is_err());

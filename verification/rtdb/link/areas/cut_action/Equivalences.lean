@@ -33,6 +33,20 @@ theorem link_cut_action (kind : CutAdmission.Kind) (phase : CutAdmission.Phase) 
 
 #print axioms link_cut_action
 
+/-! The phase machine: `cut_next`, the contract of `CutPhase::next`, is Lean `RTDB.Writer.CutAdmission.next`. -/
+
+def eventOf : CutAdmission.Event -> CutEvent
+  | .begin => .Begin
+  | .advance => .Advance
+  | .handoff => .Handoff
+  | .retire => .Retire
+
+theorem link_cut_next (phase : CutAdmission.Phase) (event : CutAdmission.Event) :
+    cut_next (phaseOf phase) (eventOf event) = (CutAdmission.next phase event).map phaseOf := by
+  cases phase <;> cases event <;> rfl
+
+#print axioms link_cut_next
+
 /-! When a write takes the append's witness interval as its commit time: `writer/src/pipeline/writer/witness_time.rs`
 `witness_time`, the contract of `WitnessTime::of`, is Lean `RTDB.Writer.AppendWitness.time`; times are the signed
 `Timestamp` values. -/
