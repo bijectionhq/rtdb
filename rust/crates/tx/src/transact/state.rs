@@ -2064,7 +2064,7 @@ impl TransactState {
         if meta.head() != cut || !db_writer::matches_staged_cut(cut, tx.receipt.timed_cut(), write.tx_key())? {
             return Err(invalid_record());
         }
-        let (taints, owed) = taints(&meta, tx, &tx.effects, write, position)?;
+        let (taints, owed) = taints(&meta, tx, &tx.effects, write, position, self.head.snapshot().lineage_keys())?;
         let head = HeadState::new(self.head.snapshot().with_applied(write)?, Arc::clone(self.head.catalog()), meta)
             .with_applied_version(self.head.applied_version());
         self.install_head(records, head, taints, owed)?;
@@ -2099,7 +2099,7 @@ impl TransactState {
             if db_writer::tx_key(cut)? != frame.batch.write().tx_key() {
                 return Err(invalid_record());
             }
-            let (frame_taints, owed) = taints(frame.meta, tx, &tx.effects, frame.batch.write(), position)?;
+            let (frame_taints, owed) = taints(frame.meta, tx, &tx.effects, frame.batch.write(), position, self.head.snapshot().lineage_keys())?;
             if !frame_taints.is_empty() {
                 all_taints.extend(frame_taints);
             }
@@ -2140,7 +2140,7 @@ impl TransactState {
         if tx.appended.as_ref().is_some_and(|appended| !appended.routed && *appended != sections) {
             return Err(Anomaly::from_code(crate::errors::ENTRY_METADATA, "An entry's metadata sections differ from those staging its record builds"));
         }
-        let (taints, owed) = taints(&meta, tx, effects, &write, cut.basis.position())?;
+        let (taints, owed) = taints(&meta, tx, effects, &write, cut.basis.position(), self.head.snapshot().lineage_keys())?;
         let head = HeadState::new(self.head.snapshot().with_applied(&write)?, Arc::clone(self.head.catalog()), meta)
             .with_applied_version(self.head.applied_version());
         self.install_head(records, head, taints, owed)?;
@@ -2198,14 +2198,48 @@ fn rejected_erase_after_a_catalog_step_keeps_the_predecessor_and_notice() -> Res
     Ok(())
 }
 
+/// The place of each row `effects` erase, by the digest a reaction on that place is matched with. A row that no typed
+/// storage key names has no place and wakes no reaction.
+fn erased_places(effects: &[Effect], keys: &rtdb_keys::lineage::LineageKeys) -> std::collections::BTreeSet<(TableRef, rtdb_value::id::Iid)> {
+    use rtdb_value::id::EntityId;
+
+    effects.iter().filter_map(|effect| match effect {
+        Effect::Erase { table, id: EntityId::Binary(key) }
+        | Effect::EraseIid { table, id: EntityId::Binary(key), .. }
+        | Effect::EraseVersions { table, id: EntityId::Binary(key), .. } => Some((table, rtdb_value::place::split_key(key)?.0)),
+        _ => None,
+    }).map(|(table, place)| (table.clone(), keys.change_place(table, place))).collect()
+}
+
+#[test]
+fn an_erase_owes_the_place_digest_of_each_row_it_names() {
+    use rtdb_value::{id::EntityId, place::row_key};
+
+    let keys = rtdb_keys::memory::lineage_keys();
+    let table = TableRef::new("app", "jobs");
+    let id = |place: &[u8], row: &[u8]| EntityId::Binary(row_key(place, row));
+    let effects = [
+        Effect::Erase { table: table.clone(), id: id(b"ada", b"1") },
+        Effect::EraseVersions {
+            table: table.clone(), id: id(b"bob", b"2"), iid: Default::default(), versions: Vec::new(), ends_visible: true,
+            kept_counts: Default::default(),
+        },
+        Effect::Delete { table: table.clone(), id: id(b"eve", b"3"), valid: rtdb_value::time::Interval::ALL, units: Default::default() },
+    ];
+    let owed = [b"ada", b"bob"].map(|place| (table.clone(), keys.change_place(&table, place)));
+    assert_eq!(erased_places(&effects, &keys), owed.into());
+}
+
 /// The catalog taints a record leaves at `position`, under which files admitted before it are rewritten through the
 /// merge (DEC-E8), with the notice its erase owes: every table it erases rows of and, for a custody group it revokes, the
 /// revocation, which taints each file whose custody index may hold the group's protected rows, whose clear columns the
 /// revocation does not destroy. `after` is the fold metadata the record leaves and `write` the rows it stages, whose
 /// erase events name the subjects with the ordinals the fold orders them by. The units an erase by unit closes, its
 /// marker puts, are owed too, even by an erase that reached no version: the entry is how its fork family learns them.
+/// The place of each erased row is owed by its digest under `keys`, for the reviews that find stored place names.
 fn taints(
     after: &DbHead, tx: &ResolvedTransact, effects: &[Effect], write: &StagedWrite, position: u64,
+    keys: &rtdb_keys::lineage::LineageKeys,
 ) -> Result<(Vec<(rtdb_value::coord::Version, CatalogEvent)>, Option<OwedNotice>)> {
     if !write.has_erases()
         && !effects.iter().any(|effect| matches!(
@@ -2258,7 +2292,8 @@ fn taints(
         // Every adoption path checked the arm and its erase ordinals before staging this notice.
         // The post-commit head would also include closes from unrelated earlier decisions.
         let purged = tx.metadata.generation_floors().map(|arm| arm.purged()).unwrap_or_default();
-        Ok(notice.with_erase_ordinals(ordinals).with_purged_generations(purged).with_custody_edep(tx.custody_edep()))
+        Ok(notice.with_erase_ordinals(ordinals).with_purged_generations(purged).with_custody_edep(tx.custody_edep())
+            .with_places(erased_places(effects, keys)))
     }).transpose()?;
     Ok((taints.into_iter().map(|event| (at, event)).collect(), owed))
 }

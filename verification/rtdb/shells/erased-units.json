@@ -267,7 +267,7 @@
         "rust/crates/writer/src/pipeline/erasure.rs"
       ],
       "require": {
-        "the owed ledger entry carries the units the erase closed (R5b)": "versions:\\s*owed\\.versions\\(\\),\\s*units:\\s*owed\\.units\\(\\),",
+        "the owed ledger entry carries the units the erase closed (R5b)": "versions:\\s*owed\\.versions\\(\\),\\s*places:\\s*owed\\.places\\(\\),\\s*units:\\s*owed\\.units\\(\\),",
         "a family member reads every other chain ledger's masking mark afresh before it decides a write (R5b)": "pub\\(crate\\)\\s+async\\s+fn\\s+hold_family_closure\\(&mut\\s+self\\)\\s*->\\s*Result<\\(\\)>\\s*\\{[\\s\\S]*?self\\.refresh_ledgers_now\\(\\)\\.await\\?;\\s*self\\.resolve_family_erasures\\(\\)\\.await\\s*\\}"
       }
     },

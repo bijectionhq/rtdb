@@ -12,6 +12,7 @@ mod reaction_cuts;
 mod reaction_debt;
 mod ended_copies;
 pub use ended_copies::StoredIndex;
+pub use rtdb_keys::lineage::ErasedPlaces;
 mod head_fence;
 pub use head_fence::fences_publication;
 use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroUsize, ops::Range, sync::{Arc, atomic::{AtomicU64, Ordering}}};

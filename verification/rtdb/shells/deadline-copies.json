@@ -6,10 +6,10 @@
       ],
       "require": {
         "every deadline copy is listed before the head is read": "let\\s+stored\\s+=\\s+index\\.list_stored\\(\\)\\.await\\?;\\s+(?://[^\\n]*\\s+)*let\\s+copies\\s+=\\s+StoredCopies::list\\(registers,\\s+\\&pool,\\s+db\\)\\.await\\?;\\s+(?://[^\\n]*\\s+)*let\\s+observed\\s+=\\s+log\\.head\\(\\)\\.await",
-        "only a head that moved after the listing lets the sweep delete": "if\\s+!rtdb_row_deadlines::fences_publication\\(before\\.0,\\s+moved\\.version\\.0\\)\\s+\\{\\s+return\\s+Ok\\(false\\);\\s+(?://[^\\n]*\\s+)*\\}\\s+index\\.delete_unreached\\(stored,\\s+roots,\\s+annex\\.retained_deadline_slots\\)\\.await\\?;",
-        "a pending reservation is settled before any copy is judged ended": "if\\s+annex\\.has_pending_row_deadline_append\\(\\)\\s+\\{\\s+if\\s+ended\\s+\\{\\s+return\\s+Ok\\(false\\);\\s+(?://[^\\n]*\\s+)*\\}\\s+match\\s+log\\.settle_row_deadline_append\\(observed\\)\\.await",
+        "only a head that moved after the listing lets the sweep delete": "if\\s+!rtdb_row_deadlines::fences_publication\\(before\\.0,\\s+moved\\.version\\.0\\)\\s+\\{\\s+return\\s+Ok\\(EndedCopies::Stored\\);\\s+(?://[^\\n]*\\s+)*\\}\\s+index\\.delete_unreached\\(stored,\\s+roots,\\s+annex\\.retained_deadline_slots\\)\\.await\\?;",
+        "a pending reservation is settled before any copy is judged ended": "if\\s+annex\\.has_pending_row_deadline_append\\(\\)\\s+\\{\\s+if\\s+ended\\s+\\{\\s+return\\s+Ok\\(EndedCopies::Stored\\);\\s+(?://[^\\n]*\\s+)*\\}\\s+match\\s+log\\.settle_row_deadline_append\\(observed\\)\\.await",
         "a fire that found its event ended takes back the entry it recorded": "forget_unpublished_fire\\(registers,\\s+\\&log,\\s+\\&index,\\s+pool,\\s+db,\\s+due\\)\\.await\\?;\\s+(?://[^\\n]*\\s+)*return\\s+Ok\\(true\\);",
-        "a wake that can name an erased place keeps the review owed": "return\\s+Ok\\(!waits_for_wake\\(\\&index,\\s+db,\\s+roots,\\s+kept\\)\\.await\\?\\s+\\&\\&\\s+!waits_for_wake\\(\\&index,\\s+db,\\s+retained,\\s+kept\\)\\.await\\?\\);",
+        "a wake on an erased place keeps the review owed": "return\\s+Ok\\(waits_for_wake\\(\\&index,\\s+db,\\s+\\[roots,\\s+retained\\],\\s+kept,\\s+places\\)\\.await\\?\\.unwrap_or\\(EndedCopies::Cleared\\)\\);",
         "a review clears timers only after the head moved": "index\\.delete_unreached\\(stored,\\s+roots,\\s+annex\\.retained_deadline_slots\\)\\.await\\?;\\s+(?://[^\\n]*\\s+)*if\\s+!clear_unnamed\\(registers,\\s+\\&unnamed,\\s+\\&unfired\\)\\.await\\?\\s+\\{\\s+head\\s+=\\s+moved;\\s+continue;\\s+\\}",
         "a fire moves the head before it ends an unnamed reaction": "if\\s+!named\\s+\\&\\&\\s+due\\.role\\s+==\\s+rtdb_history::row_deadline::REACTION_PURPOSE\\s+\\{\\s+(?://[^\\n]*\\s+)*match\\s+log\\.compare_row_deadline_roots\\(observed,\\s+roots\\)\\.await\\s+\\{"
       },
@@ -32,10 +32,11 @@
         "rust/crates/erasure/src/passes/erasure/images.rs"
       ],
       "require": {
-        "a member retires its images only once its ended deadline copies are gone": "if\\s+!self\\.storage\\.clear_ended_deadlines\\(member,\\s+log,\\s+kept\\)\\.await\\?\\s+\\{\\s+return\\s+Ok\\(Standing::owed\\(ImagesHeld::Deadlines,\\s+entry\\.erase_by,\\s+now\\)\\);\\s+(?://[^\\n]*\\s+)*\\}",
+        "a member retires its images only once its ended deadline copies are gone": "match\\s+self\\.storage\\.clear_ended_deadlines\\(member,\\s+log,\\s+kept\\.as_ref\\(\\)\\.map\\(\\|\\(kept,\\s+places\\)\\|\\s+\\(\\*kept,\\s+places\\)\\)\\)\\.await\\?\\s+\\{\\s+EndedCopies::Cleared\\s+=>\\s+\\{\\}\\s+EndedCopies::Stored\\s+=>\\s+return\\s+Ok\\(Standing::owed\\(ImagesHeld::Deadlines,\\s+entry\\.erase_by,\\s+now\\)\\),\\s+EndedCopies::Wake\\s+\\{\\s+enrollment\\s+\\}\\s+=>\\s+\\{\\s+return\\s+Ok\\(Standing::owed\\(ImagesHeld::Wake\\s+\\{\\s+enrollment\\s+\\},\\s+entry\\.erase_by,\\s+now\\)\\);\\s+\\}\\s+\\}",
         "a member retires its images only once no kept census declaration names an erased row": "if\\s+kept\\.is_some\\(\\)\\s+\\&\\&\\s+self\\.census_names_erased\\(member,\\s+issuer,\\s+position\\)\\.await\\?\\s+\\{\\s+return\\s+Ok\\(Standing::owed\\(ImagesHeld::CensusKey,\\s+entry\\.erase_by,\\s+now\\)\\);\\s+\\}",
         "a member retires its images only once no kept root holds a turn from before the erase": "if\\s+kept\\.is_some\\(\\)\\s+\\&\\&\\s+let\\s+Some\\(held\\)\\s+=\\s+self\\.turns_before\\(member,\\s+reflected_at\\)\\.await\\?\\s+\\{\\s+return\\s+Ok\\(Standing::owed\\(held,\\s+entry\\.erase_by,\\s+now\\)\\);\\s+\\}",
-        "a root that cannot be read counts as one that holds a turn": "\\.is_none_or\\(\\|image\\|\\s+image\\.reservation_register\\(\\)\\.holds_turn_from\\(reflected_at\\)\\);"
+        "a root that cannot be read counts as one that holds a turn": "\\.is_none_or\\(\\|image\\|\\s+image\\.reservation_register\\(\\)\\.holds_turn_from\\(reflected_at\\)\\);",
+        "an erase whose rows nothing records can have ended one at any place": "None\\s+if\\s+self\\.shares_erase\\(member,\\s+issuer,\\s+position\\)\\.await\\?\\s+=>\\s+\\{\\}\\s+None\\s+=>\\s+return\\s+Ok\\(ErasedPlaces::unrecorded\\(keys\\)\\),"
       }
     },
     {
@@ -43,7 +44,7 @@
         "rust/crates/erasure/src/passes/collector.rs"
       ],
       "require": {
-        "a disposal clears its deadline copies before anything is destroyed": "if\\s+matches!\\(verdict,\\s+DisposalVerdict::Gone\\(_\\)\\s+\\|\\s+DisposalVerdict::Retire\\(_\\)\\s+\\|\\s+DisposalVerdict::Sweep\\)\\s+\\&\\&\\s+!self\\.storage\\.clear_ended_deadlines\\(database,\\s+Some\\(log\\),\\s+None\\)\\.await\\?\\s+\\{"
+        "a disposal clears its deadline copies before anything is destroyed": "if\\s+matches!\\(verdict,\\s+DisposalVerdict::Gone\\(_\\)\\s+\\|\\s+DisposalVerdict::Retire\\(_\\)\\s+\\|\\s+DisposalVerdict::Sweep\\)\\s+\\&\\&\\s+self\\.storage\\.clear_ended_deadlines\\(database,\\s+Some\\(log\\),\\s+None\\)\\.await\\?\\s+!=\\s+EndedCopies::Cleared\\s+\\{"
       }
     },
     {
@@ -129,6 +130,30 @@
       ],
       "require": {
         "a quiet member is driven past a lapsed turn before the deadline margin": "if\\s+!late\\s+\\{\\s+(?://[^\\n]*\\s+)*if\\s+matches!\\(images,\\s+Standing::Owed\\s+\\{\\s+held:\\s+rtdb_erasure::ImagesHeld::Turns\\s+\\{\\s+current:\\s+true\\s+\\},\\s+\\.\\.\\s+\\}\\)\\s+\\&\\&\\s+let\\s+Err\\(error\\)\\s+=\\s+self\\.drive_frame_drops\\(member\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/state.rs"
+      ],
+      "require": {
+        "an erase owes the place digest of every row its record erases": "\\.with_places\\(erased_places\\(effects,\\s+keys\\)\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/erasure.rs"
+      ],
+      "require": {
+        "the ledger entry carries the places its record owes": "versions:\\s+owed\\.versions\\(\\),\\s+places:\\s+owed\\.places\\(\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/row-deadlines/src/ended_copies.rs"
+      ],
+      "require": {
+        "a wake holds an erase only by the digest of its place": "\\.filter\\(\\|\\(place,\\s+_\\)\\|\\s+places\\.names\\(\\&address\\.table,\\s+place\\)\\)"
       }
     }
   ]

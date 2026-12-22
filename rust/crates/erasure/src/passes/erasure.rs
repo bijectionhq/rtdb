@@ -37,7 +37,7 @@ use rtdb_unit_store::page_view::{PageView, PatchPage};
 use rtdb_unit_store::keyrings::{KeyringRead, PublicationKeys, Successor};
 use rtdb_reclaim_ledger::collection::CollectionRecords;
 use {rtdb_value::{error::{Anomaly, ConflictKind, FaultKind, Kind, Result}, timestamp::Timestamp}, rtdb_value::object::ObjectName, rtdb_keys::names::UnitSeal};
-use rtdb_log::{DeadlineVerdict, KeeperTime};
+use rtdb_log::{DeadlineVerdict, KeeperTime, deadline::EndedCopies};
 use uuid::Uuid;
 
 use self::audit::{AuditRecord, EraseAudit, ErasureAudit, record_coverage};
@@ -1248,7 +1248,7 @@ impl Collector {
         let mut receipts = Vec::new();
         for &database in retired {
             let Some(receipt) = records.disposal_settled(database).await? else { return Ok(None) };
-            if !self.storage.clear_ended_deadlines(database, None, None).await? { return Ok(None); }
+            if self.storage.clear_ended_deadlines(database, None, None).await? != EndedCopies::Cleared { return Ok(None); }
             receipts.push((database, receipt));
         }
         if receipts.is_empty() { return Ok(Some(BTreeMap::new())) }

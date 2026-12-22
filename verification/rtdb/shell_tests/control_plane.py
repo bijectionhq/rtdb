@@ -1347,6 +1347,15 @@ class ControlPlaneShellTests(ShellCase):
             "if !clear_unnamed(registers, &unnamed, &unfired).await? { head = moved; continue; }", ("",),
         )
         self.check_rejected_replacements(
+            "deadline-copies", "a wake on an erased place keeps the review owed",
+            "return Ok(waits_for_wake(&index, db, [roots, retained], kept, places).await?.unwrap_or(EndedCopies::Cleared));",
+            ("return Ok(EndedCopies::Cleared);",),
+        )
+        self.check_rejected_replacements(
+            "deadline-copies", "an erase whose rows nothing records can have ended one at any place",
+            "None => return Ok(ErasedPlaces::unrecorded(keys)),", ("None => {}",),
+        )
+        self.check_rejected_replacements(
             "deadline-copies", "an ended deadline is judged by a head read after its timers were listed",
             "if !named.contains(event) { timers.clear_listed(listed).await?; }", ("timers.clear_listed(listed).await?;",),
         )

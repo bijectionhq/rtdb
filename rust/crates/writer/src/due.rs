@@ -815,15 +815,16 @@ pub trait DueReporter: Send + Sync {
         Box::pin(async { Ok(()) })
     }
 
-    /// Clears the pool's stored copies of `database`'s ended row deadlines, which hold row keys, and answers whether none
-    /// is left. `kept` is the history the database still answers from, `None` once nothing reads it again.
+    /// Clears the pool's stored copies of `database`'s ended row deadlines, which hold row keys, and answers what
+    /// is left. `kept` is the history the database still answers from and the places of the rows its erase ended, `None`
+    /// once nothing reads it again.
     /// A reporter that arms no row deadline stores no copy.
     fn clear_ended_row_deadlines<'a>(
-        &'a self, database: Uuid, log: Option<&'a rtdb_log::DatabaseLog>, kept: Option<rtdb_log::deadline::KeptHistory>,
+        &'a self, database: Uuid, log: Option<&'a rtdb_log::DatabaseLog>, kept: Option<(rtdb_log::deadline::KeptHistory, &'a rtdb_row_deadlines::ErasedPlaces)>,
         memory: &'a std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
-    ) -> Pin<Box<dyn Future<Output = Result<bool>> + Send + 'a>> {
+    ) -> Pin<Box<dyn Future<Output = Result<rtdb_log::deadline::EndedCopies>> + Send + 'a>> {
         let _ = (database, log, kept, memory);
-        Box::pin(async { Ok(true) })
+        Box::pin(async { Ok(rtdb_log::deadline::EndedCopies::Cleared) })
     }
 }
 

@@ -996,7 +996,9 @@ rule PurgeWaitsForDeadlineCopies {
     -- A disposal clears every copy before it destroys anything, and a pool move removes the source pool's index with its timers.
     -- A reaction's place can equal the key of the row that wakes it, so it is erased content too.
     -- A reaction keeps what it consumed under a keyed digest of the place, since a row that comes back must not deliver a consumed change again.
-    -- Its armed or fired wake names the place itself. The erase wakes the reaction, so a wake whose newest change is at or before the erase holds the review, in the head and in the checkpoint of the oldest kept root.
+    -- Its armed or fired wake names the place itself. The erase wakes the reaction, so a wake on an erased row's place whose newest change is at or before the erase holds the review, in the head and in the checkpoint of the oldest kept root (ImagesHeld::Wake, which names the enrollment in the late alert).
+    -- The erase's ledger entry records the table and keyed digest of each erased row's place, and a wake is compared by that digest. A wake on any other place or table does not hold.
+    -- The issuer's entry names the rows of its own history. For an erase by unit the member's own resolution names those of the member's. Where neither exists and the member does not share the erase with its issuer, every wake at or before the erase holds.
     -- The wake is a promise to the handler and is never dropped: the handler consumes it, or an operator withdraws the enrollment. A place an enrollment selects by name is the enroller's configuration.
     -- Copies still held near the deadline page like any other stored state (ImagesHeldLate).
     -- Where a kept root is what holds the erase, that alert names who keeps the root: a pin or scoped hold with its expiry, a fork by its child, an inherited root by its owner, or the restore window (RootHolder). The erase stays owed until an operator releases it or it lapses.

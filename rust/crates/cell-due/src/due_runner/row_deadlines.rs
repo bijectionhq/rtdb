@@ -3,9 +3,9 @@ use std::sync::Arc;
 use rtdb_value::coord::HOME_OWNER;
 use logkeeper_contract::{Head, Refusal, WriteError};
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_row_deadlines::{RowDeadlineIndex, RowDeadlineTimer};
+use rtdb_row_deadlines::{ErasedPlaces, RowDeadlineIndex, RowDeadlineTimer};
 use rtdb_history::row_deadline::{RowAddress, RowRange};
-use rtdb_log::{DatabaseLog, KeeperTime, PoolLog, deadline::{KeptHistory, RowDeadlineHead, RowDeadlineRoots}};
+use rtdb_log::{DatabaseLog, KeeperTime, PoolLog, deadline::{EndedCopies, KeptHistory, RowDeadlineHead, RowDeadlineRoots}};
 use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_value::error::{Anomaly, Result};
 
@@ -143,18 +143,19 @@ pub async fn stage_move(
 /// copies go. A copy written after this read names a row the resolved slots name, except by a process that read the slots
 /// before the erase and then stopped: [`fire_timer`] and the writer's reservation withdraw what such a read recorded.
 ///
-/// A reaction wake from the erase or before it can name an erased row's place. It is a promise to the reaction's handler,
-/// so it is waited for and never dropped: the handler consumes it, or an operator withdraws the enrollment.
+/// A reaction wake from the erase or before it can name the place of a row the erase ended, which `kept` gives by keyed
+/// digest. It is a promise to the reaction's handler, so it is waited for and never dropped: the handler consumes it, or
+/// an operator withdraws the enrollment, which the answer names. A wake on any other place does not hold.
 ///
 /// A restore can arm an ended event again under its own id, and a publication can arm its deadline before the head names it.
 /// So a timer goes only after the head moved without naming it, and only at the write it was listed at
 /// ([`crate::due_queue::DueRegisters::clear_listed`]).
 ///
-/// `false` leaves the review owed, so the erase stays pending and its deadline pages.
+/// Anything but [`EndedCopies::Cleared`] leaves the review owed, so the erase stays pending and its deadline pages.
 pub async fn clear_ended_copies(
-    registers: &DueStore, local: &Pool, db: Db, log: Option<&DatabaseLog>, kept: Option<KeptHistory>,
+    registers: &DueStore, local: &Pool, db: Db, log: Option<&DatabaseLog>, kept: Option<(KeptHistory, &ErasedPlaces)>,
     memory: &Arc<MemoryBudget>,
-) -> Result<bool> {
+) -> Result<EndedCopies> {
     let head = match log {
         Some(log) => match log.head().await {
             Ok(head) => Some(head),
@@ -163,17 +164,17 @@ pub async fn clear_ended_copies(
         },
         None => None,
     };
-    let Some(kept) = kept else {
-        if head.as_ref().is_some_and(|head| !matches!(head.value, Head::End { .. })) { return Ok(false); }
+    let Some((kept, places)) = kept else {
+        if head.as_ref().is_some_and(|head| !matches!(head.value, Head::End { .. })) { return Ok(EndedCopies::Stored); }
         let pool = head.map_or_else(|| local.clone(), |head| Pool::new(head.pool.name.as_str()));
         forget_copies(registers, &pool, db, memory).await?;
-        return Ok(true);
+        return Ok(EndedCopies::Cleared);
     };
-    let (Some(log), Some(mut head)) = (log, head) else { return Ok(false) };
+    let (Some(log), Some(mut head)) = (log, head) else { return Ok(EndedCopies::Stored) };
     let cell = Cell::new(log.db.cell.as_str());
     for _ in 0..8 {
         let pool = Pool::new(head.pool.name.as_str());
-        if registers.control_records().holds_incoming_dues(&cell, &pool, db).await? { return Ok(false); }
+        if registers.control_records().holds_incoming_dues(&cell, &pool, db).await? { return Ok(EndedCopies::Stored); }
         let index = RowDeadlineIndex::new(registers.directory().shared().objects(), memory, &pool, db);
         // Every copy is listed before the head is read, so a copy the head does not name had ended by then.
         let stored = index.list_stored().await?;
@@ -184,7 +185,7 @@ pub async fn clear_ended_copies(
         let annex = log.read_annex(&observed).await.map_err(rtdb_log::log_error)?;
         let ended = matches!(observed.value, Head::End { .. });
         if annex.has_pending_row_deadline_append() {
-            if ended { return Ok(false); }
+            if ended { return Ok(EndedCopies::Stored); }
             match log.settle_row_deadline_append(observed).await {
                 Ok(settled) => head = settled,
                 Err(WriteError::Definite(Refusal::HeadMoved { current } | Refusal::Ended { current })) => head = *current,
@@ -211,10 +212,10 @@ pub async fn clear_ended_copies(
         if ended {
             // An end takes no further publication, so it fences the listing by itself.
             let retained = RowDeadlineRoots { slots: annex.retained_deadline_slots, fired: None };
-            if index.owes_scrub(roots, kept.oldest).await? || index.owes_scrub(retained, kept.oldest).await? { return Ok(false); }
-            if waits_for_wake(&index, db, roots, kept).await? || waits_for_wake(&index, db, retained, kept).await? { return Ok(false); }
+            if index.owes_scrub(roots, kept.oldest).await? || index.owes_scrub(retained, kept.oldest).await? { return Ok(EndedCopies::Stored); }
+            if let Some(held) = waits_for_wake(&index, db, [roots, retained], kept, places).await? { return Ok(held); }
             index.delete_unreached(stored, roots, annex.retained_deadline_slots).await?;
-            return clear_unnamed(registers, &unnamed, &unfired).await;
+            return Ok(if clear_unnamed(registers, &unnamed, &unfired).await? { EndedCopies::Cleared } else { EndedCopies::Stored });
         }
         // No restore selects a version below the oldest kept root, so the checkpoint it would read is the oldest needed.
         let trimmed = index.trim_reaction_cuts_below(roots, kept.oldest).await?;
@@ -222,27 +223,33 @@ pub async fn clear_ended_copies(
         let before = observed.version;
         match log.compare_row_deadline_roots(observed, scrubbed).await {
             // A transaction can still be reading the checkpoints just replaced, so their pages go in the next review.
-            Ok(_) if scrubbed != roots => return Ok(false),
+            Ok(_) if scrubbed != roots => return Ok(EndedCopies::Stored),
             Ok(moved) => {
-                if !rtdb_row_deadlines::fences_publication(before.0, moved.version.0) { return Ok(false); }
+                if !rtdb_row_deadlines::fences_publication(before.0, moved.version.0) { return Ok(EndedCopies::Stored); }
                 index.delete_unreached(stored, roots, annex.retained_deadline_slots).await?;
                 // One armed, claimed or recorded since the listing is judged again.
                 if !clear_unnamed(registers, &unnamed, &unfired).await? { head = moved; continue; }
                 let retained = RowDeadlineRoots { slots: annex.retained_deadline_slots, fired: None };
-                return Ok(!waits_for_wake(&index, db, roots, kept).await? && !waits_for_wake(&index, db, retained, kept).await?);
+                return Ok(waits_for_wake(&index, db, [roots, retained], kept, places).await?.unwrap_or(EndedCopies::Cleared));
             }
             Err(WriteError::Definite(Refusal::HeadMoved { current } | Refusal::Ended { current })) => head = *current,
             Err(error) => return Err(rtdb_log::write_error(error)),
         }
     }
-    Ok(false)
+    Ok(EndedCopies::Stored)
 }
 
-async fn waits_for_wake(index: &RowDeadlineIndex<'_>, db: Db, roots: RowDeadlineRoots, kept: KeptHistory) -> Result<bool> {
-    let Some(enrollment) = index.wake_of_erased(roots, kept).await? else { return Ok(false) };
-    tracing::warn!(database = %db, %enrollment, erased = kept.erased.0,
-        "An erase waits for a reaction wake that can name an erased row's place. Consume it or withdraw the enrollment.");
-    Ok(true)
+/// What the first wake on an erased row's place in one of `roots` leaves of the review, where there is one.
+async fn waits_for_wake(
+    index: &RowDeadlineIndex<'_>, db: Db, roots: [RowDeadlineRoots; 2], kept: KeptHistory, places: &ErasedPlaces,
+) -> Result<Option<EndedCopies>> {
+    for roots in roots {
+        let Some(enrollment) = index.wake_of_erased(roots, kept, places).await? else { continue };
+        tracing::warn!(database = %db, %enrollment, erased = kept.erased.0,
+            "An erase waits for a reaction wake on an erased row's place. Consume it or withdraw the enrollment.");
+        return Ok(Some(EndedCopies::Wake { enrollment }));
+    }
+    Ok(None)
 }
 
 /// Clears the timers and fired entries a moved head does not name, and answers whether all of them are gone.

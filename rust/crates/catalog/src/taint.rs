@@ -39,6 +39,8 @@ pub struct OwedNotice {
     purged_generations: rtdb_value::unit_digest::PurgedGenerations,
     custody_edep: Option<u64>,
     erase_ordinals: BTreeSet<u32>,
+    /// The place of each row the record's erases name, by its keyed digest.
+    places: BTreeSet<(TableRef, Iid)>,
 }
 
 impl OwedNotice {
@@ -46,6 +48,13 @@ impl OwedNotice {
 
     pub fn with_erase_ordinals(mut self, ordinals: BTreeSet<u32>) -> Self {
         self.erase_ordinals = ordinals;
+        self
+    }
+
+    pub fn places(&self) -> &BTreeSet<(TableRef, Iid)> { &self.places }
+
+    pub fn with_places(mut self, places: BTreeSet<(TableRef, Iid)>) -> Self {
+        self.places = places;
         self
     }
 
@@ -100,7 +109,7 @@ impl OwedNotice {
     }
 
     fn empty(at: Version, t_e: Timestamp) -> Self {
-        Self { at, after: None, t_e, erased: Vec::new(), versions: Vec::new(), units: Vec::new(), resolves: Vec::new(), kept_totals: BTreeSet::new(), purged_generations: Default::default(), custody_edep: None, erase_ordinals: BTreeSet::new() }
+        Self { at, after: None, t_e, erased: Vec::new(), versions: Vec::new(), units: Vec::new(), resolves: Vec::new(), kept_totals: BTreeSet::new(), purged_generations: Default::default(), custody_edep: None, erase_ordinals: BTreeSet::new(), places: BTreeSet::new() }
     }
 
     /// `owed`, the notice of an erase at `at` admitted at `t_e`, owing an entry for the `units` an erase by unit closed

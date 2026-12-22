@@ -189,7 +189,7 @@
         "rust/crates/erase-ledger/src/erase_ledger.rs"
       ],
       "require": {
-        "a ledger page records each subject's erase ordinal": "struct\\s+Page\\s+\\{\\s+subjects:\\s+Vec<\\(\\[u8;\\s+16\\],\\s+u64\\)>,\\s+versions:\\s+Vec<\\(\\[u8;\\s+16\\],\\s+i64,\\s+u64,\\s+u64\\)>,\\s+\\}",
+        "a ledger page records each subject's erase ordinal": "struct\\s+Page\\s+\\{\\s+subjects:\\s+Vec<\\(\\[u8;\\s+16\\],\\s+u64\\)>,\\s+versions:\\s+Vec<\\(\\[u8;\\s+16\\],\\s+i64,\\s+u64,\\s+u64\\)>,\\s+places:\\s+Vec<\\[u8;\\s+16\\]>,\\s+\\}",
         "masking reads reject both a prepared suffix and a missing marked entry": "match counted\\(&positions, through, retired\\) \\{\\s*Counted::First\\(count\\) => \\{\\s*positions\\.truncate\\(count\\);\\s*Ok\\(positions\\)\\s*\\}\\s*Counted::Retired => Err\\(retirement::erase_retired\\(\\)\\),\\s*Counted::Missing => \\{\\s*Err\\(corrupt",
         "physical purge captures a masking mark before selecting the committed prefix": "pub async fn purge_positions[\\s\\S]*?let mark = self\\.read\\(issuer\\)\\.await\\?;\\s*let \\(retired, positions\\) = retained_positions\\(store, &self\\.domain, issuer\\)\\.await\\?;[\\s\\S]*?Some\\(through\\) => committed_prefix\\(positions, issuer, through, retired\\)\\?,\\s*None => Vec::new\\(\\),[\\s\\S]*?let prepared = positions\\.len\\(\\) < count;",
         "both fresh capture and remasking use the marked ledger prefix": "Some\\(MaskingMark \\{ erase: Some\\(through\\) \\}\\) => committed_prefix\\(positions, \\*db, \\(\\*through\\)\\.max\\(retired\\.unwrap_or\\(0\\)\\), retired\\)\\?,[\\s\\S]*?let through = mark\\.erase\\.unwrap_or_default\\(\\);\\s*for position in committed_prefix\\(positions, db, through, retired\\)\\?\\.into_iter\\(\\)",

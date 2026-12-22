@@ -1,8 +1,35 @@
 use rtdb_crypto::{row_iid::RowIidKey, symmetric::{HmacSha256, hkdf_sha256}};
 use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, LineageKeying, Place, PlacementClass, StatsSeed, TableIids, TableRef}};
-use std::{any::Any, fmt};
+use std::{any::Any, collections::{BTreeMap, BTreeSet}, fmt};
 use subtle::ConstantTimeEq;
 use zeroize::Zeroizing;
+
+/// The places of the rows one erase ended, each stored only as its keyed digest ([`LineageKeys::change_place`]).
+///
+/// A name stored elsewhere can be compared with them. None can be read back.
+#[derive(Clone)]
+pub struct ErasedPlaces {
+    keys: LineageKeys,
+    /// `None` where nothing records which rows the erase ended, so it can have ended one at any place.
+    recorded: Option<BTreeMap<TableRef, BTreeSet<Iid>>>,
+}
+
+impl ErasedPlaces {
+    pub fn of(keys: LineageKeys, places: impl IntoIterator<Item = (TableRef, Iid)>) -> Self {
+        let mut recorded = BTreeMap::<_, BTreeSet<_>>::new();
+        for (table, place) in places { recorded.entry(table).or_default().insert(place); }
+        Self { keys, recorded: Some(recorded) }
+    }
+
+    pub fn unrecorded(keys: LineageKeys) -> Self { Self { keys, recorded: None } }
+
+    /// Whether the erase can have ended a row of `table` at `place`.
+    pub fn names(&self, table: &TableRef, place: &[u8]) -> bool {
+        self.recorded.as_ref().is_none_or(|recorded| {
+            recorded.get(table).is_some_and(|places| places.contains(&self.keys.change_place(table, place)))
+        })
+    }
+}
 
 /// The keys of one lineage, derived once from the lineage secret that every database of the fork family shares: the
 /// key behind its iids, the key behind its places, the seeds of its value statistics, the key behind its object names

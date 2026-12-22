@@ -199,15 +199,21 @@ impl Entry {
 /// Up to [`LEDGER_PAGE_SUBJECTS`] of one table's erased `iid`s, ascending, every one above the page before, each with
 /// the event ordinal of its erase at the entry's `t_e`: a version of it ordered after that, a put later in the erase's
 /// own transaction, is new data. A page of an erase by unit names exact versions instead, each by its iid, its system
-/// time in microseconds and its event ordinal, after every page of whole subjects.
+/// time in microseconds and its event ordinal, after every page of whole subjects. The last pages hold the places of the
+/// erased rows, ascending, each only as its keyed digest (`LineageKeys::change_place`).
 #[derive(Serialize, Deserialize)]
 struct Page {
     subjects: Vec<([u8; 16], u64)>,
     versions: Vec<([u8; 16], i64, u64, u64)>,
+    places: Vec<[u8; 16]>,
 }
 
-/// One page of an entry: its whole subjects, each with its erase's event ordinal, and its exact versions.
-type PageSubjects = (Vec<(Iid, u64)>, Vec<(Iid, EraseMark)>);
+/// One page of an entry: its whole subjects, each with its erase's event ordinal, its exact versions and its places.
+struct PageSubjects {
+    whole: Vec<(Iid, u64)>,
+    exact: Vec<(Iid, EraseMark)>,
+    places: Vec<Iid>,
+}
 
 /// The directory of `issuer`'s entries in `domain`.
 fn entries(domain: &str, issuer: Uuid) -> String {
@@ -659,11 +665,31 @@ pub async fn written_entry(store: &UnitStore, domain: &str, issuer: Uuid, positi
 /// One page of an entry's subjects, each with its erase's event ordinal, and its exact versions.
 async fn page(store: &UnitStore, domain: &str, issuer: Uuid, position: u64, table: usize, page: u32) -> Result<PageSubjects> {
     let bytes = store.read_object(&page_key(domain, issuer, position, table, page)?, ObjectRead::Whole).await?;
-    let Page { subjects, versions } = ciborium::from_reader(bytes.as_ref()).map_err(corrupt)?;
-    Ok((
-        subjects.into_iter().map(|(iid, ordinal)| (Iid(iid), ordinal)).collect(),
-        versions.into_iter().map(|(iid, time, version, ordinal)| (Iid(iid), EraseMark { time: Timestamp(time), version, ordinal })).collect(),
-    ))
+    let Page { subjects, versions, places } = ciborium::from_reader(bytes.as_ref()).map_err(corrupt)?;
+    Ok(PageSubjects {
+        whole: subjects.into_iter().map(|(iid, ordinal)| (Iid(iid), ordinal)).collect(),
+        exact: versions.into_iter().map(|(iid, time, version, ordinal)| (Iid(iid), EraseMark { time: Timestamp(time), version, ordinal })).collect(),
+        places: places.into_iter().map(Iid).collect(),
+    })
+}
+
+/// The place of each row `issuer`'s erase at `position` names, by its table and keyed digest
+/// ([`rtdb_keys::lineage::ErasedPlaces`]).
+pub async fn places(store: &UnitStore, domain: &str, issuer: Uuid, position: u64) -> Result<BTreeSet<(TableRef, Iid)>> {
+    retirement::require_entry(store, domain, issuer, position).await?;
+    let read = async {
+        let entry = open_entry(store, domain, issuer, position).await?;
+        let mut places = BTreeSet::new();
+        for (index, (table, pages)) in entry.tables.iter().enumerate() {
+            for number in 0..*pages {
+                let page = page(store, domain, issuer, position, index, number).await?;
+                places.extend(page.places.into_iter().map(|place| (table.clone(), place)));
+            }
+        }
+        Ok(places)
+    }.await;
+    retirement::require_entry(store, domain, issuer, position).await?;
+    read
 }
 
 /// Every subject of `issuer`'s erase at `position`, with its admission time: the iids its entry names, each with its
@@ -682,7 +708,7 @@ async fn open_subjects(store: &UnitStore, domain: &str, issuer: Uuid, position: 
     let mut versions: BTreeMap<TableRef, BTreeMap<Iid, BTreeSet<EraseMark>>> = BTreeMap::new();
     for (index, (table, pages)) in entry.tables.iter().enumerate() {
         for number in 0..*pages {
-            let (whole, exact) = page(store, domain, issuer, position, index, number).await?;
+            let PageSubjects { whole, exact, .. } = page(store, domain, issuer, position, index, number).await?;
             if !whole.is_empty() { tables.entry(table.clone()).or_default().extend(whole); }
             for (iid, version) in exact {
                 versions.entry(table.clone()).or_default().entry(iid).or_default().insert(version);
@@ -753,7 +779,7 @@ async fn write(
     resolves: &[([u8; 16], u64)], scope: &[Uuid], custody_edep: Option<u64>, inflight: EraseInflight,
 ) -> Result<()> {
     write_entry(
-        sealing, domain, issuer, position, t_e, erase_by, erased, versions, units, resolves, scope,
+        sealing, domain, issuer, position, t_e, erase_by, erased, versions, &BTreeSet::new(), units, resolves, scope,
         inflight, BTreeSet::new(), Default::default(), custody_edep, BTreeSet::new(),
     ).await
 }
@@ -762,13 +788,13 @@ async fn write(
 #[allow(clippy::too_many_arguments)]
 async fn write_entry(
     sealing: &UnitStore, domain: &str, issuer: Uuid, position: u64, t_e: Timestamp, erase_by: Timestamp,
-    erased: &[(TableRef, Iid, u64)], versions: &[(TableRef, Iid, EraseMark)], units: &[[u8; 32]],
+    erased: &[(TableRef, Iid, u64)], versions: &[(TableRef, Iid, EraseMark)], places: &BTreeSet<(TableRef, Iid)>, units: &[[u8; 32]],
     resolves: &[([u8; 16], u64)], scope: &[Uuid], inflight: EraseInflight,
     kept_totals: BTreeSet<rtdb_index::kept_total::KeptTotalIdentity>,
     purged_generations: rtdb_value::unit_digest::PurgedGenerations,
     custody_edep: Option<u64>, erase_ordinals: BTreeSet<u32>,
 ) -> Result<()> {
-    type Subjects = (BTreeMap<Iid, u64>, BTreeSet<(Iid, EraseMark)>);
+    type Subjects = (BTreeMap<Iid, u64>, BTreeSet<(Iid, EraseMark)>, BTreeSet<Iid>);
     let mut by_table: BTreeMap<TableRef, Subjects> = BTreeMap::new();
     for (table, iid, ordinal) in erased {
         let latest = by_table.entry(table.clone()).or_default().0.entry(*iid).or_insert(*ordinal);
@@ -777,12 +803,18 @@ async fn write_entry(
     for (table, iid, version) in versions {
         by_table.entry(table.clone()).or_default().1.insert((*iid, *version));
     }
+    for (table, place) in places {
+        by_table.entry(table.clone()).or_default().2.insert(*place);
+    }
     let mut tables = Vec::new();
-    for (index, (table, (subjects, exact))) in by_table.into_iter().enumerate() {
+    for (index, (table, (subjects, exact, places))) in by_table.into_iter().enumerate() {
         let subjects: Vec<([u8; 16], u64)> = subjects.into_iter().map(|(iid, ordinal)| (iid.0, ordinal)).collect();
         let exact: Vec<([u8; 16], i64, u64, u64)> = exact.into_iter().map(|(iid, version)| (iid.0, version.time.0, version.version, version.ordinal)).collect();
-        let pages: Vec<Page> = subjects.chunks(LEDGER_PAGE_SUBJECTS).map(|chunk| Page { subjects: chunk.to_vec(), versions: Vec::new() })
-            .chain(exact.chunks(LEDGER_PAGE_SUBJECTS).map(|chunk| Page { subjects: Vec::new(), versions: chunk.to_vec() }))
+        let places: Vec<[u8; 16]> = places.into_iter().map(|place| place.0).collect();
+        let pages: Vec<Page> = subjects.chunks(LEDGER_PAGE_SUBJECTS)
+            .map(|chunk| Page { subjects: chunk.to_vec(), versions: Vec::new(), places: Vec::new() })
+            .chain(exact.chunks(LEDGER_PAGE_SUBJECTS).map(|chunk| Page { subjects: Vec::new(), versions: chunk.to_vec(), places: Vec::new() }))
+            .chain(places.chunks(LEDGER_PAGE_SUBJECTS).map(|chunk| Page { subjects: Vec::new(), versions: Vec::new(), places: chunk.to_vec() }))
             .collect();
         let count = u32::try_from(pages.len()).map_err(corrupt)?;
         for (number, page) in (0..count).zip(pages) {
@@ -817,6 +849,8 @@ pub struct OwedEntry<'a> {
     pub erase_by: Timestamp,
     pub erased: &'a [(TableRef, Iid, u64)],
     pub versions: &'a [(TableRef, Iid, EraseMark)],
+    /// The place of each erased row, by its keyed digest.
+    pub places: &'a BTreeSet<(TableRef, Iid)>,
     /// The digests of the units an erase by unit closed.
     pub units: &'a [[u8; 32]],
     /// The family erases a member's resolution resolves, each by issuer and position.
@@ -897,7 +931,7 @@ impl EraseLedger {
         retirement::require_entry(&self.store, &self.domain, self.database, owed.position).await?;
         if let Some(marks) = &self.marks { marks.open(self.database).await?; }
         write_entry(
-            sealing, &self.domain, self.database, owed.position, owed.t_e, owed.erase_by, owed.erased, owed.versions, owed.units,
+            sealing, &self.domain, self.database, owed.position, owed.t_e, owed.erase_by, owed.erased, owed.versions, owed.places, owed.units,
             owed.resolves, &owed.scope, owed.inflight, kept_totals, purged_generations, custody_edep, owed.erase_ordinals,
         ).await
     }
@@ -1496,7 +1530,7 @@ mod tests {
         let ledger = EraseLedger::new(Arc::clone(&units) as Arc<UnitStore>, units.as_ref().clone(), "test".into(), issuer, Some(marks.clone()));
         let reader = ErasureReader::new(Arc::clone(&units) as Arc<UnitStore>, "test".into(), issuer, Some(marks));
         ledger.write(sealing.as_ref(), OwedEntry {
-            erase_ordinals: [2, 7].into(), position: 9, t_e: Timestamp(60), erase_by: Timestamp(95), erased: &[], versions: &[], units: &[[9; 32]], resolves: &[],
+            erase_ordinals: [2, 7].into(), position: 9, t_e: Timestamp(60), erase_by: Timestamp(95), erased: &[], versions: &[], places: &BTreeSet::new(), units: &[[9; 32]], resolves: &[],
             scope: vec![issuer], inflight: EraseInflight::DEFAULT,
         }).await.unwrap();
         let closed = BTreeSet::from([[9; 32]]);
@@ -1592,11 +1626,15 @@ mod tests {
         let issuer = Uuid::from_u128(50);
         let (_, sealing) = sealing_handle(&units, issuer).await;
         let ledger = EraseLedger::new(Arc::clone(&units) as Arc<UnitStore>, units.as_ref().clone(), "test".into(), issuer, None);
-        let erased = [(TableRef::new("public", "docs"), Iid([3; 16]), 2)];
+        let docs = TableRef::new("public", "docs");
+        let erased = [(docs.clone(), Iid([3; 16]), 2)];
+        let at = BTreeSet::from([(docs.clone(), Iid([4; 16])), (TableRef::new("public", "notes"), Iid([5; 16]))]);
         ledger.write(sealing.as_ref(), OwedEntry {
-            erase_ordinals: [2, 7].into(), position: 9, t_e: Timestamp(60), erase_by: Timestamp(95), erased: &erased, versions: &[], units: &[[9; 32], [9; 32]], resolves: &[],
+            erase_ordinals: [2, 7].into(), position: 9, t_e: Timestamp(60), erase_by: Timestamp(95), erased: &erased, versions: &[], places: &at, units: &[[9; 32], [9; 32]], resolves: &[],
             scope: vec![issuer], inflight: EraseInflight::DEFAULT,
         }).await.unwrap();
+        assert_eq!(places(units.as_ref(), "test", issuer, 9).await.unwrap(), at);
+        assert_eq!(subjects(units.as_ref(), "test", issuer, 9).await.unwrap().1.table_refs(), BTreeSet::from([docs]), "a place is no subject");
         assert_eq!(ledger.publish_and_mark(9, None, Timestamp(60), &[2, 7].into()).await.unwrap(), 9, "without masking marks the published position is named");
         assert_eq!(ledger.listed().await.unwrap(), vec![9]);
         let (standing, subjects) = super::subjects(units.as_ref(), "test", issuer, 9).await.unwrap();
@@ -2120,7 +2158,7 @@ mod tests {
         member.refresh(&[fork, root], limit, AncestorMarks::Leased).await.unwrap();
         let ledger = EraseLedger::new(Arc::clone(&store) as Arc<UnitStore>, store.as_ref().clone(), "test".into(), root, Some(marks.clone()));
         ledger.write(store.as_ref(), OwedEntry {
-            erase_ordinals: Default::default(), position: 6, t_e: Timestamp(60), erase_by: Timestamp(90), erased: &[], versions: &[],
+            erase_ordinals: Default::default(), position: 6, t_e: Timestamp(60), erase_by: Timestamp(90), erased: &[], versions: &[], places: &BTreeSet::new(),
             units: &[gone], resolves: &[], scope: vec![root, fork], inflight: EraseInflight::DEFAULT,
         }).await.unwrap();
         for masks in [own.refresh(&[root], limit, AncestorMarks::Fresh).await.unwrap(),

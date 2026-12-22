@@ -3195,7 +3195,7 @@ mod stream_index_tests {
         ledger.write(&catalogs.store, OwedEntry {
             erase_ordinals: Default::default(),
             position: 2, t_e: Timestamp(25), erase_by: Timestamp(100),
-            erased: &[], versions: &[], units: &[unit.0], resolves: &[],
+            erased: &[], versions: &[], places: &Default::default(), units: &[unit.0], resolves: &[],
             scope: vec![issuer, database], inflight: rtdb_fold_core::erasure::EraseInflight::DEFAULT,
         }).await?;
         let mask = LineageMask {

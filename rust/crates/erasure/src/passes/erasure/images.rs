@@ -7,7 +7,8 @@
 //! the database's pages, its upload claims, its roots and its retirement records, in that order, which is the order an
 //! object moves through them, so an object that moves during the review is seen in at least one.
 
-use rtdb_log::{DatabaseLog, Witnessed};
+use rtdb_keys::lineage::ErasedPlaces;
+use rtdb_log::{DatabaseLog, Witnessed, deadline::EndedCopies};
 use sha2::{Digest, Sha256};
 use rtdb_fold_persisted::{catalog::{BoundedCatalog, PageCache, database_id, page_directory, root_ref}, history::DbHead};
 use rtdb_fold_core::erasure::ErasedSubjects;
@@ -38,9 +39,11 @@ pub enum ImagesHeld {
     Unregistered,
     /// The member's disposal finished and a lease on one of its keys is not yet past by keeper time.
     KeyLease,
-    /// A timer payload, a fired entry or a superseded index page can still hold the row key of an ended deadline, or a
-    /// reaction wake from the erase or before it is not consumed and can hold the erased row's place.
+    /// A timer payload, a fired entry or a superseded index page can still hold the row key of an ended deadline.
     Deadlines,
+    /// A reaction wake from the erase or before it names the place of a row the erase ended, and is not consumed. Its
+    /// handler consumes it, or an operator withdraws `enrollment`.
+    Wake { enrollment: Uuid },
     /// A census declaration a kept root carries names the key of an erased row. Only an operator changes a declaration.
     CensusKey,
     /// A kept root holds a dedicated turn issued before the erase, whose footprint can name an erased key. With `current` it
@@ -126,6 +129,33 @@ fn erased_counters<'a>(
 }
 
 impl Collector {
+    /// The places of the rows the erase at `position` of `issuer`, whose ledger entry is `entry`, ended in `member`'s history.
+    ///
+    /// The entry names every row of the issuer's own history that the erase ended. An erase by unit also ends the rows
+    /// that carry its units in another member's history, and that member's resolution names those. A member that shares
+    /// the erase with its issuer owes none.
+    async fn erased_places(&self, member: Uuid, issuer: Uuid, position: u64, entry: &erase_ledger::Entry) -> Result<ErasedPlaces> {
+        let (store, domain) = (self.storage.store().as_ref(), self.storage.domain_name());
+        let keys = self.storage.lineage_keys(member).await?;
+        let mut places = erase_ledger::places(store, domain, issuer, position).await?;
+        if member != issuer && !entry.units.is_empty() && entry.resolves.is_empty() {
+            match erase_ledger::resolution(store, domain, member, issuer, position).await? {
+                Some(at) => places.extend(erase_ledger::places(store, domain, member, at).await?),
+                None if self.shares_erase(member, issuer, position).await? => {}
+                None => return Ok(ErasedPlaces::unrecorded(keys)),
+            }
+        }
+        Ok(ErasedPlaces::of(keys, places))
+    }
+
+    /// Whether the erase at `position` of `issuer` lies in the history `member` was born from, by its newest root.
+    async fn shares_erase(&self, member: Uuid, issuer: Uuid, position: u64) -> Result<bool> {
+        let cut = current_roots_unbounded(self.storage.store().as_ref(), member, false).await?.cut;
+        let Some(&(at, digest)) = cut.published.last() else { return Ok(false) };
+        let image = self.root_image(member, at, digest, &crate::storage::page_cache(self.storage.options())).await?;
+        Ok(image.is_some_and(|image| image.contains_origin(rtdb_value::coord::Basis::new(*issuer.as_bytes(), position))))
+    }
+
     /// Whether a census declaration of a root `member` keeps names the key of a row the erase names whole. Each such
     /// counter raises an incident that names it and not its key.
     ///
@@ -193,8 +223,16 @@ impl Collector {
                 let kept = (!disposed && through > 0).then_some(rtdb_log::deadline::KeptHistory {
                     oldest: rtdb_value::coord::Version(through), erased: rtdb_value::coord::Version(reflected_at),
                 });
-                if !self.storage.clear_ended_deadlines(member, log, kept).await? {
-                    return Ok(Standing::owed(ImagesHeld::Deadlines, entry.erase_by, now));
+                let kept = match kept {
+                    Some(kept) => Some((kept, self.erased_places(member, issuer, position, &entry).await?)),
+                    None => None,
+                };
+                match self.storage.clear_ended_deadlines(member, log, kept.as_ref().map(|(kept, places)| (*kept, places))).await? {
+                    EndedCopies::Cleared => {}
+                    EndedCopies::Stored => return Ok(Standing::owed(ImagesHeld::Deadlines, entry.erase_by, now)),
+                    EndedCopies::Wake { enrollment } => {
+                        return Ok(Standing::owed(ImagesHeld::Wake { enrollment }, entry.erase_by, now));
+                    }
                 }
                 if kept.is_some() && self.census_names_erased(member, issuer, position).await? {
                     return Ok(Standing::owed(ImagesHeld::CensusKey, entry.erase_by, now));

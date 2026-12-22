@@ -9,8 +9,8 @@ use logkeeper_contract::{Head, Versioned};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_persisted::{BaseHead, HeadExtension, catalog::{BoundedCatalog, PageCache}, history::DbHead};
 use rtdb_erase_ledger::erase_ledger::{self, MaskingMarks};
-use rtdb_keys::lineage::{LineageKeys, LineageSecrets, ObjectNameKey};
-use rtdb_log::{DatabaseLog, deadline::KeptHistory, restorable_floor::RestorableFloor};
+use rtdb_keys::lineage::{ErasedPlaces, LineageKeys, LineageSecrets, ObjectNameKey};
+use rtdb_log::{DatabaseLog, deadline::{EndedCopies, KeptHistory}, restorable_floor::RestorableFloor};
 use rtdb_observe::IncidentSink;
 use rtdb_log::terminal_register::Registers;
 use rtdb_store::{register::Db, fork_upload::staging::ForkStaging};
@@ -80,11 +80,11 @@ pub struct ErasureStorage {
 /// pages. Each holds its row's key.
 #[async_trait::async_trait]
 pub trait DeadlineCopies: Send + Sync {
-    /// Clears every copy whose deadline ended and answers whether none is left. `kept` is the history `database` still
-    /// answers from, `None` once nothing reads it again.
+    /// Clears every copy whose deadline ended and answers what is left. `kept` is the history `database` still answers
+    /// from and the places of the rows its erase ended, `None` once nothing reads it again.
     async fn clear_ended(
-        &self, database: Uuid, log: Option<&DatabaseLog>, kept: Option<KeptHistory>,
-    ) -> Result<bool>;
+        &self, database: Uuid, log: Option<&DatabaseLog>, kept: Option<(KeptHistory, &ErasedPlaces)>,
+    ) -> Result<EndedCopies>;
 }
 
 impl ErasureStorage {
@@ -149,11 +149,11 @@ impl ErasureStorage {
 
     /// Clears the row keys `database`'s ended deadlines left outside its pages ([`DeadlineCopies`]).
     pub(crate) async fn clear_ended_deadlines(
-        &self, database: Uuid, log: Option<&DatabaseLog>, kept: Option<KeptHistory>,
-    ) -> Result<bool> {
+        &self, database: Uuid, log: Option<&DatabaseLog>, kept: Option<(KeptHistory, &ErasedPlaces)>,
+    ) -> Result<EndedCopies> {
         match &self.deadline_copies {
             Some(copies) => copies.clear_ended(database, log, kept).await,
-            None => Ok(true),
+            None => Ok(EndedCopies::Cleared),
         }
     }
 

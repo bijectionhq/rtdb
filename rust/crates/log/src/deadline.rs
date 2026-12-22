@@ -18,6 +18,17 @@ pub struct KeptHistory {
     pub erased: rtdb_value::coord::Version,
 }
 
+/// What is left of the copies a database's ended row deadlines made.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[must_use = "a copy that is left keeps its erase owed"]
+pub enum EndedCopies {
+    Cleared,
+    /// A copy is still stored. A later review finds the rest.
+    Stored,
+    /// A reaction wake names an erased row's place. Its handler consumes it, or an operator withdraws `enrollment`.
+    Wake { enrollment: uuid::Uuid },
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RowDeadlineAppend {
     at: Lsn,

@@ -508,7 +508,7 @@ impl ErasureView<'_> {
         };
         ledger.write_with_kept_totals(publication.store.as_ref(), rtdb_erase_ledger::erase_ledger::OwedEntry {
             erase_ordinals: owed.erase_ordinals().clone(),
-            position, t_e: owed.t_e(), erase_by, erased: owed.erased(), versions: owed.versions(), units: owed.units(),
+            position, t_e: owed.t_e(), erase_by, erased: owed.erased(), versions: owed.versions(), places: owed.places(), units: owed.units(),
             resolves: owed.resolves(), scope,
             inflight: self.database.options.erase_inflight,
         }, owed.kept_totals().clone(), owed.purged_generations().clone(), owed.custody_edep()).await
