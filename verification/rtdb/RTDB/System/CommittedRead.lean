@@ -20,6 +20,9 @@ replacement is therefore a chain of these steps on one history (`Store.on`, for 
 * `a_merge_keeps`: a merge that drops only what an erase hides, and keeps the newest version of each instant for every cut
   that may still be read, is such a replacement. It takes the law of `Read.Removal`.
 * `a_page_shows_the_committed_rows`: the same for a served page.
+* `an_erase_below_the_mark_is_hidden`: a page shows no version that an erase at or below its mark took. An erase is reported
+  only once the mark reached it, so a reported erase is hidden. One that is committed and not yet marked can still show its
+  rows at an earlier cut.
 * `a_read_of_acknowledged_records`: along an execution, with the history of any later instant in place of the log that the
   server read. The rows that a page showed at an acknowledged cut are the rows of that cut from then on.
 
@@ -33,7 +36,8 @@ never lets an older one through.
 | `Store.record` | `rowsOf` and `newest_row_first` in `Read.LiveFold`, Verus `live_install` and `trie_insert`. The records come in order without a gap: Verus `fold`. |
 | `Store.restore`, fields `kept`, `below` | Verus `restore_spans`: a restore names a cap at or above the horizon of the merges and at or below the head. That a store drops the undone rows is read in the source. |
 | `Store.replaced`, field `keeps` | `a_merge_keeps`, from Verus `compaction_step::a_merge_loses_only_what_an_erase_hides`. A flush keeps every row: Verus `rewrite_verdict` and `slices_kept`. |
-| `masks` | Verus `erase_mark` for one erase. That a server applies every erase of the records it folded is read in the source. |
+| `masks` through `mark` | Verus `erase_mark` (`decision::counted`): a reader takes every erase through the mark that it read, and no other. |
+| `reached` | A root is published only over erases that the mark had reached (Verus `erase_mark`, `told_through`), and the mark only rises. That a reader takes its mark after its store is read in the source. Where it does not (`protected_answer`, a follower), `a_page_under_an_earlier_mark` says what the page can lack. |
 | `rows` | The rows that `stage_record` writes for a record: Verus `decided_once::stages_each_row`. |
 | `Served` | `Read.PageLaws.served_by`, through the link area `served_page`. |
 | `Acknowledged`, `Performed`, `Backed`, `kept` | As `CommitStep` says. |
@@ -127,6 +131,26 @@ theorem erased_agrees {masks : Rec → K → Version V → Bool} {f g : Nat → 
       fun p pos within => same p pos (Nat.le_succ_of_le within)
     funext v
     simp only [erased, here, before]
+
+/-- A later mark hides what an earlier one hides. -/
+theorem erased_mono {masks : Rec → K → Version V → Bool} {f : Nat → Rec} {k : K} {mark later : Nat}
+    (within : mark ≤ later) (v : Version V) (hidden : erased masks f k mark v = true) :
+    erased masks f k later v = true := by
+  induction within with
+  | refl => exact hidden
+  | @step last _ ih =>
+    show (masks (f (last + 1)) k v || erased masks f k last v) = true
+    rw [ih, Bool.or_true]
+
+/-- An erase at or below the mark hides what it names. -/
+theorem erased_through {masks : Rec → K → Version V → Bool} {f : Nat → Rec} {k : K} {mark at_ : Nat} {v : Version V}
+    (pos : 0 < at_) (within : at_ ≤ mark) (names : masks (f at_) k v = true) : erased masks f k mark v = true := by
+  refine erased_mono within v ?_
+  cases at_ with
+  | zero => exact absurd pos (Nat.lt_irrefl 0)
+  | succ last =>
+    show (masks (f (last + 1)) k v || erased masks f k last v) = true
+    rw [names, Bool.true_or]
 
 theorem admitted {cut : Nat} {versions : List (Version V)} {v : Version V} (member : v ∈ upto cut versions) :
     v ∈ versions ∧ v.at_ ≤ cut := by
@@ -269,44 +293,45 @@ theorem judge_is_removal {hide : Version V → Bool} (t : Int) : ∀ versions : 
 def Keeps (hide : Version V → Bool) (floor n : Nat) (old new : List (Version V)) : Prop :=
   (∀ v, v ∈ new → v ∈ old) ∧ ∀ cut, floor ≤ cut → cut ≤ n → ∀ t, shown hide cut new t = shown hide cut old t
 
-/-- What a server can hold of `k` after `n` records of `f`. Its merges have kept every cut from `floor` on. -/
+/-- What a server can hold of `k` after `n` records of `f`. Its merges have kept every cut from `floor` on, and the newest
+erase that one of them applied is at or below `through`. A merge knows the erases through the mark that it read, which can
+lie on either side of the last record that the store holds. -/
 inductive Store [DecidableEq K] (undo : Rec → Option Nat) (rows : Rec → List (Write K V))
-    (masks : Rec → K → Version V → Bool) (f : Nat → Rec) (k : K) : Nat → Nat → List (Version V) → Prop
-  | birth : Store undo rows masks f k 0 0 []
-  | record {n floor : Nat} {held : List (Version V)} (before : Store undo rows masks f k n floor held)
+    (masks : Rec → K → Version V → Bool) (f : Nat → Rec) (k : K) : Nat → Nat → Nat → List (Version V) → Prop
+  | birth : Store undo rows masks f k 0 0 0 []
+  | record {n floor through : Nat} {held : List (Version V)} (before : Store undo rows masks f k n floor through held)
       (plain : undo (f (n + 1)) = none) :
-      Store undo rows masks f k (n + 1) floor (recordLog (n + 1) (rows (f (n + 1))) k ++ held)
-  | restore {n floor cap : Nat} {held : List (Version V)} (before : Store undo rows masks f k n floor held)
+      Store undo rows masks f k (n + 1) floor through (recordLog (n + 1) (rows (f (n + 1))) k ++ held)
+  | restore {n floor through cap : Nat} {held : List (Version V)}
+      (before : Store undo rows masks f k n floor through held)
       (marker : undo (f (n + 1)) = some cap) (kept : floor ≤ cap) (below : cap ≤ n) :
-      Store undo rows masks f k (n + 1) floor (upto cap held)
-  | replaced {n floor horizon : Nat} {held new : List (Version V)} (before : Store undo rows masks f k n floor held)
-      (raised : floor ≤ horizon) (within : horizon ≤ n) (keeps : Keeps (erased masks f k n) horizon n held new) :
-      Store undo rows masks f k n horizon new
+      Store undo rows masks f k (n + 1) floor through (upto cap held)
+  | replaced {n floor through horizon mark : Nat} {held new : List (Version V)}
+      (before : Store undo rows masks f k n floor through held) (raised : floor ≤ horizon) (within : horizon ≤ n)
+      (risen : through ≤ mark) (keeps : Keeps (erased masks f k mark) horizon n held new) :
+      Store undo rows masks f k n horizon mark new
 
-/-- **A store shows what the history shows**, at each cut that it still keeps. -/
+/-- **A store shows what the history shows**, at each cut that it still keeps, to every reader whose mark has reached the
+erases that the merges applied. -/
 theorem Store.reads [DecidableEq K] {undo : Rec → Option Nat} {rows : Rec → List (Write K V)}
-    {masks : Rec → K → Version V → Bool} {f : Nat → Rec} {k : K} {n floor : Nat} {held : List (Version V)}
-    (store : Store undo rows masks f k n floor held) :
-    floor ≤ n ∧ (∀ v, v ∈ held → v.at_ ≤ n) ∧ ∀ cut, floor ≤ cut → cut ≤ n → ∀ t,
-      shown (erased masks f k n) cut held t = shown (erased masks f k n) cut (committed undo rows f k n) t := by
+    {masks : Rec → K → Version V → Bool} {f : Nat → Rec} {k : K} {n floor through : Nat} {held : List (Version V)}
+    (store : Store undo rows masks f k n floor through held) :
+    floor ≤ n ∧ (∀ v, v ∈ held → v.at_ ≤ n) ∧ ∀ cut, floor ≤ cut → cut ≤ n → ∀ mark, through ≤ mark → ∀ t,
+      shown (erased masks f k mark) cut held t = shown (erased masks f k mark) cut (committed undo rows f k n) t := by
   induction store with
-  | birth => exact ⟨Nat.le_refl 0, fun _ member => absurd member List.not_mem_nil, fun _ _ _ _ => rfl⟩
-  | @record n floor held _ plain ih =>
+  | birth => exact ⟨Nat.le_refl 0, fun _ member => absurd member List.not_mem_nil, fun _ _ _ _ _ _ => rfl⟩
+  | @record n floor through held _ plain ih =>
     obtain ⟨low, below, same⟩ := ih
-    have wider : ∀ v, erased masks f k n v = true → erased masks f k (n + 1) v = true := by
-      intro v hidden
-      show (masks (f (n + 1)) k v || erased masks f k n v) = true
-      rw [hidden, Bool.or_true]
-    refine ⟨Nat.le_succ_of_le low, fun v member => ?_, fun cut above within t => ?_⟩
+    refine ⟨Nat.le_succ_of_le low, fun v member => ?_, fun cut above within mark reached t => ?_⟩
     · rcases List.mem_append.mp member with own | older
       · exact Nat.le_of_eq (record_at own)
       · exact Nat.le_succ_of_le (below v older)
-    · have older : shown (erased masks f k n) cut held t =
-          shown (erased masks f k n) cut (committed undo rows f k n) t := by
+    · have older : shown (erased masks f k mark) cut held t =
+          shown (erased masks f k mark) cut (committed undo rows f k n) t := by
         by_cases inside : cut ≤ n
-        · exact same cut above inside t
+        · exact same cut above inside mark reached t
         · have past : n ≤ cut := Nat.le_of_lt (Nat.lt_of_not_le inside)
-          have whole := same n low (Nat.le_refl n) t
+          have whole := same n low (Nat.le_refl n) mark reached t
           unfold shown at whole ⊢
           have all : ∀ v, v ∈ held → v.at_ ≤ cut := fun v member => Nat.le_trans (below v member) past
           rw [upto_all below, upto_committed (Nat.le_refl n)] at whole
@@ -320,43 +345,44 @@ theorem Store.reads [DecidableEq K] {undo : Rec → Option Nat} {rows : Rec → 
           (show_ (upto cut (committed undo rows f k n)) t))
       cases show_ (upto cut (recordLog (n + 1) (rows (f (n + 1))) k)) t with
       | some v => rfl
-      | none => exact same_when_wider wider older
-  | @restore n floor cap held _ marker kept low' ih =>
+      | none => exact older
+  | @restore n floor through cap held _ marker kept low' ih =>
     obtain ⟨low, below, same⟩ := ih
-    have wider : ∀ v, erased masks f k n v = true → erased masks f k (n + 1) v = true := by
-      intro v hidden
-      show (masks (f (n + 1)) k v || erased masks f k n v) = true
-      rw [hidden, Bool.or_true]
     refine ⟨Nat.le_succ_of_le low, fun v member => Nat.le_succ_of_le (below v (admitted member).1),
-      fun cut above _ t => ?_⟩
-    have older := same (min cut cap) (Nat.le_min.mpr ⟨above, kept⟩) (Nat.le_trans (Nat.min_le_right cut cap) low') t
+      fun cut above _ mark reached t => ?_⟩
+    have older := same (min cut cap) (Nat.le_min.mpr ⟨above, kept⟩) (Nat.le_trans (Nat.min_le_right cut cap) low')
+      mark reached t
     rw [committed_restore marker]
     unfold shown at older ⊢
     rw [upto_upto, upto_upto]
-    exact same_when_wider wider older
-  | replaced _ raised within keeps ih =>
+    exact older
+  | @replaced n floor through horizon applied held new _ raised within risen keeps ih =>
     obtain ⟨_, below, same⟩ := ih
-    exact ⟨within, fun v member => below v (keeps.1 v member), fun cut above inside t =>
-      (keeps.2 cut above inside t).trans (same cut (Nat.le_trans raised above) inside t)⟩
+    refine ⟨within, fun v member => below v (keeps.1 v member), fun cut above inside mark reached t => ?_⟩
+    have merged : shown (erased masks f k mark) cut new t = shown (erased masks f k mark) cut held t :=
+      same_when_wider (erased_mono reached) (keeps.2 cut above inside t)
+    exact merged.trans (same cut (Nat.le_trans raised above) inside mark (Nat.le_trans risen reached) t)
 
 /-- A store over one log is a store over every log with the same records. So a new writer goes on from the store of the
-writer before it, once its log agrees up to there. -/
+writer before it, once its log agrees through the records that the store holds and the erases that it applied. -/
 theorem Store.on [DecidableEq K] {undo : Rec → Option Nat} {rows : Rec → List (Write K V)}
-    {masks : Rec → K → Version V → Bool} {f g : Nat → Rec} {k : K} {n floor : Nat} {held : List (Version V)}
-    (store : Store undo rows masks f k n floor held) (same : Agree f g n) : Store undo rows masks g k n floor held := by
+    {masks : Rec → K → Version V → Bool} {f g : Nat → Rec} {k : K} {n floor through last : Nat}
+    {held : List (Version V)} (store : Store undo rows masks f k n floor through held) (folded : n ≤ last)
+    (applied : through ≤ last) (same : Agree f g last) : Store undo rows masks g k n floor through held := by
   induction store with
   | birth => exact .birth
-  | @record n floor held _ plain ih =>
-    have here : f (n + 1) = g (n + 1) := same (n + 1) (Nat.succ_pos n) (Nat.le_refl _)
+  | @record n floor through held _ plain ih =>
+    have here : f (n + 1) = g (n + 1) := same (n + 1) (Nat.succ_pos n) folded
     rw [here] at plain ⊢
-    exact .record (ih fun p pos within => same p pos (Nat.le_succ_of_le within)) plain
-  | @restore n floor cap held _ marker kept below ih =>
-    have here : f (n + 1) = g (n + 1) := same (n + 1) (Nat.succ_pos n) (Nat.le_refl _)
+    exact .record (ih (Nat.le_of_succ_le folded) applied) plain
+  | @restore n floor through cap held _ marker kept below ih =>
+    have here : f (n + 1) = g (n + 1) := same (n + 1) (Nat.succ_pos n) folded
     rw [here] at marker
-    exact .restore (ih fun p pos within => same p pos (Nat.le_succ_of_le within)) marker kept below
-  | replaced _ raised within keeps ih =>
-    rw [erased_agrees same] at keeps
-    exact .replaced (ih same) raised within keeps
+    exact .restore (ih (Nat.le_of_succ_le folded) applied) marker kept below
+  | @replaced n floor through horizon mark held new _ raised within risen keeps ih =>
+    have reaches : Agree f g mark := fun p pos below => same p pos (Nat.le_trans below applied)
+    rw [erased_agrees reaches] at keeps
+    exact .replaced (ih folded (Nat.le_trans risen applied)) raised within risen keeps
 
 /-! ## Merges -/
 
@@ -431,16 +457,18 @@ def told [DecidableEq K] (page : Page K V) (hide : K → Version V → Bool) (k 
   if k ∈ page.keys then judge (hide k) (show_ (page.resolved k) t) else none
 
 /-- **A page shows the committed rows of its cut, minus the erased ones.** The server had folded the records of `f` up to
-`seen`, and `held` is what its store had of each key. -/
+`seen`, and `held` is what its store had of each key. It hides the erases through `mark`, which had reached every erase
+that a merge of the store applied. -/
 theorem a_page_shows_the_committed_rows [DecidableEq K] {undo : Rec → Option Nat} {rows : Rec → List (Write K V)}
-    {masks : Rec → K → Version V → Bool} {f : Nat → Rec} {seen : Nat} {floor : K → Nat} {held : K → List (Version V)}
-    (store : ∀ k, Store undo rows masks f k seen (floor k) (held k)) {selected : K → Prop} {asked : Int → Prop}
+    {masks : Rec → K → Version V → Bool} {f : Nat → Rec} {seen mark : Nat} {floor through : K → Nat}
+    {held : K → List (Version V)} (store : ∀ k, Store undo rows masks f k seen (floor k) (through k) (held k))
+    {selected : K → Prop} {asked : Int → Prop}
     {page : Page K V} (served : Served held selected asked page) {k : K} {t : Int} (inside : selected k)
-    (instant : asked t) (above : floor k ≤ page.cut) (within : page.cut ≤ seen)
+    (instant : asked t) (above : floor k ≤ page.cut) (within : page.cut ≤ seen) (reached : through k ≤ mark)
     (stands : ∀ p cap, page.cut < p → p ≤ seen → undo (f p) = some cap → page.cut ≤ cap) :
-    told page (fun k => erased masks f k seen) k t =
-      judge (erased masks f k seen) (show_ (committed undo rows f k page.cut) t) := by
-  have holds := (store k).reads.2.2 page.cut above within t
+    told page (fun k => erased masks f k mark) k t =
+      judge (erased masks f k mark) (show_ (committed undo rows f k page.cut) t) := by
+  have holds := (store k).reads.2.2 page.cut above within mark reached t
   obtain ⟨more, size⟩ := Nat.exists_eq_add_of_le within
   have cut_ : upto page.cut (committed undo rows f k seen) = committed undo rows f k page.cut := by
     rw [size]
@@ -459,13 +487,52 @@ theorem a_page_shows_the_committed_rows [DecidableEq K] {undo : Rec → Option N
       | some v =>
         have some_ : (show_ (upto page.cut (held k)) t).isSome = true := by rw [found]; rfl
         exact absurd (served.misses_nothing k t inside instant some_) reported
-    have empty : judge (erased masks f k seen) (show_ (upto page.cut (held k)) t) = none := by
+    have empty : judge (erased masks f k mark) (show_ (upto page.cut (held k)) t) = none := by
       rw [nothing]
       rfl
     rw [ite_eq_right reported]
     exact empty.symm.trans holds
 
-/-- Whatever a page shows was written by a committed record at or below its cut, and no erase that the server had folded
+/-- A read can take its mark before its store, and a merge of that store can apply a later erase. The page is then exact
+once those later erases are taken from it too: it differs from its mark's answer only in rows that they took. -/
+theorem a_page_under_an_earlier_mark [DecidableEq K] {masks : Rec → K → Version V → Bool} {f : Nat → Rec} (page : Page K V)
+    {mark later : Nat} (within : mark ≤ later) (k : K) (t : Int) :
+    judge (erased masks f k later) (told page (fun k => erased masks f k mark) k t) =
+      told page (fun k => erased masks f k later) k t := by
+  unfold told
+  by_cases reported : k ∈ page.keys
+  · rw [ite_eq_left reported, ite_eq_left reported]
+    exact judge_wider (erased_mono within) _
+  · rw [ite_eq_right reported, ite_eq_right reported]
+    rfl
+
+/-- **No page shows a version that an erase at or below its mark took.** -/
+theorem an_erase_below_the_mark_is_hidden [DecidableEq K] {masks : Rec → K → Version V → Bool} {f : Nat → Rec}
+    {page : Page K V} {mark at_ : Nat} {k : K} {t : Int} {v : Version V} (pos : 0 < at_) (within : at_ ≤ mark)
+    (names : masks (f at_) k v = true) : told page (fun k => erased masks f k mark) k t ≠ some v := by
+  intro found
+  unfold told at found
+  by_cases reported : k ∈ page.keys
+  · rw [ite_eq_left reported] at found
+    cases newest : show_ (page.resolved k) t with
+    | none =>
+      rw [newest] at found
+      have impossible : (none : Option (Version V)) = some v := found
+      cases impossible
+    | some w =>
+      rw [newest] at found
+      have verdict : (if (w.erases || erased masks f k mark w) = true then none else some w) = some v := found
+      by_cases taken : (w.erases || erased masks f k mark w) = true
+      · rw [ite_eq_left taken] at verdict
+        cases verdict
+      · rw [ite_eq_right taken] at verdict
+        have same : w = v := Option.some.inj verdict
+        subst same
+        exact taken (by rw [erased_through pos within names, Bool.or_true])
+  · rw [ite_eq_right reported] at found
+    cases found
+
+/-- Whatever a page shows was written by a committed record at or below its cut, and no erase that the server hides
 took it. -/
 theorem nothing_else_is_shown [DecidableEq K] {undo : Rec → Option Nat} {rows : Rec → List (Write K V)}
     {hide : Version V → Bool} {f : Nat → Rec} {cut : Nat} {k : K} {t : Int} {v : Version V}
@@ -494,20 +561,22 @@ end
 
 /-- **A read at an acknowledged cut.** At instant `n` the writer of `S` had the votes of a quorum up to `last`. A server that
 folded the log of `S` served a page at a cut below that. At every later instant `m`, across crashes, writer replacements
-and drops, the page is the committed rows of that cut in the history, minus the ones that the server knew as erased. -/
+and drops, the page is the committed rows of that cut in the history, minus the ones that the erases through the server's
+mark took. -/
 theorem a_read_of_acknowledged_records {W R D X K V : Type} {H : ChainHash D R} {d0 : D} [DecidableEq K]
     {policy : _root_.Logkeeper.QuorumMeet.Policy} {t : Execution W R X} {c : CallsAt Nat Nat W R D X}
     {Produces : LogCalls.Operation → Nat → Prop} {n m S last : Nat} (performed : Performed policy H d0 t c Produces)
     (back : Backed H d0 t c) (later : n ≤ m) (inside : m ≤ t.length) {g : Genesis Nat W} {votes : List (Vote Nat)}
     (ack : Acknowledged policy c n S g votes last) {undo : R → Option Nat} {rows : R → List (Write K V)}
-    {masks : R → K → Version V → Bool} {seen : Nat} {floor : K → Nat} {held : K → List (Version V)}
-    (store : ∀ k, Store undo rows masks ((t.state n).log S) k seen (floor k) (held k)) {selected : K → Prop}
+    {masks : R → K → Version V → Bool} {seen mark : Nat} {floor through : K → Nat} {held : K → List (Version V)}
+    (store : ∀ k, Store undo rows masks ((t.state n).log S) k seen (floor k) (through k) (held k)) {selected : K → Prop}
     {asked : Int → Prop} {page : Page K V} (served : Served held selected asked page)
     (low : page.cut ≤ last) (kept : ∀ L, (t.state m).lost S = some L → page.cut ≤ L.through) {k : K} {at_ : Int}
     (key : selected k) (instant : asked at_) (above : floor k ≤ page.cut) (within : page.cut ≤ seen)
+    (reached : through k ≤ mark)
     (stands : ∀ p cap, page.cut < p → p ≤ seen → undo ((t.state n).log S p) = some cap → page.cut ≤ cap) :
-    told page (fun k => erased masks ((t.state n).log S) k seen) k at_ =
-      judge (erased masks ((t.state n).log S) k seen)
+    told page (fun k => erased masks ((t.state n).log S) k mark) k at_ =
+      judge (erased masks ((t.state n).log S) k mark)
         (show_ (committed undo rows (history (t.state m)) k page.cut) at_) := by
   have native := performed.native back
   obtain ⟨G, b⟩ := one_ideal_run native back.hash m inside
@@ -519,7 +588,8 @@ theorem a_read_of_acknowledged_records {W R D X K V : Type} {H : ChainHash D R} 
       fun L lost => Nat.le_trans below (kept L lost)
     have record : history (t.state m) p = (t.state n).log S p := durable.record
     exact record.symm
-  rw [a_page_shows_the_committed_rows store served key instant above within stands, committed_agrees same]
+  rw [a_page_shows_the_committed_rows store served key instant above within reached stands,
+    committed_agrees same]
 
 /-! ## Controls -/
 
@@ -543,6 +613,8 @@ theorem a_merge_past_the_horizon_loses_a_cut :
 #print axioms a_merge_keeps
 #print axioms a_page_shows_the_committed_rows
 #print axioms nothing_else_is_shown
+#print axioms a_page_under_an_earlier_mark
+#print axioms an_erase_below_the_mark_is_hidden
 #print axioms a_read_of_acknowledged_records
 
 end RTDB.System.CommittedRead
