@@ -12,6 +12,7 @@ import tempfile
 from types import SimpleNamespace
 
 from gate import ERRORS, ROOT, changed_paths, git, guarded, print_probe, probe, tool_environment, wait_for_disk
+from proof_cache import compute_key, get_cached_result, host_platform_id, put_cached_result
 
 sys.path.insert(0, str(ROOT / "verification"))
 import run
@@ -83,6 +84,29 @@ def affected_areas(paths, available):
     return affected
 
 
+def area_input_digests(manifest, dep_blobs=None):
+    digests = {}
+    files = set(area_inputs(manifest))
+    for path in sorted(manifest.parent.rglob("*")):
+        if path.is_file():
+            files.add(path)
+    if FOREIGN.is_dir():
+        for path in sorted(FOREIGN.rglob("*.rs")):
+            if path.is_file():
+                files.add(path)
+    for rel in sorted(SHARED):
+        p = ROOT / rel
+        if p.is_file():
+            files.add(p)
+    for path in sorted(files):
+        if path.is_file():
+            rel = path.relative_to(ROOT).as_posix()
+            digests[rel] = hashlib.sha256(path.read_bytes()).hexdigest()
+    for rel, body in sorted((dep_blobs or {}).items()):
+        digests[f"logkeeper:{rel}"] = hashlib.sha256(body).hexdigest()
+    return digests
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("areas", nargs="*")
@@ -90,7 +114,10 @@ def main():
     parser.add_argument("--list", action="store_true")
     parser.add_argument("--evidence", type=Path)
     parser.add_argument("--logkeeper-objects", type=Path, help="include dependency areas using this local Git object store")
+    parser.add_argument("--no-cache", action="store_true", help="bypass S3 proof cache reads and writes")
     args = parser.parse_args()
+    if args.no_cache:
+        os.environ["BIJECTION_PROOF_CACHE_DISABLE"] = "1"
     available = manifests(args.logkeeper_objects is not None)
     selected = set(args.areas)
     if missing := selected - available.keys():
@@ -145,7 +172,34 @@ def main():
                 verus=env["RTDB_VERUS"], evidence=evidence,
                 verus_command=in_slot, verus_env=env, verus_wait=wait_for_disk,
             )
-            run.verify_verus(options, scratch, areas=selected, dependencies=dependencies)
+            area_keys = {}
+            uncached = set()
+            for name in sorted(selected):
+                manifest = available[name]
+                digests = area_input_digests(manifest, dependencies.get(manifest))
+                key = compute_key("verus-v1", {
+                    "repo": "rtdb",
+                    "area": name,
+                    "platform": host_platform_id(),
+                    "verus": versions["verus"],
+                    "z3": versions["z3"],
+                    "input_digests": digests,
+                })
+                area_keys[name] = (key, digests)
+                if get_cached_result("verus-v1", f"rtdb-{name}", key, digests) is not None:
+                    print(f"[CACHE HIT] rtdb verus/{name} (S3)", flush=True)
+                else:
+                    uncached.add(name)
+            if uncached:
+                run.verify_verus(options, scratch, areas=uncached, dependencies=dependencies)
+                for name in sorted(uncached):
+                    key, digests = area_keys[name]
+                    put_cached_result("verus-v1", f"rtdb-{name}", key, {
+                        "area": name,
+                        "status": "PASS",
+                        "versions": {k: versions[k] for k in ("verus", "z3")},
+                        "input_digests": digests,
+                    })
         return 0
     except (*ERRORS, TimeoutError) as error:
         print(error, file=sys.stderr)
