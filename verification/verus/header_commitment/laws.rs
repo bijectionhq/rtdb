@@ -61,6 +61,47 @@ fn sealed_header<T, D, B, E, Idle, State: FnOnce(&T) -> Result<Option<[u8; 32]>,
     }
 }
 
+/// Whether `body` reads back to a decision with the statement of `decision`. This is what the transaction codec owes
+/// (`encode_tx_entry` and `EntryBatch::read`), and the only thing assumed of it here.
+pub open spec fn keeps_the_statement<T, B>(
+    decision: T, body: B, read: spec_fn(B) -> Option<T>, statement: spec_fn(T) -> Option<[u8; 32]>,
+) -> bool {
+    read(body) matches Some(back) && statement(back) == statement(decision)
+}
+
+/// `encode_decided`, from the decision the pipeline holds to the header it signs. The header names the statement of the
+/// decision that a reader of the body finds. It is the clause on one record in Bijection's `OwnLog`: a header that names
+/// `o` stands over a record whose decision commits to `o`.
+fn names_what_its_body_reads<T, D, B, E, Idle, Encode: FnOnce(&T, &D) -> Result<B, E>, State: FnOnce(&T) -> Result<Option<[u8; 32]>, E>>(
+    held: Decided<T, D, B>, encode: Encode, state: State,
+    Ghost(read): Ghost<spec_fn(B) -> Option<T>>, Ghost(statement): Ghost<spec_fn(T) -> Option<[u8; 32]>>,
+) -> (out: Option<(Option<Commitment<Idle>>, B)>)
+    requires
+        held.deferred() matches Some(parts) ==> encode.requires((&held.decision(), &parts)),
+        state.requires((&held.decision(),)),
+        held.body() matches Some(body) ==> keeps_the_statement(held.decision(), body, read, statement),
+        forall|parts: &D, body: B| #[trigger] encode.ensures((&held.decision(), parts), Ok(body)) ==>
+            keeps_the_statement(held.decision(), body, read, statement),
+        forall|digest: Option<[u8; 32]>| #[trigger] state.ensures((&held.decision(),), Ok(digest)) ==>
+            digest == statement(held.decision()),
+    ensures
+        out matches Some((header, body)) ==> (read(body) matches Some(back) && commits(header, statement(back))),
+{
+    let ghost decision = held.decision();
+    let held = match held.materialized(encode) { Ok(held) => held, Err(_) => return None };
+    assert(held.decision() == decision);
+    let sealed = sealed_header::<T, D, B, E, Idle, State>(held, state);
+    proof {
+        if let Some((header, body)) = sealed {
+            assert(keeps_the_statement(decision, body, read, statement));
+            let digest = choose|digest: Option<[u8; 32]>|
+                #[trigger] state.ensures((&decision,), Ok(digest)) && commits(header, digest);
+            assert(digest == statement(decision));
+        }
+    }
+    sealed
+}
+
 /// The header of a record that carries a binding names the commitment to that record's own binding, key and outcome.
 fn header_commits_record<B, K, O, Idle, Commit: FnOnce(&B, &K, &O) -> Option<[u8; 32]>>(
     binding: &B, key: &K, outcome: O, commit: Commit,

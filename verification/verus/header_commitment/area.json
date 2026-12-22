@@ -1,5 +1,5 @@
 {
-  "summary": "The decision a frame header commits. The writer's header names exactly the commitment of the decision its body records, and an opening accepts no other header, so no header names a decision the record does not hold and no restore or idle evidence passes for a decision. The writer seals one held decision: the header states the commitment to that record's own binding, key and outcome, and the body is the one encoded from it.",
+  "summary": "The decision a frame header commits. The writer's header names exactly the commitment of the decision its body records, and an opening accepts no other header, so no header names a decision the record does not hold and no restore or idle evidence passes for a decision. The writer seals one held decision: the header states the commitment to that record's own binding, key and outcome, and the body is the one encoded from it. Given that the transaction codec keeps a decision's statement, the header names the decision that a reader of the body finds.",
   "caller_sources": [
     "rust/crates/history/src/frame_header.rs",
     "rust/crates/log/src/segment_log.rs",
@@ -28,7 +28,8 @@
     "proof::decided::Decided::seal": "rust/crates/tx/src/replay/decided.rs",
     "proof::stated::stated": "rust/crates/tx/src/transact/stated.rs",
     "proof::laws::sealed_header": "verification/verus/header_commitment/laws.rs",
-    "proof::laws::header_commits_record": "verification/verus/header_commitment/laws.rs"
+    "proof::laws::header_commits_record": "verification/verus/header_commitment/laws.rs",
+    "proof::laws::names_what_its_body_reads": "verification/verus/header_commitment/laws.rs"
   },
   "controls": {
     "evidence_passes_for_no_decision": {
