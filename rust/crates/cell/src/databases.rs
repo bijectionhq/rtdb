@@ -265,6 +265,7 @@ mod tests {
             database_id: [1; 16],
             root: JobRoot::covering(1, 1, [0; 32], Timestamp::MIN, 1),
             ledger: rtdb_fold_core::erasure::LedgerMark::empty(),
+            withheld: Vec::new(),
             job: JobKind::Compaction { table: TableRef::new("public", "docs"), output: "unplanned".into() },
         };
         publish(1, now, refresh_by, writer_id);

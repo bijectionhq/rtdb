@@ -1383,7 +1383,7 @@ impl WriterHandle {
         let database = Uuid::from_bytes(self.database_id);
         let cancellation = CancellationToken::new();
         for request in jobs.compaction_requests(database, root).await? {
-            if let Some(record) = jobs.build(&request, &cancellation).await? {
+            if let Some(record) = jobs.build(&request, &cancellation).await.inspect_err(|error| jobs.note_refusal(&request, error))? {
                 self.accept_job(request, JobReply::Built(record)).await?;
             }
         }

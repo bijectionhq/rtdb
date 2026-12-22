@@ -44,6 +44,7 @@ impl DomainJobs {
         Self {
             domain, head_codec: &rtdb_fold_persisted::BaseHead, units, store, page_cache, lineage_secrets, successors, derived_kinds, memory,
             merge_config: MergeConfig::default(), erase_ledger_bytes, masking_marks, monotonic, removal, coverage,
+            observer: Arc::new(crate::LoggingCompactionObserver), refusals: Default::default(),
         }
     }
 

@@ -1896,52 +1896,6 @@ pub(super) async fn visit_routed_rows(
     ).await
 }
 
-/// The events of each page of one persisted trie whose leaf statistics `admits`, read from its sealed metadata: a read
-/// selecting by a column's values rather than by IID decrypts the metadata and skips every page it rules out.
-pub(crate) async fn trie_events_admitted(
-    storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, cancellation: &tokio_util::sync::CancellationToken,
-    _slug: &TableSlug, trie: &CatalogTrie, admits: impl Fn(&rtdb_format::metadata::LeafStatistics<'_>) -> bool,
-    mut visit: impl FnMut(super::StoredEvent) -> Result<()>,
-) -> Result<()> {
-    let metadata = read_metadata(storage, trie.metadata_key(), Some(trie), memory).await?;
-    let mut pages = BTreeSet::new();
-    for node in metadata.file.nodes() {
-        if let MetadataNode::Leaf { data_page_index, columns } = node && admits(&columns.statistics()?) {
-            pages.insert(*data_page_index);
-        }
-    }
-    if pages.is_empty() { return Ok(()); }
-    let mut file = PageReader::for_trie(storage, trie)?;
-    let require_directory = trie.metadata_file_size.is_some()
-        && !file.is_parquet_data(memory).await?;
-    file = file.with_metadata(&metadata, require_directory, memory)?;
-    if file.opened.is_none() && file.is_parquet_data(memory).await? {
-        let (mut event_file, _opening) = file.open_event_file(memory).await?;
-        for page in pages {
-            if cancellation.is_cancelled() { return Err(point_cancelled()); }
-            let funded = rtdb_catalog::io::read_event_page(&mut event_file, page, memory)?;
-            let events = EventBatch::new(funded.as_record_batch().clone())?;
-            for row in 0..events.len() {
-                visit(events.read_event(row)?)?;
-            }
-        }
-        return Ok(());
-    }
-    file.open(memory).await?;
-    visit_opened_pages_prefetched(
-        &file,
-        pages.into_iter().map(|page| (page, ())),
-        memory,
-        cancellation,
-        DataProjection::Full,
-        PrefetchConfig::default(),
-        |_page, (), events| {
-            for row in 0..events.len() { visit(events.read_event(row)?)?; }
-            Ok(())
-        },
-    ).await
-}
-
 /// One persisted trie opened for a key-ordered read: each data page with the `_id` byte bounds and the IID bounds its
 /// sealed metadata records, read one page at a time so that the pages of several tries interleave.
 pub(crate) struct KeyedTrie {

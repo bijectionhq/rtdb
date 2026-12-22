@@ -23,6 +23,7 @@ use tokio_util::sync::CancellationToken;
 
 /// One input as the merge reads it; `cap` is the fork cap of a fork ancestor's file, [`crate::CompactionInput::cap`].
 pub(super) struct InputSegment {
+    pub(super) name: rtdb_value::object::ObjectName,
     pub(super) key: TrieKey,
     pub(super) data: PrimaryReader,
     pub(super) cap: Option<ForkCap>,

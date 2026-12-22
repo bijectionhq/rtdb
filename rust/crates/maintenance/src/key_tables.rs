@@ -20,7 +20,15 @@ use rtdb_value::id::{Iid, StatsSeed};
 use rtdb_unit_store::{unit_name::UnitName, unit_store::UnitStore};
 
 use rtdb_unit_store::allocation::ObjectAllocator;
-use crate::{CompactionJob, RecencyMode, merge::{Merged, SegmentCompactor, layout::Normalized}};
+use crate::{CompactionJob, RecencyMode, UnaccountedFile, merge::{Merged, SegmentCompactor, layout::Normalized}};
+
+/// The refusal of a whole rewrite. No one input is at fault, so each is named.
+fn unaccounted_inputs(job: &CompactionJob, message: String) -> rtdb_value::error::Anomaly {
+    match job.inputs.iter().map(|input| UnaccountedFile::new(input.name(), &input.trie().key, input.recorded_rows(), None)).collect::<Result<Vec<_>>>() {
+        Ok(files) => UnaccountedFile::refuse(message, &files),
+        Err(error) => error,
+    }
+}
 
 impl SegmentCompactor {
     pub(crate) async fn publish_outputs(
@@ -38,7 +46,7 @@ impl SegmentCompactor {
         let Merged { outputs, accounted } = merged;
         let written: usize = outputs.iter().flat_map(|output| &output.leaves).map(|leaf| leaf.rows).sum();
         if !accounted.covers(job.inputs.len() as u64, written as u64) {
-            return Err(crate::unaccounted(format!("A rewrite of {} inputs writes {written} rows and accounts for {accounted:?}", job.inputs.len())));
+            return Err(unaccounted_inputs(job, format!("A rewrite of {} inputs writes {written} rows and accounts for {accounted:?}", job.inputs.len())));
         }
         let mut outputs = outputs.into_iter().map(|output| output.finish(&self.memory, cancellation)).collect::<Result<Vec<_>>>()?;
         // A file emptied by the system-time horizon or receipt reclamation is dropped rather than published,
@@ -49,6 +57,8 @@ impl SegmentCompactor {
         // Keep the publication's historical-then-primary order, and record the primary's routing index explicitly.
         outputs.sort_by_key(|output| output.recency == primary_recency);
         let primary = outputs.iter().position(|output| output.recency == primary_recency);
+        let kept = written as u64;
+        let mut recorded = Some(0u64);
         let mut files = Vec::new();
         let mut written = Vec::new();
         let mut pruned_sections = Vec::new();
@@ -87,6 +97,8 @@ impl SegmentCompactor {
             if cancellation.is_cancelled() {
                 return Err(crate::closed());
             }
+            let rows = summary.metadata.as_ref().and_then(|metadata| metadata.row_count).and_then(|rows| u64::try_from(rows).ok());
+            recorded = recorded.zip(rows).and_then(|(sum, rows)| sum.checked_add(rows));
             let data_pager: &'static dyn Paging = match format {
                 DataFormat::ArrowIpc => &ARROW_FILE,
                 DataFormat::Parquet => &PARQUET_FILE,
@@ -117,6 +129,10 @@ impl SegmentCompactor {
                 unit_filter: Some(unit_filter),
                 ..Default::default()
             });
+        }
+        // The next rewrite of these files is held to the counts they record, so those must be the rows kept here.
+        if recorded != Some(kept) {
+            return Err(unaccounted_inputs(job, format!("A rewrite keeps {kept} rows and its files record {recorded:?}")));
         }
         for (file, sections) in files.iter_mut().zip(pruned_sections) {
             for (key, entries) in sections.into_iter().flat_map(|sections| sections.entries) {

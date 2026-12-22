@@ -13,6 +13,10 @@ use rtdb_format::event::StoredEvent;
 use rtdb_format::batch::build_event_batch;
 use rtdb_value::{id::{Iid, TableRef}, time::Interval, value::Value};
 
+fn input_name(sequence: u64) -> rtdb_value::object::ObjectName {
+    rtdb_value::object::PhysicalObjectName { database_id: uuid::Uuid::from_u128(0x4000_8000_0000_0000_0001), sequence }.history_name()
+}
+
 fn spill_region(limit: u64) -> Arc<SpillRegion> {
     SpillRegion::in_directory(&std::env::temp_dir(), limit).unwrap()
 }
@@ -114,7 +118,7 @@ async fn compact_retains_erase_in_current_without_an_admitted_floor() -> Result<
         (TableRef::new("public", "docs"), RecencyMode::Partition),
     ] {
         let data = PrimaryReader { _opening: memory.reserve(bytes.len())?, reader: EventFile::Arrow(ArrowFile::open(Arc::clone(&bytes), None)?) };
-        let mut inputs = vec![InputSegment { data, key: TrieKey::l0(Version(3))?, cap: None, owned: None, data_digest: [0; 32], rows: None }];
+        let mut inputs = vec![InputSegment { name: input_name(1), data, key: TrieKey::l0(Version(3))?, cap: None, owned: None, data_digest: [0; 32], rows: None }];
         let job = CompactionJob {
             table, base: Version(4), inputs: Vec::new(), part: Vec::new(),
             output: TrieKey::compacted(1, None, Vec::new(), [&inputs[0].key])?, recency_mode,
@@ -153,6 +157,13 @@ async fn merged_capped(rows: &[StoredEvent], horizon: Option<Timestamp>, cap: Op
 }
 
 async fn merged_by(rows: &[StoredEvent], cap: Option<ForkCap>, alter: impl FnOnce(&mut CompactionJob)) -> Result<Vec<StoredEvent>> {
+    merged_recording(rows, rows.len() as u64, cap, alter).await
+}
+
+/// [`merged_by`], with an input whose file records `recorded` rows.
+async fn merged_recording(
+    rows: &[StoredEvent], recorded: u64, cap: Option<ForkCap>, alter: impl FnOnce(&mut CompactionJob),
+) -> Result<Vec<StoredEvent>> {
     use rtdb_value::coord::Version;
 
     let memory = MemoryBudget::new(8 << 20);
@@ -170,7 +181,7 @@ async fn merged_by(rows: &[StoredEvent], cap: Option<ForkCap>, alter: impl FnOnc
         source_precedence: vec![0],
     };
     let data = PrimaryReader { _opening: memory.reserve(bytes.len())?, reader: EventFile::Arrow(ArrowFile::open(Arc::clone(&bytes), None)?) };
-    let mut inputs = vec![InputSegment { data, key: TrieKey::l0(Version(3))?, cap, owned: None, data_digest: [0; 32], rows: Some(rows.len() as u64) }];
+    let mut inputs = vec![InputSegment { name: input_name(1), data, key: TrieKey::l0(Version(3))?, cap, owned: None, data_digest: [0; 32], rows: Some(recorded) }];
     let mut job = CompactionJob {
         table: TableRef::new("xt", "idempotency_receipts"), base: Version(4), inputs: Vec::new(), part: Vec::new(),
         output: TrieKey::compacted(1, None, Vec::new(), [&inputs[0].key])?, recency_mode: RecencyMode::Preserve,
@@ -195,6 +206,20 @@ async fn merged_by(rows: &[StoredEvent], cap: Option<ForkCap>, alter: impl FnOnc
         }
     }
     Ok(events)
+}
+
+#[tokio::test]
+async fn a_rewrite_refuses_a_file_that_records_another_count_and_names_it_with_both_counts() {
+    let row = StoredEvent {
+        admission: None, position: None, origin: None, commit_position: 0, entity_key: None,
+        iid: Iid([1; 16]), system_from: Timestamp(1), valid_time: Interval::ALL, recency: None, operation: StoredOperation::DELETE,
+    };
+    let error = merged_recording(std::slice::from_ref(&row), 2, None, |_| {}).await.unwrap_err();
+    assert_eq!(error.code, crate::errors::UNACCOUNTED);
+    let refused = UnaccountedFile::refused_by(&error);
+    let [file] = refused.as_slice() else { panic!("one input is refused") };
+    assert_eq!((file.name().unwrap(), file.recorded, file.read), (input_name(1), Some(2), Some(1)));
+    assert_eq!(merged_recording(&[row], 1, None, |_| {}).await.unwrap().len(), 1);
 }
 
 #[tokio::test]
@@ -263,7 +288,7 @@ async fn redacted_bounded_receipts_reclaim_at_their_horizon_while_redacted_perpe
 
     // Pass 1: erasure redacts both receipts while floor < 100; bounded row keeps its `_retry_horizon`.
     let data = PrimaryReader { _opening: memory.reserve(bytes.len())?, reader: EventFile::Arrow(ArrowFile::open(Arc::clone(&bytes), None)?) };
-    let mut inputs = vec![InputSegment { data, key: TrieKey::l0(Version(3))?, cap: None, owned: None, data_digest: [7; 32], rows: None }];
+    let mut inputs = vec![InputSegment { name: input_name(1), data, key: TrieKey::l0(Version(3))?, cap: None, owned: None, data_digest: [7; 32], rows: None }];
     let job = CompactionJob {
         table: table.clone(), base: Version(4), inputs: Vec::new(), part: Vec::new(),
         output: TrieKey::compacted(1, None, Vec::new(), [&inputs[0].key])?, recency_mode: RecencyMode::Preserve,
@@ -289,7 +314,7 @@ async fn redacted_bounded_receipts_reclaim_at_their_horizon_while_redacted_perpe
 
     // Pass 2: once witnessed floor reaches 100, the redacted bounded receipt reclaims while the redacted perpetual stays.
     let data2 = PrimaryReader { _opening: memory.reserve(redacted_bytes.len())?, reader: EventFile::Arrow(ArrowFile::open(Arc::clone(&redacted_bytes), None)?) };
-    let mut inputs2 = vec![InputSegment { data: data2, key: TrieKey::compacted(1, None, Vec::new(), [TrieKey::l0(Version(3))?].iter())?, cap: None, owned: None, data_digest: [8; 32], rows: None }];
+    let mut inputs2 = vec![InputSegment { name: input_name(1), data: data2, key: TrieKey::compacted(1, None, Vec::new(), [TrieKey::l0(Version(3))?].iter())?, cap: None, owned: None, data_digest: [8; 32], rows: None }];
     let job2 = CompactionJob {
         table: table.clone(), base: Version(5), inputs: Vec::new(), part: Vec::new(),
         output: inputs2[0].key.clone().with_epoch(1), recency_mode: RecencyMode::Preserve,
@@ -366,7 +391,7 @@ async fn a_closed_unit_reads_as_erased_before_and_after_compaction() -> Result<(
     erased.close_units([UnitDigest::of(b"gone").0], Timestamp(100));
     let erased = Arc::new(erased);
     let data = PrimaryReader { _opening: memory.reserve(bytes.len())?, reader: EventFile::Arrow(ArrowFile::open(Arc::clone(&bytes), None)?) };
-    let mut inputs = vec![InputSegment { data, key: TrieKey::l0(Version(3))?, cap: None, owned: None, data_digest: [0; 32], rows: None }];
+    let mut inputs = vec![InputSegment { name: input_name(1), data, key: TrieKey::l0(Version(3))?, cap: None, owned: None, data_digest: [0; 32], rows: None }];
     let job = CompactionJob {
         table: TableRef::new("public", "docs"), base: Version(5), inputs: Vec::new(), part: Vec::new(),
         output: TrieKey::compacted(1, None, Vec::new(), [&inputs[0].key])?, recency_mode: RecencyMode::Preserve,
@@ -455,7 +480,7 @@ async fn an_erasure_rewrite_recomputes_the_bounds_and_bloom_its_erased_rows_set(
     let input = crate::job::tests::input(1, rtdb_format::trie::FileClass::Current, None);
     assert!(input.admitted() < Version(5), "the input is tainted by the erase");
     let data = PrimaryReader { _opening: memory.reserve(bytes.len())?, reader: EventFile::Arrow(ArrowFile::open(Arc::clone(&bytes), None)?) };
-    let mut inputs = vec![InputSegment { data, key: TrieKey::l0(Version(3))?, cap: None, owned: None, data_digest: [0; 32], rows: None }];
+    let mut inputs = vec![InputSegment { name: input_name(1), data, key: TrieKey::l0(Version(3))?, cap: None, owned: None, data_digest: [0; 32], rows: None }];
     let job = CompactionJob {
         table, base: Version(5), inputs: vec![input], part: Vec::new(),
         output: TrieKey::compacted(1, None, Vec::new(), [&inputs[0].key])?, recency_mode: RecencyMode::Preserve,
@@ -1955,6 +1980,7 @@ async fn compaction_merges_mixed_arrow_and_parquet_inputs_and_seals_cold_parquet
     )?;
 
     let seg_parquet = InputSegment {
+        name: input_name(1),
         key: TrieKey::new(1, Some(old_day), Vec::new(), Version(1))?,
         data: PrimaryReader {
             _opening: memory.reserve(parquet_bytes.len())?,
@@ -1966,6 +1992,7 @@ async fn compaction_merges_mixed_arrow_and_parquet_inputs_and_seals_cold_parquet
         rows: None,
     };
     let seg_arrow = InputSegment {
+        name: input_name(2),
         key: TrieKey::new(1, Some(old_day), Vec::new(), Version(2))?,
         data: PrimaryReader {
             _opening: memory.reserve(arrow_bytes.len())?,

@@ -18,7 +18,7 @@ use rtdb_value::{calendar::CivilDate, error::{BusyKind, Kind, Result}, id::Stats
 use logkeeper_contract::effects::{Monotonic, run_offloaded};
 use tokio_util::sync::CancellationToken;
 
-use crate::{CompactionJob, RecencyMode, SnapshotSource};
+use crate::{CompactionJob, RecencyMode, SnapshotSource, UnaccountedFile};
 use crate::compact::{account::{Accounted, Grants, Tally}, key::same_time_key, row_date::{self, Place}, step::{Fate, MergeStep, needs_same_time_resolution, resolve_same_time}};
 pub use crate::compact::route::{RecencyPartition, recency_partition};
 pub(crate) use input_io::{PrimaryData, primary_data_budget};
@@ -272,8 +272,8 @@ impl SegmentCompactor {
             let token = cancellation.clone();
             let data = run_offloaded(self.monotonic.as_ref(), move || data.read(&memory, &token, Ok)).await?;
             inputs.push(InputSegment {
-                key, data, cap: input.cap(), owned: input.trie().owned.clone(), data_digest: input.data_digest(),
-                rows: input.trie().metadata.as_ref().and_then(|metadata| metadata.row_count).and_then(|rows| u64::try_from(rows).ok()),
+                name: input.name(), key, data, cap: input.cap(), owned: input.trie().owned.clone(), data_digest: input.data_digest(),
+                rows: input.recorded_rows(),
             });
         }
         let include_admissions = inputs.iter().any(|input| input.data.reader.schema().index_of(rtdb_format::event::WRITE_ADMISSION_FIELD).is_ok());
@@ -531,15 +531,26 @@ impl SegmentCompactor {
             }
             self.monotonic.yield_now().await;
         }
-        let accounted = inputs.iter().zip(tallies).try_fold(Accounted::none(), |accounted, (input, tally)| {
+        // Every input is judged, so that one refusal names each file the next plan must leave out.
+        let (mut accounted, mut refused, mut found) = (Accounted::none(), Vec::new(), Vec::new());
+        for (input, tally) in inputs.iter().zip(tallies) {
             let grants = Grants {
                 cap: input.cap.is_some(), cells: input.owned.is_some(), level_zero: input.key.level() == 0,
                 retry_floor: job.retry_floor.is_some(), mask: job.mask.is_some(), marker, horizon: job.horizon.is_some(),
             };
             let grants = if rtdb_fold_core::temporal::time_map::is_receipts_table(&job.table) { grants.of_receipts() } else { grants };
-            accounted.settle(tally, grants, input.rows).ok_or_else(|| crate::unaccounted(
-                format!("A rewrite does not account for the rows of {}: {tally:?} under {grants:?}, of {:?} recorded", input.key, input.rows)))
-        })?;
+            accounted = match accounted.settle(tally, grants, input.rows) {
+                Some(next) => next,
+                None => {
+                    refused.push(UnaccountedFile::new(input.name, &input.key, input.rows, Some(tally.read))?);
+                    found.push(format!("{}: {tally:?} under {grants:?}, of {:?} recorded", input.key, input.rows));
+                    Accounted::none()
+                }
+            };
+        }
+        if !refused.is_empty() {
+            return Err(UnaccountedFile::refuse(format!("A rewrite does not account for the rows of {}", found.join("; ")), &refused));
+        }
         Ok(Merged { outputs, accounted })
     }
 

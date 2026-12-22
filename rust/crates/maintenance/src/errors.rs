@@ -14,5 +14,6 @@ pub const PUBLICATION_TABLE: Code = Code::new("rtdb.maintenance/publication-tabl
 pub const ROOT: Code = Code::new("rtdb.jobs/root", Kind::Incorrect(IncorrectKind::Invalid));
 pub const ROOT_META: Code = Code::new("rtdb.jobs/root-meta", Kind::Fault(FaultKind::Internal));
 /// A rewrite cannot say what became of a row it read, so it publishes nothing and its inputs stay live.
+/// The anomaly carries the files it refuses ([`crate::UnaccountedFile`]).
 pub const UNACCOUNTED: Code = Code::new("rtdb.maintenance/unaccounted-row", Kind::Fault(FaultKind::Internal));
 pub const SECTION_FILE_NOT_NAMED: Code = Code::new("rtdb.index/section-file-not-named", Kind::Fault(FaultKind::Internal));

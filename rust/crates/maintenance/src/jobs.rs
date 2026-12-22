@@ -6,6 +6,7 @@
 //!
 //! - A job names its database id, the root it was planned at and its identity at that root, never its inputs:
 //!   the worker plans the job again from the root, so a request cannot make it read what the root does not name.
+//!   The files a request withholds only take jobs away from that plan.
 //! - Building is idempotent. A job the root no longer offers is `NotOffered`, and the writer's decision on a stale
 //!   result (`AlreadyApplied`, `InputNotLive`) is an outcome, not an error.
 //! - A worker lost mid-job leaves outputs that no root reaches, and collection removes them.
@@ -32,6 +33,7 @@ use rtdb_fold_core::erasure::{LedgerMark, LineageErasures};
 mod dispatch;
 mod domain;
 mod receipt;
+mod refusals;
 pub use dispatch::{JobDispatcher, JobWorkers};
 pub use domain::{DomainJobs, ErasureCoverage, ErasureTime, JobWriter, SectionPlan, SuccessorSource, lineage_chain};
 pub use receipt::ReceiptWork;
@@ -184,17 +186,20 @@ pub struct JobRequest {
     /// The erase ledgers of the database's lineage chain as the writer read them when it planned the job: the worker
     /// drops every version their erases name, and the writer refuses the result once any of them holds a newer entry.
     pub ledger: LedgerMark,
+    /// The store keys of the files the writer planned a compaction without, because a rewrite could not account for
+    /// their rows. The worker plans without them too, and so finds the same job.
+    pub withheld: Vec<String>,
 }
 
 impl JobRequest {
     /// The request for `job`, planned at `root` of the database `database id`.
-    pub fn compaction(database_id: [u8; 16], root: JobRoot, ledger: LedgerMark, job: &CompactionJob) -> Self {
-        Self { database_id, root, ledger, job: JobKind::Compaction { table: job.table.clone(), output: job.output.to_string() } }
+    pub fn compaction(database_id: [u8; 16], root: JobRoot, ledger: LedgerMark, withheld: Vec<String>, job: &CompactionJob) -> Self {
+        Self { database_id, root, ledger, withheld, job: JobKind::Compaction { table: job.table.clone(), output: job.output.to_string() } }
     }
 
     /// The request for the derived job `job` a database's lane planned at `root`.
     pub fn derived(database_id: [u8; 16], root: JobRoot, ledger: LedgerMark, job: &DerivedJob) -> Self {
-        Self { database_id, root, ledger, job: JobKind::Artefact {
+        Self { database_id, root, ledger, withheld: Vec::new(), job: JobKind::Artefact {
             table: job.table.clone(), kind: ENTITY_HISTORY.id.to_string(), generation: None,
             tries: vec![job.trie.to_string()], repair: false,
         } }
@@ -202,22 +207,26 @@ impl JobRequest {
 
     /// The request to materialize one live trie's complete sidecar.
     pub fn sections(database_id: [u8; 16], root: JobRoot, ledger: LedgerMark, key: SectionKey, trie: String) -> Self {
-        Self { database_id, root, ledger, job: JobKind::Sections { key, trie } }
+        Self { database_id, root, ledger, withheld: Vec::new(), job: JobKind::Sections { key, trie } }
     }
 
     /// The request to offload aged compacted cold runs of `table` out of the hot catalog into a `ColdManifest`.
     pub fn cold_offload(database_id: [u8; 16], root: JobRoot, ledger: LedgerMark, table: TableRef) -> Self {
-        Self { database_id, root, ledger, job: JobKind::ColdOffload { table } }
+        Self { database_id, root, ledger, withheld: Vec::new(), job: JobKind::ColdOffload { table } }
     }
 
     /// The request to record `key`'s section on the runs of its table's cold manifest `manifest` that owe it.
     pub fn cold_sections(database_id: [u8; 16], root: JobRoot, ledger: LedgerMark, key: SectionKey, manifest: String) -> Self {
-        Self { database_id, root, ledger, job: JobKind::ColdSections { key, manifest } }
+        Self { database_id, root, ledger, withheld: Vec::new(), job: JobKind::ColdSections { key, manifest } }
     }
 
     /// The request to settle the erasure of every run of `table`'s cold manifest `manifest` through the table's latest erase.
     pub fn cold_erasure(database_id: [u8; 16], root: JobRoot, ledger: LedgerMark, table: TableRef, manifest: String) -> Self {
-        Self { database_id, root, ledger, job: JobKind::ColdErasure { table, manifest } }
+        Self { database_id, root, ledger, withheld: Vec::new(), job: JobKind::ColdErasure { table, manifest } }
+    }
+
+    fn withheld_names(&self) -> Result<std::collections::BTreeSet<rtdb_value::object::ObjectName>> {
+        self.withheld.iter().map(|key| crate::failure::named(key)).collect()
     }
 
     /// What a dispatcher ranks workers by: one table's jobs go to the same worker while it lives.
@@ -341,7 +350,7 @@ pub async fn offered_compaction(
 ) -> Result<Option<CompactionJob>> {
     offered_compaction_with_cold(
         catalog, codec, mask, table, output, horizon, hits,
-        Some((crate::compact::cold_tier::ColdTierPolicy::default(), None)), 0,
+        Some((crate::compact::cold_tier::ColdTierPolicy::default(), None)), &std::collections::BTreeSet::new(), 0,
     ).await
 }
 
@@ -350,9 +359,10 @@ pub(crate) async fn offered_compaction_with_cold(
     catalog: &rtdb_fold_persisted::catalog::BoundedCatalog, codec: &dyn rtdb_fold_persisted::HeadExtension,
     mask: Option<std::sync::Arc<LineageErasures>>, table: &TableRef, output: &str,
     horizon: Option<Timestamp>, hits: &crate::unit_purge::UnitHits,
-    cold: Option<(crate::compact::cold_tier::ColdTierPolicy, Option<Timestamp>)>, turn: u64,
+    cold: Option<(crate::compact::cold_tier::ColdTierPolicy, Option<Timestamp>)>,
+    withheld: &std::collections::BTreeSet<rtdb_value::object::ObjectName>, turn: u64,
 ) -> Result<Option<CompactionJob>> {
-    Ok(crate::job::plan_catalog_tables(catalog, codec, mask, horizon, hits, false, cold, turn, std::iter::once(table)).await?
+    Ok(crate::job::plan_catalog_tables(catalog, codec, mask, horizon, hits, false, cold, withheld, turn, std::iter::once(table)).await?
         .into_iter().find(|job| job.output.to_string() == output))
 }
 
@@ -545,7 +555,7 @@ use std::sync::Mutex;
     fn request(output: &str) -> JobRequest {
         JobRequest {
             database_id: [1; 16], root: JobRoot::covering(9, 9, [2; 32], Timestamp::MIN, 1),
-            ledger: LedgerMark::empty(), job: JobKind::Compaction { table: TableRef::new("public", "docs"), output: output.into() },
+            ledger: LedgerMark::empty(), withheld: Vec::new(), job: JobKind::Compaction { table: TableRef::new("public", "docs"), output: output.into() },
         }
     }
 

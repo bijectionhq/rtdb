@@ -475,31 +475,6 @@ impl<'a> Reader<'a> {
         Ok(())
     }
 
-    /// Every event of `table` whose `_id` may lie in `[lo, hi)`: each live segment whole, and of each file only the pages
-    /// whose `_id` byte bounds meet the range.
-    pub(super) async fn visit_keys(&self, table: &TableRef, lo: &[u8], hi: &[u8], visit: &mut Visit<'_>) -> Result<()> {
-        let erased = self.snapshot.lineage_erasures();
-        let mut admitted = |event: StoredEvent| {
-            match masked_stored_event(erased, table, event) {
-                Some(event) if self.admits(&event) => visit(event),
-                _ => Ok(()),
-            }
-        };
-        for segment in self.snapshot.iter_segments(table) {
-            for row in segment.ordered_events()? { admitted(row.source.event()?)?; }
-        }
-        let Some(entry) = self.snapshot.table_entry(table) else { return Ok(()); };
-        let page_meets = |columns: &rtdb_format::metadata::LeafStatistics<'_>| columns.root_column("_id")
-            .and_then(|column| column.byte_bounds())
-            .is_some_and(|bounds| rtdb_format::metadata::byte_bounds_meet(bounds, lo, hi));
-        let cold_tries = self.resolve_cold_files(table, None).await?;
-        for trie in self.files(table, None).into_iter().chain(cold_tries.iter()) {
-            let mut uncapped = |event: StoredEvent| match trie.clip_event(event) { Some(event) => admitted(event), None => Ok(()) };
-            crate::persisted::page_reader::trie_events_admitted(self.storage, &self.memory, &self.cancellation, &entry.slug, trie, page_meets, &mut uncapped).await?;
-        }
-        Ok(())
-    }
-
     /// Every version of the entities in `span` at or below the cut, newest first.
     pub(super) async fn events(&self, table: &TableRef, span: (Iid, Iid), charge: &mut ChargeEvent<'_>) -> Result<Vec<StoredEvent>> {
         let mut events = Vec::new();

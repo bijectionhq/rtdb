@@ -1,8 +1,8 @@
 use std::io::Write;
 use rtdb_format::table_keys::TrieKey;
 use rtdb_blob::key::ObjectKey;
-use rtdb_value::{error::{Anomaly, AnomalyCategory}, id::TableRef};
-use serde::Serialize;
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::TableRef, object::{ObjectName, PhysicalObjectName, published_object_key}};
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -51,11 +51,77 @@ impl CompactionFailure {
     }
 }
 
+/// One input a rewrite could not account for, as the refusal carries it from the worker to the writer. None of it is
+/// user data.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UnaccountedFile {
+    /// The store key of the file's data object.
+    pub file: String,
+    pub trie: String,
+    /// The rows the file records.
+    pub recorded: Option<u64>,
+    /// The rows the rewrite read, where the refusal is of this file alone.
+    pub read: Option<u64>,
+}
+
+impl UnaccountedFile {
+    /// Where an anomaly carries the files it refuses. A kind's own code replaces the declared code on the wire, so the
+    /// writer knows the refusal by this.
+    const CONTEXT: &'static str = "unaccounted_files";
+
+    pub(crate) fn new(name: ObjectName, trie: &TrieKey, recorded: Option<u64>, read: Option<u64>) -> Result<Self> {
+        Ok(Self { file: published_object_key(name)?, trie: trie.to_string(), recorded, read })
+    }
+
+    /// The refusal of a rewrite that does not account for the rows of `files`.
+    pub(crate) fn refuse(message: String, files: &[Self]) -> Anomaly {
+        match serde_json::to_value(files) {
+            Ok(files) => Anomaly::from_code(crate::errors::UNACCOUNTED, message).with_context(Self::CONTEXT, files),
+            Err(error) => crate::invalid(error),
+        }
+    }
+
+    /// The files `error` refuses, none for any other error.
+    pub fn refused_by(error: &Anomaly) -> Vec<Self> {
+        error.context.get(Self::CONTEXT).and_then(|files| Vec::deserialize(files).ok()).unwrap_or_default()
+    }
+
+    pub(crate) fn name(&self) -> Result<ObjectName> { named(&self.file) }
+}
+
+/// The published object whose store key is `key`.
+pub(crate) fn named(key: &str) -> Result<ObjectName> { Ok(key.parse::<PhysicalObjectName>()?.history_name()) }
+
+/// A live file of a database that no rewrite could account for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RefusedFile {
+    pub database: uuid::Uuid,
+    pub table: TableRef,
+    pub file: UnaccountedFile,
+}
+
+/// What an operator reads: the file, the two counts, what waits and what to do.
+impl std::fmt::Display for RefusedFile {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let count = |rows: Option<u64>| rows.map_or_else(|| "an unknown number of".to_owned(), |rows| rows.to_string());
+        let UnaccountedFile { file, trie, recorded, read } = &self.file;
+        write!(formatter, "A rewrite does not account for the rows of {file} ({trie}) of table {}: the file records {} rows and the \
+            rewrite read {}. The file stays live and is left out of merges, and the other files of the table go on. An erasure or a \
+            pruning that needs the file rewritten waits. A level-0 file (l00) keeps one of the table's level-0 places, and when \
+            refused files take them all, the table's writes and erasures are refused. Before that, deploy a build that reads the \
+            file whole. A restart tries the file at once, and a running node tries it each hour",
+            self.table.schema_and_table(), count(*recorded), count(*read))
+    }
+}
+
 pub trait CompactionObserver: Send + Sync {
     /// Called synchronously once for each non-cancellation worker failure, including workers joined during shutdown.
     /// Maintenance's closed code and the Interrupted category are excluded.
     /// Implementations must return promptly and must not panic; observation does not change the job's result or retry policy.
     fn failed(&self, failure: &CompactionFailure);
+
+    /// Called when a rewrite refuses `file`, and again at an interval for as long as the catalog holds it.
+    fn refused(&self, file: &RefusedFile);
 }
 
 /// Logs each failure as one ERROR event whose fields are the failure's own.
@@ -71,5 +137,32 @@ impl CompactionObserver for LoggingCompactionObserver {
             permission_denied = failure.permission_denied, message_sha256 = failure.message_sha256.as_deref(),
             "Compaction job failed"
         );
+    }
+
+    fn refused(&self, file: &RefusedFile) {
+        tracing::error!(database = %file.database, table = %file.table.schema_and_table(), file = %file.file.file,
+            trie = %file.file.trie, recorded = file.file.recorded, read = file.file.read, code = crate::errors::UNACCOUNTED.name,
+            "{file}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_refusal_names_its_files_and_counts_after_it_crossed_the_wire() {
+        let name = PhysicalObjectName { database_id: uuid::Uuid::from_u128(0x4000_8000_0000_0000_0001), sequence: 7 }.history_name();
+        let file = UnaccountedFile::new(name, &"l00-rc-b07".parse().unwrap(), Some(5), Some(4)).unwrap();
+        let sent = UnaccountedFile::refuse("refused".into(), std::slice::from_ref(&file));
+        assert_eq!(sent.code, crate::errors::UNACCOUNTED);
+        let received: Anomaly = serde_json::from_slice(&serde_json::to_vec(&sent).unwrap()).unwrap();
+        let files = UnaccountedFile::refused_by(&received);
+        assert_eq!(files, [file]);
+        assert_eq!(files[0].name().unwrap(), name);
+        assert!(UnaccountedFile::refused_by(&crate::closed()).is_empty());
+
+        let shown = RefusedFile { database: uuid::Uuid::from_u128(1), table: TableRef::new("public", "docs"), file: files[0].clone() }.to_string();
+        assert!(shown.contains(&files[0].file) && shown.contains("records 5 rows") && shown.contains("read 4"), "{shown}");
     }
 }

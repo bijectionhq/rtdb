@@ -459,3 +459,38 @@ async fn a_never_placed_catalog_holds_no_masked_file_and_plans_no_materializatio
     assert!(!plain.holds_masked_files());
     assert!(available_jobs(&plain).await.unwrap().iter().all(|job| !job.is_mask_rewrite()));
 }
+
+/// The files each job takes, by sequence.
+fn taken(jobs: &[crate::CompactionJob]) -> Vec<Vec<u64>> {
+    jobs.iter().map(|job| job.names().map(|name| name.seq).collect()).collect()
+}
+
+#[tokio::test]
+async fn a_table_rolls_up_and_splits_past_a_file_no_rewrite_accounts_for() {
+    let table = TableRef::new("public", "foo");
+    let plan = async |files, withheld: &[u64]| {
+        let catalog = catalog(files);
+        let tries = catalog.tries(&table).await.unwrap();
+        let withheld = withheld.iter().map(|seq| name(*seq)).collect();
+        crate::plan_compaction_jobs(&tries, catalog.at(), false, None, &withheld, 0).unwrap()
+    };
+    let level_zero = || vec![file(1, 1, &[]), file(2, 0, &[]), file(3, 0, &[]), file(4, 0, &[])];
+    assert_eq!(taken(&plan(level_zero(), &[]).await), [vec![1, 2, 3, 4]]);
+    assert_eq!(taken(&plan(level_zero(), &[3]).await), [vec![1, 2, 4]], "the refused file waits alone");
+    assert_eq!(taken(&plan(level_zero(), &[1]).await), [vec![2, 3, 4]], "a refused root file does not hold level 0");
+    assert!(plan(level_zero(), &[2, 3, 4]).await.is_empty());
+
+    let split = || (1..=5).map(|seq| file(seq, 2, &[0])).chain([file(6, 0, &[])]).collect::<Vec<_>>();
+    assert_eq!(taken(&plan(split(), &[6]).await), [vec![1, 2, 3, 4]], "a refused level-0 file does not hold a split");
+    assert_eq!(taken(&plan(split(), &[2, 6]).await), [vec![1, 3, 4, 5]]);
+}
+
+#[tokio::test]
+async fn a_file_a_roll_up_went_past_is_later_merged_under_a_key_of_its_own() {
+    let catalog = catalog(vec![file(3, 0, &[]), file(4, 1, &[])]);
+    let tries = catalog.tries(&TableRef::new("public", "foo")).await.unwrap();
+    let jobs = crate::plan_compaction_jobs(&tries, catalog.at(), false, None, &Default::default(), 0).unwrap();
+    let [job] = jobs.as_slice() else { panic!("one roll-up") };
+    assert_eq!(job.output().through(), Version(4));
+    assert!(job.output().epoch() > catalog.at().0, "the earlier outputs of the same positions keep their keys");
+}

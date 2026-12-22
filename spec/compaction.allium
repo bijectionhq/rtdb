@@ -121,6 +121,16 @@ rule PlanAvailableJob {
     -- A rewrite publishes only when it accounts for every row its inputs record: each is in an output or left out for a reason the job was granted.
     -- The reasons are a cap, the cells another file is read for, a same-time write in a level-0 file, a passed retry horizon, an erasure mask, an erase the rewrite keeps, and the horizon.
     -- A row lost for no reason, a page not read or an input not counted refuses the rewrite with rtdb.maintenance/unaccounted-row, and its inputs stay live.
+    -- The rows the output files record must also be the rows kept, because the next rewrite is held to those counts.
+    -- The refusal names each input at fault with the rows it records and the rows read, or every input when only the outputs disagree.
+    -- The node that plans the database raises rtdb_rewrite_unaccounted_total with the database, the table, the file and both counts.
+    -- It raises it again at most once a minute while the catalog holds the file, and stops when the file is merged or gone.
+    -- That node leaves a refused file out of every compaction job for an hour, then lets one plan take it, and a new process tries it at once.
+    -- The request carries the files left out, so the worker plans the same job.
+    -- Roll-ups and current splits go past a file left out, as they go past a tainted file without a mask, and such a job has no horizon.
+    -- A historical window never spans a file left out, and a pruning rewrite of its table waits.
+    -- A roll-up that later takes such a file takes an epoch above its planning base when an earlier roll-up ended at the same position.
+    -- A refused level-0 file keeps its level-0 place, so the table's writes and erasures are refused only when refused files fill level 0.
     -- This selection confers no additional pruning or retirement authority.
     when: JobPlanned(compactor, job)
     requires: not compactor.catalog.retired

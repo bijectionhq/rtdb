@@ -6,6 +6,9 @@
 //! [`Accounted::covers`]: every input was counted, and the files hold as many rows as were kept. A row lost for no reason,
 //! a page not read and an input not counted each fail one of them, and the inputs then stay live.
 //!
+//! The count a file records is of the whole file, so a job reads the whole of each input: its partition is that of its
+//! inputs, never a part of it. A job over a part would be refused, falsely.
+//!
 //! `RTDB.Repr.Account` says what the counts give. `verification/verus/compaction_step` mounts this file.
 
 #![allow(unexpected_cfgs)]

@@ -9,11 +9,11 @@
 //! Each job's output is a publication of its own, sealed under a new keyring of the root's fork family; the worker
 //! records the output's object names in that keyring before it hands the `Publish` to the writer.
 
-use std::sync::{Arc, Mutex};
+use std::{collections::BTreeSet, sync::{Arc, Mutex}};
 
 use futures::TryStreamExt;
 use logkeeper_contract::effects::Monotonic;
-use {rtdb_value::object::ObjectRef, rtdb_keys::names::LineageId, rtdb_budget::memory::MemoryBudget};
+use {rtdb_value::object::{ObjectName, ObjectRef}, rtdb_keys::names::LineageId, rtdb_budget::memory::MemoryBudget};
 use rtdb_fold_core::erasure::{ErasurePolicy, LedgerMark, LineageErasures};
 use rtdb_fold_persisted::catalog::{BoundedCatalog, PageCache, roots::FollowedSuccessors};
 use rtdb_catalog::{Decision, ErasureBehind, ErasureBehindRegistry, ErasureStep, Successors};
@@ -134,6 +134,8 @@ pub struct DomainJobs {
     removal: Removal,
     /// The erase job's evidence a cold manifest's erase settlement waits on.
     coverage: Arc<dyn ErasureCoverage>,
+    observer: Arc<dyn crate::CompactionObserver>,
+    refusals: super::refusals::Refusals,
 }
 
 /// The time the physical removal is judged on (SHARD-v2 §5.1 K11, X20): the keepers' witness through the effects port, the same
@@ -279,6 +281,41 @@ impl DomainJobs {
     /// What a job of `chain` planned now applies of its ledgers: the erases that reads apply, no more.
     async fn counted_erases(&self, chain: &[Uuid]) -> Result<LedgerMark> {
         erase_ledger::mark(self.store.as_ref(), self.domain.as_str(), self.masking_marks.as_ref(), chain).await
+    }
+
+    /// Reports this node's failed jobs and refused files to `observer`, which by default logs them.
+    pub fn with_observer(mut self, observer: Arc<dyn crate::CompactionObserver>) -> Self {
+        self.observer = observer;
+        self
+    }
+
+    pub(super) fn observer(&self) -> &dyn crate::CompactionObserver { self.observer.as_ref() }
+
+    /// Reports each file `error` refuses of `request`'s table and leaves it out of the next plans. Any other error does
+    /// nothing. Every caller that asks for a compaction to be built hands its error here.
+    pub fn note_refusal(&self, request: &JobRequest, error: &Anomaly) {
+        let JobKind::Compaction { table, .. } = &request.job else { return };
+        for file in crate::UnaccountedFile::refused_by(error) {
+            let refused = crate::RefusedFile { database: Uuid::from_bytes(request.database_id), table: table.clone(), file };
+            self.observer.refused(&refused);
+            if let Ok(name) = refused.file.name() { self.refusals.note(name, refused, self.monotonic.now()); }
+        }
+    }
+
+    /// Whether a refused file of `db_id` waits for its next attempt or report, so that an idle database is planned again.
+    pub(super) fn refuses(&self, db_id: Uuid) -> bool { !self.refusals.tables(db_id).is_empty() }
+
+    /// The files of `catalog` no job may take now. Reports again those that are due and forgets those that are gone.
+    async fn withheld(&self, db_id: Uuid, catalog: &BoundedCatalog) -> Result<BTreeSet<ObjectName>> {
+        let mut live = BTreeSet::new();
+        for table in self.refusals.tables(db_id) {
+            if catalog.table_catalog().entry(&table).is_some() {
+                live.extend(catalog.tries(&table).await?.files().iter().map(|file| file.meta.object.name));
+            }
+        }
+        let review = self.refusals.review(db_id, &live, self.monotonic.now());
+        for refused in &review.due { self.observer.refused(refused); }
+        Ok(review.withheld)
     }
 
     pub fn with_merge_config(mut self, config: MergeConfig) -> Self {
@@ -441,13 +478,15 @@ impl DomainJobs {
         ).await?);
         let (hits, exclusive) = self.removal_standing(db_id, &catalog, &erased, evaluate).await?;
         let cold = self.merge_config.cold_tier.map(|policy| (policy, self.merge_config.cold_promotion_now));
+        let withheld = self.withheld(db_id, &catalog).await?;
+        let keys = withheld.iter().map(|name| rtdb_value::object::published_object_key(*name)).collect::<Result<Vec<_>>>()?;
         Ok(crate::job::plan_catalog_tables(
             &catalog, self.head_codec, Some(erased), root.compaction_horizon(), &hits, exclusive,
-            cold, root.turn, catalog.tables(),
+            cold, &withheld, root.turn, catalog.tables(),
         ).await?
             .iter()
             .filter(|job| includes(job))
-            .map(|job| JobRequest::compaction(*db_id.as_bytes(), root, ledger.clone(), job)).collect())
+            .map(|job| JobRequest::compaction(*db_id.as_bytes(), root, ledger.clone(), keys.clone(), job)).collect())
     }
 
     /// Cold-manifest offload requests offered at `root` of `db_id`: one request per table holding
@@ -584,13 +623,13 @@ impl DomainJobs {
     #[expect(clippy::too_many_arguments, reason = "the job's coordinates, each from a different source at the one caller")]
     async fn build_compaction(
         &self, root: JobRoot, head: &HeadState, erased: Arc<LineageErasures>, table: &TableRef, output: &str,
-        store: &Arc<UnitStore>, cancellation: &CancellationToken,
+        withheld: &BTreeSet<ObjectName>, store: &Arc<UnitStore>, cancellation: &CancellationToken,
     ) -> Result<Option<PublishRecord>> {
         let catalog = head.catalog();
         let hits = self.removal.purge.scan_table(catalog, table, &erased, &self.store, &self.memory).await?;
         let cold = self.merge_config.cold_tier.map(|policy| (policy, self.merge_config.cold_promotion_now));
         let Some(job) = offered_compaction_with_cold(
-            catalog, self.head_codec, Some(erased), table, output, root.compaction_horizon(), &hits, cold, root.turn,
+            catalog, self.head_codec, Some(erased), table, output, root.compaction_horizon(), &hits, cold, withheld, root.turn,
         ).await? else { return Ok(None); };
         let value = partition_at(head, root.frontier())?;
         let storage = self.section_storage();
@@ -854,7 +893,7 @@ impl DomainJobs {
             .with_lineage_erasures(Arc::clone(&erased));
         let store = &publication.store;
         let reply = match job {
-            JobKind::Compaction { table, output } => self.build_compaction(root, &head, erased, table, output, store, cancellation).await?
+            JobKind::Compaction { table, output } => self.build_compaction(root, &head, erased, table, output, &request.withheld_names()?, store, cancellation).await?
                 .map_or(JobReply::NotOffered, JobReply::Built),
             JobKind::Artefact { .. } => self.build_artefact(partition_at(&head, root.frontier())?, job, store, cancellation).await?
                 .map_or(JobReply::NotOffered, JobReply::Built),
