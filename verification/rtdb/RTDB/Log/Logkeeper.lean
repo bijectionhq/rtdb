@@ -80,7 +80,7 @@ theorem Numbered.next (inj : ChainInjective H) {a b : Sys Nat W R X} (reach : Re
     (x : Numbered D a) (step : Step H d0 a b ∨ b = a) :
     ∃ y : Numbered D b, HistoryRunSteps H d0 a x.tenure x.sync b y.tenure y.sync := by
   rcases step with step | rfl
-  swap
+  rotate_left 1
   · exact ⟨x, .refl _ _⟩
   by_cases same : b.installed = a.installed
   · obtain ⟨tenure, sync, run⟩ :=
@@ -2112,7 +2112,8 @@ theorem Prefix.writerPacket {a : Sys Nat W R X} (origin : Prefix H d0 key a)
       after.facts = fact :: before.facts ∧ fact.time = before.now ∧
       before.installed expected.segment = some t ∧ Quorum ev.gen.members fact.A ∧
       ∀ k ∈ ev.gen.members, fact.A k = true → p ≤ before.aacc k expected.segment := by
-  obtain ⟨run, held, endpoint, short⟩ := PacketOpening.sent_position ev prior index
+  obtain ⟨run, held, endpoint, short⟩ :=
+    PacketOpening.sent_position (hash := RunHash.all plainHash) ev prior index
   have last := ev.sealLast.trans ev.factEnd
   obtain ⟨_, _, unique⟩ := packetMember run held.1 (endpoint.trans last.symm) short
   obtain ⟨before, after, g, t, root, step, tail, added, time, gen, installed, quorum, accepted, _⟩ :=
@@ -2703,7 +2704,7 @@ theorem Timeline.replacedMember (line : Timeline H d0 key states)
 theorem Timeline.openPagePosition (line : Timeline H d0 key states)
     (inj : ChainInjective H) {i j : Nat} (le : i ≤ j)
     {S : Nat} {commits : List C}
-    (hs : (states i).sealed S = some sr) (hg : (states i).gen S = some g)
+    (hs : (states i).sealed S = some sr) (_hg : (states i).gen S = some g)
     (covered : batch.last ≤ sr.E) (accepted : batch.Accepted H d0 g.base ((states i).log S))
     (signed : authentic g.writer S batch)
     (size : commits.length = batch.last - batch.previousLast)
