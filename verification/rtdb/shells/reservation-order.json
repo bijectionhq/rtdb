@@ -146,7 +146,7 @@
       ],
       "require": {
         "a ticket must carry the authority issued lapse": "Some\\(turn\\) if turn\\.principal == principal && turn\\.lapse == ticket\\.lapse => Ok\\(Some\\(ticket\\.sequence\\)\\)",
-        "A widened footprint holds every table and every section the original depends on": "tables\\.insert\\(table\\.clone\\(\\)\\);[\\s\\S]*?for\\s+section\\s+in\\s+dependency\\.sections\\(\\)\\s+\\{\\s+tables\\.extend\\(TableName::new\\(\\&section\\.table\\.schema,\\s+\\&section\\.table\\.table\\)\\);\\s+sections\\.entry\\(section\\.clone\\(\\)\\)\\.or_insert_with\\(\\|\\|\\s+table\\.clone\\(\\)\\);\\s+\\}[\\s\\S]*?rows\\.chain\\(entries\\)\\.collect\\(\\)",
+        "A widened footprint holds every table and every section the original depends on": "table: &one\\.predicate\\(\\)\\.table,[\\s\\S]*?dependency\\.sections\\(\\)\\s*\\.map\\(\\|section\\| \\(section, TableName::new\\(&section\\.table\\.schema, &section\\.table\\.table\\)\\)\\)\\.collect\\(\\),[\\s\\S]*?let \\(tables, sections\\) = named::named\\(&held\\);\\s*let \\(tables, sections\\) = \\(BTreeSet::from_iter\\(tables\\), BTreeSet::from_iter\\(sections\\)\\);[\\s\\S]*?rows\\.chain\\(entries\\)\\.collect\\(\\)",
         "A widened section is held over its whole range": "vec!\\[crate::seek::whole_range\\(\\)\\]"
       }
     },
@@ -554,6 +554,14 @@
       ],
       "require": {
         "Every root is read back before a page of it is stored": "catalog\\.require_delta\\(since, through\\)\\?;\\s*catalog\\.require_openable\\(\\)\\?;\\s*let mut candidate"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/index-witness/src/witness.rs"
+      ],
+      "require": {
+        "A census interval stands beside no other dependency, whether it is built or decoded": "deserialize_with = \\\"decode_projections\\\"[\\s\\S]*?projections\\.len\\(\\) <= 1 \\|\\| !projections\\.iter\\(\\)\\.any\\(\\|projection\\| projection\\.sections\\.is_census\\(\\)\\)[\\s\\S]*?if !census_alone\\(&projections\\) \\{\\s*return Err\\([\\s\\S]*?pub fn with_membership\\([\\s\\S]*?self\\.add\\(ProjectionFootprint \\{[\\s\\S]*?fn add\\([\\s\\S]*?assert!\\(census_alone\\(&self\\.projections\\),[\\s\\S]*?pub fn combine\\([\\s\\S]*?self\\.add\\(projection\\);"
       }
     }
   ]

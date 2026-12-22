@@ -1,0 +1,67 @@
+{
+  "summary": "What a widened footprint names. A turn from before an erase is redeemed for a footprint of whole tables and whole index sections: it names the table of every guard, every section the guard depends on, and the table each section indexes.",
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "caller_sources": [
+    "rust/crates/typed/src/reservation.rs"
+  ],
+  "required_functions": {
+    "proof::named::pushed": "rust/crates/typed/src/reservation/named.rs",
+    "proof::named::named": "rust/crates/typed/src/reservation/named.rs",
+    "proof::a_commit_that_reaches_a_guard_reaches_the_widened_turn": "verification/verus/widened_turn/proof.rs"
+  },
+  "controls": {
+    "omit_a_section": {
+      "defect": "A widened footprint does not name a section that a guard reads.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/reservation/named.rs",
+          "find": "sections.push((section.0, one.table));",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/reservation/named.rs",
+          "function": "named",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "omit_the_table_a_section_indexes": {
+      "defect": "A widened footprint does not name the table of a section that a guard reads.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/reservation/named.rs",
+          "find": "tables.push(own);",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/reservation/named.rs",
+          "function": "named",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "omit_a_guards_table": {
+      "defect": "A widened footprint does not name the table of a guard.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/reservation/named.rs",
+          "find": "tables.push(one.table);",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/reservation/named.rs",
+          "function": "named",
+          "category": "invariant not satisfied before loop"
+        }
+      ]
+    }
+  }
+}

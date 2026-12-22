@@ -758,20 +758,12 @@ class HistoryShellTests(ShellCase):
                                                                              "        let materialized")),
             ("projected histories read needed unit attachments and return the requested projection",
              ("for column in &extra { let _ = cells.remove(*column); }\n"
-              "                    }\n"
-              "                    visit(event)\n"
               "                }\n"
-              "                _ => Ok(()),\n"
-              "            }\n"
-              "        };\n"
-              "        self.visit_source_rows("), ("for column in &extra {  }\n"
-                                                "                    }\n"
-                                                "                    visit(event)\n"
-                                                "                }\n"
-                                                "                _ => Ok(()),\n"
-                                                "            }\n"
-                                                "        };\n"
-                                                "        self.visit_source_rows(")),
+              "                event\n"), ("for column in &extra {  }\n"
+                                          "                }\n"
+                                          "                event\n")),
+            ("a row that a read or a rebuild judges is masked by its erasures first",
+             "masked_stored_event(erased, table, event).ok_or(RebuildReason::Masked)?;", "event;"),
             ("projected histories read needed unit attachments and return the requested projection",
              "admitted(row.batch.view().read_event_with_put_columns(row.row, source_columns)?)?;",
              "admitted(row.batch.view().read_event_with_put_columns(row.row, put_columns)?)?;"),

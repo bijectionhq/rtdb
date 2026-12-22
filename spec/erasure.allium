@@ -1075,6 +1075,7 @@ rule PurgeWaitsForTurns {
     -- A lifetime would not have been enough either. The redemption's frame lies after the erase, where the frame review does not look, and from the log it could still reach a root after the erase was reported purged.
     -- Where an erase, own or reflected through a lineage mask, lies above the conflict's deciding predecessor, the redemption records the widened footprint: every row of each table and every entry of each index section the conflict depended on, and no place, key, filter or value (typed `Footprint::widened`).
     -- Every commit that would change the original footprint changes the widened one, so every commit that would yield still yields (RTDB.Writer.WidenedTurn).
+    -- A census interval is the only dependency of its footprint. One combined with another is refused where it is built and where it is decoded.
     -- The holder keeps its turn. Other writers of those tables yield to it until it ends or lapses, at most one attempt lease.
     -- So neither the log frame of that redemption nor a later root names an erased key, and the review need not wait for it.
     when: MemberImagesRetired(member, erase)

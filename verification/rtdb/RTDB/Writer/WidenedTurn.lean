@@ -14,10 +14,11 @@ instant admits is an arbitrary test, so the law holds for any of them. These fac
 
 * The statistics of a text answer and the member counts of a registry range move only by the weights of the entries they
   are given. Without an entry they stand.
-* A census interval stands alone in its footprint. `DerivedFootprint::place_census_range` is its only constructor, and
-  no caller combines its result. A combined one would answer every commit.
-* `widened` keeps one section entry per section, for the first footprint that names it. Here every one is kept. The
-  table of that entry adds nothing, since each table has an entry of its own.
+* A census interval stands alone in its footprint. `DerivedFootprint` refuses to add another dependency to one, and refuses
+  the bytes of one that has another.
+
+`widen` names what `reservation/named.rs` returns, which `Footprint::widened` turns into guards. The Verus area
+`widened_turn` checks that step.
 -/
 
 namespace RTDB.Writer.WidenedTurn

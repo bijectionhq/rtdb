@@ -121,10 +121,27 @@ fn compact_witness_encoding() -> impl Options {
 }
 
 /// The signed-section dependencies of one read.
+///
+/// A place census is judged by its own rule and not by the signed matcher, so its premise is always the only projection
+/// ([`census_alone`]). Every way to add a projection checks it, and so does a decode.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DerivedFootprint<A> {
+    #[serde(deserialize_with = "decode_projections", bound(deserialize = "A: Deserialize<'de>"))]
     projections: Vec<ProjectionFootprint<A>>,
     total_time: Option<TotalTime>,
+}
+
+/// Whether no census premise stands beside another projection.
+fn census_alone<A>(projections: &[ProjectionFootprint<A>]) -> bool {
+    projections.len() <= 1 || !projections.iter().any(|projection| projection.sections.is_census())
+}
+
+fn decode_projections<'de, D: serde::Deserializer<'de>, A: Deserialize<'de>>(bytes: D) -> std::result::Result<Vec<ProjectionFootprint<A>>, D::Error> {
+    let projections = Vec::deserialize(bytes)?;
+    if !census_alone(&projections) {
+        return Err(serde::de::Error::custom("a place census stands beside another dependency"));
+    }
+    Ok(projections)
 }
 
 /// The evaluation clock and first possible time-only change of a total over the captured cut.
@@ -174,6 +191,8 @@ impl<A> Sections<A> {
         };
         single.into_iter().chain(partitions.into_iter().flat_map(BTreeMap::keys))
     }
+
+    fn is_census(&self) -> bool { matches!(self, Self::PlaceCensus(_) | Self::PlaceCensusRange(_)) }
 
     fn allows_coalescing(&self) -> bool {
         matches!(self, Self::OrderedRanges(_) | Self::ExactVector(_) | Self::Partitioned(_) | Self::PlaceCensus(_) | Self::PlaceCensusRange(_))
@@ -434,11 +453,17 @@ impl<A: Clone> DerivedFootprint<A> {
     }
 
     pub fn with_membership(mut self, membership: MembershipRange) -> Self {
-        self.projections.push(ProjectionFootprint {
+        self.add(ProjectionFootprint {
             keys: Arc::new(Footprint::keys(vec![membership.range.clone()])),
             sections: Arc::new(Sections::Membership(membership)), epochs: Arc::default(), live_at: None,
         });
         self
+    }
+
+    /// The one way a footprint gains a further projection.
+    fn add(&mut self, projection: ProjectionFootprint<A>) {
+        self.projections.push(projection);
+        assert!(census_alone(&self.projections), "a place census takes no other dependency");
     }
 
     pub fn membership(&self) -> Option<&MembershipRange> {
@@ -576,7 +601,7 @@ impl<A: Clone> DerivedFootprint<A> {
             {
                 continue;
             }
-            self.projections.push(projection);
+            self.add(projection);
         }
         self
     }
@@ -974,6 +999,32 @@ mod tests {
         assert_eq!(held.membership_destinations().unwrap(), BTreeSet::from([b"exact".to_vec(), b"scope\0one".to_vec()]));
         assert_eq!(DerivedFootprint::<()>::rows(BTreeSet::new(), None)
             .with_membership(membership).membership_destinations(), Some(BTreeSet::new()));
+    }
+
+    #[test]
+    fn a_place_census_stands_beside_no_other_dependency() {
+        let table = TableRef::new("app", "data");
+        let range = || prefix_range(ordered_place(b"place"));
+        let hold = PlaceCensusHold { name: "held".into(), opened: Version(2), from: Version(1) };
+        let census = DerivedFootprint::<()>::place_census_range(table.clone(), 1, [0; 32], range(), hold);
+        let whole = DerivedFootprint::<()>::place_census(table.clone(), 1, [0; 32]);
+        let other = DerivedFootprint::ranges(SectionKey { table, identity: [8; 32], generation: 1 }, vec![range()]);
+        for census in [census, whole] {
+            let alone = witness_encoding().serialize(&census).unwrap();
+            assert_eq!(witness_encoding().deserialize::<DerivedFootprint<()>>(&alone).unwrap(), census);
+            for (left, right) in [(&census, &other), (&other, &census)] {
+                let built = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| left.clone().combine(right.clone())));
+                assert!(built.is_err(), "no caller builds one");
+                let forged = DerivedFootprint {
+                    projections: left.projections.iter().chain(&right.projections).cloned().collect(), total_time: None,
+                };
+                let bytes = witness_encoding().serialize(&forged).unwrap();
+                assert!(witness_encoding().deserialize::<DerivedFootprint<()>>(&bytes).is_err(), "no decode admits one");
+            }
+        }
+        let pair = other.clone().combine(other);
+        let bytes = witness_encoding().serialize(&pair).unwrap();
+        assert_eq!(witness_encoding().deserialize::<DerivedFootprint<()>>(&bytes).unwrap(), pair);
     }
 
     #[test]

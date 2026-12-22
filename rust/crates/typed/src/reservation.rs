@@ -13,6 +13,8 @@ use rtdb_value::{error::{ReservationStock, ReservationStockExhaustion}, hash::Di
 
 use crate::{filter::Predicate, model::TableName, submit::TableChanges, summary_witness::SummaryWitness};
 
+mod named;
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Limits {
     pub outstanding: NonZeroU32,
@@ -270,20 +272,19 @@ impl Footprint {
         let every = |table: TableName| Predicate {
             table, places: Default::default(), families: Default::default(), valid: crate::filter::ValidSelect::All, filter: None,
         };
-        let mut tables = BTreeSet::new();
-        let mut sections = BTreeMap::new();
-        for footprint in footprint {
-            let table = &footprint.predicate().table;
-            tables.insert(table.clone());
-            let Self::Signed { dependency, .. } = footprint else { continue };
-            for section in dependency.sections() {
-                tables.extend(TableName::new(&section.table.schema, &section.table.table));
-                sections.entry(section.clone()).or_insert_with(|| table.clone());
-            }
-        }
-        let rows = tables.into_iter().map(|table| Self::Predicate(every(table)));
+        let held: Vec<_> = footprint.iter().map(|one| named::Held {
+            table: &one.predicate().table,
+            sections: match one {
+                Self::Signed { dependency, .. } => dependency.sections()
+                    .map(|section| (section, TableName::new(&section.table.schema, &section.table.table))).collect(),
+                Self::Predicate(_) => Vec::new(),
+            },
+        }).collect();
+        let (tables, sections) = named::named(&held);
+        let (tables, sections) = (BTreeSet::from_iter(tables), BTreeSet::from_iter(sections));
+        let rows = tables.into_iter().map(|table| Self::Predicate(every(table.clone())));
         let entries = sections.into_iter().map(|(section, table)| Self::Signed {
-            predicate: every(table), dependency: DerivedFootprint::ranges(section, vec![crate::seek::whole_range()]),
+            predicate: every(table.clone()), dependency: DerivedFootprint::ranges(section.clone(), vec![crate::seek::whole_range()]),
         });
         rows.chain(entries).collect()
     }
