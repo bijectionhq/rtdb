@@ -2324,3 +2324,7 @@ Written, not run (no cargo, no terraform under the owner rule):
   The bound comparisons now go byte by byte over at most 64 bytes per key; the flush cost is unmeasured.
 - verify(recovery): the frame of a root object has one reading (`durable_roots/object_frame.rs`). Unexecuted.
   Owes the `root_frame` area with its three controls and `cargo test -p rtdb-fold-persisted durable_roots`. The bytes of the format are unchanged.
+- fix(tx): every head installed over another keeps the keeper bound the replaced head folded, and a replaced pipeline must cover it.
+  Nothing was compiled, proved or run. Owes `cargo test --locked -p rtdb-fold-persisted -p rtdb-tx -p rtdb-writer`,
+  `run_area.py retry_identity` and `run_area.py receipt_lifetime`, each with the controls `replacement_forgets_floor` and `silent_replacement_covers`,
+  `lake build RTDB.Core.DecidedOnce`, and the shell gates `window-pending` and `multi-replay`.

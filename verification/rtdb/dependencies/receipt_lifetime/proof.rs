@@ -401,6 +401,28 @@ fn compacted_retry<'a, U>(
     }
 }
 
+/// One replacement of a serving head, whatever floor it was built with. A key that some compaction may have dropped under
+/// the replaced head stays refused, so its empty slot is never decided afresh. The step composes over any number of
+/// replacements, because the new head covers the old one's floor.
+fn replaced_head_refuses<'a, U>(
+    scope: Scope<'_>, key: &ledger::RetryIdentity, planned: Timestamp, held: Option<Timestamp>, built: Option<Timestamp>,
+    span: (u64, u32), restores: Restores<'_>, history: &'a [Event<Recorded, U>],
+    valid: i64, system: Option<i64>, intent: [u8; 32],
+)
+    requires
+        key.valid(), restores.admitted(),
+        held matches Some(lo) && planned.0 <= lo.0,
+{
+    let prior = witness::HeadWitness(held);
+    let mut next = witness::HeadWitness(built);
+    if let Some(lo) = next.owes(prior) { next.witness(lo); }
+    assert(witness::covering(next.0, held));
+    if ledger::expired(key.horizon(), Some(planned)) {
+        let out = retry_after_reopen(scope, key, next.0, span, restores, history, valid, system, intent);
+        assert(out == Ok(ReceiptStep::KeyExpired));
+    }
+}
+
 /// Exact floor requirement for a particular reclaimed key. Every
 /// smaller floor, including silence, turns an empty slot into Proceed
 /// at this comparison step, even for zero retention.

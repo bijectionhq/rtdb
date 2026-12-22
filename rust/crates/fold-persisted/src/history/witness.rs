@@ -30,6 +30,11 @@ pub(super) open spec fn combine(prior: Option<Timestamp>, lo: Timestamp) -> Opti
     }
 }
 
+/// `next` refuses every key that `held` refuses.
+pub(super) open spec fn covering(next: Option<Timestamp>, held: Option<Timestamp>) -> bool {
+    held matches Some(h) ==> (next matches Some(n) && h.0 <= n.0)
+}
+
 } // verus!
 
 impl HeadWitness {
@@ -42,6 +47,29 @@ impl HeadWitness {
             if prior.0 >= lo.0 { return; }
         }
         self.0 = Some(lo);
+    }
+
+    /// Whether this bound is at least the one `held` folded.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out == covering(self.0, held.0),
+    ))]
+    pub(crate) fn covers(&self, held: HeadWitness) -> bool {
+        match (self.0, held.0) {
+            (_, None) => true,
+            (None, Some(_)) => false,
+            (Some(next), Some(prior)) => prior.0 <= next.0,
+        }
+    }
+
+    /// The bound a head replacing one that folded `held` must still fold. Compaction drops the receipt of a bounded key
+    /// once a published root reaches its horizon, so a head that forgot the bound would decide such a key a second time.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            out is None <==> covering(self.0, held.0),
+            out matches Some(lo) ==> held.0 == Some(lo) && combine(self.0, lo) == held.0,
+    ))]
+    pub(crate) fn owes(&self, held: HeadWitness) -> Option<Timestamp> {
+        if self.covers(held) { None } else { held.0 }
     }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>

@@ -101,6 +101,8 @@
     "proof::expiry_after_restart": "verification/verus/retry_identity/proof.rs",
     "proof::witness::HeadWitness::witness": "rust/crates/fold-persisted/src/history/witness.rs",
     "proof::witness::HeadWitness::persisted": "rust/crates/fold-persisted/src/history/witness.rs",
+    "proof::witness::HeadWitness::covers": "rust/crates/fold-persisted/src/history/witness.rs",
+    "proof::witness::HeadWitness::owes": "rust/crates/fold-persisted/src/history/witness.rs",
     "proof::witness::reopened": "rust/crates/fold-persisted/src/history/witness.rs",
     "proof::ledger::split_derived": "rust/crates/value/src/retry_identity/ledger.rs",
     "proof::unique_address": "verification/verus/retry_identity/proof.rs",
@@ -128,6 +130,40 @@
     "proof::stock::part_charge": "rust/crates/writer/src/publication/stock.rs"
   },
   "controls": {
+    "replacement_forgets_floor": {
+      "defect": "A replacement head keeps its own weaker floor, so a compacted key is decided again.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/witness.rs",
+          "find": "if self.covers(held) { None } else { held.0 }",
+          "replace": "None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/witness.rs",
+          "function": "owes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "silent_replacement_covers": {
+      "defect": "A replacement without any clock evidence passes for one that holds the floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/witness.rs",
+          "find": "(None, Some(_)) => false",
+          "replace": "(None, Some(_)) => true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/witness.rs",
+          "function": "covers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "shorten_wait": {
       "defect": "Schedule the shorter of the backoff and the reply's retry floor.",
       "mutate": [

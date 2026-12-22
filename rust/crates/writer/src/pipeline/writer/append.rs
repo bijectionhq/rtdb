@@ -746,6 +746,7 @@ impl Publication {
         runtime: &dyn logkeeper_contract::effects::Monotonic,
     ) -> Result<Vec<Receipt>> {
         let before = pipeline.durable_position();
+        let bound = Arc::clone(&pipeline.durable().head().meta);
         let receipts = match self {
             Self::Reload(replacement) => {
                 *pipeline = replacement;
@@ -765,8 +766,10 @@ impl Publication {
             }
         };
         // The writer withdraws on this refusal, so a serving pipeline's durable state never lies below the prefix it was
-        // captured at.
-        if !crate::speculation::durable::forward(before, pipeline.durable_position()) {
+        // captured at, and it refuses every retry key the replaced state refused as expired.
+        if !crate::speculation::durable::forward(before, pipeline.durable_position())
+            || !pipeline.durable().head().meta.covers_witness_of(&bound)
+        {
             return Err(order_error("A publication must not move the durable state back"));
         }
         Ok(receipts)

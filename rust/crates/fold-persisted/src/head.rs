@@ -396,6 +396,15 @@ impl HeadState {
         self.following(Arc::clone(previous.catalog().successors()))
     }
 
+    /// This head refusing every retry key `previous` refuses as expired: a head that replaces another never forgets the
+    /// keeper bound compaction may already have dropped receipts under (`spec/transaction.allium`).
+    pub fn keeping_witness_of(self, previous: &HeadState) -> Self {
+        match self.meta.keeping_witness_of(&previous.meta) {
+            Some(meta) => self.with_meta(Arc::new(meta)),
+            None => self,
+        }
+    }
+
     /// Install a verified checkpoint. Only sketch adoption changed the
     /// prepared image's table statistics. Preserve the staged identities.
     pub fn with_checkpoint_image(

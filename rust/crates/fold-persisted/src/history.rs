@@ -1126,6 +1126,14 @@ impl Head<HostRegisters> {
         next
     }
 
+    /// This head with the keeper bound `held` folded, `None` where it already holds one at least as high.
+    pub fn keeping_witness_of(&self, held: &Self) -> Option<Self> {
+        self.index.witness.owes(held.index.witness).map(|lo| self.witnessed(lo))
+    }
+
+    /// Whether this head refuses every retry key the head `held` refuses as expired.
+    pub fn covers_witness_of(&self, held: &Self) -> bool { self.index.witness.covers(held.index.witness) }
+
     /// Folds one control section, which no transaction carries ([`IndexHead::is_control`]), logged at `version`. It
     /// routes through the same register operations [`Head::fold`] does, stamped at `version` so a pin records the
     /// version it was logged at, while the head's cut stays at the last transaction it folded: a control entry never

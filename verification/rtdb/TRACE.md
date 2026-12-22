@@ -1078,6 +1078,12 @@ The [history snapshots](../../rust/crates/fold-persisted/src/history/snapshots.r
 An idle Beacon can change the floor at a fixed cut. Replacing just that section could revive a slot or expire it early.
 Verus checks the [production witness](../../rust/crates/fold-persisted/src/history/witness.rs) and its projection to and from the optional signed word.
 `restart_each_frame` proves that after reopening at every frame the result is an actual input covering every other one.
+A retry past its horizon is refused only while the bound that let compaction drop its receipt still holds.
+A head becomes the transaction state's head at `TransactState::{fold_control, rebase, install_head, succeeding_writer}`, and each passes it through `HeadState::keeping_witness_of`, which folds the bound `HeadWitness::owes` still names.
+A pipeline replaced whole (`Publication::install`, `follow_successors`) is refused unless it covers the bound of the one it replaces.
+`replaced_head_refuses` in [receipt_lifetime](dependencies/receipt_lifetime/proof.rs) then answers a compacted key `KeyExpired` after any such replacement, whatever bound the replacement was built with.
+[DecidedOnce](RTDB/Core/DecidedOnce.lean) turns this into one decision per principal and key along each log, and shows the second decision a forgotten bound would allow.
+By source reading, not by a contract: an in-place restore keeps the register (`IndexHead::restore_in_place`), a fork child and an imported birth copy it from the image they read (`fork_child_at_root_with_valid_time`, `rebase_fork_birth`), a compaction is planned at the bound of the root whose files it reads, and a reopened state folds the same frames over its root.
 `expiry_after_restart` proves that a key expires exactly when the inherited witness or a subsequent frame reaches its deadline, and a fresh attempt reports that same deadline.
 The proof still needs the protobuf codec, the authenticity and selection of the root, faithful frame inputs and the correspondence of the birth coordinate.
 

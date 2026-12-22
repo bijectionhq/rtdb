@@ -63,6 +63,7 @@
     "proof::one_lapse": "verification/rtdb/dependencies/receipt_lifetime/proof.rs",
     "proof::retry_after_reopen": "verification/rtdb/dependencies/receipt_lifetime/proof.rs",
     "proof::compacted_retry": "verification/rtdb/dependencies/receipt_lifetime/proof.rs",
+    "proof::replaced_head_refuses": "verification/rtdb/dependencies/receipt_lifetime/proof.rs",
     "proof::reclaimed_floor": "verification/rtdb/dependencies/receipt_lifetime/proof.rs",
     "proof::one_decision": "verification/rtdb/dependencies/receipt_lifetime/proof.rs",
     "proof::lease::Lease::pending_at": "verification/rtdb/dependencies/receipt_lifetime/lease.rs",
@@ -78,6 +79,8 @@
     "proof::witnessed_time::witness_passed": "verification/rtdb/dependencies/receipt_lifetime/witnessed_time.rs",
     "proof::witnessed_time::witness_before": "verification/rtdb/dependencies/receipt_lifetime/witnessed_time.rs",
     "proof::witness::HeadWitness::persisted": "rust/crates/fold-persisted/src/history/witness.rs",
+    "proof::witness::HeadWitness::covers": "rust/crates/fold-persisted/src/history/witness.rs",
+    "proof::witness::HeadWitness::owes": "rust/crates/fold-persisted/src/history/witness.rs",
     "proof::witness::HeadWitness::witness": "rust/crates/fold-persisted/src/history/witness.rs",
     "proof::witness::reopened": "rust/crates/fold-persisted/src/history/witness.rs",
     "proof::deadline::checked_micros_up": "rust/crates/value/src/lapse/deadline.rs",
@@ -322,6 +325,40 @@
     "proof::deadline::answering": "rust/crates/value/src/lapse/deadline.rs"
   },
   "controls": {
+    "replacement_forgets_floor": {
+      "defect": "A replacement head keeps its own weaker floor, so a compacted key is decided again.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/witness.rs",
+          "find": "if self.covers(held) { None } else { held.0 }",
+          "replace": "None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/witness.rs",
+          "function": "owes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "silent_replacement_covers": {
+      "defect": "A replacement without any clock evidence passes for one that holds the floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/witness.rs",
+          "find": "(None, Some(_)) => false",
+          "replace": "(None, Some(_)) => true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/witness.rs",
+          "function": "covers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "opening_slot": {
       "defect": "Store the logical version instead of the physical position.",
       "mutate": [

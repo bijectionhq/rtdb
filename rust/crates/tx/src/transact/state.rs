@@ -1840,7 +1840,7 @@ impl TransactState {
     /// Carry forward the writer's erasure policy. A replacement with
     /// no successor catalog of its own follows the prior writer's catalog.
     pub fn succeeding_writer(mut self, previous: &Self) -> Self {
-        self.head = self.head.keeping_successors_of(&previous.head);
+        self.head = self.head.keeping_successors_of(&previous.head).keeping_witness_of(&previous.head);
         self.legal_erasure_bound = previous.legal_erasure_bound;
         self
     }
@@ -1854,7 +1854,7 @@ impl TransactState {
     pub fn fold_control(&mut self, fold: impl FnOnce(&DbHead) -> Result<DbHead>) -> Result<()> {
         let meta = Arc::new(fold(self.head.meta.as_ref())?);
         let raised = meta.raised_floor().filter(|raised| raised.time > self.head.catalog().fold().read_floor());
-        let mut head = self.head.clone().with_meta(meta);
+        let mut head = self.head.clone().with_meta(meta).keeping_witness_of(&self.head);
         if let Some(raised) = raised {
             let catalog = Arc::new(head.catalog().with_floor_raised(raised.time));
             head = head.with_catalog(catalog);
@@ -1873,7 +1873,7 @@ impl TransactState {
     pub fn rebase(&mut self, head: HeadState) -> Result<()> {
         if head_cut(&head) != self.cut() { return Err(invalid_record()); }
         let applied_version = self.head.applied_version();
-        let head = head.keeping_successors_of(&self.head);
+        let head = head.keeping_successors_of(&self.head).keeping_witness_of(&self.head);
         self.head = if head.applied_version() < applied_version {
             head.with_applied_version(applied_version)
         } else {
@@ -2111,6 +2111,7 @@ impl TransactState {
 impl TransactState {
     /// A rejected catalog step must leave the predecessor available for replay.
     fn install_head(&mut self, head: HeadState, taints: Vec<(rtdb_value::coord::Version, CatalogEvent)>, owed: Option<OwedNotice>) -> Result<()> {
+        let head = head.keeping_witness_of(&self.head);
         self.head = super::publication::apply_effects(head, taints, |candidate, (at, event)| {
             // A root cut while this erase was acknowledged folds its taint already: the cut's `RootPublish` follows it.
             if let CatalogEvent::Erase(taint) = &event

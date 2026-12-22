@@ -5,6 +5,7 @@ import RTDB.Core.ChangePosting
 import RTDB.Core.Fold
 import RTDB.Core.Control
 import RTDB.Core.Resolve
+import RTDB.Core.DecidedOnce
 import RTDB.Core.AdmissionQuotient
 import RTDB.Core.Encoding
 import RTDB.Core.Subset

@@ -302,7 +302,9 @@ impl ErasureWork<'_> {
         self.database.seat.phase.ready_mut().ok_or_else(rtdb_log::no_writer)?.transactions.rebase(followed)?;
         let pipeline = self.database.write_view().new_pipeline()?;
         let writer = self.database.seat.phase.writer_mut().ok_or_else(rtdb_log::no_writer)?;
-        if !crate::speculation::durable::forward(writer.pipeline.durable_position(), pipeline.durable_position()) {
+        if !crate::speculation::durable::forward(writer.pipeline.durable_position(), pipeline.durable_position())
+            || !pipeline.durable().head().meta.covers_witness_of(&writer.pipeline.durable().head().meta)
+        {
             return Err(Anomaly::from_code(
                 rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A followed pipeline must not move the durable state back",
             ));
