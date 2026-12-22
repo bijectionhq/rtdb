@@ -154,7 +154,7 @@ mod replay { pub type RecordedDecision = crate::Payload<23>; }
 // The pack rule and the evidence that due packs were kept are checked verbatim.
 #[path = "../../../rust/crates/writer/src/pipeline/cut_evidence/packs.rs"]
 mod packs;
-use packs::{FullEvidence, RolledEvidence, obligations, packs_due};
+use packs::{FullEvidence, PackSpan, RolledEvidence, obligations, packs_due};
 #[path = "../../../rust/crates/writer/src/pipeline/writer/stages/publish_order.rs"]
 mod publish_order;
 #[path = "../../../rust/crates/writer/src/pipeline/writer/stages/answer.rs"]
@@ -899,27 +899,28 @@ fn installed_is_acknowledged<R, Read, I, Matches>(
 
 /// The publish path's stage order, composed as `publish_staged_with_evidence` threads it. A group is confirmed for
 /// acknowledgement exactly when its sending seat owned it before install, the writer at its own epoch is current after
-/// install, the packs its commit from `before` on the segment after `base` makes due were kept by that writer (the full
-/// packs through the group's own end), and the seat owned the same group again afterwards. The due packs are decided by
+/// install, the packs its commit from `before` on `segment`, whose records start after `base`, makes due were kept by that
+/// writer for the group's database (those of every segment fenced before `segment`, and the full packs of `segment` through
+/// the group's own end), and the seat owned the same group again afterwards. The due packs are decided by
 /// the shared rule over the group's own end, so no caller chooses which obligations to discharge. The confirmed token
 /// names that group: its database, interval and epoch.
 fn publish_stages(
-    group: &Settled, first: (bool, bool), current: Option<WriterEpoch>, before: Lsn, base: Lsn,
+    group: &Settled, first: (bool, bool), current: Option<WriterEpoch>, before: Lsn, segment: u128, base: Lsn,
     rolled: Option<RolledEvidence>, full: Option<FullEvidence>, second: (bool, bool),
 ) -> (out: Option<publish_order::ConfirmedNow>)
     ensures
         out.is_some() == (first.0 && first.1 && current == Some(group.tenure())
             && (obligations(before.0, group.end().0, base.0).0 ==>
-                (rolled matches Some(r) && r.writer() == group.tenure().0))
+                (rolled matches Some(r) && publish_order::fenced_packs(r, *group, segment)))
             && (obligations(before.0, group.end().0, base.0).1 ==>
-                (full matches Some(f) && f.covers() == (group.tenure().0, group.end().0)))
+                (full matches Some(f) && f.covers() == publish_order::own_packs(*group, segment)))
             && second.0 && second.1),
         out matches Some(confirmed) ==> confirmed.group() == *group,
 {
     let owned = match publish_order::owned(group, first.0, first.1) { Some(owned) => owned, None => return None };
     let installed = owned.installed();
     let authorized = match installed.authorized(current) { Some(authorized) => authorized, None => return None };
-    let due = authorized.due(before, base);
+    let due = authorized.due(before, segment, base);
     let (rolled_due, full_due) = (due.rolled(), due.full());
     assert(rolled_due == (before.0 <= base.0));
     let kept = match due.kept(rolled, full) { Some(kept) => kept, None => return None };
@@ -939,7 +940,7 @@ fn publish_stages(
 fn answered_is_judged<R, Read: Fn(&R) -> (Lsn, [u8; 32])>(
     cut: Cut, head: Lsn, frames: Vec<Frame<Append>>, tail: [u8; 32],
     settled: &[R], read: Read, model: Ghost<spec_fn(R) -> (Lsn, [u8; 32])>,
-    first: (bool, bool), current: Option<WriterEpoch>, base: Lsn,
+    first: (bool, bool), current: Option<WriterEpoch>, segment: u128, base: Lsn,
     rolled: Option<RolledEvidence>, full: Option<FullEvidence>, second: (bool, bool),
     serving: Option<WriterEpoch>, acknowledged: Lsn,
     receipt: receipt::Receipt, offset: i64,
@@ -961,7 +962,7 @@ fn answered_is_judged<R, Read: Fn(&R) -> (Lsn, [u8; 32])>(
     let bound = #[verus_spec(with model)] bind_settled(cut, head, frames, tail, settled, read);
     let batch = match bound { Some(batch) => batch, None => return None };
     let group = batch.settled();
-    let confirmed = match publish_stages(&group, first, current, group.before(), base, rolled, full, second) {
+    let confirmed = match publish_stages(&group, first, current, group.before(), segment, base, rolled, full, second) {
         Some(confirmed) => confirmed,
         None => return None,
     };

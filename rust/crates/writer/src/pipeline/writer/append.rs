@@ -997,22 +997,24 @@ impl Writes<'_> {
         }
         if ends_bound { self.database.bound_reclaim.arm(); }
         if begins_seed { self.database.bound_seed.arm(); }
-        let segment_base = self.database.db_log.seat().ok_or_else(no_writer)?.segment().genesis.predecessor_end();
-        let due = authorized.due(before, segment_base);
+        // One stand decides what is due and names what is kept: a roll meanwhile leaves its packs to the next group.
+        let stand = self.database.db_log.seat().ok_or_else(no_writer)?.stand();
+        let segment_base = stand.segment.genesis.predecessor_end();
+        let due = authorized.due(before, stand.segment.id.0, segment_base);
         // Rolled-segment evidence stays synchronous (spec/writer.allium): `keep_rolled_evidence`
         // closes fenced predecessor packs (`closed = true`) and persists birth evidence
         // (`ensure_durable_birth`) before replying or allowing predecessor segment retirement.
         let rolled_kept = if due.rolled() {
-            Some(Box::pin(self.database.write_view().keep_rolled_evidence(writer_epoch)).await?)
+            Some(Box::pin(self.database.write_view().keep_rolled_evidence(writer_epoch, &stand)).await?)
         } else {
             None
         };
         let (full_kept, full_evidence) = if due.full() {
             if defer_full_evidence {
-                let (discharged, work) = self.database.write_view().prepare_full_evidence_packs(writer_epoch, through)?;
+                let (discharged, work) = self.database.write_view().prepare_full_evidence_packs(writer_epoch, &stand.segment, through)?;
                 (Some(discharged), work)
             } else {
-                (Some(Box::pin(self.database.write_view().keep_full_evidence_packs(writer_epoch, through)).await?), None)
+                (Some(Box::pin(self.database.write_view().keep_full_evidence_packs(writer_epoch, &stand.segment, through)).await?), None)
             }
         } else {
             (None, None)
@@ -1586,7 +1588,7 @@ mod tests {
     fn confirmed(group: &crate::acknowledged::Settled) -> publish_order::ConfirmedNow {
         let owned = || publish_order::owned(group, true, true).expect("an owned group");
         owned().installed().authorized(Some(group.epoch())).expect("the group's writer")
-            .due(group.through(), Lsn(0)).kept(None, None).expect("no pack is due")
+            .due(group.through(), 1, Lsn(0)).kept(None, None).expect("no pack is due")
             .confirmed(owned()).expect("the same group")
     }
 

@@ -25,7 +25,8 @@ const ARCHIVE_PAGE: usize = 128;
 pub(super) use packs::PACK_RECORDS;
 #[cfg(test)]
 pub(crate) use packs::{ERASURE_RESERVE_RECORDS, KEPT_EVIDENCE_QUOTAS};
-pub(crate) use packs::{FullEvidence, RolledEvidence, evidence_has_room, packs_due, spent_past_limit, takes_reserve};
+use packs::{ArchivedPacks, PacksOwed};
+pub(crate) use packs::{FullEvidence, PackSpan, RolledEvidence, evidence_has_room, packs_due, spent_past_limit, takes_reserve};
 #[cfg(verus_keep_ghost)]
 pub(crate) use packs::obligations;
 
@@ -403,56 +404,62 @@ impl WriteView<'_> {
         Ok(())
     }
 
-    pub(super) async fn keep_rolled_evidence(&self, epoch: super::AppendAuthority) -> Result<RolledEvidence> {
+    /// Keeps the packs of every segment `stand` holds as fenced, with the birth copies they owe. The seat's stand pairs each
+    /// fenced segment with its successor, whose genesis names its end.
+    pub(super) async fn keep_rolled_evidence(
+        &self, epoch: super::AppendAuthority, stand: &rtdb_log::seat::Stand,
+    ) -> Result<RolledEvidence> {
         let seat = self.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
-        let stand = seat.stand();
-        if stand.tail.is_empty() { return Ok(RolledEvidence::kept(epoch.epoch.0)); }
+        let mut fenced = Vec::with_capacity(stand.tail.len());
+        let mut kept = Vec::with_capacity(stand.tail.len());
         for (segment, next_segment) in stand.tail.iter().zip(stand.tail.iter().skip(1).chain(std::iter::once(&stand.segment))) {
             let end = next_segment.genesis.predecessor_end();
-            self.keep_segment_evidence(epoch, &seat.log, segment, end).await?;
+            fenced.push((segment.id.0, end));
+            kept.push(self.keep_segment_evidence(epoch, &seat.log, segment, end).await?);
         }
-        Ok(RolledEvidence::kept(epoch.epoch.0))
+        RolledEvidence::kept(
+            self.database.options.database.into(), WriterEpoch(epoch.epoch.0), stand.segment.id.0, &fenced, &kept,
+        ).ok_or_else(invalid_evidence)
     }
 
     pub(super) async fn keep_full_evidence_packs(
-        &self, epoch: super::AppendAuthority, through: Lsn,
+        &self, epoch: super::AppendAuthority, segment: &SegmentRef, through: Lsn,
     ) -> Result<FullEvidence> {
         let seat = self.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
-        let segment = seat.segment();
-        let kept = FullEvidence::kept(epoch.epoch.0, through.0);
-        if through.0.saturating_sub(segment.genesis.predecessor_end().0) < PACK_RECORDS { return Ok(kept); }
-        self.keep_evidence(epoch, &seat.log, &segment, through, false).await?;
-        Ok(kept)
+        self.keep_evidence(epoch, &seat.log, segment, through, false).await.map(FullEvidence::kept)
     }
 
     /// Captures passive full-pack archive work at a pack boundary so the writer actor can run it
     /// concurrently while later burst groups commit. The returned work holds the obligation it discharges.
     pub(super) fn prepare_full_evidence_packs(
-        &self, epoch: super::AppendAuthority, through: Lsn,
+        &self, epoch: super::AppendAuthority, segment: &SegmentRef, through: Lsn,
     ) -> Result<(FullEvidence, Option<FullEvidenceWork>)> {
         let seat = self.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
-        let segment = seat.segment();
-        let kept = FullEvidence::kept(epoch.epoch.0, through.0);
-        if through.0.saturating_sub(segment.genesis.predecessor_end().0) < PACK_RECORDS { return Ok((kept, None)); }
-        Ok((kept, Some(FullEvidenceWork {
-            feed: self.archive_feed(epoch),
+        let feed = self.archive_feed(epoch);
+        let owed = match packs::archived(feed.span(segment, through, false), Some(segment.genesis.base)) {
+            Ok(kept) => return Ok((FullEvidence::kept(kept), None)),
+            Err(owed) => owed,
+        };
+        Ok((FullEvidence::held(&owed), Some(FullEvidenceWork {
+            feed,
             seat: seat.clone(),
             segment: segment.clone(),
-            through,
-            birth: self.birth_segment(&segment)?,
+            owed,
+            birth: self.birth_segment(segment)?,
         })))
     }
 
     pub(super) async fn keep_segment_evidence(
         &self, epoch: super::AppendAuthority, log: &DatabaseLog, segment: &SegmentRef, through: Lsn,
-    ) -> Result<()> {
-        self.keep_evidence(epoch, log, segment, through, true).await?;
-        self.ensure_durable_birth(epoch, log, segment, through).await
+    ) -> Result<ArchivedPacks> {
+        let kept = self.keep_evidence(epoch, log, segment, through, true).await?;
+        self.ensure_durable_birth(epoch, log, segment, through).await?;
+        Ok(kept)
     }
 
     async fn keep_evidence(
         &self, epoch: super::AppendAuthority, log: &DatabaseLog, segment: &SegmentRef, through: Lsn, closed: bool,
-    ) -> Result<()> {
+    ) -> Result<ArchivedPacks> {
         self.archive_feed(epoch).keep_packs(log, segment, through, closed, self.birth_segment(segment)?).await
     }
 
@@ -676,6 +683,7 @@ impl ArchiveSource {
             tag: UploadTag::writer(Arc::clone(&self.store), database, PublicationEpoch::new(epoch.0)),
             source: self.clone(),
             database,
+            epoch,
         }
     }
 }
@@ -686,15 +694,16 @@ pub(super) struct FullEvidenceWork {
     feed: ArchiveFeed,
     seat: rtdb_log::segment_log::SeatedLog,
     segment: SegmentRef,
-    through: Lsn,
+    owed: PacksOwed,
     birth: bool,
 }
 
 impl FullEvidenceWork {
-    pub(super) fn through(&self) -> Lsn { self.through }
+    pub(super) fn through(&self) -> Lsn { self.owed.span().through }
 
     pub(super) async fn run(self) -> Result<()> {
-        self.feed.keep_packs(&self.seat.log, &self.segment, self.through, false, self.birth).await
+        let PackSpan { through, closed, .. } = self.owed.span();
+        self.feed.keep_packs(&self.seat.log, &self.segment, through, closed, self.birth).await.map(drop)
     }
 }
 
@@ -704,22 +713,30 @@ impl FullEvidenceWork {
 struct ArchiveFeed {
     source: ArchiveSource,
     database: Uuid,
+    epoch: WriterEpoch,
     tag: UploadTag,
 }
 
 impl ArchiveFeed {
+    fn span(&self, segment: &SegmentRef, through: Lsn, closed: bool) -> PackSpan {
+        PackSpan { database: self.database.into(), epoch: self.epoch, segment: segment.id.0, through, closed }
+    }
+
     /// Keeps the packs of `segment` through `through` that the archive does not hold: every one where the segment is `closed`
     /// (a roll fenced it), else only full ones. A raised floor skips none: the packs below it are the evidence of retries
     /// whose receipts have not expired ([`Archive::evidence_bound`]). `birth` says the segment's first record is the database's birth frame.
     async fn keep_packs(
         &self, log: &DatabaseLog, segment: &SegmentRef, through: Lsn, closed: bool, birth: bool,
-    ) -> Result<()> {
-        if through < segment.genesis.base { return Ok(()); }
+    ) -> Result<ArchivedPacks> {
+        let span = self.span(segment, through, closed);
+        // A segment that owes no pack even from its base needs no read of the archive.
+        if let Ok(kept) = packs::archived(span, Some(segment.genesis.base)) { return Ok(kept); }
         let archive = Archive::new(self.source.store.as_ref(), &self.source.domain, self.database, log.verifier.replication());
-        let Some(mut first) = archive.first_unarchived(archive_range(segment, through)).await? else { return Ok(()); };
-        while first <= through {
+        let mut missing = archive.first_unarchived(archive_range(segment, through)).await?;
+        loop {
+            if let Ok(kept) = packs::archived(span, missing) { return Ok(kept); }
+            let first = missing.ok_or_else(invalid_evidence)?;
             let target = Lsn(first.0.saturating_add(PACK_RECORDS - 1));
-            if !closed && target > through { break; }
             let seals = pack_seals(log, segment, Lsn(first.0 - 1), target.min(through), through).await?;
             let last = seals.last().ok_or_else(invalid_evidence)?.last;
             let mut at = first;
@@ -744,10 +761,8 @@ impl ArchiveFeed {
             let pack = archive.keep(publication.store.as_ref(), range, bytes).await?;
             publication.keys.publish().await?;
             archive.publish(pack).await?;
-            if last == through { break; }
-            first = next(last)?;
+            missing = if last == through { None } else { Some(next(last)?) };
         }
-        Ok(())
     }
 }
 

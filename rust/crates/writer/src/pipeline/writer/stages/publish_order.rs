@@ -11,7 +11,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use super::{FullEvidence, RolledEvidence, packs_due};
+use super::{FullEvidence, PackSpan, RolledEvidence, packs_due};
 use crate::acknowledged::Settled;
 use logkeeper_contract::Lsn;
 use rtdb_value::coord::WriterEpoch;
@@ -29,8 +29,8 @@ pub(crate) struct Installed { group: Settled }
 /// The installed group's writer epoch was this database's writer when this was taken.
 pub(crate) struct AuthorizedNow { group: Settled }
 
-/// The authorized group with the pack obligations its commit made due.
-pub(crate) struct Due { group: Settled, rolled: bool, full: bool }
+/// The authorized group with the pack obligations its commit made due, on the segment the seat appended to then.
+pub(crate) struct Due { group: Settled, segment: u128, rolled: bool, full: bool }
 
 /// The authorized group's due pack evidence is kept, or held by the work that keeps it.
 pub(crate) struct PacksKept { group: Settled }
@@ -73,6 +73,18 @@ verus! {
         pub(crate) closed spec fn group(self) -> Settled { self.group }
 
         pub(crate) closed spec fn obligations(self) -> (bool, bool) { (self.rolled, self.full) }
+
+        pub(crate) closed spec fn on(self) -> u128 { self.segment }
+    }
+
+    /// The packs that `group` owes of its writer's own segment: the full ones through the group's end.
+    pub(crate) open spec fn own_packs(group: Settled, segment: u128) -> PackSpan {
+        PackSpan { database: group.owner(), epoch: group.tenure(), segment, through: group.end(), closed: false }
+    }
+
+    /// `rolled` was kept for `group`'s database by its writer, for every segment fenced before `segment`.
+    pub(crate) open spec fn fenced_packs(rolled: RolledEvidence, group: Settled, segment: u128) -> bool {
+        rolled.owner() == group.owner() && rolled.writer() == group.tenure() && rolled.before() == segment
     }
 
     impl PacksKept {
@@ -124,15 +136,15 @@ impl Installed {
 
 impl AuthorizedNow {
     /// Decides the packs the group's commit makes due, by the shared rule over the group's own end: the commit moved the
-    /// seat's acknowledged head from `before`, on a segment whose records start after `segment_base`.
+    /// seat's acknowledged head from `before`, on `segment`, whose records start after `segment_base`.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
-            out.group() == self.group(),
+            out.group() == self.group(), out.on() == segment,
             out.obligations() == obligations(before.0, self.group().end().0, segment_base.0),
     ))]
-    pub(crate) fn due(self, before: Lsn, segment_base: Lsn) -> Due {
+    pub(crate) fn due(self, before: Lsn, segment: u128, segment_base: Lsn) -> Due {
         let (rolled, full) = packs_due(before.0, self.group.through().0, segment_base.0);
-        Due { group: self.group, rolled, full }
+        Due { group: self.group, segment, rolled, full }
     }
 }
 
@@ -149,28 +161,32 @@ impl Due {
     ))]
     pub(crate) fn full(&self) -> bool { self.full }
 
-    /// Keeps the group only when every due obligation was discharged by the group's own writer: the fenced segments'
-    /// when rolled packs are due, and the seat's own full packs through the group's end when they are due.
+    /// Keeps the group only when every due obligation was discharged by the group's own writer for its own database: the
+    /// packs of the segments fenced before the group's when rolled packs are due, and the full packs of the group's segment
+    /// through the group's end when they are due.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
             out.is_some() == (
-                (self.obligations().0 ==> (rolled matches Some(r) && r.writer() == self.group().tenure().0))
+                (self.obligations().0 ==> (rolled matches Some(r) && fenced_packs(r, self.group(), self.on())))
                 && (self.obligations().1 ==>
-                    (full matches Some(f) && f.covers() == (self.group().tenure().0, self.group().end().0)))
+                    (full matches Some(f) && f.covers() == own_packs(self.group(), self.on())))
             ),
             out matches Some(kept) ==> kept.group() == self.group(),
     ))]
     pub(crate) fn kept(self, rolled: Option<RolledEvidence>, full: Option<FullEvidence>) -> Option<PacksKept> {
-        let (writer, end) = (self.group.epoch().0, self.group.through().0);
+        let group = &self.group;
         if self.rolled {
             match &rolled {
-                Some(evidence) if evidence.epoch() == writer => {}
+                Some(evidence) if evidence.database().same(group.database()) && evidence.epoch().0 == group.epoch().0
+                    && evidence.segment() == self.segment => {}
                 _ => return None,
             }
         }
         if self.full {
             match &full {
-                Some(evidence) if evidence.epoch() == writer && evidence.through() == end => {}
+                Some(evidence) if evidence.span().same(&PackSpan {
+                    database: group.database(), epoch: group.epoch(), segment: self.segment, through: group.through(), closed: false,
+                }) => {}
                 _ => return None,
             }
         }

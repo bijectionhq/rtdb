@@ -149,7 +149,7 @@
       ],
       "require": {
         "a segment's records are punctured only once the archive accounts for all of them": "(?s)async fn puncture_segment_records\\(.*?let kept = self\\.kept_records\\(log, segment, through\\)\\.await\\?;.*?self\\.database\\.db_log\\.puncture_frame\\(&page, at, segment, basis\\)\\.await\\?;.*?\\n        Ok\\(kept\\)\\n    \\}",
-        "no floor skips a pack that the archive does not hold": "if through < segment\\.genesis\\.base \\{ return Ok\\(\\(\\)\\); \\}\\s+let archive = Archive::new\\([^\\n]*\\);\\s+let Some\\(mut first\\) = archive\\.first_unarchived\\(archive_range\\(segment, through\\)\\)\\.await\\? else \\{ return Ok\\(\\(\\)\\); \\};",
+        "no floor skips a pack that the archive does not hold": "if let Ok\\(kept\\) = packs::archived\\(span, Some\\(segment\\.genesis\\.base\\)\\) \\{ return Ok\\(kept\\); \\}\\s+let archive = Archive::new\\([^\\n]*\\);\\s+let mut missing = archive\\.first_unarchived\\(archive_range\\(segment, through\\)\\)\\.await\\?;\\s+loop \\{\\s+if let Ok\\(kept\\) = packs::archived\\(span, missing\\) \\{ return Ok\\(kept\\); \\}\\s+let first = missing\\.ok_or_else\\(invalid_evidence\\)\\?;",
         "archive recovery skips a pack only if it is already present": "async fn recover_archive_prefix\\((?:(?!\\n    \\})[\\s\\S])*?if segment\\.genesis\\.base > through \\{ continue; \\}\\s+let archive = Archive::new\\([^\\n]*\\);\\s+let Some\\(first\\) = archive\\.first_unarchived\\(archive_range\\(segment, through\\)\\)\\.await\\? else \\{ continue; \\};"
       }
     },

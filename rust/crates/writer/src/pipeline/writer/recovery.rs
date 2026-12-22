@@ -570,8 +570,9 @@ impl Writes<'_> {
         self.database.open_automatic_expiry().await?;
         self.database.bound_reclaim.restart();
         self.database.bound_seed.restart();
-        self.database.write_view().keep_rolled_evidence(writer_epoch).await?;
-        self.database.write_view().keep_full_evidence_packs(writer_epoch, head).await?;
+        let stand = self.database.db_log.seat().ok_or_else(no_writer)?.stand();
+        self.database.write_view().keep_rolled_evidence(writer_epoch, &stand).await?;
+        self.database.write_view().keep_full_evidence_packs(writer_epoch, &stand.segment, head).await?;
         let state = self.database.seat.phase.prefix().ok_or_else(no_writer)?;
         let Some(serving) = state.replayed().and_then(|replayed| kept.serving(replayed)) else {
             self.withdraw_writer();

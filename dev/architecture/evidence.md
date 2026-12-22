@@ -49,12 +49,16 @@ There is no common trait. The rule is the name, the private fields and the contr
 | `publish_order::Installed` | `OwnedNow::installed` | permanent | `Installed::authorized` |
 | `publish_order::AuthorizedNow` | `Installed::authorized` | perishable | `AuthorizedNow::due` |
 | `publish_order::Due` | `AuthorizedNow::due` | permanent | `Due::kept` |
+| `packs::ArchivedPacks` | `packs::archived` | permanent | `RolledEvidence::kept`, `FullEvidence::kept` |
+| `packs::RolledEvidence` | `RolledEvidence::kept` | permanent | `Due::kept` |
+| `packs::FullEvidence` | `FullEvidence::kept`, or `FullEvidence::held` from the owed work | permanent | `Due::kept` |
 | `publish_order::PacksKept` | `Due::kept` | permanent | `PacksKept::confirmed`, with a second `OwnedNow` |
 | `publish_order::ConfirmedNow` | `PacksKept::confirmed` | perishable | `ConfirmedNow::acknowledge` checks the serving epoch again; `ConfirmedNow::released` |
 | `publish_order::Released` | `ConfirmedNow::released` | permanent | `Answer::acknowledged` |
 | `answer::AcknowledgedEnd` | `AcknowledgedEnd::of` | permanent | `Answer::unappended` |
 
 Every stage carries the whole `Settled`, so a stage cannot name another database, interval or epoch than the log's acknowledgement did.
+The pack evidence names the segment it was kept for, and `Due` names the segment it was decided on, so a roll between the two cannot match them wrongly.
 `Settled` names no segment: the positions of a log continue over a roll, and one group can lie on both sides of it.
 
 These parts are premises that the contracts do not check:
@@ -62,4 +66,7 @@ These parts are premises that the contracts do not check:
 - `publish_order::owned` takes two booleans from its caller: that the sending seat is the current one, and that it still holds the packets settled.
 - `Answer::acknowledged` takes the stream offset, which maps a log position to a version, from its caller.
 - `AcknowledgedEnd::of` reads the writer's applied state outside Verus.
-- `cut_evidence::RolledEvidence` and `FullEvidence` name no database.
+- `packs::archived` takes the first position that the archive lacks from its caller, which reads it from the archive's index. The reader is `seal_archive::first_missing`, which has its own contract.
+- `RolledEvidence::kept` takes the fenced segments and their ends from the seat's stand.
+- The birth copy that a fenced segment owes is written before the evidence forms, but the evidence does not name it.
+- `FullEvidence` also forms while the work that keeps the packs still holds them. That work can be dropped, and the roll that fences the segment asks for every pack again.

@@ -3208,3 +3208,5 @@ Written, not run (no cargo, no terraform under the owner rule):
   No law covers the pages of a spatial or nearest join.
 - fix(writer): a waiting family resolution closes the burst's intake, and the drained writer resolves it. Nothing was compiled, proved or run.
   Owes the tests of `rtdb-writer`, with `a_full_pipeline_drains_for_a_family_resolution` and the two burst tests that now share `test_support::gated`, Verus `retained_watch_ack` with its new control, and shell `group-commit` with its new mutants.
+- fix(writer): the evidence of kept packs names its database, writer and segment, and is decided from the archive's index (`packs::archived`). Nothing was compiled, proved or run.
+  Owes Verus `retained_watch_ack` with its new `packs_*` and `publish_kept_*` controls, the shell gates `owner-seal-archive`, `restorable-floor` and `multi-replay` with their mutants, and the tests of `rtdb-writer` (new: `an_open_segment_owes_full_packs_and_a_closed_one_owes_every_pack`, `rolled_evidence_needs_the_closed_packs_of_each_fenced_segment_of_its_own_database_and_writer`).

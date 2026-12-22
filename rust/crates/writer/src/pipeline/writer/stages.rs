@@ -12,7 +12,7 @@ use super::*;
 use answer::{AcknowledgedEnd, Answer};
 use publish_order::Released;
 use rtdb_value::retry_identity::RetryIdentity;
-use crate::pipeline::cut_evidence::{FullEvidence, RolledEvidence, packs_due};
+use crate::pipeline::cut_evidence::{FullEvidence, PackSpan, RolledEvidence, packs_due};
 #[cfg(verus_keep_ghost)]
 use crate::pipeline::cut_evidence::obligations;
 
@@ -91,7 +91,7 @@ impl Published {
             .expect("a contiguous group").settled();
         let owned = || publish_order::owned(&settled, true, true).expect("an owned group");
         let kept = owned().installed().authorized(Some(epoch)).expect("the group's writer")
-            .due(through, Lsn(0)).kept(None, None).expect("no pack is due");
+            .due(through, 1, Lsn(0)).kept(None, None).expect("no pack is due");
         let released = kept.confirmed(owned()).and_then(|confirmed| confirmed.released(through));
         Self { released: released.expect("a released group"), receipts }
     }

@@ -1681,6 +1681,8 @@ entity CensusFencedAppend {
 -- A missing transaction, failed encoding or mismatch blocks the entire group and returns every waiter.
 -- Apply uses this same interval to return receipts, log positions and deferred full-pack evidence.
 -- Rolled-segment and fork-birth archiving remain synchronous.
+-- One reading of the seat's stand decides which packs a group owes and names the segments whose packs are kept. A roll meanwhile leaves the packs it fences to the next group.
+-- The evidence of kept packs names its database, writer, segment and end, and the group is acknowledged only when each equals its own.
 -- A serial caller receives the unique fresh receipt with its original key and database whose version equals
 -- the physical write position plus the signed stream offset. Unrelated receipts do not count.
 -- A missing or ambiguous match leaves prior use unknown even after publication.

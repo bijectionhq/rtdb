@@ -17,7 +17,7 @@
       ],
       "require": {
         "the Home writer keeps eligible packs through the archive feed": "self\\.archive_feed\\(epoch\\)\\.keep_packs\\(log,\\s+segment,\\s+through,\\s+closed,\\s+self\\.birth_segment\\(segment\\)\\?\\)\\.await",
-        "home's writer decides due packs by the shared rule (R79 \u00a73.2)": "let\\s+group\\s+=\\s+batch\\.settled\\(\\);\\s*let\\s+before\\s+=\\s+group\\.before\\(\\);[\\s\\S]*?let\\s+segment_base\\s+=\\s+self\\.database\\.db_log\\.seat\\(\\)\\.ok_or_else\\(no_writer\\)\\?\\.segment\\(\\)\\.genesis\\.predecessor_end\\(\\);\\s+let\\s+due\\s+=\\s+authorized\\.due\\(before,\\s+segment_base\\);"
+        "home's writer decides due packs by the shared rule (R79 \u00a73.2)": "let\\s+group\\s+=\\s+batch\\.settled\\(\\);\\s*let\\s+before\\s+=\\s+group\\.before\\(\\);[\\s\\S]*?let\\s+stand\\s+=\\s+self\\.database\\.db_log\\.seat\\(\\)\\.ok_or_else\\(no_writer\\)\\?\\.stand\\(\\);\\s+let\\s+segment_base\\s+=\\s+stand\\.segment\\.genesis\\.predecessor_end\\(\\);\\s+let\\s+due\\s+=\\s+authorized\\.due\\(before,\\s+stand\\.segment\\.id\\.0,\\s+segment_base\\);"
       }
     }
   ]

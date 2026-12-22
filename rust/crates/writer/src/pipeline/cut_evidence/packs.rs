@@ -1,9 +1,11 @@
-//! Which seal packs a commit makes due, and the evidence that they were kept. Only the evidence calls of
-//! `cut_evidence` construct the evidence, so a publication that requires it has awaited the call that kept the packs, for
-//! the writer and end it names.
+//! Which seal packs a commit makes due, and the evidence that they were kept (`dev/architecture/evidence.md`). [`archived`]
+//! decides from the archive's own index whether the packs of a span are kept, and all evidence comes from its answer. The
+//! evidence names its database, writer and segment, and a publication compares each with its own group.
 
 #![allow(unexpected_cfgs)]
 
+use logkeeper_contract::Lsn;
+use rtdb_value::coord::{DatabaseId, WriterEpoch};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -102,48 +104,201 @@ pub(crate) fn spent_past_limit(room: bool, erasures: Option<u64>, spent: u64) ->
     }
 }
 
-/// The fenced predecessor segments' packs were kept, under the writer at `epoch`.
-pub(crate) struct RolledEvidence {
-    epoch: u64,
+/// The packs one writer keeps of one segment, through one position. It says what is asked, and is no evidence.
+#[derive(Clone, Copy)]
+pub(crate) struct PackSpan {
+    pub(crate) database: DatabaseId,
+    pub(crate) epoch: WriterEpoch,
+    pub(crate) segment: u128,
+    pub(crate) through: Lsn,
+    /// The segment takes no more records, so its last pack may be short. An open segment keeps full packs only.
+    pub(crate) closed: bool,
 }
 
-/// The seat's own full packs through `through` were kept, or are held by the work that keeps them, under the writer at
-/// `epoch`.
-pub(crate) struct FullEvidence {
-    epoch: u64,
-    through: u64,
+/// The archive holds every pack of its span. Only [`archived`] forms it. A pack leaves the archive only when no retry can
+/// need it, so this stays true.
+pub(crate) struct ArchivedPacks { span: PackSpan }
+
+/// The archive misses a pack of its span. Only [`archived`] forms it, and the work that keeps the packs holds it.
+pub(crate) struct PacksOwed { span: PackSpan }
+
+/// Every segment the seat fenced before `segment` has its packs in the archive, under the writer at `epoch`. Only
+/// [`RolledEvidence::kept`] forms it.
+pub(crate) struct RolledEvidence {
+    database: DatabaseId,
+    epoch: WriterEpoch,
+    segment: u128,
 }
+
+/// The full packs of the seat's own segment are in the archive, or the work that keeps them holds them. Work can be
+/// dropped, so this never says that the archive holds them: the roll that fences the segment asks for every pack again.
+pub(crate) struct FullEvidence { span: PackSpan }
 
 #[cfg(verus_keep_ghost)]
 verus! {
+    /// Nothing of `span` is owed when `missing` is the first of its positions that the archive lacks.
+    pub(crate) open spec fn settles(span: PackSpan, missing: Option<Lsn>) -> bool {
+        match missing {
+            None => true,
+            Some(first) => span.through.0 < first.0
+                || (!span.closed && span.through.0 - first.0 + 1 < PACK_RECORDS),
+        }
+    }
+
+    /// `kept[i]` holds every pack of the fenced segment `fenced[i]` through its end, for this database and writer.
+    pub(crate) open spec fn keeps_all(
+        database: DatabaseId, epoch: WriterEpoch, fenced: Seq<(u128, Lsn)>, kept: Seq<ArchivedPacks>,
+    ) -> bool {
+        &&& kept.len() == fenced.len()
+        &&& forall|i: int| 0 <= i < fenced.len() ==> (#[trigger] kept[i]).covers() == PackSpan {
+            database, epoch, segment: fenced[i].0, through: fenced[i].1, closed: true,
+        }
+    }
+
+    impl ArchivedPacks {
+        pub(crate) closed spec fn covers(self) -> PackSpan { self.span }
+    }
+
+    impl PacksOwed {
+        pub(crate) closed spec fn covers(self) -> PackSpan { self.span }
+    }
+
     impl RolledEvidence {
-        pub(crate) closed spec fn writer(self) -> u64 { self.epoch }
+        pub(crate) closed spec fn owner(self) -> DatabaseId { self.database }
+        pub(crate) closed spec fn writer(self) -> WriterEpoch { self.epoch }
+        pub(crate) closed spec fn before(self) -> u128 { self.segment }
     }
 
     impl FullEvidence {
-        pub(crate) closed spec fn covers(self) -> (u64, u64) { (self.epoch, self.through) }
+        pub(crate) closed spec fn covers(self) -> PackSpan { self.span }
     }
+}
+
+/// Decides whether the archive holds the packs of `span`, from the first of its positions that the archive lacks. The caller
+/// read that position from the archive's index, or knows that the archive was never asked and gives the segment's base.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        (out is Ok) == settles(span, missing),
+        out matches Ok(kept) ==> kept.covers() == span,
+        out matches Err(owed) ==> owed.covers() == span,
+))]
+pub(super) fn archived(span: PackSpan, missing: Option<Lsn>) -> Result<ArchivedPacks, PacksOwed> {
+    let settled = match missing {
+        None => true,
+        Some(first) => span.through.0 < first.0 || (!span.closed && span.through.0 - first.0 < PACK_RECORDS - 1),
+    };
+    if settled { Ok(ArchivedPacks { span }) } else { Err(PacksOwed { span }) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl PackSpan {
+    /// Whether both ask for the same packs under one writer of one database.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (*self == *other)))]
+    pub(crate) fn same(&self, other: &Self) -> bool {
+        self.database.same(other.database) && self.epoch.0 == other.epoch.0 && self.segment == other.segment
+            && self.through.0 == other.through.0 && self.closed == other.closed
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl PacksOwed {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.covers()))]
+    pub(super) fn span(&self) -> PackSpan { self.span }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl RolledEvidence {
-    /// Called by the rolled-evidence call once every fenced segment's packs are kept.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.writer() == epoch))]
-    pub(super) fn kept(epoch: u64) -> Self { Self { epoch } }
+    /// The evidence that the seat on `segment` kept the packs of every segment in `fenced`, each with its end.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            out.is_some() == keeps_all(database, epoch, fenced@, kept@),
+            out matches Some(rolled) ==> rolled.owner() == database && rolled.writer() == epoch && rolled.before() == segment,
+    ))]
+    pub(super) fn kept(
+        database: DatabaseId, epoch: WriterEpoch, segment: u128, fenced: &[(u128, Lsn)], kept: &[ArchivedPacks],
+    ) -> Option<Self> {
+        if kept.len() != fenced.len() { return None; }
+        let mut i = 0;
+        #[cfg_attr(verus_keep_ghost, verus_spec(
+            invariant
+                i <= fenced@.len(),
+                kept@.len() == fenced@.len(),
+                forall|k: int| 0 <= k < i ==> (#[trigger] kept@[k]).covers() == (PackSpan {
+                    database, epoch, segment: fenced@[k].0, through: fenced@[k].1, closed: true,
+                }),
+            decreases fenced@.len() - i,
+        ))]
+        while i < fenced.len() {
+            let due = PackSpan { database, epoch, segment: fenced[i].0, through: fenced[i].1, closed: true };
+            if !kept[i].span.same(&due) {
+                #[cfg(verus_keep_ghost)]
+                proof! { assert(kept@[i as int].covers() != due); }
+                return None;
+            }
+            i += 1;
+        }
+        Some(Self { database, epoch, segment })
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.owner()))]
+    pub(crate) fn database(&self) -> DatabaseId { self.database }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.writer()))]
-    pub(crate) fn epoch(&self) -> u64 { self.epoch }
+    pub(crate) fn epoch(&self) -> WriterEpoch { self.epoch }
+
+    /// The segment the seat appended to when these packs were kept.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.before()))]
+    pub(crate) fn segment(&self) -> u128 { self.segment }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl FullEvidence {
-    /// Called by the full-pack evidence calls once the packs through `through` are kept or their work holds them.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.covers() == (epoch, through)))]
-    pub(super) fn kept(epoch: u64, through: u64) -> Self { Self { epoch, through } }
+    /// The archive holds the packs.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.covers() == packs.covers()))]
+    pub(super) fn kept(packs: ArchivedPacks) -> Self { Self { span: packs.span } }
 
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.covers().0))]
-    pub(crate) fn epoch(&self) -> u64 { self.epoch }
+    /// The work that keeps the packs holds what is owed.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.covers() == owed.covers()))]
+    pub(super) fn held(owed: &PacksOwed) -> Self { Self { span: owed.span } }
 
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.covers().1))]
-    pub(crate) fn through(&self) -> u64 { self.through }
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.covers()))]
+    pub(crate) fn span(&self) -> PackSpan { self.span }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn span(segment: u128, through: u64, closed: bool) -> PackSpan {
+        PackSpan { database: DatabaseId([1; 16]), epoch: WriterEpoch(3), segment, through: Lsn(through), closed }
+    }
+
+    fn whole(span: PackSpan) -> ArchivedPacks {
+        let Ok(packs) = archived(span, None) else { panic!("the archive lacks nothing") };
+        packs
+    }
+
+    #[test]
+    fn an_open_segment_owes_full_packs_and_a_closed_one_owes_every_pack() {
+        assert!(archived(span(7, 100 + PACK_RECORDS - 2, false), Some(Lsn(100))).is_ok());
+        assert!(archived(span(7, 100 + PACK_RECORDS - 1, false), Some(Lsn(100))).is_err());
+        assert!(archived(span(7, 100, true), Some(Lsn(100))).is_err());
+        assert!(archived(span(7, 99, true), Some(Lsn(100))).is_ok(), "an empty segment has no pack");
+    }
+
+    #[test]
+    fn rolled_evidence_needs_the_closed_packs_of_each_fenced_segment_of_its_own_database_and_writer() {
+        let (database, epoch) = (DatabaseId([1; 16]), WriterEpoch(3));
+        let fenced = [(7, Lsn(10)), (8, Lsn(20))];
+        let kept = |packs: &[ArchivedPacks]| RolledEvidence::kept(database, epoch, 9, &fenced, packs).is_some();
+        assert!(kept(&[whole(span(7, 10, true)), whole(span(8, 20, true))]));
+        assert!(!kept(&[whole(span(7, 10, true))]), "a fenced segment is missing");
+        assert!(!kept(&[whole(span(7, 10, true)), whole(span(8, 19, true))]), "short of the segment's end");
+        assert!(!kept(&[whole(span(7, 10, true)), whole(span(8, 20, false))]), "only the full packs");
+        let foreign = PackSpan { database: DatabaseId([2; 16]), ..span(8, 20, true) };
+        assert!(!kept(&[whole(span(7, 10, true)), whole(foreign)]), "another database");
+        let older = PackSpan { epoch: WriterEpoch(2), ..span(8, 20, true) };
+        assert!(!kept(&[whole(span(7, 10, true)), whole(older)]), "another writer");
+        assert!(RolledEvidence::kept(database, epoch, 9, &[], &[]).is_some(), "the seat fenced no segment");
+    }
 }

@@ -1026,7 +1026,8 @@ impl SeatLifecycle<'_> {
         self.database.owe_erases_over_replayed_files()?;
         self.database.restore_root_history(&root)?;
         self.database.resume_root_observations().await?;
-        self.database.write_view().keep_rolled_evidence(writer_epoch).await?;
+        let stand = self.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?.stand();
+        self.database.write_view().keep_rolled_evidence(writer_epoch, &stand).await?;
         let unwritten = self.database.require_prefix()?.head == opened;
         if matches!(cold, ColdRoot::Empty { .. }) && unwritten {
             // An empty birth has no inherited catalog to register before it opens.

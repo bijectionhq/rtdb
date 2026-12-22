@@ -701,8 +701,9 @@ class LogShellTests(ShellCase):
     def test_archive_creation_and_recovery_skip_nothing_below_the_floor(self):
         for law, original, mutant in (
             ("no floor skips a pack that the archive does not hold",
-             "if through < segment.genesis.base { return Ok(()); }",
-             "if through < segment.genesis.base || through < log.head().await.map_err(log_error)?.value.recorded() { return Ok(()); }"),
+             "if let Ok(kept) = packs::archived(span, missing) { return Ok(kept); }",
+             "let floor = log.head().await.map_err(log_error)?.value.recorded();\n"
+             "            if let Ok(kept) = packs::archived(span, missing.filter(|first| *first >= floor)) { return Ok(kept); }"),
             ("archive recovery skips a pack only if it is already present",
              "if segment.genesis.base > through { continue; }",
              "if segment.genesis.base > through || end < stand.segment.genesis.base { continue; }"),
