@@ -115,11 +115,12 @@ impl PortableBinding {
         let mut binding = Binding::new("rtdb/session/portable/v1")
             .with_str(self.record_tag)
             .with_u64(u64::from(key_id));
-        if let Some(db) = &self.database_id {
-            binding = binding.with_part(db);
-        }
-        if let Some(principal) = &self.principal {
-            binding = binding.with_str(principal);
+        // Each context is preceded by whether it is present, so a principal of 16 bytes is never read as a database.
+        for context in [self.database_id.as_ref().map(<[u8; 16]>::as_slice), self.principal.as_deref().map(str::as_bytes)] {
+            binding = binding.with_part(&[u8::from(context.is_some())]);
+            if let Some(context) = context {
+                binding = binding.with_part(context);
+            }
         }
         binding
     }
@@ -356,6 +357,12 @@ mod tests {
             .for_database(db1)
             .for_principal("bob");
         assert!(sealed.open(&rotated_ring, &wrong_principal).is_err());
+
+        // A database and a principal of the same bytes are different contexts.
+        let database = PortableBinding::new("session-image").for_database(*b"sixteen-byte-abc");
+        let principal = PortableBinding::new("session-image").for_principal("sixteen-byte-abc");
+        let sealed = Sealed::seal(&image, &rotated_ring, &database, None).unwrap();
+        assert!(sealed.open(&rotated_ring, &principal).is_err());
     }
 
     #[test]
