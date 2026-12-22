@@ -753,7 +753,9 @@ impl ScopedHeadRegisters {
         annex.control = Bytes::new();
         annex.control_digest = Some(next);
         record.version = HeadVersion(record.version.0.checked_add(1).ok_or(Refusal::Exhausted)?);
-        record.annex = self.encode_annex(db, &mut annex).await.map_err(read_error)?;
+        let encoded = self.encode_annex(db, &mut annex).await.map_err(read_error)?;
+        Self::carried_annex(Some(&record.annex), &encoded).map_err(read_error)?;
+        record.annex = encoded;
         let birth = BirthEvidence {
             birth: &register.birth,
             restores: &register.restores,
@@ -779,8 +781,37 @@ impl ScopedHeadRegisters {
         }
     }
 
+    fn history(annex: &HeadAnnex) -> annex_step::History {
+        annex_step::History {
+            floor: annex.floor.position,
+            collected: annex.collected_before,
+            held: annex.collection_candidate,
+        }
+    }
+
+    /// Check the final bytes after any row deadline or control edit.
+    /// No preexisting head means a create-only birth.
+    fn carried_annex(prior: Option<&Bytes>, bytes: &Bytes) -> Result<HeadAnnex, RegisterError> {
+        let next = HeadAnnex::decode(bytes).ok_or_else(malformed)?;
+        let old = match prior {
+            None => None,
+            Some(previous) if previous == bytes => Some(Self::history(&next)),
+            Some(previous) => {
+                let current = HeadAnnex::decode(previous).ok_or_else(malformed)?;
+                if current.floor != next.floor || current.floor_lsn != next.floor_lsn {
+                    return Err(malformed());
+                }
+                Some(Self::history(&current))
+            }
+        };
+        if !annex_step::sealed(old, Self::history(&next)) {
+            return Err(malformed());
+        }
+        Ok(next)
+    }
+
     /// The common register gate also covers direct annex writers and restore staging.
-    async fn require_unfenced_write(&self, head: &HeadRecord) -> Result<(), RegisterError> {
+    async fn require_unfenced_write(&self, head: &HeadRecord) -> Result<HeadAnnex, RegisterError> {
         let annex = HeadAnnex::decode(&head.annex).ok_or_else(malformed)?;
         match annex.control_digest {
             Some(control) if control.kind == ControlKind::Resume => Err(resume_register_refusal()),
@@ -788,14 +819,24 @@ impl ScopedHeadRegisters {
                 let (id, _) = self.open_move_control(&head.db, control).await?;
                 Err(RegisterError::Refused { code: crate::errors::MOVING.name.to_owned(), detail: id.to_string() })
             }
-            _ => Ok(()),
+            _ => Ok(annex),
         }
     }
 
     async fn write_head(&self, key: &str, before: &[u8], tag: Tag, bytes: Bytes) -> Result<Tag, RegisterError> {
         let base = PendingRestore::decode(before).map_or(before, |pending| pending.base);
-        let (head, ..) = decode(base).ok_or_else(malformed)?;
+        let (head, _, _, raw, _) = decode(base).ok_or_else(malformed)?;
         self.require_unfenced_write(&head).await?;
+        // A private working head is invisible until exposure. Evidence
+        // changes and cancellation keep the public head byte-for-byte.
+        let visible = PendingRestore::decode(&bytes).map_or(bytes.as_ref(), |pending| pending.base);
+        let (next, _, _, published, _) = decode(visible).ok_or_else(malformed)?;
+        if raw != published {
+            if next.db != head.db || next.version <= head.version {
+                return Err(malformed());
+            }
+            Self::carried_annex(Some(&head.annex), &next.annex)?;
+        }
         self.commit_head(key, bytes, Condition::Matches(tag)).await
     }
 
@@ -1787,8 +1828,12 @@ impl ScopedHeadRegisters {
                 if prior.as_deref().is_some_and(|prior| prior.starts_with(RESTORE_TAG)) {
                     return Err(RegisterError::Busy);
                 }
+                let old = self.require_unfenced_write(current).await?;
+                let proposed = HeadAnnex::decode(&next.annex).ok_or_else(malformed)?;
+                if !annex_step::direct(Self::history(&old), Self::history(&proposed)) {
+                    return Err(malformed());
+                }
                 let annex = encode_with_birth(self.entropy.as_ref(), *epoch, *cut, &bytes, birth, *last_seal)?;
-                self.require_unfenced_write(current).await?;
                 return self.commit_head(key, annex, condition).await;
             }
             let roll_epoch = match (roll, before.as_ref(), &next.head) {
@@ -1889,9 +1934,9 @@ impl ScopedHeadRegisters {
             } else {
                 self.cut(source, &next, before.as_ref()).await.map_err(cut_refusal)?
             };
-            let resumed = if let Some(control) = HeadAnnex::decode(&next.annex)
-                .and_then(|annex| annex.selected_control(ControlKind::Resume))
-            {
+            let prior_annex = before.as_ref().map(|(head, ..)| &head.annex);
+            let carried = Self::carried_annex(prior_annex, &next.annex)?;
+            let resumed = if let Some(control) = carried.selected_control(ControlKind::Resume) {
                 let (current, ..) = before.as_ref().ok_or_else(malformed)?;
                 let (Head::Cold(_), Head::Hot { genesis, .. }) = (&current.head, &next.head)
                     else { return Err(resume_register_refusal()); };
@@ -2268,6 +2313,49 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn collection_changes_release_only_the_held_position_at_a_fixed_floor() {
+        use logkeeper::HeadRegister;
+
+        let db = DbRef { cell: CellId::new("c").unwrap(), pool: logkeeper_testkit::test_pool("p"), db: DbId(1) };
+        let registers = ScopedHeadRegisters::new(rtdb_effects::system::entropy(), Arc::new(MemoryRegisters::new()));
+        let current = HeadRecord {
+            db: db.clone(), feed_key: logkeeper_contract::FeedKey::for_database(db.db),
+            version: HeadVersion(1), nonce: 1, annex: Bytes::new(),
+            head: Head::Cold(logkeeper_contract::ColdImage::empty(Bytes::new())),
+        };
+        let key = head_key(&db);
+        let encode = |version, position, collected_before, claim: Option<(u64, i64)>| {
+            let annex = HeadAnnex {
+                floor: crate::restorable_floor::RestorableFloor { position, time_micros: None },
+                collected_before,
+                collection_candidate: claim.map(|(at, d)| (at, crate::WitnessedDeadline::from_micros(d))),
+                ..HeadAnnex::default()
+            };
+            Bytes::from(HeadRecord {
+                version: HeadVersion(version), annex: annex.encode().unwrap(), ..current.clone()
+            }.bytes())
+        };
+        assert_eq!(registers.put_if(&key, encode(1, 11, 0, Some((7, 20))), Condition::Absent).await, Err(malformed()));
+        let born = registers.put_if(&key, current.bytes().into(), Condition::Absent).await.unwrap();
+        assert_eq!(registers.put_if(
+            &key, encode(2, 11, 0, Some((7, 20))), Condition::Matches(born.clone()),
+        ).await, Err(malformed()));
+        let raised = registers.put_if(&key, encode(2, 11, 0, None), Condition::Matches(born)).await.unwrap();
+        let held = registers.put_if(&key, encode(3, 11, 0, Some((7, 20))), Condition::Matches(raised)).await.unwrap();
+        for rejected in [
+            encode(4, 10, 0, Some((7, 20))),
+            encode(4, 11, 0, Some((7, 19))),
+            encode(4, 11, 0, None),
+            encode(4, 11, 8, None),
+            encode(4, 12, 7, None),
+        ] {
+            assert_eq!(registers.put_if(&key, rejected, Condition::Matches(held.clone())).await, Err(malformed()));
+        }
+        let rearmed = registers.put_if(&key, encode(4, 11, 7, Some((11, 30))), Condition::Matches(held)).await.unwrap();
+        registers.put_if(&key, encode(5, 11, 11, None), Condition::Matches(rearmed)).await.unwrap();
+    }
+
+    #[tokio::test]
     async fn replaying_birth_preserves_independent_sweep_reservations() {
         use logkeeper::HeadRegister;
         use MaintenanceCursor::{Orphan, Retirement};
@@ -2543,6 +2631,19 @@ mod tests {
             &registers, &key, mismatched.bytes().into(), Condition::Matches(tag.clone()),
             &request.clone().with_annex(mismatched.annex.clone()),
         ).await, Err(RegisterError::Lost));
+        let forged = HeadRecord {
+            annex: HeadAnnex {
+                floor: crate::restorable_floor::RestorableFloor { position: 11, time_micros: None },
+                collected_before: 7,
+                control_digest: Some(control),
+                ..HeadAnnex::default()
+            }.encode().unwrap(),
+            ..end.clone()
+        };
+        assert_eq!(logkeeper::HeadRegister::put_for_seal(
+            &registers, &key, forged.bytes().into(), Condition::Matches(tag.clone()),
+            &request.clone().with_annex(forged.annex.clone()),
+        ).await, Err(malformed()));
         assert_eq!(registers.read(&db, None).await.unwrap().head, current.into());
         logkeeper::HeadRegister::put_for_seal(
             &registers, &key, end.bytes().into(), Condition::Matches(tag), &request.with_annex(annex.clone()),

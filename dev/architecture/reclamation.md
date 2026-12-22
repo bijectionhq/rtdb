@@ -427,14 +427,17 @@ Publication still depends on the comparison against the observed head.
 The [delivery proof](../../verification/rtdb/dependencies/segment_collection/deliveries.rs) follows one register from creation.
 It orders writes by their effect, even when the caller was canceled, crashed or lost the reply.
 A duplicate can name any earlier read.
-Every successful comparison advances the version by one, so equality of versions recovers the complete earlier state.
+Every successful collection comparison advances the version by one.
+Other changes advance it strictly, even when exposing a private restore publishes several versions at once.
+Equality of versions recovers the complete earlier state.
 In the absence of a provider veto the proof characterizes exactly when a valid comparison changes the register.
 A pass that was too weak or too early at its own observation stays ineffective under any delay.
 Every nonzero collected position then has two distinct successful comparisons.
 The first installed that claim with its exact deadline.
 The second read a state after that installation, reached the position again and used a lower bound at least the deadline.
 The same second comparison may arm the next claim.
-This argument assumes that other head changes preserve the collection fields and never lower the floor.
+The [register checks](../../rust/crates/log/src/scoped_head/annex_step.rs) enforce preservation of both fields across seals and floor raises.
+The proof still requires each change of the pair to come from an authorized collection pass.
 Authentic clock and journal inputs, complete enumeration and the provider comparison remain separate obligations.
 
 A loss release records final retirement before collection can proceed.

@@ -54,9 +54,9 @@ enum Delivery {
     /// No effect, including a rejected tag, cancellation before
     /// delivery, or an unfinished reboot.
     Idle,
-    /// Other head transitions, including a replacement writer, are
-    /// projected here only when they preserve the collection section.
-    Carry { floor: u64, shape: head::HeadShape, nonce: u128 },
+    /// A replacement writer or a change outside collection. Exposing
+    /// a private restore may publish several versions at once.
+    Carry { version: u64, shape: head::HeadShape, nonce: u128, history: History },
     /// Compare the proposal prepared from the indicated prior read.
     /// The same request can appear any number of times.
     Collect(Pass),
@@ -74,6 +74,36 @@ spec fn proposal(snapshot: Register, p: Pass) -> Decision {
         p.required, p.archive_bound, p.lower, p.upper, p.length, p.rate)
 }
 
+/// The receiver sees two decoded sections, but no clock or journal.
+/// For a change to the collection pair, the new section determines
+/// a canonical candidate and callbacks that reproduce the transition.
+/// This does not authenticate those callbacks.
+spec fn explained(old: History, new: History) -> bool {
+    let candidate = match new.held { None => new.collected, Some((at, _)) => at };
+    let armed = match new.held { None => Err(Denial::Corrupted), Some((_, d)) => Ok(d) };
+    &&& old.floor == new.floor
+    &&& release::step(old.floor, old.collected, old.held, candidate, Denial::InvalidBasis,
+        |_: WitnessedDeadline| true, armed) == (Ok(true), new.collected, new.held)
+}
+
+fn direct_shape(old: History, new: History) -> (ok: bool)
+    requires
+        bounded(old.floor, old.collected, old.held),
+        bounded(new.floor, new.collected, new.held),
+    ensures
+        ok == (annex_step::retains(old, new) || explained(old, new)),
+        ok ==> old.floor <= new.floor && old.collected <= new.collected,
+        ok && old.floor < new.floor ==> old.collected == new.collected && old.held == new.held,
+        ok && old.collected < new.collected ==>
+            (old.held matches Some((at, _)) && new.collected == at),
+{
+    annex_step::direct(old, new)
+}
+
+spec fn section(r: Register) -> History {
+    History { floor: r.floor, collected: r.collected, held: r.held }
+}
+
 spec fn register(run: Run, n: int) -> Register
     recommends 0 <= n <= run.len(),
     decreases n,
@@ -88,8 +118,10 @@ spec fn register(run: Run, n: int) -> Register
             cur
         } else {
             match run[n - 1] {
-                Delivery::Carry { floor, shape, nonce } if floor >= cur.floor =>
-                    Register { version: successor, floor, shape, nonce, ..cur },
+                Delivery::Carry { version, shape, nonce, history }
+                    if cur.version < version && annex_step::retains(section(cur), history) =>
+                    Register { version, shape, nonce, floor: history.floor,
+                        collected: history.collected, held: history.held },
                 Delivery::Collect(p) if 0 <= p.observed < n => {
                     let source = register(run, p.observed);
                     let edit = proposal(source, p);
@@ -108,11 +140,13 @@ spec fn changed(run: Run, i: int) -> bool {
     register(run, i) != register(run, i + 1)
 }
 
-proof fn one_version(run: Run, i: int)
+proof fn version_order(run: Run, i: int)
     requires 0 <= i < run.len(),
     ensures
         register(run, i).floor <= register(run, i + 1).floor,
-        changed(run, i) ==> register(run, i + 1).version == register(run, i).version + 1,
+        changed(run, i) ==> register(run, i).version < register(run, i + 1).version,
+        changed(run, i) && run[i] is Collect ==>
+            register(run, i + 1).version == register(run, i).version + 1,
         changed(run, i) ==> !(register(run, i).shape is End),
 {
 }
@@ -129,7 +163,7 @@ proof fn same_version(run: Run, earlier: int, later: int)
 {
     if earlier < later {
         same_version(run, earlier, later - 1);
-        one_version(run, later - 1);
+        version_order(run, later - 1);
     }
 }
 
@@ -159,7 +193,7 @@ proof fn delayed_delivery(run: Run, i: int, j: int, p: Pass)
         accepted_source(run, j, p);
         same_version(run, p.observed, i);
         same_version(run, i + 1, j);
-        one_version(run, i);
+        version_order(run, i);
     }
 }
 
@@ -200,6 +234,7 @@ proof fn committed(run: Run, i: int, p: Pass)
         let old = register(run, i);
         let new = register(run, i + 1);
         &&& valid(new)
+        &&& annex_step::permitted(section(old), section(new))
         &&& clean(p)
         &&& old.collected < p.required <= old.floor
         &&& old.collected <= new.collected <= p.required
@@ -229,7 +264,7 @@ proof fn invariant(run: Run, n: int)
                 committed(run, n - 1, p);
             }
         }
-        one_version(run, n - 1);
+        version_order(run, n - 1);
     }
 }
 
@@ -271,7 +306,7 @@ proof fn comparison(run: Run, i: int, p: Pass)
     hide(admissible_cut);
     invariant(run, i);
     same_version(run, p.observed, i);
-    one_version(run, i);
+    version_order(run, i);
     if changed(run, i) {
         committed(run, i, p);
         accepted_source(run, i, p);
@@ -461,10 +496,12 @@ proof fn after_replacement() -> (history: Run)
     let next_end = Timestamp(1_200_602_322);
     let last = Pass { observed: 8, lower: next_end, upper: next_end, ..stronger };
     let run = seq![
-        Delivery::Carry { floor: 11, nonce: 3, shape: head::HeadShape::Hot },
+        Delivery::Carry { version: 2, nonce: 3, shape: head::HeadShape::Hot,
+            history: History { floor: 11, collected: 0, held: None } },
         Delivery::Collect(first),
         Delivery::Idle,
-        Delivery::Carry { floor: 11, nonce: 4, shape: head::HeadShape::Hot },
+        Delivery::Carry { version: 7, nonce: 4, shape: head::HeadShape::Hot,
+            history: History { floor: 11, collected: 0, held: Some((7, WitnessedDeadline::exact(end))) } },
         Delivery::Collect(stale),
         Delivery::Collect(early),
         Delivery::Collect(stronger),
@@ -482,7 +519,7 @@ proof fn after_replacement() -> (history: Run)
     assert(register(run, 2).held == Some((7u64, WitnessedDeadline::exact(end))));
     assert(register(run, 2).collected == 0);
     assert(register(run, 3) == register(run, 2));
-    assert(register(run, 4).nonce == 4 && register(run, 4).version == 4);
+    assert(register(run, 4).nonce == 4 && register(run, 4).version == 7);
     delayed_delivery(run, 3, 4, stale);
     held_denies(run, 5, early, 7, WitnessedDeadline::exact(end));
     assert(register(run, 6) == register(run, 4));
@@ -494,7 +531,7 @@ proof fn after_replacement() -> (history: Run)
     comparison(run, 9, last);
     assert(register(run, 10).collected == 11 && register(run, 10).held == None);
     assert(register(run, 9) == register(run, 8));
-    assert(register(run, 10).version == 6);
+    assert(register(run, 10).version == 9);
     assert(changed(run, 1) && changed(run, 6) && changed(run, 9));
     run
 }

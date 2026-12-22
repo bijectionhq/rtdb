@@ -1,8 +1,9 @@
 //! A direct conditional head write changes only the annex. A seal
-//! and a create-only birth reach separate checks in the register.
+//! and a create-only birth cannot introduce a collection claim.
 
 #![allow(unexpected_cfgs)]
 
+use crate::WitnessedDeadline;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -26,4 +27,75 @@ pub(super) fn accepts(
         && same_head
         && next.1 == current.1
         && current.0.checked_add(1) == Some(next.0)
+}
+
+/// The protected fields of a decoded head. The enclosing decoder
+/// already checks that each claim lies within its own floor.
+#[derive(Clone, Copy)]
+pub(super) struct History {
+    pub floor: u64,
+    pub collected: u64,
+    pub held: Option<(u64, WitnessedDeadline)>,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+pub(super) open spec fn retains(old: History, new: History) -> bool {
+    old.floor <= new.floor && old.collected == new.collected && old.held == new.held
+}
+
+pub(super) open spec fn permitted(old: History, new: History) -> bool {
+    retains(old, new) || (old.floor == new.floor && new.collected ==
+        match old.held { None => old.collected, Some((at, _)) => at })
+}
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == retains(old, new),))]
+fn carries(old: History, new: History) -> bool {
+    if old.floor > new.floor || old.collected != new.collected {
+        return false;
+    }
+    match (old.held, new.held) {
+        (None, None) => true,
+        (Some((at, deadline)), Some((next, until))) => {
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                deadline.from_instant();
+                until.from_instant();
+            }
+            at == next && deadline.as_micros() == until.as_micros()
+        }
+        _ => false,
+    }
+}
+
+/// A birth starts at zero. A seal can replace the writer, park the
+/// database or end it, but cannot select a different floor or claim.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match prior {
+        None => new.floor == 0 && new.collected == 0 && new.held is None,
+        Some(old) => old == new,
+    },
+))]
+pub(super) fn sealed(prior: Option<History>, new: History) -> bool {
+    let old = match prior {
+        Some(held) => held,
+        None => History { floor: 0, collected: 0, held: None },
+    };
+    old.floor == new.floor && carries(old, new)
+}
+
+/// A floor raise preserves both collection fields. Changing either
+/// one at a fixed floor can release only the previously held claim.
+/// The collector still owns the journal and clock checks.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == permitted(old, new),))]
+pub(super) fn direct(old: History, new: History) -> bool {
+    if carries(old, new) {
+        return true;
+    }
+    let released = match old.held {
+        None => old.collected,
+        Some((at, _)) => at,
+    };
+    old.floor == new.floor && new.collected == released
 }

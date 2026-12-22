@@ -1,5 +1,5 @@
 {
-  "summary": "Prove expired settlement of every local position and every competing copy in a certified physical range using the actual Logkeeper deadline decision. Once the last identity and position have checked, judging the terminal maximum is equivalent to judging every row in the journal. If every signed point interval is observable, the earlier endpoint distinguishes every pair of unequal terminal deadlines. Keeper interval authenticity, complete journal enumeration, UUID conversion and the caller projections remain external. A scan with authentic per-key delivery histories before the first physical sweep supplies an actual settlement delivery for each expired segment. A candidate exists exactly for a strictly newer version and an admissible physical cut. Valid gaps preserve the preceding prefix even at the last representable position. An omitted empty pending rival changes the answer at exact expiry. The second clean pass applies a new keeper witness to the earlier head candidate. It releases at most that claim, arms a stronger one with the checked key lease and leaves the previous pair untouched on overflow. Authenticated fields, clock inputs, the async caller and successful head comparison remain external. The collection section uses zero, eight or twenty-four bytes in both head layouts. A restart recovers its exact fields with any bounded suffix. A clean pass at a signed point separates any two held claims if all such probes are permitted. A direct conditional update must preserve the open head, placement, feed and seal nonce and offer the exact successor version. The pinned head transition and settlement laws decide admission and ambiguous readback on those projections. Scope, head decoding, authentic identity comparisons and the object comparison remain external. Over arbitrary deliveries to one head, recover both clean comparisons for every positive collection answer. A stronger pass releases the old claim and can simultaneously arm the next one. Other head operations preserve the collection section in this projection.",
+  "summary": "Prove expired settlement of every local position and every competing copy in a certified physical range using the actual Logkeeper deadline decision. Once the last identity and position have checked, judging the terminal maximum is equivalent to judging every row in the journal. If every signed point interval is observable, the earlier endpoint distinguishes every pair of unequal terminal deadlines. Keeper interval authenticity, complete journal enumeration, UUID conversion and the caller projections remain external. A scan with authentic per-key delivery histories before the first physical sweep supplies an actual settlement delivery for each expired segment. A candidate exists exactly for a strictly newer version and an admissible physical cut. Valid gaps preserve the preceding prefix even at the last representable position. An omitted empty pending rival changes the answer at exact expiry. The second clean pass applies a new keeper witness to the earlier head candidate. It releases at most that claim, arms a stronger one with the checked key lease and leaves the previous pair untouched on overflow. Authenticated fields, clock inputs, the async caller and successful head comparison remain external. The collection section uses zero, eight or twenty-four bytes in both head layouts. A restart recovers its exact fields with any bounded suffix. A clean pass at a signed point separates any two held claims if all such probes are permitted. A direct conditional update must preserve the open head, placement, feed and seal nonce and offer the exact successor version. The pinned head transition and settlement laws decide admission and ambiguous readback on those projections. Scope, head decoding, authentic identity comparisons and the object comparison remain external. Over arbitrary deliveries to one head, recover both clean comparisons for every positive collection answer. A stronger pass releases the old claim and can simultaneously arm the next one. Seals and direct floor raises must preserve the collection section. A private restore may expose several versions at once. Direct changes to the pair have exactly the shape of a release for some callback answers. Their authenticity remains a caller obligation.",
   "flags": [
     "--edition",
     "2024",
@@ -81,7 +81,6 @@
     "proof::head::settled_write": "verification/rtdb/dependencies/segment_collection/head.rs",
     "proof::annex_delivery": "verification/rtdb/dependencies/segment_collection/proof.rs",
     "proof::annex_reply": "verification/rtdb/dependencies/segment_collection/proof.rs",
-    "proof::deliveries::one_version": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
     "proof::deliveries::same_version": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
     "proof::deliveries::accepted_source": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
     "proof::deliveries::delayed_delivery": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
@@ -96,7 +95,12 @@
     "proof::deliveries::exact_slots": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
     "proof::deadline::WitnessedDeadline::exact_instant": "rust/crates/log/src/time/deadline.rs",
     "proof::deliveries::held_denies": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
-    "proof::deliveries::comparison": "verification/rtdb/dependencies/segment_collection/deliveries.rs"
+    "proof::deliveries::comparison": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
+    "proof::deliveries::version_order": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
+    "proof::deliveries::direct_shape": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
+    "proof::annex_step::carries": "rust/crates/log/src/scoped_head/annex_step.rs",
+    "proof::annex_step::sealed": "rust/crates/log/src/scoped_head/annex_step.rs",
+    "proof::annex_step::direct": "rust/crates/log/src/scoped_head/annex_step.rs"
   },
   "controls": {
     "strict": {
@@ -696,6 +700,108 @@
         {
           "file": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
           "function": "comparison",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ignore_held_time": {
+      "defect": "Permit a writer replacement to shorten a held deadline.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/annex_step.rs",
+          "find": "at == next && deadline.as_micros() == until.as_micros()",
+          "replace": "at == next"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/annex_step.rs",
+          "function": "carries",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "seal_floor": {
+      "defect": "Allow the seal itself to raise the floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/annex_step.rs",
+          "find": "old.floor == new.floor && carries(old, new)",
+          "replace": "old.floor <= new.floor && carries(old, new)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/annex_step.rs",
+          "function": "sealed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "birth_claim": {
+      "defect": "Install arbitrary history at first publication.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/annex_step.rs",
+          "find": "None => History { floor: 0, collected: 0, held: None },",
+          "replace": "None => new,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/annex_step.rs",
+          "function": "sealed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "release_and_raise": {
+      "defect": "Release a claim and move its floor together.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/annex_step.rs",
+          "find": "old.floor == new.floor && new.collected == released",
+          "replace": "old.floor <= new.floor && new.collected == released"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/annex_step.rs",
+          "function": "direct",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "release_any": {
+      "defect": "Choose any position after observing a held claim.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/annex_step.rs",
+          "find": "        Some((at, _)) => at,\n    };\n    old.floor",
+          "replace": "        Some(_) => new.collected,\n    };\n    old.floor"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/annex_step.rs",
+          "function": "direct",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "require_adjacent": {
+      "defect": "Assume every visible change including restore exposure has an adjacent version.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
+          "find": "changed(run, i) && run[i] is Collect ==>",
+          "replace": "changed(run, i) ==>"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
+          "function": "version_order",
           "category": "postcondition not satisfied"
         }
       ]

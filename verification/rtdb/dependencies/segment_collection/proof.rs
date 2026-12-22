@@ -52,6 +52,7 @@ mod laws;
 mod deliveries;
 
 use deadline::WitnessedDeadline;
+use annex_step::History;
 use frontier::{ends_at, first_in, follows, projects, row_deadlines, row_links, terminal};
 use laws::{
     Scan, admissible_cut, backed_range, collection_receipt_matches_journal, released_range, sampled, sampled_range, terminal_trace,
@@ -216,6 +217,9 @@ fn record(
         decision == release::step(floor, before, held, candidate, Denial::InvalidBasis,
             |until: WitnessedDeadline| until.instant().0 <= lower.0, arm_at(upper, length, rate)),
         decision.0 != Ok(true) ==> decision.1 == before && decision.2 == held,
+        annex_step::permitted(
+            History { floor, collected: before, held },
+            History { floor, collected: decision.1, held: decision.2 }),
         bounded(floor, before, held) ==> {
             &&& bounded(floor, decision.1, decision.2)
             &&& before <= decision.1
@@ -343,6 +347,9 @@ fn witnessed_receipt(
 ) -> (edit: Decision)
     requires bounded(floor, before, held), other_flags & 0x60u16 == 0,
     ensures
+        annex_step::permitted(
+            History { floor, collected: before, held },
+            History { floor, collected: edit.1, held: edit.2 }),
         edit == deliveries::proposed(entries@, journal_lower, floor, before, held, required,
             archive_bound, head_lower, head_upper, length, rate),
         ({

@@ -191,17 +191,23 @@ Every owner-feed RPC preserves typed keeper refusals.
 An owner-feed `Malformed` is a definite, non-retryable refusal of the request, surfaced by RTDB as `rtdb/log-malformed-request`.
 A keeper's `Malformed` on quorum and segment paths counts as unavailable.
 The client uses `Corrupted` for invalid evidence, invalid order, an unexpected reply shape, or an invalid expiry floor.
-A rootless live move keeps the final genesis and its sealed checkpoint in the source head.
-`rtdb.cell.v1.PoolWatchEnded.Moved.last_segment` carries that genesis in a watch cursor.
-`DatabaseLog::take_over_from` uses the scoped register's passive `TakeOver` port to call Logkeeper as the receiving pool and resumes an interrupted live move from its source end.
-The scoped head register checks the source end's destination, epoch and fenced predecessor before it lets the receiving pool create the successor.
-The successor carries the source feed key, annex, recorded cut and birth and restore evidence in that same create-only CAS.
+A move switches pools on one existing register in the same storage domain.
+The prepared move must select the current control digest, preserve the Cold image, feed key and annex, and name a different destination pool.
+The register keeps the recorded cut and carries the birth and restore evidence.
 The scoped register distinguishes a direct conditional annex write from a seal by the operation sent.
 The [annex check](../../rust/crates/log/src/scoped_head/annex_step.rs) accepts only the version immediately after the current open head, with the same database, pool, feed key, head value and seal nonce.
 A skipped version, a reused version or an attempted advance at the version limit fails.
 The scoped wrapper retains the writer epoch, cut, birth evidence and last seal and applies the original tag comparison.
 A selected move or resume still fences the write, and a private restore keeps it busy.
 An explicit seal always follows seal admission.
+A birth starts with an empty collection section at floor zero.
+After a row deadline or control edit the register checks the final encoded annex.
+Seals, move and resume controls, and private restore exposure preserve the floor and both collection fields.
+A direct annex update may raise the floor while retaining the collected position, the pending claim and its signed deadline.
+Changing this pair requires a fixed floor position and can release only a position already held.
+The [section proof](../../verification/rtdb/dependencies/segment_collection/deliveries.rs) characterizes this check exactly on decoded, bounded sections.
+Every permitted change to the pair can be reproduced by the release step for some callback answers.
+Only the collector can justify those answers from the journal and the clock.
 
 If the write has an unknown outcome, Logkeeper can settle it from the exact successor version.
 An open successor with the original nonce and the proposed bytes witnesses a win.

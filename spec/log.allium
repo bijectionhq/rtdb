@@ -365,6 +365,10 @@
 -- A direct conditional update keeps the same open head, owner, feed key and seal nonce and advances the register version by exactly one.
 -- The old tag, writer epoch, cut, birth evidence and last seal survive as the comparison basis and carried metadata.
 -- Invalid direct updates cannot become seals. Every seal presents its own envelope.
+-- Birth starts at floor zero with no released prefix or claim.
+-- Seals, control-only writes and restore exposure carry the floor and both collection fields.
+-- A direct raise preserves the claim and its exact deadline. A changed pair can release only a previously held position at a fixed floor.
+-- A private restore may publish several versions at once. A change to the exposed head must strictly increase its version.
 -- Ambiguous annex readback decides only at the exact successor version.
 -- Matching bytes on that open successor with the original nonce prove the proposed result, even if an equivalent sender delivered it.
 -- Later versions leave the outcome unknown even if the same bytes appear again.
