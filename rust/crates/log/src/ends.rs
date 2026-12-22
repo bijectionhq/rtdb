@@ -2,8 +2,8 @@
 
 //! The two ends a writer's right to serve rests on, each still naming the evidence Logkeeper gave for it. The seat's log
 //! forms them and no caller can: a writer that claims a head passes the answer of a round, never a number. A segment id is
-//! the digest of its genesis, which names the database, so a settled end names its database by its segment. A fresh end
-//! also names it outright, because the evidence that a writer serves is compared with a prefix, and a prefix has no segment.
+//! the digest of its genesis, which names the database. Both ends also name it outright: a round and a settlement are
+//! compared with each other across a roll, and with a prefix, which has no segment.
 
 use rtdb_value::coord::{DatabaseId, WriterEpoch};
 #[cfg(verus_keep_ghost)]
@@ -20,11 +20,12 @@ pub struct FreshEnd {
     head: u64,
 }
 
-/// The end through which Logkeeper settled every append of a segment whose outcome was unknown: the last position of the
-/// quorum round that held them, or the end the next segment's genesis names. No later recovery of the segment ends below it.
+/// The end through which Logkeeper settled every append of a segment of `database` whose outcome was unknown: the last
+/// position of the quorum round that held them, or the end the next segment's genesis names. No later recovery of the segment ends below it.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
 pub struct SettledEnd {
+    database: DatabaseId,
     segment: u128,
     end: u64,
 }
@@ -39,6 +40,7 @@ verus! {
     }
 
     impl SettledEnd {
+        pub closed spec fn owner(self) -> DatabaseId { self.database }
         pub closed spec fn on(self) -> u128 { self.segment }
         pub closed spec fn at(self) -> u64 { self.end }
     }
@@ -69,9 +71,14 @@ impl FreshEnd {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl SettledEnd {
-    /// The settlement of `segment` through `end`.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.on() == segment, out.at() == end))]
-    pub(crate) fn settled(segment: u128, end: u64) -> Self { Self { segment, end } }
+    /// The settlement of `segment` of `database` through `end`.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out.owner() == database, out.on() == segment, out.at() == end,
+    ))]
+    pub(crate) fn settled(database: DatabaseId, segment: u128, end: u64) -> Self { Self { database, segment, end } }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.owner()))]
+    pub fn database(&self) -> DatabaseId { self.database }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.on()))]
     pub fn segment(&self) -> u128 { self.segment }

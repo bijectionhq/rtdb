@@ -158,6 +158,7 @@
     "proof::visit::Visited::covering": "rust/crates/tx/src/replay/visit.rs",
     "proof::visit::Visited::replayed": "rust/crates/tx/src/replay/visit.rs",
     "proof::visit::Replayed::start": "rust/crates/tx/src/replay/visit.rs",
+    "proof::visit::Replayed::database": "rust/crates/tx/src/replay/visit.rs",
     "proof::visit::Replayed::image": "rust/crates/tx/src/replay/visit.rs",
     "proof::visit::Replayed::head": "rust/crates/tx/src/replay/visit.rs",
     "proof::visit::Replayed::epoch": "rust/crates/tx/src/replay/visit.rs",
@@ -177,6 +178,7 @@
     "proof::cursor::Serving::replayed": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
     "proof::cursor::Serving::head": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
     "proof::cursor::Serving::captures": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+    "proof::cursor::Serving::starts": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
     "proof::laws::visited_state": "verification/verus/fold/laws.rs",
     "proof::laws::visited_fold": "verification/verus/fold/laws.rs",
     "proof::ends::FreshEnd::answered": "rust/crates/log/src/ends.rs",
@@ -185,6 +187,7 @@
     "proof::ends::FreshEnd::epoch": "rust/crates/log/src/ends.rs",
     "proof::ends::FreshEnd::head": "rust/crates/log/src/ends.rs",
     "proof::ends::SettledEnd::settled": "rust/crates/log/src/ends.rs",
+    "proof::ends::SettledEnd::database": "rust/crates/log/src/ends.rs",
     "proof::ends::SettledEnd::segment": "rust/crates/log/src/ends.rs",
     "proof::ends::SettledEnd::end": "rust/crates/log/src/ends.rs",
     "proof::cursor::Serving::segment": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
@@ -2816,6 +2819,23 @@
         {
           "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
           "function": "admits_masking",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "visit_forgets_its_database": {
+      "defect": "A finished replay names another database than the one it opened, so a writer of that database could serve it.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/visit.rs",
+          "find": "Some(Replayed {\n            database: self.database,",
+          "replace": "Some(Replayed {\n            database: DatabaseId([0; 16]),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/visit.rs",
+          "function": "replayed",
           "category": "postcondition not satisfied"
         }
       ]

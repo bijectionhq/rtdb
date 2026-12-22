@@ -33,7 +33,8 @@ pub(in crate::pipeline) fn opened_from(
         logkeeper_contract::Predecessor::Segment { .. } => None,
         _ => Some(crate::recovery::names(predecessor, image) == Some(true)),
     };
-    let opening = cursor::opening(image.through.0, oldest.genesis.predecessor_end().0, woken).ok_or_else(|| Anomaly::from_code(
+    let database = DatabaseId::from_uuid(log.database());
+    let opening = cursor::opening(database, image.through.0, oldest.genesis.predecessor_end().0, woken).ok_or_else(|| Anomaly::from_code(
         rtdb_fold_persisted::errors::ROOT_MISMATCH, "The image a writer opens from is not the one its oldest segment continues",
     ))?;
     if opening.parked() {
@@ -52,7 +53,7 @@ pub(in crate::pipeline) async fn claim_head(
 ) -> Result<Option<cursor::Claim>> {
     let fenced = log.seat().ok_or_else(no_writer)?.stand().segment.genesis.base.0.saturating_sub(1);
     let held = log.fresh_head().await.and_then(|head| head.held()).map_err(super::super::segment_log_error)?;
-    Ok(cursor::claimed(epoch.0, held, fenced))
+    Ok(cursor::claimed(epoch, held, fenced))
 }
 
 impl AttemptFailureKind {
@@ -554,7 +555,11 @@ impl Writes<'_> {
         let claim = claimed.ok_or_else(no_writer)?;
         let kept = match cursor::kept(claim, acknowledged.0, installed) {
             Ok(kept) => kept,
-            Err(protected) => {
+            Err(cursor::NotKept::Foreign) => {
+                self.withdraw_writer();
+                return Err(no_writer());
+            }
+            Err(cursor::NotKept::Lost(protected)) => {
                 self.withdraw_writer();
                 return Err(rtdb_log::segment_log::log_head_regressed(head, Lsn(protected)));
             }
@@ -637,6 +642,33 @@ mod tests {
         assert_eq!(resume_position(stream, Lsn(7), Version(29)).unwrap(), (Version(29), Lsn(10)));
         assert!(resume_position(stream, Lsn(u64::MAX), Version(29)).is_err());
         assert!(resume_position(FrameCoordinates::default(), Lsn(7), Version(u64::MAX)).is_err());
+    }
+
+    #[tokio::test]
+    async fn a_claim_takes_no_opening_and_no_replay_of_another_database() {
+        use crate::test_support::{Cell, DATABASE, SIBLING};
+
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        cell.create(SIBLING).await;
+        let writer = cell.writer(DATABASE, 1).await;
+        let other = cell.writer(SIBLING, 1).await;
+        let epoch = writer.authority().unwrap().epoch;
+        let (own, foreign) = (DatabaseId::from_uuid(DATABASE), DatabaseId::from_uuid(SIBLING));
+        let head = writer.state().head.0;
+        assert_eq!((other.state().head.0, other.authority().unwrap().epoch), (head, epoch), "only the database differs");
+        let opening = |database| cursor::opening(database, head, head, None).unwrap();
+
+        let claim = claim_head(&writer.db_log, epoch).await.unwrap().unwrap();
+        assert!(claim.opens(opening(foreign)).is_none());
+        let claim = claim_head(&writer.db_log, epoch).await.unwrap().unwrap();
+        assert!(claim.opens(opening(own)).unwrap().serving(other.state().replayed().unwrap()).is_none());
+        let claim = claim_head(&writer.db_log, epoch).await.unwrap().unwrap();
+        let serving = claim.opens(opening(own)).unwrap().serving(writer.state().replayed().unwrap()).unwrap();
+        assert!(serving.starts(own, epoch, head, head));
+        assert!(!serving.starts(foreign, epoch, head, head));
+        assert!(!serving.starts(own, WriterEpoch(epoch.0 + 1), head, head));
+        assert!(!serving.starts(own, epoch, head, head + 1), "the writer acknowledged past the replay");
     }
 
     #[test]

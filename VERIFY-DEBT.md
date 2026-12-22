@@ -3303,3 +3303,6 @@ Written, not run (no cargo, no terraform under the owner rule):
   By reading only: the change index names every key written after the basis, and the read's present is not before the time of its cut.
 - test(host): an erase over gRPC that names an entry of a receipt is refused in either arm, and the retry it would have redacted still replays. Nothing was compiled or run.
   Owes `rtdb-host` test `flight`, `no_erase_over_grpc_names_an_entry_of_a_receipt_in_either_arm`.
+- fix(writer, tx, log): the evidence of a writer's recovery names its database. Nothing was compiled, proved or run.
+  Owes the builds and tests of `rtdb-log`, `rtdb-tx` and `rtdb-writer` (new `a_claim_takes_no_opening_and_no_replay_of_another_database`), Verus areas `segment_boundary` (new controls `succession_serves_another_database`, `succession_opens_from_another_database`, `succession_keeps_a_foreign_settlement`, `succession_starts_over_another_database`, `succession_starts_at_another_epoch`), `fold` (new control `visit_forgets_its_database`), `restore_spans`, `system_time`, `receipt_evidence` and `segment_collection`, and link area `writer_recovery`.
+  No test drives a settlement of another database into `cursor::kept`: only the log crate forms one.

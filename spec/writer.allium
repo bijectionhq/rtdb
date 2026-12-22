@@ -228,6 +228,7 @@
 -- Otherwise a due writer resolves erasures and selects the newest completed live transaction, skipping the cut if none remains.
 -- Own occupies the next position after the sealed physical tip and names the selected transaction version.
 -- The serving writer supplies both the captured epoch comparison and the append window in one settlement observation.
+-- A writer serves only when its opening or settlement and its finished replay name the database that the fresh round answered for, and it starts only over a prefix of that database at the claimed epoch and head.
 -- The same log seat must match that epoch and still be current.
 -- After awaiting the seal, the section append requires a newly settled window under the captured epoch.
 -- Both paths resolve erasures again before masking the frozen upload.

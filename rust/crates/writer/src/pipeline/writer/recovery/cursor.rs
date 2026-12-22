@@ -4,12 +4,14 @@
 //! from, [`claimed`] over one fresh register round, [`Claim::opens`] or [`kept`] over what may not be lost, then
 //! [`Kept::serving`] over the finished replay. [`Serving`]
 //! is the only token `WriterMode::Serving` holds. A writer that opens a seat and one that recovers on it both form it here.
+//! They say what a finished round and replay showed of one database, and that stays true. What can end, that no later writer
+//! holds the log, is in none of them (`dev/architecture/evidence.md`).
 //! Reservation distance is the same in physical and logical coordinates.
 //! The caller maps the head and the selected successor on the same line.
 
 use rtdb_log::ends::{FreshEnd, SettledEnd};
 use rtdb_tx::replay::Replayed;
-use rtdb_value::coord::DatabaseId;
+use rtdb_value::coord::{DatabaseId, WriterEpoch};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -55,6 +57,7 @@ fn serves(writer_epoch: u64, prefix_epoch: u64, acknowledged: u64, floor: u64) -
 /// image at the parked end is then taken only when the genesis names exactly that image. A later image was published by
 /// the woken log itself.
 pub(crate) struct Opening {
+    database: DatabaseId,
     image: u64,
     below: u64,
     parked: bool,
@@ -97,6 +100,7 @@ pub(crate) struct Serving {
 #[cfg(verus_keep_ghost)]
 verus! {
     impl Opening {
+        pub(crate) closed spec fn owner(self) -> DatabaseId { self.database }
         pub(crate) closed spec fn at(self) -> u64 { self.image }
         pub(crate) closed spec fn under(self) -> u64 { self.below }
         pub(crate) closed spec fn woken(self) -> bool { self.parked }
@@ -131,6 +135,7 @@ verus! {
 
         #[verifier::type_invariant]
         closed spec fn reached(self) -> bool {
+            &&& self.replayed.owner() == self.claim.answer().owner()
             &&& self.replayed.end() == self.claim.fresh()
             &&& self.replayed.authority() <= self.claim.authority()
             &&& self.opening matches Some(opening) ==> self.replayed.cut() <= opening.at()
@@ -138,15 +143,16 @@ verus! {
     }
 }
 
-/// The opening of a seat from an image exact at `image`, when its oldest kept segment starts right above `below`. `woken` is
-/// nothing when that segment continues a sealed one, and otherwise whether its genesis names this very image.
+/// The opening of a seat on `database` from an image exact at `image`, when its oldest kept segment starts right above
+/// `below`. `woken` is nothing when that segment continues a sealed one, and otherwise whether its genesis names this
+/// very image.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out.is_some() == (below <= image && !(woken == Some(false) && image == below)),
-        out matches Some(opening) ==> opening.at() == image && opening.under() == below
+        out matches Some(opening) ==> opening.owner() == database && opening.at() == image && opening.under() == below
             && opening.woken() == (woken is Some && image == below),
 ))]
-pub(super) fn opening(image: u64, below: u64, woken: Option<bool>) -> Option<Opening> {
+pub(super) fn opening(database: DatabaseId, image: u64, below: u64, woken: Option<bool>) -> Option<Opening> {
     if image < below {
         return None;
     }
@@ -159,51 +165,66 @@ pub(super) fn opening(image: u64, below: u64, woken: Option<bool>) -> Option<Ope
         }
         None => false,
     };
-    Some(Opening { image, below, parked })
+    Some(Opening { database, image, below, parked })
 }
 
 /// The claim of the writer at `epoch` once a fresh round answered `held` on the seat's own segment, or nothing when a
 /// successor holds the log. A head below `fenced` lost records the seal kept.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out.is_some() == (held matches Some(round) && round.tenure() == epoch && fenced <= round.at()),
-        out matches Some(claim) ==> claim.authority() == epoch && claim.predecessor() == fenced
+        out.is_some() == (held matches Some(round) && round.tenure() == epoch.0 && fenced <= round.at()),
+        out matches Some(claim) ==> claim.authority() == epoch.0 && claim.predecessor() == fenced
             && held == Some(claim.answer()) && claim.fresh() == claim.answer().at(),
 ))]
-pub(super) fn claimed(epoch: u64, held: Option<FreshEnd>, fenced: u64) -> Option<Claim> {
+pub(super) fn claimed(epoch: WriterEpoch, held: Option<FreshEnd>, fenced: u64) -> Option<Claim> {
     let round = held?;
-    if round.epoch() == epoch && fenced <= round.head() {
+    if round.epoch() == epoch.0 && fenced <= round.head() {
         Some(Claim { round, fenced })
     } else {
         None
     }
 }
 
+/// Why a claimed head is not kept. Recovery withdraws on both.
+pub(crate) enum NotKept {
+    /// The settlement is about another database.
+    Foreign,
+    /// The head lies below this end, which the writer acknowledged or settled.
+    Lost(u64),
+}
+
 /// The claimed head kept by a writer that acknowledged through `acknowledged` and settled an installation through
-/// `installed`, or the end it lost: the larger of the acknowledged end and the installation. Recovery withdraws
-/// before replay on the lost end.
+/// `installed`, or why it is not. The end it lost is the larger of the acknowledged end and the installation. Recovery
+/// withdraws before replay.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        (out is Ok) == (acknowledged <= claim.fresh() && (installed matches Some(end) ==> end.at() <= claim.fresh())),
+        (out is Ok) == (acknowledged <= claim.fresh() && (installed matches Some(end) ==> end.at() <= claim.fresh()
+            && end.owner() == claim.answer().owner())),
         out matches Ok(kept) ==> kept.ends() == (acknowledged, claim.fresh()) && kept.won() == claim
             && kept.settlement() == installed && kept.begun() is None,
-        out matches Err(protected) ==> claim.fresh() < protected
+        out matches Err(NotKept::Foreign) ==> (installed matches Some(end) && end.owner() != claim.answer().owner()),
+        out matches Err(NotKept::Lost(protected)) ==> claim.fresh() < protected
             && (protected == acknowledged || (installed matches Some(end) && end.at() == protected))
             && acknowledged <= protected
             && (installed matches Some(end) ==> end.at() <= protected),
 ))]
-pub(super) fn kept(claim: Claim, acknowledged: u64, installed: Option<SettledEnd>) -> Result<Kept, u64> {
+pub(super) fn kept(claim: Claim, acknowledged: u64, installed: Option<SettledEnd>) -> Result<Kept, NotKept> {
     let through = match &installed {
-        Some(end) => Some(end.end()),
+        Some(end) => {
+            if !end.database().same(claim.round.database()) {
+                return Err(NotKept::Foreign);
+            }
+            Some(end.end())
+        }
         None => None,
     };
     if admits(acknowledged, through, claim.round.head()) {
         Ok(Kept { claim, acknowledged, installed, opening: None })
     } else {
-        Err(match through {
+        Err(NotKept::Lost(match through {
             Some(end) => end.max(acknowledged),
             None => acknowledged,
-        })
+        }))
     }
 }
 
@@ -225,14 +246,19 @@ impl Claim {
     }
 
     /// The head kept by a writer that opens a seat from `opening`. It acknowledged nothing of its own, so it answers for the whole claimed
-    /// head: every position its predecessor's seal kept lies there.
+    /// head: every position its predecessor's seal kept lies there. An opening of another database keeps nothing.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        ensures out.ends() == (self.fresh(), self.fresh()), out.won() == self, out.settlement() is None,
-            out.begun() == Some(opening),
+        ensures
+            out.is_some() == (opening.owner() == self.answer().owner()),
+            out matches Some(kept) ==> kept.ends() == (self.fresh(), self.fresh()) && kept.won() == self
+                && kept.settlement() is None && kept.begun() == Some(opening),
     ))]
-    pub(crate) fn opens(self, opening: Opening) -> Kept {
+    pub(crate) fn opens(self, opening: Opening) -> Option<Kept> {
+        if !opening.database.same(self.round.database()) {
+            return None;
+        }
         let acknowledged = self.round.head();
-        Kept { claim: self, acknowledged, installed: None, opening: Some(opening) }
+        Some(Kept { claim: self, acknowledged, installed: None, opening: Some(opening) })
     }
 }
 
@@ -242,20 +268,24 @@ impl Kept {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.ends().1))]
     pub(crate) fn head(&self) -> u64 { self.claim.head() }
 
-    /// Serves the state `replayed` finished at, only when it stands exactly at the kept head, was written under no newer
-    /// epoch than the claim's, and retains every position above the acknowledged end. A seat that opens also replayed from an
-    /// image no newer than the one its opening judged. Every receipt a retry reads then
-    /// lies in a state that holds each position the fresh head keeps.
+    /// Serves the state `replayed` finished at, only when it replayed the claim's own database, stands exactly at the kept
+    /// head, was written under no newer epoch than the claim's, and retains every position above the acknowledged end. A
+    /// seat that opens also replayed from an image no newer than the one its opening judged. Every receipt a retry reads
+    /// then lies in a state that holds each position the fresh head keeps.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
             out.is_some() == (replayed.end() == self.ends().1 && replayed.authority() <= self.won().authority()
                 && replayed.retained() <= self.ends().0 + 1
-                && (self.begun() matches Some(opening) ==> replayed.cut() <= opening.at())),
+                && (self.begun() matches Some(opening) ==> replayed.cut() <= opening.at())
+                && replayed.owner() == self.won().answer().owner()),
             out matches Some(serving) ==> serving.ends() == self.ends() && serving.won() == self.won()
                 && serving.settlement() == self.settlement() && serving.replay() == replayed
                 && serving.begun() == self.begun(),
     ))]
     pub(crate) fn serving(self, replayed: Replayed) -> Option<Serving> {
+        if !replayed.database().same(self.claim.round.database()) {
+            return None;
+        }
         let judged = match &self.opening {
             Some(opening) => replayed.image() <= opening.image,
             None => true,
@@ -310,6 +340,16 @@ impl Serving {
         #[cfg(verus_keep_ghost)]
         proof! { use_type_invariant(self); }
         self.claim.round.head()
+    }
+
+    /// Whether the writer at `epoch` may start or go on over the prefix of `database` at `prefix_head`, having acknowledged
+    /// through `acknowledged`: only the writer that made the claim, over the state the replay reached.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out == (database == self.won().answer().owner() && epoch.0 == self.won().authority()
+            && prefix_head == self.ends().1 && acknowledged == self.ends().1),
+    ))]
+    pub(crate) fn starts(&self, database: DatabaseId, epoch: WriterEpoch, prefix_head: u64, acknowledged: u64) -> bool {
+        self.database().same(database) && epoch.0 == self.epoch() && self.captures(prefix_head) && self.captures(acknowledged)
     }
 
     /// Whether the prefix at `prefix_head` may become the writer's durable state: only the prefix at the serving head

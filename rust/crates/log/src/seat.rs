@@ -185,18 +185,6 @@ pub enum Recovered {
     Rolled { end: SettledEnd },
 }
 
-/// The end `quorum` holds: its members signed open positions at or past the writer's newest batch, so every append of the
-/// segment whose outcome was unknown lies at or below it.
-fn held_end(quorum: &logkeeper_contract::HeldRound) -> SettledEnd {
-    SettledEnd::settled(quorum.segment().0, quorum.last().0)
-}
-
-/// The end of `from` once this seat rolled off it: `end` is the end the next segment's genesis names, which the fence of
-/// `from` recovered.
-fn rolled(from: SegmentId, end: Lsn) -> SettledEnd {
-    SettledEnd::settled(from.0, end.0)
-}
-
 /// What a live settlement leaves a recovery to do.
 enum LivePath {
     Resumed(SettledEnd),
@@ -1145,7 +1133,14 @@ impl Seat {
 
     /// [`Self::roll`] with the end the next segment's genesis names as evidence, for a caller that settles on it.
     pub async fn roll_onward(&self, from: SegmentId, checkpoint: Option<Checkpoint>) -> WriteResult<SettledEnd> {
-        self.roll_from(from, checkpoint).await.map(|end| rolled(from, end))
+        self.roll_from(from, checkpoint).await.map(|end| self.settled_end(from, end))
+    }
+
+    /// The end of `segment` that Logkeeper settled for this seat. A quorum round that holds it has members that signed open
+    /// positions at or past the writer's newest batch, so every append whose outcome was unknown lies at or below it. After a
+    /// roll it is the end the next segment's genesis names, which the fence of `segment` recovered.
+    fn settled_end(&self, segment: SegmentId, end: Lsn) -> SettledEnd {
+        SettledEnd::settled(DatabaseId::from_uuid(crate::log_address::database(self.stand().segment.db())), segment.0, end.0)
     }
 
     async fn roll_from(&self, from: SegmentId, checkpoint: Option<Checkpoint>) -> WriteResult<Lsn> {
@@ -1216,7 +1211,7 @@ impl Seat {
             self.require_live_authority(log, &stand, &stand.segment, epoch).await?;
             // The capability lock excludes rolls, but forget can trim the tail across the await.
             let end = self.stand().prior_roll(from)?;
-            return Ok(Some(Recovered::Rolled { end: rolled(from, end) }));
+            return Ok(Some(Recovered::Rolled { end: self.settled_end(from, end) }));
         }
         if !stand.unknown_seen() {
             return Ok(None);
@@ -1238,7 +1233,7 @@ impl Seat {
             match resealed {
                 Ok(fresh) => {
                     let end = self.install_settled(log, epoch, &mut held, &stand, fresh, &claims).await?;
-                    return Ok(Some(Recovered::Rolled { end: rolled(from, end) }));
+                    return Ok(Some(Recovered::Rolled { end: self.settled_end(from, end) }));
                 }
                 Err(failed) => {
                     *held = failed.writer;
@@ -1297,7 +1292,7 @@ impl Seat {
             match log.seal_roll(observed.head.version, segment).await {
                 Ok(Sealed::Hot { writer, .. }) => {
                     let end = self.install_settled(log, epoch, &mut held, &stand, writer, &claims).await?;
-                    return Ok(Some(Recovered::Rolled { end: rolled(from, end) }));
+                    return Ok(Some(Recovered::Rolled { end: self.settled_end(from, end) }));
                 }
                 Ok(Sealed::Settled(_)) => return Err(Refusal::Corrupted.into()),
                 Err(error @ WriteError::Unknown(Unknown { cause: UnknownCause::Equivocated { .. } })) => {
@@ -1345,7 +1340,7 @@ impl Seat {
             let settled = writer.settle_live().await;
             match settled {
                 Ok(LiveSettlement::Resumed { held: quorum }) => {
-                    let through = held_end(&quorum);
+                    let through = self.settled_end(quorum.segment(), quorum.last());
                     self.require_live_authority(log, stand, &stand.segment, epoch).await?;
                     if quorum.segment() != stand.segment.id || !settlement_agrees(log, stand, claims, RecoveryEvidence::Live(quorum.last())).await? {
                         held.take();
@@ -3968,7 +3963,7 @@ mod tests {
         assert_eq!(old.retained_claims(), snapshot);
         assert!(matches!(seat.send_group(SealedGroup::raw(&group), AppendKind::Other, None).await, Err(WriteError::Unknown(_))));
         assert_eq!(seat.writer.recover_append(&seat.log, old.segment.id, 1).await,
-            Ok(Some(Recovered::Resumed { through: SettledEnd::settled(old.segment.id.0, claim.last().0) })));
+            Ok(Some(Recovered::Resumed { through: seat.writer.settled_end(old.segment.id, claim.last()) })));
         assert!(!old.same_opening(&seat.stand()));
         assert!(seat.stand().retained_claims().is_empty());
         assert_eq!(old.retained_claims(), snapshot);
@@ -4018,7 +4013,7 @@ mod tests {
             assert!(packet.commitment().sealed_chain().is_some());
         }
         assert_eq!(seat.writer.recover_append(&seat.log, old.segment.id, 1).await,
-            Ok(Some(Recovered::Resumed { through: SettledEnd::settled(old.segment.id.0, b.last().0) })));
+            Ok(Some(Recovered::Resumed { through: seat.writer.settled_end(old.segment.id, b.last()) })));
         assert_eq!(queued.authority(), crate::segment_log::ObservedAuthority::HistoricalOnly);
         let next = Lsn(b.last().0 + 1);
         let fresh = seat.send_group(SealedGroup::raw(&send(next)), AppendKind::Other, None).await.unwrap();
@@ -4072,7 +4067,7 @@ mod tests {
         assert_eq!(seat.roll(s1.id, None).await, Err(WriteError::unknown(UnknownCause::Append)));
         let unknown = seat.stand();
         // A quorum holds the writer's frontier on the live head: it resumes there without a fence, on a new opening.
-        assert_eq!(seat.recover_append(&log, s1.id, 1).await, Ok(Some(Recovered::Resumed { through: SettledEnd::settled(s1.id.0, claim.last().0) })));
+        assert_eq!(seat.recover_append(&log, s1.id, 1).await, Ok(Some(Recovered::Resumed { through: seat.settled_end(s1.id, claim.last()) })));
         assert!(!seat.is_withdrawn());
         assert_eq!(seat.segment().id, s1.id);
         assert!(seat.stand().is_current_authority());
@@ -4166,7 +4161,7 @@ mod tests {
         assert_eq!(*lock(&seat.stand().undecided), Some(deadline), "a retry continues the same wait");
 
         world.lock().unwrap().set_time(deadline.as_micros().saturating_add(600_000_000));
-        assert_eq!(seat.recover_append(&log, s1.id, 1).await, Ok(Some(Recovered::Rolled { end: rolled(s1.id, first) })));
+        assert_eq!(seat.recover_append(&log, s1.id, 1).await, Ok(Some(Recovered::Rolled { end: seat.settled_end(s1.id, first) })));
         assert_ne!(seat.segment().id, s1.id);
         assert!(!seat.is_withdrawn());
     }
@@ -4321,7 +4316,7 @@ mod tests {
             assert_eq!(seat.segment(), origin);
             effects.monotonic().sleep(TAKEOVER_QUIET * 2).await;
             gate.allow.store(true, Ordering::Release);
-            assert_eq!(seat.recover_append(&log, origin.id, epoch).await, Ok(Some(Recovered::Rolled { end: rolled(origin.id, end) })));
+            assert_eq!(seat.recover_append(&log, origin.id, epoch).await, Ok(Some(Recovered::Rolled { end: seat.settled_end(origin.id, end) })));
             assert_eq!(seat.stand().tail, vec![origin, first, path[1].clone()]);
             assert!(lock(&seat.unpublished_successors).is_empty());
         });
@@ -4458,7 +4453,7 @@ mod tests {
             seat.forget(dropped);
             fence.release.notify_one();
             if from == current.id {
-                assert_eq!(recovery.await, Ok(Some(Recovered::Resumed { through: SettledEnd::settled(current.id.0, current.genesis.base.0) })));
+                assert_eq!(recovery.await, Ok(Some(Recovered::Resumed { through: seat.settled_end(current.id, current.genesis.base) })));
             } else {
                 assert_eq!(recovery.await, Err(WriteError::unknown(UnknownCause::Append)));
             }
@@ -4533,7 +4528,7 @@ mod tests {
         assert_eq!(seat.stand().rolled_end(s1.id), Some(end1));
         assert_eq!(seat.stand().intervening(s1.id).unwrap()[0].id, s2.id);
         assert_eq!(seat.roll(s1.id, None).await, Ok(end1));
-        assert_eq!(seat.recover_append(&log, s1.id, 1).await, Ok(Some(Recovered::Rolled { end: rolled(s1.id, end1) })));
+        assert_eq!(seat.recover_append(&log, s1.id, 1).await, Ok(Some(Recovered::Rolled { end: seat.settled_end(s1.id, end1) })));
 
         // Dropping S2 as well removes the only segment certifying S1's predecessor end: never fabricate S3's predecessor end.
         seat.forget(&[s2.id]);

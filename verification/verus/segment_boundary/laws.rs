@@ -881,7 +881,7 @@ pub fn succession(
     current: u64, applied: crate::basis_head::AppliedBasis, recorded: Option<crate::scoped_head::RecordedCut>,
     base: Lsn, live: crate::live::Boundary,
 )
-    requires own_replayed == replayed, own_replayed.cut() <= start.at(),
+    requires own_replayed == replayed, own_replayed.cut() <= start.at(), start.owner() == database,
 {
     let row = applied.row_cut().0;
     let captured = applied.capture(Version(current), recorded);
@@ -903,8 +903,8 @@ pub fn succession(
     // Both claims name the same fresh round. A head below the end the predecessor was sealed at forms none.
     let round = FreshEnd::answered(database, segment, WriterEpoch(writer_epoch), head);
     let (claim, own) = match (
-        crate::cursor::claimed(writer_epoch, Some(round), fenced),
-        crate::cursor::claimed(writer_epoch, Some(round), fenced),
+        crate::cursor::claimed(WriterEpoch(writer_epoch), Some(round), fenced),
+        crate::cursor::claimed(WriterEpoch(writer_epoch), Some(round), fenced),
     ) {
         (Some(claim), Some(own)) => (claim, own),
         _ => {
@@ -912,8 +912,8 @@ pub fn succession(
             return;
         }
     };
-    // The writer that opens a seat answers for the claimed head itself, so it always keeps it.
-    let own = own.opens(start);
+    // The writer that opens a seat of this database answers for the claimed head itself, so it always keeps it.
+    let Some(own) = own.opens(start) else { assert(false); return; };
     // The recovering writer replays through the kept head and installs its acknowledged end from the serving token
     // alone: every position the predecessor acknowledged or settled lies at or below the successor's acknowledged end,
     // which is exactly the fresh head, so a retry of any of them reads the successor's replayed state.
@@ -937,13 +937,14 @@ pub fn succession(
                     let uninterrupted = own.serving(own_replayed);
                     assert(uninterrupted is Some);
                 }
-                // Refused for a replay that ended elsewhere, a newer authority, or a trimmed position just above the
-                // acknowledged end.
-                None => assert(replayed.end() != head || replayed.authority() > writer_epoch
+                // Refused for a replay of another database, one that ended elsewhere, a newer authority, or a trimmed position
+                // just above the acknowledged end.
+                None => assert(replayed.owner() != database || replayed.end() != head || replayed.authority() > writer_epoch
                     || acknowledged + 1 < replayed.retained()),
             }
         }
-        Err(protected) => assert(head < protected),
+        Err(crate::cursor::NotKept::Foreign) => assert(installed matches Some(end) && end.owner() != claim.answer().owner()),
+        Err(crate::cursor::NotKept::Lost(protected)) => assert(head < protected),
     }
 }
 
@@ -1011,10 +1012,12 @@ pub fn retry_after_succession(
                     }
                 }
             }
-            None => assert(replayed.end() != head || replayed.authority() > claim.authority()
+            None => assert(replayed.owner() != claim.answer().owner() || replayed.end() != head
+                || replayed.authority() > claim.authority()
                 || acknowledged + 1 < replayed.retained()),
         },
-        Err(protected) => assert(head < protected),
+        Err(crate::cursor::NotKept::Foreign) => assert(installed matches Some(end) && end.owner() != claim.answer().owner()),
+        Err(crate::cursor::NotKept::Lost(protected)) => assert(head < protected),
     }
 }
 

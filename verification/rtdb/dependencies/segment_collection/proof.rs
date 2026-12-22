@@ -84,6 +84,14 @@ mod annex_step;
 #[path = "../../../../rust/crates/value/src/timestamp.rs"]
 mod timestamp;
 
+#[path = "../../../../rust/crates/value/src/coord/line.rs"]
+mod line;
+#[path = "../../../../rust/crates/value/src/coord/cut.rs"]
+mod basis_cut;
+pub mod coord {
+    pub use crate::{basis_cut::{Cut, DatabaseId, TimedCut}, line::{Lsn, Version, WriterEpoch}};
+}
+
 #[path = "../../../../rust/crates/value/src/big_endian.rs"]
 mod head_word;
 

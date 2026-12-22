@@ -5755,12 +5755,12 @@ async fn a_token_forms_only_at_the_claimed_head_and_the_claimed_epoch() {
     assert_eq!(claim.head(), writer.state().head.0);
     let own = segment(&handle).await;
     let start = || super::super::writer::opened_from(&handle, &own, &birth).unwrap();
-    let served = claim.opens(start()).serving(writer.state().replayed().unwrap()).unwrap();
+    let served = claim.opens(start()).unwrap().serving(writer.state().replayed().unwrap()).unwrap();
     assert_eq!((served.epoch(), served.head()), (epoch.0, writer.state().head.0));
 
     let stale = super::super::writer::claim_head(&writer.db_log, epoch).await.unwrap().unwrap();
     writer.apply_transaction(&put(2, 2, "after the claim")).await.unwrap();
-    assert!(stale.opens(start()).serving(writer.state().replayed().unwrap()).is_none(), "the replay ends past the claimed head");
+    assert!(stale.opens(start()).unwrap().serving(writer.state().replayed().unwrap()).is_none(), "the replay ends past the claimed head");
     let other = WriterEpoch(epoch.0 + 1);
     assert!(super::super::writer::claim_head(&writer.db_log, other).await.unwrap().is_none(), "another writer's round");
 }

@@ -18,6 +18,7 @@
 
 use super::quiet;
 use super::visit::{Replayed, Visited};
+use rtdb_value::coord::DatabaseId;
 #[cfg(verus_keep_ghost)]
 use super::quiet::moves_to;
 #[cfg(verus_keep_ghost)]
@@ -99,15 +100,15 @@ verus! {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Standing {
-    /// A state opened at `image`, whose head is at `cut` and whose replay starts right after `start`.
+    /// A state of `database` opened at `image`, whose head is at `cut` and whose replay starts right after `start`.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
             out.is_some() == (start <= image),
-            out matches Some(s) ==> s.visit().origin() == start && s.visit().cut() == image && s.visit().end() == start
+            out matches Some(s) ==> s.visit().owner() == database && s.visit().origin() == start && s.visit().cut() == image && s.visit().end() == start
                 && s.at() == cut && s.opened_at() == cut && s.records() == Seq::<Taken>::empty(),
     ))]
-    pub(super) fn opened(start: u64, image: u64, cut: u64) -> Option<Self> {
-        let visited = Visited::opened(start, image)?;
+    pub(super) fn opened(database: DatabaseId, start: u64, image: u64, cut: u64) -> Option<Self> {
+        let visited = Visited::opened(database, start, image)?;
         #[cfg(verus_keep_ghost)]
         let image_cut = verus_exec_expr!(Ghost(cut));
         #[cfg(verus_keep_ghost)]
@@ -128,7 +129,7 @@ impl Standing {
             out.is_some() == (position == self.visit().end() + 1 && self.visit().authority() <= epoch),
             out matches Some(due) ==> due.before() == self && due.step().end() == position
                 && due.step().authority() == epoch && due.step().origin() == self.visit().origin()
-                && due.step().cut() == self.visit().cut(),
+                && due.step().cut() == self.visit().cut() && due.step().owner() == self.visit().owner(),
     ))]
     pub(super) fn due(self, position: u64, epoch: u64) -> Option<Due> {
         let next = self.visited.next(position, epoch)?;
@@ -139,6 +140,7 @@ impl Standing {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
             out.at() == self.at(), out.opened_at() == self.opened_at(), out.records() == self.records(),
+            out.visit().owner() == self.visit().owner(),
             out.visit().applied() == self.visit().applied(), out.visit().end() == self.visit().end(),
             out.visit().recorded() == self.visit().recorded().insert(self.visit().end(), root),
     ))]
@@ -171,7 +173,8 @@ impl Standing {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
             out matches Some(r) ==> r.applied() == self.visit().applied() && r.end() == applied
-                && r.cut() == self.visit().cut() && r.origin() == self.visit().origin(),
+                && r.cut() == self.visit().cut() && r.origin() == self.visit().origin()
+                && r.owner() == self.visit().owner(),
     ))]
     pub(super) fn replayed(self, applied: u64, floor: u64, covered: Option<u64>) -> Option<Replayed> {
         self.visited.replayed(applied, floor, covered)
@@ -240,11 +243,11 @@ impl Shown {
 
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
-    use super::Standing;
+    use super::{DatabaseId, Standing};
 
     #[test]
     fn a_decision_whose_rows_were_not_installed_is_not_shown() {
-        let opened = Standing::opened(4, 6, 6).unwrap();
+        let opened = Standing::opened(DatabaseId([1; 16]), 4, 6, 6).unwrap();
         // The image holds the decision at 5, so the head stays at the image's cut.
         let covered = opened.due(5, 1).unwrap().folded(true, 5);
         assert!(covered.shown(6).is_some());

@@ -2730,7 +2730,7 @@ class WriterShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "multi-replay", "writer activation follows replay and an epoch check",
-            ".and_then(|replayed| claim.opens(start).serving(replayed))", (".and_then(|_| claim.reset())",),
+            ".and_then(|replayed| claim.opens(start)?.serving(replayed))", (".and_then(|_| claim.reset())",),
         )
 
     def test_suspension_checks_the_wake_read_and_both_write_guards(self):

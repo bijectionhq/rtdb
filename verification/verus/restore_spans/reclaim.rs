@@ -353,22 +353,22 @@ proof fn applied(rows: Seq<Row>, end: u64)
     }
 }
 
-/// Visit every position above the checkpoint through the log's end, as the production replay does.
-fn visit(world: &World) -> (out: Replayed)
+/// Visit every position of `database` above the checkpoint through the log's end, as the production replay does.
+fn visit(world: &World, database: DatabaseId) -> (out: Replayed)
     requires world.sound(),
     ensures
-        out.end() == world.end, out.cut() == world.covered, out.authority() <= world.epoch,
+        out.owner() == database, out.end() == world.end, out.cut() == world.covered, out.authority() <= world.epoch,
         out.retained() == world.floor + 1,
 {
     proof { reveal(World::sound); }
-    let opened = Visited::opened(world.covered, world.covered);
+    let opened = Visited::opened(database, world.covered, world.covered);
     assert(opened is Some);
     let mut visited = opened.unwrap();
     let mut at = world.covered;
     while at < world.end
         invariant
             world.covered <= at <= world.end, world.end < u64::MAX, world.prefix_epoch <= world.epoch,
-            visited.end() == at, visited.cut() == world.covered, visited.winner() is None,
+            visited.owner() == database, visited.end() == at, visited.cut() == world.covered, visited.winner() is None,
             visited.authority() <= world.prefix_epoch,
         decreases world.end - at,
     {
@@ -389,15 +389,16 @@ fn resume(world: World, installed: bool) -> (out: World)
 {
     hide(shows);
     proof { reveal(World::sound); }
-    let claim = cursor::claimed(world.epoch, Some(FreshEnd::answered(DatabaseId([0; 16]), 0, WriterEpoch(world.epoch), world.end)), world.covered);
+    let (database, epoch) = (DatabaseId([0; 16]), WriterEpoch(world.epoch));
+    let claim = cursor::claimed(epoch, Some(FreshEnd::answered(database, 0, epoch, world.end)), world.covered);
     assert(claim is Some);
     let Some(claim) = claim else { return world; };
-    let kept = cursor::kept(claim, world.acknowledged, if installed { Some(SettledEnd::settled(0, world.end)) } else { None });
+    let kept = cursor::kept(claim, world.acknowledged, if installed { Some(SettledEnd::settled(database, 0, world.end)) } else { None });
     assert(kept is Ok);
     let Ok(kept) = kept else { return world; };
     let folded = recover(&world);
     let settled = settle(world, &folded);
-    let serving = kept.serving(visit(&settled));
+    let serving = kept.serving(visit(&settled, database));
     assert(serving is Some);
     let Some(serving) = serving else { return settled; };
     let next = cursor::after(serving.head(), serving.head(), serving.head());

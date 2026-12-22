@@ -71,12 +71,21 @@ The pack evidence names the segment it was kept for, and `Due` names the segment
 | Type | Made by | Kind | Taken by |
 | --- | --- | --- | --- |
 | `rtdb_log::ends::FreshEnd` | `FreshEnd::answered`, by one register round | permanent | `cursor::claimed` |
-| `rtdb_log::ends::SettledEnd` | `SettledEnd::settled`, by a quorum round or a roll | permanent; its segment names its database | `cursor::kept` |
-| `cursor::Serving` | `Kept::serving` | perishable, held only by the seat's serving mode | `ReceiptsNow::of_owner` |
+| `rtdb_log::ends::SettledEnd` | `SettledEnd::settled`, by a quorum round or a roll | permanent | `cursor::kept` |
+| `cursor::Opening` | `cursor::opening`, from the image and the oldest kept segment | permanent | `Claim::opens` |
+| `cursor::Claim` | `cursor::claimed` | permanent | `Claim::opens`, `cursor::kept` |
+| `cursor::Kept` | `Claim::opens`, `cursor::kept` | permanent | `Kept::serving` |
+| `rtdb_tx::replay::Replayed` | `Visited::replayed` | permanent | `Kept::serving` |
+| `cursor::Serving` | `Kept::serving` | permanent, held only by the seat's serving mode | `Serving::starts`, `ReceiptsNow::of_owner` |
 | `rtdb_log::seat::HeadOwnedNow` | `HeadOwnedNow::judged`, by the lease or one register read | perishable | `ReceiptsNow::of_owner` |
 | `rtdb_log::seat::NoneOwedNow` | `OwedRows::lend` | perishable | `ReceiptsNow::of_owner` |
 | `receipt_evidence::ReceiptsNow` | `of_log`, `of_settled`, `of_owner` | perishable | `Recorded::open`, which compares the whole prefix |
 | `receipt_evidence::Recorded` | `Recorded::at` | permanent; it names what was read and proves nothing alone | `Recorded::open` |
+
+`Serving` says that one round answered a head at an epoch and that a replay reached it.
+That stays true after a successor takes the log, so `Serving` is not present authority and its name has no `Now`.
+Whoever acts on it asks again: a receipt takes `HeadOwnedNow` beside it, and the keepers refuse an append on a fenced segment.
+The opening, the settlement and the replay must each name the database that the round answered for.
 
 `ReceiptsNow::of_owner` compares the database of each value with the database of the prefix.
 It does not compare the segment of `Serving`: the token keeps the segment of its opening round, and the seat can roll off that segment while it serves.
@@ -88,6 +97,8 @@ These parts are premises that the contracts do not check:
 - `SeatedLog::require_settlement` checks the seat and its packets outside Verus. `PacketsHeldNow` records the database, epoch and end that it checked.
 - `AppendAuthority::prepare` copies the stream offset from the prefix it appends to. `submitted::bind_settled` checks that offset against each frame's granted version, so a wrong offset acknowledges nothing.
 - `AcknowledgedEnd::of` reads the writer's applied state and its ancestors outside Verus.
+- `Replayed` names the database of the head that the replay opened. That each folded record came from the log of that database is a premise.
+- `SettledEnd::settled` takes the database from the seat's stand, and `cursor::opening` takes it from the log handle.
 - `packs::archived` takes the first position that the archive lacks from its caller, which reads it from the archive's index. The reader is `seal_archive::first_missing`, which has its own contract.
 - `RolledEvidence::kept` takes the fenced segments and their ends from the seat's stand.
 - The birth copy that a fenced segment owes is written before the evidence forms, but the evidence does not name it.

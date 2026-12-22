@@ -980,7 +980,8 @@ impl Committed {
         // Both cold and retained replay start on the selected line, even with no suffix.
         let predecessor = Lsn(floor.0.checked_sub(1).ok_or_else(|| invalid("Replay starts after a physical cut"))?);
         let image = root.as_ref().map_or(predecessor.0, |root| root.root_publish.through.0);
-        let standing = standing::Standing::opened(predecessor.0, image, head.cut().basis.position())
+        let opened = head.cut().basis;
+        let standing = standing::Standing::opened(opened.database, predecessor.0, image, opened.position())
             .ok_or_else(|| invalid("The opened root ends before the retained log starts"))?;
         let fixed = if let Some(root) = &root {
             Some(FrameCoordinates::aligned_at(Lsn(root.root_publish.through.0), root.root_publish.frontier)?)
@@ -2566,9 +2567,9 @@ mod schema_admission_tests {
             sections: rtdb_history::Entry::single(&record)?, fork: None, witnessed: Vec::new(),
         };
         let facts = &rtdb_format::log_record::AlignedRecordFacts;
-        assert!(CheckedEntry::open(standing::Standing::opened(0, 0, 0).unwrap().due(1, 1).unwrap(), &entry, Some(&schemas), &inventory, facts, None).is_err());
+        assert!(CheckedEntry::open(standing::Standing::opened(rtdb_value::coord::DatabaseId([1; 16]), 0, 0, 0).unwrap().due(1, 1).unwrap(), &entry, Some(&schemas), &inventory, facts, None).is_err());
         entry.epoch = WriterEpoch(1);
-        CheckedEntry::open(standing::Standing::opened(0, 0, 0).unwrap().due(1, 1).unwrap(), &entry, Some(&schemas), &inventory, facts, None)?;
+        CheckedEntry::open(standing::Standing::opened(rtdb_value::coord::DatabaseId([1; 16]), 0, 0, 0).unwrap().due(1, 1).unwrap(), &entry, Some(&schemas), &inventory, facts, None)?;
         Ok(())
     }
 

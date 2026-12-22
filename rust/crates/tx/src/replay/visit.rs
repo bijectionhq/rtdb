@@ -16,13 +16,15 @@
 //! (`verification/rtdb/dependencies/segment_collection/proof.rs` `replayed_takeover`).
 
 use super::replay_order;
+use rtdb_value::coord::DatabaseId;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// The positions one `Committed` applied since it opened its image. Every position after `start` through `head` was
-/// visited once, in order. Those at or below `image` are already folded in the image.
+/// The positions of `database`'s log one `Committed` applied since it opened its image. Every position after `start`
+/// through `head` was visited once, in order. Those at or below `image` are already folded in the image.
 #[derive(Clone, Copy)]
 pub(super) struct Visited {
+    database: DatabaseId,
     start: u64,
     image: u64,
     head: u64,
@@ -36,9 +38,11 @@ pub(super) struct Visited {
     controls: Ghost<Map<u64, u64>>,
 }
 
-/// A finished replay: every position from its start through its head was visited, and the head is at or past the image.
+/// A finished replay of `database`'s log: every position from its start through its head was visited, and the head is at or
+/// past the image.
 /// Only [`Visited::replayed`] forms it, and a writer serves only with one.
 pub struct Replayed {
+    database: DatabaseId,
     start: u64,
     image: u64,
     head: u64,
@@ -81,6 +85,7 @@ verus! {
     }
 
     impl Visited {
+        pub closed spec fn owner(self) -> DatabaseId { self.database }
         pub closed spec fn origin(self) -> u64 { self.start }
         pub closed spec fn cut(self) -> u64 { self.image }
         pub closed spec fn end(self) -> u64 { self.head }
@@ -99,6 +104,7 @@ verus! {
     }
 
     impl Replayed {
+        pub closed spec fn owner(self) -> DatabaseId { self.database }
         pub closed spec fn origin(self) -> u64 { self.start }
         pub closed spec fn cut(self) -> u64 { self.image }
         pub closed spec fn end(self) -> u64 { self.head }
@@ -119,16 +125,16 @@ verus! {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Visited {
-    /// A state opened at `image` whose replay starts right after `start`, with nothing visited. An image below `start`
-    /// leaves positions that neither it nor the replay holds.
+    /// A state of `database` opened at `image` whose replay starts right after `start`, with nothing visited. An image below
+    /// `start` leaves positions that neither it nor the replay holds.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
             out.is_some() == (start <= image),
-            out matches Some(v) ==> v.origin() == start && v.cut() == image && v.end() == start
+            out matches Some(v) ==> v.owner() == database && v.origin() == start && v.cut() == image && v.end() == start
                 && v.authority() == 0 && v.winner() is None && v.applied() == Seq::<u64>::empty()
                 && v.recorded() == Map::<u64, u64>::empty(),
     ))]
-    pub(super) fn opened(start: u64, image: u64) -> Option<Self> {
+    pub(super) fn opened(database: DatabaseId, start: u64, image: u64) -> Option<Self> {
         if image < start {
             return None;
         }
@@ -139,6 +145,7 @@ impl Visited {
         #[cfg(verus_keep_ghost)]
         let controls = verus_exec_expr!(Ghost(Map::<u64, u64>::empty()));
         Some(Self {
+            database,
             start,
             image,
             head: start,
@@ -163,7 +170,7 @@ impl Visited {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
             out.is_some() == (position == self.end() + 1 && self.authority() <= epoch),
-            out matches Some(v) ==> v.origin() == self.origin() && v.cut() == self.cut() && v.end() == position
+            out matches Some(v) ==> v.owner() == self.owner() && v.origin() == self.origin() && v.cut() == self.cut() && v.end() == position
                 && v.authority() == epoch && v.winner() == self.winner()
                 && v.applied() == self.applied().push(position) && v.recorded() == self.recorded(),
     ))]
@@ -179,6 +186,7 @@ impl Visited {
         #[cfg(verus_keep_ghost)]
         proof! { assert(positions@ =~= span(self.start, position)); }
         Some(Self {
+            database: self.database,
             start: self.start,
             image: self.image,
             head: position,
@@ -195,7 +203,7 @@ impl Visited {
     /// history before the first step.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
-            out.origin() == self.origin(), out.cut() == self.cut(), out.end() == self.end(),
+            out.owner() == self.owner(), out.origin() == self.origin(), out.cut() == self.cut(), out.end() == self.end(),
             out.authority() == self.authority(), out.applied() == self.applied(),
             out.winner() == later(self.winner(), root),
             out.recorded() == self.recorded().insert(self.end(), root),
@@ -221,6 +229,7 @@ impl Visited {
             }
         }
         Self {
+            database: self.database,
             start: self.start,
             image: self.image,
             head: self.head,
@@ -239,7 +248,7 @@ impl Visited {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
             out.is_some() == (applied == self.end() && self.cut() <= self.end() && reaches(covered, self.winner())),
-            out matches Some(r) ==> r.origin() == self.origin() && r.cut() == self.cut() && r.end() == applied
+            out matches Some(r) ==> r.owner() == self.owner() && r.origin() == self.origin() && r.cut() == self.cut() && r.end() == applied
                 && r.authority() == self.authority() && r.retained() == floor && r.winner() == covered
                 && r.applied() == self.applied() && r.recorded() == self.recorded()
                 && reaches(r.winner(), self.winner()),
@@ -262,6 +271,7 @@ impl Visited {
             }
         }
         Some(Replayed {
+            database: self.database,
             start: self.start,
             image: self.image,
             head: self.head,
@@ -278,6 +288,10 @@ impl Visited {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Replayed {
+    /// The database whose log was replayed: the one the opened head names.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.owner()))]
+    pub fn database(&self) -> DatabaseId { self.database }
+
     /// The position the replay started right after.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.origin()))]
     pub fn start(&self) -> u64 { self.start }
@@ -320,23 +334,25 @@ impl Replayed {
 
 #[cfg(test)]
 mod tests {
-    use super::Visited;
+    use super::{DatabaseId, Visited};
+
+    const DATABASE: DatabaseId = DatabaseId([1; 16]);
 
     #[test]
     fn a_visit_takes_only_the_next_position_under_no_older_epoch() {
-        let opened = Visited::opened(4, 4).unwrap();
+        let opened = Visited::opened(DATABASE, 4, 4).unwrap();
         assert!(opened.next(4, 1).is_none(), "a repeated position");
         assert!(opened.next(6, 1).is_none(), "a gap");
         let held = opened.next(5, 2).unwrap();
         assert!(held.next(6, 1).is_none(), "an older epoch");
         assert_eq!(held.next(6, 2).unwrap().replayed(6, 5, None).unwrap().head(), 6);
-        assert!(Visited::opened(u64::MAX, u64::MAX).unwrap().next(u64::MAX, 1).is_none());
+        assert!(Visited::opened(DATABASE, u64::MAX, u64::MAX).unwrap().next(u64::MAX, 1).is_none());
     }
 
     #[test]
     fn an_image_ahead_of_the_replay_is_not_a_finished_replay() {
-        assert!(Visited::opened(4, 3).is_none(), "position 4 is in neither the image nor the replay");
-        let short = Visited::opened(4, 6).unwrap().next(5, 1).unwrap();
+        assert!(Visited::opened(DATABASE, 4, 3).is_none(), "position 4 is in neither the image nor the replay");
+        let short = Visited::opened(DATABASE, 4, 6).unwrap().next(5, 1).unwrap();
         assert!(short.replayed(5, 5, None).is_none());
         let whole = short.next(6, 1).unwrap().replayed(6, 5, None).unwrap();
         assert_eq!((whole.start(), whole.image(), whole.head(), whole.epoch(), whole.floor()), (4, 6, 6, 1, 5));
@@ -344,7 +360,7 @@ mod tests {
 
     #[test]
     fn a_replay_is_refused_for_another_position_or_a_lost_covered_root() {
-        let seen = Visited::opened(0, 0).unwrap().next(1, 1).unwrap().covering(9).covering(7);
+        let seen = Visited::opened(DATABASE, 0, 0).unwrap().next(1, 1).unwrap().covering(9).covering(7);
         assert!(seen.replayed(2, 1, Some(9)).is_none());
         assert!(seen.replayed(1, 1, Some(8)).is_none());
         assert!(seen.replayed(1, 1, None).is_none());

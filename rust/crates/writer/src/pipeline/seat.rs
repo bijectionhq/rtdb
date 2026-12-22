@@ -480,11 +480,11 @@ fn fenced_claim() -> Anomaly {
     rtdb_log::segment_log::segment_log_error(rtdb_log::SegmentLogError::Fenced)
 }
 
-/// Whether `serving` was formed for `writer` over `prefix`: at the writer's epoch, ending where the prefix and the writer's
-/// acknowledged end stand.
+/// Whether `serving` was formed for `writer` over `prefix`: for the prefix's database, at the writer's epoch, ending where the
+/// prefix and the writer's acknowledged end stand.
 fn admits_token(writer: &super::Speculation, prefix: &Committed, serving: &Serving) -> bool {
-    let admitted = serving.epoch() == writer.writer_epoch.epoch.0
-        && serving.captures(prefix.head.0) && serving.captures(writer.acknowledged.0);
+    let database = prefix.transactions.cut().basis.database;
+    let admitted = serving.starts(database, writer.writer_epoch.epoch, prefix.head.0, writer.acknowledged.0);
     let replayed = serving.replayed();
     tracing::debug!(admitted, segment = serving.segment(), epoch = serving.epoch(), settled = ?serving.settled(), fenced = serving.fenced(), acknowledged = serving.acknowledged(),
         image = replayed.image(), start = replayed.start(), head = serving.head(), covered = ?replayed.covered(),
@@ -1123,7 +1123,7 @@ impl SeatLifecycle<'_> {
         }
         // The replay ran through the claimed head and nothing was appended since. Any other end refuses the open.
         let serving = self.database.require_prefix()?.replayed()
-            .and_then(|replayed| claim.opens(start).serving(replayed))
+            .and_then(|replayed| claim.opens(start)?.serving(replayed))
             .ok_or_else(rtdb_log::no_writer)?;
         self.database.start_writer(writer_epoch, serving, first, birth_at).await?;
         self.database.start_fence_open()?;
