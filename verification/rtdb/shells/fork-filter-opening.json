@@ -174,7 +174,9 @@
         "rust/crates/fold-persisted/src/persisted/read_set/*.rs"
       ],
       "require": {
-        "filtered birth materialization validates the entries and selects rows by table and key": "pub\\s+async\\s+fn\\s+filtered_fork_rows\\([\\s\\S]*?filter\\.check\\(\\)\\?;[\\s\\S]*?binary_cell\\(cells\\.get\\(\\\"_id\\\"\\)\\)\\.is_some_and\\(\\|key\\|\\s+filter\\.contains\\(table,\\s+key\\)\\)"
+        "filtered birth materialization validates the entries and selects rows by table and key": "pub\\s+async\\s+fn\\s+filtered_fork_rows\\([\\s\\S]*?filter\\.check\\(\\)\\?;[\\s\\S]*?binary_cell\\(cells\\.get\\(\\\"_id\\\"\\)\\)\\.is_some_and\\(\\|key\\|\\s+filter\\.contains\\(table,\\s+key\\)\\)",
+        "a filtered batch time keeps only the labels held for its batch": "pub\\s+async\\s+fn\\s+filtered_batch_times\\([\\s\\S]*?rows_at_cut\\(head,\\s*storage,\\s*memory,\\s*\\&batches_table\\(\\),\\s*Some\\(\\(filter,\\s*labels\\)\\),\\s*position,\\s*time\\)\\.await[\\s\\S]*?labels\\.iter\\(\\)\\.filter\\(\\|label\\|\\s*self\\.holds\\(at,\\s*time,\\s*label\\)\\)\\.cloned\\(\\)\\.collect\\(\\),[\\s\\S]*?\\.filter\\(\\|label\\|\\s*self\\.holds\\(at,\\s*time,\\s*label\\)\\)\\.collect\\(\\),[\\s\\S]*?if\\s*let\\s*Some\\(\\(_,\\s*labels\\)\\)\\s*=\\s*filter\\s*\\{\\s*events\\.iter_mut\\(\\)\\.for_each\\(\\|event\\|\\s*labels\\.restrict\\(event\\)\\);\\s*\\}",
+        "filtered rows read as batch times name no label": "pub\\s+async\\s+fn\\s+filtered_fork_rows\\([\\s\\S]*?Some\\(\\(filter,\\s*\\&SelectedLabels::default\\(\\)\\)\\),\\s*position,\\s*time\\)\\.await"
       }
     },
     {

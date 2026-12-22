@@ -1,4 +1,5 @@
 use super::*;
+use rtdb_value::coord::Version;
 
 pub async fn rebuild_census(
     head: &crate::HeadState, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>,
@@ -143,7 +144,75 @@ pub async fn filtered_fork_rows(
     table: &TableRef, filter: &ForkFilter, position: u64, time: Timestamp,
 ) -> Result<crate::live::LiveTable> {
     filter.check()?;
-    rows_at_cut(head, storage, memory, table, Some(filter), position, time).await
+    rows_at_cut(head, storage, memory, table, Some((filter, &SelectedLabels::default())), position, time).await
+}
+
+/// Every batch time through the exact cut, each with those of its labels that `labels` holds for it. A batch names the
+/// label of every row it wrote, and a label can be a place or an account: a filtered fork keeps when each batch was and
+/// leaves out the labels of the rows its filter excludes.
+pub async fn filtered_batch_times(
+    head: &impl ReadBasis, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>,
+    filter: &ForkFilter, labels: &SelectedLabels, position: u64, time: Timestamp,
+) -> Result<crate::live::LiveTable> {
+    filter.check()?;
+    rows_at_cut(head, storage, memory, &batches_table(), Some((filter, labels)), position, time).await
+}
+
+/// The labels of the rows and samples a filter selects, by the batch that wrote each.
+#[derive(Clone, Debug, Default)]
+pub struct SelectedLabels {
+    rows: BTreeMap<Timestamp, BTreeSet<Vec<u8>>>,
+    samples: BTreeMap<Version, BTreeSet<Vec<u8>>>,
+}
+
+impl SelectedLabels {
+    /// The labels of the samples and edits in `series`, a manifest that holds the selected series alone.
+    pub fn of_series(series: &crate::persisted::timeseries_store::InstantSeriesManifest) -> Result<Self> {
+        let mut samples = BTreeMap::<Version, BTreeSet<Vec<u8>>>::new();
+        for (&at, edits) in &series.events {
+            samples.entry(at).or_default().extend(edits.iter().map(|(_, edit)| edit.label.clone()));
+        }
+        for block in series.series.values().flat_map(|store| store.blocks()) {
+            // A block kept as an object is no transaction's, so no batch names its labels.
+            if matches!(block.source, crate::persisted::timeseries_store::BlockSource::Object(_)) { continue; }
+            samples.entry(block.created_at).or_default().extend(block.samples()?.into_iter().map(|sample| sample.label));
+        }
+        Ok(Self { rows: BTreeMap::new(), samples })
+    }
+
+    /// Adds the label of every version in `rows`, one table's selected rows, under any visibility the table has had.
+    pub fn add_rows(&mut self, meta: &crate::history::DbHead, rows: &crate::live::LiveTable) -> Result<()> {
+        let columns: BTreeSet<_> = meta.visibility_columns(rows.table()).collect();
+        if columns.is_empty() { return Ok(()); }
+        for row in rows.ordered_events()? {
+            let event = row.source.event()?;
+            let StoredOperation::Put(cells) = &event.operation else { continue };
+            for label in columns.iter().filter_map(|column| binary_cell(cells.get(*column))) {
+                self.rows.entry(event.system_from).or_default().insert(label.to_vec());
+            }
+        }
+        Ok(())
+    }
+
+    fn holds(&self, at: Option<u64>, time: Timestamp, label: &Value) -> bool {
+        binary_cell(Some(label)).is_some_and(|label| {
+            self.rows.get(&time).is_some_and(|held| held.contains(label))
+                || at.and_then(|at| self.samples.get(&Version(at))).is_some_and(|held| held.contains(label))
+        })
+    }
+
+    /// `event`, a row of the batch times, with the labels held for its batch alone.
+    fn restrict(&self, event: &mut StoredEvent) {
+        let (at, time) = (rtdb_fold_core::temporal::time_map::batch_pos(event.iid), event.system_from);
+        let StoredOperation::Put(cells) = &mut event.operation else { return };
+        let kept = match cells.get(time_map::BATCH_LABELS) {
+            Some(Value::Set(labels)) => labels.iter().filter(|label| self.holds(at, time, label)).cloned().collect(),
+            Some(Value::List(labels)) => labels.iter().map(|label| label.into_owned())
+                .filter(|label| self.holds(at, time, label)).collect(),
+            _ => Default::default(),
+        };
+        cells.insert(time_map::BATCH_LABELS.to_owned(), Value::Set(kept));
+    }
 }
 
 /// Rebuilds every event of one table at the exact cut, as [`filtered_fork_rows`] rebuilds a filter's selection: a
@@ -157,7 +226,7 @@ pub async fn whole_rows_at_cut(
 
 async fn rows_at_cut(
     head: &impl ReadBasis, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>,
-    table: &TableRef, filter: Option<&ForkFilter>, position: u64, time: Timestamp,
+    table: &TableRef, filter: Option<(&ForkFilter, &SelectedLabels)>, position: u64, time: Timestamp,
 ) -> Result<crate::live::LiveTable> {
     use crate::live::{IndexBatch, LiveTable, TableWrite};
     use rtdb_format::trie::TrieConfig;
@@ -172,7 +241,7 @@ async fn rows_at_cut(
     let mut held = 4096_usize;
     let mut iids = BTreeSet::new();
     let batch_times = *table == batches_table();
-    if !batch_times && let Some(filter) = filter {
+    if !batch_times && let Some((filter, _)) = filter {
         use crate::typed_definition::{DEFINITION_CELL, decode_definition, definitions};
 
         let registry = *table == definitions();
@@ -224,6 +293,7 @@ async fn rows_at_cut(
             grow(&mut scratch, held)?;
             events.push(event);
         }
+        if let Some((_, labels)) = filter { events.iter_mut().for_each(|event| labels.restrict(event)); }
     }
     newest_first(&mut events);
     events.reverse();

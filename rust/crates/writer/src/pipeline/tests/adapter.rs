@@ -1653,6 +1653,83 @@ async fn a_filtered_fork_re_roots_and_keeps_its_cut_rows_through_parent_collecti
     assert_eq!(adapter_rows(&cell.reader(CHILD).await).await, expected);
 }
 
+/// A batch time names the label of every row its batch wrote, and here the label is the row's place. A filtered child keeps
+/// when each batch was and names no place its filter excludes, neither in the batch's row nor in a basis counted from it.
+#[tokio::test]
+async fn a_filtered_fork_names_no_label_of_a_row_it_leaves_out() {
+    use rtdb_fold_core::temporal::time_map::{BATCH_LABELS, batch_pos, batches_table};
+    use rtdb_fold_persisted::{
+        durable_roots::put_birth_root, meta::DEFAULT_HISTORY_WINDOW,
+        persisted::{history::ForkFrom, projected_basis, whole_rows_at_cut},
+    };
+    use rtdb_format::event::StoredOperation;
+    use rtdb_history::fork_filter::ForkFilter;
+    use rtdb_value::{coord::TimedCut, labels::{LabelScope, Visibility}};
+    use std::collections::{BTreeMap, BTreeSet};
+
+    async fn labels(database: &WriterCore) -> BTreeMap<u64, BTreeSet<Vec<u8>>> {
+        let (head, memory) = (database.head(), rtdb_budget::memory::MemoryBudget::new(64 << 20));
+        let cut = head.cut();
+        let rows = whole_rows_at_cut(&head, &database.buffers, &memory, &batches_table(), cut.basis.position(), cut.system_time).await.unwrap();
+        rows.ordered_events().unwrap().into_iter().map(|row| {
+            let event = row.source.event().unwrap();
+            let StoredOperation::Put(cells) = &event.operation else { panic!("a batch time is a put") };
+            let Some(Value::Set(labels)) = cells.get(BATCH_LABELS) else { panic!("a batch time has labels") };
+            let labels = labels.iter().map(|label| match label {
+                Value::Binary(label) => label.clone(),
+                other => panic!("a label is bytes: {other:?}"),
+            }).collect();
+            (batch_pos(event.iid).unwrap(), labels)
+        }).collect()
+    }
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, 1).await;
+    let epoch = parent.writes().adapter_writer().await.unwrap().epoch;
+    cell.at(1_000);
+    let both = submission(&cell, &parent, 1, vec![], vec![
+        adapter::Mutation::DefineGoverned {
+            def: adapter_definition(), visibility: Visibility { column: rtdb_typed::model::PLACE.into() },
+        },
+        put_in_family(b"left/a", b"kept", &[]), put_in_family(b"right/a", b"excluded", &[]),
+    ]);
+    let both = submit(&mut parent, epoch, both).await;
+    cell.at(2_000);
+    let excluded = submission(&cell, &parent, 2, vec![], vec![put_in_family(b"right/b", b"excluded", &[])]);
+    let excluded = submit(&mut parent, epoch, excluded).await;
+    cell.at(3_000);
+    let last = submission(&cell, &parent, 3, vec![], vec![put_in_family(b"left/a", b"kept again", &[])]);
+    let last = submit(&mut parent, epoch, last).await;
+    let at = |receipt: &Receipt| receipt.basis.position();
+    let cut = TimedCut { basis: last.basis, system_time: last.system_time };
+    let (kept, dropped) = (family_place(b"left/a"), family_place(b"right/a"));
+    let held = labels(&parent).await;
+    assert_eq!(held[&at(&both)], BTreeSet::from([kept.clone(), dropped.clone()]));
+    assert_eq!(held[&at(&excluded)], BTreeSet::from([family_place(b"right/b")]));
+    parent.flush_writer().park().await.unwrap();
+
+    let mut parked = cell.storage.reader_state(DATABASE).await.unwrap();
+    let origin = parked.forks().cold_fork_point(CHILD, ForkFrom::Position(cut.basis.position())).await.unwrap();
+    let filter = ForkFilter::new(vec![adapter_entry(family(b"left"), None)]).unwrap();
+    let birth = parked.forks().filtered_birth(CHILD, &origin, DEFAULT_HISTORY_WINDOW, &filter, cut, None).await.unwrap();
+    put_birth_root(cell.store.as_ref(), CHILD, &birth, None).await.unwrap();
+    cell.logs.observer(CHILD).adopt_fork(birth.root, birth.basis).await.unwrap();
+
+    let child = cell.reader(CHILD).await;
+    let named = labels(&child).await;
+    assert_eq!(named.keys().collect::<Vec<_>>(), held.keys().collect::<Vec<_>>(), "every batch time is kept");
+    assert_eq!(named[&at(&both)], BTreeSet::from([kept.clone()]));
+    assert!(named[&at(&excluded)].is_empty());
+    assert_eq!(named[&at(&last)], BTreeSet::from([kept.clone()]));
+    let head = child.head();
+    let memory = rtdb_budget::memory::MemoryBudget::new(64 << 20);
+    for (label, visible) in [(kept, 2), (dropped, 0)] {
+        let scope = LabelScope { read: BTreeSet::from([label]), write: BTreeSet::new() };
+        assert_eq!(projected_basis(&head, &child.buffers, &memory, head.cut(), &scope).await.unwrap(), visible);
+    }
+}
+
 #[tokio::test]
 async fn a_filtered_bitemporal_fork_materializes_only_the_selected_valid_intervals() {
     use rtdb_catalog::{Limits, UnpublishedBudget};

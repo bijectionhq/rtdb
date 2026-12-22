@@ -13,6 +13,7 @@ use rtdb_fold_persisted::{
     head::{HeadState, Rewritten},
     history::DbHead,
     live::coverage::{Cover, Covered},
+    persisted::SelectedLabels,
 };
 use rtdb_history::fork_filter::ForkFilter;
 use rtdb_unit_store::{publication::UploadTag, unit_store::LineageStore};
@@ -22,8 +23,9 @@ use super::census;
 
 /// Which rows of a head a projected image holds.
 pub(super) enum Selection<'a> {
-    /// A filtered fork's selected rows, whose census the child is born with.
-    Filter(&'a ForkFilter, &'a mut census::MaterializedCensus),
+    /// A filtered fork's selected rows, whose census the child is born with, and the labels its batches keep: those of its
+    /// selected samples when the image is begun, and of its selected rows as each table is written.
+    Filter(&'a ForkFilter, &'a mut census::MaterializedCensus, SelectedLabels),
     /// Every row: a regional replacement's imported image, or a writerless boundary root of the database itself, whose
     /// census its fold already carries.
     Whole,
@@ -89,7 +91,7 @@ impl<'a> Projection<'a> {
         let mut stored: BTreeMap<_, InStore> = BTreeMap::new();
         let memory = self.memory;
         let filter = match &selection {
-            Selection::Filter(filter, _) => Some(*filter),
+            Selection::Filter(filter, ..) => Some(*filter),
             Selection::Whole => None,
         };
         // The typed definitions the birth carries, whose indexes' sections each birth file carries (wave 46 I1).
@@ -99,17 +101,24 @@ impl<'a> Projection<'a> {
         } else {
             std::collections::BTreeMap::new()
         };
-        for table in &tables {
+        // The batch times come last, once every selected row has given its label.
+        for table in tables.iter().filter(|table| **table != batches).chain([&batches]) {
             // A fork's receipts are its parent's; a replacement continues its source's, so it keeps them.
             if *table == rtdb_fold_core::temporal::time_map::receipts_table() && filter.is_some() {
                 continue;
             }
-            let rows = self.rows(head, table, filter, cut).await?;
+            let rows = match &selection {
+                Selection::Filter(filter, _, labels) if *table == batches => rtdb_fold_persisted::persisted::filtered_batch_times(
+                    head, self.buffers, self.memory, filter, labels, cut.basis.position(), cut.system_time,
+                ).await?,
+                _ => self.rows(head, table, filter, cut).await?,
+            };
             if rows.row_count() == 0 {
                 rewritten.wrote(&rows, 0, memory)?;
                 continue;
             }
-            if let Selection::Filter(_, census) = &mut selection {
+            if let Selection::Filter(_, census, labels) = &mut selection {
+                labels.add_rows(&head.meta, &rows)?;
                 census.add(&head.meta, head.snapshot().lineage_keys(), &rows, memory)?;
             }
             let (keys, output) = self.units.publication(self.tag.clone());

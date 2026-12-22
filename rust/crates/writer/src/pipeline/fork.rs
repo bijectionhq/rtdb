@@ -229,11 +229,6 @@ impl Forks<'_> {
             let memory = &self.database.catalogs.memory;
             let meta = head.meta.materialized_through(last_cap.max(birth_version.0))
                 .truncate_census_registers(cut.basis.position());
-            let mut birth_census = census::MaterializedCensus::new(&meta, cut);
-            let projection = Projection { buffers: &self.database.buffers, memory, units: &units, tag: &tag };
-            let rebuilt = projection.rebuild(&head, Selection::Filter(filter, &mut birth_census), birth_version, cut).await?;
-            let (census, birth_census) = birth_census.finish(fork.birth_time)?;
-            let meta = meta.with_census_fold(census).with_filtered_birth_census(birth_census);
             let closed = head.snapshot().lineage_erasures().closed_units()
                 .map(rtdb_value::unit_digest::UnitDigest).collect();
             let mut series = meta.instant_series().rewrite_excluding(&closed)?;
@@ -242,7 +237,12 @@ impl Forks<'_> {
                 edits.retain(|(_, edit)| filter.admits(&edit.table.table_ref(), &edit.place, &edit.series_id));
                 !edits.is_empty()
             });
-            let meta = meta.with_instant_series(series);
+            let labels = rtdb_fold_persisted::persisted::SelectedLabels::of_series(&series)?;
+            let mut birth_census = census::MaterializedCensus::new(&meta, cut);
+            let projection = Projection { buffers: &self.database.buffers, memory, units: &units, tag: &tag };
+            let rebuilt = projection.rebuild(&head, Selection::Filter(filter, &mut birth_census, labels), birth_version, cut).await?;
+            let (census, birth_census) = birth_census.finish(fork.birth_time)?;
+            let meta = meta.with_census_fold(census).with_filtered_birth_census(birth_census).with_instant_series(series);
             let meta = match fork.witnessed_floor {
                 Some(floor) => meta.witnessed(floor),
                 None => meta,
