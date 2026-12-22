@@ -30,7 +30,7 @@
 //! A placed catalog binds its runtime's critical reference section to the same top-page digest.
 
 use rtdb_unit_store::unit_store::UnitStore;
-use std::{collections::{BTreeMap, BTreeSet, HashSet}, sync::Arc};
+use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use bytes::Bytes;
 use imbl::OrdMap;
@@ -157,7 +157,7 @@ pub struct CatalogChanges {
 }
 
 /// A table's page, its leaf pages and its mask pages.
-fn table_pages(slot: Option<&TableSlot>, body: Option<&TableBody>) -> HashSet<PageRef> {
+fn table_pages(slot: Option<&TableSlot>, body: Option<&TableBody>) -> BTreeSet<PageRef> {
     slot.map(|slot| slot.page).into_iter()
         .chain(body.into_iter().flat_map(|body| body.leaves.values().chain(body.masks.values()).copied()))
         .collect()
@@ -323,7 +323,7 @@ impl FoldImage {
 }
 
 /// Bincode stores the object space, little-endian sequence and full digest inline.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(from = "(Digest, u64, Digest)", into = "(Digest, u64, Digest)")]
 struct PageRef { name: ObjectName, digest: Digest }
 
@@ -563,7 +563,7 @@ impl BoundedCatalog {
     /// changed between the two rather than the size of the catalog.
     pub async fn changes_to(&self, next: &BoundedCatalog) -> Result<CatalogChanges> {
         let mut changes = CatalogChanges::default();
-        let fixed = |catalog: &BoundedCatalog| -> HashSet<PageRef> {
+        let fixed = |catalog: &BoundedCatalog| -> BTreeSet<PageRef> {
             catalog.root.pages().chain(catalog.sketches.pages()).collect()
         };
         let (before, after) = (fixed(self), fixed(next));
@@ -573,8 +573,8 @@ impl BoundedCatalog {
         for page in after.difference(&before) {
             changes.added_pages.insert(next.store.key(*page)?);
         }
-        let mut removed = HashSet::new();
-        let mut added = HashSet::new();
+        let mut removed = BTreeSet::new();
+        let mut added = BTreeSet::new();
         self.root.census.changes(&next.root.census, &mut removed, &mut added);
         for page in removed {
             changes.retired_pages.insert(self.store.key(page)?);

@@ -1,7 +1,7 @@
 //! Table and trie catalogs, publication records and decisions, and derived artefacts.
 
 #![forbid(unsafe_code)]
-#![cfg_attr(not(test), deny(clippy::disallowed_methods))]
+#![cfg_attr(not(test), deny(clippy::disallowed_methods, clippy::disallowed_types))]
 
 pub mod account;
 pub mod rebuild_account;

@@ -9,6 +9,7 @@
 //! the head section, and every replica derives the same ones from the same log.
 
 #![forbid(unsafe_code)]
+#![cfg_attr(not(test), deny(clippy::disallowed_types))]
 
 pub mod coverage;
 pub mod derive;

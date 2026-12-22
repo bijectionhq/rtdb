@@ -811,6 +811,9 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- refactor(index, fold-persisted): hold clearance sections and changed pages in key order.
+  Run `cargo test --locked -p rtdb-index total::clearance`, `cargo test --locked -p rtdb-fold-persisted history::clearance`, `cargo test --locked -p rtdb-fold-persisted catalog::pages`, `cargo clippy --locked -p <crate> --all-targets -- -D warnings` for `rtdb-index`, `rtdb-fold-persisted` `rtdb-catalog`, `rtdb-cow-tree`, `rtdb-erase-ledger`, `rtdb-fold-core` and `rtdb-row-deadlines`, which now deny `clippy::disallowed_types`, and `python3 -I -B tools/crate-graph/purity.py --selftest` and `--check`.
+  Not measured: the cost of `OrdMap` against the hashed map in `ClearanceSection` for a table with many groups.
 - fix(writer): never answer a write the log may hold as not applied (P3-05, lane 05).
   Run `cargo test --locked -p rtdb-writer recovery::tests`, `cargo test --locked -p rtdb-writer submission::tests`, `cargo test --locked -p rtdb-value error::tests` and `cargo test --locked -p rtdb-host --features hosted --test flight v1_contract`, then the `group-commit`, `append-witness` and `fired-row-dues` shell rules after their P3-05 re-points.
   Qualify a burst whose batch splits across keeper groups, with the second group refused `Fenced`, `PastEnd` or `Expired` after the first committed: every write of the batch answers `rtdb.writer/write-outcome-unknown` (`MAY_HAVE_APPLIED`, `40003` on pgwire) and a same-key retry after the writer recovers returns the first receipt. Qualify an injected equivocation reaching a native client as `MAY_HAVE_APPLIED` with no retry.

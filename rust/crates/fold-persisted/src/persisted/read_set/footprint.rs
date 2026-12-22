@@ -1,3 +1,5 @@
+#![allow(clippy::disallowed_types, reason = "Positions are looked up by key. Only pruning walks them, and it keeps each entry by its own position.")]
+
 use super::*;
 
 /// What one staged write at `position` changed, as a read set fetched below it sees: per table, the entities it wrote,

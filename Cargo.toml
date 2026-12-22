@@ -172,9 +172,10 @@ mimalloc = "0.1"
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"
 
-# `clippy.toml` lists the methods. Deciding crates deny them in their own `lib.rs`.
+# `clippy.toml` lists the methods and types. Deciding crates deny them in their own `lib.rs`.
 [workspace.lints.clippy]
 disallowed_methods = "allow"
+disallowed_types = "allow"
 
 [profile.release]
 lto = "thin"

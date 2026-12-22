@@ -1,3 +1,5 @@
+#![allow(clippy::disallowed_types, reason = "Located leaves are looked up by address and never walked.")]
+
 use super::*;
 
 #[derive(Clone, Debug)]

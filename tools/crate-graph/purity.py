@@ -5,6 +5,11 @@ minus `rtdb-effects`) may not reach the async runtime, the file system, the
 network, a thread sleep, a spawned thread, the process environment, a child
 process, or ambient randomness.
 
+The DECIDING crates also hold no hash map or hash set: a walk of one is in a
+random order in each process, and their results reach log bytes, page names and
+replayed decisions. `rtdb-fold-persisted` keeps hashed lookups, so Clippy holds
+the rule there and each allowance says why its walk decides nothing.
+
 No crate below the roots may read an OS clock either, except the `CLOCK_READERS`:
 time arrives as data or through the runtime port (`WallClock`, `Monotonic`). Which
 clock a decision may use is enforced by types and is not checked here. A listed
@@ -34,6 +39,11 @@ PURE = {
     for name, band in ideal.MAP.items()
     if band in {'Foundation', 'Index', 'Query engine'}
 } - {'rtdb-effects'}
+
+# The crates whose results are folded, signed or replayed.
+DECIDING = {f'rtdb-{name}' for name in (
+    'catalog', 'cow-tree', 'erase-ledger', 'fold-core', 'history', 'index', 'index-witness', 'row-deadlines',
+)}
 
 # The crates below the roots that still read an OS clock in production, and what each one reads it for.
 CLOCK_READERS = {
@@ -68,13 +78,14 @@ EFFECTS = {
         r'\b\w*(?:Instant|SystemTime)\s*::\s*now\b|\b(?:Utc|Local)\s*::\s*now\b|'
         r'\bUNIX_EPOCH\s*\.\s*elapsed\b|\bclock_gettime\b'
     ),
+    'hash_order': re.compile(r'\bHash(?:Map|Set)\b'),
 }
 
 ALL = re.compile('|'.join(f'(?P<{k}>{rx.pattern})' for k, rx in EFFECTS.items()))
 HINT = re.compile(
     r'tokio|async_std|smol|std\s*::\s*(?:fs|net|env|process)|\{[^}]*\b(?:fs|net)\b|'
     r'File\s*::|Tcp|Udp|sleep|thread|rng|OsRng|getrandom|rand\s*::|env\s*::|'
-    r'::\s*now\b|UNIX_EPOCH|clock_gettime'
+    r'::\s*now\b|UNIX_EPOCH|clock_gettime|Hash(?:Map|Set)'
 )
 
 
@@ -84,7 +95,9 @@ def is_test_region(region, feats):
 
 def forbidden(crate_name):
     """The kinds of effect that production code of `crate_name` may not reach."""
-    kinds = set(EFFECTS) - {'clock'} if crate_name in PURE else set()
+    kinds = set(EFFECTS) - {'clock', 'hash_order'} if crate_name in PURE else set()
+    if crate_name in DECIDING:
+        kinds.add('hash_order')
     return kinds | {'clock'} if crate_name in CLOCKLESS else kinds
 
 
@@ -207,6 +220,13 @@ def selftest():
             'net',
         ),
         (
+            'deciding crate walking a hash map',
+            'rtdb-index',
+            'rust/crates/index/src/lib.rs',
+            'use imbl::HashMap;\npub fn leak(m: &HashMap<u8, u8>) -> Vec<u8> { m.keys().copied().collect() }\n',
+            'hash_order',
+        ),
+        (
             'pure crate spawning a child process',
             'rtdb-fold-core',
             'rust/crates/fold-core/src/lib.rs',
@@ -289,6 +309,14 @@ def selftest():
             'rust/crates/sql/tests/it.rs',
             'fn t() { let _ = std::fs::File::open("x"); let _ = rand::thread_rng(); }\n',
             cg.TEST,
+            (),
+        ),
+        (
+            'pure crate outside DECIDING holding a hash map',
+            'rtdb-geometry',
+            'rust/crates/geometry/src/lib.rs',
+            'use std::collections::HashMap;\npub fn count(m: &HashMap<u8, u8>) -> usize { m.len() }\n',
+            cg.PROD,
             (),
         ),
         (

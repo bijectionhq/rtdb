@@ -1,3 +1,5 @@
+#![allow(clippy::disallowed_types, reason = "The page cache is looked up by key. Eviction follows the ordered index beside it, and only dropping a whole turn walks the map.")]
+
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_store::ObjectRead;
 use std::{collections::{BTreeMap, HashMap}, sync::{Arc, Weak}};

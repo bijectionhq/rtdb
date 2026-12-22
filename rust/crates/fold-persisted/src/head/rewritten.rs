@@ -4,6 +4,7 @@
 //! that still has it is trimmed once the root is published. So the rows are not taken on the word of the walk that read
 //! them: each version live at or below the cut is looked for among the rows of the new file of its table. For the rows in
 //! files, whose versions are not in memory, the walk's account is closed instead: every file records how many rows it holds.
+#![allow(clippy::disallowed_types, reason = "The written versions are a membership test and are never walked.")]
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::Arc;

@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use imbl::{HashMap, OrdMap, OrdSet};
+use imbl::{OrdMap, OrdSet};
 use rtdb_value::{error::{Anomaly, Result}, index_key::split_ordered_place, labels::ReaderScopeToken, timestamp::Timestamp};
 
 use crate::{projection::VersionId, section::{SectionKey, Sign, SignedEntry}};
@@ -11,7 +11,7 @@ use crate::{projection::VersionId, section::{SectionKey, Sign, SignedEntry}};
 #[derive(Clone, Debug, Default)]
 struct Group {
     presence: Deadlines,
-    support: HashMap<[u8; 32], Deadlines>,
+    support: OrdMap<[u8; 32], Deadlines>,
 }
 
 /// Presence and the requested token's support, evaluated at the same clock boundary.
@@ -28,10 +28,11 @@ impl GroupSupport {
 /// A passive copy-on-write image of the Total sections at a committed cut.
 #[derive(Clone, Debug, Default)]
 pub struct ClearanceIndex {
-    sections: HashMap<SectionKey, ClearanceSection>,
+    sections: OrdMap<SectionKey, ClearanceSection>,
 }
 
 impl ClearanceIndex {
+    /// The sections in key order, so a walk is the same in every process.
     pub fn keys(&self) -> impl Iterator<Item = &SectionKey> { self.sections.keys() }
 
     pub fn section_mut(&mut self, key: SectionKey) -> &mut ClearanceSection {
@@ -101,10 +102,10 @@ impl ClearanceIndex {
 
 #[derive(Clone, Debug, Default)]
 pub struct ClearanceSection {
-    groups: HashMap<Vec<u8>, Group>,
+    groups: OrdMap<Vec<u8>, Group>,
     /// Update index for cancelling a slice or finding the slices attached to a closed unit.
     slices: OrdMap<SliceKey, Arc<Contribution>>,
-    by_unit: HashMap<[u8; 32], OrdSet<SliceKey>>,
+    by_unit: OrdMap<[u8; 32], OrdSet<SliceKey>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]

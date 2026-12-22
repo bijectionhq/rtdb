@@ -1,5 +1,5 @@
 use rtdb_unit_store::unit_store::UnitStore;
-use std::{collections::{BTreeMap, HashSet}, sync::Arc};
+use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use bytes::Bytes;
 use imbl::{OrdMap, ordmap::DiffItem};
@@ -107,7 +107,7 @@ impl CensusPages {
         if let Some(tree) = &self.tree { tree.write(fresh, pages); }
     }
 
-    pub(super) fn changes(&self, next: &Self, removed: &mut HashSet<PageRef>, added: &mut HashSet<PageRef>) {
+    pub(super) fn changes(&self, next: &Self, removed: &mut BTreeSet<PageRef>, added: &mut BTreeSet<PageRef>) {
         Node::changes(self.tree.as_deref(), next.tree.as_deref(), removed, added);
     }
 
@@ -259,7 +259,7 @@ impl Node {
         pages.push((self.page.name, self.bytes.clone()));
     }
 
-    fn changes(before: Option<&Self>, after: Option<&Self>, removed: &mut HashSet<PageRef>, added: &mut HashSet<PageRef>) {
+    fn changes(before: Option<&Self>, after: Option<&Self>, removed: &mut BTreeSet<PageRef>, added: &mut BTreeSet<PageRef>) {
         if before.map(|node| node.page) == after.map(|node| node.page) { return; }
         if let Some(before) = before {
             removed.insert(before.page);

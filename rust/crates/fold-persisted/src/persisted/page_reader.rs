@@ -1,4 +1,5 @@
 //! Persisted trie pages and metadata read through a funded storage view.
+#![allow(clippy::disallowed_types, reason = "Allocations are counted once each and summed, and a sum does not depend on the walk.")]
 
 use std::{collections::{BTreeMap, BTreeSet}, io::Cursor, sync::{Arc, OnceLock}};
 

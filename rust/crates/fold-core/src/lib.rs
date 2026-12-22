@@ -1,7 +1,7 @@
 //! Decision functions for folding the database log and resolving temporal visibility.
 
 #![forbid(unsafe_code)]
-#![cfg_attr(not(test), deny(clippy::disallowed_methods))]
+#![cfg_attr(not(test), deny(clippy::disallowed_methods, clippy::disallowed_types))]
 
 use rtdb_value::timestamp::Timestamp;
 

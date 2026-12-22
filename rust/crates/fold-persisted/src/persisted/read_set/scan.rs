@@ -1,3 +1,5 @@
+#![allow(clippy::disallowed_types, reason = "The live versions are a membership test and are never walked.")]
+
 use super::*;
 use rtdb_catalog::rebuild_account::{RebuildReason, RebuildScope};
 use rtdb_value::coord::Version;
