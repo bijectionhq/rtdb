@@ -18,10 +18,10 @@ open Kernel (Evidence FamilyReaders Unread UnreadStep unreadStep unreadOf verdic
 
 /-- An exemption is a drop's only, and needs every condition. -/
 theorem excused_needs {dropped staging : Bool} {u : Unread} (h : unreadStep dropped staging u = .excused) :
-    dropped = true ∧ staging = false ∧ u.noHold = true ∧ u.recorded = true ∧ u.readers ≠ .unknown ∧
+    dropped = true ∧ staging = false ∧ u.noHold = true ∧ u.holdCurrent = true ∧ u.recorded = true ∧ u.readers ≠ .unknown ∧
       u.accounted = true := by
-  obtain ⟨recorded, noHold, readers, accounted⟩ := u
-  cases dropped <;> cases staging <;> cases recorded <;> cases noHold <;> cases readers <;> cases accounted <;>
+  obtain ⟨recorded, noHold, holdCurrent, readers, accounted⟩ := u
+  cases dropped <;> cases staging <;> cases recorded <;> cases noHold <;> cases holdCurrent <;> cases readers <;> cases accounted <;>
     first
       | exact absurd h (by decide)
       | decide
@@ -29,7 +29,7 @@ theorem excused_needs {dropped staging : Bool} {u : Unread} (h : unreadStep drop
 /-- The keys of a database with an uncertified range are destroyed only under every condition of its exemption. -/
 theorem an_uncovered_range_is_destroyed_only_when_excused {e : Evidence} {d : Db} (gone : verdict e = .gone d)
     (uncovered : Kernel.coverageKnown e.coverage = false) (owes : Kernel.endingSkipsCoverage e.ending = false) :
-    Kernel.isDropped e.ending.kind = true ∧ e.hasForkStagingWriters = false ∧ e.unread.noHold = true ∧
+    Kernel.isDropped e.ending.kind = true ∧ e.hasForkStagingWriters = false ∧ e.unread.noHold = true ∧ e.unread.holdCurrent = true ∧
       e.unread.recorded = true ∧ e.unread.readers ≠ .unknown ∧ e.unread.accounted = true := by
   rcases (Kernel.gone_only_with_complete_evidence gone).2.2.2.1 with known | skips | excused
   · rw [uncovered] at known
@@ -41,7 +41,7 @@ theorem an_uncovered_range_is_destroyed_only_when_excused {e : Evidence} {d : Db
 /-- The first destructive step, the retirement, needs the same. -/
 theorem an_uncovered_range_is_retired_only_when_excused {e : Evidence} {p : Kernel.Plan} (retire : verdict e = .retire p)
     (uncovered : Kernel.coverageKnown e.coverage = false) (owes : Kernel.endingSkipsCoverage e.ending = false) :
-    Kernel.isDropped e.ending.kind = true ∧ e.hasForkStagingWriters = false ∧ e.unread.noHold = true ∧
+    Kernel.isDropped e.ending.kind = true ∧ e.hasForkStagingWriters = false ∧ e.unread.noHold = true ∧ e.unread.holdCurrent = true ∧
       e.unread.recorded = true ∧ e.unread.readers ≠ .unknown ∧ e.unread.accounted = true := by
   rcases (Kernel.retireStep_retire (Kernel.retire_cases retire).2.2.2).1 with known | skips | excused
   · rw [uncovered] at known
@@ -54,16 +54,17 @@ theorem an_uncovered_range_is_retired_only_when_excused {e : Evidence} {p : Kern
 
 /-- A drop with an uncertified range, a living relative and every condition met. -/
 def excusedDrop : Evidence :=
-  { Kernel.Controls.uncertifiedDrop with unread := ⟨true, true, .living, true⟩ }
+  { Kernel.Controls.uncertifiedDrop with unread := ⟨true, true, true, .living, true⟩ }
 
 theorem every_condition_is_needed :
     verdict excusedDrop = .retire ⟨1, false, some none⟩ ∧
-      verdict { excusedDrop with unread := ⟨true, false, .living, true⟩ } = .await .uncertifiedCoverage ∧
-      verdict { excusedDrop with unread := ⟨false, true, .living, true⟩ } = .recordUnread 1 ∧
-      verdict { excusedDrop with unread := ⟨true, true, .unknown, true⟩ } = .await .uncertifiedCoverage ∧
-      verdict { excusedDrop with unread := ⟨true, true, .living, false⟩ } = .await .uncertifiedCoverage ∧
-      verdict { excusedDrop with unread := ⟨true, true, .nobody, false⟩ } = .await .uncertifiedCoverage ∧
-      verdict { excusedDrop with unread := ⟨true, true, .nobody, true⟩ } = .retire ⟨1, false, some none⟩ ∧
+      verdict { excusedDrop with unread := ⟨true, false, true, .living, true⟩ } = .await .uncertifiedCoverage ∧
+      verdict { excusedDrop with unread := ⟨true, true, false, .living, true⟩ } = .await .uncertifiedCoverage ∧
+      verdict { excusedDrop with unread := ⟨false, true, true, .living, true⟩ } = .recordUnread 1 ∧
+      verdict { excusedDrop with unread := ⟨true, true, true, .unknown, true⟩ } = .await .uncertifiedCoverage ∧
+      verdict { excusedDrop with unread := ⟨true, true, true, .living, false⟩ } = .await .uncertifiedCoverage ∧
+      verdict { excusedDrop with unread := ⟨true, true, true, .nobody, false⟩ } = .await .uncertifiedCoverage ∧
+      verdict { excusedDrop with unread := ⟨true, true, true, .nobody, true⟩ } = .retire ⟨1, false, some none⟩ ∧
       verdict { excusedDrop with hasForkStagingWriters := true } = .await .uncertifiedCoverage ∧
       verdict { excusedDrop with ending := ⟨1, 5, .lost 2⟩ } = .await .uncertifiedCoverage ∧
       verdict { excusedDrop with issuedInstance := true } = .await .holdInstanceStands := by
@@ -99,6 +100,64 @@ theorem a_partial_empty_list_hides_a_hold :
     let archive : Listing := ⟨[], false⟩
     let standing := [7]
     archive.seen.isEmpty = true ∧ 7 ∈ standing ∧ noneStands archive = false := by
+  decide
+
+/-- What the owner of the holds does over time: it acknowledges a hold, or it orders the drop on the holds that stand. -/
+inductive Event where
+  | hold (id : Nat)
+  | order
+
+structure Owner where
+  standing : List Nat
+  decision : Option Bool
+
+/-- `closed` says that the database takes no hold once its drop is ordered. An original is closed before its order reads
+the holds. A branch is not: a hold on the installation is acknowledged during the drop. -/
+def act (closed : Bool) (o : Owner) : Event → Owner
+  | .hold id =>
+    match closed, o.decision with
+    | true, some _ => o
+    | _, _ => ⟨id :: o.standing, o.decision⟩
+  | .order =>
+    match o.decision with
+    | some _ => o
+    | none => ⟨o.standing, some o.standing.isEmpty⟩
+
+/-- The decision, read now, is still true. -/
+def Current (o : Owner) : Prop := o.decision = some true → o.standing = []
+
+theorem act_current {o : Owner} (now : Current o) (e : Event) : Current (act true o e) := by
+  obtain ⟨standing, decision⟩ := o
+  cases e with
+  | hold id =>
+    cases decision with
+    | some _ => exact now
+    | none =>
+      intro clear
+      have answer : (none : Option Bool) = some true := clear
+      cases answer
+  | order =>
+    cases decision with
+    | some _ => exact now
+    | none =>
+      intro clear
+      cases standing with
+      | nil => rfl
+      | cons first rest =>
+        have answer : some false = some true := clear
+        cases answer
+
+/-- `LaterHolds::ClosedBeforeOrder`: the decision of an original stays true, whatever is asked for later. -/
+theorem an_originals_decision_stays_current {o : Owner} (now : Current o) (later : List Event) :
+    Current (later.foldl (act true) o) := by
+  induction later generalizing o with
+  | nil => exact now
+  | cons e rest ih => exact ih (act_current now e)
+
+/-- A hold placed on the branch after the order: the stored decision still says that none stands, and one does. -/
+theorem a_branch_is_held_after_its_order :
+    let branch := [Event.order, .hold 7].foldl (act false) ⟨[], none⟩
+    branch.decision = some true ∧ 7 ∈ branch.standing := by
   decide
 
 end Orders

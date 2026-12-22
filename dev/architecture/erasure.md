@@ -455,7 +455,11 @@ It needs all of these:
 - The stored drop order carries a decision about legal holds, which its owner read from a complete list.
   The End must have selected that exact record.
   RTDB cannot check that the list was complete, and it does not read the holds again.
-  A hold placed after the order stops no disposal, whether the range is certified or not, so whoever orders a drop must keep such a hold from being promised over the dropped data.
+  Without a later decision, a hold placed after the order does not stop the disposal of a certified database, so whoever orders a drop must keep such a hold from being promised over the dropped data.
+- No hold can have been placed after that decision.
+  An original is closed to holds before its order reads them.
+  A branch is not, so a branch waits (`LaterHolds::Possible`), and so does every database that its birth record does not prove to be the founder of its family.
+  A later decision from the owner of the holds would end that wait, but none can be supplied yet.
 - `MaskingMarkRegisters::close` closed the masking mark after the End, so no erase of the database can still be published.
 - No fork is being staged, and the family's permanent register names every relative.
 - If a relative lives, `DatabaseLog::account_uncovered` settled every uncertified position: it opens now and owes no erase, or it is lost for good.
@@ -479,6 +483,8 @@ After it, a returning keeper can serve nothing: the log has ended, and the key s
 An operator repeats an erase on a flagged relative from the record at `lineage/<relative>/unread-relatives/<dropped>`.
 It names the lost range, the last erase the dropped database published (`erased_through`) and its last masking record (`last_masking`).
 The content of a lost erase is lost with the range.
+In the record, `uncertified` does not mean lost.
+Only `unreadable` is proven lost, and nobody tried to read `not_asked`.
 
 ## Ordered unit bindings
 
